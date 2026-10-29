@@ -246,7 +246,7 @@ Regeneration uses this saved data without re-fetching lyrics or re-running infer
 
 Initial formats:
 
-1. **Print / Save as PDF** using HTML and print CSS. This is a browser print interaction, not a promise of a direct PDF file download.
+1. **Print / Save as PDF** using HTML and print CSS. Keep the same 14 mm internal document gutter in preview and print, clone that spacing across page fragments, and place setlist transition notes inside the document frame. Do not rely solely on browser page margins; use no additional browser margins to match preview spacing. This is a browser print interaction, not a promise of a direct PDF file download.
 2. **Markdown** copy and `.md` download.
 3. **Plain text** copy and `.txt` download, with selectable text fallback if clipboard access fails.
 4. **Project/library JSON** export and import as essential recovery/editability backup and manual device transfer, not the primary presentation format.
@@ -294,7 +294,7 @@ Optional accounts for cloud backup/cross-device sync, if demand justifies them, 
 - Unit tests cover document/backup validation and render fixtures; integration tests cover atomic IndexedDB writes, cross-tab revision conflicts, duplicate/conflicting imports and dependency remapping, and provider result normalization. Browser tests cover editing, reordering, themes, mobile layouts, print styles, storage failure, and fresh-profile restore. Manual print and screen-reader checks supplement automation.
 - IndexedDB/document/backup migrations are tested on previous formats. Project/library backup round trips preserve setlist-pinned versions and settings; no cloud save/auth infrastructure is required for MVP acceptance.
 
-Implementation validation now includes TypeScript/lint, 57 passing unit/integration tests, a production build, 12 passing production Chromium browser tests, A4/Letter PDF checks, and a separate successful live metadata/lyrics/preview-URL smoke check. Real preview audio playback, representative repertoire/territory coverage, a musician-reviewed sectioning accuracy benchmark, and deployment permissions remain unverified. See [implementation status](../implementation-status.md) for the exact scope.
+Implementation validation now includes TypeScript/lint, 57 passing unit/integration tests, a production build, 15 passing production Chromium browser tests, A4/Letter PDF checks, and a separate successful live metadata/lyrics/preview-URL smoke check. Real preview audio playback, representative repertoire/territory coverage, a musician-reviewed sectioning accuracy benchmark, and deployment permissions remain unverified. See [implementation status](../implementation-status.md) for the exact scope.
 
 ## 9. Decisions to confirm before implementation
 

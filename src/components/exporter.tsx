@@ -174,15 +174,15 @@ export function ExportView({ id }: { id: string }) {
         </aside>
         <div className="export-preview">
           <p className="preview-caption no-print">
-            {content.profile.paper} · Light print palette · Keep downloaded PDFs for a fixed visual
-            archive
+            {content.profile.paper} · 14 mm document gutter · Use no additional browser margins for
+            matching spacing
           </p>
           <div id="print-document">
             <ChartDocument document={document} />
           </div>
         </div>
       </div>
-      <style media="print">{`@page { size: ${content.profile.paper}; margin: 14mm; }`}</style>
+      <style media="print">{`@page { size: ${content.profile.paper}; margin: 0; }`}</style>
     </div>
   );
 }

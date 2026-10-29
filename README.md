@@ -32,7 +32,7 @@ Use localhost or HTTPS: browser crypto, clipboard, Workers, and storage support 
 - **Slice lyrics manually**, move/remove cuts, merge blocks, name sections, undo/redo, and optionally request naming suggestions that cannot move cuts or replace protected names.
 - Edit independent section occurrences, bar counts, BPM/beat units, time signatures, pickups, per-bar changes, lyric cues, and notes. Unknown musical information stays unknown.
 - Customize title/section emphasis, lyrics/cue modes, note visibility, density, type size, and A4/Letter print layout.
-- Copy/download **Markdown** or **plain text**; use **Print / Save as PDF** for PDFs. Clipboard denial has a selectable-text fallback.
+- Copy/download **Markdown** or **plain text**; use **Print / Save as PDF** for PDFs. Printed pages retain a **14 mm internal gutter**, including continuation pages and setlist transitions. Choose **None/zero** additional browser margins to match the preview. Clipboard denial has a selectable-text fallback.
 - Save immutable chart versions, assemble/reorder **setlists**, add transition notes, explicitly upgrade pinned versions, and export the combined set. Setlists currently print on A4.
 - Save songs, variants, drafts, versions, review state, and setlists in **IndexedDB on this device**. Download/import editable project or full-library JSON backups, including pinned-version dependencies.
 - Play explicitly selected **30-second Deezer previews** where enabled and available. There is one player, no autoplay, no audio downloads/offline cache, and no media URLs in project backups.
@@ -85,13 +85,13 @@ npm run test:e2e                 # starts/stops a dev server automatically
 
 # Test the optimized build instead (POSIX shell):
 npm run build
-PLAYWRIGHT_PRODUCTION=1 npm run test:e2e
+PLAYWRIGHT_PORT=3101 PLAYWRIGHT_PRODUCTION=1 npm run test:e2e
 
 # Optional live service smoke check; retrieves metadata/lyrics/preview URL, not audio:
 DRUMCHARTER_LIVE_TESTS=1 npm run test:e2e -- --grep 'live provider'
 ```
 
-Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to use another installed Chromium/Chrome binary. The suite covers Worker inference, manual cuts/naming, local reload, backup restoration into a fresh profile, pinned setlist stability, provider outages, clipboard/storage failures, stale tabs, mobile layouts, A4/Letter PDF generation, and automated WCAG A/AA checks in light/dark. The network-dependent smoke test is skipped by default. A full musician-reviewed inference benchmark and manual screen-reader/cross-browser review are still required; synthetic tests are not a real-world accuracy estimate.
+Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to use another installed Chromium/Chrome binary. `PLAYWRIGHT_PORT` defaults to 3000; the production example uses 3101 so it can run alongside a development server. The suite covers Worker inference, manual cuts/naming, local reload, backup restoration into a fresh profile, pinned setlist stability, provider outages, clipboard/storage failures, stale tabs, mobile layouts, A4/Letter PDF generation, and automated WCAG A/AA checks in light/dark. PDF.js-based checks inspect text geometry on every page of long charts and setlists with browser margins forced to zero, rather than checking only that a PDF file exists. The network-dependent smoke test is skipped by default. A full musician-reviewed inference benchmark and manual screen-reader/cross-browser review are still required; synthetic tests are not a real-world accuracy estimate.
 
 ## Code map
 

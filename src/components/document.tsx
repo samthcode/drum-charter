@@ -1,11 +1,18 @@
 import type { RenderDocument } from '@/lib/render';
 
-export function ChartDocument({ document: doc }: { document: RenderDocument }) {
+export function ChartDocument({
+  document: doc,
+  transitionNote,
+}: {
+  document: RenderDocument;
+  transitionNote?: string;
+}) {
   return (
     <article
       className={`chart-paper paper-${doc.profile.paper.toLowerCase()} density-${doc.profile.density} emphasis-${doc.profile.sectionStyle} title-${doc.profile.titleStyle}`}
       style={{ fontSize: `${doc.profile.fontSize}pt` }}
     >
+      {transitionNote && <p className="setlist-transition">{transitionNote}</p>}
       <header className="paper-header">
         {doc.profile.showTitle && (
           <>

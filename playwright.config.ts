@@ -5,6 +5,9 @@ const executable =
   process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ||
   (existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : undefined);
 const production = process.env.PLAYWRIGHT_PRODUCTION === '1';
+const port = Number(process.env.PLAYWRIGHT_PORT || 3000);
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid PLAYWRIGHT_PORT');
+const baseURL = `http://127.0.0.1:${port}`;
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
@@ -12,7 +15,7 @@ export default defineConfig({
   timeout: 45_000,
   expect: { timeout: 10_000 },
   use: {
-    baseURL: 'http://127.0.0.1:3000',
+    baseURL,
     browserName: 'chromium',
     viewport: { width: 1440, height: 1000 },
     launchOptions: { executablePath: executable, args: ['--no-sandbox'] },
@@ -20,8 +23,8 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   webServer: {
-    command: production ? 'npm run start -- --port 3000' : 'npm run dev -- --port 3000',
-    url: 'http://127.0.0.1:3000',
+    command: `${production ? 'npm run start' : 'npm run dev'} -- --port ${port}`,
+    url: baseURL,
     reuseExistingServer: !process.env.CI && !production,
     timeout: 120_000,
   },

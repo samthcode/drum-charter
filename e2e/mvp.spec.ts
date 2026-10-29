@@ -150,7 +150,7 @@ test('project backup imports into a fresh browser profile', async ({ page, brows
   expect(filePath).not.toBeNull();
   const fresh = await browser.newContext();
   const other = await fresh.newPage();
-  await other.goto('http://127.0.0.1:3000/settings');
+  await other.goto(new URL('/settings', page.url()).href);
   await other.locator('input[type=file]').setInputFiles(filePath!);
   await expect(other.getByRole('heading', { name: 'Review import' })).toBeVisible();
   await other.getByRole('button', { name: 'Import safely' }).click();

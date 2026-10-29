@@ -452,17 +452,17 @@ export function SetlistView({ id }: { id: string }) {
           </section>
           {documents.map(({ entry, document }, index) => (
             <div className="setlist-song" key={entry.id}>
-              {entry.note && (
-                <p className="setlist-transition">
-                  Song {index + 1} · Transition: {entry.note}
-                </p>
-              )}
-              <ChartDocument document={document} />
+              <ChartDocument
+                document={document}
+                transitionNote={
+                  entry.note ? `Song ${index + 1} · Transition: ${entry.note}` : undefined
+                }
+              />
             </div>
           ))}
         </div>
       )}
-      <style media="print">{'@page { size: A4; margin: 14mm; }'}</style>
+      <style media="print">{'@page { size: A4; margin: 0; }'}</style>
       {adding && (
         <Modal title="Add a chart to this setlist" onClose={() => setAdding(false)} wide>
           <p className="muted small">
