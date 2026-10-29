@@ -35,7 +35,7 @@ Use localhost or HTTPS: browser crypto, clipboard, Workers, and storage support 
 - Copy/download **Markdown** or **plain text**; use **Print / Save as PDF** for PDFs. Printed pages retain a **14 mm internal gutter**, including continuation pages and setlist transitions. Choose **None/zero** additional browser margins to match the preview. Clipboard denial has a selectable-text fallback.
 - Save immutable chart versions, assemble/reorder **setlists**, add transition notes, explicitly upgrade pinned versions, and export the combined set. Setlists currently print on A4.
 - Save songs, variants, drafts, versions, review state, and setlists in **IndexedDB on this device**. Download/import editable project or full-library JSON backups, including pinned-version dependencies.
-- Play explicitly selected **30-second Deezer previews** where enabled and available. There is one player, no autoplay, no audio downloads/offline cache, and no media URLs in project backups.
+- Play **30-second Deezer previews directly below the song title**. A suitable original studio recording is matched automatically; the three-dot chooser lets you correct it, and explicit choices are remembered locally. Matching strips featured-credit clutter for lookup only, ranks artist/album/duration, and excludes covers/remixes/karaoke/instrumental or other alternate performances unless explicitly requested. One shared player provides play/pause and seeking; matching/selection never autoplays. Only stable selection metadata is saved—not audio or expiring CDN URLs.
 - Use light, dark, or system appearance; keyboard/touch controls; mobile Arrange/Edit/Preview views; and clearly labeled external sheet-music searches.
 
 ## Accounts and storage

@@ -39,7 +39,7 @@ import { createBackup, downloadFile, fileSlug, safeExternalUrl } from '@/lib/sto
 import { useWorkspace } from './workspace';
 import { ChartDocument } from './document';
 import { Button, EmptyState, ErrorMessage, Field, numeric } from './ui';
-import { PreviewPicker } from './audio';
+import { SongPreview } from './audio';
 import { SourceImport } from './source-import';
 import { StructurePanel } from './structure';
 import { SheetMusicLinks } from './search';
@@ -180,12 +180,21 @@ export function EditorView({ id }: { id: string }) {
           Library
         </Link>
         <div className="editor-title-row">
-          <div>
+          <div className="editor-song-heading">
             <p className="eyebrow">
               {song.artist || 'ARTIST NOT SET'}
               {song.version && ` · ${song.version}`}
             </p>
             <h1>{song.title}</h1>
+            <SongPreview
+              song={song}
+              onChoose={(match) =>
+                mutate((lib) => {
+                  const target = lib.songs.find((s) => s.id === song.id);
+                  if (target) target.previewMatch = match;
+                })
+              }
+            />
           </div>
           <div className="button-row">
             <Button aria-label="Undo chart edit" onClick={() => undo()} disabled={!past.length}>
@@ -299,7 +308,6 @@ export function EditorView({ id }: { id: string }) {
               />
               Instrumental / no lyrics
             </label>
-            <PreviewPicker key={song.id} song={song} />
             <SheetMusicLinks song={song} />
           </div>
         )}

@@ -90,10 +90,10 @@ Users can name each slice themselves or choose **Suggest section names**. This o
 
 ### Song audio preview
 
-- Provide a compact **Play 30-second preview** control in search results, recording details, and the selected recording's editor header. Distinguish this audio action from document/print preview.
+- Keep an inline **Play** control, time/progress, and three-dot preview chooser directly below the selected song title, including in recording confirmation. Automatically look up and preselect a suitable preview; do not require a separate Find/Select step. Distinguish this audio action from document/print preview.
 - Show play/pause, elapsed time/progress, **Preview provided by Deezer**, and an **Open in Deezer** link. Playback starts only after a user action; starting another track stops the previous one. Stop/reset when changing the selected recording.
-- Match Deezer tracks to the chosen recording using ISRC when available, then title/artist/version, album, and duration. Ambiguous matches need confirmation; do not substitute a different studio/live/cover recording silently.
-- Clearly label unavailable, loading, and failed/expired previews; offer retry or the external listening link without blocking chart editing. Playback controls work by keyboard and on mobile.
+- Prefer the original studio recording. Normalize featuring credits and primary/full artist aliases for lookup without rewriting saved credits; rank core title, artist, album, and duration. Exclude covers, remixes, karaoke, instrumental, live/acoustic and other alternate performances unless the requested recording explicitly calls for that version. Weak matches need manual correction rather than a silent substitute. ISRC matching remains a future improvement.
+- Clearly label unavailable, loading, and failed/expired previews; keep the inline controls/options discoverable even when no match exists. Offer retry and editable title/artist search without blocking chart editing. Remember explicit corrections as stable track IDs/metadata, never signed media URLs. Playback and the chooser work by keyboard and on mobile.
 - The clip is not necessarily the beginning of the song. Do not assume a known full-song offset, synchronize full-song lyric timestamps to it, or derive a complete arrangement from the excerpt.
 - Stream only the provider-supplied excerpt. No audio download feature, persistent/offline audio caching, or inclusion of audio/temporary preview URLs in chart versions, backups, or exports.
 
@@ -294,7 +294,7 @@ Optional accounts for cloud backup/cross-device sync, if demand justifies them, 
 - Unit tests cover document/backup validation and render fixtures; integration tests cover atomic IndexedDB writes, cross-tab revision conflicts, duplicate/conflicting imports and dependency remapping, and provider result normalization. Browser tests cover editing, reordering, themes, mobile layouts, print styles, storage failure, and fresh-profile restore. Manual print and screen-reader checks supplement automation.
 - IndexedDB/document/backup migrations are tested on previous formats. Project/library backup round trips preserve setlist-pinned versions and settings; no cloud save/auth infrastructure is required for MVP acceptance.
 
-Implementation validation now includes TypeScript/lint, 57 passing unit/integration tests, a production build, 15 passing production Chromium browser tests, A4/Letter PDF checks, and a separate successful live metadata/lyrics/preview-URL smoke check. Real preview audio playback, representative repertoire/territory coverage, a musician-reviewed sectioning accuracy benchmark, and deployment permissions remain unverified. See [implementation status](../implementation-status.md) for the exact scope.
+The inline-preview update passed TypeScript/lint, a production build, all 79 unit/integration tests, and the full 18-test production Chromium browser suite. The opt-in live-provider test was skipped for this verification run; no additional tests were added. A focused muted Chrome session verified playback/pause of the matched original Gorillaz preview. A4/Letter PDF checks and live provider metadata checks also passed previously. Representative repertoire/territory coverage, a musician-reviewed sectioning accuracy benchmark, and deployment permissions remain unverified. See [implementation status](../implementation-status.md) for the exact scope.
 
 ## 9. Decisions to confirm before implementation
 

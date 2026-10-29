@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, ExternalLink, FilePlus2, Music2, Search } from 'lucide-react';
 import { DEFAULT_SEARCH_PROVIDER, newChart, SongSchema, type Song } from '@/lib/model';
 import { safeExternalUrl } from '@/lib/storage';
-import { api, PreviewPicker } from './audio';
+import { api, SongPreview } from './audio';
 import { Button, Busy, durationLabel, EmptyState, ErrorMessage, Field, Modal } from './ui';
 import { useWorkspace } from './workspace';
 
@@ -49,6 +49,10 @@ export function SearchView() {
     const chart = create ? newChart(actual.id) : null;
     mutate((lib) => {
       if (!existing) lib.songs.unshift(actual);
+      else {
+        const stored = lib.songs.find((s) => s.id === existing.id);
+        if (stored) stored.previewMatch = song.previewMatch;
+      }
       if (chart) lib.charts.unshift(chart);
     });
     setSelected(null);
@@ -142,7 +146,16 @@ export function SearchView() {
           </div>
           <div className="search-results">
             {results.map((song) => (
-              <button className="result-row" key={song.id} onClick={() => setSelected(song)}>
+              <button
+                className="result-row"
+                key={song.id}
+                onClick={() => {
+                  const saved = library.songs.find(
+                    (s) => s.provider === song.provider && s.providerId === song.providerId,
+                  );
+                  setSelected({ ...song, previewMatch: saved?.previewMatch ?? null });
+                }}
+              >
                 <div className="song-art">
                   <Music2 size={21} />
                 </div>
@@ -185,7 +198,13 @@ export function SearchView() {
               </a>
             </div>
           </div>
-          <PreviewPicker key={selected.id} song={selected} />
+          <SongPreview
+            key={selected.id}
+            song={selected}
+            onChoose={(match) =>
+              setSelected((current) => (current ? { ...current, previewMatch: match } : null))
+            }
+          />
           <p className="callout">
             Lyrics and structure are separate from recording metadata. You can look up matching
             lyrics or paste your own in the editor.

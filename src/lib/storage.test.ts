@@ -95,6 +95,44 @@ describe('editable backups and safe imports', () => {
     expect(project.library.charts).toHaveLength(1);
     expect(validateLibrary(project.library)).toEqual(lib);
   });
+  it('loads existing backups with no preview preference without a migration or data loss', () => {
+    const backup = createBackup(fixture());
+    const withoutPreview = (song: (typeof backup.library.songs)[number]) => {
+      const copy: Partial<typeof song> = { ...song };
+      delete copy.previewMatch;
+      return copy;
+    };
+    const legacy = {
+      ...backup,
+      library: {
+        ...backup.library,
+        songs: backup.library.songs.map(withoutPreview),
+        versions: backup.library.versions.map((v) => ({ ...v, song: withoutPreview(v.song) })),
+      },
+    };
+    const restored = parseBackup(JSON.stringify(legacy));
+    expect(restored.library.songs[0].previewMatch).toBeNull();
+    expect(restored.library.versions[0].song.previewMatch).toBeNull();
+    expect(restored.library.charts[0].content).toEqual(backup.library.charts[0].content);
+  });
+  it('round-trips a chosen preview ID/metadata without changing frozen song snapshots', async () => {
+    const library = fixture();
+    await saveLibrary(library, 0);
+    library.songs[0].previewMatch = {
+      id: 3129407,
+      title: 'Feel Good Inc.',
+      artist: 'Gorillaz',
+      album: 'Demon Days',
+      duration: 222,
+      version: '',
+      link: 'https://www.deezer.com/track/3129407',
+    };
+    await saveLibrary(library, 1);
+    const backup = parseBackup(JSON.stringify(createBackup(await readLibrary())));
+    expect(backup.library.songs[0].previewMatch?.id).toBe(3129407);
+    expect(backup.library.versions[0].song.previewMatch).toBeNull();
+    expect(JSON.stringify(backup)).not.toContain('dzcdn.net');
+  });
   it('single-chart projects omit unrelated charts and keep saved versions', () => {
     const lib = fixture(),
       other = createDemo();

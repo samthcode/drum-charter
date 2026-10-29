@@ -92,6 +92,16 @@ export const ProfileSchema = z.object({
   density: z.enum(['comfortable', 'compact']),
 });
 export type ExportProfile = z.infer<typeof ProfileSchema>;
+export const PreviewMatchSchema = z.object({
+  id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  title: short,
+  artist: short,
+  album: short,
+  duration: z.number().min(0).max(86400),
+  version: short,
+  link: z.string().max(1000),
+});
+export type PreviewMatch = z.infer<typeof PreviewMatchSchema>;
 export const SongSchema = z.object({
   id,
   title: short,
@@ -103,6 +113,7 @@ export const SongSchema = z.object({
   sourceUrl: z.string().max(1000),
   version: short,
   instrumental: z.boolean(),
+  previewMatch: PreviewMatchSchema.nullable().default(null),
 });
 export type Song = z.infer<typeof SongSchema>;
 export const WorkspaceSchema = z.object({
@@ -232,6 +243,7 @@ export function newSong(title = 'Untitled song', artist = ''): Song {
     sourceUrl: '',
     version: '',
     instrumental: false,
+    previewMatch: null,
   };
 }
 export function newChart(songId: string, source?: LyricSource): Chart {

@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import type { Song } from '../model';
+import type { PreviewMatch, Song } from '../model';
+import {
+  previewSearchQueries,
+  rankPreviewMatches,
+  type PreviewIdentity,
+} from '../preview-matching';
 
 export class ProviderError extends Error {
   constructor(
@@ -127,7 +132,10 @@ async function metadata<T>(key: string, get: () => Promise<T>): Promise<T> {
   try {
     const value = await work;
     if (state.cache.size >= 100) state.cache.delete(state.cache.keys().next().value!);
-    state.cache.set(key, { until: Date.now() + 600_000, value });
+    state.cache.set(key, {
+      until: Date.now() + (Array.isArray(value) && value.length === 0 ? 30_000 : 600_000),
+      value,
+    });
     return structuredClone(value);
   } finally {
     state.pending.delete(key);
@@ -145,6 +153,7 @@ const emptySong = {
   sourceUrl: '',
   version: '',
   instrumental: false,
+  previewMatch: null,
 } satisfies Song;
 export async function searchSongs(
   query: string,
@@ -282,27 +291,61 @@ const DeezerTrackSchema = z.object({
   album: z.object({ title: z.string() }),
   preview: z.string().optional(),
   isrc: z.string().optional(),
+  readable: z.boolean().optional(),
 });
-export async function searchPreviews(title: string, artist: string) {
+function isPreviewMediaUrl(value: string | undefined): boolean {
+  if (!value) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.hostname.endsWith('.dzcdn.net');
+  } catch {
+    return false;
+  }
+}
+export async function searchPreviews(
+  title: string,
+  artist: string,
+  options: Omit<PreviewIdentity, 'title' | 'artist'> = {},
+) {
   requireDeezer();
-  const url = new URL('https://api.deezer.com/search');
-  url.search = new URLSearchParams({ q: `${title} ${artist}`, limit: '8' }).toString();
-  const result = z
-    .object({ data: z.array(DeezerTrackSchema) })
-    .safeParse(await upstream('deezer', url));
-  if (!result.success)
-    throw new ProviderError(
-      'Deezer previews are unavailable. Continue editing or use the external listening link.',
-    );
-  return result.data.data.slice(0, 8).map((r) => ({
-    id: r.id,
-    title: clean(r.title),
-    artist: clean(r.artist.name),
-    album: clean(r.album.title),
-    duration: r.duration,
-    version: clean(r.title_version),
-    link: r.link,
-  }));
+  const target: PreviewIdentity = {
+    title,
+    artist,
+    album: options.album ?? '',
+    duration: options.duration ?? null,
+    version: options.version ?? '',
+  };
+  return metadata(`deezer-preview-v3:${JSON.stringify(target)}`, async () => {
+    const candidates = new Map<number, PreviewMatch>();
+    let ranked = rankPreviewMatches(target, []);
+    for (const query of previewSearchQueries(target)) {
+      const url = new URL('https://api.deezer.com/search');
+      url.search = new URLSearchParams({ q: query, limit: '20' }).toString();
+      const result = z
+        .object({ data: z.array(DeezerTrackSchema) })
+        .safeParse(await upstream('deezer', url));
+      if (!result.success)
+        throw new ProviderError(
+          'Deezer previews are unavailable. Continue editing or use the external listening link.',
+        );
+      for (const r of result.data.data.slice(0, 20)) {
+        if (r.readable === false || !isPreviewMediaUrl(r.preview)) continue;
+        candidates.set(r.id, {
+          id: r.id,
+          title: clean(r.title),
+          artist: clean(r.artist.name),
+          album: clean(r.album.title),
+          duration: r.duration,
+          version: clean(r.title_version),
+          link: r.link,
+        });
+      }
+      ranked = rankPreviewMatches(target, [...candidates.values()]);
+      // Usually one normalized query is enough. Broaden only when evidence is weak/missing.
+      if (ranked[0]?.automatic && (ranked[0].matchScore ?? 0) >= (target.album ? 0.95 : 0.9)) break;
+    }
+    return ranked.slice(0, 12);
+  });
 }
 export async function getPreview(trackId: string) {
   if (!/^\d{1,18}$/.test(trackId)) throw new ProviderError('Invalid Deezer recording ID.', 400);

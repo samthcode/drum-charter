@@ -132,10 +132,77 @@ describe('bounded provider adapters', () => {
   });
   it('preview search returns choices, never transient media URLs in song metadata', async () => {
     fetchMock.mockResolvedValue(json({ data: [track] }));
-    const result = await searchPreviews('Original song', 'Artist');
+    const result = await searchPreviews('Original song', 'Original artist');
     expect(result[0].id).toBe(123);
     expect(result[0]).not.toHaveProperty('preview');
     expect(result[0]).not.toHaveProperty('url');
+  });
+  it('finds the reported featured-credit song using one normalized request and caches only metadata', async () => {
+    fetchMock.mockResolvedValue(
+      json({
+        data: [
+          {
+            ...track,
+            id: 3129407,
+            title: 'Feel Good Inc.',
+            title_version: '',
+            artist: { name: 'Gorillaz' },
+            album: { title: 'Demon Days' },
+            duration: 222,
+          },
+          {
+            ...track,
+            id: 2,
+            title: 'Feel Good Inc. (Remix)',
+            title_version: 'Remix',
+            artist: { name: 'Gorillaz' },
+          },
+          {
+            ...track,
+            id: 3,
+            title: 'Feel Good Inc. (Cover)',
+            title_version: 'Cover',
+            artist: { name: 'Sorab' },
+          },
+        ],
+      }),
+    );
+    const title = 'Feel Good Inc. (feat. David Jolicoeur, Kelvin Mercer & Vincent Mason)';
+    const matches = await searchPreviews(title, 'Gorillaz & De La Soul', {
+      album: 'Demon Days',
+      duration: 222,
+    });
+    expect(matches.map((m) => m.id)).toEqual([3129407]);
+    expect(matches[0].automatic).toBe(true);
+    expect(new URL(String(fetchMock.mock.calls[0][0])).searchParams.get('q')).toBe(
+      'Feel Good Inc. Gorillaz',
+    );
+    await searchPreviews(title, 'Gorillaz & De La Soul', { album: 'Demon Days', duration: 222 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(matches)).not.toContain('dzcdn.net');
+  });
+  it('broadens an empty full-artist lookup to the primary artist with bounded requests', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ data: [] }))
+      .mockResolvedValueOnce(json({ data: [track] }));
+    const matches = await searchPreviews('Original song', 'Original artist & Guest');
+    expect(matches[0].id).toBe(track.id);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(new URL(String(fetchMock.mock.calls[1][0])).searchParams.get('q')).toBe(
+      'Original song Original artist',
+    );
+  });
+  it('does not select tracks without available preview audio', async () => {
+    fetchMock.mockImplementation(async () =>
+      json({
+        data: [
+          { ...track, title: 'Unavailable original', preview: '' },
+          { ...track, title: 'Unavailable original', id: 9, readable: false },
+        ],
+      }),
+    );
+    expect(await searchPreviews('Unavailable original', 'Original artist')).toEqual([]);
+    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(3);
   });
   it('resolves media on demand from a fixed upstream host', async () => {
     fetchMock.mockResolvedValue(json(track));

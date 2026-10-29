@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { searchSongs } from '@/lib/server/music';
+import { searchPreviews, searchSongs } from '@/lib/server/music';
 import { GET } from './route';
 
 vi.mock('@/lib/server/music', () => ({
@@ -15,6 +15,35 @@ vi.mock('@/lib/server/music', () => ({
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(searchSongs).mockResolvedValue([]);
+  vi.mocked(searchPreviews).mockResolvedValue([]);
+});
+
+describe('preview matching metadata', () => {
+  it('accepts full credits and forwards album, duration, and version for ranking', async () => {
+    const title = `Song (feat. ${'Long Guest Name '.repeat(12)})`;
+    const params = new URLSearchParams({
+      action: 'preview-search',
+      title,
+      artist: 'Gorillaz & De La Soul',
+      album: 'Demon Days',
+      duration: '222',
+      version: '',
+    });
+    const response = await GET(new NextRequest(`http://localhost/api/music?${params}`));
+    expect(response.status).toBe(200);
+    expect(searchPreviews).toHaveBeenCalledWith(title, 'Gorillaz & De La Soul', {
+      album: 'Demon Days',
+      duration: 222,
+      version: '',
+    });
+  });
+  it('rejects invalid matching durations without contacting Deezer', async () => {
+    const response = await GET(
+      new NextRequest('http://localhost/api/music?action=preview-search&title=Song&duration=-1'),
+    );
+    expect(response.status).toBe(400);
+    expect(searchPreviews).not.toHaveBeenCalled();
+  });
 });
 
 describe('song-search provider selection', () => {

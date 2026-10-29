@@ -57,11 +57,11 @@ test('recording search, explicit preview choices, LRCLIB import, and local-only 
                 },
                 {
                   id: 124,
-                  title: 'Live preview',
+                  title: 'Reissue preview',
                   artist: song.artist,
-                  album: 'Live album',
-                  duration: 210,
-                  version: 'Live',
+                  album: 'Reissue album',
+                  duration: 200,
+                  version: 'Remaster',
                   link: 'https://www.deezer.com/track/124',
                 },
               ]
@@ -82,17 +82,27 @@ test('recording search, explicit preview choices, LRCLIB import, and local-only 
   await expect(page.locator('.result-row')).toBeVisible();
   expect(searchProviders).toEqual(['itunes']);
   await page.locator('.result-row').click();
-  await page.getByRole('button', { name: 'Find 30-second preview' }).click();
-  expect(previewRequests).toEqual([]); // Finding matches must not start audio.
+  await expect(
+    page.getByRole('button', { name: 'Play 30-second preview of Studio preview' }),
+  ).toBeEnabled();
+  expect(previewRequests).toEqual([]); // Automatic matching must not fetch/start audio.
   await page.getByRole('button', { name: 'Play 30-second preview of Studio preview' }).click();
   await expect(page.locator('audio')).toHaveAttribute('src', /test-123\.mp3/);
-  await page.getByRole('button', { name: 'Play 30-second preview of Live preview' }).click();
+  await page.getByRole('button', { name: 'Choose a different preview' }).click();
+  await page.locator('.preview-choice').filter({ hasText: 'Reissue preview' }).click();
+  expect(previewRequests).toEqual(['123']); // Choosing a different release does not autoplay.
+  await expect(page.locator('audio')).not.toHaveAttribute('src', /./);
+  await page.getByRole('button', { name: 'Play 30-second preview of Reissue preview' }).click();
   await expect(page.locator('audio')).toHaveAttribute('src', /test-124\.mp3/);
   await expect(page.locator('audio')).toHaveCount(1);
   expect(previewRequests).toEqual(['123', '124']);
   await page.getByRole('button', { name: 'Use this recording' }).click();
   await expect(page.locator('.editor-title-row h1')).toHaveText(song.title);
-  await expect(page.locator('.audio-player')).toBeHidden();
+  await expect(page.locator('.editor-song-heading > h1 + .song-preview')).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Play 30-second preview of Reissue preview' }),
+  ).toBeEnabled();
+  await expect(page.locator('audio')).not.toHaveAttribute('src', /./);
   await page.getByRole('button', { name: 'Add lyrics', exact: true }).click();
   await page.getByRole('button', { name: 'Find lyrics on LRCLIB' }).click();
   await page.locator('.lyric-match').click();
@@ -108,6 +118,12 @@ test('recording search, explicit preview choices, LRCLIB import, and local-only 
   expect(project).toContain('LRCLIB');
   expect(project).not.toContain('.dzcdn.net');
   expect(project).not.toContain('previewUrl');
+  expect(JSON.parse(project).library.songs[0].previewMatch.id).toBe(124);
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByRole('button', { name: 'Play 30-second preview of Reissue preview' }),
+  ).toBeEnabled();
 });
 
 test('clipboard denial offers selectable plain-text fallback and print produces a PDF', async ({

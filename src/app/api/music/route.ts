@@ -26,8 +26,11 @@ const QuerySchema = z.discriminatedUnion('action', [
   }),
   z.object({
     action: z.literal('preview-search'),
-    title: short,
-    artist: z.string().trim().max(160).default(''),
+    title: z.string().trim().min(1).max(300),
+    artist: z.string().trim().max(300).default(''),
+    album: z.string().trim().max(300).default(''),
+    duration: z.coerce.number().min(0).max(86400).optional(),
+    version: z.string().trim().max(300).default(''),
   }),
   z.object({ action: z.literal('preview'), id: z.string().regex(/^\d{1,18}$/) }),
 ]);
@@ -48,7 +51,11 @@ export async function GET(request: NextRequest) {
         : q.action === 'lyrics'
           ? await searchLyrics(q.title, q.artist)
           : q.action === 'preview-search'
-            ? await searchPreviews(q.title, q.artist)
+            ? await searchPreviews(q.title, q.artist, {
+                album: q.album,
+                duration: q.duration,
+                version: q.version,
+              })
             : await getPreview(q.id);
     return NextResponse.json({ data }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
