@@ -1,0 +1,174 @@
+import { expect, test } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { readFile } from 'node:fs/promises';
+import { DEMO_LYRICS } from '../src/lib/demo';
+
+test('recording search, explicit preview choices, LRCLIB import, and local-only project data', async ({
+  page,
+}) => {
+  const previewRequests: string[] = [];
+  const searchProviders: string[] = [];
+  await page.addInitScript(() => {
+    HTMLMediaElement.prototype.play = function () {
+      return Promise.resolve();
+    };
+  });
+  const song = {
+    id: 'provider-song',
+    title: 'Original Provider Song',
+    artist: 'Example Artist',
+    album: 'Example album',
+    duration: 200,
+    provider: 'itunes',
+    providerId: '42',
+    sourceUrl: 'https://music.apple.com/us/song/example/42',
+    version: 'Studio',
+    instrumental: false,
+  };
+  await page.route('**/api/music?**', (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const action = query.get('action');
+    const data =
+      action === 'search'
+        ? [song]
+        : action === 'lyrics'
+          ? [
+              {
+                id: 1,
+                title: song.title,
+                artist: song.artist,
+                album: song.album,
+                duration: 200,
+                instrumental: false,
+                lyrics: DEMO_LYRICS,
+                timedLyrics: '',
+              },
+            ]
+          : action === 'preview-search'
+            ? [
+                {
+                  id: 123,
+                  title: 'Studio preview',
+                  artist: song.artist,
+                  album: song.album,
+                  duration: 200,
+                  version: 'Studio',
+                  link: 'https://www.deezer.com/track/123',
+                },
+                {
+                  id: 124,
+                  title: 'Live preview',
+                  artist: song.artist,
+                  album: 'Live album',
+                  duration: 210,
+                  version: 'Live',
+                  link: 'https://www.deezer.com/track/124',
+                },
+              ]
+            : {
+                url: `https://cdnt-preview.dzcdn.net/test-${query.get('id')}.mp3`,
+                title: `Preview ${query.get('id')}`,
+                artist: song.artist,
+                link: `https://www.deezer.com/track/${query.get('id')}`,
+              };
+    if (action === 'search') searchProviders.push(query.get('provider')!);
+    if (action === 'preview') previewRequests.push(query.get('id')!);
+    return route.fulfill({ json: { data } });
+  });
+  await page.goto('/search');
+  await expect(page.getByLabel('Music source')).toHaveValue('itunes');
+  await page.getByLabel('Song title or artist').fill(song.title);
+  await page.getByRole('button', { name: 'Search songs', exact: true }).click();
+  await expect(page.locator('.result-row')).toBeVisible();
+  expect(searchProviders).toEqual(['itunes']);
+  await page.locator('.result-row').click();
+  await page.getByRole('button', { name: 'Find 30-second preview' }).click();
+  expect(previewRequests).toEqual([]); // Finding matches must not start audio.
+  await page.getByRole('button', { name: 'Play 30-second preview of Studio preview' }).click();
+  await expect(page.locator('audio')).toHaveAttribute('src', /test-123\.mp3/);
+  await page.getByRole('button', { name: 'Play 30-second preview of Live preview' }).click();
+  await expect(page.locator('audio')).toHaveAttribute('src', /test-124\.mp3/);
+  await expect(page.locator('audio')).toHaveCount(1);
+  expect(previewRequests).toEqual(['123', '124']);
+  await page.getByRole('button', { name: 'Use this recording' }).click();
+  await expect(page.locator('.editor-title-row h1')).toHaveText(song.title);
+  await expect(page.locator('.audio-player')).toBeHidden();
+  await page.getByRole('button', { name: 'Add lyrics', exact: true }).click();
+  await page.getByRole('button', { name: 'Find lyrics on LRCLIB' }).click();
+  await page.locator('.lyric-match').click();
+  await expect(page.getByRole('button', { name: 'Use these lyrics' })).toBeDisabled();
+  await page.getByRole('checkbox', { name: /I wrote this text/ }).check();
+  await page.getByRole('button', { name: 'Use these lyrics' }).click();
+  await expect(page.locator('.slice-block')).toHaveCount(10);
+  await page.getByRole('button', { name: 'Use these sections' }).click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Project', exact: true }).click();
+  const path = await (await download).path();
+  const project = await readFile(path!, 'utf8');
+  expect(project).toContain('LRCLIB');
+  expect(project).not.toContain('.dzcdn.net');
+  expect(project).not.toContain('previewUrl');
+});
+
+test('clipboard denial offers selectable plain-text fallback and print produces a PDF', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: () => Promise.reject(new Error('Denied')) },
+    });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: /Explore an original demo/ }).click();
+  await page.getByRole('link', { name: 'Preview / Export' }).click();
+  await page.getByRole('button', { name: 'Copy plain text', exact: true }).click();
+  await expect(page.getByLabel('Copy text manually')).toHaveValue(/Northbound/);
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.locator('.sidebar')).toBeHidden();
+  await expect(page.locator('.export-controls')).toBeHidden();
+  await expect(page.locator('.chart-paper')).toBeVisible();
+  const pdf = await page.pdf({
+    path: test.info().outputPath('chart.pdf'),
+    preferCSSPageSize: true,
+    printBackground: true,
+  });
+  expect(pdf.subarray(0, 4).toString()).toBe('%PDF');
+  expect(pdf.length).toBeGreaterThan(3000);
+  await page.emulateMedia({ media: 'screen' });
+  await page.getByLabel('Paper size', { exact: true }).selectOption('Letter');
+  await page.emulateMedia({ media: 'print' });
+  const letter = await page.pdf({
+    path: test.info().outputPath('chart-letter.pdf'),
+    preferCSSPageSize: true,
+    printBackground: true,
+  });
+  expect(letter.subarray(0, 4).toString()).toBe('%PDF');
+});
+
+test('core screens have no automated WCAG A/AA violations in light and dark', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+  const check = async () => {
+    const result = await new AxeBuilder({ page })
+      .exclude('nextjs-portal')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(
+      result.violations.map((v) => ({
+        id: v.id,
+        targets: v.nodes.map((n) => n.target),
+        description: v.description,
+      })),
+    ).toEqual([]);
+  };
+  await check();
+  await page.getByRole('button', { name: /Explore an original demo/ }).click();
+  await expect(page.locator('.editor-title-row h1')).toHaveText('Northbound');
+  await check();
+  await page.getByRole('button', { name: /Theme:/ }).click();
+  await page.getByRole('button', { name: /Theme:/ }).click();
+  await check();
+  await page.getByRole('link', { name: 'Preview / Export' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Preview & export' })).toBeVisible();
+  await check();
+});

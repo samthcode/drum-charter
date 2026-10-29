@@ -1,0 +1,152 @@
+import type { ChartContent, ExportProfile, Section, Song } from './model';
+import { validMeter } from './model';
+
+export interface RenderSection {
+  id: string;
+  title: string;
+  count: string;
+  musical: string;
+  pickup: string;
+  lyrics: string[];
+  notes: string;
+  changes: string[];
+  inferred: boolean;
+}
+export interface RenderDocument {
+  title: string;
+  artist: string;
+  subtitle: string;
+  metadata: string;
+  notes: string;
+  sections: RenderSection[];
+  profile: ExportProfile;
+  warnings: string[];
+  attribution: string;
+}
+export function buildRenderDocument(
+  song: Song,
+  content: ChartContent,
+  permitted = true,
+  attribution = '',
+  sourceWarnings: string[] = [],
+): RenderDocument {
+  const profile = content.profile;
+  const warnings: string[] = [...sourceWarnings];
+  const sections = content.sections.filter((s) => !s.candidate);
+  const unknown = sections.filter((s) => s.bars === null).length;
+  if (unknown)
+    warnings.push(`${unknown} section${unknown === 1 ? '' : 's'} with unknown bar counts.`);
+  if (content.sections.some((s) => s.candidate))
+    warnings.push('Unconfirmed instrumental candidates are not included.');
+  if (!permitted && sections.some((s) => s.lines.length))
+    warnings.push('Lyrics are hidden until you confirm permission to use them.');
+  if (sections.some((s) => s.role === 'unknown'))
+    warnings.push('Some section labels remain unassigned.');
+  if (sections.some((s) => !s.locked && s.lines.length))
+    warnings.push('Draft: some inferred lyric sections have not been confirmed.');
+  if (
+    !validMeter(content.meter) ||
+    sections.some((s) => !validMeter(s.meter) || s.changes.some((c) => !validMeter(c.meter)))
+  )
+    warnings.push('Review the invalid time signature before performance.');
+  const unit = {
+    quarter: 'quarter-note',
+    'dotted-quarter': 'dotted-quarter',
+    eighth: 'eighth-note',
+    half: 'half-note',
+  }[content.beatUnit];
+  const metadata = [
+    content.bpm ? `${content.bpm} ${unit} BPM` : 'BPM unknown',
+    content.meter || 'Meter unknown',
+    `${sections.length} sections`,
+    unknown ? 'Bar total incomplete' : `${sections.reduce((n, s) => n + (s.bars ?? 0), 0)} bars`,
+  ].join(' · ');
+  let bpm = content.bpm,
+    meter = content.meter;
+  const rendered = sections.map((s): RenderSection => {
+    if (s.bpm !== null) bpm = s.bpm;
+    if (s.meter) meter = s.meter;
+    const musical = [bpm ? `${bpm} BPM` : '', meter].filter(Boolean).join(' · ');
+    const changes = s.changes
+      .slice()
+      .sort((a, b) => a.bar - b.bar)
+      .map((c) => {
+        if (s.bars !== null && c.bar > s.bars) {
+          warnings.push(`${s.name}: change at bar ${c.bar} is outside its bar count.`);
+        } else {
+          if (c.bpm !== null) bpm = c.bpm;
+          if (c.meter) meter = c.meter;
+        }
+        return `Bar ${c.bar}: ${[c.bpm !== null ? `${c.bpm} BPM` : '', c.meter, c.note].filter(Boolean).join(' · ')}`;
+      });
+    return {
+      id: s.id,
+      title: s.name || 'Unnamed section',
+      count: s.bars === null ? '? bars' : `${s.bars} bars`,
+      musical,
+      pickup: s.pickup,
+      lyrics: permitted ? visibleLyrics(s, profile) : [],
+      notes: profile.showNotes ? s.notes : '',
+      changes,
+      inferred: !s.locked && s.lines.length > 0,
+    };
+  });
+  return {
+    title: song.title,
+    artist: song.artist,
+    subtitle: content.name,
+    metadata,
+    notes: profile.showNotes ? content.notes : '',
+    sections: rendered,
+    profile,
+    warnings,
+    attribution,
+  };
+}
+function visibleLyrics(section: Section, profile: ExportProfile): string[] {
+  const mode = section.lyricMode === 'inherit' ? profile.lyricMode : section.lyricMode;
+  if (mode === 'none') return [];
+  if (mode === 'opening') return section.lines.slice(0, profile.openingLines).map((l) => l.text);
+  if (mode === 'selected')
+    return section.lines.filter((l) => section.cueIds.includes(l.id)).map((l) => l.text);
+  return section.lines.map((l) => l.text);
+}
+export const escapeMarkdown = (s: string) =>
+  s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/([\\`*_{}\[\]()#+.!|>~-])/g, '\\$1');
+export function serializeDocument(doc: RenderDocument, markdown: boolean): string {
+  const e = markdown ? escapeMarkdown : (s: string) => s;
+  const parts = [
+    doc.profile.showTitle
+      ? `${markdown ? '# ' : ''}${e(doc.title)}${doc.artist ? ` — ${e(doc.artist)}` : ''}`
+      : '',
+    e(doc.subtitle),
+    doc.profile.showMetadata ? e(doc.metadata) : '',
+    doc.warnings.length
+      ? `${markdown ? '> ' : ''}DRAFT / REVIEW: ${doc.warnings.map(e).join(' ')}`
+      : '',
+    doc.notes ? e(doc.notes) : '',
+  ];
+  for (const s of doc.sections)
+    parts.push(
+      `${markdown ? '## ' : ''}${e(s.title)} · ${e(s.count)}${s.musical ? ` · ${e(s.musical)}` : ''}`,
+      s.pickup ? `Pickup: ${e(s.pickup)}` : '',
+      s.lyrics.map(e).join('\n'),
+      s.notes ? `${markdown ? '**Notes:**' : 'Notes:'} ${e(s.notes)}` : '',
+      s.changes.map(e).join('\n'),
+    );
+  if (doc.attribution) parts.push(e(doc.attribution));
+  return parts.filter(Boolean).join('\n\n') + '\n';
+}
+export function serializeSetlist(
+  name: string,
+  notes: string,
+  entries: { note: string; document: RenderDocument }[],
+  markdown: boolean,
+): string {
+  const e = markdown ? escapeMarkdown : (s: string) => s;
+  return `${markdown ? '# ' : ''}${e(name)}\n\n${e(notes)}\n\n${entries.map(({ note, document }, i) => `${i + 1}. ${e(document.title)}${note ? `\nTransition: ${e(note)}` : ''}\n\n${serializeDocument(document, markdown)}`).join('\n\n---\n\n')}`;
+}

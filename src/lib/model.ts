@@ -1,0 +1,294 @@
+import { z } from 'zod';
+
+export const DEFAULT_SEARCH_PROVIDER = 'itunes' as const;
+
+export const ROLES = [
+  'unknown',
+  'intro',
+  'verse',
+  'pre-chorus',
+  'chorus',
+  'refrain',
+  'post-chorus',
+  'bridge',
+  'solo',
+  'interlude',
+  'outro',
+  'custom',
+] as const;
+export const RoleSchema = z.enum(ROLES);
+export type Role = z.infer<typeof RoleSchema>;
+const id = z
+  .string()
+  .min(1)
+  .max(120)
+  .regex(/^[\w-]+$/);
+const text = z.string().max(60_000);
+const short = z.string().max(300);
+const optionalNumber = z.number().positive().max(999).nullable();
+export const LineSchema = z.object({
+  id,
+  text: z.string().max(5000),
+  stanza: z.number().int().min(0),
+  time: z.number().min(0).nullable(),
+});
+export type LyricLine = z.infer<typeof LineSchema>;
+export const MarkerSchema = z.object({
+  at: z.number().int().min(0),
+  name: short,
+  role: RoleSchema,
+});
+export const SourceSchema = z.object({
+  raw: text,
+  lines: z.array(LineSchema).max(800),
+  markers: z.array(MarkerSchema).max(300),
+  provider: z.enum(['manual', 'demo', 'lrclib']),
+  attribution: short,
+  url: z.string().max(1000),
+  permitted: z.boolean(),
+  warnings: z.array(z.string().max(1000)).max(100).default([]),
+});
+export type LyricSource = z.infer<typeof SourceSchema>;
+export const ChangeSchema = z.object({
+  id,
+  bar: z.number().int().min(1).max(9999),
+  bpm: optionalNumber,
+  meter: z.string().max(12),
+  note: z.string().max(1000),
+});
+export const SectionSchema = z.object({
+  id,
+  name: short,
+  role: RoleSchema,
+  lines: z.array(LineSchema).max(800),
+  bars: z.number().int().positive().max(9999).nullable(),
+  bpm: optionalNumber,
+  meter: z.string().max(12),
+  pickup: short,
+  notes: z.string().max(10_000),
+  changes: z.array(ChangeSchema).max(100),
+  cueIds: z.array(id).max(800),
+  lyricMode: z.enum(['inherit', 'all', 'opening', 'selected', 'none']),
+  locked: z.boolean(),
+  boundaryLocked: z.boolean(),
+  candidate: z.boolean(),
+  family: z.string().max(120).nullable(),
+  confidence: z.enum(['high', 'medium', 'low']),
+  boundaryConfidence: z.enum(['high', 'medium', 'low']).default('low'),
+  evidence: z.string().max(1500),
+  provenance: z.enum(['manual', 'source-heading', 'lyric-repeat', 'template']),
+});
+export type Section = z.infer<typeof SectionSchema>;
+export const ProfileSchema = z.object({
+  lyricMode: z.enum(['all', 'opening', 'selected', 'none']),
+  openingLines: z.number().int().min(1).max(8),
+  showNotes: z.boolean(),
+  showMetadata: z.boolean(),
+  showTitle: z.boolean(),
+  titleStyle: z.enum(['plain', 'rule', 'solid']).default('plain'),
+  sectionStyle: z.enum(['rule', 'solid', 'plain']),
+  paper: z.enum(['A4', 'Letter']),
+  fontSize: z.number().int().min(10).max(20),
+  density: z.enum(['comfortable', 'compact']),
+});
+export type ExportProfile = z.infer<typeof ProfileSchema>;
+export const SongSchema = z.object({
+  id,
+  title: short,
+  artist: short,
+  album: short,
+  duration: z.number().min(0).max(86400).nullable(),
+  provider: z.enum(['manual', 'musicbrainz', 'itunes', 'demo']),
+  providerId: z.string().max(120),
+  sourceUrl: z.string().max(1000),
+  version: short,
+  instrumental: z.boolean(),
+});
+export type Song = z.infer<typeof SongSchema>;
+export const WorkspaceSchema = z.object({
+  mode: z.enum(['auto', 'manual']),
+  baseHash: z.string().max(80),
+  sections: z.array(SectionSchema).max(300),
+  undo: z.array(z.array(SectionSchema).max(300)).max(15),
+  redo: z.array(z.array(SectionSchema).max(300)).max(15),
+});
+export type StructureWorkspace = z.infer<typeof WorkspaceSchema>;
+export const ChartContentSchema = z.object({
+  name: short,
+  bpm: optionalNumber,
+  beatUnit: z.enum(['quarter', 'dotted-quarter', 'eighth', 'half']),
+  meter: z.string().max(12),
+  notes: z.string().max(10_000),
+  sections: z.array(SectionSchema).max(300),
+  profile: ProfileSchema,
+});
+export type ChartContent = z.infer<typeof ChartContentSchema>;
+export const ChartSchema = z.object({
+  id,
+  songId: id,
+  updatedAt: z.string().datetime(),
+  source: SourceSchema,
+  content: ChartContentSchema,
+  workspace: WorkspaceSchema.nullable(),
+  reviewed: z.boolean(),
+});
+export type Chart = z.infer<typeof ChartSchema>;
+export const VersionSchema = z.object({
+  id,
+  chartId: id,
+  song: SongSchema,
+  number: z.number().int().positive(),
+  createdAt: z.string().datetime(),
+  content: ChartContentSchema,
+  lyricsPermitted: z.boolean(),
+  attribution: short,
+  sourceWarnings: z.array(z.string().max(1000)).max(100).default([]),
+});
+export type ChartVersion = z.infer<typeof VersionSchema>;
+export const SetlistSchema = z.object({
+  id,
+  name: short,
+  notes: z.string().max(10_000),
+  updatedAt: z.string().datetime(),
+  entries: z.array(z.object({ id, versionId: id, note: z.string().max(5000) })).max(300),
+});
+export type Setlist = z.infer<typeof SetlistSchema>;
+export const LibrarySchema = z.object({
+  schemaVersion: z.literal(1),
+  revision: z.number().int().min(0),
+  songs: z.array(SongSchema).max(3000),
+  charts: z.array(ChartSchema).max(3000),
+  versions: z.array(VersionSchema).max(10_000),
+  setlists: z.array(SetlistSchema).max(500),
+});
+export type Library = z.infer<typeof LibrarySchema>;
+export const BackupSchema = z.object({
+  format: z.literal('drumcharter-project'),
+  schemaVersion: z.literal(1),
+  exportedAt: z.string().datetime(),
+  library: LibrarySchema,
+});
+export type Backup = z.infer<typeof BackupSchema>;
+
+export const uid = () => crypto.randomUUID();
+export const now = () => new Date().toISOString();
+export const emptyLibrary = (): Library => ({
+  schemaVersion: 1,
+  revision: 0,
+  songs: [],
+  charts: [],
+  versions: [],
+  setlists: [],
+});
+export const defaultProfile = (): ExportProfile => ({
+  lyricMode: 'opening',
+  openingLines: 1,
+  showNotes: true,
+  showMetadata: true,
+  showTitle: true,
+  titleStyle: 'plain',
+  sectionStyle: 'rule',
+  paper: 'A4',
+  fontSize: 12,
+  density: 'comfortable',
+});
+export function newSection(
+  name = 'Section A',
+  role: Role = 'unknown',
+  lines: LyricLine[] = [],
+): Section {
+  return {
+    id: uid(),
+    name,
+    role,
+    lines,
+    bars: null,
+    bpm: null,
+    meter: '',
+    pickup: '',
+    notes: '',
+    changes: [],
+    cueIds: [],
+    lyricMode: 'inherit',
+    locked: false,
+    boundaryLocked: false,
+    candidate: false,
+    family: null,
+    confidence: 'low',
+    boundaryConfidence: 'low',
+    evidence: 'Name this section or request a suggestion.',
+    provenance: 'manual',
+  };
+}
+export function newSong(title = 'Untitled song', artist = ''): Song {
+  return {
+    id: uid(),
+    title,
+    artist,
+    album: '',
+    duration: null,
+    provider: 'manual',
+    providerId: '',
+    sourceUrl: '',
+    version: '',
+    instrumental: false,
+  };
+}
+export function newChart(songId: string, source?: LyricSource): Chart {
+  const lyricSource = source ?? {
+    raw: '',
+    lines: [],
+    markers: [],
+    provider: 'manual',
+    attribution: '',
+    url: '',
+    permitted: true,
+    warnings: [],
+  };
+  return {
+    id: uid(),
+    songId,
+    updatedAt: now(),
+    source: lyricSource,
+    content: {
+      name: 'Main chart',
+      bpm: null,
+      beatUnit: 'quarter',
+      meter: '',
+      notes: '',
+      sections: lyricSource.lines.length
+        ? [newSection('Section A', 'unknown', structuredClone(lyricSource.lines))]
+        : [],
+      profile: defaultProfile(),
+    },
+    workspace: null,
+    reviewed: false,
+  };
+}
+export function roleLabel(role: Role): string {
+  return role === 'unknown'
+    ? 'Unassigned'
+    : role
+        .split('-')
+        .map((s) => s[0].toUpperCase() + s.slice(1))
+        .join('-');
+}
+function hashText(input: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i++) hash = Math.imul(hash ^ input.charCodeAt(i), 16777619);
+  return (hash >>> 0).toString(16);
+}
+export const contentHash = (sections: Section[]) => hashText(JSON.stringify(sections));
+export const partitionHash = (sections: Section[]) =>
+  hashText(
+    JSON.stringify(
+      sections.map((s) => ({ id: s.id, lines: s.lines.map((l) => ({ id: l.id, text: l.text })) })),
+    ),
+  );
+export function validMeter(meter: string): boolean {
+  return !meter || /^(?:[1-9]|[1-5]\d|6[0-4])\/(?:1|2|4|8|16|32|64)$/.test(meter);
+}
+export function duplicateChart(chart: Chart, name = `${chart.content.name} (copy)`): Chart {
+  const copy = structuredClone(chart);
+  return { ...copy, id: uid(), updatedAt: now(), content: { ...copy.content, name } };
+}

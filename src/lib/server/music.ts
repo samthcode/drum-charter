@@ -1,0 +1,324 @@
+import { z } from 'zod';
+import type { Song } from '../model';
+
+export class ProviderError extends Error {
+  constructor(
+    message: string,
+    public status = 502,
+    public retryAfter = 0,
+  ) {
+    super(message);
+  }
+}
+type State = {
+  next: Map<string, number>;
+  cache: Map<string, { until: number; value: unknown }>;
+  clients: Map<string, { until: number; count: number }>;
+  pending: Map<string, Promise<unknown>>;
+};
+const globalMusic = globalThis as typeof globalThis & { drumcharterMusic?: State };
+const state = (globalMusic.drumcharterMusic ??= {
+  next: new Map(),
+  cache: new Map(),
+  clients: new Map(),
+  pending: new Map(),
+});
+state.pending ??= new Map();
+export function guardRequest(client: string) {
+  const time = Date.now();
+  if (state.clients.size > 2000)
+    for (const [key, entry] of state.clients) if (entry.until < time) state.clients.delete(key);
+  if (state.clients.size > 3000 && !state.clients.has(client))
+    throw new ProviderError('Search is busy. Try again shortly.', 429, 60);
+  const entry = state.clients.get(client);
+  if (entry && entry.until > time) {
+    if (++entry.count > 40)
+      throw new ProviderError(
+        'Too many requests. Please wait a minute.',
+        429,
+        Math.ceil((entry.until - time) / 1000),
+      );
+  } else state.clients.set(client, { until: time + 60_000, count: 1 });
+}
+function identity(): string {
+  const contact =
+    process.env.DRUMCHARTER_CONTACT?.trim() ||
+    (process.env.NODE_ENV !== 'production' ? 'http://localhost:3000; local development' : '');
+  if (!contact || /[\r\n]/.test(contact))
+    throw new ProviderError(
+      'The host needs to configure DRUMCHARTER_CONTACT before enabling music providers. Manual charts still work.',
+      503,
+    );
+  return `DrumCharter/0.1.0 (${contact})`;
+}
+async function upstream(provider: string, url: URL): Promise<unknown> {
+  const time = Date.now(),
+    wait = Math.max(0, (state.next.get(provider) ?? 0) - time);
+  if (wait > 4000)
+    throw new ProviderError(
+      'This music source is busy. Please retry shortly.',
+      429,
+      Math.ceil(wait / 1000),
+    );
+  const interval = { musicbrainz: 1100, lrclib: 800, itunes: 3100, deezer: 400 }[provider] ?? 1000;
+  state.next.set(provider, time + wait + interval);
+  if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      headers: { 'User-Agent': identity(), Accept: 'application/json' },
+      signal: AbortSignal.timeout(8000),
+      cache: 'no-store',
+      redirect: 'error',
+    });
+  } catch (error) {
+    if (error instanceof ProviderError) throw error;
+    throw new ProviderError(
+      'The music source could not be reached. Retry, switch sources, or create a chart manually.',
+    );
+  }
+  if (response.status === 404) return null;
+  if (response.status === 429 || response.status === 503) {
+    const retry = Math.min(3600, Math.max(1, Number(response.headers.get('Retry-After')) || 10));
+    state.next.set(provider, Math.max(state.next.get(provider) ?? 0, Date.now() + retry * 1000));
+    throw new ProviderError(
+      'The music source asked us to slow down. Please retry later.',
+      429,
+      retry,
+    );
+  }
+  if (!response.ok)
+    throw new ProviderError(
+      'The music source returned an error. Your local charts are unaffected.',
+    );
+  const reader = response.body?.getReader();
+  if (!reader) throw new ProviderError('The source returned an empty response.');
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > 3_000_000) {
+      await reader.cancel();
+      throw new ProviderError('The source response is too large. Try a more specific search.');
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.length;
+  }
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    throw new ProviderError('The music source returned an unreadable response.');
+  }
+}
+async function metadata<T>(key: string, get: () => Promise<T>): Promise<T> {
+  const cached = state.cache.get(key);
+  if (cached && cached.until > Date.now()) return structuredClone(cached.value) as T;
+  const pending = state.pending.get(key);
+  if (pending) return structuredClone(await pending) as T;
+  const work = get();
+  state.pending.set(key, work);
+  try {
+    const value = await work;
+    if (state.cache.size >= 100) state.cache.delete(state.cache.keys().next().value!);
+    state.cache.set(key, { until: Date.now() + 600_000, value });
+    return structuredClone(value);
+  } finally {
+    state.pending.delete(key);
+  }
+}
+const clean = (s: string | undefined) => (s ?? '').slice(0, 300);
+const emptySong = {
+  id: '',
+  title: '',
+  artist: '',
+  album: '',
+  duration: null,
+  provider: 'manual',
+  providerId: '',
+  sourceUrl: '',
+  version: '',
+  instrumental: false,
+} satisfies Song;
+export async function searchSongs(
+  query: string,
+  provider: 'musicbrainz' | 'itunes',
+): Promise<Song[]> {
+  return metadata(`${provider}:${query.toLowerCase()}`, async () => {
+    if (provider === 'musicbrainz') {
+      const url = new URL('https://musicbrainz.org/ws/2/recording/');
+      // Escape Lucene operators: queries are text searches, not caller-provided query programs.
+      const words = query
+        .replace(/[+\-!(){}\[\]^"~*?:\\/]/g, ' ')
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((word) => `"${word}"`)
+        .join(' ');
+      if (!words) throw new ProviderError('Enter a song title or artist name.', 400);
+      url.search = new URLSearchParams({
+        query: `(recording:(${words}) OR artist:(${words}))`,
+        fmt: 'json',
+        limit: '15',
+      }).toString();
+      const schema = z.object({
+        recordings: z.array(
+          z.object({
+            id: z.string(),
+            title: z.string(),
+            length: z.number().optional(),
+            disambiguation: z.string().optional(),
+            'artist-credit': z
+              .array(z.object({ name: z.string(), joinphrase: z.string().optional() }))
+              .optional(),
+            releases: z.array(z.object({ title: z.string() })).optional(),
+          }),
+        ),
+      });
+      const result = schema.safeParse(await upstream(provider, url));
+      if (!result.success)
+        throw new ProviderError(
+          'MusicBrainz returned unexpected data. Try Apple search or manual entry.',
+        );
+      return result.data.recordings.slice(0, 15).map((r) => ({
+        ...emptySong,
+        id: `mb-${r.id}`,
+        provider: 'musicbrainz',
+        providerId: r.id,
+        title: clean(r.title),
+        artist: clean(r['artist-credit']?.map((a) => a.name + (a.joinphrase ?? '')).join('')),
+        album: clean(r.releases?.[0]?.title),
+        duration: r.length ? r.length / 1000 : null,
+        version: clean(r.disambiguation),
+        sourceUrl: `https://musicbrainz.org/recording/${encodeURIComponent(r.id)}`,
+      }));
+    }
+    const url = new URL('https://itunes.apple.com/search');
+    url.search = new URLSearchParams({ term: query, entity: 'song', limit: '15' }).toString();
+    const schema = z.object({
+      results: z.array(
+        z.object({
+          trackId: z.number(),
+          trackName: z.string(),
+          artistName: z.string(),
+          collectionName: z.string().optional(),
+          trackTimeMillis: z.number().optional(),
+          trackViewUrl: z.string().optional(),
+        }),
+      ),
+    });
+    const result = schema.safeParse(await upstream(provider, url));
+    if (!result.success)
+      throw new ProviderError(
+        'Apple search returned unexpected data. Try another source or manual entry.',
+      );
+    return result.data.results.slice(0, 15).map((r) => ({
+      ...emptySong,
+      id: `apple-${r.trackId}`,
+      provider: 'itunes',
+      providerId: String(r.trackId),
+      title: clean(r.trackName),
+      artist: clean(r.artistName),
+      album: clean(r.collectionName),
+      duration: r.trackTimeMillis ? r.trackTimeMillis / 1000 : null,
+      sourceUrl: r.trackViewUrl ?? '',
+    }));
+  });
+}
+const LyricResultSchema = z.object({
+  id: z.number(),
+  trackName: z.string(),
+  artistName: z.string(),
+  albumName: z.string().optional(),
+  duration: z.number(),
+  instrumental: z.boolean(),
+  plainLyrics: z.string().nullable(),
+  syncedLyrics: z.string().nullable().optional(),
+});
+export async function searchLyrics(title: string, artist: string) {
+  const url = new URL('https://lrclib.net/api/search');
+  url.search = new URLSearchParams({
+    track_name: title,
+    ...(artist ? { artist_name: artist } : {}),
+  }).toString();
+  const result = z.array(LyricResultSchema).safeParse(await upstream('lrclib', url));
+  if (!result.success)
+    throw new ProviderError(
+      'LRCLIB returned unexpected data. You can still paste lyrics or start with sections only.',
+    );
+  return result.data.slice(0, 12).map((r) => ({
+    id: r.id,
+    title: clean(r.trackName),
+    artist: clean(r.artistName),
+    album: clean(r.albumName),
+    duration: r.duration,
+    instrumental: r.instrumental,
+    lyrics: (r.plainLyrics ?? r.syncedLyrics ?? '').slice(0, 60_000),
+    timedLyrics: (r.syncedLyrics ?? '').slice(0, 60_000),
+  }));
+}
+function requireDeezer() {
+  if (
+    process.env.DEEZER_PREVIEWS_ENABLED !== 'true' &&
+    (process.env.NODE_ENV === 'production' || process.env.DEEZER_PREVIEWS_ENABLED === 'false')
+  )
+    throw new ProviderError(
+      'Deezer previews are not enabled by this host. Use the external listening link. The host must review Deezer terms before enabling this feature.',
+      503,
+    );
+}
+const DeezerTrackSchema = z.object({
+  id: z.number(),
+  title: z.string(),
+  title_version: z.string().optional(),
+  duration: z.number(),
+  link: z.string(),
+  artist: z.object({ name: z.string() }),
+  album: z.object({ title: z.string() }),
+  preview: z.string().optional(),
+  isrc: z.string().optional(),
+});
+export async function searchPreviews(title: string, artist: string) {
+  requireDeezer();
+  const url = new URL('https://api.deezer.com/search');
+  url.search = new URLSearchParams({ q: `${title} ${artist}`, limit: '8' }).toString();
+  const result = z
+    .object({ data: z.array(DeezerTrackSchema) })
+    .safeParse(await upstream('deezer', url));
+  if (!result.success)
+    throw new ProviderError(
+      'Deezer previews are unavailable. Continue editing or use the external listening link.',
+    );
+  return result.data.data.slice(0, 8).map((r) => ({
+    id: r.id,
+    title: clean(r.title),
+    artist: clean(r.artist.name),
+    album: clean(r.album.title),
+    duration: r.duration,
+    version: clean(r.title_version),
+    link: r.link,
+  }));
+}
+export async function getPreview(trackId: string) {
+  if (!/^\d{1,18}$/.test(trackId)) throw new ProviderError('Invalid Deezer recording ID.', 400);
+  requireDeezer();
+  const data = DeezerTrackSchema.safeParse(
+    await upstream('deezer', new URL(`https://api.deezer.com/track/${trackId}`)),
+  );
+  if (!data.success || !data.data.preview)
+    throw new ProviderError('There is no preview available for this recording.', 404);
+  const url = new URL(data.data.preview);
+  if (url.protocol !== 'https:' || !url.hostname.endsWith('.dzcdn.net'))
+    throw new ProviderError('Deezer returned an unsupported media URL.');
+  return {
+    url: url.href,
+    title: clean(data.data.title),
+    artist: clean(data.data.artist.name),
+    link: data.data.link,
+  };
+}
