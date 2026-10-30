@@ -34,6 +34,38 @@ describe('lyric parsing and preservation', () => {
       'Here is the hook',
     ]);
   });
+  it.each(['[Re-intro]', '(Re intro 2)', 'Reintro:'])(
+    'recognizes %s as a re-intro heading rather than lyrics or an intro',
+    (heading) => {
+      const source = parseLyrics(
+        `[Intro]\n[Verse]\nOpening words\n${heading}\n[Chorus]\nHere is the hook\n[Outro]`,
+      );
+      const sections = analyzeStructure(source);
+      expect(sections.map((section) => section.role)).toEqual([
+        'intro',
+        'verse',
+        're-intro',
+        'chorus',
+        'outro',
+      ]);
+      expect(sections[2]).toMatchObject({
+        provenance: 'source-heading',
+        confidence: 'high',
+        candidate: false,
+        bars: null,
+      });
+      expect(sections[2].lines).toEqual([]);
+      expect(source.lines.map((line) => line.text)).toEqual(['Opening words', 'Here is the hook']);
+    },
+  );
+  it('does not mistake a re-intro for an initial intro when offering template candidates', () => {
+    const sections = analyzeStructure(
+      parseLyrics('[Verse]\nOpening words\n[Re-intro]\n[Chorus]\nThe hook'),
+    );
+    expect(sections[0]).toMatchObject({ role: 'intro', candidate: true });
+    expect(sections.filter((section) => section.role === 're-intro')).toHaveLength(1);
+    expect(sections.find((section) => section.role === 're-intro')!.candidate).toBe(false);
+  });
   it('expands multi-timestamp occurrences, sorts timed files, and honors offset', () => {
     const source = parseLyrics(
       '[offset:1000]\n[00:01.00][00:10.00]Repeated text\n[00:05.00]Different text',

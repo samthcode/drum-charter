@@ -5,6 +5,7 @@ import {
   deleteChart,
   deleteSong,
   duplicateChart,
+  newSection,
   emptyLibrary,
   now,
   uid,
@@ -221,6 +222,24 @@ describe('editable backups and safe imports', () => {
     expect(project.library.versions[0].id).toBe(lib.versions[0].id);
     expect(project.library.charts).toHaveLength(1);
     expect(validateLibrary(project.library)).toEqual(lib);
+  });
+  it('round-trips re-intros in working charts, saved versions, and structure-review history', () => {
+    const library = fixture();
+    const section = newSection('Re-Intro', 're-intro');
+    library.charts[0].content.sections.push(section);
+    library.versions[0].content.sections.push(structuredClone(section));
+    library.charts[0].workspace = {
+      mode: 'manual',
+      baseHash: 'test',
+      sections: [section],
+      undo: [[structuredClone(section)]],
+      redo: [],
+    };
+    const restored = parseBackup(JSON.stringify(createBackup(library))).library;
+    expect(restored).toEqual(library);
+    expect(restored.charts[0].content.sections.at(-1)!.role).toBe('re-intro');
+    expect(restored.versions[0].content.sections.at(-1)!.role).toBe('re-intro');
+    expect(restored.charts[0].workspace!.undo[0][0].role).toBe('re-intro');
   });
   it('loads existing backups with no preview preference without a migration or data loss', () => {
     const backup = createBackup(fixture());

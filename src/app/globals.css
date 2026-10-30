@@ -723,6 +723,7 @@ fieldset {
   background: #4d9c88;
 }
 .section-dot.intro,
+.section-dot.re-intro,
 .section-dot.outro {
   background: #8196b2;
 }

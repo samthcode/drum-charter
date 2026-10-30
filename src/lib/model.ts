@@ -5,6 +5,7 @@ export const DEFAULT_SEARCH_PROVIDER = 'itunes' as const;
 export const ROLES = [
   'unknown',
   'intro',
+  're-intro',
   'verse',
   'pre-chorus',
   'chorus',

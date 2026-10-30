@@ -13,11 +13,12 @@ export const ENGINE_VERSION = 'heuristic-1';
 export const MAX_LYRIC_CHARACTERS = 60_000;
 export const MAX_LYRIC_LINES = 800;
 const headingPattern =
-  /^(?:\[|\()?((?:pre[- ]?chorus|post[- ]?chorus|chorus|verse|bridge|intro|outro|interlude|instrumental|(?:guitar |drum )?solo|refrain|hook|tag)(?:\s*\d+)?)(?:\]|\)|:)?$/i;
+  /^(?:\[|\()?((?:pre[- ]?chorus|post[- ]?chorus|chorus|verse|bridge|re[- ]?intro|intro|outro|interlude|instrumental|(?:guitar |drum )?solo|refrain|hook|tag)(?:\s*\d+)?)(?:\]|\)|:)?$/i;
 export function roleFromHeading(value: string): Role {
   const lower = value.toLowerCase();
   if (/pre[- ]?chorus/.test(lower)) return 'pre-chorus';
   if (/post[- ]?chorus/.test(lower)) return 'post-chorus';
+  if (/re[- ]?intro/.test(lower)) return 're-intro';
   if (/instrumental|interlude/.test(lower)) return 'interlude';
   if (/solo/.test(lower)) return 'solo';
   if (/hook|tag|refrain/.test(lower)) return 'refrain';

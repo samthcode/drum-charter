@@ -12,12 +12,12 @@ Automatic sectioning and automatic rhythmic transcription are separate capabilit
 
 - We can design a lyrics-based algorithm for boundaries, repeated-section families, and likely section names without requiring a structure API or full audio.
 - Lyrics alone cannot establish instrumental passages, precise musical boundaries, bar counts, tempo, or meter. Explicit labels and matching full-song lyric timing can strengthen suggestions, but cannot supply all missing information.
-- Intro, instrumental break, solo, interlude, and outro are first-class chart sections. Offer intro/outro candidates as part of generation, with unknown lengths; distinguish candidates from passages actually supported by evidence.
+- Intro, re-intro, instrumental break, solo, interlude, and outro are first-class chart sections. Offer intro/outro candidates as part of generation, with unknown lengths; distinguish candidates from passages actually supported by evidence.
 - Accuracy on a useful subset of songs is the goal, not a claim already validated. Show uncertainty, preserve corrections, and measure both accuracy and how much work is automated.
 
 ## 2. Inputs and preservation
 
-Accept plain lyrics; source headings such as `[Verse 1]`, `[Chorus]`, `[Instrumental]`, or `[Outro]`; optional synchronized full-song lyric timestamps; optional matched recording duration; and existing user-confirmed labels/boundaries.
+Accept plain lyrics; source headings such as `[Verse 1]`, `[Chorus]`, `[Re-intro]` (also `[Re intro]` or `[Reintro]`), `[Instrumental]`, or `[Outro]`; optional synchronized full-song lyric timestamps; optional matched recording duration; and existing user-confirmed labels/boundaries.
 
 Keep an untouched source snapshot where content policy permits, stable source-line IDs, original display text, source/provider/recording identity, and optional timestamps. Analysis operates on a separate normalized view. Do not modify displayed spelling, remove ad-libs, discard repeated occurrences, or replace a later chorus with an earlier chorus's text.
 
@@ -63,7 +63,7 @@ A candidate must cover each lyric occurrence once in original order; explain ove
 | Verse | Differing lyric passages in analogous arrangement positions, possibly with similar line patterns | Non-repeated does not automatically mean verse. Repeated verses and through-composed songs need alternatives. |
 | Bridge | Contrasting passage outside the established verse/chorus cycle; explicit heading | Position near the end and uniqueness alone are weak evidence; offer `Bridge / Verse / Other` alternatives. |
 | Refrain / Post-chorus / Tag | Short recurring hook, a separate repeated block after a chorus, or a repeated ending | Do not force every recurring passage into the Chorus category. |
-| Intro / Interlude / Solo / Outro | Explicit source labels, user confirmation, or reviewable non-vocal-span hints | A label's role and an instrumental span's existence/extent can have different evidence strength. |
+| Intro / Re-Intro / Interlude / Solo / Outro | Explicit source labels, user confirmation, or reviewable non-vocal-span hints | A label's role and an instrumental span's existence/extent can have different evidence strength. |
 
 Use recurrence context and transitions as soft evidence; do not force a fixed section order or equal section lengths. Report **boundary confidence separately from label confidence**: a block can be well separated yet ambiguously Verse or Bridge. Initial High/Medium/Low bands are heuristic evidence categories, not statistical probabilities.
 
@@ -71,7 +71,7 @@ Use recurrence context and transitions as soft evidence; do not force a fixed se
 
 The generated review should always offer **Intro?** before the first lyric and **Outro?** after the last lyric, unless a confirmed/explicit section already covers those positions. The user can confirm either with one action or choose **No intro / No outro**. Do not imply every song has both.
 
-- Explicit `[Intro]`, `[Instrumental]`, `[Guitar solo]`, and `[Outro]` markers can propose corresponding non-lyric sections at their source positions. Retain uncertainty about duration and accuracy of source labels.
+- Explicit `[Intro]`, `[Re-intro]`, `[Instrumental]`, `[Guitar solo]`, and `[Outro]` markers can propose corresponding non-lyric sections at their source positions. Re-Intro is distinct from the initial intro; it does not suppress an Intro? candidate, and no middle-song re-intro is invented without explicit input. Retain uncertainty about duration and accuracy of source labels.
 - A first full-song lyric timestamp noticeably after zero may support a lead-in candidate, but lyric onset is not necessarily the first vocal sound or a precise instrumental boundary.
 - Long timestamp gaps between lyric lines can suggest an interlude/break, but a line timestamp usually gives its start, not its sung end. Vocal sustains, sparse lyrics, and missing lines are alternative explanations. Do not label the gap's duration as confirmed instrumental duration.
 - Recording duration after the final lyric onset may support an outro candidate, but not its exact start; the final line can continue for much of that interval.

@@ -3,11 +3,12 @@ import {
   enableLegacyAutomaticTitles,
   newSection,
   resolveSectionTitles,
+  roleLabel,
   setSectionCustomTitle,
   setSectionRole,
   SectionSchema,
 } from './model';
-import { buildRenderDocument } from './render';
+import { buildRenderDocument, serializeDocument } from './render';
 import { newChart, newSong } from './model';
 
 describe('automatic section titles', () => {
@@ -75,6 +76,41 @@ describe('automatic section titles', () => {
       'Verse 1',
       'Big finish',
     ]);
+  });
+  it('treats re-intros as a distinct type with automatic titles and occurrence numbering', () => {
+    const intro = newSection('Intro', 'intro');
+    const first = newSection('Re-Intro', 're-intro');
+    const second = newSection('Re-Intro', 're-intro');
+    expect(roleLabel('re-intro')).toBe('Re-Intro');
+    expect(SectionSchema.parse(first).role).toBe('re-intro');
+    expect(resolveSectionTitles([intro, first]).map((s) => s.name)).toEqual(['Intro', 'Re-Intro']);
+    expect(resolveSectionTitles([intro, first, second]).map((s) => s.name)).toEqual([
+      'Intro',
+      'Re-Intro 1',
+      'Re-Intro 2',
+    ]);
+    setSectionCustomTitle(first, 'Back to the opening groove');
+    expect(resolveSectionTitles([intro, first, second]).map((s) => s.name)).toEqual([
+      'Intro',
+      'Back to the opening groove',
+      'Re-Intro 2',
+    ]);
+    setSectionRole(intro, 're-intro');
+    expect(resolveSectionTitles([intro, second]).map((s) => s.name)).toEqual([
+      'Re-Intro 1',
+      'Re-Intro 2',
+    ]);
+  });
+  it('retains re-intro titles in frozen rendering and text exports', () => {
+    const song = newSong('Test');
+    const chart = newChart(song.id);
+    chart.content.sections = [newSection('Re-Intro', 're-intro')];
+    const saved = structuredClone(chart.content);
+    setSectionRole(chart.content.sections[0], 'intro');
+    const document = buildRenderDocument(song, saved);
+    expect(document.sections[0].title).toBe('Re-Intro');
+    expect(serializeDocument(document, false)).toContain('Re-Intro');
+    expect(serializeDocument(document, true)).toContain('## Re\\-Intro');
   });
   it('renders snapshot titles from the frozen section order', () => {
     const song = newSong('Test', 'Artist');
