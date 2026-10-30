@@ -2013,15 +2013,20 @@ fieldset {
   margin-bottom: 7px;
 }
 .export-preview {
-  overflow: auto;
   min-width: 0;
   padding-bottom: 20px;
+}
+.preview-scale-frame {
+  width: 100%;
+  overflow: hidden;
+}
+#print-document {
+  transform-origin: top left;
 }
 .export-preview .chart-paper {
   width: 210mm;
   min-height: 297mm;
   padding: var(--document-gutter);
-  box-shadow: var(--shadow);
 }
 .export-preview .chart-paper.paper-letter {
   width: 215.9mm;
@@ -2898,6 +2903,14 @@ fieldset {
   .export-preview {
     overflow: visible;
     padding: 0;
+  }
+  .preview-scale-frame {
+    height: auto !important;
+    overflow: visible;
+  }
+  #print-document {
+    width: auto !important;
+    transform: none !important;
   }
   .chart-paper,
   .export-preview .chart-paper,

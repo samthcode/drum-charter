@@ -1,10 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, Copy, Download, Printer } from 'lucide-react';
 import type { ExportProfile } from '@/lib/model';
-import { buildRenderDocument, serializeDocument } from '@/lib/render';
+import { buildRenderDocument, serializeDocument, type RenderDocument } from '@/lib/render';
 import { createBackup, downloadFile, fileSlug } from '@/lib/storage';
 import { useWorkspace } from './workspace';
 import { ChartDocument } from './document';
@@ -177,12 +177,48 @@ export function ExportView({ id }: { id: string }) {
             {content.profile.paper} · 14 mm document gutter · Use no additional browser margins for
             matching spacing
           </p>
-          <div id="print-document">
-            <ChartDocument document={document} />
-          </div>
+          <ScaledDocumentPreview document={document} />
         </div>
       </div>
       <style media="print">{`@page { size: ${content.profile.paper}; margin: 0; }`}</style>
+    </div>
+  );
+}
+function ScaledDocumentPreview({ document }: { document: RenderDocument }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const sheet = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ scale: 1, height: 0 });
+  useLayoutEffect(() => {
+    const outer = frame.current;
+    const inner = sheet.current;
+    if (!outer || !inner) return;
+    // Measure the untransformed paper so reflow/content changes resize the frame without
+    // changing print geometry. The one-pixel allowance avoids rounding overflow.
+    const measure = () => {
+      const width = inner.offsetWidth;
+      if (!width || !outer.clientWidth) return;
+      const scale = Math.min(1, Math.max(0, (outer.clientWidth - 1) / width));
+      const height = Math.ceil(inner.offsetHeight * scale) + 1;
+      setSize((old) => (old.scale === scale && old.height === height ? old : { scale, height }));
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(outer);
+    observer.observe(inner);
+    measure();
+    return () => observer.disconnect();
+  }, [document.profile.paper]);
+  return (
+    <div ref={frame} className="preview-scale-frame" style={{ height: size.height || undefined }}>
+      <div
+        ref={sheet}
+        id="print-document"
+        style={{
+          width: document.profile.paper === 'Letter' ? '215.9mm' : '210mm',
+          transform: `scale(${size.scale})`,
+        }}
+      >
+        <ChartDocument document={document} />
+      </div>
     </div>
   );
 }

@@ -229,6 +229,37 @@ test('clipboard denial offers selectable plain-text fallback and print produces 
   await page.goto('/');
   await page.getByRole('button', { name: /Explore an original demo/ }).click();
   await page.getByRole('link', { name: 'Preview / Export' }).click();
+  for (const width of [390, 768, 1024, 1280, 1600]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const paper of ['A4', 'Letter']) {
+      await page.getByLabel('Paper size', { exact: true }).selectOption(paper);
+      await expect
+        .poll(async () =>
+          page.locator('.preview-scale-frame').evaluate((el, paper) => {
+            const frame = el.getBoundingClientRect();
+            const sheet = el.querySelector('.chart-paper')!.getBoundingClientRect();
+            const footer = el.querySelector('.paper-footer')!.getBoundingClientRect();
+            const naturalWidth = paper === 'A4' ? (210 * 96) / 25.4 : (215.9 * 96) / 25.4;
+            const expectedWidth = Math.min(frame.width - 1, naturalWidth);
+            return (
+              Math.abs(sheet.width - expectedWidth) < 2 &&
+              sheet.right <= frame.right + 0.5 &&
+              sheet.left >= frame.left &&
+              sheet.bottom <= frame.bottom + 1 &&
+              footer.bottom <= frame.bottom
+            );
+          }, paper),
+        )
+        .toBe(true);
+      const dimensions = await page.locator('.export-preview').evaluate((el) => ({
+        scroll: el.scrollWidth,
+        client: el.clientWidth,
+      }));
+      expect(dimensions.scroll).toBeLessThanOrEqual(dimensions.client + 1);
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByLabel('Paper size', { exact: true }).selectOption('A4');
   await page.getByRole('button', { name: 'Copy plain text', exact: true }).click();
   await expect(page.getByLabel('Copy text manually')).toHaveValue(/Northbound/);
   await page.emulateMedia({ media: 'print' });
