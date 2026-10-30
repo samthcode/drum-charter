@@ -414,6 +414,7 @@ export function StructurePanel({
                     <SectionTypeField
                       section={section}
                       label={`Section ${index + 1} type`}
+                      displayLabel="Type"
                       onChange={(role) =>
                         change((list) =>
                           list.map((s) => {
@@ -425,6 +426,7 @@ export function StructurePanel({
                     />
                     <BarCountField
                       label={`Section ${index + 1} bars`}
+                      displayLabel="Bars"
                       bars={section.bars}
                       className="slice-bar-count"
                       onChange={(bars) =>
@@ -557,7 +559,7 @@ export function StructurePanel({
                                   }}
                                 >
                                   <Scissors size={13} />
-                                  <span>Slice here</span>
+                                  <span>Split</span>
                                 </button>
                               )}
                             </li>

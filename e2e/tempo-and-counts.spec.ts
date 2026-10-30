@@ -265,10 +265,15 @@ test('new section bar counts are entered during creation and remain unknown unle
   ]);
   await page.getByRole('link', { name: 'Preview / Export' }).click();
   await expect(page.locator('.export-preview')).toContainText('Bar total incomplete');
-  await expect(page.locator('.export-preview .section-heading > span')).toHaveText([
+  await expect(page.locator('.export-preview .paper-count')).toHaveText([
     '8 bars',
     '16 bars',
     '? bars',
+  ]);
+  await expect(page.locator('.export-preview .paper-musical')).toHaveText([
+    ' · 4/4',
+    ' · 4/4',
+    ' · 4/4',
   ]);
 });
 

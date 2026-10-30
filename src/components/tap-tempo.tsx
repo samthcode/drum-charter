@@ -47,6 +47,7 @@ export function TapTempoControls(props: TempoProps) {
           }}
           onClick={tap}
         >
+          <Hand size={15} />
           Tap BPM
         </Button>
         <Button
@@ -61,7 +62,7 @@ export function TapTempoControls(props: TempoProps) {
         </Button>
       </div>
       {taps.length > 0 && (
-        <>
+        <div className="tempo-inline-result">
           <span className="tempo-inline-readout" role="status" aria-atomic="true">
             {bpm === null
               ? taps.length < 4
@@ -86,7 +87,7 @@ export function TapTempoControls(props: TempoProps) {
               Reset
             </Button>
           </div>
-        </>
+        </div>
       )}
       {expanded &&
         createPortal(
@@ -138,34 +139,41 @@ function TapTempoDialog({
           <option value="half">Half note</option>
         </select>
       </Field>
-      <Button
-        kind="primary"
-        className="tempo-tap-pad"
-        data-tempo-tap
-        aria-describedby="tempo-keyboard-hint"
-        onKeyDown={(event) => {
-          if (event.repeat && (event.key === ' ' || event.key === 'Enter')) event.preventDefault();
-        }}
-        onClick={tap}
-      >
-        <Hand size={28} />
-        Tap the beat
-      </Button>
+      <div className="tempo-workspace">
+        <Button
+          kind="primary"
+          className="tempo-tap-pad"
+          data-tempo-tap
+          aria-describedby="tempo-keyboard-hint"
+          onKeyDown={(event) => {
+            if (event.repeat && (event.key === ' ' || event.key === 'Enter'))
+              event.preventDefault();
+          }}
+          onClick={tap}
+        >
+          <Hand size={24} />
+          Tap the beat
+        </Button>
+        <div className="tempo-measurement">
+          <span className="tempo-measurement-label">YOUR ESTIMATE</span>
+          <p className="tempo-readout" role="status" aria-atomic="true">
+            {bpm === null
+              ? taps.length < 4
+                ? 'Waiting for four taps'
+                : 'Keep tapping steadily'
+              : `${bpm} BPM`}
+          </p>
+          <span className="small muted">{taps.length} recent taps</span>
+        </div>
+      </div>
       <p className="muted small tempo-keyboard-hint" id="tempo-keyboard-hint">
-        Click, tap, or press Space while this button is focused
-      </p>
-      <p className="tempo-readout" role="status" aria-atomic="true">
-        {bpm === null
-          ? taps.length < 4
-            ? 'Waiting for four taps'
-            : 'Keep tapping steadily'
-          : `${bpm} BPM`}
+        Click, tap, or press Space while the tap button is focused.
       </p>
       <p className="muted small">
-        {taps.length} recent taps · Applies to the chart default tempo. Section overrides, saved
-        versions, and prepared setlists stay unchanged.
+        Applying changes the chart default tempo. Section overrides, saved versions, and prepared
+        setlists stay unchanged.
       </p>
-      <div className="button-row between">
+      <div className="button-row between tempo-dialog-actions">
         <Button onClick={reset} disabled={!taps.length}>
           <RotateCcw size={15} />
           Reset taps

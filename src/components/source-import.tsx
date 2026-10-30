@@ -126,7 +126,7 @@ export function SourceImport({
       >
         <textarea
           maxLength={60_000}
-          rows={12}
+          rows={8}
           value={raw}
           onChange={(e) => setRaw(e.target.value)}
           placeholder={'Paste lyrics here, optionally with [Verse] or [Chorus] headings…'}

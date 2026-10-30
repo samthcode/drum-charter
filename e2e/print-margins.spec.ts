@@ -41,6 +41,8 @@ for (const paper of ['A4', 'Letter'] as const) {
     await page.locator('.section-details').getByLabel('Section notes', { exact: true }).fill(notes);
     await page.getByRole('link', { name: 'Preview / Export' }).click();
     await page.getByLabel('Paper size', { exact: true }).selectOption(paper);
+    if (paper === 'Letter') await page.getByLabel('Spacing').selectOption('compact');
+    await expect(page.locator('.export-preview .paper-count').first()).toHaveText('8 bars');
     const previewPadding = await page
       .locator('.chart-paper')
       .evaluate((el) => getComputedStyle(el).paddingLeft);
@@ -61,7 +63,9 @@ for (const paper of ['A4', 'Letter'] as const) {
     expectGutters(pages);
     expect(pages.map((p) => p.text).join(' ')).toContain('Original rehearsal instruction 75');
     expect(pages.map((p) => p.text).join(' ')).toContain('CHORUS 3');
+    expect(pages.map((p) => p.text).join(' ')).toContain('8 bars');
     expect(pages[0].width).toBeCloseTo(paper === 'A4' ? 595 : 612, 0);
+    expect(pages[0].height).toBeCloseTo(paper === 'A4' ? 842 : 792, 0);
   });
 }
 
@@ -96,4 +100,7 @@ test('setlist cover, transition notes, and repeated charts stay inside the PDF g
   expect(pages.length).toBeGreaterThanOrEqual(3);
   expectGutters(pages);
   expect(pages.map((p) => p.text).join(' ')).toContain('Transition marker');
+  expect(pages.map((p) => p.text).join(' ')).toContain('8 bars');
+  expect(pages[0].width).toBeCloseTo(595, 0);
+  expect(pages[0].height).toBeCloseTo(842, 0);
 });

@@ -38,9 +38,9 @@ export function ChartDocument({
         <section key={section.id} className="paper-section">
           <div className="section-heading">
             <h2>{section.title}</h2>
-            <span>
-              {section.count}
-              {section.musical && ` · ${section.musical}`}
+            <span className="paper-section-meta">
+              <strong className="paper-count">{section.count}</strong>
+              {section.musical && <span className="paper-musical">{` · ${section.musical}`}</span>}
             </span>
           </div>
           {section.pickup && <p className="paper-small">Pickup: {section.pickup}</p>}

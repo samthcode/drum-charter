@@ -4,18 +4,21 @@ import { Field, numeric } from './ui';
 
 export function BarCountField({
   label,
+  displayLabel,
   bars,
   onChange,
   className = '',
 }: {
   label: string;
+  displayLabel?: string;
   bars: number | null;
   onChange: (bars: number | null) => void;
   className?: string;
 }) {
   return (
-    <Field label={label} className={className}>
+    <Field label={displayLabel ?? label} className={className}>
       <input
+        aria-label={displayLabel ? label : undefined}
         type="number"
         min={1}
         max={9999}

@@ -7,15 +7,21 @@ import { Button, Field } from './ui';
 export function SectionTypeField({
   section,
   label,
+  displayLabel,
   onChange,
 }: {
   section: Section;
   label: string;
+  displayLabel?: string;
   onChange: (role: Role) => void;
 }) {
   return (
-    <Field label={label}>
-      <select value={section.role} onChange={(event) => onChange(event.target.value as Role)}>
+    <Field label={displayLabel ?? label}>
+      <select
+        aria-label={displayLabel ? label : undefined}
+        value={section.role}
+        onChange={(event) => onChange(event.target.value as Role)}
+      >
         {ROLES.map((role) => (
           <option value={role} key={role}>
             {roleLabel(role)}

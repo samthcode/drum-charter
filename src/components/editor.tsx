@@ -358,22 +358,43 @@ export function EditorView({ id }: { id: string }) {
         )}
         <div id="chart-settings" hidden={!settings}>
           <div className="chart-defaults">
-            <div className="chart-bpm-field">
-              <Field label="BPM">
-                <input
-                  type="number"
-                  min={1}
-                  max={999}
-                  step="any"
-                  placeholder="Unknown"
-                  value={chart.content.bpm ?? ''}
-                  onChange={(e) =>
-                    change((c) => {
-                      c.content.bpm = numeric(e.target.value);
-                    })
-                  }
-                />
-              </Field>
+            <div className="chart-tempo">
+              <div className="chart-tempo-heading">
+                <strong>Tempo</strong>
+                <span>Enter a BPM or tap along</span>
+              </div>
+              <div className="chart-tempo-fields">
+                <Field label="BPM">
+                  <input
+                    type="number"
+                    min={1}
+                    max={999}
+                    step="any"
+                    placeholder="Unknown"
+                    value={chart.content.bpm ?? ''}
+                    onChange={(e) =>
+                      change((c) => {
+                        c.content.bpm = numeric(e.target.value);
+                      })
+                    }
+                  />
+                </Field>
+                <Field label="BPM beat unit">
+                  <select
+                    value={chart.content.beatUnit}
+                    onChange={(e) =>
+                      change((c) => {
+                        c.content.beatUnit = e.target.value as Chart['content']['beatUnit'];
+                      })
+                    }
+                  >
+                    <option value="quarter">Quarter note</option>
+                    <option value="dotted-quarter">Dotted quarter</option>
+                    <option value="eighth">Eighth note</option>
+                    <option value="half">Half note</option>
+                  </select>
+                </Field>
+              </div>
               <TapTempoControls
                 beatUnit={chart.content.beatUnit}
                 song={song}
@@ -387,21 +408,6 @@ export function EditorView({ id }: { id: string }) {
                 }}
               />
             </div>
-            <Field label="BPM beat unit">
-              <select
-                value={chart.content.beatUnit}
-                onChange={(e) =>
-                  change((c) => {
-                    c.content.beatUnit = e.target.value as Chart['content']['beatUnit'];
-                  })
-                }
-              >
-                <option value="quarter">Quarter note</option>
-                <option value="dotted-quarter">Dotted quarter</option>
-                <option value="eighth">Eighth note</option>
-                <option value="half">Half note</option>
-              </select>
-            </Field>
             <Field label="Time signature">
               <input
                 maxLength={12}
@@ -509,16 +515,18 @@ export function EditorView({ id }: { id: string }) {
                       <span className="arrangement-number">
                         {String(index + 1).padStart(2, '0')}
                       </span>
-                      <div>
+                      <span className="arrangement-content">
                         <strong>{s.name}</strong>
-                        <small>
-                          {s.candidate
-                            ? 'Unconfirmed · not exported'
-                            : s.bars === null
-                              ? 'Bars unknown'
-                              : `${s.bars} bars`}
-                        </small>
-                      </div>
+                        {s.candidate ? (
+                          <small className="arrangement-candidate">
+                            Unconfirmed · not exported
+                          </small>
+                        ) : (
+                          <small className="arrangement-count">
+                            {s.bars === null ? 'Bars unknown' : `${s.bars} bars`}
+                          </small>
+                        )}
+                      </span>
                       <span className={`section-dot ${s.role}`} />
                     </button>
                   </li>
@@ -557,79 +565,80 @@ export function EditorView({ id }: { id: string }) {
                     <span className={`role-badge role-${section.role}`}>
                       {roleLabel(section.role)}
                     </span>
+                    <div className="section-actions">
+                      <Button
+                        onClick={() => {
+                          const clone = structuredClone(section);
+                          clone.id = uid();
+                          if (!hasAutomaticSectionTitle(clone))
+                            clone.name = `${section.name} (copy)`;
+                          else clone.titleMode = 'auto';
+                          const ids = new Map(clone.lines.map((l) => [l.id, uid()]));
+                          clone.lines = clone.lines.map((l) => ({ ...l, id: ids.get(l.id)! }));
+                          clone.cueIds = clone.cueIds.map((id) => ids.get(id)!).filter(Boolean);
+                          change((c) => {
+                            const index = c.content.sections.findIndex((s) => s.id === section.id);
+                            c.content.sections.splice(index + 1, 0, clone);
+                          });
+                          setSelected(clone.id);
+                        }}
+                      >
+                        <Copy size={15} />
+                        Duplicate
+                      </Button>
+                      <Button
+                        aria-label="Move selected section up"
+                        disabled={chart.content.sections[0]?.id === section.id}
+                        onClick={() =>
+                          change((c) => {
+                            const i = c.content.sections.findIndex((s) => s.id === section.id);
+                            if (i > 0)
+                              [c.content.sections[i - 1], c.content.sections[i]] = [
+                                c.content.sections[i],
+                                c.content.sections[i - 1],
+                              ];
+                          })
+                        }
+                      >
+                        <ArrowUp size={15} />
+                      </Button>
+                      <Button
+                        aria-label="Move selected section down"
+                        disabled={chart.content.sections.at(-1)?.id === section.id}
+                        onClick={() =>
+                          change((c) => {
+                            const i = c.content.sections.findIndex((s) => s.id === section.id);
+                            if (i < c.content.sections.length - 1)
+                              [c.content.sections[i + 1], c.content.sections[i]] = [
+                                c.content.sections[i],
+                                c.content.sections[i + 1],
+                              ];
+                          })
+                        }
+                      >
+                        <ArrowDown size={15} />
+                      </Button>
+                      <Button
+                        kind="ghost"
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              `Remove ${section.name} and its lyrics/notes from this working chart? You can undo this edit.`,
+                            )
+                          )
+                            change((c) => {
+                              c.content.sections = c.content.sections.filter(
+                                (s) => s.id !== section.id,
+                              );
+                            });
+                        }}
+                      >
+                        <Trash2 size={15} />
+                        Remove
+                      </Button>
+                    </div>
                   </div>
                   <SectionFields key={section.id} section={section} update={updateSection} />
-                  <div className="section-actions">
-                    <Button
-                      onClick={() => {
-                        const clone = structuredClone(section);
-                        clone.id = uid();
-                        if (!hasAutomaticSectionTitle(clone)) clone.name = `${section.name} (copy)`;
-                        else clone.titleMode = 'auto';
-                        const ids = new Map(clone.lines.map((l) => [l.id, uid()]));
-                        clone.lines = clone.lines.map((l) => ({ ...l, id: ids.get(l.id)! }));
-                        clone.cueIds = clone.cueIds.map((id) => ids.get(id)!).filter(Boolean);
-                        change((c) => {
-                          const index = c.content.sections.findIndex((s) => s.id === section.id);
-                          c.content.sections.splice(index + 1, 0, clone);
-                        });
-                        setSelected(clone.id);
-                      }}
-                    >
-                      <Copy size={15} />
-                      Duplicate
-                    </Button>
-                    <Button
-                      aria-label="Move selected section up"
-                      disabled={chart.content.sections[0]?.id === section.id}
-                      onClick={() =>
-                        change((c) => {
-                          const i = c.content.sections.findIndex((s) => s.id === section.id);
-                          if (i > 0)
-                            [c.content.sections[i - 1], c.content.sections[i]] = [
-                              c.content.sections[i],
-                              c.content.sections[i - 1],
-                            ];
-                        })
-                      }
-                    >
-                      <ArrowUp size={15} />
-                    </Button>
-                    <Button
-                      aria-label="Move selected section down"
-                      disabled={chart.content.sections.at(-1)?.id === section.id}
-                      onClick={() =>
-                        change((c) => {
-                          const i = c.content.sections.findIndex((s) => s.id === section.id);
-                          if (i < c.content.sections.length - 1)
-                            [c.content.sections[i + 1], c.content.sections[i]] = [
-                              c.content.sections[i],
-                              c.content.sections[i + 1],
-                            ];
-                        })
-                      }
-                    >
-                      <ArrowDown size={15} />
-                    </Button>
-                    <Button
-                      kind="ghost"
-                      onClick={() => {
-                        if (
-                          window.confirm(
-                            `Remove ${section.name} and its lyrics/notes from this working chart? You can undo this edit.`,
-                          )
-                        )
-                          change((c) => {
-                            c.content.sections = c.content.sections.filter(
-                              (s) => s.id !== section.id,
-                            );
-                          });
-                      }}
-                    >
-                      <Trash2 size={15} />
-                      Remove
-                    </Button>
-                  </div>
                 </>
               ) : (
                 <EmptyState
@@ -699,18 +708,13 @@ function SectionFields({
   const [error, setError] = useState('');
   return (
     <div className="section-form">
-      <SectionTypeField
-        section={section}
-        label="Section type"
-        onChange={(role) => update((s) => setSectionRole(s, role))}
-      />
-      <CustomSectionTitle
-        section={section}
-        label="Custom section title"
-        onChange={(title) => update((s) => setSectionCustomTitle(s, title))}
-      />
-      <div className="field-grid three">
-        <Field label="Bars">
+      <div className="section-main-fields">
+        <SectionTypeField
+          section={section}
+          label="Section type"
+          onChange={(role) => update((s) => setSectionRole(s, role))}
+        />
+        <Field label="Bars" className="section-bars">
           <input
             type="number"
             min={1}
@@ -725,6 +729,13 @@ function SectionFields({
             }
           />
         </Field>
+      </div>
+      <CustomSectionTitle
+        section={section}
+        label="Custom section title"
+        onChange={(title) => update((s) => setSectionCustomTitle(s, title))}
+      />
+      <div className="field-grid">
         <Field label="Section BPM" hint="Blank: continue previous tempo">
           <input
             type="number"

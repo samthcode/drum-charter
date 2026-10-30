@@ -65,7 +65,7 @@ test('library deletion targets one variant, has an accessible mobile confirmatio
   await page.goto('/');
   await page.setViewportSize({ width: 390, height: 844 });
   const trigger = page.getByRole('button', {
-    name: 'Delete Rehearsal roadmap (copy) for Northbound',
+    name: 'Delete chart Rehearsal roadmap (copy) for Northbound',
     exact: true,
   });
   await trigger.click();
@@ -113,7 +113,10 @@ test('removing a song confirms all variants, keeps other songs, and allows backu
   await expect(page.locator('.editor-title-row h1')).toHaveText('Keep this song');
   await saved(page);
   await page.goto('/');
-  const remove = page.getByRole('button', { name: 'Remove Northbound from library', exact: true });
+  const remove = page.getByRole('button', {
+    name: 'Remove song Northbound from library',
+    exact: true,
+  });
   await remove.click();
   const dialog = page.getByRole('dialog', { name: 'Remove song?' });
   await expect(dialog).toContainText('all 2 of its chart variants');
@@ -170,7 +173,9 @@ test('deleting a chart and its song preserves pinned setlist content and portabl
   await expect(dialog).toContainText('used by 1 setlist will be kept');
   await dialog.getByRole('button', { name: 'Delete chart', exact: true }).click();
   await saved(page);
-  await page.getByRole('button', { name: 'Remove Northbound from library', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Remove song Northbound from library', exact: true })
+    .click();
   const removeSong = page.getByRole('dialog', { name: 'Remove song?' });
   await expect(removeSong).toContainText('used by 1 setlist will be kept');
   await removeSong.getByRole('button', { name: 'Remove song', exact: true }).click();

@@ -80,13 +80,12 @@ export function LibraryView() {
           </Link>
         </div>
       </div>
-      <section className="welcome-panel">
+      <section className={`welcome-panel${library.songs.length ? ' has-songs' : ''}`}>
         <div className="welcome-copy">
           <span className="tag">BUILT FOR THE DRUMMER</span>
           <h2>
             Know the song.
-            <br />
-            Own the moment.
+            <br /> Own the moment.
           </h2>
           <p>
             Turn lyrics into a clear roadmap. Find the form, mark the changes, and leave the
@@ -171,83 +170,106 @@ export function LibraryView() {
       ) : songs.length === 0 ? (
         <EmptyState title="No songs match that filter">Try another title or artist.</EmptyState>
       ) : (
-        <div className="song-list">
-          <div className="song-list-head">
-            <span>SONG / ARTIST</span>
-            <span>CHARTS</span>
-            <span>LAST EDITED</span>
-            <span />
-          </div>
-          {songs.map((song) => {
-            const charts = library.charts.filter((c) => c.songId === song.id);
-            return (
-              <div className="song-row" key={song.id}>
-                <div className="song-info">
-                  <SongArt song={song} />
-                  <div>
-                    <strong>{song.title}</strong>
-                    <span>
-                      {song.artist || 'Artist not set'}
-                      {song.version && ` · ${song.version}`}
-                    </span>
-                  </div>
-                </div>
-                <div className="chart-links">
-                  {charts.length ? (
-                    charts.map((c) => (
-                      <div className="chart-link-row" key={c.id}>
-                        <Link href={`/charts/${c.id}/edit`}>
-                          <Files size={13} />
-                          {c.content.name}
-                        </Link>
-                        <Button
-                          kind="ghost"
-                          className="chart-delete destructive-action"
-                          aria-label={`Delete ${c.content.name} for ${song.title}`}
-                          title="Delete chart"
-                          onClick={() => {
-                            setNotice('');
-                            setDeleting({ kind: 'chart', id: c.id });
-                          }}
-                        >
-                          <Trash2 size={14} />
-                        </Button>
+        <table className="song-list" aria-label="Saved songs and charts">
+          <colgroup>
+            <col className="song-column" />
+            <col className="charts-column" />
+            <col className="edited-column" />
+            <col className="actions-column" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th scope="col">Song / artist</th>
+              <th scope="col">Charts</th>
+              <th scope="col">Last edited</th>
+              <th scope="col">Song actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {songs.map((song) => {
+              const charts = library.charts.filter((c) => c.songId === song.id);
+              const lastEdited = charts.reduce(
+                (latest, chart) => (chart.updatedAt > latest ? chart.updatedAt : latest),
+                '',
+              );
+              return (
+                <tr className="song-row" key={song.id}>
+                  <th scope="row">
+                    <div className="song-info">
+                      <SongArt song={song} />
+                      <div>
+                        <strong>{song.title}</strong>
+                        <span>
+                          {song.artist || 'Artist not set'}
+                          {song.version && ` · ${song.version}`}
+                        </span>
                       </div>
-                    ))
-                  ) : (
-                    <span className="muted">No charts yet</span>
-                  )}
-                </div>
-                <span className="muted small">
-                  {charts.length ? new Date(charts[0].updatedAt).toLocaleDateString() : '—'}
-                </span>
-                <div className="song-actions">
-                  <Button
-                    kind="ghost"
-                    onClick={() => addChart(song)}
-                    aria-label={`New chart for ${song.title}`}
-                  >
-                    <Plus size={16} />
-                    <span className="desktop-only">Chart</span>
-                  </Button>
-                  <Button
-                    kind="ghost"
-                    className="remove-song destructive-action"
-                    aria-label={`Remove ${song.title} from library`}
-                    title="Remove song from library"
-                    onClick={() => {
-                      setNotice('');
-                      setDeleting({ kind: 'song', id: song.id });
-                    }}
-                  >
-                    <Trash2 size={15} />
-                    <span className="desktop-only">Remove</span>
-                  </Button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+                    </div>
+                  </th>
+                  <td className="chart-links">
+                    {charts.length ? (
+                      charts.map((c) => (
+                        <div className="chart-link-row" key={c.id}>
+                          <Link href={`/charts/${c.id}/edit`}>
+                            <Files size={14} />
+                            {c.content.name}
+                          </Link>
+                          <Button
+                            kind="ghost"
+                            className="chart-delete destructive-action"
+                            aria-label={`Delete chart ${c.content.name} for ${song.title}`}
+                            title="Delete this chart only"
+                            onClick={() => {
+                              setNotice('');
+                              setDeleting({ kind: 'chart', id: c.id });
+                            }}
+                          >
+                            <Trash2 size={14} />
+                            Delete chart
+                          </Button>
+                        </div>
+                      ))
+                    ) : (
+                      <span className="muted">No charts yet</span>
+                    )}
+                  </td>
+                  <td className="song-edited">
+                    <span className="mobile-song-label">Last edited: </span>
+                    {lastEdited ? new Date(lastEdited).toLocaleDateString() : '—'}
+                  </td>
+                  <td>
+                    <div
+                      className="song-actions"
+                      role="group"
+                      aria-label={`Actions for ${song.title}`}
+                    >
+                      <Button
+                        onClick={() => addChart(song)}
+                        aria-label={`New chart for ${song.title}`}
+                      >
+                        <Plus size={15} />
+                        New chart
+                      </Button>
+                      <Button
+                        kind="ghost"
+                        className="remove-song destructive-action"
+                        aria-label={`Remove song ${song.title} from library`}
+                        title="Remove song and its charts"
+                        onClick={() => {
+                          setNotice('');
+                          setDeleting({ kind: 'song', id: song.id });
+                        }}
+                      >
+                        <Trash2 size={15} />
+                        Remove song
+                      </Button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       )}
       <p className="local-footnote">
         Saved on this device, in this browser. Download a library backup to protect your work or
@@ -330,7 +352,7 @@ export function NewChartView() {
           hint="Paste original lyrics or material you have permission to use. You can auto-section or slice them yourself next."
         >
           <textarea
-            rows={12}
+            rows={8}
             maxLength={60_000}
             value={lyrics}
             onChange={(e) => setLyrics(e.target.value)}
