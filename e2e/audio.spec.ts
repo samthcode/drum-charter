@@ -90,9 +90,14 @@ test('a matched original is ready below the title without selection or autoplay;
     });
   });
   await chart(page);
-  await expect(page.locator('.editor-song-heading > h1 + .song-preview')).toBeVisible();
+  await expect(page.locator('.editor-song-heading .song-preview')).toBeVisible();
   const play = page.getByRole('button', { name: 'Play 30-second preview of Feel Good Inc.' });
   await expect(play).toBeEnabled();
+  await expect(play).toHaveText('');
+  const titleBox = await page.locator('.editor-title-text').boundingBox();
+  const previewBox = await page.locator('.editor-song-heading .song-preview').boundingBox();
+  expect(previewBox!.y).toBeGreaterThanOrEqual(titleBox!.y + titleBox!.height);
+  expect(previewBox!.width).toBeLessThanOrEqual(320);
   expect(mediaRequests).toBe(0);
   await expect(page.locator('audio')).not.toHaveAttribute('src', /./);
   const a11y = await new AxeBuilder({ page })

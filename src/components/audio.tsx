@@ -342,6 +342,7 @@ export function SongPreview({
         <Button
           kind="secondary"
           className="preview-play"
+          title={loadingAudio ? 'Loading preview' : playing ? 'Pause preview' : 'Play preview'}
           disabled={!selected || loadingAudio}
           aria-label={
             loadingAudio
@@ -362,7 +363,6 @@ export function SongPreview({
           ) : (
             <Play size={15} />
           )}
-          {loadingAudio ? 'Loading' : playing ? 'Pause' : 'Play'}
         </Button>
         <label className="sr-only" htmlFor={`preview-position-${song.id}`}>
           Preview playback position

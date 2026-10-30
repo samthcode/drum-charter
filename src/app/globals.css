@@ -996,6 +996,25 @@ fieldset {
   flex: 1;
   min-width: 0;
 }
+.editor-title-text {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+.editor-title-text h1 {
+  min-width: 0;
+}
+.editor-title-text .eyebrow::before {
+  content: '·';
+  margin-right: 10px;
+  letter-spacing: 0;
+}
+.editor-song-heading .song-preview {
+  width: min(100%, 320px);
+  margin: 7px 0 0;
+}
 .editor-song-heading h1 {
   overflow-wrap: anywhere;
 }
@@ -1009,10 +1028,10 @@ fieldset {
   gap: 8px;
 }
 .preview-play {
-  min-width: 88px;
+  width: 36px;
+  min-width: 36px;
   min-height: 36px;
-  font-size: 11px;
-  padding: 8px 10px;
+  padding: 0;
   flex-shrink: 0;
 }
 .song-preview-controls input[type='range'] {
@@ -1178,7 +1197,7 @@ fieldset {
   padding-bottom: 25px;
 }
 .editor-top {
-  padding: 24px 28px 0;
+  padding: 12px 28px 0;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
@@ -1196,19 +1215,22 @@ fieldset {
   align-items: center;
   gap: 20px;
 }
+.editor-top > .back-link {
+  margin-bottom: 5px;
+}
 .editor-title-row h1 {
-  font-size: 28px;
+  font-size: 23px;
   margin-bottom: 0;
 }
 .editor-title-row .eyebrow {
-  margin-bottom: 5px;
+  margin-bottom: 0;
 }
 .editor-meta-row {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  margin: 20px 0 15px;
+  margin: 8px 0;
 }
 .editor-meta-row .field {
   flex: 0 1 190px;
@@ -1225,7 +1247,7 @@ fieldset {
   display: flex;
   gap: 15px;
   align-items: flex-start;
-  padding: 17px 0;
+  padding: 8px 0;
   border-top: 1px solid var(--border);
 }
 .chart-defaults .field {
@@ -1250,7 +1272,7 @@ fieldset {
   margin-top: 4px;
 }
 .editor-tabs > button:not(.button) {
-  padding: 15px 0 12px;
+  padding: 9px 0 8px;
   font-size: 12px;
   border: 0;
   border-bottom: 3px solid transparent;
@@ -2267,7 +2289,7 @@ fieldset {
     grid-template-columns: 1fr;
   }
   .editor-top {
-    padding: 22px 20px 0;
+    padding: 12px 20px 0;
   }
   .editor-title-row {
     flex-direction: column;
@@ -2512,10 +2534,17 @@ fieldset {
     font-size: 20px;
   }
   .editor-top {
-    padding: 20px 16px 0;
+    padding: 12px 16px 0;
+  }
+  .editor-song-heading {
+    width: 100%;
+  }
+  .song-preview-controls .preview-play {
+    width: 44px;
+    min-width: 44px;
   }
   .editor-title-row h1 {
-    font-size: 27px;
+    font-size: 23px;
   }
   .editor-title-row > .button-row {
     gap: 6px;

@@ -181,11 +181,13 @@ export function EditorView({ id }: { id: string }) {
         </Link>
         <div className="editor-title-row">
           <div className="editor-song-heading">
-            <p className="eyebrow">
-              {song.artist || 'ARTIST NOT SET'}
-              {song.version && ` · ${song.version}`}
-            </p>
-            <h1>{song.title}</h1>
+            <div className="editor-title-text">
+              <h1>{song.title}</h1>
+              <p className="eyebrow">
+                {song.artist || 'ARTIST NOT SET'}
+                {song.version && ` · ${song.version}`}
+              </p>
+            </div>
             <SongPreview
               song={song}
               onChoose={(match) =>
