@@ -32,10 +32,13 @@ import {
   splitSection,
   suggestionFields,
   type RoleSuggestion,
+  type SplitCounts,
 } from '@/lib/sectioning';
 import { useWorkspace } from './workspace';
 import { Button, Busy, EmptyState, ErrorMessage } from './ui';
 import { CustomSectionTitle, SectionTypeField } from './section-identity';
+import { BarCountField } from './bar-count';
+import { SplitSectionDialog } from './split-section';
 
 export function StructurePanel({
   chart,
@@ -59,6 +62,16 @@ export function StructurePanel({
     );
   const controller = useRef<AbortController | null>(null);
   const workspace = chart.workspace;
+  const [passageBars, setPassageBars] = useState<number | null>(null);
+  const [splitting, setSplitting] = useState<{ section: Section; afterLine: number } | null>(null);
+  const [focusBars, setFocusBars] = useState('');
+  const canvasRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focusBars && !splitting)
+      canvasRef.current
+        ?.querySelector<HTMLInputElement>(`[data-section-id="${focusBars}"] input[type="number"]`)
+        ?.focus();
+  }, [focusBars, splitting]);
   // Automatic first pass is an external Worker operation; pending results are applied only
   // if the original working content still matches and no manual workspace has replaced it.
   useEffect(() => {
@@ -215,6 +228,24 @@ export function StructurePanel({
     });
   }
   const visible = resolveSectionTitles(workspace?.sections ?? []);
+  const confirmed = visible.filter((section) => !section.candidate);
+  function completeSplit(counts: SplitCounts) {
+    if (!splitting) return;
+    const current = visible.find((section) => section.id === splitting.section.id);
+    if (!current || contentHash([current]) !== contentHash([splitting.section])) {
+      setSplitting(null);
+      setError(
+        'This section changed while the split was open. Review it and try again; no cut was added.',
+      );
+      return;
+    }
+    change((list) => splitSection(list, splitting.section.id, splitting.afterLine, counts));
+    setNotice(
+      `Cut added after line ${splitting.afterLine + 1}. Review the bar counts for both sections.`,
+    );
+    setFocusBars(current.id);
+    setSplitting(null);
+  }
   return (
     <section className="structure-panel">
       <div className="sectioning-head">
@@ -310,10 +341,17 @@ export function StructurePanel({
               >
                 <Redo2 size={16} />
               </Button>
-              <span className="muted small">
-                {visible.length} blocks · {visible.reduce((n, s) => n + s.lines.length, 0)} lyric
-                lines
-              </span>
+              <div className="slicing-count-summary muted small">
+                <span>
+                  {visible.length} blocks · {visible.reduce((n, s) => n + s.lines.length, 0)} lyric
+                  lines
+                </span>
+                <span>
+                  {confirmed.reduce((total, section) => total + (section.bars ?? 0), 0)} bars
+                  entered · {confirmed.filter((section) => section.bars === null).length} counts
+                  unknown
+                </span>
+              </div>
               {workspace.mode === 'manual' && !chart.reviewed && visible.length > 1 && (
                 <Button
                   kind="ghost"
@@ -350,7 +388,7 @@ export function StructurePanel({
               </Button>
             </div>
           </div>
-          <div className="slice-canvas">
+          <div className="slice-canvas" ref={canvasRef}>
             {visible.map((section, index) => {
               const suggested =
                 suggestions?.hash === partitionHash(visible)
@@ -363,6 +401,7 @@ export function StructurePanel({
                 <div
                   className={`slice-block role-${section.role} ${section.candidate ? 'candidate-block' : ''}`}
                   key={section.id}
+                  data-section-id={section.id}
                 >
                   <div className="slice-block-head">
                     <span className={`section-index role-${section.role}`}>
@@ -381,6 +420,16 @@ export function StructurePanel({
                             if (s.id === section.id) setSectionRole(s, role);
                             return s;
                           }),
+                        )
+                      }
+                    />
+                    <BarCountField
+                      label={`Section ${index + 1} bars`}
+                      bars={section.bars}
+                      className="slice-bar-count"
+                      onChange={(bars) =>
+                        change((list) =>
+                          list.map((item) => (item.id === section.id ? { ...item, bars } : item)),
                         )
                       }
                     />
@@ -418,7 +467,9 @@ export function StructurePanel({
                   </div>
                   {section.candidate ? (
                     <div className="candidate-actions">
-                      <p>No lyrics can prove this passage exists. Its length is unknown.</p>
+                      <p>
+                        Template only. Confirm this passage exists before including it in exports.
+                      </p>
                       <Button
                         onClick={() =>
                           change((list) =>
@@ -498,8 +549,11 @@ export function StructurePanel({
                                   className="cut-button"
                                   aria-label={`Split ${section.name} after line ${lineIndex + 1}`}
                                   onClick={() => {
-                                    change((list) => splitSection(list, section.id, lineIndex));
-                                    setNotice(`Cut added after line ${lineIndex + 1}.`);
+                                    setFocusBars('');
+                                    setSplitting({
+                                      section: structuredClone(section),
+                                      afterLine: lineIndex,
+                                    });
                                   }}
                                 >
                                   <Scissors size={13} />
@@ -511,7 +565,8 @@ export function StructurePanel({
                         </ol>
                       ) : (
                         <div className="instrumental-block">
-                          Instrumental / no lyric lines · bars unknown
+                          Instrumental / no lyric lines ·{' '}
+                          {section.bars === null ? 'bars unknown' : `${section.bars} bars`}
                         </div>
                       )}
                       {section.lines.length === 0 && (
@@ -561,22 +616,25 @@ export function StructurePanel({
           <div className="panel add-instrumental">
             <strong>Add a lyric-free passage</strong>
             <p className="muted small">
-              Explicitly adding one confirms its existence, not its bar count.
+              Choose a bar count now, or leave it unknown and fill it in later.
             </p>
+            <BarCountField label="New passage bars" bars={passageBars} onChange={setPassageBars} />
             <div className="button-row">
-              {(['intro', 'interlude', 'solo', 'outro'] as const).map((role) => (
+              {(['intro', 're-intro', 'interlude', 'solo', 'outro'] as const).map((role) => (
                 <Button
                   key={role}
-                  onClick={() =>
+                  onClick={() => {
                     change((list) => {
                       const section = {
                         ...newSection(roleLabel(role), role),
+                        bars: passageBars,
                         locked: true,
                         boundaryLocked: true,
                       };
                       return role === 'intro' ? [section, ...list] : [...list, section];
-                    })
-                  }
+                    });
+                    setPassageBars(null);
+                  }}
                 >
                   <Plus size={14} />
                   {roleLabel(role)}
@@ -590,6 +648,14 @@ export function StructurePanel({
             stay unchanged.
           </p>
         </>
+      )}
+      {splitting && (
+        <SplitSectionDialog
+          section={splitting.section}
+          afterLine={splitting.afterLine}
+          onClose={() => setSplitting(null)}
+          onSplit={completeSplit}
+        />
       )}
     </section>
   );

@@ -352,14 +352,26 @@ export function makeWorkspace(sections: Section[], mode: 'auto' | 'manual', base
     redo: [],
   };
 }
-export function splitSection(sections: Section[], sectionId: string, afterLine: number): Section[] {
+export type SplitCounts = { firstBars: number | null; secondBars: number | null };
+export function splitSection(
+  sections: Section[],
+  sectionId: string,
+  afterLine: number,
+  counts: SplitCounts = { firstBars: null, secondBars: null },
+): Section[] {
+  if (
+    [counts.firstBars, counts.secondBars].some(
+      (bars) => bars !== null && (!Number.isInteger(bars) || bars < 1 || bars > 9999),
+    )
+  )
+    throw new Error('Bar counts must be whole numbers from 1 to 9999, or unknown.');
   const at = sections.findIndex((s) => s.id === sectionId),
     old = sections[at];
   if (!old || afterLine < 0 || afterLine >= old.lines.length - 1) return sections;
   const retained = [
     old.notes,
     old.bars
-      ? `Previous unsplit section: ${old.bars} bars. Enter counts for both new sections.`
+      ? `Previous unsplit section: ${old.bars} bars. Review counts for both new sections.`
       : '',
     old.changes.length
       ? 'Previous change annotations: ' +
@@ -371,7 +383,7 @@ export function splitSection(sections: Section[], sectionId: string, afterLine: 
   const a = {
     ...old,
     lines: old.lines.slice(0, afterLine + 1),
-    bars: null,
+    bars: counts.firstBars,
     changes: [],
     notes: retained,
     boundaryLocked: true,
@@ -379,6 +391,7 @@ export function splitSection(sections: Section[], sectionId: string, afterLine: 
   };
   const b = {
     ...newSection('Unnamed section', 'unknown', old.lines.slice(afterLine + 1)),
+    bars: counts.secondBars,
     boundaryLocked: true,
     boundaryConfidence: 'high' as const,
   };

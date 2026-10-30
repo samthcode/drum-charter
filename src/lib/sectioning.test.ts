@@ -190,6 +190,38 @@ describe('manual partitions and naming-only assistance', () => {
     expect(split[1].locked).toBe(false);
     expect(initial.lines).toHaveLength(3);
   });
+  it('uses explicit counts for each side of a split without inferring them from line lengths', () => {
+    const section = {
+      ...newSection('Verse', 'verse', parseLyrics('One\nTwo\nThree\nFour').lines),
+      bars: 12,
+      notes: 'Keep the groove',
+      changes: [{ id: 'tempo-change', bar: 9, bpm: 130, meter: '', note: 'Build' }],
+    };
+    const before = structuredClone(section);
+    const split = splitSection([section], section.id, 0, { firstBars: 8, secondBars: 4 });
+    expect(split.map((part) => part.bars)).toEqual([8, 4]);
+    expect(split.map((part) => part.lines.length)).toEqual([1, 3]);
+    expect(split[0].notes).toContain('Keep the groove');
+    expect(split[0].notes).toContain('Previous unsplit section: 12 bars');
+    expect(split[0].notes).toContain('bar 9: 130');
+    expect(split[0].changes).toEqual([]);
+    expect(section).toEqual(before);
+    expect(
+      splitSection([section], section.id, 1, { firstBars: null, secondBars: 6 }).map(
+        (part) => part.bars,
+      ),
+    ).toEqual([null, 6]);
+  });
+  it.each([0, -1, 1.5, 10_000, NaN, Infinity])('rejects an invalid split bar count: %s', (bars) => {
+    const section = newSection('Verse', 'verse', parseLyrics('One\nTwo').lines);
+    expect(() =>
+      splitSection([section], section.id, 0, { firstBars: bars, secondBars: null }),
+    ).toThrow('whole numbers');
+    expect(() =>
+      splitSection([section], section.id, 0, { firstBars: null, secondBars: bars }),
+    ).toThrow('whole numbers');
+    expect(section.bars).toBeNull();
+  });
   it('merges adjacent blocks without dropping notes/lyric occurrences', () => {
     const a = {
       ...newSection('Verse', 'verse', parseLyrics('A first line').lines),

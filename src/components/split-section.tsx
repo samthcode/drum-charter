@@ -1,0 +1,94 @@
+'use client';
+
+import { useState } from 'react';
+import { Scissors } from 'lucide-react';
+import { type Section } from '@/lib/model';
+import { type SplitCounts } from '@/lib/sectioning';
+import { Button, Field, Modal, numeric } from './ui';
+
+export function SplitSectionDialog({
+  section,
+  afterLine,
+  onSplit,
+  onClose,
+}: {
+  section: Section;
+  afterLine: number;
+  onSplit: (counts: SplitCounts) => void;
+  onClose: () => void;
+}) {
+  const [first, setFirst] = useState(''),
+    [second, setSecond] = useState('');
+  const firstBars = numeric(first, 9999, true),
+    secondBars = numeric(second, 9999, true);
+  const changedTotal =
+    section.bars !== null &&
+    firstBars !== null &&
+    secondBars !== null &&
+    firstBars + secondBars !== section.bars;
+  return (
+    <Modal title="Split section" onClose={onClose} initialFocus="[data-split-first-bars]">
+      <p>
+        Split <strong>{section.name}</strong> after line {afterLine + 1}.
+      </p>
+      <p className="muted small">
+        Enter the bar count for each part, or leave it blank if unknown. Counts are never estimated
+        from the number of lyric lines.
+      </p>
+      {section.bars !== null && (
+        <p className="callout">
+          Original section: {section.bars} bars. The original count and change annotations are kept
+          in the first section notes for review.
+        </p>
+      )}
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSplit({ firstBars, secondBars });
+        }}
+      >
+        <div className="field-grid">
+          <Field label="First section bars" hint={`Lines 1–${afterLine + 1}`}>
+            <input
+              data-split-first-bars
+              type="number"
+              min={1}
+              max={9999}
+              step={1}
+              placeholder="Unknown"
+              value={first}
+              onChange={(event) => setFirst(event.target.value)}
+            />
+          </Field>
+          <Field
+            label="Second section bars"
+            hint={`Lines ${afterLine + 2}–${section.lines.length}`}
+          >
+            <input
+              type="number"
+              min={1}
+              max={9999}
+              step={1}
+              placeholder="Unknown"
+              value={second}
+              onChange={(event) => setSecond(event.target.value)}
+            />
+          </Field>
+        </div>
+        {changedTotal && (
+          <p className="warning-text">
+            The new counts total {firstBars! + secondBars!} bars, not the previous {section.bars}.
+            You can still split if these are your corrected counts.
+          </p>
+        )}
+        <div className="button-row end">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button kind="primary" type="submit">
+            <Scissors size={15} />
+            Split section
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

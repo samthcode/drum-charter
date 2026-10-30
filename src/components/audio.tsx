@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -262,6 +263,7 @@ export function SongPreview({
   onChoose: (match: PreviewMatch | null) => void;
 }) {
   const player = useContext(AudioContext)!;
+  const positionId = useId();
   const stop = player.stop;
   const paramsKey = JSON.stringify(previewParams(song));
   const savedId = song.previewMatch?.id ?? null;
@@ -364,11 +366,11 @@ export function SongPreview({
             <Play size={15} />
           )}
         </Button>
-        <label className="sr-only" htmlFor={`preview-position-${song.id}`}>
+        <label className="sr-only" htmlFor={`preview-position-${positionId}`}>
           Preview playback position
         </label>
         <input
-          id={`preview-position-${song.id}`}
+          id={`preview-position-${positionId}`}
           type="range"
           min={0}
           max={duration}

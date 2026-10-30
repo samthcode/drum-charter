@@ -1491,6 +1491,73 @@ fieldset {
 .chart-defaults .field {
   margin: 0;
 }
+.chart-bpm-field {
+  min-width: 0;
+}
+.tempo-inline {
+  margin-top: 4px;
+}
+.tempo-inline-buttons {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 28px;
+  gap: 2px;
+}
+.tempo-inline .button {
+  min-height: 30px;
+  padding: 4px;
+  font-size: 10px;
+  white-space: normal;
+}
+.tempo-inline .tempo-expand {
+  padding: 0;
+}
+.tempo-inline-readout {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.tempo-inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.tempo-inline-actions .button:first-child {
+  color: var(--accent);
+}
+.tempo-preview {
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.tempo-preview h3 {
+  font-size: 12px;
+  margin: 0;
+}
+.tempo-preview .song-preview {
+  margin: 6px 0 0;
+}
+.tempo-tap-pad {
+  width: 100%;
+  min-height: 150px;
+  flex-direction: column;
+  font-size: 22px;
+  gap: 10px;
+  white-space: normal;
+}
+.tempo-keyboard-hint {
+  text-align: center;
+  margin: 8px 0 0;
+}
+.tempo-readout {
+  font-size: 32px;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  margin: 18px 0 8px;
+}
 .chart-defaults input,
 .chart-defaults select {
   font-size: 12px;
@@ -1636,6 +1703,9 @@ fieldset {
 }
 .add-section select {
   font-size: 11px;
+  margin-bottom: 8px;
+}
+.add-section .field {
   margin-bottom: 8px;
 }
 .add-section .button {
@@ -1930,6 +2000,15 @@ fieldset {
 .slice-block-head .field {
   margin: 0;
   flex: 0 1 190px;
+}
+.slice-block-head .field.slice-bar-count {
+  flex: 0 0 90px;
+}
+.slicing-count-summary span {
+  display: block;
+}
+.add-instrumental > .field {
+  max-width: 180px;
 }
 .custom-section-title {
   margin: 0 0 16px;
@@ -2578,7 +2657,7 @@ fieldset {
     flex-basis: calc(100% - 60px);
   }
   .slice-block-head .field {
-    flex: 1 1 100%;
+    flex: 1 1 140px;
   }
   .slice-evidence {
     gap: 6px;
@@ -2852,6 +2931,21 @@ fieldset {
   }
   .chart-defaults {
     gap: 10px;
+  }
+  .tempo-tap-pad {
+    font-size: 22px;
+  }
+  .chart-defaults {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tempo-inline-buttons {
+    grid-template-columns: minmax(0, 1fr) 44px;
+  }
+  .tempo-inline .button,
+  .slice-bar-count input,
+  .add-section input,
+  .add-instrumental input {
+    min-height: 44px;
   }
   .editor-tabs {
     gap: 16px;

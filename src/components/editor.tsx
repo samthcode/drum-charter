@@ -37,6 +37,7 @@ import {
   validMeter,
   type Chart,
   type LyricSource,
+  type PreviewMatch,
   type Section,
 } from '@/lib/model';
 import { buildRenderDocument } from '@/lib/render';
@@ -48,6 +49,8 @@ import { Button, EmptyState, ErrorMessage, Field, numeric } from './ui';
 import { SongPreview } from './audio';
 import { ChartActions } from './chart-actions';
 import { DeleteItemDialog } from './delete-item';
+import { BarCountField } from './bar-count';
+import { TapTempoControls } from './tap-tempo';
 import { SourceImport } from './source-import';
 import { StructurePanel } from './structure';
 import { SheetMusicLinks } from './search';
@@ -70,7 +73,8 @@ export function EditorView({ id }: { id: string }) {
     [notice, setNotice] = useState('');
   const [past, setPast] = useState<Chart[]>([]),
     [future, setFuture] = useState<Chart[]>([]),
-    [addRole, setAddRole] = useState<Section['role']>('verse');
+    [addRole, setAddRole] = useState<Section['role']>('verse'),
+    [addBars, setAddBars] = useState<number | null>(null);
   if (!chart || !song)
     return (
       <div className="page">
@@ -99,6 +103,12 @@ export function EditorView({ id }: { id: string }) {
     chart.source.warnings,
   );
   const showStructure = tab === 'structure';
+  function choosePreview(match: PreviewMatch | null) {
+    mutate((lib) => {
+      const target = lib.songs.find((item) => item.id === actualSong.id);
+      if (target) target.previewMatch = match;
+    });
+  }
   function change(fn: (chart: Chart) => void) {
     setPast((p) => [...p.slice(-29), structuredClone(actualChart)]);
     setFuture([]);
@@ -135,6 +145,7 @@ export function EditorView({ id }: { id: string }) {
   function addSection() {
     const s = {
       ...newSection(roleLabel(addRole), addRole),
+      bars: addBars,
       locked: addRole !== 'unknown',
       boundaryLocked: true,
     };
@@ -143,6 +154,7 @@ export function EditorView({ id }: { id: string }) {
       c.reviewed = true;
     });
     setSelected(s.id);
+    setAddBars(null);
     setMobile('edit');
   }
   function imported(source: LyricSource, asCopy: boolean, instrumental: boolean) {
@@ -203,15 +215,7 @@ export function EditorView({ id }: { id: string }) {
                 {song.version && ` · ${song.version}`}
               </p>
             </div>
-            <SongPreview
-              song={song}
-              onChoose={(match) =>
-                mutate((lib) => {
-                  const target = lib.songs.find((s) => s.id === song.id);
-                  if (target) target.previewMatch = match;
-                })
-              }
-            />
+            <SongPreview song={song} onChoose={choosePreview} />
           </div>
           <div className="editor-primary-actions">
             <div className="editor-history" role="group" aria-label="Chart edit history">
@@ -354,21 +358,35 @@ export function EditorView({ id }: { id: string }) {
         )}
         <div id="chart-settings" hidden={!settings}>
           <div className="chart-defaults">
-            <Field label="BPM">
-              <input
-                type="number"
-                min={1}
-                max={999}
-                step="any"
-                placeholder="Unknown"
-                value={chart.content.bpm ?? ''}
-                onChange={(e) =>
-                  change((c) => {
-                    c.content.bpm = numeric(e.target.value);
-                  })
-                }
+            <div className="chart-bpm-field">
+              <Field label="BPM">
+                <input
+                  type="number"
+                  min={1}
+                  max={999}
+                  step="any"
+                  placeholder="Unknown"
+                  value={chart.content.bpm ?? ''}
+                  onChange={(e) =>
+                    change((c) => {
+                      c.content.bpm = numeric(e.target.value);
+                    })
+                  }
+                />
+              </Field>
+              <TapTempoControls
+                beatUnit={chart.content.beatUnit}
+                song={song}
+                onChoosePreview={choosePreview}
+                onApply={(bpm, unit) => {
+                  change((current) => {
+                    current.content.bpm = bpm;
+                    current.content.beatUnit = unit;
+                  });
+                  setNotice(`Chart tempo set to ${bpm} BPM (${unit.replace('-', ' ')} note).`);
+                }}
               />
-            </Field>
+            </div>
             <Field label="BPM beat unit">
               <select
                 value={chart.content.beatUnit}
@@ -521,6 +539,7 @@ export function EditorView({ id }: { id: string }) {
                     </option>
                   ))}
                 </select>
+                <BarCountField label="New section bars" bars={addBars} onChange={setAddBars} />
                 <Button onClick={addSection}>
                   <Plus size={16} />
                   Add section
