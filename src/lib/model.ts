@@ -361,6 +361,39 @@ export const partitionHash = (sections: Section[]) =>
 export function validMeter(meter: string): boolean {
   return !meter || /^(?:[1-9]|[1-5]\d|6[0-4])\/(?:1|2|4|8|16|32|64)$/.test(meter);
 }
+function deleteUnpinnedVersions(
+  library: Library,
+  matches: (version: ChartVersion) => boolean,
+): void {
+  const pinned = new Set(
+    library.setlists.flatMap((setlist) => setlist.entries.map((entry) => entry.versionId)),
+  );
+  library.versions = library.versions.filter(
+    (version) => !matches(version) || pinned.has(version.id),
+  );
+}
+
+/** Remove a working chart and unreferenced versions; prepared setlists keep their snapshots. */
+export function deleteChart(library: Library, chartId: string): void {
+  if (!library.charts.some((chart) => chart.id === chartId)) return;
+  library.charts = library.charts.filter((chart) => chart.id !== chartId);
+  deleteUnpinnedVersions(library, (version) => version.chartId === chartId);
+}
+
+/** Song snapshots in pinned versions are self-contained and can outlive the library song. */
+export function deleteSong(library: Library, songId: string): void {
+  if (!library.songs.some((song) => song.id === songId)) return;
+  const chartSongs = new Map(library.charts.map((chart) => [chart.id, chart.songId]));
+  library.songs = library.songs.filter((song) => song.id !== songId);
+  library.charts = library.charts.filter((chart) => chart.songId !== songId);
+  deleteUnpinnedVersions(
+    library,
+    (version) =>
+      chartSongs.get(version.chartId) === songId ||
+      (!chartSongs.has(version.chartId) && version.song.id === songId),
+  );
+}
+
 export function duplicateChart(chart: Chart, name = `${chart.content.name} (copy)`): Chart {
   const copy = structuredClone(chart);
   return { ...copy, id: uid(), updatedAt: now(), content: { ...copy.content, name } };

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Download,
@@ -12,6 +12,7 @@ import {
   Plus,
   Search,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import { newChart, newSong, type Song } from '@/lib/model';
 import { createDemo } from '@/lib/demo';
@@ -20,11 +21,18 @@ import { createBackup, downloadFile } from '@/lib/storage';
 import { useWorkspace } from './workspace';
 import { Button, EmptyState, ErrorMessage, Field } from './ui';
 import { SongArt } from './song-art';
+import { DeleteItemDialog, type DeleteTarget } from './delete-item';
 
 export function LibraryView() {
   const { library, mutate } = useWorkspace();
   const router = useRouter();
   const [query, setQuery] = useState('');
+  const [deleting, setDeleting] = useState<DeleteTarget | null>(null),
+    [notice, setNotice] = useState('');
+  const filterRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (notice && !deleting) filterRef.current?.focus();
+  }, [notice, deleting]);
   const songs = library.songs.filter((s) =>
     `${s.title} ${s.artist} ${s.album}`.toLowerCase().includes(query.toLowerCase()),
   );
@@ -120,6 +128,11 @@ export function LibraryView() {
           <small>Illustrative structure, not song analysis</small>
         </div>
       </section>
+      {notice && (
+        <p className="notice" role="status">
+          {notice}
+        </p>
+      )}
       <div className="library-toolbar">
         <div className="tabs-label">
           <h2>Saved songs</h2>
@@ -128,6 +141,7 @@ export function LibraryView() {
         <label className="search-field">
           <Search size={16} />
           <input
+            ref={filterRef}
             aria-label="Filter your library"
             placeholder="Filter songs or artists…"
             value={query}
@@ -181,10 +195,24 @@ export function LibraryView() {
                 <div className="chart-links">
                   {charts.length ? (
                     charts.map((c) => (
-                      <Link key={c.id} href={`/charts/${c.id}/edit`}>
-                        <Files size={13} />
-                        {c.content.name}
-                      </Link>
+                      <div className="chart-link-row" key={c.id}>
+                        <Link href={`/charts/${c.id}/edit`}>
+                          <Files size={13} />
+                          {c.content.name}
+                        </Link>
+                        <Button
+                          kind="ghost"
+                          className="chart-delete destructive-action"
+                          aria-label={`Delete ${c.content.name} for ${song.title}`}
+                          title="Delete chart"
+                          onClick={() => {
+                            setNotice('');
+                            setDeleting({ kind: 'chart', id: c.id });
+                          }}
+                        >
+                          <Trash2 size={14} />
+                        </Button>
+                      </div>
                     ))
                   ) : (
                     <span className="muted">No charts yet</span>
@@ -193,14 +221,29 @@ export function LibraryView() {
                 <span className="muted small">
                   {charts.length ? new Date(charts[0].updatedAt).toLocaleDateString() : '—'}
                 </span>
-                <Button
-                  kind="ghost"
-                  onClick={() => addChart(song)}
-                  aria-label={`New chart for ${song.title}`}
-                >
-                  <Plus size={16} />
-                  <span className="desktop-only">Chart</span>
-                </Button>
+                <div className="song-actions">
+                  <Button
+                    kind="ghost"
+                    onClick={() => addChart(song)}
+                    aria-label={`New chart for ${song.title}`}
+                  >
+                    <Plus size={16} />
+                    <span className="desktop-only">Chart</span>
+                  </Button>
+                  <Button
+                    kind="ghost"
+                    className="remove-song destructive-action"
+                    aria-label={`Remove ${song.title} from library`}
+                    title="Remove song from library"
+                    onClick={() => {
+                      setNotice('');
+                      setDeleting({ kind: 'song', id: song.id });
+                    }}
+                  >
+                    <Trash2 size={15} />
+                    <span className="desktop-only">Remove</span>
+                  </Button>
+                </div>
               </div>
             );
           })}
@@ -210,6 +253,20 @@ export function LibraryView() {
         Saved on this device, in this browser. Download a library backup to protect your work or
         move it elsewhere.
       </p>
+      {deleting && (
+        <DeleteItemDialog
+          target={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            setDeleting(null);
+            setNotice(
+              deleting.kind === 'song'
+                ? 'Song and its charts removed. Versions used by setlists have been kept.'
+                : 'Chart deleted. The song, other variants, and versions used by setlists have been kept.',
+            );
+          }}
+        />
+      )}
     </div>
   );
 }

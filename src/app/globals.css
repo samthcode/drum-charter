@@ -837,6 +837,19 @@ fieldset {
   border-top: 1px solid var(--border);
   min-height: 85px;
 }
+.song-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+.song-actions .button {
+  padding-inline: 7px;
+}
+.song-actions .remove-song {
+  min-height: 32px;
+  font-size: 10px;
+}
 .song-info {
   display: flex;
   gap: 13px;
@@ -890,6 +903,30 @@ fieldset {
 }
 .chart-links a:hover {
   text-decoration: underline;
+}
+.chart-link-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+.chart-link-row a {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.chart-link-row a svg {
+  flex-shrink: 0;
+}
+.chart-link-row .chart-delete {
+  flex-shrink: 0;
+  min-height: 30px;
+  min-width: 30px;
+  padding: 6px;
+}
+.delete-chart-confirm {
+  margin-top: 24px;
 }
 .local-footnote {
   color: var(--muted);
@@ -1381,6 +1418,16 @@ fieldset {
   justify-content: flex-start;
   color: var(--text);
 }
+.chart-actions-panel .destructive-action,
+.song-actions .destructive-action,
+.chart-link-row .destructive-action {
+  color: var(--danger);
+}
+.chart-actions-panel .destructive-action {
+  border-top: 1px solid var(--border);
+  margin-top: 4px;
+  border-radius: 0 0 3px 3px;
+}
 .editor-top > .back-link {
   margin-bottom: 5px;
 }
@@ -1469,6 +1516,9 @@ fieldset {
   border-color: var(--accent);
   color: var(--accent);
   font-weight: 650;
+}
+.editor-tabs + .notice {
+  margin-top: 12px;
 }
 .tab-note {
   margin-left: auto;
@@ -2676,9 +2726,12 @@ fieldset {
     grid-row: 2;
     margin-left: 48px;
   }
-  .song-row > .button {
+  .song-row > .song-actions {
     grid-column: 2;
     grid-row: 1;
+  }
+  .song-actions .button {
+    min-height: 44px;
   }
   .song-art {
     width: 35px;
@@ -2691,6 +2744,10 @@ fieldset {
   }
   .chart-links {
     font-size: 12px;
+  }
+  .chart-link-row .chart-delete {
+    min-width: 44px;
+    min-height: 44px;
   }
   .empty-state {
     padding: 35px 17px;

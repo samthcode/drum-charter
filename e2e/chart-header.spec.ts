@@ -11,6 +11,21 @@ async function saved(page: Page) {
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
 }
 
+test('editor notifications have a gap below the tab titles on desktop and mobile', async ({
+  page,
+}) => {
+  await openDemo(page);
+  await page.getByRole('button', { name: 'Save version', exact: true }).click();
+  const notice = page.locator('.editor-tabs + .notice');
+  await expect(notice).toBeVisible();
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const tabsBox = await page.locator('.editor-tabs').boundingBox();
+    const noticeBox = await notice.boundingBox();
+    expect(noticeBox!.y - (tabsBox!.y + tabsBox!.height)).toBeGreaterThanOrEqual(12);
+  }
+});
+
 test('chart settings collapse to a musical summary without losing edits or history', async ({
   page,
 }) => {

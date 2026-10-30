@@ -47,6 +47,7 @@ import { ChartDocument } from './document';
 import { Button, EmptyState, ErrorMessage, Field, numeric } from './ui';
 import { SongPreview } from './audio';
 import { ChartActions } from './chart-actions';
+import { DeleteItemDialog } from './delete-item';
 import { SourceImport } from './source-import';
 import { StructurePanel } from './structure';
 import { SheetMusicLinks } from './search';
@@ -65,6 +66,7 @@ export function EditorView({ id }: { id: string }) {
   const [sourceOpen, setSourceOpen] = useState(false),
     [details, setDetails] = useState(false),
     [settings, setSettings] = useState(false),
+    [deleting, setDeleting] = useState(false),
     [notice, setNotice] = useState('');
   const [past, setPast] = useState<Chart[]>([]),
     [future, setFuture] = useState<Chart[]>([]),
@@ -311,6 +313,7 @@ export function EditorView({ id }: { id: string }) {
                   'application/json',
                 )
               }
+              onDelete={() => setDeleting(true)}
               sourceUrl={safeExternalUrl(song.sourceUrl)}
             />
           </div>
@@ -645,6 +648,16 @@ export function EditorView({ id }: { id: string }) {
             </aside>
           </div>
         </>
+      )}
+      {deleting && (
+        <DeleteItemDialog
+          target={{ kind: 'chart', id }}
+          onClose={() => setDeleting(false)}
+          onDeleted={() => {
+            setDeleting(false);
+            router.replace('/');
+          }}
+        />
       )}
       {sourceOpen && (
         <SourceImport

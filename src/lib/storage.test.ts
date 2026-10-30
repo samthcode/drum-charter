@@ -1,7 +1,16 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createDemo } from './demo';
-import { emptyLibrary, now, uid, type ChartVersion, type Library } from './model';
+import {
+  deleteChart,
+  deleteSong,
+  duplicateChart,
+  emptyLibrary,
+  now,
+  uid,
+  type ChartVersion,
+  type Library,
+} from './model';
 import {
   ConflictError,
   createBackup,
@@ -83,6 +92,124 @@ describe('local transactional repository', () => {
     const restored = await readLibrary();
     expect(restored.versions[0]).toEqual(snapshot);
     expect(restored.setlists[0].entries[0].versionId).toBe(snapshot.id);
+  });
+});
+describe('deleting working charts', () => {
+  it('removes only the selected variant and its unpinned versions, keeping songs and other charts', () => {
+    const library = fixture();
+    library.setlists = [];
+    const otherVariant = duplicateChart(library.charts[0]);
+    const otherSong = createDemo();
+    library.charts.push(otherVariant, otherSong.chart);
+    library.songs.push(otherSong.song);
+    const otherVersion = {
+      ...structuredClone(library.versions[0]),
+      id: uid(),
+      chartId: otherVariant.id,
+    };
+    library.versions.push(otherVersion);
+    const songs = structuredClone(library.songs);
+    deleteChart(library, library.charts[0].id);
+    expect(library.charts).toEqual([otherVariant, otherSong.chart]);
+    expect(library.versions).toEqual([otherVersion]);
+    expect(library.songs).toEqual(songs);
+    expect(validateLibrary(library)).toEqual(library);
+  });
+  it('preserves immutable snapshots pinned by any setlist and persists the deletion', async () => {
+    const library = fixture();
+    const chartId = library.charts[0].id;
+    const secondPinned = { ...structuredClone(library.versions[0]), id: uid(), number: 2 };
+    const unpinned = { ...structuredClone(secondPinned), id: uid(), number: 3 };
+    library.versions.push(secondPinned, unpinned);
+    library.setlists.push({
+      ...structuredClone(library.setlists[0]),
+      id: uid(),
+      entries: [{ id: uid(), versionId: secondPinned.id, note: '' }],
+    });
+    const pinnedVersions = structuredClone(library.versions.slice(0, 2));
+    const setlists = structuredClone(library.setlists);
+    await saveLibrary(library, 0);
+    deleteChart(library, chartId);
+    await saveLibrary(library, 1);
+    const restored = await readLibrary();
+    expect(restored.charts).toEqual([]);
+    expect(restored.versions).toEqual(pinnedVersions);
+    expect(restored.setlists).toEqual(setlists);
+    expect(restored.songs).toEqual(library.songs);
+  });
+  it('does nothing if the working chart is already gone', () => {
+    const library = fixture();
+    library.charts = [];
+    const previous = structuredClone(library);
+    deleteChart(library, library.versions[0].chartId);
+    expect(library).toEqual(previous);
+  });
+  it('can restore a deleted chart from a pre-deletion project without changing setlists', () => {
+    const library = fixture();
+    const chart = structuredClone(library.charts[0]);
+    const project = createBackup(library, chart.id);
+    const previous = structuredClone(library);
+    deleteChart(library, chart.id);
+    const restored = mergeBackup(library, parseBackup(JSON.stringify(project)));
+    expect(restored).toEqual(previous);
+  });
+  it('exports and restores setlist dependencies even when the source chart has been deleted', () => {
+    const library = fixture();
+    deleteChart(library, library.charts[0].id);
+    const project = createBackup(library, undefined, library.setlists[0].id);
+    const restored = mergeBackup(emptyLibrary(), parseBackup(JSON.stringify(project)));
+    expect(restored.charts).toEqual([]);
+    expect(restored.versions).toEqual(library.versions);
+    expect(restored.setlists).toEqual(library.setlists);
+    expect(restored.versions[0].song.title).toBe('Northbound');
+  });
+});
+describe('removing library songs', () => {
+  it('removes all variants of the selected song without removing another recording of the same title', () => {
+    const library = fixture();
+    const songId = library.songs[0].id;
+    const secondVariant = duplicateChart(library.charts[0]);
+    const other = createDemo();
+    library.songs.push(other.song);
+    library.charts.push(secondVariant, other.chart);
+    const pinned = structuredClone(library.versions[0]);
+    const unpinned = { ...structuredClone(pinned), id: uid(), chartId: secondVariant.id };
+    // Imported immutable snapshots can retain an older song ID; a live chart's relation wins.
+    const unrelated = { ...structuredClone(pinned), id: uid(), chartId: other.chart.id };
+    const orphan = { ...structuredClone(pinned), id: uid(), chartId: uid() };
+    library.versions.push(unpinned, unrelated, orphan);
+    const setlists = structuredClone(library.setlists);
+    deleteSong(library, songId);
+    expect(library.songs).toEqual([other.song]);
+    expect(library.charts).toEqual([other.chart]);
+    expect(library.versions).toEqual([pinned, unrelated]);
+    expect(library.setlists).toEqual(setlists);
+    expect(validateLibrary(library)).toEqual(library);
+  });
+  it('can remove a saved song with no charts and ignores a missing song', () => {
+    const library = fixture();
+    library.charts = [];
+    library.setlists = [];
+    deleteSong(library, library.songs[0].id);
+    expect(library).toEqual(emptyLibrary());
+    deleteSong(library, 'already-removed');
+    expect(library).toEqual(emptyLibrary());
+  });
+  it('persists song removal and restores a portable setlist without the source song or chart', async () => {
+    const library = fixture();
+    const snapshot = structuredClone(library.versions[0]);
+    await saveLibrary(library, 0);
+    deleteSong(library, library.songs[0].id);
+    await saveLibrary(library, 1);
+    const saved = await readLibrary();
+    expect(saved.songs).toEqual([]);
+    expect(saved.charts).toEqual([]);
+    expect(saved.versions).toEqual([snapshot]);
+    const backup = createBackup(saved, undefined, saved.setlists[0].id);
+    const restored = mergeBackup(emptyLibrary(), parseBackup(JSON.stringify(backup)));
+    expect(restored.versions).toEqual([snapshot]);
+    expect(restored.setlists).toEqual(library.setlists);
+    expect(restored.versions[0].song.title).toBe('Northbound');
   });
 });
 describe('editable backups and safe imports', () => {

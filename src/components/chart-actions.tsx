@@ -1,17 +1,19 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { Copy, Download, ExternalLink, MoreHorizontal } from 'lucide-react';
+import { Copy, Download, ExternalLink, MoreHorizontal, Trash2 } from 'lucide-react';
 import { Button } from './ui';
 
 /** A disclosure of ordinary buttons/links, not an ARIA menu with arrow-key navigation. */
 export function ChartActions({
   onDuplicate,
   onDownload,
+  onDelete,
   sourceUrl,
 }: {
   onDuplicate: () => void;
   onDownload: () => void;
+  onDelete: () => void;
   sourceUrl?: string;
 }) {
   const ref = useRef<HTMLDetailsElement>(null);
@@ -84,6 +86,17 @@ export function ChartActions({
             Source recording
           </a>
         )}
+        <Button
+          kind="ghost"
+          className="destructive-action"
+          onClick={() => {
+            close();
+            onDelete();
+          }}
+        >
+          <Trash2 size={15} />
+          Delete chart
+        </Button>
       </div>
     </details>
   );

@@ -72,21 +72,26 @@ export function Modal({
   children,
   onClose,
   wide = false,
+  initialFocus,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   wide?: boolean;
+  initialFocus?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = `dialog-${title.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
   useEffect(() => {
     const d = ref.current;
+    const previousFocus = document.activeElement;
     d?.showModal();
+    if (initialFocus) d?.querySelector<HTMLElement>(initialFocus)?.focus();
     return () => {
       d?.close();
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
     };
-  }, []);
+  }, [initialFocus]);
   return (
     <dialog
       ref={ref}
