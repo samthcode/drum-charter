@@ -253,7 +253,8 @@ test('project backup imports into a fresh browser profile', async ({ page, brows
   await originalDemo(page);
   await page.getByRole('button', { name: 'Save version', exact: true }).click();
   const event = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Project', exact: true }).click();
+  await page.getByRole('button', { name: 'More chart actions' }).click();
+  await page.getByRole('button', { name: 'Download project', exact: true }).click();
   const file = await event;
   const filePath = await file.path();
   expect(filePath).not.toBeNull();
@@ -321,6 +322,8 @@ test('stale tabs cannot overwrite a newer saved library', async ({ page, context
   const other = await context.newPage();
   await other.goto(chartUrl);
   await expect(other.locator('.editor-title-row h1')).toHaveText('Northbound');
+  await page.getByRole('button', { name: 'Chart settings', exact: true }).click();
+  await other.getByRole('button', { name: 'Chart settings', exact: true }).click();
   await page
     .getByLabel('Performance notes', { exact: true })
     .fill('Newer notes saved from first tab');

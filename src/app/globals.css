@@ -1011,6 +1011,12 @@ fieldset {
 .editor-title-text h1 {
   min-width: 0;
 }
+.editor-title-text .eyebrow {
+  font-size: 12px;
+  font-weight: 450;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
 .editor-title-text .eyebrow::before {
   content: '·';
   margin-right: 10px;
@@ -1022,6 +1028,9 @@ fieldset {
 }
 .editor-song-heading h1 {
   overflow-wrap: anywhere;
+}
+.editor-song-heading .song-preview-caption small {
+  display: none;
 }
 .song-preview {
   max-width: 500px;
@@ -1307,8 +1316,70 @@ fieldset {
 .editor-title-row {
   display: flex;
   justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+.editor-primary-actions,
+.editor-history,
+.editor-secondary-actions {
+  display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 6px;
+}
+.editor-primary-actions {
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  padding-top: 2px;
+}
+.editor-history {
+  gap: 0;
+  padding-right: 6px;
+}
+.editor-history .button {
+  width: 34px;
+  padding: 0;
+}
+.editor-primary-actions .button {
+  min-height: 36px;
+}
+.editor-secondary-actions {
+  margin-left: auto;
+}
+.disclosure-open {
+  transform: rotate(180deg);
+}
+.chart-actions {
+  position: relative;
+}
+.chart-actions summary {
+  list-style: none;
+  width: 36px;
+  padding-inline: 0;
+}
+.chart-actions summary::-webkit-details-marker {
+  display: none;
+}
+.chart-actions[open] > summary {
+  background: var(--surface-alt);
+  color: var(--text);
+}
+.chart-actions-panel {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  z-index: 10;
+  width: 210px;
+  max-width: calc(100vw - 32px);
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.chart-actions-panel .button {
+  width: 100%;
+  justify-content: flex-start;
+  color: var(--text);
 }
 .editor-top > .back-link {
   margin-bottom: 5px;
@@ -1323,37 +1394,54 @@ fieldset {
 .editor-meta-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px 16px;
   flex-wrap: wrap;
-  margin: 8px 0;
+  margin: 10px 0 4px;
 }
-.editor-meta-row .field {
-  flex: 0 1 190px;
+.editor-meta-row > .field {
+  flex: 0 1 210px;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
   margin: 0;
 }
 .editor-meta-row .field-label {
-  display: none;
+  flex: 0 0 auto;
+  font-size: 10px;
+  font-weight: 450;
+  color: var(--muted);
 }
 .editor-meta-row input {
-  padding: 7px 10px !important;
+  padding: 7px 9px !important;
   font-size: 11px;
 }
-.chart-defaults {
+.editor-meta-row .button {
+  min-height: 34px;
+  padding: 7px 9px;
+  font-size: 11px;
+}
+.editor-settings-toggle {
   display: flex;
-  gap: 15px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
+}
+.chart-settings-summary {
+  color: var(--muted);
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+.chart-defaults {
+  display: grid;
+  grid-template-columns: 90px 160px 130px minmax(160px, 1fr);
+  gap: 12px;
   align-items: flex-start;
-  padding: 8px 0;
+  padding: 12px 0;
   border-top: 1px solid var(--border);
 }
 .chart-defaults .field {
-  flex: 0 1 140px;
   margin: 0;
-}
-.chart-defaults .field:first-child {
-  flex-basis: 90px;
-}
-.chart-defaults .field.grow {
-  flex: 1;
 }
 .chart-defaults input,
 .chart-defaults select {
@@ -2304,9 +2392,6 @@ fieldset {
   .editor-title-row {
     align-items: flex-start;
   }
-  .editor-title-row > .button-row {
-    justify-content: flex-end;
-  }
   .export-grid {
     grid-template-columns: 240px minmax(0, 1fr);
     gap: 20px;
@@ -2415,19 +2500,14 @@ fieldset {
   }
   .editor-title-row {
     flex-direction: column;
-    gap: 15px;
-  }
-  .editor-title-row > .button-row {
-    justify-content: flex-start;
+    align-items: stretch;
+    gap: 10px;
   }
   .chart-defaults {
-    flex-wrap: wrap;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.3fr) minmax(0, 1fr);
   }
   .chart-defaults .field.grow {
-    flex-basis: 100%;
-  }
-  .chart-defaults .field {
-    flex: 1 !important;
+    grid-column: 1 / -1;
   }
   .editor-tabs {
     gap: 15px;
@@ -2676,32 +2756,44 @@ fieldset {
   .editor-title-row h1 {
     font-size: 23px;
   }
-  .editor-title-row > .button-row {
-    gap: 6px;
+  .editor-primary-actions .button {
+    min-height: 44px;
+    padding: 9px 7px;
   }
-  .editor-title-row > .button-row .button {
-    font-size: 10px;
-    padding: 9px;
+  .editor-history .button {
+    width: 44px;
+    padding: 0;
+  }
+  .editor-history {
+    padding-right: 4px;
   }
   .editor-meta-row {
     gap: 6px;
   }
-  .editor-meta-row .field {
-    flex: 1 1 100%;
+  .editor-meta-row > .field {
+    flex: 1 1 140px;
   }
-  .editor-meta-row > .button {
-    font-size: 10px;
-    padding: 7px 9px;
-    min-height: 35px;
+  .editor-meta-row input,
+  .editor-meta-row .button,
+  .chart-actions summary {
+    min-height: 44px;
+  }
+  .chart-actions summary {
+    width: 44px;
+  }
+  .editor-secondary-actions {
+    gap: 0;
+  }
+  .editor-settings-toggle {
+    order: 1;
+    flex-basis: 100%;
+    gap: 2px 6px;
+  }
+  .editor-settings-toggle > .button {
+    padding-left: 0;
   }
   .chart-defaults {
     gap: 10px;
-  }
-  .chart-defaults .field:nth-child(2) {
-    flex: 1.3 !important;
-  }
-  .chart-defaults .field.grow {
-    flex: 1 1 100% !important;
   }
   .editor-tabs {
     gap: 16px;
@@ -2875,6 +2967,12 @@ fieldset {
   }
   .skip-link {
     left: 10px;
+  }
+}
+@media (max-width: 360px) {
+  .sidebar .nav-link {
+    padding-inline: 3px;
+    gap: 4px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

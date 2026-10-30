@@ -1,0 +1,144 @@
+import { expect, test, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+
+async function openDemo(page: Page) {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Explore an original demo/ }).click();
+  await expect(page.locator('.editor-title-row h1')).toHaveText('Northbound');
+}
+
+async function saved(page: Page) {
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
+}
+
+test('chart settings collapse to a musical summary without losing edits or history', async ({
+  page,
+}) => {
+  await openDemo(page);
+  const settings = page.getByRole('button', { name: 'Chart settings', exact: true });
+  const panel = page.locator('#chart-settings');
+  await expect(settings).toHaveAttribute('aria-expanded', 'false');
+  await expect(panel).toBeHidden();
+  await expect(page.locator('.chart-settings-summary')).toHaveText('112 BPM · 4/4 · Notes');
+  await settings.click();
+  await expect(settings).toHaveAttribute('aria-expanded', 'true');
+  const notes = page.getByLabel('Performance notes', { exact: true });
+  const previousNotes = await notes.inputValue();
+  await page.getByLabel('BPM', { exact: true }).fill('91.5');
+  await page.getByLabel('BPM beat unit', { exact: true }).selectOption('dotted-quarter');
+  await panel.getByLabel('Time signature', { exact: true }).fill('6/8');
+  await notes.fill('Two-bar count-in, relaxed feel.');
+  await page.getByRole('button', { name: 'Undo chart edit', exact: true }).click();
+  await expect(notes).toHaveValue(previousNotes);
+  await page.getByRole('button', { name: 'Redo chart edit', exact: true }).click();
+  await expect(notes).toHaveValue('Two-bar count-in, relaxed feel.');
+  await settings.click();
+  await expect(panel).toBeHidden();
+  await expect(page.locator('.chart-settings-summary')).toHaveText(
+    '91.5 dotted quarter BPM · 6/8 · Notes',
+  );
+  await saved(page);
+  await page.reload();
+  await expect(panel).toBeHidden();
+  await expect(page.locator('.chart-settings-summary')).toHaveText(
+    '91.5 dotted quarter BPM · 6/8 · Notes',
+  );
+  await settings.click();
+  await expect(notes).toHaveValue('Two-bar count-in, relaxed feel.');
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate(
+      (value) => document.documentElement.setAttribute('data-theme', value),
+      theme,
+    );
+    const results = await new AxeBuilder({ page })
+      .exclude('nextjs-portal')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(results.violations).toEqual([]);
+  }
+});
+
+test('secondary chart actions support keyboard dismissal and independent duplication', async ({
+  page,
+}) => {
+  await openDemo(page);
+  const originalUrl = page.url();
+  const more = page.getByRole('button', { name: 'More chart actions' });
+  const actions = page.getByRole('group', { name: 'Chart actions', exact: true });
+  await expect(actions).toBeHidden();
+  await more.focus();
+  await page.keyboard.press('Enter');
+  await expect(actions).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Duplicate chart', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(actions).toBeHidden();
+  await expect(more).toBeFocused();
+  await more.click();
+  await page.locator('.editor-title-row h1').click();
+  await expect(actions).toBeHidden();
+  await more.click();
+  await page.getByLabel('Chart variant name').focus();
+  await expect(actions).toBeHidden();
+  await page.getByLabel('Chart variant name').fill('Gig cues');
+  await saved(page);
+  await more.click();
+  const results = await new AxeBuilder({ page })
+    .exclude('nextjs-portal')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(results.violations).toEqual([]);
+  await page.getByRole('button', { name: 'Duplicate chart', exact: true }).click();
+  await expect(page).not.toHaveURL(originalUrl);
+  await expect(page.getByLabel('Chart variant name')).toHaveValue(/Gig cues/);
+  await expect(actions).toBeHidden();
+  await page.getByLabel('Chart variant name').fill('Independent copy');
+  await saved(page);
+  await page.goto(originalUrl);
+  await expect(page.getByLabel('Chart variant name')).toHaveValue('Gig cues');
+});
+
+test('compact header and expanded settings reflow at narrow widths and with long credits', async ({
+  page,
+}) => {
+  await openDemo(page);
+  await page.getByRole('button', { name: 'Song details', exact: true }).click();
+  await page
+    .getByLabel('Title', { exact: true })
+    .fill('A very long song title with an extended recording description');
+  await page
+    .getByLabel('Artist', { exact: true })
+    .fill('An artist with a long name featuring another artist');
+  await page.getByRole('button', { name: 'Song details', exact: true }).click();
+  await page.getByLabel('Chart variant name').fill('A very long rehearsal arrangement name');
+  const settings = page.getByRole('button', { name: 'Chart settings', exact: true });
+  for (const width of [1440, 1024, 820, 390, 320]) {
+    await page.setViewportSize({ width, height: 1000 });
+    for (const expanded of [false, true]) {
+      await expect(settings).toHaveAttribute('aria-expanded', String(expanded));
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      ).toBe(true);
+      const primary = await page.locator('.editor-primary-actions').boundingBox();
+      expect(primary!.x + primary!.width).toBeLessThanOrEqual(width);
+      await settings.click();
+    }
+    await page.getByRole('button', { name: 'More chart actions' }).click();
+    const menu = await page.locator('.chart-actions-panel').boundingBox();
+    expect(menu!.x).toBeGreaterThanOrEqual(0);
+    expect(menu!.x + menu!.width).toBeLessThanOrEqual(width);
+    await page.keyboard.press('Escape');
+    if (width <= 390) {
+      for (const control of await page
+        .locator('.editor-primary-actions .button, .editor-meta-row .button')
+        .all()) {
+        if (await control.isVisible())
+          expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      }
+    }
+    await page.screenshot({
+      path: test.info().outputPath(`chart-header-${width}.png`),
+      fullPage: true,
+    });
+  }
+});

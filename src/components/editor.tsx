@@ -8,8 +8,8 @@ import {
   ArrowLeft,
   ArrowUp,
   Check,
+  ChevronDown,
   Copy,
-  Download,
   FileInput,
   FileOutput,
   ListMusic,
@@ -46,6 +46,7 @@ import { useWorkspace } from './workspace';
 import { ChartDocument } from './document';
 import { Button, EmptyState, ErrorMessage, Field, numeric } from './ui';
 import { SongPreview } from './audio';
+import { ChartActions } from './chart-actions';
 import { SourceImport } from './source-import';
 import { StructurePanel } from './structure';
 import { SheetMusicLinks } from './search';
@@ -63,6 +64,7 @@ export function EditorView({ id }: { id: string }) {
     [mobile, setMobile] = useState('edit');
   const [sourceOpen, setSourceOpen] = useState(false),
     [details, setDetails] = useState(false),
+    [settings, setSettings] = useState(false),
     [notice, setNotice] = useState('');
   const [past, setPast] = useState<Chart[]>([]),
     [future, setFuture] = useState<Chart[]>([]),
@@ -209,17 +211,27 @@ export function EditorView({ id }: { id: string }) {
               }
             />
           </div>
-          <div className="button-row">
-            <Button aria-label="Undo chart edit" onClick={() => undo()} disabled={!past.length}>
-              <Undo2 size={16} />
-            </Button>
-            <Button
-              aria-label="Redo chart edit"
-              onClick={() => undo(true)}
-              disabled={!future.length}
-            >
-              <Redo2 size={16} />
-            </Button>
+          <div className="editor-primary-actions">
+            <div className="editor-history" role="group" aria-label="Chart edit history">
+              <Button
+                kind="ghost"
+                title="Undo chart edit"
+                aria-label="Undo chart edit"
+                onClick={() => undo()}
+                disabled={!past.length}
+              >
+                <Undo2 size={16} />
+              </Button>
+              <Button
+                kind="ghost"
+                title="Redo chart edit"
+                aria-label="Redo chart edit"
+                onClick={() => undo(true)}
+                disabled={!future.length}
+              >
+                <Redo2 size={16} />
+              </Button>
+            </div>
             <Button
               onClick={() => {
                 const v = saveVersion(id);
@@ -232,9 +244,14 @@ export function EditorView({ id }: { id: string }) {
               <Save size={16} />
               Save version
             </Button>
-            <Link className="button button-primary" href={`/charts/${id}/export`}>
+            <Link
+              className="button button-primary"
+              href={`/charts/${id}/export`}
+              aria-label="Preview / Export"
+              title="Preview and export chart"
+            >
               <FileOutput size={16} />
-              Preview / Export
+              Export
             </Link>
           </div>
         </div>
@@ -251,47 +268,55 @@ export function EditorView({ id }: { id: string }) {
               }
             />
           </Field>
-          <Button
-            kind="ghost"
-            onClick={() => {
-              const copy = duplicateChart(chart);
-              mutate((lib) => lib.charts.unshift(copy));
-              router.push(`/charts/${copy.id}/edit`);
-            }}
-          >
-            <Copy size={15} />
-            Duplicate
-          </Button>
-          <Button kind="ghost" onClick={() => setDetails(!details)} aria-expanded={details}>
-            <Settings2 size={15} />
-            Song details
-          </Button>
-          <Button
-            kind="ghost"
-            onClick={() =>
-              downloadFile(
-                `${fileSlug(song.title)}-project.json`,
-                JSON.stringify(createBackup(library, id), null, 2),
-                'application/json',
-              )
-            }
-          >
-            <Download size={15} />
-            Project
-          </Button>
-          {safeExternalUrl(song.sourceUrl) && (
-            <a
-              className="text-link small"
-              href={safeExternalUrl(song.sourceUrl)}
-              target="_blank"
-              rel="noreferrer"
+          <div className="editor-settings-toggle">
+            <Button
+              kind="ghost"
+              onClick={() => setSettings(!settings)}
+              aria-expanded={settings}
+              aria-controls="chart-settings"
             >
-              Source recording ↗
-            </a>
-          )}
+              <Settings2 size={15} />
+              Chart settings
+              <ChevronDown size={13} className={settings ? 'disclosure-open' : ''} />
+            </Button>
+            <span className="chart-settings-summary">
+              {chart.content.bpm !== null
+                ? `${chart.content.bpm} ${chart.content.beatUnit === 'quarter' ? '' : `${chart.content.beatUnit.replace('-', ' ')} `}BPM`
+                : 'Tempo unset'}
+              {' · '}
+              {chart.content.meter || 'Meter unset'}
+              {chart.content.notes && ' · Notes'}
+            </span>
+          </div>
+          <div className="editor-secondary-actions">
+            <Button
+              kind="ghost"
+              onClick={() => setDetails(!details)}
+              aria-expanded={details}
+              aria-controls={details ? 'song-details' : undefined}
+            >
+              Song details
+              <ChevronDown size={13} className={details ? 'disclosure-open' : ''} />
+            </Button>
+            <ChartActions
+              onDuplicate={() => {
+                const copy = duplicateChart(chart);
+                mutate((lib) => lib.charts.unshift(copy));
+                router.push(`/charts/${copy.id}/edit`);
+              }}
+              onDownload={() =>
+                downloadFile(
+                  `${fileSlug(song.title)}-project.json`,
+                  JSON.stringify(createBackup(library, id), null, 2),
+                  'application/json',
+                )
+              }
+              sourceUrl={safeExternalUrl(song.sourceUrl)}
+            />
+          </div>
         </div>
         {details && (
-          <div className="metadata-panel panel">
+          <div className="metadata-panel panel" id="song-details">
             <div className="field-grid">
               {(['title', 'artist', 'album', 'version'] as const).map((key) => (
                 <Field label={key[0].toUpperCase() + key.slice(1)} key={key}>
@@ -324,68 +349,70 @@ export function EditorView({ id }: { id: string }) {
             <SheetMusicLinks song={song} />
           </div>
         )}
-        <div className="chart-defaults">
-          <Field label="BPM">
-            <input
-              type="number"
-              min={1}
-              max={999}
-              step="any"
-              placeholder="Unknown"
-              value={chart.content.bpm ?? ''}
-              onChange={(e) =>
-                change((c) => {
-                  c.content.bpm = numeric(e.target.value);
-                })
-              }
-            />
-          </Field>
-          <Field label="BPM beat unit">
-            <select
-              value={chart.content.beatUnit}
-              onChange={(e) =>
-                change((c) => {
-                  c.content.beatUnit = e.target.value as Chart['content']['beatUnit'];
-                })
-              }
-            >
-              <option value="quarter">Quarter note</option>
-              <option value="dotted-quarter">Dotted quarter</option>
-              <option value="eighth">Eighth note</option>
-              <option value="half">Half note</option>
-            </select>
-          </Field>
-          <Field label="Time signature">
-            <input
-              maxLength={12}
-              value={chart.content.meter}
-              placeholder="Unknown"
-              aria-invalid={!validMeter(chart.content.meter)}
-              onChange={(e) =>
-                change((c) => {
-                  c.content.meter = e.target.value;
-                })
-              }
-            />
-          </Field>
-          <Field label="Performance notes" className="grow">
-            <input
-              maxLength={10_000}
-              value={chart.content.notes}
-              placeholder="Count-in, feel, transitions…"
-              onChange={(e) =>
-                change((c) => {
-                  c.content.notes = e.target.value;
-                })
-              }
-            />
-          </Field>
+        <div id="chart-settings" hidden={!settings}>
+          <div className="chart-defaults">
+            <Field label="BPM">
+              <input
+                type="number"
+                min={1}
+                max={999}
+                step="any"
+                placeholder="Unknown"
+                value={chart.content.bpm ?? ''}
+                onChange={(e) =>
+                  change((c) => {
+                    c.content.bpm = numeric(e.target.value);
+                  })
+                }
+              />
+            </Field>
+            <Field label="BPM beat unit">
+              <select
+                value={chart.content.beatUnit}
+                onChange={(e) =>
+                  change((c) => {
+                    c.content.beatUnit = e.target.value as Chart['content']['beatUnit'];
+                  })
+                }
+              >
+                <option value="quarter">Quarter note</option>
+                <option value="dotted-quarter">Dotted quarter</option>
+                <option value="eighth">Eighth note</option>
+                <option value="half">Half note</option>
+              </select>
+            </Field>
+            <Field label="Time signature">
+              <input
+                maxLength={12}
+                value={chart.content.meter}
+                placeholder="Unknown"
+                aria-invalid={!validMeter(chart.content.meter)}
+                onChange={(e) =>
+                  change((c) => {
+                    c.content.meter = e.target.value;
+                  })
+                }
+              />
+            </Field>
+            <Field label="Performance notes" className="grow">
+              <input
+                maxLength={10_000}
+                value={chart.content.notes}
+                placeholder="Count-in, feel, transitions…"
+                onChange={(e) =>
+                  change((c) => {
+                    c.content.notes = e.target.value;
+                  })
+                }
+              />
+            </Field>
+          </div>
+          {!validMeter(chart.content.meter) && (
+            <p className="warning-text">
+              Use a meter such as 4/4, 6/8, or 7/8; leave empty if unknown.
+            </p>
+          )}
         </div>
-        {!validMeter(chart.content.meter) && (
-          <p className="warning-text">
-            Use a meter such as 4/4, 6/8, or 7/8; leave empty if unknown.
-          </p>
-        )}
         <div className="editor-tabs">
           <button
             aria-current={!showStructure ? 'page' : undefined}
