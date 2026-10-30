@@ -12,12 +12,14 @@ export function SplitSectionDialog({
   onSplit,
   onClose,
   onChooseLine,
+  insertPassage = false,
 }: {
   section: Section;
   afterLine: number;
   onSplit: (counts: SplitCounts) => void;
   onClose: () => void;
   onChooseLine?: (afterLine: number) => void;
+  insertPassage?: boolean;
 }) {
   const [first, setFirst] = useState(''),
     [second, setSecond] = useState('');
@@ -30,10 +32,21 @@ export function SplitSectionDialog({
     secondBars !== null &&
     firstBars + secondBars !== section.bars;
   return (
-    <Modal title="Split section" onClose={onClose} initialFocus="[data-split-first-bars]">
+    <Modal
+      title={insertPassage ? 'Insert lyric-free section' : 'Split section'}
+      onClose={onClose}
+      initialFocus="[data-split-first-bars]"
+    >
       <p>
-        Split <strong>{section.name}</strong> after line {afterLine + 1}.
+        {insertPassage ? 'Insert a lyric-free section in ' : 'Split '}
+        <strong>{section.name}</strong> after line {afterLine + 1}.
       </p>
+      {insertPassage && (
+        <p className="muted small">
+          This splits the lyrics into two sections. Choose the new section’s type and bar count
+          after inserting it.
+        </p>
+      )}
       <p className="muted small">
         Enter the bar count for each part, or leave it blank if unknown. Counts are never estimated
         from the number of lyric lines.
@@ -111,7 +124,7 @@ export function SplitSectionDialog({
           <Button onClick={onClose}>Cancel</Button>
           <Button kind="primary" type="submit">
             <Scissors size={15} />
-            Split section
+            {insertPassage ? 'Insert section' : 'Split section'}
           </Button>
         </div>
       </form>

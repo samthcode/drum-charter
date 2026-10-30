@@ -36,6 +36,7 @@
   box-shadow: 0 2px 0 var(--canvas);
 }
 .slicingLayout {
+  position: relative;
   display: grid;
   grid-template-columns: 230px minmax(0, 1fr);
   align-items: start;
@@ -43,12 +44,20 @@
   border-radius: 5px;
   background: var(--surface);
 }
+.slicingLayout::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 229px;
+  border-left: 1px solid var(--border);
+  pointer-events: none;
+}
 .outlineRail {
   position: sticky;
   top: 74px;
   max-height: 72dvh;
   overflow: auto;
-  border-right: 1px solid var(--border);
   padding: 6px;
 }
 .outlineHeading {
@@ -213,7 +222,7 @@
   font-size: 10px;
 }
 .root :global(.slice-lines) li {
-  grid-template-columns: 20px minmax(0, 1fr) 56px;
+  grid-template-columns: 20px minmax(0, 1fr) 84px;
   min-height: 32px;
   padding: 3px 7px;
   gap: 7px;
@@ -227,6 +236,28 @@
   min-height: 28px;
   padding: 3px 5px;
   font-size: 10px;
+}
+.lineActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 2px;
+}
+.insertSection {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  margin: 0 0 4px;
+  padding: 2px 7px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 11px;
+}
+.insertSection:hover,
+.insertSection:focus-visible {
+  background: var(--accent-soft);
 }
 .root :global(.cut-controls) {
   padding: 5px 7px;
@@ -244,9 +275,6 @@
 }
 .root :global(.instrumental-block) {
   padding: 8px 7px;
-}
-.root :global(.add-instrumental) {
-  margin: 10px 0;
 }
 @media (max-width: 1100px) {
   .analysisMenu > summary {
@@ -280,10 +308,12 @@
   .slicingLayout {
     grid-template-columns: minmax(0, 1fr);
   }
+  .slicingLayout::before {
+    display: none;
+  }
   .outlineRail {
     position: static;
     max-height: none;
-    border-right: 0;
     border-bottom: 1px solid var(--border);
   }
   .outlineDisclosure > summary {
@@ -384,10 +414,13 @@
     font-size: 16px;
   }
   .root :global(.slice-lines) li {
-    grid-template-columns: 18px minmax(0, 1fr) 44px;
+    grid-template-columns: 18px minmax(0, 1fr) 90px;
     min-height: 44px;
     padding: 2px 4px;
     gap: 5px;
+  }
+  .insertSection {
+    min-height: 44px;
   }
   .root :global(.cut-button) {
     min-height: 44px;

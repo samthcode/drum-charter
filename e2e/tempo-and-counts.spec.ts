@@ -327,11 +327,9 @@ test('slicing accepts explicit counts, cancellation and validation, preserves hi
   await expect(page.locator('.slice-block')).toHaveCount(1);
   await expect(page.getByLabel('Section 1 bars', { exact: true })).toHaveValue('12');
   await page.getByRole('button', { name: 'Redo slicing edit', exact: true }).click();
-  await page.getByLabel('New passage bars', { exact: true }).fill('2');
-  await page
-    .locator('.add-instrumental')
-    .getByRole('button', { name: 'Re-Intro', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'Add lyric-free section at end' }).click();
+  await page.getByLabel('Section 3 type', { exact: true }).selectOption('re-intro');
+  await page.getByLabel('Section 3 bars', { exact: true }).fill('2');
   await expect(page.getByLabel('Section 3 bars', { exact: true })).toHaveValue('2');
   await expect(page.locator('.slicing-count-summary')).toContainText(
     '14 bars entered · 0 counts unknown',
@@ -345,6 +343,63 @@ test('slicing accepts explicit counts, cancellation and validation, preserves hi
   await expect(page.locator('.arrangement-item small')).toHaveText(['4 bars', '8 bars', '2 bars']);
   await page.getByRole('link', { name: 'Preview / Export' }).click();
   await expect(page.locator('.export-preview .paper-metadata')).toContainText('14 bars');
+});
+
+test('lyric-free sections can be inserted at boundaries and between lyric lines', async ({
+  page,
+}) => {
+  await createChart(
+    page,
+    'First line\nSecond line\nThird line\nFourth line\nFifth line\nSixth line',
+  );
+  await expect(page.locator('.slice-block')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Slice lyrics myself', exact: true }).click();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Start with uncut lyrics', exact: true }).click();
+  await page.getByLabel('Section 1 bars', { exact: true }).fill('12');
+
+  const insert = page.getByRole('button', {
+    name: 'Add lyric-free section in Section 1 after line 2',
+    exact: true,
+  });
+  await insert.click();
+  const dialog = page.getByRole('dialog', { name: 'Insert lyric-free section' });
+  await expect(dialog).toContainText('Original section: 12 bars');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(insert).toBeFocused();
+  await expect(page.locator('.slice-block')).toHaveCount(1);
+  await insert.click();
+  await dialog.getByLabel('First section bars', { exact: false }).fill('4');
+  await dialog.getByLabel('Second section bars', { exact: false }).fill('8');
+  await dialog.getByRole('button', { name: 'Insert section', exact: true }).click();
+  await expect(page.locator('.slice-block')).toHaveCount(3);
+  await expect(page.getByLabel('Section 2 type', { exact: true })).toBeFocused();
+  await expect(page.getByLabel('Section 1 bars', { exact: true })).toHaveValue('4');
+  await expect(page.getByLabel('Section 3 bars', { exact: true })).toHaveValue('8');
+  await expect(page.locator('.slice-block').nth(0)).toContainText('Second line');
+  await expect(page.locator('.slice-block').nth(1)).toContainText('no lyric lines');
+  await expect(page.locator('.slice-block').nth(2)).toContainText('Third line');
+  await page.getByRole('button', { name: 'Undo slicing edit' }).click();
+  await expect(page.locator('.slice-block')).toHaveCount(1);
+  await expect(page.getByLabel('Section 1 bars', { exact: true })).toHaveValue('12');
+  await page.getByRole('button', { name: 'Redo slicing edit' }).click();
+  await page.getByRole('button', { name: 'Add lyric-free section before section 3' }).click();
+  await expect(page.locator('.slice-block').nth(2)).toContainText('no lyric lines');
+  await expect(page.locator('.slice-block').nth(3)).toContainText('Third line');
+  await page.getByRole('button', { name: 'Undo slicing edit' }).click();
+  await page.getByLabel('Section 2 type', { exact: true }).selectOption('verse');
+  await page.getByLabel('Section 2 bars', { exact: true }).fill('2');
+  await page.getByRole('button', { name: 'Add lyric-free section before section 1' }).click();
+  await page.getByLabel('Section 1 type', { exact: true }).selectOption('chorus');
+  await page.getByRole('button', { name: 'Add lyric-free section at end' }).click();
+  await expect(page.locator('.slice-block')).toHaveCount(5);
+  await saved(page);
+  await page.reload();
+  await expect(page.getByLabel('Section 1 type', { exact: true })).toHaveValue('chorus');
+  await expect(page.getByLabel('Section 3 type', { exact: true })).toHaveValue('verse');
+  await expect(page.getByLabel('Section 3 bars', { exact: true })).toHaveValue('2');
+  await page.getByRole('button', { name: 'Use these sections', exact: true }).click();
+  await expect(page.locator('.arrangement-item')).toHaveCount(5);
 });
 
 test('tap and split dialogs remain accessible and fit a phone viewport', async ({ page }) => {
@@ -383,6 +438,20 @@ test('tap and split dialogs remain accessible and fit a phone viewport', async (
   }
   await page.keyboard.press('Escape');
   await expect(page.locator('.slice-block')).toHaveCount(3);
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const insert = page.getByRole('button', {
+      name: 'Add lyric-free section in Verse 1 after line 1',
+      exact: true,
+    });
+    const box = await insert.boundingBox();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+    expect(box!.width).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+      true,
+    );
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Split Verse 1 after line 1', exact: true }).click();
   const result = await new AxeBuilder({ page })
     .exclude('nextjs-portal')
