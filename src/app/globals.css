@@ -1777,12 +1777,34 @@ fieldset {
   align-items: center;
   margin-bottom: 14px;
 }
+.slice-title {
+  flex: 1;
+  min-width: 0;
+}
+.slice-title span,
+.slice-title strong {
+  display: block;
+}
+.slice-title strong {
+  overflow-wrap: anywhere;
+}
 .slice-block-head .field {
   margin: 0;
-  flex: 1;
+  flex: 0 1 190px;
 }
-.slice-block-head .field:last-of-type {
-  flex: 0 1 160px;
+.custom-section-title {
+  margin: 0 0 16px;
+}
+.custom-section-title summary {
+  color: var(--accent);
+  font-size: 12px;
+  cursor: pointer;
+}
+.custom-section-title .field {
+  margin: 10px 0 4px;
+}
+.custom-section-title .button {
+  margin-bottom: 4px;
 }
 .section-index {
   background: var(--surface-alt);
@@ -2421,11 +2443,11 @@ fieldset {
     flex-wrap: wrap;
     gap: 10px;
   }
-  .slice-block-head .field:first-of-type {
+  .slice-block-head .slice-title {
     flex-basis: calc(100% - 60px);
   }
-  .slice-block-head .field:last-of-type {
-    flex: 1;
+  .slice-block-head .field {
+    flex: 1 1 100%;
   }
   .slice-evidence {
     gap: 6px;

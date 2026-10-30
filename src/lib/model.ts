@@ -59,6 +59,8 @@ export const ChangeSchema = z.object({
 export const SectionSchema = z.object({
   id,
   name: short,
+  // Missing on older charts: retain their saved names rather than rewriting them.
+  titleMode: z.enum(['auto', 'custom']).optional(),
   role: RoleSchema,
   lines: z.array(LineSchema).max(800),
   bars: z.number().int().positive().max(9999).nullable(),
@@ -212,6 +214,7 @@ export function newSection(
   return {
     id: uid(),
     name,
+    titleMode: 'auto',
     role,
     lines,
     bars: null,
@@ -285,6 +288,63 @@ export function roleLabel(role: Role): string {
         .split('-')
         .map((s) => s[0].toUpperCase() + s.slice(1))
         .join('-');
+}
+/** Resolve automatic titles from the current order, without modifying stored snapshots. */
+export function resolveSectionTitles(sections: Section[]): Section[] {
+  const totals = new Map<Role, number>();
+  for (const section of sections) {
+    if (!section.candidate) totals.set(section.role, (totals.get(section.role) ?? 0) + 1);
+  }
+  const counts = new Map<Role, number>();
+  return sections.map((section) => {
+    const count = section.candidate ? 0 : (counts.get(section.role) ?? 0) + 1;
+    if (!section.candidate) counts.set(section.role, count);
+    if (section.titleMode !== 'auto') return section;
+    const label = section.role === 'unknown' ? 'Section' : roleLabel(section.role);
+    if (section.candidate) return { ...section, name: `${label}?` };
+    const alwaysNumbered = [
+      'unknown',
+      'verse',
+      'chorus',
+      'pre-chorus',
+      'post-chorus',
+      'refrain',
+      'custom',
+    ].includes(section.role);
+    const number = alwaysNumbered || (totals.get(section.role) ?? 0) > 1 ? ` ${count}` : '';
+    return { ...section, name: `${label}${number}` };
+  });
+}
+/** Legacy names matching their type can become automatic when the arrangement changes. */
+export function hasAutomaticSectionTitle(section: Section): boolean {
+  if (section.titleMode !== undefined) return section.titleMode === 'auto';
+  const name = section.name.trim().toLocaleLowerCase().replace(/\?$/, '');
+  const label =
+    section.role === 'unknown' ? 'section' : roleLabel(section.role).toLocaleLowerCase();
+  return (
+    name === label ||
+    new RegExp(`^${label}\\s+\\d+$`).test(name) ||
+    (section.role === 'unknown' && (/^section [a-z]$/.test(name) || name === 'unnamed section'))
+  );
+}
+export function enableLegacyAutomaticTitles(sections: Section[]): void {
+  for (const section of sections) {
+    if (section.titleMode === undefined && hasAutomaticSectionTitle(section))
+      section.titleMode = 'auto';
+  }
+}
+export function setSectionRole(section: Section, role: Role): void {
+  if (section.titleMode === undefined && hasAutomaticSectionTitle(section))
+    section.titleMode = 'auto';
+  section.role = role;
+  section.locked = true;
+}
+export function setSectionCustomTitle(section: Section, title: string): void {
+  section.name = title;
+  section.titleMode = title.trim() ? 'custom' : 'auto';
+}
+export function sectionArrangementKey(sections: Section[]): string {
+  return JSON.stringify(sections.map((section) => [section.id, section.role, section.candidate]));
 }
 function hashText(input: string): string {
   let hash = 2166136261;

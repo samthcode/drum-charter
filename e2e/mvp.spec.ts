@@ -57,7 +57,10 @@ test('automatic sectioning runs in the browser Worker and preserves changed chor
   await page.getByRole('button', { name: 'Create chart', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Review detected sections' })).toBeVisible();
   await expect(page.locator('.slice-block')).toHaveCount(10);
-  await expect(page.getByLabel('Section 4 name', { exact: true })).toHaveValue('Chorus 1');
+  await expect(page.locator('.slice-block').nth(3).locator('.slice-title')).toContainText(
+    'Chorus 1',
+  );
+  await expect(page.getByLabel('Section 4 type', { exact: true })).toHaveValue('chorus');
   await page.screenshot({ path: test.info().outputPath('sectioning.png'), fullPage: true });
   await page.getByRole('button', { name: 'Use these sections' }).click();
   await expect(page.locator('.arrangement-list>li')).toHaveCount(8);
@@ -85,26 +88,132 @@ test('manual slicing, undo, naming-only suggestions and reload do not move cuts'
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Start with uncut lyrics' }).click();
   await expect(page.locator('.slice-block')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Split Section A after line 2', exact: true }).click();
+  await page.getByRole('button', { name: 'Split Section 1 after line 2', exact: true }).click();
   await expect(page.locator('.slice-block')).toHaveCount(2);
   await page.getByRole('button', { name: 'Undo slicing edit' }).click();
   await expect(page.locator('.slice-block')).toHaveCount(1);
   await page.getByRole('button', { name: 'Redo slicing edit' }).click();
   await expect(page.locator('.slice-block')).toHaveCount(2);
-  await page.getByLabel('Section 1 name', { exact: true }).fill('My opening');
+  await page.locator('.slice-block').first().getByText('Custom title (optional)').click();
+  await page.getByLabel('Section 1 custom title', { exact: true }).fill('My opening');
   const countBefore = await page.locator('.slice-block').count();
   const linesBefore = await page.locator('.line-text').allTextContents();
-  await page.getByRole('button', { name: 'Suggest section names' }).click();
+  await page.getByRole('button', { name: 'Suggest section types' }).click();
   await expect(
     page.getByRole('status').filter({ hasText: 'No boundaries have moved' }),
   ).toBeVisible();
   expect(await page.locator('.slice-block').count()).toBe(countBefore);
   expect(await page.locator('.line-text').allTextContents()).toEqual(linesBefore);
-  await expect(page.getByLabel('Section 1 name', { exact: true })).toHaveValue('My opening');
+  await expect(page.getByLabel('Section 1 custom title', { exact: true })).toHaveValue(
+    'My opening',
+  );
   await locallySaved(page);
   await page.reload();
-  await expect(page.getByLabel('Section 1 name', { exact: true })).toHaveValue('My opening');
+  await expect(page.getByLabel('Section 1 custom title', { exact: true })).toHaveValue(
+    'My opening',
+  );
   await expect(page.locator('.slice-block')).toHaveCount(2);
+});
+
+test('slicing types update titles while suggestions preserve custom titles', async ({ page }) => {
+  await page.goto('/new');
+  await page.getByLabel('Song title', { exact: true }).fill('Section type review');
+  await page
+    .getByLabel('Lyrics or outline (optional)')
+    .fill(
+      'Verse line one\nVerse line two\n\nCarry all the light with me\nLet the river take us free\n\nDifferent verse line one\nDifferent verse line two\n\nCarry all the light with me\nLet the river take us free',
+    );
+  await page.getByRole('button', { name: 'Create chart', exact: true }).click();
+  await expect(page.locator('.slice-block')).toHaveCount(6);
+  await page.getByRole('button', { name: 'Slice lyrics myself', exact: true }).click();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Start with uncut lyrics' }).click();
+  for (const section of [1, 2, 3]) {
+    await page
+      .getByRole('button', { name: `Split Section ${section} after line 2`, exact: true })
+      .click();
+  }
+  const blocks = page.locator('.slice-block');
+  await blocks.nth(1).getByText('Custom title (optional)').click();
+  await page.getByLabel('Section 2 custom title', { exact: true }).fill('Big hook');
+  await page.getByRole('button', { name: 'Suggest section types' }).click();
+  await expect(blocks.nth(1).getByText('Suggested type: Chorus')).toBeVisible();
+  await blocks.nth(1).getByRole('button', { name: 'Use type' }).click();
+  await expect(blocks.nth(1).locator('.slice-title strong')).toHaveText('Big hook');
+  await page.getByLabel('Section 4 type', { exact: true }).selectOption('chorus');
+  await expect(blocks.nth(3).locator('.slice-title strong')).toHaveText('Chorus 2');
+  await expect(page.getByText('Reconsider name')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo slicing edit' }).click();
+  await expect(blocks.nth(3).locator('.slice-title strong')).toHaveText('Section 3');
+  await page.getByRole('button', { name: 'Redo slicing edit' }).click();
+  await expect(blocks.nth(3).locator('.slice-title strong')).toHaveText('Chorus 2');
+  await locallySaved(page);
+  await page.reload();
+  await expect(blocks.nth(1).locator('.slice-title strong')).toHaveText('Big hook');
+  await expect(blocks.nth(3).locator('.slice-title strong')).toHaveText('Chorus 2');
+  await page.getByRole('button', { name: 'Use these sections' }).click();
+  await expect(page.locator('.arrangement-item strong')).toHaveText([
+    'Section 1',
+    'Big hook',
+    'Section 2',
+    'Chorus 2',
+  ]);
+});
+
+test('section types drive titles through edits, reordering, custom names, and reload', async ({
+  page,
+}) => {
+  await page.goto('/new');
+  await page.getByLabel('Song title', { exact: true }).fill('Type driven titles');
+  await page.getByRole('button', { name: 'Create chart', exact: true }).click();
+  await page.getByLabel('New section type').selectOption('chorus');
+  await page.locator('.add-section').getByRole('button', { name: 'Add section' }).click();
+  await expect(page.locator('.section-details h2')).toHaveText('Chorus 1');
+  await page.locator('.add-section').getByRole('button', { name: 'Add section' }).click();
+  await expect(page.locator('.arrangement-item strong')).toHaveText(['Chorus 1', 'Chorus 2']);
+  await page.getByLabel('Section type', { exact: true }).selectOption('verse');
+  await expect(page.locator('.arrangement-item strong')).toHaveText(['Chorus 1', 'Verse 1']);
+  await page.getByLabel('Section type', { exact: true }).selectOption('chorus');
+  await page.getByRole('button', { name: 'Move selected section up' }).click();
+  await expect(page.locator('.arrangement-item strong')).toHaveText(['Chorus 1', 'Chorus 2']);
+  await expect(page.locator('.section-details h2')).toHaveText('Chorus 1');
+  await page.locator('.section-details').getByText('Custom title (optional)').click();
+  await page.getByLabel('Custom section title', { exact: true }).fill('Final lift');
+  await expect(page.locator('.arrangement-item strong')).toHaveText(['Final lift', 'Chorus 2']);
+  await page.getByRole('button', { name: 'Save version', exact: true }).click();
+  await locallySaved(page);
+  await page.reload();
+  await expect(page.locator('.arrangement-item strong')).toHaveText(['Final lift', 'Chorus 2']);
+  await page.locator('.arrangement-item').first().click();
+  await page
+    .locator('.section-details')
+    .getByRole('button', { name: 'Use automatic title' })
+    .click();
+  await expect(page.locator('.arrangement-item strong')).toHaveText(['Chorus 1', 'Chorus 2']);
+  await page
+    .locator('.section-details')
+    .getByRole('button', { name: 'Duplicate', exact: true })
+    .click();
+  await expect(page.locator('.arrangement-item strong')).toHaveText([
+    'Chorus 1',
+    'Chorus 2',
+    'Chorus 3',
+  ]);
+  page.once('dialog', (dialog) => dialog.accept());
+  await page
+    .locator('.section-details')
+    .getByRole('button', { name: 'Remove', exact: true })
+    .click();
+  await expect(page.locator('.arrangement-item strong')).toHaveText(['Chorus 1', 'Chorus 2']);
+  await page.getByRole('link', { name: 'Preview / Export' }).click();
+  await expect(page.locator('.export-preview')).toContainText('Chorus 2');
+  const savedVersion = await page
+    .getByLabel('Content version')
+    .locator('option')
+    .nth(1)
+    .getAttribute('value');
+  await page.getByLabel('Content version').selectOption(savedVersion!);
+  await expect(page.locator('.export-preview')).toContainText('Final lift');
 });
 
 test('saved-version setlists remain stable after later chart edits', async ({ page }) => {

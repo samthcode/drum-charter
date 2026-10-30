@@ -5,7 +5,6 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  LockKeyhole,
   Plus,
   Redo2,
   Scissors,
@@ -15,10 +14,14 @@ import {
 } from 'lucide-react';
 import {
   contentHash,
+  enableLegacyAutomaticTitles,
   partitionHash,
   newSection,
-  ROLES,
   roleLabel,
+  resolveSectionTitles,
+  sectionArrangementKey,
+  setSectionCustomTitle,
+  setSectionRole,
   type Chart,
   type Section,
 } from '@/lib/model';
@@ -31,7 +34,8 @@ import {
   type RoleSuggestion,
 } from '@/lib/sectioning';
 import { useWorkspace } from './workspace';
-import { Button, Busy, EmptyState, ErrorMessage, Field } from './ui';
+import { Button, Busy, EmptyState, ErrorMessage } from './ui';
+import { CustomSectionTitle, SectionTypeField } from './section-identity';
 
 export function StructurePanel({
   chart,
@@ -86,7 +90,10 @@ export function StructurePanel({
         const old = structuredClone(current.workspace.sections);
         current.workspace.undo = [...current.workspace.undo, old].slice(-15);
         current.workspace.redo = [];
+        const before = sectionArrangementKey(current.workspace.sections);
         current.workspace.sections = transform(current.workspace.sections);
+        if (before !== sectionArrangementKey(current.workspace.sections))
+          enableLegacyAutomaticTitles(current.workspace.sections);
       });
     },
     [chart.id, editChart],
@@ -138,7 +145,7 @@ export function StructurePanel({
       const result = await nameInWorker(workspace.sections);
       // Store the input partition hash; stale results are never displayed or applied.
       setSuggestions({ hash, items: result });
-      setNotice('Review these naming suggestions. No boundaries have moved.');
+      setNotice('Review these type suggestions. No boundaries have moved.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Naming failed.');
     } finally {
@@ -207,7 +214,7 @@ export function StructurePanel({
       return sections;
     });
   }
-  const visible = workspace?.sections ?? [];
+  const visible = resolveSectionTitles(workspace?.sections ?? []);
   return (
     <section className="structure-panel">
       <div className="sectioning-head">
@@ -218,7 +225,7 @@ export function StructurePanel({
           </h2>
           <p className="muted">
             {workspace?.mode === 'manual'
-              ? 'Cut between lyric lines, name each block, or ask for naming suggestions.'
+              ? 'Cut between lyric lines, choose each section type, or ask for suggestions.'
               : 'Repetition is a clue—not a guarantee. Review the suggestions before using them.'}
           </p>
         </div>
@@ -335,7 +342,7 @@ export function StructurePanel({
                 disabled={busy || !visible.some((s) => s.lines.length && !s.locked)}
               >
                 <Sparkles size={16} />
-                Suggest section names
+                Suggest section types
               </Button>
               <Button kind="primary" onClick={apply}>
                 <Check size={16} />
@@ -349,9 +356,7 @@ export function StructurePanel({
                 suggestions?.hash === partitionHash(visible)
                   ? suggestions.items.find(
                       (s) =>
-                        s.sectionId === section.id &&
-                        !section.locked &&
-                        (s.name !== section.name || s.role !== section.role),
+                        s.sectionId === section.id && !section.locked && s.role !== section.role,
                     )
                   : undefined;
               return (
@@ -363,59 +368,35 @@ export function StructurePanel({
                     <span className={`section-index role-${section.role}`}>
                       {String(index + 1).padStart(2, '0')}
                     </span>
-                    <Field label={`Section ${index + 1} name`}>
-                      <input
-                        maxLength={300}
-                        value={section.name}
-                        onChange={(e) =>
-                          change((list) =>
-                            list.map((s) =>
-                              s.id === section.id
-                                ? { ...s, name: e.target.value, locked: true }
-                                : s,
-                            ),
-                          )
-                        }
-                      />
-                    </Field>
-                    <Field label={`Section ${index + 1} type`}>
-                      <select
-                        value={section.role}
-                        onChange={(e) =>
-                          change((list) =>
-                            list.map((s) =>
-                              s.id === section.id
-                                ? { ...s, role: e.target.value as Section['role'], locked: true }
-                                : s,
-                            ),
-                          )
-                        }
-                      >
-                        {ROLES.map((role) => (
-                          <option value={role} key={role}>
-                            {roleLabel(role)}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                    {section.locked && (
-                      <Button
-                        kind="ghost"
-                        className="lock-badge"
-                        title="Chosen name is protected. Click to explicitly reconsider it."
-                        onClick={() =>
-                          change((list) =>
-                            list.map((s) =>
-                              s.id === section.id ? { ...s, locked: false, role: 'unknown' } : s,
-                            ),
-                          )
-                        }
-                      >
-                        <LockKeyhole size={13} />
-                        Reconsider name
-                      </Button>
-                    )}
+                    <div className="slice-title">
+                      <span className="small muted">Section title</span>
+                      <strong>{section.name}</strong>
+                    </div>
+                    <SectionTypeField
+                      section={section}
+                      label={`Section ${index + 1} type`}
+                      onChange={(role) =>
+                        change((list) =>
+                          list.map((s) => {
+                            if (s.id === section.id) setSectionRole(s, role);
+                            return s;
+                          }),
+                        )
+                      }
+                    />
                   </div>
+                  <CustomSectionTitle
+                    section={section}
+                    label={`Section ${index + 1} custom title`}
+                    onChange={(title) =>
+                      change((list) =>
+                        list.map((s) => {
+                          if (s.id === section.id) setSectionCustomTitle(s, title);
+                          return s;
+                        }),
+                      )
+                    }
+                  />
                   <div className="slice-evidence">
                     <span className={`confidence confidence-${section.confidence}`}>
                       {section.candidate
@@ -471,7 +452,7 @@ export function StructurePanel({
                       {suggested && (
                         <div className="naming-suggestion">
                           <div>
-                            <strong>Suggested: {suggested.name}</strong>
+                            <strong>Suggested type: {roleLabel(suggested.role)}</strong>
                             <p>{suggested.evidence}</p>
                           </div>
                           <Button
@@ -488,15 +469,21 @@ export function StructurePanel({
                                   structuredClone(c.workspace.sections),
                                 ].slice(-15);
                                 c.workspace.redo = [];
+                                enableLegacyAutomaticTitles(c.workspace.sections);
                                 c.workspace.sections = c.workspace.sections.map((s) =>
                                   s.id === section.id && !s.locked
-                                    ? { ...s, ...suggestionFields(suggested), locked: true }
+                                    ? {
+                                        ...s,
+                                        ...suggestionFields(suggested),
+                                        name: s.titleMode === 'auto' ? suggested.name : s.name,
+                                        locked: true,
+                                      }
                                     : s,
                                 );
                               });
                             }}
                           >
-                            Use name
+                            Use type
                           </Button>
                         </div>
                       )}
@@ -598,7 +585,7 @@ export function StructurePanel({
             </div>
           </div>
           <p className="small muted">
-            Naming suggestions cannot change your cuts or chosen names. Counts, tempo, and meter are
+            Type suggestions cannot change your cuts or custom titles. Counts, tempo, and meter are
             not inferred from lyrics. Applying replaces only this working draft; pinned setlists
             stay unchanged.
           </p>

@@ -1,6 +1,7 @@
 import {
   contentHash,
   newSection,
+  resolveSectionTitles,
   roleLabel,
   type LyricLine,
   type LyricSource,
@@ -388,6 +389,9 @@ export function mergeSections(sections: Section[], index: number): Section[] {
   const a = sections[index],
     b = sections[index + 1];
   if (!a || !b) return sections;
+  const titles = resolveSectionTitles(sections);
+  const aName = titles[index].name,
+    bName = titles[index + 1].name;
   const merged: Section = {
     ...a,
     lines: [...a.lines, ...b.lines],
@@ -396,13 +400,13 @@ export function mergeSections(sections: Section[], index: number): Section[] {
     bars: a.bars !== null && b.bars !== null && a.bars + b.bars <= 9999 ? a.bars + b.bars : null,
     notes: [
       a.notes,
-      b.notes ? `${b.name}: ${b.notes}` : '',
+      b.notes ? `${bName}: ${b.notes}` : '',
       b.changes.length
-        ? `${b.name} change annotations: ${b.changes.map((c) => JSON.stringify(c)).join('; ')}`
+        ? `${bName} change annotations: ${b.changes.map((c) => JSON.stringify(c)).join('; ')}`
         : '',
-      a.name !== b.name ? `Merged with ${b.name}; review the section label.` : '',
+      aName !== bName ? `Merged with ${bName}; review the section label.` : '',
       b.bpm || b.meter || b.pickup
-        ? `${b.name} previous metadata: ${b.bpm ?? '?'} BPM; ${b.meter || 'meter unknown'}; ${b.pickup}`
+        ? `${bName} previous metadata: ${b.bpm ?? '?'} BPM; ${b.meter || 'meter unknown'}; ${b.pickup}`
         : '',
     ]
       .filter(Boolean)

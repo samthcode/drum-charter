@@ -1,5 +1,5 @@
 import type { ChartContent, ExportProfile, Section, Song } from './model';
-import { validMeter } from './model';
+import { resolveSectionTitles, validMeter } from './model';
 
 export interface RenderSection {
   id: string;
@@ -32,7 +32,7 @@ export function buildRenderDocument(
 ): RenderDocument {
   const profile = content.profile;
   const warnings: string[] = [...sourceWarnings];
-  const sections = content.sections.filter((s) => !s.candidate);
+  const sections = resolveSectionTitles(content.sections).filter((s) => !s.candidate);
   const unknown = sections.filter((s) => s.bars === null).length;
   if (unknown)
     warnings.push(`${unknown} section${unknown === 1 ? '' : 's'} with unknown bar counts.`);

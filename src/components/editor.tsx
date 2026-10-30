@@ -23,10 +23,16 @@ import {
 } from 'lucide-react';
 import {
   duplicateChart,
+  enableLegacyAutomaticTitles,
+  hasAutomaticSectionTitle,
   newSection,
   now,
   ROLES,
   roleLabel,
+  resolveSectionTitles,
+  sectionArrangementKey,
+  setSectionCustomTitle,
+  setSectionRole,
   uid,
   validMeter,
   type Chart,
@@ -43,6 +49,7 @@ import { SongPreview } from './audio';
 import { SourceImport } from './source-import';
 import { StructurePanel } from './structure';
 import { SheetMusicLinks } from './search';
+import { CustomSectionTitle, SectionTypeField } from './section-identity';
 
 export function EditorView({ id }: { id: string }) {
   const { library, mutate, editChart, saveVersion } = useWorkspace();
@@ -78,9 +85,8 @@ export function EditorView({ id }: { id: string }) {
     );
   const actualChart = chart,
     actualSong = song;
-  const section =
-    chart.content.sections.find((s) => s.id === selected) ??
-    chart.content.sections.find((s) => !s.candidate);
+  const sections = resolveSectionTitles(chart.content.sections);
+  const section = sections.find((s) => s.id === selected) ?? sections.find((s) => !s.candidate);
   const document = buildRenderDocument(
     song,
     chart.content,
@@ -92,7 +98,12 @@ export function EditorView({ id }: { id: string }) {
   function change(fn: (chart: Chart) => void) {
     setPast((p) => [...p.slice(-29), structuredClone(actualChart)]);
     setFuture([]);
-    editChart(id, fn);
+    editChart(id, (current) => {
+      const before = sectionArrangementKey(current.content.sections);
+      fn(current);
+      if (before !== sectionArrangementKey(current.content.sections))
+        enableLegacyAutomaticTitles(current.content.sections);
+    });
   }
   function updateSection(fn: (section: Section) => void) {
     if (section)
@@ -437,7 +448,7 @@ export function EditorView({ id }: { id: string }) {
                 <span>{chart.content.sections.filter((s) => !s.candidate).length}</span>
               </div>
               <ol className="arrangement-list">
-                {chart.content.sections.map((s, index) => (
+                {sections.map((s, index) => (
                   <li key={s.id}>
                     <button
                       className={`arrangement-item role-${s.role} ${section?.id === s.id ? 'active' : ''}`}
@@ -504,7 +515,8 @@ export function EditorView({ id }: { id: string }) {
                       onClick={() => {
                         const clone = structuredClone(section);
                         clone.id = uid();
-                        clone.name = `${section.name} (copy)`;
+                        if (!hasAutomaticSectionTitle(clone)) clone.name = `${section.name} (copy)`;
+                        else clone.titleMode = 'auto';
                         const ids = new Map(clone.lines.map((l) => [l.id, uid()]));
                         clone.lines = clone.lines.map((l) => ({ ...l, id: ids.get(l.id)! }));
                         clone.cueIds = clone.cueIds.map((id) => ids.get(id)!).filter(Boolean);
@@ -628,37 +640,16 @@ function SectionFields({
   const [error, setError] = useState('');
   return (
     <div className="section-form">
-      <div className="field-grid">
-        <Field label="Section name">
-          <input
-            maxLength={300}
-            value={section.name}
-            onChange={(e) =>
-              update((s) => {
-                s.name = e.target.value;
-                s.locked = true;
-              })
-            }
-          />
-        </Field>
-        <Field label="Type">
-          <select
-            value={section.role}
-            onChange={(e) =>
-              update((s) => {
-                s.role = e.target.value as Section['role'];
-                s.locked = true;
-              })
-            }
-          >
-            {ROLES.map((r) => (
-              <option key={r} value={r}>
-                {roleLabel(r)}
-              </option>
-            ))}
-          </select>
-        </Field>
-      </div>
+      <SectionTypeField
+        section={section}
+        label="Section type"
+        onChange={(role) => update((s) => setSectionRole(s, role))}
+      />
+      <CustomSectionTitle
+        section={section}
+        label="Custom section title"
+        onChange={(title) => update((s) => setSectionCustomTitle(s, title))}
+      />
       <div className="field-grid three">
         <Field label="Bars">
           <input
@@ -896,7 +887,7 @@ function SectionFields({
           }
         />
         <Check size={13} />
-        Section label reviewed
+        Section type reviewed
       </label>
     </div>
   );
