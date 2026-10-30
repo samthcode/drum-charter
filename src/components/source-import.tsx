@@ -7,7 +7,7 @@ import { parseLyrics } from '@/lib/sectioning';
 import { api } from './audio';
 import { Button, Busy, durationLabel, ErrorMessage, Field, Modal } from './ui';
 
-type LyricsMatch = {
+export type LyricsMatch = {
   id: number;
   title: string;
   artist: string;

@@ -77,7 +77,7 @@ describe('bounded provider adapters', () => {
             artistName: 'Original artist',
             trackTimeMillis: 200000,
             previewUrl: 'https://example.test/ignored.mp3',
-            artworkUrl100: 'https://example.test/ignored.jpg',
+            artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/example/100x100bb.jpg',
           },
         ],
       }),
@@ -86,6 +86,9 @@ describe('bounded provider adapters', () => {
     expect(songs[0].duration).toBe(200);
     expect(songs[0]).not.toHaveProperty('previewUrl');
     expect(songs[0]).not.toHaveProperty('artworkUrl100');
+    expect(songs[0].artworkUrl).toBe(
+      'https://is1-ssl.mzstatic.com/image/thumb/example/100x100bb.jpg',
+    );
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
   it('retrieves identified LRCLIB candidates with version-matching data and instrumental state', async () => {

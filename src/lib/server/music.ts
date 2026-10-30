@@ -218,6 +218,7 @@ export async function searchSongs(
           collectionName: z.string().optional(),
           trackTimeMillis: z.number().optional(),
           trackViewUrl: z.string().optional(),
+          artworkUrl100: z.string().optional(),
         }),
       ),
     });
@@ -236,6 +237,7 @@ export async function searchSongs(
       album: clean(r.collectionName),
       duration: r.trackTimeMillis ? r.trackTimeMillis / 1000 : null,
       sourceUrl: r.trackViewUrl ?? '',
+      artworkUrl: r.artworkUrl100 ?? '',
     }));
   });
 }

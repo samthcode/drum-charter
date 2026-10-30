@@ -111,6 +111,7 @@ export const SongSchema = z.object({
   provider: z.enum(['manual', 'musicbrainz', 'itunes', 'demo']),
   providerId: z.string().max(120),
   sourceUrl: z.string().max(1000),
+  artworkUrl: z.string().max(1000).optional(),
   version: short,
   instrumental: z.boolean(),
   previewMatch: PreviewMatchSchema.nullable().default(null),

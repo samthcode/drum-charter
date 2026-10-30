@@ -22,6 +22,7 @@ test('recording search, explicit preview choices, LRCLIB import, and local-only 
     provider: 'itunes',
     providerId: '42',
     sourceUrl: 'https://music.apple.com/us/song/example/42',
+    artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/example/100x100bb.jpg',
     version: 'Studio',
     instrumental: false,
   };
@@ -39,6 +40,16 @@ test('recording search, explicit preview choices, LRCLIB import, and local-only 
                 artist: song.artist,
                 album: song.album,
                 duration: 200,
+                instrumental: false,
+                lyrics: DEMO_LYRICS,
+                timedLyrics: '',
+              },
+              {
+                id: 2,
+                title: song.title,
+                artist: song.artist,
+                album: 'Alternate release',
+                duration: 230,
                 instrumental: false,
                 lyrics: DEMO_LYRICS,
                 timedLyrics: '',
@@ -81,7 +92,27 @@ test('recording search, explicit preview choices, LRCLIB import, and local-only 
   await page.getByRole('button', { name: 'Search songs', exact: true }).click();
   await expect(page.locator('.result-row')).toBeVisible();
   expect(searchProviders).toEqual(['itunes']);
+  await expect(page.locator('.result-row .song-art img')).toHaveAttribute('src', song.artworkUrl);
   await page.locator('.result-row').click();
+  await expect(page.locator('.lyric-selection-copy')).toContainText(song.title);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByText('Alternate release')).toBeHidden();
+  const versionMenu = page.getByText('Other versions', { exact: false });
+  await versionMenu.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Alternate release')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('Alternate release')).toBeHidden();
+  await expect(page.getByRole('dialog', { name: 'Confirm this recording' })).toBeVisible();
+  await versionMenu.click();
+  await page.locator('.lyric-menu-options button').filter({ hasText: 'Alternate release' }).click();
+  await expect(page.locator('.lyric-selection-copy')).toContainText('Alternate release');
+  await page.getByRole('checkbox', { name: /I wrote this text/ }).check();
+  await page.getByText('Other versions', { exact: false }).click();
+  await page.locator('.lyric-menu-options button').filter({ hasText: song.album }).click();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(page.getByRole('checkbox', { name: /I wrote this text/ })).not.toBeChecked();
+  await expect(page.getByRole('button', { name: 'Use this recording' })).toBeDisabled();
   await expect(
     page.getByRole('button', { name: 'Play 30-second preview of Studio preview' }),
   ).toBeEnabled();
@@ -96,6 +127,7 @@ test('recording search, explicit preview choices, LRCLIB import, and local-only 
   await expect(page.locator('audio')).toHaveAttribute('src', /test-124\.mp3/);
   await expect(page.locator('audio')).toHaveCount(1);
   expect(previewRequests).toEqual(['123', '124']);
+  await page.getByRole('checkbox', { name: /I wrote this text/ }).check();
   await page.getByRole('button', { name: 'Use this recording' }).click();
   await expect(page.locator('.editor-title-row h1')).toHaveText(song.title);
   const titleBox = await page.locator('.editor-title-text h1').boundingBox();
@@ -107,12 +139,6 @@ test('recording search, explicit preview choices, LRCLIB import, and local-only 
     page.getByRole('button', { name: 'Play 30-second preview of Reissue preview' }),
   ).toBeEnabled();
   await expect(page.locator('audio')).not.toHaveAttribute('src', /./);
-  await page.getByRole('button', { name: 'Add lyrics', exact: true }).click();
-  await page.getByRole('button', { name: 'Find lyrics on LRCLIB' }).click();
-  await page.locator('.lyric-match').click();
-  await expect(page.getByRole('button', { name: 'Use these lyrics' })).toBeDisabled();
-  await page.getByRole('checkbox', { name: /I wrote this text/ }).check();
-  await page.getByRole('button', { name: 'Use these lyrics' }).click();
   await expect(page.locator('.slice-block')).toHaveCount(10);
   await page.getByRole('button', { name: 'Use these sections' }).click();
   const download = page.waitForEvent('download');
@@ -128,6 +154,68 @@ test('recording search, explicit preview choices, LRCLIB import, and local-only 
   await expect(
     page.getByRole('button', { name: 'Play 30-second preview of Reissue preview' }),
   ).toBeEnabled();
+});
+
+test('uncertain and unavailable lyrics do not block creating a chart', async ({ page }) => {
+  const song = {
+    id: 'fallback-song',
+    title: 'Test song',
+    artist: 'Test artist',
+    album: 'Album',
+    duration: 200,
+    provider: 'itunes',
+    providerId: '123',
+    sourceUrl: '',
+    version: '',
+    instrumental: false,
+  };
+  let failure = false;
+  await page.route('**/api/music?**', (route) => {
+    const action = new URL(route.request().url()).searchParams.get('action');
+    if (action === 'lyrics' && failure)
+      return route.fulfill({ status: 503, json: { error: 'Lyrics temporarily unavailable' } });
+    return route.fulfill({
+      json: {
+        data:
+          action === 'search'
+            ? [song]
+            : action === 'lyrics'
+              ? [
+                  {
+                    id: 9,
+                    title: 'Different song',
+                    artist: 'Someone else',
+                    album: '',
+                    duration: 300,
+                    instrumental: false,
+                    lyrics: DEMO_LYRICS,
+                    timedLyrics: '',
+                  },
+                ]
+              : [],
+      },
+    });
+  });
+  await page.goto('/search');
+  await page.getByLabel('Song title or artist').fill(song.title);
+  await page.getByRole('button', { name: 'Search songs' }).click();
+  await page.locator('.result-row').click();
+  await expect(page.getByText('No confident match was found.', { exact: false })).toBeVisible();
+  await expect(page.locator('.lyric-selection-copy')).toContainText('Different song');
+  await page.getByRole('button', { name: 'Use this lyric version' }).click();
+  await expect(page.getByRole('button', { name: 'Use this recording' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Continue without lyrics' }).click();
+  await expect(page.getByRole('button', { name: 'Add lyrics', exact: true })).toBeVisible();
+  await page.goto('/search');
+  failure = true;
+  await page.getByLabel('Song title or artist').fill(song.title);
+  await page.getByRole('button', { name: 'Search songs' }).click();
+  await page.locator('.result-row').click();
+  await expect(page.locator('.recording-lyrics [role="alert"]')).toContainText(
+    'Lyrics temporarily unavailable',
+  );
+  await page.getByRole('button', { name: 'Use this recording' }).click();
+  await expect(page.getByRole('button', { name: 'Add lyrics', exact: true })).toBeVisible();
 });
 
 test('clipboard denial offers selectable plain-text fallback and print produces a PDF', async ({

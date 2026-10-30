@@ -7,8 +7,8 @@ This is a **working initial MVP foundation**, not a declaration that every detai
 | Area | Current implementation |
 | --- | --- |
 | Account-free UX | No accounts, login gates, auth vendor, or chart database. Device-local library and explicit backup/privacy disclosure. |
-| Discovery | Apple song search by default; optional MusicBrainz alternative; recording confirmation; local song bookmarking; metadata source links. Existing saved provider references are preserved. |
-| Lyrics | Identified LRCLIB lookup, candidate/version/duration selection, instrumental state, optional synchronized text, manual paste, explicit third-party text permission acknowledgment. |
+| Discovery | Apple song search by default with album artwork when available; optional MusicBrainz alternative; recording confirmation with optional audio preview; local song bookmarking; metadata source links. Existing saved provider references are preserved. |
+| Lyrics | Identified LRCLIB lookup during recording confirmation, candidate/version/duration selection and permission acknowledgment before chart creation. Matching lyrics open in automatic section review; manual paste, alternate candidates, instrumental state, synchronized text and lyrics-free charts remain available. |
 | Auto-sectioning | Local Worker; explicit headings; stanza boundaries; exact/fuzzy passage recurrence and family grouping; contextual verse/pre-chorus/chorus/bridge suggestions; neutral fallbacks; separate boundary/label evidence bands. |
 | Instrumental sections | Explicit source headings, first-class empty sections, confirmable Intro?/Outro? template candidates with unknown counts; unconfirmed candidates excluded from exports. |
 | Manual slicing | Line-based cuts; move boundaries; merge; names/types; protected names; undo/redo; optional classification-only suggestions; local review restoration. |

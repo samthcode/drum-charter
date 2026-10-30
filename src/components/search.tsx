@@ -3,12 +3,21 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Check, ExternalLink, FilePlus2, Music2, Search } from 'lucide-react';
-import { DEFAULT_SEARCH_PROVIDER, newChart, SongSchema, type Song } from '@/lib/model';
+import { ArrowRight, Check, ChevronDown, ExternalLink, FilePlus2, Search } from 'lucide-react';
+import {
+  DEFAULT_SEARCH_PROVIDER,
+  newChart,
+  SongSchema,
+  type LyricSource,
+  type Song,
+} from '@/lib/model';
+import { parseLyrics } from '@/lib/sectioning';
 import { safeExternalUrl } from '@/lib/storage';
 import { api, SongPreview } from './audio';
 import { Button, Busy, durationLabel, EmptyState, ErrorMessage, Field, Modal } from './ui';
 import { useWorkspace } from './workspace';
+import { SongArt } from './song-art';
+import type { LyricsMatch } from './source-import';
 
 export function SearchView() {
   const [query, setQuery] = useState(''),
@@ -41,18 +50,23 @@ export function SearchView() {
       if (!controller.signal.aborted) setBusy(false);
     }
   }
-  function save(song: Song, create: boolean) {
+  function save(song: Song, create: boolean, source?: LyricSource, instrumental = false) {
     const existing = library.songs.find(
       (s) => s.provider === song.provider && s.providerId === song.providerId,
     );
     const actual = existing ?? song;
-    const chart = create ? newChart(actual.id) : null;
+    const chart = create ? newChart(actual.id, source) : null;
     mutate((lib) => {
       if (!existing) lib.songs.unshift(actual);
       else {
         const stored = lib.songs.find((s) => s.id === existing.id);
-        if (stored) stored.previewMatch = song.previewMatch;
+        if (stored) {
+          stored.previewMatch = song.previewMatch;
+          if (song.artworkUrl) stored.artworkUrl = song.artworkUrl;
+          if (instrumental) stored.instrumental = true;
+        }
       }
+      if (!existing && instrumental) actual.instrumental = true;
       if (chart) lib.charts.unshift(chart);
     });
     setSelected(null);
@@ -156,9 +170,7 @@ export function SearchView() {
                   setSelected({ ...song, previewMatch: saved?.previewMatch ?? null });
                 }}
               >
-                <div className="song-art">
-                  <Music2 size={21} />
-                </div>
+                <SongArt song={song} />
                 <div className="result-title">
                   <strong>{song.title}</strong>
                   <span>
@@ -175,50 +187,258 @@ export function SearchView() {
         </section>
       )}
       {selected && (
-        <Modal title="Confirm this recording" onClose={() => setSelected(null)} wide>
-          <div className="recording-detail">
-            <div className="song-art big">
-              <Music2 size={32} />
-            </div>
-            <div>
-              <h3>{selected.title}</h3>
-              <p>{selected.artist}</p>
-              <p className="muted">
-                {selected.album}
-                {selected.version && ` · ${selected.version}`} · {durationLabel(selected.duration)}
-              </p>
-              <a
-                href={safeExternalUrl(selected.sourceUrl)}
-                target="_blank"
-                rel="noreferrer"
-                className="text-link"
-              >
-                View source
-                <ExternalLink size={13} />
-              </a>
-            </div>
-          </div>
-          <SongPreview
-            key={selected.id}
-            song={selected}
-            onChoose={(match) =>
-              setSelected((current) => (current ? { ...current, previewMatch: match } : null))
-            }
-          />
-          <p className="callout">
-            Lyrics and structure are separate from recording metadata. You can look up matching
-            lyrics or paste your own in the editor.
-          </p>
-          <div className="button-row end">
-            <Button onClick={() => save(selected, false)}>Save song only</Button>
-            <Button kind="primary" onClick={() => save(selected, true)}>
-              Use this recording
-              <ArrowRight size={16} />
-            </Button>
-          </div>
-        </Modal>
+        <RecordingConfirmation
+          key={selected.id}
+          song={selected}
+          onClose={() => setSelected(null)}
+          onChoosePreview={(match) =>
+            setSelected((current) => (current ? { ...current, previewMatch: match } : null))
+          }
+          onSave={save}
+        />
       )}
     </div>
+  );
+}
+function RecordingConfirmation({
+  song,
+  onClose,
+  onChoosePreview,
+  onSave,
+}: {
+  song: Song;
+  onClose: () => void;
+  onChoosePreview: (match: Song['previewMatch']) => void;
+  onSave: (song: Song, create: boolean, source?: LyricSource, instrumental?: boolean) => void;
+}) {
+  const [lookup, setLookup] = useState<{ matches: LyricsMatch[]; busy: boolean; error: string }>({
+    matches: [],
+    busy: true,
+    error: '',
+  });
+  const [chosenId, setChosenId] = useState<number | null>(null);
+  const [permitted, setPermitted] = useState(false);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const lyricMenu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const closeMenu = (event: PointerEvent) => {
+      const menu = lyricMenu.current;
+      if (menu?.open && event.target instanceof Node && !menu.contains(event.target))
+        menu.open = false;
+    };
+    document.addEventListener('pointerdown', closeMenu);
+    return () => document.removeEventListener('pointerdown', closeMenu);
+  }, []);
+  useEffect(() => {
+    const abort = new AbortController();
+    api<LyricsMatch[]>({ action: 'lyrics', title: song.title, artist: song.artist }, abort.signal)
+      .then((matches) => {
+        if (!abort.signal.aborted) setLookup({ matches, busy: false, error: '' });
+      })
+      .catch((e) => {
+        if (!abort.signal.aborted)
+          setLookup({
+            matches: [],
+            busy: false,
+            error: e instanceof Error ? e.message : 'Lyrics lookup failed.',
+          });
+      });
+    return () => abort.abort();
+  }, [song.title, song.artist, attempt]);
+  const normalize = (value: string) => value.toLocaleLowerCase().trim().replace(/\s+/g, ' ');
+  const suggested = lookup.matches
+    .filter(
+      (match) =>
+        normalize(match.title) === normalize(song.title) &&
+        normalize(match.artist) === normalize(song.artist) &&
+        (song.duration === null || Math.abs(match.duration - song.duration) <= 10) &&
+        (match.instrumental || !!match.lyrics.trim()),
+    )
+    .sort((a, b) => {
+      const album = (m: LyricsMatch) =>
+        song.album && normalize(m.album) === normalize(song.album) ? 1 : 0;
+      return (
+        album(b) - album(a) ||
+        Math.abs(a.duration - (song.duration ?? a.duration)) -
+          Math.abs(b.duration - (song.duration ?? b.duration))
+      );
+    })[0];
+  const selected = chosenId === null ? suggested : lookup.matches.find((m) => m.id === chosenId);
+  const displayed = selected ?? lookup.matches[0];
+  function chooseLyrics(match: LyricsMatch) {
+    setChosenId(match.id);
+    setPermitted(false);
+    setError('');
+    if (lyricMenu.current) lyricMenu.current.open = false;
+  }
+  function create() {
+    if (!selected) {
+      onSave(song, true);
+      return;
+    }
+    try {
+      const source = parseLyrics(selected.lyrics, 'lrclib');
+      source.permitted = true;
+      source.attribution = `Lyrics: LRCLIB · ${selected.title} (${selected.id})`.slice(0, 300);
+      onSave(song, true, source, selected.instrumental);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not import these lyrics.');
+    }
+  }
+  return (
+    <Modal title="Confirm this recording" onClose={onClose} wide>
+      <div className="recording-detail">
+        <SongArt song={song} big />
+        <div>
+          <h3>{song.title}</h3>
+          <p>{song.artist}</p>
+          <p className="muted">
+            {song.album}
+            {song.version && ` · ${song.version}`} · {durationLabel(song.duration)}
+          </p>
+          <a
+            href={safeExternalUrl(song.sourceUrl)}
+            target="_blank"
+            rel="noreferrer"
+            className="text-link"
+          >
+            View source <ExternalLink size={13} />
+          </a>
+        </div>
+      </div>
+      <SongPreview song={song} onChoose={onChoosePreview} />
+      <section className="recording-lyrics" aria-label="Lyrics for this recording">
+        <h3>Lyrics from LRCLIB</h3>
+        {lookup.busy ? (
+          <p role="status">
+            <Busy>Finding lyrics…</Busy>
+          </p>
+        ) : lookup.error ? (
+          <>
+            <ErrorMessage>{lookup.error}</ErrorMessage>
+            <Button
+              onClick={() => {
+                setLookup({ matches: [], busy: true, error: '' });
+                setAttempt((n) => n + 1);
+              }}
+            >
+              Retry lyrics lookup
+            </Button>
+          </>
+        ) : lookup.matches.length === 0 ? (
+          <p className="small muted">
+            No lyrics found. You can paste your own or create sections in the editor.
+          </p>
+        ) : (
+          <>
+            <p className="small muted">
+              Check the album and duration; lyric versions can differ from the recording.
+            </p>
+            <div className="lyric-selection">
+              <div className="lyric-selection-copy">
+                <span className="lyric-selection-label">
+                  {selected ? 'Selected lyrics' : 'Possible match · check version'}
+                </span>
+                <LyricMatchDetails match={displayed} song={song} />
+              </div>
+              {lookup.matches.length > 1 && (
+                <details
+                  className="lyric-menu"
+                  ref={lyricMenu}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape' && event.currentTarget.open) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      event.currentTarget.open = false;
+                      event.currentTarget.querySelector('summary')?.focus();
+                    }
+                  }}
+                >
+                  <summary>
+                    Other versions <ChevronDown size={14} />
+                  </summary>
+                  <div className="lyric-menu-options" aria-label="Other lyric versions">
+                    {lookup.matches
+                      .filter((match) => match.id !== displayed.id)
+                      .map((match) => (
+                        <button
+                          key={match.id}
+                          className="lyric-match"
+                          onClick={() => chooseLyrics(match)}
+                        >
+                          <LyricMatchDetails match={match} song={song} />
+                        </button>
+                      ))}
+                  </div>
+                </details>
+              )}
+            </div>
+            {!selected && (
+              <div className="lyric-confirm">
+                <p className="small muted">
+                  No confident match was found. Confirm this version or choose another before
+                  importing.
+                </p>
+                <Button onClick={() => chooseLyrics(displayed)}>Use this lyric version</Button>
+              </div>
+            )}
+            {selected && !selected.instrumental && (
+              <>
+                <details>
+                  <summary>Preview lyrics</summary>
+                  <pre className="lyrics-preview">{selected.lyrics}</pre>
+                </details>
+                <label className="check-field">
+                  <input
+                    type="checkbox"
+                    checked={permitted}
+                    onChange={(e) => setPermitted(e.target.checked)}
+                  />
+                  I wrote this text or have permission to use, save, and export it.
+                </label>
+                <p className="small muted">
+                  LRCLIB availability does not itself grant rights in the lyrics.
+                </p>
+              </>
+            )}
+          </>
+        )}
+        <ErrorMessage>{error}</ErrorMessage>
+      </section>
+      <div className="button-row end">
+        <Button onClick={() => onSave(song, false)}>Save song only</Button>
+        {(lookup.busy || selected) && (
+          <Button onClick={() => onSave(song, true)}>Continue without lyrics</Button>
+        )}
+        <Button
+          kind="primary"
+          disabled={
+            lookup.busy ||
+            (!!selected && !selected.instrumental && (!permitted || !selected.lyrics.trim()))
+          }
+          onClick={create}
+        >
+          Use this recording <ArrowRight size={16} />
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+function LyricMatchDetails({ match, song }: { match: LyricsMatch; song: Song }) {
+  return (
+    <>
+      <strong>
+        {match.title} — {match.artist}
+      </strong>
+      <span>
+        {match.album || 'Album unknown'} · {durationLabel(match.duration)}
+        {match.instrumental ? ' · Instrumental' : ''}
+        {song.duration !== null && Math.abs(match.duration - song.duration) > 3
+          ? ' · Duration differs—check version'
+          : ''}
+      </span>
+    </>
   );
 }
 export function SheetMusicLinks({ song }: { song: Song }) {

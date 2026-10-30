@@ -26,8 +26,8 @@ Use localhost or HTTPS: browser crypto, clipboard, Workers, and storage support 
 
 ## What you can do
 
-- Search with **Apple song search by default**, with **MusicBrainz** available as an optional alternative; confirm the recording before charting. Existing saved songs/charts keep their original provider references.
-- Find matching **LRCLIB** lyric candidates, compare recording duration/version, or paste your own lyrics. Imported lyrics require an explicit permission acknowledgment; free API access is distinct from rights in the text.
+- Search with **Apple song search by default**, with **MusicBrainz** available as an optional alternative; review the recording, album artwork (when Apple provides it), and optional audio preview before charting. Existing saved songs/charts keep their original provider references.
+- Find matching **LRCLIB** lyrics automatically during recording confirmation. Review the candidate and acknowledge permission before entering the chart; matching lyrics are already sectioned for review and editing. Choose a different candidate, continue without lyrics, or paste your own if needed. Free API access is distinct from rights in the text.
 - Run local **automatic sectioning** from headings and exact/approximate recurring passages. Review likely verses, pre-choruses, choruses, and bridge candidates; confirm or dismiss instrumental intro/outro placeholders.
 - **Slice lyrics manually**, move/remove cuts, merge blocks, name sections, undo/redo, and optionally request naming suggestions that cannot move cuts or replace protected names.
 - Edit independent section occurrences, bar counts, BPM/beat units, time signatures, pickups, per-bar changes, lyric cues, and notes. Unknown musical information stays unknown.
@@ -40,7 +40,7 @@ Use localhost or HTTPS: browser crypto, clipboard, Workers, and storage support 
 
 ## Accounts and storage
 
-There is **no signup, login, cloud chart database, or anonymous server-side library**. The backend only mediates bounded music-provider requests. Personal chart notes/projects are not uploaded. Song/lyrics/preview lookups send the relevant title/artist/recording ID to providers; host/provider access logs can still contain those queries.
+There is **no signup, login, cloud chart database, or anonymous server-side library**. The backend only mediates bounded music-provider requests. Personal chart notes/projects are not uploaded. Song/lyrics/preview lookups send the relevant title/artist/recording ID to providers; host/provider access logs can still contain those queries. Apple artwork, when available, is loaded directly from Apple’s image CDN, which can see the image request.
 
 Browser storage belongs to one origin and browser profile. Another device/browser will not have your charts. Clearing site data, storage eviction, private browsing, or device loss can remove them. Local saving is not a backup or encryption from others using the same browser profile.
 

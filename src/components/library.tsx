@@ -9,7 +9,6 @@ import {
   FilePlus2,
   Files,
   FolderOpen,
-  Music2,
   Plus,
   Search,
   Sparkles,
@@ -20,6 +19,7 @@ import { parseLyrics } from '@/lib/sectioning';
 import { createBackup, downloadFile } from '@/lib/storage';
 import { useWorkspace } from './workspace';
 import { Button, EmptyState, ErrorMessage, Field } from './ui';
+import { SongArt } from './song-art';
 
 export function LibraryView() {
   const { library, mutate } = useWorkspace();
@@ -169,9 +169,7 @@ export function LibraryView() {
             return (
               <div className="song-row" key={song.id}>
                 <div className="song-info">
-                  <div className="song-art">
-                    <Music2 size={20} />
-                  </div>
+                  <SongArt song={song} />
                   <div>
                     <strong>{song.title}</strong>
                     <span>
