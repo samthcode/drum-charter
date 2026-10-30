@@ -13,6 +13,26 @@ async function createChart(page: Page, lyrics = '') {
   await expect(page.locator('.editor-title-row h1')).toHaveText('Tempo and counts');
 }
 
+test('new charts default to 4/4 and retain a changed or cleared meter', async ({ page }) => {
+  await createChart(page);
+  const settings = page.getByRole('button', { name: 'Chart settings', exact: true });
+  await expect(page.locator('.chart-settings-summary')).toContainText('4/4');
+  await settings.click();
+  const meter = page.locator('#chart-settings').getByLabel('Time signature', { exact: true });
+  await expect(meter).toHaveValue('4/4');
+  await meter.fill('6/8');
+  await saved(page);
+  await page.reload();
+  await settings.click();
+  await expect(meter).toHaveValue('6/8');
+  await meter.clear();
+  await saved(page);
+  await page.reload();
+  await expect(page.locator('.chart-settings-summary')).toContainText('Meter unset');
+  await settings.click();
+  await expect(meter).toHaveValue('');
+});
+
 test('a compact tap button detects and applies tempo without opening a dialog', async ({
   page,
 }) => {

@@ -271,7 +271,7 @@ export function newChart(songId: string, source?: LyricSource): Chart {
       name: 'Main chart',
       bpm: null,
       beatUnit: 'quarter',
-      meter: '',
+      meter: '4/4',
       notes: '',
       sections: lyricSource.lines.length
         ? [newSection('Section A', 'unknown', structuredClone(lyricSource.lines))]
