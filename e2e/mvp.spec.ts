@@ -20,6 +20,7 @@ test('account-free library, original demo, editor, export, theme, and reload', a
   await expect(page.getByRole('link', { name: /sign in|sign up/i })).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('library-light.png'), fullPage: true });
   await originalDemo(page);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
   const details = page.locator('.section-details');
   await details.getByLabel('Bars', { exact: true }).fill('12');
   await details.getByLabel('Section notes', { exact: false }).fill('Tight hats. Two-bar fill.');
@@ -27,6 +28,7 @@ test('account-free library, original demo, editor, export, theme, and reload', a
   await page.screenshot({ path: test.info().outputPath('editor-light.png'), fullPage: true });
   const url = page.url();
   await page.reload();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(details.getByLabel('Bars', { exact: true })).toHaveValue('12');
   await expect(details.getByLabel('Section notes', { exact: false })).toHaveValue(
     'Tight hats. Two-bar fill.',
@@ -64,9 +66,11 @@ test('automatic sectioning runs in the browser Worker and preserves changed chor
   await page.screenshot({ path: test.info().outputPath('sectioning.png'), fullPage: true });
   await page.getByRole('button', { name: 'Use these sections' }).click();
   await expect(page.locator('.arrangement-list>li')).toHaveCount(8);
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
   const doc = page.locator('.live-preview .chart-paper');
   await expect(doc).not.toContainText('Intro?');
-  await page.getByRole('button', { name: /Chorus 3/ }).click();
+  await page.getByRole('button', { name: 'Arrange', exact: true }).click();
+  await page.locator('.arrangement-item').filter({ hasText: 'Chorus 3' }).click();
   await expect(
     page.locator('.section-details').getByLabel('Section lyrics', { exact: false }),
   ).toHaveValue(/inside the beat\nWe find our way inside the beat/);
@@ -240,6 +244,7 @@ test('saved-version setlists remain stable after later chart edits', async ({ pa
   await expect(page.locator('.setlist-entries>li')).toHaveCount(1);
   await locallySaved(page);
   await page.goto(chartUrl);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await page
     .locator('.section-details')
     .getByLabel('Section notes', { exact: false })
@@ -360,7 +365,7 @@ test.describe('mobile', () => {
     await originalDemo(page);
     await page.getByRole('button', { name: 'Arrange', exact: true }).click();
     await expect(page.locator('.arrangement')).toBeVisible();
-    await page.getByRole('button', { name: /^\d+\s+Chorus 1\b/ }).click();
+    await page.locator('.arrangement-item.role-chorus').filter({ hasText: 'Chorus 1' }).click();
     await expect(page.locator('.section-details')).toBeVisible();
     await page.getByRole('button', { name: 'Preview', exact: true }).click();
     await expect(page.locator('.live-preview')).toBeVisible();

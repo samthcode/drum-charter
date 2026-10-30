@@ -38,6 +38,7 @@ for (const paper of ['A4', 'Letter'] as const) {
       (_, i) =>
         `Original rehearsal instruction ${i + 1}: keep the pulse steady and leave room for the band.`,
     ).join('\n');
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
     await page.locator('.section-details').getByLabel('Section notes', { exact: true }).fill(notes);
     await page.getByRole('link', { name: 'Preview / Export' }).click();
     await page.getByLabel('Paper size', { exact: true }).selectOption(paper);

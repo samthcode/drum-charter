@@ -9,7 +9,7 @@ import {
   type Section,
 } from './model';
 
-export const ENGINE_VERSION = 'heuristic-1';
+export const ENGINE_VERSION = 'heuristic-2';
 export const MAX_LYRIC_CHARACTERS = 60_000;
 export const MAX_LYRIC_LINES = 800;
 const headingPattern =
@@ -53,7 +53,7 @@ export function parseLyrics(
       stanza++;
       continue;
     }
-    if (/^\[(?:ar|al|ti|by|length|offset):.*\]$/i.test(trimmed)) continue;
+    if (/^\[(?:ar|al|ti|by|length|offset|re|ve|au|la):.*\]$/i.test(trimmed)) continue;
     if (
       /^[\[(]?(?:repeat\s+(?:the\s+)?(?:chorus|verse|bridge|pre[- ]?chorus)(?:\s*[x×]\s*\d+)?|(?:chorus|verse|bridge)\s*[x×]\s*\d+)[\])]?$/i.test(
         trimmed,
@@ -163,11 +163,18 @@ export function suggestSectionRoles(sections: Section[]): RoleSuggestion[] {
   const groups = new Map<number, number[]>();
   usable.forEach((_, i) => groups.set(find(i), [...(groups.get(find(i)) ?? []), i]));
   const repeats = [...groups.entries()].filter(([, group]) => group.length >= 2);
+  // A lone opening/closing reprise is not enough evidence for a chorus:
+  // strophic songs frequently repeat their first verse at the end.
+  const bookendOnly =
+    repeats.length === 1 &&
+    repeats[0][1].length === 2 &&
+    repeats[0][1][0] === 0 &&
+    repeats[0][1][1] === usable.length - 1;
   const explicitChorus = usable.findIndex(({ s }) => s.role === 'chorus');
   let chorusRoot = explicitChorus >= 0 ? find(explicitChorus) : -1;
   if (chorusRoot < 0) {
     const ranked = repeats
-      .filter(([, group]) => group.some((i) => usable[i].s.lines.length >= 2))
+      .filter(([, group]) => !bookendOnly && group.some((i) => usable[i].s.lines.length >= 2))
       .map(([root, group]) => ({
         root,
         score:
@@ -212,7 +219,9 @@ export function suggestSectionRoles(sections: Section[]): RoleSuggestion[] {
             : 'Different lyrics in a position between or before recurring passages; likely a verse.';
       } else if (!chorusPositions.length)
         evidence =
-          'No strong repeated chorus found. Keep a neutral label or name this section yourself.';
+          bookendOnly && repeated
+            ? 'The opening passage returns at the end. This could be a returning verse, refrain or chorus; choose its musical role.'
+            : 'No strong repeated chorus found. Keep a neutral label or name this section yourself.';
     }
     const n = (counter.get(role) ?? 0) + 1;
     counter.set(role, n);
@@ -380,6 +389,10 @@ export function splitSection(
   ]
     .filter(Boolean)
     .join('\n');
+  if (retained.length > 10_000)
+    throw new Error(
+      'The split would exceed the section notes limit while preserving annotations. Download a backup, then shorten the section notes before splitting.',
+    );
   const a = {
     ...old,
     lines: old.lines.slice(0, afterLine + 1),

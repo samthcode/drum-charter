@@ -5,10 +5,8 @@ import { usePathname } from 'next/navigation';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
   AudioLines,
-  Check,
   Download,
   FilePlus2,
-  HardDrive,
   LibraryBig,
   ListMusic,
   Monitor,
@@ -59,7 +57,6 @@ function ThemeButton() {
       ) : (
         <Monitor size={17} />
       )}
-      <span className="desktop-only">{theme[0].toUpperCase() + theme.slice(1)}</span>
     </Button>
   );
 }
@@ -71,7 +68,7 @@ const nav = [
 ];
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
-  const { library, ready, status, error, reload, retry } = useWorkspace();
+  const { library, status, error, reload, retry } = useWorkspace();
   const [reloadError, setReloadError] = useState('');
   const active = path.startsWith('/setlists')
     ? '/setlists'
@@ -95,22 +92,14 @@ export function Shell({ children }: { children: ReactNode }) {
       <a className="skip-link" href="#main-content">
         Skip to main content
       </a>
-      <aside className="sidebar no-print">
-        <Link className="brand" href="/">
-          <span className="brand-icon">
-            <AudioLines size={23} />
-          </span>
+      <header className="command-bar no-print">
+        <Link className="brand" href="/" aria-label="DrumCharter library">
+          <AudioLines size={22} />
           <span>
             Drum<span className="brand-light">Charter</span>
-            <small>FIND YOUR FORM.</small>
           </span>
         </Link>
-        <Link className="button button-primary sidebar-create" href="/new">
-          <FilePlus2 size={17} />
-          New chart
-        </Link>
-        <div className="nav-caption">WORKSPACE</div>
-        <nav aria-label="Main navigation">
+        <nav className="workspace-nav" aria-label="Main navigation">
           {nav.map(({ href, label, icon: Icon }) => (
             <Link
               key={href}
@@ -118,48 +107,24 @@ export function Shell({ children }: { children: ReactNode }) {
               className={`nav-link ${active === href ? 'active' : ''}`}
               aria-current={active === href ? 'page' : undefined}
             >
-              <Icon size={19} />
+              <Icon size={17} />
               <span>{label}</span>
-              {href === '/' && ready && <small aria-hidden="true">{library.songs.length}</small>}
             </Link>
           ))}
         </nav>
-        <div className="sidebar-bottom">
-          <div className="local-mark">
-            <HardDrive size={17} />
-            <span>Your music. Your device.</span>
-          </div>
-          <p>
-            No account. No cloud library.
-            <br />
-            Back up your work regularly.
-          </p>
-          <Link href="/settings">Manage backups →</Link>
-          <span className="build-label">DRUMCHARTER · MVP 0.1</span>
+        <div className="command-utilities">
+          <span className={`save-status status-${status}`} role="status" title={statusLabel}>
+            <span className="status-dot" />
+            <span className="save-label">{statusLabel}</span>
+          </span>
+          <ThemeButton />
+          <Link className="button button-primary quick-create" href="/new" aria-label="New chart">
+            <FilePlus2 size={16} />
+            <span>New chart</span>
+          </Link>
         </div>
-      </aside>
+      </header>
       <div className="app-body">
-        <header className="topbar no-print">
-          <div className="breadcrumb">
-            <span>Workspace</span>
-            <span>/</span>
-            <strong>
-              {path.startsWith('/charts')
-                ? 'Chart studio'
-                : path === '/new'
-                  ? 'New chart'
-                  : nav.find((n) => n.href === active)?.label}
-            </strong>
-          </div>
-          <div className="button-row">
-            <span className={`save-status status-${status}`} role="status">
-              <span className="status-dot" />
-              {statusLabel}
-            </span>
-            <span className="topbar-divider" />
-            <ThemeButton />
-          </div>
-        </header>
         {error && (
           <div className="storage-warning no-print" role="alert">
             <div>
@@ -211,13 +176,6 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
         )}
         <main id="main-content">{children}</main>
-        <footer className="app-footer no-print">
-          <span>
-            <Check size={12} />
-            No account required
-          </span>
-          <span>Built for the song, not the screen.</span>
-        </footer>
       </div>
     </div>
   );

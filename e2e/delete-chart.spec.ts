@@ -164,6 +164,7 @@ test('deleting a chart and its song preserves pinned setlist content and portabl
   await page.getByRole('button', { name: 'Add v1', exact: true }).click();
   await saved(page);
   await page.goto(chartUrl);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await page
     .locator('.section-details')
     .getByLabel('Section notes', { exact: false })

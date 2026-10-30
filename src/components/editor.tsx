@@ -2,10 +2,10 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowDown,
-  ArrowLeft,
   ArrowUp,
   Check,
   ChevronDown,
@@ -20,8 +20,10 @@ import {
   Settings2,
   Trash2,
   Undo2,
+  X,
 } from 'lucide-react';
 import {
+  contentHash,
   duplicateChart,
   enableLegacyAutomaticTitles,
   hasAutomaticSectionTitle,
@@ -42,6 +44,7 @@ import {
 } from '@/lib/model';
 import { buildRenderDocument } from '@/lib/render';
 import { reconcileLines } from '@/lib/lines';
+import { makeWorkspace, splitSection, type SplitCounts } from '@/lib/sectioning';
 import { createBackup, downloadFile, fileSlug, safeExternalUrl } from '@/lib/storage';
 import { useWorkspace } from './workspace';
 import { ChartDocument } from './document';
@@ -55,6 +58,8 @@ import { SourceImport } from './source-import';
 import { StructurePanel } from './structure';
 import { SheetMusicLinks } from './search';
 import { CustomSectionTitle, SectionTypeField } from './section-identity';
+import { Roadmap } from './roadmap';
+import { SplitSectionDialog } from './split-section';
 
 export function EditorView({ id }: { id: string }) {
   const { library, mutate, editChart, saveVersion } = useWorkspace();
@@ -65,7 +70,13 @@ export function EditorView({ id }: { id: string }) {
     [tab, setTab] = useState<'chart' | 'structure'>(
       chart && !chart.reviewed && chart.source.lines.length ? 'structure' : 'chart',
     ),
-    [mobile, setMobile] = useState('edit');
+    [mobile, setMobile] = useState('arrange');
+  const [previewPinned, setPreviewPinned] = useState(false);
+  const [splitting, setSplitting] = useState<{
+    section: Section;
+    hash: string;
+    afterLine: number;
+  } | null>(null);
   const [sourceOpen, setSourceOpen] = useState(false),
     [details, setDetails] = useState(false),
     [settings, setSettings] = useState(false),
@@ -75,6 +86,22 @@ export function EditorView({ id }: { id: string }) {
     [future, setFuture] = useState<Chart[]>([]),
     [addRole, setAddRole] = useState<Section['role']>('verse'),
     [addBars, setAddBars] = useState<number | null>(null);
+  const inspector = useRef<HTMLElement>(null);
+  const [inspectorTarget, setInspectorTarget] = useState<HTMLDivElement | null>(null);
+  const previousView = useRef(mobile);
+  useEffect(() => {
+    const phone = window.matchMedia('(max-width: 760px)').matches;
+    if (tab === 'chart' && mobile === 'edit') {
+      inspector.current?.focus({ preventScroll: true });
+      if (phone) inspector.current?.scrollIntoView({ block: 'start' });
+    }
+    if (previousView.current === 'edit' && mobile === 'arrange' && selected) {
+      document
+        .querySelector<HTMLElement>(`[data-section-id="${CSS.escape(selected)}"] .arrangement-item`)
+        ?.focus({ preventScroll: !phone });
+    }
+    previousView.current = mobile;
+  }, [mobile, selected, tab, inspectorTarget]);
   if (!chart || !song)
     return (
       <div className="page">
@@ -95,7 +122,7 @@ export function EditorView({ id }: { id: string }) {
     actualSong = song;
   const sections = resolveSectionTitles(chart.content.sections);
   const section = sections.find((s) => s.id === selected) ?? sections.find((s) => !s.candidate);
-  const document = buildRenderDocument(
+  const renderDocument = buildRenderDocument(
     song,
     chart.content,
     chart.source.permitted,
@@ -157,6 +184,32 @@ export function EditorView({ id }: { id: string }) {
     setAddBars(null);
     setMobile('edit');
   }
+  function completeSectionSplit(counts: SplitCounts) {
+    if (!splitting) return;
+    const current = actualChart.content.sections.find((s) => s.id === splitting.section.id);
+    if (!current || contentHash([current]) !== splitting.hash) {
+      setSplitting(null);
+      setNotice(
+        'This section changed while the split was open. Review it and try again; no cut was added.',
+      );
+      return;
+    }
+    const next = splitSection(
+      structuredClone(actualChart.content.sections),
+      current.id,
+      splitting.afterLine,
+      counts,
+    );
+    const index = next.findIndex((s) => s.id === current.id);
+    change((c) => {
+      c.content.sections = next;
+    });
+    setSelected(next[index + 1]?.id ?? current.id);
+    setSplitting(null);
+    setNotice(
+      'Section split. Review both counts and labels; previous annotations are preserved in the first section notes.',
+    );
+  }
   function imported(source: LyricSource, asCopy: boolean, instrumental: boolean) {
     const target = asCopy
       ? duplicateChart(actualChart, `${actualChart.content.name} · new lyrics`)
@@ -200,12 +253,8 @@ export function EditorView({ id }: { id: string }) {
     router.push(`/charts/${copy.id}/edit`);
   }
   return (
-    <div className="editor-page">
+    <div className={`editor-page ${showStructure ? 'is-slicing' : ''}`}>
       <div className="editor-top no-print">
-        <Link href="/" className="back-link">
-          <ArrowLeft size={15} />
-          Library
-        </Link>
         <div className="editor-title-row">
           <div className="editor-song-heading">
             <div className="editor-title-text">
@@ -318,6 +367,21 @@ export function EditorView({ id }: { id: string }) {
                 )
               }
               onDelete={() => setDeleting(true)}
+              onRevisit={
+                chart.source.lines.length || sections.some((s) => s.lines.length)
+                  ? () => {
+                      editChart(id, (current) => {
+                        if (!current.workspace)
+                          current.workspace = makeWorkspace(
+                            current.content.sections.filter((s) => !s.candidate),
+                            'manual',
+                            current.content.sections,
+                          );
+                      });
+                      setTab('structure');
+                    }
+                  : undefined
+              }
               sourceUrl={safeExternalUrl(song.sourceUrl)}
             />
           </div>
@@ -441,25 +505,57 @@ export function EditorView({ id }: { id: string }) {
           )}
         </div>
         <div className="editor-tabs">
-          <button
-            aria-current={!showStructure ? 'page' : undefined}
-            onClick={() => setTab('chart')}
+          {(showStructure ||
+            chart.workspace ||
+            (!chart.reviewed && chart.source.lines.length > 0)) && (
+            <button
+              title="Structure & slicing"
+              aria-current={showStructure ? 'page' : undefined}
+              onClick={() => setTab('structure')}
+            >
+              <Scissors size={15} />
+              Slice lyrics{chart.workspace && <span className="dot" />}
+            </button>
+          )}
+          {['arrange', 'edit', 'preview'].map((view) => (
+            <button
+              key={view}
+              aria-current={!showStructure && mobile === view ? 'page' : undefined}
+              onClick={() => {
+                setTab('chart');
+                setMobile(view);
+              }}
+            >
+              {view[0].toUpperCase() + view.slice(1)}
+            </button>
+          ))}
+          <Button
+            kind="ghost"
+            className="source-action"
+            aria-label={chart.source.raw ? 'Source lyrics' : 'Add lyrics'}
+            onClick={() => setSourceOpen(true)}
           >
-            Chart editor
-          </button>
-          <button
-            aria-current={showStructure ? 'page' : undefined}
-            onClick={() => setTab('structure')}
-          >
-            <Scissors size={15} />
-            Structure & slicing{chart.workspace && <span className="dot" />}
-          </button>
-          <Button kind="ghost" onClick={() => setSourceOpen(true)}>
             <FileInput size={15} />
-            {chart.source.raw ? 'Source lyrics' : 'Add lyrics'}
+            <span>{chart.source.raw ? 'Source lyrics' : 'Add lyrics'}</span>
           </Button>
+          {!showStructure && (
+            <Button
+              kind="ghost"
+              className="pin-preview"
+              aria-pressed={previewPinned}
+              onClick={() => {
+                setPreviewPinned(!previewPinned);
+                if (mobile === 'preview') setMobile('arrange');
+              }}
+            >
+              <FileOutput size={15} />
+              Live preview
+            </Button>
+          )}
           <span className="muted small tab-note">
-            {chart.reviewed ? 'Editable arrangement' : 'Draft · review your sections'}
+            {sections.filter((s) => !s.candidate).length} sections ·{' '}
+            {sections.filter((s) => !s.candidate).reduce((total, s) => total + (s.bars ?? 0), 0)}{' '}
+            known bars
           </span>
         </div>
         {notice && (
@@ -475,7 +571,13 @@ export function EditorView({ id }: { id: string }) {
             chart={chart}
             onApplied={() => {
               setTab('chart');
-              setNotice('Structure applied. Add counts, notes, and performance details.');
+              setMobile('arrange');
+              setNotice('Structure applied. Preview the sheet or make final adjustments.');
+            }}
+            onDiscard={() => {
+              setTab('chart');
+              setMobile('arrange');
+              setNotice('Proposal discarded. Your accepted chart is unchanged.');
             }}
             onImport={() => setSourceOpen(true)}
             onNewAnalysis={newAnalysis}
@@ -483,199 +585,231 @@ export function EditorView({ id }: { id: string }) {
         </div>
       ) : (
         <>
-          <div className="mobile-editor-tabs no-print" role="group" aria-label="Editor view">
-            {['arrange', 'edit', 'preview'].map((t) => (
-              <Button
-                key={t}
-                kind={mobile === t ? 'primary' : 'ghost'}
-                onClick={() => setMobile(t)}
-              >
-                {t[0].toUpperCase() + t.slice(1)}
-              </Button>
-            ))}
-          </div>
-          <div className={`editor-grid mobile-${mobile}`}>
-            <aside className="arrangement no-print">
-              <div className="panel-label">
-                <ListMusic size={15} />
-                <h2>Arrangement</h2>
-                <span>{chart.content.sections.filter((s) => !s.candidate).length}</span>
-              </div>
-              <ol className="arrangement-list">
-                {sections.map((s, index) => (
-                  <li key={s.id}>
-                    <button
-                      className={`arrangement-item role-${s.role} ${section?.id === s.id ? 'active' : ''}`}
-                      aria-current={section?.id === s.id ? 'true' : undefined}
-                      onClick={() => {
-                        setSelected(s.id);
-                        setMobile('edit');
-                      }}
-                    >
-                      <span className="arrangement-number">
-                        {String(index + 1).padStart(2, '0')}
-                      </span>
-                      <span className="arrangement-content">
-                        <strong>{s.name}</strong>
-                        {s.candidate ? (
-                          <small className="arrangement-candidate">
-                            Unconfirmed · not exported
-                          </small>
-                        ) : (
-                          <small className="arrangement-count">
-                            {s.bars === null ? 'Bars unknown' : `${s.bars} bars`}
-                          </small>
-                        )}
-                      </span>
-                      <span className={`section-dot ${s.role}`} />
-                    </button>
-                  </li>
-                ))}
-              </ol>
-              <div className="add-section">
-                <label className="sr-only" htmlFor="add-section-type">
-                  New section type
-                </label>
-                <select
-                  id="add-section-type"
-                  value={addRole}
-                  onChange={(e) => setAddRole(e.target.value as Section['role'])}
+          <div
+            className={`editor-grid mobile-${mobile} ${previewPinned && mobile !== 'preview' ? 'with-preview' : ''}`}
+          >
+            {mobile !== 'preview' && (
+              <aside className="arrangement no-print">
+                <div className="panel-label">
+                  <ListMusic size={15} />
+                  <h2>Arrangement</h2>
+                  <span>{chart.content.sections.filter((s) => !s.candidate).length}</span>
+                </div>
+                <Roadmap
+                  sections={sections}
+                  profile={chart.content.profile}
+                  selected={mobile === 'edit' ? section?.id : undefined}
+                  change={change}
+                  inspectorRef={mobile === 'edit' ? setInspectorTarget : undefined}
+                  onSelect={(sectionId) => {
+                    setSelected(sectionId);
+                    setMobile('edit');
+                  }}
+                />
+                {!sections.length && (
+                  <p className="roadmap-empty">
+                    Add your first section below, or import lyrics to build a roadmap.
+                  </p>
+                )}
+                <div className="add-section">
+                  <label className="sr-only" htmlFor="add-section-type">
+                    New section type
+                  </label>
+                  <select
+                    id="add-section-type"
+                    value={addRole}
+                    onChange={(e) => setAddRole(e.target.value as Section['role'])}
+                  >
+                    {ROLES.map((r) => (
+                      <option value={r} key={r}>
+                        {roleLabel(r)}
+                      </option>
+                    ))}
+                  </select>
+                  <BarCountField label="New section bars" bars={addBars} onChange={setAddBars} />
+                  <Button onClick={addSection}>
+                    <Plus size={16} />
+                    Add section
+                  </Button>
+                </div>
+              </aside>
+            )}
+            {mobile === 'edit' &&
+              inspectorTarget &&
+              createPortal(
+                <section
+                  ref={inspector}
+                  tabIndex={-1}
+                  className="section-details no-print"
+                  aria-label="Section inspector"
                 >
-                  {ROLES.map((r) => (
-                    <option value={r} key={r}>
-                      {roleLabel(r)}
-                    </option>
-                  ))}
-                </select>
-                <BarCountField label="New section bars" bars={addBars} onChange={setAddBars} />
-                <Button onClick={addSection}>
-                  <Plus size={16} />
-                  Add section
-                </Button>
-              </div>
-            </aside>
-            <section className="section-details no-print">
-              {section ? (
-                <>
-                  <div className="section-details-heading">
-                    <div>
-                      <p className="eyebrow">SECTION DETAILS</p>
-                      <h2>{section.name}</h2>
-                    </div>
-                    <span className={`role-badge role-${section.role}`}>
-                      {roleLabel(section.role)}
-                    </span>
-                    <div className="section-actions">
-                      <Button
-                        onClick={() => {
-                          const clone = structuredClone(section);
-                          clone.id = uid();
-                          if (!hasAutomaticSectionTitle(clone))
-                            clone.name = `${section.name} (copy)`;
-                          else clone.titleMode = 'auto';
-                          const ids = new Map(clone.lines.map((l) => [l.id, uid()]));
-                          clone.lines = clone.lines.map((l) => ({ ...l, id: ids.get(l.id)! }));
-                          clone.cueIds = clone.cueIds.map((id) => ids.get(id)!).filter(Boolean);
-                          change((c) => {
-                            const index = c.content.sections.findIndex((s) => s.id === section.id);
-                            c.content.sections.splice(index + 1, 0, clone);
-                          });
-                          setSelected(clone.id);
-                        }}
-                      >
-                        <Copy size={15} />
-                        Duplicate
-                      </Button>
-                      <Button
-                        aria-label="Move selected section up"
-                        disabled={chart.content.sections[0]?.id === section.id}
-                        onClick={() =>
-                          change((c) => {
-                            const i = c.content.sections.findIndex((s) => s.id === section.id);
-                            if (i > 0)
-                              [c.content.sections[i - 1], c.content.sections[i]] = [
-                                c.content.sections[i],
-                                c.content.sections[i - 1],
-                              ];
-                          })
-                        }
-                      >
-                        <ArrowUp size={15} />
-                      </Button>
-                      <Button
-                        aria-label="Move selected section down"
-                        disabled={chart.content.sections.at(-1)?.id === section.id}
-                        onClick={() =>
-                          change((c) => {
-                            const i = c.content.sections.findIndex((s) => s.id === section.id);
-                            if (i < c.content.sections.length - 1)
-                              [c.content.sections[i + 1], c.content.sections[i]] = [
-                                c.content.sections[i],
-                                c.content.sections[i + 1],
-                              ];
-                          })
-                        }
-                      >
-                        <ArrowDown size={15} />
-                      </Button>
-                      <Button
-                        kind="ghost"
-                        onClick={() => {
-                          if (
-                            window.confirm(
-                              `Remove ${section.name} and its lyrics/notes from this working chart? You can undo this edit.`,
-                            )
-                          )
-                            change((c) => {
-                              c.content.sections = c.content.sections.filter(
-                                (s) => s.id !== section.id,
-                              );
+                  <div className="inspector-toolbar">
+                    <strong>Section inspector</strong>
+                    <Button
+                      kind="ghost"
+                      onClick={() => setMobile('arrange')}
+                      aria-label="Close section inspector"
+                    >
+                      <X size={16} />
+                      Close
+                    </Button>
+                  </div>
+                  {section ? (
+                    <>
+                      <div className="section-details-heading">
+                        <div>
+                          <p className="eyebrow">SECTION DETAILS</p>
+                          <h2>{section.name}</h2>
+                        </div>
+                        <span className={`role-badge role-${section.role}`}>
+                          {roleLabel(section.role)}
+                        </span>
+                        <div className="section-actions">
+                          <Button
+                            onClick={() => {
+                              const clone = structuredClone(section);
+                              clone.id = uid();
+                              if (!hasAutomaticSectionTitle(clone))
+                                clone.name = `${section.name} (copy)`;
+                              else clone.titleMode = 'auto';
+                              const ids = new Map(clone.lines.map((l) => [l.id, uid()]));
+                              clone.lines = clone.lines.map((l) => ({ ...l, id: ids.get(l.id)! }));
+                              clone.cueIds = clone.cueIds.map((id) => ids.get(id)!).filter(Boolean);
+                              change((c) => {
+                                const index = c.content.sections.findIndex(
+                                  (s) => s.id === section.id,
+                                );
+                                c.content.sections.splice(index + 1, 0, clone);
+                              });
+                              setSelected(clone.id);
+                            }}
+                          >
+                            <Copy size={15} />
+                            Duplicate
+                          </Button>
+                          <Button
+                            aria-label="Move selected section up"
+                            disabled={chart.content.sections[0]?.id === section.id}
+                            onClick={() =>
+                              change((c) => {
+                                const i = c.content.sections.findIndex((s) => s.id === section.id);
+                                if (i > 0)
+                                  [c.content.sections[i - 1], c.content.sections[i]] = [
+                                    c.content.sections[i],
+                                    c.content.sections[i - 1],
+                                  ];
+                              })
+                            }
+                          >
+                            <ArrowUp size={15} />
+                          </Button>
+                          <Button
+                            aria-label="Move selected section down"
+                            disabled={chart.content.sections.at(-1)?.id === section.id}
+                            onClick={() =>
+                              change((c) => {
+                                const i = c.content.sections.findIndex((s) => s.id === section.id);
+                                if (i < c.content.sections.length - 1)
+                                  [c.content.sections[i + 1], c.content.sections[i]] = [
+                                    c.content.sections[i],
+                                    c.content.sections[i + 1],
+                                  ];
+                              })
+                            }
+                          >
+                            <ArrowDown size={15} />
+                          </Button>
+                          <Button
+                            kind="ghost"
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  `Remove ${section.name} and its lyrics/notes from this working chart? You can undo this edit.`,
+                                )
+                              )
+                                change((c) => {
+                                  c.content.sections = c.content.sections.filter(
+                                    (s) => s.id !== section.id,
+                                  );
+                                });
+                            }}
+                          >
+                            <Trash2 size={15} />
+                            Remove
+                          </Button>
+                        </div>
+                      </div>
+                      <SectionFields
+                        key={section.id}
+                        section={section}
+                        profile={chart.content.profile}
+                        update={updateSection}
+                        onSplit={() => {
+                          const current = chart.content.sections.find((s) => s.id === section.id);
+                          if (current)
+                            setSplitting({
+                              section: structuredClone(section),
+                              hash: contentHash([current]),
+                              afterLine: 0,
                             });
                         }}
-                      >
-                        <Trash2 size={15} />
-                        Remove
-                      </Button>
-                    </div>
-                  </div>
-                  <SectionFields key={section.id} section={section} update={updateSection} />
-                </>
-              ) : (
-                <EmptyState
-                  title="Give the song a roadmap"
-                  action={
-                    <>
-                      <Button onClick={() => setSourceOpen(true)}>
-                        <Scissors size={16} />
-                        Add lyrics to section
-                      </Button>
-                      <Button kind="primary" onClick={addSection}>
-                        <Plus size={16} />
-                        Add a section
-                      </Button>
+                      />
                     </>
-                  }
-                >
-                  Create an instrumental roadmap or import lyrics for automatic sectioning and
-                  manual slicing.
-                </EmptyState>
+                  ) : (
+                    <EmptyState
+                      title="Give the song a roadmap"
+                      action={
+                        <>
+                          <Button onClick={() => setSourceOpen(true)}>
+                            <Scissors size={16} />
+                            Add lyrics to section
+                          </Button>
+                          <Button kind="primary" onClick={addSection}>
+                            <Plus size={16} />
+                            Add a section
+                          </Button>
+                        </>
+                      }
+                    >
+                      Create an instrumental roadmap or import lyrics for automatic sectioning and
+                      manual slicing.
+                    </EmptyState>
+                  )}
+                </section>,
+                inspectorTarget,
               )}
-            </section>
-            <aside className="live-preview">
-              <div className="panel-label no-print">
-                <FileOutput size={15} />
-                <h2>Live document preview</h2>
-              </div>
-              <div className="preview-sheet-wrap">
-                <ChartDocument document={document} />
-              </div>
-              <p className="small muted no-print">
-                One source of truth. Exports are generated from this chart and its settings—never
-                stored as files.
-              </p>
-            </aside>
+            {(mobile === 'preview' || previewPinned) && (
+              <aside
+                className={`live-preview ${mobile !== 'preview' ? 'docked-preview' : ''}`}
+                aria-label="Live document preview"
+              >
+                <div className="panel-label no-print">
+                  <FileOutput size={15} />
+                  <h2>Live document preview</h2>
+                </div>
+                <div className="preview-sheet-wrap">
+                  <ChartDocument document={renderDocument} />
+                </div>
+                <p className="small muted no-print">
+                  One source of truth. Exports are generated from this chart and its settings—never
+                  stored as files.
+                </p>
+              </aside>
+            )}
           </div>
         </>
+      )}
+      <div className="editor-print-only">
+        <ChartDocument document={renderDocument} />
+      </div>
+      {splitting && (
+        <SplitSectionDialog
+          section={splitting.section}
+          afterLine={splitting.afterLine}
+          onChooseLine={(afterLine) => setSplitting({ ...splitting, afterLine })}
+          onClose={() => setSplitting(null)}
+          onSplit={completeSectionSplit}
+        />
       )}
       {deleting && (
         <DeleteItemDialog
@@ -700,12 +834,25 @@ export function EditorView({ id }: { id: string }) {
 }
 function SectionFields({
   section,
+  profile,
   update,
+  onSplit,
 }: {
   section: Section;
+  profile: Chart['content']['profile'];
   update: (fn: (section: Section) => void) => void;
+  onSplit: () => void;
 }) {
   const [error, setError] = useState('');
+  const lyricMode = section.lyricMode === 'inherit' ? profile.lyricMode : section.lyricMode;
+  const visibleIds =
+    lyricMode === 'all'
+      ? section.lines.map((line) => line.id)
+      : lyricMode === 'opening'
+        ? section.lines.slice(0, profile.openingLines).map((line) => line.id)
+        : lyricMode === 'selected'
+          ? section.cueIds
+          : [];
   return (
     <div className="section-form">
       <div className="section-main-fields">
@@ -735,74 +882,139 @@ function SectionFields({
         label="Custom section title"
         onChange={(title) => update((s) => setSectionCustomTitle(s, title))}
       />
-      <div className="field-grid">
-        <Field label="Section BPM" hint="Blank: continue previous tempo">
+      <details className="musical-overrides">
+        <summary>
+          Tempo / meter overrides
+          {(section.bpm !== null || section.meter || section.pickup) && ' · set'}
+        </summary>
+        <div className="field-grid">
+          <Field label="Section BPM" hint="Blank: continue previous tempo">
+            <input
+              type="number"
+              min={1}
+              max={999}
+              step="any"
+              placeholder="Inherited"
+              value={section.bpm ?? ''}
+              onChange={(e) =>
+                update((s) => {
+                  s.bpm = numeric(e.target.value);
+                })
+              }
+            />
+          </Field>
+          <Field label="Time signature" hint="Blank: continue previous meter">
+            <input
+              maxLength={12}
+              placeholder="Inherited"
+              aria-invalid={!validMeter(section.meter)}
+              value={section.meter}
+              onChange={(e) =>
+                update((s) => {
+                  s.meter = e.target.value;
+                })
+              }
+            />
+          </Field>
+        </div>
+        {!validMeter(section.meter) && (
+          <p className="warning-text">Use a meter such as 4/4 or 6/8, or leave it unknown.</p>
+        )}
+        <Field label="Pickup / partial-bar annotation">
           <input
-            type="number"
-            min={1}
-            max={999}
-            step="any"
-            placeholder="Inherited"
-            value={section.bpm ?? ''}
+            maxLength={300}
+            placeholder="e.g. 2-beat pickup before Verse 1"
+            value={section.pickup}
             onChange={(e) =>
               update((s) => {
-                s.bpm = numeric(e.target.value);
+                s.pickup = e.target.value;
               })
             }
           />
         </Field>
-        <Field label="Time signature" hint="Blank: continue previous meter">
-          <input
-            maxLength={12}
-            placeholder="Inherited"
-            aria-invalid={!validMeter(section.meter)}
-            value={section.meter}
-            onChange={(e) =>
-              update((s) => {
-                s.meter = e.target.value;
-              })
-            }
-          />
-        </Field>
-      </div>
-      {!validMeter(section.meter) && (
-        <p className="warning-text">Use a meter such as 4/4 or 6/8, or leave it unknown.</p>
+      </details>
+      {section.lines.length > 0 && (
+        <div className="lyric-visibility" role="group" aria-label="Lyrics visible in preview">
+          <div className="button-row between">
+            <strong>Lyrics in preview</strong>
+            <span className="button-row">
+              <Button
+                kind="ghost"
+                onClick={() =>
+                  update((s) => {
+                    s.lyricMode = 'all';
+                  })
+                }
+              >
+                All lines
+              </Button>
+              <Button
+                kind="ghost"
+                onClick={() =>
+                  update((s) => {
+                    s.lyricMode = 'none';
+                  })
+                }
+              >
+                No lines
+              </Button>
+            </span>
+          </div>
+          <p className="muted small">Tap lines to show or hide them on the sheet.</p>
+          {section.lines.map((line) => (
+            <button
+              key={line.id}
+              className="lyric-line-toggle"
+              aria-pressed={visibleIds.includes(line.id)}
+              onClick={() =>
+                update((s) => {
+                  s.cueIds = visibleIds.includes(line.id)
+                    ? visibleIds.filter((id) => id !== line.id)
+                    : [...visibleIds, line.id];
+                  s.lyricMode = 'selected';
+                })
+              }
+            >
+              <span className="lyric-selection-mark" aria-hidden="true">
+                {visibleIds.includes(line.id) ? <Check size={14} /> : null}
+              </span>
+              {line.text || '(blank line)'}
+            </button>
+          ))}
+        </div>
       )}
-      <Field label="Pickup / partial-bar annotation">
-        <input
-          maxLength={300}
-          placeholder="e.g. 2-beat pickup before Verse 1"
-          value={section.pickup}
-          onChange={(e) =>
-            update((s) => {
-              s.pickup = e.target.value;
-            })
-          }
-        />
-      </Field>
-      <Field
-        label="Section lyrics"
-        hint="Edits affect this occurrence only. Your original import remains available separately."
-      >
-        <textarea
-          rows={6}
-          maxLength={60_000}
-          value={section.lines.map((l) => l.text).join('\n')}
-          onChange={(e) => {
-            try {
-              const lines = reconcileLines(section.lines, e.target.value);
-              setError('');
-              update((s) => {
-                s.lines = lines;
-                s.cueIds = s.cueIds.filter((id) => lines.some((l) => l.id === id));
-              });
-            } catch (error) {
-              setError(error instanceof Error ? error.message : 'Could not update lyrics.');
-            }
-          }}
-        />
-      </Field>
-      <ErrorMessage>{error}</ErrorMessage>
+      <details className="lyric-text-editor">
+        <summary>Edit lyric text</summary>
+        <Field
+          label="Section lyrics"
+          hint="Edits affect this occurrence only. Your original import remains available separately."
+        >
+          <textarea
+            rows={6}
+            maxLength={60_000}
+            value={section.lines.map((l) => l.text).join('\n')}
+            onChange={(e) => {
+              try {
+                const lines = reconcileLines(section.lines, e.target.value);
+                setError('');
+                update((s) => {
+                  s.lines = lines;
+                  s.cueIds = s.cueIds.filter((id) => lines.some((l) => l.id === id));
+                });
+              } catch (error) {
+                setError(error instanceof Error ? error.message : 'Could not update lyrics.');
+              }
+            }}
+          />
+        </Field>
+        <ErrorMessage>{error}</ErrorMessage>
+      </details>
+      {section.lines.length > 1 && (
+        <Button onClick={onSplit}>
+          <Scissors size={15} />
+          Split section
+        </Button>
+      )}
       <Field label="Lyrics in export">
         <select
           value={section.lyricMode}
@@ -819,33 +1031,13 @@ function SectionFields({
           <option value="none">No lyrics</option>
         </select>
       </Field>
-      {section.lines.length > 0 && (
-        <details className="cue-picker">
-          <summary>Choose key lyric cues ({section.cueIds.length} selected)</summary>
-          {section.lines.map((line) => (
-            <label className="check-field" key={line.id}>
-              <input
-                type="checkbox"
-                checked={section.cueIds.includes(line.id)}
-                onChange={(e) =>
-                  update((s) => {
-                    s.cueIds = e.target.checked
-                      ? [...s.cueIds, line.id]
-                      : s.cueIds.filter((id) => id !== line.id);
-                  })
-                }
-              />
-              {line.text || '(blank line)'}
-            </label>
-          ))}
-        </details>
-      )}
+
       <Field
         label="Section notes"
         hint="Groove, dynamics, fills, count-ins, and anything you need to remember."
       >
         <textarea
-          rows={4}
+          rows={2}
           maxLength={10_000}
           value={section.notes}
           placeholder="e.g. Closed hats. Four on the floor. Big fill into chorus."
@@ -856,7 +1048,8 @@ function SectionFields({
           }
         />
       </Field>
-      <div className="change-events">
+      <details className="change-events">
+        <summary>Changes within this section ({section.changes.length})</summary>
         <div className="button-row between">
           <h3>Changes within this section</h3>
           <Button
@@ -945,7 +1138,7 @@ function SectionFields({
             </Button>
           </div>
         ))}
-      </div>
+      </details>
       <label className="check-field">
         <input
           type="checkbox"

@@ -33,7 +33,9 @@ for (const { name, viewport } of [
     expect(
       Number(await count.evaluate((el) => getComputedStyle(el).fontWeight)),
     ).toBeGreaterThanOrEqual(700);
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
     await expect(page.locator('.live-preview .paper-count')).toHaveText('8 bars');
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
 
     for (const theme of ['light', 'dark'] as const) {
       await page.evaluate((value) => {

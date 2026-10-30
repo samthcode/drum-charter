@@ -3,6 +3,7 @@ import { WorkspaceProvider } from '@/components/workspace';
 import { AudioProvider } from '@/components/audio';
 import { Shell } from '@/components/shell';
 import './globals.css';
+import './workspace.css';
 
 export const metadata: Metadata = {
   title: 'DrumCharter — Find your form',

@@ -30,6 +30,7 @@ test('re-intros can be added, numbered, changed, saved, reloaded, and exported',
   await saved(page);
   await page.reload();
   await expect(page.locator('.arrangement-item strong')).toHaveText(['Re-Intro 1', 'Re-Intro 2']);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(page.getByLabel('Section type', { exact: true })).toHaveValue('re-intro');
   await page.getByRole('link', { name: 'Preview / Export' }).click();
   await expect(page.locator('.export-preview .section-heading h2')).toHaveText([

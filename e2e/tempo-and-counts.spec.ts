@@ -158,6 +158,7 @@ test('tap tempo applies only on confirmation, supports keyboard/reset/pause, and
     .locator('.add-section')
     .getByRole('button', { name: 'Add section', exact: true })
     .click();
+  await page.locator('.musical-overrides > summary').click();
   await page.getByLabel('Section BPM', { exact: false }).fill('90');
   await page.getByRole('button', { name: 'Chart settings', exact: true }).click();
   const bpm = page.locator('#chart-settings').getByLabel('BPM', { exact: true });
@@ -211,6 +212,7 @@ test('tap tempo applies only on confirmation, supports keyboard/reset/pause, and
   await expect(bpm).toHaveValue('120');
   await page.reload();
   await expect(page.locator('.chart-settings-summary')).toContainText('120 dotted quarter BPM');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(page.getByLabel('Section BPM', { exact: false })).toHaveValue('90');
   await page.getByRole('link', { name: 'Preview / Export' }).click();
   await expect(page.locator('.export-preview .paper-metadata')).toContainText(

@@ -4,21 +4,24 @@ import { useState } from 'react';
 import { Scissors } from 'lucide-react';
 import { type Section } from '@/lib/model';
 import { type SplitCounts } from '@/lib/sectioning';
-import { Button, Field, Modal, numeric } from './ui';
+import { Button, ErrorMessage, Field, Modal, numeric } from './ui';
 
 export function SplitSectionDialog({
   section,
   afterLine,
   onSplit,
   onClose,
+  onChooseLine,
 }: {
   section: Section;
   afterLine: number;
   onSplit: (counts: SplitCounts) => void;
   onClose: () => void;
+  onChooseLine?: (afterLine: number) => void;
 }) {
   const [first, setFirst] = useState(''),
     [second, setSecond] = useState('');
+  const [error, setError] = useState('');
   const firstBars = numeric(first, 9999, true),
     secondBars = numeric(second, 9999, true);
   const changedTotal =
@@ -44,9 +47,31 @@ export function SplitSectionDialog({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          onSplit({ firstBars, secondBars });
+          try {
+            onSplit({ firstBars, secondBars });
+          } catch (cause) {
+            setError(
+              cause instanceof Error
+                ? cause.message
+                : 'The section could not be split. Your chart is unchanged.',
+            );
+          }
         }}
       >
+        {onChooseLine && (
+          <Field label="Split after line">
+            <select
+              value={afterLine}
+              onChange={(event) => onChooseLine(Number(event.target.value))}
+            >
+              {section.lines.slice(0, -1).map((line, index) => (
+                <option key={line.id} value={index}>
+                  Line {index + 1}: {line.text.slice(0, 100)}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         <div className="field-grid">
           <Field label="First section bars" hint={`Lines 1–${afterLine + 1}`}>
             <input
@@ -81,6 +106,7 @@ export function SplitSectionDialog({
             You can still split if these are your corrected counts.
           </p>
         )}
+        <ErrorMessage>{error}</ErrorMessage>
         <div className="button-row end">
           <Button onClick={onClose}>Cancel</Button>
           <Button kind="primary" type="submit">

@@ -13,7 +13,7 @@ test('library table groups chart and song actions distinctly across viewports', 
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.goto('/');
   const table = page.getByRole('table', { name: 'Saved songs and charts' });
-  await expect(page.locator('.welcome-copy h2')).toHaveText('Know the song. Own the moment.');
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
   await expect(table.getByRole('columnheader', { name: 'Song actions' })).toBeVisible();
   const song = page.locator('.song-row').filter({ hasText: 'Northbound' });
   await expect(song.locator('.chart-links a')).toHaveCount(2);
@@ -30,7 +30,11 @@ test('library table groups chart and song actions distinctly across viewports', 
       (value) => document.documentElement.setAttribute('data-theme', value),
       theme,
     );
-    await expect(page.locator('.welcome-copy h2')).toHaveText('Know the song. Own the moment.');
+    await expect(
+      page
+        .locator('.library-quick-actions')
+        .getByRole('button', { name: /Explore an original demo/ }),
+    ).toBeVisible();
     await expect(song.locator('.chart-delete').first()).toBeVisible();
     await expect(song.locator('.remove-song')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
@@ -38,7 +42,9 @@ test('library table groups chart and song actions distinctly across viewports', 
     );
     expect(await song.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     const chartRow = await song.locator('.chart-link-row').first().boundingBox();
-    expect(chartRow!.width).toBeLessThanOrEqual(301);
+    const chartCell = await song.locator('.chart-links').boundingBox();
+    expect(chartRow!.x).toBeGreaterThanOrEqual(chartCell!.x);
+    expect(chartRow!.x + chartRow!.width).toBeLessThanOrEqual(chartCell!.x + chartCell!.width);
     const accessibility = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
       .analyze();
@@ -74,6 +80,10 @@ test('slicing controls stay aligned for double-digit sections and narrow screens
     await page.setViewportSize({ width, height: 844 });
     for (const index of [1, 9, 10, 14, 16]) {
       const block = page.locator('.slice-block').nth(index - 1);
+      if (await block.evaluate((el) => el.classList.contains('candidate-block'))) {
+        await expect(block.getByRole('button', { name: /Confirm/ })).toBeVisible();
+        continue;
+      }
       const type = block.getByLabel(`Section ${index} type`, { exact: true });
       const bars = block.getByLabel(`Section ${index} bars`, { exact: true });
       await expect(type).toBeVisible();

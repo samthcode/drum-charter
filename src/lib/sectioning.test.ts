@@ -78,6 +78,14 @@ describe('lyric parsing and preservation', () => {
     expect(source.lines.map((l) => l.time)).toEqual([2, 6, 11]);
     expect(new Set(source.lines.map((l) => l.id)).size).toBe(3);
   });
+  it('keeps LRC tool, version, author and language metadata out of lyric occurrences', () => {
+    const raw =
+      '[re:OriginalTool]\n[ve:1.0]\n[au:Original Author]\n[la:en]\n[00:01.00]First original line';
+    const source = parseLyrics(raw);
+    expect(source.raw).toBe(raw);
+    expect(source.lines.map((line) => line.text)).toEqual(['First original line']);
+    expect(source.lines[0].time).toBe(1);
+  });
   it('does not treat sung parenthetical ad-libs as headings', () => {
     expect(parseLyrics('(Oh, take me home)\nTake me home').lines[0].text).toBe(
       '(Oh, take me home)',
@@ -138,6 +146,24 @@ describe('first-pass automatic sectioning', () => {
     expect(sections.flatMap((s) => s.lines.map((l) => l.id))).toEqual(
       source.lines.map((l) => l.id),
     );
+  });
+  it('does not force a repeated opening and closing verse into a chorus', () => {
+    const source = parseLyrics(
+      'Copper lanterns light the road\nQuiet footsteps carry home\n\nBright kites drift across the lake\nClouds awake above the hill\n\nWinter paints the orchard white\nBranches wait for spring to come\n\nCopper lanterns light the road\nQuiet footsteps carry home',
+    );
+    const sections = analyzeStructure(source).filter((s) => !s.candidate);
+    expect(sections.map((s) => s.role)).toEqual(['unknown', 'unknown', 'unknown', 'unknown']);
+    expect(sections[0].evidence).toContain('returning verse');
+    expect(sections.flatMap((s) => s.lines.map((line) => line.id))).toEqual(
+      source.lines.map((line) => line.id),
+    );
+    expect(sections.every((s) => s.bars === null && s.bpm === null && !s.meter)).toBe(true);
+  });
+  it('keeps explicit chorus headings even when they bookend the lyrics', () => {
+    const sections = lyricSections(
+      '[Chorus]\nCopper lanterns light the road\nQuiet footsteps carry home\n[Verse]\nBright kites drift across the lake\nClouds awake above the hill\n[Chorus]\nCopper lanterns light the road\nQuiet footsteps carry home',
+    );
+    expect(sections.map((s) => s.role)).toEqual(['chorus', 'verse', 'chorus']);
   });
   it('keeps neutral labels when there is no reliable repetition', () => {
     const sections = lyricSections(
@@ -211,6 +237,16 @@ describe('manual partitions and naming-only assistance', () => {
         (part) => part.bars,
       ),
     ).toEqual([null, 6]);
+  });
+  it('refuses a split rather than overflowing or truncating preserved section notes', () => {
+    const section = {
+      ...newSection('Verse', 'verse', parseLyrics('One\nTwo').lines),
+      bars: 8,
+      notes: 'x'.repeat(10_000),
+    };
+    const before = structuredClone(section);
+    expect(() => splitSection([section], section.id, 0)).toThrow('notes limit');
+    expect(section).toEqual(before);
   });
   it.each([0, -1, 1.5, 10_000, NaN, Infinity])('rejects an invalid split bar count: %s', (bars) => {
     const section = newSection('Verse', 'verse', parseLyrics('One\nTwo').lines);

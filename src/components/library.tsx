@@ -55,10 +55,9 @@ export function LibraryView() {
     <div className="page library-page">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">YOUR WORKSPACE</p>
           <h1>Library</h1>
           <p className="muted">
-            Songs, roadmaps, and the little details that make a great performance.
+            {library.songs.length} songs · {library.charts.length} charts · stored on this device
           </p>
         </div>
         <div className="button-row">
@@ -80,53 +79,17 @@ export function LibraryView() {
           </Link>
         </div>
       </div>
-      <section className={`welcome-panel${library.songs.length ? ' has-songs' : ''}`}>
-        <div className="welcome-copy">
-          <span className="tag">BUILT FOR THE DRUMMER</span>
-          <h2>
-            Know the song.
-            <br /> Own the moment.
-          </h2>
-          <p>
-            Turn lyrics into a clear roadmap. Find the form, mark the changes, and leave the
-            guesswork behind.
-          </p>
-          <div className="button-row">
-            <Link className="button button-primary" href="/search">
-              <Search size={16} />
-              Find a song
-            </Link>
-            <Button kind="ghost" onClick={demo}>
-              <Sparkles size={16} />
-              Explore an original demo
-              <ArrowRight size={16} />
-            </Button>
-          </div>
-        </div>
-        <div className="welcome-chart" aria-hidden="true">
-          <div className="mini-chart-head">
-            <span>SONG ROADMAP</span>
-            <span>4/4</span>
-          </div>
-          <div>
-            <span className="section-dot intro" />
-            INTRO<span className="mini-bars">4 bars</span>
-          </div>
-          <div>
-            <span className="section-dot verse" />
-            VERSE<span className="mini-bars">8 bars</span>
-          </div>
-          <div className="mini-chorus">
-            <span className="section-dot chorus" />
-            CHORUS<span className="mini-bars">8 bars</span>
-          </div>
-          <div>
-            <span className="section-dot bridge" />
-            BRIDGE<span className="mini-bars">4 bars</span>
-          </div>
-          <small>Illustrative structure, not song analysis</small>
-        </div>
-      </section>
+      <div className="library-quick-actions button-row">
+        <Link className="button button-secondary" href="/search">
+          <Search size={16} />
+          Find a song
+        </Link>
+        <Button kind="ghost" onClick={demo}>
+          <Sparkles size={16} />
+          Explore an original demo
+          <ArrowRight size={14} />
+        </Button>
+      </div>
       {notice && (
         <p className="notice" role="status">
           {notice}
@@ -151,7 +114,7 @@ export function LibraryView() {
       {library.songs.length === 0 ? (
         <EmptyState
           icon={<FolderOpen size={30} />}
-          title="Your next set starts here"
+          title="No songs yet"
           action={
             <>
               <Link className="button button-secondary" href="/search">
@@ -164,8 +127,7 @@ export function LibraryView() {
             </>
           }
         >
-          Save your first song or start a chart from scratch. Everything stays in this browser—no
-          account needed.
+          Find a recording, create a blank chart, or try the original demo above. No account needed.
         </EmptyState>
       ) : songs.length === 0 ? (
         <EmptyState title="No songs match that filter">Try another title or artist.</EmptyState>

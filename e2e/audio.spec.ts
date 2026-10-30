@@ -96,7 +96,12 @@ test('a matched original is ready below the title without selection or autoplay;
   await expect(play).toHaveText('');
   const titleBox = await page.locator('.editor-title-text').boundingBox();
   const previewBox = await page.locator('.editor-song-heading .song-preview').boundingBox();
-  expect(previewBox!.y).toBeGreaterThanOrEqual(titleBox!.y + titleBox!.height);
+  expect(previewBox!.x).toBeGreaterThanOrEqual(titleBox!.x + titleBox!.width);
+  const songHeading = await page.locator('.editor-song-heading').boundingBox();
+  expect(previewBox!.y).toBeGreaterThanOrEqual(songHeading!.y);
+  expect(previewBox!.y + previewBox!.height).toBeLessThanOrEqual(
+    songHeading!.y + songHeading!.height,
+  );
   expect(previewBox!.width).toBeLessThanOrEqual(320);
   expect(mediaRequests).toBe(0);
   await expect(page.locator('audio')).not.toHaveAttribute('src', /./);

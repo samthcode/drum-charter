@@ -103,7 +103,7 @@ export function buildRenderDocument(
     attribution,
   };
 }
-function visibleLyrics(section: Section, profile: ExportProfile): string[] {
+export function visibleLyrics(section: Section, profile: ExportProfile): string[] {
   const mode = section.lyricMode === 'inherit' ? profile.lyricMode : section.lyricMode;
   if (mode === 'none') return [];
   if (mode === 'opening') return section.lines.slice(0, profile.openingLines).map((l) => l.text);
