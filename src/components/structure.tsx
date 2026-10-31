@@ -99,7 +99,9 @@ export function StructurePanel({
         `[data-section-id="${focusNewSection}"]`,
       );
       element?.scrollIntoView({ block: 'nearest' });
-      element?.querySelector<HTMLSelectElement>('select')?.focus({ preventScroll: true });
+      element
+        ?.querySelector<HTMLElement>('button[aria-haspopup="listbox"]')
+        ?.focus({ preventScroll: true });
       setFocusNewSection('');
     });
     return () => cancelAnimationFrame(frame);
@@ -367,7 +369,9 @@ export function StructurePanel({
     const element = canvasRef.current?.querySelector(`[data-section-id="${sectionId}"]`);
     if (element) {
       element.scrollIntoView({ behavior: 'auto', block: 'start' });
-      element.querySelector<HTMLSelectElement>('select')?.focus({ preventScroll: true });
+      element
+        .querySelector<HTMLElement>('button[aria-haspopup="listbox"]')
+        ?.focus({ preventScroll: true });
     }
   }
 
@@ -681,113 +685,121 @@ export function StructurePanel({
                           }
                         />
 
-                        {/* Musical fields row */}
-                        <div className={styles.musicalFields}>
-                          <div className={styles.musicalField}>
-                            <label htmlFor={`bpm-${section.id}`}>BPM</label>
-                            <input
-                              id={`bpm-${section.id}`}
-                              aria-label={`Section ${index + 1} BPM`}
-                              type="number"
-                              min={1}
-                              max={999}
-                              step="any"
-                              placeholder="Continue"
-                              value={section.bpm ?? ''}
-                              onChange={(e) =>
-                                change((list) =>
-                                  list.map((item) =>
-                                    item.id === section.id
-                                      ? { ...item, bpm: numeric(e.target.value) }
-                                      : item,
-                                  ),
-                                )
-                              }
-                            />
-                          </div>
-                          <div className={`${styles.musicalField} ${styles.meterField}`}>
-                            <label htmlFor={`meter-${section.id}`}>Meter</label>
-                            <input
-                              id={`meter-${section.id}`}
-                              aria-label={`Section ${index + 1} meter`}
-                              aria-invalid={!meterValid}
-                              type="text"
-                              maxLength={12}
-                              placeholder="Continue"
-                              value={section.meter}
-                              className={!meterValid && section.meter ? styles.meterInvalid : ''}
-                              onChange={(e) =>
-                                change((list) =>
-                                  list.map((item) =>
-                                    item.id === section.id
-                                      ? { ...item, meter: e.target.value }
-                                      : item,
-                                  ),
-                                )
-                              }
-                            />
-                          </div>
-                          <div className={`${styles.musicalField} ${styles.notesField}`}>
-                            <label htmlFor={`notes-${section.id}`}>Notes</label>
-                            <input
-                              id={`notes-${section.id}`}
-                              aria-label={`Section ${index + 1} notes`}
-                              type="text"
-                              maxLength={10000}
-                              placeholder="Add a note…"
-                              value={section.notes}
-                              onChange={(e) =>
-                                change((list) =>
-                                  list.map((item) =>
-                                    item.id === section.id
-                                      ? { ...item, notes: e.target.value }
-                                      : item,
-                                  ),
-                                )
-                              }
-                            />
-                          </div>
+                        <div className={`${styles.musicalField} ${styles.notesField}`}>
+                          <label htmlFor={`notes-${section.id}`}>Notes</label>
+                          <input
+                            id={`notes-${section.id}`}
+                            aria-label={`Section ${index + 1} notes`}
+                            type="text"
+                            maxLength={10000}
+                            placeholder="Add a note…"
+                            value={section.notes}
+                            onChange={(e) =>
+                              change((list) =>
+                                list.map((item) =>
+                                  item.id === section.id
+                                    ? { ...item, notes: e.target.value }
+                                    : item,
+                                ),
+                              )
+                            }
+                          />
                         </div>
                       </div>
+                      <div className={styles.secondaryOptions}>
+                        <details className={styles.tempoChanges}>
+                          <summary>
+                            Tempo / meter changes
+                            {section.bpm !== null && ` · ${section.bpm} BPM`}
+                            {section.meter && ` · ${section.meter}`}
+                            {!meterValid && ' · check meter'}
+                          </summary>
+                          <div className={styles.tempoChangeFields}>
+                            <div className={styles.musicalField}>
+                              <label htmlFor={`bpm-${section.id}`}>BPM</label>
+                              <input
+                                id={`bpm-${section.id}`}
+                                aria-label={`Section ${index + 1} BPM`}
+                                type="number"
+                                min={1}
+                                max={999}
+                                step="any"
+                                placeholder="Continue"
+                                value={section.bpm ?? ''}
+                                onChange={(e) =>
+                                  change((list) =>
+                                    list.map((item) =>
+                                      item.id === section.id
+                                        ? { ...item, bpm: numeric(e.target.value) }
+                                        : item,
+                                    ),
+                                  )
+                                }
+                              />
+                            </div>
+                            <div className={`${styles.musicalField} ${styles.meterField}`}>
+                              <label htmlFor={`meter-${section.id}`}>Meter</label>
+                              <input
+                                id={`meter-${section.id}`}
+                                aria-label={`Section ${index + 1} meter`}
+                                aria-invalid={!meterValid}
+                                type="text"
+                                maxLength={12}
+                                placeholder="Continue"
+                                value={section.meter}
+                                className={!meterValid && section.meter ? styles.meterInvalid : ''}
+                                onChange={(e) =>
+                                  change((list) =>
+                                    list.map((item) =>
+                                      item.id === section.id
+                                        ? { ...item, meter: e.target.value }
+                                        : item,
+                                    ),
+                                  )
+                                }
+                              />
+                            </div>
+                          </div>
+                          {!meterValid && (
+                            <p className="warning-text">
+                              Section {index + 1}: use a meter such as 4/4 or 6/8, or leave it blank
+                              to continue the previous meter.
+                            </p>
+                          )}
+                        </details>
+                        <CustomSectionTitle
+                          section={section}
+                          label={`Section ${index + 1} custom title`}
+                          onChange={(title) =>
+                            change((list) =>
+                              list.map((s) => {
+                                if (s.id === section.id) setSectionCustomTitle(s, title);
+                                return s;
+                              }),
+                            )
+                          }
+                        />
 
-                      {!meterValid && (
-                        <p className="warning-text">
-                          Section {index + 1}: use a meter such as 4/4 or 6/8, or leave it blank to
-                          continue the previous meter.
-                        </p>
-                      )}
-                      <CustomSectionTitle
-                        section={section}
-                        label={`Section ${index + 1} custom title`}
-                        onChange={(title) =>
-                          change((list) =>
-                            list.map((s) => {
-                              if (s.id === section.id) setSectionCustomTitle(s, title);
-                              return s;
-                            }),
-                          )
-                        }
-                      />
-
-                      <details className="slice-evidence">
-                        <summary className={`confidence confidence-${section.confidence}`}>
-                          {section.candidate
-                            ? 'Template candidate'
-                            : section.provenance === 'source-heading'
-                              ? 'Source heading'
-                              : section.confidence === 'high'
-                                ? 'Strong evidence'
-                                : section.confidence === 'medium'
-                                  ? 'Suggested'
-                                  : 'Needs review'}
-                        </summary>
-                        <span>
-                          Boundary:{' '}
-                          {section.boundaryLocked ? 'user chosen' : section.boundaryConfidence} ·
-                          Label: {section.confidence}. {section.evidence}
-                        </span>
-                        {section.family && <span className="family-tag">{section.family}</span>}
-                      </details>
+                        <details className="slice-evidence">
+                          <summary className={`confidence confidence-${section.confidence}`}>
+                            {section.candidate
+                              ? 'Template candidate'
+                              : section.provenance === 'source-heading'
+                                ? 'Source heading'
+                                : section.confidence === 'high'
+                                  ? 'Strong evidence'
+                                  : section.confidence === 'medium'
+                                    ? 'Suggested'
+                                    : 'Needs review'}
+                          </summary>
+                          <span>
+                            Boundary:{' '}
+                            {section.boundaryLocked ? 'user chosen' : section.boundaryConfidence} ·
+                            Label: {section.confidence}. {section.evidence}
+                          </span>
+                          {section.family && <span className="family-tag">{section.family}</span>}
+                        </details>
+                      </div>
 
                       {section.candidate ? (
                         <div className="candidate-actions">

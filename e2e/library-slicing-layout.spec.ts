@@ -9,7 +9,9 @@ test('library table groups chart and song actions distinctly across viewports', 
   await page.getByRole('button', { name: /Explore an original demo/ }).click();
   await page.getByRole('button', { name: 'More chart actions' }).click();
   await page.getByRole('button', { name: 'Duplicate chart', exact: true }).click();
-  await expect(page.getByLabel('Chart variant name')).toHaveValue('Rehearsal roadmap (copy)');
+  await expect(page.getByRole('button', { name: /Edit chart variant name/ })).toContainText(
+    'Rehearsal roadmap (copy)',
+  );
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.goto('/');
   const table = page.getByRole('table', { name: 'Saved songs and charts' });
@@ -84,7 +86,7 @@ test('slicing controls stay aligned for double-digit sections and narrow screens
         await expect(block.getByRole('button', { name: /Confirm/ })).toBeVisible();
         continue;
       }
-      const type = block.getByLabel(`Section ${index} type`, { exact: true });
+      const type = block.getByRole('button', { name: new RegExp(`^Section ${index} type:`) });
       const bars = block.getByLabel(`Section ${index} bars`, { exact: true });
       await expect(type).toBeVisible();
       await expect(bars).toBeVisible();

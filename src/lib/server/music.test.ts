@@ -126,6 +126,13 @@ describe('bounded provider adapters', () => {
     expect(new URL(String(url)).hostname).toBe('lrclib.net');
     expect(new Headers(options?.headers).get('User-Agent')).toContain('DrumCharter/');
   });
+  it('explains an upstream LRCLIB failure without treating it as missing lyrics', async () => {
+    fetchMock.mockResolvedValue(json({}, 502));
+    await expect(searchLyrics('Unavailable upstream song', 'Artist')).rejects.toMatchObject({
+      status: 502,
+      message: expect.stringContaining('LRCLIB is unavailable'),
+    });
+  });
   it('passes Retry-After through a typed, actionable provider error', async () => {
     fetchMock.mockResolvedValue(json({}, 429, { 'Retry-After': '3' }));
     await expect(searchLyrics('Throttled song', 'Artist')).rejects.toMatchObject({

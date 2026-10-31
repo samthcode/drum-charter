@@ -18,6 +18,7 @@ import {
 import { createBackup, downloadFile } from '@/lib/storage';
 import { useWorkspace } from './workspace';
 import { Button } from './ui';
+import styles from './shell-design.module.css';
 
 const themeSubscribe = (callback: () => void) => {
   window.addEventListener('drumcharter-theme', callback);
@@ -88,7 +89,7 @@ export function Shell({ children }: { children: ReactNode }) {
             ? 'Another tab has changes'
             : 'Local save unavailable';
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${styles.shell}`}>
       <a className="skip-link" href="#main-content">
         Skip to main content
       </a>

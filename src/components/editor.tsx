@@ -13,11 +13,11 @@ import {
   FileInput,
   FileOutput,
   ListMusic,
+  Pencil,
   Plus,
   Redo2,
   Save,
   Scissors,
-  Settings2,
   Trash2,
   Undo2,
   X,
@@ -29,7 +29,6 @@ import {
   hasAutomaticSectionTitle,
   newSection,
   now,
-  ROLES,
   roleLabel,
   resolveSectionTitles,
   sectionArrangementKey,
@@ -59,7 +58,57 @@ import { StructurePanel } from './structure';
 import { SheetMusicLinks } from './search';
 import { CustomSectionTitle, SectionTypeField } from './section-identity';
 import { Roadmap } from './roadmap';
+import { Select, SelectField } from './select';
+import { beatUnitOptions, sectionTypeOptions } from './music-options';
+import checkboxStyles from './checkbox.module.css';
+import editorStyles from './editor-desk.module.css';
 import { SplitSectionDialog } from './split-section';
+
+function ChartVariantName({ name, onChange }: { name: string; onChange: (name: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(name);
+  const editButton = useRef<HTMLButtonElement>(null);
+  function finish(commit: boolean, restoreFocus: boolean) {
+    if (commit && draft !== name) onChange(draft);
+    setEditing(false);
+    if (restoreFocus) requestAnimationFrame(() => editButton.current?.focus());
+  }
+  return (
+    <div className={`field ${editorStyles.variant}`}>
+      <span className="field-label">Chart variant</span>
+      {editing ? (
+        <input
+          autoFocus
+          aria-label="Chart variant name"
+          maxLength={300}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={() => finish(true, false)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === 'Escape') {
+              event.preventDefault();
+              finish(event.key === 'Enter', true);
+            }
+          }}
+        />
+      ) : (
+        <button
+          ref={editButton}
+          type="button"
+          className={editorStyles.variantButton}
+          aria-label={`Edit chart variant name: ${name || 'Untitled chart'}`}
+          onClick={() => {
+            setDraft(name);
+            setEditing(true);
+          }}
+        >
+          <span>{name || 'Untitled chart'}</span>
+          <Pencil size={14} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+}
 
 export function EditorView({ id }: { id: string }) {
   const { library, mutate, editChart, saveVersion } = useWorkspace();
@@ -79,7 +128,6 @@ export function EditorView({ id }: { id: string }) {
   } | null>(null);
   const [sourceOpen, setSourceOpen] = useState(false),
     [details, setDetails] = useState(false),
-    [settings, setSettings] = useState(false),
     [deleting, setDeleting] = useState(false),
     [notice, setNotice] = useState('');
   const [past, setPast] = useState<Chart[]>([]),
@@ -253,14 +301,17 @@ export function EditorView({ id }: { id: string }) {
     router.push(`/charts/${copy.id}/edit`);
   }
   return (
-    <div className={`editor-page ${showStructure ? 'is-slicing' : ''}`}>
+    <div
+      className={`editor-page ${editorStyles.editor} ${showStructure ? 'is-slicing' : ''}`}
+      data-select-scope
+    >
       <div className="editor-top no-print">
         <div className="editor-title-row">
           <div className="editor-song-heading">
             <div className="editor-title-text">
               <h1>{song.title}</h1>
               <p className="eyebrow">
-                {song.artist || 'ARTIST NOT SET'}
+                {song.artist || 'Artist not set'}
                 {song.version && ` · ${song.version}`}
               </p>
             </div>
@@ -311,38 +362,14 @@ export function EditorView({ id }: { id: string }) {
           </div>
         </div>
         <div className="editor-meta-row">
-          <Field label="Chart variant">
-            <input
-              aria-label="Chart variant name"
-              maxLength={300}
-              value={chart.content.name}
-              onChange={(e) =>
-                change((c) => {
-                  c.content.name = e.target.value;
-                })
-              }
-            />
-          </Field>
-          <div className="editor-settings-toggle">
-            <Button
-              kind="ghost"
-              onClick={() => setSettings(!settings)}
-              aria-expanded={settings}
-              aria-controls="chart-settings"
-            >
-              <Settings2 size={15} />
-              Chart settings
-              <ChevronDown size={13} className={settings ? 'disclosure-open' : ''} />
-            </Button>
-            <span className="chart-settings-summary">
-              {chart.content.bpm !== null
-                ? `${chart.content.bpm} ${chart.content.beatUnit === 'quarter' ? '' : `${chart.content.beatUnit.replace('-', ' ')} `}BPM`
-                : 'Tempo unset'}
-              {' · '}
-              {chart.content.meter || 'Meter unset'}
-              {chart.content.notes && ' · Notes'}
-            </span>
-          </div>
+          <ChartVariantName
+            name={chart.content.name}
+            onChange={(name) =>
+              change((current) => {
+                current.content.name = name;
+              })
+            }
+          />
           <div className="editor-secondary-actions">
             <Button
               kind="ghost"
@@ -407,6 +434,7 @@ export function EditorView({ id }: { id: string }) {
             <label className="check-field">
               <input
                 type="checkbox"
+                className={checkboxStyles.checkbox}
                 checked={song.instrumental}
                 onChange={(e) =>
                   mutate((lib) => {
@@ -420,7 +448,7 @@ export function EditorView({ id }: { id: string }) {
             <SheetMusicLinks song={song} />
           </div>
         )}
-        <div id="chart-settings" hidden={!settings}>
+        <div id="chart-settings" aria-label="Chart settings">
           <div className="chart-defaults">
             <div className="chart-tempo">
               <div className="chart-tempo-heading">
@@ -443,21 +471,6 @@ export function EditorView({ id }: { id: string }) {
                     }
                   />
                 </Field>
-                <Field label="BPM beat unit">
-                  <select
-                    value={chart.content.beatUnit}
-                    onChange={(e) =>
-                      change((c) => {
-                        c.content.beatUnit = e.target.value as Chart['content']['beatUnit'];
-                      })
-                    }
-                  >
-                    <option value="quarter">Quarter note</option>
-                    <option value="dotted-quarter">Dotted quarter</option>
-                    <option value="eighth">Eighth note</option>
-                    <option value="half">Half note</option>
-                  </select>
-                </Field>
               </div>
               <TapTempoControls
                 beatUnit={chart.content.beatUnit}
@@ -471,6 +484,20 @@ export function EditorView({ id }: { id: string }) {
                   setNotice(`Chart tempo set to ${bpm} BPM (${unit.replace('-', ' ')} note).`);
                 }}
               />
+              <div className={editorStyles.beatUnit}>
+                <Field label="BPM beat unit" inputId="chart-beat-unit">
+                  <Select
+                    id="chart-beat-unit"
+                    value={chart.content.beatUnit}
+                    options={beatUnitOptions}
+                    onValueChange={(value) =>
+                      change((current) => {
+                        current.content.beatUnit = value as Chart['content']['beatUnit'];
+                      })
+                    }
+                  />
+                </Field>
+              </div>
             </div>
             <Field label="Time signature">
               <input
@@ -615,17 +642,13 @@ export function EditorView({ id }: { id: string }) {
                   <label className="sr-only" htmlFor="add-section-type">
                     New section type
                   </label>
-                  <select
+                  <Select
                     id="add-section-type"
+                    className="section-type-control"
                     value={addRole}
-                    onChange={(e) => setAddRole(e.target.value as Section['role'])}
-                  >
-                    {ROLES.map((r) => (
-                      <option value={r} key={r}>
-                        {roleLabel(r)}
-                      </option>
-                    ))}
-                  </select>
+                    options={sectionTypeOptions}
+                    onValueChange={(value) => setAddRole(value as Section['role'])}
+                  />
                   <BarCountField label="New section bars" bars={addBars} onChange={setAddBars} />
                   <Button onClick={addSection}>
                     <Plus size={16} />
@@ -1015,22 +1038,22 @@ function SectionFields({
           Split section
         </Button>
       )}
-      <Field label="Lyrics in export">
-        <select
-          value={section.lyricMode}
-          onChange={(e) =>
-            update((s) => {
-              s.lyricMode = e.target.value as Section['lyricMode'];
-            })
-          }
-        >
-          <option value="inherit">Use document setting</option>
-          <option value="all">All lyrics</option>
-          <option value="opening">Opening cue</option>
-          <option value="selected">Selected cues</option>
-          <option value="none">No lyrics</option>
-        </select>
-      </Field>
+      <SelectField
+        label="Lyrics in export"
+        value={section.lyricMode}
+        options={[
+          { value: 'inherit', label: 'Use document setting' },
+          { value: 'all', label: 'All lyrics' },
+          { value: 'opening', label: 'Opening cue' },
+          { value: 'selected', label: 'Selected cues' },
+          { value: 'none', label: 'No lyrics' },
+        ]}
+        onChange={(value) =>
+          update((current) => {
+            current.lyricMode = value as Section['lyricMode'];
+          })
+        }
+      />
 
       <Field
         label="Section notes"
@@ -1142,6 +1165,7 @@ function SectionFields({
       <label className="check-field">
         <input
           type="checkbox"
+          className={checkboxStyles.checkbox}
           checked={section.locked}
           onChange={(e) =>
             update((s) => {

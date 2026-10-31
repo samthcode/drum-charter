@@ -5,6 +5,7 @@ import { Scissors } from 'lucide-react';
 import { type Section } from '@/lib/model';
 import { type SplitCounts } from '@/lib/sectioning';
 import { Button, ErrorMessage, Field, Modal, numeric } from './ui';
+import { SelectField } from './select';
 
 export function SplitSectionDialog({
   section,
@@ -72,18 +73,15 @@ export function SplitSectionDialog({
         }}
       >
         {onChooseLine && (
-          <Field label="Split after line">
-            <select
-              value={afterLine}
-              onChange={(event) => onChooseLine(Number(event.target.value))}
-            >
-              {section.lines.slice(0, -1).map((line, index) => (
-                <option key={line.id} value={index}>
-                  Line {index + 1}: {line.text.slice(0, 100)}
-                </option>
-              ))}
-            </select>
-          </Field>
+          <SelectField
+            label="Split after line"
+            value={String(afterLine)}
+            onChange={(value) => onChooseLine(Number(value))}
+            options={section.lines.slice(0, -1).map((line, index) => ({
+              value: String(index),
+              label: `Line ${index + 1}: ${line.text.slice(0, 100)}`,
+            }))}
+          />
         )}
         <div className="field-grid">
           <Field label="First section bars" hint={`Lines 1–${afterLine + 1}`}>

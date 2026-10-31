@@ -1,0 +1,353 @@
+/* Editor screen surfaces only; print and chart-paper geometry stay unchanged. */
+@media screen {
+  .editor {
+    --text: #202c31;
+    --muted: #405359;
+    --canvas: #eef0f1;
+    --surface: #ffffff;
+    --surface-alt: #e3e7e8;
+    --border: #35484f;
+    --accent: #265b70;
+    --accent-hover: #1b4758;
+    --accent-soft: #d5e1e4;
+    --accent-ink: #ffffff;
+    --hero: #e3e7e8;
+    --hero-text: #202c31;
+    --shadow: none;
+    color: var(--text);
+    background: var(--canvas);
+    font-family: 'Avenir Next', 'Segoe UI', sans-serif;
+  }
+  :global(html[data-theme='dark']) .editor {
+    --text: #e9eff1;
+    --muted: #bbcbcf;
+    --canvas: #171f23;
+    --surface: #222e33;
+    --surface-alt: #303d42;
+    --border: #92a9b0;
+    --accent: #b1dce8;
+    --accent-hover: #d4edf2;
+    --accent-soft: #344b53;
+    --accent-ink: #172a30;
+    --hero: #303d42;
+    --hero-text: #e9eff1;
+  }
+  .editor :global(.editor-top) {
+    border-bottom: 2px solid var(--border);
+    background: var(--surface);
+  }
+  .editor :global(.editor-title-text h1) {
+    color: var(--text);
+    font-family: inherit;
+    font-size: 23px;
+    letter-spacing: -0.035em;
+  }
+  .editor :global(.editor-title-text .eyebrow) {
+    text-transform: none;
+    letter-spacing: 0;
+    color: var(--muted);
+  }
+  .editor :global(.button) {
+    border-radius: 0;
+  }
+  .editor :global(.button-secondary) {
+    border: 2px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+  }
+  .editor :global(.button-ghost) {
+    color: var(--text);
+  }
+  .editor :global(.button-secondary:hover:not(:disabled)),
+  .editor :global(.button-ghost:hover:not(:disabled)) {
+    border-color: var(--border);
+    background: var(--surface-alt);
+    color: var(--text);
+  }
+  .editor :global(.button-primary) {
+    border: 2px solid var(--border);
+    background: var(--text);
+    color: var(--surface);
+  }
+  .editor :global(.button-primary:hover:not(:disabled)) {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+    color: var(--surface);
+  }
+  .editor :global(.editor-tabs > button:not(.button)) {
+    border-bottom-width: 2px;
+  }
+  .editor :global(.editor-tabs > button[aria-current='page']:not(.button)) {
+    color: var(--text);
+    border-color: var(--border);
+  }
+  .editor :global(.editor-grid .arrangement) {
+    background: var(--surface);
+  }
+  @media (min-width: 761px) {
+    .editor :global(.editor-grid .docked-preview) {
+      max-height: 65dvh;
+    }
+  }
+  .editor :global(.panel-label h2) {
+    color: var(--text);
+    font-size: 13px;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .editor :global(.roadmap-columns) {
+    background: var(--surface-alt);
+    color: var(--text);
+    border-top: 2px solid var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+  @media (min-width: 761px) {
+    .editor :global(.roadmap-row) {
+      min-height: 28px;
+      padding-block: 0;
+    }
+    .editor :global(.arrangement-item),
+    .editor :global(.arrangement-item.active) {
+      min-height: 26px;
+      padding-block: 1px;
+    }
+    .editor :global(.roadmap-row > input) {
+      min-height: 24px !important;
+    }
+    .editor :global(.roadmap-actions .button) {
+      min-height: 24px;
+    }
+  }
+  .editor :global(.roadmap-row.selected) {
+    background: var(--accent-soft);
+    box-shadow: inset 3px 0 var(--accent);
+  }
+  .editor :global(.roadmap-row .roadmap-bars) {
+    border-radius: 0;
+  }
+  .editor :global(.panel),
+  .editor :global(.section-details),
+  .editor :global(.role-badge),
+  .editor :global(.cue-picker),
+  .editor :global(.modal),
+  .editor :global(.lyric-selection-mark) {
+    border-radius: 0;
+  }
+  .editor :global(.modal) {
+    border: 2px solid var(--border);
+    box-shadow: none;
+  }
+  .editor :global(input:not([type='checkbox']):not([type='range']):not([type='file'])),
+  .editor :global(select),
+  .editor :global(textarea) {
+    border-radius: 0;
+  }
+  .editor :global(.button:focus-visible),
+  .editor :global(button:focus-visible),
+  .editor :global(input:focus-visible),
+  .editor :global(select:focus-visible),
+  .editor :global(textarea:focus-visible),
+  .editor :global(summary:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .editor :global(input[type='number']) {
+    appearance: textfield;
+    -moz-appearance: textfield;
+  }
+  .editor :global(input[type='number']::-webkit-inner-spin-button),
+  .editor :global(input[type='number']::-webkit-outer-spin-button) {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  .editor :global(.editor-meta-row) > .variant {
+    flex: 1 1 300px;
+    min-width: 0;
+  }
+  .variant :global(input) {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .variantButton {
+    min-width: 0;
+    min-height: 32px;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 3px 5px;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    font: inherit;
+    font-size: 12px;
+  }
+  .variantButton span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .variantButton svg {
+    flex: none;
+    color: var(--muted);
+  }
+  .variantButton:hover {
+    background: var(--surface-alt);
+  }
+  .beatUnit {
+    flex: 0 0 100%;
+    min-width: 0;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .beatUnit :global(.field) {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+  }
+  .beatUnit :global(.field-label) {
+    white-space: nowrap;
+  }
+  .beatUnit :global(button) {
+    width: 150px;
+    min-height: 28px;
+    padding: 3px 6px;
+    font-size: 11px;
+  }
+  .editor :global(.tempo-beat-unit) {
+    margin: 8px 0;
+    font-size: 12px;
+  }
+  .editor :global(.tempo-beat-unit summary) {
+    cursor: pointer;
+    color: var(--muted);
+  }
+  .editor :global(.tempo-beat-unit .field) {
+    margin-top: 8px;
+  }
+  .editor :global(.tempo-workspace) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .editor :global(.tempo-tap-pad) {
+    min-height: 68px;
+    flex-direction: row;
+    font-size: 14px;
+  }
+  .editor :global(.tempo-measurement) {
+    padding: 8px 10px;
+  }
+  .editor :global(.tempo-measurement-label) {
+    letter-spacing: 0;
+  }
+  .editor :global(.tempo-readout) {
+    font-size: 16px;
+    margin: 2px 0;
+  }
+  .editor :global(.chart-tempo-heading span) {
+    display: none;
+  }
+  .editor :global(.chart-defaults) {
+    grid-template-columns: minmax(235px, auto) minmax(100px, 130px) minmax(160px, 1fr);
+    align-items: start;
+    gap: 12px;
+    padding: 8px 0;
+    border-top: 0;
+  }
+  .editor :global(.chart-tempo) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 6px 10px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .editor :global(.chart-tempo-heading) {
+    display: none;
+  }
+  .editor :global(.chart-tempo-fields) {
+    grid-template-columns: minmax(70px, 90px);
+    flex: 0 0 90px;
+  }
+  .editor :global(.tempo-inline) {
+    margin: 0 0 0 0;
+  }
+  .editor :global(.add-section .section-type-control) {
+    width: 145px;
+    min-height: 32px;
+  }
+  .editor :global(.add-section .field input) {
+    width: 105px;
+    flex: 0 0 105px;
+  }
+  .editor :global(.slicing-toolbar) {
+    border: 0;
+    border-radius: 0;
+    background: var(--surface-alt);
+    box-shadow: none;
+  }
+  .editor :global(.tempo-preview),
+  .editor :global(.tempo-measurement) {
+    border: 0;
+    border-radius: 0;
+    background: var(--surface-alt);
+    box-shadow: none;
+  }
+  .editor :global(.chart-paper) {
+    color: #17212c;
+    background: #fff;
+  }
+  @media (max-width: 760px) {
+    .editor :global(.chart-defaults) {
+      grid-template-columns: minmax(0, 1fr) minmax(90px, 0.45fr);
+      gap: 8px;
+    }
+    .editor :global(.chart-tempo) {
+      grid-column: 1 / -1;
+    }
+    .beatUnit :global(button) {
+      min-height: 44px;
+    }
+    .editor :global(.chart-defaults > .field.grow) {
+      grid-column: 1 / -1;
+    }
+    .editor :global(.add-section .section-type-control) {
+      min-height: 44px;
+      flex: 1 1 100px;
+    }
+    .editor :global(.add-section .field) {
+      flex: 0 1 auto;
+    }
+  }
+  @media (max-width: 360px) {
+    .editor :global(.editor-song-heading) {
+      flex-wrap: wrap;
+    }
+    .editor :global(.editor-title-text) {
+      flex-basis: 100%;
+    }
+    .editor :global(.editor-song-heading .song-preview) {
+      flex: 0 1 200px;
+      width: 200px;
+    }
+  }
+  @media (prefers-color-scheme: dark) {
+    :global(html:not([data-theme='light']):not([data-theme='dark'])) .editor {
+      --text: #e9eff1;
+      --muted: #bbcbcf;
+      --canvas: #171f23;
+      --surface: #222e33;
+      --surface-alt: #303d42;
+      --border: #92a9b0;
+      --accent: #b1dce8;
+      --accent-hover: #d4edf2;
+      --accent-soft: #344b53;
+      --accent-ink: #172a30;
+      --hero: #303d42;
+      --hero-text: #e9eff1;
+    }
+  }
+}

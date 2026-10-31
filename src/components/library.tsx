@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import {
   ArrowRight,
   Download,
@@ -14,7 +14,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { newChart, newSong, type Song } from '@/lib/model';
+import { newChart, newSong, resolveSectionTitles, type Song } from '@/lib/model';
 import { createDemo } from '@/lib/demo';
 import { parseLyrics } from '@/lib/sectioning';
 import { createBackup, downloadFile } from '@/lib/storage';
@@ -22,6 +22,8 @@ import { useWorkspace } from './workspace';
 import { Button, EmptyState, ErrorMessage, Field } from './ui';
 import { SongArt } from './song-art';
 import { DeleteItemDialog, type DeleteTarget } from './delete-item';
+import styles from './library-desk.module.css';
+import workspacePage from './workspace-page.module.css';
 
 export function LibraryView() {
   const { library, mutate } = useWorkspace();
@@ -36,6 +38,32 @@ export function LibraryView() {
   const songs = library.songs.filter((s) =>
     `${s.title} ${s.artist} ${s.album}`.toLowerCase().includes(query.toLowerCase()),
   );
+  const songById = new Map(library.songs.map((song) => [song.id, song]));
+  const recentChart = library.charts.reduce<(typeof library.charts)[number] | undefined>(
+    (latest, chart) =>
+      songById.has(chart.songId) && (!latest || chart.updatedAt > latest.updatedAt)
+        ? chart
+        : latest,
+    undefined,
+  );
+  const recentSong = recentChart ? songById.get(recentChart.songId) : undefined;
+  const recentSections = recentChart
+    ? resolveSectionTitles(recentChart.content.sections).filter((section) => !section.candidate)
+    : [];
+  function openFromSurface(event: MouseEvent<HTMLElement>, href: string) {
+    if (
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey ||
+      (event.target instanceof Element &&
+        event.target.closest('a, button, input, select, textarea')) ||
+      window.getSelection()?.toString()
+    )
+      return;
+    router.push(href);
+  }
   function demo() {
     const { song, chart } = createDemo();
     mutate((lib) => {
@@ -52,12 +80,14 @@ export function LibraryView() {
     router.push(`/charts/${chart.id}/edit`);
   }
   return (
-    <div className="page library-page">
+    <div className={`page library-page ${styles.desk}`}>
       <div className="page-heading">
         <div>
           <h1>Library</h1>
           <p className="muted">
-            {library.songs.length} songs · {library.charts.length} charts · stored on this device
+            {library.songs.length} {library.songs.length === 1 ? 'song' : 'songs'} ·{' '}
+            {library.charts.length} {library.charts.length === 1 ? 'chart' : 'charts'} · stored on
+            this device
           </p>
         </div>
         <div className="button-row">
@@ -94,6 +124,90 @@ export function LibraryView() {
         <p className="notice" role="status">
           {notice}
         </p>
+      )}
+      {recentChart && recentSong && (
+        <section
+          className={styles.recent}
+          aria-labelledby="recent-chart-heading"
+          onClick={(event) => openFromSurface(event, `/charts/${recentChart.id}/edit`)}
+        >
+          <div className={styles.recentTop}>
+            <div className={styles.recentIdentity}>
+              <SongArt song={recentSong} />
+              <div className={styles.recentText}>
+                <p className={styles.recentLabel}>Recently edited</p>
+                <h2 id="recent-chart-heading">{recentSong.title}</h2>
+                <p>{recentSong.artist || 'Artist not set'}</p>
+              </div>
+            </div>
+          </div>
+          <div className={styles.chartInfo}>
+            <div>
+              <span>Chart</span>
+              <strong>{recentChart.content.name}</strong>
+            </div>
+            <div>
+              <span>Tempo</span>
+              <strong>
+                {recentChart.content.bpm
+                  ? `${recentChart.content.bpm} ${recentChart.content.beatUnit === 'quarter' ? '' : `${recentChart.content.beatUnit.replace('-', ' ')} `}BPM`
+                  : 'Not set'}
+              </strong>
+            </div>
+            <div>
+              <span>Meter</span>
+              <strong>{recentChart.content.meter || 'Not set'}</strong>
+            </div>
+            <div>
+              <span>Edited</span>
+              <strong>{new Date(recentChart.updatedAt).toLocaleDateString()}</strong>
+            </div>
+          </div>
+          <Link
+            className={`button button-primary ${styles.openChart}`}
+            href={`/charts/${recentChart.id}/edit`}
+            aria-label="Open chart"
+            title="Open chart"
+          >
+            <span>Open chart</span> <ArrowRight size={16} />
+          </Link>
+          <div className={styles.arrangement}>
+            <div className={styles.arrangementHeading}>
+              <h3>Song form</h3>
+              <span>
+                {recentSections.length} {recentSections.length === 1 ? 'section' : 'sections'}
+              </span>
+            </div>
+            {recentSections.length ? (
+              <ol
+                className={styles.sectionStrip}
+                aria-label="Chart sections; scroll to see more"
+                tabIndex={0}
+              >
+                {recentSections.slice(0, 8).map((section) => (
+                  <li
+                    key={section.id}
+                    className={section.role === 'chorus' ? styles.chorus : undefined}
+                  >
+                    <strong>{section.name}</strong>
+                    <span>
+                      {section.bars === null
+                        ? 'Bars not set'
+                        : `${section.bars} ${section.bars === 1 ? 'bar' : 'bars'}`}
+                    </span>
+                  </li>
+                ))}
+                {recentSections.length > 8 && (
+                  <li className={styles.moreSections}>+{recentSections.length - 8} more</li>
+                )}
+              </ol>
+            ) : (
+              <p className={styles.noSections}>
+                No sections yet. Open the chart to add an arrangement.
+              </p>
+            )}
+          </div>
+        </section>
       )}
       <div className="library-toolbar">
         <div className="tabs-label">
@@ -150,17 +264,37 @@ export function LibraryView() {
           <tbody>
             {songs.map((song) => {
               const charts = library.charts.filter((c) => c.songId === song.id);
-              const lastEdited = charts.reduce(
-                (latest, chart) => (chart.updatedAt > latest ? chart.updatedAt : latest),
-                '',
+              const latestChart = charts.reduce<(typeof charts)[number] | undefined>(
+                (latest, chart) => (!latest || chart.updatedAt > latest.updatedAt ? chart : latest),
+                undefined,
               );
+              const lastEdited = latestChart?.updatedAt ?? '';
               return (
-                <tr className="song-row" key={song.id}>
+                <tr
+                  className={`song-row ${latestChart ? styles.clickableSong : ''}`}
+                  key={song.id}
+                  onClick={
+                    latestChart
+                      ? (event) => openFromSurface(event, `/charts/${latestChart.id}/edit`)
+                      : undefined
+                  }
+                >
                   <th scope="row">
                     <div className="song-info">
                       <SongArt song={song} />
                       <div>
-                        <strong>{song.title}</strong>
+                        <strong>
+                          {latestChart ? (
+                            <Link
+                              href={`/charts/${latestChart.id}/edit`}
+                              aria-label={`Open most recent chart for ${song.title}`}
+                            >
+                              {song.title}
+                            </Link>
+                          ) : (
+                            song.title
+                          )}
+                        </strong>
                         <span>
                           {song.artist || 'Artist not set'}
                           {song.version && ` · ${song.version}`}
@@ -168,7 +302,7 @@ export function LibraryView() {
                       </div>
                     </div>
                   </th>
-                  <td className="chart-links">
+                  <td className={`chart-links ${charts.length === 1 ? styles.singleChart : ''}`}>
                     {charts.length ? (
                       charts.map((c) => (
                         <div className="chart-link-row" key={c.id}>
@@ -187,7 +321,7 @@ export function LibraryView() {
                             }}
                           >
                             <Trash2 size={14} />
-                            Delete chart
+                            <span>Delete chart</span>
                           </Button>
                         </div>
                       ))
@@ -208,9 +342,10 @@ export function LibraryView() {
                       <Button
                         onClick={() => addChart(song)}
                         aria-label={`New chart for ${song.title}`}
+                        title="New chart"
                       >
                         <Plus size={15} />
-                        New chart
+                        <span>New chart</span>
                       </Button>
                       <Button
                         kind="ghost"
@@ -223,7 +358,7 @@ export function LibraryView() {
                         }}
                       >
                         <Trash2 size={15} />
-                        Remove song
+                        <span>Remove song</span>
                       </Button>
                     </div>
                   </td>
@@ -262,14 +397,11 @@ export function NewChartView() {
     [lyrics, setLyrics] = useState(''),
     [error, setError] = useState('');
   return (
-    <div className="page narrow-page">
+    <div className={`page ${workspacePage.studio}`}>
       <div className="page-heading">
         <div>
-          <p className="eyebrow">START WITH WHAT YOU KNOW</p>
           <h1>Create a chart</h1>
-          <p className="muted">
-            A song, some lyrics, or just a few notes. No account, no barriers.
-          </p>
+          <p className="muted">Add a title and any lyrics or outline you want to start with.</p>
         </div>
       </div>
       <form
@@ -331,7 +463,6 @@ export function NewChartView() {
           <Button type="submit" kind="primary">
             <FilePlus2 size={16} />
             Create chart
-            <ArrowRight size={16} />
           </Button>
         </div>
       </form>

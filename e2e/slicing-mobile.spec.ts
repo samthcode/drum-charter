@@ -22,6 +22,12 @@ for (const width of [390, 360]) {
     const first = await page.locator('.line-text').first().boundingBox();
     const toolbar = await page.locator('.slicing-toolbar').boundingBox();
     expect(first!.y).toBeGreaterThan(toolbar!.y + toolbar!.height);
+    await page
+      .locator('.slice-block')
+      .nth(1)
+      .locator('summary')
+      .filter({ hasText: 'Tempo / meter changes' })
+      .click();
     await page.getByLabel('Section 2 BPM', { exact: true }).fill('91.5');
     await page.getByLabel('Section 2 meter', { exact: true }).fill('6/8');
     await page.getByLabel('Section 2 bars', { exact: true }).fill('8');

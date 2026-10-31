@@ -1,3 +1,4 @@
+import { choose } from './select-helper';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
@@ -64,7 +65,7 @@ for (const { name, viewport } of [
     const normal = await heading.evaluate(
       (el) => getComputedStyle(el.closest('.paper-section')!).marginTop,
     );
-    await page.getByLabel('Spacing').selectOption('compact');
+    await choose(page, 'Spacing', 'compact');
     const compact = await heading.evaluate(
       (el) => getComputedStyle(el.closest('.paper-section')!).marginTop,
     );

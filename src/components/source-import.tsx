@@ -6,6 +6,7 @@ import type { Chart, LyricSource, Song } from '@/lib/model';
 import { parseLyrics } from '@/lib/sectioning';
 import { api } from './audio';
 import { Button, Busy, durationLabel, ErrorMessage, Field, Modal } from './ui';
+import checkboxStyles from './checkbox.module.css';
 
 export type LyricsMatch = {
   id: number;
@@ -111,6 +112,7 @@ export function SourceImport({
         <label className="check-field">
           <input
             type="checkbox"
+            className={checkboxStyles.checkbox}
             checked={timed}
             onChange={(e) => {
               setTimed(e.target.checked);
@@ -135,6 +137,7 @@ export function SourceImport({
       <label className="check-field">
         <input
           type="checkbox"
+          className={checkboxStyles.checkbox}
           checked={permitted}
           onChange={(e) => setPermitted(e.target.checked)}
         />
@@ -147,7 +150,12 @@ export function SourceImport({
       {chart.content.sections.length > 0 && (
         <>
           <label className="check-field">
-            <input type="checkbox" checked={asCopy} onChange={(e) => setAsCopy(e.target.checked)} />
+            <input
+              type="checkbox"
+              className={checkboxStyles.checkbox}
+              checked={asCopy}
+              onChange={(e) => setAsCopy(e.target.checked)}
+            />
             Import into a new variant, keeping this chart unchanged
           </label>
           {!asCopy && (

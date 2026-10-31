@@ -40,8 +40,8 @@
   display: grid;
   grid-template-columns: 230px minmax(0, 1fr);
   align-items: start;
-  border: 1px solid var(--border);
-  border-radius: 5px;
+  border: 0;
+  border-radius: 0;
   background: var(--surface);
 }
 .slicingLayout::before {
@@ -131,7 +131,7 @@
   max-height: 72dvh;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 8px 12px;
+  padding: 8px 0;
 }
 .root :global(.slice-block) {
   margin: 0 0 12px;
@@ -147,7 +147,7 @@
   align-items: end;
   gap: 6px;
   padding: 7px;
-  border-left: 3px solid var(--accent);
+  border: 0;
   border-radius: 0;
   background: var(--surface-alt);
   margin-bottom: 4px;
@@ -155,10 +155,10 @@
 .root :global(.section-index) {
   min-width: 26px;
   height: 32px;
-  align-self: end;
+  align-self: center;
 }
 .root :global(.slice-title) {
-  flex: 1 1 100px;
+  flex: 1 1 120px;
   min-width: 90px;
   align-self: center;
 }
@@ -169,22 +169,51 @@
   font-size: 14px;
 }
 .root :global(.slice-block-head) > :global(.field) {
-  flex: 0 0 120px;
+  flex: 0 1 130px;
 }
 .root :global(.slice-block-head) > :global(.slice-bar-count) {
-  flex-basis: 68px;
+  flex: 0 0 100px;
 }
 .root :global(.slice-block-head) :global(.field-label) {
   font-size: 10px;
 }
 .root :global(.slice-block-head) select,
+.root :global(.slice-block-head) :global(.field) button[aria-haspopup='listbox'],
 .root :global(.slice-block-head) input {
   min-height: 32px;
   font-size: 13px;
   padding: 4px 6px;
 }
-.musicalFields {
-  display: contents;
+.secondaryOptions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  padding: 3px 7px;
+}
+.secondaryOptions > * {
+  margin: 0;
+}
+.tempoChanges {
+  min-width: 0;
+  font-size: 11px;
+}
+.tempoChanges > summary {
+  cursor: pointer;
+  color: var(--accent);
+  padding: 2px 0;
+  line-height: 1.5;
+}
+.tempoChangeFields {
+  display: flex;
+  gap: 6px;
+  padding-bottom: 4px;
+}
+.tempoChanges[open] {
+  flex-basis: 100%;
+}
+.tempoChanges .musicalField {
+  flex: 0 1 110px;
 }
 .musicalField {
   display: flex;
@@ -203,20 +232,32 @@
 }
 .notesField {
   flex: 1 1 180px;
+  min-width: 140px;
 }
 .meterInvalid {
   border-color: var(--danger) !important;
 }
 .root :global(.custom-section-title) {
-  margin: 0 7px 4px;
+  margin: 0;
 }
 .root :global(.custom-section-title) summary {
+  padding: 2px 0;
   font-size: 11px;
+  line-height: 1.5;
 }
 .root :global(.slice-evidence) {
-  padding: 2px 7px;
-  margin: 0 0 3px;
+  padding: 0;
+  margin: 0;
   gap: 5px;
+}
+.root :global(.slice-evidence) summary {
+  padding: 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 11px;
+  line-height: 1.5;
 }
 .root :global(.slice-evidence) > span:not(:first-child) {
   font-size: 10px;
@@ -289,7 +330,18 @@
     padding: 6px;
     background: var(--surface);
     border: 1px solid var(--border);
-    box-shadow: var(--shadow);
+    box-shadow: none;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+  .analysisMenu > :global(.button-row) :global(.button) {
+    width: 100%;
+    justify-content: flex-start;
+    min-height: 44px;
+    white-space: normal;
+    text-align: left;
   }
   .root :global(.sectioning-head) {
     flex-direction: row;
@@ -377,11 +429,11 @@
     font-size: 11px;
   }
   .lyricCanvas {
-    padding: 6px;
+    padding: 6px 0;
   }
   .root :global(.slice-block-head) {
     display: grid;
-    grid-template-columns: 26px minmax(0, 1fr) 70px;
+    grid-template-columns: 26px minmax(0, 1fr) 100px;
     align-items: end;
     gap: 5px;
     padding: 6px;
@@ -396,11 +448,11 @@
   .root :global(.slice-block-head) > :global(.slice-bar-count) {
     grid-column: 3;
   }
-  .musicalFields {
-    display: grid;
+  .notesField {
     grid-column: 1 / -1;
-    grid-template-columns: 74px 74px minmax(0, 1fr);
-    gap: 5px;
+  }
+  .notesField {
+    min-width: 0;
   }
   .musicalField {
     min-width: 0;
@@ -409,6 +461,7 @@
     min-width: 0;
   }
   .root :global(.slice-block-head) input,
+  .root :global(.slice-block-head) :global(.field) button[aria-haspopup='listbox'],
   .root :global(.slice-block-head) select {
     min-height: 44px;
     font-size: 16px;

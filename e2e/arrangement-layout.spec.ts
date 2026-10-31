@@ -1,3 +1,4 @@
+import { choose } from './select-helper';
 import { expect, test, type Locator } from '@playwright/test';
 
 async function expectWholeWord(title: Locator, word: string) {
@@ -30,7 +31,7 @@ test('roadmap names and editable counts remain readable at narrow widths and lar
   });
   await verse.locator('.roadmap-bars').clear();
   await chorus.locator('.roadmap-bars').fill('9999');
-  await page.getByLabel('New section type').selectOption('post-chorus');
+  await choose(page, 'New section type', 'post-chorus');
   await page.locator('.add-section').getByRole('button', { name: 'Add section' }).click();
   await page.getByRole('button', { name: 'Arrange', exact: true }).click();
   const post = rows.filter({ hasText: 'Post-Chorus' });

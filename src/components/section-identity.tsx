@@ -1,8 +1,11 @@
 'use client';
 
-import { useState } from 'react';
-import { hasAutomaticSectionTitle, ROLES, roleLabel, type Role, type Section } from '@/lib/model';
+import { useId, useState } from 'react';
+import { hasAutomaticSectionTitle, type Role, type Section } from '@/lib/model';
 import { Button, Field } from './ui';
+import { Select } from './select';
+
+import { sectionTypeOptions } from './music-options';
 
 export function SectionTypeField({
   section,
@@ -15,19 +18,16 @@ export function SectionTypeField({
   displayLabel?: string;
   onChange: (role: Role) => void;
 }) {
+  const id = useId();
   return (
-    <Field label={displayLabel ?? label}>
-      <select
-        aria-label={displayLabel ? label : undefined}
+    <Field label={displayLabel ?? label} inputId={id}>
+      <Select
+        id={id}
+        ariaLabel={displayLabel ? label : undefined}
         value={section.role}
-        onChange={(event) => onChange(event.target.value as Role)}
-      >
-        {ROLES.map((role) => (
-          <option value={role} key={role}>
-            {roleLabel(role)}
-          </option>
-        ))}
-      </select>
+        options={sectionTypeOptions}
+        onValueChange={(value) => onChange(value as Role)}
+      />
     </Field>
   );
 }

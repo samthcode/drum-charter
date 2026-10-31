@@ -9,6 +9,9 @@ import { createBackup, downloadFile, fileSlug } from '@/lib/storage';
 import { useWorkspace } from './workspace';
 import { ChartDocument } from './document';
 import { Button, EmptyState, Field } from './ui';
+import workspacePage from './workspace-page.module.css';
+import checkboxStyles from './checkbox.module.css';
+import { SelectField as ChoiceField } from './select';
 
 export function ExportView({ id }: { id: string }) {
   const { library, editChart } = useWorkspace();
@@ -55,7 +58,7 @@ export function ExportView({ id }: { id: string }) {
     }
   }
   return (
-    <div className="export-page">
+    <div className={`export-page ${workspacePage.studio}`} data-select-scope>
       <div className="export-heading no-print">
         <Link className="back-link" href={`/charts/${id}/edit`}>
           <ArrowLeft size={15} />
@@ -63,7 +66,6 @@ export function ExportView({ id }: { id: string }) {
         </Link>
         <div className="page-heading">
           <div>
-            <p className="eyebrow">YOUR CHART, READY TO GO</p>
             <h1>Preview & export</h1>
             <p className="muted">
               Export what you need. Keep the editable project for everything else.
@@ -79,16 +81,18 @@ export function ExportView({ id }: { id: string }) {
         <aside className="export-controls no-print">
           <div className="panel">
             <h2>Document settings</h2>
-            <Field label="Content version">
-              <select value={versionId} onChange={(e) => setVersionId(e.target.value)}>
-                <option value="draft">Working draft</option>
-                {versions.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    Saved version {v.number} · {new Date(v.createdAt).toLocaleDateString()}
-                  </option>
-                ))}
-              </select>
-            </Field>
+            <ChoiceField
+              label="Content version"
+              value={versionId}
+              onChange={setVersionId}
+              options={[
+                { value: 'draft', label: 'Working draft' },
+                ...versions.map((v) => ({
+                  value: v.id,
+                  label: `Saved version ${v.number} · ${new Date(v.createdAt).toLocaleDateString()}`,
+                })),
+              ]}
+            />
             {version && (
               <p className="callout small">
                 Saved content and settings are fixed. Select Working draft to change your document
@@ -97,7 +101,11 @@ export function ExportView({ id }: { id: string }) {
             )}
             <fieldset disabled={!!version} className="profile-fields">
               <legend className="sr-only">Export appearance and content</legend>
-              <ProfileControls profile={content.profile} onChange={updateProfile} />
+              <ProfileControls
+                profile={content.profile}
+                onChange={updateProfile}
+                disabled={!!version}
+              />
             </fieldset>
           </div>
           <div className="panel">
@@ -225,23 +233,26 @@ function ScaledDocumentPreview({ document }: { document: RenderDocument }) {
 export function ProfileControls({
   profile,
   onChange,
+  disabled = false,
 }: {
   profile: ExportProfile;
   onChange: (patch: Partial<ExportProfile>) => void;
+  disabled?: boolean;
 }) {
   return (
     <>
-      <Field label="Lyrics">
-        <select
-          value={profile.lyricMode}
-          onChange={(e) => onChange({ lyricMode: e.target.value as ExportProfile['lyricMode'] })}
-        >
-          <option value="all">All lyrics</option>
-          <option value="opening">Opening cue per section</option>
-          <option value="selected">Selected cues only</option>
-          <option value="none">No lyrics</option>
-        </select>
-      </Field>
+      <ChoiceField
+        label="Lyrics"
+        value={profile.lyricMode}
+        disabled={disabled}
+        onChange={(value) => onChange({ lyricMode: value as ExportProfile['lyricMode'] })}
+        options={[
+          { value: 'all', label: 'All lyrics' },
+          { value: 'opening', label: 'Opening cue per section' },
+          { value: 'selected', label: 'Selected cues only' },
+          { value: 'none', label: 'No lyrics' },
+        ]}
+      />
       {profile.lyricMode === 'opening' && (
         <Field label="Opening cue lines">
           <input
@@ -257,28 +268,28 @@ export function ProfileControls({
           />
         </Field>
       )}
-      <Field label="Song title highlighting">
-        <select
-          value={profile.titleStyle}
-          onChange={(e) => onChange({ titleStyle: e.target.value as ExportProfile['titleStyle'] })}
-        >
-          <option value="plain">Plain title</option>
-          <option value="rule">Title rule</option>
-          <option value="solid">Solid title highlight</option>
-        </select>
-      </Field>
-      <Field label="Section highlighting">
-        <select
-          value={profile.sectionStyle}
-          onChange={(e) =>
-            onChange({ sectionStyle: e.target.value as ExportProfile['sectionStyle'] })
-          }
-        >
-          <option value="rule">Bold title + rule</option>
-          <option value="solid">Solid highlight</option>
-          <option value="plain">Plain headings</option>
-        </select>
-      </Field>
+      <ChoiceField
+        label="Song title highlighting"
+        value={profile.titleStyle}
+        disabled={disabled}
+        onChange={(value) => onChange({ titleStyle: value as ExportProfile['titleStyle'] })}
+        options={[
+          { value: 'plain', label: 'Plain title' },
+          { value: 'rule', label: 'Title rule' },
+          { value: 'solid', label: 'Solid title highlight' },
+        ]}
+      />
+      <ChoiceField
+        label="Section highlighting"
+        value={profile.sectionStyle}
+        disabled={disabled}
+        onChange={(value) => onChange({ sectionStyle: value as ExportProfile['sectionStyle'] })}
+        options={[
+          { value: 'rule', label: 'Bold title + rule' },
+          { value: 'solid', label: 'Solid highlight' },
+          { value: 'plain', label: 'Plain headings' },
+        ]}
+      />
       <div className="profile-checks">
         {(
           [
@@ -290,6 +301,7 @@ export function ProfileControls({
           <label className="check-field" key={key}>
             <input
               type="checkbox"
+              className={checkboxStyles.checkbox}
               checked={profile[key]}
               onChange={(e) => onChange({ [key]: e.target.checked })}
             />
@@ -298,15 +310,16 @@ export function ProfileControls({
         ))}
       </div>
       <div className="field-grid">
-        <Field label="Paper size">
-          <select
-            value={profile.paper}
-            onChange={(e) => onChange({ paper: e.target.value as ExportProfile['paper'] })}
-          >
-            <option>A4</option>
-            <option>Letter</option>
-          </select>
-        </Field>
+        <ChoiceField
+          label="Paper size"
+          value={profile.paper}
+          disabled={disabled}
+          onChange={(value) => onChange({ paper: value as ExportProfile['paper'] })}
+          options={[
+            { value: 'A4', label: 'A4' },
+            { value: 'Letter', label: 'Letter' },
+          ]}
+        />
         <Field label="Font size (pt)">
           <input
             type="number"
@@ -321,15 +334,16 @@ export function ProfileControls({
           />
         </Field>
       </div>
-      <Field label="Spacing">
-        <select
-          value={profile.density}
-          onChange={(e) => onChange({ density: e.target.value as ExportProfile['density'] })}
-        >
-          <option value="comfortable">Comfortable</option>
-          <option value="compact">Compact</option>
-        </select>
-      </Field>
+      <ChoiceField
+        label="Spacing"
+        value={profile.density}
+        disabled={disabled}
+        onChange={(value) => onChange({ density: value as ExportProfile['density'] })}
+        options={[
+          { value: 'comfortable', label: 'Comfortable' },
+          { value: 'compact', label: 'Compact' },
+        ]}
+      />
       <p className="small muted">
         Section-level lyric choices override the document default. Choose individual cues in the
         editor.

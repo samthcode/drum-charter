@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { choose } from './select-helper';
 import { DEMO_LYRICS } from '../src/lib/demo';
 
 async function originalDemo(page: Page) {
@@ -35,7 +36,7 @@ test('account-free library, original demo, editor, export, theme, and reload', a
   );
   await page.getByRole('link', { name: 'Preview / Export' }).click();
   await expect(page.locator('.export-preview')).toContainText('12 bars');
-  await page.getByLabel('Lyrics', { exact: true }).selectOption('none');
+  await choose(page, 'Lyrics', 'none');
   await expect(page.locator('.export-preview .paper-lyrics')).toHaveCount(0);
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: '.md', exact: true }).click();
@@ -62,7 +63,7 @@ test('automatic sectioning runs in the browser Worker and preserves changed chor
   await expect(page.locator('.slice-block').nth(3).locator('.slice-title')).toContainText(
     'Chorus 1',
   );
-  await expect(page.getByLabel('Section 4 type', { exact: true })).toHaveValue('chorus');
+  await expect(page.getByRole('button', { name: /^Section 4 type:/ })).toContainText('Chorus');
   await page.screenshot({ path: test.info().outputPath('sectioning.png'), fullPage: true });
   await page.getByRole('button', { name: 'Use these sections' }).click();
   await expect(page.locator('.arrangement-list>li')).toHaveCount(8);
@@ -152,7 +153,7 @@ test('slicing types update titles while suggestions preserve custom titles', asy
   await expect(blocks.nth(1).getByText('Suggested type: Chorus')).toBeVisible();
   await blocks.nth(1).getByRole('button', { name: 'Use type' }).click();
   await expect(blocks.nth(1).locator('.slice-title strong')).toHaveText('Big hook');
-  await page.getByLabel('Section 4 type', { exact: true }).selectOption('chorus');
+  await choose(page, 'Section 4 type', 'chorus');
   await expect(blocks.nth(3).locator('.slice-title strong')).toHaveText('Chorus 2');
   await expect(page.getByText('Reconsider name')).toHaveCount(0);
   await page.getByRole('button', { name: 'Undo slicing edit' }).click();
@@ -178,14 +179,14 @@ test('section types drive titles through edits, reordering, custom names, and re
   await page.goto('/new');
   await page.getByLabel('Song title', { exact: true }).fill('Type driven titles');
   await page.getByRole('button', { name: 'Create chart', exact: true }).click();
-  await page.getByLabel('New section type').selectOption('chorus');
+  await choose(page, 'New section type', 'chorus');
   await page.locator('.add-section').getByRole('button', { name: 'Add section' }).click();
   await expect(page.locator('.section-details h2')).toHaveText('Chorus 1');
   await page.locator('.add-section').getByRole('button', { name: 'Add section' }).click();
   await expect(page.locator('.arrangement-item strong')).toHaveText(['Chorus 1', 'Chorus 2']);
-  await page.getByLabel('Section type', { exact: true }).selectOption('verse');
+  await choose(page, 'Section type', 'verse');
   await expect(page.locator('.arrangement-item strong')).toHaveText(['Chorus 1', 'Verse 1']);
-  await page.getByLabel('Section type', { exact: true }).selectOption('chorus');
+  await choose(page, 'Section type', 'chorus');
   await page.getByRole('button', { name: 'Move selected section up' }).click();
   await expect(page.locator('.arrangement-item strong')).toHaveText(['Chorus 1', 'Chorus 2']);
   await expect(page.locator('.section-details h2')).toHaveText('Chorus 1');
@@ -219,12 +220,8 @@ test('section types drive titles through edits, reordering, custom names, and re
   await expect(page.locator('.arrangement-item strong')).toHaveText(['Chorus 1', 'Chorus 2']);
   await page.getByRole('link', { name: 'Preview / Export' }).click();
   await expect(page.locator('.export-preview')).toContainText('Chorus 2');
-  const savedVersion = await page
-    .getByLabel('Content version')
-    .locator('option')
-    .nth(1)
-    .getAttribute('value');
-  await page.getByLabel('Content version').selectOption(savedVersion!);
+  await page.getByRole('button', { name: 'Content version', exact: true }).click();
+  await page.getByRole('option', { name: /Saved version 1/ }).click();
   await expect(page.locator('.export-preview')).toContainText('Final lift');
 });
 
@@ -335,8 +332,8 @@ test('stale tabs cannot overwrite a newer saved library', async ({ page, context
   const other = await context.newPage();
   await other.goto(chartUrl);
   await expect(other.locator('.editor-title-row h1')).toHaveText('Northbound');
-  await page.getByRole('button', { name: 'Chart settings', exact: true }).click();
-  await other.getByRole('button', { name: 'Chart settings', exact: true }).click();
+  await expect(page.getByLabel('BPM', { exact: true })).toBeVisible();
+  await expect(other.getByLabel('BPM', { exact: true })).toBeVisible();
   await page
     .getByLabel('Performance notes', { exact: true })
     .fill('Newer notes saved from first tab');

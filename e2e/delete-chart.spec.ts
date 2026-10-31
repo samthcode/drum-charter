@@ -60,7 +60,9 @@ test('library deletion targets one variant, has an accessible mobile confirmatio
   await demo(page);
   await page.getByRole('button', { name: 'More chart actions' }).click();
   await page.getByRole('button', { name: 'Duplicate chart', exact: true }).click();
-  await expect(page.getByLabel('Chart variant name')).toHaveValue('Rehearsal roadmap (copy)');
+  await expect(page.getByRole('button', { name: /Edit chart variant name/ })).toContainText(
+    'Rehearsal roadmap (copy)',
+  );
   await saved(page);
   await page.goto('/');
   await page.setViewportSize({ width: 390, height: 844 });
@@ -105,7 +107,9 @@ test('removing a song confirms all variants, keeps other songs, and allows backu
   await demo(page);
   await page.getByRole('button', { name: 'More chart actions' }).click();
   await page.getByRole('button', { name: 'Duplicate chart', exact: true }).click();
-  await expect(page.getByLabel('Chart variant name')).toHaveValue('Rehearsal roadmap (copy)');
+  await expect(page.getByRole('button', { name: /Edit chart variant name/ })).toContainText(
+    'Rehearsal roadmap (copy)',
+  );
   await saved(page);
   await page.goto('/new');
   await page.getByLabel('Song title', { exact: true }).fill('Keep this song');

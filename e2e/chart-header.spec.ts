@@ -26,39 +26,28 @@ test('editor notifications have a gap below the tab titles on desktop and mobile
   }
 });
 
-test('chart settings collapse to a musical summary without losing edits or history', async ({
-  page,
-}) => {
+test('chart defaults remain editable and persist without losing history', async ({ page }) => {
   await openDemo(page);
-  const settings = page.getByRole('button', { name: 'Chart settings', exact: true });
   const panel = page.locator('#chart-settings');
-  await expect(settings).toHaveAttribute('aria-expanded', 'false');
-  await expect(panel).toBeHidden();
-  await expect(page.locator('.chart-settings-summary')).toHaveText('112 BPM · 4/4 · Notes');
-  await settings.click();
-  await expect(settings).toHaveAttribute('aria-expanded', 'true');
+  await expect(panel).toBeVisible();
+  await expect(page.getByLabel('BPM', { exact: true })).toHaveValue('112');
   const notes = page.getByLabel('Performance notes', { exact: true });
   const previousNotes = await notes.inputValue();
   await page.getByLabel('BPM', { exact: true }).fill('91.5');
-  await page.getByLabel('BPM beat unit', { exact: true }).selectOption('dotted-quarter');
+  await page.getByRole('button', { name: 'BPM beat unit' }).click();
+  await page.getByRole('option', { name: 'Dotted quarter' }).click();
   await panel.getByLabel('Time signature', { exact: true }).fill('6/8');
   await notes.fill('Two-bar count-in, relaxed feel.');
   await page.getByRole('button', { name: 'Undo chart edit', exact: true }).click();
   await expect(notes).toHaveValue(previousNotes);
   await page.getByRole('button', { name: 'Redo chart edit', exact: true }).click();
   await expect(notes).toHaveValue('Two-bar count-in, relaxed feel.');
-  await settings.click();
-  await expect(panel).toBeHidden();
-  await expect(page.locator('.chart-settings-summary')).toHaveText(
-    '91.5 dotted quarter BPM · 6/8 · Notes',
-  );
   await saved(page);
   await page.reload();
-  await expect(panel).toBeHidden();
-  await expect(page.locator('.chart-settings-summary')).toHaveText(
-    '91.5 dotted quarter BPM · 6/8 · Notes',
-  );
-  await settings.click();
+  await expect(panel).toBeVisible();
+  await expect(page.getByLabel('BPM', { exact: true })).toHaveValue('91.5');
+  await expect(page.getByRole('button', { name: 'BPM beat unit' })).toContainText('Dotted quarter');
+  await expect(panel.getByLabel('Time signature', { exact: true })).toHaveValue('6/8');
   await expect(notes).toHaveValue('Two-bar count-in, relaxed feel.');
   for (const theme of ['light', 'dark']) {
     await page.evaluate(
@@ -93,9 +82,10 @@ test('secondary chart actions support keyboard dismissal and independent duplica
   await page.locator('.editor-title-row h1').click();
   await expect(actions).toBeHidden();
   await more.click();
-  await page.getByLabel('Chart variant name').focus();
+  await page.getByRole('button', { name: /Edit chart variant name/ }).click();
   await expect(actions).toBeHidden();
-  await page.getByLabel('Chart variant name').fill('Gig cues');
+  await page.getByLabel('Chart variant name', { exact: true }).fill('Gig cues');
+  await page.getByLabel('Chart variant name', { exact: true }).press('Enter');
   await saved(page);
   await more.click();
   const results = await new AxeBuilder({ page })
@@ -105,12 +95,18 @@ test('secondary chart actions support keyboard dismissal and independent duplica
   expect(results.violations).toEqual([]);
   await page.getByRole('button', { name: 'Duplicate chart', exact: true }).click();
   await expect(page).not.toHaveURL(originalUrl);
-  await expect(page.getByLabel('Chart variant name')).toHaveValue(/Gig cues/);
+  await expect(page.getByRole('button', { name: /Edit chart variant name/ })).toContainText(
+    'Gig cues',
+  );
   await expect(actions).toBeHidden();
-  await page.getByLabel('Chart variant name').fill('Independent copy');
+  await page.getByRole('button', { name: /Edit chart variant name/ }).click();
+  await page.getByLabel('Chart variant name', { exact: true }).fill('Independent copy');
+  await page.getByLabel('Chart variant name', { exact: true }).press('Enter');
   await saved(page);
   await page.goto(originalUrl);
-  await expect(page.getByLabel('Chart variant name')).toHaveValue('Gig cues');
+  await expect(page.getByRole('button', { name: /Edit chart variant name/ })).toContainText(
+    'Gig cues',
+  );
 });
 
 test('compact header and expanded settings reflow at narrow widths and with long credits', async ({
@@ -125,19 +121,18 @@ test('compact header and expanded settings reflow at narrow widths and with long
     .getByLabel('Artist', { exact: true })
     .fill('An artist with a long name featuring another artist');
   await page.getByRole('button', { name: 'Song details', exact: true }).click();
-  await page.getByLabel('Chart variant name').fill('A very long rehearsal arrangement name');
-  const settings = page.getByRole('button', { name: 'Chart settings', exact: true });
+  await page.getByRole('button', { name: /Edit chart variant name/ }).click();
+  await page
+    .getByLabel('Chart variant name', { exact: true })
+    .fill('A very long rehearsal arrangement name');
+  await page.getByLabel('Chart variant name', { exact: true }).press('Enter');
   for (const width of [1440, 1024, 820, 390, 320]) {
     await page.setViewportSize({ width, height: 1000 });
-    for (const expanded of [false, true]) {
-      await expect(settings).toHaveAttribute('aria-expanded', String(expanded));
-      expect(
-        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
-      ).toBe(true);
-      const primary = await page.locator('.editor-primary-actions').boundingBox();
-      expect(primary!.x + primary!.width).toBeLessThanOrEqual(width);
-      await settings.click();
-    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+      true,
+    );
+    const primary = await page.locator('.editor-primary-actions').boundingBox();
+    expect(primary!.x + primary!.width).toBeLessThanOrEqual(width);
     await page.getByRole('button', { name: 'More chart actions' }).click();
     const menu = await page.locator('.chart-actions-panel').boundingBox();
     expect(menu!.x).toBeGreaterThanOrEqual(0);

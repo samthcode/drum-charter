@@ -94,7 +94,9 @@ async function upstream(provider: string, url: URL): Promise<unknown> {
   }
   if (!response.ok)
     throw new ProviderError(
-      'The music source returned an error. Your local charts are unaffected.',
+      provider === 'lrclib'
+        ? 'LRCLIB is unavailable or returned an error. Retry later, or continue without lyrics and paste your own in the editor.'
+        : 'The music source returned an error. Your local charts are unaffected.',
     );
   const reader = response.body?.getReader();
   if (!reader) throw new ProviderError('The source returned an empty response.');

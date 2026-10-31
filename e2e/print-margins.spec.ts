@@ -1,3 +1,4 @@
+import { choose } from './select-helper';
 import { expect, test, type Page } from '@playwright/test';
 import { pdfGeometry } from './pdf-geometry';
 
@@ -41,8 +42,8 @@ for (const paper of ['A4', 'Letter'] as const) {
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
     await page.locator('.section-details').getByLabel('Section notes', { exact: true }).fill(notes);
     await page.getByRole('link', { name: 'Preview / Export' }).click();
-    await page.getByLabel('Paper size', { exact: true }).selectOption(paper);
-    if (paper === 'Letter') await page.getByLabel('Spacing').selectOption('compact');
+    await choose(page, 'Paper size', paper);
+    if (paper === 'Letter') await choose(page, 'Spacing', 'compact');
     await expect(page.locator('.export-preview .paper-count').first()).toHaveText('8 bars');
     const previewPadding = await page
       .locator('.chart-paper')

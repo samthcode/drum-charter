@@ -20,6 +20,8 @@
     "check": "npm run typecheck && npm run lint && npm test && npm run build"
   },
   "dependencies": {
+    "@floating-ui/react-dom": "^2.1.9",
+    "@headlessui/react": "^2.2.10",
     "idb": "^8.0.4",
     "lucide-react": "^0.577.0",
     "next": "^16.4.3",

@@ -12,6 +12,7 @@ import {
 } from '@/lib/storage';
 import { useWorkspace } from './workspace';
 import { Button, Busy, ErrorMessage, Field } from './ui';
+import workspacePage from './workspace-page.module.css';
 
 export function SettingsView() {
   const { library, mutate, status, error, retry } = useWorkspace();
@@ -40,10 +41,9 @@ export function SettingsView() {
     }
   }
   return (
-    <div className="page settings-page">
+    <div className={`page settings-page ${workspacePage.studio}`}>
       <div className="page-heading">
         <div>
-          <p className="eyebrow">KEEP YOUR WORK YOURS</p>
           <h1>Settings & backups</h1>
           <p className="muted">
             No accounts. No cloud library. A few good habits to protect your charts.
@@ -152,6 +152,7 @@ export function SettingsView() {
           <input
             ref={input}
             id="backup-input"
+            aria-label="Choose project or library backup"
             type="file"
             accept=".json,application/json"
             className="sr-only"

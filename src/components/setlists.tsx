@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -12,6 +12,7 @@ import {
   ListMusic,
   Plus,
   Printer,
+  Search,
   Trash2,
 } from 'lucide-react';
 import { now, uid, type Setlist } from '@/lib/model';
@@ -20,12 +21,20 @@ import { createBackup, downloadFile, fileSlug } from '@/lib/storage';
 import { useWorkspace } from './workspace';
 import { Button, durationLabel, EmptyState, Field, Modal } from './ui';
 import { ChartDocument } from './document';
+import workspacePage from './workspace-page.module.css';
 
 export function SetlistsView() {
   const { library, mutate } = useWorkspace();
   const router = useRouter();
   const [creating, setCreating] = useState(false),
-    [name, setName] = useState('');
+    [name, setName] = useState(''),
+    [query, setQuery] = useState(''),
+    [deleting, setDeleting] = useState<Setlist | null>(null),
+    [notice, setNotice] = useState('');
+  const heading = useRef<HTMLHeadingElement>(null);
+  const visible = library.setlists.filter((item) =>
+    item.name.toLowerCase().includes(query.toLowerCase()),
+  );
   function create() {
     const setlist: Setlist = {
       id: uid(),
@@ -38,18 +47,39 @@ export function SetlistsView() {
     router.push(`/setlists/${setlist.id}`);
   }
   return (
-    <div className="page">
+    <div className={`page ${workspacePage.studio}`} data-select-scope>
       <div className="page-heading">
         <div>
-          <p className="eyebrow">THE WHOLE SHOW, TOGETHER</p>
-          <h1>Setlists</h1>
-          <p className="muted">Prepare once. Keep every chart exactly as you left it.</p>
+          <h1 ref={heading} tabIndex={-1}>
+            Setlists
+          </h1>
+          <p className="muted">
+            {library.setlists.length} {library.setlists.length === 1 ? 'setlist' : 'setlists'} ·
+            stored on this device
+          </p>
         </div>
-        <Button kind="primary" onClick={() => setCreating(true)}>
-          <Plus size={17} />
-          New setlist
-        </Button>
+        <div className="button-row">
+          <Button
+            onClick={() =>
+              downloadFile(
+                'drumcharter-library.json',
+                JSON.stringify(createBackup(library), null, 2),
+                'application/json',
+              )
+            }
+          >
+            <Download size={16} /> Back up library
+          </Button>
+          <Button kind="primary" onClick={() => setCreating(true)}>
+            <Plus size={17} /> New setlist
+          </Button>
+        </div>
       </div>
+      {notice && (
+        <p role="status" className="notice">
+          {notice}
+        </p>
+      )}
       {library.setlists.length === 0 ? (
         <EmptyState
           icon={<ListMusic size={30} />}
@@ -65,18 +95,84 @@ export function SetlistsView() {
           whole set.
         </EmptyState>
       ) : (
-        <div className="setlist-cards">
-          {library.setlists.map((s) => (
-            <Link className="panel setlist-card" href={`/setlists/${s.id}`} key={s.id}>
-              <ListMusic size={25} />
-              <h2>{s.name}</h2>
-              <p className="muted">
-                {s.entries.length} songs · {new Date(s.updatedAt).toLocaleDateString()}
-              </p>
-              <span className="text-link">Open setlist →</span>
-            </Link>
-          ))}
-        </div>
+        <section aria-labelledby="saved-setlists">
+          <div className={workspacePage.listToolbar}>
+            <h2 id="saved-setlists">
+              Saved setlists <span>{library.setlists.length}</span>
+            </h2>
+            <label className={workspacePage.filter}>
+              <Search size={16} />
+              <input
+                aria-label="Filter setlists"
+                placeholder="Filter setlists…"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </label>
+          </div>
+          {visible.length === 0 ? (
+            <EmptyState title="No setlists match that filter">Try another name.</EmptyState>
+          ) : (
+            <ul className={workspacePage.setlistRows}>
+              {visible.map((s) => (
+                <li key={s.id}>
+                  <Link href={`/setlists/${s.id}`} className={workspacePage.setlistLink}>
+                    <ListMusic size={19} />
+                    <span>
+                      <strong>{s.name}</strong>
+                      <small>
+                        {s.entries.length} {s.entries.length === 1 ? 'song' : 'songs'} · Edited{' '}
+                        {new Date(s.updatedAt).toLocaleDateString()}
+                      </small>
+                    </span>
+                  </Link>
+                  <Button
+                    kind="ghost"
+                    aria-label={`Delete setlist ${s.name}`}
+                    onClick={() => setDeleting(s)}
+                  >
+                    <Trash2 size={15} /> Delete
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+      {deleting && (
+        <Modal title="Delete setlist?" onClose={() => setDeleting(null)}>
+          <p>
+            Delete <strong>{deleting.name}</strong>? Its songs, charts, and saved versions will stay
+            in your library. Download a backup first if you may need the setlist later.
+          </p>
+          <div className="button-row end">
+            <Button
+              onClick={() =>
+                downloadFile(
+                  `${fileSlug(deleting.name)}-project.json`,
+                  JSON.stringify(createBackup(library, undefined, deleting.id), null, 2),
+                  'application/json',
+                )
+              }
+            >
+              <Download size={15} /> Download setlist backup
+            </Button>
+            <Button onClick={() => setDeleting(null)}>Cancel</Button>
+            <Button
+              kind="danger"
+              onClick={() => {
+                mutate((lib) => {
+                  lib.setlists = lib.setlists.filter((item) => item.id !== deleting.id);
+                });
+                setDeleting(null);
+                setNotice('Setlist deleted. Songs, charts, and saved versions were kept.');
+                requestAnimationFrame(() => heading.current?.focus());
+              }}
+            >
+              Delete setlist
+            </Button>
+          </div>
+        </Modal>
       )}
       {creating && (
         <Modal title="New setlist" onClose={() => setCreating(false)}>
@@ -189,7 +285,7 @@ export function SetlistView({ id }: { id: string }) {
     }
   }
   return (
-    <div className="page setlist-page">
+    <div className={`page setlist-page ${workspacePage.studio}`} data-select-scope>
       <div className="no-print">
         <Link className="back-link" href="/setlists">
           <ArrowLeft size={15} />
@@ -197,7 +293,6 @@ export function SetlistView({ id }: { id: string }) {
         </Link>
         <div className="page-heading">
           <div>
-            <p className="eyebrow">PERFORMANCE PACKAGE</p>
             <h1>{actual.name}</h1>
             <p className="muted">
               {actual.entries.length} songs ·{' '}

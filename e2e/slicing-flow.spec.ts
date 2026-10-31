@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { choose } from './select-helper';
 
 const original =
   '[Verse]\nCopper lanterns light the road\nQuiet footsteps carry home\nMorning opens every door\nLeave the rain upon the shore\n\n[Chorus]\nKeep a little time alive\nLet the rhythm be our guide';
@@ -22,6 +23,12 @@ test('slice and label with musical details, accept, split directly, and preserve
   await page.setViewportSize({ width: 1440, height: 900 });
   await create(page);
   await page.getByLabel('Section 2 bars', { exact: true }).fill('8');
+  await page
+    .locator('.slice-block')
+    .nth(1)
+    .locator('summary')
+    .filter({ hasText: 'Tempo / meter changes' })
+    .click();
   await page.getByLabel('Section 2 BPM', { exact: true }).fill('90');
   await page.getByLabel('Section 2 meter', { exact: true }).fill('6/8');
   await page
@@ -30,6 +37,15 @@ test('slice and label with musical details, accept, split directly, and preserve
   await page.getByLabel('Section 3 bars', { exact: true }).fill('8');
   await saved(page);
   await page.reload();
+  await expect(
+    page.locator('.slice-block').nth(1).locator('summary').filter({ hasText: '90 BPM' }),
+  ).toBeVisible();
+  await page
+    .locator('.slice-block')
+    .nth(1)
+    .locator('summary')
+    .filter({ hasText: 'Tempo / meter changes' })
+    .click();
   await expect(page.getByLabel('Section 2 BPM', { exact: true })).toHaveValue('90');
   await expect(page.getByLabel('Section 2 meter', { exact: true })).toHaveValue('6/8');
   await page.screenshot({ path: test.info().outputPath('after-slicing-desktop.png') });
@@ -42,7 +58,7 @@ test('slice and label with musical details, accept, split directly, and preserve
   await page.locator('.arrangement-item').first().click();
   await page.getByRole('button', { name: 'Split section', exact: true }).click();
   const split = page.getByRole('dialog', { name: 'Split section', exact: true });
-  await split.getByLabel('Split after line', { exact: true }).selectOption('1');
+  await choose(split, 'Split after line', '1');
   await split.getByLabel('First section bars', { exact: false }).fill('3');
   await split.getByLabel('Second section bars', { exact: false }).fill('5');
   await split.getByRole('button', { name: 'Split section', exact: true }).click();
@@ -57,7 +73,7 @@ test('slice and label with musical details, accept, split directly, and preserve
   await expect(page.locator('.roadmap-bars').first()).toHaveValue('8');
   await page.getByRole('button', { name: 'Redo chart edit', exact: true }).click();
   await expect(page.locator('.roadmap-row')).toHaveCount(3);
-  await page.getByLabel('Section type', { exact: true }).selectOption('verse');
+  await choose(page, 'Section type', 'verse');
   await saved(page);
   await page.getByRole('link', { name: 'Preview / Export' }).click();
   await expect(page.locator('.export-preview .paper-count')).toHaveText([
@@ -68,15 +84,11 @@ test('slice and label with musical details, accept, split directly, and preserve
   await expect(page.locator('.export-preview .paper-musical').first()).toContainText('90 BPM');
   await expect(page.locator('.export-preview .paper-musical').nth(1)).toContainText('6/8');
   await expect(page.locator('.export-preview')).toContainText('Previous unsplit section: 8 bars');
-  await page.getByLabel('Lyrics', { exact: true }).selectOption('all');
+  await choose(page, 'Lyrics', 'all');
   const lyrics = await page.locator('.export-preview .paper-lyrics p').allTextContents();
   expect(lyrics).toEqual(original.split('\n').filter((line) => line && !line.startsWith('[')));
-  const version = await page
-    .getByLabel('Content version')
-    .locator('option')
-    .nth(1)
-    .getAttribute('value');
-  await page.getByLabel('Content version').selectOption(version!);
+  await page.getByRole('button', { name: 'Content version', exact: true }).click();
+  await page.getByRole('option', { name: /Saved version 1/ }).click();
   await expect(page.locator('.export-preview .paper-count')).toHaveText(['8 bars', '8 bars']);
   await expect(page.locator('.export-preview')).not.toContainText('Previous unsplit section');
 });

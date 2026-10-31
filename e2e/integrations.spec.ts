@@ -1,3 +1,4 @@
+import { choose } from './select-helper';
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
@@ -87,7 +88,9 @@ test('recording search, explicit preview choices, LRCLIB import, and local-only 
     return route.fulfill({ json: { data } });
   });
   await page.goto('/search');
-  await expect(page.getByLabel('Music source')).toHaveValue('itunes');
+  await expect(page.getByRole('button', { name: 'Music source', exact: true })).toHaveText(
+    'Apple song search',
+  );
   await page.getByLabel('Song title or artist').fill(song.title);
   await page.getByRole('button', { name: 'Search songs', exact: true }).click();
   await expect(page.locator('.result-row')).toBeVisible();
@@ -233,7 +236,7 @@ test('clipboard denial offers selectable plain-text fallback and print produces 
   for (const width of [390, 768, 1024, 1280, 1600]) {
     await page.setViewportSize({ width, height: 844 });
     for (const paper of ['A4', 'Letter']) {
-      await page.getByLabel('Paper size', { exact: true }).selectOption(paper);
+      await choose(page, 'Paper size', paper);
       await expect
         .poll(async () =>
           page.locator('.preview-scale-frame').evaluate((el, paper) => {
@@ -260,7 +263,7 @@ test('clipboard denial offers selectable plain-text fallback and print produces 
     }
   }
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.getByLabel('Paper size', { exact: true }).selectOption('A4');
+  await choose(page, 'Paper size', 'A4');
   await page.getByRole('button', { name: 'Copy plain text', exact: true }).click();
   await expect(page.getByLabel('Copy text manually')).toHaveValue(/Northbound/);
   await page.emulateMedia({ media: 'print' });
@@ -275,7 +278,7 @@ test('clipboard denial offers selectable plain-text fallback and print produces 
   expect(pdf.subarray(0, 4).toString()).toBe('%PDF');
   expect(pdf.length).toBeGreaterThan(3000);
   await page.emulateMedia({ media: 'screen' });
-  await page.getByLabel('Paper size', { exact: true }).selectOption('Letter');
+  await choose(page, 'Paper size', 'Letter');
   await page.emulateMedia({ media: 'print' });
   const letter = await page.pdf({
     path: test.info().outputPath('chart-letter.pdf'),

@@ -18,6 +18,14 @@ import { Button, Busy, durationLabel, EmptyState, ErrorMessage, Field, Modal } f
 import { useWorkspace } from './workspace';
 import { SongArt } from './song-art';
 import type { LyricsMatch } from './source-import';
+import styles from './search-desk.module.css';
+import { Select } from './select';
+import checkboxStyles from './checkbox.module.css';
+
+const musicSources = [
+  { value: 'itunes', label: 'Apple song search' },
+  { value: 'musicbrainz', label: 'MusicBrainz' },
+];
 
 export function SearchView() {
   const [query, setQuery] = useState(''),
@@ -74,12 +82,11 @@ export function SearchView() {
     else setNotice(`${song.title} saved to your local library.`);
   }
   return (
-    <div className="page">
+    <div className={`page ${styles.searchDesk}`} data-select-scope>
       <div className="page-heading">
         <div>
-          <p className="eyebrow">FIND THE RIGHT RECORDING</p>
           <h1>Find a song</h1>
-          <p className="muted">Start with the song. We’ll help you find its shape.</p>
+          <p className="muted">Choose the recording you want to chart.</p>
         </div>
         <Link className="button button-secondary" href="/new">
           <FilePlus2 size={16} />
@@ -108,11 +115,13 @@ export function SearchView() {
             />
           </div>
         </Field>
-        <Field label="Music source">
-          <select value={provider} onChange={(e) => setProvider(e.target.value)}>
-            <option value="itunes">Apple song search</option>
-            <option value="musicbrainz">MusicBrainz (alternative)</option>
-          </select>
+        <Field label="Music source" inputId="music-source">
+          <Select
+            id="music-source"
+            value={provider}
+            onValueChange={setProvider}
+            options={musicSources}
+          />
         </Field>
         <Button type="submit" kind="primary" disabled={busy}>
           {busy ? (
@@ -125,9 +134,9 @@ export function SearchView() {
           )}
         </Button>
       </form>
-      <p className="small muted">
-        Apple provides song metadata, not verified structure or lyrics. Check live/studio versions
-        before charting. Try MusicBrainz if a recording is missing.
+      <p className={`small muted ${styles.sourceNote}`}>
+        Search results provide recording information, not verified song structure or lyrics. Check
+        the version before charting.
       </p>
       <ErrorMessage>{error}</ErrorMessage>
       {notice && (
@@ -137,10 +146,10 @@ export function SearchView() {
         </p>
       )}
       {results === null ? (
-        <EmptyState icon={<Search size={30} />} title="What’s on the setlist?">
-          Search for a song to choose its recording, find lyrics, and start your chart. Manual entry
-          always works.
-        </EmptyState>
+        <div className={styles.searchHint}>
+          <Search size={18} aria-hidden="true" />
+          <p>Search by song title, artist, or both. You can also start with a blank chart.</p>
+        </div>
       ) : results.length === 0 ? (
         <EmptyState
           title="No matching recordings"
@@ -179,7 +188,7 @@ export function SearchView() {
                   </span>
                 </div>
                 <span className="result-album muted">{song.album || 'Release unknown'}</span>
-                <span className="muted small">{durationLabel(song.duration)}</span>
+                <span className="muted small result-duration">{durationLabel(song.duration)}</span>
                 <ArrowRight size={18} />
               </button>
             ))}
@@ -392,6 +401,7 @@ function RecordingConfirmation({
                 <label className="check-field">
                   <input
                     type="checkbox"
+                    className={checkboxStyles.checkbox}
                     checked={permitted}
                     onChange={(e) => setPermitted(e.target.checked)}
                   />

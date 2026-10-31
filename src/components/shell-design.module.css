@@ -1,0 +1,157 @@
+/* Screen-only chrome; the print document remains independent of the workspace. */
+@media screen {
+  .shell {
+    --nav-ink: #202c31;
+    --nav-muted: #405359;
+    --nav-sheet: #ffffff;
+    --nav-rule: #35484f;
+    --nav-soft: #e3e7e8;
+    --nav-hover: #d3d9da;
+    --nav-accent: #265b70;
+  }
+  :global(html[data-theme='dark']) .shell {
+    --nav-ink: #e9eff1;
+    --nav-muted: #bbcbcf;
+    --nav-sheet: #222e33;
+    --nav-rule: #92a9b0;
+    --nav-soft: #303d42;
+    --nav-hover: #4a5355;
+    --nav-accent: #b1dce8;
+  }
+  .shell :global(.command-bar) {
+    min-height: 50px;
+    gap: 22px;
+    padding: 5px 16px;
+    border-bottom: 2px solid var(--nav-rule);
+    background: var(--nav-sheet);
+    color: var(--nav-ink);
+  }
+  .shell :global(.brand) {
+    color: var(--nav-ink);
+    gap: 7px;
+    font-family: 'Avenir Next', 'Segoe UI', sans-serif;
+    font-size: 17px;
+    letter-spacing: -0.035em;
+  }
+  .shell :global(.brand > svg) {
+    width: 30px;
+    height: 30px;
+    padding: 4px;
+    color: var(--nav-ink);
+    border: 2px solid var(--nav-rule);
+  }
+  .shell :global(.workspace-nav) {
+    gap: 3px;
+  }
+  .shell :global(.nav-link) {
+    min-height: 36px;
+    padding: 7px 10px 5px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    color: var(--nav-muted);
+    font-weight: 600;
+  }
+  .shell :global(.nav-link:hover) {
+    background: var(--nav-hover);
+    color: var(--nav-ink);
+  }
+  .shell :global(.nav-link.active) {
+    color: var(--nav-ink);
+    background: var(--nav-soft);
+    border-bottom-color: var(--nav-rule);
+  }
+  .shell :global(.nav-link.active svg) {
+    color: var(--nav-ink);
+  }
+  .shell :global(.command-utilities) {
+    gap: 8px;
+  }
+  .shell :global(.save-status) {
+    color: var(--nav-muted);
+  }
+  .shell :global(.status-dot) {
+    width: 7px;
+    height: 7px;
+    border-radius: 0;
+  }
+  .shell :global(.command-utilities .button) {
+    min-height: 34px;
+    border-radius: 0;
+  }
+  .shell :global(.command-utilities .button-ghost) {
+    min-width: 34px;
+    padding: 5px;
+    color: var(--nav-ink);
+  }
+  .shell :global(.command-utilities .button-ghost:hover:not(:disabled)) {
+    background: var(--nav-hover);
+    border-color: var(--nav-rule);
+    color: var(--nav-ink);
+  }
+  .shell :global(.quick-create) {
+    border: 2px solid var(--nav-rule);
+    background: var(--nav-ink);
+    color: var(--nav-sheet);
+    font-weight: 700;
+  }
+  .shell :global(.quick-create:hover:not(:disabled)) {
+    background: var(--nav-accent);
+    border-color: var(--nav-accent);
+    color: var(--nav-sheet);
+  }
+  .shell :global(.brand:focus-visible),
+  .shell :global(.nav-link:focus-visible),
+  .shell :global(.command-utilities .button:focus-visible) {
+    outline: 3px solid var(--nav-accent);
+    outline-offset: 2px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :global(html:not([data-theme='light']):not([data-theme='dark'])) .shell {
+      --nav-ink: #e9eff1;
+      --nav-muted: #bbcbcf;
+      --nav-sheet: #222e33;
+      --nav-rule: #92a9b0;
+      --nav-soft: #303d42;
+      --nav-hover: #4a5355;
+      --nav-accent: #b1dce8;
+    }
+  }
+  @media (max-width: 1100px) {
+    .shell :global(.command-bar) {
+      gap: 12px;
+    }
+    .shell :global(.nav-link) {
+      padding-inline: 8px;
+    }
+  }
+  @media (max-width: 760px) {
+    .shell :global(.command-bar) {
+      min-height: 50px;
+      gap: 8px;
+      padding: 3px 10px;
+    }
+    .shell :global(.workspace-nav) {
+      background: var(--nav-sheet);
+      border-top: 2px solid var(--nav-rule);
+      gap: 0;
+      padding: 3px 8px max(3px, env(safe-area-inset-bottom));
+    }
+    .shell :global(.workspace-nav .nav-link) {
+      min-height: 48px;
+      padding: 4px 2px 2px;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+    }
+    .shell :global(.workspace-nav .nav-link.active) {
+      border-bottom-color: var(--nav-rule);
+    }
+    .shell :global(.command-utilities) {
+      gap: 4px;
+    }
+    .shell :global(.command-utilities .button) {
+      min-height: 44px;
+      min-width: 44px;
+    }
+  }
+}
