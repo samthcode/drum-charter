@@ -73,7 +73,11 @@ export function Roadmap({
               <button
                 className={`arrangement-item role-${section.role} ${selected === section.id ? 'active' : ''}`}
                 aria-current={selected === section.id ? 'true' : undefined}
-                title="Edit section details"
+                aria-expanded={selected === section.id}
+                aria-controls={
+                  selected === section.id ? `section-inspector-${section.id}` : undefined
+                }
+                title={selected === section.id ? 'Close section details' : 'Edit section details'}
                 onClick={() => onSelect(section.id)}
               >
                 <span className="arrangement-number">{String(index + 1).padStart(2, '0')}</span>
@@ -108,7 +112,11 @@ export function Roadmap({
               <button
                 className={`roadmap-cues ${!summary && !cues ? 'empty-cues' : ''}`}
                 onClick={() => onSelect(section.id)}
-                title={`Cues and changes for ${section.name}. Open section details.`}
+                title={`Cues and changes for ${section.name}. Toggle section details.`}
+                aria-expanded={selected === section.id}
+                aria-controls={
+                  selected === section.id ? `section-inspector-${section.id}` : undefined
+                }
               >
                 {summary && (
                   <span className="roadmap-changes" title={summary}>
@@ -171,7 +179,11 @@ export function Roadmap({
                 <Button
                   kind="ghost"
                   aria-label={`Details for ${section.name}`}
-                  title="Edit section details"
+                  aria-expanded={selected === section.id}
+                  aria-controls={
+                    selected === section.id ? `section-inspector-${section.id}` : undefined
+                  }
+                  title={selected === section.id ? 'Close section details' : 'Edit section details'}
                   onClick={() => onSelect(section.id)}
                 >
                   <SlidersHorizontal size={14} />

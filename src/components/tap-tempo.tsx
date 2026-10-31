@@ -1,144 +1,118 @@
 'use client';
 
-import { useState } from 'react';
-import { createPortal } from 'react-dom';
-import { Hand, RotateCcw } from 'lucide-react';
-import { type ChartContent, type PreviewMatch, type Song } from '@/lib/model';
+import { useId, useState } from 'react';
+import { Check, Hand, RotateCcw } from 'lucide-react';
 import { emptyTapTempo, recordTempoTap } from '@/lib/tap-tempo';
-import { SongPreview } from './audio';
-import { Button, Modal } from './ui';
-import { SelectField } from './select';
-import { beatUnitOptions } from './music-options';
+import { Button } from './ui';
+import styles from './tap-tempo.module.css';
 
 type TempoProps = {
-  beatUnit: ChartContent['beatUnit'];
-  song: Song;
-  onChoosePreview: (match: PreviewMatch | null) => void;
-  onApply: (bpm: number, unit: ChartContent['beatUnit']) => void;
+  currentBpm: number | null;
+  measurementKey: string;
+  onApply: (bpm: number) => void;
 };
 
-function useTapTempo() {
-  const [tempo, setTempo] = useState(emptyTapTempo);
-  return {
-    ...tempo,
-    tap: () => {
-      const time = performance.now();
-      setTempo((previous) => recordTempoTap(previous, time));
-    },
-    reset: () => setTempo(emptyTapTempo()),
-  };
-}
-
-export function TapTempoControls(props: TempoProps) {
-  const [expanded, setExpanded] = useState(false);
-  const [portalTarget, setPortalTarget] = useState<Element | null>(null);
+export function TapTempoControls({ currentBpm, measurementKey, onApply }: TempoProps) {
+  const hintId = useId();
+  const [measurement, setMeasurement] = useState({
+    currentBpm,
+    key: measurementKey,
+    tempo: emptyTapTempo(),
+    applied: false,
+  });
+  // Manual edits, undo/redo, beat-unit and recording changes start a fresh measurement.
+  // Reset during render so returning to an old value cannot resurrect an old suggestion.
+  if (measurement.currentBpm !== currentBpm || measurement.key !== measurementKey) {
+    setMeasurement({ currentBpm, key: measurementKey, tempo: emptyTapTempo(), applied: false });
+  }
+  const { taps, bpm } = measurement.tempo;
+  function tap() {
+    const time = performance.now();
+    setMeasurement((previous) => ({
+      ...previous,
+      tempo: recordTempoTap(previous.tempo, time),
+      applied: false,
+    }));
+  }
   return (
-    <div className="tempo-inline" role="group" aria-label="Tap tempo">
+    <div className={`tempo-inline ${styles.controls}`} role="group" aria-label="Tap tempo">
       <Button
-        className="tempo-inline-tap"
-        title="Tap BPM with song preview"
-        aria-haspopup="dialog"
+        className={styles.tap}
+        aria-describedby={hintId}
+        onPointerDown={(event) => {
+          if (event.button === 0 && event.isPrimary) tap();
+        }}
+        onKeyDown={(event) => {
+          if (event.key === ' ' || event.key === 'Enter') {
+            event.preventDefault();
+            if (!event.repeat) tap();
+          }
+        }}
+        onKeyUp={(event) => {
+          if (event.key === ' ' || event.key === 'Enter') event.preventDefault();
+        }}
         onClick={(event) => {
-          setPortalTarget(event.currentTarget.closest('.editor-page') ?? document.body);
-          setExpanded(true);
+          // Assistive-technology activation has no pointer/key event. Pointer presses
+          // are already recorded on onset, rather than waiting for release.
+          if (event.detail === 0) tap();
         }}
       >
-        <Hand size={15} />
+        <Hand size={15} aria-hidden="true" />
         Tap BPM
       </Button>
-      {expanded &&
-        portalTarget &&
-        createPortal(
-          <div className="no-print">
-            <TapTempoDialog
-              {...props}
-              onClose={() => setExpanded(false)}
-              onApply={(value, unit) => {
-                props.onApply(value, unit);
-                setExpanded(false);
-              }}
-            />
-          </div>,
-          portalTarget,
-        )}
-    </div>
-  );
-}
-
-function TapTempoDialog({
-  beatUnit,
-  song,
-  onChoosePreview,
-  onApply,
-  onClose,
-}: TempoProps & { onClose: () => void }) {
-  const { taps, bpm, tap, reset } = useTapTempo();
-  const [unit, setUnit] = useState(beatUnit);
-  return (
-    <Modal title="Tap tempo" onClose={onClose} initialFocus="[data-tempo-tap]">
-      <p className="muted small">Tap at least four beats. Keep tapping for a steadier estimate.</p>
-      <div className="tempo-preview">
-        <h3>Listen and tap along</h3>
-        <SongPreview song={song} onChoose={onChoosePreview} />
-      </div>
-      <details className="tempo-beat-unit">
-        <summary>Beat unit{unit !== 'quarter' && ` · ${unit.replace('-', ' ')}`}</summary>
-        <SelectField
-          label="Each tap represents"
-          value={unit}
-          options={beatUnitOptions}
-          onChange={(value) => setUnit(value as ChartContent['beatUnit'])}
-        />
-      </details>
-      <div className="tempo-workspace">
-        <Button
-          kind="primary"
-          className="tempo-tap-pad"
-          data-tempo-tap
-          aria-describedby="tempo-keyboard-hint"
-          onKeyDown={(event) => {
-            if (event.repeat && (event.key === ' ' || event.key === 'Enter'))
-              event.preventDefault();
-          }}
-          onClick={tap}
-        >
-          <Hand size={24} />
-          Tap the beat
-        </Button>
-        <div className="tempo-measurement">
-          <span className="tempo-measurement-label">Suggested tempo</span>
-          <p className="tempo-readout" role="status" aria-atomic="true">
-            {bpm === null
-              ? taps.length < 4
-                ? 'Waiting for four taps'
-                : 'Keep tapping steadily'
-              : `${bpm} BPM`}
-          </p>
-          <span className="small muted">{taps.length} recent taps</span>
-        </div>
-      </div>
-      <p className="muted small tempo-keyboard-hint" id="tempo-keyboard-hint">
-        Click, tap, or press Space while the tap button is focused.
-      </p>
-
-      <div className="button-row between tempo-dialog-actions">
-        <Button onClick={reset} disabled={!taps.length}>
-          <RotateCcw size={15} />
-          Reset taps
-        </Button>
-        <div className="button-row">
-          <Button onClick={onClose}>Cancel</Button>
+      <div className={styles.suggestion} role="status" aria-live="polite" aria-atomic="true">
+        {bpm === null ? (
+          <span className={styles.progress}>
+            {taps.length === 0
+              ? 'Tap 4 beats'
+              : taps.length < 4
+                ? `${taps.length} of 4 taps`
+                : 'Keep tapping'}
+          </span>
+        ) : (
           <Button
-            kind="primary"
-            disabled={bpm === null}
+            className={styles.apply}
+            aria-label={measurement.applied ? `Applied ${bpm} BPM` : `Use ${bpm} BPM`}
+            aria-disabled={measurement.applied}
             onClick={() => {
-              if (bpm !== null) onApply(bpm, unit);
+              if (measurement.applied) return;
+              setMeasurement((previous) => ({ ...previous, currentBpm: bpm, applied: true }));
+              if (bpm !== currentBpm) onApply(bpm);
             }}
           >
-            Apply to chart
+            {measurement.applied && <Check size={13} aria-hidden="true" />}
+            <span className={measurement.applied ? styles.appliedLabel : undefined}>
+              {measurement.applied ? 'Applied' : 'Use'}{' '}
+            </span>
+            <span>
+              {bpm}
+              <span className={styles.unit}> BPM</span>
+            </span>
           </Button>
-        </div>
+        )}
       </div>
-    </Modal>
+      <Button
+        kind="ghost"
+        className={styles.reset}
+        title="Reset taps"
+        aria-label="Reset taps"
+        disabled={!taps.length}
+        onClick={() =>
+          setMeasurement({
+            currentBpm,
+            key: measurementKey,
+            tempo: emptyTapTempo(),
+            applied: false,
+          })
+        }
+      >
+        <RotateCcw size={14} aria-hidden="true" />
+      </Button>
+      <span className="sr-only" id={hintId}>
+        Tap at least four beats. You can also press Space or Enter while this button is focused.
+        Keep tapping for a steadier estimate. Click the suggestion to apply it. After a pause, the
+        next tap starts a new measurement.
+      </span>
+    </div>
   );
 }

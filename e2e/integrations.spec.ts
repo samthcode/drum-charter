@@ -137,7 +137,7 @@ test('recording search, explicit preview choices, LRCLIB import, and local-only 
   const artistBox = await page.locator('.editor-title-text .eyebrow').boundingBox();
   expect(artistBox!.x).toBeGreaterThanOrEqual(titleBox!.x);
   expect(artistBox!.y).toBeGreaterThanOrEqual(titleBox!.y + titleBox!.height);
-  await expect(page.locator('.editor-song-heading .song-preview')).toBeVisible();
+  await expect(page.locator('#chart-settings .song-preview')).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Play 30-second preview of Reissue preview' }),
   ).toBeEnabled();

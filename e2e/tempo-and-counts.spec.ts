@@ -35,18 +35,20 @@ test('Tap BPM suggests a tempo and applies it only on confirmation', async ({ pa
   const start = new Date('2026-10-30T12:00:00Z');
   await page.clock.install({ time: start });
   await page.clock.pauseAt(new Date(start.getTime() + 1000));
-  await page.getByRole('button', { name: 'Tap BPM', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Tap tempo' });
-  const tap = dialog.getByRole('button', { name: 'Tap the beat' });
-  for (let i = 0; i < 4; i++) {
-    if (i) await page.clock.runFor(500);
+  const tap = page.getByRole('button', { name: 'Tap BPM', exact: true });
+  await tap.click();
+  await expect(page.getByRole('dialog', { name: 'Tap tempo' })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Tap tempo' })).toContainText('1 of 4 taps');
+  for (let i = 1; i < 4; i++) {
+    await page.clock.runFor(500);
     await tap.press('Space');
   }
-  await expect(dialog.locator('.tempo-readout')).toHaveText('120 BPM');
+  const apply = page.getByRole('button', { name: 'Use 120 BPM', exact: true });
+  await expect(apply).toBeVisible();
   await expect(bpm).toHaveValue('90');
-  await dialog.getByRole('button', { name: 'Apply to chart' }).click();
+  await apply.click();
   await expect(bpm).toHaveValue('120');
-  await expect(page.getByRole('button', { name: 'Tap BPM', exact: true })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Applied 120 BPM' })).toBeFocused();
   await page.getByRole('button', { name: 'Undo chart edit', exact: true }).click();
   await expect(bpm).toHaveValue('90');
   await page.getByRole('button', { name: 'Redo chart edit', exact: true }).click();
@@ -57,7 +59,7 @@ test('Tap BPM suggests a tempo and applies it only on confirmation', async ({ pa
   await expect(bpm).toHaveValue('120');
 });
 
-test('the expanded tap dialog has an inline, user-initiated song preview with one shared audio player', async ({
+test('inline tapping and user-initiated preview share one persistent audio player', async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -100,30 +102,27 @@ test('the expanded tap dialog has an inline, user-initiated song preview with on
       json: { data: { ...match, url: 'https://cdnt-preview.dzcdn.net/test.mp3' } },
     });
   });
-  await page.getByRole('button', { name: 'Tap BPM', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Tap tempo', exact: true });
-  const play = dialog.getByRole('button', {
+  await saved(page);
+  await page.reload();
+  const settings = page.locator('#chart-settings');
+  const play = settings.getByRole('button', {
     name: 'Play 30-second preview of Tempo and counts',
     exact: true,
   });
   await expect(play).toBeEnabled();
   expect(requests).toBe(0);
   await expect(page.locator('audio')).not.toHaveAttribute('src', /./);
-  const dialogPosition = dialog.getByLabel('Preview playback position');
-  expect(await dialogPosition.getAttribute('id')).not.toBe(
-    await page.locator('.editor-song-heading input[type=range]').getAttribute('id'),
-  );
+  await expect(page.getByLabel('Preview playback position')).toHaveCount(1);
+  await expect(page.locator('.song-preview')).toHaveCount(1);
   await play.click();
-  await expect(
-    dialog.getByRole('button', { name: 'Pause song preview', exact: true }),
-  ).toBeVisible();
+  await expect(settings.getByRole('button', { name: 'Pause song preview' })).toBeVisible();
   expect(requests).toBe(1);
   await expect(page.locator('audio')).toHaveCount(1);
-  await dialog.getByRole('button', { name: 'Tap the beat', exact: true }).click();
-  await expect(dialog).toContainText('1 recent taps');
-  await page.keyboard.press('Escape');
-  await expect(dialog).toHaveCount(0);
-  await expect(page.locator('audio')).not.toHaveAttribute('src', /./);
+  await settings.getByRole('button', { name: 'Tap BPM', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Tap tempo' })).toContainText('1 of 4 taps');
+  await page.getByRole('button', { name: 'Reset taps' }).click();
+  await expect(settings.getByRole('button', { name: 'Pause song preview' })).toBeVisible();
+  await expect(page.locator('audio')).toHaveAttribute('src', /test\.mp3/);
 });
 
 test('tap tempo applies only on confirmation, supports keyboard/reset/pause, and is undoable and persistent', async ({
@@ -143,15 +142,10 @@ test('tap tempo applies only on confirmation, supports keyboard/reset/pause, and
   await page.getByRole('option', { name: 'Dotted quarter' }).click();
   await page.getByRole('button', { name: 'Save version', exact: true }).click();
   await saved(page);
-  await page.getByRole('button', { name: 'Tap BPM', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Tap tempo', exact: true });
-  const tap = dialog.getByRole('button', { name: 'Tap the beat', exact: true });
-  await expect(tap).toBeFocused();
-  await dialog.locator('summary').filter({ hasText: 'Beat unit' }).click();
-  await expect(dialog.getByRole('button', { name: 'Each tap represents' })).toContainText(
-    'Dotted quarter',
-  );
-  await expect(dialog.getByRole('button', { name: 'Apply to chart' })).toBeDisabled();
+  const tap = page.getByRole('button', { name: 'Tap BPM', exact: true });
+  const controls = page.getByRole('group', { name: 'Tap tempo', exact: true });
+  await expect(controls).toContainText('Tap 4 beats');
+  await expect(controls.getByRole('button', { name: /^Use/ })).toHaveCount(0);
   const start = new Date('2026-10-30T12:00:00Z');
   await page.clock.install({ time: start });
   await page.clock.pauseAt(new Date(start.getTime() + 1000));
@@ -159,10 +153,9 @@ test('tap tempo applies only on confirmation, supports keyboard/reset/pause, and
     if (i) await page.clock.runFor(500);
     await tap.press('Space');
   }
-  await expect(dialog.locator('.tempo-readout')).toHaveText('120 BPM');
+  await expect(controls.getByRole('button', { name: 'Use 120 BPM' })).toBeVisible();
   await expect(bpm).toHaveValue('112');
-  await dialog.getByRole('button', { name: 'Apply to chart' }).click();
-  await expect(dialog).toHaveCount(0);
+  await controls.getByRole('button', { name: 'Use 120 BPM' }).click();
   await expect(bpm).toHaveValue('120');
   await expect(page.getByRole('button', { name: 'BPM beat unit' })).toContainText('Dotted quarter');
   await page.getByRole('button', { name: 'Undo chart edit', exact: true }).click();
@@ -171,22 +164,21 @@ test('tap tempo applies only on confirmation, supports keyboard/reset/pause, and
   await expect(bpm).toHaveValue('120');
   await page.clock.runFor(600);
   await saved(page);
-  await page.getByRole('button', { name: 'Tap BPM', exact: true }).click();
-  await expect(dialog.locator('.tempo-readout')).toHaveText('Waiting for four taps');
+  await expect(controls).toContainText('Tap 4 beats');
   for (let i = 0; i < 4; i++) {
     if (i) await page.clock.runFor(1000);
     await tap.click();
   }
-  await expect(dialog.locator('.tempo-readout')).toHaveText('60 BPM');
+  await expect(controls.getByRole('button', { name: 'Use 60 BPM' })).toBeVisible();
   await page.clock.runFor(3500);
+  // A usable suggestion stays available until the next tap starts a new measurement.
+  await expect(controls.getByRole('button', { name: 'Use 60 BPM' })).toBeVisible();
   await tap.click();
-  await expect(dialog.locator('.tempo-readout')).toHaveText('Waiting for four taps');
-  await expect(dialog.getByRole('button', { name: 'Apply to chart' })).toBeDisabled();
-  await dialog.getByRole('button', { name: 'Reset taps' }).click();
-  await expect(dialog).toContainText('0 recent taps');
-  await expect(dialog.getByRole('button', { name: 'Reset taps' })).toBeDisabled();
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Tap BPM', exact: true })).toBeFocused();
+  await expect(controls).toContainText('1 of 4 taps');
+  await expect(controls.getByRole('button', { name: /^Use/ })).toHaveCount(0);
+  await controls.getByRole('button', { name: 'Reset taps' }).click();
+  await expect(controls).toContainText('Tap 4 beats');
+  await expect(controls.getByRole('button', { name: 'Reset taps' })).toBeDisabled();
   await expect(bpm).toHaveValue('120');
   await page.reload();
   await expect(page.getByLabel('BPM', { exact: true })).toHaveValue('120');
@@ -377,7 +369,9 @@ test('lyric-free sections can be inserted at boundaries and between lyric lines'
   await expect(page.locator('.arrangement-item')).toHaveCount(5);
 });
 
-test('tap and split dialogs remain accessible and fit a phone viewport', async ({ page }) => {
+test('inline tempo and split dialogs remain accessible and fit a phone viewport', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await createChart(page, '[Verse]\nFirst lyric line\nSecond lyric line');
   for (const width of [390, 320]) {
@@ -387,7 +381,7 @@ test('tap and split dialogs remain accessible and fit a phone viewport', async (
     );
     for (const button of await page.locator('.tempo-inline .button').all()) {
       const box = await button.boundingBox();
-      expect(box!.height).toBeGreaterThanOrEqual(44);
+      expect(box!.height).toBe(32);
       expect(box!.x + box!.width).toBeLessThanOrEqual(width);
     }
   }

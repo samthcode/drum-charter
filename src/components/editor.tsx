@@ -63,6 +63,8 @@ import { beatUnitOptions, sectionTypeOptions } from './music-options';
 import checkboxStyles from './checkbox.module.css';
 import editorStyles from './editor-desk.module.css';
 import { SplitSectionDialog } from './split-section';
+import { EditorHeader, EditorTempoFields, useCompactEditor } from './editor-header';
+import { PerformanceNotes } from './performance-notes';
 
 function ChartVariantName({ name, onChange }: { name: string; onChange: (name: string) => void }) {
   const [editing, setEditing] = useState(false);
@@ -113,6 +115,7 @@ function ChartVariantName({ name, onChange }: { name: string; onChange: (name: s
 export function EditorView({ id }: { id: string }) {
   const { library, mutate, editChart, saveVersion } = useWorkspace();
   const router = useRouter();
+  const compact = useCompactEditor();
   const chart = library.charts.find((c) => c.id === id),
     song = library.songs.find((s) => s.id === chart?.songId);
   const [selected, setSelected] = useState(''),
@@ -141,7 +144,12 @@ export function EditorView({ id }: { id: string }) {
     const phone = window.matchMedia('(max-width: 760px)').matches;
     if (tab === 'chart' && mobile === 'edit') {
       inspector.current?.focus({ preventScroll: true });
-      if (phone) inspector.current?.scrollIntoView({ block: 'start' });
+      if (phone && selected)
+        document
+          .querySelector<HTMLElement>(
+            `[data-section-id="${CSS.escape(selected)}"] .arrangement-item`,
+          )
+          ?.scrollIntoView({ block: 'nearest' });
     }
     if (previousView.current === 'edit' && mobile === 'arrange' && selected) {
       document
@@ -305,40 +313,46 @@ export function EditorView({ id }: { id: string }) {
       className={`editor-page ${editorStyles.editor} ${showStructure ? 'is-slicing' : ''}`}
       data-select-scope
     >
-      <div className="editor-top no-print">
-        <div className="editor-title-row">
-          <div className="editor-song-heading">
+      <EditorHeader
+        compact={compact}
+        heading={
+          <div className="editor-title-row editor-song-heading">
             <div className="editor-title-text">
-              <h1>{song.title}</h1>
+              <h1 title={song.title}>{song.title}</h1>
               <p className="eyebrow">
                 {song.artist || 'Artist not set'}
                 {song.version && ` · ${song.version}`}
               </p>
             </div>
-            <SongPreview song={song} onChoose={choosePreview} />
           </div>
-          <div className="editor-primary-actions">
-            <div className="editor-history" role="group" aria-label="Chart edit history">
-              <Button
-                kind="ghost"
-                title="Undo chart edit"
-                aria-label="Undo chart edit"
-                onClick={() => undo()}
-                disabled={!past.length}
-              >
-                <Undo2 size={16} />
-              </Button>
-              <Button
-                kind="ghost"
-                title="Redo chart edit"
-                aria-label="Redo chart edit"
-                onClick={() => undo(true)}
-                disabled={!future.length}
-              >
-                <Redo2 size={16} />
-              </Button>
-            </div>
+        }
+        history={
+          <div className="editor-history" role="group" aria-label="Chart edit history">
             <Button
+              kind="ghost"
+              title="Undo chart edit"
+              aria-label="Undo chart edit"
+              onClick={() => undo()}
+              disabled={!past.length}
+            >
+              <Undo2 size={16} />
+            </Button>
+            <Button
+              kind="ghost"
+              title="Redo chart edit"
+              aria-label="Redo chart edit"
+              onClick={() => undo(true)}
+              disabled={!future.length}
+            >
+              <Redo2 size={16} />
+            </Button>
+          </div>
+        }
+        actions={
+          <div className="editor-primary-actions">
+            <Button
+              aria-label="Save version"
+              title="Save version"
               onClick={() => {
                 const v = saveVersion(id);
                 if (v)
@@ -348,7 +362,7 @@ export function EditorView({ id }: { id: string }) {
               }}
             >
               <Save size={16} />
-              Save version
+              <span className={editorStyles.actionLabel}>Save version</span>
             </Button>
             <Link
               className="button button-primary"
@@ -357,11 +371,11 @@ export function EditorView({ id }: { id: string }) {
               title="Preview and export chart"
             >
               <FileOutput size={16} />
-              Export
+              <span className={editorStyles.actionLabel}>Export</span>
             </Link>
           </div>
-        </div>
-        <div className="editor-meta-row">
+        }
+        variant={
           <ChartVariantName
             name={chart.content.name}
             onChange={(name) =>
@@ -370,227 +384,251 @@ export function EditorView({ id }: { id: string }) {
               })
             }
           />
-          <div className="editor-secondary-actions">
-            <Button
-              kind="ghost"
-              onClick={() => setDetails(!details)}
-              aria-expanded={details}
-              aria-controls={details ? 'song-details' : undefined}
-            >
-              Song details
-              <ChevronDown size={13} className={details ? 'disclosure-open' : ''} />
-            </Button>
-            <ChartActions
-              onDuplicate={() => {
-                const copy = duplicateChart(chart);
-                mutate((lib) => lib.charts.unshift(copy));
-                router.push(`/charts/${copy.id}/edit`);
-              }}
-              onDownload={() =>
-                downloadFile(
-                  `${fileSlug(song.title)}-project.json`,
-                  JSON.stringify(createBackup(library, id), null, 2),
-                  'application/json',
-                )
-              }
-              onDelete={() => setDeleting(true)}
-              onRevisit={
-                chart.source.lines.length || sections.some((s) => s.lines.length)
-                  ? () => {
-                      editChart(id, (current) => {
-                        if (!current.workspace)
-                          current.workspace = makeWorkspace(
-                            current.content.sections.filter((s) => !s.candidate),
-                            'manual',
-                            current.content.sections,
-                          );
-                      });
-                      setTab('structure');
-                    }
-                  : undefined
-              }
-              sourceUrl={safeExternalUrl(song.sourceUrl)}
-            />
-          </div>
-        </div>
-        {details && (
-          <div className="metadata-panel panel" id="song-details">
-            <div className="field-grid">
-              {(['title', 'artist', 'album', 'version'] as const).map((key) => (
-                <Field label={key[0].toUpperCase() + key.slice(1)} key={key}>
-                  <input
-                    maxLength={300}
-                    value={song[key]}
-                    onChange={(e) =>
-                      mutate((lib) => {
-                        const s = lib.songs.find((s) => s.id === song.id);
-                        if (s) s[key] = e.target.value;
-                      })
-                    }
-                  />
-                </Field>
-              ))}
-            </div>
-            <label className="check-field">
-              <input
-                type="checkbox"
-                className={checkboxStyles.checkbox}
-                checked={song.instrumental}
-                onChange={(e) =>
-                  mutate((lib) => {
-                    const s = lib.songs.find((s) => s.id === song.id);
-                    if (s) s.instrumental = e.target.checked;
-                  })
-                }
-              />
-              Instrumental / no lyrics
-            </label>
-            <SheetMusicLinks song={song} />
-          </div>
-        )}
-        <div id="chart-settings" aria-label="Chart settings">
-          <div className="chart-defaults">
-            <div className="chart-tempo">
-              <div className="chart-tempo-heading">
-                <strong>Tempo</strong>
-                <span>Enter a BPM or tap along</span>
-              </div>
-              <div className="chart-tempo-fields">
-                <Field label="BPM">
-                  <input
-                    type="number"
-                    min={1}
-                    max={999}
-                    step="any"
-                    placeholder="Unknown"
-                    value={chart.content.bpm ?? ''}
-                    onChange={(e) =>
-                      change((c) => {
-                        c.content.bpm = numeric(e.target.value);
-                      })
-                    }
-                  />
-                </Field>
-              </div>
-              <TapTempoControls
-                beatUnit={chart.content.beatUnit}
-                song={song}
-                onChoosePreview={choosePreview}
-                onApply={(bpm, unit) => {
-                  change((current) => {
-                    current.content.bpm = bpm;
-                    current.content.beatUnit = unit;
-                  });
-                  setNotice(`Chart tempo set to ${bpm} BPM (${unit.replace('-', ' ')} note).`);
-                }}
-              />
-              <div className={editorStyles.beatUnit}>
-                <Field label="BPM beat unit" inputId="chart-beat-unit">
-                  <Select
-                    id="chart-beat-unit"
-                    value={chart.content.beatUnit}
-                    options={beatUnitOptions}
-                    onValueChange={(value) =>
-                      change((current) => {
-                        current.content.beatUnit = value as Chart['content']['beatUnit'];
-                      })
-                    }
-                  />
-                </Field>
-              </div>
-            </div>
-            <Field label="Time signature">
-              <input
-                maxLength={12}
-                value={chart.content.meter}
-                placeholder="Unknown"
-                aria-invalid={!validMeter(chart.content.meter)}
-                onChange={(e) =>
-                  change((c) => {
-                    c.content.meter = e.target.value;
-                  })
-                }
-              />
-            </Field>
-            <Field label="Performance notes" className="grow">
-              <input
-                maxLength={10_000}
-                value={chart.content.notes}
-                placeholder="Count-in, feel, transitions…"
-                onChange={(e) =>
-                  change((c) => {
-                    c.content.notes = e.target.value;
-                  })
-                }
-              />
-            </Field>
-          </div>
-          {!validMeter(chart.content.meter) && (
-            <p className="warning-text">
-              Use a meter such as 4/4, 6/8, or 7/8; leave empty if unknown.
-            </p>
-          )}
-        </div>
-        <div className="editor-tabs">
-          {(showStructure ||
-            chart.workspace ||
-            (!chart.reviewed && chart.source.lines.length > 0)) && (
-            <button
-              title="Structure & slicing"
-              aria-current={showStructure ? 'page' : undefined}
-              onClick={() => setTab('structure')}
-            >
-              <Scissors size={15} />
-              Slice lyrics{chart.workspace && <span className="dot" />}
-            </button>
-          )}
-          {['arrange', 'edit', 'preview'].map((view) => (
-            <button
-              key={view}
-              aria-current={!showStructure && mobile === view ? 'page' : undefined}
-              onClick={() => {
-                setTab('chart');
-                setMobile(view);
-              }}
-            >
-              {view[0].toUpperCase() + view.slice(1)}
-            </button>
-          ))}
+        }
+        notes={
+          <PerformanceNotes
+            className={editorStyles.performanceNotes}
+            notes={chart.content.notes}
+            onChange={(notes) =>
+              change((current) => {
+                current.content.notes = notes;
+              })
+            }
+          />
+        }
+        songDetails={
           <Button
             kind="ghost"
-            className="source-action"
-            aria-label={chart.source.raw ? 'Source lyrics' : 'Add lyrics'}
-            onClick={() => setSourceOpen(true)}
+            className={editorStyles.songDetails}
+            onClick={() => setDetails(!details)}
+            aria-expanded={details}
+            aria-controls={details ? 'song-details' : undefined}
           >
-            <FileInput size={15} />
-            <span>{chart.source.raw ? 'Source lyrics' : 'Add lyrics'}</span>
+            Song details
+            <ChevronDown size={13} className={details ? 'disclosure-open' : ''} />
           </Button>
-          {!showStructure && (
-            <Button
-              kind="ghost"
-              className="pin-preview"
-              aria-pressed={previewPinned}
-              onClick={() => {
-                setPreviewPinned(!previewPinned);
-                if (mobile === 'preview') setMobile('arrange');
-              }}
-            >
-              <FileOutput size={15} />
-              Live preview
-            </Button>
-          )}
-          <span className="muted small tab-note">
-            {sections.filter((s) => !s.candidate).length} sections ·{' '}
-            {sections.filter((s) => !s.candidate).reduce((total, s) => total + (s.bars ?? 0), 0)}{' '}
-            known bars
-          </span>
-        </div>
-        {notice && (
-          <p className="notice" role="status">
-            {notice}
-          </p>
+        }
+        menu={
+          <ChartActions
+            onDuplicate={() => {
+              const copy = duplicateChart(chart);
+              mutate((lib) => lib.charts.unshift(copy));
+              router.push(`/charts/${copy.id}/edit`);
+            }}
+            onDownload={() =>
+              downloadFile(
+                `${fileSlug(song.title)}-project.json`,
+                JSON.stringify(createBackup(library, id), null, 2),
+                'application/json',
+              )
+            }
+            onDelete={() => setDeleting(true)}
+            onRevisit={
+              chart.source.lines.length || sections.some((s) => s.lines.length)
+                ? () => {
+                    editChart(id, (current) => {
+                      if (!current.workspace)
+                        current.workspace = makeWorkspace(
+                          current.content.sections.filter((s) => !s.candidate),
+                          'manual',
+                          current.content.sections,
+                        );
+                    });
+                    setTab('structure');
+                  }
+                : undefined
+            }
+            sourceUrl={safeExternalUrl(song.sourceUrl)}
+          />
+        }
+        details={
+          details && (
+            <div className="metadata-panel panel" id="song-details">
+              <div className="field-grid">
+                {(['title', 'artist', 'album', 'version'] as const).map((key) => (
+                  <Field label={key[0].toUpperCase() + key.slice(1)} key={key}>
+                    <input
+                      maxLength={300}
+                      value={song[key]}
+                      onChange={(e) =>
+                        mutate((lib) => {
+                          const s = lib.songs.find((s) => s.id === song.id);
+                          if (s) s[key] = e.target.value;
+                        })
+                      }
+                    />
+                  </Field>
+                ))}
+              </div>
+              <label className="check-field">
+                <input
+                  type="checkbox"
+                  className={checkboxStyles.checkbox}
+                  checked={song.instrumental}
+                  onChange={(e) =>
+                    mutate((lib) => {
+                      const s = lib.songs.find((s) => s.id === song.id);
+                      if (s) s.instrumental = e.target.checked;
+                    })
+                  }
+                />
+                Instrumental / no lyrics
+              </label>
+              <SheetMusicLinks song={song} />
+            </div>
+          )
+        }
+        settings={
+          <div id="chart-settings" aria-label="Chart settings">
+            <div className="chart-defaults">
+              <EditorTempoFields
+                compact={compact}
+                bpm={
+                  <div className={editorStyles.bpmField}>
+                    <Field label="BPM">
+                      <input
+                        type="number"
+                        min={1}
+                        max={999}
+                        step="any"
+                        placeholder="—"
+                        value={chart.content.bpm ?? ''}
+                        onChange={(e) =>
+                          change((c) => {
+                            c.content.bpm = numeric(e.target.value);
+                          })
+                        }
+                      />
+                    </Field>
+                  </div>
+                }
+                unit={
+                  <div className={editorStyles.beatUnit}>
+                    <Field label="BPM beat unit" inputId="chart-beat-unit">
+                      <Select
+                        id="chart-beat-unit"
+                        value={chart.content.beatUnit}
+                        options={beatUnitOptions.map((option) => ({
+                          ...option,
+                          label: option.label.replace(' note', ''),
+                        }))}
+                        onValueChange={(value) =>
+                          change((current) => {
+                            current.content.beatUnit = value as Chart['content']['beatUnit'];
+                          })
+                        }
+                      />
+                    </Field>
+                  </div>
+                }
+                tap={
+                  <TapTempoControls
+                    currentBpm={chart.content.bpm}
+                    measurementKey={JSON.stringify([
+                      id,
+                      chart.content.beatUnit,
+                      song.id,
+                      song.title,
+                      song.artist,
+                      song.album,
+                      song.version,
+                      song.duration,
+                      song.previewMatch?.id,
+                    ])}
+                    onApply={(bpm) => {
+                      change((current) => {
+                        current.content.bpm = bpm;
+                      });
+                    }}
+                  />
+                }
+                meter={
+                  <Field label="Time signature" className={editorStyles.meterField}>
+                    <input
+                      maxLength={12}
+                      value={chart.content.meter}
+                      placeholder="Unknown"
+                      aria-invalid={!validMeter(chart.content.meter)}
+                      onChange={(e) =>
+                        change((c) => {
+                          c.content.meter = e.target.value;
+                        })
+                      }
+                    />
+                  </Field>
+                }
+              />
+              <div className={editorStyles.listeningPreview}>
+                <SongPreview song={song} onChoose={choosePreview} compact />
+              </div>
+            </div>
+            {!validMeter(chart.content.meter) && (
+              <p className="warning-text">
+                Use a meter such as 4/4, 6/8, or 7/8; leave empty if unknown.
+              </p>
+            )}
+          </div>
+        }
+      />
+      <nav className="editor-tabs no-print" aria-label="Chart editing views">
+        {(showStructure ||
+          chart.workspace ||
+          (!chart.reviewed && chart.source.lines.length > 0)) && (
+          <button
+            title="Structure & slicing"
+            aria-current={showStructure ? 'page' : undefined}
+            onClick={() => setTab('structure')}
+          >
+            <Scissors size={15} />
+            Slice lyrics{chart.workspace && <span className="dot" />}
+          </button>
         )}
-      </div>
+        {['arrange', 'edit', 'preview'].map((view) => (
+          <button
+            key={view}
+            aria-current={!showStructure && mobile === view ? 'page' : undefined}
+            onClick={() => {
+              setTab('chart');
+              setMobile(view);
+            }}
+          >
+            {view[0].toUpperCase() + view.slice(1)}
+          </button>
+        ))}
+        <Button
+          kind="ghost"
+          className="source-action"
+          aria-label={chart.source.raw ? 'Source lyrics' : 'Add lyrics'}
+          onClick={() => setSourceOpen(true)}
+        >
+          <FileInput size={15} />
+          <span>{chart.source.raw ? 'Source lyrics' : 'Add lyrics'}</span>
+        </Button>
+        {!showStructure && (
+          <Button
+            kind="ghost"
+            className="pin-preview"
+            aria-pressed={previewPinned}
+            onClick={() => {
+              setPreviewPinned(!previewPinned);
+              if (mobile === 'preview') setMobile('arrange');
+            }}
+          >
+            <FileOutput size={15} />
+            Live preview
+          </Button>
+        )}
+        <span className="muted small tab-note">
+          {sections.filter((s) => !s.candidate).length} sections ·{' '}
+          {sections.filter((s) => !s.candidate).reduce((total, s) => total + (s.bars ?? 0), 0)}{' '}
+          known bars
+        </span>
+      </nav>
+      {notice && (
+        <p className="notice no-print" role="status">
+          {notice}
+        </p>
+      )}
       {showStructure ? (
         <div className="structure-wrap">
           <StructurePanel
@@ -629,8 +667,12 @@ export function EditorView({ id }: { id: string }) {
                   change={change}
                   inspectorRef={mobile === 'edit' ? setInspectorTarget : undefined}
                   onSelect={(sectionId) => {
-                    setSelected(sectionId);
-                    setMobile('edit');
+                    if (mobile === 'edit' && section?.id === sectionId) {
+                      setMobile('arrange');
+                    } else {
+                      setSelected(sectionId);
+                      setMobile('edit');
+                    }
                   }}
                 />
                 {!sections.length && (
@@ -665,6 +707,7 @@ export function EditorView({ id }: { id: string }) {
                   tabIndex={-1}
                   className="section-details no-print"
                   aria-label="Section inspector"
+                  id={section ? `section-inspector-${section.id}` : undefined}
                 >
                   <div className="inspector-toolbar">
                     <strong>Section inspector</strong>

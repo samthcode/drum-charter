@@ -1146,11 +1146,8 @@
   .editor-grid.mobile-edit .arrangement {
     display: block;
   }
-  .mobile-edit .roadmap-row:not(.selected) {
-    display: none;
-  }
   .inline-inspector-slot {
-    grid-area: auto / 1 / auto / -1;
+    grid-area: inspector;
   }
   .lyric-line-toggle {
     min-height: 44px;
@@ -1179,7 +1176,7 @@
   }
   .roadmap-row {
     grid-template-columns: minmax(0, 1fr) 60px 44px;
-    grid-template-areas: 'name bars actions' 'cues cues cues' 'notes notes notes';
+    grid-template-areas: 'name bars actions' 'cues cues cues' 'notes notes notes' 'inspector inspector inspector';
     gap: 0 5px;
     padding: 4px 0;
   }

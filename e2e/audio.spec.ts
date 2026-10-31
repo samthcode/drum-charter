@@ -68,7 +68,7 @@ async function fakeMedia(page: Page) {
   });
 }
 
-test('a matched original is ready below the title without selection or autoplay; inline playback works', async ({
+test('a matched original is ready beside tempo without selection or autoplay; inline playback works', async ({
   page,
 }) => {
   await fakeMedia(page);
@@ -90,18 +90,16 @@ test('a matched original is ready below the title without selection or autoplay;
     });
   });
   await chart(page);
-  await expect(page.locator('.editor-song-heading .song-preview')).toBeVisible();
+  await expect(page.locator('#chart-settings .song-preview')).toBeVisible();
   const play = page.getByRole('button', { name: 'Play 30-second preview of Feel Good Inc.' });
   await expect(play).toBeEnabled();
   await expect(play).toHaveText('');
-  const titleBox = await page.locator('.editor-title-text').boundingBox();
-  const previewBox = await page.locator('.editor-song-heading .song-preview').boundingBox();
-  expect(previewBox!.x).toBeGreaterThanOrEqual(titleBox!.x + titleBox!.width);
-  const songHeading = await page.locator('.editor-song-heading').boundingBox();
-  expect(previewBox!.y).toBeGreaterThanOrEqual(songHeading!.y);
-  expect(previewBox!.y + previewBox!.height).toBeLessThanOrEqual(
-    songHeading!.y + songHeading!.height,
-  );
+  const tapBox = await page.locator('.tempo-inline').boundingBox();
+  const previewBox = await page.locator('#chart-settings .song-preview').boundingBox();
+  expect(previewBox!.x).toBeGreaterThanOrEqual(tapBox!.x + tapBox!.width);
+  const settings = await page.locator('#chart-settings').boundingBox();
+  expect(previewBox!.y).toBeGreaterThanOrEqual(settings!.y);
+  expect(previewBox!.y + previewBox!.height).toBeLessThanOrEqual(settings!.y + settings!.height);
   expect(previewBox!.width).toBeLessThanOrEqual(320);
   expect(mediaRequests).toBe(0);
   await expect(page.locator('audio')).not.toHaveAttribute('src', /./);

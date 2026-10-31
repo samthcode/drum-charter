@@ -170,7 +170,12 @@ test('phone roadmap, inspector and bottom navigation stay usable in both themes'
       for (const control of await page
         .locator('.workspace-nav a, .editor-primary-actions .button, .roadmap-bars')
         .all()) {
-        expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        const navigationControl = await control.evaluate(
+          (element) => !!element.closest('.workspace-nav'),
+        );
+        expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(
+          navigationControl ? 44 : 32,
+        );
       }
       const accessibility = await new AxeBuilder({ page })
         .exclude('nextjs-portal')

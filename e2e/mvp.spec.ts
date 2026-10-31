@@ -1,3 +1,4 @@
+import { performanceNotesButton, setPerformanceNotes } from './editor-helper';
 import { expect, test, type Page } from '@playwright/test';
 import { choose } from './select-helper';
 import { DEMO_LYRICS } from '../src/lib/demo';
@@ -334,23 +335,17 @@ test('stale tabs cannot overwrite a newer saved library', async ({ page, context
   await expect(other.locator('.editor-title-row h1')).toHaveText('Northbound');
   await expect(page.getByLabel('BPM', { exact: true })).toBeVisible();
   await expect(other.getByLabel('BPM', { exact: true })).toBeVisible();
-  await page
-    .getByLabel('Performance notes', { exact: true })
-    .fill('Newer notes saved from first tab');
+  await setPerformanceNotes(page, 'Newer notes saved from first tab');
   await locallySaved(page);
-  await other.getByLabel('Performance notes', { exact: true }).fill('Recovery copy from stale tab');
+  await setPerformanceNotes(other, 'Recovery copy from stale tab');
   await expect(other.locator('.storage-warning')).toContainText('newer library');
-  await expect(other.getByLabel('Performance notes', { exact: true })).toHaveValue(
-    'Recovery copy from stale tab',
-  );
+  await expect(performanceNotesButton(other)).toContainText('Recovery copy from stale tab');
   const download = other.waitForEvent('download');
   await other.getByRole('button', { name: 'Download recovery backup' }).click();
   await download;
   other.once('dialog', (dialog) => dialog.accept());
   await other.getByRole('button', { name: 'Reload saved library' }).click();
-  await expect(other.getByLabel('Performance notes', { exact: true })).toHaveValue(
-    'Newer notes saved from first tab',
-  );
+  await expect(performanceNotesButton(other)).toContainText('Newer notes saved from first tab');
   await other.close();
 });
 

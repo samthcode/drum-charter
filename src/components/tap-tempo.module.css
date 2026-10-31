@@ -1,0 +1,74 @@
+@media screen {
+  /* Match the editor's control specificity without relying on stylesheet order. */
+  .controls.controls {
+    display: grid;
+    grid-template-columns: 94px 130px 30px;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+    flex-wrap: nowrap;
+  }
+  .controls.controls .tap,
+  .controls.controls .apply,
+  .controls.controls .reset {
+    height: var(--editor-control-height, 36px);
+    min-height: var(--editor-control-height, 36px);
+    padding: 6px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .controls.controls .tap {
+    touch-action: manipulation;
+    user-select: none;
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .controls.controls .tap:active {
+    background: var(--accent-soft);
+  }
+  .suggestion {
+    min-width: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .progress {
+    display: block;
+    padding-inline: 8px;
+    color: var(--muted);
+    font-size: 11px;
+  }
+  .controls.controls .apply {
+    width: 100%;
+    border-color: transparent;
+    background: var(--accent-soft);
+    color: var(--text);
+  }
+  .controls.controls .apply[aria-disabled='true'] {
+    background: transparent;
+    color: var(--muted);
+    cursor: default;
+  }
+  .controls.controls .reset {
+    width: 30px;
+    padding: 0;
+  }
+  @media (max-width: 760px) {
+    .controls.controls {
+      grid-template-columns: 84px minmax(0, 1fr) 32px;
+    }
+    .controls.controls .reset {
+      width: 32px;
+    }
+    .controls.controls .tap {
+      padding-inline: 3px;
+      gap: 4px;
+    }
+    .progress {
+      padding-inline: 4px;
+      white-space: nowrap;
+    }
+    .unit,
+    .appliedLabel {
+      display: none;
+    }
+  }
+}

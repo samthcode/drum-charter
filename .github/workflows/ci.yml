@@ -22,7 +22,7 @@ jobs:
       - run: npm ci
       - run: npm run format:check
       - run: npm run check
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps chromium firefox
       - run: npm run test:e2e
         env:
           PLAYWRIGHT_PRODUCTION: '1'

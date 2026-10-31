@@ -27,6 +27,7 @@ import { type PreviewMatch, type Song } from '@/lib/model';
 import { stablePreviewMatch, type PreviewCandidate } from '@/lib/preview-matching';
 import { safeExternalUrl } from '@/lib/storage';
 import { Button, Busy, durationLabel, ErrorMessage, Field, Modal } from './ui';
+import { PreviewLayout } from './preview-layout';
 
 type Preview = { url: string; title: string; artist: string; link: string };
 type Playback = {
@@ -258,9 +259,11 @@ type Lookup = {
 export function SongPreview({
   song,
   onChoose,
+  compact = false,
 }: {
   song: Song;
   onChoose: (match: PreviewMatch | null) => void;
+  compact?: boolean;
 }) {
   const player = useContext(AudioContext)!;
   const positionId = useId();
@@ -339,92 +342,122 @@ export function SongPreview({
     setAttempt((n) => n + 1);
   }
   return (
-    <div className="song-preview no-print" aria-label="Song audio preview">
-      <div className="song-preview-controls">
-        <Button
-          kind="secondary"
-          className="preview-play"
-          title={loadingAudio ? 'Loading preview' : playing ? 'Pause preview' : 'Play preview'}
-          disabled={!selected || loadingAudio}
-          aria-label={
-            loadingAudio
-              ? 'Loading song preview'
-              : playing
-                ? 'Pause song preview'
-                : `Play 30-second preview${selected ? ` of ${selected.title}` : ''}`
-          }
-          onClick={() => {
-            if (playing) player.pause();
-            else if (selected) void player.play(song.id, selected);
-          }}
-        >
-          {loadingAudio ? (
-            <LoaderCircle size={15} className="spin" />
-          ) : playing ? (
-            <Pause size={15} />
-          ) : (
-            <Play size={15} />
-          )}
-        </Button>
-        <label className="sr-only" htmlFor={`preview-position-${positionId}`}>
-          Preview playback position
-        </label>
-        <input
-          id={`preview-position-${positionId}`}
-          type="range"
-          min={0}
-          max={duration}
-          step={0.1}
-          value={time}
-          disabled={!active || loadingAudio}
-          aria-valuetext={`${displayTime} of ${displayDuration}`}
-          onChange={(event) => {
-            if (selected) player.seek(song.id, selected.id, Number(event.target.value));
-          }}
-        />
-        <span className="preview-clock">
-          {displayTime} / {displayDuration}
-        </span>
-        <Button
-          kind="ghost"
-          aria-label="Choose a different preview"
-          title="Preview options"
-          aria-haspopup="dialog"
-          aria-expanded={optionsOpen}
-          onClick={() => setOptionsOpen(true)}
-        >
-          <MoreHorizontal size={19} />
-        </Button>
-      </div>
-      <div className="song-preview-caption" role="status">
-        {selected ? (
-          <>
-            <a href={safeExternalUrl(selected.link)} target="_blank" rel="noreferrer">
-              Deezer preview
-              <ExternalLink size={10} />
-            </a>
-            <span title={`${selected.title} — ${selected.artist} · ${selected.album}`}>
-              {selected.title} — {selected.artist}
-            </span>
-            <small>{song.previewMatch ? 'Your choice' : 'Suggested match'}</small>
-          </>
-        ) : finding ? (
-          <Busy>Finding an original recording…</Busy>
-        ) : (
-          <span>
-            {song.provider === 'demo'
-              ? 'Original demo · no commercial recording'
-              : currentLookup.status === 'ready' && currentLookup.matches.length
-                ? 'Check preview options for a possible match'
-                : 'No matching original preview available'}
-            {song.provider !== 'demo' && (
-              <button className="inline-link" onClick={retry}>
-                Retry
-              </button>
+    <PreviewLayout
+      compact={compact}
+      state={selected ? 'matched' : finding ? 'loading' : 'unavailable'}
+      controls={
+        <div className="song-preview-controls">
+          <Button
+            kind="secondary"
+            className="preview-play"
+            title={loadingAudio ? 'Loading preview' : playing ? 'Pause preview' : 'Play preview'}
+            disabled={!selected || loadingAudio}
+            aria-label={
+              loadingAudio
+                ? 'Loading song preview'
+                : playing
+                  ? 'Pause song preview'
+                  : `Play 30-second preview${selected ? ` of ${selected.title}` : ''}`
+            }
+            onClick={() => {
+              if (playing) player.pause();
+              else if (selected) void player.play(song.id, selected);
+            }}
+          >
+            {loadingAudio ? (
+              <LoaderCircle size={15} className="spin" />
+            ) : playing ? (
+              <Pause size={15} />
+            ) : (
+              <Play size={15} />
             )}
+          </Button>
+          <label className="sr-only" htmlFor={`preview-position-${positionId}`}>
+            Preview playback position
+          </label>
+          <input
+            id={`preview-position-${positionId}`}
+            type="range"
+            min={0}
+            max={duration}
+            step={0.1}
+            value={time}
+            disabled={!active || loadingAudio}
+            aria-valuetext={`${displayTime} of ${displayDuration}`}
+            onChange={(event) => {
+              if (selected) player.seek(song.id, selected.id, Number(event.target.value));
+            }}
+          />
+          <span className="preview-clock">
+            {displayTime} / {displayDuration}
           </span>
-        )}
-      </div>
+          <Button
+            kind="ghost"
+            aria-label="Choose a different preview"
+            title="Preview options"
+            aria-haspopup="dialog"
+            aria-expanded={optionsOpen}
+            onClick={() => setOptionsOpen(true)}
+          >
+            <MoreHorizontal size={19} />
+          </Button>
+        </div>
+      }
+      caption={
+        <div className="song-preview-caption" role="status">
+          {selected ? (
+            <>
+              <a
+                href={safeExternalUrl(selected.link)}
+                target="_blank"
+                rel="noreferrer"
+                title={`Deezer preview: ${selected.title} — ${selected.artist}`}
+              >
+                <span className="preview-provider-label">Deezer preview</span>
+                <ExternalLink size={10} />
+              </a>
+              <span title={`${selected.title} — ${selected.artist} · ${selected.album}`}>
+                {selected.title} — {selected.artist}
+              </span>
+              <small>{song.previewMatch ? 'Your choice' : 'Suggested match'}</small>
+            </>
+          ) : finding ? (
+            <Busy>Finding an original recording…</Busy>
+          ) : (
+            <span>
+              {song.provider === 'demo'
+                ? 'Original demo · no commercial recording'
+                : currentLookup.status === 'ready' && currentLookup.matches.length
+                  ? 'Check preview options for a possible match'
+                  : 'No matching original preview available'}
+              {song.provider !== 'demo' && (
+                <button className="inline-link" onClick={retry}>
+                  Retry
+                </button>
+              )}
+            </span>
+          )}
+          {compact && !selected && (
+            <span className="preview-compact-status">
+              {finding ? (
+                <span title="Finding an original recording…">Finding…</span>
+              ) : song.provider === 'demo' ? (
+                <span title="Original demo · no commercial recording">Demo</span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={retry}
+                  aria-label="No audio preview available. Retry preview search"
+                  title={error || 'No matching preview available. Retry preview search.'}
+                >
+                  No audio
+                </button>
+              )}
+            </span>
+          )}
+        </div>
+      }
+    >
       {error && <ErrorMessage>{error}</ErrorMessage>}
       {optionsOpen && (
         <PreviewOptions
@@ -435,7 +468,7 @@ export function SongPreview({
           onClose={() => setOptionsOpen(false)}
         />
       )}
-    </div>
+    </PreviewLayout>
   );
 }
 function PreviewOptions({

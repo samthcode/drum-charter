@@ -14,6 +14,9 @@
     --hero: #e3e7e8;
     --hero-text: #202c31;
     --shadow: none;
+    --editor-control-height: 36px;
+    --editor-label-height: 22px;
+    --editor-label-gap: 4px;
     color: var(--text);
     background: var(--canvas);
     font-family: 'Avenir Next', 'Segoe UI', sans-serif;
@@ -33,6 +36,15 @@
     --hero-text: #e9eff1;
   }
   .editor :global(.editor-top) {
+    display: grid;
+    grid-template-columns: minmax(0, 240px) minmax(0, 1fr) 72px 121px 82px;
+    gap: 8px 12px;
+    padding-block: 12px;
+    border-bottom: 1px solid var(--surface-alt);
+    background: var(--surface);
+  }
+  .editor :global(.editor-tabs) {
+    padding: 4px 16px;
     border-bottom: 2px solid var(--border);
     background: var(--surface);
   }
@@ -49,6 +61,19 @@
   }
   .editor :global(.button) {
     border-radius: 0;
+    min-height: var(--editor-control-height);
+  }
+  .editor :global(button) {
+    min-height: var(--editor-control-height);
+  }
+  .editor :global([role='option']) {
+    min-height: var(--editor-control-height);
+    padding-block: 4px;
+  }
+  .editor :global(.slice-block-head .field button[aria-haspopup='listbox']),
+  .editor :global(.slice-block-head input) {
+    height: var(--editor-control-height);
+    min-height: var(--editor-control-height);
   }
   .editor :global(.button-secondary) {
     border: 2px solid var(--border);
@@ -86,7 +111,8 @@
   }
   @media (min-width: 761px) {
     .editor :global(.editor-grid .docked-preview) {
-      max-height: 65dvh;
+      /* Keep an outside gutter for focus outlines at the viewport edge. */
+      max-height: calc(65dvh - 12px);
     }
   }
   .editor :global(.panel-label h2) {
@@ -117,10 +143,18 @@
     .editor :global(.roadmap-actions .button) {
       min-height: 24px;
     }
+    .editor :global(.roadmap-cues) {
+      min-height: 24px;
+      padding-block: 1px;
+    }
+    .editor :global(.add-section) {
+      padding-bottom: 6px;
+    }
   }
   .editor :global(.roadmap-row.selected) {
     background: var(--accent-soft);
     box-shadow: inset 3px 0 var(--accent);
+    padding-bottom: 0;
   }
   .editor :global(.roadmap-row .roadmap-bars) {
     border-radius: 0;
@@ -142,14 +176,25 @@
   .editor :global(textarea) {
     border-radius: 0;
   }
+  .editor :global(input:not([type='checkbox']):not([type='range']):not([type='file'])),
+  .editor :global(select) {
+    min-height: var(--editor-control-height);
+  }
   .editor :global(.button:focus-visible),
   .editor :global(button:focus-visible),
   .editor :global(input:focus-visible),
   .editor :global(select:focus-visible),
   .editor :global(textarea:focus-visible),
   .editor :global(summary:focus-visible) {
+    position: relative;
+    z-index: 3;
     outline: 2px solid var(--accent);
-    outline-offset: 2px;
+    outline-offset: 1px;
+  }
+  .editor :global(.field:focus-within),
+  .editor :global(.roadmap-row:focus-within) {
+    position: relative;
+    z-index: 2;
   }
   .editor :global(input[type='number']) {
     appearance: textfield;
@@ -160,9 +205,55 @@
     -webkit-appearance: none;
     margin: 0;
   }
-  .editor :global(.editor-meta-row) > .variant {
-    flex: 1 1 300px;
+  .editor :global(.editor-song-heading) {
+    grid-column: 1 / 3;
+    grid-row: 1;
     min-width: 0;
+  }
+  .editor :global(.editor-history) {
+    grid-column: 3;
+    grid-row: 1;
+    align-self: center;
+    gap: 4px;
+  }
+  .editor :global(.editor-primary-actions) {
+    grid-column: 4 / 6;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .editor .variant {
+    grid-column: 1;
+    grid-row: 2;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+  }
+  .variant :global(.field-label) {
+    flex: none;
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 450;
+  }
+  .editor .songDetails {
+    grid-column: 4;
+    grid-row: 2;
+    justify-self: end;
+  }
+  .editor :global(.chart-actions) {
+    grid-column: 5;
+    grid-row: 2;
+    justify-self: end;
+  }
+  .editor :global(#song-details) {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+  .editor :global(#chart-settings) {
+    grid-column: 1 / -1;
+    grid-row: 4;
   }
   .variant :global(input) {
     flex: 1 1 auto;
@@ -193,87 +284,128 @@
   .variantButton:hover {
     background: var(--surface-alt);
   }
-  .beatUnit {
-    flex: 0 0 100%;
+  .performanceNotes {
+    grid-column: 2 / 4;
+    grid-row: 2;
     min-width: 0;
-    font-size: 11px;
-    color: var(--muted);
-  }
-  .beatUnit :global(.field) {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    gap: 6px;
-    margin: 0;
-  }
-  .beatUnit :global(.field-label) {
-    white-space: nowrap;
-  }
-  .beatUnit :global(button) {
-    width: 150px;
-    min-height: 28px;
-    padding: 3px 6px;
-    font-size: 11px;
-  }
-  .editor :global(.tempo-beat-unit) {
-    margin: 8px 0;
-    font-size: 12px;
-  }
-  .editor :global(.tempo-beat-unit summary) {
-    cursor: pointer;
-    color: var(--muted);
-  }
-  .editor :global(.tempo-beat-unit .field) {
-    margin-top: 8px;
-  }
-  .editor :global(.tempo-workspace) {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: stretch;
-  }
-  .editor :global(.tempo-tap-pad) {
-    min-height: 68px;
-    flex-direction: row;
-    font-size: 14px;
-  }
-  .editor :global(.tempo-measurement) {
-    padding: 8px 10px;
-  }
-  .editor :global(.tempo-measurement-label) {
-    letter-spacing: 0;
-  }
-  .editor :global(.tempo-readout) {
-    font-size: 16px;
-    margin: 2px 0;
-  }
-  .editor :global(.chart-tempo-heading span) {
-    display: none;
   }
   .editor :global(.chart-defaults) {
-    grid-template-columns: minmax(235px, auto) minmax(100px, 130px) minmax(160px, 1fr);
-    align-items: start;
-    gap: 12px;
-    padding: 8px 0;
-    border-top: 0;
-  }
-  .editor :global(.chart-tempo) {
     display: flex;
     flex-wrap: wrap;
-    align-items: end;
-    gap: 6px 10px;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 8px 0;
+    border-top: 1px solid var(--surface-alt);
+  }
+  /* The tempo controls are one atomic group. Only the complete audio player wraps. */
+  .editor :global(.chart-tempo) {
+    display: grid;
+    grid-template-columns: 88px 140px 262px 100px;
+    grid-template-areas: 'bpm unit tap meter';
+    gap: 12px;
+    width: 626px;
+    max-width: 100%;
+    min-width: 0;
+    flex: none;
     padding: 0;
     border: 0;
-    border-radius: 0;
     background: transparent;
   }
-  .editor :global(.chart-tempo-heading) {
-    display: none;
+  .editor :global(.chart-defaults .field) {
+    gap: var(--editor-label-gap);
   }
-  .editor :global(.chart-tempo-fields) {
-    grid-template-columns: minmax(70px, 90px);
-    flex: 0 0 90px;
+  .editor :global(.chart-defaults .field-label) {
+    min-height: var(--editor-label-height);
+    line-height: var(--editor-label-height);
+    white-space: nowrap;
+  }
+  .editor :global(.chart-defaults input:not([type='range'])) {
+    height: var(--editor-control-height);
+    min-height: var(--editor-control-height);
+  }
+  .bpmField {
+    grid-area: bpm;
+    min-width: 0;
+  }
+  .beatUnit {
+    grid-area: unit;
+    min-width: 0;
+  }
+  .beatUnit :global(button) {
+    height: var(--editor-control-height);
+    min-height: var(--editor-control-height);
+    font-size: 12px;
+  }
+  .meterField {
+    grid-area: meter;
+    min-width: 0;
   }
   .editor :global(.tempo-inline) {
-    margin: 0 0 0 0;
+    grid-area: tap;
+    align-self: start;
+    margin-top: calc(var(--editor-label-height) + var(--editor-label-gap));
+  }
+  .listeningPreview {
+    flex: 1 1 260px;
+    min-width: 260px;
+    max-width: 320px;
+    padding-left: 14px;
+    border-left: 1px solid var(--surface-alt);
+  }
+  .listeningPreview :global(.song-preview) {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--editor-label-gap);
+  }
+  .listeningPreview :global(.song-preview-caption) {
+    grid-row: 1;
+    display: flex;
+    align-items: center;
+    min-height: var(--editor-label-height);
+    margin: 0;
+    font-size: 10px;
+    line-height: 16px;
+  }
+  .listeningPreview :global(.song-preview-caption > span) {
+    min-width: 0;
+    max-width: none;
+    flex: 1;
+  }
+  .listeningPreview :global(.song-preview-caption small) {
+    display: none;
+  }
+  .listeningPreview :global(.song-preview-caption .inline-link) {
+    min-height: var(--editor-label-height);
+  }
+  .listeningPreview :global(.song-preview-controls) {
+    flex-wrap: nowrap;
+    gap: 6px;
+    height: var(--editor-control-height);
+    min-height: var(--editor-control-height);
+  }
+  .listeningPreview :global(.song-preview-controls .button) {
+    height: var(--editor-control-height);
+    min-height: var(--editor-control-height);
+  }
+  .listeningPreview :global(.song-preview-controls .preview-play) {
+    width: var(--editor-control-height);
+    min-width: var(--editor-control-height);
+  }
+  .listeningPreview :global(.song-preview-controls input[type='range']) {
+    min-width: 30px;
+  }
+  .listeningPreview :global(.preview-clock) {
+    display: inline;
+    font-variant-numeric: tabular-nums;
+  }
+  @media (max-width: 930px) {
+    .listeningPreview {
+      padding: 0;
+      border: 0;
+    }
   }
   .editor :global(.add-section .section-type-control) {
     width: 145px;
@@ -289,49 +421,296 @@
     background: var(--surface-alt);
     box-shadow: none;
   }
-  .editor :global(.tempo-preview),
-  .editor :global(.tempo-measurement) {
-    border: 0;
-    border-radius: 0;
-    background: var(--surface-alt);
-    box-shadow: none;
-  }
   .editor :global(.chart-paper) {
     color: #17212c;
     background: #fff;
   }
+  .listeningPreview :global(.preview-compact-status) {
+    display: none;
+  }
   @media (max-width: 760px) {
-    .editor :global(.chart-defaults) {
-      grid-template-columns: minmax(0, 1fr) minmax(90px, 0.45fr);
+    .editor {
+      --editor-control-height: 32px;
+    }
+    .editor :global(.button) {
+      padding: 4px 8px;
+      font-size: 12px;
+      line-height: 1.4;
+    }
+    .editor :global(.editor-top) {
+      grid-template-columns: minmax(0, 1fr) 74px 72px 32px;
+      gap: 8px;
+      padding: 12px 10px;
+    }
+    .editor :global(.editor-primary-actions) {
+      grid-column: 3 / 5;
+      grid-row: 1;
+      width: auto;
+      gap: 8px;
+      align-self: start;
+    }
+    .editor :global(.editor-song-heading) {
+      grid-column: 1 / 3;
+      grid-row: 1;
+      width: auto;
+      min-width: 0;
+    }
+    .editor :global(.editor-title-text) {
+      min-width: 0;
+      width: 100%;
+    }
+    .editor :global(.editor-title-text h1) {
+      font-size: 18px;
+      line-height: 20px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .editor :global(.editor-title-text .eyebrow) {
+      font-size: 10px;
+      line-height: 12px;
+      margin: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .editor :global(.editor-primary-actions > .button) {
+      height: 32px;
+      min-height: 32px;
+      width: 32px;
+      padding: 0;
+      margin: 0;
+    }
+    .actionLabel,
+    .editor .variant :global(.field-label),
+    .editor :global(.chart-defaults .field-label),
+    .listeningPreview :global(.preview-provider-label) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      min-height: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .editor .variant {
+      grid-column: 1;
+      grid-row: 2;
+      gap: 0;
+      margin: 0;
+    }
+    .variantButton {
+      width: 100%;
+      gap: 4px;
+      padding: 0;
+      font-size: 11px;
+    }
+    .variantButton span {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .editor .variant :global(input) {
+      height: 32px;
+      min-height: 32px;
+    }
+    .editor .songDetails {
+      grid-column: 2;
+      grid-row: 2;
+      height: 32px;
+      min-height: 32px;
+      padding: 0;
+      font-size: 11px;
+      white-space: nowrap;
+    }
+    .songDetails :global(svg) {
+      display: none;
+    }
+    .editor :global(.editor-history) {
+      grid-column: 3;
+      grid-row: 2;
+      border: 0;
+      padding: 0;
       gap: 8px;
     }
+    .editor :global(.editor-history .button),
+    .editor :global(.chart-actions > summary) {
+      height: 32px;
+      min-height: 32px;
+      width: 32px;
+      padding: 0;
+    }
+    .editor :global(.chart-actions) {
+      grid-column: 4;
+      grid-row: 2;
+    }
+    .editor :global(#song-details) {
+      grid-column: 1 / -1;
+      grid-row: 3;
+    }
+    .editor :global(#chart-settings) {
+      grid-column: 1 / -1;
+      grid-row: 4;
+    }
+    .editor :global(.chart-defaults) {
+      display: grid;
+      grid-template-columns: 100px 54px minmax(0, 1fr);
+      grid-template-areas: 'bpm tap tap' 'unit meter audio';
+      gap: 8px;
+      padding: 0;
+      border: 0;
+    }
     .editor :global(.chart-tempo) {
+      display: contents;
+    }
+    .editor :global(.tempo-inline) {
+      margin-top: 0;
+    }
+    .bpmField {
+      position: relative;
+    }
+    .bpmField::after {
+      content: 'BPM';
+      position: absolute;
+      z-index: 4;
+      right: 6px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--muted);
+      font-size: 10px;
+      pointer-events: none;
+    }
+    .editor .bpmField :global(input) {
+      padding-right: 28px !important;
+    }
+    .editor .beatUnit :global(button) {
+      padding: 3px 6px;
+      font-size: 12px;
+    }
+    .editor .meterField :global(input) {
+      padding-inline: 4px !important;
+    }
+    .listeningPreview {
+      grid-area: audio;
+      min-width: 0;
+      max-width: none;
+    }
+    .listeningPreview :global(.song-preview) {
+      grid-template-columns: minmax(0, 1fr) 24px;
+      gap: 0 4px;
+    }
+    .listeningPreview :global(.song-preview-controls) {
+      grid-row: 1;
+      grid-column: 1;
+      gap: 4px;
+    }
+    .listeningPreview :global(.song-preview-controls .button) {
+      width: 32px;
+      min-width: 32px;
+      padding: 0;
+    }
+    .listeningPreview :global(.song-preview-controls input[type='range']) {
+      width: 0;
+      min-width: 20px;
+      height: 32px;
+      min-height: 32px;
+    }
+    .listeningPreview :global(.preview-clock) {
+      display: none;
+    }
+    .listeningPreview :global(.song-preview-caption) {
+      grid-column: 2;
+      grid-row: 1;
+      min-height: 32px;
+      gap: 0;
+    }
+    .listeningPreview :global(.song-preview-caption > :not(a):not(.preview-compact-status)) {
+      display: none;
+    }
+    .listeningPreview :global(.song-preview-caption > a) {
+      width: 24px;
+      min-height: 32px;
+      justify-content: center;
+    }
+    .listeningPreview :global(.song-preview:not([data-preview-state='matched'])) {
+      grid-template-columns: minmax(0, 1fr) 54px;
+    }
+    .listeningPreview
+      :global(.song-preview:not([data-preview-state='matched']) input[type='range']) {
+      display: none;
+    }
+    .listeningPreview :global(.preview-compact-status) {
+      display: block;
+      font-size: 10px;
+      white-space: nowrap;
+    }
+    .listeningPreview :global(.preview-compact-status button) {
+      height: 32px;
+      min-width: 54px;
+      padding: 0 2px;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      text-decoration: underline;
+    }
+    .listeningPreview :global(.error-text) {
       grid-column: 1 / -1;
     }
-    .beatUnit :global(button) {
-      min-height: 44px;
+    .editor :global(.editor-tabs) {
+      gap: 10px;
+      padding: 6px 10px;
+      margin: 0;
+      min-height: 28px;
+      scrollbar-width: none;
     }
-    .editor :global(.chart-defaults > .field.grow) {
+    .editor :global(.editor-tabs > button),
+    .editor :global(.editor-tabs > .button) {
+      min-height: 32px;
+      height: 32px;
+      padding: 0;
+      font-size: 11px;
+    }
+    .editor :global(.editor-tabs > .source-action) {
+      width: 28px;
+    }
+    .editor .performanceNotes {
       grid-column: 1 / -1;
+      grid-row: 5;
+      margin: 0;
+      gap: 8px;
+    }
+    .editor :global(.section-actions .button),
+    .editor :global(.roadmap-actions .button) {
+      min-height: 32px;
+      padding: 4px 6px;
+    }
+    .editor :global(.roadmap-actions .button) {
+      width: 32px;
+    }
+    .editor :global(.roadmap-row) {
+      grid-template-columns: minmax(0, 1fr) 60px 32px;
+      column-gap: 8px;
+    }
+    .editor :global(.arrangement-item) {
+      min-height: 32px;
+      padding: 4px 4px 4px 8px;
+    }
+    .editor :global(input:not([type='checkbox']):not([type='range']):not([type='file'])) {
+      min-height: 32px !important;
+    }
+    .editor :global(.roadmap-row > input) {
+      height: 32px;
+    }
+    .editor :global(.lyric-line-toggle) {
+      min-height: 32px;
     }
     .editor :global(.add-section .section-type-control) {
-      min-height: 44px;
+      min-height: 32px;
       flex: 1 1 100px;
     }
     .editor :global(.add-section .field) {
       flex: 0 1 auto;
-    }
-  }
-  @media (max-width: 360px) {
-    .editor :global(.editor-song-heading) {
-      flex-wrap: wrap;
-    }
-    .editor :global(.editor-title-text) {
-      flex-basis: 100%;
-    }
-    .editor :global(.editor-song-heading .song-preview) {
-      flex: 0 1 200px;
-      width: 200px;
     }
   }
   @media (prefers-color-scheme: dark) {
