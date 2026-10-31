@@ -3,13 +3,14 @@
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { useWorkspace } from './workspace';
-import { Busy, EmptyState } from './ui';
+import { Busy } from './ui';
 import { LibraryView, NewChartView } from './library';
 import { SearchView } from './search';
 import { EditorView } from './editor';
 import { ExportView } from './exporter';
 import { SettingsView } from './settings';
 import { SetlistsView, SetlistView } from './setlists';
+import styles from './not-found.module.css';
 
 export function DrumCharterApp() {
   const { ready } = useWorkspace();
@@ -35,17 +36,28 @@ export function DrumCharterApp() {
       <EditorView key={chart[1]} id={chart[1]} />
     );
   return (
-    <div className="page">
-      <EmptyState
-        title="That page isn’t here"
-        action={
+    <div className={`page ${styles.page}`}>
+      <section className={styles.notFound} aria-labelledby="not-found-title">
+        <div className={styles.measure} aria-hidden="true">
+          <span />
+          <span />
+          <span />
+          <b>404</b>
+          <span />
+          <span />
+          <span />
+        </div>
+        <div className={styles.message}>
+          <p className={styles.kicker}>Nothing on this beat</p>
+          <h1 id="not-found-title">That page isn’t in the set.</h1>
+          <p className={styles.detail}>
+            The address may have changed, or the page may never have existed.
+          </p>
           <Link className="button button-primary" href="/">
-            Back to library
+            Return to your library
           </Link>
-        }
-      >
-        Your local library is a good place to start.
-      </EmptyState>
+        </div>
+      </section>
     </div>
   );
 }
