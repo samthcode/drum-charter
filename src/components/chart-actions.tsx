@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { Copy, Download, ExternalLink, MoreHorizontal, Scissors, Trash2 } from 'lucide-react';
+import { Copy, Download, ExternalLink, MoreHorizontal, Trash2 } from 'lucide-react';
 import { Button } from './ui';
 
 /** A disclosure of ordinary buttons/links, not an ARIA menu with arrow-key navigation. */
@@ -9,13 +9,11 @@ export function ChartActions({
   onDuplicate,
   onDownload,
   onDelete,
-  onRevisit,
   sourceUrl,
 }: {
   onDuplicate: () => void;
   onDownload: () => void;
   onDelete: () => void;
-  onRevisit?: () => void;
   sourceUrl?: string;
 }) {
   const ref = useRef<HTMLDetailsElement>(null);
@@ -76,18 +74,6 @@ export function ChartActions({
           <Download size={15} />
           Download project
         </Button>
-        {onRevisit && (
-          <Button
-            kind="ghost"
-            onClick={() => {
-              close();
-              onRevisit();
-            }}
-          >
-            <Scissors size={15} />
-            Revisit lyric sections
-          </Button>
-        )}
         {sourceUrl && (
           <a
             href={sourceUrl}

@@ -1096,17 +1096,9 @@
   }
   .editor-tabs > .source-action {
     margin-left: auto;
-    flex: 0 0 40px;
+    flex: 0 0 auto;
     justify-content: center;
     padding: 0;
-  }
-  .source-action span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
   }
   .editor-tabs {
     gap: 8px;

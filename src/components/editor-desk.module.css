@@ -672,7 +672,11 @@
       font-size: 11px;
     }
     .editor :global(.editor-tabs > .source-action) {
-      width: 28px;
+      width: auto;
+      gap: 5px;
+    }
+    .editor :global(.editor-tabs > button:not(.button) > svg) {
+      display: none;
     }
     .editor .performanceNotes {
       grid-column: 1 / -1;

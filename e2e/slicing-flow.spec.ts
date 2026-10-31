@@ -51,7 +51,11 @@ test('slice and label with musical details, accept, split directly, and preserve
   await page.screenshot({ path: test.info().outputPath('after-slicing-desktop.png') });
   await page.getByRole('button', { name: 'Use these sections', exact: true }).click();
   await expect(page.locator('.roadmap-row')).toHaveCount(2);
-  await expect(page.getByRole('button', { name: 'Slice lyrics', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Slice lyrics', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Arrange', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
   await expect(page.locator('.roadmap-row').first()).toContainText('90 BPM');
   await expect(page.locator('.roadmap-row').first()).toContainText('6/8');
   await page.getByRole('button', { name: 'Save version', exact: true }).click();
@@ -100,8 +104,7 @@ test('revisiting starts from current accepted sections and pending work is visib
   await page.getByLabel('Section 2 bars', { exact: true }).fill('8');
   await page.getByRole('button', { name: 'Use these sections', exact: true }).click();
   await page.locator('.roadmap-notes').first().fill('After-acceptance note');
-  await page.getByRole('button', { name: 'More chart actions' }).click();
-  await page.getByRole('button', { name: 'Revisit lyric sections', exact: true }).click();
+  await page.getByRole('button', { name: 'Slice lyrics', exact: true }).click();
   await expect(page.getByLabel('Section 1 notes', { exact: true })).toHaveValue(
     'After-acceptance note',
   );
@@ -115,13 +118,18 @@ test('revisiting starts from current accepted sections and pending work is visib
   await page.getByRole('button', { name: 'Discard proposal', exact: true }).click();
   await expect(page.locator('.roadmap-bars').first()).toHaveValue('8');
   await expect(page.locator('.roadmap-notes').first()).toHaveValue('After-acceptance note');
-  await expect(page.getByRole('button', { name: 'Slice lyrics', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'More chart actions' }).click();
-  await page.getByRole('button', { name: 'Revisit lyric sections', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Slice lyrics', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Slice lyrics', exact: true }).locator('.dot'),
+  ).toHaveCount(0);
+  await page.getByRole('button', { name: 'Slice lyrics', exact: true }).click();
   await page.getByLabel('Section 1 bars', { exact: true }).fill('13');
   await page.getByRole('button', { name: 'Use these sections', exact: true }).click();
   await expect(page.locator('.roadmap-bars').first()).toHaveValue('13');
-  await expect(page.getByRole('button', { name: 'Slice lyrics', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Slice lyrics', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Slice lyrics', exact: true }).locator('.dot'),
+  ).toHaveCount(0);
 });
 
 test('late automatic analysis preserves edits and undo history made to its pending proposal', async ({

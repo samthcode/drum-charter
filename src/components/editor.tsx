@@ -423,21 +423,6 @@ export function EditorView({ id }: { id: string }) {
               )
             }
             onDelete={() => setDeleting(true)}
-            onRevisit={
-              chart.source.lines.length || sections.some((s) => s.lines.length)
-                ? () => {
-                    editChart(id, (current) => {
-                      if (!current.workspace)
-                        current.workspace = makeWorkspace(
-                          current.content.sections.filter((s) => !s.candidate),
-                          'manual',
-                          current.content.sections,
-                        );
-                    });
-                    setTab('structure');
-                  }
-                : undefined
-            }
             sourceUrl={safeExternalUrl(song.sourceUrl)}
           />
         }
@@ -571,18 +556,26 @@ export function EditorView({ id }: { id: string }) {
         }
       />
       <nav className="editor-tabs no-print" aria-label="Chart editing views">
-        {(showStructure ||
-          chart.workspace ||
-          (!chart.reviewed && chart.source.lines.length > 0)) && (
-          <button
-            title="Structure & slicing"
-            aria-current={showStructure ? 'page' : undefined}
-            onClick={() => setTab('structure')}
-          >
-            <Scissors size={15} />
-            Slice lyrics{chart.workspace && <span className="dot" />}
-          </button>
-        )}
+        <button
+          title="Structure & slicing"
+          aria-current={showStructure ? 'page' : undefined}
+          onClick={() => {
+            if (chart.reviewed && !chart.workspace) {
+              editChart(id, (current) => {
+                if (!current.workspace)
+                  current.workspace = makeWorkspace(
+                    current.content.sections.filter((s) => !s.candidate),
+                    'manual',
+                    current.content.sections,
+                  );
+              });
+            }
+            setTab('structure');
+          }}
+        >
+          <Scissors size={15} aria-hidden="true" />
+          Slice lyrics{chart.workspace && <span className="dot" />}
+        </button>
         {['arrange', 'edit', 'preview'].map((view) => (
           <button
             key={view}
