@@ -481,7 +481,7 @@ export function StructurePanel({
                 {visible.map((section, index) => (
                   <li key={section.id}>
                     <button
-                      className={`${styles.outlineItem} ${activeSection === section.id ? styles.active : ''}`}
+                      className={`${styles.outlineItem} role-${section.role} ${activeSection === section.id ? styles.active : ''}`}
                       aria-current={activeSection === section.id ? 'true' : undefined}
                       onClick={() => scrollToSection(section.id)}
                       type="button"
@@ -531,7 +531,10 @@ export function StructurePanel({
                       section.id,
                       `Add lyric-free section before section ${index + 1}`,
                     )}
-                    <div className="slice-block candidate-block" data-section-id={section.id}>
+                    <div
+                      className={`slice-block candidate-block role-${section.role}`}
+                      data-section-id={section.id}
+                    >
                       <div className={styles.candidateStrip}>
                         <strong>{section.name}</strong>
                         <span>Optional · not detected</span>

@@ -1,8 +1,9 @@
-import type { ChartContent, ExportProfile, Section, Song } from './model';
+import type { ChartContent, ExportProfile, Role, Section, Song } from './model';
 import { resolveSectionTitles, validMeter } from './model';
 
 export interface RenderSection {
   id: string;
+  role: Role;
   title: string;
   count: string;
   musical: string;
@@ -81,6 +82,7 @@ export function buildRenderDocument(
       });
     return {
       id: s.id,
+      role: s.role,
       title: s.name || 'Unnamed section',
       count: s.bars === null ? '? bars' : `${s.bars} bars`,
       musical,

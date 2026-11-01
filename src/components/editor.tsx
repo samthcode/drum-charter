@@ -701,7 +701,7 @@ export function EditorView({ id }: { id: string }) {
                 <section
                   ref={inspector}
                   tabIndex={-1}
-                  className="section-details no-print"
+                  className={`section-details no-print role-${section?.role ?? 'unknown'}`}
                   aria-label="Section inspector"
                   id={section ? `section-inspector-${section.id}` : undefined}
                 >
@@ -1040,7 +1040,7 @@ function SectionFields({
               <span className="lyric-selection-mark" aria-hidden="true">
                 {visibleIds.includes(line.id) ? <Check size={14} /> : null}
               </span>
-              {line.text || '(blank line)'}
+              <span className="lyric-line-text">{line.text || '(blank line)'}</span>
             </button>
           ))}
         </div>

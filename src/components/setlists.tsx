@@ -21,6 +21,7 @@ import { createBackup, downloadFile, fileSlug } from '@/lib/storage';
 import { useWorkspace } from './workspace';
 import { Button, durationLabel, EmptyState, Field, Modal } from './ui';
 import { ChartDocument } from './document';
+import { DocumentColorControl } from './document-color-control';
 import workspacePage from './workspace-page.module.css';
 
 export function SetlistsView() {
@@ -211,6 +212,7 @@ export function SetlistView({ id }: { id: string }) {
     [previewing, setPreviewing] = useState(false),
     [notice, setNotice] = useState('');
   const [fallback, setFallback] = useState('');
+  const [monochrome, setMonochrome] = useState(false);
   if (!setlist)
     return (
       <div className="page">
@@ -478,6 +480,7 @@ export function SetlistView({ id }: { id: string }) {
           ))}
         {previewing && (
           <div className="button-row export-setlist-actions">
+            <DocumentColorControl monochrome={monochrome} onChange={setMonochrome} />
             <Button
               disabled={missing || !documents.length}
               onClick={() => window.print()}
@@ -549,6 +552,7 @@ export function SetlistView({ id }: { id: string }) {
             <div className="setlist-song" key={entry.id}>
               <ChartDocument
                 document={document}
+                monochrome={monochrome}
                 transitionNote={
                   entry.note ? `Song ${index + 1} · Transition: ${entry.note}` : undefined
                 }

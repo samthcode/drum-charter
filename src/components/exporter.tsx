@@ -8,6 +8,7 @@ import { buildRenderDocument, serializeDocument, type RenderDocument } from '@/l
 import { createBackup, downloadFile, fileSlug } from '@/lib/storage';
 import { useWorkspace } from './workspace';
 import { ChartDocument } from './document';
+import { DocumentColorControl } from './document-color-control';
 import { Button, EmptyState, Field } from './ui';
 import workspacePage from './workspace-page.module.css';
 import checkboxStyles from './checkbox.module.css';
@@ -19,7 +20,8 @@ export function ExportView({ id }: { id: string }) {
     song = library.songs.find((s) => s.id === chart?.songId);
   const [versionId, setVersionId] = useState('draft'),
     [message, setMessage] = useState(''),
-    [fallback, setFallback] = useState('');
+    [fallback, setFallback] = useState(''),
+    [monochrome, setMonochrome] = useState(false);
   if (!chart || !song)
     return (
       <div className="page">
@@ -81,6 +83,7 @@ export function ExportView({ id }: { id: string }) {
         <aside className="export-controls no-print">
           <div className="panel">
             <h2>Document settings</h2>
+            <DocumentColorControl monochrome={monochrome} onChange={setMonochrome} />
             <ChoiceField
               label="Content version"
               value={versionId}
@@ -185,14 +188,20 @@ export function ExportView({ id }: { id: string }) {
             {content.profile.paper} · 14 mm document gutter · Use no additional browser margins for
             matching spacing
           </p>
-          <ScaledDocumentPreview document={document} />
+          <ScaledDocumentPreview document={document} monochrome={monochrome} />
         </div>
       </div>
       <style media="print">{`@page { size: ${content.profile.paper}; margin: 0; }`}</style>
     </div>
   );
 }
-function ScaledDocumentPreview({ document }: { document: RenderDocument }) {
+function ScaledDocumentPreview({
+  document,
+  monochrome,
+}: {
+  document: RenderDocument;
+  monochrome: boolean;
+}) {
   const frame = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ scale: 1, height: 0 });
@@ -225,7 +234,7 @@ function ScaledDocumentPreview({ document }: { document: RenderDocument }) {
           transform: `scale(${size.scale})`,
         }}
       >
-        <ChartDocument document={document} />
+        <ChartDocument document={document} monochrome={monochrome} />
       </div>
     </div>
   );

@@ -3,13 +3,15 @@ import type { RenderDocument } from '@/lib/render';
 export function ChartDocument({
   document: doc,
   transitionNote,
+  monochrome = false,
 }: {
   document: RenderDocument;
   transitionNote?: string;
+  monochrome?: boolean;
 }) {
   return (
     <article
-      className={`chart-paper paper-${doc.profile.paper.toLowerCase()} density-${doc.profile.density} emphasis-${doc.profile.sectionStyle} title-${doc.profile.titleStyle}`}
+      className={`chart-paper paper-${doc.profile.paper.toLowerCase()} density-${doc.profile.density} emphasis-${doc.profile.sectionStyle} title-${doc.profile.titleStyle} ${monochrome ? 'paper-monochrome' : ''}`}
       style={{ fontSize: `${doc.profile.fontSize}pt` }}
     >
       {transitionNote && <p className="setlist-transition">{transitionNote}</p>}
@@ -35,7 +37,7 @@ export function ChartDocument({
         </p>
       )}
       {doc.sections.map((section) => (
-        <section key={section.id} className="paper-section">
+        <section key={section.id} className={`paper-section role-${section.role}`}>
           <div className="section-heading">
             <h2>{section.title}</h2>
             <span className="paper-section-meta">

@@ -743,28 +743,43 @@ fieldset {
   margin-top: 12px;
   text-align: center;
 }
+/* Shared identity colors: dots and section washes must stay in sync. */
+.role-unknown,
+.role-refrain,
+.role-post-chorus,
+.role-solo,
+.role-interlude,
+.role-custom {
+  --section-color: #8293a2;
+}
+.role-verse,
+.section-dot.verse {
+  --section-color: #a58bc9;
+}
+.role-chorus,
+.section-dot.chorus {
+  --section-color: #4d9c88;
+}
+.role-intro,
+.role-re-intro,
+.role-outro,
+.section-dot.intro,
+.section-dot.re-intro,
+.section-dot.outro {
+  --section-color: #8196b2;
+}
+.role-bridge,
+.role-pre-chorus,
+.section-dot.bridge,
+.section-dot.pre-chorus {
+  --section-color: #cb9b50;
+}
 .section-dot {
   width: 7px;
   height: 7px;
   border-radius: 2px;
-  background: #8293a2;
+  background: var(--section-color, #8293a2);
   flex: 0 0 auto;
-}
-.section-dot.verse,
-.section-dot.role-verse {
-  background: #a58bc9;
-}
-.section-dot.chorus {
-  background: #4d9c88;
-}
-.section-dot.intro,
-.section-dot.re-intro,
-.section-dot.outro {
-  background: #8196b2;
-}
-.section-dot.bridge,
-.section-dot.pre-chorus {
-  background: #cb9b50;
 }
 .library-toolbar {
   display: flex;
@@ -2039,7 +2054,37 @@ fieldset {
 }
 .paper-section {
   margin: 14px 0;
+  padding: 8px 10px;
   break-inside: avoid;
+  background: color-mix(in srgb, var(--section-color, #8293a2) 9%, white);
+}
+/* Color output uses one continuous wash, not a second box behind the heading. */
+.chart-paper:not(.paper-monochrome) .section-heading {
+  background: transparent;
+}
+.paper-monochrome .paper-section {
+  background: transparent;
+}
+.paper-monochrome.emphasis-solid .section-heading,
+.paper-monochrome.title-solid .paper-header {
+  background: #eee;
+}
+.paper-monochrome .paper-warnings {
+  background: #f1f1f1;
+  border-color: #777;
+  color: #333;
+}
+/* Respect devices that explicitly report monochrome output as well. */
+@media print and (monochrome) {
+  .chart-paper .paper-section {
+    background: transparent;
+  }
+  .chart-paper .section-heading {
+    background: transparent;
+  }
+  .chart-paper.emphasis-solid .section-heading {
+    background: #e9eef1;
+  }
 }
 .section-heading {
   display: flex;
@@ -2047,7 +2092,7 @@ fieldset {
   justify-content: space-between;
   gap: 10px;
   border-bottom: 1px solid #aeb8c0;
-  padding: 4px 0;
+  padding: 5px 8px;
   margin-bottom: 5px;
   break-after: avoid;
 }
