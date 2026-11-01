@@ -1,0 +1,7 @@
+- Page for each song with its charts
+  - Way to go between charts while on a chart page
+- Show album cover in chart page
+- Modernise bits with rounded corners in slice page
+- Modernise preview slider
+- Move live preview button to right
+- Add compact vertical song roadmap like on the homepage
