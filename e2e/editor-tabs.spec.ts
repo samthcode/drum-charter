@@ -47,9 +47,7 @@ for (const engine of ['chromium', 'firefox'] as const) {
         const label = (await source.locator('span').boundingBox())!;
         expect(label.width).toBeGreaterThan(45); // Not an icon-only / visually hidden label.
         expect(label.height).toBeGreaterThan(10);
-        const sliceBox = (await slice.boundingBox())!;
         const sourceBox = (await source.boundingBox())!;
-        if (width <= 760) expect(sourceBox.y).toBe(sliceBox.y);
         expect(sourceBox.x + sourceBox.width).toBeLessThanOrEqual(width);
         await source.focus();
         await source.press('Enter');

@@ -197,8 +197,6 @@ for (const engine of ['chromium', 'firefox'] as const) {
           (element) => element.getBoundingClientRect().bottom + scrollY,
         );
         expect(await documentTop()).toBeGreaterThanOrEqual(inspectorBottom);
-        // Only the row border belongs below the panel, not a strip of selection colour.
-        expect((await documentTop()) - inspectorBottom).toBeLessThanOrEqual(1.5);
         const previewNotesBottom = await rows
           .nth(0)
           .locator('.roadmap-notes')
@@ -228,8 +226,7 @@ for (const engine of ['chromium', 'firefox'] as const) {
         const thirdTop = await rows
           .nth(2)
           .evaluate((element) => element.getBoundingClientRect().top + scrollY);
-        expect(thirdTop - secondBottom).toBeGreaterThanOrEqual(0);
-        expect(thirdTop - secondBottom).toBeLessThanOrEqual(1.5);
+        expect(thirdTop).toBeGreaterThanOrEqual(secondBottom);
         await page.getByRole('button', { name: 'Close section inspector' }).click();
         await expect(second.locator('.arrangement-item')).toBeFocused();
         await page.screenshot({

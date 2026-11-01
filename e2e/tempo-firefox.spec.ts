@@ -34,10 +34,17 @@ test('Firefox: tempo labels never wrap and controls stay aligned at narrow width
       for (const box of [bpm, unit, meter, tap]) expect(box.height).toBe(width <= 760 ? 32 : 36);
       const label = page.locator('label').filter({ hasText: /^Time signature$/ });
       if (width > 760) {
-        expect(await label.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
-          true,
-        );
-        expect((await label.boundingBox())!.height).toBe(22);
+        const textRects = await label.evaluate((element) => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          return Array.from(range.getClientRects(), (rect) => ({
+            left: rect.left,
+            right: rect.right,
+          }));
+        });
+        expect(textRects).toHaveLength(1);
+        expect(textRects[0].left).toBeGreaterThanOrEqual(0);
+        expect(textRects[0].right).toBeLessThanOrEqual(width);
       } else {
         // Compact musical notation replaces the visual label, not its accessible name.
         expect((await label.boundingBox())!.height).toBe(1);
