@@ -16,7 +16,7 @@ async function saved(page: Page) {
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
 }
 
-test('direct lyric details persist, split with explicit counts, and preserve a prepared version', async ({
+test('direct lyric details persist, inline split counts can be reviewed, and a prepared version is preserved', async ({
   page,
 }) => {
   await create(page);
@@ -45,22 +45,25 @@ test('direct lyric details persist, split with explicit counts, and preserve a p
   await expect(page.locator('.roadmap-row').first()).toContainText('6/8');
   await page.getByRole('button', { name: 'Save version', exact: true }).click();
   await page.locator('.arrangement-item').first().click();
-  await page.getByRole('button', { name: 'Split section', exact: true }).click();
-  const split = page.getByRole('dialog', { name: 'Split section', exact: true });
-  await choose(split, 'Split after line', '1');
-  await split.getByLabel('First section bars', { exact: false }).fill('3');
-  await split.getByLabel('Second section bars', { exact: false }).fill('5');
-  await split.getByRole('button', { name: 'Split section', exact: true }).click();
+  await page.getByRole('button', { name: 'Split Verse 1 after line 2', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Split section', exact: true })).toHaveCount(0);
   await expect(page.locator('.roadmap-row')).toHaveCount(3);
+  await expect(page.locator('.roadmap-bars').nth(0)).toHaveValue('');
+  await expect(page.locator('.roadmap-bars').nth(1)).toHaveValue('');
+  await page.locator('.roadmap-bars').nth(0).fill('3');
+  await page.locator('.roadmap-bars').nth(1).fill('5');
   expect(
     await page
       .locator('.roadmap-bars')
       .evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value)),
   ).toEqual(['3', '5', '8']);
-  await page.getByRole('button', { name: 'Undo chart edit', exact: true }).click();
+  // Undo the two reviewed counts, then the split itself.
+  for (let i = 0; i < 3; i++)
+    await page.getByRole('button', { name: 'Undo chart edit', exact: true }).click();
   await expect(page.locator('.roadmap-row')).toHaveCount(2);
   await expect(page.locator('.roadmap-bars').first()).toHaveValue('8');
-  await page.getByRole('button', { name: 'Redo chart edit', exact: true }).click();
+  for (let i = 0; i < 3; i++)
+    await page.getByRole('button', { name: 'Redo chart edit', exact: true }).click();
   await choose(page, 'Section type', 'verse');
   await saved(page);
   await page.getByRole('link', { name: 'Preview / Export' }).click();

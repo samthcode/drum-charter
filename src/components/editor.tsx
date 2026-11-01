@@ -44,7 +44,7 @@ import {
 } from '@/lib/model';
 import { buildRenderDocument } from '@/lib/render';
 import { reconcileLines } from '@/lib/lines';
-import { splitSection, type SplitCounts } from '@/lib/sectioning';
+import { mergeSections, splitSection } from '@/lib/sectioning';
 import { createBackup, downloadFile, fileSlug, safeExternalUrl } from '@/lib/storage';
 import { useWorkspace } from './workspace';
 import { ChartDocument } from './document';
@@ -63,7 +63,6 @@ import { Select, SelectField } from './select';
 import { beatUnitOptions, sectionTypeOptions } from './music-options';
 import checkboxStyles from './checkbox.module.css';
 import editorStyles from './editor-desk.module.css';
-import { SplitSectionDialog } from './split-section';
 import { EditorHeader, EditorTempoFields, useCompactEditor } from './editor-header';
 import { PerformanceNotes } from './performance-notes';
 
@@ -125,11 +124,6 @@ export function EditorView({ id }: { id: string }) {
     ),
     [mobile, setMobile] = useState('arrange');
   const [previewPinned, setPreviewPinned] = useState(false);
-  const [splitting, setSplitting] = useState<{
-    section: Section;
-    hash: string;
-    afterLine: number;
-  } | null>(null);
   const [sourceOpen, setSourceOpen] = useState(false),
     [details, setDetails] = useState(false),
     [deleting, setDeleting] = useState(false),
@@ -179,6 +173,9 @@ export function EditorView({ id }: { id: string }) {
     actualSong = song;
   const sections = resolveSectionTitles(chart.content.sections).filter((s) => !s.candidate);
   const section = sections.find((s) => s.id === selected) ?? sections.find((s) => !s.candidate);
+  const nextId =
+    chart.content.sections[chart.content.sections.findIndex((s) => s.id === section?.id) + 1]?.id;
+  const nextSection = sections.find((s) => s.id === nextId && s.id !== section?.id);
   const renderDocument = buildRenderDocument(
     song,
     chart.content,
@@ -260,31 +257,33 @@ export function EditorView({ id }: { id: string }) {
     setAddBars(null);
     setMobile('edit');
   }
-  function completeSectionSplit(counts: SplitCounts) {
-    if (!splitting) return;
-    const current = actualChart.content.sections.find((s) => s.id === splitting.section.id);
-    if (!current || contentHash([current]) !== splitting.hash) {
-      setSplitting(null);
-      setNotice(
-        'This section changed while the split was open. Review it and try again; no cut was added.',
-      );
-      return;
-    }
-    const next = splitSection(
-      structuredClone(actualChart.content.sections),
-      current.id,
-      splitting.afterLine,
-      counts,
-    );
+  function completeSectionSplit(sectionId: string, afterLine: number) {
+    const current = actualChart.content.sections.find((s) => s.id === sectionId);
+    if (!current) return;
+    const next = splitSection(structuredClone(actualChart.content.sections), current.id, afterLine);
     const index = next.findIndex((s) => s.id === current.id);
     change((c) => {
       c.content.sections = next;
     });
     setSelected(next[index + 1]?.id ?? current.id);
-    setSplitting(null);
     setNotice(
       'Section split. Review both counts and labels; previous annotations are preserved in the first section notes.',
     );
+  }
+  function completeSectionMerge(sectionId: string) {
+    const index = actualChart.content.sections.findIndex((s) => s.id === sectionId);
+    const following = actualChart.content.sections[index + 1];
+    if (index < 0 || !following || following.candidate) return;
+    const next = mergeSections(structuredClone(actualChart.content.sections), index);
+    if (next[index].notes.length > 10_000)
+      throw new Error(
+        'The merged notes would be too long. Shorten the section notes before merging; your sections are unchanged.',
+      );
+    change((c) => {
+      c.content.sections = next;
+    });
+    setSelected(sectionId);
+    setNotice('Sections merged. Review the combined counts, label, and preserved annotations.');
   }
   function imported(source: LyricSource, asCopy: boolean, instrumental: boolean) {
     const target = asCopy
@@ -806,15 +805,9 @@ export function EditorView({ id }: { id: string }) {
                         section={section}
                         profile={chart.content.profile}
                         update={updateSection}
-                        onSplit={() => {
-                          const current = chart.content.sections.find((s) => s.id === section.id);
-                          if (current)
-                            setSplitting({
-                              section: structuredClone(section),
-                              hash: contentHash([current]),
-                              afterLine: 0,
-                            });
-                        }}
+                        onSplit={(afterLine) => completeSectionSplit(section.id, afterLine)}
+                        nextSection={nextSection}
+                        onMerge={() => completeSectionMerge(section.id)}
                       />
                     </>
                   ) : (
@@ -864,15 +857,6 @@ export function EditorView({ id }: { id: string }) {
       <div className="editor-print-only">
         <ChartDocument document={renderDocument} />
       </div>
-      {splitting && (
-        <SplitSectionDialog
-          section={splitting.section}
-          afterLine={splitting.afterLine}
-          onChooseLine={(afterLine) => setSplitting({ ...splitting, afterLine })}
-          onClose={() => setSplitting(null)}
-          onSplit={completeSectionSplit}
-        />
-      )}
       {deleting && (
         <DeleteItemDialog
           target={{ kind: 'chart', id }}
@@ -899,13 +883,18 @@ function SectionFields({
   profile,
   update,
   onSplit,
+  nextSection,
+  onMerge,
 }: {
   section: Section;
   profile: Chart['content']['profile'];
   update: (fn: (section: Section) => void) => void;
-  onSplit: () => void;
+  onSplit: (afterLine: number) => void;
+  nextSection?: Section;
+  onMerge: () => void;
 }) {
   const [error, setError] = useState('');
+  const [splitError, setSplitError] = useState('');
   const lyricMode = section.lyricMode === 'inherit' ? profile.lyricMode : section.lyricMode;
   const visibleIds =
     lyricMode === 'all'
@@ -1023,25 +1012,49 @@ function SectionFields({
             </span>
           </div>
           <p className="muted small">Tap lines to show or hide them on the sheet.</p>
-          {section.lines.map((line) => (
-            <button
+          {section.lines.map((line, index) => (
+            <div
               key={line.id}
-              className="lyric-line-toggle"
-              aria-pressed={visibleIds.includes(line.id)}
-              onClick={() =>
-                update((s) => {
-                  s.cueIds = visibleIds.includes(line.id)
-                    ? visibleIds.filter((id) => id !== line.id)
-                    : [...visibleIds, line.id];
-                  s.lyricMode = 'selected';
-                })
-              }
+              className={`lyric-line-row ${index < section.lines.length - 1 ? 'has-cut' : ''}`}
             >
-              <span className="lyric-selection-mark" aria-hidden="true">
-                {visibleIds.includes(line.id) ? <Check size={14} /> : null}
-              </span>
-              <span className="lyric-line-text">{line.text || '(blank line)'}</span>
-            </button>
+              <button
+                className="lyric-line-toggle"
+                aria-pressed={visibleIds.includes(line.id)}
+                onClick={() =>
+                  update((s) => {
+                    s.cueIds = visibleIds.includes(line.id)
+                      ? visibleIds.filter((id) => id !== line.id)
+                      : [...visibleIds, line.id];
+                    s.lyricMode = 'selected';
+                  })
+                }
+              >
+                <span className="lyric-selection-mark" aria-hidden="true">
+                  {visibleIds.includes(line.id) ? <Check size={14} /> : null}
+                </span>
+                <span className="lyric-line-text">{line.text || '(blank line)'}</span>
+              </button>
+              {index < section.lines.length - 1 && (
+                <button
+                  type="button"
+                  className="lyric-split-boundary"
+                  aria-label={`Split ${section.name} after line ${index + 1}`}
+                  title="Split here · bar counts will need review"
+                  onClick={() => {
+                    try {
+                      setSplitError('');
+                      onSplit(index);
+                    } catch (cause) {
+                      setSplitError(
+                        cause instanceof Error ? cause.message : 'Could not split section.',
+                      );
+                    }
+                  }}
+                >
+                  <Scissors size={12} aria-hidden="true" />
+                </button>
+              )}
+            </div>
           ))}
         </div>
       )}
@@ -1071,12 +1084,6 @@ function SectionFields({
         </Field>
         <ErrorMessage>{error}</ErrorMessage>
       </details>
-      {section.lines.length > 1 && (
-        <Button onClick={onSplit}>
-          <Scissors size={15} />
-          Split section
-        </Button>
-      )}
       <SelectField
         label="Lyrics in export"
         value={section.lyricMode}
@@ -1215,6 +1222,25 @@ function SectionFields({
         <Check size={13} />
         Section type reviewed
       </label>
+      {nextSection && (
+        <Button
+          kind="ghost"
+          className="section-merge"
+          aria-label={`Merge with next section: ${nextSection.name}`}
+          title={`Merge with ${nextSection.name}`}
+          onClick={() => {
+            try {
+              setSplitError('');
+              onMerge();
+            } catch (cause) {
+              setSplitError(cause instanceof Error ? cause.message : 'Could not merge sections.');
+            }
+          }}
+        >
+          Merge with next section
+        </Button>
+      )}
+      <ErrorMessage>{splitError}</ErrorMessage>
     </div>
   );
 }
