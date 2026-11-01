@@ -93,10 +93,6 @@ test('manual slicing, undo, naming-only suggestions and reload do not move cuts'
   await replaceWithRawSlices(page);
   await expect(page.locator('.slice-block')).toHaveCount(1);
   await page.getByRole('button', { name: 'Split Section 1 after line 2', exact: true }).click();
-  await page
-    .getByRole('dialog', { name: 'Split section', exact: true })
-    .getByRole('button', { name: 'Split section', exact: true })
-    .click();
   await expect(page.locator('.slice-block')).toHaveCount(2);
   await page.getByRole('button', { name: 'Undo chart change' }).click();
   await expect(page.locator('.slice-block')).toHaveCount(1);
@@ -141,10 +137,6 @@ test('slicing types update titles while suggestions preserve custom titles', asy
   for (const section of [1, 2, 3]) {
     await page
       .getByRole('button', { name: `Split Section ${section} after line 2`, exact: true })
-      .click();
-    await page
-      .getByRole('dialog', { name: 'Split section', exact: true })
-      .getByRole('button', { name: 'Split section', exact: true })
       .click();
   }
   const blocks = page.locator('.slice-block');

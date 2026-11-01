@@ -30,7 +30,7 @@ import {
   type Section,
 } from '@/lib/model';
 import { analyzeInWorker } from '@/lib/analyze-client';
-import { mergeSections, splitSection, type SplitCounts } from '@/lib/sectioning';
+import { mergeSections, splitSection } from '@/lib/sectioning';
 import {
   applyTypeSuggestions,
   captureAnalysis,
@@ -44,7 +44,6 @@ import { useWorkspace } from './workspace';
 import { Button, Busy, EmptyState, ErrorMessage, numeric } from './ui';
 import { CustomSectionTitle, SectionTypeField } from './section-identity';
 import { BarCountField } from './bar-count';
-import { SplitSectionDialog } from './split-section';
 import styles from './structure.module.css';
 
 const subscribeWidth = (callback: () => void) => {
@@ -90,27 +89,14 @@ export function StructurePanel({
   } = useAutomaticTypeSuggestions(chart.content.sections);
   const controller = useRef<AbortController | null>(null);
   const [manualOpen, setManualOpen] = useState(false);
-  const [splitting, setSplitting] = useState<{
-    section: Section;
-    afterLine: number;
-    insertPassage?: boolean;
-  } | null>(null);
   const [focusNewSection, setFocusNewSection] = useState('');
-  const [focusBars, setFocusBars] = useState('');
   const canvasRef = useRef<HTMLDivElement>(null);
   const [activeSection, setActiveSection] = useState<string | undefined>(undefined);
   const [outlineOpen, setOutlineOpen] = useState(false);
   const wide = useSyncExternalStore(subscribeWidth, getWide, () => false);
 
   useEffect(() => {
-    if (focusBars && !splitting)
-      canvasRef.current
-        ?.querySelector<HTMLInputElement>(`[data-section-id="${focusBars}"] input[type="number"]`)
-        ?.focus();
-  }, [focusBars, splitting]);
-
-  useEffect(() => {
-    if (!focusNewSection || splitting) return;
+    if (!focusNewSection) return;
     const frame = requestAnimationFrame(() => {
       const element = canvasRef.current?.querySelector<HTMLElement>(
         `[data-section-id="${focusNewSection}"]`,
@@ -122,7 +108,7 @@ export function StructurePanel({
       setFocusNewSection('');
     });
     return () => cancelAnimationFrame(frame);
-  }, [focusNewSection, splitting]);
+  }, [focusNewSection]);
 
   // Automatic first pass is an external Worker operation; pending results are applied only
   // if the original working content still matches and no manual workspace has replaced it.
@@ -243,37 +229,36 @@ export function StructurePanel({
   const visible = resolveSectionTitles(chart.content.sections);
   const confirmed = visible.filter((section) => !section.candidate);
 
-  function completeSplit(counts: SplitCounts) {
-    if (!splitting) return;
-    const current = visible.find((section) => section.id === splitting.section.id);
-    if (!current || contentHash([current]) !== contentHash([splitting.section])) {
-      setSplitting(null);
+  function completeSplit(sectionId: string, afterLine: number, insertPassage = false) {
+    try {
+      const original = chart.content.sections;
+      const index = original.findIndex((section) => section.id === sectionId);
+      if (index < 0 || afterLine < 0 || afterLine >= original[index].lines.length - 1) return;
+      const split = splitSection(structuredClone(original), sectionId, afterLine);
+      setError('');
+      if (insertPassage) {
+        const passage = {
+          ...newSection('Unnamed section', 'unknown'),
+          locked: true,
+          boundaryLocked: true,
+        };
+        change(() => [...split.slice(0, index + 1), passage, ...split.slice(index + 1)]);
+        setNotice('Lyric-free section added. Choose its type; bar counts can be entered later.');
+        setFocusNewSection(passage.id);
+      } else {
+        change(() => split);
+        setNotice(
+          `Cut added after line ${afterLine + 1}. Bar counts are unknown; previous annotations are preserved in the first section notes.`,
+        );
+        setFocusNewSection(split[index + 1].id);
+      }
+    } catch (cause) {
       setError(
-        'This section changed while the split was open. Review it and try again; no cut was added.',
+        cause instanceof Error
+          ? cause.message
+          : 'Could not split section. Your chart is unchanged.',
       );
-      return;
     }
-    if (splitting.insertPassage) {
-      const passage = {
-        ...newSection('Unnamed section', 'unknown'),
-        locked: true,
-        boundaryLocked: true,
-      };
-      change((list) => {
-        const split = splitSection(list, splitting.section.id, splitting.afterLine, counts);
-        const index = split.findIndex((section) => section.id === splitting.section.id);
-        return [...split.slice(0, index + 1), passage, ...split.slice(index + 1)];
-      });
-      setNotice('Lyric-free section added. Choose its type and enter its bar count if known.');
-      setFocusNewSection(passage.id);
-    } else {
-      change((list) => splitSection(list, splitting.section.id, splitting.afterLine, counts));
-      setNotice(
-        `Cut added after line ${splitting.afterLine + 1}. Review the bar counts for both sections.`,
-      );
-      setFocusBars(current.id);
-    }
-    setSplitting(null);
   }
 
   function insertPassage(beforeId?: string) {
@@ -282,7 +267,6 @@ export function StructurePanel({
       locked: true,
       boundaryLocked: true,
     };
-    setFocusBars('');
     change((list) => {
       const index = beforeId ? list.findIndex((section) => section.id === beforeId) : list.length;
       if (index < 0) return list;
@@ -773,31 +757,19 @@ export function StructurePanel({
                                     <button
                                       className="cut-button"
                                       aria-label={`Split ${section.name} after line ${lineIndex + 1}`}
-                                      onClick={() => {
-                                        setFocusBars('');
-                                        setSplitting({
-                                          section: structuredClone(section),
-                                          afterLine: lineIndex,
-                                        });
-                                      }}
+                                      title="Split section here"
+                                      onClick={() => completeSplit(section.id, lineIndex)}
                                     >
-                                      <Scissors size={13} />
-                                      <span>Split</span>
+                                      <Scissors size={12} aria-hidden="true" />
                                     </button>
                                     <button
                                       type="button"
                                       className="cut-button"
                                       aria-label={`Add lyric-free section in ${section.name} after line ${lineIndex + 1}`}
-                                      onClick={() => {
-                                        setFocusBars('');
-                                        setSplitting({
-                                          section: structuredClone(section),
-                                          afterLine: lineIndex,
-                                          insertPassage: true,
-                                        });
-                                      }}
+                                      title="Insert lyric-free section here"
+                                      onClick={() => completeSplit(section.id, lineIndex, true)}
                                     >
-                                      <Plus size={13} />
+                                      <Plus size={12} aria-hidden="true" />
                                     </button>
                                   </div>
                                 )}
@@ -867,15 +839,6 @@ export function StructurePanel({
           onChange={onChange}
           onCreateVariant={onDuplicate}
           onClose={() => setManualOpen(false)}
-        />
-      )}
-      {splitting && (
-        <SplitSectionDialog
-          section={splitting.section}
-          afterLine={splitting.afterLine}
-          insertPassage={splitting.insertPassage}
-          onClose={() => setSplitting(null)}
-          onSplit={completeSplit}
         />
       )}
     </section>

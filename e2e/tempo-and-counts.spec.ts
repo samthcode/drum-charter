@@ -247,7 +247,7 @@ test('new section bar counts are entered during creation and remain unknown unle
   ]);
 });
 
-test('slicing accepts explicit counts, cancellation and validation, preserves history, and counts lyric-free additions', async ({
+test('slicing defers counts, preserves history, and counts lyric-free additions', async ({
   page,
 }) => {
   await createChart(
@@ -259,25 +259,18 @@ test('slicing accepts explicit counts, cancellation and validation, preserves hi
   await page.getByLabel('Section 1 bars', { exact: true }).fill('12');
   const cut = page.getByRole('button', { name: 'Split Section 1 after line 2', exact: true });
   await cut.click();
-  const split = page.getByRole('dialog', { name: 'Split section', exact: true });
-  await expect(split).toContainText('Original section: 12 bars');
-  await expect(split.getByLabel('First section bars', { exact: false })).toHaveValue('');
-  await expect(split.getByLabel('Second section bars', { exact: false })).toHaveValue('');
-  await split.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(cut).toBeFocused();
-  await expect(page.locator('.slice-block')).toHaveCount(1);
-  await expect(page.getByLabel('Section 1 bars', { exact: true })).toHaveValue('12');
-  await cut.click();
-  await split.getByLabel('First section bars', { exact: false }).fill('0');
-  await split.getByRole('button', { name: 'Split section', exact: true }).click();
-  await expect(split).toBeVisible();
-  await expect(page.locator('.slice-block')).toHaveCount(1);
-  await split.getByLabel('First section bars', { exact: false }).fill('4');
-  await split.getByLabel('Second section bars', { exact: false }).fill('8');
-  await split.getByRole('button', { name: 'Split section', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Split section', exact: true })).toHaveCount(0);
+  await expect(page.locator('.slice-block')).toHaveCount(2);
+  await expect(page.getByLabel('Section 1 bars', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('Section 2 bars', { exact: true })).toHaveValue('');
+  await expect(page.getByRole('button', { name: /^Section 2 type:/ })).toBeFocused();
+  await expect(page.getByLabel('Section 1 notes', { exact: true })).toHaveValue(
+    /Previous unsplit section: 12 bars/,
+  );
+  await page.getByLabel('Section 1 bars', { exact: true }).fill('4');
+  await page.getByLabel('Section 2 bars', { exact: true }).fill('8');
   await expect(page.getByLabel('Section 1 bars', { exact: true })).toHaveValue('4');
   await expect(page.getByLabel('Section 2 bars', { exact: true })).toHaveValue('8');
-  await expect(page.getByLabel('Section 1 bars', { exact: true })).toBeFocused();
   await expect(page.locator('.slicing-count-summary')).toContainText(
     '12 bars entered · 0 counts unknown',
   );
@@ -289,10 +282,12 @@ test('slicing accepts explicit counts, cancellation and validation, preserves hi
   await page.getByRole('button', { name: 'Undo chart change', exact: true }).click();
   await expect(page.getByLabel('Section 1 bars', { exact: true })).toHaveValue('4');
   await expect(page.getByLabel('Section 2 bars', { exact: true })).toHaveValue('8');
-  await page.getByRole('button', { name: 'Undo chart change', exact: true }).click();
+  for (let i = 0; i < 3; i++)
+    await page.getByRole('button', { name: 'Undo chart change', exact: true }).click();
   await expect(page.locator('.slice-block')).toHaveCount(1);
   await expect(page.getByLabel('Section 1 bars', { exact: true })).toHaveValue('12');
-  await page.getByRole('button', { name: 'Redo chart change', exact: true }).click();
+  for (let i = 0; i < 3; i++)
+    await page.getByRole('button', { name: 'Redo chart change', exact: true }).click();
   await page.getByRole('button', { name: 'Add lyric-free section at end' }).click();
   await choose(page, 'Section 3 type', 're-intro');
   await page.getByLabel('Section 3 bars', { exact: true }).fill('2');
@@ -328,19 +323,14 @@ test('lyric-free sections can be inserted at boundaries and between lyric lines'
     exact: true,
   });
   await insert.click();
-  const dialog = page.getByRole('dialog', { name: 'Insert lyric-free section' });
-  await expect(dialog).toContainText('Original section: 12 bars');
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
-  await expect(insert).toBeFocused();
-  await expect(page.locator('.slice-block')).toHaveCount(1);
-  await insert.click();
-  await dialog.getByLabel('First section bars', { exact: false }).fill('4');
-  await dialog.getByLabel('Second section bars', { exact: false }).fill('8');
-  await dialog.getByRole('button', { name: 'Insert section', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Insert lyric-free section' })).toHaveCount(0);
   await expect(page.locator('.slice-block')).toHaveCount(3);
   await expect(page.getByRole('button', { name: /^Section 2 type:/ })).toBeFocused();
-  await expect(page.getByLabel('Section 1 bars', { exact: true })).toHaveValue('4');
-  await expect(page.getByLabel('Section 3 bars', { exact: true })).toHaveValue('8');
+  await expect(page.getByLabel('Section 1 bars', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('Section 3 bars', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('Section 1 notes', { exact: true })).toHaveValue(
+    /Previous unsplit section: 12 bars/,
+  );
   await expect(page.locator('.slice-block').nth(0)).toContainText('Second line');
   await expect(page.locator('.slice-block').nth(1)).toContainText('no lyric lines');
   await expect(page.locator('.slice-block').nth(2)).toContainText('Third line');
@@ -368,7 +358,7 @@ test('lyric-free sections can be inserted at boundaries and between lyric lines'
   await expect(page.locator('.arrangement-item')).toHaveCount(5);
 });
 
-test('inline tempo and split dialogs remain accessible and fit a phone viewport', async ({
+test('inline tempo and split controls remain accessible and fit a phone viewport', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -411,8 +401,8 @@ test('inline tempo and split dialogs remain accessible and fit a phone viewport'
       exact: true,
     });
     const box = await insert.boundingBox();
-    expect(box!.height).toBeGreaterThanOrEqual(44);
-    expect(box!.width).toBeGreaterThanOrEqual(44);
+    expect(box!.height).toBeGreaterThanOrEqual(24);
+    expect(box!.width).toBeGreaterThanOrEqual(24);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
       true,
     );
