@@ -42,6 +42,48 @@ test('collapsed mobile sections truncate lyric summaries to one line', async ({ 
   await expect(inspector.locator('.lyric-line-toggle')).toHaveCount(4);
 });
 
+test('inspector bar count matches the section type control and fits its unknown placeholder', async ({
+  page,
+}) => {
+  await page.route('**/api/music?**', (route) => route.fulfill({ json: { data: [] } }));
+  await page.goto('/');
+  await page.getByRole('button', { name: /Explore an original demo/ }).click();
+  await page.locator('.arrangement-item.role-verse').first().click();
+  const fields = page.locator('.section-main-fields');
+  const bars = fields.getByRole('spinbutton', { name: 'Bars', exact: true });
+  const type = fields.getByRole('button', { name: 'Section type', exact: true });
+  await bars.clear();
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const barsBox = await bars.boundingBox();
+    const typeBox = await type.boundingBox();
+    expect(barsBox!.height).toBe(typeBox!.height);
+    expect(barsBox!.y).toBe(typeBox!.y);
+    expect(await bars.evaluate((el) => getComputedStyle(el).fontSize)).toBe(
+      await type.evaluate((el) => getComputedStyle(el).fontSize),
+    );
+    expect(
+      await bars.evaluate((el) => {
+        const input = el as HTMLInputElement;
+        const style = getComputedStyle(input);
+        const context = document.createElement('canvas').getContext('2d')!;
+        context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        // Reserve room for padding and native number steppers as well as the placeholder.
+        return (
+          context.measureText(input.placeholder).width +
+            parseFloat(style.paddingLeft) +
+            parseFloat(style.paddingRight) +
+            20 <=
+          input.clientWidth
+        );
+      }),
+    ).toBe(true);
+    await page.screenshot({ path: test.info().outputPath(`inspector-controls-${width}.png`) });
+  }
+  await bars.fill('9999');
+  await expect(bars).toHaveValue('9999');
+});
+
 async function expectWholeWord(title: Locator, word: string) {
   const lines = await title.evaluate((element, target) => {
     const text = element.firstChild;

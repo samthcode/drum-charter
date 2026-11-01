@@ -176,6 +176,15 @@
   .editor :global(.section-details) {
     background: color-mix(in srgb, var(--section-color) 6%, var(--surface));
   }
+  .editor :global(.section-main-fields input),
+  .editor :global(.section-main-fields button[aria-haspopup='listbox']) {
+    height: var(--editor-control-height);
+    min-height: var(--editor-control-height);
+    padding: 4px 8px;
+    border-width: 2px;
+    font-size: 14px;
+    line-height: 1.4;
+  }
   .editor :global(.lyric-visibility) {
     margin-block: 8px;
   }
@@ -764,6 +773,9 @@
     }
     .editor :global(.roadmap-row > input) {
       height: 32px;
+    }
+    .editor :global(.section-main-fields) {
+      grid-template-columns: minmax(0, 1fr) 110px;
     }
     .editor :global(.lyric-line-toggle),
     .editor :global(.lyric-visibility .button) {
