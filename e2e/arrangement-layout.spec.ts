@@ -38,7 +38,12 @@ test('collapsed mobile sections truncate lyric summaries to one line', async ({ 
   expect(await toolbar.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(
     await inspector.evaluate((el) => getComputedStyle(el).backgroundColor),
   );
-  expect(await lyrics.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe('normal');
+  expect(await lyrics.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe('nowrap');
+  expect((await lyrics.boundingBox())!.height).toBeLessThan(24);
+  const summaryPadding = await verse
+    .locator('.roadmap-cues')
+    .evaluate((el) => getComputedStyle(el).paddingRight);
+  expect(parseFloat(summaryPadding)).toBeGreaterThanOrEqual(8);
   await expect(inspector.locator('.lyric-line-toggle')).toHaveCount(4);
 });
 

@@ -704,8 +704,8 @@ export function EditorView({ id }: { id: string }) {
                   aria-label="Section inspector"
                   id={section ? `section-inspector-${section.id}` : undefined}
                 >
-                  <div className="inspector-toolbar">
-                    <strong>Section inspector</strong>
+                  <div className="inspector-toolbar section-details-heading">
+                    <h2>{section?.name ?? 'Section details'}</h2>
                     <Button
                       kind="ghost"
                       onClick={() => setMobile('arrange')}
@@ -717,88 +717,79 @@ export function EditorView({ id }: { id: string }) {
                   </div>
                   {section ? (
                     <>
-                      <div className="section-details-heading">
-                        <div>
-                          <p className="eyebrow">SECTION DETAILS</p>
-                          <h2>{section.name}</h2>
-                        </div>
-                        <span className={`role-badge role-${section.role}`}>
-                          {roleLabel(section.role)}
-                        </span>
-                        <div className="section-actions">
-                          <Button
-                            onClick={() => {
-                              const clone = structuredClone(section);
-                              clone.id = uid();
-                              if (!hasAutomaticSectionTitle(clone))
-                                clone.name = `${section.name} (copy)`;
-                              else clone.titleMode = 'auto';
-                              const ids = new Map(clone.lines.map((l) => [l.id, uid()]));
-                              clone.lines = clone.lines.map((l) => ({ ...l, id: ids.get(l.id)! }));
-                              clone.cueIds = clone.cueIds.map((id) => ids.get(id)!).filter(Boolean);
-                              change((c) => {
-                                const index = c.content.sections.findIndex(
-                                  (s) => s.id === section.id,
-                                );
-                                c.content.sections.splice(index + 1, 0, clone);
-                              });
-                              setSelected(clone.id);
-                            }}
-                          >
-                            <Copy size={15} />
-                            Duplicate
-                          </Button>
-                          <Button
-                            aria-label="Move selected section up"
-                            disabled={chart.content.sections[0]?.id === section.id}
-                            onClick={() =>
-                              change((c) => {
-                                const i = c.content.sections.findIndex((s) => s.id === section.id);
-                                if (i > 0)
-                                  [c.content.sections[i - 1], c.content.sections[i]] = [
-                                    c.content.sections[i],
-                                    c.content.sections[i - 1],
-                                  ];
-                              })
-                            }
-                          >
-                            <ArrowUp size={15} />
-                          </Button>
-                          <Button
-                            aria-label="Move selected section down"
-                            disabled={chart.content.sections.at(-1)?.id === section.id}
-                            onClick={() =>
-                              change((c) => {
-                                const i = c.content.sections.findIndex((s) => s.id === section.id);
-                                if (i < c.content.sections.length - 1)
-                                  [c.content.sections[i + 1], c.content.sections[i]] = [
-                                    c.content.sections[i],
-                                    c.content.sections[i + 1],
-                                  ];
-                              })
-                            }
-                          >
-                            <ArrowDown size={15} />
-                          </Button>
-                          <Button
-                            kind="ghost"
-                            onClick={() => {
-                              if (
-                                window.confirm(
-                                  `Remove ${section.name} and its lyrics/notes from this working chart? You can undo this edit.`,
-                                )
+                      <div className="section-actions">
+                        <Button
+                          onClick={() => {
+                            const clone = structuredClone(section);
+                            clone.id = uid();
+                            if (!hasAutomaticSectionTitle(clone))
+                              clone.name = `${section.name} (copy)`;
+                            else clone.titleMode = 'auto';
+                            const ids = new Map(clone.lines.map((l) => [l.id, uid()]));
+                            clone.lines = clone.lines.map((l) => ({ ...l, id: ids.get(l.id)! }));
+                            clone.cueIds = clone.cueIds.map((id) => ids.get(id)!).filter(Boolean);
+                            change((c) => {
+                              const index = c.content.sections.findIndex(
+                                (s) => s.id === section.id,
+                              );
+                              c.content.sections.splice(index + 1, 0, clone);
+                            });
+                            setSelected(clone.id);
+                          }}
+                        >
+                          <Copy size={15} />
+                          Duplicate
+                        </Button>
+                        <Button
+                          aria-label="Move selected section up"
+                          disabled={chart.content.sections[0]?.id === section.id}
+                          onClick={() =>
+                            change((c) => {
+                              const i = c.content.sections.findIndex((s) => s.id === section.id);
+                              if (i > 0)
+                                [c.content.sections[i - 1], c.content.sections[i]] = [
+                                  c.content.sections[i],
+                                  c.content.sections[i - 1],
+                                ];
+                            })
+                          }
+                        >
+                          <ArrowUp size={15} />
+                        </Button>
+                        <Button
+                          aria-label="Move selected section down"
+                          disabled={chart.content.sections.at(-1)?.id === section.id}
+                          onClick={() =>
+                            change((c) => {
+                              const i = c.content.sections.findIndex((s) => s.id === section.id);
+                              if (i < c.content.sections.length - 1)
+                                [c.content.sections[i + 1], c.content.sections[i]] = [
+                                  c.content.sections[i],
+                                  c.content.sections[i + 1],
+                                ];
+                            })
+                          }
+                        >
+                          <ArrowDown size={15} />
+                        </Button>
+                        <Button
+                          kind="ghost"
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                `Remove ${section.name} and its lyrics/notes from this working chart? You can undo this edit.`,
                               )
-                                change((c) => {
-                                  c.content.sections = c.content.sections.filter(
-                                    (s) => s.id !== section.id,
-                                  );
-                                });
-                            }}
-                          >
-                            <Trash2 size={15} />
-                            Remove
-                          </Button>
-                        </div>
+                            )
+                              change((c) => {
+                                c.content.sections = c.content.sections.filter(
+                                  (s) => s.id !== section.id,
+                                );
+                              });
+                          }}
+                        >
+                          <Trash2 size={15} />
+                          Remove
+                        </Button>
                       </div>
                       <SectionFields
                         key={section.id}

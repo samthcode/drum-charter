@@ -1,6 +1,7 @@
 'use client';
 
 import { ArrowDown, ArrowUp, Check, SlidersHorizontal } from 'lucide-react';
+import { useId } from 'react';
 import { type Chart, type Section } from '@/lib/model';
 import { Button, numeric } from './ui';
 import { visibleLyrics } from '@/lib/render';
@@ -34,6 +35,7 @@ export function Roadmap({
   onSelect: (id: string) => void;
   inspectorRef?: (node: HTMLDivElement | null) => void;
 }) {
+  const barHelpId = useId();
   function update(id: string, fn: (section: Section) => void) {
     change((chart) => {
       const section = chart.content.sections.find((item) => item.id === id);
@@ -59,6 +61,9 @@ export function Roadmap({
   }
   return (
     <>
+      <p id={barHelpId} className="sr-only">
+        Tap or focus to edit. Leave blank if the bar count is unknown.
+      </p>
       <div className="roadmap-columns" aria-hidden="true">
         <span>Section</span>
         <span>Bars</span>
@@ -99,22 +104,32 @@ export function Roadmap({
                   )}
                 </span>
               </button>
-              <input
-                className="roadmap-bars"
-                aria-label={`Bars for ${section.name}, section ${index + 1}`}
-                type="number"
-                min={1}
-                max={9999}
-                step={1}
-                placeholder="?"
-                value={section.bars ?? ''}
-                title={section.bars === null ? 'Bars unknown' : `${section.bars} bars`}
-                onChange={(event) =>
-                  update(section.id, (s) => {
-                    s.bars = numeric(event.target.value, 9999, true);
-                  })
-                }
-              />
+              <div className="roadmap-bar-cell">
+                <input
+                  className="roadmap-bars"
+                  aria-label={`Bars for ${section.name}, section ${index + 1}`}
+                  type="number"
+                  min={1}
+                  max={9999}
+                  step={1}
+                  placeholder="?"
+                  value={section.bars ?? ''}
+                  title={section.bars === null ? 'Bars unknown' : `${section.bars} bars`}
+                  aria-describedby={barHelpId}
+                  onFocus={(event) => event.currentTarget.select()}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur();
+                  }}
+                  onChange={(event) =>
+                    update(section.id, (s) => {
+                      s.bars = numeric(event.target.value, 9999, true);
+                    })
+                  }
+                />
+                <span className="roadmap-bar-unit" aria-hidden="true">
+                  bars
+                </span>
+              </div>
               <button
                 className={`roadmap-cues ${!summary && !cues ? 'empty-cues' : ''}`}
                 onClick={() => onSelect(section.id)}

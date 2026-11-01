@@ -1198,7 +1198,7 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .roadmap-row:not(.selected) .roadmap-lyric {
+  .roadmap-row .roadmap-lyric {
     white-space: nowrap;
   }
   .roadmap-changes {
