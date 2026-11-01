@@ -1,6 +1,47 @@
 import { choose } from './select-helper';
 import { expect, test, type Locator } from '@playwright/test';
 
+test('collapsed mobile sections truncate lyric summaries to one line', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route('**/api/music?**', (route) => route.fulfill({ json: { data: [] } }));
+  await page.goto('/');
+  await page.getByRole('button', { name: /Explore an original demo/ }).click();
+  const verse = page.locator('.roadmap-row.role-verse').first();
+  await verse.locator('.arrangement-item').click();
+  const inspector = page.getByRole('region', { name: 'Section inspector' });
+  await inspector.getByRole('button', { name: 'All lines', exact: true }).click();
+  const lyrics = verse.locator('.roadmap-lyric');
+  const fullText = await lyrics.textContent();
+  await page.getByRole('button', { name: 'Close section inspector' }).click();
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const style = await lyrics.evaluate((el) => {
+      const css = getComputedStyle(el);
+      return {
+        whiteSpace: css.whiteSpace,
+        overflow: css.overflow,
+        ellipsis: css.textOverflow,
+        height: el.getBoundingClientRect().height,
+        clipped: el.scrollWidth > el.clientWidth,
+      };
+    });
+    expect(style.whiteSpace).toBe('nowrap');
+    expect(style.overflow).toBe('hidden');
+    expect(style.ellipsis).toBe('ellipsis');
+    expect(style.clipped).toBe(true);
+    expect(style.height).toBeLessThan(24);
+    await expect(lyrics).toHaveText(fullText!);
+  }
+  await verse.locator('.arrangement-item').click();
+  await expect(inspector).toBeVisible();
+  const toolbar = inspector.locator('.inspector-toolbar');
+  expect(await toolbar.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(
+    await inspector.evaluate((el) => getComputedStyle(el).backgroundColor),
+  );
+  expect(await lyrics.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe('normal');
+  await expect(inspector.locator('.lyric-line-toggle')).toHaveCount(4);
+});
+
 async function expectWholeWord(title: Locator, word: string) {
   const lines = await title.evaluate((element, target) => {
     const text = element.firstChild;

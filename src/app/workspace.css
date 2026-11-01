@@ -1160,7 +1160,7 @@
     top: 0;
     z-index: 7;
     padding: 3px 0;
-    background: var(--surface);
+    background: inherit;
   }
   .roadmap-columns {
     display: none;
@@ -1197,6 +1197,9 @@
   .roadmap-cues > span {
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+  .roadmap-row:not(.selected) .roadmap-lyric {
+    white-space: nowrap;
   }
   .roadmap-changes {
     font-size: 12px;
