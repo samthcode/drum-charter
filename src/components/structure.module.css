@@ -15,19 +15,56 @@
   margin-right: auto;
   font-size: 11px;
 }
-.analysisMenu {
-  position: relative;
+.mainActions {
+  justify-content: flex-end;
+  gap: 6px;
 }
-.analysisMenu > summary {
-  display: none;
+.mainActions :global(.button) {
+  font-size: 12px;
+}
+.root :global(.sectioning-head) {
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.root :global(.sectioning-head) h2 {
+  font-size: 20px;
+  margin: 0 0 3px;
+}
+.root :global(.sectioning-head) p {
+  max-width: 60ch;
+  font-size: 12px;
+  margin: 0;
+}
+.suggestAction {
+  font-size: 11px;
+  min-height: 32px;
+  gap: 4px;
+}
+.toolbarActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+.typeActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.typeActions > span {
+  font-size: 11px;
+}
+.baselineHint {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 0 0 8px;
 }
 .root :global(.slice-evidence) summary {
   cursor: pointer;
-}
-.proposalNotice {
-  margin: 0 0 8px;
-  color: var(--muted);
-  font-size: 12px;
 }
 .toolbar {
   position: sticky;
@@ -130,7 +167,7 @@
   min-width: 0;
   max-height: 72dvh;
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-y: auto;
   padding: 8px 0;
 }
 .root :global(.slice-block) {
@@ -318,41 +355,19 @@
   padding: 8px 7px;
 }
 @media (max-width: 1100px) {
-  .analysisMenu > summary {
-    display: flex;
-  }
-  .analysisMenu > :global(.button-row) {
-    position: absolute;
-    right: 0;
-    top: 100%;
-    z-index: 9;
-    min-width: 210px;
-    padding: 6px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    box-shadow: none;
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 4px;
-  }
-  .analysisMenu > :global(.button-row) :global(.button) {
-    width: 100%;
+  .mainActions {
     justify-content: flex-start;
-    min-height: 44px;
-    white-space: normal;
-    text-align: left;
+  }
+  .mainActions :global(.button) {
+    min-height: 40px;
   }
   .root :global(.sectioning-head) {
-    flex-direction: row;
-    align-items: center;
+    flex-direction: column;
+    align-items: flex-start;
     gap: 8px;
     margin-bottom: 6px;
   }
-  .root :global(.sectioning-head) :global(.eyebrow),
-  .root :global(.sectioning-head) :global(.muted) {
-    display: none;
-  }
+
   .root :global(.sectioning-head) h2 {
     font-size: 16px;
     margin: 0;
@@ -395,14 +410,12 @@
     scroll-margin-top: 114px;
   }
   .candidateStrip > span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
+    font-size: 10px;
+    flex-basis: 100%;
+  }
+  .root .mainActions :global(.button),
+  .root .toolbar :global(.button) {
+    min-height: 44px;
   }
   .candidateStrip :global(.button) {
     font-size: 11px;
@@ -416,19 +429,28 @@
   .toolbar :global(.button-row) {
     gap: 4px;
   }
-  .toolbar :global(.button-row):last-child {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  .toolbar :global(.button-row) {
+    flex-wrap: nowrap;
+    width: auto;
   }
-  .toolbar :global(.button-row):last-child button {
+  .toolbar {
+    flex-wrap: wrap;
+  }
+  .toolbar :global(.button) {
+    min-height: 44px;
+  }
+  .mainActions {
+    width: 100%;
+  }
+  .mainActions :global(.button) {
+    min-height: 44px;
     white-space: normal;
     font-size: 11px;
-    padding: 5px;
-  }
-  .proposalNotice {
-    font-size: 11px;
+    padding-inline: 7px;
   }
   .lyricCanvas {
+    /* The editor desk's shared rules use this token, including grouped selectors. */
+    --editor-control-height: 44px;
     padding: 6px 0;
   }
   .root :global(.slice-block-head) {
@@ -460,9 +482,9 @@
   .notesField {
     min-width: 0;
   }
-  .root :global(.slice-block-head) input,
-  .root :global(.slice-block-head) :global(.field) button[aria-haspopup='listbox'],
-  .root :global(.slice-block-head) select {
+  .root .lyricCanvas :global(.slice-block-head) input,
+  .root .lyricCanvas :global(.slice-block-head) :global(.field) button[aria-haspopup='listbox'],
+  .root .lyricCanvas :global(.slice-block-head) select {
     min-height: 44px;
     font-size: 16px;
   }
@@ -482,7 +504,9 @@
   .root :global(.cut-button) span {
     display: none;
   }
-  .root :global(.cut-controls) :global(.button) {
+  .root :global(.cut-controls) :global(.button),
+  .root .candidateStrip :global(.button),
+  .root :global(.naming-suggestion) :global(.button) {
     min-height: 44px;
   }
   .root :global(.candidate-actions) p {

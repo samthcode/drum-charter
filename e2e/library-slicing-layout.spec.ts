@@ -116,6 +116,6 @@ test('slicing controls stay aligned for double-digit sections and narrow screens
   const bars14 = page.getByLabel('Section 14 bars', { exact: true });
   await bars14.fill('8');
   await expect(bars14).toHaveValue('8');
-  await page.getByRole('button', { name: 'Undo slicing edit' }).click();
+  await page.getByRole('button', { name: 'Undo chart change' }).click();
   await expect(bars14).toHaveValue('');
 });

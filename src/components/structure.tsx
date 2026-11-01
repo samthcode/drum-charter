@@ -7,6 +7,8 @@ import {
   ChevronUp,
   Plus,
   Redo2,
+  Copy,
+  RotateCcw,
   Scissors,
   Sparkles,
   Undo2,
@@ -22,19 +24,22 @@ import {
   sectionArrangementKey,
   setSectionCustomTitle,
   setSectionRole,
+  sourceAnalysisKey,
   validMeter,
   type Chart,
   type Section,
 } from '@/lib/model';
-import { analyzeInWorker, nameInWorker } from '@/lib/analyze-client';
+import { analyzeInWorker } from '@/lib/analyze-client';
+import { mergeSections, splitSection, type SplitCounts } from '@/lib/sectioning';
 import {
-  makeWorkspace,
-  mergeSections,
-  splitSection,
-  suggestionFields,
-  type RoleSuggestion,
-  type SplitCounts,
-} from '@/lib/sectioning';
+  applyTypeSuggestions,
+  captureAnalysis,
+  hasAnalysisBaseline,
+  isUntouchedLyricStart,
+  revertToAnalysis,
+} from '@/lib/slicing-state';
+import { useAutomaticTypeSuggestions } from './automatic-type-suggestions';
+import { ManualSlicingDialog } from './manual-slicing';
 import { useWorkspace } from './workspace';
 import { Button, Busy, EmptyState, ErrorMessage, numeric } from './ui';
 import { CustomSectionTitle, SectionTypeField } from './section-identity';
@@ -51,28 +56,40 @@ const getWide = () => window.matchMedia('(min-width: 1101px)').matches;
 
 export function StructurePanel({
   chart,
-  onApplied,
+  onChange,
   onImport,
-  onNewAnalysis,
-  onDiscard,
+  onDuplicate,
+  onDone,
+  onUndo,
+  onRedo,
+  canUndo,
+  canRedo,
 }: {
   chart: Chart;
-  onApplied: () => void;
+  onChange: (fn: (chart: Chart) => void) => void;
   onImport: () => void;
-  onNewAnalysis: () => void;
-  onDiscard: () => void;
+  onDuplicate: (sections?: Section[]) => void;
+  onDone: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
 }) {
   const { editChart } = useWorkspace();
+  const pristineStart = isUntouchedLyricStart(chart);
   const [busy, setBusy] = useState(
-    !chart.reviewed && !chart.workspace && !!chart.source.lines.length,
+    !chart.reviewed && !chart.workspace && pristineStart && !!chart.source.lines.length,
   );
   const [error, setError] = useState(''),
-    [notice, setNotice] = useState(''),
-    [suggestions, setSuggestions] = useState<{ hash: string; items: RoleSuggestion[] } | null>(
-      null,
-    );
+    [notice, setNotice] = useState('');
+  const {
+    suggestions,
+    pending: namingPending,
+    error: namingError,
+    eligible: hasUnassigned,
+  } = useAutomaticTypeSuggestions(chart.content.sections);
   const controller = useRef<AbortController | null>(null);
-  const workspace = chart.workspace;
+  const [manualOpen, setManualOpen] = useState(false);
   const [splitting, setSplitting] = useState<{
     section: Section;
     afterLine: number;
@@ -110,7 +127,7 @@ export function StructurePanel({
   // Automatic first pass is an external Worker operation; pending results are applied only
   // if the original working content still matches and no manual workspace has replaced it.
   useEffect(() => {
-    if (chart.reviewed || chart.workspace || !chart.source.lines.length) return;
+    if (chart.reviewed || chart.workspace || !pristineStart || !chart.source.lines.length) return;
     const abort = new AbortController();
     controller.current = abort;
     const hash = contentHash(chart.content.sections);
@@ -118,8 +135,7 @@ export function StructurePanel({
       .then((sections) => {
         if (abort.signal.aborted) return;
         editChart(chart.id, (current) => {
-          if (!current.workspace && contentHash(current.content.sections) === hash)
-            current.workspace = makeWorkspace(sections, 'auto', current.content.sections);
+          captureAnalysis(current, sections, sourceAnalysisKey(chart.source), hash);
         });
       })
       .catch((e) => {
@@ -127,73 +143,53 @@ export function StructurePanel({
       })
       .finally(() => setBusy(false));
     return () => abort.abort();
-  }, [chart.id, chart.source, chart.reviewed, chart.workspace, chart.content.sections, editChart]);
+  }, [
+    chart.id,
+    chart.source,
+    chart.reviewed,
+    chart.workspace,
+    chart.content.sections,
+    pristineStart,
+    editChart,
+  ]);
 
   useEffect(() => () => controller.current?.abort(), []);
 
   const change = useCallback(
     (transform: (sections: Section[]) => Section[]) => {
-      setSuggestions(null);
       setNotice('');
-      editChart(chart.id, (current) => {
-        if (!current.workspace) return;
-        const old = structuredClone(current.workspace.sections);
-        current.workspace.undo = [...current.workspace.undo, old].slice(-15);
-        current.workspace.redo = [];
-        const before = sectionArrangementKey(current.workspace.sections);
-        current.workspace.sections = transform(current.workspace.sections);
-        if (before !== sectionArrangementKey(current.workspace.sections))
-          enableLegacyAutomaticTitles(current.workspace.sections);
+      onChange((current) => {
+        const before = sectionArrangementKey(current.content.sections);
+        current.content.sections = transform(current.content.sections);
+        current.reviewed = true;
+        if (before !== sectionArrangementKey(current.content.sections))
+          enableLegacyAutomaticTitles(current.content.sections);
       });
     },
-    [chart.id, editChart],
+    [onChange],
   );
 
   function manual() {
-    controller.current?.abort();
-    setBusy(false);
-    setError('');
-    editChart(chart.id, (current) => {
-      if (current.workspace) current.workspace.mode = 'manual';
-      else
-        current.workspace = makeWorkspace(
-          current.content.sections.filter((s) => !s.candidate),
-          'manual',
-          current.content.sections,
-        );
-    });
+    setManualOpen(true);
   }
 
   async function automatic() {
-    if (chart.reviewed) {
-      onNewAnalysis();
-      return;
-    }
     controller.current?.abort();
     const abort = new AbortController();
     controller.current = abort;
     setBusy(true);
     setError('');
     const hash = contentHash(chart.content.sections);
-    const proposalSnapshot = JSON.stringify(chart.workspace);
+    const sourceKey = sourceAnalysisKey(chart.source);
     try {
       const sections = await analyzeInWorker(chart.source, abort.signal);
       if (!abort.signal.aborted) {
-        let stale = false;
         editChart(chart.id, (current) => {
-          if (
-            contentHash(current.content.sections) !== hash ||
-            JSON.stringify(current.workspace) !== proposalSnapshot
-          ) {
-            stale = true;
-            return;
-          }
-          current.workspace = makeWorkspace(sections, 'auto', current.content.sections);
+          captureAnalysis(current, sections, sourceKey, hash, false);
         });
-        if (stale)
-          setNotice(
-            'Analysis finished, but the proposal changed while it was running. Your edits and undo history have been kept.',
-          );
+        setNotice(
+          'Analysis baseline saved. Your current edits are unchanged; use Revert to analysis to restore it.',
+        );
       }
     } catch (e) {
       if (!abort.signal.aborted) setError(e instanceof Error ? e.message : 'Analysis failed.');
@@ -202,56 +198,16 @@ export function StructurePanel({
     }
   }
 
-  async function suggest() {
-    if (!workspace) return;
-    const hash = partitionHash(workspace.sections);
-    setBusy(true);
-    setError('');
-    try {
-      const result = await nameInWorker(workspace.sections);
-      // Store the input partition hash; stale results are never displayed or applied.
-      setSuggestions({ hash, items: result });
-      setNotice('Review these type suggestions. No boundaries have moved.');
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Naming failed.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function apply() {
-    editChart(chart.id, (current) => {
-      if (
-        !current.workspace ||
-        current.workspace.baseHash !== contentHash(current.content.sections)
-      ) {
-        setError(
-          'This proposal is stale because the chart changed. Start a new manual workspace; your chart is unchanged.',
-        );
-        return;
-      }
-      current.content.sections = current.workspace.sections
-        .filter((s) => !s.candidate)
-        .map((s) => ({ ...s, locked: true, boundaryLocked: true }));
-      current.workspace = null;
-      current.reviewed = true;
-    });
-    if (workspace?.baseHash === contentHash(chart.content.sections)) onApplied();
-  }
-
-  function history(redo: boolean) {
-    editChart(chart.id, (current) => {
-      const w = current.workspace;
-      if (!w) return;
-      const source = redo ? w.redo : w.undo,
-        target = redo ? w.undo : w.redo;
-      const last = source.pop();
-      if (last) {
-        target.push(structuredClone(w.sections));
-        w.sections = last;
-      }
-    });
-    setSuggestions(null);
+  function acceptTypes(sectionId?: string) {
+    if (!suggestions?.items.length) return;
+    onChange((current) =>
+      applyTypeSuggestions(current, suggestions.hash, suggestions.items, sectionId),
+    );
+    setNotice(
+      sectionId
+        ? 'Section type applied. No boundaries changed.'
+        : 'Type suggestions applied. Undo restores all previous types. No boundaries changed.',
+    );
   }
 
   function moveBoundary(index: number, delta: number) {
@@ -284,22 +240,8 @@ export function StructurePanel({
     });
   }
 
-  const visible = resolveSectionTitles(workspace?.sections ?? []);
+  const visible = resolveSectionTitles(chart.content.sections);
   const confirmed = visible.filter((section) => !section.candidate);
-  const positionedSource = useRef(false);
-  useEffect(() => {
-    if (positionedSource.current || !workspace || !window.matchMedia('(max-width: 760px)').matches)
-      return;
-    const first = workspace.sections.find((section) => !section.candidate && section.lines.length);
-    if (!first) return;
-    const frame = requestAnimationFrame(() => {
-      positionedSource.current = true;
-      canvasRef.current
-        ?.querySelector<HTMLElement>(`[data-section-id="${first.id}"]`)
-        ?.scrollIntoView({ block: 'start' });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [workspace]);
 
   function completeSplit(counts: SplitCounts) {
     if (!splitting) return;
@@ -379,29 +321,43 @@ export function StructurePanel({
     <section className={`structure-panel ${styles.root}`}>
       <div className="sectioning-head">
         <div>
-          <p className="eyebrow">FIND THE FORM</p>
-          <h2>
-            {workspace?.mode === 'manual' ? 'Slice lyrics your way' : 'Review detected sections'}
-          </h2>
+          <h2>Lyric sections</h2>
           <p className="muted">
-            {workspace?.mode === 'manual'
-              ? 'Cut or add lyric-free sections between lines, choose section types, or ask for suggestions.'
-              : 'Repetition is a clue—not a guarantee. Review the suggestions before using them.'}
+            Edits save to this chart. Undo any change, or return to the original analysis.
           </p>
         </div>
-        <details className={styles.analysisMenu} open={wide || undefined}>
-          <summary className="button button-secondary">Analysis options</summary>
-          <div className="button-row">
-            <Button onClick={automatic} disabled={busy || !chart.source.lines.length}>
-              <Sparkles size={16} />
-              {chart.reviewed ? 'Analyze in a new variant' : 'Auto-section lyrics'}
-            </Button>
-            <Button kind={workspace?.mode === 'manual' ? 'primary' : 'secondary'} onClick={manual}>
-              <Scissors size={16} />
-              Slice lyrics myself
-            </Button>
-          </div>
-        </details>
+        <div className={`button-row ${styles.mainActions}`}>
+          <Button onClick={() => onDuplicate()}>
+            <Copy size={15} />
+            Duplicate chart
+          </Button>
+          <Button
+            disabled={busy || !chart.source.lines.length}
+            onClick={() => {
+              if (!hasAnalysisBaseline(chart)) {
+                void automatic();
+                return;
+              }
+              if (
+                window.confirm(
+                  'Restore the original analyzed sections? Section edits, counts and notes will be replaced. You can undo this. Saved versions stay unchanged.',
+                )
+              ) {
+                onChange((current) => {
+                  revertToAnalysis(current);
+                });
+                setNotice('Original analysis restored. Use Undo to recover your edits.');
+              }
+            }}
+          >
+            <RotateCcw size={15} />
+            {hasAnalysisBaseline(chart) ? 'Revert to analysis' : 'Create analysis baseline'}
+          </Button>
+          <Button onClick={manual} disabled={!chart.source.lines.length && !chart.workspace}>
+            <Scissors size={15} />
+            {chart.workspace ? 'Resume slicing draft' : 'Slice original lyrics'}
+          </Button>
+        </div>
       </div>
       {chart.source.warnings.map((w) => (
         <p key={w} className="warning-text">
@@ -413,13 +369,13 @@ export function StructurePanel({
           <Busy>Analyzing lyric patterns locally…</Busy>
         </p>
       )}
-      <ErrorMessage>{error}</ErrorMessage>
+      <ErrorMessage>{error || namingError}</ErrorMessage>
       {notice && (
         <p className="notice" role="status">
           {notice}
         </p>
       )}
-      {!workspace && !busy && (
+      {!visible.length && !busy && (
         <EmptyState
           icon={<Scissors size={26} />}
           title={
@@ -434,198 +390,424 @@ export function StructurePanel({
             </>
           }
         >
-          For an existing arrangement, slice the current sections or analyze the original lyrics in
-          a new variant. Current notes and saved versions are protected.
+          Add lyrics to detect sections, or add a lyric-free section below.
         </EmptyState>
       )}
-      {workspace && (
-        <>
-          {workspace.baseHash !== contentHash(chart.content.sections) && (
-            <div className="callout">
-              <p>
-                Your accepted chart changed after this review began. It will not be overwritten.
-              </p>
-              <Button
-                onClick={() => {
-                  editChart(chart.id, (c) => {
-                    c.workspace = null;
-                  });
-                  setError('');
-                }}
-              >
-                Discard stale review
-              </Button>
-            </div>
-          )}
-          <p className={styles.proposalNotice}>
-            Proposed edits — your accepted chart stays unchanged until{' '}
-            <strong>Use these sections</strong>. Blank BPM/meter continues the previous setting.
+      <>
+        {!hasAnalysisBaseline(chart) && !busy && chart.source.lines.length > 0 && (
+          <p className={styles.baselineHint}>
+            No original analysis was saved for this chart. Create a baseline without changing your
+            current sections.
           </p>
-          <div className={`slicing-toolbar ${styles.toolbar}`}>
-            <div className="button-row">
-              <Button
-                onClick={() => history(false)}
-                disabled={!workspace.undo.length}
-                aria-label="Undo slicing edit"
-              >
-                <Undo2 size={16} />
-              </Button>
-              <Button
-                onClick={() => history(true)}
-                disabled={!workspace.redo.length}
-                aria-label="Redo slicing edit"
-              >
-                <Redo2 size={16} />
-              </Button>
-              <div className="slicing-count-summary muted small">
-                <span>
-                  {visible.length} blocks · {visible.reduce((n, s) => n + s.lines.length, 0)} lyric
-                  lines
-                </span>
-                <span>
-                  {confirmed.reduce((total, section) => total + (section.bars ?? 0), 0)} bars
-                  entered · {confirmed.filter((section) => section.bars === null).length} counts
-                  unknown
-                </span>
-              </div>
-              {workspace.mode === 'manual' && !chart.reviewed && visible.length > 1 && (
-                <Button
-                  kind="ghost"
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        'Remove the proposed cuts/names and start with uncut lyrics? The original working chart stays unchanged until you apply.',
-                      )
-                    )
-                      change((list) => [
-                        newSection(
-                          'Section A',
-                          'unknown',
-                          list.flatMap((s) => s.lines),
-                        ),
-                      ]);
-                  }}
-                >
-                  Start with uncut lyrics
-                </Button>
-              )}
-            </div>
-            <div className="button-row">
-              <Button
-                onClick={suggest}
-                disabled={busy || !visible.some((s) => s.lines.length && !s.locked)}
-              >
-                <Sparkles size={16} />
-                Suggest section types
-              </Button>
-              {chart.reviewed && (
-                <Button
-                  kind="ghost"
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        'Discard the proposed cuts and musical edits? Your accepted chart and saved versions stay unchanged.',
-                      )
-                    ) {
-                      editChart(chart.id, (current) => {
-                        current.workspace = null;
-                      });
-                      onDiscard();
-                    }
-                  }}
-                >
-                  Discard proposal
-                </Button>
-              )}
-              <Button kind="primary" onClick={apply}>
-                <Check size={16} />
-                Use these sections
-              </Button>
+        )}
+        {chart.workspace && (
+          <p className={styles.baselineHint}>
+            A saved slicing draft is available. Resume it to create a variant, replace sections, or
+            discard the draft.
+          </p>
+        )}
+        <div className={`slicing-toolbar ${styles.toolbar}`}>
+          <div className="button-row">
+            <Button
+              onClick={onUndo}
+              disabled={!canUndo}
+              aria-label="Undo chart change"
+              title="Undo chart change (shared history)"
+            >
+              <Undo2 size={16} />
+            </Button>
+            <Button
+              onClick={onRedo}
+              disabled={!canRedo}
+              aria-label="Redo chart change"
+              title="Redo chart change (shared history)"
+            >
+              <Redo2 size={16} />
+            </Button>
+            <div className="slicing-count-summary muted small">
+              <span>
+                {confirmed.length} sections
+                {visible.length > confirmed.length &&
+                  ` · ${visible.length - confirmed.length} optional`}{' '}
+                · {visible.reduce((n, s) => n + s.lines.length, 0)} lyric lines
+              </span>
+              <span>
+                {confirmed.reduce((total, section) => total + (section.bars ?? 0), 0)} bars entered
+                · {confirmed.filter((section) => section.bars === null).length} counts unknown
+              </span>
             </div>
           </div>
+          <div className={styles.toolbarActions}>
+            {hasUnassigned && (
+              <div className={styles.typeActions}>
+                <span className="muted small" role="status">
+                  {namingPending
+                    ? 'Finding type suggestions…'
+                    : suggestions?.items.length
+                      ? `${suggestions.items.length} type suggestions`
+                      : 'No clear type suggestions'}
+                </span>
+                <Button
+                  kind="ghost"
+                  className={styles.suggestAction}
+                  onClick={() => acceptTypes()}
+                  disabled={namingPending || !suggestions?.items.length}
+                >
+                  <Sparkles size={13} />
+                  Apply all type suggestions
+                </Button>
+              </div>
+            )}
+            <Button kind="primary" onClick={onDone} title="Go to Arrange">
+              <Check size={15} />
+              Done
+            </Button>
+          </div>
+        </div>
 
-          <div className={styles.slicingLayout}>
-            {/* Desktop outline rail - sticky section list */}
-            <aside className={styles.outlineRail} aria-label="Song outline">
-              <details
-                className={styles.outlineDisclosure}
-                open={wide || outlineOpen}
-                onToggle={(event) => {
-                  if (!wide) setOutlineOpen(event.currentTarget.open);
-                }}
-              >
-                <summary>Song outline · {visible.length} sections</summary>
-                <h3 className={styles.outlineHeading}>Song outline</h3>
-                <ul className={styles.outlineList}>
-                  {visible.map((section, index) => (
-                    <li key={section.id}>
-                      <button
-                        className={`${styles.outlineItem} ${activeSection === section.id ? styles.active : ''}`}
-                        aria-current={activeSection === section.id ? 'true' : undefined}
-                        onClick={() => scrollToSection(section.id)}
-                        type="button"
-                      >
-                        <span className={styles.outlineNumber}>
-                          {String(index + 1).padStart(2, '0')}
-                        </span>
-                        <div className={styles.outlineContent}>
-                          <span className={styles.outlineName}>{section.name}</span>
-                          <div className={styles.outlineMeta}>
-                            {section.candidate ? (
-                              <span className={styles.outlineCandidate}>Unconfirmed</span>
-                            ) : (
-                              <>
-                                <span>{section.bars ?? '?'} bars</span>
-                                {section.lines.length > 0 && (
-                                  <span>{section.lines.length} lines</span>
-                                )}
-                              </>
-                            )}
+        <div className={styles.slicingLayout}>
+          {/* Desktop outline rail - sticky section list */}
+          <aside className={styles.outlineRail} aria-label="Song outline">
+            <details
+              className={styles.outlineDisclosure}
+              open={wide || outlineOpen}
+              onToggle={(event) => {
+                if (!wide) setOutlineOpen(event.currentTarget.open);
+              }}
+            >
+              <summary>Song outline · {visible.length} items</summary>
+              <h3 className={styles.outlineHeading}>Song outline</h3>
+              <ul className={styles.outlineList}>
+                {visible.map((section, index) => (
+                  <li key={section.id}>
+                    <button
+                      className={`${styles.outlineItem} ${activeSection === section.id ? styles.active : ''}`}
+                      aria-current={activeSection === section.id ? 'true' : undefined}
+                      onClick={() => scrollToSection(section.id)}
+                      type="button"
+                    >
+                      <span className={styles.outlineNumber}>
+                        {String(index + 1).padStart(2, '0')}
+                      </span>
+                      <div className={styles.outlineContent}>
+                        <span className={styles.outlineName}>{section.name}</span>
+                        <div className={styles.outlineMeta}>
+                          {section.candidate ? (
+                            <span className={styles.outlineCandidate}>Unconfirmed</span>
+                          ) : (
+                            <>
+                              <span>{section.bars ?? '?'} bars</span>
+                              {section.lines.length > 0 && (
+                                <span>{section.lines.length} lines</span>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </aside>
+
+          {/* Main continuous lyric canvas */}
+          <div className={styles.lyricCanvas} ref={canvasRef}>
+            {visible.map((section, index) => {
+              const suggested =
+                suggestions?.hash === partitionHash(visible)
+                  ? suggestions.items.find(
+                      (s) =>
+                        s.sectionId === section.id &&
+                        section.role === 'unknown' &&
+                        s.role !== 'unknown',
+                    )
+                  : undefined;
+              const meterValid = validMeter(section.meter);
+              if (section.candidate)
+                return (
+                  <Fragment key={section.id}>
+                    {insertControl(
+                      section.id,
+                      `Add lyric-free section before section ${index + 1}`,
+                    )}
+                    <div className="slice-block candidate-block" data-section-id={section.id}>
+                      <div className={styles.candidateStrip}>
+                        <strong>{section.name}</strong>
+                        <span>Optional · not detected</span>
+                        <Button
+                          onClick={() =>
+                            change((list) =>
+                              list.map((s) =>
+                                s.id === section.id
+                                  ? { ...s, candidate: false, locked: true, provenance: 'manual' }
+                                  : s,
+                              ),
+                            )
+                          }
+                        >
+                          <Check size={14} />
+                          Confirm {roleLabel(section.role)}
+                        </Button>
+                        <Button
+                          kind="ghost"
+                          onClick={() => change((list) => list.filter((s) => s.id !== section.id))}
+                        >
+                          <X size={14} />
+                          No {section.role}
+                        </Button>
+                      </div>
+                    </div>
+                  </Fragment>
+                );
+
+              return (
+                <Fragment key={section.id}>
+                  {insertControl(section.id, `Add lyric-free section before section ${index + 1}`)}
+                  <div
+                    className={`slice-block role-${section.role} ${section.candidate ? 'candidate-block' : ''}`}
+                    data-section-id={section.id}
+                  >
+                    <div className="slice-block-head">
+                      <span className={`section-index role-${section.role}`}>
+                        {String(index + 1).padStart(2, '0')}
+                      </span>
+                      <div className="slice-title">
+                        <span className="small muted">Section title</span>
+                        <strong>{section.name}</strong>
+                      </div>
+                      <SectionTypeField
+                        section={section}
+                        label={`Section ${index + 1} type`}
+                        displayLabel="Type"
+                        onChange={(role) =>
+                          change((list) =>
+                            list.map((s) => {
+                              if (s.id === section.id) setSectionRole(s, role);
+                              return s;
+                            }),
+                          )
+                        }
+                      />
+                      <BarCountField
+                        label={`Section ${index + 1} bars`}
+                        displayLabel="Bars"
+                        bars={section.bars}
+                        className="slice-bar-count"
+                        onChange={(bars) =>
+                          change((list) =>
+                            list.map((item) => (item.id === section.id ? { ...item, bars } : item)),
+                          )
+                        }
+                      />
+
+                      <div className={`${styles.musicalField} ${styles.notesField}`}>
+                        <label htmlFor={`notes-${section.id}`}>Notes</label>
+                        <input
+                          id={`notes-${section.id}`}
+                          aria-label={`Section ${index + 1} notes`}
+                          type="text"
+                          maxLength={10000}
+                          placeholder="Add a note…"
+                          value={section.notes}
+                          onChange={(e) =>
+                            change((list) =>
+                              list.map((item) =>
+                                item.id === section.id ? { ...item, notes: e.target.value } : item,
+                              ),
+                            )
+                          }
+                        />
+                      </div>
+                    </div>
+                    <div className={styles.secondaryOptions}>
+                      <details className={styles.tempoChanges}>
+                        <summary>
+                          Tempo / meter changes
+                          {section.bpm !== null && ` · ${section.bpm} BPM`}
+                          {section.meter && ` · ${section.meter}`}
+                          {!meterValid && ' · check meter'}
+                        </summary>
+                        <div className={styles.tempoChangeFields}>
+                          <div className={styles.musicalField}>
+                            <label htmlFor={`bpm-${section.id}`}>BPM</label>
+                            <input
+                              id={`bpm-${section.id}`}
+                              aria-label={`Section ${index + 1} BPM`}
+                              type="number"
+                              min={1}
+                              max={999}
+                              step="any"
+                              placeholder="Continue"
+                              value={section.bpm ?? ''}
+                              onChange={(e) =>
+                                change((list) =>
+                                  list.map((item) =>
+                                    item.id === section.id
+                                      ? { ...item, bpm: numeric(e.target.value) }
+                                      : item,
+                                  ),
+                                )
+                              }
+                            />
+                          </div>
+                          <div className={`${styles.musicalField} ${styles.meterField}`}>
+                            <label htmlFor={`meter-${section.id}`}>Meter</label>
+                            <input
+                              id={`meter-${section.id}`}
+                              aria-label={`Section ${index + 1} meter`}
+                              aria-invalid={!meterValid}
+                              type="text"
+                              maxLength={12}
+                              placeholder="Continue"
+                              value={section.meter}
+                              className={!meterValid && section.meter ? styles.meterInvalid : ''}
+                              onChange={(e) =>
+                                change((list) =>
+                                  list.map((item) =>
+                                    item.id === section.id
+                                      ? { ...item, meter: e.target.value }
+                                      : item,
+                                  ),
+                                )
+                              }
+                            />
                           </div>
                         </div>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            </aside>
+                        {!meterValid && (
+                          <p className="warning-text">
+                            Section {index + 1}: use a meter such as 4/4 or 6/8, or leave it blank
+                            to continue the previous meter.
+                          </p>
+                        )}
+                      </details>
+                      <CustomSectionTitle
+                        section={section}
+                        label={`Section ${index + 1} custom title`}
+                        onChange={(title) =>
+                          change((list) =>
+                            list.map((s) => {
+                              if (s.id === section.id) setSectionCustomTitle(s, title);
+                              return s;
+                            }),
+                          )
+                        }
+                      />
 
-            {/* Main continuous lyric canvas */}
-            <div className={styles.lyricCanvas} ref={canvasRef}>
-              {visible.map((section, index) => {
-                const suggested =
-                  suggestions?.hash === partitionHash(visible)
-                    ? suggestions.items.find(
-                        (s) =>
-                          s.sectionId === section.id && !section.locked && s.role !== section.role,
-                      )
-                    : undefined;
-                const meterValid = validMeter(section.meter);
-                if (section.candidate)
-                  return (
-                    <Fragment key={section.id}>
-                      {insertControl(
-                        section.id,
-                        `Add lyric-free section before section ${index + 1}`,
-                      )}
-                      <div className="slice-block candidate-block" data-section-id={section.id}>
-                        <div className={styles.candidateStrip}>
-                          <strong>{section.name}</strong>
-                          <span>Template only · not detected</span>
-                          <Button
-                            onClick={() =>
-                              change((list) =>
-                                list.map((s) =>
-                                  s.id === section.id
-                                    ? { ...s, candidate: false, locked: true, provenance: 'manual' }
-                                    : s,
-                                ),
-                              )
-                            }
-                          >
-                            <Check size={14} />
-                            Confirm {roleLabel(section.role)}
-                          </Button>
+                      <details className="slice-evidence">
+                        <summary className={`confidence confidence-${section.confidence}`}>
+                          {section.candidate
+                            ? 'Template candidate'
+                            : section.provenance === 'source-heading'
+                              ? 'Source heading'
+                              : section.confidence === 'high'
+                                ? 'Strong evidence'
+                                : section.confidence === 'medium'
+                                  ? 'Suggested'
+                                  : 'Needs review'}
+                        </summary>
+                        <span>
+                          Boundary:{' '}
+                          {section.boundaryLocked ? 'user chosen' : section.boundaryConfidence} ·
+                          Label: {section.confidence}. {section.evidence}
+                        </span>
+                        {section.family && <span className="family-tag">{section.family}</span>}
+                      </details>
+                    </div>
+
+                    {section.candidate ? (
+                      <div className="candidate-actions">
+                        <p>
+                          Template only. Confirm this passage exists before including it in exports.
+                        </p>
+                        <Button
+                          onClick={() =>
+                            change((list) =>
+                              list.map((s) =>
+                                s.id === section.id
+                                  ? {
+                                      ...s,
+                                      candidate: false,
+                                      name: s.name.replace(/\?$/, ''),
+                                      locked: true,
+                                      provenance: 'manual',
+                                    }
+                                  : s,
+                              ),
+                            )
+                          }
+                        >
+                          <Check size={15} />
+                          Confirm {roleLabel(section.role)}
+                        </Button>
+                        <Button
+                          kind="ghost"
+                          onClick={() => change((list) => list.filter((s) => s.id !== section.id))}
+                        >
+                          <X size={15} />
+                          No {section.role}
+                        </Button>
+                      </div>
+                    ) : (
+                      <>
+                        {suggested && (
+                          <div className="naming-suggestion">
+                            <div>
+                              <strong>Suggested type: {roleLabel(suggested.role)}</strong>
+                              <p>{suggested.evidence}</p>
+                            </div>
+                            <Button onClick={() => acceptTypes(section.id)}>Use type</Button>
+                          </div>
+                        )}
+                        {section.lines.length ? (
+                          <ol className="slice-lines">
+                            {section.lines.map((line, lineIndex) => (
+                              <li key={line.id}>
+                                <span className="line-number">{lineIndex + 1}</span>
+                                <span className="line-text">{line.text}</span>
+                                {lineIndex < section.lines.length - 1 && (
+                                  <div className={styles.lineActions}>
+                                    <button
+                                      className="cut-button"
+                                      aria-label={`Split ${section.name} after line ${lineIndex + 1}`}
+                                      onClick={() => {
+                                        setFocusBars('');
+                                        setSplitting({
+                                          section: structuredClone(section),
+                                          afterLine: lineIndex,
+                                        });
+                                      }}
+                                    >
+                                      <Scissors size={13} />
+                                      <span>Split</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="cut-button"
+                                      aria-label={`Add lyric-free section in ${section.name} after line ${lineIndex + 1}`}
+                                      onClick={() => {
+                                        setFocusBars('');
+                                        setSplitting({
+                                          section: structuredClone(section),
+                                          afterLine: lineIndex,
+                                          insertPassage: true,
+                                        });
+                                      }}
+                                    >
+                                      <Plus size={13} />
+                                    </button>
+                                  </div>
+                                )}
+                              </li>
+                            ))}
+                          </ol>
+                        ) : (
+                          <div className="instrumental-block">
+                            Instrumental / no lyric lines ·{' '}
+                            {section.bars === null ? 'bars unknown' : `${section.bars} bars`}
+                          </div>
+                        )}
+                        {section.lines.length === 0 && (
                           <Button
                             kind="ghost"
                             onClick={() =>
@@ -633,353 +815,56 @@ export function StructurePanel({
                             }
                           >
                             <X size={14} />
-                            No {section.role}
+                            Remove empty section
                           </Button>
-                        </div>
-                      </div>
-                    </Fragment>
-                  );
-
-                return (
-                  <Fragment key={section.id}>
-                    {insertControl(
-                      section.id,
-                      `Add lyric-free section before section ${index + 1}`,
+                        )}
+                      </>
                     )}
-                    <div
-                      className={`slice-block role-${section.role} ${section.candidate ? 'candidate-block' : ''}`}
-                      data-section-id={section.id}
-                    >
-                      <div className="slice-block-head">
-                        <span className={`section-index role-${section.role}`}>
-                          {String(index + 1).padStart(2, '0')}
-                        </span>
-                        <div className="slice-title">
-                          <span className="small muted">Section title</span>
-                          <strong>{section.name}</strong>
-                        </div>
-                        <SectionTypeField
-                          section={section}
-                          label={`Section ${index + 1} type`}
-                          displayLabel="Type"
-                          onChange={(role) =>
-                            change((list) =>
-                              list.map((s) => {
-                                if (s.id === section.id) setSectionRole(s, role);
-                                return s;
-                              }),
-                            )
-                          }
-                        />
-                        <BarCountField
-                          label={`Section ${index + 1} bars`}
-                          displayLabel="Bars"
-                          bars={section.bars}
-                          className="slice-bar-count"
-                          onChange={(bars) =>
-                            change((list) =>
-                              list.map((item) =>
-                                item.id === section.id ? { ...item, bars } : item,
-                              ),
-                            )
-                          }
-                        />
 
-                        <div className={`${styles.musicalField} ${styles.notesField}`}>
-                          <label htmlFor={`notes-${section.id}`}>Notes</label>
-                          <input
-                            id={`notes-${section.id}`}
-                            aria-label={`Section ${index + 1} notes`}
-                            type="text"
-                            maxLength={10000}
-                            placeholder="Add a note…"
-                            value={section.notes}
-                            onChange={(e) =>
-                              change((list) =>
-                                list.map((item) =>
-                                  item.id === section.id
-                                    ? { ...item, notes: e.target.value }
-                                    : item,
-                                ),
-                              )
-                            }
-                          />
-                        </div>
-                      </div>
-                      <div className={styles.secondaryOptions}>
-                        <details className={styles.tempoChanges}>
-                          <summary>
-                            Tempo / meter changes
-                            {section.bpm !== null && ` · ${section.bpm} BPM`}
-                            {section.meter && ` · ${section.meter}`}
-                            {!meterValid && ' · check meter'}
-                          </summary>
-                          <div className={styles.tempoChangeFields}>
-                            <div className={styles.musicalField}>
-                              <label htmlFor={`bpm-${section.id}`}>BPM</label>
-                              <input
-                                id={`bpm-${section.id}`}
-                                aria-label={`Section ${index + 1} BPM`}
-                                type="number"
-                                min={1}
-                                max={999}
-                                step="any"
-                                placeholder="Continue"
-                                value={section.bpm ?? ''}
-                                onChange={(e) =>
-                                  change((list) =>
-                                    list.map((item) =>
-                                      item.id === section.id
-                                        ? { ...item, bpm: numeric(e.target.value) }
-                                        : item,
-                                    ),
-                                  )
-                                }
-                              />
-                            </div>
-                            <div className={`${styles.musicalField} ${styles.meterField}`}>
-                              <label htmlFor={`meter-${section.id}`}>Meter</label>
-                              <input
-                                id={`meter-${section.id}`}
-                                aria-label={`Section ${index + 1} meter`}
-                                aria-invalid={!meterValid}
-                                type="text"
-                                maxLength={12}
-                                placeholder="Continue"
-                                value={section.meter}
-                                className={!meterValid && section.meter ? styles.meterInvalid : ''}
-                                onChange={(e) =>
-                                  change((list) =>
-                                    list.map((item) =>
-                                      item.id === section.id
-                                        ? { ...item, meter: e.target.value }
-                                        : item,
-                                    ),
-                                  )
-                                }
-                              />
-                            </div>
-                          </div>
-                          {!meterValid && (
-                            <p className="warning-text">
-                              Section {index + 1}: use a meter such as 4/4 or 6/8, or leave it blank
-                              to continue the previous meter.
-                            </p>
-                          )}
-                        </details>
-                        <CustomSectionTitle
-                          section={section}
-                          label={`Section ${index + 1} custom title`}
-                          onChange={(title) =>
-                            change((list) =>
-                              list.map((s) => {
-                                if (s.id === section.id) setSectionCustomTitle(s, title);
-                                return s;
-                              }),
-                            )
-                          }
-                        />
-
-                        <details className="slice-evidence">
-                          <summary className={`confidence confidence-${section.confidence}`}>
-                            {section.candidate
-                              ? 'Template candidate'
-                              : section.provenance === 'source-heading'
-                                ? 'Source heading'
-                                : section.confidence === 'high'
-                                  ? 'Strong evidence'
-                                  : section.confidence === 'medium'
-                                    ? 'Suggested'
-                                    : 'Needs review'}
-                          </summary>
-                          <span>
-                            Boundary:{' '}
-                            {section.boundaryLocked ? 'user chosen' : section.boundaryConfidence} ·
-                            Label: {section.confidence}. {section.evidence}
-                          </span>
-                          {section.family && <span className="family-tag">{section.family}</span>}
-                        </details>
-                      </div>
-
-                      {section.candidate ? (
-                        <div className="candidate-actions">
-                          <p>
-                            Template only. Confirm this passage exists before including it in
-                            exports.
-                          </p>
+                    {index < visible.length - 1 &&
+                      !section.candidate &&
+                      !visible[index + 1].candidate && (
+                        <div className="cut-controls">
+                          <span>Section boundary</span>
                           <Button
-                            onClick={() =>
-                              change((list) =>
-                                list.map((s) =>
-                                  s.id === section.id
-                                    ? {
-                                        ...s,
-                                        candidate: false,
-                                        name: s.name.replace(/\?$/, ''),
-                                        locked: true,
-                                        provenance: 'manual',
-                                      }
-                                    : s,
-                                ),
-                              )
-                            }
+                            kind="ghost"
+                            onClick={() => moveBoundary(index, -1)}
+                            disabled={section.lines.length < 2 || !visible[index + 1].lines.length}
+                            aria-label={`Move boundary after ${section.name} up one line`}
                           >
-                            <Check size={15} />
-                            Confirm {roleLabel(section.role)}
+                            <ChevronUp size={15} />
                           </Button>
                           <Button
                             kind="ghost"
-                            onClick={() =>
-                              change((list) => list.filter((s) => s.id !== section.id))
-                            }
+                            onClick={() => moveBoundary(index, 1)}
+                            disabled={!section.lines.length || visible[index + 1].lines.length < 2}
+                            aria-label={`Move boundary after ${section.name} down one line`}
                           >
-                            <X size={15} />
-                            No {section.role}
+                            <ChevronDown size={15} />
+                          </Button>
+                          <Button
+                            kind="ghost"
+                            onClick={() => change((list) => mergeSections(list, index))}
+                          >
+                            Remove cut / merge
                           </Button>
                         </div>
-                      ) : (
-                        <>
-                          {suggested && (
-                            <div className="naming-suggestion">
-                              <div>
-                                <strong>Suggested type: {roleLabel(suggested.role)}</strong>
-                                <p>{suggested.evidence}</p>
-                              </div>
-                              <Button
-                                onClick={() => {
-                                  const originalHash = suggestions?.hash;
-                                  editChart(chart.id, (c) => {
-                                    if (
-                                      !c.workspace ||
-                                      partitionHash(c.workspace.sections) !== originalHash
-                                    )
-                                      return;
-                                    c.workspace.undo = [
-                                      ...c.workspace.undo,
-                                      structuredClone(c.workspace.sections),
-                                    ].slice(-15);
-                                    c.workspace.redo = [];
-                                    enableLegacyAutomaticTitles(c.workspace.sections);
-                                    c.workspace.sections = c.workspace.sections.map((s) =>
-                                      s.id === section.id && !s.locked
-                                        ? {
-                                            ...s,
-                                            ...suggestionFields(suggested),
-                                            name: s.titleMode === 'auto' ? suggested.name : s.name,
-                                            locked: true,
-                                          }
-                                        : s,
-                                    );
-                                  });
-                                }}
-                              >
-                                Use type
-                              </Button>
-                            </div>
-                          )}
-                          {section.lines.length ? (
-                            <ol className="slice-lines">
-                              {section.lines.map((line, lineIndex) => (
-                                <li key={line.id}>
-                                  <span className="line-number">{lineIndex + 1}</span>
-                                  <span className="line-text">{line.text}</span>
-                                  {lineIndex < section.lines.length - 1 && (
-                                    <div className={styles.lineActions}>
-                                      <button
-                                        className="cut-button"
-                                        aria-label={`Split ${section.name} after line ${lineIndex + 1}`}
-                                        onClick={() => {
-                                          setFocusBars('');
-                                          setSplitting({
-                                            section: structuredClone(section),
-                                            afterLine: lineIndex,
-                                          });
-                                        }}
-                                      >
-                                        <Scissors size={13} />
-                                        <span>Split</span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="cut-button"
-                                        aria-label={`Add lyric-free section in ${section.name} after line ${lineIndex + 1}`}
-                                        onClick={() => {
-                                          setFocusBars('');
-                                          setSplitting({
-                                            section: structuredClone(section),
-                                            afterLine: lineIndex,
-                                            insertPassage: true,
-                                          });
-                                        }}
-                                      >
-                                        <Plus size={13} />
-                                      </button>
-                                    </div>
-                                  )}
-                                </li>
-                              ))}
-                            </ol>
-                          ) : (
-                            <div className="instrumental-block">
-                              Instrumental / no lyric lines ·{' '}
-                              {section.bars === null ? 'bars unknown' : `${section.bars} bars`}
-                            </div>
-                          )}
-                          {section.lines.length === 0 && (
-                            <Button
-                              kind="ghost"
-                              onClick={() =>
-                                change((list) => list.filter((s) => s.id !== section.id))
-                              }
-                            >
-                              <X size={14} />
-                              Remove empty section
-                            </Button>
-                          )}
-                        </>
                       )}
-
-                      {index < visible.length - 1 &&
-                        !section.candidate &&
-                        !visible[index + 1].candidate && (
-                          <div className="cut-controls">
-                            <span>Section boundary</span>
-                            <Button
-                              kind="ghost"
-                              onClick={() => moveBoundary(index, -1)}
-                              disabled={
-                                section.lines.length < 2 || !visible[index + 1].lines.length
-                              }
-                              aria-label={`Move boundary after ${section.name} up one line`}
-                            >
-                              <ChevronUp size={15} />
-                            </Button>
-                            <Button
-                              kind="ghost"
-                              onClick={() => moveBoundary(index, 1)}
-                              disabled={
-                                !section.lines.length || visible[index + 1].lines.length < 2
-                              }
-                              aria-label={`Move boundary after ${section.name} down one line`}
-                            >
-                              <ChevronDown size={15} />
-                            </Button>
-                            <Button
-                              kind="ghost"
-                              onClick={() => change((list) => mergeSections(list, index))}
-                            >
-                              Remove cut / merge
-                            </Button>
-                          </div>
-                        )}
-                    </div>
-                  </Fragment>
-                );
-              })}
-              {insertControl()}
-            </div>
+                  </div>
+                </Fragment>
+              );
+            })}
+            {insertControl()}
           </div>
-        </>
+        </div>
+      </>
+      {manualOpen && (
+        <ManualSlicingDialog
+          chart={chart}
+          onChange={onChange}
+          onCreateVariant={onDuplicate}
+          onClose={() => setManualOpen(false)}
+        />
       )}
       {splitting && (
         <SplitSectionDialog

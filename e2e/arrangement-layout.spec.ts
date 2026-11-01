@@ -46,9 +46,8 @@ test('roadmap names and editable counts remain readable at narrow widths and lar
     await expect(verse.locator('.roadmap-bars')).toHaveValue('');
     await expect(verse.locator('.roadmap-bars')).toHaveAttribute('title', 'Bars unknown');
     await expect(chorus.locator('.roadmap-bars')).toHaveValue('9999');
-    await expect(rows.filter({ hasText: 'Intro?' }).locator('.arrangement-candidate')).toHaveText(
-      'Unconfirmed · not exported',
-    );
+    // Optional analysis placeholders remain in Slice lyrics, not the working roadmap.
+    await expect(rows.filter({ hasText: 'Intro?' })).toHaveCount(0);
     for (const row of [verse, chorus, post]) {
       const box = await row.boundingBox();
       for (const control of [row.locator('strong'), row.locator('.roadmap-bars')]) {

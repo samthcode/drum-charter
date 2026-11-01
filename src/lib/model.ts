@@ -145,6 +145,14 @@ export const ChartSchema = z.object({
   source: SourceSchema,
   content: ChartContentSchema,
   workspace: WorkspaceSchema.nullable(),
+  // Optional for schema-v1 backups; never infer this from an edited arrangement.
+  analysisBaseline: z
+    .object({
+      sourceKey: z.string().max(80),
+      sections: z.array(SectionSchema).max(300),
+    })
+    .nullable()
+    .optional(),
   reviewed: z.boolean(),
 });
 export type Chart = z.infer<typeof ChartSchema>;
@@ -352,6 +360,8 @@ function hashText(input: string): string {
   for (let i = 0; i < input.length; i++) hash = Math.imul(hash ^ input.charCodeAt(i), 16777619);
   return (hash >>> 0).toString(16);
 }
+export const sourceAnalysisKey = (source: LyricSource) =>
+  hashText(JSON.stringify([source.raw, source.lines, source.markers]));
 export const contentHash = (sections: Section[]) => hashText(JSON.stringify(sections));
 export const partitionHash = (sections: Section[]) =>
   hashText(

@@ -16,6 +16,10 @@ for (const width of [390, 360]) {
       );
     await page.getByRole('button', { name: 'Create chart', exact: true }).click();
     await expect(page.locator('.slice-block')).toHaveCount(4);
+    // Opening the view must not auto-scroll; jump only in response to the outline action.
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+    await page.getByText('Song outline · 4 items', { exact: true }).click();
+    await page.getByRole('button', { name: /02 Verse 1/ }).click();
     await expect
       .poll(async () => (await page.locator('.line-text').first().boundingBox())!.y)
       .toBeLessThan(700);

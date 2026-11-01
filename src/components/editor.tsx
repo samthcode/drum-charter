@@ -34,6 +34,7 @@ import {
   sectionArrangementKey,
   setSectionCustomTitle,
   setSectionRole,
+  sourceAnalysisKey,
   uid,
   validMeter,
   type Chart,
@@ -43,7 +44,7 @@ import {
 } from '@/lib/model';
 import { buildRenderDocument } from '@/lib/render';
 import { reconcileLines } from '@/lib/lines';
-import { makeWorkspace, splitSection, type SplitCounts } from '@/lib/sectioning';
+import { splitSection, type SplitCounts } from '@/lib/sectioning';
 import { createBackup, downloadFile, fileSlug, safeExternalUrl } from '@/lib/storage';
 import { useWorkspace } from './workspace';
 import { ChartDocument } from './document';
@@ -176,7 +177,7 @@ export function EditorView({ id }: { id: string }) {
     );
   const actualChart = chart,
     actualSong = song;
-  const sections = resolveSectionTitles(chart.content.sections);
+  const sections = resolveSectionTitles(chart.content.sections).filter((s) => !s.candidate);
   const section = sections.find((s) => s.id === selected) ?? sections.find((s) => !s.candidate);
   const renderDocument = buildRenderDocument(
     song,
@@ -197,7 +198,16 @@ export function EditorView({ id }: { id: string }) {
     setFuture([]);
     editChart(id, (current) => {
       const before = sectionArrangementKey(current.content.sections);
+      const beforeContent = contentHash(current.content.sections);
+      const sourceBefore = current.source;
       fn(current);
+      // Section edits anywhere in the editor win over pending first-pass analysis.
+      // A source import deliberately replaces the source object and starts a new first pass.
+      if (
+        current.source === sourceBefore &&
+        beforeContent !== contentHash(current.content.sections)
+      )
+        current.reviewed = true;
       if (before !== sectionArrangementKey(current.content.sections))
         enableLegacyAutomaticTitles(current.content.sections);
     });
@@ -221,7 +231,17 @@ export function EditorView({ id }: { id: string }) {
       setFuture((f) => [...f, structuredClone(actualChart)]);
     }
     mutate((lib) => {
-      lib.charts = lib.charts.map((c) => (c.id === id ? { ...previous, updatedAt: now() } : c));
+      lib.charts = lib.charts.map((c) => {
+        if (c.id !== id) return c;
+        const restored = { ...previous, updatedAt: now() };
+        // Baseline creation is non-destructive bookkeeping, not an edit to undo.
+        if (
+          !restored.analysisBaseline &&
+          c.analysisBaseline?.sourceKey === sourceAnalysisKey(restored.source)
+        )
+          restored.analysisBaseline = structuredClone(c.analysisBaseline);
+        return restored;
+      });
     });
     setNotice(redo ? 'Edit restored.' : 'Edit undone.');
   }
@@ -275,6 +295,7 @@ export function EditorView({ id }: { id: string }) {
       ? [newSection('Section A', 'unknown', structuredClone(source.lines))]
       : [];
     target.workspace = null;
+    target.analysisBaseline = null;
     target.reviewed = false;
     setSourceOpen(false);
     setTab('structure');
@@ -292,19 +313,14 @@ export function EditorView({ id }: { id: string }) {
         Object.assign(c, target);
       });
   }
-  function newAnalysis() {
-    if (
-      !window.confirm(
-        'Create a new variant and analyze the original imported lyrics? This preserves your current sections, edits, notes, and saved versions.',
-      )
-    )
-      return;
-    const copy = duplicateChart(actualChart, `${actualChart.content.name} · reanalysis`);
-    copy.content.sections = copy.source.lines.length
-      ? [newSection('Section A', 'unknown', structuredClone(copy.source.lines))]
-      : [];
+  function duplicateCurrent(sections?: Section[]) {
+    const copy = duplicateChart(actualChart);
     copy.workspace = null;
-    copy.reviewed = false;
+    if (sections) {
+      copy.content.sections = structuredClone(sections);
+      copy.reviewed = true;
+      copy.content.name = `${actualChart.content.name} · hand-sliced`;
+    }
     mutate((lib) => lib.charts.unshift(copy));
     router.push(`/charts/${copy.id}/edit`);
   }
@@ -559,19 +575,7 @@ export function EditorView({ id }: { id: string }) {
         <button
           title="Structure & slicing"
           aria-current={showStructure ? 'page' : undefined}
-          onClick={() => {
-            if (chart.reviewed && !chart.workspace) {
-              editChart(id, (current) => {
-                if (!current.workspace)
-                  current.workspace = makeWorkspace(
-                    current.content.sections.filter((s) => !s.candidate),
-                    'manual',
-                    current.content.sections,
-                  );
-              });
-            }
-            setTab('structure');
-          }}
+          onClick={() => setTab('structure')}
         >
           <Scissors size={15} aria-hidden="true" />
           Slice lyrics{chart.workspace && <span className="dot" />}
@@ -627,18 +631,17 @@ export function EditorView({ id }: { id: string }) {
           <StructurePanel
             key={`${id}-${chart.source.raw.length}`}
             chart={chart}
-            onApplied={() => {
-              setTab('chart');
-              setMobile('arrange');
-              setNotice('Structure applied. Preview the sheet or make final adjustments.');
-            }}
-            onDiscard={() => {
-              setTab('chart');
-              setMobile('arrange');
-              setNotice('Proposal discarded. Your accepted chart is unchanged.');
-            }}
+            onChange={change}
             onImport={() => setSourceOpen(true)}
-            onNewAnalysis={newAnalysis}
+            onDuplicate={duplicateCurrent}
+            onDone={() => {
+              setTab('chart');
+              setMobile('arrange');
+            }}
+            onUndo={() => undo()}
+            onRedo={() => undo(true)}
+            canUndo={!!past.length}
+            canRedo={!!future.length}
           />
         </div>
       ) : (

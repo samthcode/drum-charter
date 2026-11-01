@@ -51,7 +51,7 @@ test('editor deletion can be cancelled, backed up, persisted, and restored', asy
   await saved(page);
   await page.goto(chartUrl);
   await expect(page.locator('.editor-title-row h1')).toHaveText('Northbound');
-  await expect(page.locator('.arrangement-list > li')).toHaveCount(10);
+  await expect(page.locator('.arrangement-list > li')).toHaveCount(8);
 });
 
 test('library deletion targets one variant, has an accessible mobile confirmation, and restores focus', async ({

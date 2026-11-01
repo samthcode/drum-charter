@@ -68,7 +68,7 @@ test('explicit re-intro headings are recognized by structure review and remain e
   );
   await choose(page, 'Section 3 type', 'interlude');
   await choose(page, 'Section 3 type', 're-intro');
-  await page.getByRole('button', { name: 'Use these sections', exact: true }).click();
+  await page.getByRole('button', { name: 'Arrange', exact: true }).click();
   await expect(page.locator('.arrangement-item strong')).toHaveText([
     'Intro',
     'Verse 1',

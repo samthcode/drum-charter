@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { choose } from './select-helper';
+import { replaceWithRawSlices } from './editor-helper';
 import AxeBuilder from '@axe-core/playwright';
 
 async function saved(page: Page) {
@@ -254,9 +255,7 @@ test('slicing accepts explicit counts, cancellation and validation, preserves hi
     'First line\nSecond line\nThird line\nFourth line\nFifth line\nSixth line',
   );
   await expect(page.locator('.slice-block')).toHaveCount(3);
-  await page.getByRole('button', { name: 'Slice lyrics myself', exact: true }).click();
-  page.once('dialog', (dialog) => dialog.accept());
-  await page.getByRole('button', { name: 'Start with uncut lyrics', exact: true }).click();
+  await replaceWithRawSlices(page);
   await page.getByLabel('Section 1 bars', { exact: true }).fill('12');
   const cut = page.getByRole('button', { name: 'Split Section 1 after line 2', exact: true });
   await cut.click();
@@ -287,13 +286,13 @@ test('slicing accepts explicit counts, cancellation and validation, preserves hi
     .click();
   await expect(page.getByLabel('Section 1 bars', { exact: true })).toHaveValue('');
   await expect(page.getByLabel('Section 2 bars', { exact: true })).toHaveValue('');
-  await page.getByRole('button', { name: 'Undo slicing edit', exact: true }).click();
+  await page.getByRole('button', { name: 'Undo chart change', exact: true }).click();
   await expect(page.getByLabel('Section 1 bars', { exact: true })).toHaveValue('4');
   await expect(page.getByLabel('Section 2 bars', { exact: true })).toHaveValue('8');
-  await page.getByRole('button', { name: 'Undo slicing edit', exact: true }).click();
+  await page.getByRole('button', { name: 'Undo chart change', exact: true }).click();
   await expect(page.locator('.slice-block')).toHaveCount(1);
   await expect(page.getByLabel('Section 1 bars', { exact: true })).toHaveValue('12');
-  await page.getByRole('button', { name: 'Redo slicing edit', exact: true }).click();
+  await page.getByRole('button', { name: 'Redo chart change', exact: true }).click();
   await page.getByRole('button', { name: 'Add lyric-free section at end' }).click();
   await choose(page, 'Section 3 type', 're-intro');
   await page.getByLabel('Section 3 bars', { exact: true }).fill('2');
@@ -303,10 +302,11 @@ test('slicing accepts explicit counts, cancellation and validation, preserves hi
   );
   await saved(page);
   await page.reload();
+  await page.getByRole('button', { name: 'Slice lyrics', exact: true }).click();
   await expect(page.getByLabel('Section 1 bars', { exact: true })).toHaveValue('4');
   await expect(page.getByLabel('Section 2 bars', { exact: true })).toHaveValue('8');
   await expect(page.getByLabel('Section 3 bars', { exact: true })).toHaveValue('2');
-  await page.getByRole('button', { name: 'Use these sections', exact: true }).click();
+  await page.getByRole('button', { name: 'Arrange', exact: true }).click();
   await expect(page.locator('.arrangement-item small')).toHaveText(['4 bars', '8 bars', '2 bars']);
   await page.getByRole('link', { name: 'Preview / Export' }).click();
   await expect(page.locator('.export-preview .paper-metadata')).toContainText('14 bars');
@@ -320,9 +320,7 @@ test('lyric-free sections can be inserted at boundaries and between lyric lines'
     'First line\nSecond line\nThird line\nFourth line\nFifth line\nSixth line',
   );
   await expect(page.locator('.slice-block')).toHaveCount(3);
-  await page.getByRole('button', { name: 'Slice lyrics myself', exact: true }).click();
-  page.once('dialog', (dialog) => dialog.accept());
-  await page.getByRole('button', { name: 'Start with uncut lyrics', exact: true }).click();
+  await replaceWithRawSlices(page);
   await page.getByLabel('Section 1 bars', { exact: true }).fill('12');
 
   const insert = page.getByRole('button', {
@@ -346,14 +344,14 @@ test('lyric-free sections can be inserted at boundaries and between lyric lines'
   await expect(page.locator('.slice-block').nth(0)).toContainText('Second line');
   await expect(page.locator('.slice-block').nth(1)).toContainText('no lyric lines');
   await expect(page.locator('.slice-block').nth(2)).toContainText('Third line');
-  await page.getByRole('button', { name: 'Undo slicing edit' }).click();
+  await page.getByRole('button', { name: 'Undo chart change' }).click();
   await expect(page.locator('.slice-block')).toHaveCount(1);
   await expect(page.getByLabel('Section 1 bars', { exact: true })).toHaveValue('12');
-  await page.getByRole('button', { name: 'Redo slicing edit' }).click();
+  await page.getByRole('button', { name: 'Redo chart change' }).click();
   await page.getByRole('button', { name: 'Add lyric-free section before section 3' }).click();
   await expect(page.locator('.slice-block').nth(2)).toContainText('no lyric lines');
   await expect(page.locator('.slice-block').nth(3)).toContainText('Third line');
-  await page.getByRole('button', { name: 'Undo slicing edit' }).click();
+  await page.getByRole('button', { name: 'Undo chart change' }).click();
   await choose(page, 'Section 2 type', 'verse');
   await page.getByLabel('Section 2 bars', { exact: true }).fill('2');
   await page.getByRole('button', { name: 'Add lyric-free section before section 1' }).click();
@@ -362,10 +360,11 @@ test('lyric-free sections can be inserted at boundaries and between lyric lines'
   await expect(page.locator('.slice-block')).toHaveCount(5);
   await saved(page);
   await page.reload();
+  await page.getByRole('button', { name: 'Slice lyrics', exact: true }).click();
   await expect(page.getByRole('button', { name: /^Section 1 type:/ })).toContainText('Chorus');
   await expect(page.getByRole('button', { name: /^Section 3 type:/ })).toContainText('Verse');
   await expect(page.getByLabel('Section 3 bars', { exact: true })).toHaveValue('2');
-  await page.getByRole('button', { name: 'Use these sections', exact: true }).click();
+  await page.getByRole('button', { name: 'Arrange', exact: true }).click();
   await expect(page.locator('.arrangement-item')).toHaveCount(5);
 });
 

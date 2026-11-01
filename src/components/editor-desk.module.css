@@ -700,7 +700,13 @@
       min-height: 32px;
       padding: 4px 4px 4px 8px;
     }
-    .editor :global(input:not([type='checkbox']):not([type='range']):not([type='file'])) {
+    /* Keep header/roadmap inputs compact without overriding slicing touch targets. */
+    .editor
+      :global(
+        input:not([type='checkbox']):not([type='range']):not([type='file']):not(
+            .slice-block-head input
+          )
+      ) {
       min-height: 32px !important;
     }
     .editor :global(.roadmap-row > input) {

@@ -28,7 +28,7 @@ for (const engine of ['chromium', 'firefox'] as const) {
       await create(page, true);
       await expect(page.locator('.slice-block')).toHaveCount(4);
       await page.getByLabel('Section 2 bars', { exact: true }).fill('8');
-      await page.getByRole('button', { name: 'Use these sections', exact: true }).click();
+      await page.getByRole('button', { name: 'Arrange', exact: true }).click();
       const navigation = page.getByRole('navigation', { name: 'Chart editing views' });
       const slice = navigation.getByRole('button', { name: 'Slice lyrics', exact: true });
       const source = navigation.getByRole('button', { name: 'Source lyrics', exact: true });
@@ -69,12 +69,12 @@ for (const engine of ['chromium', 'firefox'] as const) {
       }
       await slice.click();
       await expect(slice).toHaveAttribute('aria-current', 'page');
-      await expect(page.getByLabel('Section 1 bars', { exact: true })).toHaveValue('8');
-      await page.getByLabel('Section 1 bars', { exact: true }).fill('12');
+      await expect(page.getByLabel('Section 2 bars', { exact: true })).toHaveValue('8');
+      await page.getByLabel('Section 2 bars', { exact: true }).fill('12');
       await navigation.getByRole('button', { name: 'Arrange', exact: true }).click();
-      await expect(page.locator('.roadmap-bars').first()).toHaveValue('8');
+      await expect(page.locator('.roadmap-bars').first()).toHaveValue('12');
       await slice.click();
-      await expect(page.getByLabel('Section 1 bars', { exact: true })).toHaveValue('12');
+      await expect(page.getByLabel('Section 2 bars', { exact: true })).toHaveValue('12');
     } finally {
       await context.close();
       await ownBrowser?.close();

@@ -43,7 +43,13 @@ export function Roadmap({
   function move(id: string, offset: number) {
     change((chart) => {
       const index = chart.content.sections.findIndex((item) => item.id === id);
-      const target = index + offset;
+      let target = index + offset;
+      while (
+        target >= 0 &&
+        target < chart.content.sections.length &&
+        chart.content.sections[target].candidate
+      )
+        target += offset;
       if (index >= 0 && target >= 0 && target < chart.content.sections.length)
         [chart.content.sections[index], chart.content.sections[target]] = [
           chart.content.sections[target],

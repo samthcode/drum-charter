@@ -143,7 +143,7 @@ test('recording search, explicit preview choices, LRCLIB import, and local-only 
   ).toBeEnabled();
   await expect(page.locator('audio')).not.toHaveAttribute('src', /./);
   await expect(page.locator('.slice-block')).toHaveCount(10);
-  await page.getByRole('button', { name: 'Use these sections' }).click();
+  await page.getByRole('button', { name: 'Arrange', exact: true }).click();
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'More chart actions' }).click();
   await page.getByRole('button', { name: 'Download project', exact: true }).click();

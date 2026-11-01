@@ -1,4 +1,4 @@
-import { performanceNotesButton, setPerformanceNotes } from './editor-helper';
+import { performanceNotesButton, replaceWithRawSlices, setPerformanceNotes } from './editor-helper';
 import { expect, test, type Page } from '@playwright/test';
 import { choose } from './select-helper';
 import { DEMO_LYRICS } from '../src/lib/demo';
@@ -59,14 +59,14 @@ test('automatic sectioning runs in the browser Worker and preserves changed chor
   await page.getByLabel('Artist', { exact: true }).fill('Test artist');
   await page.getByLabel('Lyrics or outline (optional)').fill(DEMO_LYRICS);
   await page.getByRole('button', { name: 'Create chart', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Review detected sections' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Lyric sections', exact: true })).toBeVisible();
   await expect(page.locator('.slice-block')).toHaveCount(10);
   await expect(page.locator('.slice-block').nth(3).locator('.slice-title')).toContainText(
     'Chorus 1',
   );
   await expect(page.getByRole('button', { name: /^Section 4 type:/ })).toContainText('Chorus');
   await page.screenshot({ path: test.info().outputPath('sectioning.png'), fullPage: true });
-  await page.getByRole('button', { name: 'Use these sections' }).click();
+  await page.getByRole('button', { name: 'Arrange', exact: true }).click();
   await expect(page.locator('.arrangement-list>li')).toHaveCount(8);
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   const doc = page.locator('.live-preview .chart-paper');
@@ -90,9 +90,7 @@ test('manual slicing, undo, naming-only suggestions and reload do not move cuts'
     );
   await page.getByRole('button', { name: 'Create chart', exact: true }).click();
   await expect(page.locator('.slice-block')).toHaveCount(6);
-  await page.getByRole('button', { name: 'Slice lyrics myself', exact: true }).click();
-  page.once('dialog', (dialog) => dialog.accept());
-  await page.getByRole('button', { name: 'Start with uncut lyrics' }).click();
+  await replaceWithRawSlices(page);
   await expect(page.locator('.slice-block')).toHaveCount(1);
   await page.getByRole('button', { name: 'Split Section 1 after line 2', exact: true }).click();
   await page
@@ -100,18 +98,20 @@ test('manual slicing, undo, naming-only suggestions and reload do not move cuts'
     .getByRole('button', { name: 'Split section', exact: true })
     .click();
   await expect(page.locator('.slice-block')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Undo slicing edit' }).click();
+  await page.getByRole('button', { name: 'Undo chart change' }).click();
   await expect(page.locator('.slice-block')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Redo slicing edit' }).click();
+  await page.getByRole('button', { name: 'Redo chart change' }).click();
   await expect(page.locator('.slice-block')).toHaveCount(2);
   await page.locator('.slice-block').first().getByText('Custom title (optional)').click();
   await page.getByLabel('Section 1 custom title', { exact: true }).fill('My opening');
   const countBefore = await page.locator('.slice-block').count();
   const linesBefore = await page.locator('.line-text').allTextContents();
-  await page.getByRole('button', { name: 'Suggest section types' }).click();
   await expect(
-    page.getByRole('status').filter({ hasText: 'No boundaries have moved' }),
+    page.getByRole('status').filter({ hasText: 'No clear type suggestions' }),
   ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Suggest section types', exact: true }),
+  ).toHaveCount(0);
   expect(await page.locator('.slice-block').count()).toBe(countBefore);
   expect(await page.locator('.line-text').allTextContents()).toEqual(linesBefore);
   await expect(page.getByLabel('Section 1 custom title', { exact: true })).toHaveValue(
@@ -119,6 +119,8 @@ test('manual slicing, undo, naming-only suggestions and reload do not move cuts'
   );
   await locallySaved(page);
   await page.reload();
+  await page.getByRole('button', { name: 'Slice lyrics', exact: true }).click();
+  await page.locator('.slice-block').first().getByText('Custom title (optional)').click();
   await expect(page.getByLabel('Section 1 custom title', { exact: true })).toHaveValue(
     'My opening',
   );
@@ -135,9 +137,7 @@ test('slicing types update titles while suggestions preserve custom titles', asy
     );
   await page.getByRole('button', { name: 'Create chart', exact: true }).click();
   await expect(page.locator('.slice-block')).toHaveCount(6);
-  await page.getByRole('button', { name: 'Slice lyrics myself', exact: true }).click();
-  page.once('dialog', (dialog) => dialog.accept());
-  await page.getByRole('button', { name: 'Start with uncut lyrics' }).click();
+  await replaceWithRawSlices(page);
   for (const section of [1, 2, 3]) {
     await page
       .getByRole('button', { name: `Split Section ${section} after line 2`, exact: true })
@@ -150,22 +150,22 @@ test('slicing types update titles while suggestions preserve custom titles', asy
   const blocks = page.locator('.slice-block');
   await blocks.nth(1).getByText('Custom title (optional)').click();
   await page.getByLabel('Section 2 custom title', { exact: true }).fill('Big hook');
-  await page.getByRole('button', { name: 'Suggest section types' }).click();
   await expect(blocks.nth(1).getByText('Suggested type: Chorus')).toBeVisible();
   await blocks.nth(1).getByRole('button', { name: 'Use type' }).click();
   await expect(blocks.nth(1).locator('.slice-title strong')).toHaveText('Big hook');
   await choose(page, 'Section 4 type', 'chorus');
   await expect(blocks.nth(3).locator('.slice-title strong')).toHaveText('Chorus 2');
   await expect(page.getByText('Reconsider name')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Undo slicing edit' }).click();
+  await page.getByRole('button', { name: 'Undo chart change' }).click();
   await expect(blocks.nth(3).locator('.slice-title strong')).toHaveText('Section 3');
-  await page.getByRole('button', { name: 'Redo slicing edit' }).click();
+  await page.getByRole('button', { name: 'Redo chart change' }).click();
   await expect(blocks.nth(3).locator('.slice-title strong')).toHaveText('Chorus 2');
   await locallySaved(page);
   await page.reload();
+  await page.getByRole('button', { name: 'Slice lyrics', exact: true }).click();
   await expect(blocks.nth(1).locator('.slice-title strong')).toHaveText('Big hook');
   await expect(blocks.nth(3).locator('.slice-title strong')).toHaveText('Chorus 2');
-  await page.getByRole('button', { name: 'Use these sections' }).click();
+  await page.getByRole('button', { name: 'Arrange', exact: true }).click();
   await expect(page.locator('.arrangement-item strong')).toHaveText([
     'Section 1',
     'Big hook',

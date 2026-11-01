@@ -1,5 +1,15 @@
 import { expect, type Page } from '@playwright/test';
 
+/** Start a fresh isolated draft and explicitly replace the chart for editing tests. */
+export async function replaceWithRawSlices(page: Page, cuts: number[] = []) {
+  await page.getByRole('button', { name: 'Slice original lyrics', exact: true }).click();
+  const draft = page.getByRole('dialog', { name: 'Slice original lyrics', exact: true });
+  await expect(draft.getByRole('status')).toHaveText('1 section');
+  for (const line of cuts)
+    await draft.getByRole('button', { name: `Cut after lyric line ${line}`, exact: true }).click();
+  await draft.getByRole('button', { name: 'Replace current sections', exact: true }).click();
+}
+
 export const performanceNotesButton = (page: Page) =>
   page.getByRole('button', { name: /^Edit performance notes:/ });
 
