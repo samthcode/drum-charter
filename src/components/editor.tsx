@@ -50,6 +50,7 @@ import { useWorkspace } from './workspace';
 import { ChartDocument } from './document';
 import { Button, EmptyState, ErrorMessage, Field, numeric } from './ui';
 import { SongPreview } from './audio';
+import { SongArt } from './song-art';
 import { ChartActions } from './chart-actions';
 import { DeleteItemDialog } from './delete-item';
 import { BarCountField } from './bar-count';
@@ -332,6 +333,7 @@ export function EditorView({ id }: { id: string }) {
         compact={compact}
         heading={
           <div className="editor-title-row editor-song-heading">
+            {song.artworkUrl && <SongArt song={song} />}
             <div className="editor-title-text">
               <h1 title={song.title}>{song.title}</h1>
               <p className="eyebrow">

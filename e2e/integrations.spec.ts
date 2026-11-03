@@ -27,6 +27,12 @@ test('recording search, explicit preview choices, LRCLIB import, and local-only 
     version: 'Studio',
     instrumental: false,
   };
+  await page.route('https://is1-ssl.mzstatic.com/**', (route) =>
+    route.fulfill({
+      contentType: 'image/png',
+      body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aX8AAAAASUVORK5CYII=', 'base64'),
+    }),
+  );
   await page.route('**/api/music?**', (route) => {
     const query = new URL(route.request().url()).searchParams;
     const action = query.get('action');
@@ -133,6 +139,9 @@ test('recording search, explicit preview choices, LRCLIB import, and local-only 
   await page.getByRole('checkbox', { name: /I wrote this text/ }).check();
   await page.getByRole('button', { name: 'Use this recording' }).click();
   await expect(page.locator('.editor-title-row h1')).toHaveText(song.title);
+  await expect(page.locator('.editor-song-heading .song-art img')).toHaveAttribute('src', song.artworkUrl);
+  await page.reload();
+  await expect(page.locator('.editor-song-heading .song-art img')).toHaveAttribute('src', song.artworkUrl);
   const titleBox = await page.locator('.editor-title-text h1').boundingBox();
   const artistBox = await page.locator('.editor-title-text .eyebrow').boundingBox();
   expect(artistBox!.x).toBeGreaterThanOrEqual(titleBox!.x);
