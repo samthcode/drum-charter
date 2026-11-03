@@ -16,6 +16,23 @@ async function saved(page: Page) {
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
 }
 
+test('creates and analyzes lyrics without crypto.randomUUID and preserves them on reload', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(crypto, 'randomUUID', { value: undefined, configurable: true });
+  });
+  await create(page);
+  await saved(page);
+  const chartURL = page.url();
+  await expect(page).toHaveURL(/\/charts\/[0-9a-f-]{36}\/edit$/);
+  await page.getByRole('button', { name: 'Arrange', exact: true }).click();
+  await expect(page.locator('.roadmap-row')).toHaveCount(2);
+  await page.reload();
+  await expect(page).toHaveURL(chartURL);
+  await expect(page.locator('.roadmap-row')).toHaveCount(2);
+});
+
 test('direct lyric details persist, inline split counts can be reviewed, and a prepared version is preserved', async ({
   page,
 }) => {

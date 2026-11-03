@@ -1,4 +1,5 @@
 import type { LyricSource, Section } from './model';
+import { uid } from './uid';
 
 export function analyzeInWorker(source: LyricSource, signal?: AbortSignal): Promise<Section[]> {
   return new Promise((resolve, reject) => {
@@ -7,7 +8,7 @@ export function analyzeInWorker(source: LyricSource, signal?: AbortSignal): Prom
       return;
     }
     const worker = new Worker(new URL('../workers/sectioning.worker.ts', import.meta.url));
-    const id = crypto.randomUUID();
+    const id = uid();
     const cleanup = () => {
       clearTimeout(timer);
       signal?.removeEventListener('abort', abort);

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { uid } from './uid';
 
 export const DEFAULT_SEARCH_PROVIDER = 'itunes' as const;
 
@@ -193,7 +194,7 @@ export const BackupSchema = z.object({
 });
 export type Backup = z.infer<typeof BackupSchema>;
 
-export const uid = () => crypto.randomUUID();
+export { uid };
 export const now = () => new Date().toISOString();
 export const emptyLibrary = (): Library => ({
   schemaVersion: 1,
