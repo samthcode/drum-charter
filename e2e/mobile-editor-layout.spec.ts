@@ -78,6 +78,9 @@ for (const engine of ['chromium', 'firefox'] as const) {
             .boundingBox())!;
           const exp = (await page.getByRole('link', { name: 'Preview / Export' }).boundingBox())!;
           const title = (await page.locator('.editor-title-text').boundingBox())!;
+          const newChart = (await page.getByRole('link', { name: 'New chart' }).boundingBox())!;
+          expect(newChart.width).toBe(save.width);
+          expect(newChart.height).toBe(save.height);
           expect(save.y).toBe(exp.y);
           expect(title.y).toBe(save.y);
           expect(title.y - header.y).toBeGreaterThanOrEqual(12);

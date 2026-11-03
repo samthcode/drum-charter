@@ -153,5 +153,12 @@
       min-height: 44px;
       min-width: 44px;
     }
+    .shell :global(.command-utilities .quick-create) {
+      width: 32px;
+      height: 32px;
+      min-width: 32px;
+      min-height: 32px;
+      padding: 0;
+    }
   }
 }
