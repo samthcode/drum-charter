@@ -1,0 +1,54 @@
+import Link from 'next/link';
+import type { ReactNode } from 'react';
+import styles from './not-found.module.css';
+import workspacePage from './workspace-page.module.css';
+
+export function NotFoundPage({
+  title = 'That page isn’t in the set.',
+  kicker = 'Nothing on this beat',
+  children = 'The address may have changed, or the page may never have existed.',
+  action,
+}: {
+  title?: string;
+  kicker?: string;
+  children?: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <div className={`page ${workspacePage.studio}`}>
+      <section className={styles.notFound} aria-labelledby="not-found-title">
+        <div className={styles.measure} aria-hidden="true">
+          <b>404</b>
+        </div>
+        <div className={styles.message}>
+          <p className={styles.kicker}>{kicker}</p>
+          <h1 id="not-found-title">{title}</h1>
+          <p className={styles.detail}>{children}</p>
+          <div className="button-row">
+            <Link className="button button-primary" href="/">
+              Return to your library
+            </Link>
+            {action}
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+export function ChartNotFound() {
+  return (
+    <NotFoundPage
+      title="Chart not found on this device"
+      kicker="Chart unavailable"
+      action={
+        <Link className="button button-secondary" href="/settings">
+          Import project
+        </Link>
+      }
+    >
+      Charts live in the browser where you created them. Check the address, return to your library,
+      or import a project/library backup to open this chart here.
+    </NotFoundPage>
+  );
+}

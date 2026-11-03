@@ -19,6 +19,7 @@ import { createBackup, downloadFile } from '@/lib/storage';
 import { useWorkspace } from './workspace';
 import { Button } from './ui';
 import styles from './shell-design.module.css';
+import workspacePage from './workspace-page.module.css';
 
 const themeSubscribe = (callback: () => void) => {
   window.addEventListener('drumcharter-theme', callback);
@@ -127,7 +128,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </header>
       <div className="app-body">
         {error && (
-          <div className="storage-warning no-print" role="alert">
+          <div className={`storage-warning no-print ${workspacePage.studio}`} role="alert">
             <div>
               <strong>
                 {status === 'conflict'

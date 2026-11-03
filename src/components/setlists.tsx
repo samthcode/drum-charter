@@ -20,6 +20,7 @@ import { buildRenderDocument, serializeSetlist } from '@/lib/render';
 import { createBackup, downloadFile, fileSlug } from '@/lib/storage';
 import { useWorkspace } from './workspace';
 import { Button, durationLabel, EmptyState, Field, Modal } from './ui';
+import { NotFoundPage } from './not-found';
 import { ChartDocument } from './document';
 import { DocumentColorControl } from './document-color-control';
 import workspacePage from './workspace-page.module.css';
@@ -215,18 +216,18 @@ export function SetlistView({ id }: { id: string }) {
   const [monochrome, setMonochrome] = useState(false);
   if (!setlist)
     return (
-      <div className="page">
-        <EmptyState
-          title="Setlist not found on this device"
-          action={
-            <Link className="button button-primary" href="/settings">
-              Import a backup
-            </Link>
-          }
-        >
-          Setlists are stored in the browser where you created them.
-        </EmptyState>
-      </div>
+      <NotFoundPage
+        title="Setlist not found on this device"
+        kicker="Setlist unavailable"
+        action={
+          <Link className="button button-secondary" href="/settings">
+            Import a backup
+          </Link>
+        }
+      >
+        Setlists are stored in the browser where you created them. Check the address or import a
+        library backup to open this setlist here.
+      </NotFoundPage>
     );
   const actual = setlist;
   function edit(fn: (s: Setlist) => void) {

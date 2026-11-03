@@ -65,6 +65,7 @@ import { Select, SelectField } from './select';
 import { beatUnitOptions, sectionTypeOptions } from './music-options';
 import checkboxStyles from './checkbox.module.css';
 import editorStyles from './editor-desk.module.css';
+import { ChartNotFound } from './not-found';
 import { EditorHeader, EditorTempoFields, useCompactEditor } from './editor-header';
 import { PerformanceNotes } from './performance-notes';
 import { ChartBackLink, ChartPicker } from './chart-navigation';
@@ -181,22 +182,7 @@ export function EditorView({ id }: { id: string }) {
     }
     previousView.current = mobile;
   }, [mobile, selected, tab, inspectorTarget]);
-  if (!chart || !song)
-    return (
-      <div className="page">
-        <EmptyState
-          title="Chart not found on this device"
-          action={
-            <Link className="button button-primary" href="/settings">
-              Import project
-            </Link>
-          }
-        >
-          Charts live in the browser where you created them. Import a project/library backup to open
-          this chart here.
-        </EmptyState>
-      </div>
-    );
+  if (!chart || !song) return <ChartNotFound />;
   const actualChart = chart,
     actualSong = song;
   const sections = resolveSectionTitles(chart.content.sections).filter((s) => !s.candidate);

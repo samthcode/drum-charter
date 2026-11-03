@@ -1,7 +1,6 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import Link from 'next/link';
 import { useWorkspace } from './workspace';
 import { Busy } from './ui';
 import { LibraryView, NewChartView } from './library';
@@ -11,14 +10,15 @@ import { ExportView } from './exporter';
 import { SettingsView } from './settings';
 import { SetlistsView, SetlistView } from './setlists';
 import { SongView } from './song';
-import styles from './not-found.module.css';
+import { NotFoundPage } from './not-found';
+import workspacePage from './workspace-page.module.css';
 
 export function DrumCharterApp() {
   const { ready } = useWorkspace();
   const path = usePathname();
   if (!ready)
     return (
-      <div className="page opening-library">
+      <div className={`page opening-library ${workspacePage.studio}`}>
         <Busy>Opening your device-local workspace…</Busy>
       </div>
     );
@@ -38,29 +38,5 @@ export function DrumCharterApp() {
     ) : (
       <EditorView key={chart[1]} id={chart[1]} />
     );
-  return (
-    <div className={`page ${styles.page}`}>
-      <section className={styles.notFound} aria-labelledby="not-found-title">
-        <div className={styles.measure} aria-hidden="true">
-          <span />
-          <span />
-          <span />
-          <b>404</b>
-          <span />
-          <span />
-          <span />
-        </div>
-        <div className={styles.message}>
-          <p className={styles.kicker}>Nothing on this beat</p>
-          <h1 id="not-found-title">That page isn’t in the set.</h1>
-          <p className={styles.detail}>
-            The address may have changed, or the page may never have existed.
-          </p>
-          <Link className="button button-primary" href="/">
-            Return to your library
-          </Link>
-        </div>
-      </section>
-    </div>
-  );
+  return <NotFoundPage />;
 }

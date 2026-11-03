@@ -49,6 +49,8 @@
   .studio :global(.muted) {
     color: var(--studio-muted);
   }
+  .studio:global(.modal),
+  .studio:global(.empty-state),
   .studio :global(.panel),
   .studio :global(.empty-state),
   .studio :global(.modal) {
@@ -56,6 +58,23 @@
     border-radius: 0;
     background: var(--studio-sheet);
     box-shadow: none;
+  }
+  .studio:global(.modal)::backdrop {
+    background: #202c31a6;
+  }
+  .studio:global(.storage-warning) {
+    border-bottom: 2px solid var(--studio-line);
+    background: var(--warning-bg);
+  }
+  .studio :global(.empty-icon) {
+    border: 2px solid var(--studio-line);
+    border-radius: 0;
+    background: var(--studio-soft);
+    color: var(--studio-ink);
+  }
+  .studio :global(.callout),
+  .studio :global(.notice) {
+    border-radius: 0;
   }
   .studio :global(.modal .button-row.end) {
     background: var(--studio-sheet);
@@ -78,6 +97,9 @@
     -webkit-appearance: none;
     margin: 0;
   }
+  .studio:global(.modal) input:not([type='checkbox']):not([type='range']):not([type='file']),
+  .studio:global(.modal) textarea,
+  .studio:global(.modal) select,
   .studio :global(.panel input:not([type='checkbox']):not([type='file'])),
   .studio :global(.panel textarea),
   .studio :global(.panel select),
@@ -106,6 +128,9 @@
     border-color: var(--studio-line);
     background: var(--studio-hover);
     color: var(--studio-ink);
+  }
+  .studio :global(.button-danger) {
+    border: 2px solid var(--danger);
   }
   .studio :global(.setlist-entry) {
     border-width: 0 0 1px;

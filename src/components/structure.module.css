@@ -103,7 +103,7 @@
   top: 74px;
   max-height: 72dvh;
   overflow: auto;
-  padding: 6px;
+  padding: 6px 1px 6px 0;
 }
 .outlineHeading {
   font-size: 11px;
@@ -111,7 +111,7 @@
   letter-spacing: 0.4px;
   color: var(--muted);
   margin: 0 0 6px;
-  padding: 4px 6px;
+  padding: 4px 12px;
 }
 .outlineDisclosure > summary {
   display: none;
@@ -127,11 +127,11 @@
   align-items: center;
   width: 100%;
   min-height: 34px;
-  padding: 5px 6px;
+  padding: 5px 12px;
   text-align: left;
   color: var(--text);
   border: 0;
-  border-radius: 4px;
+  border-radius: 0;
   background: color-mix(in srgb, var(--section-color) 9%, var(--surface));
 }
 .outlineItem:hover {
@@ -414,6 +414,7 @@
   .outlineRail {
     position: static;
     max-height: none;
+    padding-right: 0;
     border-bottom: 1px solid var(--border);
   }
   .outlineDisclosure > summary {

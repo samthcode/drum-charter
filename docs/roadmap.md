@@ -8,8 +8,6 @@ This is a working collection of ideas and known gaps while product direction is 
 
 Remaining items carried over from `TODO.md`:
 
-- Modernise bits with rounded corners in slice page
-- Modernise preview slider
 - Move live preview button to right
 - Add compact vertical song roadmap like on the homepage
 
