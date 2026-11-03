@@ -30,7 +30,10 @@ test('recording search, explicit preview choices, LRCLIB import, and local-only 
   await page.route('https://is1-ssl.mzstatic.com/**', (route) =>
     route.fulfill({
       contentType: 'image/png',
-      body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aX8AAAAASUVORK5CYII=', 'base64'),
+      body: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAQAAAAA3bvkkAAAACklEQVQI12NoAAAAggCB3UNq9AAAAABJRU5ErkJggg==',
+        'base64',
+      ),
     }),
   );
   await page.route('**/api/music?**', (route) => {
@@ -140,6 +143,8 @@ test('recording search, explicit preview choices, LRCLIB import, and local-only 
   await page.getByRole('button', { name: 'Use this recording' }).click();
   await expect(page.locator('.editor-title-row h1')).toHaveText(song.title);
   await expect(page.locator('.editor-song-heading .song-art img')).toHaveAttribute('src', song.artworkUrl);
+  await expect(page.locator('.slice-block')).toHaveCount(10);
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.reload();
   await expect(page.locator('.editor-song-heading .song-art img')).toHaveAttribute('src', song.artworkUrl);
   const titleBox = await page.locator('.editor-title-text h1').boundingBox();
@@ -151,6 +156,7 @@ test('recording search, explicit preview choices, LRCLIB import, and local-only 
     page.getByRole('button', { name: 'Play 30-second preview of Reissue preview' }),
   ).toBeEnabled();
   await expect(page.locator('audio')).not.toHaveAttribute('src', /./);
+  await page.getByRole('button', { name: 'Slice lyrics', exact: true }).click();
   await expect(page.locator('.slice-block')).toHaveCount(10);
   await page.getByRole('button', { name: 'Arrange', exact: true }).click();
   const download = page.waitForEvent('download');
@@ -298,6 +304,7 @@ test('clipboard denial offers selectable plain-text fallback and print produces 
 });
 
 test('core screens have no automated WCAG A/AA violations in light and dark', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
   const check = async () => {

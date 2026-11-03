@@ -178,6 +178,7 @@ for (const engine of ['chromium', 'firefox'] as const) {
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(320);
       expect(box.y + box.height).toBeLessThanOrEqual(640);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
       for (const theme of ['light', 'dark']) {
         await page.evaluate((value) => (document.documentElement.dataset.theme = value), theme);
         const a11y = await new AxeBuilder({ page })

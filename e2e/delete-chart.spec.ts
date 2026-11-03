@@ -73,6 +73,7 @@ test('library deletion targets one variant, has an accessible mobile confirmatio
   await trigger.click();
   const dialog = page.getByRole('dialog', { name: 'Delete chart?' });
   await expect(dialog).toContainText('Rehearsal roadmap (copy)');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   for (const theme of ['light', 'dark']) {
     await page.evaluate(
       (value) => document.documentElement.setAttribute('data-theme', value),

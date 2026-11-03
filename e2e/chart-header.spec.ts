@@ -50,6 +50,7 @@ test('chart defaults remain editable and persist without losing history', async 
   await expect(page.getByRole('button', { name: 'BPM beat unit' })).toContainText('Dotted quarter');
   await expect(panel.getByLabel('Time signature', { exact: true })).toHaveValue('6/8');
   await expect(notes).toContainText('Two-bar count-in, relaxed feel.');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   for (const theme of ['light', 'dark']) {
     await page.evaluate(
       (value) => document.documentElement.setAttribute('data-theme', value),
