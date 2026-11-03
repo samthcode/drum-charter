@@ -1,6 +1,3 @@
-- Page for each song with its charts
-  - Way to go between charts while on a chart page
-- Modernise bits with rounded corners in slice page
-- Modernise preview slider
-- Move live preview button to right
-- Add compact vertical song roadmap like on the homepage
+# Roadmap
+
+The TODO list has moved to [docs/roadmap.md](docs/roadmap.md#existing-todo-ideas). All original items, including chart navigation under a song, are preserved there. Add future work to the roadmap to keep one list.

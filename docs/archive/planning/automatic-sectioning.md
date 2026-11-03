@@ -1,5 +1,7 @@
 # Song sectioning: automatic generation and manual slicing
 
+> Archived on 2026-11-03 during documentation consolidation. This snapshot contains superseded workflows, proposals, and historical validation claims; it is not a current specification or test report. Use the [current architecture and workflow](../../architecture.md) and [roadmap](../../roadmap.md) for ongoing work.
+
 Status: core first-release design, including manual slicing and optional naming assistance. An initial heuristic engine, local Worker, slicing UI, and naming-only path are now implemented and tested. A real-world accuracy benchmark, full joint-boundary search, timing-gap inference, and advanced in-place reanalysis remain future work; see [implementation status](../implementation-status.md). This specification supplements the [consolidated plan](README.md) and describes intended capabilities beyond the first build.
 
 ## 1. Product goal
@@ -56,14 +58,14 @@ A candidate must cover each lyric occurrence once in original order; explain ove
 
 ### D. Assign likely musical roles
 
-| Role | Positive evidence | Guardrail |
-|---|---|---|
-| Chorus | Substantial recurring passage with similar wording and repeated contextual returns; explicit heading | The most frequent phrase is not necessarily the chorus. A chorus may occur first or only once; repeated verses/refrains are possible. |
-| Pre-chorus | Distinct shorter passage recurring immediately before separate chorus candidates, often after verse candidates | Do not create one merely because text precedes a chorus, or absorb it into a chorus without considering alternatives. |
-| Verse | Differing lyric passages in analogous arrangement positions, possibly with similar line patterns | Non-repeated does not automatically mean verse. Repeated verses and through-composed songs need alternatives. |
-| Bridge | Contrasting passage outside the established verse/chorus cycle; explicit heading | Position near the end and uniqueness alone are weak evidence; offer `Bridge / Verse / Other` alternatives. |
-| Refrain / Post-chorus / Tag | Short recurring hook, a separate repeated block after a chorus, or a repeated ending | Do not force every recurring passage into the Chorus category. |
-| Intro / Re-Intro / Interlude / Solo / Outro | Explicit source labels, user confirmation, or reviewable non-vocal-span hints | A label's role and an instrumental span's existence/extent can have different evidence strength. |
+| Role                                        | Positive evidence                                                                                              | Guardrail                                                                                                                             |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Chorus                                      | Substantial recurring passage with similar wording and repeated contextual returns; explicit heading           | The most frequent phrase is not necessarily the chorus. A chorus may occur first or only once; repeated verses/refrains are possible. |
+| Pre-chorus                                  | Distinct shorter passage recurring immediately before separate chorus candidates, often after verse candidates | Do not create one merely because text precedes a chorus, or absorb it into a chorus without considering alternatives.                 |
+| Verse                                       | Differing lyric passages in analogous arrangement positions, possibly with similar line patterns               | Non-repeated does not automatically mean verse. Repeated verses and through-composed songs need alternatives.                         |
+| Bridge                                      | Contrasting passage outside the established verse/chorus cycle; explicit heading                               | Position near the end and uniqueness alone are weak evidence; offer `Bridge / Verse / Other` alternatives.                            |
+| Refrain / Post-chorus / Tag                 | Short recurring hook, a separate repeated block after a chorus, or a repeated ending                           | Do not force every recurring passage into the Chorus category.                                                                        |
+| Intro / Re-Intro / Interlude / Solo / Outro | Explicit source labels, user confirmation, or reviewable non-vocal-span hints                                  | A label's role and an instrumental span's existence/extent can have different evidence strength.                                      |
 
 Use recurrence context and transitions as soft evidence; do not force a fixed section order or equal section lengths. Report **boundary confidence separately from label confidence**: a block can be well separated yet ambiguously Verse or Bridge. Initial High/Medium/Low bands are heuristic evidence categories, not statistical probabilities.
 

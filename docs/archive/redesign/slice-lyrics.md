@@ -1,5 +1,7 @@
 # Slice lyrics: direct editing and isolated drafts
 
+> Archived on 2026-11-03 during documentation consolidation. This snapshot contains superseded workflows, proposals, and historical validation claims; it is not a current specification or test report. Use the [current architecture and workflow](../../architecture.md) and [roadmap](../../roadmap.md) for ongoing work.
+
 ## Current workflow
 
 - New lyrics start with algorithmic section analysis. **Slice lyrics** is a permanent editor tab; entering it never scrolls to a section automatically. The outline remains an intentional jump control.

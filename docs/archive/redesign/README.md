@@ -1,5 +1,7 @@
 # Compact workspace redesign
 
+> Archived on 2026-11-03 during documentation consolidation. This snapshot contains superseded workflows, proposals, and historical validation claims; it is not a current specification or test report. Use the [current architecture and workflow](../../architecture.md) and [roadmap](../../roadmap.md) for ongoing work.
+
 The current slicing workflow is documented in [Slice lyrics: direct editing and isolated drafts](slice-lyrics.md), including new screenshots and verification. The original screenshots below are retained as historical redesign evidence.
 
 ## Before / after

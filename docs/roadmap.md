@@ -1,0 +1,62 @@
+# Roadmap
+
+The core chart, library, export, and setlist workflows are implemented. Current behavior is described in [architecture and workflow](architecture.md).
+
+This is a working collection of ideas and known gaps while product direction is being decided. Beyond the original TODO list, items are retained for consideration without a fixed order, schedule, or release commitment. Earlier M0–M3 build milestones are [archived](archive/planning/README.md#7-delivery-milestones).
+
+## Existing TODO ideas
+
+All items below are carried over verbatim from `TODO.md`, including its nested chart-navigation item:
+
+- Page for each song with its charts
+  - Way to go between charts while on a chart page
+- Modernise bits with rounded corners in slice page
+- Modernise preview slider
+- Move live preview button to right
+- Add compact vertical song roadmap like on the homepage
+
+## Known gaps and retained improvements
+
+### Sectioning and evaluation
+
+- Benchmark real, correctly matched recordings/lyrics with musician annotations. Measure boundary/role accuracy, repeat-family grouping, confidence precision and coverage, false instrumental suggestions, correction effort, and Worker latency against simple baselines.
+- Cover repeated verses, short refrains, extended/rewritten final choruses, unusual/through-composed forms, inconsistent stanza breaks, incorrect headings, repeat shorthand, ad-libs, multilingual text, and malformed timing. Keep tuning and held-out songs separate.
+- Consider richer repeated-span detection and joint segmentation/role search if evaluation demonstrates a benefit. The current engine uses simpler heading/stanza/repetition heuristics.
+- Explore full-song lyric-timing gap hints for instrumental candidates, with uncertainty about vocal sustains, missing lines, and actual passage boundaries. Parsed timestamps alone do not establish musical counts or downbeats.
+- Consider repeat comparison, alternative hypotheses, boundary-preserving naming assistance, and safe reanalysis diffs/rebasing. The old approval UI is historical; any future assistance needs a fresh workflow decision that fits direct editing.
+- Preserve manual edits, original lyric occurrences, annotations, immutable versions, and pinned setlists through any analysis changes. An optional LLM refinement would need evidence of benefit and explicit privacy/content decisions before sending lyrics elsewhere.
+
+### Editing, library, and storage
+
+- Review long-song and mobile editing density, keyboard/touch operation, and large-section patterns alongside the existing TODO ideas.
+- Improve heavy-library performance, backup-size feedback, and migration/legacy-format fixtures. Imports currently accept up to 20 MB per file; the entire library is saved as one revision-checked IndexedDB record.
+- Consider richer version-history UI, trash/deletion undo, archive/recovery flows, library tags/sorting, and clearer variant organization. Existing deletion recovery uses explicit project/library backups.
+- Consider clearer backup reminders/history and import summaries. A download timestamp cannot prove a backup was retained or restored successfully.
+
+### Browser, accessibility, and print
+
+- Broaden real-device Safari/WebKit and Firefox coverage, manual keyboard/screen-reader review, zoom/reflow checks, and native print-dialog/printer testing. Existing automated checks are described in [development](development.md#coverage-and-limits).
+- Exercise longer sections, grayscale output, and pagination across browser/font combinations.
+- Consider Letter setlists, more paper/page-break controls, landscape/two-column layouts, reusable export presets, and richer templates if useful. Individual charts currently offer A4/Letter; setlists use A4.
+- Retain DOCX and direct PDF as possible export additions. Direct reproducible PDF output would need a pinned renderer/font setup and layout tests; browser printing is the current implementation.
+
+### Providers and deployment
+
+- Improve recording identity matching, potentially using cross-provider ISRCs. Current preview matching uses title/artist/version/album/duration and allows explicit correction.
+- Evaluate preview and lyric matching across representative repertoire and territories; prior sample smoke tests do not establish broad coverage.
+- Decide deployment host/region/budget, supported browsers, commercial scope, territories, provider permissions/attribution, and lyric display/retention/export policy before public release.
+- Add shared quota/cache coordination or a provider gateway before multi-instance/serverless scaling, plus host-level abuse controls for public provider endpoints. See [deployment constraints](providers.md#deployment).
+- Consider additional licensed enrichment and repertoire-specific score discovery. Current score links are outbound searches/resources; deeper discovery/import needs validated coverage and content permissions.
+
+## Larger possibilities retained from earlier plans
+
+These remain ideas to revisit rather than an assumed next phase:
+
+- Optional accounts, cloud backup/cross-device sync, and explicit local-to-cloud import while preserving account-free use. Cloud ownership, authorization, conflicts, and migrations would need their own design.
+- Offline startup/PWA support and any stronger local privacy/encryption model. Discovery still needs network access; offline audio storage is outside the current preview design.
+- Explicit linked/shared section content with clear edit scopes and a way to make occurrences independent. Current repeated sections are independent copies.
+- Collaboration and public chart publishing, including rights, access control, moderation, and abuse handling.
+- Better templates, performance packages, setlist presentation overrides, and duration estimates that distinguish recording length from chart-performance estimates.
+- Full notation, MusicXML/MIDI, audio transcription, automatic audio-based BPM/meter/bar detection, and full-song streaming remain outside the present product scope. Revisit only with an explicit change of direction and suitable technical/provider arrangements.
+
+The [archive](archive/README.md) keeps the original algorithm proposals, UX alternatives, future relational schema, provider research, and redesign evidence for reference. Their presence does not make them implementation requirements.

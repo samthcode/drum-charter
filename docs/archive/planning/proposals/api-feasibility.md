@@ -1,5 +1,7 @@
 # Research: DrumCharter API/content feasibility
 
+> Archived on 2026-11-03 during documentation consolidation. This snapshot contains superseded workflows, proposals, and historical validation claims; it is not a current specification or test report. Use the [current architecture and workflow](../../../architecture.md) and [roadmap](../../../roadmap.md) for ongoing work.
+
 > Original independent research report, not legal advice or permission to reproduce content. See the [consolidated plan](../README.md) for product decisions. Commercial scope and launch territories are unresolved; this report's noncommercial assumption must not be taken as a user requirement. Provider terms and coverage need rechecking before integration.
 
 ## Follow-up: Apple as the primary search provider
@@ -25,24 +27,26 @@ An equally accessible manual slicing path lets users place lyric-line cuts and n
 This is a product/algorithm proposal, not a capability promised by LRCLIB and not a measured accuracy finding. See the [sectioning specification](../automatic-sectioning.md) for preservation, confidence, correction, edge cases, and benchmark gates. It supersedes any interpretation of the original research as excluding automatic sectioning from core scope.
 
 ## Summary
+
 Free song search, free identified LRCLIB access, and provider-supplied Deezer preview clips are technically practical integration paths. Comprehensive lyrics reproduction permissions and automatic drum-ready structure are not established by the reviewed free APIs; DrumCharter will build its own reviewable lyric-sectioning engine rather than depend on an API to supply structure. Recommend metadata-backed, manually editable charts, lawful score links, and separate content-use policies—not automatic complete transcriptions.
 
 **Assumptions:** small-scale, initially noncommercial deployment; no full-song streaming or scraping (short Deezer previews are in scope); users can supply original/permitted material. Commercial operation, launch territories and lyrics permissions remain unresolved decisions. No reliable environment date was supplied, so no “as of” date is asserted.
 
 ## Compact comparison
 
-| Provider | Useful content | Access / deployment | Rights / recommendation |
-|---|---|---|---|
-| **MusicBrainz** | Recording/artist/release search, MBIDs, durations, version disambiguation | Public reads: no key; meaningful User-Agent; maximum one call/second. Hosted service free for noncommercial use. | Core data CC0; supplementary data CC BY-NC-SA 3.0. **Optional metadata alternative**, conditional on operating scope. [1–3] |
-| **Apple iTunes Search** | Store-specific title/artist/album, duration, store URLs | Documented searches require no key; approximately 20 calls/minute, changeable; search/lookup caching recommended. | Artwork/previews restricted to promotion, not unrestricted chart decoration. **Primary metadata search**; omit promotional assets from exports. [4] |
-| **LRCLIB** | Plain lyrics, LRC line timing, Lyricsfile YAML, instrumental flag | Free, keyless anonymous access; identify DrumCharter with version/contact; CORS enabled; optional registration raises quotas; honor Retry-After. | **Planned lyrics provider**, with no paid subscription prerequisite. Free API access does not establish blanket rights to copyrighted lyrics storage/export. [5–6] |
-| **Deezer** | Track search/lookup, recording identity, provider-supplied 30-second preview URL | Sample public track lookup returned a signed preview URL without supplied credentials; unlogged preview access documented; production access/CORS still need checking. | **Planned short-preview provider** where available; no local/offline audio storage. Default API terms are noncommercial; verify intended use and current application process. [16–18] |
-| **Musixmatch** | Lyrics matching/display with catalog/country restrictions | Keyed integration; plan, tracking and contractual review needed. | Evaluate if licensing becomes affordable; free full-lyrics export/storage permissions unverified. [7] |
-| **IMSLP / OpenScore** | Public-domain/individually licensed notation; some structured scores | IMSLP API lists people/works, not complete modern-song drum charts. | **Outbound discovery first**; import only cleared files. OpenScore Lieder scores are CC0, but repertoire is not modern drum charts. [8–11] |
+| Provider                | Useful content                                                                   | Access / deployment                                                                                                                                                    | Rights / recommendation                                                                                                                                                               |
+| ----------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **MusicBrainz**         | Recording/artist/release search, MBIDs, durations, version disambiguation        | Public reads: no key; meaningful User-Agent; maximum one call/second. Hosted service free for noncommercial use.                                                       | Core data CC0; supplementary data CC BY-NC-SA 3.0. **Optional metadata alternative**, conditional on operating scope. [1–3]                                                           |
+| **Apple iTunes Search** | Store-specific title/artist/album, duration, store URLs                          | Documented searches require no key; approximately 20 calls/minute, changeable; search/lookup caching recommended.                                                      | Artwork/previews restricted to promotion, not unrestricted chart decoration. **Primary metadata search**; omit promotional assets from exports. [4]                                   |
+| **LRCLIB**              | Plain lyrics, LRC line timing, Lyricsfile YAML, instrumental flag                | Free, keyless anonymous access; identify DrumCharter with version/contact; CORS enabled; optional registration raises quotas; honor Retry-After.                       | **Planned lyrics provider**, with no paid subscription prerequisite. Free API access does not establish blanket rights to copyrighted lyrics storage/export. [5–6]                    |
+| **Deezer**              | Track search/lookup, recording identity, provider-supplied 30-second preview URL | Sample public track lookup returned a signed preview URL without supplied credentials; unlogged preview access documented; production access/CORS still need checking. | **Planned short-preview provider** where available; no local/offline audio storage. Default API terms are noncommercial; verify intended use and current application process. [16–18] |
+| **Musixmatch**          | Lyrics matching/display with catalog/country restrictions                        | Keyed integration; plan, tracking and contractual review needed.                                                                                                       | Evaluate if licensing becomes affordable; free full-lyrics export/storage permissions unverified. [7]                                                                                 |
+| **IMSLP / OpenScore**   | Public-domain/individually licensed notation; some structured scores             | IMSLP API lists people/works, not complete modern-song drum charts.                                                                                                    | **Outbound discovery first**; import only cleared files. OpenScore Lieder scores are CC0, but repertoire is not modern drum charts. [8–11]                                            |
 
 ## Findings
 
 ### 1. Metadata: open data is not unlimited free hosting
+
 **Claim:** MusicBrainz is practical for recording identity, but hosted commercial access has separate conditions. **Sources:** [1–3]. **Support:** direct evidence. **Confidence:** high.
 
 Its API documents JSON search/lookup, keyless public reads, identification and one-request-per-second operation. Core metadata is CC0; supplementary data has attribution, noncommercial and share-alike conditions. Check field categories before importing tags/ratings. Credit MusicBrainz even where CC0 does not require it. Cover Art Archive imagery is separate content, not covered by the core metadata license.
@@ -52,6 +56,7 @@ Its API documents JSON search/lookup, keyless public reads, identification and o
 Apple is the current primary provider for catalog matching. Its documentation recommends caching requests but establishes no universal cache TTL. It describes JSONP cross-site requests rather than guaranteeing modern fetch/CORS; test deployment or use a same-origin backend. Country/store selection affects results. Promotional artwork and previews have badge/link restrictions; previews must be streamed, not downloaded, saved or cached. Metadata caching must not be confused with preview caching. [4]
 
 ### 2. Lyrics: availability does not establish reproduction rights
+
 **Claim:** LRCLIB technically supplies lyrics, but reviewed sources do not establish a blanket grant for DrumCharter storage, copying or exports. **Sources:** [5–6]. **Support:** direct evidence for API behavior; interpretation for rights uncertainty. **Confidence:** high for access, medium for legal completeness.
 
 The official text reference explicitly enables browser CORS and permits `X-User-Agent`/`Lrclib-Client` where User-Agent cannot be changed. Optional registration provides public browser app IDs or secret server keys. Approximate current allowances are 45 requests/minute/IP for generic clients, 90 for identified clients, and 180/IP plus approximately 6,000/app for registered browser apps; registered server apps use the app-wide allowance. These settings can change. Honor Retry-After; make sequential, restrained requests. [5]
@@ -63,6 +68,7 @@ The repository’s MIT **software** license does not license songs. The API docu
 Fallback: original/permitted lyrics, manually authored non-lyrical cues or external lyrics-page links. User imports still need a permission basis. Musixmatch documents artist/track/country restrictions, illustrating that licensed display is conditional; negotiate export/storage rights separately rather than inferring them from API access. Exact applicable pricing and free export entitlements were not verified. [7]
 
 ### 3. Structure: infer locally; BPM, meter and bars: separate editable inputs
+
 **Claim:** Reviewed free metadata/lyrics APIs do not provide a reliable normalized verse/chorus map with BPM, meter changes and per-section bars. **Sources:** schemas [1,4–5]. **Support:** interpretation. **Confidence:** high for avoiding a product guarantee.
 
 LRCLIB returns text/timing formats, not guaranteed musical-structure analysis. Bracketed section labels may be hints, not authoritative structure; LRC timestamps are neither downbeats nor measures. MusicBrainz/iTunes cannot reliably supply the missing arrangement information.
@@ -72,6 +78,7 @@ LRCLIB returns text/timing formats, not guaranteed musical-structure analysis. B
 Do not base this greenfield project on Spotify audio features/analysis: Spotify’s announcement excludes these endpoints for new use cases; analysis references are deprecated. AcousticBrainz’s official shutdown announcement similarly makes legacy enrichment unsuitable as a foundational current service. [12–13]
 
 ### 4. Scores: discovery feasible, coverage/reuse conditional
+
 **Claim:** Lawful sheet-music discovery is possible, but rights attach to specific files and jurisdictions. **Sources:** [8–11]. **Support:** direct evidence for policies; interpretation for product implications. **Confidence:** high.
 
 IMSLP distinguishes public-domain material, CC0/CC BY/CC BY-SA licenses and performance-restricted files. Composition, arrangement/edition, geographic notices and attribution/share-alike conditions must be checked before caching, embedding or bundling. Do not label everything there “free for every purpose.”
@@ -126,21 +133,5 @@ Kept primary sources; numbered citations above identify supported claims:
 Rejected/deprioritized: API aggregators, scraping tutorials and forum legal opinions—not rights grants. MuseScore terms were blocked; OpenScore homepage failed DNS, so its repository supplied evidence.
 
 ## Next steps
+
 Build and evaluate the core lyric-sectioning engine/review flow early on original/permitted annotated lyrics; measure boundary/role accuracy, coverage, and correction effort. Configure DrumCharter's LRCLIB client identity and rate-limit handling; resolve content retention/export policy and commercial scope/territories. Verify Deezer's application/use requirements, preview matching, browser playback/CORS, and graceful failure on representative recordings. Validate score coverage before committing to completeness claims.
-
-The acceptance report below is the original subagent receipt, before the LRCLIB/Deezer and core automatic-sectioning amendments.
-
-```acceptance-report
-{
-  "criteriaSatisfied": [{"id":"criterion-1","status":"satisfied","evidence":"Primary-source comparison, MVP recommendations, explicit non-promises and unresolved rights/operational risks supplied."}],
-  "changedFiles": ["/home/samth/.pi/agent/sessions/--home-samth-dev-drum-charter--/subagent-artifacts/outputs/07d68b79-73de-408d-a9d1-abedb3900ed6/plans/api-feasibility.md"],
-  "testsAddedOrUpdated": [],
-  "commandsRun": [],
-  "validationOutput": ["Official documentation manually inspected; source-check passages reviewed; no implementation or repository modifications."],
-  "residualRisks": ["Lyrics reproduction/storage/export permissions unverified.","Commercial permissions, deployment CORS and representative coverage require follow-up.","MuseScore terms unavailable; automated semantic assessment unavailable."],
-  "noStagedFiles": true,
-  "diffSummary": "Research artifact only, outside repository.",
-  "reviewFindings": ["Lyrics rights clearance is a launch gate for automatic provider exports."],
-  "manualNotes": "Planning-only research. No shell commands or repository mutations; no environment date asserted."
-}
-```

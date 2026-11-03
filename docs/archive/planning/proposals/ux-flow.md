@@ -1,5 +1,7 @@
 # DrumCharter UX specification
 
+> Archived on 2026-11-03 during documentation consolidation. This snapshot contains superseded workflows, proposals, and historical validation claims; it is not a current specification or test report. Use the [current architecture and workflow](../../../architecture.md) and [roadmap](../../../roadmap.md) for ongoing work.
+
 > Original independent subagent proposal. See the [consolidated plan](../README.md) for reconciled decisions, particularly the account-free/device-local MVP, local setlists and backup/import, generated-on-demand exports, simplified initial print controls, and conditional lyrics integration. This report is supporting analysis, not an approved implementation specification.
 
 ## 1. Product boundaries and audience
@@ -126,20 +128,3 @@ UX requires separate Song/Recording, Chart/Variant, immutable ChartRevision, Sec
 **Resolved MVP decision:** account-free, device-local library storage with editable backup/import; generated document files are not stored by the app.
 
 **Unresolved product decisions:** choose and legally validate free providers; establish lyric retention/export policy; prioritize sheet-music discovery depth; confirm default print density and whether DOCX is necessary. These are explicit decision gates, not reasons to delay the manual workflow. Principal residual risks are changing provider access/rights, browser-storage loss, and platform differences in PDF pagination. No provider availability, legal permission, or print-engine behavior has been validated by this planning-only exercise.
-
-The acceptance report below is the original subagent receipt, before the provider/sectioning, account-free MVP, and source-data-only document-storage amendments.
-
-```acceptance-report
-{
-  "criteriaSatisfied": [{"id": "criterion-1", "status": "satisfied", "evidence": "UX report defines end-to-end flows, editor behaviors, accessibility, phased acceptance checks, data needs, and explicit residual risks."}],
-  "changedFiles": [],
-  "testsAddedOrUpdated": [],
-  "commandsRun": [{"command": "Read-only Python word count of the UX artifact", "result": "passed", "summary": "Report contains 1,983 whitespace-delimited words, excluding acceptance report."}],
-  "validationOutput": ["Planning-only review against the supplied UX requirements; no implementation or provider validation performed."],
-  "residualRisks": ["Provider availability and lyric permissions remain unvalidated.", "Local persistence and cross-browser print fidelity require implementation testing."],
-  "noStagedFiles": true,
-  "diffSummary": "No repository changes; UX planning artifact only.",
-  "reviewFindings": ["No planning blockers; provider rights and persistence scope are explicit decision gates."],
-  "manualNotes": "Assumptions and recommendations are labeled. Only a read-only word-count command was run. No repository edits or shell mutation commands were made; no subagents were launched. Repository staging state was not inspected."
-}
-```

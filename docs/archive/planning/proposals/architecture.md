@@ -1,5 +1,7 @@
 # DrumCharter architecture plan
 
+> Archived on 2026-11-03 during documentation consolidation. This snapshot contains superseded workflows, proposals, and historical validation claims; it is not a current specification or test report. Use the [current architecture and workflow](../../../architecture.md) and [roadmap](../../../roadmap.md) for ongoing work.
+
 > Original independent subagent proposal. See the [consolidated plan](../README.md) for reconciled decisions, particularly the account-free/local-first MVP, independent repeated sections, generated-on-demand exports, and unified release milestones. The relational cloud schema below is a future alternative, not an MVP requirement. This report is supporting analysis, not an approved implementation specification.
 
 ## 1. Basis and scope

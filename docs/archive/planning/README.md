@@ -1,6 +1,8 @@
 # DrumCharter — consolidated project plan
 
-Status: product/architecture direction, not a legal clearance. A working initial MVP is now implemented; see the [setup guide](../../README.md) and [implementation status](../implementation-status.md) for shipped features, validation, and remaining work. The plan below still includes capabilities beyond the first build.
+> Archived on 2026-11-03 during documentation consolidation. This snapshot contains superseded workflows, proposals, and historical validation claims; it is not a current specification or test report. Use the [current architecture and workflow](../../architecture.md) and [roadmap](../../roadmap.md) for ongoing work.
+
+Status: product/architecture direction, not a legal clearance. A working initial MVP is now implemented; see the [setup guide](../../../README.md) and [implementation status](../implementation-status.md) for shipped features, validation, and remaining work. The plan below still includes capabilities beyond the first build.
 
 Three independent subagents produced [architecture](proposals/architecture.md), [UX](proposals/ux-flow.md), and [API/content feasibility](proposals/api-feasibility.md) reports. This document reconciles their recommendations and is the starting point for implementation; the reports preserve the original proposals and their alternatives.
 
@@ -114,14 +116,14 @@ Take inspiration from Spotify's library organization, Apple Music's metadata hie
 
 Use solid backgrounds, subtle separators, a single restrained accent, and **2–6px corner radii**. No gradient backgrounds or pill-heavy interface. Charts and counts take precedence over album artwork.
 
-| Token | Light | Dark |
-|---|---|---|
-| Canvas | `#F7F8FA` | `#11161D` |
-| Surface | `#FFFFFF` | `#1B2430` |
-| Text | `#17212B` | `#F1F5F9` |
+| Token      | Light     | Dark      |
+| ---------- | --------- | --------- |
+| Canvas     | `#F7F8FA` | `#11161D` |
+| Surface    | `#FFFFFF` | `#1B2430` |
+| Text       | `#17212B` | `#F1F5F9` |
 | Muted text | `#526071` | `#B6C2D1` |
-| Border | `#D5DBE3` | `#455367` |
-| Accent | `#175CD3` | `#8AB4FF` |
+| Border     | `#D5DBE3` | `#455367` |
+| Accent     | `#175CD3` | `#8AB4FF` |
 
 These are proposed tokens; verify contrast in actual component combinations. Follow system theme initially and persist explicit overrides. Print uses a separate light palette regardless of editor theme.
 
@@ -160,14 +162,14 @@ Use local domain/repository services for chart invariants and atomic IndexedDB t
 
 ### Provider strategy
 
-| Need | Initial plan | Constraint/fallback |
-|---|---|---|
-| Song/recording search | Apple iTunes Search by default; MusicBrainz as a user-selected alternative | Early user testing found MusicBrainz throttling too disruptive for the primary search flow. Apple also has quotas: retain caching, request deduplication, and throttling. Confirm service terms/attribution; manual entry always works. |
-| Lyrics | LRCLIB as the planned free provider; identify every request as DrumCharter | No payment/API key required for anonymous access; registration optional. Respect identification and rate-limit requirements; keep lyric retention/export policy distinct from free API access. |
-| Song previews | Deezer track lookup/search and its provider-supplied 30-second `preview` URL | User-initiated playback only, when a matching preview is available. No persistent audio storage/export; confirm application access, territory, attribution/branding, and noncommercial/commercial terms. |
-| Lyric sectioning | Core DrumCharter engine: source headings, exact/fuzzy repeated lyric blocks, candidate-boundary scoring, and contextual role assignment | Reviewable boundaries/labels with confidence and explanations; validate accuracy/coverage on matched songs. No external structure API dependency. |
-| Instrumental sections and timing | Explicit source markers, user confirmation, optional full-song lyric-timing gap hints; Intro?/Outro? candidates | Lyrics-only candidates do not prove instrumental passages or provide BPM/meter/bar counts. Confirm candidates; keep unknowns explicit. |
-| Sheet music | Curated resource links and user-initiated external searches; IMSLP/OpenScore where relevant | Clearly distinguish a search link from a verified matching score. Modern drum-kit coverage is limited; no mirroring or promised free download. |
+| Need                             | Initial plan                                                                                                                            | Constraint/fallback                                                                                                                                                                                                                     |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Song/recording search            | Apple iTunes Search by default; MusicBrainz as a user-selected alternative                                                              | Early user testing found MusicBrainz throttling too disruptive for the primary search flow. Apple also has quotas: retain caching, request deduplication, and throttling. Confirm service terms/attribution; manual entry always works. |
+| Lyrics                           | LRCLIB as the planned free provider; identify every request as DrumCharter                                                              | No payment/API key required for anonymous access; registration optional. Respect identification and rate-limit requirements; keep lyric retention/export policy distinct from free API access.                                          |
+| Song previews                    | Deezer track lookup/search and its provider-supplied 30-second `preview` URL                                                            | User-initiated playback only, when a matching preview is available. No persistent audio storage/export; confirm application access, territory, attribution/branding, and noncommercial/commercial terms.                                |
+| Lyric sectioning                 | Core DrumCharter engine: source headings, exact/fuzzy repeated lyric blocks, candidate-boundary scoring, and contextual role assignment | Reviewable boundaries/labels with confidence and explanations; validate accuracy/coverage on matched songs. No external structure API dependency.                                                                                       |
+| Instrumental sections and timing | Explicit source markers, user confirmation, optional full-song lyric-timing gap hints; Intro?/Outro? candidates                         | Lyrics-only candidates do not prove instrumental passages or provide BPM/meter/bar counts. Confirm candidates; keep unknowns explicit.                                                                                                  |
+| Sheet music                      | Curated resource links and user-initiated external searches; IMSLP/OpenScore where relevant                                             | Clearly distinguish a search link from a verified matching score. Modern drum-kit coverage is limited; no mirroring or promised free download.                                                                                          |
 
 Adapters expose capabilities and typed results: success, no match, unsupported, forbidden, rate-limited, or unavailable. They carry provenance and content-use policy, not just text. Cache only as permitted; deduplicate requests, identify the client, honor `Retry-After`, and bound timeouts/retries.
 
