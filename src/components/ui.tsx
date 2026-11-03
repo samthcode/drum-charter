@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { X, LoaderCircle } from 'lucide-react';
+import workspacePage from './workspace-page.module.css';
 
 export function Button({
   children,
@@ -95,7 +96,7 @@ export function Modal({
   return (
     <dialog
       ref={ref}
-      className={`modal ${wide ? 'modal-wide' : ''}`}
+      className={`modal ${workspacePage.studio} ${wide ? 'modal-wide' : ''}`}
       aria-labelledby={titleId}
       onCancel={onClose}
       onClick={(e) => {
@@ -124,7 +125,7 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="empty-state">
+    <div className={`empty-state ${workspacePage.studio}`}>
       {icon && <div className="empty-icon">{icon}</div>}
       <h2>{title}</h2>
       <p>{children}</p>

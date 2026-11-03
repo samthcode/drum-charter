@@ -9,8 +9,9 @@ import { createBackup, downloadFile, fileSlug } from '@/lib/storage';
 import { useWorkspace } from './workspace';
 import { ChartDocument } from './document';
 import { DocumentColorControl } from './document-color-control';
-import { Button, EmptyState, Field } from './ui';
+import { Button, Field } from './ui';
 import workspacePage from './workspace-page.module.css';
+import { ChartNotFound } from './not-found';
 import checkboxStyles from './checkbox.module.css';
 import { SelectField as ChoiceField } from './select';
 
@@ -22,14 +23,7 @@ export function ExportView({ id }: { id: string }) {
     [message, setMessage] = useState(''),
     [fallback, setFallback] = useState(''),
     [monochrome, setMonochrome] = useState(false);
-  if (!chart || !song)
-    return (
-      <div className="page">
-        <EmptyState title="Chart not found on this device">
-          Import a project backup to open it here.
-        </EmptyState>
-      </div>
-    );
+  if (!chart || !song) return <ChartNotFound />;
   const versions = library.versions
     .filter((v) => v.chartId === id)
     .sort((a, b) => b.number - a.number);
