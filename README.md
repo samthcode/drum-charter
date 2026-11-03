@@ -42,7 +42,10 @@ The backend mediates provider lookups; personal chart content stays local. Disco
 
 ## Development
 
+`npm ci` enables the repository's pre-push hook. Every normal `git push` checks source formatting and ESLint before sending changes.
+
 ```sh
+npm run validate:push  # formatting and lint checks used by the pre-push hook
 npm run check          # typecheck, lint, unit/integration tests, production build
 npm run format:check
 npm run test:e2e       # browser tests; starts the application automatically

@@ -20,6 +20,20 @@ npx --no-install prettier --check README.md TODO.md 'docs/**/*.md'
 git diff --check
 ```
 
+## Before pushing
+
+`npm ci` and `npm install` run the `prepare` script, which sets this checkout's Git hooks directory to the versioned `.githooks` directory. For an existing checkout with dependencies already installed, enable it once with:
+
+```sh
+npm run prepare
+```
+
+The `pre-push` hook runs `npm run validate:push`: the full configured source formatting check followed by ESLint. Either failure blocks the push. These checks report problems without editing files. To resolve formatting failures, run `npm run format`, review and commit the resulting changes, then push again. Fix lint errors before retrying as well.
+
+Run `npm run validate:push` at any time for the same checks. Commit all intended changes before pushing: the hook checks the current working tree, so uncommitted fixes do not repair the commit being sent. Typechecking, unit tests, production builds, and browser tests still run in GitHub Actions; run the relevant checks locally for your changes.
+
+Git hooks are local and can be bypassed; they are an early check, while CI remains the backstop. Re-run `npm run prepare` if dependencies were installed with lifecycle scripts disabled. This setup manages hooks only for this repository, not your global Git configuration.
+
 ## Browser tests
 
 ```sh
