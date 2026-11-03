@@ -4,8 +4,10 @@ import {
   LibrarySchema,
   emptyLibrary,
   now,
+  renumberChartNames,
   uid,
   type Backup,
+  type Chart,
   type Library,
 } from './model';
 
@@ -139,16 +141,36 @@ export function mergeBackup(current: Library, backup: Backup): Library {
   const songMap = new Map<string, string>(),
     chartMap = new Map<string, string>(),
     versionMap = new Map<string, string>();
-  function add<T extends { id: string }>(list: T[], value: T): string {
+  function add<T extends { id: string }>(
+    list: T[],
+    value: T,
+    key = (item: T) => JSON.stringify(item),
+    prepend = false,
+  ): string {
     const existing = list.find((x) => x.id === value.id);
-    if (existing && JSON.stringify(existing) === JSON.stringify(value)) return existing.id;
+    if (existing && key(existing) === key(value)) return existing.id;
     const copy = { ...value, id: existing ? uid() : value.id };
-    list.push(copy);
+    if (prepend) list.unshift(copy);
+    else list.push(copy);
     return copy.id;
   }
   for (const song of incoming.songs) songMap.set(song.id, add(merged.songs, song));
-  for (const chart of incoming.charts)
-    chartMap.set(chart.id, add(merged.charts, { ...chart, songId: songMap.get(chart.songId)! }));
+  // An automatic number is positional, so renumbering alone is not a conflicting edit.
+  const chartKey = (chart: Chart) => {
+    const { automaticName, ...record } = chart;
+    const generated =
+      automaticName === 'arrangement' ||
+      (!automaticName && /^Arrangement [1-9]\d*$/.test(chart.content.name));
+    return JSON.stringify({
+      ...record,
+      content: { ...chart.content, name: generated ? '' : chart.content.name },
+    });
+  };
+  for (const chart of [...incoming.charts].reverse())
+    chartMap.set(
+      chart.id,
+      add(merged.charts, { ...chart, songId: songMap.get(chart.songId)! }, chartKey, true),
+    );
   for (const version of incoming.versions)
     versionMap.set(
       version.id,
@@ -162,6 +184,7 @@ export function mergeBackup(current: Library, backup: Backup): Library {
       ...setlist,
       entries: setlist.entries.map((e) => ({ ...e, versionId: versionMap.get(e.versionId)! })),
     });
+  renumberChartNames(merged.charts);
   return validateLibrary(merged);
 }
 export function downloadFile(name: string, content: string, type = 'text/plain;charset=utf-8') {

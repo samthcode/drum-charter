@@ -10,6 +10,7 @@ import { EditorView } from './editor';
 import { ExportView } from './exporter';
 import { SettingsView } from './settings';
 import { SetlistsView, SetlistView } from './setlists';
+import { SongView } from './song';
 import styles from './not-found.module.css';
 
 export function DrumCharterApp() {
@@ -26,6 +27,8 @@ export function DrumCharterApp() {
   if (path === '/search') return <SearchView />;
   if (path === '/settings') return <SettingsView />;
   if (path === '/setlists') return <SetlistsView />;
+  const song = path.match(/^\/songs\/([\w-]+)$/);
+  if (song) return <SongView key={song[1]} id={song[1]} />;
   const setlist = path.match(/^\/setlists\/([\w-]+)$/);
   if (setlist) return <SetlistView key={setlist[1]} id={setlist[1]} />;
   const chart = path.match(/^\/charts\/([\w-]+)\/(edit|export)$/);

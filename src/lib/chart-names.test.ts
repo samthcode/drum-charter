@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest';
+import { deleteChart, emptyLibrary, newChart, newSong, renumberChartNames } from './model';
+import { parseLyrics } from './sectioning';
+import { chartDisplayNames, newChartForSong } from './chart-names';
+import { createBackup, mergeBackup } from './storage';
+
+describe('chart names', () => {
+  it('keeps the first chart as Main chart and gives additional charts distinct arrangement names', () => {
+    const song = newSong();
+    const other = newChart(newSong().id);
+    const first = newChartForSong(song.id, [other]);
+    expect(first.content.name).toBe('Main chart');
+    const second = newChartForSong(song.id, [other, first]);
+    expect(second.content.name).toBe('Arrangement 2');
+    const source = parseLyrics('Original material');
+    const third = newChartForSong(song.id, [second, other, first], source);
+    expect(third.content.name).toBe('Arrangement 3');
+    expect(third.source).toEqual(source);
+    expect(first.content.name).toBe('Main chart');
+  });
+
+  it('closes gaps after deletion while keeping custom names and other songs unchanged', () => {
+    const library = emptyLibrary();
+    const first = newChartForSong(newSong().id, []);
+    const second = newChartForSong(first.songId, [first]);
+    const third = newChartForSong(first.songId, [second, first]);
+    const custom = newChart(first.songId);
+    custom.content.name = 'Arrangement 42';
+    custom.automaticName = 'custom';
+    const other = newChartForSong(newSong().id, []);
+    library.charts = [custom, other, third, second, first];
+    deleteChart(library, second.id);
+    expect(third.content.name).toBe('Arrangement 2');
+    expect(custom.content.name).toBe('Arrangement 42');
+    expect(other.content.name).toBe('Main chart');
+    expect(newChartForSong(first.songId, library.charts).content.name).toBe('Arrangement 4');
+  });
+
+  it('normalizes legacy generated names on load without changing custom names or IDs', () => {
+    const first = newChart(newSong().id);
+    const legacy = newChart(first.songId);
+    legacy.content.name = 'Arrangement 7';
+    const custom = newChart(first.songId);
+    custom.content.name = 'Acoustic set';
+    renumberChartNames([custom, legacy, first]);
+    expect(legacy.content.name).toBe('Arrangement 2');
+    expect(legacy.automaticName).toBe('arrangement');
+    expect(custom.content.name).toBe('Acoustic set');
+  });
+
+  it('restores an older backup without duplicating charts just because their automatic numbers changed', () => {
+    const library = emptyLibrary();
+    const song = newSong();
+    library.songs.push(song);
+    const first = newChartForSong(song.id, []);
+    const second = newChartForSong(song.id, [first]);
+    const third = newChartForSong(song.id, [second, first]);
+    library.charts = [third, second, first];
+    const backup = createBackup(library);
+    deleteChart(library, second.id);
+    expect(third.content.name).toBe('Arrangement 2');
+    const restored = mergeBackup(library, backup);
+    expect(restored.charts).toHaveLength(3);
+    expect(new Set(restored.charts.map((chart) => chart.id))).toEqual(
+      new Set([first.id, second.id, third.id]),
+    );
+    expect(restored.charts.find((chart) => chart.id === third.id)?.content.name).toBe(
+      'Arrangement 2',
+    );
+    expect(mergeBackup(restored, backup).charts).toHaveLength(3);
+  });
+
+  it('disambiguates duplicate names per song in canonical order without modifying chart content', () => {
+    const song = newSong();
+    const first = newChart(song.id);
+    const second = newChart(song.id);
+    const unique = newChart(song.id);
+    unique.content.name = 'Acoustic set';
+    const other = newChart(newSong().id);
+    const charts = [second, other, unique, first];
+    const labels = chartDisplayNames(charts);
+    expect(labels.get(second.id)).toBe('Main chart · Chart 2');
+    expect(labels.get(first.id)).toBe('Main chart · Chart 1');
+    expect(labels.get(other.id)).toBe('Main chart');
+    expect(labels.get(unique.id)).toBe('Acoustic set');
+    const third = newChart(song.id);
+    charts.unshift(third);
+    expect(chartDisplayNames(charts).get(third.id)).toBe('Main chart · Chart 3');
+    expect(chartDisplayNames(charts.filter((chart) => chart.id !== second.id)).get(third.id)).toBe(
+      'Main chart · Chart 2',
+    );
+    charts.shift();
+    expect(chartDisplayNames([first]).get(first.id)).toBe('Main chart');
+    first.content.name = '';
+    second.content.name = '';
+    expect(chartDisplayNames(charts).get(second.id)).toBe('Untitled chart · Chart 2');
+    expect(first.content.name).toBe('');
+  });
+});

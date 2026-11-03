@@ -201,8 +201,8 @@ test('legacy arrangements and pending proposals are retained, and baseline creat
     draft.getByRole('button', { name: 'Replace current sections', exact: true }),
   ).toBeDisabled();
   await draft.getByRole('button', { name: 'Create new chart variant', exact: true }).click();
-  await expect(page.getByRole('button', { name: /Edit chart variant name/ })).toContainText(
-    'hand-sliced',
+  await expect(page.getByRole('button', { name: /Edit chart variant name/ })).toHaveAccessibleName(
+    /hand\-sliced/,
   );
   await page.getByRole('button', { name: 'Slice lyrics', exact: true }).click();
   await expect(page.getByLabel('Section 1 notes', { exact: true })).toHaveValue(

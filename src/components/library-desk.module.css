@@ -140,8 +140,18 @@
     border-radius: 0;
   }
   .desk :global(.chart-link-row) {
+    position: relative;
     max-width: 310px;
     padding: 0;
+  }
+  .desk :global(.chart-link-row a)::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+  .desk :global(.chart-link-row .chart-delete) {
+    position: relative;
+    z-index: 1;
   }
   .desk :global(.chart-link-row a) {
     color: var(--desk-ink);

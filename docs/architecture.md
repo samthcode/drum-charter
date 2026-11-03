@@ -6,9 +6,15 @@ This describes the current implementation. The [roadmap](roadmap.md) holds possi
 
 DrumCharter is a Next.js/React application with strict TypeScript and Zod schemas. A client workspace owns the device-local library. The Node backend serves bounded music-provider requests through `/api/music`; there are no server chart CRUD endpoints, user accounts, or cloud chart database.
 
-The library opens at `/` or `/library`. Other routes are `/new`, `/search`, `/settings`, `/charts/:id/edit`, `/charts/:id/export`, `/setlists`, and `/setlists/:id`. The catch-all page renders the client workspace; `src/components/app.tsx` selects the view from the path. A dedicated song page and switching between chart variants from the editor remain [roadmap ideas](roadmap.md#existing-todo-ideas).
+The library opens at `/` or `/library`. Other routes are `/new`, `/search`, `/settings`, `/songs/:id`, `/charts/:id/edit`, `/charts/:id/export`, `/setlists`, and `/setlists/:id`. The catch-all page renders the client workspace; `src/components/app.tsx` selects the view from the path.
+
+Song titles and rows in the library open the chart directly when a song has exactly one chart; songs with multiple charts or no charts open their dedicated song page. Song pages list chart variants with section counts, tempo, meter, and edit dates. The full chart row is a native link, with separate Export and Delete actions. Users can also create a blank chart for that song. Direct chart links and the recently edited chart remain available in the library. The editor and export page offer **Back to library** for single-chart songs, or **Back to song** for songs with multiple charts. In the editor, this back link sits beside the song heading; the **Chart** picker shares the existing chart-name slot with a rename pencil and a New chart button that creates a blank sibling for the current song. The picker is hidden for single-chart songs; the metadata controls share 32 px heights on mobile and 36 px on desktop, with centered 16 px icons and matching hover feedback. The export page retains its compact chart navigation row. Chart actions use the same Headless UI and floating popup system as selectors, with an ARIA action menu, arrow-key navigation, typeahead, Escape dismissal, outside-click handling, and focus return. Popup items use 44 px minimum heights on mobile. Switching charts preserves the editor/export route mode and locally saved edits; saved versions remain separate from chart variants. The workspace retains its earlier border, corner, and divider styling; the action menu uses square selector popup corners.
 
 ## Authoring workflow
+
+Charts for each song share creation order across the picker, library, and song page. The first chart defaults to **Main chart**. Additional blank or imported charts use automatic **Arrangement 2**, **Arrangement 3**, and later names. Deletion closes gaps immediately, including in the name editor and working export/preview. Explicit renaming switches that chart to a custom name; saved versions and pinned setlists retain their frozen names. Earlier generated Arrangement N names are recognized when loading older libraries.
+
+When custom chart names collide within a song, matching **· Chart N** display labels number that name group in creation order. Deleting the middle of three Main charts changes the surviving third label to **Main chart · Chart 2** everywhere it is selected or displayed, including working export/preview. Other named groups count independently; these disambiguation labels do not rename stored custom content.
 
 ### Starting a chart
 
@@ -71,7 +77,7 @@ There is no separate Recording table, library-membership entity, shared section-
 
 Project/setlist backups include required dependencies, including pinned versions whose original chart/song was removed. Imports validate size, schema, and references, deduplicate identical records, remap conflicting IDs together, and preserve existing work. The import limit is 20 MB. Browser-profile scope, storage-loss risks, and unencrypted backups are described in the [README](../README.md#keep-your-work).
 
-Deleting a chart keeps its song and sibling variants. Removing a song removes its charts. Both retain versions pinned by setlists, including their recording snapshots. Deleting a setlist leaves songs/charts/versions intact. Deletion requires confirmation and offers backup; recovery uses a downloaded backup rather than trash or deletion undo.
+Deleting a chart keeps its song and sibling variants. Deleting the current chart in the editor opens the next chart for that song in picker order, wrapping to the first remaining chart at the end. Deleting the last chart returns to the library. Removing a song removes its charts. Both retain versions pinned by setlists, including their recording snapshots. Deleting a setlist leaves songs/charts/versions intact. Deletion requires confirmation and offers backup; recovery uses a downloaded backup rather than trash or deletion undo.
 
 ## Rendering and exports
 

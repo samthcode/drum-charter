@@ -12,7 +12,7 @@ async function saved(page: Page) {
 }
 async function confirmEditorDeletion(page: Page) {
   await page.getByRole('button', { name: 'More chart actions' }).click();
-  await page.getByRole('button', { name: 'Delete chart', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Delete chart', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Delete chart?' });
   await expect(dialog).toBeVisible();
   return dialog;
@@ -59,9 +59,9 @@ test('library deletion targets one variant, has an accessible mobile confirmatio
 }) => {
   await demo(page);
   await page.getByRole('button', { name: 'More chart actions' }).click();
-  await page.getByRole('button', { name: 'Duplicate chart', exact: true }).click();
-  await expect(page.getByRole('button', { name: /Edit chart variant name/ })).toContainText(
-    'Rehearsal roadmap (copy)',
+  await page.getByRole('menuitem', { name: 'Duplicate chart', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Edit chart variant name/ })).toHaveAccessibleName(
+    /Rehearsal roadmap \(copy\)/,
   );
   await saved(page);
   await page.goto('/');
@@ -102,14 +102,58 @@ test('library deletion targets one variant, has an accessible mobile confirmatio
   await expect(page.locator('.chart-links a')).toHaveText('Rehearsal roadmap');
 });
 
+test('deleting the current chart opens the next sibling, wraps, and returns to the library after the last', async ({
+  page,
+}) => {
+  await demo(page);
+  await expect(page).toHaveURL(/\/charts\/[\w-]+\/edit$/);
+  const original = page.url();
+  await page.getByRole('button', { name: 'New chart for this song', exact: true }).click();
+  await expect(page).not.toHaveURL(original);
+  const middle = page.url();
+  await expect(page.getByLabel('BPM', { exact: true })).toHaveValue('');
+  await page.getByRole('button', { name: 'New chart for this song', exact: true }).click();
+  await expect(page).not.toHaveURL(middle);
+  const first = page.url();
+  await saved(page);
+  await page.goto('/new');
+  await page.getByLabel('Song title', { exact: true }).fill('Keep another song');
+  await page.getByRole('button', { name: 'Create chart', exact: true }).click();
+  await expect(page.locator('.editor-title-row h1')).toHaveText('Keep another song');
+  await saved(page);
+  await page.goto(middle);
+  let dialog = await confirmEditorDeletion(page);
+  await dialog.getByRole('button', { name: 'Delete chart', exact: true }).click();
+  await expect(page).toHaveURL(first);
+  await expect(page.getByLabel('BPM', { exact: true })).toHaveValue('');
+  dialog = await confirmEditorDeletion(page);
+  await dialog.getByRole('button', { name: 'Delete chart', exact: true }).click();
+  await expect(page).toHaveURL(original);
+  await expect(page.getByRole('button', { name: 'Chart', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Edit chart variant name/ })).toHaveCSS(
+    'justify-content',
+    'flex-start',
+  );
+  dialog = await confirmEditorDeletion(page);
+  await dialog.getByRole('button', { name: 'Delete chart', exact: true }).click();
+  await expect(page).toHaveURL('/');
+  await saved(page);
+  await page.reload();
+  const song = page.locator('.song-row').filter({ hasText: 'Northbound' });
+  await expect(song).toContainText('No charts yet');
+  await expect(
+    page.locator('.song-row').filter({ hasText: 'Keep another song' }).locator('.chart-links a'),
+  ).toHaveCount(1);
+});
+
 test('removing a song confirms all variants, keeps other songs, and allows backup restoration', async ({
   page,
 }) => {
   await demo(page);
   await page.getByRole('button', { name: 'More chart actions' }).click();
-  await page.getByRole('button', { name: 'Duplicate chart', exact: true }).click();
-  await expect(page.getByRole('button', { name: /Edit chart variant name/ })).toContainText(
-    'Rehearsal roadmap (copy)',
+  await page.getByRole('menuitem', { name: 'Duplicate chart', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Edit chart variant name/ })).toHaveAccessibleName(
+    /Rehearsal roadmap \(copy\)/,
   );
   await saved(page);
   await page.goto('/new');

@@ -12,6 +12,7 @@ import {
   Copy,
   FileInput,
   FileOutput,
+  Info,
   ListMusic,
   Pencil,
   Plus,
@@ -66,8 +67,21 @@ import checkboxStyles from './checkbox.module.css';
 import editorStyles from './editor-desk.module.css';
 import { EditorHeader, EditorTempoFields, useCompactEditor } from './editor-header';
 import { PerformanceNotes } from './performance-notes';
+import { ChartBackLink, ChartPicker } from './chart-navigation';
+import { chartDisplayNames, chartsForSong, newChartForSong } from '@/lib/chart-names';
 
-function ChartVariantName({ name, onChange }: { name: string; onChange: (name: string) => void }) {
+function ChartVariantName({
+  chart,
+  onChange,
+  onNew,
+}: {
+  chart: Chart;
+  onChange: (name: string) => void;
+  onNew: () => void;
+}) {
+  const { library } = useWorkspace();
+  const name = chart.content.name;
+  const hasVariants = library.charts.filter((item) => item.songId === chart.songId).length > 1;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(name);
   const editButton = useRef<HTMLButtonElement>(null);
@@ -95,19 +109,32 @@ function ChartVariantName({ name, onChange }: { name: string; onChange: (name: s
           }}
         />
       ) : (
-        <button
-          ref={editButton}
-          type="button"
-          className={editorStyles.variantButton}
-          aria-label={`Edit chart variant name: ${name || 'Untitled chart'}`}
-          onClick={() => {
-            setDraft(name);
-            setEditing(true);
-          }}
-        >
-          <span>{name || 'Untitled chart'}</span>
-          <Pencil size={14} aria-hidden="true" />
-        </button>
+        <div className={editorStyles.variantControls}>
+          {hasVariants && <ChartPicker chart={chart} />}
+          <button
+            ref={editButton}
+            type="button"
+            className={`button button-ghost ${editorStyles.variantButton} ${hasVariants ? editorStyles.renameButton : ''}`}
+            aria-label={`Edit chart variant name: ${name || 'Untitled chart'}`}
+            title="Rename chart"
+            onClick={() => {
+              setDraft(name);
+              setEditing(true);
+            }}
+          >
+            {!hasVariants && <span>{name || 'Untitled chart'}</span>}
+            <Pencil size={16} aria-hidden="true" />
+          </button>
+          <Button
+            kind="ghost"
+            className={editorStyles.newChartButton}
+            onClick={onNew}
+            aria-label="New chart for this song"
+            title="New chart for this song"
+          >
+            <Plus size={16} aria-hidden="true" />
+          </Button>
+        </div>
       )}
     </div>
   );
@@ -179,7 +206,7 @@ export function EditorView({ id }: { id: string }) {
   const nextSection = sections.find((s) => s.id === nextId && s.id !== section?.id);
   const renderDocument = buildRenderDocument(
     song,
-    chart.content,
+    { ...chart.content, name: chartDisplayNames(library.charts).get(id)! },
     chart.source.permitted,
     chart.source.attribution,
     chart.source.warnings,
@@ -333,6 +360,7 @@ export function EditorView({ id }: { id: string }) {
         compact={compact}
         heading={
           <div className="editor-title-row editor-song-heading">
+            <ChartBackLink chart={chart} iconOnly />
             {song.artworkUrl && <SongArt song={song} />}
             <div className="editor-title-text">
               <h1 title={song.title}>{song.title}</h1>
@@ -394,10 +422,16 @@ export function EditorView({ id }: { id: string }) {
         }
         variant={
           <ChartVariantName
-            name={chart.content.name}
+            chart={chart}
+            onNew={() => {
+              const next = newChartForSong(song.id, library.charts);
+              mutate((current) => current.charts.unshift(next));
+              router.push(`/charts/${next.id}/edit`);
+            }}
             onChange={(name) =>
               change((current) => {
                 current.content.name = name;
+                current.automaticName = 'custom';
               })
             }
           />
@@ -419,9 +453,12 @@ export function EditorView({ id }: { id: string }) {
             className={editorStyles.songDetails}
             onClick={() => setDetails(!details)}
             aria-expanded={details}
+            title="Song details"
+            aria-label="Song details"
             aria-controls={details ? 'song-details' : undefined}
           >
-            Song details
+            <Info size={16} className={editorStyles.detailsIcon} aria-hidden="true" />
+            <span className={editorStyles.actionLabel}>Song details</span>
             <ChevronDown size={13} className={details ? 'disclosure-open' : ''} />
           </Button>
         }
@@ -855,8 +892,11 @@ export function EditorView({ id }: { id: string }) {
           target={{ kind: 'chart', id }}
           onClose={() => setDeleting(false)}
           onDeleted={() => {
+            const siblings = chartsForSong(library.charts, chart.songId);
+            const position = siblings.findIndex((item) => item.id === id);
+            const next = siblings[position + 1] ?? siblings.find((item) => item.id !== id);
             setDeleting(false);
-            router.replace('/');
+            router.replace(next ? `/charts/${next.id}/edit` : '/');
           }}
         />
       )}

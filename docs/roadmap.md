@@ -6,14 +6,14 @@ This is a working collection of ideas and known gaps while product direction is 
 
 ## Existing TODO ideas
 
-All items below are carried over verbatim from `TODO.md`, including its nested chart-navigation item:
+Remaining items carried over from `TODO.md`:
 
-- Page for each song with its charts
-  - Way to go between charts while on a chart page
 - Modernise bits with rounded corners in slice page
 - Modernise preview slider
 - Move live preview button to right
 - Add compact vertical song roadmap like on the homepage
+
+The original song-page and chart-navigation items are implemented: each song has a page listing its charts, and the editor/export page has a chart picker and a link back to the song. See [architecture and workflow](architecture.md#application-boundary).
 
 ## Known gaps and retained improvements
 

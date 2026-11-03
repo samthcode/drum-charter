@@ -15,6 +15,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { newChart, newSong, resolveSectionTitles, type Song } from '@/lib/model';
+import { chartDisplayNames, chartsForSong, newChartForSong } from '@/lib/chart-names';
 import { createDemo } from '@/lib/demo';
 import { parseLyrics } from '@/lib/sectioning';
 import { createBackup, downloadFile } from '@/lib/storage';
@@ -27,6 +28,7 @@ import workspacePage from './workspace-page.module.css';
 
 export function LibraryView() {
   const { library, mutate } = useWorkspace();
+  const chartNames = chartDisplayNames(library.charts);
   const router = useRouter();
   const [query, setQuery] = useState('');
   const [deleting, setDeleting] = useState<DeleteTarget | null>(null),
@@ -73,7 +75,7 @@ export function LibraryView() {
     router.push(`/charts/${chart.id}/edit`);
   }
   function addChart(song: Song) {
-    const chart = newChart(song.id);
+    const chart = newChartForSong(song.id, library.charts);
     mutate((lib) => {
       lib.charts.unshift(chart);
     });
@@ -144,7 +146,7 @@ export function LibraryView() {
           <div className={styles.chartInfo}>
             <div>
               <span>Chart</span>
-              <strong>{recentChart.content.name}</strong>
+              <strong>{chartNames.get(recentChart.id)}</strong>
             </div>
             <div>
               <span>Tempo</span>
@@ -263,37 +265,35 @@ export function LibraryView() {
           </thead>
           <tbody>
             {songs.map((song) => {
-              const charts = library.charts.filter((c) => c.songId === song.id);
+              const charts = chartsForSong(library.charts, song.id);
               const latestChart = charts.reduce<(typeof charts)[number] | undefined>(
                 (latest, chart) => (!latest || chart.updatedAt > latest.updatedAt ? chart : latest),
                 undefined,
               );
               const lastEdited = latestChart?.updatedAt ?? '';
+              const songHref =
+                charts.length === 1 ? `/charts/${charts[0].id}/edit` : `/songs/${song.id}`;
               return (
                 <tr
-                  className={`song-row ${latestChart ? styles.clickableSong : ''}`}
+                  className={`song-row ${styles.clickableSong}`}
                   key={song.id}
-                  onClick={
-                    latestChart
-                      ? (event) => openFromSurface(event, `/charts/${latestChart.id}/edit`)
-                      : undefined
-                  }
+                  onClick={(event) => openFromSurface(event, songHref)}
                 >
                   <th scope="row">
                     <div className="song-info">
                       <SongArt song={song} />
                       <div>
                         <strong>
-                          {latestChart ? (
-                            <Link
-                              href={`/charts/${latestChart.id}/edit`}
-                              aria-label={`Open most recent chart for ${song.title}`}
-                            >
-                              {song.title}
-                            </Link>
-                          ) : (
-                            song.title
-                          )}
+                          <Link
+                            href={songHref}
+                            aria-label={
+                              charts.length === 1
+                                ? `Open chart for ${song.title}`
+                                : `View song ${song.title}`
+                            }
+                          >
+                            {song.title}
+                          </Link>
                         </strong>
                         <span>
                           {song.artist || 'Artist not set'}
@@ -308,12 +308,12 @@ export function LibraryView() {
                         <div className="chart-link-row" key={c.id}>
                           <Link href={`/charts/${c.id}/edit`}>
                             <Files size={14} />
-                            {c.content.name}
+                            {chartNames.get(c.id)}
                           </Link>
                           <Button
                             kind="ghost"
                             className="chart-delete destructive-action"
-                            aria-label={`Delete chart ${c.content.name} for ${song.title}`}
+                            aria-label={`Delete chart ${chartNames.get(c.id)} for ${song.title}`}
                             title="Delete this chart only"
                             onClick={() => {
                               setNotice('');

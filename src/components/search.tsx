@@ -4,13 +4,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, ChevronDown, ExternalLink, FilePlus2, Search } from 'lucide-react';
-import {
-  DEFAULT_SEARCH_PROVIDER,
-  newChart,
-  SongSchema,
-  type LyricSource,
-  type Song,
-} from '@/lib/model';
+import { DEFAULT_SEARCH_PROVIDER, SongSchema, type LyricSource, type Song } from '@/lib/model';
+import { newChartForSong } from '@/lib/chart-names';
 import { parseLyrics } from '@/lib/sectioning';
 import { safeExternalUrl } from '@/lib/storage';
 import { api, SongPreview } from './audio';
@@ -63,7 +58,7 @@ export function SearchView() {
       (s) => s.provider === song.provider && s.providerId === song.providerId,
     );
     const actual = existing ?? song;
-    const chart = create ? newChart(actual.id, source) : null;
+    const chart = create ? newChartForSong(actual.id, library.charts, source) : null;
     mutate((lib) => {
       if (!existing) lib.songs.unshift(actual);
       else {

@@ -9,7 +9,15 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { emptyLibrary, now, uid, type Chart, type ChartVersion, type Library } from '@/lib/model';
+import {
+  emptyLibrary,
+  now,
+  renumberChartNames,
+  uid,
+  type Chart,
+  type ChartVersion,
+  type Library,
+} from '@/lib/model';
 import { ConflictError, readLibrary, saveLibrary } from '@/lib/storage';
 
 type SaveStatus = 'loading' | 'saved' | 'saving' | 'error' | 'conflict';
@@ -47,6 +55,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const reload = useCallback(async () => {
     if (saving.current) throw new Error('Wait for the current local save before reloading.');
     const value = await readLibrary();
+    renumberChartNames(value.charts);
     revision.current = value.revision;
     dirty.current = false;
     paused.current = false;
@@ -60,6 +69,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     readLibrary()
       .then((value) => {
         if (!mounted.current) return;
+        renumberChartNames(value.charts);
         revision.current = value.revision;
         publish(value);
         setStatus('saved');
@@ -151,6 +161,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     (fn: (library: Library) => void) => {
       const next = structuredClone(current.current);
       fn(next);
+      renumberChartNames(next.charts);
       generation.current++;
       dirty.current = true;
       publish(next);

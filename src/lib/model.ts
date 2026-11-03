@@ -142,6 +142,7 @@ export type ChartContent = z.infer<typeof ChartContentSchema>;
 export const ChartSchema = z.object({
   id,
   songId: id,
+  automaticName: z.enum(['main', 'arrangement', 'custom']).optional(),
   updatedAt: z.string().datetime(),
   source: SourceSchema,
   content: ChartContentSchema,
@@ -291,6 +292,29 @@ export function newChart(songId: string, source?: LyricSource): Chart {
     reviewed: false,
   };
 }
+
+/** Charts are inserted at the front of the library; show songs in creation order. */
+export function chartsForSong(charts: readonly Chart[], songId: string): Chart[] {
+  return charts.filter((chart) => chart.songId === songId).reverse();
+}
+
+/** Keep generated names sequential; explicitly renamed charts and frozen versions are independent. */
+export function renumberChartNames(charts: Chart[]): void {
+  const positions = new Map<string, number>();
+  for (let index = charts.length - 1; index >= 0; index--) {
+    const chart = charts[index];
+    const position = (positions.get(chart.songId) ?? 0) + 1;
+    positions.set(chart.songId, position);
+    // Earlier backups stored generated arrangement names without a naming mode.
+    const mode =
+      chart.automaticName ??
+      (/^Arrangement [1-9]\d*$/.test(chart.content.name) ? 'arrangement' : undefined);
+    if (mode === 'arrangement') {
+      chart.automaticName = mode;
+      chart.content.name = `Arrangement ${position}`;
+    }
+  }
+}
 export function roleLabel(role: Role): string {
   return role === 'unknown'
     ? 'Unassigned'
@@ -383,6 +407,7 @@ function deleteUnpinnedVersions(
 export function deleteChart(library: Library, chartId: string): void {
   if (!library.charts.some((chart) => chart.id === chartId)) return;
   library.charts = library.charts.filter((chart) => chart.id !== chartId);
+  renumberChartNames(library.charts);
   deleteUnpinnedVersions(library, (version) => version.chartId === chartId);
 }
 
@@ -402,5 +427,11 @@ export function deleteSong(library: Library, songId: string): void {
 
 export function duplicateChart(chart: Chart, name = `${chart.content.name} (copy)`): Chart {
   const copy = structuredClone(chart);
-  return { ...copy, id: uid(), updatedAt: now(), content: { ...copy.content, name } };
+  return {
+    ...copy,
+    id: uid(),
+    updatedAt: now(),
+    automaticName: 'custom',
+    content: { ...copy.content, name },
+  };
 }

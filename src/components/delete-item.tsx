@@ -2,6 +2,7 @@
 
 import { Download, Trash2 } from 'lucide-react';
 import { deleteChart, deleteSong } from '@/lib/model';
+import { chartDisplayNames } from '@/lib/chart-names';
 import { createBackup, downloadFile, fileSlug } from '@/lib/storage';
 import { useWorkspace } from './workspace';
 import { Button, Modal } from './ui';
@@ -20,6 +21,7 @@ export function DeleteItemDialog({
   const { library, mutate } = useWorkspace();
   const removingSong = target.kind === 'song';
   const chart = removingSong ? undefined : library.charts.find((item) => item.id === target.id);
+  const chartName = chart ? chartDisplayNames(library.charts).get(chart.id) : '';
   const song = library.songs.find((item) => item.id === (removingSong ? target.id : chart?.songId));
   const charts = new Set(
     library.charts
@@ -52,7 +54,7 @@ export function DeleteItemDialog({
               </>
             ) : (
               <>
-                Delete <strong>{chart!.content.name}</strong> for <strong>{song.title}</strong>?
+                Delete <strong>{chartName}</strong> for <strong>{song.title}</strong>?
               </>
             )}
           </p>

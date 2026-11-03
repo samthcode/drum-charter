@@ -13,6 +13,8 @@ import { Button, EmptyState, Field } from './ui';
 import workspacePage from './workspace-page.module.css';
 import checkboxStyles from './checkbox.module.css';
 import { SelectField as ChoiceField } from './select';
+import { ChartNavigation } from './chart-navigation';
+import { chartDisplayNames } from '@/lib/chart-names';
 
 export function ExportView({ id }: { id: string }) {
   const { library, editChart } = useWorkspace();
@@ -34,7 +36,10 @@ export function ExportView({ id }: { id: string }) {
     .filter((v) => v.chartId === id)
     .sort((a, b) => b.number - a.number);
   const version = versions.find((v) => v.id === versionId);
-  const content = version?.content ?? chart.content;
+  const content = version?.content ?? {
+    ...chart.content,
+    name: chartDisplayNames(library.charts).get(id)!,
+  };
   const document = buildRenderDocument(
     version?.song ?? song,
     content,
@@ -62,6 +67,7 @@ export function ExportView({ id }: { id: string }) {
   return (
     <div className={`export-page ${workspacePage.studio}`} data-select-scope>
       <div className="export-heading no-print">
+        <ChartNavigation chart={chart} view="export" />
         <Link className="back-link" href={`/charts/${id}/edit`}>
           <ArrowLeft size={15} />
           Back to editor

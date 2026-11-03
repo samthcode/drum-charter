@@ -304,8 +304,9 @@ describe('editable backups and safe imports', () => {
     expect(result.charts).toHaveLength(2);
     expect(result.versions).toHaveLength(2);
     expect(result.setlists).toHaveLength(2);
-    expect(result.charts[1].songId).toBe(result.songs[1].id);
-    expect(result.versions[1].chartId).toBe(result.charts[1].id);
+    const importedChart = result.charts.find((chart) => chart.songId === result.songs[1].id)!;
+    expect(importedChart).toBeDefined();
+    expect(result.versions[1].chartId).toBe(importedChart.id);
     expect(result.setlists[1].entries[0].versionId).toBe(result.versions[1].id);
     expect(lib).toHaveProperty('songs.0.title', 'Northbound');
   });
