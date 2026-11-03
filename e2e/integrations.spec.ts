@@ -142,11 +142,17 @@ test('recording search, explicit preview choices, LRCLIB import, and local-only 
   await page.getByRole('checkbox', { name: /I wrote this text/ }).check();
   await page.getByRole('button', { name: 'Use this recording' }).click();
   await expect(page.locator('.editor-title-row h1')).toHaveText(song.title);
-  await expect(page.locator('.editor-song-heading .song-art img')).toHaveAttribute('src', song.artworkUrl);
+  await expect(page.locator('.editor-song-heading .song-art img')).toHaveAttribute(
+    'src',
+    song.artworkUrl,
+  );
   await expect(page.locator('.slice-block')).toHaveCount(10);
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.reload();
-  await expect(page.locator('.editor-song-heading .song-art img')).toHaveAttribute('src', song.artworkUrl);
+  await expect(page.locator('.editor-song-heading .song-art img')).toHaveAttribute(
+    'src',
+    song.artworkUrl,
+  );
   const titleBox = await page.locator('.editor-title-text h1').boundingBox();
   const artistBox = await page.locator('.editor-title-text .eyebrow').boundingBox();
   expect(artistBox!.x).toBeGreaterThanOrEqual(titleBox!.x);
