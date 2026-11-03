@@ -8,9 +8,9 @@ test('library table groups chart and song actions distinctly across viewports', 
   await page.goto('/');
   await page.getByRole('button', { name: /Explore an original demo/ }).click();
   await page.getByRole('button', { name: 'More chart actions' }).click();
-  await page.getByRole('button', { name: 'Duplicate chart', exact: true }).click();
-  await expect(page.getByRole('button', { name: /Edit chart variant name/ })).toContainText(
-    'Rehearsal roadmap (copy)',
+  await page.getByRole('menuitem', { name: 'Duplicate chart', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Edit chart variant name/ })).toHaveAccessibleName(
+    /Rehearsal roadmap \(copy\)/,
   );
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.goto('/');

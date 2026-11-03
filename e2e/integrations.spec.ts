@@ -167,7 +167,7 @@ test('recording search, explicit preview choices, LRCLIB import, and local-only 
   await page.getByRole('button', { name: 'Arrange', exact: true }).click();
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'More chart actions' }).click();
-  await page.getByRole('button', { name: 'Download project', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Download project', exact: true }).click();
   const path = await (await download).path();
   const project = await readFile(path!, 'utf8');
   expect(project).toContain('LRCLIB');

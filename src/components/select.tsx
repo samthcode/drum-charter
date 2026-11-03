@@ -1,12 +1,12 @@
 'use client';
 
-import { useCallback, useId, useState } from 'react';
+import { useId } from 'react';
 import { createPortal } from 'react-dom';
 import { Listbox, ListboxButton, ListboxOption, ListboxOptions } from '@headlessui/react';
-import { autoUpdate, flip, offset, shift, size, useFloating } from '@floating-ui/react-dom';
 import { Check, ChevronDown } from 'lucide-react';
 import styles from './select.module.css';
 import { Field } from './ui';
+import { usePopup } from './use-popup';
 
 export type SelectOption = { value: string; label: string; disabled?: boolean };
 
@@ -59,40 +59,7 @@ export function Select({
   ariaLabel?: string;
   className?: string;
 }) {
-  const [container, setContainer] = useState<HTMLElement | null>(null);
-  const { refs, floatingStyles } = useFloating({
-    placement: 'bottom-start',
-    strategy: 'fixed',
-    whileElementsMounted: autoUpdate,
-    middleware: [
-      offset(3),
-      flip({ padding: 8 }),
-      shift({ padding: 8 }),
-      size({
-        padding: 8,
-        apply({ rects, availableHeight, availableWidth, elements }) {
-          Object.assign(elements.floating.style, {
-            width: `${Math.max(0, Math.min(rects.reference.width, availableWidth))}px`,
-            maxHeight: `${Math.max(0, availableHeight)}px`,
-          });
-        },
-      }),
-    ],
-  });
-  const setReference = refs.setReference;
-  const attachTrigger = useCallback(
-    (node: HTMLButtonElement | null) => {
-      setReference(node);
-      if (node) {
-        setContainer(
-          node.closest('dialog') ??
-            node.closest<HTMLElement>('[data-select-scope]') ??
-            document.body,
-        );
-      }
-    },
-    [setReference],
-  );
+  const { container, attachTrigger, refs, floatingStyles } = usePopup();
   const label = options.find((option) => option.value === value)?.label ?? '';
   return (
     <Listbox value={value} onChange={onValueChange} disabled={disabled} name={name}>

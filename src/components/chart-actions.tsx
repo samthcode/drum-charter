@@ -1,10 +1,12 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { Menu, MenuButton, MenuItems, MenuItem } from '@headlessui/react';
 import { Copy, Download, ExternalLink, MoreHorizontal, Trash2 } from 'lucide-react';
-import { Button } from './ui';
+import { usePopup } from './use-popup';
+import selector from './select.module.css';
+import styles from './chart-actions.module.css';
 
-/** A disclosure of ordinary buttons/links, not an ARIA menu with arrow-key navigation. */
 export function ChartActions({
   onDuplicate,
   onDownload,
@@ -16,88 +18,71 @@ export function ChartActions({
   onDelete: () => void;
   sourceUrl?: string;
 }) {
-  const ref = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    function dismiss(event: PointerEvent | FocusEvent) {
-      if (event.target instanceof Node && !ref.current?.contains(event.target))
-        ref.current?.removeAttribute('open');
-    }
-    function escape(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || !ref.current?.open) return;
-      event.preventDefault();
-      ref.current.open = false;
-      ref.current.querySelector('summary')?.focus();
-    }
-    document.addEventListener('pointerdown', dismiss);
-    document.addEventListener('focusin', dismiss);
-    document.addEventListener('keydown', escape);
-    return () => {
-      document.removeEventListener('pointerdown', dismiss);
-      document.removeEventListener('focusin', dismiss);
-      document.removeEventListener('keydown', escape);
-    };
-  }, []);
-  function close() {
-    if (ref.current) {
-      ref.current.open = false;
-      ref.current.querySelector('summary')?.focus();
-    }
-  }
+  const { container, attachTrigger, refs, floatingStyles } = usePopup(224, 'bottom-end');
+  const itemClass = `${selector.item} ${styles.item}`;
   return (
-    <details className="chart-actions" ref={ref}>
-      <summary
-        role="button"
-        className="button button-ghost"
-        aria-label="More chart actions"
-        title="More chart actions"
-      >
-        <MoreHorizontal size={18} />
-      </summary>
-      <div className="chart-actions-panel" role="group" aria-label="Chart actions">
-        <Button
-          kind="ghost"
-          onClick={() => {
-            close();
-            onDuplicate();
-          }}
-        >
-          <Copy size={15} />
-          Duplicate chart
-        </Button>
-        <Button
-          kind="ghost"
-          onClick={() => {
-            close();
-            onDownload();
-          }}
-        >
-          <Download size={15} />
-          Download project
-        </Button>
-        {sourceUrl && (
-          <a
-            href={sourceUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="button button-ghost"
-            onClick={close}
-          >
-            <ExternalLink size={15} />
-            Source recording
-          </a>
+    <div className="chart-actions">
+      <Menu>
+        {({ open, close }) => (
+          <>
+            <MenuButton
+              ref={attachTrigger}
+              className="button button-ghost"
+              aria-label="More chart actions"
+              title="More chart actions"
+            >
+              <MoreHorizontal size={16} aria-hidden="true" />
+            </MenuButton>
+            {open &&
+              container &&
+              createPortal(
+                <MenuItems
+                  ref={refs.setFloating}
+                  style={floatingStyles}
+                  modal={false}
+                  className={`chart-actions-panel ${selector.content} ${styles.panel}`}
+                  aria-label="More chart actions"
+                >
+                  <MenuItem as="button" type="button" className={itemClass} onClick={onDuplicate}>
+                    <Copy size={16} aria-hidden="true" />
+                    <span>Duplicate chart</span>
+                  </MenuItem>
+                  <MenuItem as="button" type="button" className={itemClass} onClick={onDownload}>
+                    <Download size={16} aria-hidden="true" />
+                    <span>Download project</span>
+                  </MenuItem>
+                  {sourceUrl && (
+                    <MenuItem
+                      as="a"
+                      href={sourceUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={itemClass}
+                    >
+                      <ExternalLink size={16} aria-hidden="true" />
+                      <span>Source recording</span>
+                    </MenuItem>
+                  )}
+                  <MenuItem
+                    as="button"
+                    type="button"
+                    className={`${itemClass} ${styles.destructive}`}
+                    onClick={() => {
+                      close();
+                      const trigger = refs.reference.current;
+                      if (trigger instanceof HTMLElement) trigger.focus();
+                      onDelete();
+                    }}
+                  >
+                    <Trash2 size={16} aria-hidden="true" />
+                    <span>Delete chart</span>
+                  </MenuItem>
+                </MenuItems>,
+                container,
+              )}
+          </>
         )}
-        <Button
-          kind="ghost"
-          className="destructive-action"
-          onClick={() => {
-            close();
-            onDelete();
-          }}
-        >
-          <Trash2 size={15} />
-          Delete chart
-        </Button>
-      </div>
-    </details>
+      </Menu>
+    </div>
   );
 }

@@ -252,7 +252,7 @@ test('project backup imports into a fresh browser profile', async ({ page, brows
   await page.getByRole('button', { name: 'Save version', exact: true }).click();
   const event = page.waitForEvent('download');
   await page.getByRole('button', { name: 'More chart actions' }).click();
-  await page.getByRole('button', { name: 'Download project', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Download project', exact: true }).click();
   const file = await event;
   const filePath = await file.path();
   expect(filePath).not.toBeNull();

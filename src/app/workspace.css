@@ -1085,10 +1085,6 @@
   .chart-settings-summary {
     font-size: 10px;
   }
-  .chart-actions summary {
-    min-height: 44px;
-    width: 44px;
-  }
   .editor-tabs {
     gap: 12px;
     flex-wrap: wrap;

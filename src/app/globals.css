@@ -1477,45 +1477,9 @@ fieldset {
 .chart-actions {
   position: relative;
 }
-.chart-actions summary {
-  list-style: none;
-  width: 36px;
-  padding-inline: 0;
-}
-.chart-actions summary::-webkit-details-marker {
-  display: none;
-}
-.chart-actions[open] > summary {
-  background: var(--surface-alt);
-  color: var(--text);
-}
-.chart-actions-panel {
-  position: absolute;
-  top: calc(100% + 5px);
-  right: 0;
-  z-index: 10;
-  width: 210px;
-  max-width: calc(100vw - 32px);
-  padding: 5px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--surface);
-  box-shadow: var(--shadow);
-}
-.chart-actions-panel .button {
-  width: 100%;
-  justify-content: flex-start;
-  color: var(--text);
-}
-.chart-actions-panel .destructive-action,
 .song-actions .destructive-action,
 .chart-link-row .destructive-action {
   color: var(--danger);
-}
-.chart-actions-panel .destructive-action {
-  border-top: 1px solid var(--border);
-  margin-top: 4px;
-  border-radius: 0 0 3px 3px;
 }
 .editor-top > .back-link {
   margin-bottom: 5px;

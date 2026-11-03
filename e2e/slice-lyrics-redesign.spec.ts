@@ -82,7 +82,8 @@ test('duplicating preserves current work under the same library song and allows 
   await page.getByLabel('Section 2 bars', { exact: true }).fill('13');
   await page.getByLabel('Section 2 notes', { exact: true }).fill('Current work');
   const originalUrl = page.url();
-  await page.getByRole('button', { name: 'Duplicate chart', exact: true }).click();
+  await page.getByRole('button', { name: 'More chart actions' }).click();
+  await page.getByRole('menuitem', { name: 'Duplicate chart', exact: true }).click();
   await expect(page).not.toHaveURL(originalUrl);
   await slice(page);
   await expect(page.getByLabel('Section 2 bars', { exact: true })).toHaveValue('13');
@@ -294,8 +295,8 @@ test('manual draft creates a sibling variant and never replaces the original', a
   const dialog = await manual(page);
   await dialog.getByRole('button', { name: 'Cut after lyric line 2', exact: true }).click();
   await dialog.getByRole('button', { name: 'Create new chart variant', exact: true }).click();
-  await expect(page.getByRole('button', { name: /Edit chart variant name/ })).toContainText(
-    'hand-sliced',
+  await expect(page.getByRole('button', { name: /Edit chart variant name/ })).toHaveAccessibleName(
+    /hand\-sliced/,
   );
   const data = await library(page);
   expect(data.charts).toHaveLength(2);

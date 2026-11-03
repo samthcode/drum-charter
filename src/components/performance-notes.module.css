@@ -28,6 +28,9 @@
     text-align: left;
     font: inherit;
     font-size: 12px;
+    transition:
+      background 0.12s,
+      border-color 0.12s;
   }
   .preview:hover {
     background: var(--surface-alt);

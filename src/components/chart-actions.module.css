@@ -1,0 +1,36 @@
+.panel.panel {
+  position: fixed;
+  right: auto;
+  z-index: 60;
+  max-width: none;
+  padding: 4px;
+  border: 2px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
+}
+.item.item {
+  width: 100%;
+  justify-content: flex-start;
+  font-family: inherit;
+  font-weight: 500;
+  text-decoration: none;
+  min-height: 36px;
+  background: transparent;
+}
+.item.item[data-focus],
+.item.item:hover {
+  background: var(--surface-alt);
+}
+@media (max-width: 760px) {
+  .item.item {
+    min-height: 44px;
+  }
+}
+.item svg {
+  flex: none;
+}
+.destructive.destructive {
+  color: var(--danger);
+  border-top: 1px solid var(--border);
+  margin-top: 4px;
+}

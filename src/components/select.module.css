@@ -17,6 +17,9 @@
     font: inherit;
     font-size: 12px;
     line-height: 1.4;
+    transition:
+      background 0.12s,
+      border-color 0.12s;
   }
   .trigger > span {
     min-width: 0;
@@ -34,6 +37,10 @@
   .trigger:disabled {
     opacity: 0.5;
     cursor: default;
+  }
+  .trigger:hover:not(:disabled) {
+    background: var(--surface-alt);
+    color: var(--text);
   }
   .content {
     z-index: 60;

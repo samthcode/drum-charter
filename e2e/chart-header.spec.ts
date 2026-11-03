@@ -70,13 +70,24 @@ test('secondary chart actions support keyboard dismissal and independent duplica
   await openDemo(page);
   const originalUrl = page.url();
   const more = page.getByRole('button', { name: 'More chart actions' });
-  const actions = page.getByRole('group', { name: 'Chart actions', exact: true });
+  const actions = page.getByRole('menu', { name: 'More chart actions', exact: true });
   await expect(actions).toBeHidden();
   await more.focus();
   await page.keyboard.press('Enter');
   await expect(actions).toBeVisible();
-  await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: 'Duplicate chart', exact: true })).toBeFocused();
+  await page.keyboard.press('Home');
+  const duplicate = page.getByRole('menuitem', { name: 'Duplicate chart', exact: true });
+  await expect(actions).toHaveAttribute(
+    'aria-activedescendant',
+    (await duplicate.getAttribute('id')) ?? '',
+  );
+  await page.keyboard.press('ArrowDown');
+  await expect(actions).toHaveAttribute(
+    'aria-activedescendant',
+    (await page
+      .getByRole('menuitem', { name: 'Download project', exact: true })
+      .getAttribute('id')) ?? '',
+  );
   await page.keyboard.press('Escape');
   await expect(actions).toBeHidden();
   await expect(more).toBeFocused();
@@ -95,10 +106,10 @@ test('secondary chart actions support keyboard dismissal and independent duplica
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();
   expect(results.violations).toEqual([]);
-  await page.getByRole('button', { name: 'Duplicate chart', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Duplicate chart', exact: true }).click();
   await expect(page).not.toHaveURL(originalUrl);
-  await expect(page.getByRole('button', { name: /Edit chart variant name/ })).toContainText(
-    'Gig cues',
+  await expect(page.getByRole('button', { name: /Edit chart variant name/ })).toHaveAccessibleName(
+    /Gig cues/,
   );
   await expect(actions).toBeHidden();
   await page.getByRole('button', { name: /Edit chart variant name/ }).click();
@@ -106,8 +117,8 @@ test('secondary chart actions support keyboard dismissal and independent duplica
   await page.getByLabel('Chart variant name', { exact: true }).press('Enter');
   await saved(page);
   await page.goto(originalUrl);
-  await expect(page.getByRole('button', { name: /Edit chart variant name/ })).toContainText(
-    'Gig cues',
+  await expect(page.getByRole('button', { name: /Edit chart variant name/ })).toHaveAccessibleName(
+    /Gig cues/,
   );
 });
 
