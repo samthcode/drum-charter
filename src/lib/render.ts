@@ -11,7 +11,6 @@ export interface RenderSection {
   lyrics: string[];
   notes: string;
   changes: string[];
-  inferred: boolean;
 }
 export interface RenderDocument {
   title: string;
@@ -43,8 +42,6 @@ export function buildRenderDocument(
     warnings.push('Lyrics are hidden until you confirm permission to use them.');
   if (sections.some((s) => s.role === 'unknown'))
     warnings.push('Some section labels remain unassigned.');
-  if (sections.some((s) => !s.locked && s.lines.length))
-    warnings.push('Draft: some inferred lyric sections have not been confirmed.');
   if (
     !validMeter(content.meter) ||
     sections.some((s) => !validMeter(s.meter) || s.changes.some((c) => !validMeter(c.meter)))
@@ -90,7 +87,6 @@ export function buildRenderDocument(
       lyrics: permitted ? visibleLyrics(s, profile) : [],
       notes: profile.showNotes ? s.notes : '',
       changes,
-      inferred: !s.locked && s.lines.length > 0,
     };
   });
   return {

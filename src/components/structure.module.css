@@ -36,11 +36,6 @@
   font-size: 12px;
   margin: 0;
 }
-.suggestAction {
-  font-size: 11px;
-  min-height: 32px;
-  gap: 4px;
-}
 .toolbarActions {
   display: flex;
   align-items: center;
@@ -48,15 +43,7 @@
   flex-wrap: wrap;
   gap: 8px;
   margin-left: auto;
-}
-.typeActions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-}
-.typeActions > span {
-  font-size: 11px;
+  flex-shrink: 0;
 }
 .baselineHint {
   font-size: 12px;
@@ -66,11 +53,32 @@
 .root :global(.slice-evidence) summary {
   cursor: pointer;
 }
-.toolbar {
+.root .toolbar {
   position: sticky;
   top: 0;
   z-index: 6;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
   box-shadow: 0 2px 0 var(--canvas);
+}
+.root .toolbar :global(.button-row) {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+.root .toolbar :global(.button) {
+  flex-shrink: 0;
+}
+.root .toolbar :global(.slicing-count-summary) {
+  min-width: 0;
+}
+.root .toolbar .countDetail {
+  display: inline;
 }
 .slicingLayout {
   position: relative;
@@ -369,8 +377,7 @@
   gap: 3px;
   background: var(--surface-alt);
 }
-.root :global(.candidate-actions),
-.root :global(.naming-suggestion) {
+.root :global(.candidate-actions) {
   padding: 6px 7px;
   margin: 4px 0;
 }
@@ -452,15 +459,19 @@
     padding: 5px;
     gap: 5px;
   }
-  .toolbar :global(.button-row) {
-    gap: 4px;
+  .root .toolbar {
+    gap: 5px;
   }
-  .toolbar :global(.button-row) {
-    flex-wrap: nowrap;
-    width: auto;
+  .root .toolbar :global(.slicing-count-summary) {
+    font-size: 11px;
+    line-height: 1.4;
   }
-  .toolbar {
-    flex-wrap: wrap;
+  .root .toolbar .countDetail {
+    display: none;
+  }
+  .root .toolbar :global(.button-row) :global(.button) {
+    min-width: 44px;
+    padding-inline: 6px;
   }
   .toolbar :global(.button) {
     min-height: 44px;
@@ -524,8 +535,7 @@
     min-height: 44px;
   }
   .root :global(.cut-controls) :global(.button),
-  .root .candidateStrip :global(.button),
-  .root :global(.naming-suggestion) :global(.button) {
+  .root .candidateStrip :global(.button) {
     min-height: 44px;
   }
   .root :global(.candidate-actions) p {

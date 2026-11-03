@@ -13,67 +13,28 @@ async function create(page: Page) {
   await expect(page.getByRole('button', { name: 'Revert to analysis', exact: true })).toBeEnabled();
 }
 
-test('delayed automatic type suggestions are canceled when assignments change', async ({
-  page,
-}) => {
+test('manual slicing and type edits do not launch a second naming pass', async ({ page }) => {
   await create(page);
   await page.evaluate(() => {
-    const control = window as Window & { holdTypes?: boolean; releaseTypes?: Array<() => void> };
-    control.holdTypes = true;
-    control.releaseTypes = [];
+    const control = window as Window & { namingWorkers?: number };
+    control.namingWorkers = 0;
     const NativeWorker = window.Worker;
     window.Worker = class extends NativeWorker {
       constructor(url: string | URL, options?: WorkerOptions) {
         super(url, options);
-        this.addEventListener(
-          'message',
-          (event) => {
-            if (!control.holdTypes) return;
-            event.stopImmediatePropagation();
-            control.releaseTypes!.push(() =>
-              this.onmessage?.call(this, new MessageEvent('message', { data: event.data })),
-            );
-          },
-          { capture: true },
-        );
+        control.namingWorkers! += 1;
       }
     };
   });
   await replaceWithRawSlices(page, [2, 4, 6]);
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () => (window as Window & { releaseTypes?: Array<() => void> }).releaseTypes?.length ?? 0,
-      ),
-    )
-    .toBeGreaterThan(0);
   await choose(page, 'Section 4 type', 'solo');
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () => (window as Window & { releaseTypes?: Array<() => void> }).releaseTypes?.length ?? 0,
-      ),
-    )
-    .toBeGreaterThan(1);
-  // Deliver the canceled result before the replacement request resolves.
-  await page.evaluate(() =>
-    (window as Window & { releaseTypes?: Array<() => void> }).releaseTypes?.shift()?.(),
-  );
-  await expect(page.locator('.naming-suggestion')).toHaveCount(0);
-  await expect(
-    page.getByRole('button', { name: 'Apply all type suggestions', exact: true }),
-  ).toBeDisabled();
+  await page.getByLabel('Section 2 notes', { exact: true }).fill('Keep manual choices');
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Section 4 type:/ })).toContainText('Solo');
-  await page.evaluate(() => {
-    const control = window as Window & { holdTypes?: boolean; releaseTypes?: Array<() => void> };
-    control.holdTypes = false;
-    control.releaseTypes?.forEach((release) => release());
-  });
-  await expect(
-    page.locator('.slice-block').nth(1).getByText('Suggested type: Chorus'),
-  ).toBeVisible();
-  await page.getByRole('button', { name: 'Apply all type suggestions', exact: true }).click();
-  await expect(page.getByRole('button', { name: /^Section 4 type:/ })).toContainText('Solo');
+  await expect(page.getByRole('button', { name: /^Section 2 type:/ })).toContainText('Unassigned');
+  expect(
+    await page.evaluate(() => (window as Window & { namingWorkers?: number }).namingWorkers),
+  ).toBe(0);
 });
 
 test('source replacement establishes a new baseline while undo restores the original source and baseline', async ({

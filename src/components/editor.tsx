@@ -1201,20 +1201,6 @@ function SectionFields({
           </div>
         ))}
       </details>
-      <label className="check-field">
-        <input
-          type="checkbox"
-          className={checkboxStyles.checkbox}
-          checked={section.locked}
-          onChange={(e) =>
-            update((s) => {
-              s.locked = e.target.checked;
-            })
-          }
-        />
-        <Check size={13} />
-        Section type reviewed
-      </label>
       {nextSection && (
         <Button
           kind="ghost"

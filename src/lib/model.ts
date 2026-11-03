@@ -363,12 +363,6 @@ function hashText(input: string): string {
 export const sourceAnalysisKey = (source: LyricSource) =>
   hashText(JSON.stringify([source.raw, source.lines, source.markers]));
 export const contentHash = (sections: Section[]) => hashText(JSON.stringify(sections));
-export const partitionHash = (sections: Section[]) =>
-  hashText(
-    JSON.stringify(
-      sections.map((s) => ({ id: s.id, lines: s.lines.map((l) => ({ id: l.id, text: l.text })) })),
-    ),
-  );
 export function validMeter(meter: string): boolean {
   return !meter || /^(?:[1-9]|[1-5]\d|6[0-4])\/(?:1|2|4|8|16|32|64)$/.test(meter);
 }

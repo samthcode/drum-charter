@@ -1,22 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import {
-  ChartSchema,
-  contentHash,
-  duplicateChart,
-  newChart,
-  partitionHash,
-  sourceAnalysisKey,
-} from './model';
-import {
-  analyzeStructure,
-  makeWorkspace,
-  parseLyrics,
-  splitSection,
-  suggestSectionRoles,
-} from './sectioning';
+import { ChartSchema, contentHash, duplicateChart, newChart, sourceAnalysisKey } from './model';
+import { analyzeStructure, makeWorkspace, parseLyrics, splitSection } from './sectioning';
 import {
   applySlicingDraft,
-  applyTypeSuggestions,
   captureAnalysis,
   hasAnalysisBaseline,
   revertToAnalysis,
@@ -143,52 +129,6 @@ describe('source-keyed original analysis', () => {
     revertToAnalysis(copy);
     expect(chart.content.sections[1].notes).toBe('My work');
     expect(copy.content.sections[1].notes).toBe('');
-  });
-});
-
-describe('type suggestion acceptance', () => {
-  function setup() {
-    const chart = newChart(
-      'song-test',
-      parseLyrics(
-        'First verse words\nAnother verse line\n\nCarry all the light home\nLet the rhythm guide us\n\nAnother verse words\nDifferent verse line\n\nCarry all the light home\nLet the rhythm guide us',
-      ),
-    );
-    chart.content.sections = analyzeStructure(chart.source)
-      .filter((s) => !s.candidate)
-      .map((s) => ({ ...s, role: 'unknown', locked: false, provenance: 'manual' }));
-    chart.content.sections[1].titleMode = 'custom';
-    chart.content.sections[1].name = 'Big hook';
-    return chart;
-  }
-  it('accepts all applicable suggestions without moving boundaries or overwriting assigned types/custom titles', () => {
-    const chart = setup();
-    const hash = partitionHash(chart.content.sections);
-    const suggestions = suggestSectionRoles(chart.content.sections);
-    chart.content.sections[0].role = 'intro';
-    chart.content.sections[1].bars = 8;
-    chart.content.sections[1].notes = 'Keep these details';
-    applyTypeSuggestions(chart, hash, suggestions);
-    expect(chart.content.sections[0].role).toBe('intro');
-    expect(chart.content.sections[1].role).toBe('chorus');
-    expect(chart.content.sections[1].name).toBe('Big hook');
-    expect(chart.content.sections[1].bars).toBe(8);
-    expect(chart.content.sections[1].notes).toBe('Keep these details');
-    expect(partitionHash(chart.content.sections)).toBe(hash);
-  });
-  it('targets one section and rejects suggestions for a stale partition', () => {
-    const chart = setup();
-    const hash = partitionHash(chart.content.sections);
-    const suggestions = suggestSectionRoles(chart.content.sections);
-    const target = chart.content.sections[1].id;
-    applyTypeSuggestions(chart, hash, suggestions, target);
-    expect(chart.content.sections.filter((s) => s.role !== 'unknown').map((s) => s.id)).toEqual([
-      target,
-    ]);
-    chart.content.sections = splitSection(chart.content.sections, chart.content.sections[0].id, 0);
-    const current = structuredClone(chart.content.sections);
-    applyTypeSuggestions(chart, hash, suggestions);
-    expect(chart.content.sections).toEqual(current);
   });
 });
 

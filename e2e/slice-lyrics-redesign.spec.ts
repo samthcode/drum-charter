@@ -117,6 +117,55 @@ test('Done opens Arrange without applying another edit or changing saved work', 
   await expect(page.locator('.roadmap-notes').first()).toHaveValue('');
 });
 
+test('slicing toolbar keeps history, counts and Done in one compact row', async ({ page }) => {
+  await create(
+    page,
+    Array.from({ length: 10 }, (_, index) =>
+      [
+        '[Verse]',
+        ...Array.from(
+          { length: index < 6 ? 4 : 3 },
+          (_, line) => `Passage ${index + 1}, rehearsal line ${line + 1}`,
+        ),
+      ].join('\n'),
+    ).join('\n\n'),
+  );
+  const toolbar = page.locator('.slicing-toolbar');
+  await expect(toolbar.locator('.slicing-count-summary')).toContainText(
+    '10 sections · 2 optional · 36 lyric lines',
+  );
+  for (const width of [1440, 760, 520, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const undo = (await toolbar.getByRole('button', { name: 'Undo chart change' }).boundingBox())!;
+    const redo = (await toolbar.getByRole('button', { name: 'Redo chart change' }).boundingBox())!;
+    const done = (await toolbar.getByRole('button', { name: 'Done', exact: true }).boundingBox())!;
+    const counts = (await toolbar.locator('.slicing-count-summary').boundingBox())!;
+    const bar = (await toolbar.boundingBox())!;
+    expect(Math.abs(undo.y + undo.height / 2 - done.y - done.height / 2)).toBeLessThan(1);
+    expect(redo.x + redo.width).toBeLessThanOrEqual(counts.x);
+    expect(counts.x + counts.width).toBeLessThanOrEqual(done.x);
+    expect(bar.height).toBeLessThanOrEqual(Math.max(undo.height, counts.height, done.height) + 20);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    if (width <= 760) {
+      expect(counts.height).toBeLessThanOrEqual(32);
+      expect(bar.height).toBeLessThanOrEqual(64);
+      const summary = await toolbar.locator('.slicing-count-summary').innerText();
+      expect(summary).not.toContain('lyric lines');
+      expect(summary).toContain('0 bars · 10 unknown');
+      for (const control of [undo, redo, done]) {
+        expect(control.height).toBeGreaterThanOrEqual(44);
+        expect(control.width).toBeGreaterThanOrEqual(44);
+      }
+    }
+    if (width === 390 || width === 320) {
+      await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
+      await toolbar.screenshot({ path: test.info().outputPath(`compact-toolbar-${width}.png`) });
+    }
+  }
+});
+
 test('scrolling upward in the sections canvas continues to the page without moving the cursor', async ({
   page,
 }) => {
@@ -273,13 +322,20 @@ test('a retained draft becomes stale after direct edits and cannot overwrite the
   await expect(page.getByLabel('Section 2 notes', { exact: true })).toHaveValue('New current work');
 });
 
-test('automatic suggestions support individual and atomic batch acceptance without changing cuts or assigned types', async ({
+test('initial analysis applies inferred types without approval and manual types remain editable', async ({
   page,
 }) => {
   await create(
     page,
     'New words to start the day\nSome other things we want to say\n\nCarry all the light with me\nLet the river take us free\n\nDifferent words along the shore\nMorning opens every door\n\nCarry all the light with me\nLet the river take us free',
   );
+  const inferred = (await library(page)).charts[0].content.sections.filter((s) => !s.candidate);
+  expect(inferred.map((s) => s.role)).toEqual(['verse', 'chorus', 'verse', 'chorus']);
+  await expect(page.getByRole('button', { name: 'Use type', exact: true })).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Apply all type suggestions', exact: true }),
+  ).toHaveCount(0);
+
   const dialog = await manual(page);
   for (const line of [2, 4, 6])
     await dialog.getByRole('button', { name: `Cut after lyric line ${line}`, exact: true }).click();
@@ -289,42 +345,35 @@ test('automatic suggestions support individual and atomic batch acceptance witho
   await page.getByLabel('Section 2 custom title', { exact: true }).fill('Big hook');
   await choose(page, 'Section 1 type', 'intro');
   const lines = await page.locator('.line-text').allTextContents();
-  await expect(blocks.nth(1).getByText('Suggested type: Chorus')).toBeVisible();
-  await expect(blocks.nth(3).getByText('Suggested type: Chorus')).toBeVisible();
   await expect(blocks.nth(1).getByRole('button', { name: /^Section 2 type:/ })).toContainText(
     'Unassigned',
   );
-  await expect(page.getByRole('button', { name: /^Suggest type/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Use type', exact: true })).toHaveCount(0);
   await expect(
-    page.getByRole('button', { name: 'Suggest section types', exact: true }),
+    page.getByRole('button', { name: 'Apply all type suggestions', exact: true }),
   ).toHaveCount(0);
-  await page.screenshot({ path: test.info().outputPath('automatic-suggestions-desktop.png') });
   await page.setViewportSize({ width: 390, height: 900 });
-  await blocks.nth(1).scrollIntoViewIfNeeded();
-  expect(
-    (await blocks.nth(1).getByRole('button', { name: 'Use type', exact: true }).boundingBox())!
-      .height,
-  ).toBeGreaterThanOrEqual(44);
-  await page.screenshot({ path: test.info().outputPath('automatic-suggestions-mobile.png') });
-  await blocks.nth(1).getByRole('button', { name: 'Use type' }).click();
+  await expect(page.getByRole('button', { name: 'Use type', exact: true })).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Apply all type suggestions', exact: true }),
+  ).toHaveCount(0);
+  await choose(page, 'Section 2 type', 'chorus');
   await expect(blocks.nth(1).locator('.slice-title strong')).toHaveText('Big hook');
-  await expect(blocks.nth(3).getByText('Suggested type: Chorus')).toBeVisible();
   await expect(blocks.nth(0).getByRole('button', { name: /^Section 1 type:/ })).toContainText(
     'Intro',
   );
+  const beforeEdit = (await library(page)).charts[0].content.sections;
+  await choose(page, 'Section 4 type', 'chorus');
   expect(await page.locator('.line-text').allTextContents()).toEqual(lines);
-  const beforeBatch = (await library(page)).charts[0].content.sections;
-  await page.getByRole('button', { name: 'Apply all type suggestions', exact: true }).click();
+  const edited = (await library(page)).charts[0].content.sections;
+  await page.getByRole('button', { name: 'Undo chart change' }).click();
+  expect((await library(page)).charts[0].content.sections).toEqual(beforeEdit);
+  await page.getByRole('button', { name: 'Redo chart change' }).click();
+  expect((await library(page)).charts[0].content.sections).toEqual(edited);
+  await page.reload();
+  await slice(page);
+  await expect(blocks.nth(1).locator('.slice-title strong')).toHaveText('Big hook');
   await expect(blocks.nth(3).getByRole('button', { name: /^Section 4 type:/ })).toContainText(
     'Chorus',
   );
-  await expect(blocks.nth(2).getByRole('button', { name: /^Section 3 type:/ })).toContainText(
-    'Verse',
-  );
-  expect(await page.locator('.line-text').allTextContents()).toEqual(lines);
-  const applied = (await library(page)).charts[0].content.sections;
-  await page.getByRole('button', { name: 'Undo chart change' }).click();
-  expect((await library(page)).charts[0].content.sections).toEqual(beforeBatch);
-  await page.getByRole('button', { name: 'Redo chart change' }).click();
-  expect((await library(page)).charts[0].content.sections).toEqual(applied);
 });

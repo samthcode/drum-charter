@@ -131,6 +131,7 @@ test('sixteen-section editable roadmap fits a 16:10 display without scrolling', 
   await verse.locator('.arrangement-item').focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('region', { name: 'Section inspector' })).toBeFocused();
+  await expect(page.getByRole('checkbox', { name: 'Section type reviewed' })).toHaveCount(0);
   await expect(page.locator('.section-details').getByLabel('Bars', { exact: true })).toHaveValue(
     '12',
   );
@@ -187,6 +188,7 @@ test('phone roadmap, inspector and bottom navigation stay usable in both themes'
     await page.locator('.arrangement-item').last().click();
     const inspector = page.getByRole('region', { name: 'Section inspector' });
     await expect(inspector).toBeVisible();
+    await expect(page.getByRole('checkbox', { name: 'Section type reviewed' })).toHaveCount(0);
     await expect(page.locator('.section-details-heading h2')).toHaveText('Outro');
     const done = page.getByRole('button', { name: 'Close section inspector' });
     const box = await done.boundingBox();

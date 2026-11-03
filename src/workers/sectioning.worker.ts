@@ -1,14 +1,12 @@
-import { analyzeStructure, suggestSectionRoles } from '../lib/sectioning';
-import type { LyricSource, Section } from '../lib/model';
+import { analyzeStructure } from '../lib/sectioning';
+import type { LyricSource } from '../lib/model';
 
-self.onmessage = (
-  event: MessageEvent<{ id: string; source?: LyricSource; sections?: Section[] }>,
-) => {
+self.onmessage = (event: MessageEvent<{ id: string; source: LyricSource }>) => {
   try {
-    const { id, source, sections } = event.data;
+    const { id, source } = event.data;
     self.postMessage({
       id,
-      result: source ? analyzeStructure(source) : suggestSectionRoles(sections ?? []),
+      result: analyzeStructure(source),
     });
   } catch (error) {
     self.postMessage({

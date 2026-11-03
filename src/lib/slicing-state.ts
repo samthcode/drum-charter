@@ -1,39 +1,4 @@
-import {
-  contentHash,
-  enableLegacyAutomaticTitles,
-  partitionHash,
-  sourceAnalysisKey,
-  type Chart,
-  type Section,
-} from './model';
-
-import { suggestionFields, type RoleSuggestion } from './sectioning';
-
-/** Accept only still-unassigned targets in this exact partition; caller records one history edit. */
-export function applyTypeSuggestions(
-  chart: Chart,
-  hash: string,
-  items: RoleSuggestion[],
-  sectionId?: string,
-): void {
-  if (partitionHash(chart.content.sections) !== hash) return;
-  const byId = new Map(
-    items
-      .filter((item) => item.role !== 'unknown' && (!sectionId || item.sectionId === sectionId))
-      .map((item) => [item.sectionId, item]),
-  );
-  enableLegacyAutomaticTitles(chart.content.sections);
-  chart.content.sections = chart.content.sections.map((section) => {
-    const suggestion = byId.get(section.id);
-    if (!suggestion || section.role !== 'unknown' || section.candidate) return section;
-    return {
-      ...section,
-      ...suggestionFields(suggestion),
-      name: section.titleMode === 'auto' ? suggestion.name : section.name,
-      locked: true,
-    };
-  });
-}
+import { contentHash, sourceAnalysisKey, type Chart, type Section } from './model';
 
 /** Legacy/unreviewed does not necessarily mean untouched. Only initialize a raw bootstrap. */
 export function isUntouchedLyricStart(chart: Chart): boolean {

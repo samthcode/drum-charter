@@ -7,7 +7,7 @@
 - On desktop, scrolling past the top or bottom of the lyric sections pane naturally continues scrolling the page; the pointer can stay over the lyrics.
 - **Duplicate chart** copies the current work and original-analysis baseline to a separate variant listed under the same library song. It does not reanalyze or reset the work.
 - **Revert to analysis** restores the persisted, source-keyed original section result as one undoable edit, including its original section metadata. It never re-runs the analyzer. Saved versions, pinned setlists, and chart-wide metadata remain unchanged.
-- Unassigned sections automatically receive type suggestions, debounced and canceled as their partition or assignments change. Generation does not edit the chart. **Use type** accepts one; **Apply all type suggestions** accepts the applicable batch in one undoable edit. Neither acceptance path moves cuts, replaces custom titles, or overwrites assigned types. No useful inference is shown as **No clear type suggestions**, not as a forced label.
+- Initial analysis applies inferred section types directly. There is no separate type-review checkbox or suggestion-approval step. Types remain manually editable, with shared undo/redo; unknown types remain unassigned until chosen. Manual slicing and subsequent edits do not launch an additional naming pass.
 - **Slice original lyrics** opens a separate, locally saved raw-source draft. Dotted buttons cut between source lines (not screen wraps); stronger boundaries can be removed. The draft has its own cut undo/redo.
 - Draft outcomes are **Discard draft**, **Create new chart variant** under the same song, or **Replace current sections** as one undoable chart edit. Replacement replaces section types, counts, and notes; this is stated in the dialog. Closing/Escape retains the draft without changing the chart. Stale drafts can become variants but cannot replace changed chart sections.
 - Optional intro/outro placeholders stay in the slicing view until confirmed or removed; only confirmed sections enter the working roadmap and exports. Counts distinguish actual sections from optional items.
@@ -18,15 +18,17 @@
 
 Existing pending proposals are retained in `chart.workspace` as resumable drafts, including their section details. Draft edits stay isolated; replacement checks the current section hash. Duplication starts with no pending draft. Saved versions remain immutable.
 
-## Design plan and review
+## Design plan and review (historical)
+
+The review and evidence below predate removal of the separate type-suggestion approval controls.
 
 Use the existing editor desk tokens: canvas `#eef0f1`, paper `#ffffff`, ink `#202c31`, slate border `#35484f`, and blue accent `#265b70`, with existing dark-mode equivalents. Preserve Avenir Next / Segoe UI typography. Lyrics and labels stay left-aligned; musical fields remain aligned in section headers. Do not introduce a new theme, decorative cards, or a multi-step wizard.
 
 ```
 Lyric sections                 [Duplicate chart] [Revert to analysis]
 Edits save to this chart.       [Slice original lyrics]
-chart undo / counts          [Apply all type suggestions] [Done]
-outline | editable sections, with automatic suggestions and Use type
+chart undo / counts                                      [Done]
+outline | editable sections, with directly editable types
 ```
 
 The isolated dialog is a continuous source-line canvas with dotted cut affordances, draft history, section count, and explicit destinations. Dotted boundaries are the distinctive interactive treatment; the surrounding interface stays quiet. Small lettering does not imply undersized touch targets.
@@ -54,9 +56,11 @@ The second reviewer found the direction coherent and acceptable with incremental
 
 ## Verification
 
-Regression coverage includes tab scroll stability, persistent original analysis, safe legacy initialization, direct edit/undo/redo, duplicate independence, delayed analysis, automatic suggestion refresh and canceled results, individual and atomic batch acceptance, preservation of chosen types/custom titles/cuts, source replacement and baseline restoration, all draft exits, stale replacement, prepared versions, and responsive accessibility.
+Regression coverage includes tab scroll stability, persistent original analysis, safe legacy initialization, direct edit/undo/redo, duplicate independence, delayed analysis, initial inferred types without approval controls, absence of a second naming pass during manual edits, preservation of chosen types/custom titles/cuts, source replacement and baseline restoration, all draft exits, stale replacement, prepared versions, and responsive accessibility.
 
-Final verification:
+Type-approval removal verification: 133 unit tests and 24 targeted development-browser tests passed, along with typecheck and lint.
+
+Historical final verification:
 
 - `npm run typecheck` — passed.
 - `npm run lint` — passed, no warnings.

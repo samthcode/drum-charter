@@ -12,6 +12,24 @@ describe('one canonical export model', () => {
     expect(doc.warnings.join(' ')).toContain('Unconfirmed instrumental');
     expect(serializeDocument(doc, true)).not.toContain('Intro?');
   });
+  it('does not require separate type review for previews or exports of existing charts', () => {
+    const { song, chart } = createDemo();
+    const approved = buildRenderDocument(song, chart.content);
+    for (const section of chart.content.sections) section.locked = false;
+    const unreviewed = buildRenderDocument(song, chart.content);
+    expect(unreviewed).toEqual(approved);
+    for (const markdown of [true, false]) {
+      expect(serializeDocument(unreviewed, markdown)).toBe(serializeDocument(approved, markdown));
+    }
+  });
+  it('still warns when section types are unassigned', () => {
+    const { song, chart } = createDemo();
+    chart.content.sections[1].role = 'unknown';
+    chart.content.sections[1].locked = false;
+    expect(buildRenderDocument(song, chart.content).warnings).toContain(
+      'Some section labels remain unassigned.',
+    );
+  });
   it('supports all/opening/selected/no lyrics and per-section overrides without deleting source', () => {
     const { song, chart } = createDemo();
     const before = structuredClone(chart.content.sections[2].lines);

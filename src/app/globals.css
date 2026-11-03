@@ -2402,21 +2402,6 @@ fieldset {
   font-size: 11px;
   padding: 12px 0;
 }
-.naming-suggestion {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  justify-content: space-between;
-  padding: 12px;
-  background: var(--accent-soft);
-  margin-bottom: 12px;
-  border-radius: 3px;
-  font-size: 11px;
-}
-.naming-suggestion p {
-  font-size: 10px;
-  margin: 5px 0 0;
-}
 .add-instrumental {
   margin-top: 20px;
 }

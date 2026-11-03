@@ -10,14 +10,12 @@ import {
   Copy,
   RotateCcw,
   Scissors,
-  Sparkles,
   Undo2,
   X,
 } from 'lucide-react';
 import {
   contentHash,
   enableLegacyAutomaticTitles,
-  partitionHash,
   newSection,
   roleLabel,
   resolveSectionTitles,
@@ -32,13 +30,11 @@ import {
 import { analyzeInWorker } from '@/lib/analyze-client';
 import { mergeSections, splitSection } from '@/lib/sectioning';
 import {
-  applyTypeSuggestions,
   captureAnalysis,
   hasAnalysisBaseline,
   isUntouchedLyricStart,
   revertToAnalysis,
 } from '@/lib/slicing-state';
-import { useAutomaticTypeSuggestions } from './automatic-type-suggestions';
 import { ManualSlicingDialog } from './manual-slicing';
 import { useWorkspace } from './workspace';
 import { Button, Busy, EmptyState, ErrorMessage, numeric } from './ui';
@@ -81,12 +77,6 @@ export function StructurePanel({
   );
   const [error, setError] = useState(''),
     [notice, setNotice] = useState('');
-  const {
-    suggestions,
-    pending: namingPending,
-    error: namingError,
-    eligible: hasUnassigned,
-  } = useAutomaticTypeSuggestions(chart.content.sections);
   const controller = useRef<AbortController | null>(null);
   const [manualOpen, setManualOpen] = useState(false);
   const [focusNewSection, setFocusNewSection] = useState('');
@@ -182,18 +172,6 @@ export function StructurePanel({
     } finally {
       if (!abort.signal.aborted) setBusy(false);
     }
-  }
-
-  function acceptTypes(sectionId?: string) {
-    if (!suggestions?.items.length) return;
-    onChange((current) =>
-      applyTypeSuggestions(current, suggestions.hash, suggestions.items, sectionId),
-    );
-    setNotice(
-      sectionId
-        ? 'Section type applied. No boundaries changed.'
-        : 'Type suggestions applied. Undo restores all previous types. No boundaries changed.',
-    );
   }
 
   function moveBoundary(index: number, delta: number) {
@@ -353,7 +331,7 @@ export function StructurePanel({
           <Busy>Analyzing lyric patterns locally…</Busy>
         </p>
       )}
-      <ErrorMessage>{error || namingError}</ErrorMessage>
+      <ErrorMessage>{error}</ErrorMessage>
       {notice && (
         <p className="notice" role="status">
           {notice}
@@ -412,36 +390,22 @@ export function StructurePanel({
               <span>
                 {confirmed.length} sections
                 {visible.length > confirmed.length &&
-                  ` · ${visible.length - confirmed.length} optional`}{' '}
-                · {visible.reduce((n, s) => n + s.lines.length, 0)} lyric lines
+                  ` · ${visible.length - confirmed.length} optional`}
+                <span className={styles.countDetail}>
+                  {' '}
+                  · {visible.reduce((n, s) => n + s.lines.length, 0)} lyric lines
+                </span>
               </span>
               <span>
-                {confirmed.reduce((total, section) => total + (section.bars ?? 0), 0)} bars entered
-                · {confirmed.filter((section) => section.bars === null).length} counts unknown
+                {confirmed.reduce((total, section) => total + (section.bars ?? 0), 0)} bars
+                <span className={styles.countDetail}> entered</span>
+                {' · '}
+                {confirmed.filter((section) => section.bars === null).length}
+                <span className={styles.countDetail}> counts</span> unknown
               </span>
             </div>
           </div>
           <div className={styles.toolbarActions}>
-            {hasUnassigned && (
-              <div className={styles.typeActions}>
-                <span className="muted small" role="status">
-                  {namingPending
-                    ? 'Finding type suggestions…'
-                    : suggestions?.items.length
-                      ? `${suggestions.items.length} type suggestions`
-                      : 'No clear type suggestions'}
-                </span>
-                <Button
-                  kind="ghost"
-                  className={styles.suggestAction}
-                  onClick={() => acceptTypes()}
-                  disabled={namingPending || !suggestions?.items.length}
-                >
-                  <Sparkles size={13} />
-                  Apply all type suggestions
-                </Button>
-              </div>
-            )}
             <Button kind="primary" onClick={onDone} title="Go to Arrange">
               <Check size={15} />
               Done
@@ -498,15 +462,6 @@ export function StructurePanel({
           {/* Main continuous lyric canvas */}
           <div className={styles.lyricCanvas} ref={canvasRef}>
             {visible.map((section, index) => {
-              const suggested =
-                suggestions?.hash === partitionHash(visible)
-                  ? suggestions.items.find(
-                      (s) =>
-                        s.sectionId === section.id &&
-                        section.role === 'unknown' &&
-                        s.role !== 'unknown',
-                    )
-                  : undefined;
               const meterValid = validMeter(section.meter);
               if (section.candidate)
                 return (
@@ -737,15 +692,6 @@ export function StructurePanel({
                       </div>
                     ) : (
                       <>
-                        {suggested && (
-                          <div className="naming-suggestion">
-                            <div>
-                              <strong>Suggested type: {roleLabel(suggested.role)}</strong>
-                              <p>{suggested.evidence}</p>
-                            </div>
-                            <Button onClick={() => acceptTypes(section.id)}>Use type</Button>
-                          </div>
-                        )}
                         {section.lines.length ? (
                           <ol className="slice-lines">
                             {section.lines.map((line, lineIndex) => (

@@ -78,9 +78,7 @@ test('automatic sectioning runs in the browser Worker and preserves changed chor
   ).toHaveValue(/inside the beat\nWe find our way inside the beat/);
 });
 
-test('manual slicing, undo, naming-only suggestions and reload do not move cuts', async ({
-  page,
-}) => {
+test('manual slicing, undo, title edits and reload do not move cuts', async ({ page }) => {
   await page.goto('/new');
   await page.getByLabel('Song title', { exact: true }).fill('Manual test');
   await page
@@ -102,11 +100,9 @@ test('manual slicing, undo, naming-only suggestions and reload do not move cuts'
   await page.getByLabel('Section 1 custom title', { exact: true }).fill('My opening');
   const countBefore = await page.locator('.slice-block').count();
   const linesBefore = await page.locator('.line-text').allTextContents();
+  await expect(page.getByRole('button', { name: 'Use type', exact: true })).toHaveCount(0);
   await expect(
-    page.getByRole('status').filter({ hasText: 'No clear type suggestions' }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: 'Suggest section types', exact: true }),
+    page.getByRole('button', { name: 'Apply all type suggestions', exact: true }),
   ).toHaveCount(0);
   expect(await page.locator('.slice-block').count()).toBe(countBefore);
   expect(await page.locator('.line-text').allTextContents()).toEqual(linesBefore);
@@ -123,7 +119,7 @@ test('manual slicing, undo, naming-only suggestions and reload do not move cuts'
   await expect(page.locator('.slice-block')).toHaveCount(2);
 });
 
-test('slicing types update titles while suggestions preserve custom titles', async ({ page }) => {
+test('slicing type edits update automatic titles and preserve custom titles', async ({ page }) => {
   await page.goto('/new');
   await page.getByLabel('Song title', { exact: true }).fill('Section type review');
   await page
@@ -142,8 +138,7 @@ test('slicing types update titles while suggestions preserve custom titles', asy
   const blocks = page.locator('.slice-block');
   await blocks.nth(1).getByText('Custom title (optional)').click();
   await page.getByLabel('Section 2 custom title', { exact: true }).fill('Big hook');
-  await expect(blocks.nth(1).getByText('Suggested type: Chorus')).toBeVisible();
-  await blocks.nth(1).getByRole('button', { name: 'Use type' }).click();
+  await choose(page, 'Section 2 type', 'chorus');
   await expect(blocks.nth(1).locator('.slice-title strong')).toHaveText('Big hook');
   await choose(page, 'Section 4 type', 'chorus');
   await expect(blocks.nth(3).locator('.slice-title strong')).toHaveText('Chorus 2');
