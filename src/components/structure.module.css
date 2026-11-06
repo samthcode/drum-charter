@@ -455,12 +455,9 @@
     font-size: 11px;
     padding-inline: 6px;
   }
-  .toolbar {
+  .root .toolbar {
     top: 0;
     padding: 5px;
-    gap: 5px;
-  }
-  .root .toolbar {
     gap: 5px;
   }
   .root .toolbar :global(.slicing-count-summary) {
