@@ -34,6 +34,10 @@ Run `npm run validate:push` at any time for the same checks. Commit all intended
 
 Git hooks are local and can be bypassed; they are an early check, while CI remains the backstop. Re-run `npm run prepare` if dependencies were installed with lifecycle scripts disabled. This setup manages hooks only for this repository, not your global Git configuration.
 
+## Continuous integration
+
+GitHub Actions validates pull requests and pushes to `main`. Feature-branch pushes do not start a second validation run; open a pull request to run CI for that branch. A new commit cancels older in-progress validation for the same pull request or branch. The run after merging validates the actual result on `main`.
+
 ## Browser tests
 
 ```sh
