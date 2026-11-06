@@ -68,8 +68,19 @@ import editorStyles from './editor-desk.module.css';
 import { ChartNotFound } from './not-found';
 import { EditorHeader, EditorTempoFields, useCompactEditor } from './editor-header';
 import { PerformanceNotes } from './performance-notes';
+import { PreviewDivider } from './preview-divider';
 import { ChartBackLink, ChartPicker } from './chart-navigation';
 import { chartDisplayNames, chartsForSong, newChartForSong } from '@/lib/chart-names';
+
+const previewOpenPreference = 'drumcharter-preview-open';
+
+function readPreviewOpen() {
+  try {
+    return localStorage.getItem(previewOpenPreference) === 'true';
+  } catch {
+    return false;
+  }
+}
 
 function ChartVariantName({
   chart,
@@ -152,7 +163,12 @@ export function EditorView({ id }: { id: string }) {
       chart && !chart.reviewed && chart.source.lines.length ? 'structure' : 'chart',
     ),
     [mobile, setMobile] = useState('arrange');
-  const [previewPinned, setPreviewPinned] = useState(false);
+  const [previewPinned, setPreviewPinned] = useState(readPreviewOpen);
+  useEffect(() => {
+    try {
+      localStorage.setItem(previewOpenPreference, String(previewPinned));
+    } catch {}
+  }, [previewPinned]);
   const [sourceOpen, setSourceOpen] = useState(false),
     [details, setDetails] = useState(false),
     [deleting, setDeleting] = useState(false),
@@ -339,536 +355,539 @@ export function EditorView({ id }: { id: string }) {
   }
   return (
     <div
-      className={`editor-page ${editorStyles.editor} ${showStructure ? 'is-slicing' : ''}`}
+      className={`editor-page ${editorStyles.editor} ${showStructure ? 'is-slicing' : ''} ${!showStructure && previewPinned && mobile !== 'preview' ? editorStyles.splitPreview : ''}`}
       data-select-scope
     >
-      <EditorHeader
-        compact={compact}
-        heading={
-          <div className="editor-title-row editor-song-heading">
-            <ChartBackLink chart={chart} iconOnly />
-            {song.artworkUrl && <SongArt song={song} />}
-            <div className="editor-title-text">
-              <h1 title={song.title}>{song.title}</h1>
-              <p className="eyebrow">
-                {song.artist || 'Artist not set'}
-                {song.version && ` · ${song.version}`}
-              </p>
-            </div>
-          </div>
-        }
-        history={
-          <div className="editor-history" role="group" aria-label="Chart edit history">
-            <Button
-              kind="ghost"
-              title="Undo chart edit"
-              aria-label="Undo chart edit"
-              onClick={() => undo()}
-              disabled={!past.length}
-            >
-              <Undo2 size={16} />
-            </Button>
-            <Button
-              kind="ghost"
-              title="Redo chart edit"
-              aria-label="Redo chart edit"
-              onClick={() => undo(true)}
-              disabled={!future.length}
-            >
-              <Redo2 size={16} />
-            </Button>
-          </div>
-        }
-        actions={
-          <div className="editor-primary-actions">
-            <Button
-              aria-label="Save version"
-              title="Save version"
-              onClick={() => {
-                const v = saveVersion(id);
-                if (v)
-                  setNotice(
-                    `Version ${v.number} added to your local library. It can now be pinned in a setlist.`,
-                  );
-              }}
-            >
-              <Save size={16} />
-              <span className={editorStyles.actionLabel}>Save version</span>
-            </Button>
-            <Link
-              className="button button-primary"
-              href={`/charts/${id}/export`}
-              aria-label="Preview / Export"
-              title="Preview and export chart"
-            >
-              <FileOutput size={16} />
-              <span className={editorStyles.actionLabel}>Export</span>
-            </Link>
-          </div>
-        }
-        variant={
-          <ChartVariantName
-            chart={chart}
-            onNew={() => {
-              const next = newChartForSong(song.id, library.charts);
-              mutate((current) => current.charts.unshift(next));
-              router.push(`/charts/${next.id}/edit`);
-            }}
-            onChange={(name) =>
-              change((current) => {
-                current.content.name = name;
-                current.automaticName = 'custom';
-              })
-            }
-          />
-        }
-        notes={
-          <PerformanceNotes
-            className={editorStyles.performanceNotes}
-            notes={chart.content.notes}
-            onChange={(notes) =>
-              change((current) => {
-                current.content.notes = notes;
-              })
-            }
-          />
-        }
-        songDetails={
-          <Button
-            kind="ghost"
-            className={editorStyles.songDetails}
-            onClick={() => setDetails(!details)}
-            aria-expanded={details}
-            title="Song details"
-            aria-label="Song details"
-            aria-controls={details ? 'song-details' : undefined}
-          >
-            <Info size={16} className={editorStyles.detailsIcon} aria-hidden="true" />
-            <span className={editorStyles.actionLabel}>Song details</span>
-            <ChevronDown size={13} className={details ? 'disclosure-open' : ''} />
-          </Button>
-        }
-        menu={
-          <ChartActions
-            onDuplicate={() => {
-              const copy = duplicateChart(chart);
-              mutate((lib) => lib.charts.unshift(copy));
-              router.push(`/charts/${copy.id}/edit`);
-            }}
-            onDownload={() =>
-              downloadFile(
-                `${fileSlug(song.title)}-project.json`,
-                JSON.stringify(createBackup(library, id), null, 2),
-                'application/json',
-              )
-            }
-            onDelete={() => setDeleting(true)}
-            sourceUrl={safeExternalUrl(song.sourceUrl)}
-          />
-        }
-        details={
-          details && (
-            <div className="metadata-panel panel" id="song-details">
-              <div className="field-grid">
-                {(['title', 'artist', 'album', 'version'] as const).map((key) => (
-                  <Field label={key[0].toUpperCase() + key.slice(1)} key={key}>
-                    <input
-                      maxLength={300}
-                      value={song[key]}
-                      onChange={(e) =>
-                        mutate((lib) => {
-                          const s = lib.songs.find((s) => s.id === song.id);
-                          if (s) s[key] = e.target.value;
-                        })
-                      }
-                    />
-                  </Field>
-                ))}
+      <div className={editorStyles.editorMain}>
+        <EditorHeader
+          compact={compact}
+          heading={
+            <div className="editor-title-row editor-song-heading">
+              <ChartBackLink chart={chart} iconOnly />
+              {song.artworkUrl && <SongArt song={song} />}
+              <div className="editor-title-text">
+                <h1 title={song.title}>{song.title}</h1>
+                <p className="eyebrow">
+                  {song.artist || 'Artist not set'}
+                  {song.version && ` · ${song.version}`}
+                </p>
               </div>
-              <label className="check-field">
-                <input
-                  type="checkbox"
-                  className={checkboxStyles.checkbox}
-                  checked={song.instrumental}
-                  onChange={(e) =>
-                    mutate((lib) => {
-                      const s = lib.songs.find((s) => s.id === song.id);
-                      if (s) s.instrumental = e.target.checked;
-                    })
-                  }
-                />
-                Instrumental / no lyrics
-              </label>
-              <SheetMusicLinks song={song} />
             </div>
-          )
-        }
-        settings={
-          <div id="chart-settings" aria-label="Chart settings">
-            <div className="chart-defaults">
-              <EditorTempoFields
-                compact={compact}
-                bpm={
-                  <div className={editorStyles.bpmField}>
-                    <Field label="BPM">
+          }
+          history={
+            <div className="editor-history" role="group" aria-label="Chart edit history">
+              <Button
+                kind="ghost"
+                title="Undo chart edit"
+                aria-label="Undo chart edit"
+                onClick={() => undo()}
+                disabled={!past.length}
+              >
+                <Undo2 size={16} />
+              </Button>
+              <Button
+                kind="ghost"
+                title="Redo chart edit"
+                aria-label="Redo chart edit"
+                onClick={() => undo(true)}
+                disabled={!future.length}
+              >
+                <Redo2 size={16} />
+              </Button>
+            </div>
+          }
+          actions={
+            <div className="editor-primary-actions">
+              <Button
+                aria-label="Save version"
+                title="Save version"
+                onClick={() => {
+                  const v = saveVersion(id);
+                  if (v)
+                    setNotice(
+                      `Version ${v.number} added to your local library. It can now be pinned in a setlist.`,
+                    );
+                }}
+              >
+                <Save size={16} />
+                <span className={editorStyles.actionLabel}>Save version</span>
+              </Button>
+              <Link
+                className="button button-primary"
+                href={`/charts/${id}/export`}
+                aria-label="Preview / Export"
+                title="Preview and export chart"
+              >
+                <FileOutput size={16} />
+                <span className={editorStyles.actionLabel}>Export</span>
+              </Link>
+            </div>
+          }
+          variant={
+            <ChartVariantName
+              chart={chart}
+              onNew={() => {
+                const next = newChartForSong(song.id, library.charts);
+                mutate((current) => current.charts.unshift(next));
+                router.push(`/charts/${next.id}/edit`);
+              }}
+              onChange={(name) =>
+                change((current) => {
+                  current.content.name = name;
+                  current.automaticName = 'custom';
+                })
+              }
+            />
+          }
+          notes={
+            <PerformanceNotes
+              className={editorStyles.performanceNotes}
+              notes={chart.content.notes}
+              onChange={(notes) =>
+                change((current) => {
+                  current.content.notes = notes;
+                })
+              }
+            />
+          }
+          songDetails={
+            <Button
+              kind="ghost"
+              className={editorStyles.songDetails}
+              onClick={() => setDetails(!details)}
+              aria-expanded={details}
+              title="Song details"
+              aria-label="Song details"
+              aria-controls={details ? 'song-details' : undefined}
+            >
+              <Info size={16} className={editorStyles.detailsIcon} aria-hidden="true" />
+              <span className={editorStyles.actionLabel}>Song details</span>
+              <ChevronDown size={13} className={details ? 'disclosure-open' : ''} />
+            </Button>
+          }
+          menu={
+            <ChartActions
+              onDuplicate={() => {
+                const copy = duplicateChart(chart);
+                mutate((lib) => lib.charts.unshift(copy));
+                router.push(`/charts/${copy.id}/edit`);
+              }}
+              onDownload={() =>
+                downloadFile(
+                  `${fileSlug(song.title)}-project.json`,
+                  JSON.stringify(createBackup(library, id), null, 2),
+                  'application/json',
+                )
+              }
+              onDelete={() => setDeleting(true)}
+              sourceUrl={safeExternalUrl(song.sourceUrl)}
+            />
+          }
+          details={
+            details && (
+              <div className="metadata-panel panel" id="song-details">
+                <div className="field-grid">
+                  {(['title', 'artist', 'album', 'version'] as const).map((key) => (
+                    <Field label={key[0].toUpperCase() + key.slice(1)} key={key}>
                       <input
-                        type="number"
-                        min={1}
-                        max={999}
-                        step="any"
-                        placeholder="—"
-                        value={chart.content.bpm ?? ''}
+                        maxLength={300}
+                        value={song[key]}
+                        onChange={(e) =>
+                          mutate((lib) => {
+                            const s = lib.songs.find((s) => s.id === song.id);
+                            if (s) s[key] = e.target.value;
+                          })
+                        }
+                      />
+                    </Field>
+                  ))}
+                </div>
+                <label className="check-field">
+                  <input
+                    type="checkbox"
+                    className={checkboxStyles.checkbox}
+                    checked={song.instrumental}
+                    onChange={(e) =>
+                      mutate((lib) => {
+                        const s = lib.songs.find((s) => s.id === song.id);
+                        if (s) s.instrumental = e.target.checked;
+                      })
+                    }
+                  />
+                  Instrumental / no lyrics
+                </label>
+                <SheetMusicLinks song={song} />
+              </div>
+            )
+          }
+          settings={
+            <div id="chart-settings" aria-label="Chart settings">
+              <div className="chart-defaults">
+                <EditorTempoFields
+                  compact={compact}
+                  bpm={
+                    <div className={editorStyles.bpmField}>
+                      <Field label="BPM">
+                        <input
+                          type="number"
+                          min={1}
+                          max={999}
+                          step="any"
+                          placeholder="—"
+                          value={chart.content.bpm ?? ''}
+                          onChange={(e) =>
+                            change((c) => {
+                              c.content.bpm = numeric(e.target.value);
+                            })
+                          }
+                        />
+                      </Field>
+                    </div>
+                  }
+                  unit={
+                    <div className={editorStyles.beatUnit}>
+                      <Field label="BPM beat unit" inputId="chart-beat-unit">
+                        <Select
+                          id="chart-beat-unit"
+                          value={chart.content.beatUnit}
+                          options={beatUnitOptions.map((option) => ({
+                            ...option,
+                            label: option.label.replace(' note', ''),
+                          }))}
+                          onValueChange={(value) =>
+                            change((current) => {
+                              current.content.beatUnit = value as Chart['content']['beatUnit'];
+                            })
+                          }
+                        />
+                      </Field>
+                    </div>
+                  }
+                  tap={
+                    <TapTempoControls
+                      currentBpm={chart.content.bpm}
+                      measurementKey={JSON.stringify([
+                        id,
+                        chart.content.beatUnit,
+                        song.id,
+                        song.title,
+                        song.artist,
+                        song.album,
+                        song.version,
+                        song.duration,
+                        song.previewMatch?.id,
+                      ])}
+                      onApply={(bpm) => {
+                        change((current) => {
+                          current.content.bpm = bpm;
+                        });
+                      }}
+                    />
+                  }
+                  meter={
+                    <Field label="Time signature" className={editorStyles.meterField}>
+                      <input
+                        maxLength={12}
+                        value={chart.content.meter}
+                        placeholder="Unknown"
+                        aria-invalid={!validMeter(chart.content.meter)}
                         onChange={(e) =>
                           change((c) => {
-                            c.content.bpm = numeric(e.target.value);
+                            c.content.meter = e.target.value;
                           })
                         }
                       />
                     </Field>
-                  </div>
-                }
-                unit={
-                  <div className={editorStyles.beatUnit}>
-                    <Field label="BPM beat unit" inputId="chart-beat-unit">
-                      <Select
-                        id="chart-beat-unit"
-                        value={chart.content.beatUnit}
-                        options={beatUnitOptions.map((option) => ({
-                          ...option,
-                          label: option.label.replace(' note', ''),
-                        }))}
-                        onValueChange={(value) =>
-                          change((current) => {
-                            current.content.beatUnit = value as Chart['content']['beatUnit'];
-                          })
-                        }
-                      />
-                    </Field>
-                  </div>
-                }
-                tap={
-                  <TapTempoControls
-                    currentBpm={chart.content.bpm}
-                    measurementKey={JSON.stringify([
-                      id,
-                      chart.content.beatUnit,
-                      song.id,
-                      song.title,
-                      song.artist,
-                      song.album,
-                      song.version,
-                      song.duration,
-                      song.previewMatch?.id,
-                    ])}
-                    onApply={(bpm) => {
-                      change((current) => {
-                        current.content.bpm = bpm;
-                      });
-                    }}
-                  />
-                }
-                meter={
-                  <Field label="Time signature" className={editorStyles.meterField}>
-                    <input
-                      maxLength={12}
-                      value={chart.content.meter}
-                      placeholder="Unknown"
-                      aria-invalid={!validMeter(chart.content.meter)}
-                      onChange={(e) =>
-                        change((c) => {
-                          c.content.meter = e.target.value;
-                        })
-                      }
-                    />
-                  </Field>
-                }
-              />
-              <div className={editorStyles.listeningPreview}>
-                <SongPreview song={song} onChoose={choosePreview} compact />
+                  }
+                />
+                <div className={editorStyles.listeningPreview}>
+                  <SongPreview song={song} onChoose={choosePreview} compact />
+                </div>
               </div>
+              {!validMeter(chart.content.meter) && (
+                <p className="warning-text">
+                  Use a meter such as 4/4, 6/8, or 7/8; leave empty if unknown.
+                </p>
+              )}
             </div>
-            {!validMeter(chart.content.meter) && (
-              <p className="warning-text">
-                Use a meter such as 4/4, 6/8, or 7/8; leave empty if unknown.
-              </p>
-            )}
-          </div>
-        }
-      />
-      <nav className="editor-tabs no-print" aria-label="Chart editing views">
-        <button
-          title="Structure & slicing"
-          aria-current={showStructure ? 'page' : undefined}
-          onClick={() => setTab('structure')}
-        >
-          <Scissors size={15} aria-hidden="true" />
-          Slice lyrics{chart.workspace && <span className="dot" />}
-        </button>
-        {['arrange', 'edit', 'preview'].map((view) => (
+          }
+        />
+        <nav className="editor-tabs no-print" aria-label="Chart editing views">
           <button
-            key={view}
-            aria-current={!showStructure && mobile === view ? 'page' : undefined}
-            onClick={() => {
-              setTab('chart');
-              setMobile(view);
-            }}
+            title="Structure & slicing"
+            aria-current={showStructure ? 'page' : undefined}
+            onClick={() => setTab('structure')}
           >
-            {view[0].toUpperCase() + view.slice(1)}
+            <Scissors size={15} aria-hidden="true" />
+            Slice lyrics{chart.workspace && <span className="dot" />}
           </button>
-        ))}
-        <Button
-          kind="ghost"
-          className="source-action"
-          aria-label={chart.source.raw ? 'Source lyrics' : 'Add lyrics'}
-          onClick={() => setSourceOpen(true)}
-        >
-          <FileInput size={15} />
-          <span>{chart.source.raw ? 'Source lyrics' : 'Add lyrics'}</span>
-        </Button>
-        {!showStructure && (
+          {['arrange', 'edit', 'preview'].map((view) => (
+            <button
+              key={view}
+              aria-current={!showStructure && mobile === view ? 'page' : undefined}
+              onClick={() => {
+                setTab('chart');
+                setMobile(view);
+              }}
+            >
+              {view[0].toUpperCase() + view.slice(1)}
+            </button>
+          ))}
           <Button
             kind="ghost"
-            className="pin-preview"
-            aria-pressed={previewPinned}
-            onClick={() => {
-              setPreviewPinned(!previewPinned);
-              if (mobile === 'preview') setMobile('arrange');
-            }}
+            className="source-action"
+            aria-label={chart.source.raw ? 'Source lyrics' : 'Add lyrics'}
+            onClick={() => setSourceOpen(true)}
           >
-            <FileOutput size={15} />
-            Live preview
+            <FileInput size={15} />
+            <span>{chart.source.raw ? 'Source lyrics' : 'Add lyrics'}</span>
           </Button>
+          <span className="muted small tab-note">
+            {sections.filter((s) => !s.candidate).length} sections ·{' '}
+            {sections.filter((s) => !s.candidate).reduce((total, s) => total + (s.bars ?? 0), 0)}{' '}
+            known bars
+          </span>
+          {!showStructure && (
+            <Button
+              kind="ghost"
+              className="pin-preview"
+              aria-pressed={previewPinned}
+              onClick={() => {
+                setPreviewPinned(!previewPinned);
+                if (mobile === 'preview') setMobile('arrange');
+              }}
+            >
+              <FileOutput size={15} />
+              Live preview
+            </Button>
+          )}
+        </nav>
+        {notice && (
+          <p className="notice no-print" role="status">
+            {notice}
+          </p>
         )}
-        <span className="muted small tab-note">
-          {sections.filter((s) => !s.candidate).length} sections ·{' '}
-          {sections.filter((s) => !s.candidate).reduce((total, s) => total + (s.bars ?? 0), 0)}{' '}
-          known bars
-        </span>
-      </nav>
-      {notice && (
-        <p className="notice no-print" role="status">
-          {notice}
-        </p>
-      )}
-      {showStructure ? (
-        <div className="structure-wrap">
-          <StructurePanel
-            key={`${id}-${chart.source.raw.length}`}
-            chart={chart}
-            onChange={change}
-            onImport={() => setSourceOpen(true)}
-            onDuplicate={duplicateCurrent}
-            onDone={() => {
-              setTab('chart');
-              setMobile('arrange');
-            }}
-            onUndo={() => undo()}
-            onRedo={() => undo(true)}
-            canUndo={!!past.length}
-            canRedo={!!future.length}
-          />
-        </div>
-      ) : (
-        <>
-          <div
-            className={`editor-grid mobile-${mobile} ${previewPinned && mobile !== 'preview' ? 'with-preview' : ''}`}
-          >
-            {mobile !== 'preview' && (
-              <aside className="arrangement no-print">
-                <div className="panel-label">
-                  <ListMusic size={15} />
-                  <h2>Arrangement</h2>
-                  <span>{chart.content.sections.filter((s) => !s.candidate).length}</span>
-                </div>
-                <Roadmap
-                  sections={sections}
-                  profile={chart.content.profile}
-                  selected={mobile === 'edit' ? section?.id : undefined}
-                  change={change}
-                  inspectorRef={mobile === 'edit' ? setInspectorTarget : undefined}
-                  onSelect={(sectionId) => {
-                    if (mobile === 'edit' && section?.id === sectionId) {
-                      setMobile('arrange');
-                    } else {
-                      setSelected(sectionId);
-                      setMobile('edit');
-                    }
-                  }}
-                />
-                {!sections.length && (
-                  <p className="roadmap-empty">
-                    Add your first section below, or import lyrics to build a roadmap.
-                  </p>
-                )}
-                <div className="add-section">
-                  <label className="sr-only" htmlFor="add-section-type">
-                    New section type
-                  </label>
-                  <Select
-                    id="add-section-type"
-                    className="section-type-control"
-                    value={addRole}
-                    options={sectionTypeOptions}
-                    onValueChange={(value) => setAddRole(value as Section['role'])}
+        {showStructure ? (
+          <div className="structure-wrap">
+            <StructurePanel
+              key={`${id}-${chart.source.raw.length}`}
+              chart={chart}
+              onChange={change}
+              onImport={() => setSourceOpen(true)}
+              onDuplicate={duplicateCurrent}
+              onDone={() => {
+                setTab('chart');
+                setMobile('arrange');
+              }}
+              onUndo={() => undo()}
+              onRedo={() => undo(true)}
+              canUndo={!!past.length}
+              canRedo={!!future.length}
+            />
+          </div>
+        ) : (
+          <>
+            <div
+              className={`editor-grid mobile-${mobile} ${previewPinned && mobile !== 'preview' ? 'with-preview' : ''}`}
+            >
+              {mobile !== 'preview' && (
+                <aside className="arrangement no-print">
+                  <div className="panel-label">
+                    <ListMusic size={15} />
+                    <h2>Arrangement</h2>
+                    <span>{chart.content.sections.filter((s) => !s.candidate).length}</span>
+                  </div>
+                  <Roadmap
+                    sections={sections}
+                    profile={chart.content.profile}
+                    selected={mobile === 'edit' ? section?.id : undefined}
+                    change={change}
+                    inspectorRef={mobile === 'edit' ? setInspectorTarget : undefined}
+                    onSelect={(sectionId) => {
+                      if (mobile === 'edit' && section?.id === sectionId) {
+                        setMobile('arrange');
+                      } else {
+                        setSelected(sectionId);
+                        setMobile('edit');
+                      }
+                    }}
                   />
-                  <BarCountField label="New section bars" bars={addBars} onChange={setAddBars} />
-                  <Button onClick={addSection}>
-                    <Plus size={16} />
-                    Add section
-                  </Button>
-                </div>
-              </aside>
-            )}
-            {mobile === 'edit' &&
-              inspectorTarget &&
-              createPortal(
-                <section
-                  ref={inspector}
-                  tabIndex={-1}
-                  className={`section-details no-print role-${section?.role ?? 'unknown'}`}
-                  aria-label="Section inspector"
-                  id={section ? `section-inspector-${section.id}` : undefined}
-                >
-                  <div className="inspector-toolbar section-details-heading">
-                    <h2>{section?.name ?? 'Section details'}</h2>
-                    <Button
-                      kind="ghost"
-                      onClick={() => setMobile('arrange')}
-                      aria-label="Close section inspector"
-                    >
-                      <X size={16} />
-                      Close
+                  {!sections.length && (
+                    <p className="roadmap-empty">
+                      Add your first section below, or import lyrics to build a roadmap.
+                    </p>
+                  )}
+                  <div className="add-section">
+                    <label className="sr-only" htmlFor="add-section-type">
+                      New section type
+                    </label>
+                    <Select
+                      id="add-section-type"
+                      className="section-type-control"
+                      value={addRole}
+                      options={sectionTypeOptions}
+                      onValueChange={(value) => setAddRole(value as Section['role'])}
+                    />
+                    <BarCountField label="New section bars" bars={addBars} onChange={setAddBars} />
+                    <Button onClick={addSection}>
+                      <Plus size={16} />
+                      Add section
                     </Button>
                   </div>
-                  {section ? (
-                    <>
-                      <div className="section-actions">
-                        <Button
-                          onClick={() => {
-                            const clone = structuredClone(section);
-                            clone.id = uid();
-                            if (!hasAutomaticSectionTitle(clone))
-                              clone.name = `${section.name} (copy)`;
-                            else clone.titleMode = 'auto';
-                            const ids = new Map(clone.lines.map((l) => [l.id, uid()]));
-                            clone.lines = clone.lines.map((l) => ({ ...l, id: ids.get(l.id)! }));
-                            clone.cueIds = clone.cueIds.map((id) => ids.get(id)!).filter(Boolean);
-                            change((c) => {
-                              const index = c.content.sections.findIndex(
-                                (s) => s.id === section.id,
-                              );
-                              c.content.sections.splice(index + 1, 0, clone);
-                            });
-                            setSelected(clone.id);
-                          }}
-                        >
-                          <Copy size={15} />
-                          Duplicate
-                        </Button>
-                        <Button
-                          aria-label="Move selected section up"
-                          disabled={chart.content.sections[0]?.id === section.id}
-                          onClick={() =>
-                            change((c) => {
-                              const i = c.content.sections.findIndex((s) => s.id === section.id);
-                              if (i > 0)
-                                [c.content.sections[i - 1], c.content.sections[i]] = [
-                                  c.content.sections[i],
-                                  c.content.sections[i - 1],
-                                ];
-                            })
-                          }
-                        >
-                          <ArrowUp size={15} />
-                        </Button>
-                        <Button
-                          aria-label="Move selected section down"
-                          disabled={chart.content.sections.at(-1)?.id === section.id}
-                          onClick={() =>
-                            change((c) => {
-                              const i = c.content.sections.findIndex((s) => s.id === section.id);
-                              if (i < c.content.sections.length - 1)
-                                [c.content.sections[i + 1], c.content.sections[i]] = [
-                                  c.content.sections[i],
-                                  c.content.sections[i + 1],
-                                ];
-                            })
-                          }
-                        >
-                          <ArrowDown size={15} />
-                        </Button>
-                        <Button
-                          kind="ghost"
-                          onClick={() => {
-                            if (
-                              window.confirm(
-                                `Remove ${section.name} and its lyrics/notes from this working chart? You can undo this edit.`,
-                              )
-                            )
-                              change((c) => {
-                                c.content.sections = c.content.sections.filter(
-                                  (s) => s.id !== section.id,
-                                );
-                              });
-                          }}
-                        >
-                          <Trash2 size={15} />
-                          Remove
-                        </Button>
-                      </div>
-                      <SectionFields
-                        key={section.id}
-                        section={section}
-                        profile={chart.content.profile}
-                        update={updateSection}
-                        onSplit={(afterLine) => completeSectionSplit(section.id, afterLine)}
-                        nextSection={nextSection}
-                        onMerge={() => completeSectionMerge(section.id)}
-                      />
-                    </>
-                  ) : (
-                    <EmptyState
-                      title="Give the song a roadmap"
-                      action={
-                        <>
-                          <Button onClick={() => setSourceOpen(true)}>
-                            <Scissors size={16} />
-                            Add lyrics to section
-                          </Button>
-                          <Button kind="primary" onClick={addSection}>
-                            <Plus size={16} />
-                            Add a section
-                          </Button>
-                        </>
-                      }
-                    >
-                      Create an instrumental roadmap or import lyrics for automatic sectioning and
-                      manual slicing.
-                    </EmptyState>
-                  )}
-                </section>,
-                inspectorTarget,
+                </aside>
               )}
-            {(mobile === 'preview' || previewPinned) && (
-              <aside
-                className={`live-preview ${mobile !== 'preview' ? 'docked-preview' : ''}`}
-                aria-label="Live document preview"
-              >
-                <div className="panel-label no-print">
-                  <FileOutput size={15} />
-                  <h2>Live document preview</h2>
-                </div>
-                <div className="preview-sheet-wrap">
-                  <ChartDocument document={renderDocument} />
-                </div>
-                <p className="small muted no-print">
-                  One source of truth. Exports are generated from this chart and its settings—never
-                  stored as files.
-                </p>
-              </aside>
-            )}
+              {mobile === 'edit' &&
+                inspectorTarget &&
+                createPortal(
+                  <section
+                    ref={inspector}
+                    tabIndex={-1}
+                    className={`section-details no-print role-${section?.role ?? 'unknown'}`}
+                    aria-label="Section inspector"
+                    id={section ? `section-inspector-${section.id}` : undefined}
+                  >
+                    <div className="inspector-toolbar section-details-heading">
+                      <h2>{section?.name ?? 'Section details'}</h2>
+                      <Button
+                        kind="ghost"
+                        onClick={() => setMobile('arrange')}
+                        aria-label="Close section inspector"
+                      >
+                        <X size={16} />
+                        Close
+                      </Button>
+                    </div>
+                    {section ? (
+                      <>
+                        <div className="section-actions">
+                          <Button
+                            onClick={() => {
+                              const clone = structuredClone(section);
+                              clone.id = uid();
+                              if (!hasAutomaticSectionTitle(clone))
+                                clone.name = `${section.name} (copy)`;
+                              else clone.titleMode = 'auto';
+                              const ids = new Map(clone.lines.map((l) => [l.id, uid()]));
+                              clone.lines = clone.lines.map((l) => ({ ...l, id: ids.get(l.id)! }));
+                              clone.cueIds = clone.cueIds.map((id) => ids.get(id)!).filter(Boolean);
+                              change((c) => {
+                                const index = c.content.sections.findIndex(
+                                  (s) => s.id === section.id,
+                                );
+                                c.content.sections.splice(index + 1, 0, clone);
+                              });
+                              setSelected(clone.id);
+                            }}
+                          >
+                            <Copy size={15} />
+                            Duplicate
+                          </Button>
+                          <Button
+                            aria-label="Move selected section up"
+                            disabled={chart.content.sections[0]?.id === section.id}
+                            onClick={() =>
+                              change((c) => {
+                                const i = c.content.sections.findIndex((s) => s.id === section.id);
+                                if (i > 0)
+                                  [c.content.sections[i - 1], c.content.sections[i]] = [
+                                    c.content.sections[i],
+                                    c.content.sections[i - 1],
+                                  ];
+                              })
+                            }
+                          >
+                            <ArrowUp size={15} />
+                          </Button>
+                          <Button
+                            aria-label="Move selected section down"
+                            disabled={chart.content.sections.at(-1)?.id === section.id}
+                            onClick={() =>
+                              change((c) => {
+                                const i = c.content.sections.findIndex((s) => s.id === section.id);
+                                if (i < c.content.sections.length - 1)
+                                  [c.content.sections[i + 1], c.content.sections[i]] = [
+                                    c.content.sections[i],
+                                    c.content.sections[i + 1],
+                                  ];
+                              })
+                            }
+                          >
+                            <ArrowDown size={15} />
+                          </Button>
+                          <Button
+                            kind="ghost"
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  `Remove ${section.name} and its lyrics/notes from this working chart? You can undo this edit.`,
+                                )
+                              )
+                                change((c) => {
+                                  c.content.sections = c.content.sections.filter(
+                                    (s) => s.id !== section.id,
+                                  );
+                                });
+                            }}
+                          >
+                            <Trash2 size={15} />
+                            Remove
+                          </Button>
+                        </div>
+                        <SectionFields
+                          key={section.id}
+                          section={section}
+                          profile={chart.content.profile}
+                          update={updateSection}
+                          onSplit={(afterLine) => completeSectionSplit(section.id, afterLine)}
+                          nextSection={nextSection}
+                          onMerge={() => completeSectionMerge(section.id)}
+                        />
+                      </>
+                    ) : (
+                      <EmptyState
+                        title="Give the song a roadmap"
+                        action={
+                          <>
+                            <Button onClick={() => setSourceOpen(true)}>
+                              <Scissors size={16} />
+                              Add lyrics to section
+                            </Button>
+                            <Button kind="primary" onClick={addSection}>
+                              <Plus size={16} />
+                              Add a section
+                            </Button>
+                          </>
+                        }
+                      >
+                        Create an instrumental roadmap or import lyrics for automatic sectioning and
+                        manual slicing.
+                      </EmptyState>
+                    )}
+                  </section>,
+                  inspectorTarget,
+                )}
+            </div>
+          </>
+        )}
+      </div>
+      {!showStructure && previewPinned && mobile !== 'preview' && <PreviewDivider />}
+      {!showStructure && (mobile === 'preview' || previewPinned) && (
+        <aside
+          className={`live-preview no-print ${mobile !== 'preview' ? 'docked-preview' : ''}`}
+          aria-label="Live document preview"
+        >
+          <div className="panel-label no-print">
+            <FileOutput size={15} />
+            <h2>Live document preview</h2>
           </div>
-        </>
+          <div className="preview-sheet-wrap">
+            <ChartDocument document={renderDocument} />
+          </div>
+          <p className="small muted no-print">
+            One source of truth. Exports are generated from this chart and its settings—never stored
+            as files.
+          </p>
+        </aside>
       )}
       <div className="editor-print-only">
         <ChartDocument document={renderDocument} />

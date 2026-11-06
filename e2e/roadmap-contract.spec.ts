@@ -77,6 +77,21 @@ async function openRoadmap(page: Page) {
   await expect(page.locator('.roadmap-row')).toHaveCount(16);
 }
 
+async function expectActionsInsideTable(page: Page) {
+  const overflow = await page.locator('.arrangement').evaluate((arrangement) => {
+    const rows = [...arrangement.querySelectorAll('.roadmap-row')];
+    return {
+      horizontal: arrangement.scrollWidth - arrangement.clientWidth,
+      actions: rows.some((row) =>
+        [...row.querySelectorAll('.roadmap-actions button')].some(
+          (button) => button.getBoundingClientRect().right > row.getBoundingClientRect().right,
+        ),
+      ),
+    };
+  });
+  expect(overflow).toEqual({ horizontal: 0, actions: false });
+}
+
 test('sixteen-section editable roadmap fits a 16:10 display without scrolling', async ({
   page,
 }) => {
@@ -105,6 +120,9 @@ test('sixteen-section editable roadmap fits a 16:10 display without scrolling', 
   await page.screenshot({ path: test.info().outputPath('after-desktop-16-sections.png') });
 
   const liveToggle = page.getByRole('button', { name: 'Live preview', exact: true });
+  const toggleBox = (await liveToggle.boundingBox())!;
+  const tabsBox = (await page.locator('.editor-tabs').boundingBox())!;
+  expect(toggleBox.x + toggleBox.width).toBeCloseTo(tabsBox.x + tabsBox.width - 16, 0);
   await liveToggle.click();
   const dock = page.getByRole('complementary', { name: 'Live document preview' });
   await expect(dock).toBeVisible();
@@ -112,7 +130,9 @@ test('sixteen-section editable roadmap fits a 16:10 display without scrolling', 
   const arrangement = await page.locator('.arrangement').boundingBox();
   const preview = await dock.boundingBox();
   expect(preview!.x).toBeGreaterThanOrEqual(arrangement!.x + arrangement!.width);
-  expect(preview!.y + preview!.height).toBeLessThanOrEqual(900);
+  expect(preview!.y).toBeCloseTo((await page.locator('.editor-top').boundingBox())!.y, 0);
+  expect(preview!.width).toBeCloseTo(720, 0);
+  expect(preview!.y + preview!.height).toBeCloseTo(900, 0);
   expect(await dock.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(900);
   await page.screenshot({ path: test.info().outputPath('after-desktop-live-preview.png') });
@@ -121,6 +141,44 @@ test('sixteen-section editable roadmap fits a 16:10 display without scrolling', 
   await verse.locator('.roadmap-bars').fill('12');
   await verse.locator('.roadmap-notes').fill('Two-bar fill into the chorus');
   await expect(dock).toContainText('Two-bar fill into the chorus');
+  await verse.locator('.arrangement-item').click();
+  await expect(page.getByRole('region', { name: 'Section inspector' })).toBeVisible();
+  await page.getByRole('button', { name: 'Save version', exact: true }).click();
+  await expect(page.locator('.notice')).toContainText('Version 1');
+  for (const [width, height] of [
+    [1920, 1080],
+    [1200, 800],
+    [1024, 768],
+  ]) {
+    await page.setViewportSize({ width, height });
+    const arrangementBox = (await page.locator('.arrangement').boundingBox())!;
+    const previewBox = (await dock.boundingBox())!;
+    expect(previewBox.x).toBeGreaterThanOrEqual(arrangementBox.x + arrangementBox.width);
+    if (width >= 1200) {
+      expect(previewBox.width).toBeCloseTo(width / 2, 0);
+      expect(previewBox.y).toBeCloseTo((await page.locator('.editor-page').boundingBox())!.y, 0);
+      expect(previewBox.y + previewBox.height).toBeCloseTo(height, 0);
+      const toolbar = (await page.locator('.editor-tabs').boundingBox())!;
+      expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(previewBox.x);
+      const heading = (await page.locator('.editor-top').boundingBox())!;
+      expect(heading.x + heading.width).toBeLessThanOrEqual(previewBox.x);
+      await expectActionsInsideTable(page);
+      expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(
+        height,
+      );
+    } else {
+      expect(previewBox.y).toBeCloseTo(arrangementBox.y, 0);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(liveToggle).toBeHidden();
+  await expect(dock).toBeHidden();
+  await expect(page.getByRole('region', { name: 'Section inspector' })).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole('button', { name: 'Close section inspector' }).click();
   await liveToggle.click();
   await expect(page.locator('.docked-preview')).toHaveCount(0);
   await expect(page.locator('.section-details')).toHaveCount(0);
@@ -148,6 +206,177 @@ test('sixteen-section editable roadmap fits a 16:10 display without scrolling', 
   await page.getByRole('link', { name: 'Preview / Export' }).click();
   await expect(page.locator('.export-preview')).toContainText('Two-bar fill into the chorus');
   expect(errors).toEqual([]);
+});
+
+test('the whole editor pane scrolls together beside an independently scrolling preview', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openRoadmap(page);
+  await page.getByRole('button', { name: 'Live preview', exact: true }).click();
+  await page.locator('.roadmap-row').nth(1).locator('.arrangement-item').click();
+  const inspector = page.getByRole('region', { name: 'Section inspector' });
+  const pane = page.locator('.editor-top').locator('..');
+  const preview = page.getByRole('complementary', { name: 'Live document preview' });
+
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 1200, height: 800 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await pane.evaluate((el) => (el.scrollTop = 0));
+    const titleBefore = (await page.locator('.editor-top').boundingBox())!;
+    const tabsBefore = (await page.locator('.editor-tabs').boundingBox())!;
+    const inspectorBefore = (await inspector.boundingBox())!;
+    const previewBefore = (await preview.boundingBox())!;
+    const paneBox = (await pane.boundingBox())!;
+    expect(paneBox.y).toBeCloseTo(previewBefore.y, 0);
+    expect(paneBox.height).toBeCloseTo(previewBefore.height, 0);
+
+    await pane.hover({ position: { x: 100, y: 500 } });
+    await page.mouse.wheel(0, 350);
+    await expect.poll(() => pane.evaluate((el) => el.scrollTop)).toBeGreaterThanOrEqual(300);
+    const scrolled = await pane.evaluate((el) => el.scrollTop);
+    expect((await page.locator('.editor-top').boundingBox())!.y).toBeCloseTo(
+      titleBefore.y - scrolled,
+      0,
+    );
+    expect((await page.locator('.editor-tabs').boundingBox())!.y).toBeCloseTo(
+      tabsBefore.y - scrolled,
+      0,
+    );
+    expect((await inspector.boundingBox())!.y).toBeCloseTo(inspectorBefore.y - scrolled, 0);
+    expect(await preview.boundingBox()).toEqual(previewBefore);
+    expect(await preview.evaluate((el) => el.scrollTop)).toBe(0);
+    expect(await page.locator('.arrangement').evaluate((el) => el.scrollTop)).toBe(0);
+
+    await preview.hover({ position: { x: 100, y: 300 } });
+    await page.mouse.wheel(0, 200);
+    await expect.poll(() => preview.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    expect(await pane.evaluate((el) => el.scrollTop)).toBe(scrolled);
+    await preview.evaluate((el) => (el.scrollTop = 0));
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(viewport.height);
+  }
+});
+
+test('preview divider resizes with dragging and keyboard while table actions stay contained', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openRoadmap(page);
+  await page.getByRole('button', { name: 'Live preview', exact: true }).click();
+  const divider = page.getByRole('separator', { name: 'Resize live preview' });
+  const preview = page.getByRole('complementary', { name: 'Live document preview' });
+  await expect(divider).toHaveAttribute('aria-valuenow', '50');
+  await expectActionsInsideTable(page);
+
+  const handle = (await divider.boundingBox())!;
+  const x = handle.x + handle.width / 2;
+  const y = handle.y + handle.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 200, y, { steps: 10 });
+  await page.mouse.up();
+  expect((await preview.boundingBox())!.width).toBeCloseTo(520, 0);
+  await expectActionsInsideTable(page);
+
+  await page.getByRole('button', { name: 'Live preview', exact: true }).click();
+  await page.getByRole('button', { name: 'Live preview', exact: true }).click();
+  expect((await preview.boundingBox())!.width).toBeCloseTo(520, 0);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Live preview', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(preview).toBeVisible();
+  expect((await preview.boundingBox())!.width).toBeCloseTo(520, 0);
+
+  const editorUrl = page.url();
+  await page.getByRole('link', { name: 'Preview / Export' }).click();
+  await expect(page).toHaveURL(/\/export$/);
+  await page.goto(editorUrl);
+  await expect(preview).toBeVisible();
+  expect((await preview.boundingBox())!.width).toBeCloseTo(520, 0);
+
+  await divider.focus();
+  await page.keyboard.press('ArrowLeft');
+  expect((await preview.boundingBox())!.width).toBeCloseTo(548.8, 0);
+  await page.keyboard.press('ArrowRight');
+  expect((await preview.boundingBox())!.width).toBeCloseTo(520, 0);
+  await page.keyboard.press('Home');
+  expect((await preview.boundingBox())!.width).toBeCloseTo(360, 0);
+  await expectActionsInsideTable(page);
+  await page.keyboard.press('End');
+  expect((await page.locator('.arrangement').boundingBox())!.width).toBeCloseTo(560, 0);
+  await expectActionsInsideTable(page);
+
+  await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
+  await page.screenshot({ path: test.info().outputPath('resized-preview-dark.png') });
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await expectActionsInsideTable(page);
+  expect((await page.locator('.arrangement').boundingBox())!.width).toBeGreaterThanOrEqual(560);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  expect((await preview.boundingBox())!.width).toBeCloseTo(880, 0);
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await divider.dblclick();
+  expect((await preview.boundingBox())!.width).toBeCloseTo(600, 0);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await expect(divider).toHaveAttribute('aria-valuenow', '50');
+  await expectActionsInsideTable(page);
+  await page.reload();
+  await expect(divider).toHaveAttribute('aria-valuenow', '50');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(divider).toBeHidden();
+  await page.reload();
+  await expect(page.locator('.roadmap-row')).toHaveCount(16);
+  await expect(divider).toBeHidden();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(preview).toBeVisible();
+  await page.getByRole('button', { name: 'Live preview', exact: true }).click();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Live preview', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  await expect(preview).toHaveCount(0);
+});
+
+test('preview width ignores invalid preferences and stays adjustable when storage is blocked', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openRoadmap(page);
+  await page.evaluate(() => {
+    localStorage.setItem('drumcharter-preview-width', 'not-a-number');
+    localStorage.setItem('drumcharter-preview-open', 'invalid');
+  });
+  await page.reload();
+  const toggle = page.getByRole('button', { name: 'Live preview', exact: true });
+  const divider = page.getByRole('separator', { name: 'Resize live preview' });
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await toggle.click();
+  await expect(divider).toHaveAttribute('aria-valuenow', '50');
+  await toggle.click();
+  await page.evaluate(() => {
+    const getItem = Storage.prototype.getItem;
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.getItem = function (key) {
+      if (key.startsWith('drumcharter-preview-')) throw new DOMException('Storage blocked');
+      return getItem.call(this, key);
+    };
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('drumcharter-preview-')) throw new DOMException('Storage blocked');
+      return setItem.call(this, key, value);
+    };
+  });
+  await toggle.click();
+  await expect(divider).toHaveAttribute('aria-valuenow', '50');
+  await divider.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(divider).toHaveAttribute('aria-valuenow', '48');
+  await expectActionsInsideTable(page);
 });
 
 test('phone roadmap, inspector and bottom navigation stay usable in both themes', async ({
