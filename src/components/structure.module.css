@@ -462,6 +462,7 @@
   }
   .root .toolbar {
     gap: 5px;
+    padding: 5px;
   }
   .root .toolbar :global(.slicing-count-summary) {
     font-size: 11px;
