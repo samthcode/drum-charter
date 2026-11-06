@@ -530,7 +530,7 @@
   .detailsIcon {
     display: none;
   }
-  .variantButton {
+  .editor .variantButton {
     flex: 1;
     min-width: 0;
     min-height: 32px;
@@ -745,7 +745,7 @@
     }
     .editor :global(.editor-title-text h1) {
       font-size: 18px;
-      line-height: 20px;
+      line-height: 1.4;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -783,7 +783,7 @@
       gap: 0;
       margin: 0;
     }
-    .variantButton {
+    .editor .variantButton {
       width: 100%;
       gap: 4px;
       padding: 0;
@@ -1002,7 +1002,8 @@
       grid-template-columns: minmax(0, 1fr) 80px 32px;
       column-gap: 6px;
     }
-    .editor :global(.arrangement-item) {
+    .editor :global(.arrangement-item),
+    .editor :global(.arrangement-item.active) {
       min-height: 32px;
       padding: 4px 4px 4px 8px;
     }
