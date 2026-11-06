@@ -115,10 +115,197 @@
   .editor :global(.editor-grid .arrangement) {
     background: var(--surface);
   }
+  .editorMain {
+    display: contents;
+  }
+  .editor > :global(.live-preview) {
+    display: block;
+    padding: 12px 16px;
+    border: 0;
+  }
   @media (min-width: 761px) {
-    .editor :global(.editor-grid .docked-preview) {
+    .editor.splitPreview {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(300px, 32%);
+      grid-template-rows: auto auto auto;
+      align-items: start;
+    }
+    .editor.splitPreview:has(.notice) {
+      grid-template-rows: auto auto auto auto;
+    }
+    .splitPreview .editorMain > :global(.editor-top),
+    .splitPreview .editorMain > :global(.editor-tabs),
+    .splitPreview .editorMain > :global(.notice) {
+      grid-column: 1 / -1;
+    }
+    .editor :global(.editor-grid.with-preview) {
+      grid-column: 1;
+      grid-row: -2 / -1;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .editor > :global(.docked-preview) {
+      grid-column: 2;
+      grid-row: -2 / -1;
+      position: sticky;
+      top: 0;
+      overflow: auto;
       /* Keep an outside gutter for focus outlines at the viewport edge. */
       max-height: calc(65dvh - 12px);
+    }
+    .editor :global(.editor-grid.with-preview .roadmap-columns),
+    .editor :global(.editor-grid.with-preview .roadmap-row) {
+      grid-template-columns: minmax(110px, 0.85fr) 52px minmax(0, 1.35fr) minmax(0, 1fr) 94px;
+    }
+    .editor :global(.editor-grid.with-preview .roadmap-columns > span) {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+  }
+  .previewDivider {
+    display: none;
+  }
+  @media (min-width: 1200px) {
+    :global(.app-shell):has(.splitPreview) {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+    }
+    :global(.app-shell):has(.splitPreview) > :global(.command-bar),
+    :global(.app-body):has(.splitPreview) > :global(.storage-warning) {
+      flex-shrink: 0;
+    }
+    :global(.app-body):has(.splitPreview),
+    :global(#main-content):has(.splitPreview) {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+    }
+    .editor.splitPreview {
+      display: grid;
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      grid-template-columns: clamp(560px, var(--editor-width, 50%), calc(100% - 360px)) minmax(
+          0,
+          1fr
+        );
+      grid-template-rows: minmax(0, 1fr);
+      align-items: stretch;
+      padding-bottom: 0;
+    }
+    .editor.splitPreview:has(.notice) {
+      grid-template-rows: minmax(0, 1fr);
+    }
+    .splitPreview .editorMain {
+      display: block;
+      grid-column: 1;
+      grid-row: 1;
+      min-width: 0;
+      min-height: 0;
+      overflow: auto;
+      position: relative;
+    }
+    .editor.splitPreview :global(.editor-top) {
+      grid-template-columns: minmax(0, 1fr) 72px 121px 82px;
+    }
+    .editor.splitPreview > :global(.docked-preview) {
+      grid-column: 2;
+      grid-row: 1;
+      position: static;
+      max-height: none;
+      border-left: 1px solid var(--border);
+    }
+    .editor.splitPreview :global(.editor-song-heading) {
+      grid-column: 1 / -1;
+    }
+    .editor.splitPreview :global(.editor-history) {
+      grid-column: 2;
+      grid-row: 2;
+    }
+    .editor.splitPreview :global(.editor-primary-actions) {
+      grid-column: 3 / 5;
+      grid-row: 2;
+    }
+    .editor.splitPreview .performanceNotes {
+      grid-column: 1 / 3;
+      grid-row: 3;
+    }
+    .editor.splitPreview .songDetails {
+      grid-column: 3;
+      grid-row: 3;
+    }
+    .editor.splitPreview :global(.chart-actions) {
+      grid-column: 4;
+      grid-row: 3;
+    }
+    .editor.splitPreview :global(#song-details) {
+      grid-row: 4;
+    }
+    .editor.splitPreview :global(#chart-settings) {
+      grid-row: 5;
+    }
+    .editor.splitPreview :global(.chart-defaults) {
+      /* Fit the music controls and audio player within the left half. */
+      display: grid;
+      grid-template-columns: 100px 150px minmax(0, 1fr);
+      grid-template-areas: 'bpm unit meter' 'tap tap audio';
+    }
+    .editor.splitPreview :global(.chart-tempo) {
+      display: contents;
+    }
+    .editor.splitPreview :global(.tempo-inline) {
+      margin-top: 0;
+    }
+    .editor.splitPreview .listeningPreview {
+      grid-area: audio;
+      min-width: 0;
+      padding-left: 0;
+      border-left: 0;
+    }
+    .splitPreview :global(.tab-note) {
+      display: none;
+    }
+    .splitPreview :global(.pin-preview) {
+      margin-left: auto;
+    }
+    .previewDivider {
+      display: block;
+      position: absolute;
+      z-index: 8;
+      top: 0;
+      bottom: 0;
+      left: clamp(560px, var(--editor-width, 50%), calc(100% - 360px));
+      width: 12px;
+      transform: translateX(-50%);
+      cursor: col-resize;
+      touch-action: none;
+      user-select: none;
+    }
+    .previewDivider::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 5px;
+      width: 2px;
+      background: var(--border);
+    }
+    .previewDivider:hover::after,
+    .previewDivider:focus-visible::after,
+    .previewDivider[data-dragging]::after {
+      left: 4px;
+      width: 4px;
+      background: var(--accent);
+    }
+    .splitPreview:has(.previewDivider[data-dragging]) {
+      cursor: col-resize;
+      user-select: none;
+    }
+  }
+  @media (max-width: 760px) {
+    .editor > :global(.docked-preview) {
+      display: none;
     }
   }
   .editor :global(.panel-label h2) {

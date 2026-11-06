@@ -8,8 +8,9 @@ This is a working collection of ideas and known gaps while product direction is 
 
 Remaining items carried over from `TODO.md`:
 
-- Move live preview button to right
 - Add compact vertical song roadmap like on the homepage
+
+The live preview button now sits at the right of the editor toolbar. On wide desktop screens, the preview fills the right half of the workspace alongside the song title and toolbar, with independent scrolling for the whole left editor pane and the document. A draggable, keyboard-accessible divider adjusts the preview width while keeping table actions within the editor.
 
 The original song-page and chart-navigation items are implemented: each song has a page listing its charts, and the editor/export page has a chart picker and a link back to the song. See [architecture and workflow](architecture.md#application-boundary).
 
