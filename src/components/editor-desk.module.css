@@ -932,7 +932,7 @@
     }
     .editor :global(.editor-title-text h1) {
       font-size: 18px;
-      line-height: 20px;
+      line-height: 1.4;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
