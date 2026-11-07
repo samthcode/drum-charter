@@ -44,6 +44,8 @@ export function validateLibrary(input: unknown): Library {
     const ids = library[key].map((x) => x.id);
     if (new Set(ids).size !== ids.length) throw new Error(`Duplicate ${key} IDs in project.`);
   }
+  const presetIds = library.looks?.presets.map((preset) => preset.id) ?? [];
+  if (new Set(presetIds).size !== presetIds.length) throw new Error('Duplicate look preset IDs.');
   const songs = new Set(library.songs.map((s) => s.id));
   const versions = new Set(library.versions.map((v) => v.id));
   for (const chart of library.charts) {
@@ -184,6 +186,12 @@ export function mergeBackup(current: Library, backup: Backup): Library {
       ...setlist,
       entries: setlist.entries.map((e) => ({ ...e, versionId: versionMap.get(e.versionId)! })),
     });
+  if (incoming.looks) {
+    merged.looks ??= { defaultProfile: null, presets: [] };
+    // Restoring into an empty setup recovers the default; an existing preference wins.
+    merged.looks.defaultProfile ??= structuredClone(incoming.looks.defaultProfile);
+    for (const preset of incoming.looks.presets) add(merged.looks.presets, preset);
+  }
   renumberChartNames(merged.charts);
   return validateLibrary(merged);
 }

@@ -36,7 +36,7 @@ The original song-page and chart-navigation items are implemented: each song has
 
 - Broaden real-device Safari/WebKit and Firefox coverage, manual keyboard/screen-reader review, zoom/reflow checks, and native print-dialog/printer testing. Existing automated checks are described in [development](development.md#coverage-and-limits).
 - Exercise longer sections, grayscale output, and pagination across browser/font combinations.
-- Consider Letter setlists, more paper/page-break controls, landscape/two-column layouts, reusable export presets, and richer templates if useful. Individual charts currently offer A4/Letter; setlists use A4.
+- Consider Letter setlists, more paper/page-break controls, landscape/two-column layouts, and richer templates if useful. Reusable chart-look presets, saved defaults, and a live section appearance editor are implemented. Individual charts currently offer A4/Letter; setlists use A4.
 - Retain DOCX and direct PDF as possible export additions. Direct reproducible PDF output would need a pinned renderer/font setup and layout tests; browser printing is the current implementation.
 
 ### Providers and deployment

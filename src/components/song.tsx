@@ -25,7 +25,12 @@ export function SongView({ id }: { id: string }) {
   const chartNames = chartDisplayNames(library.charts);
   const charts = chartsForSong(library.charts, id);
   function createChart() {
-    const chart = newChartForSong(id, library.charts);
+    const chart = newChartForSong(
+      id,
+      library.charts,
+      undefined,
+      library.looks?.defaultProfile ?? undefined,
+    );
     mutate((current) => current.charts.unshift(chart));
     router.push(`/charts/${chart.id}/edit`);
   }

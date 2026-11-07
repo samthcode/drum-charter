@@ -1,4 +1,7 @@
 import type { RenderDocument } from '@/lib/render';
+import type { CSSProperties } from 'react';
+import { chartFonts, defaultAppearance } from '@/lib/appearance';
+import lookStyles from './document-look.module.css';
 
 export function ChartDocument({
   document: doc,
@@ -9,20 +12,44 @@ export function ChartDocument({
   transitionNote?: string;
   monochrome?: boolean;
 }) {
+  const look = doc.profile.appearance ?? defaultAppearance();
+  const neutral = monochrome || look.colors === 'none';
+  const customStyle = doc.profile.appearance
+    ? {
+        '--chart-font': chartFonts[look.font],
+        '--chart-ink': neutral ? '#17212c' : look.ink,
+        '--chart-accent': neutral ? '#777777' : look.accent,
+        '--chart-tint': `${look.tint}%`,
+        '--chart-heading-case': look.headingCase === 'uppercase' ? 'uppercase' : 'none',
+        '--chart-title-scale': look.titleScale / 100,
+        '--chart-heading-scale': look.headingScale / 100,
+        '--chart-count-scale': look.countScale / 100,
+        '--chart-lyric-scale': look.lyricScale / 100,
+        '--chart-note-scale': look.noteScale / 100,
+        '--chart-detail-scale': look.detailScale / 100,
+        '--chart-padding': `${look.padding}px`,
+        '--chart-gap': `${look.gap}px`,
+        '--chart-line-height': look.lineHeight,
+        '--chart-rule': `${look.ruleWidth}px`,
+        '--chart-radius': `${look.radius}px`,
+      }
+    : {};
   return (
     <article
-      className={`chart-paper paper-${doc.profile.paper.toLowerCase()} density-${doc.profile.density} emphasis-${doc.profile.sectionStyle} title-${doc.profile.titleStyle} ${monochrome ? 'paper-monochrome' : ''}`}
-      style={{ fontSize: `${doc.profile.fontSize}pt` }}
+      className={`chart-paper paper-${doc.profile.paper.toLowerCase()} density-${doc.profile.density} emphasis-${doc.profile.sectionStyle} title-${doc.profile.titleStyle} ${neutral ? 'paper-monochrome' : ''} ${doc.profile.appearance ? lookStyles.customLook : ''}`}
+      data-chart-colors={look.colors}
+      data-chart-layout={look.layout}
+      style={{ fontSize: `${doc.profile.fontSize}pt`, ...customStyle } as CSSProperties}
     >
       {transitionNote && <p className="setlist-transition">{transitionNote}</p>}
       <header className="paper-header">
         {doc.profile.showTitle && (
           <>
             <h1>{doc.title}</h1>
-            <p className="paper-artist">{doc.artist}</p>
+            {doc.artist && <p className="paper-artist">{doc.artist}</p>}
           </>
         )}
-        <div className="paper-subtitle">{doc.subtitle}</div>
+        {doc.subtitle && <div className="paper-subtitle">{doc.subtitle}</div>}
         {doc.profile.showMetadata && <p className="paper-metadata">{doc.metadata}</p>}
       </header>
       {doc.warnings.length > 0 && (
@@ -38,13 +65,19 @@ export function ChartDocument({
       )}
       {doc.sections.map((section) => (
         <section key={section.id} className={`paper-section role-${section.role}`}>
-          <div className="section-heading">
-            <h2>{section.title}</h2>
-            <span className="paper-section-meta">
-              <strong className="paper-count">{section.count}</strong>
-              {section.musical && <span className="paper-musical">{` · ${section.musical}`}</span>}
-            </span>
-          </div>
+          {(section.title || section.count || section.musical) && (
+            <div className="section-heading">
+              {section.title && <h2>{section.title}</h2>}
+              {(section.count || section.musical) && (
+                <span className="paper-section-meta">
+                  {section.count && <strong className="paper-count">{section.count}</strong>}
+                  {section.musical && (
+                    <span className="paper-musical">{`${section.count ? ' · ' : ''}${section.musical}`}</span>
+                  )}
+                </span>
+              )}
+            </div>
+          )}
           {section.pickup && <p className="paper-small">Pickup: {section.pickup}</p>}
           {section.lyrics.length > 0 && (
             <div className="paper-lyrics">
@@ -65,10 +98,12 @@ export function ChartDocument({
           ))}
         </section>
       ))}
-      <footer className="paper-footer">
-        <span>DrumCharter · {doc.subtitle}</span>
-        {doc.attribution && <span>{doc.attribution}</span>}
-      </footer>
+      {(look.showFooter || doc.attribution) && (
+        <footer className="paper-footer">
+          {look.showFooter && <span>DrumCharter{doc.subtitle ? ` · ${doc.subtitle}` : ''}</span>}
+          {doc.attribution && <span>{doc.attribution}</span>}
+        </footer>
+      )}
     </article>
   );
 }

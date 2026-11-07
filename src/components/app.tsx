@@ -6,6 +6,7 @@ import { Busy } from './ui';
 import { LibraryView, NewChartView } from './library';
 import { SearchView } from './search';
 import { EditorView } from './editor';
+import { ChartLookView } from './appearance-editor';
 import { ExportView } from './exporter';
 import { SettingsView } from './settings';
 import { SetlistsView, SetlistView } from './setlists';
@@ -25,6 +26,9 @@ export function DrumCharterApp() {
   if (path === '/' || path === '/library') return <LibraryView />;
   if (path === '/new') return <NewChartView />;
   if (path === '/search') return <SearchView />;
+  if (path === '/settings/look') return <ChartLookView />;
+  const look = path.match(/^\/charts\/([\w-]+)\/look$/);
+  if (look) return <ChartLookView key={look[1]} id={look[1]} />;
   if (path === '/settings') return <SettingsView />;
   if (path === '/setlists') return <SetlistsView />;
   const song = path.match(/^\/songs\/([\w-]+)$/);

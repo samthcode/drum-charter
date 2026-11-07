@@ -1,5 +1,6 @@
 import type { ChartContent, ExportProfile, Role, Section, Song } from './model';
 import { resolveSectionTitles, validMeter } from './model';
+import { defaultAppearance } from './appearance';
 
 export interface RenderSection {
   id: string;
@@ -31,6 +32,7 @@ export function buildRenderDocument(
   sourceWarnings: string[] = [],
 ): RenderDocument {
   const profile = content.profile;
+  const appearance = profile.appearance ?? defaultAppearance();
   const warnings: string[] = [...sourceWarnings];
   const sections = resolveSectionTitles(content.sections).filter((s) => !s.candidate);
   const unknown = sections.filter((s) => s.bars === null).length;
@@ -61,7 +63,7 @@ export function buildRenderDocument(
   ].join(' · ');
   let bpm = content.bpm,
     meter = content.meter;
-  const rendered = sections.map((s): RenderSection => {
+  const rendered = sections.map((s, index): RenderSection => {
     if (s.bpm !== null) bpm = s.bpm;
     if (s.meter) meter = s.meter;
     const musical = [bpm ? `${bpm} BPM` : '', meter].filter(Boolean).join(' · ');
@@ -80,19 +82,23 @@ export function buildRenderDocument(
     return {
       id: s.id,
       role: s.role,
-      title: s.name || 'Unnamed section',
-      count: s.bars === null ? '? bars' : `${s.bars} bars`,
-      musical,
-      pickup: s.pickup,
-      lyrics: permitted ? visibleLyrics(s, profile) : [],
+      title: appearance.showSectionTitles
+        ? `${appearance.showSectionNumbers ? `${index + 1}. ` : ''}${s.name || 'Unnamed section'}`
+        : appearance.showSectionNumbers
+          ? `${index + 1}.`
+          : '',
+      count: appearance.showBarCounts ? (s.bars === null ? '? bars' : `${s.bars} bars`) : '',
+      musical: appearance.showSectionTempo ? musical : '',
+      pickup: appearance.showPickups ? s.pickup : '',
+      lyrics: permitted && appearance.showLyrics ? visibleLyrics(s, profile) : [],
       notes: profile.showNotes ? s.notes : '',
-      changes,
+      changes: appearance.showChanges ? changes : [],
     };
   });
   return {
     title: song.title,
-    artist: song.artist,
-    subtitle: content.name,
+    artist: appearance.showArtist ? song.artist : '',
+    subtitle: appearance.showSubtitle ? content.name : '',
     metadata,
     notes: profile.showNotes ? content.notes : '',
     sections: rendered,
@@ -130,7 +136,9 @@ export function serializeDocument(doc: RenderDocument, markdown: boolean): strin
   ];
   for (const s of doc.sections)
     parts.push(
-      `${markdown ? '## ' : ''}${e(s.title)} · ${e(s.count)}${s.musical ? ` · ${e(s.musical)}` : ''}`,
+      [s.title, s.count, s.musical].filter(Boolean).length
+        ? `${markdown ? '## ' : ''}${[s.title, s.count, s.musical].filter(Boolean).map(e).join(' · ')}`
+        : '',
       s.pickup ? `Pickup: ${e(s.pickup)}` : '',
       s.lyrics.map(e).join('\n'),
       s.notes ? `${markdown ? '**Notes:**' : 'Notes:'} ${e(s.notes)}` : '',
