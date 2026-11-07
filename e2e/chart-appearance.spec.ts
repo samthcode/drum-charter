@@ -215,6 +215,11 @@ test('appearance page opened from the editor updates the chart', async ({ page }
   await openDemo(page);
   await page.getByRole('link', { name: 'Back to editor', exact: true }).click();
   await page.waitForURL('**/edit');
+  await page.getByRole('button', { name: 'More chart actions' }).click();
+  await page.getByRole('menuitem', { name: 'Customize chart look' }).click();
+  await expect(page.getByRole('region', { name: 'Chart look', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('link', { name: 'Back to editor', exact: true }).click();
   await page.getByRole('button', { name: 'Arrange', exact: true }).click();
   const previewToggle = page.getByRole('button', { name: 'Live preview', exact: true });
   if ((await previewToggle.getAttribute('aria-pressed')) === 'false') await previewToggle.click();

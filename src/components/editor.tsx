@@ -473,6 +473,7 @@ export function EditorView({ id }: { id: string }) {
           }
           menu={
             <ChartActions
+              onCustomizeLook={() => router.push(`/charts/${id}/look`)}
               onDuplicate={() => {
                 const copy = duplicateChart(chart);
                 mutate((lib) => lib.charts.unshift(copy));
@@ -528,7 +529,6 @@ export function EditorView({ id }: { id: string }) {
           }
           settings={
             <div id="chart-settings" aria-label="Chart settings">
-              <ChartLookButton />
               <div className="chart-defaults">
                 <EditorTempoFields
                   compact={compact}

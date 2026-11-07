@@ -57,9 +57,14 @@ for (const width of [1440, 390, 320]) {
           const style = getComputedStyle(input);
           const canvas = document.createElement('canvas').getContext('2d')!;
           canvas.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          // Number-input clientWidth can already exclude padding in Chromium.
           return (
             canvas.measureText(input.value).width <=
-            input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+            input.getBoundingClientRect().width -
+              parseFloat(style.borderLeftWidth) -
+              parseFloat(style.borderRightWidth) -
+              parseFloat(style.paddingLeft) -
+              parseFloat(style.paddingRight)
           );
         }),
       ).toBe(true);
