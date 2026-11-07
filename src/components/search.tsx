@@ -58,7 +58,14 @@ export function SearchView() {
       (s) => s.provider === song.provider && s.providerId === song.providerId,
     );
     const actual = existing ?? song;
-    const chart = create ? newChartForSong(actual.id, library.charts, source) : null;
+    const chart = create
+      ? newChartForSong(
+          actual.id,
+          library.charts,
+          source,
+          library.looks?.defaultProfile ?? undefined,
+        )
+      : null;
     mutate((lib) => {
       if (!existing) lib.songs.unshift(actual);
       else {

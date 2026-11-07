@@ -68,6 +68,8 @@ export function LibraryView() {
   }
   function demo() {
     const { song, chart } = createDemo();
+    if (library.looks?.defaultProfile)
+      chart.content.profile = structuredClone(library.looks.defaultProfile);
     mutate((lib) => {
       lib.songs.push(song);
       lib.charts.unshift(chart);
@@ -75,7 +77,12 @@ export function LibraryView() {
     router.push(`/charts/${chart.id}/edit`);
   }
   function addChart(song: Song) {
-    const chart = newChartForSong(song.id, library.charts);
+    const chart = newChartForSong(
+      song.id,
+      library.charts,
+      undefined,
+      library.looks?.defaultProfile ?? undefined,
+    );
     mutate((lib) => {
       lib.charts.unshift(chart);
     });
@@ -391,7 +398,7 @@ export function LibraryView() {
 }
 export function NewChartView() {
   const router = useRouter();
-  const { mutate } = useWorkspace();
+  const { library, mutate } = useWorkspace();
   const [title, setTitle] = useState(''),
     [artist, setArtist] = useState(''),
     [lyrics, setLyrics] = useState(''),
@@ -410,7 +417,11 @@ export function NewChartView() {
           e.preventDefault();
           try {
             const song = newSong(title.trim() || 'Untitled song', artist.trim());
-            const chart = newChart(song.id, parseLyrics(lyrics));
+            const chart = newChart(
+              song.id,
+              parseLyrics(lyrics),
+              library.looks?.defaultProfile ?? undefined,
+            );
             mutate((lib) => {
               lib.songs.push(song);
               lib.charts.unshift(chart);

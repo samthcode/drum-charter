@@ -1,4 +1,4 @@
-import { chartsForSong, newChart, type Chart, type LyricSource } from './model';
+import { chartsForSong, newChart, type Chart, type ExportProfile, type LyricSource } from './model';
 export { chartsForSong } from './model';
 
 /** Number each duplicate-name group in creation order, independent of other chart names. */
@@ -25,8 +25,9 @@ export function newChartForSong(
   songId: string,
   charts: readonly Chart[],
   source?: LyricSource,
+  profile?: ExportProfile,
 ): Chart {
-  const chart = newChart(songId, source);
+  const chart = newChart(songId, source, profile);
   const siblings = chartsForSong(charts, songId);
   chart.automaticName = siblings.length ? 'arrangement' : 'main';
   if (siblings.length) {

@@ -29,12 +29,12 @@ Use localhost or HTTPS for browser crypto, clipboard, Workers, and storage. Deve
 1. Search Apple’s catalog (or choose MusicBrainz), confirm the recording, and review matching LRCLIB lyrics. You can also paste permitted lyrics or start without them.
 2. Review the initial section analysis in **Slice lyrics**. Edit cuts, types, counts, and notes directly, with shared chart undo/redo. Use **Slice original lyrics** for a separate cut draft, or duplicate the chart to try another arrangement.
 3. Refine counts, tempo, meter, lyric cues, and performance notes in Arrange/Edit. **Tap BPM** measures your tapping while an optional Deezer preview helps you listen.
-4. Customize the sheet, copy/download Markdown or plain text, or choose **Print / Save as PDF**. Individual charts support A4/Letter; combined setlists use A4. Choose no additional browser print margins to retain the document’s 14 mm gutters.
+4. Open **Customize chart look** in the editor or Preview & export. Tune a live example section, choose a starter look, resize counts/cues/notes, and hide details you do not need. Save named presets or choose **Use for new charts** to remember a default. Copy/download Markdown or plain text, or choose **Print / Save as PDF**. Individual charts support A4/Letter; combined setlists use A4. Choose no additional browser print margins to retain the document’s 14 mm gutters.
 5. Save immutable chart versions and pin them in a setlist. Updating a prepared setlist to a newer chart version is explicit.
 
 ## Keep your work
 
-Charts and setlists save in **IndexedDB in this browser profile on this device**. Clearing site data, storage eviction, private browsing, or device loss can remove them. Use **Back up library** or **Download project**, and restore through **Import project or library backup**. Backups are unencrypted JSON containing editable data, potentially including lyrics and personal notes; imports accept up to **20 MB per file**.
+Charts, setlists, appearance defaults, and saved look presets save in **IndexedDB in this browser profile on this device**. Clearing site data, storage eviction, private browsing, or device loss can remove them. Use **Back up library** or **Download project**, and restore through **Import project or library backup**. Backups are unencrypted JSON containing editable data, potentially including lyrics and personal notes; imports accept up to **20 MB per file**.
 
 Local saving is separate from backup. Other devices and browser profiles do not share the library. Storage failures and conflicting tabs preserve the current tab’s work for recovery download. Deletion has confirmation and a backup option, but no trash or deletion undo. Versions pinned by setlists survive deletion of their source song/chart.
 

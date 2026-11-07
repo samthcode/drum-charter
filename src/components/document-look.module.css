@@ -1,0 +1,99 @@
+/* Shared by the example, editor, export sheet, setlists, and print. */
+.customLook:global(.chart-paper) {
+  font-family: var(--chart-font);
+  color: var(--chart-ink);
+}
+.customLook :global(.paper-header h1) {
+  font-family: inherit;
+  font-size: calc(1.8em * var(--chart-title-scale));
+  color: inherit;
+}
+.customLook :global(.paper-header) {
+  border-color: var(--chart-accent);
+}
+.customLook :global(.paper-artist),
+.customLook :global(.paper-subtitle),
+.customLook :global(.paper-metadata),
+.customLook :global(.paper-footer) {
+  color: inherit;
+}
+.customLook:global(.title-solid) :global(.paper-header) {
+  background: color-mix(in srgb, var(--chart-accent) 12%, white);
+}
+.customLook:global(.title-rule) :global(.paper-header h1) {
+  border-color: var(--chart-accent);
+}
+.customLook :global(.paper-section) {
+  margin: var(--chart-gap) 0;
+  padding: var(--chart-padding) calc(var(--chart-padding) + 2px);
+  border-radius: var(--chart-radius);
+  background: color-mix(
+    in srgb,
+    var(--section-color, var(--chart-accent)) var(--chart-tint),
+    white
+  );
+}
+.customLook[data-chart-colors='accent'] :global(.paper-section) {
+  background: color-mix(in srgb, var(--chart-accent) var(--chart-tint), white);
+}
+.customLook:global(.paper-monochrome) :global(.paper-section) {
+  background: transparent;
+}
+.customLook :global(.section-heading) {
+  border-bottom-width: var(--chart-rule);
+  border-color: var(--chart-accent);
+  flex-wrap: wrap;
+}
+.customLook[data-chart-layout='stacked'] :global(.section-heading) {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.customLook :global(.section-heading h2) {
+  font-family: inherit;
+  font-size: calc(0.9em * var(--chart-heading-scale));
+  text-transform: var(--chart-heading-case);
+  color: inherit;
+  letter-spacing: 0.02em;
+}
+.customLook :global(.section-heading > span) {
+  color: inherit;
+  text-align: start;
+}
+.customLook :global(.paper-count) {
+  font-size: calc(1em * var(--chart-count-scale));
+}
+.customLook :global(.paper-musical) {
+  font-size: calc(0.82em * var(--chart-detail-scale));
+  color: inherit;
+}
+.customLook :global(.paper-lyrics p) {
+  font-size: calc(0.82em * var(--chart-lyric-scale));
+  line-height: var(--chart-line-height);
+}
+.customLook :global(.paper-notes) {
+  font-size: calc(0.75em * var(--chart-note-scale));
+  line-height: var(--chart-line-height);
+  color: inherit;
+}
+.customLook :global(.paper-small),
+.customLook :global(.paper-change) {
+  font-size: calc(0.7em * var(--chart-detail-scale));
+  line-height: var(--chart-line-height);
+  color: inherit;
+}
+.customLook :global(.paper-change) {
+  border-color: var(--chart-accent);
+}
+.customLook:global(.emphasis-plain) :global(.section-heading),
+.customLook:global(.emphasis-solid) :global(.section-heading) {
+  border-bottom: 0;
+}
+.customLook:global(.paper-monochrome.title-solid) :global(.paper-header) {
+  background: #eee;
+}
+@media print and (monochrome) {
+  .customLook :global(.paper-section) {
+    background: transparent;
+  }
+}

@@ -49,6 +49,7 @@ import { mergeSections, splitSection } from '@/lib/sectioning';
 import { createBackup, downloadFile, fileSlug, safeExternalUrl } from '@/lib/storage';
 import { useWorkspace } from './workspace';
 import { ChartDocument } from './document';
+import { ChartLookButton } from './appearance-editor';
 import { Button, EmptyState, ErrorMessage, Field, numeric } from './ui';
 import { SongPreview } from './audio';
 import { SongArt } from './song-art';
@@ -427,7 +428,12 @@ export function EditorView({ id }: { id: string }) {
             <ChartVariantName
               chart={chart}
               onNew={() => {
-                const next = newChartForSong(song.id, library.charts);
+                const next = newChartForSong(
+                  song.id,
+                  library.charts,
+                  undefined,
+                  library.looks?.defaultProfile ?? undefined,
+                );
                 mutate((current) => current.charts.unshift(next));
                 router.push(`/charts/${next.id}/edit`);
               }}
@@ -467,6 +473,7 @@ export function EditorView({ id }: { id: string }) {
           }
           menu={
             <ChartActions
+              onCustomizeLook={() => router.push(`/charts/${id}/look`)}
               onDuplicate={() => {
                 const copy = duplicateChart(chart);
                 mutate((lib) => lib.charts.unshift(copy));
@@ -879,6 +886,7 @@ export function EditorView({ id }: { id: string }) {
           <div className="panel-label no-print">
             <FileOutput size={15} />
             <h2>Live document preview</h2>
+            <ChartLookButton />
           </div>
           <div className="preview-sheet-wrap">
             <ChartDocument document={renderDocument} />

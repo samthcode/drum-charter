@@ -74,12 +74,15 @@ test('inspector bar count matches the section type control and fits its unknown 
         const context = document.createElement('canvas').getContext('2d')!;
         context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
         // Reserve room for padding and native number steppers as well as the placeholder.
+        // Measure the border box: number-input clientWidth differs between browser versions.
         return (
           context.measureText(input.placeholder).width +
             parseFloat(style.paddingLeft) +
             parseFloat(style.paddingRight) +
             20 <=
-          input.clientWidth
+          input.getBoundingClientRect().width -
+            parseFloat(style.borderLeftWidth) -
+            parseFloat(style.borderRightWidth)
         );
       }),
     ).toBe(true);

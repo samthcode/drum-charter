@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { uid } from './uid';
+import { AppearanceSchema } from './appearance';
 
 export const DEFAULT_SEARCH_PROVIDER = 'itunes' as const;
 
@@ -94,8 +95,15 @@ export const ProfileSchema = z.object({
   paper: z.enum(['A4', 'Letter']),
   fontSize: z.number().int().min(10).max(20),
   density: z.enum(['comfortable', 'compact']),
+  appearance: AppearanceSchema.optional(),
 });
 export type ExportProfile = z.infer<typeof ProfileSchema>;
+export const LookPresetSchema = z.object({
+  id,
+  name: z.string().trim().min(1).max(60),
+  profile: ProfileSchema,
+});
+export type LookPreset = z.infer<typeof LookPresetSchema>;
 export const PreviewMatchSchema = z.object({
   id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   title: short,
@@ -185,6 +193,12 @@ export const LibrarySchema = z.object({
   charts: z.array(ChartSchema).max(3000),
   versions: z.array(VersionSchema).max(10_000),
   setlists: z.array(SetlistSchema).max(500),
+  looks: z
+    .object({
+      defaultProfile: ProfileSchema.nullable(),
+      presets: z.array(LookPresetSchema).max(100),
+    })
+    .optional(),
 });
 export type Library = z.infer<typeof LibrarySchema>;
 export const BackupSchema = z.object({
@@ -261,7 +275,7 @@ export function newSong(title = 'Untitled song', artist = ''): Song {
     previewMatch: null,
   };
 }
-export function newChart(songId: string, source?: LyricSource): Chart {
+export function newChart(songId: string, source?: LyricSource, profile?: ExportProfile): Chart {
   const lyricSource = source ?? {
     raw: '',
     lines: [],
@@ -286,7 +300,7 @@ export function newChart(songId: string, source?: LyricSource): Chart {
       sections: lyricSource.lines.length
         ? [newSection('Section A', 'unknown', structuredClone(lyricSource.lines))]
         : [],
-      profile: defaultProfile(),
+      profile: profile ? structuredClone(profile) : defaultProfile(),
     },
     workspace: null,
     reviewed: false,
