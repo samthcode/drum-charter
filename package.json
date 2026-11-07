@@ -16,10 +16,11 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "format": "prettier --write src e2e *.ts *.mjs package.json",
-    "format:check": "prettier --check src e2e *.ts *.mjs package.json",
+    "format": "prettier --write src e2e scripts data/structure-lab *.ts *.mjs package.json",
+    "format:check": "prettier --check src e2e scripts data/structure-lab *.ts *.mjs package.json",
     "check": "npm run typecheck && npm run lint && npm test && npm run build",
-    "validate:push": "npm run format:check && npm run lint"
+    "validate:push": "npm run format:check && npm run lint",
+    "structure:lab": "node --import tsx scripts/structure-lab.ts"
   },
   "dependencies": {
     "@floating-ui/react-dom": "^2.1.9",
@@ -42,6 +43,7 @@
     "fake-indexeddb": "^6.2.4",
     "pdfjs-dist": "~5.4.624",
     "prettier": "^3.9.10",
+    "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vitest": "^4.1.0"
   }

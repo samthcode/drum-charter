@@ -18,10 +18,12 @@ The original song-page and chart-navigation items are implemented: each song has
 
 ### Sectioning and evaluation
 
+The [local structure lab](structure-lab.md) now supplies source-annotated seed songs, heading-masked and unformatted benchmarks, simple baselines, reproducible proposals, human/model review history, and tuning/held-out experiment cycles. The engine combines matching formatted and synchronized lyrics and offers uncertain timing-gap candidates. This is an incremental evaluation foundation; the remaining work below concerns representative, recording-verified evidence and stronger inference.
+
 - Benchmark real, correctly matched recordings/lyrics with musician annotations. Measure boundary/role accuracy, repeat-family grouping, confidence precision and coverage, false instrumental suggestions, correction effort, and Worker latency against simple baselines.
 - Cover repeated verses, short refrains, extended/rewritten final choruses, unusual/through-composed forms, inconsistent stanza breaks, incorrect headings, repeat shorthand, ad-libs, multilingual text, and malformed timing. Keep tuning and held-out songs separate.
 - Consider richer repeated-span detection and joint segmentation/role search if evaluation demonstrates a benefit. The current engine uses simpler heading/stanza/repetition heuristics.
-- Explore full-song lyric-timing gap hints for instrumental candidates, with uncertainty about vocal sustains, missing lines, and actual passage boundaries. Parsed timestamps alone do not establish musical counts or downbeats.
+- Validate the new full-song lyric-timing gap candidates against correctly matched recordings, especially vocal sustains, omitted lines, false instrumentals, and actual passage boundaries. Parsed timestamps alone do not establish musical counts or downbeats.
 - Consider repeat comparison, alternative hypotheses, boundary-preserving naming assistance, and safe reanalysis diffs/rebasing. The old approval UI is historical; any future assistance needs a fresh workflow decision that fits direct editing.
 - Preserve manual edits, original lyric occurrences, annotations, immutable versions, and pinned setlists through any analysis changes. An optional LLM refinement would need evidence of benefit and explicit privacy/content decisions before sending lyrics elsewhere.
 

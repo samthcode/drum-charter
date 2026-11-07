@@ -1,0 +1,80 @@
+[
+  {
+    "id": "battle-hymn-1863",
+    "workId": "battle-hymn-of-the-republic",
+    "title": "Battle Hymn of the Republic (1863 lyric sheet)",
+    "artist": "Julia Ward Howe",
+    "split": "tune",
+    "sourceUrl": "https://en.wikisource.org/w/index.php?title=Battle_Hymn_of_the_Republic_(1863_lyric_sheet)&oldid=15436988",
+    "attribution": "Julia Ward Howe; 1863 lyric sheet, transcribed by Wikisource contributors.",
+    "rights": "Public-domain 1863 text; Wikisource marks PD-old worldwide. Attribution retained for the transcription.",
+    "notes": "Chorus labels are explicit in the source. Unlabelled verse stanzas receive editorial Verse headings. Later 'Glory, glory, hallelujah, &c.' shorthand is expanded to the three opening chorus lines, retaining each source-specific final line. This is an editorial reading of a lyric sheet, not a matched recording or musician annotation. Indentation and display ornaments removed; words preserved.",
+    "annotationOrigin": "source",
+    "raw": "[Verse 1]\nMine eyes have seen the glory of the coming of the Lord:\nHe is trampling out the vintage where the grapes of wrath are stored;\nHe hath loosed the fateful lightnings of His terrible swift sword:\nHis truth is marching on.\n\n[Chorus]\nGlory, glory, hallelujah!\nGlory, glory, hallelujah!\nGlory, glory, hallelujah!\nHis truth is marching on.\n\n[Verse 2]\nI have seen Him in the watch-fires of a hundred circling camps;\nThey have builded Him an altar in the evening dews and damps:\nI can read His righteous sentence by the dim and flaring lamps:\nHis day is marching on.\n\n[Chorus]\nGlory, glory, hallelujah!\nGlory, glory, hallelujah!\nGlory, glory, hallelujah!\nHis day is marching on.\n\n[Verse 3]\nI have read a fiery gospel writ in burnished rows of steel:\n\"As ye deal with my contemners, so with you my grace shall deal;\nLet the Hero, born of woman, crush the serpent with his heel,\nSince God is marching on.\"\n\n[Chorus]\nGlory, glory, hallelujah!\nGlory, glory, hallelujah!\nGlory, glory, hallelujah!\nSince God is marching on.\n\n[Verse 4]\nHe has sounded forth the trumpet that shall never call retreat:\nHe is sifting out the hearts of men before His judgement seat:\nOh, be swift, my soul, to answer Him! be jubilant my feet!\nOur God is marching on!\n\n[Chorus]\nGlory, glory, hallelujah!\nGlory, glory, hallelujah!\nGlory, glory, hallelujah!\nOur God is marching on!\n\n[Verse 5]\nIn the beauty of the lilies Christ was born across the sea,\nWith a glory in His bosom that transfigures you and me;\nAs he died to make men holy, let us die to make men free,\nWhile God is marching on.\n\n[Chorus]\nGlory, glory, hallelujah!\nGlory, glory, hallelujah!\nGlory, glory, hallelujah!\nWhile God is marching on."
+  },
+  {
+    "id": "auld-lang-syne-burns-1887",
+    "workId": "auld-lang-syne",
+    "title": "Auld Lang Syne (The Poetical Works of Robert Burns)",
+    "artist": "Robert Burns",
+    "split": "tune",
+    "sourceUrl": "https://en.wikisource.org/w/index.php?title=The_Poetical_Works_of_Robert_Burns/Auld_Lang_Syne&oldid=14280507",
+    "attribution": "Robert Burns; The Poetical Works of Robert Burns (1887), transcribed by Wikisource contributors.",
+    "rights": "Public-domain original Scots text: Robert Burns died in 1796; 1887 edition. Attribution retained for the transcription.",
+    "notes": "Original Scots, not a modern English translation. CHORUS is explicit; unlabelled verse stanzas receive editorial Verse headings. Each source 'For auld, &c.' is expanded to the four printed chorus lines. Original source verse order retained. Illustration caption, title, and indentation omitted. No recording, timing, or musician validation is claimed.",
+    "annotationOrigin": "source",
+    "raw": "[Verse 1]\nShould auld acquaintance be forgot,\nAnd never brought to min'?\nShould auld acquaintance be forgot,\nAnd days o' lang syne?\n\n[Chorus]\nFor auld lang syne, my dear,\nFor auld lang syne,\nWe'll tak a cup o' kindness yet,\nFor auld lang syne.\n\n[Verse 2]\nWe twa hae run about the braes,\nAnd pu'd the gowans fine,\nBut we've wander'd mony a weary foot\nSin auld lang syne.\n\n[Chorus]\nFor auld lang syne, my dear,\nFor auld lang syne,\nWe'll tak a cup o' kindness yet,\nFor auld lang syne.\n\n[Verse 3]\nWe twa hae paidl't i' the burn,\nFrom mornin sun till dine;\nBut seas between us braid hae roar'd\nSin auld lang syne.\n\n[Chorus]\nFor auld lang syne, my dear,\nFor auld lang syne,\nWe'll tak a cup o' kindness yet,\nFor auld lang syne.\n\n[Verse 4]\nAnd here's a hand, my trusty fiere,\nAnd gie's a hand o' thine;\nAnd we'll tak a right guid willie-waught,\nFor auld lang syne.\n\n[Chorus]\nFor auld lang syne, my dear,\nFor auld lang syne,\nWe'll tak a cup o' kindness yet,\nFor auld lang syne.\n\n[Verse 5]\nAnd surely ye'll be your pint-stowp,\nAnd surely I'll be mine;\nAnd we'll tak a cup o' kindness yet\nFor auld lang syne.\n\n[Chorus]\nFor auld lang syne, my dear,\nFor auld lang syne,\nWe'll tak a cup o' kindness yet,\nFor auld lang syne."
+  },
+  {
+    "id": "johnny-marching-duke-1863",
+    "workId": "when-johnny-comes-marching-home",
+    "title": "When Johnny Comes Marching Home (1863)",
+    "artist": "Louis Lambert (Patrick Sarsfield Gilmore)",
+    "split": "tune",
+    "sourceUrl": "https://library.duke.edu/rubenstein/scriptorium/sheetmusic/lyrics/Lambert__When_Johnny_comes_marching_home.html",
+    "attribution": "Louis Lambert; Boston: Henry Tolman, c1863. Historic American Sheet Music, Duke University Libraries, lyric transcription.",
+    "rights": "Public-domain 1863 song text; Patrick Sarsfield Gilmore died in 1892. Duke University Libraries attribution retained.",
+    "notes": "Every Chorus: label in the source is retained as a separate canonical Chorus heading, including one-line Hurrah responses. Each intervening solo passage receives an editorial Verse heading, numbered consecutively; these headings describe local vocal passages, not the four larger numbered strophes printed in the source. No chorus expansion. This deliberately tests short responses and interleaved roles, for which musical section granularity is debatable. No recording, timing, or musician validation is claimed.",
+    "annotationOrigin": "source",
+    "raw": "[Verse 1]\nWhen Johnny comes marching home again,\n\n[Chorus]\nHurrah, hurrah!\n\n[Verse 2]\nWe'll give him a hearty welcome then\n\n[Chorus]\nHurrah, hurrah!\n\n[Verse 3]\nThe men will cheer, the boys will shout,\nThe ladies, they will all turn out\n\n[Chorus]\nAnd we'll all feel gay\nWhen Johnny comes marching home.\n\n[Verse 4]\nThe old church bell will peal with joy,\n\n[Chorus]\nHurrah, hurrah!\n\n[Verse 5]\nTo welcome home our darling boy,\n\n[Chorus]\nHurrah, hurrah!\n\n[Verse 6]\nThe village lads and lassies say,\nWith roses they will strew the way\n\n[Chorus]\nAnd we'll all feel gay\nWhen Johnny comes marching home.\n\n[Verse 7]\nGet ready for the Jubilee\n\n[Chorus]\nHurrah, hurrah!\n\n[Verse 8]\nWe'll give the hero three times three;\n\n[Chorus]\nHurrah, hurrah!\n\n[Verse 9]\nThe laurel wreath is ready now,\nTo place upon his loyal brow,\n\n[Chorus]\nAnd we'll all feel gay\nWhen Johnny comes marching home.\n\n[Verse 10]\nLet love and friendship on that day,\n\n[Chorus]\nHurrah, hurrah!\n\n[Verse 11]\nTheir choicest treasures then display;\n\n[Chorus]\nHurrah, hurrah!\n\n[Verse 12]\nAnd let each one perform some part,\nTo fill with joy the warrior's heart,\n\n[Chorus]\nAnd we'll all feel gay\nWhen Johnny comes marching home."
+  },
+  {
+    "id": "home-sweet-home-knapsack",
+    "workId": "home-sweet-home-payne",
+    "title": "Home, Sweet Home (School Song Knapsack)",
+    "artist": "John Howard Payne",
+    "split": "held-out",
+    "sourceUrl": "https://en.wikisource.org/w/index.php?title=School_Song_Knapsack/Home_Sweet_Home&oldid=14861418",
+    "attribution": "John Howard Payne; School Song Knapsack, transcribed by Wikisource contributors.",
+    "rights": "Public-domain 1823 song text; John Howard Payne died in 1852. Attribution retained for the historical transcription.",
+    "notes": "Source Chorus label is explicit; unlabelled verse stanzas receive editorial Verse headings. The two terminal '—Cho.' instructions are expanded to the three printed chorus lines. Source spelling 'singly' and 'at may call' retained rather than silently corrected. Title, key, reference note, and indentation omitted. No recording, timing, or musician validation is claimed.",
+    "annotationOrigin": "source",
+    "raw": "[Verse 1]\n'Mid pleasures and palaces though we may roam,\nBe it ever so humble, there's no place like home;\nA charm from the skies seems to hallow us there,\nWhich, seek thro' the world, is ne'er met with elsewhere.\n\n[Chorus]\nHome, home, sweet, sweet home,\nThere's no place like home;\nO, there's no place like home.\n\n[Verse 2]\nI gaze on the moon as I tread the drear wild,\nAnd feel that my mother now thinks of her child;\nAs she looks on that moon from our own cottage door,\nThro' the woodbine whose fragrance shall cheer me no more.\n\n[Chorus]\nHome, home, sweet, sweet home,\nThere's no place like home;\nO, there's no place like home.\n\n[Verse 3]\nAn exile from home, splendor dazzles in vain,\nO, give me my lowly thatched cottage again;\nThe birds singly gaily that came at may call;\nGive me them, and that peace of mind, dearer than all.\n\n[Chorus]\nHome, home, sweet, sweet home,\nThere's no place like home;\nO, there's no place like home."
+  },
+  {
+    "id": "clementine-bradford-1885",
+    "workId": "clementine-bradford",
+    "title": "Clementine (Bradford, 1885)",
+    "artist": "Barker Bradford",
+    "split": "held-out",
+    "sourceUrl": "https://en.wikisource.org/w/index.php?title=Clementine_(Bradford)&oldid=12050499",
+    "attribution": "Barker Bradford; New York: Willis Woodward & Co., 1885. Wikisource contributors' transcription.",
+    "rights": "Public-domain 1885 text in the United States; Wikisource labels PD-US. Attribution retained for the transcription.",
+    "notes": "Source CHORUS heading is explicit. The four unlabelled eight-line verse stanzas receive editorial Verse headings. The chorus is printed once: no later chorus repetitions are assumed or invented. Original spellings 'brawney' and 'rageing' retained; page-break marks, indentation, title-page matter removed. This is Bradford's variant, not the more familiar Montrose lyric. No recording, timing, or musician validation is claimed.",
+    "annotationOrigin": "source",
+    "raw": "[Verse 1]\nIn the centre of a golden valley,\nDwelt a maiden all divine,\nA pretty creature a miner's daughter\nAnd her name was Clementine,\nHer noble father was the foreman\nOf ev'ry valued mine,\nAnd ev'ry miner and ranchman\nWas a brother to Clementine.\n\n[Chorus]\nOh my darling, oh my darling,\nMy darling Clementine,\nThou art lost for me forever,\nDreadful sorry, Clementine.\n\n[Verse 2]\nThe foreman miner, an old forty niner,\nIn dreams and thoughts sublime,\nLived in comfort with his daughter,\nHis pretty child Clementine.\nWhen far away, he would often pray\nThat in his sunny clime\nNo harm might overtake her,\nHis favorite nugget, Clementine.\n\n[Verse 3]\nWhen the day was done and the setting sun\nIts rays they ceased to shine,\nHomeward came the brawney miner\nTo caress his Clementine.\nNone was nearer, none was dearer,\nSince the days of forty-nine\nWhen, in youth, he had another\nWho was then his Clementine.\n\n[Verse 4]\nShe led her ducks down to the river,\nThe weather it was fine,\nStubbed her toe against a sliver,\nFell into the rageing brine.\nHe heard her calling calling father,\nHer voice was like a chime,\nBut alas he was no swimmer,\nSo he lost his Clementine"
+  },
+  {
+    "id": "gather-at-river-army-navy",
+    "workId": "shall-we-gather-at-the-river",
+    "title": "Shall We Gather at the River (The Army and Navy Hymnal)",
+    "artist": "Robert Lowry",
+    "split": "held-out",
+    "sourceUrl": "https://en.wikisource.org/w/index.php?title=The_Army_and_Navy_Hymnal/Hymns/Shall_We_Gather_at_the_River&oldid=13800235",
+    "attribution": "Robert Lowry, 1865; The Army and Navy Hymnal (1920), transcribed by Wikisource contributors.",
+    "rights": "Public-domain 1865 hymn text; Robert Lowry died in 1899. Historical renewal/permission notice in the 1920 hymnal is not a current permission grant. Attribution retained for the transcription.",
+    "notes": "Source numbered verses and Refrain labels are explicit. Bare Refrain instructions after verses 2–5 are expanded to the printed refrain. The source's two long displayed lines per stanza are split at phrase boundaries into four lyric lines. 'riv er' display artifact normalized to 'river'. Source '(Last verse: Amen.)' instruction is rendered as an Amen lyric line on the final refrain only. Refrain role is preserved instead of relabelled Chorus; this exposes role-taxonomy ambiguity. No recording, timing, or musician validation is claimed.",
+    "annotationOrigin": "source",
+    "raw": "[Verse 1]\nShall we gather at the river,\nWhere bright angel feet have trod,\nWith its crystal tide for ever,\nFlowing by the throne of God?\n\n[Refrain]\nYes, we'll gather at the river\nThe beautiful, the beautiful river,\nGather with the saints at the river,\nThat flows by the throne of God.\n\n[Verse 2]\nOn the margin of the river,\nWashing up its silver spray,\nWe will walk and worship ever,\nAll the happy golden day.\n\n[Refrain]\nYes, we'll gather at the river\nThe beautiful, the beautiful river,\nGather with the saints at the river,\nThat flows by the throne of God.\n\n[Verse 3]\nEre we reach the shining river,\nLay we every burden down;\nGrace our spirits will deliver,\nAnd provide a robe and crown.\n\n[Refrain]\nYes, we'll gather at the river\nThe beautiful, the beautiful river,\nGather with the saints at the river,\nThat flows by the throne of God.\n\n[Verse 4]\nAt the smiling of the river,\nMirror of the Saviour's face,\nSaints whom death will never sever,\nLift their songs of saving grace.\n\n[Refrain]\nYes, we'll gather at the river\nThe beautiful, the beautiful river,\nGather with the saints at the river,\nThat flows by the throne of God.\n\n[Verse 5]\nSoon we'll reach the shining river,\nSoon our pilgrimage will cease;\nSoon our happy hearts will quiver,\nWith the melody of peace.\n\n[Refrain]\nYes, we'll gather at the river\nThe beautiful, the beautiful river,\nGather with the saints at the river,\nThat flows by the throne of God.\nAmen."
+  }
+]

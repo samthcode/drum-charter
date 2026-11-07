@@ -378,3 +378,30 @@ test('initial analysis applies inferred types without approval and manual types 
     'Chorus',
   );
 });
+
+test('timing candidates explain uncertain gaps and preserve source through confirm, decline and undo', async ({
+  page,
+}) => {
+  await create(
+    page,
+    '[00:16]One original line\n[00:20]Two original lines\n[00:24]Three original lines\n[00:28]\n[00:50]Four original lines\n[00:54]Five original lines',
+  );
+  await expect(page.getByText('Timing hint · listen to confirm', { exact: true })).toHaveCount(2);
+  const gap = page.locator('.candidate-block').filter({ hasText: 'Interlude?' });
+  await expect(gap).toContainText('Empty lyric cue at 28.0s');
+  await expect(gap).toContainText('vocal sustains');
+  const before = await library(page);
+  expect(before.charts[0].source.timing?.emptyTimes).toEqual([28]);
+  await page.getByRole('button', { name: 'Confirm Intro', exact: true }).click();
+  await expect(page.getByText('Timing hint · listen to confirm', { exact: true })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Undo chart change', exact: true }).click();
+  await expect(page.getByText('Timing hint · listen to confirm', { exact: true })).toHaveCount(2);
+  await gap.getByRole('button', { name: 'No interlude', exact: true }).click();
+  await expect(gap).toHaveCount(0);
+  const after = await library(page);
+  expect(after.charts[0].source).toEqual(before.charts[0].source);
+  expect(after.charts[0].content.sections.flatMap((section) => section.lines)).toEqual(
+    before.charts[0].source.lines,
+  );
+  expect(after.charts[0].content.sections.every((section) => section.bars === null)).toBe(true);
+});

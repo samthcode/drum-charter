@@ -2,7 +2,7 @@
 
 An account-free drum-chart editor: find a recording, turn lyrics into a song roadmap, add counts and performance notes, and assemble charts into setlists.
 
-The core workflow is implemented: song search, local lyric analysis and slicing, chart variants, saved versions, setlists, and print/text exports. Automatic sectioning uses editable heuristics; its accuracy has not been benchmarked against real repertoire.
+The core workflow is implemented: song search, local lyric analysis and slicing, chart variants, saved versions, setlists, and print/text exports. Automatic sectioning uses editable heuristics. The structure lab includes a small source-annotated lyric benchmark; recording-verified accuracy across representative repertoire remains unestablished.
 
 ## Run locally
 
@@ -59,3 +59,5 @@ See [development and validation](docs/development.md) for browser setup, product
 - [Roadmap](docs/roadmap.md): all original TODO items, known gaps, and retained future ideas.
 - [Providers and deployment](docs/providers.md): configuration, network/privacy boundaries, and deployment constraints. Read before public deployment.
 - [Historical archive](docs/archive/README.md): superseded plans, redesign notes, research, and screenshots.
+
+For section-detection research and iterative human/model review, see the [structure lab](docs/structure-lab.md). Start with `npm run structure:lab -- seed` and `npm run structure:lab -- cycle`.

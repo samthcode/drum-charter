@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { timingHints } from './lyric-timing';
 import {
   contentHash,
   newSection,
@@ -9,7 +11,17 @@ import {
   type Section,
 } from './model';
 
-export const ENGINE_VERSION = 'heuristic-2';
+export const ENGINE_VERSION = 'heuristic-4';
+export const AnalysisOptionsSchema = z.object({
+  repeatSimilarity: z.number().min(0.5).max(1).default(0.72),
+  boundaryAnchorSimilarity: z.number().min(0.7).max(1).default(0.9),
+  boundaryLineSimilarity: z.number().min(0.5).max(1).default(0.8),
+  completeRepeatedEndings: z.boolean().default(true),
+  timingGapSeconds: z.number().min(5).max(120).default(12),
+  timingGapFactor: z.number().min(1.5).max(10).default(2.5),
+});
+export type AnalysisOptions = z.infer<typeof AnalysisOptionsSchema>;
+export const DEFAULT_ANALYSIS_OPTIONS = AnalysisOptionsSchema.parse({});
 export const MAX_LYRIC_CHARACTERS = 60_000;
 export const MAX_LYRIC_LINES = 800;
 const headingPattern =
@@ -44,9 +56,15 @@ export function parseLyrics(
   const lines: LyricLine[] = [];
   const markers: LyricSource['markers'] = [];
   const warnings: string[] = [];
+  const emptyTimes: number[] = [];
   let stanza = 0;
   const offsetMatch = raw.match(/\[offset:([+-]?\d+)\]/i);
-  const offset = offsetMatch ? Number(offsetMatch[1]) / 1000 : 0;
+  let offset = offsetMatch ? Number(offsetMatch[1]) / 1000 : 0;
+  if (!Number.isFinite(offset) || Math.abs(offset) > 86400) {
+    offset = 0;
+    warnings.push('Invalid LRC offset was ignored; check the timing source.');
+  }
+  let multipleTimestamps = false;
   for (const original of raw.replace(/\r\n?/g, '\n').split('\n')) {
     const trimmed = original.trim();
     if (!trimmed) {
@@ -64,21 +82,34 @@ export function parseLyrics(
       );
       continue;
     }
-    const heading = trimmed.match(headingPattern);
+    const stamps = [...trimmed.matchAll(/\[(\d{1,3}):(\d{2}(?:\.\d+)?)\]/g)];
+    if (stamps.length > 1) multipleTimestamps = true;
+    const validStamps = stamps.filter(
+      (stamp) =>
+        Number(stamp[2]) < 60 && Number(stamp[1]) * 60 + Number(stamp[2]) + offset <= 86400,
+    );
+    if (validStamps.length !== stamps.length)
+      warnings.push(
+        'Invalid LRC timestamps were ignored. Check seconds and offset in the timing source.',
+      );
+    const clean = stamps.length
+      ? original.replace(/\[\d{1,3}:\d{2}(?:\.\d+)?\]/g, '').trim()
+      : original;
+    const heading = clean.trim().match(headingPattern);
     if (heading) {
       markers.push({ at: lines.length, name: heading[1], role: roleFromHeading(heading[1]) });
       stanza++;
       continue;
     }
-    const stamps = [...trimmed.matchAll(/\[(\d{1,3}):(\d{2}(?:\.\d+)?)\]/g)];
-    const clean = stamps.length
-      ? original.replace(/\[\d{1,3}:\d{2}(?:\.\d+)?\]/g, '').trim()
-      : original;
-    if (!clean.trim()) continue;
+    if (!clean.trim()) {
+      for (const stamp of validStamps)
+        emptyTimes.push(Math.max(0, Number(stamp[1]) * 60 + Number(stamp[2]) + offset));
+      continue;
+    }
     if (clean.length > 5000)
       throw new Error('One lyric line exceeds 5,000 characters. Add line breaks before importing.');
-    if (stamps.length) {
-      for (const stamp of stamps)
+    if (validStamps.length) {
+      for (const stamp of validStamps)
         lines.push({
           id: `line-${lines.length}`,
           text: clean,
@@ -87,11 +118,26 @@ export function parseLyrics(
         });
     } else lines.push({ id: `line-${lines.length}`, text: clean, stanza, time: null });
   }
+  if (emptyTimes.length > MAX_LYRIC_LINES) throw new Error('Use at most 800 empty timing cues.');
   if (lines.length > MAX_LYRIC_LINES) throw new Error('Use at most 800 lyric lines per chart.');
-  if (markers.length > 300 || warnings.length > 100)
+  if (markers.length > 300)
     throw new Error(
       'Too many section headings or repeat instructions. Split this into smaller charts.',
     );
+  if (
+    !multipleTimestamps &&
+    lines.some(
+      (line, index) =>
+        index > 0 &&
+        line.time !== null &&
+        lines[index - 1].time !== null &&
+        line.time < lines[index - 1].time!,
+    )
+  )
+    warnings.push('Timing order runs backwards; instrumental timing hints are disabled.');
+  const uniqueWarnings = [...new Set(warnings)];
+  if (uniqueWarnings.length > 100)
+    throw new Error('Too many repeat instructions. Split this into smaller charts.');
   // Timestamp-only files may encode a repeated passage on one line with several times.
   // Sort those occurrences, never deduplicate them. Mixed/explicitly sectioned files keep source order.
   if (lines.length && !markers.length && lines.every((l) => l.time !== null))
@@ -109,8 +155,45 @@ export function parseLyrics(
           : 'User-provided lyrics',
     url: provider === 'lrclib' ? 'https://lrclib.net' : '',
     permitted: provider !== 'lrclib',
-    warnings,
+    warnings: uniqueWarnings,
+    ...(lines.some((line) => line.time !== null) || emptyTimes.length
+      ? { timing: { raw, duration: null, emptyTimes } }
+      : {}),
   };
+}
+
+/** Keep formatting/headings and attach timing only for the same ordered occurrences. */
+export function attachLyricTiming(
+  source: LyricSource,
+  synchronized: string,
+  duration: number | null = null,
+): LyricSource {
+  const copy = structuredClone(source);
+  if (!synchronized.trim()) return copy;
+  const timed = parseLyrics(synchronized, source.provider);
+  if (
+    timed.lines.length !== source.lines.length ||
+    timed.lines.some((line, i) => normalizeLine(line.text) !== normalizeLine(source.lines[i].text))
+  ) {
+    copy.warnings = [
+      ...copy.warnings,
+      'Synchronized lyrics differ from the formatted lyrics; timing was not aligned. Check the recording/version.',
+    ].slice(0, 100);
+    return copy;
+  }
+  copy.lines.forEach((line, i) => {
+    line.time = timed.lines[i].time;
+  });
+  copy.warnings = [...new Set([...copy.warnings, ...timed.warnings])].slice(0, 100);
+  copy.timing = {
+    raw: synchronized,
+    duration:
+      duration !== null && Number.isFinite(duration) && duration > 0 && duration <= 86400
+        ? duration
+        : null,
+    emptyTimes: timed.timing?.emptyTimes ?? [],
+  };
+  return copy;
 }
 
 function tokenSimilarity(a: string, b: string): number {
@@ -142,7 +225,10 @@ export type RoleSuggestion = {
   evidence: string;
   family: string | null;
 };
-export function suggestSectionRoles(sections: Section[]): RoleSuggestion[] {
+export function suggestSectionRoles(
+  sections: Section[],
+  options = DEFAULT_ANALYSIS_OPTIONS,
+): RoleSuggestion[] {
   const usable = sections
     .map((s, i) => ({ s, i }))
     .filter(({ s }) => s.lines.length > 0 && !s.candidate);
@@ -156,7 +242,7 @@ export function suggestSectionRoles(sections: Section[]): RoleSuggestion[] {
         b = usable[j].s.lines;
       if (
         Math.max(a.length, b.length) <= Math.min(a.length, b.length) * 1.6 &&
-        passageSimilarity(a, b) >= 0.72
+        passageSimilarity(a, b) >= options.repeatSimilarity
       )
         parent[find(j)] = find(i);
     }
@@ -174,7 +260,12 @@ export function suggestSectionRoles(sections: Section[]): RoleSuggestion[] {
   let chorusRoot = explicitChorus >= 0 ? find(explicitChorus) : -1;
   if (chorusRoot < 0) {
     const ranked = repeats
-      .filter(([, group]) => !bookendOnly && group.some((i) => usable[i].s.lines.length >= 2))
+      .filter(
+        ([, group]) =>
+          !bookendOnly &&
+          group.length < usable.length &&
+          group.some((i) => usable[i].s.lines.length >= 2),
+      )
       .map(([root, group]) => ({
         root,
         score:
@@ -211,11 +302,20 @@ export function suggestSectionRoles(sections: Section[]): RoleSuggestion[] {
           : 'This shorter passage repeats; its musical role needs review.';
       } else if (chorusPositions.length && index < Math.max(...chorusPositions)) {
         const preceding = chorusPositions.filter((p) => p < index).length;
-        role = preceding >= 2 ? 'bridge' : 'verse';
+        const earlyVerses = usable.filter(
+          ({ s, i }, j) =>
+            i < (chorusPositions[1] ?? -1) &&
+            groups.get(find(j))?.length === 1 &&
+            (s.role === 'unknown' || s.role === 'verse'),
+        );
+        const shorterContrast =
+          earlyVerses.length >= 2 &&
+          earlyVerses.every(({ s }) => s.lines.length > section.lines.length * 1.4);
+        role = preceding >= 2 && shorterContrast ? 'bridge' : 'verse';
         confidence = 'low';
         evidence =
           role === 'bridge'
-            ? 'Contrasting lyrics between late chorus candidates; this could also be another verse.'
+            ? 'Late passage is shorter than at least two earlier verse candidates. This may be a bridge or another verse; listen to confirm.'
             : 'Different lyrics in a position between or before recurring passages; likely a verse.';
       } else if (!chorusPositions.length)
         evidence =
@@ -236,40 +336,126 @@ export function suggestSectionRoles(sections: Section[]): RoleSuggestion[] {
   });
 }
 
-function repeatBoundaries(lines: LyricLine[]): Set<number> {
+type RepeatBoundaries = {
+  boundaries: Set<number>;
+  completions: Map<number, { length: number; suffix: number }>;
+  fallback: boolean;
+};
+function repeatBoundaries(lines: LyricLine[], options: AnalysisOptions): RepeatBoundaries {
   const bounds = new Set<number>();
-  const normalized = lines.map((l) => normalizeLine(l.text));
-  const candidates: { a: number; b: number; n: number }[] = [];
+  const completions: RepeatBoundaries['completions'] = new Map();
+  const abstain = (fallback = false): RepeatBoundaries => ({
+    boundaries: new Set(),
+    completions: new Map(),
+    fallback,
+  });
+  const normalized = lines.map((line) => normalizeLine(line.text));
+  // A periodic whole song provides no contrast from which to infer musical roles.
+  for (let period = 1; period <= Math.min(24, Math.floor(lines.length / 2)); period++)
+    if (
+      lines.length % period === 0 &&
+      normalized.every((line, i) => line === normalized[i % period])
+    )
+      return abstain();
+  const cache = Array.from({ length: lines.length }, () => new Float64Array(lines.length).fill(-1));
+  const similarity = (a: number, b: number) => {
+    if (cache[a][b] < 0) cache[a][b] = cache[b][a] = tokenSimilarity(normalized[a], normalized[b]);
+    return cache[a][b];
+  };
+  const families = new Map<string, { n: number; anchor: number; starts: Set<number> }>();
+  let occurrenceLinks = 0;
   for (let i = 0; i < lines.length - 3; i++) {
-    // A generic one-word hook must not fragment every passage.
+    // Generic one-word hooks do not establish a multi-line passage boundary.
     if (normalized[i].split(' ').length < 3) continue;
     for (let j = i + 2; j < lines.length - 1; j++) {
-      if (tokenSimilarity(normalized[i], normalized[j]) < 0.8) continue;
+      if (similarity(i, j) < options.boundaryAnchorSimilarity) continue;
       let n = 0;
       while (
         n < 24 &&
         i + n < j &&
         j + n < lines.length &&
-        tokenSimilarity(normalized[i + n], normalized[j + n]) >= 0.68
+        similarity(i + n, j + n) >= options.boundaryLineSimilarity
       )
         n++;
-      if (n >= 2) candidates.push({ a: i, b: j, n });
+      if (n < 2) continue;
+      // Keep prefixes too: a pre-chorus may always precede a more frequent chorus.
+      // Exact anchor keys avoid chaining unrelated near-matches into one family.
+      for (let length = 2; length <= n; length++) {
+        const key = `${normalized[i]}\0${length}`;
+        const family = families.get(key);
+        if (family) {
+          for (const start of [i, j]) {
+            let matches = true;
+            for (let k = 0; k < length; k++)
+              if (similarity(family.anchor + k, start + k) < options.boundaryLineSimilarity) {
+                matches = false;
+                break;
+              }
+            if (matches && !family.starts.has(start)) {
+              family.starts.add(start);
+              occurrenceLinks++;
+            }
+          }
+        } else {
+          families.set(key, { n: length, anchor: i, starts: new Set([i, j]) });
+          occurrenceLinks += 2;
+        }
+        if (families.size > 4096 || occurrenceLinks > 32_000) return abstain(true);
+      }
     }
   }
-  candidates.sort((a, b) => b.n - a.n);
+  const candidates = [...families.values()].map(({ n: coreLength, starts }) => {
+    let n = coreLength;
+    const occurrences: number[] = [];
+    for (const start of [...starts].sort((a, b) => a - b))
+      if (!occurrences.length || start >= occurrences.at(-1)! + n) occurrences.push(start);
+    // A recurring core may have a rewritten last line. Only extend when the
+    // opening passage, every intervening gap and the song ending agree on its size.
+    const suffix = lines.length - (occurrences.at(-1)! + n);
+    if (
+      options.completeRepeatedEndings &&
+      occurrences.length >= 3 &&
+      occurrences[0] > 0 &&
+      suffix > 0 &&
+      suffix <= Math.min(4, n) &&
+      occurrences
+        .slice(1)
+        .every((start, i) => start - occurrences[i] - n === occurrences[0] + suffix)
+    )
+      n += suffix;
+    return { n, coreLength, occurrences, score: n * occurrences.length };
+  });
+  candidates.sort(
+    (a, b) =>
+      b.score - a.score ||
+      b.occurrences.length - a.occurrences.length ||
+      b.n - a.n ||
+      a.occurrences[0] - b.occurrences[0],
+  );
   const spans: [number, number][] = [];
-  for (const { a, b, n } of candidates) {
-    if (spans.some(([x, y]) => (a > x && a < y) || (b > x && b < y))) continue;
-    for (const start of [a, b]) {
+  for (const { n, coreLength, occurrences } of candidates) {
+    const usable = occurrences.filter(
+      (start) => !spans.some(([x, y]) => start < y && start + n > x),
+    );
+    if (usable.length < 2) continue;
+    for (const start of usable) {
       bounds.add(start);
       bounds.add(start + n);
       spans.push([start, start + n]);
+      if (n > coreLength) completions.set(start, { length: n, suffix: n - coreLength });
     }
+    // The role engine accepts at most 200 passages. Dense uncertain cuts abstain.
+    if (bounds.size > 201) return abstain(true);
   }
-  return bounds;
+  return { boundaries: bounds, completions, fallback: false };
 }
 
-export function analyzeStructure(source: LyricSource): Section[] {
+export function analyzeStructure(
+  source: LyricSource,
+  configuration: Partial<AnalysisOptions> = {},
+): Section[] {
+  const options = AnalysisOptionsSchema.parse(configuration);
+  const hints = timingHints(source, options);
   if (source.lines.length > MAX_LYRIC_LINES || source.raw.length > MAX_LYRIC_CHARACTERS)
     throw new Error('Lyrics exceed the analysis limit. You can still create sections manually.');
   const lines = source.lines;
@@ -283,7 +469,12 @@ export function analyzeStructure(source: LyricSource): Section[] {
     if (lines[i].stanza !== lines[i - 1].stanza) boundaries.add(i);
   // Repeated spans discover boundaries when provider stanza formatting is absent.
   // Existing paragraph boundaries are stronger evidence for this initial engine.
-  if (boundaries.size <= 2) for (const b of repeatBoundaries(lines)) boundaries.add(b);
+  const repeats =
+    boundaries.size <= 2
+      ? repeatBoundaries(lines, options)
+      : { boundaries: new Set<number>(), completions: new Map(), fallback: false };
+  for (const boundary of repeats.boundaries) boundaries.add(boundary);
+  if (!source.markers.length) for (const hint of hints) boundaries.add(hint.at);
   const sorted = [...boundaries].sort((a, b) => a - b);
   const sections: Section[] = [];
   for (let i = 0; i < sorted.length; i++) {
@@ -316,7 +507,7 @@ export function analyzeStructure(source: LyricSource): Section[] {
       });
     sections.push(section);
   }
-  const suggestions = suggestSectionRoles(sections);
+  const suggestions = suggestSectionRoles(sections, options);
   const inferred: Section[] = sections.map((section, i) => ({
     ...section,
     ...suggestionFields(suggestions[i]),
@@ -325,6 +516,37 @@ export function analyzeStructure(source: LyricSource): Section[] {
         ? ('source-heading' as const)
         : ('lyric-repeat' as const),
   }));
+  for (const section of inferred) {
+    const start = lines.findIndex((line) => line.id === section.lines[0]?.id);
+    const completion = repeats.completions.get(start);
+    if (completion && section.lines.length === completion.length) {
+      section.boundaryConfidence = 'low';
+      section.confidence = 'low';
+      section.evidence += ` The last ${completion.suffix} lyric line(s) were extrapolated from equal block spacing and the song ending, not matched repetition. They could belong to the next verse or a closing tag; review this cut.`;
+    } else if (repeats.fallback)
+      section.evidence =
+        'Too many competing repeat patterns to choose reliable cuts within the analysis budget. Kept the lyrics together; use stanza breaks, headings or manual slicing.';
+  }
+  for (const hint of hints) {
+    // Source headings already explain these passages; do not duplicate them.
+    const position = inferred.findIndex((s) => s.lines[0]?.id === lines[hint.at]?.id);
+    if (hint.at !== lines.length && position < 0) continue;
+    if (hint.role !== 'interlude' && inferred.some((s) => s.role === hint.role)) continue;
+    const previous = hint.at === lines.length ? inferred.at(-1) : inferred[position - 1];
+    if (
+      previous?.role === hint.role ||
+      (hint.role === 'interlude' && previous && !previous.lines.length)
+    )
+      continue;
+    const candidate = {
+      ...newSection(`${roleLabel(hint.role)}?`, hint.role),
+      candidate: true,
+      provenance: 'lyric-timing' as const,
+      evidence: hint.evidence,
+    };
+    if (hint.at === lines.length) inferred.push(candidate);
+    else inferred.splice(Math.max(0, position), 0, candidate);
+  }
   if (lines.length && !inferred.some((s) => s.role === 'intro'))
     inferred.unshift({
       ...newSection('Intro?', 'intro'),
