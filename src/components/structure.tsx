@@ -476,7 +476,11 @@ export function StructurePanel({
                     >
                       <div className={styles.candidateStrip}>
                         <strong>{section.name}</strong>
-                        <span>Optional · not detected</span>
+                        <span>
+                          {section.provenance === 'lyric-timing'
+                            ? 'Timing hint · listen to confirm'
+                            : 'Optional · not detected'}
+                        </span>
                         <Button
                           onClick={() =>
                             change((list) =>
@@ -499,6 +503,9 @@ export function StructurePanel({
                           No {section.role}
                         </Button>
                       </div>
+                      {section.provenance === 'lyric-timing' && (
+                        <p className="small muted">{section.evidence}</p>
+                      )}
                     </div>
                   </Fragment>
                 );

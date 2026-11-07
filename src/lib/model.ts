@@ -49,6 +49,14 @@ export const SourceSchema = z.object({
   url: z.string().max(1000),
   permitted: z.boolean(),
   warnings: z.array(z.string().max(1000)).max(100).default([]),
+  // Optional on existing backups. Preserve both the formatted and synchronized source.
+  timing: z
+    .object({
+      raw: text,
+      duration: z.number().positive().max(86400).nullable(),
+      emptyTimes: z.array(z.number().min(0).max(86400)).max(800),
+    })
+    .optional(),
 });
 export type LyricSource = z.infer<typeof SourceSchema>;
 export const ChangeSchema = z.object({
@@ -80,7 +88,7 @@ export const SectionSchema = z.object({
   confidence: z.enum(['high', 'medium', 'low']),
   boundaryConfidence: z.enum(['high', 'medium', 'low']).default('low'),
   evidence: z.string().max(1500),
-  provenance: z.enum(['manual', 'source-heading', 'lyric-repeat', 'template']),
+  provenance: z.enum(['manual', 'source-heading', 'lyric-repeat', 'lyric-timing', 'template']),
 });
 export type Section = z.infer<typeof SectionSchema>;
 export const ProfileSchema = z.object({
@@ -386,7 +394,13 @@ function hashText(input: string): string {
   return (hash >>> 0).toString(16);
 }
 export const sourceAnalysisKey = (source: LyricSource) =>
-  hashText(JSON.stringify([source.raw, source.lines, source.markers]));
+  hashText(
+    JSON.stringify(
+      source.timing
+        ? [source.raw, source.lines, source.markers, source.timing]
+        : [source.raw, source.lines, source.markers],
+    ),
+  );
 export const contentHash = (sections: Section[]) => hashText(JSON.stringify(sections));
 export function validMeter(meter: string): boolean {
   return !meter || /^(?:[1-9]|[1-5]\d|6[0-4])\/(?:1|2|4|8|16|32|64)$/.test(meter);

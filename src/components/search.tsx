@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, ChevronDown, ExternalLink, FilePlus2, Search } from 'lucide-react';
 import { DEFAULT_SEARCH_PROVIDER, SongSchema, type LyricSource, type Song } from '@/lib/model';
 import { newChartForSong } from '@/lib/chart-names';
-import { parseLyrics } from '@/lib/sectioning';
+import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
 import { safeExternalUrl } from '@/lib/storage';
 import { api, SongPreview } from './audio';
 import { Button, Busy, durationLabel, EmptyState, ErrorMessage, Field, Modal } from './ui';
@@ -282,7 +282,11 @@ function RecordingConfirmation({
       return;
     }
     try {
-      const source = parseLyrics(selected.lyrics, 'lrclib');
+      const source = attachLyricTiming(
+        parseLyrics(selected.lyrics, 'lrclib'),
+        selected.timedLyrics,
+        selected.duration,
+      );
       source.permitted = true;
       source.attribution = `Lyrics: LRCLIB · ${selected.title} (${selected.id})`.slice(0, 300);
       onSave(song, true, source, selected.instrumental);

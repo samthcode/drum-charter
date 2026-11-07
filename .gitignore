@@ -8,3 +8,6 @@ test-results/
 *.tsbuildinfo
 .env*
 !.env.example
+
+# Local lyrics, review history, and experiment reports
+.structure-lab/

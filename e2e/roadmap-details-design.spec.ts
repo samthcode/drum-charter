@@ -57,10 +57,13 @@ for (const width of [1440, 390, 320]) {
           const style = getComputedStyle(input);
           const canvas = document.createElement('canvas').getContext('2d')!;
           canvas.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-          return (
-            canvas.measureText(input.value).width <=
-            input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
-          );
+          const contentWidth =
+            input.getBoundingClientRect().width -
+            parseFloat(style.borderLeftWidth) -
+            parseFloat(style.borderRightWidth) -
+            parseFloat(style.paddingLeft) -
+            parseFloat(style.paddingRight);
+          return canvas.measureText(input.value).width <= contentWidth;
         }),
       ).toBe(true);
       await bars.clear();

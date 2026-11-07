@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Search } from 'lucide-react';
 import type { Chart, LyricSource, Song } from '@/lib/model';
-import { parseLyrics } from '@/lib/sectioning';
+import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
 import { api } from './audio';
 import { Button, Busy, durationLabel, ErrorMessage, Field, Modal } from './ui';
 import checkboxStyles from './checkbox.module.css';
@@ -174,7 +174,10 @@ export function SourceImport({
           disabled={!permitted || (!raw.trim() && !selected?.instrumental)}
           onClick={() => {
             try {
-              const source = parseLyrics(raw, selected ? 'lrclib' : 'manual');
+              const parsed = parseLyrics(raw, selected ? 'lrclib' : 'manual');
+              const source = selected
+                ? attachLyricTiming(parsed, selected.timedLyrics, selected.duration)
+                : parsed;
               source.permitted = true;
               if (selected)
                 source.attribution = `Lyrics: LRCLIB · ${selected.title} (${selected.id})`;
