@@ -2,7 +2,7 @@
 
 import { createPortal } from 'react-dom';
 import { Menu, MenuButton, MenuItems, MenuItem } from '@headlessui/react';
-import { Copy, Download, ExternalLink, MoreHorizontal, Trash2 } from 'lucide-react';
+import { Copy, Download, ExternalLink, MoreHorizontal, Palette, Trash2 } from 'lucide-react';
 import { usePopup } from './use-popup';
 import selector from './select.module.css';
 import styles from './chart-actions.module.css';
@@ -11,11 +11,13 @@ export function ChartActions({
   onDuplicate,
   onDownload,
   onDelete,
+  onCustomizeLook,
   sourceUrl,
 }: {
   onDuplicate: () => void;
   onDownload: () => void;
   onDelete: () => void;
+  onCustomizeLook: () => void;
   sourceUrl?: string;
 }) {
   const { container, attachTrigger, refs, floatingStyles } = usePopup(224, 'bottom-end');
@@ -63,6 +65,15 @@ export function ChartActions({
                       <span>Source recording</span>
                     </MenuItem>
                   )}
+                  <MenuItem
+                    as="button"
+                    type="button"
+                    className={itemClass}
+                    onClick={onCustomizeLook}
+                  >
+                    <Palette size={16} aria-hidden="true" />
+                    <span>Customize chart look</span>
+                  </MenuItem>
                   <MenuItem
                     as="button"
                     type="button"

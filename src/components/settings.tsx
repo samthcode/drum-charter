@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { Download, HardDrive, ShieldCheck, Trash2, Upload } from 'lucide-react';
 import { type Backup } from '@/lib/model';
+import { ChartLookButton } from './appearance-editor';
 import {
   createBackup,
   downloadFile,
@@ -51,6 +52,18 @@ export function SettingsView() {
         </div>
       </div>
       <div className="settings-grid">
+        <section className="panel">
+          <h2>Chart looks & presets</h2>
+          <p>
+            Choose how your next chart starts. Customize an example section, make counts or notes
+            bigger, and save different looks for different gigs.
+          </p>
+          <ChartLookButton defaultMode />
+          <p className="small muted">
+            {library.looks?.presets.length ?? 0} saved presets. Looks and preferences are included
+            in your library backups. Existing charts and saved versions keep their appearance.
+          </p>
+        </section>
         <section className="panel">
           <h2>
             <HardDrive size={19} />
@@ -251,6 +264,7 @@ export function SettingsView() {
                 lib.charts = [];
                 lib.versions = [];
                 lib.setlists = [];
+                delete lib.looks;
               });
               setDeleteText('');
               setMessage(

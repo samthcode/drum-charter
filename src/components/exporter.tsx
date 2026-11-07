@@ -8,11 +8,12 @@ import { buildRenderDocument, serializeDocument, type RenderDocument } from '@/l
 import { createBackup, downloadFile, fileSlug } from '@/lib/storage';
 import { useWorkspace } from './workspace';
 import { ChartDocument } from './document';
+import { ChartLookButton } from './appearance-editor';
 import { DocumentColorControl } from './document-color-control';
 import { Button, Field } from './ui';
 import workspacePage from './workspace-page.module.css';
 import { ChartNotFound } from './not-found';
-import checkboxStyles from './checkbox.module.css';
+import { ProfileControls } from './profile-controls';
 import { SelectField as ChoiceField } from './select';
 import { ChartNavigation } from './chart-navigation';
 import { chartDisplayNames } from '@/lib/chart-names';
@@ -83,6 +84,10 @@ export function ExportView({ id }: { id: string }) {
         <aside className="export-controls no-print">
           <div className="panel">
             <h2>Document settings</h2>
+            <ChartLookButton disabled={!!version} />
+            <p className="small muted">
+              Try a live section, resize the details, and save your own looks.
+            </p>
             <DocumentColorControl monochrome={monochrome} onChange={setMonochrome} />
             <ChoiceField
               label="Content version"
@@ -237,126 +242,5 @@ function ScaledDocumentPreview({
         <ChartDocument document={document} monochrome={monochrome} />
       </div>
     </div>
-  );
-}
-export function ProfileControls({
-  profile,
-  onChange,
-  disabled = false,
-}: {
-  profile: ExportProfile;
-  onChange: (patch: Partial<ExportProfile>) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <>
-      <ChoiceField
-        label="Lyrics"
-        value={profile.lyricMode}
-        disabled={disabled}
-        onChange={(value) => onChange({ lyricMode: value as ExportProfile['lyricMode'] })}
-        options={[
-          { value: 'all', label: 'All lyrics' },
-          { value: 'opening', label: 'Opening cue per section' },
-          { value: 'selected', label: 'Selected cues only' },
-          { value: 'none', label: 'No lyrics' },
-        ]}
-      />
-      {profile.lyricMode === 'opening' && (
-        <Field label="Opening cue lines">
-          <input
-            type="number"
-            min={1}
-            max={8}
-            value={profile.openingLines}
-            onChange={(e) =>
-              onChange({
-                openingLines: Math.min(8, Math.max(1, Math.round(Number(e.target.value) || 1))),
-              })
-            }
-          />
-        </Field>
-      )}
-      <ChoiceField
-        label="Song title highlighting"
-        value={profile.titleStyle}
-        disabled={disabled}
-        onChange={(value) => onChange({ titleStyle: value as ExportProfile['titleStyle'] })}
-        options={[
-          { value: 'plain', label: 'Plain title' },
-          { value: 'rule', label: 'Title rule' },
-          { value: 'solid', label: 'Solid title highlight' },
-        ]}
-      />
-      <ChoiceField
-        label="Section highlighting"
-        value={profile.sectionStyle}
-        disabled={disabled}
-        onChange={(value) => onChange({ sectionStyle: value as ExportProfile['sectionStyle'] })}
-        options={[
-          { value: 'rule', label: 'Bold title + rule' },
-          { value: 'solid', label: 'Solid highlight' },
-          { value: 'plain', label: 'Plain headings' },
-        ]}
-      />
-      <div className="profile-checks">
-        {(
-          [
-            ['showTitle', 'Include song title / artist'],
-            ['showNotes', 'Include notes'],
-            ['showMetadata', 'Include BPM, meter, and totals'],
-          ] as const
-        ).map(([key, label]) => (
-          <label className="check-field" key={key}>
-            <input
-              type="checkbox"
-              className={checkboxStyles.checkbox}
-              checked={profile[key]}
-              onChange={(e) => onChange({ [key]: e.target.checked })}
-            />
-            {label}
-          </label>
-        ))}
-      </div>
-      <div className="field-grid">
-        <ChoiceField
-          label="Paper size"
-          value={profile.paper}
-          disabled={disabled}
-          onChange={(value) => onChange({ paper: value as ExportProfile['paper'] })}
-          options={[
-            { value: 'A4', label: 'A4' },
-            { value: 'Letter', label: 'Letter' },
-          ]}
-        />
-        <Field label="Font size (pt)">
-          <input
-            type="number"
-            min={10}
-            max={20}
-            value={profile.fontSize}
-            onChange={(e) =>
-              onChange({
-                fontSize: Math.min(20, Math.max(10, Math.round(Number(e.target.value) || 12))),
-              })
-            }
-          />
-        </Field>
-      </div>
-      <ChoiceField
-        label="Spacing"
-        value={profile.density}
-        disabled={disabled}
-        onChange={(value) => onChange({ density: value as ExportProfile['density'] })}
-        options={[
-          { value: 'comfortable', label: 'Comfortable' },
-          { value: 'compact', label: 'Compact' },
-        ]}
-      />
-      <p className="small muted">
-        Section-level lyric choices override the document default. Choose individual cues in the
-        editor.
-      </p>
-    </>
   );
 }
