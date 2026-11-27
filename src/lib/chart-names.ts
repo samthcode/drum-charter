@@ -1,5 +1,43 @@
-import { chartsForSong, newChart, type Chart, type ExportProfile, type LyricSource } from './model';
+import {
+  chartsForSong,
+  newChart,
+  type Chart,
+  type ExportProfile,
+  type LyricSource,
+  type Song,
+} from './model';
 export { chartsForSong } from './model';
+
+/** The chart a song opens directly: the most recently edited arrangement. */
+export function primaryChart(charts: readonly Chart[], songId: string): Chart | undefined {
+  let best: Chart | undefined;
+  for (const chart of charts) {
+    if (chart.songId !== songId) continue;
+    if (!best || chart.updatedAt > best.updatedAt) best = chart;
+  }
+  return best;
+}
+
+/** Songs ordered by their latest chart edit. Songs with no chart are omitted. */
+export function recentSongs(songs: readonly Song[], charts: readonly Chart[], limit = 8) {
+  const songById = new Map(songs.map((song) => [song.id, song]));
+  const latest = new Map<string, Chart>();
+  for (const chart of charts) {
+    if (!songById.has(chart.songId)) continue;
+    const current = latest.get(chart.songId);
+    if (!current || chart.updatedAt > current.updatedAt) latest.set(chart.songId, chart);
+  }
+  return [...latest.values()]
+    .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
+    .slice(0, limit)
+    .map((chart) => ({ song: songById.get(chart.songId)!, chart }));
+}
+
+export function songMatches(song: Song, query: string) {
+  const q = query.trim().toLowerCase();
+  if (!q) return false;
+  return `${song.title} ${song.artist} ${song.album} ${song.version}`.toLowerCase().includes(q);
+}
 
 /** Number each duplicate-name group in creation order, independent of other chart names. */
 export function chartDisplayNames(charts: readonly Chart[]): Map<string, string> {

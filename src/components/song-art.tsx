@@ -1,9 +1,10 @@
 'use client';
 
 import Image from 'next/image';
-import { Music2 } from 'lucide-react';
 import { useState } from 'react';
 import type { Song } from '@/lib/model';
+
+const tones = ['rose', 'indigo', 'plum'] as const;
 
 function appleArtwork(value: string | undefined) {
   try {
@@ -16,12 +17,31 @@ function appleArtwork(value: string | undefined) {
   }
 }
 
+function monogram(title: string) {
+  const words = title
+    .replace(/['’]/g, '')
+    .split(/[^A-Za-z0-9]+/)
+    .filter((word) => word && !/^(the|a|an)$/i.test(word));
+  const letters = `${words[0]?.[0] ?? ''}${words[1]?.[0] ?? words[0]?.[1] ?? ''}`;
+  return letters.toUpperCase() || '•';
+}
+
+function monogramTone(title: string) {
+  let hash = 0;
+  for (const char of title) hash = (hash + char.charCodeAt(0)) % tones.length;
+  return tones[hash];
+}
+
 export function SongArt({ song, big = false }: { song: Song; big?: boolean }) {
   const [failedUrl, setFailedUrl] = useState('');
   const url = appleArtwork(song.artworkUrl);
+  const showImage = Boolean(url) && url !== failedUrl;
   return (
-    <div className={`song-art${big ? ' big' : ''}`} aria-hidden="true">
-      {url && url !== failedUrl ? (
+    <div
+      className={`song-art${big ? ' big' : ''}${showImage ? '' : ` monogram ${monogramTone(song.title)}`}`}
+      aria-hidden="true"
+    >
+      {showImage ? (
         <Image
           src={url}
           alt=""
@@ -32,7 +52,7 @@ export function SongArt({ song, big = false }: { song: Song; big?: boolean }) {
           onError={() => setFailedUrl(url)}
         />
       ) : (
-        <Music2 size={big ? 32 : 21} />
+        <span>{monogram(song.title)}</span>
       )}
     </div>
   );

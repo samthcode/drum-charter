@@ -1,7 +1,6 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import styles from './not-found.module.css';
-import workspacePage from './workspace-page.module.css';
 
 export function NotFoundPage({
   title = 'That page isn’t in the set.',
@@ -15,7 +14,7 @@ export function NotFoundPage({
   action?: ReactNode;
 }) {
   return (
-    <div className={`page ${workspacePage.studio}`}>
+    <div className="page">
       <section className={styles.notFound} aria-labelledby="not-found-title">
         <div className={styles.measure} aria-hidden="true">
           <b>404</b>

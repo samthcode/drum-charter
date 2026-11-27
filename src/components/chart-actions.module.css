@@ -4,8 +4,8 @@
   z-index: 60;
   max-width: none;
   padding: 4px;
-  border: 2px solid var(--border);
-  border-radius: 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
   box-shadow: none;
 }
 .item.item {
@@ -28,6 +28,26 @@
 }
 .item svg {
   flex: none;
+}
+.meter {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 8px 10px 6px;
+  border-top: 1px solid var(--border);
+}
+.meter label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.meter input {
+  width: 100%;
+  min-height: 32px;
 }
 .destructive.destructive {
   color: var(--danger);

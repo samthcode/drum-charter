@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { deleteChart, emptyLibrary, newChart, newSong, renumberChartNames } from './model';
 import { parseLyrics } from './sectioning';
-import { chartDisplayNames, newChartForSong } from './chart-names';
+import { chartDisplayNames, newChartForSong, primaryChart, recentSongs } from './chart-names';
 import { createBackup, mergeBackup } from './storage';
 
 describe('chart names', () => {
@@ -95,5 +95,17 @@ describe('chart names', () => {
     second.content.name = '';
     expect(chartDisplayNames(charts).get(second.id)).toBe('Untitled chart · Chart 2');
     expect(first.content.name).toBe('');
+  });
+
+  it('treats the most recently edited chart as the song primary', () => {
+    const song = newSong('Northbound');
+    const older = newChartForSong(song.id, []);
+    older.updatedAt = '2020-01-01T00:00:00.000Z';
+    const newer = newChartForSong(song.id, [older]);
+    newer.updatedAt = '2024-01-01T00:00:00.000Z';
+    expect(primaryChart([older, newer], song.id)?.id).toBe(newer.id);
+    expect(primaryChart([newer, older], song.id)?.id).toBe(newer.id);
+    const recent = recentSongs([song], [older, newer], 1);
+    expect(recent[0]?.chart.id).toBe(newer.id);
   });
 });

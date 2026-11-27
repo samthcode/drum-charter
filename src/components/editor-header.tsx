@@ -79,12 +79,10 @@ export function EditorHeader({ compact, ...parts }: HeaderParts & { compact: boo
   );
 }
 
-type TempoParts = { bpm: ReactNode; unit: ReactNode; tap: ReactNode; meter: ReactNode };
+type TempoParts = { bpm: ReactNode; unit: ReactNode; tap: ReactNode };
 
 export function EditorTempoFields({ compact, ...parts }: TempoParts & { compact: boolean }) {
-  const order: (keyof TempoParts)[] = compact
-    ? ['bpm', 'tap', 'unit', 'meter']
-    : ['bpm', 'unit', 'tap', 'meter'];
+  const order: (keyof TempoParts)[] = compact ? ['bpm', 'tap', 'unit'] : ['bpm', 'unit', 'tap'];
   return (
     <div className="chart-tempo">
       {order.map((key) => (

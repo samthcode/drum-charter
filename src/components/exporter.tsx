@@ -8,14 +8,12 @@ import { buildRenderDocument, serializeDocument, type RenderDocument } from '@/l
 import { createBackup, downloadFile, fileSlug } from '@/lib/storage';
 import { useWorkspace } from './workspace';
 import { ChartDocument } from './document';
-import { ChartLookButton } from './appearance-editor';
 import { DocumentColorControl } from './document-color-control';
 import { Button, Field } from './ui';
-import workspacePage from './workspace-page.module.css';
 import { ChartNotFound } from './not-found';
 import { ProfileControls } from './profile-controls';
 import { SelectField as ChoiceField } from './select';
-import { ChartNavigation } from './chart-navigation';
+import { ChartActions } from './chart-actions';
 import { chartDisplayNames } from '@/lib/chart-names';
 
 export function ExportView({ id }: { id: string }) {
@@ -60,9 +58,8 @@ export function ExportView({ id }: { id: string }) {
     }
   }
   return (
-    <div className={`export-page ${workspacePage.studio}`} data-select-scope>
+    <div className="export-page" data-select-scope>
       <div className="export-heading no-print">
-        <ChartNavigation chart={chart} view="export" />
         <Link className="back-link" href={`/charts/${id}/edit`}>
           <ArrowLeft size={15} />
           Back to editor
@@ -74,20 +71,19 @@ export function ExportView({ id }: { id: string }) {
               Export what you need. Keep the editable project for everything else.
             </p>
           </div>
-          <Button kind="primary" onClick={() => window.print()}>
-            <Printer size={16} />
-            Print / Save as PDF
-          </Button>
+          <div className="button-row">
+            <ChartActions chart={chart} view="export" />
+            <Button kind="primary" onClick={() => window.print()}>
+              <Printer size={16} />
+              Print / Save as PDF
+            </Button>
+          </div>
         </div>
       </div>
       <div className="export-grid">
         <aside className="export-controls no-print">
           <div className="panel">
             <h2>Document settings</h2>
-            <ChartLookButton disabled={!!version} />
-            <p className="small muted">
-              Try a live section, resize the details, and save your own looks.
-            </p>
             <DocumentColorControl monochrome={monochrome} onChange={setMonochrome} />
             <ChoiceField
               label="Content version"

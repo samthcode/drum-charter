@@ -2,83 +2,37 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useState, useSyncExternalStore, type ReactNode } from 'react';
-import {
-  AudioLines,
-  Download,
-  FilePlus2,
-  LibraryBig,
-  ListMusic,
-  Monitor,
-  Moon,
-  Search,
-  Settings2,
-  Sun,
-} from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Download, FilePlus2, Home, ListMusic, Menu, Settings2, Sparkles, X } from 'lucide-react';
+import { recentSongs } from '@/lib/chart-names';
 import { createBackup, downloadFile } from '@/lib/storage';
 import { useWorkspace } from './workspace';
-import { Button } from './ui';
-import styles from './shell-design.module.css';
-import workspacePage from './workspace-page.module.css';
+import { Button, IconButton, SurfaceItem } from './ui';
+import { SongArt } from './song-art';
+import { useOpenChart } from './use-open-chart';
 
-const themeSubscribe = (callback: () => void) => {
-  window.addEventListener('drumcharter-theme', callback);
-  window.addEventListener('storage', callback);
-  return () => {
-    window.removeEventListener('drumcharter-theme', callback);
-    window.removeEventListener('storage', callback);
-  };
-};
-const getTheme = () => {
-  try {
-    return localStorage.getItem('drumcharter-theme') || 'system';
-  } catch {
-    return 'system';
-  }
-};
-function ThemeButton() {
-  const theme = useSyncExternalStore(themeSubscribe, getTheme, () => 'system');
-  return (
-    <Button
-      kind="ghost"
-      aria-label={`Theme: ${theme}. Change appearance`}
-      title={`Theme: ${theme}`}
-      onClick={() => {
-        const next = theme === 'system' ? 'light' : theme === 'light' ? 'dark' : 'system';
-        try {
-          localStorage.setItem('drumcharter-theme', next);
-        } catch {}
-        document.documentElement.dataset.theme = next;
-        window.dispatchEvent(new Event('drumcharter-theme'));
-      }}
-    >
-      {theme === 'dark' ? (
-        <Moon size={17} />
-      ) : theme === 'light' ? (
-        <Sun size={17} />
-      ) : (
-        <Monitor size={17} />
-      )}
-    </Button>
-  );
-}
-const nav = [
-  { href: '/', label: 'Library', icon: LibraryBig },
-  { href: '/search', label: 'Find a song', icon: Search },
+const links = [
+  { href: '/', label: 'Home', icon: Home },
   { href: '/setlists', label: 'Setlists', icon: ListMusic },
   { href: '/settings', label: 'Settings', icon: Settings2 },
 ];
+
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const { library, status, error, reload, retry } = useWorkspace();
+  const { blank } = useOpenChart();
+  const [open, setOpen] = useState(false);
+  const [drawerPath, setDrawerPath] = useState(path);
   const [reloadError, setReloadError] = useState('');
-  const active = path.startsWith('/setlists')
-    ? '/setlists'
-    : path.startsWith('/settings')
-      ? '/settings'
-      : path.startsWith('/search')
-        ? '/search'
-        : '/';
+  const menuRef = useRef<HTMLButtonElement>(null);
+  if (drawerPath !== path) {
+    setDrawerPath(path);
+    setOpen(false);
+  }
+  const closeDrawer = useCallback(() => {
+    setOpen(false);
+    requestAnimationFrame(() => menuRef.current?.focus());
+  }, []);
   const statusLabel =
     status === 'saved'
       ? 'Saved on this device'
@@ -90,94 +44,148 @@ export function Shell({ children }: { children: ReactNode }) {
             ? 'Another tab has changes'
             : 'Local save unavailable';
   return (
-    <div className={`app-shell ${styles.shell}`}>
+    <div className="app-shell">
       <a className="skip-link" href="#main-content">
         Skip to main content
       </a>
-      <header className="command-bar no-print">
-        <Link className="brand" href="/" aria-label="DrumCharter library">
-          <AudioLines size={22} />
-          <span>
-            Drum<span className="brand-light">Charter</span>
-          </span>
-        </Link>
-        <nav className="workspace-nav" aria-label="Main navigation">
-          {nav.map(({ href, label, icon: Icon }) => (
+      <header className="topbar no-print">
+        <div className="topbar-brand">
+          <IconButton ref={menuRef} label="Open menu" onClick={() => setOpen(true)}>
+            <Menu size={18} aria-hidden="true" />
+          </IconButton>
+          <Link href="/" className="wordmark">
+            DrumCharter
+          </Link>
+        </div>
+        <IconButton label="New blank chart" onClick={() => blank()}>
+          <FilePlus2 size={18} aria-hidden="true" />
+        </IconButton>
+      </header>
+      <p className="sr-only" role="status">
+        {statusLabel}
+      </p>
+      {open && <Drawer statusLabel={statusLabel} onClose={closeDrawer} />}
+      {error && (
+        <div className="storage-warning no-print" role="alert">
+          <div>
+            <strong>
+              {status === 'conflict'
+                ? 'Your edits are protected in this tab.'
+                : 'Protect your work with a download.'}
+            </strong>
+            <p>{error}</p>
+            {reloadError && <p>{reloadError}</p>}
+          </div>
+          <div className="button-row">
+            <Button
+              onClick={() =>
+                downloadFile(
+                  'drumcharter-recovery.json',
+                  JSON.stringify(createBackup(library), null, 2),
+                  'application/json',
+                )
+              }
+            >
+              <Download size={15} aria-hidden="true" />
+              Download recovery backup
+            </Button>
+            {status === 'conflict' ? (
+              <Button
+                onClick={() => {
+                  if (
+                    !window.confirm(
+                      'Download a recovery backup first. Reload the newer saved library and discard unsaved changes in this tab? You can then import the backup as copies.',
+                    )
+                  )
+                    return;
+                  void reload().catch(() =>
+                    setReloadError(
+                      'Reload failed. Keep this tab open and download your recovery backup.',
+                    ),
+                  );
+                }}
+              >
+                Reload saved library
+              </Button>
+            ) : (
+              <Button onClick={retry}>Retry save</Button>
+            )}
+          </div>
+        </div>
+      )}
+      <main id="main-content">{children}</main>
+    </div>
+  );
+}
+
+function Drawer({ statusLabel, onClose }: { statusLabel: string; onClose: () => void }) {
+  const path = usePathname();
+  const { library } = useWorkspace();
+  const { openSong, demo } = useOpenChart();
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const active = path.startsWith('/setlists')
+    ? '/setlists'
+    : path.startsWith('/settings')
+      ? '/settings'
+      : '/';
+  const recent = recentSongs(library.songs, library.charts, 6);
+  useEffect(() => {
+    closeRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = previous;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [onClose]);
+  return (
+    <div className="drawer-root no-print">
+      <button className="drawer-backdrop" aria-label="Close menu" onClick={onClose} />
+      <div className="drawer" role="dialog" aria-modal="true" aria-label="Menu">
+        <div className="drawer-head">
+          <strong>DrumCharter</strong>
+          <IconButton ref={closeRef} label="Close menu" onClick={onClose}>
+            <X size={18} aria-hidden="true" />
+          </IconButton>
+        </div>
+        <nav className="drawer-nav" aria-label="Main">
+          {links.map(({ href, label, icon: Icon }) => (
             <Link
               key={href}
               href={href}
-              className={`nav-link ${active === href ? 'active' : ''}`}
+              className="drawer-link"
               aria-current={active === href ? 'page' : undefined}
             >
-              <Icon size={17} />
-              <span>{label}</span>
+              <Icon size={18} aria-hidden="true" />
+              {label}
             </Link>
           ))}
         </nav>
-        <div className="command-utilities">
-          <span className={`save-status status-${status}`} role="status" title={statusLabel}>
-            <span className="status-dot" />
-            <span className="save-label">{statusLabel}</span>
-          </span>
-          <ThemeButton />
-          <Link className="button button-primary quick-create" href="/new" aria-label="New chart">
-            <FilePlus2 size={16} />
-            <span>New chart</span>
-          </Link>
-        </div>
-      </header>
-      <div className="app-body">
-        {error && (
-          <div className={`storage-warning no-print ${workspacePage.studio}`} role="alert">
-            <div>
-              <strong>
-                {status === 'conflict'
-                  ? 'Your edits are protected in this tab.'
-                  : 'Protect your work with a download.'}
-              </strong>
-              <p>{error}</p>
-              {reloadError && <p>{reloadError}</p>}
-            </div>
-            <div className="button-row">
-              <Button
-                onClick={() =>
-                  downloadFile(
-                    'drumcharter-recovery.json',
-                    JSON.stringify(createBackup(library), null, 2),
-                    'application/json',
-                  )
-                }
-              >
-                <Download size={15} />
-                Download recovery backup
-              </Button>
-              {status === 'conflict' ? (
-                <Button
-                  onClick={async () => {
-                    if (
-                      !window.confirm(
-                        'Download a recovery backup first. Reload the newer saved library and discard unsaved changes in this tab? You can then import the backup as copies.',
-                      )
-                    )
-                      return;
-                    try {
-                      await reload();
-                    } catch {
-                      setReloadError(
-                        'Reload failed. Keep this tab open and download your recovery backup.',
-                      );
-                    }
-                  }}
-                >
-                  Reload saved library
-                </Button>
-              ) : (
-                <Button onClick={retry}>Retry save</Button>
-              )}
-            </div>
-          </div>
-        )}
-        <main id="main-content">{children}</main>
+        <section className="drawer-section" aria-labelledby="drawer-recent">
+          <h2 id="drawer-recent">Recent Songs</h2>
+          {recent.length === 0 ? (
+            <p className="muted small">Songs you chart show up here.</p>
+          ) : (
+            recent.map(({ song }) => (
+              <SurfaceItem
+                key={song.id}
+                title={song.title}
+                meta={song.artist || 'Artist not set'}
+                icon={<SongArt song={song} />}
+                onClick={() => openSong(song.id)}
+              />
+            ))
+          )}
+        </section>
+        <Button onClick={demo}>
+          <Sparkles size={16} aria-hidden="true" />
+          Try the demo
+        </Button>
+        <p className="drawer-status">{statusLabel}</p>
       </div>
     </div>
   );

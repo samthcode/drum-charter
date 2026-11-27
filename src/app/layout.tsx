@@ -4,6 +4,7 @@ import { AudioProvider } from '@/components/audio';
 import { Shell } from '@/components/shell';
 import './globals.css';
 import './workspace.css';
+import './chrome.css';
 
 export const metadata: Metadata = {
   title: 'DrumCharter — Find your form',
@@ -13,13 +14,6 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <head>
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `try{document.documentElement.dataset.theme=localStorage.getItem('drumcharter-theme')||'system'}catch{}`,
-          }}
-        />
-      </head>
       <body>
         <WorkspaceProvider>
           <AudioProvider>

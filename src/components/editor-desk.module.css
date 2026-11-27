@@ -622,10 +622,10 @@
     align-items: flex-start;
   }
   .editor :global(.editor-song-heading .song-art) {
-    width: 64px;
-    height: 64px;
-    border: 2px solid var(--border);
-    border-radius: 0;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 4px;
   }
   .editor :global(.editor-title-text) {
     min-width: 0;
@@ -923,8 +923,10 @@
       gap: 6px;
     }
     .editor :global(.editor-song-heading .song-art) {
-      width: 32px;
-      height: 32px;
+      width: 44px;
+      height: 44px;
+      border: 0;
+      border-radius: 4px;
     }
     .editor :global(.editor-title-text) {
       min-width: 0;

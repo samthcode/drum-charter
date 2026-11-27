@@ -49,7 +49,6 @@ import { mergeSections, splitSection } from '@/lib/sectioning';
 import { createBackup, downloadFile, fileSlug, safeExternalUrl } from '@/lib/storage';
 import { useWorkspace } from './workspace';
 import { ChartDocument } from './document';
-import { ChartLookButton } from './appearance-editor';
 import { Button, EmptyState, ErrorMessage, Field, numeric } from './ui';
 import { SongPreview } from './audio';
 import { SongArt } from './song-art';
@@ -70,8 +69,8 @@ import { ChartNotFound } from './not-found';
 import { EditorHeader, EditorTempoFields, useCompactEditor } from './editor-header';
 import { PerformanceNotes } from './performance-notes';
 import { PreviewDivider } from './preview-divider';
-import { ChartBackLink, ChartPicker } from './chart-navigation';
-import { chartDisplayNames, chartsForSong, newChartForSong } from '@/lib/chart-names';
+import { ChartBackLink } from './chart-navigation';
+import { chartDisplayNames, chartsForSong } from '@/lib/chart-names';
 
 const previewOpenPreference = 'drumcharter-preview-open';
 
@@ -83,18 +82,8 @@ function readPreviewOpen() {
   }
 }
 
-function ChartVariantName({
-  chart,
-  onChange,
-  onNew,
-}: {
-  chart: Chart;
-  onChange: (name: string) => void;
-  onNew: () => void;
-}) {
-  const { library } = useWorkspace();
+function ChartVariantName({ chart, onChange }: { chart: Chart; onChange: (name: string) => void }) {
   const name = chart.content.name;
-  const hasVariants = library.charts.filter((item) => item.songId === chart.songId).length > 1;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(name);
   const editButton = useRef<HTMLButtonElement>(null);
@@ -105,11 +94,11 @@ function ChartVariantName({
   }
   return (
     <div className={`field ${editorStyles.variant}`}>
-      <span className="field-label">Chart variant</span>
+      <span className="field-label">Chart name</span>
       {editing ? (
         <input
           autoFocus
-          aria-label="Chart variant name"
+          aria-label="Chart name"
           maxLength={300}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
@@ -123,30 +112,20 @@ function ChartVariantName({
         />
       ) : (
         <div className={editorStyles.variantControls}>
-          {hasVariants && <ChartPicker chart={chart} />}
           <button
             ref={editButton}
             type="button"
-            className={`button button-ghost ${editorStyles.variantButton} ${hasVariants ? editorStyles.renameButton : ''}`}
-            aria-label={`Edit chart variant name: ${name || 'Untitled chart'}`}
+            className={`button button-ghost ${editorStyles.variantButton}`}
+            aria-label={`Edit chart name: ${name || 'Untitled chart'}`}
             title="Rename chart"
             onClick={() => {
               setDraft(name);
               setEditing(true);
             }}
           >
-            {!hasVariants && <span>{name || 'Untitled chart'}</span>}
+            <span>{name || 'Untitled chart'}</span>
             <Pencil size={16} aria-hidden="true" />
           </button>
-          <Button
-            kind="ghost"
-            className={editorStyles.newChartButton}
-            onClick={onNew}
-            aria-label="New chart for this song"
-            title="New chart for this song"
-          >
-            <Plus size={16} aria-hidden="true" />
-          </Button>
         </div>
       )}
     </div>
@@ -364,8 +343,8 @@ export function EditorView({ id }: { id: string }) {
           compact={compact}
           heading={
             <div className="editor-title-row editor-song-heading">
-              <ChartBackLink chart={chart} iconOnly />
-              {song.artworkUrl && <SongArt song={song} />}
+              <ChartBackLink iconOnly />
+              <SongArt song={song} />
               <div className="editor-title-text">
                 <h1 title={song.title}>{song.title}</h1>
                 <p className="eyebrow">
@@ -427,16 +406,6 @@ export function EditorView({ id }: { id: string }) {
           variant={
             <ChartVariantName
               chart={chart}
-              onNew={() => {
-                const next = newChartForSong(
-                  song.id,
-                  library.charts,
-                  undefined,
-                  library.looks?.defaultProfile ?? undefined,
-                );
-                mutate((current) => current.charts.unshift(next));
-                router.push(`/charts/${next.id}/edit`);
-              }}
               onChange={(name) =>
                 change((current) => {
                   current.content.name = name;
@@ -473,7 +442,7 @@ export function EditorView({ id }: { id: string }) {
           }
           menu={
             <ChartActions
-              onCustomizeLook={() => router.push(`/charts/${id}/look`)}
+              chart={chart}
               onDuplicate={() => {
                 const copy = duplicateChart(chart);
                 mutate((lib) => lib.charts.unshift(copy));
@@ -488,6 +457,12 @@ export function EditorView({ id }: { id: string }) {
               }
               onDelete={() => setDeleting(true)}
               sourceUrl={safeExternalUrl(song.sourceUrl)}
+              meter={chart.content.meter}
+              onMeterChange={(value) =>
+                change((current) => {
+                  current.content.meter = value;
+                })
+              }
             />
           }
           details={
@@ -591,21 +566,6 @@ export function EditorView({ id }: { id: string }) {
                       }}
                     />
                   }
-                  meter={
-                    <Field label="Time signature" className={editorStyles.meterField}>
-                      <input
-                        maxLength={12}
-                        value={chart.content.meter}
-                        placeholder="Unknown"
-                        aria-invalid={!validMeter(chart.content.meter)}
-                        onChange={(e) =>
-                          change((c) => {
-                            c.content.meter = e.target.value;
-                          })
-                        }
-                      />
-                    </Field>
-                  }
                 />
                 <div className={editorStyles.listeningPreview}>
                   <SongPreview song={song} onChoose={choosePreview} compact />
@@ -613,7 +573,8 @@ export function EditorView({ id }: { id: string }) {
               </div>
               {!validMeter(chart.content.meter) && (
                 <p className="warning-text">
-                  Use a meter such as 4/4, 6/8, or 7/8; leave empty if unknown.
+                  Time signature is under More chart actions. Use a meter such as 4/4, 6/8, or 7/8,
+                  or leave it empty.
                 </p>
               )}
             </div>
@@ -886,7 +847,6 @@ export function EditorView({ id }: { id: string }) {
           <div className="panel-label no-print">
             <FileOutput size={15} />
             <h2>Live document preview</h2>
-            <ChartLookButton />
           </div>
           <div className="preview-sheet-wrap">
             <ChartDocument document={renderDocument} />

@@ -3,7 +3,6 @@
 import { useRef, useState } from 'react';
 import { Download, HardDrive, ShieldCheck, Trash2, Upload } from 'lucide-react';
 import { type Backup } from '@/lib/model';
-import { ChartLookButton } from './appearance-editor';
 import {
   createBackup,
   downloadFile,
@@ -13,7 +12,6 @@ import {
 } from '@/lib/storage';
 import { useWorkspace } from './workspace';
 import { Button, Busy, ErrorMessage, Field } from './ui';
-import workspacePage from './workspace-page.module.css';
 
 export function SettingsView() {
   const { library, mutate, status, error, retry } = useWorkspace();
@@ -42,7 +40,7 @@ export function SettingsView() {
     }
   }
   return (
-    <div className={`page settings-page ${workspacePage.studio}`}>
+    <div className="page settings-page">
       <div className="page-heading">
         <div>
           <h1>Settings & backups</h1>
@@ -52,18 +50,6 @@ export function SettingsView() {
         </div>
       </div>
       <div className="settings-grid">
-        <section className="panel">
-          <h2>Chart looks & presets</h2>
-          <p>
-            Choose how your next chart starts. Customize an example section, make counts or notes
-            bigger, and save different looks for different gigs.
-          </p>
-          <ChartLookButton defaultMode />
-          <p className="small muted">
-            {library.looks?.presets.length ?? 0} saved presets. Looks and preferences are included
-            in your library backups. Existing charts and saved versions keep their appearance.
-          </p>
-        </section>
         <section className="panel">
           <h2>
             <HardDrive size={19} />

@@ -19,11 +19,10 @@ import { now, uid, type Setlist } from '@/lib/model';
 import { buildRenderDocument, serializeSetlist } from '@/lib/render';
 import { createBackup, downloadFile, fileSlug } from '@/lib/storage';
 import { useWorkspace } from './workspace';
-import { Button, durationLabel, EmptyState, Field, Modal } from './ui';
+import { Button, durationLabel, EmptyState, Field, Modal, SurfaceItem } from './ui';
 import { NotFoundPage } from './not-found';
 import { ChartDocument } from './document';
 import { DocumentColorControl } from './document-color-control';
-import workspacePage from './workspace-page.module.css';
 
 export function SetlistsView() {
   const { library, mutate } = useWorkspace();
@@ -49,7 +48,7 @@ export function SetlistsView() {
     router.push(`/setlists/${setlist.id}`);
   }
   return (
-    <div className={`page ${workspacePage.studio}`} data-select-scope>
+    <div className="page" data-select-scope>
       <div className="page-heading">
         <div>
           <h1 ref={heading} tabIndex={-1}>
@@ -98,11 +97,11 @@ export function SetlistsView() {
         </EmptyState>
       ) : (
         <section aria-labelledby="saved-setlists">
-          <div className={workspacePage.listToolbar}>
+          <div className="section-head">
             <h2 id="saved-setlists">
               Saved setlists <span>{library.setlists.length}</span>
             </h2>
-            <label className={workspacePage.filter}>
+            <label className="search-field">
               <Search size={16} />
               <input
                 aria-label="Filter setlists"
@@ -115,19 +114,15 @@ export function SetlistsView() {
           {visible.length === 0 ? (
             <EmptyState title="No setlists match that filter">Try another name.</EmptyState>
           ) : (
-            <ul className={workspacePage.setlistRows}>
+            <ul className="surface-list">
               {visible.map((s) => (
-                <li key={s.id}>
-                  <Link href={`/setlists/${s.id}`} className={workspacePage.setlistLink}>
-                    <ListMusic size={19} />
-                    <span>
-                      <strong>{s.name}</strong>
-                      <small>
-                        {s.entries.length} {s.entries.length === 1 ? 'song' : 'songs'} · Edited{' '}
-                        {new Date(s.updatedAt).toLocaleDateString()}
-                      </small>
-                    </span>
-                  </Link>
+                <li key={s.id} className="surface-row">
+                  <SurfaceItem
+                    href={`/setlists/${s.id}`}
+                    title={s.name}
+                    meta={`${s.entries.length} ${s.entries.length === 1 ? 'song' : 'songs'} · Edited ${new Date(s.updatedAt).toLocaleDateString()}`}
+                    icon={<ListMusic size={18} aria-hidden="true" />}
+                  />
                   <Button
                     kind="ghost"
                     aria-label={`Delete setlist ${s.name}`}
@@ -288,7 +283,7 @@ export function SetlistView({ id }: { id: string }) {
     }
   }
   return (
-    <div className={`page setlist-page ${workspacePage.studio}`} data-select-scope>
+    <div className="page setlist-page" data-select-scope>
       <div className="no-print">
         <Link className="back-link" href="/setlists">
           <ArrowLeft size={15} />

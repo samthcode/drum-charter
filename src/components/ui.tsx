@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import {
   cloneElement,
   isValidElement,
@@ -9,9 +10,9 @@ import {
   type ButtonHTMLAttributes,
   type ReactElement,
   type ReactNode,
+  type Ref,
 } from 'react';
 import { X, LoaderCircle } from 'lucide-react';
-import workspacePage from './workspace-page.module.css';
 
 export function Button({
   children,
@@ -24,6 +25,69 @@ export function Button({
   return (
     <button type="button" className={`button button-${kind} ${className}`} {...props}>
       {children}
+    </button>
+  );
+}
+export function IconButton({
+  label,
+  children,
+  className = '',
+  ref,
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; ref?: Ref<HTMLButtonElement> }) {
+  return (
+    <button
+      ref={ref}
+      type="button"
+      className={`icon-button ${className}`}
+      aria-label={label}
+      title={label}
+      {...props}
+    >
+      {children}
+    </button>
+  );
+}
+export function SurfaceItem({
+  href,
+  title,
+  meta,
+  wideMeta,
+  aside,
+  chip,
+  icon,
+  onClick,
+}: {
+  href?: string;
+  title: string;
+  meta?: string;
+  wideMeta?: string;
+  aside?: ReactNode;
+  chip?: ReactNode;
+  icon?: ReactNode;
+  onClick?: () => void;
+}) {
+  const body = (
+    <>
+      {icon}
+      <span className="surface-copy">
+        <strong>{title}</strong>
+        {meta ? <small className="surface-sub">{meta}</small> : null}
+        {wideMeta ? <small className="surface-wide">{wideMeta}</small> : null}
+      </span>
+      {aside ? <span className="surface-aside">{aside}</span> : null}
+      {chip}
+    </>
+  );
+  if (href)
+    return (
+      <Link href={href} className="surface-item">
+        {body}
+      </Link>
+    );
+  return (
+    <button type="button" className="surface-item" onClick={onClick}>
+      {body}
     </button>
   );
 }
@@ -96,7 +160,7 @@ export function Modal({
   return (
     <dialog
       ref={ref}
-      className={`modal ${workspacePage.studio} ${wide ? 'modal-wide' : ''}`}
+      className={`modal ${wide ? 'modal-wide' : ''}`}
       aria-labelledby={titleId}
       onCancel={onClose}
       onClick={(e) => {
@@ -125,7 +189,7 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className={`empty-state ${workspacePage.studio}`}>
+    <div className="empty-state">
       {icon && <div className="empty-icon">{icon}</div>}
       <h2>{title}</h2>
       <p>{children}</p>

@@ -1,9 +1,16 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { AppearanceSchema, defaultAppearance, paperContrast } from './appearance';
-import { profilesEqual, saveLook, starterLooks } from './chart-looks';
 import { createDemo } from './demo';
-import { defaultProfile, emptyLibrary, newChart, ProfileSchema, uid } from './model';
+import {
+  defaultProfile,
+  emptyLibrary,
+  newChart,
+  ProfileSchema,
+  uid,
+  type ExportProfile,
+  type LookPreset,
+} from './model';
 import { newChartForSong } from './chart-names';
 import { buildRenderDocument, serializeDocument } from './render';
 import {
@@ -21,12 +28,9 @@ describe('chart appearance and saved looks', () => {
     const profile = defaultProfile();
     expect(ProfileSchema.parse(profile)).toEqual(profile);
     expect(ProfileSchema.parse(profile).appearance).toBeUndefined();
-    expect(profilesEqual(profile, { ...profile, appearance: defaultAppearance() })).toBe(true);
   });
 
-  it('validates every starter and constrains imported settings and CSS colors', () => {
-    for (const look of starterLooks)
-      expect(ProfileSchema.parse(look.profile)).toEqual(look.profile);
+  it('constrains imported appearance settings and CSS colors', () => {
     for (const patch of [
       { countScale: 301 },
       { gap: -1 },
@@ -101,28 +105,26 @@ describe('chart appearance and saved looks', () => {
     expect(doc.sections[0].changes).toEqual([]);
   });
 
-  it('copies defaults and presets without linking chart settings together', () => {
-    const library = emptyLibrary();
-    const profile = structuredClone(starterLooks[1].profile);
-    const id = saveLook(library, '  Friday night  ', profile);
-    profile.fontSize = 10;
-    expect(library.looks?.presets[0].name).toBe('Friday night');
-    expect(library.looks?.presets[0].profile.fontSize).toBe(16);
-    expect(() => saveLook(library, 'FRIDAY NIGHT', profile)).toThrow('already in use');
-    expect(() => saveLook(library, ' ', profile)).toThrow('name');
-    const saved = library.looks!.presets.find((preset) => preset.id === id)!.profile;
+  it('copies a default profile without linking chart settings together', () => {
+    const saved: ExportProfile = {
+      ...defaultProfile(),
+      fontSize: 16,
+      appearance: { ...defaultAppearance(), countScale: 190 },
+    };
     const chart = newChart('song', undefined, saved);
     const variant = newChartForSong('song', [chart], undefined, saved);
     chart.content.profile.appearance!.countScale = 60;
+    saved.fontSize = 10;
+    expect(variant.content.profile.fontSize).toBe(16);
     expect(variant.content.profile.appearance!.countScale).toBe(190);
     expect(saved.appearance!.countScale).toBe(190);
   });
 
-  it('persists looks with the transactional library and round-trips them in backups', async () => {
+  it('persists optional looks with the transactional library and round-trips them in backups', async () => {
     await eraseLibrary();
     const library = emptyLibrary();
-    saveLook(library, 'Stage', starterLooks[1].profile);
-    library.looks!.defaultProfile = structuredClone(starterLooks[1].profile);
+    const stage = lookPreset('Stage', 16);
+    library.looks = { defaultProfile: structuredClone(stage.profile), presets: [stage] };
     await saveLibrary(library, 0);
     const saved = await readLibrary();
     expect(saved.looks).toEqual(library.looks);
@@ -133,11 +135,10 @@ describe('chart appearance and saved looks', () => {
 
   it('merges preset collisions without overwriting a current default or existing looks', () => {
     const library = emptyLibrary();
-    saveLook(library, 'Stage', starterLooks[1].profile);
-    library.looks!.defaultProfile = defaultProfile();
+    library.looks = { defaultProfile: defaultProfile(), presets: [lookPreset('Stage', 16)] };
     const incoming = structuredClone(library);
     incoming.looks!.presets[0].profile.fontSize = 20;
-    incoming.looks!.defaultProfile = starterLooks[2].profile;
+    incoming.looks!.defaultProfile = { ...defaultProfile(), fontSize: 18 };
     const merged = mergeBackup(library, createBackup(incoming));
     expect(merged.looks!.presets).toHaveLength(2);
     expect(new Set(merged.looks!.presets.map((preset) => preset.id)).size).toBe(2);
@@ -146,3 +147,7 @@ describe('chart appearance and saved looks', () => {
     expect(() => validateLibrary(library)).toThrow('Duplicate look preset');
   });
 });
+
+function lookPreset(name: string, fontSize: number): LookPreset {
+  return { id: uid(), name, profile: { ...defaultProfile(), fontSize } };
+}
