@@ -160,8 +160,8 @@ export function SourceImport({
           </label>
           {!asCopy && (
             <p className="warning-text">
-              Importing replaces this working draft’s sections. Saved versions and setlists remain
-              unchanged.
+              Importing replaces the lyrics on this chart. Chart lines stay until you build a chart
+              from them. Saved versions and setlists remain unchanged.
             </p>
           )}
         </>

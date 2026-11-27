@@ -35,14 +35,14 @@ export function buildRenderDocument(
   const appearance = profile.appearance ?? defaultAppearance();
   const warnings: string[] = [...sourceWarnings];
   const sections = resolveSectionTitles(content.sections).filter((s) => !s.candidate);
-  const unknown = sections.filter((s) => s.bars === null).length;
+  const unknown = sections.filter((s) => s.bars === null && !s.expression?.trim()).length;
   if (unknown)
     warnings.push(`${unknown} section${unknown === 1 ? '' : 's'} with unknown bar counts.`);
   if (content.sections.some((s) => s.candidate))
     warnings.push('Unconfirmed instrumental candidates are not included.');
   if (!permitted && sections.some((s) => s.lines.length))
     warnings.push('Lyrics are hidden until you confirm permission to use them.');
-  if (sections.some((s) => s.role === 'unknown'))
+  if (sections.some((s) => s.role === 'unknown' && !s.cue))
     warnings.push('Some section labels remain unassigned.');
   if (
     !validMeter(content.meter) ||
@@ -79,19 +79,28 @@ export function buildRenderDocument(
         }
         return `Bar ${c.bar}: ${[c.bpm !== null ? `${c.bpm} BPM` : '', c.meter, c.note].filter(Boolean).join(' · ')}`;
       });
+    const expression = s.expression?.trim();
     return {
       id: s.id,
       role: s.role,
-      title: appearance.showSectionTitles
-        ? `${appearance.showSectionNumbers ? `${index + 1}. ` : ''}${s.name || 'Unnamed section'}`
-        : appearance.showSectionNumbers
-          ? `${index + 1}.`
-          : '',
-      count: appearance.showBarCounts ? (s.bars === null ? '? bars' : `${s.bars} bars`) : '',
+      title: s.cue
+        ? ''
+        : appearance.showSectionTitles
+          ? `${appearance.showSectionNumbers ? `${index + 1}. ` : ''}${s.name || 'Unnamed section'}`
+          : appearance.showSectionNumbers
+            ? `${index + 1}.`
+            : '',
+      count: appearance.showBarCounts
+        ? expression
+          ? expression
+          : s.bars === null
+            ? '? bars'
+            : `${s.bars} bars`
+        : '',
       musical: appearance.showSectionTempo ? musical : '',
       pickup: appearance.showPickups ? s.pickup : '',
       lyrics: permitted && appearance.showLyrics ? visibleLyrics(s, profile) : [],
-      notes: profile.showNotes ? s.notes : '',
+      notes: profile.showNotes && !expression ? s.notes : '',
       changes: appearance.showChanges ? changes : [],
     };
   });

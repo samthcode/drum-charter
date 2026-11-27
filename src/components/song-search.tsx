@@ -10,10 +10,8 @@ import { SongArt } from './song-art';
 import { Busy, ErrorMessage } from './ui';
 import { useOpenChart } from './use-open-chart';
 
-export function SongSearch() {
+export function useSongMatches(query: string) {
   const { library } = useWorkspace();
-  const { blank, openSong, openRecording } = useOpenChart();
-  const [query, setQuery] = useState('');
   const [remote, setRemote] = useState<Song[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -57,6 +55,14 @@ export function SongSearch() {
     };
   }, [trimmed]);
 
+  return { trimmed, saved, catalog, busy, error };
+}
+
+export function SongSearch() {
+  const { blank, openSong, openRecording } = useOpenChart();
+  const [query, setQuery] = useState('');
+  const { trimmed, saved, catalog, busy, error } = useSongMatches(query);
+
   function chooseFirst() {
     if (saved[0]) openSong(saved[0].id);
     else if (catalog[0]) openRecording(catalog[0]);
@@ -71,7 +77,7 @@ export function SongSearch() {
             <>
               <p className="search-label">Your songs</p>
               {saved.map((song) => (
-                <Hit key={song.id} song={song} onClick={() => openSong(song.id)} />
+                <SongHit key={song.id} song={song} onClick={() => openSong(song.id)} />
               ))}
             </>
           )}
@@ -88,13 +94,21 @@ export function SongSearch() {
                 <p className="search-status muted small">No catalog matches.</p>
               )}
               {catalog.map((song) => (
-                <Hit key={song.id} song={song} onClick={() => openRecording(song)} />
+                <SongHit key={song.id} song={song} onClick={() => openRecording(song)} />
               ))}
             </>
           )}
           <button type="button" className="search-hit search-create" onClick={() => blank(trimmed)}>
             <FilePlus2 size={16} aria-hidden="true" />
             <span>{`Create a blank chart for "${trimmed}"`}</span>
+          </button>
+          <button
+            type="button"
+            className="search-hit search-create"
+            onClick={() => blank(trimmed, false, 'lyrics')}
+          >
+            <FilePlus2 size={16} aria-hidden="true" />
+            <span>{`Lyrics only for "${trimmed}"`}</span>
           </button>
         </div>
       )}
@@ -114,15 +128,7 @@ export function SongSearch() {
             maxLength={160}
             placeholder="Search a song to chart..."
             aria-label="Search a song to chart"
-            onChange={(event) => {
-              const next = event.target.value;
-              setQuery(next);
-              if (next.trim().length < 2) {
-                setRemote(null);
-                setBusy(false);
-                setError('');
-              }
-            }}
+            onChange={(event) => setQuery(event.target.value)}
           />
           <button
             type="button"
@@ -138,7 +144,7 @@ export function SongSearch() {
   );
 }
 
-function Hit({ song, onClick }: { song: Song; onClick: () => void }) {
+export function SongHit({ song, onClick }: { song: Song; onClick: () => void }) {
   return (
     <button type="button" className="search-hit" onClick={onClick}>
       <SongArt song={song} />

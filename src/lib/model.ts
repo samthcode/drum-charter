@@ -16,6 +16,7 @@ export const ROLES = [
   'bridge',
   'solo',
   'interlude',
+  'instrumental',
   'outro',
   'custom',
 ] as const;
@@ -90,6 +91,11 @@ export const SectionSchema = z.object({
   boundaryConfidence: z.enum(['high', 'medium', 'low']).default('low'),
   evidence: z.string().max(1500),
   provenance: z.enum(['manual', 'source-heading', 'lyric-repeat', 'lyric-timing', 'template']),
+  // Optional chart-sheet fields. Absent on v1 backups; derived from bars/notes/role.
+  expression: z.string().max(400).optional(),
+  highlight: z.enum(['crimson', 'amber', 'purple']).optional(),
+  cue: z.boolean().optional(),
+  group: z.string().max(40).optional(),
 });
 export type Section = z.infer<typeof SectionSchema>;
 export const ProfileSchema = z.object({
@@ -172,6 +178,8 @@ export const ChartSchema = z.object({
     .nullable()
     .optional(),
   reviewed: z.boolean(),
+  // Optional. Unset charts open on lyrics only when they have lyrics and no sections.
+  view: z.enum(['chart', 'lyrics']).optional(),
 });
 export type Chart = z.infer<typeof ChartSchema>;
 export const VersionSchema = z.object({

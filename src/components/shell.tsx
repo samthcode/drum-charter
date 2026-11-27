@@ -9,7 +9,17 @@ import { createBackup, downloadFile } from '@/lib/storage';
 import { useWorkspace } from './workspace';
 import { Button, IconButton, SurfaceItem } from './ui';
 import { SongArt } from './song-art';
+import { StagePulse } from './stage-pulse';
 import { useOpenChart } from './use-open-chart';
+
+function stagePulse(path: string) {
+  return (
+    path === '/' ||
+    path === '/library' ||
+    path === '/search' ||
+    /^\/charts\/[\w-]+\/edit$/.test(path)
+  );
+}
 
 const links = [
   { href: '/', label: 'Home', icon: Home },
@@ -45,6 +55,7 @@ export function Shell({ children }: { children: ReactNode }) {
             : 'Local save unavailable';
   return (
     <div className="app-shell">
+      {stagePulse(path) && <StagePulse />}
       <a className="skip-link" href="#main-content">
         Skip to main content
       </a>

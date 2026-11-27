@@ -17,8 +17,6 @@ export function HomeView() {
     .slice(0, 5);
   return (
     <div className="home">
-      <div className="stage-aurora" aria-hidden="true" />
-      <div className="stage-dots" aria-hidden="true" />
       <h1 className="sr-only">Home</h1>
       <div className="home-columns">
         <section className="home-section home-songs" aria-labelledby="recent-songs">
@@ -39,11 +37,16 @@ export function HomeView() {
             <ul className="surface-list">
               {recent.map(({ song, chart }) => {
                 const sections = chart.content.sections.filter((section) => !section.candidate);
+                const lyricsOnly =
+                  sections.length === 0 &&
+                  (chart.view === 'lyrics' ||
+                    chart.source.raw.trim().length > 0 ||
+                    chart.source.lines.length > 0);
                 return (
                   <li key={song.id}>
                     <SurfaceItem
                       title={song.title}
-                      meta={songLine(song.artist, chart.content.bpm, sections.length)}
+                      meta={songLine(song.artist, chart.content.bpm, sections.length, lyricsOnly)}
                       icon={<SongArt song={song} />}
                       onClick={() => openSong(song.id)}
                     />
@@ -96,8 +99,12 @@ function ListBadge() {
   );
 }
 
-function songLine(artist: string, bpm: number | null, sections: number) {
-  const sectionLabel = sections === 1 ? '1 section' : `${sections} sections`;
+function songLine(artist: string, bpm: number | null, sections: number, lyricsOnly = false) {
+  const sectionLabel = lyricsOnly
+    ? 'Lyrics'
+    : sections === 1
+      ? '1 section'
+      : `${sections} sections`;
   return [artist || 'Artist not set', bpm ? `${bpm} BPM` : '', sectionLabel]
     .filter(Boolean)
     .join(' · ');

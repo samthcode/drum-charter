@@ -7,3 +7,28 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+# DrumCharter
+
+Account-free drum charts in the browser. The song page is one dark chart sheet plus a lyrics page. Home search, the library, and setlists stay around that.
+
+## Product shape
+
+- **Chart** is one editorial table: Section, Bars, Notes, with a timeline spine. Section type is coloured text at 15px, not a large pill. Chorus is the orchid anchor (`#B997E8`) with a ringed dot and a dual-edge spotlight along the row. Cues are diamond nodes with the same spotlight, crimson or amber, at the same 15px size. Markers sit on the centre of the spine. The song header sticks while the chart scrolls. The chart page uses the same Stage Pulse as Home, kept in the dock band so it does not sit behind the rows. Bar counts are optional.
+- **Lyrics** is the same song with no chart required. Songs may be lyrics only, a chart only, or both. Chart / Lyrics sits in the bottom dock next to Search. A lyrics-only song does not auto-detect sections.
+- Adding lyrics to a chart detects sections with the existing analyzer (`analyzeStructure` via `analyzeInWorker` and `captureAnalysis`). Do not rewrite that heuristic. The Auto-detect chip shows only on an empty chart that has never been detected. Re-detect and Revert live in More.
+- Time signature and alternate charts stay in **More**. BPM is the floating count-in above the dock, not in the header. Edit is the circular pencil. Do not add a second preview or export page for a single chart. Setlist printing still uses the document renderer.
+
+## How to change it
+
+- **YAGNI and DRY.** Add a field or a control only when the current sheet cannot say the thing. Prefer one code path.
+- **Prefer deletion.** When a flow replaces an old one, remove the old components, routes, and CSS. Do not keep a parallel editor, preview, or stylesheet.
+- **One visual language.** Flat editorial layout on `#08080c`. The Stage Pulse background is the one shared atmosphere, used on Home and the chart page. No floating cards or drop shadows. A `1px` border is for an interactive control (search, icon button, menu, chip), not for sections or pages. Album art sits in the header; if it is missing, use the monogram. Share controls from `src/components/ui.tsx` and tokens in `src/app/chrome.css` instead of a new skin.
+- **v1 backups stay valid.** IndexedDB and project files are schema version 1. New chart, section, and view fields stay optional. A chart saved before this sheet must open with its sections, counts, notes, and lyrics intact.
+- **Tests check behaviour.** Vitest for line text, cues, grouping, and backup parsing. Playwright smoke tests for creating a line, switching Chart / Lyrics, and lyrics-only creation. Do not assert CSS pixels, colours, or bounding boxes.
+
+## Where things live
+
+- Sheet behaviour: `src/lib/sheet.ts`. Song page: `src/components/chart-sheet.tsx`.
+- Songs, sections, and backup parsing: `src/lib/model.ts`, `src/lib/storage.ts`.
+- Screen chrome: `src/app/chrome.css`. Printed setlist geometry stays in `src/app/globals.css` and `src/components/document.tsx`.

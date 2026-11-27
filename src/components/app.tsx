@@ -6,8 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useWorkspace } from './workspace';
 import { Busy } from './ui';
 import { HomeView } from './home';
-import { EditorView } from './editor';
-import { ExportView } from './exporter';
+import { EditorView } from './chart-sheet';
 import { SettingsView } from './settings';
 import { SetlistsView, SetlistView } from './setlists';
 import { NotFoundPage } from './not-found';
@@ -34,13 +33,10 @@ export function DrumCharterApp() {
   if (song) return <OpenSong key={song[1]} id={song[1]} />;
   const setlist = path.match(/^\/setlists\/([\w-]+)$/);
   if (setlist) return <SetlistView key={setlist[1]} id={setlist[1]} />;
-  const chart = path.match(/^\/charts\/([\w-]+)\/(edit|export)$/);
-  if (chart)
-    return chart[2] === 'export' ? (
-      <ExportView key={chart[1]} id={chart[1]} />
-    ) : (
-      <EditorView key={chart[1]} id={chart[1]} />
-    );
+  const legacyExport = path.match(/^\/charts\/([\w-]+)\/export$/);
+  if (legacyExport) return <Replace href={`/charts/${legacyExport[1]}/edit`} />;
+  const chart = path.match(/^\/charts\/([\w-]+)\/edit$/);
+  if (chart) return <EditorView key={chart[1]} id={chart[1]} />;
   return <NotFoundPage />;
 }
 

@@ -21,6 +21,7 @@ export function ChartActions({
   sourceUrl,
   meter,
   onMeterChange,
+  items,
 }: {
   chart: Chart;
   view?: 'edit' | 'export';
@@ -30,6 +31,7 @@ export function ChartActions({
   sourceUrl?: string;
   meter?: string;
   onMeterChange?: (value: string) => void;
+  items?: { label: string; onClick: () => void; disabled?: boolean }[];
 }) {
   const router = useRouter();
   const { library } = useWorkspace();
@@ -45,7 +47,7 @@ export function ChartActions({
           <>
             <MenuButton
               ref={attachTrigger}
-              className="button button-ghost"
+              className="icon-button sheet-icon"
               aria-label="More chart actions"
               title="More chart actions"
             >
@@ -106,6 +108,18 @@ export function ChartActions({
                       <span>Duplicate chart</span>
                     </MenuItem>
                   )}
+                  {items?.map((item) => (
+                    <MenuItem
+                      key={item.label}
+                      as="button"
+                      type="button"
+                      className={itemClass}
+                      disabled={item.disabled}
+                      onClick={item.onClick}
+                    >
+                      <span>{item.label}</span>
+                    </MenuItem>
+                  ))}
                   {onDownload && (
                     <MenuItem as="button" type="button" className={itemClass} onClick={onDownload}>
                       <Download size={16} aria-hidden="true" />

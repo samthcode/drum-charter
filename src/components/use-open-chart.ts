@@ -16,7 +16,7 @@ export function useOpenChart() {
   }, [library]);
 
   const blank = useCallback(
-    (title = '', replace = false) => {
+    (title = '', replace = false, view?: 'chart' | 'lyrics') => {
       const current = libraryRef.current;
       const song = newSong(title.trim() || 'Untitled song');
       const chart = newChartForSong(
@@ -25,6 +25,7 @@ export function useOpenChart() {
         undefined,
         current.looks?.defaultProfile ?? undefined,
       );
+      if (view === 'lyrics') chart.view = 'lyrics';
       mutate((lib) => {
         lib.songs.unshift(song);
         lib.charts.unshift(chart);
