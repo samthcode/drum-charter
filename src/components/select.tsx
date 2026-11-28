@@ -59,60 +59,61 @@ export function Select({
   ariaLabel?: string;
   className?: string;
 }) {
-  const { container, attachTrigger, refs, floatingStyles } = usePopup();
+  const {
+    container,
+    attachTrigger,
+    refs: { setFloating },
+    floatingStyles,
+  } = usePopup(180);
   const label = options.find((option) => option.value === value)?.label ?? '';
   return (
     <Listbox value={value} onChange={onValueChange} disabled={disabled} name={name}>
-      {({ open }) => (
-        <>
-          <ListboxButton
-            id={id}
-            ref={attachTrigger}
-            className={`${styles.trigger} ${className}`}
-            aria-label={ariaLabel ? `${ariaLabel}: ${label}` : undefined}
-            aria-describedby={describedBy}
-            onKeyDownCapture={(event) => {
-              // Headless UI otherwise treats Enter as a form submission on this control.
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                event.stopPropagation();
-                if (!event.repeat) event.currentTarget.click();
-              }
-            }}
+      <ListboxButton
+        id={id}
+        ref={attachTrigger}
+        className={`${styles.trigger} ${className}`}
+        aria-label={ariaLabel ? `${ariaLabel}: ${label}` : undefined}
+        aria-describedby={describedBy}
+        onKeyDownCapture={(event) => {
+          // Headless UI otherwise treats Enter as a form submission on this control.
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.repeat) event.currentTarget.click();
+          }
+        }}
+      >
+        <span>{label}</span>
+        <ChevronDown size={16} aria-hidden="true" />
+      </ListboxButton>
+      {container &&
+        createPortal(
+          <ListboxOptions
+            transition
+            ref={setFloating}
+            className={styles.content}
+            style={floatingStyles}
+            modal={false}
           >
-            <span>{label}</span>
-            <ChevronDown size={16} aria-hidden="true" />
-          </ListboxButton>
-          {open &&
-            container &&
-            createPortal(
-              <ListboxOptions
-                ref={refs.setFloating}
-                className={styles.content}
-                style={floatingStyles}
-                modal={false}
+            {options.map((option) => (
+              <ListboxOption
+                className={styles.item}
+                key={option.value}
+                value={option.value}
+                data-option-value={option.value}
+                disabled={option.disabled}
               >
-                {options.map((option) => (
-                  <ListboxOption
-                    className={styles.item}
-                    key={option.value}
-                    value={option.value}
-                    data-option-value={option.value}
-                    disabled={option.disabled}
-                  >
-                    {({ selected }) => (
-                      <>
-                        <span>{option.label}</span>
-                        {selected && <Check size={15} aria-hidden="true" />}
-                      </>
-                    )}
-                  </ListboxOption>
-                ))}
-              </ListboxOptions>,
-              container,
-            )}
-        </>
-      )}
+                {({ selected }) => (
+                  <>
+                    <span>{option.label}</span>
+                    {selected && <Check size={15} aria-hidden="true" />}
+                  </>
+                )}
+              </ListboxOption>
+            ))}
+          </ListboxOptions>,
+          container,
+        )}
     </Listbox>
   );
 }

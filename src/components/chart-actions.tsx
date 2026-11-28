@@ -1,37 +1,35 @@
 'use client';
 
+import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { Menu, MenuButton, MenuItems, MenuItem } from '@headlessui/react';
-import { Check, Copy, Download, ExternalLink, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
+import { Check, Download, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
 import { chartDisplayNames, chartsForSong } from '@/lib/chart-names';
 import { validMeter, type Chart } from '@/lib/model';
+import { Button, Field, Modal, numeric } from './ui';
 import { usePopup } from './use-popup';
 import { useWorkspace } from './workspace';
 import { useOpenChart } from './use-open-chart';
 import selector from './select.module.css';
 import styles from './chart-actions.module.css';
 
+type ActionGroup = { label: string; items: { label: string; onClick: () => void }[] };
+
 export function ChartActions({
   chart,
-  view = 'edit',
-  onDuplicate,
   onDownload,
   onDelete,
-  sourceUrl,
-  meter,
   onMeterChange,
-  items,
+  onBpmChange,
+  groups,
 }: {
   chart: Chart;
-  view?: 'edit' | 'export';
-  onDuplicate?: () => void;
-  onDownload?: () => void;
-  onDelete?: () => void;
-  sourceUrl?: string;
-  meter?: string;
-  onMeterChange?: (value: string) => void;
-  items?: { label: string; onClick: () => void; disabled?: boolean }[];
+  onDownload: () => void;
+  onDelete: () => void;
+  onMeterChange: (value: string) => void;
+  onBpmChange: (value: number | null) => void;
+  groups: ActionGroup[];
 }) {
   const router = useRouter();
   const { library } = useWorkspace();
@@ -39,11 +37,24 @@ export function ChartActions({
   const { container, attachTrigger, refs, floatingStyles } = usePopup(240, 'bottom-end');
   const charts = chartsForSong(library.charts, chart.songId);
   const labels = chartDisplayNames(library.charts);
+  const [detail, setDetail] = useState<'tempo' | 'meter' | null>(null);
+  const [draft, setDraft] = useState('');
   const itemClass = `${selector.item} ${styles.item}`;
+  const valid =
+    detail === 'tempo' ? draft.trim() === '' || numeric(draft) !== null : validMeter(draft);
+  function closeDetail() {
+    setDetail(null);
+    const trigger = refs.reference.current;
+    if (trigger instanceof HTMLElement) trigger.focus();
+  }
+  function openDetail(value: 'tempo' | 'meter') {
+    setDraft(value === 'tempo' ? String(chart.content.bpm ?? '') : chart.content.meter);
+    setDetail(value);
+  }
   return (
     <div className="chart-actions">
       <Menu>
-        {({ open, close }) => (
+        {({ close }) => (
           <>
             <MenuButton
               ref={attachTrigger}
@@ -53,92 +64,96 @@ export function ChartActions({
             >
               <MoreHorizontal size={16} aria-hidden="true" />
             </MenuButton>
-            {open &&
-              container &&
+            {container &&
               createPortal(
                 <MenuItems
+                  transition
                   ref={refs.setFloating}
                   style={floatingStyles}
                   modal={false}
                   className={`chart-actions-panel ${selector.content} ${styles.panel}`}
                   aria-label="More chart actions"
                 >
-                  {charts.map((item) => (
+                  <div role="group" aria-label="Song" className={styles.group}>
+                    <p className={styles.heading}>Song</p>
+                    {chart.content.bpm !== null && (
+                      <MenuItem
+                        as="button"
+                        type="button"
+                        className={itemClass}
+                        onClick={() => openDetail('tempo')}
+                      >
+                        <span>Tempo</span>
+                        <span className={styles.value}>{chart.content.bpm} BPM</span>
+                      </MenuItem>
+                    )}
                     <MenuItem
-                      key={item.id}
                       as="button"
                       type="button"
                       className={itemClass}
-                      aria-current={item.id === chart.id ? 'true' : undefined}
-                      onClick={() => {
-                        if (item.id !== chart.id) router.push(`/charts/${item.id}/${view}`);
-                      }}
+                      onClick={() => openDetail('meter')}
                     >
-                      <span>{labels.get(item.id)}</span>
-                      {item.id === chart.id && <Check size={16} aria-hidden="true" />}
+                      <span>Time signature</span>
+                      <span className={styles.value}>{chart.content.meter || 'Not set'}</span>
                     </MenuItem>
-                  ))}
-                  {onMeterChange && (
-                    <div className={styles.meter}>
-                      <label htmlFor={`chart-meter-${chart.id}`}>Time signature</label>
-                      <input
-                        id={`chart-meter-${chart.id}`}
-                        maxLength={12}
-                        value={meter ?? ''}
-                        placeholder="4/4"
-                        aria-invalid={meter !== undefined && !validMeter(meter)}
-                        onChange={(event) => onMeterChange(event.target.value)}
-                        onKeyDown={(event) => event.stopPropagation()}
-                        onClick={(event) => event.stopPropagation()}
-                      />
-                    </div>
-                  )}
-                  <MenuItem
-                    as="button"
-                    type="button"
-                    className={itemClass}
-                    onClick={() => newArrangement(chart.songId)}
-                  >
-                    <Plus size={16} aria-hidden="true" />
-                    <span>New arrangement</span>
-                  </MenuItem>
-                  {onDuplicate && (
-                    <MenuItem as="button" type="button" className={itemClass} onClick={onDuplicate}>
-                      <Copy size={16} aria-hidden="true" />
-                      <span>Duplicate chart</span>
-                    </MenuItem>
-                  )}
-                  {items?.map((item) => (
+                  </div>
+                  {groups
+                    .filter((group) => group.items.length)
+                    .map((group) => (
+                      <div
+                        key={group.label}
+                        role="group"
+                        aria-label={group.label}
+                        className={styles.group}
+                      >
+                        <p className={styles.heading}>{group.label}</p>
+                        {group.items.map((item) => (
+                          <MenuItem
+                            key={item.label}
+                            as="button"
+                            type="button"
+                            className={itemClass}
+                            onClick={item.onClick}
+                          >
+                            {item.label}
+                          </MenuItem>
+                        ))}
+                      </div>
+                    ))}
+                  <div role="group" aria-label="Arrangements" className={styles.group}>
+                    <p className={styles.heading}>Arrangements</p>
+                    {charts.length > 1 &&
+                      charts.map((item) => (
+                        <MenuItem
+                          key={item.id}
+                          as="button"
+                          type="button"
+                          className={itemClass}
+                          aria-current={item.id === chart.id ? 'true' : undefined}
+                          onClick={() => {
+                            if (item.id !== chart.id) router.push(`/charts/${item.id}/edit`);
+                          }}
+                        >
+                          <span>{labels.get(item.id)}</span>
+                          {item.id === chart.id && <Check size={16} aria-hidden="true" />}
+                        </MenuItem>
+                      ))}
                     <MenuItem
-                      key={item.label}
                       as="button"
                       type="button"
                       className={itemClass}
-                      disabled={item.disabled}
-                      onClick={item.onClick}
+                      onClick={() => newArrangement(chart.songId)}
                     >
-                      <span>{item.label}</span>
+                      <Plus size={16} aria-hidden="true" />
+                      <span>New arrangement</span>
                     </MenuItem>
-                  ))}
-                  {onDownload && (
+                  </div>
+                  <div role="group" aria-label="Project" className={styles.group}>
+                    <p className={styles.heading}>Project</p>
                     <MenuItem as="button" type="button" className={itemClass} onClick={onDownload}>
                       <Download size={16} aria-hidden="true" />
                       <span>Download project</span>
                     </MenuItem>
-                  )}
-                  {sourceUrl && (
-                    <MenuItem
-                      as="a"
-                      href={sourceUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className={itemClass}
-                    >
-                      <ExternalLink size={16} aria-hidden="true" />
-                      <span>Source recording</span>
-                    </MenuItem>
-                  )}
-                  {onDelete && (
                     <MenuItem
                       as="button"
                       type="button"
@@ -153,13 +168,54 @@ export function ChartActions({
                       <Trash2 size={16} aria-hidden="true" />
                       <span>Delete chart</span>
                     </MenuItem>
-                  )}
+                  </div>
                 </MenuItems>,
                 container,
               )}
           </>
         )}
       </Menu>
+      {detail && (
+        <Modal
+          title={detail === 'tempo' ? 'Change tempo' : 'Time signature'}
+          onClose={closeDetail}
+          initialFocus="input"
+        >
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!valid) return;
+              if (detail === 'tempo') onBpmChange(numeric(draft.trim()));
+              else onMeterChange(draft);
+              closeDetail();
+            }}
+          >
+            <Field
+              label={detail === 'tempo' ? 'Tempo' : 'Time signature'}
+              hint={
+                detail === 'tempo'
+                  ? 'Beats per minute. Leave empty to clear.'
+                  : 'For example, 4/4 or 6/8. Leave empty to clear.'
+              }
+            >
+              <input
+                value={draft}
+                inputMode={detail === 'tempo' ? 'decimal' : 'text'}
+                maxLength={12}
+                placeholder={detail === 'tempo' ? 'BPM' : '4/4'}
+                aria-invalid={!valid}
+                onChange={(event) => setDraft(event.target.value)}
+              />
+            </Field>
+            <div className="button-row end">
+              <Button onClick={closeDetail}>Cancel</Button>
+              <Button type="submit" kind="primary" disabled={!valid}>
+                Save
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 }

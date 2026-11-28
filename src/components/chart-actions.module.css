@@ -5,7 +5,7 @@
   max-width: none;
   padding: 4px;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 16px;
   box-shadow: none;
 }
 .item.item {
@@ -17,9 +17,13 @@
   min-height: 36px;
   background: transparent;
 }
-.item.item[data-focus],
-.item.item:hover {
-  background: var(--surface-alt);
+.item.item[data-focus] {
+  background: var(--accent-soft);
+}
+@media (hover: hover) and (pointer: fine) {
+  .item.item:hover {
+    background: var(--accent-soft);
+  }
 }
 @media (max-width: 760px) {
   .item.item {
@@ -29,28 +33,25 @@
 .item svg {
   flex: none;
 }
-.meter {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 4px;
+.group + .group {
   margin-top: 4px;
-  padding: 8px 10px 6px;
+  padding-top: 4px;
   border-top: 1px solid var(--border);
 }
-.meter label {
+.heading {
+  margin: 0;
+  padding: 8px 10px 4px;
   color: var(--muted);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
-.meter input {
-  width: 100%;
-  min-height: 32px;
+.value {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
 }
 .destructive.destructive {
   color: var(--danger);
-  border-top: 1px solid var(--border);
-  margin-top: 4px;
 }

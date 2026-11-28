@@ -30,7 +30,7 @@ const links = [
 
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
-  const { library, status, error, reload, retry } = useWorkspace();
+  const { library, ready, status, error, reload, retry } = useWorkspace();
   const { blank } = useOpenChart();
   const [open, setOpen] = useState(false);
   const [drawerPath, setDrawerPath] = useState(path);
@@ -69,7 +69,7 @@ export function Shell({ children }: { children: ReactNode }) {
             DrumCharter
           </Link>
         </div>
-        <IconButton label="New blank chart" onClick={() => blank()}>
+        <IconButton label="New blank chart" disabled={!ready} onClick={() => blank()}>
           <FilePlus2 size={18} aria-hidden="true" />
         </IconButton>
       </header>

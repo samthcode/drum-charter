@@ -19,6 +19,8 @@ import {
   barText,
   blankSheetLine,
   cycleHighlight,
+  insertSheetLine,
+  nextSheetHighlight,
   groupMarks,
   lineDetail,
   noteText,
@@ -31,6 +33,56 @@ import {
 } from './sheet';
 
 describe('chart sheet lines', () => {
+  it('cycles every highlight and returns to an unannotated section', () => {
+    expect(nextSheetHighlight(undefined)).toBe('purple');
+    expect(nextSheetHighlight('purple')).toBe('amber');
+    expect(nextSheetHighlight('amber')).toBe('crimson');
+    expect(nextSheetHighlight('crimson')).toBeUndefined();
+  });
+
+  it('inserts on either side without changing existing occurrences or hidden candidates', () => {
+    const first = blankSheetLine(),
+      hidden = blankSheetLine(),
+      last = blankSheetLine();
+    hidden.candidate = true;
+    const sections = [first, hidden, last];
+    const above = insertSheetLine(sections, last.id, 'above');
+    const below = insertSheetLine(sections, first.id, 'below');
+    expect(sections).toEqual([first, below, hidden, above, last]);
+    expect(new Set(sections.map((section) => section.id)).size).toBe(5);
+    expect(insertSheetLine(Array.from({ length: 300 }, () => blankSheetLine()))).toBeNull();
+  });
+
+  it('keeps cue phrases in notes when changing back to a section', () => {
+    const section = blankSheetLine();
+    applySheetRole(section, 'chorus');
+    applyBarText(section, '16');
+    applyNoteText(section, 'Stop on one');
+    applyCue(section);
+    expect(noteText(section)).toBe('Stop on one');
+    expect(barText(section)).toBe('');
+    applySheetRole(section, 'verse');
+    expect(noteText(section)).toBe('Stop on one');
+    expect(barText(section)).toBe('');
+    expect(section.cue).toBeUndefined();
+  });
+
+  it('keeps large numeric entries as valid freeform expressions', () => {
+    const section = blankSheetLine();
+    applyBarText(section, '1234');
+    expect(barText(section)).toBe('1234');
+    expect(SectionSchema.parse(section).expression).toBe('1234');
+  });
+
+  it('retains long performance notes when changing to a cue', () => {
+    const section = blankSheetLine();
+    section.notes = 'Keep this performance note. '.repeat(30);
+    const notes = section.notes.trim();
+    applyCue(section);
+    expect(noteText(SectionSchema.parse(section))).toBe(notes);
+    applySheetRole(section, 'verse');
+    expect(noteText(SectionSchema.parse(section))).toBe(notes);
+  });
   it('shows legacy bars and notes without new fields', () => {
     const section = newSection('Chorus', 'chorus');
     section.bars = 8;

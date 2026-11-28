@@ -75,7 +75,7 @@ export function noteText(section: Section): string {
 export function applyBarText(section: Section, text: string): void {
   const next = text.trim();
   if (next === barText(section)) return;
-  if (/^[1-9]\d{0,3}$/.test(next)) {
+  if (/^[1-9]\d{0,2}$/.test(next)) {
     section.bars = Number(next);
     section.expression = undefined;
     return;
@@ -92,8 +92,8 @@ export function applyNoteText(section: Section, text: string): void {
   const next = text.trim();
   if (section.cue) {
     section.bars = null;
-    section.notes = '';
-    section.expression = next || undefined;
+    section.notes = next.length > 400 ? next : '';
+    section.expression = next.length > 400 ? undefined : next || undefined;
     return;
   }
   section.notes = next;
@@ -174,12 +174,24 @@ export function blankSheetLine(): Section {
 }
 
 export function applySheetRole(section: Section, role: Role): void {
+  if (section.cue) {
+    const phrase = noteText(section);
+    section.expression = undefined;
+    section.bars = null;
+    section.notes = phrase;
+  }
   section.cue = undefined;
   if (role !== 'custom') section.titleMode = 'auto';
   setSectionRole(section, role);
 }
 
 export function applyCue(section: Section): void {
+  if (!section.cue) {
+    const phrase = section.notes.trim() || section.expression;
+    section.bars = null;
+    section.notes = phrase && phrase.length > 400 ? phrase : '';
+    section.expression = phrase && phrase.length > 400 ? undefined : phrase || undefined;
+  }
   section.cue = true;
 }
 
@@ -188,6 +200,25 @@ export function cycleHighlight(
   next: Highlight,
 ): Highlight | undefined {
   return current === next ? undefined : next;
+}
+
+/** The timeline marker cycles annotations without changing a section's musical type. */
+export function nextSheetHighlight(current: Highlight | undefined): Highlight | undefined {
+  const cycle = [undefined, 'purple', 'amber', 'crimson'] as const;
+  return cycle[(cycle.indexOf(current) + 1) % cycle.length];
+}
+
+/** Insert beside the chosen occurrence, retaining hidden candidates and existing IDs. */
+export function insertSheetLine(
+  sections: Section[],
+  beside?: string,
+  position: 'above' | 'below' = 'below',
+): Section | null {
+  if (sections.length >= 300) return null;
+  const section = blankSheetLine();
+  const index = sections.findIndex((item) => item.id === beside);
+  sections.splice(index < 0 ? sections.length : index + Number(position === 'below'), 0, section);
+  return section;
 }
 
 export function toggleGroupWithPrevious(sections: Section[], id: string): void {

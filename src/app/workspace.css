@@ -1,7 +1,9 @@
 /* The interactive workspace is deliberately separate from the print document.
    Screen-only rules cannot change the PDF's page geometry or document gutters. */
 @media screen {
-  :root {
+  /* The screen workspace has one palette, including on devices preferring dark mode. */
+  :root[data-theme],
+  :root:not([data-theme]) {
     --canvas: #08080c;
     --surface: #101014;
     --surface-alt: #141418;
@@ -21,6 +23,9 @@
     --hero-text: #f4f5f7;
     --shadow: 0 16px 40px #0008;
     color-scheme: dark;
+  }
+  html {
+    background: var(--canvas);
   }
   body {
     font-size: 13px;

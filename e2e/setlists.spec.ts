@@ -71,8 +71,11 @@ test('arrangement edits flow into gig view and print, and drag reordering persis
   const { first, setlist } = await importSetlist(page);
   await page.goto(`/charts/${first.chart.id}/edit`);
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await page.getByRole('button', { name: 'Original note', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Notes', exact: true }).fill('New live ending');
+  await page
+    .locator('.timeline-row')
+    .first()
+    .getByRole('textbox', { name: 'Notes', exact: true })
+    .fill('New live ending');
   await page.getByRole('button', { name: 'Finish editing', exact: true }).click();
   await expect(page.locator('.timeline')).toContainText('New live ending');
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();

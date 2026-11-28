@@ -22,20 +22,24 @@ test('blank chart opens in the editor and alternate arrangements stay in the men
   await expect(page.getByRole('link', { name: /sign in|sign up/i })).toHaveCount(0);
   await page.getByRole('button', { name: 'New blank chart' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Untitled song' })).toBeVisible();
+  const mainChartUrl = page.url();
   await page.getByRole('button', { name: 'More chart actions' }).click();
   await page.getByRole('menuitem', { name: 'New arrangement' }).click();
+  await expect(page).not.toHaveURL(mainChartUrl);
   await page.getByRole('button', { name: 'More chart actions' }).click();
   await expect(page.getByRole('menuitem', { name: 'Arrangement 2' })).toHaveAttribute(
     'aria-current',
     'true',
   );
   await page.getByRole('menuitem', { name: 'Main chart', exact: true }).click();
+  await expect(page).toHaveURL(mainChartUrl);
   await page.getByRole('button', { name: 'More chart actions' }).click();
   await expect(page.getByRole('menuitem', { name: 'Main chart', exact: true })).toHaveAttribute(
     'aria-current',
     'true',
   );
   await page.getByRole('link', { name: 'Back to home' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Home', exact: true })).toBeVisible();
   await page.getByRole('button', { name: /Untitled song/ }).click();
   await expect(page).toHaveURL(/\/charts\/[\w-]+\/edit$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Untitled song' })).toBeVisible();
@@ -82,40 +86,68 @@ test('setlists can be created from the menu and opened from home', async ({ page
   await expect(page.getByRole('heading', { level: 1, name: 'Friday night' })).toBeVisible();
 });
 
-test('a chart sheet accepts sections, cues, and a stage view', async ({ page }) => {
+test('Selection cap edits persist, with colour markers, bar suggestions and precise insertion', async ({
+  page,
+}) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'New blank chart' }).click();
-  await page.getByRole('button', { name: 'Edit' }).click();
-  const types = () => page.getByRole('group', { name: 'Section types' });
-  await types().getByRole('button', { name: 'Intro' }).click();
-  await page.getByRole('textbox', { name: 'Bars' }).fill('8');
-  await page.getByRole('textbox', { name: 'Notes' }).fill('Count it');
-  await page.keyboard.press('Enter');
-  await types().getByRole('button', { name: 'Verse' }).click();
-  await page.getByRole('textbox', { name: 'Bars' }).fill('8 + 8');
-  await page.keyboard.press('Enter');
-  await types().getByRole('button', { name: 'Cue' }).click();
-  await page.getByRole('textbox', { name: 'Cue' }).fill('1 - bang bang');
-  await page.keyboard.press('Enter');
-  await page.getByRole('textbox', { name: 'Bars' }).fill('who cares');
-  await expect(page.getByRole('button', { name: 'Intro section' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Verse 1 section' })).toBeVisible();
-  await expect(page.getByText('8 + 8')).toBeVisible();
-  await expect(page.getByText('bang bang')).toBeVisible();
-  await page.getByRole('button', { name: 'Finish editing' }).click();
-  await expect(types()).toHaveCount(0);
-  await expect(page.getByText('8 + 8')).toBeVisible();
-  await expect(page.getByText('who cares')).toBeVisible();
-  await expect(page.getByText('bang bang')).toBeVisible();
-  await expect(page.getByText('Count it')).toBeVisible();
-  await page.getByRole('button', { name: 'Edit' }).click();
-  await page.getByRole('tab', { name: 'Lyrics' }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('button', { name: 'Add section', exact: true }).click();
+  const rows = () => page.locator('.timeline-row');
+  const chooseType = async (index: number, type: string) => {
+    await rows()
+      .nth(index)
+      .getByRole('button', { name: /^Section type:/ })
+      .click();
+    await page.getByRole('option', { name: type, exact: true }).click();
+  };
+  await chooseType(0, 'Intro');
+  await rows().first().getByRole('textbox', { name: 'Bars', exact: true }).click();
+  await page.getByRole('button', { name: 'Use 32 bars', exact: true }).click();
+  await expect(rows().first().getByRole('textbox', { name: 'Bars', exact: true })).toHaveValue(
+    '32',
+  );
+  await rows().first().getByRole('textbox', { name: 'Notes', exact: true }).fill('Count it');
+  await page.getByRole('button', { name: 'Add section below Intro', exact: true }).click();
+  await chooseType(1, 'Verse');
+  await rows().nth(1).getByRole('textbox', { name: 'Bars', exact: true }).fill('8 + 8');
+  await page.getByRole('radio', { name: 'Select Verse 1', exact: true }).check();
+  await page.getByRole('button', { name: 'Add section above Verse 1', exact: true }).click();
+  await chooseType(1, 'Cue');
+  await rows().nth(1).getByRole('textbox', { name: 'Cue', exact: true }).fill('Stop on one');
+  await page.getByRole('radio', { name: 'Select Verse 1', exact: true }).check();
+  await rows()
+    .first()
+    .getByRole('button', { name: /^Cycle highlight/ })
+    .click();
+  await expect(
+    rows()
+      .first()
+      .getByRole('button', { name: /^Cycle highlight/ }),
+  ).toHaveAttribute('aria-label', 'Cycle highlight for Intro: Orchid');
+  await expect(page.getByRole('radio', { name: 'Select Verse 1', exact: true })).toBeChecked();
+  await page.getByRole('button', { name: 'Finish editing', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Bars', exact: true })).toHaveCount(0);
+  await expect(page.locator('.timeline-reading')).toContainText(['32', 'Stop on one', '8 + 8']);
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.timeline-reading')).toContainText(['32', 'Stop on one', '8 + 8']);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('radio', { name: 'Select Verse 1', exact: true }).check();
+  await page.getByRole('button', { name: 'Delete selected section', exact: true }).click();
+  await expect(rows()).toHaveCount(2);
+  await expect(page.getByRole('radio', { name: 'Select Cue', exact: true })).toBeFocused();
+  await page.getByRole('button', { name: 'More chart actions' }).click();
+  await page.getByRole('menuitem', { name: 'Undo', exact: true }).click();
+  await expect(rows()).toHaveCount(3);
+  await expect(page.getByRole('menu', { name: 'More chart actions' })).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Lyrics', exact: true }).click();
   await page
-    .getByRole('textbox', { name: 'Lyrics' })
+    .getByRole('textbox', { name: 'Lyrics', exact: true })
     .fill('Streetlights count the miles\n\nHands on the wheel');
-  await page.getByRole('tab', { name: 'Chart' }).click();
-  await page.getByRole('tab', { name: 'Lyrics' }).click();
-  await expect(page.getByRole('textbox', { name: 'Lyrics' })).toHaveValue(
+  await page.getByRole('tab', { name: 'Chart', exact: true }).click();
+  await page.getByRole('tab', { name: 'Lyrics', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Lyrics', exact: true })).toHaveValue(
     /Streetlights count the miles/,
   );
 });
@@ -123,7 +155,6 @@ test('a chart sheet accepts sections, cues, and a stage view', async ({ page }) 
 test('the count-in toggles and search expands from the dock', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'New blank chart' }).click();
-  await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByRole('textbox', { name: 'Tempo' }).fill('116');
   await page.getByRole('textbox', { name: 'Tempo' }).press('Enter');
   const count = page.getByRole('button', { name: /count-in/ });
@@ -137,6 +168,23 @@ test('the count-in toggles and search expands from the dock', async ({ page }) =
     'aria-pressed',
     'false',
   );
+  await page.getByRole('button', { name: 'More chart actions' }).click();
+  await page.getByRole('menuitem', { name: /^Tempo/ }).click();
+  const tempoDialog = page.getByRole('dialog', { name: 'Change tempo' });
+  await tempoDialog.getByRole('textbox', { name: 'Tempo' }).fill('128');
+  await tempoDialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Play count-in, 128 BPM' })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Play count-in, 128 BPM' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Tempo' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'More chart actions' }).click();
+  await page.getByRole('menuitem', { name: /^Tempo/ }).click();
+  await tempoDialog.getByRole('textbox', { name: 'Tempo' }).fill('');
+  await tempoDialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Tempo' })).toHaveValue('');
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: 'Tempo' })).toBeVisible();
   await page.getByRole('button', { name: 'Search songs' }).click();
   const search = page.getByRole('searchbox', { name: 'Search a song to chart' });
   await expect(search).toBeVisible();
@@ -144,6 +192,34 @@ test('the count-in toggles and search expands from the dock', async ({ page }) =
   await page.getByRole('button', { name: 'Close search' }).click();
   await page.mouse.move(0, 0);
   await expect(search).toBeHidden();
+});
+
+test('phone taps apply bar presets and open chart search', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({
+    baseURL,
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New blank chart' }).tap();
+  await page.getByRole('button', { name: 'Edit', exact: true }).tap();
+  await page.getByRole('button', { name: 'Add section', exact: true }).tap();
+  const bars = page.getByRole('textbox', { name: 'Bars', exact: true });
+  await bars.tap();
+  for (const count of [16, 32, 8]) {
+    await page.getByRole('button', { name: `Use ${count} bars`, exact: true }).tap();
+    await expect(bars).toHaveValue(String(count));
+  }
+  await page.getByRole('textbox', { name: 'Notes', exact: true }).tap();
+  await expect(page.getByRole('group', { name: 'Common bar lengths' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Finish editing', exact: true }).tap();
+  await page.getByRole('button', { name: 'Search songs', exact: true }).tap();
+  await page.getByRole('searchbox', { name: 'Search a song to chart' }).fill('Night');
+  await page.getByRole('button', { name: 'Close search', exact: true }).tap();
+  await expect(page.getByRole('tab', { name: 'Chart', selected: true })).toBeVisible();
+  await context.close();
 });
 
 test('lyrics on a chart are detected once and the chip stays off afterwards', async ({ page }) => {
@@ -155,12 +231,18 @@ test('lyrics on a chart are detected once and the chip stays off afterwards', as
     .getByRole('textbox', { name: 'Lyrics' })
     .fill('[Intro]\nCold open\n\n[Chorus]\nSing it back\n');
   await page.getByRole('tab', { name: 'Chart' }).click();
-  await expect(page.getByText('Intro', { exact: true })).toBeVisible();
-  await expect(page.getByText(/Chorus/)).toBeVisible();
+  await expect(page.locator('.timeline-reading').getByText('Intro', { exact: true })).toBeVisible();
+  await expect(page.locator('.timeline-reading').getByText(/Chorus/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Auto-detect from lyrics' })).toHaveCount(0);
   await page.getByRole('button', { name: 'More chart actions' }).click();
   await expect(page.getByRole('menuitem', { name: 'Re-detect from lyrics' })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: 'Revert to detected structure' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Revert to detected structure' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Notes', exact: true }).first().fill('My change');
+  await page.getByRole('button', { name: 'More chart actions' }).click();
+  await page.getByRole('menuitem', { name: 'Revert to detected structure' }).click();
+  await expect(page.getByRole('textbox', { name: 'Notes', exact: true }).first()).toHaveValue('');
 });
 
 test('a search can open a lyrics-only song', async ({ page }) => {

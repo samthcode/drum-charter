@@ -1,0 +1,509 @@
+'use client';
+
+import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
+import { Plus, Trash2 } from 'lucide-react';
+import { flip, offset, shift, useFloating } from '@floating-ui/react-dom';
+import type { Chart, Section } from '@/lib/model';
+import {
+  SHEET_ROLES,
+  applyBarText,
+  applyCue,
+  applyNoteText,
+  applySheetRole,
+  barText,
+  insertSheetLine,
+  nextSheetHighlight,
+  noteText,
+  sheetDisplayRole,
+  sheetLabel,
+} from '@/lib/sheet';
+import { Select } from './select';
+import { trackPopup } from './use-popup';
+import { moveTimeline, type TimelineMotion } from './timeline-motion';
+
+type Change = (fn: (chart: Chart) => void, remember?: boolean) => void;
+type EditSection = (id: string, fn: (section: Section) => void, remember?: boolean) => boolean;
+const HIGHLIGHT_NAME = { purple: 'Orchid', amber: 'Amber', crimson: 'Crimson' };
+
+export function ChartTimeline({
+  sections,
+  editing,
+  onChange,
+}: {
+  sections: Section[];
+  editing: boolean;
+  onChange: Change;
+}) {
+  const [selected, setSelected] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
+  const list = useRef<HTMLOListElement>(null);
+  const selection = useRef<HTMLDivElement>(null);
+  const motion = useRef<TimelineMotion>({
+    editing,
+    centres: new Map(),
+    fields: new Map(),
+    pills: new Map(),
+    animations: new Map(),
+  });
+  const focusTarget = useRef<string | null>(null);
+  const hasSections = sections.length > 0;
+  const selectedId = sections.some((section) => section.id === selected)
+    ? selected
+    : sections[0]?.id;
+
+  useLayoutEffect(() => {
+    const rows = [...(list.current?.querySelectorAll<HTMLElement>('[data-section-id]') ?? [])];
+    moveTimeline(rows, motion.current, editing);
+    const selectedRow = rows.find((row) => row.dataset.sectionId === selectedId);
+    const pill = selectedRow?.querySelector<HTMLElement>('.timeline-main');
+    const placeSelection = () => {
+      if (!selectedRow || !pill || !selection.current) return;
+      const top = selectedRow.offsetTop + pill.offsetTop - 44;
+      selection.current.style.transform = `translateY(${top}px)`;
+      selection.current.style.height = `${pill.offsetHeight + 88}px`;
+      selection.current.style.setProperty(
+        '--line-tone',
+        getComputedStyle(selectedRow).getPropertyValue('--line-tone'),
+      );
+    };
+    placeSelection();
+    const observer = new ResizeObserver(placeSelection);
+    if (list.current) observer.observe(list.current);
+    if (focusTarget.current) {
+      document.getElementById(focusTarget.current)?.focus({ preventScroll: true });
+      focusTarget.current = null;
+    }
+    return () => observer.disconnect();
+  }, [editing, sections, selectedId]);
+  useLayoutEffect(() => {
+    const scroll = list.current?.closest('.sheet-scroll');
+    if (!scroll) return;
+    const rememberScroll = () => {
+      motion.current.scrollTop = scroll.scrollTop;
+    };
+    rememberScroll();
+    scroll.addEventListener('scroll', rememberScroll, { passive: true });
+    return () => scroll.removeEventListener('scroll', rememberScroll);
+  }, [hasSections]);
+  useLayoutEffect(
+    () => () => motion.current.animations.forEach((animation) => animation.cancel()),
+    [],
+  );
+
+  const selectedSection = sections.find((section) => section.id === selectedId);
+  const selectedLabel = selectedSection
+    ? (sheetLabel(selectedSection, sections) ?? (selectedSection.cue ? 'Cue' : 'Section'))
+    : 'Section';
+
+  const update: EditSection = (id, fn, remember = true) => {
+    const original = sections.find((section) => section.id === id);
+    if (!original) return false;
+    const next = structuredClone(original);
+    fn(next);
+    if (JSON.stringify(original) === JSON.stringify(next)) return false;
+    onChange((chart) => {
+      const current = chart.content.sections.find((section) => section.id === id);
+      if (current) fn(current);
+    }, remember);
+    return true;
+  };
+
+  function insert(beside?: string, position: 'above' | 'below' = 'below') {
+    if (sections.length >= 300) {
+      setNotice('A chart can contain up to 300 sections.');
+      return;
+    }
+    onChange((chart) => {
+      const created = insertSheetLine(chart.content.sections, beside, position);
+      if (!created) {
+        setNotice('A chart can contain up to 300 sections.');
+        return;
+      }
+      setSelected(created.id);
+      focusTarget.current = `line-type-${created.id}`;
+      setNotice('Section added. Undo is available in More.');
+    });
+  }
+
+  function nextLine(id: string) {
+    const next = sections[sections.findIndex((section) => section.id === id) + 1];
+    if (next)
+      document.getElementById(`${next.cue ? 'line-notes' : 'line-bars'}-${next.id}`)?.focus();
+    else insert(id);
+  }
+
+  function remove() {
+    const index = sections.findIndex((section) => section.id === selectedId);
+    const neighbor = sections[index + 1] ?? sections[index - 1];
+    focusTarget.current = neighbor ? `line-select-${neighbor.id}` : 'add-first-section';
+    onChange((chart) => {
+      chart.content.sections = chart.content.sections.filter(
+        (section) => section.id !== selectedId,
+      );
+    });
+    setSelected(neighbor?.id ?? null);
+    setNotice('Section removed. Undo is available in More.');
+  }
+
+  return (
+    <div className="timeline">
+      {!sections.length && editing && (
+        <div className="sheet-empty">
+          <p>Add a section, or leave a cue on its own line.</p>
+          <button id="add-first-section" type="button" className="button" onClick={() => insert()}>
+            <Plus size={16} aria-hidden="true" /> Add section
+          </button>
+        </div>
+      )}
+      {sections.length > 0 && (
+        <>
+          <div className="timeline-head">
+            <span>Section</span>
+            <span>Bars</span>
+            <span>Notes</span>
+            <span className="timeline-select-heading" aria-hidden="true">
+              Select
+            </span>
+          </div>
+          <div className="timeline-body">
+            <span className="timeline-spine" aria-hidden="true" />
+            <ol className="timeline-rows" ref={list}>
+              {sections.map((section) => (
+                <TimelineRow
+                  key={section.id}
+                  section={section}
+                  sections={sections}
+                  editing={editing}
+                  selected={editing && selectedId === section.id}
+                  onSelect={() => setSelected(section.id)}
+                  onUpdate={update}
+                  onNext={() => nextLine(section.id)}
+                  onNotice={setNotice}
+                />
+              ))}
+            </ol>
+            <div
+              ref={selection}
+              className="timeline-selection"
+              data-active={editing}
+              inert={!editing}
+              aria-hidden={!editing}
+            >
+              <span className="timeline-selection-cap" aria-hidden="true" />
+              <span className="timeline-selected-spine" aria-hidden="true" />
+              {(['above', 'below'] as const).map((position) => (
+                <button
+                  key={position}
+                  type="button"
+                  className="timeline-insert"
+                  data-position={position}
+                  disabled={!editing}
+                  onClick={() => insert(selectedId ?? undefined, position)}
+                  aria-label={`Add section ${position} ${selectedLabel}`}
+                >
+                  <span>
+                    <Plus size={12} aria-hidden="true" /> Add {position}
+                  </span>
+                </button>
+              ))}
+              <button
+                type="button"
+                className="timeline-remove"
+                aria-label="Delete selected section"
+                disabled={!editing}
+                onClick={remove}
+              >
+                <Trash2 size={13} aria-hidden="true" /> Delete
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+      <span className="sr-only" role="status">
+        {notice}
+      </span>
+    </div>
+  );
+}
+
+function TimelineRow({
+  section,
+  sections,
+  editing,
+  selected,
+  onSelect,
+  onUpdate,
+  onNext,
+  onNotice,
+}: {
+  section: Section;
+  sections: Section[];
+  editing: boolean;
+  selected: boolean;
+  onSelect: () => void;
+  onUpdate: EditSection;
+  onNext: () => void;
+  onNotice: (message: string) => void;
+}) {
+  const label = sheetLabel(section, sections) ?? (section.cue ? 'Cue' : 'Section');
+  const role = sheetDisplayRole(section.role);
+  const cue = Boolean(section.cue);
+  const savedBars = barText(section),
+    savedNotes = noteText(section);
+  const [bars, setBars] = useState(savedBars),
+    [notes, setNotes] = useState(savedNotes);
+  const [seenBars, setSeenBars] = useState(savedBars),
+    [seenNotes, setSeenNotes] = useState(savedNotes);
+  const startHistory = useRef(true);
+  const marker = useRef<HTMLSpanElement>(null);
+  const [suggesting, setSuggesting] = useState(false);
+  if (seenBars !== savedBars) {
+    setSeenBars(savedBars);
+    if (bars.trim() !== savedBars) setBars(savedBars);
+  }
+  if (seenNotes !== savedNotes) {
+    setSeenNotes(savedNotes);
+    if (notes.trim() !== savedNotes) setNotes(savedNotes);
+  }
+  const {
+    refs: { setReference, setFloating },
+    floatingStyles,
+  } = useFloating({
+    open: editing && suggesting,
+    whileElementsMounted: trackPopup,
+    placement: 'bottom',
+    strategy: 'fixed',
+    middleware: [offset(8), flip({ padding: 8 }), shift({ padding: 8 })],
+  });
+  const type = cue ? 'cue' : role;
+  const options = [
+    { value: 'unknown', label: 'Section' },
+    ...SHEET_ROLES.map(([value, text]) => ({ value, label: value === role ? label : text })),
+    { value: 'cue', label: 'Cue' },
+    ...(role === 'custom' ? [{ value: 'custom', label }] : []),
+  ];
+
+  function begin() {
+    onSelect();
+    startHistory.current = true;
+  }
+  function write(field: 'bars' | 'notes', value: string) {
+    if (field === 'bars') setBars(value);
+    else setNotes(value);
+    const changed = onUpdate(
+      section.id,
+      (current) => {
+        if (field === 'bars') applyBarText(current, value);
+        else applyNoteText(current, value);
+      },
+      startHistory.current,
+    );
+    if (changed) startHistory.current = false;
+  }
+  function key(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      setSuggesting(false);
+      onNext();
+    }
+    if (event.key === 'Escape') {
+      setSuggesting(false);
+      event.currentTarget.blur();
+    }
+    if (event.key === 'ArrowDown' && event.currentTarget.dataset.field === 'bars') {
+      event.preventDefault();
+      setSuggesting(true);
+      requestAnimationFrame(() =>
+        document
+          .getElementById(`bar-presets-${section.id}`)
+          ?.querySelector<HTMLButtonElement>('button')
+          ?.focus(),
+      );
+    }
+  }
+
+  return (
+    <li
+      className="timeline-row"
+      data-section-id={section.id}
+      data-role={cue ? undefined : role}
+      data-cue={cue || undefined}
+      data-anchor={role === 'chorus' && !cue ? 'chorus' : undefined}
+      data-highlight={section.highlight}
+      data-selected={selected}
+      onClick={(event) => {
+        if (
+          editing &&
+          !(event.target as Element).closest('button,input,select,label,[role="listbox"]')
+        )
+          onSelect();
+      }}
+    >
+      <button
+        type="button"
+        className="timeline-marker"
+        disabled={!editing}
+        aria-hidden={!editing}
+        aria-label={`Cycle highlight for ${label}: ${section.highlight ? HIGHLIGHT_NAME[section.highlight] : 'Off'}`}
+        onClick={() => {
+          const next = nextSheetHighlight(section.highlight);
+          onUpdate(section.id, (current) => {
+            current.highlight = next;
+          });
+          onNotice(`${label} highlight: ${next ? HIGHLIGHT_NAME[next] : 'Off'}`);
+          if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+            marker.current?.animate([{ scale: '1' }, { scale: '1.15' }, { scale: '1' }], {
+              duration: 220,
+            });
+        }}
+      >
+        <span
+          ref={marker}
+          className="timeline-node"
+          data-kind={cue ? 'cue' : role === 'chorus' ? 'chorus' : 'section'}
+        />
+      </button>
+      <div className="timeline-main">
+        <span className="timeline-pill" aria-hidden="true" />
+        <div className="timeline-reading" aria-hidden={editing}>
+          {cue ? (
+            <span className="timeline-cue">{savedNotes || 'Cue'}</span>
+          ) : (
+            <>
+              <span className="timeline-section">{sheetLabel(section, sections)}</span>
+              <span className="timeline-bars">{savedBars}</span>
+              <span className="timeline-notes">{savedNotes}</span>
+            </>
+          )}
+        </div>
+        <div className="timeline-editing" inert={!editing} aria-hidden={!editing}>
+          <div className="timeline-type-cell timeline-field-cell" onFocus={onSelect}>
+            <Select
+              id={`line-type-${section.id}`}
+              value={type}
+              options={options}
+              ariaLabel="Section type"
+              className="timeline-type-trigger"
+              disabled={!editing}
+              onValueChange={(value) => {
+                onUpdate(section.id, (current) => {
+                  if (value === 'cue') applyCue(current);
+                  else applySheetRole(current, value as Section['role']);
+                });
+              }}
+            />
+          </div>
+          <div className="timeline-bar-cell timeline-field-cell">
+            <input
+              id={`line-bars-${section.id}`}
+              ref={setReference}
+              className="timeline-bars-input"
+              data-field="bars"
+              aria-label="Bars"
+              aria-controls={editing && suggesting ? `bar-presets-${section.id}` : undefined}
+              disabled={!editing || cue}
+              value={bars}
+              placeholder="—"
+              maxLength={400}
+              onFocus={() => {
+                begin();
+                setSuggesting(true);
+              }}
+              onClick={() => setSuggesting(true)}
+              onChange={(event) => write('bars', event.target.value)}
+              onBlur={(event) => {
+                if (!(event.relatedTarget as Element | null)?.closest(`#bar-presets-${section.id}`))
+                  setSuggesting(false);
+                setBars(savedBars);
+              }}
+              onKeyDown={key}
+            />
+          </div>
+          <div className="timeline-notes-cell timeline-field-cell">
+            <input
+              id={`line-notes-${section.id}`}
+              className="timeline-notes-input"
+              aria-label={cue ? 'Cue' : 'Notes'}
+              disabled={!editing}
+              value={notes}
+              placeholder={cue ? 'Cue' : 'Add note'}
+              maxLength={cue ? 400 : 10000}
+              onFocus={() => {
+                begin();
+                setSuggesting(false);
+              }}
+              onChange={(event) => write('notes', event.target.value)}
+              onBlur={() => setNotes(savedNotes)}
+              onKeyDown={key}
+            />
+          </div>
+          <label className="timeline-selector">
+            <input
+              id={`line-select-${section.id}`}
+              type="radio"
+              name={`selected-section-${sections[0]?.id}`}
+              checked={selected}
+              disabled={!editing}
+              aria-label={`Select ${label}`}
+              onChange={onSelect}
+            />
+          </label>
+        </div>
+      </div>
+      {editing &&
+        suggesting &&
+        !cue &&
+        createPortal(
+          <div
+            ref={setFloating}
+            id={`bar-presets-${section.id}`}
+            className="timeline-bar-presets"
+            role="group"
+            aria-label="Common bar lengths"
+            style={
+              {
+                ...floatingStyles,
+                '--bar-index': [8, 16, 32].indexOf(Number(bars)),
+              } as CSSProperties
+            }
+            onMouseDown={(event) => event.preventDefault()}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setSuggesting(false);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                document.getElementById(`line-bars-${section.id}`)?.focus();
+                setSuggesting(false);
+              }
+            }}
+          >
+            <span>Bars</span>
+            <div className="timeline-bar-options">
+              <span
+                className="timeline-bar-plate"
+                data-visible={[8, 16, 32].includes(Number(bars))}
+                aria-hidden="true"
+              />
+              {[8, 16, 32].map((count) => (
+                <button
+                  key={count}
+                  type="button"
+                  aria-label={`Use ${count} bars`}
+                  aria-pressed={bars.trim() === String(count)}
+                  onClick={() => {
+                    startHistory.current = true;
+                    write('bars', String(count));
+                    startHistory.current = true;
+                  }}
+                >
+                  {count}
+                </button>
+              ))}
+            </div>
+          </div>,
+          document.body,
+        )}
+    </li>
+  );
+}

@@ -3,13 +3,17 @@
 import { useCallback, useState } from 'react';
 import { autoUpdate, flip, offset, shift, size, useFloating } from '@floating-ui/react-dom';
 
+/** Follow a field while its timeline row animates into selection. */
+export const trackPopup: typeof autoUpdate = (reference, floating, update, options) =>
+  autoUpdate(reference, floating, update, { ...options, animationFrame: true });
+
 /** Keep selectors and action menus in the workspace theme and inside the viewport. */
 export function usePopup(minWidth = 0, placement: 'bottom-start' | 'bottom-end' = 'bottom-start') {
   const [container, setContainer] = useState<HTMLElement | null>(null);
   const { refs, floatingStyles } = useFloating({
     placement,
     strategy: 'fixed',
-    whileElementsMounted: autoUpdate,
+    whileElementsMounted: trackPopup,
     middleware: [
       offset(3),
       flip({ padding: 8 }),

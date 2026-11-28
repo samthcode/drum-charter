@@ -25,6 +25,8 @@ Home search combines local matches and Apple catalog results. Manual charts and 
 
 `chart-sheet.tsx` owns one editorial Section / Bars / Notes table with a timeline spine, sticky song header and lyrics view. The pencil enables editing. Bar counts are optional; expressions and performance notes are independent. Chorus anchors use orchid ringed nodes, cues use coloured diamonds, and highlights use the restrained dual-edge spotlight. Stored roles retain their data even when display labels are shared.
 
+`chart-timeline.tsx` keeps each row mounted between reading and Selection cap editing. The reading text crossfades into a unified pill with inline type, count and note fields and a separate selection radio. Row positions animate across mode changes and insertion; reduced motion skips that movement. Selected sections expose borderless Add above/below tags. Their connectors match the selected spine colour, and the spine remains 1px in both modes. Timeline markers grow into 44px highlight controls without changing the musical section type. Counts offer 8, 16 and 32 in a floating preset pill while retaining free-form input. Focused text edits coalesce into one undo step; insertion, removal, role and highlight changes remain separate steps. The former expanding chip editor is removed.
+
 Adding lyrics to an untouched chart runs `analyzeInWorker` and the existing `analyzeStructure` heuristic. `captureAnalysis` guards against late results overwriting edits, captures a baseline once per source and applies only to an untouched lyric start. Auto-detect appears only before first detection. Re-detect and Revert to detected live in More. Lyrics-only songs do not auto-detect. The optional older slicing workspace remains valid data but has no parallel editor surface.
 
 The detector parses plain/LRC lyrics and source headings, retaining line IDs, stanza boundaries, timing and repeat evidence. It does not infer musical bar counts from text length. Unconfirmed candidates stay out of the performed/exported chart. The Worker is cancellable with a bounded timeout. This engine is independent of setlists and remains unchanged by Phase 4.
@@ -70,7 +72,7 @@ Combined sets print on A4, retaining 14 mm internal gutters. The output-only mon
 | Location                                                                         | Responsibility                                                               |
 | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | `src/components/app.tsx`, `shell.tsx`, `home.tsx`                                | Routing, shell, search and recent content.                                   |
-| `src/components/chart-sheet.tsx`, `src/lib/sheet.ts`                             | Shared chart/lyrics reading and editing.                                     |
+| `src/components/chart-sheet.tsx`, `chart-timeline.tsx`, `src/lib/sheet.ts`       | Shared chart/lyrics reading, Selection cap editing and transitions.          |
 | `src/components/setlists.tsx`, `setlist-detail.tsx`                              | Setlist library, running order, entry controls and exports.                  |
 | `src/components/gig.tsx`, `gig-dock.tsx`, `src/lib/setlists.ts`                  | Live/fallback resolution, gig routes, views, swipe intent and Shape-shifter. |
 | `src/components/workspace.tsx`, `src/lib/storage.ts`, `model.ts`                 | State, schemas, autosave, versions and backup/import.                        |

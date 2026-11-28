@@ -65,10 +65,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setStatus('saved');
   }, [publish]);
   useEffect(() => {
+    let cancelled = false;
     mounted.current = true;
     readLibrary()
       .then((value) => {
-        if (!mounted.current) return;
+        if (cancelled) return;
         renumberChartNames(value.charts);
         revision.current = value.revision;
         publish(value);
@@ -76,7 +77,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setReady(true);
       })
       .catch(() => {
-        if (!mounted.current) return;
+        if (cancelled) return;
         paused.current = true;
         setReady(true);
         setStatus('error');
@@ -85,6 +86,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         );
       });
     return () => {
+      cancelled = true;
       mounted.current = false;
       if (timer.current) clearTimeout(timer.current);
     };

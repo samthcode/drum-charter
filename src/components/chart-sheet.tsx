@@ -8,8 +8,6 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type FocusEvent,
-  type KeyboardEvent,
   type RefObject,
 } from 'react';
 import { Pause, Pencil, Play, Search, X } from 'lucide-react';
@@ -19,12 +17,9 @@ import {
   duplicateChart,
   newSection,
   now,
-  setSectionCustomTitle,
   sourceAnalysisKey,
   type Chart,
   type LyricSource,
-  type Role,
-  type Section,
   type Song,
 } from '@/lib/model';
 import { parseLyrics } from '@/lib/sectioning';
@@ -34,24 +29,8 @@ import {
   isUntouchedLyricStart,
   revertToAnalysis,
 } from '@/lib/slicing-state';
-import { createBackup, downloadFile, fileSlug, safeExternalUrl } from '@/lib/storage';
-import {
-  HIGHLIGHTS,
-  SHEET_ROLES,
-  applyBarText,
-  applyCue,
-  applyNoteText,
-  applySheetRole,
-  barText,
-  blankSheetLine,
-  cycleHighlight,
-  noteText,
-  preferredView,
-  resolvedSheetLines,
-  sheetDisplayRole,
-  sheetLabel,
-  showAutoDetect,
-} from '@/lib/sheet';
+import { createBackup, downloadFile, fileSlug } from '@/lib/storage';
+import { preferredView, resolvedSheetLines, showAutoDetect } from '@/lib/sheet';
 import { useWorkspace } from './workspace';
 import { ChartActions } from './chart-actions';
 import { ChartBackLink } from './chart-navigation';
@@ -71,6 +50,7 @@ import {
 } from '@/lib/setlists';
 import type { GigContext } from './gig';
 import { GigDock } from './gig-dock';
+import { ChartTimeline } from './chart-timeline';
 
 export function EditorView({
   id,
@@ -95,10 +75,6 @@ export function EditorView({
   const previousView = useRef(view);
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const [editing, setEditing] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [barDraft, setBarDraft] = useState('');
-  const [noteDraft, setNoteDraft] = useState('');
-  const [customDraft, setCustomDraft] = useState('');
   const [past, setPast] = useState<Chart[]>([]);
   const [future, setFuture] = useState<Chart[]>([]);
   const [sourceOpen, setSourceOpen] = useState(false);
@@ -121,7 +97,6 @@ export function EditorView({
     setSeenBpm(bpmValue);
     setBpmDraft(bpmValue);
   }
-  const ignoreBlur = useRef<string | null>(null);
   const audioRef = useRef<AudioContext | null>(null);
 
   const sourceKey = chart ? sourceAnalysisKey(chart.source) : '';
@@ -162,11 +137,6 @@ export function EditorView({
     return () => abort.abort();
   }, [canDetect, chart, editChart, sourceKey]);
 
-  useEffect(() => {
-    if (!editingId || !editing) return;
-    document.getElementById(`sheet-line-${editingId}`)?.focus();
-  }, [editingId, editing]);
-
   useCountIn(playing ? (chart?.content.bpm ?? null) : null, audioRef);
   useLayoutEffect(() => {
     const changed = previousView.current !== view;
@@ -202,9 +172,9 @@ export function EditorView({
   const pending = isUntouchedLyricStart(chart);
   const lines = pending ? [] : resolvedSheetLines(chart.content.sections);
   const detectChip = showAutoDetect(chart);
-  function change(fn: (chart: Chart) => void) {
+  function change(fn: (chart: Chart) => void, remember = true) {
     editChart(id, (current) => {
-      setPast((history) => [...history.slice(-29), structuredClone(current)]);
+      if (remember) setPast((history) => [...history.slice(-29), structuredClone(current)]);
       setFuture([]);
       const before = contentHash(current.content.sections);
       fn(current);
@@ -228,99 +198,6 @@ export function EditorView({
         item.id === id ? { ...previous, updatedAt: now() } : item,
       );
     });
-    setEditingId(null);
-  }
-
-  function begin(section: Section) {
-    if (!editing) return;
-    setEditingId(section.id);
-    setBarDraft(barText(section));
-    setNoteDraft(noteText(section));
-    setCustomDraft(section.titleMode === 'custom' ? section.name : '');
-    setError('');
-  }
-
-  function commitRow(sectionId: string, insert: boolean, bars = barDraft, notes = noteDraft) {
-    const created = insert ? blankSheetLine() : null;
-    const current = chart!.content.sections.find((section) => section.id === sectionId);
-    if (!current) return;
-    const same =
-      bars.trim() === barText(current) &&
-      notes.trim() === noteText(current) &&
-      (current.role !== 'custom' ||
-        customDraft.trim() === (current.titleMode === 'custom' ? current.name : ''));
-    if (!insert && same) return;
-    change((currentChart) => {
-      const section = currentChart.content.sections.find((item) => item.id === sectionId);
-      if (!section) return;
-      if (section.cue) applyNoteText(section, notes);
-      else {
-        applyBarText(section, bars);
-        applyNoteText(section, notes);
-      }
-      if (section.role === 'custom') setSectionCustomTitle(section, customDraft);
-      if (created) {
-        const index = currentChart.content.sections.findIndex((item) => item.id === sectionId);
-        currentChart.content.sections.splice(index + 1, 0, created);
-      }
-    });
-    if (created) {
-      setEditingId(created.id);
-      setBarDraft('');
-      setNoteDraft('');
-      setCustomDraft('');
-    }
-  }
-
-  function insertLine(role?: Role, cue = false) {
-    const section = blankSheetLine();
-    if (cue) applyCue(section);
-    else if (role) applySheetRole(section, role);
-    change((currentChart) => {
-      if (editingId) {
-        const open = currentChart.content.sections.find((item) => item.id === editingId);
-        if (open) {
-          if (open.cue) applyNoteText(open, noteDraft);
-          else {
-            applyBarText(open, barDraft);
-            applyNoteText(open, noteDraft);
-          }
-          if (open.role === 'custom') setSectionCustomTitle(open, customDraft);
-        }
-      }
-      currentChart.content.sections.push(section);
-    });
-    setEditing(true);
-    setEditingId(section.id);
-    setBarDraft('');
-    setNoteDraft('');
-    setCustomDraft('');
-  }
-
-  function updateOpen(sectionId: string, fn: (section: Section, sections: Section[]) => void) {
-    change((currentChart) => {
-      const section = currentChart.content.sections.find((item) => item.id === sectionId);
-      if (!section) return;
-      if (section.cue) applyNoteText(section, noteDraft);
-      else {
-        applyBarText(section, barDraft);
-        applyNoteText(section, noteDraft);
-      }
-      if (section.role === 'custom') setSectionCustomTitle(section, customDraft);
-      fn(section, currentChart.content.sections);
-    });
-  }
-
-  function removeLine(sectionId: string) {
-    const index = lines.findIndex((section) => section.id === sectionId);
-    const neighbor = lines[index - 1] ?? lines[index + 1];
-    change((currentChart) => {
-      currentChart.content.sections = currentChart.content.sections.filter(
-        (section) => section.id !== sectionId,
-      );
-    });
-    if (neighbor) begin(neighbor);
-    else setEditingId(null);
   }
 
   function saveLyrics(raw: string) {
@@ -398,7 +275,6 @@ export function EditorView({
         current.view = 'chart';
       });
       setEditing(true);
-      setEditingId(null);
       setError('');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Analysis failed.');
@@ -410,7 +286,6 @@ export function EditorView({
       revertToAnalysis(current);
       current.view = 'chart';
     });
-    setEditingId(null);
   }
 
   function commitField() {
@@ -449,16 +324,26 @@ export function EditorView({
     });
   }
 
-  const menuItems = [
-    { label: 'Undo', onClick: () => undo(), disabled: past.length === 0 },
-    { label: 'Redo', onClick: () => undo(true), disabled: future.length === 0 },
-    { label: 'Import lyrics', onClick: () => setSourceOpen(true) },
-    ...(chart.source.lines.length
-      ? [{ label: 'Re-detect from lyrics', onClick: () => void redetect() }]
-      : []),
-    ...(hasAnalysisBaseline(chart)
-      ? [{ label: 'Revert to detected structure', onClick: revert }]
-      : []),
+  const menuGroups = [
+    {
+      label: 'History',
+      items: [
+        ...(past.length ? [{ label: 'Undo', onClick: () => undo() }] : []),
+        ...(future.length ? [{ label: 'Redo', onClick: () => undo(true) }] : []),
+      ],
+    },
+    {
+      label: 'Lyrics',
+      items: [
+        ...(chart.source.lines.length
+          ? [{ label: 'Re-detect from lyrics', onClick: () => void redetect() }]
+          : []),
+        ...(hasAnalysisBaseline(chart) &&
+        contentHash(chart.content.sections) !== contentHash(chart.analysisBaseline!.sections)
+          ? [{ label: 'Revert to detected structure', onClick: revert }]
+          : []),
+      ],
+    },
   ];
 
   return (
@@ -549,23 +434,22 @@ export function EditorView({
               aria-label={editing ? 'Finish editing' : 'Edit'}
               onClick={() => {
                 setEditing((value) => !value);
-                setEditingId(null);
               }}
             >
               <Pencil size={16} aria-hidden="true" />
             </button>
             <ChartActions
               chart={chart}
-              meter={chart.content.meter}
               onMeterChange={(value) =>
                 change((current) => {
                   current.content.meter = value;
                 })
               }
-              onDuplicate={() => {
-                const copy = duplicateChart(chart);
-                mutate((lib) => lib.charts.unshift(copy));
-                router.push(`/charts/${copy.id}/edit`);
+              onBpmChange={(value) => {
+                change((current) => {
+                  current.content.bpm = value;
+                });
+                if (!value) setPlaying(false);
               }}
               onDownload={() =>
                 downloadFile(
@@ -575,8 +459,7 @@ export function EditorView({
                 )
               }
               onDelete={() => setDeleting(true)}
-              sourceUrl={safeExternalUrl(song.sourceUrl)}
-              items={menuItems}
+              groups={menuGroups}
             />
           </div>
         )}
@@ -636,83 +519,20 @@ export function EditorView({
             onFind={gig ? undefined : () => setSourceOpen(true)}
           />
         ) : (
-          <div className="timeline">
+          <>
             {detectChip && !gig && (
               <button type="button" className="detect-chip" onClick={() => void redetect()}>
                 Auto-detect from lyrics
               </button>
             )}
-            {lines.length === 0 && editing && (
-              <div className="sheet-empty">
-                <p>Add a section, or leave a cue on its own line.</p>
-                <RoleChips
-                  onRole={(role) => insertLine(role)}
-                  onCue={() => insertLine(undefined, true)}
-                />
-              </div>
-            )}
-            {lines.length > 0 && (
-              <>
-                <div className="timeline-head">
-                  <span>Section</span>
-                  <span>Bars</span>
-                  <span>Notes</span>
-                </div>
-                <div className="timeline-body">
-                  <span className="timeline-spine" aria-hidden="true" />
-                  <ol className="timeline-rows">
-                    {lines.map((section) => (
-                      <TimelineRow
-                        key={section.id}
-                        section={section}
-                        sections={lines}
-                        editing={editing}
-                        active={editingId === section.id && editing}
-                        barDraft={barDraft}
-                        noteDraft={noteDraft}
-                        onBegin={() => begin(section)}
-                        onBar={(value) => setBarDraft(value)}
-                        onNote={(value) => setNoteDraft(value)}
-                        onCommit={(bars, notes, insert) =>
-                          commitRow(section.id, insert, bars, notes)
-                        }
-                        onIgnoreBlur={() => {
-                          ignoreBlur.current = section.id;
-                        }}
-                        consumeIgnore={() => {
-                          if (ignoreBlur.current !== section.id) return false;
-                          ignoreBlur.current = null;
-                          return true;
-                        }}
-                        onEscape={() => setEditingId(null)}
-                        onRemove={() => removeLine(section.id)}
-                        onRole={(role) =>
-                          updateOpen(section.id, (item) => applySheetRole(item, role))
-                        }
-                        onCue={() => updateOpen(section.id, (item) => applyCue(item))}
-                        onTint={(tint) =>
-                          updateOpen(section.id, (item) => {
-                            item.highlight = cycleHighlight(item.highlight, tint);
-                          })
-                        }
-                      />
-                    ))}
-                  </ol>
-                </div>
-              </>
-            )}
-            {editing && lines.length > 0 && (
-              <button type="button" className="sheet-add" onClick={() => insertLine()}>
-                Add a line
-              </button>
-            )}
-          </div>
+            <ChartTimeline sections={lines} editing={editing} onChange={change} />
+          </>
         )}
       </div>
       <CountIn
         bpm={chart.content.bpm}
         draft={bpmDraft}
-        editing={editing}
+        editable={!gig}
         playing={playing}
         onDraft={setBpmDraft}
         onCommit={commitBpm}
@@ -751,214 +571,10 @@ export function EditorView({
   );
 }
 
-function TimelineRow({
-  section,
-  sections,
-  editing,
-  active,
-  barDraft,
-  noteDraft,
-  onBegin,
-  onBar,
-  onNote,
-  onCommit,
-  onIgnoreBlur,
-  consumeIgnore,
-  onEscape,
-  onRemove,
-  onRole,
-  onCue,
-  onTint,
-}: {
-  section: Section;
-  sections: Section[];
-  editing: boolean;
-  active: boolean;
-  barDraft: string;
-  noteDraft: string;
-  onBegin: () => void;
-  onBar: (value: string) => void;
-  onNote: (value: string) => void;
-  onCommit: (bars: string, notes: string, insert: boolean) => void;
-  onIgnoreBlur: () => void;
-  consumeIgnore: () => boolean;
-  onEscape: () => void;
-  onRemove: () => void;
-  onRole: (role: Role) => void;
-  onCue: () => void;
-  onTint: (tint: (typeof HIGHLIGHTS)[number]) => void;
-}) {
-  const role = sheetDisplayRole(section.role);
-  const label = sheetLabel(section, sections);
-  const cue = Boolean(section.cue);
-  const bars = active ? barDraft : barText(section);
-  const notes = active ? noteDraft : noteText(section);
-  const anchor = role === 'chorus' && !cue ? 'chorus' : undefined;
-
-  function onKey(event: KeyboardEvent<HTMLInputElement>, field: 'bars' | 'notes') {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      onIgnoreBlur();
-      const value = event.currentTarget.value;
-      onCommit(field === 'bars' ? value : barDraft, field === 'notes' ? value : noteDraft, true);
-    } else if (event.key === 'Escape') {
-      onIgnoreBlur();
-      onEscape();
-    } else if (
-      event.key === 'Backspace' &&
-      (cue ? noteDraft === '' : barDraft === '' && noteDraft === '') &&
-      !event.metaKey &&
-      !event.ctrlKey
-    ) {
-      event.preventDefault();
-      onIgnoreBlur();
-      onRemove();
-    }
-  }
-
-  function onBlur(event: FocusEvent<HTMLInputElement>, field: 'bars' | 'notes') {
-    if (consumeIgnore()) return;
-    const value = event.target.value;
-    if (field === 'bars') onBar(value);
-    else onNote(value);
-    onCommit(field === 'bars' ? value : barDraft, field === 'notes' ? value : noteDraft, false);
-  }
-
-  return (
-    <li
-      className="timeline-row"
-      data-role={cue ? undefined : role}
-      data-cue={cue ? 'true' : undefined}
-      data-anchor={anchor}
-      data-highlight={section.highlight || undefined}
-    >
-      <span
-        className="timeline-node"
-        data-kind={cue ? 'cue' : anchor === 'chorus' ? 'chorus' : 'section'}
-        aria-hidden="true"
-      />
-      <div className="timeline-main">
-        {cue ? (
-          active ? (
-            <input
-              id={`sheet-line-${section.id}`}
-              className="timeline-cue-input"
-              aria-label="Cue"
-              value={noteDraft}
-              placeholder="Cue"
-              maxLength={400}
-              onChange={(event) => onNote(event.target.value)}
-              onBlur={(event) => onBlur(event, 'notes')}
-              onKeyDown={(event) => onKey(event, 'notes')}
-            />
-          ) : (
-            <button type="button" className="timeline-cue" onClick={onBegin}>
-              {notes || 'Cue'}
-            </button>
-          )
-        ) : (
-          <>
-            {editing ? (
-              <button
-                type="button"
-                className="timeline-section"
-                aria-label={label ? `${label} section` : 'Section'}
-                onClick={onBegin}
-              >
-                {label}
-              </button>
-            ) : (
-              <span className="timeline-section">{label}</span>
-            )}
-            {active ? (
-              <input
-                id={`sheet-line-${section.id}`}
-                className="timeline-bars-input"
-                aria-label="Bars"
-                value={barDraft}
-                inputMode="text"
-                maxLength={400}
-                onChange={(event) => onBar(event.target.value)}
-                onBlur={(event) => onBlur(event, 'bars')}
-                onKeyDown={(event) => onKey(event, 'bars')}
-              />
-            ) : (
-              <button type="button" className="timeline-bars" onClick={onBegin}>
-                {bars}
-              </button>
-            )}
-            {active ? (
-              <input
-                className="timeline-notes-input"
-                aria-label="Notes"
-                value={noteDraft}
-                maxLength={10000}
-                onChange={(event) => onNote(event.target.value)}
-                onBlur={(event) => onBlur(event, 'notes')}
-                onKeyDown={(event) => onKey(event, 'notes')}
-              />
-            ) : (
-              <button type="button" className="timeline-notes" onClick={onBegin}>
-                {notes}
-              </button>
-            )}
-          </>
-        )}
-      </div>
-      {active && (
-        <div className="sheet-edit">
-          <RoleChips onRole={onRole} onCue={onCue} />
-          <div className="sheet-chips" role="group" aria-label="Line options">
-            {HIGHLIGHTS.map((tint) => (
-              <button
-                key={tint}
-                type="button"
-                data-tint={tint}
-                aria-pressed={section.highlight === tint}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => onTint(tint)}
-              >
-                {tint[0].toUpperCase() + tint.slice(1)}
-              </button>
-            ))}
-            <button
-              type="button"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={onRemove}
-            >
-              Remove line
-            </button>
-          </div>
-        </div>
-      )}
-    </li>
-  );
-}
-
-function RoleChips({ onRole, onCue }: { onRole: (role: Role) => void; onCue: () => void }) {
-  return (
-    <div className="sheet-chips" role="group" aria-label="Section types">
-      {SHEET_ROLES.map(([role, label]) => (
-        <button
-          key={role}
-          type="button"
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => onRole(role)}
-        >
-          {label}
-        </button>
-      ))}
-      <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={onCue}>
-        Cue
-      </button>
-    </div>
-  );
-}
-
 function CountIn({
   bpm,
   draft,
-  editing,
+  editable,
   playing,
   onDraft,
   onCommit,
@@ -966,36 +582,38 @@ function CountIn({
 }: {
   bpm: number | null;
   draft: string;
-  editing: boolean;
+  editable: boolean;
   playing: boolean;
   onDraft: (value: string) => void;
   onCommit: () => void;
   onToggle: () => void;
 }) {
-  const label = bpm ? `${bpm} BPM` : 'BPM';
+  if (!bpm && !editable) return null;
+  const label = `${bpm} BPM`;
   return (
     <div
       className="bpm-float"
-      data-playing={playing ? 'true' : 'false'}
+      data-playing={playing}
       style={bpm ? ({ '--beat': `${60 / bpm}s` } as CSSProperties) : undefined}
     >
-      <button
-        type="button"
-        className="bpm-trigger"
-        aria-pressed={playing}
-        aria-label={playing ? `Stop count-in, ${label}` : `Play count-in, ${label}`}
-        onClick={onToggle}
-      >
-        {playing ? <Pause size={12} aria-hidden="true" /> : <Play size={12} aria-hidden="true" />}
-        {!editing && <span>{label}</span>}
-      </button>
-      {editing && (
+      {bpm ? (
+        <button
+          type="button"
+          className="bpm-trigger"
+          aria-pressed={playing}
+          aria-label={playing ? `Stop count-in, ${label}` : `Play count-in, ${label}`}
+          onClick={onToggle}
+        >
+          {playing ? <Pause size={12} aria-hidden="true" /> : <Play size={12} aria-hidden="true" />}
+          <span>{label}</span>
+        </button>
+      ) : (
         <input
           aria-label="Tempo"
           className="bpm-input"
           inputMode="numeric"
           value={draft}
-          placeholder="BPM"
+          placeholder="Set BPM"
           maxLength={3}
           onChange={(event) => onDraft(event.target.value)}
           onBlur={onCommit}

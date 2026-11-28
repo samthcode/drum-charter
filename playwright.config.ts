@@ -23,7 +23,7 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   webServer: {
-    command: `${production ? 'npm run start' : 'npm run dev'} -- --port ${port}`,
+    command: `${production ? 'npm run start' : 'npm run dev'} -- --port ${port} --hostname 127.0.0.1`,
     url: baseURL,
     reuseExistingServer: !process.env.CI && !production,
     timeout: 120_000,

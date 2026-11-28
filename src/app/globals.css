@@ -1088,7 +1088,7 @@ fieldset {
   width: min(760px, calc(100vw - 28px));
 }
 .modal::backdrop {
-  background: #211a14a6;
+  background: #08080ca6;
 }
 .modal-head {
   display: flex;
