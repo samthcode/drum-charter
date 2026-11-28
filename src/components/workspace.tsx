@@ -204,6 +204,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         lyricsPermitted: chart.source.permitted,
         attribution: chart.source.attribution,
         sourceWarnings: structuredClone(chart.source.warnings),
+        source: structuredClone(chart.source),
       };
       mutate((lib) => {
         lib.versions.push(version);

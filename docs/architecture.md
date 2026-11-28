@@ -1,108 +1,84 @@
 # Architecture and workflow
 
-This describes the current implementation. The [roadmap](roadmap.md) holds possible changes; [archived plans](archive/README.md) preserve earlier alternatives.
+This describes the chart-sheet and live-setlist implementation. `AGENTS.md` is the product contract. The earlier four-step editor and separate single-chart preview have been removed.
 
 ## Application boundary
 
-DrumCharter is a Next.js/React application with strict TypeScript and Zod schemas. A client workspace owns the device-local library. The Node backend serves bounded music-provider requests through `/api/music`; there are no server chart CRUD endpoints, user accounts, or cloud chart database.
+Next.js 16, React 19, strict TypeScript and Zod 4. A client workspace owns the device-local library. The Node backend only mediates bounded music-provider requests through `/api/music`; there are no chart CRUD endpoints, accounts or server chart database.
 
-Home opens at `/`, `/library`, and `/search`. Other routes are `/new`, `/settings`, `/songs/:id`, `/charts/:id/edit`, `/charts/:id/export`, `/setlists`, and `/setlists/:id`. The catch-all page renders the client workspace; `src/components/app.tsx` selects the view from the path. `/new` starts a blank chart. `/songs/:id` opens that song’s primary chart. Old `/look` addresses return to the chart or settings.
+The catch-all page renders `DrumCharterApp`, which selects the client view:
 
-Home lists recent songs and setlists. The bottom search filters saved songs immediately and queries the music catalog; choosing either opens the song’s primary chart, creating one when the song has none. A blank chart can also be started from the typed query or the top bar. Alternate arrangements stay in the chart **More** menu, which can switch charts, add an arrangement, duplicate, download, or delete. The editor still renames the open chart. Back returns home. Chart actions use the same Headless UI menu as before. Switching charts preserves the editor or export route; saved versions remain separate from arrangements.
+| Route                                | Behaviour                                                          |
+| ------------------------------------ | ------------------------------------------------------------------ |
+| `/`, `/library`, `/search`           | Home: recent songs, setlists and floating search.                  |
+| `/new`                               | Create a blank chart, then open it.                                |
+| `/songs/:id`                         | Open the most recently edited arrangement, creating one if needed. |
+| `/charts/:id/edit`                   | The single chart sheet and lyrics page.                            |
+| `/setlists`, `/setlists/:id`         | Setlist library and running order.                                 |
+| `/setlists/:id/play/:entryId/:view?` | Gig reading view; optional `chart` or `lyrics` preference.         |
+| `/settings`                          | Appearance, backup and import.                                     |
+| Legacy `/export` and `/look` routes  | Redirect to the chart or settings.                                 |
 
-## Authoring workflow
+Home search combines local matches and Apple catalog results. Manual charts and permitted pasted lyrics remain available when discovery providers fail. Alternate arrangements stay in More. Generated arrangement names follow creation order; explicit names remain custom. Setlists link to a specific arrangement and do not follow later changes to a song's primary arrangement.
 
-Charts for each song share creation order across the picker, library, and song page. The first chart defaults to **Main chart**. Additional blank or imported charts use automatic **Arrangement 2**, **Arrangement 3**, and later names. Deletion closes gaps immediately, including in the name editor and working export/preview. Explicit renaming switches that chart to a custom name; saved versions and pinned setlists retain their frozen names. Earlier generated Arrangement N names are recognized when loading older libraries.
+## Chart and lyrics
 
-When custom chart names collide within a song, matching **· Chart N** display labels number that name group in creation order. Deleting the middle of three Main charts changes the surviving third label to **Main chart · Chart 2** everywhere it is selected or displayed, including working export/preview. Other named groups count independently; these disambiguation labels do not rename stored custom content.
+`chart-sheet.tsx` owns one editorial Section / Bars / Notes table with a timeline spine, sticky song header and lyrics view. The pencil enables editing. Bar counts are optional; expressions and performance notes are independent. Chorus anchors use orchid ringed nodes, cues use coloured diamonds, and highlights use the restrained dual-edge spotlight. Stored roles retain their data even when display labels are shared.
 
-### Starting a chart
+Adding lyrics to an untouched chart runs `analyzeInWorker` and the existing `analyzeStructure` heuristic. `captureAnalysis` guards against late results overwriting edits, captures a baseline once per source and applies only to an untouched lyric start. Auto-detect appears only before first detection. Re-detect and Revert to detected live in More. Lyrics-only songs do not auto-detect. The optional older slicing workspace remains valid data but has no parallel editor surface.
 
-Home search uses Apple’s catalog. Picking a result opens or creates the chart directly. Manual metadata, pasted lyrics, instrumental charts, and lyrics-free sections remain usable when providers fail. Lyrics can still be imported from the editor.
+The detector parses plain/LRC lyrics and source headings, retaining line IDs, stanza boundaries, timing and repeat evidence. It does not infer musical bar counts from text length. Unconfirmed candidates stay out of the performed/exported chart. The Worker is cancellable with a bounded timeout. This engine is independent of setlists and remains unchanged by Phase 4.
 
-New lyric sources start as an untouched raw section. The slicing panel runs local analysis in a Worker and applies the inferred sections and types directly if that untouched state still matches. There is no separate type-approval step. Unknown types remain unassigned and all types are editable. Late results cannot overwrite intervening edits or a separate slicing draft.
+Chart editing retains session undo/redo. Chart / Lyrics preferences are optional in v1 data. Lyrics with no sections default to Lyrics; otherwise the preferred or last chosen view applies. The BPM button above the dock uses Web Audio for a count-in. Time signature and alternate arrangements remain in More.
 
-### Editing the chart
+## Live setlists and performance
 
-**Slice lyrics** is a permanent editor tab. Cuts, types, bars, tempo/meter overrides, and notes edit the chart directly and share chart undo/redo with Arrange/Edit. Opening the tab does not automatically scroll to a section; the outline is an intentional jump control. **Done** opens Arrange without changing chart content or history.
+Entries retain an ID, a required immutable fallback `versionId`, an optional live `chartId`, and transition notes. New entries snapshot the chosen arrangement once when added. Working edits flow into gig view, print and text export. Legacy entries use the chart ID already recorded in their saved version; opening an older backup requires no migration or schema-version change.
 
-Sections are independent occurrences. Repeated choruses can have different lyrics, counts, cues, and notes. Titles are generated from type and occurrence order unless a custom title is supplied. Re-Intro is a distinct type. Older custom titles and frozen versions are retained.
+If the chosen chart or song is unavailable, resolution uses the saved copy, never another arrangement. Gig mode renders it through the same chart sheet in reading mode and labels it as a saved copy. New snapshots optionally retain the lyric source, including lyrics-only songs. Older snapshots reconstruct lyrics from their sections. Importing a pre-deletion project can restore the working chart and reconnect the live entry.
 
-Splits happen inline between source lyric lines. New counts are left unknown for review; previous annotations are preserved in notes. Moving a boundary clears affected counts and retains their old values in notes. Merge/split operations preserve annotations or refuse an operation they cannot safely represent. Counts are positive whole numbers or unknown; pickups have separate annotations. Lyric length never determines musical counts.
+The running order uses editorial rows with 44px artwork, inset hairlines, transition notes and drag handles. Pointer capture supports mouse and touch dragging. Reorder exposes keyboard-accessible Move up/down controls. Changes persist in the entries array; notes and identities travel with their entries. Repeated songs are independent entries.
 
-New charts assume editable 4/4. BPM and bar counts start unknown. Tempo includes an explicit beat unit; tempo/meter changes continue through the arrangement until changed again. Chart-wide settings, section overrides, and within-section bar changes are distinct. **Tap BPM** measures user taps and applies the displayed tempo as one undoable edit; it does not analyze audio or rewrite frozen versions.
+Opening a row or Start set uses the gig route. Previous/next buttons and deliberate horizontal swipes move between adjacent entry IDs. The actual current view carries to the destination when supported, otherwise navigation falls back to its available view. A vertical gesture cancels swipe intent, and interactive controls do not begin a song gesture. First/last directions disable at the boundaries. Count-in stops on leaving a song. Entry options provide an Edit arrangement link.
 
-Arrange shows a compact roadmap with an inspector beneath the selected row. The live preview toggle sits at the right of the toolbar. At desktop widths of 1200 px and above, the docked preview fills the right half of the workspace alongside the song title and toolbar; the entire left editor pane (song title, toolbar, arrangement, and section inspector) scrolls together, independently of the document, within the available viewport height. Drag the divider or focus it and use Left/Right arrows to resize the panes. The preview open/closed state and preferred width are saved in this browser across editor visits and reloads; temporary viewport constraints do not overwrite it. Double-click or press Enter to restore and save equal widths; the editor retains at least 560 px and the preview at least 360 px. Table text columns shrink to keep section actions inside the arrangement. Smaller desktop screens retain a compact side preview; phones have Arrange/Edit/Preview controls. Lyric-line buttons select export cues. Hiding lyrics or notes in the sheet preserves their editable source.
+The approved Shape-shifter dock is one 54px capsule. Its centred back arrow stays stationary while navigation slides left and the selector enters from the right over 360ms. A brief selection confirmation precedes the reverse transition. Inactive panels remain mounted and inert. View and Up next are left-aligned; the swap icon represents horizontal movement. Switching disables when only one view exists. The selection pill is the only selector background, with no competing hover/pressed fill or sticky tap feedback. Keyboard focus, Escape, arrow keys and reduced motion are supported. The normal search and Chart / Lyrics dock remains outside gigs.
 
-### Original analysis and separate drafts
+Stage Pulse is shared with Home. On chart and gig sheets it stays masked to the dock band, clear of row highlights, with no opaque scrim. Screen chrome lives in `chrome.css`; printed documents keep their separate geometry.
 
-| Action                   | Effect                                                                                                                                    |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Duplicate chart          | Copies current content and its analysis baseline into an independent variant under the same song; starts without a pending slicing draft. |
-| Revert to analysis       | Restores the persisted original sections for this source as one undoable edit. It does not rerun analysis or change chart-wide settings.  |
-| Create analysis baseline | Explicitly analyzes a legacy chart’s source and saves a missing baseline without replacing existing work.                                 |
-| Slice original lyrics    | Opens an isolated, locally saved cut draft starting from the raw source; existing saved drafts can be resumed.                            |
+## Data, saving and backups
 
-The isolated draft has its own persisted cut undo/redo. Its exits are **Create new chart variant**, **Replace current sections**, and **Discard draft**. Closing/Escape keeps the draft. Replacement swaps section metadata, including types, counts, and notes, in one undoable chart edit. If chart sections changed since the draft began, replacement is disabled; creating a variant remains available.
+| Record       | Stored content                                                                                                 |
+| ------------ | -------------------------------------------------------------------------------------------------------------- |
+| Song         | Recording metadata, provider reference, optional artwork and preview match.                                    |
+| Chart        | Song ID, lyric source and provenance, mutable content/profile, optional workspace, analysis baseline and view. |
+| ChartVersion | Immutable song/content/profile snapshot, permission, attribution, warnings and optional lyric source.          |
+| Setlist      | Name, notes, update time and ordered entries with fallback version and optional chosen-chart link.             |
+| Library      | `schemaVersion: 1`, revision, songs, charts, versions, setlists and optional appearance defaults/presets.      |
 
-Chart undo/redo is session-local. Only the isolated slicing draft’s history is persisted. Saved versions and pinned setlists are unchanged by working-chart edits, analysis restoration, and draft replacement.
+`storage.ts` stores one validated root record in the IndexedDB library store. Saves compare revisions and commit atomically. Existing version IDs cannot be rewritten with different content. `WorkspaceProvider` debounces saves, uses BroadcastChannel and transaction checks for tab conflicts, and preserves unsaved work for recovery on failure.
 
-## Sectioning engine
-
-`src/lib/sectioning.ts` parses plain/LRC text, recognized headings, stanza breaks, and timestamps while retaining the raw import. Stable lyric-line IDs support cue mapping and text edits. Standard LRC metadata is excluded from sung lines; explicit Re-Intro spelling variants are recognized.
-
-The current analyzer uses heading/stanza boundaries, bounded repeat-span discovery when stanza formatting is absent, sequence similarity, and contextual role assignment. `suggestSectionRoles` is used inside the initial analysis; the editor does not run a second naming pass after manual cuts. A lone opening/closing reprise remains conservatively labelled rather than automatically becoming a chorus.
-
-Sections carry repeat-family IDs, evidence, provenance, and separate boundary/label confidence bands. Families are analytical relationships, not shared editable content. Confidence bands are heuristic evidence categories, not calibrated probabilities. The structure lab provides a small source-annotated text benchmark; representative recording-verified accuracy remains unestablished.
-
-Optional Intro?/Outro? template candidates stay visible for confirmation or removal and are excluded from Arrange and exports until confirmed. Explicit source headings can create instrumental sections. Aligned synchronized lyrics, empty timed cues, and the same lyric record’s duration can also suggest low-confidence intro/interlude/outro candidates. Their evidence explains uncertainty about sustained vocals, omitted lyrics, and recording identity. Parsed timestamps do not establish bar counts, BPM, or meter. Joint segmentation search and in-place reanalysis diffs are retained research ideas.
-
-The Worker is bounded and cancellable; failures leave manual editing available. `slicing-state.ts` guards initial application and baseline restoration using source/content keys. Baselines are optional in schema-v1 backups, are captured once per source, and are cleared when source imports are replaced. An unreviewed flag alone never authorizes overwriting an edited arrangement.
-
-## Data and local saving
-
-The implemented model is defined in `src/lib/model.ts`:
-
-| Record       | Stored content                                                                                                                                                                      |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Song         | Recording title/artist/album/version, provider reference, optional artwork URL, and stable preview selection metadata.                                                              |
-| Chart        | Song ID, source lyrics and permission/provenance, mutable content/profile, optional slicing workspace, and original-analysis baseline. Multiple charts are variants under one song. |
-| ChartVersion | Immutable numbered snapshot of song metadata, chart content/profile, lyric permission, attribution, and warnings.                                                                   |
-| Setlist      | Ordered entries pinning version IDs, including repeated songs, entry transition notes, and setlist notes.                                                                           |
-| Library      | Schema version, library revision, arrays of songs, charts, versions, and setlists, plus optional chart-look defaults and presets.                                                   |
-
-There is no separate Recording table, library-membership entity, shared section-definition model, or independent export-profile store. Profiles are embedded in chart content and its saved snapshots. The optional library `looks` field holds a default profile for new charts and up to 100 named preset profiles; each use copies the profile so later preset changes do not restyle existing charts.
-
-`storage.ts` stores the validated library as one `root` record in the `library` IndexedDB object store. Writes compare the library revision and commit atomically; existing saved-version content cannot be changed. `WorkspaceProvider` debounces saves and uses BroadcastChannel notifications alongside transaction checks to detect conflicting tabs. A save error/conflict pauses writes and offers recovery download/reload; storage-unavailable editing can continue in memory.
-
-Project/setlist backups include required dependencies, including pinned versions whose original chart/song was removed. Imports validate size, schema, and references, deduplicate identical records, remap conflicting IDs together, and preserve existing work. The import limit is 20 MB. Browser-profile scope, storage-loss risks, and unencrypted backups are described in the [README](../README.md#keep-your-work).
-
-Deleting a chart keeps its song and sibling variants. Deleting the current chart in the editor opens the next chart for that song in picker order, wrapping to the first remaining chart at the end. Deleting the last chart returns to the library. Removing a song removes its charts. Both retain versions pinned by setlists, including their recording snapshots. Deleting a setlist leaves songs/charts/versions intact. Deletion requires confirmation and offers backup; recovery uses a downloaded backup rather than trash or deletion undo.
+Backups are unencrypted JSON, limited to 20 MB on import. A setlist backup includes its live charts and fallback versions, including snapshots whose originals were deleted. Imports deduplicate matching records and remap conflicting song, chart, version and setlist IDs together. A missing imported chart cannot bind to an unrelated working chart whose ID happens to collide. Chart and song deletion retain versions referenced by setlists. Deleting a setlist retains its songs, charts and versions.
 
 ## Rendering and exports
 
-`buildRenderDocument` resolves the same sections, effective musical settings, cues, notes, warnings, and attribution for HTML preview/print and Markdown/plain-text serializers. Lyrics require the source’s permission acknowledgment. Unsupported/unknown data and unconfirmed instrumental candidates produce visible warnings.
+`setlistDocument` resolves each entry from its working chart or fallback. `buildRenderDocument` remains the shared source for HTML/print, Markdown and plain text, including warnings and attribution. Lyrics-only arrangements produce a lyric section for print without modifying stored content. Permission and saved profile visibility still govern exported lyrics.
 
-Chart profiles control all/opening/selected/no lyrics, title/section emphasis, note/metadata visibility, density, font size, and A4/Letter paper. The separate look editor and starter-preset picker are gone. The optional appearance object still round-trips in backups and still drives render: font family, ink/accent colors, section-type or single-accent tints, heading case and count placement, independent title/heading/count/cue/note/detail scales, section padding/gaps, line height, rule weight, and corner radius. Existing saved defaults still apply to new charts.
-
-Visibility choices for section names/numbers, counts, musical settings, lyrics, pickups, changes, artist, chart name, and footer apply through the shared render model. Hiding information preserves editable source, and hidden tempo/meter changes still propagate to subsequent sections. Source attribution and review warnings remain visible. Markdown/plain text honor content visibility; typography and color apply to HTML/PDF. The existing output-only monochrome override remains available.
-
-The preview stays visible while controls scroll independently, including on phones. Duplicated/imported charts and immutable versions keep their own profiles. Backups include optional looks, and imports merge preset ID conflicts without replacing an existing default. Legacy profiles omit the appearance object without migration, preserving saved-version equality. Setlists render their pinned content/profile snapshots and currently print on A4. Newer saved versions appear as an explicit update option; later working-chart edits cannot change a pinned version.
-
-Print styling is separate from interactive workspace styling. Every page fragment retains a 14 mm internal gutter; use no additional browser margins to match preview. Output is browser **Print / Save as PDF**, Markdown, or plain text, with a selectable-text fallback for clipboard denial. Source/configuration is saved; generated documents, render models, and audio are not. Browser/font changes can alter future pagination, so retain downloaded PDFs when a fixed visual archive matters.
+Combined sets print on A4, retaining 14 mm internal gutters. The output-only monochrome control remains available. The set cover shows current chosen arrangement names and transition notes. Saved snapshots stay immutable even though live output follows later edits. Browser/font changes can alter pagination; retain downloaded PDFs when a fixed visual archive matters. Generated documents and audio are not stored in the library.
 
 ## Code map
 
-| Location                                                                             | Responsibility                                                                 |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
-| `src/app/`, `src/components/app.tsx`                                                 | Shell, catch-all workspace route, view selection, provider API.                |
-| `src/components/workspace.tsx`, `src/lib/storage.ts`                                 | Library state, autosave, conflicts, backup/import, validation.                 |
-| `src/lib/model.ts`, `src/lib/lines.ts`                                               | Schemas, chart/version semantics, section titles, stable lyric/cue identities. |
-| `src/components/editor.tsx`, `structure.tsx`, `manual-slicing.tsx`, `roadmap.tsx`    | Chart authoring, direct slicing, isolated drafts, arrangement.                 |
-| `src/lib/sectioning.ts`, `slicing-state.ts`, `analyze-client.ts`, `src/workers/`     | Parsing/inference, source/history safeguards, Worker execution.                |
-| `src/lib/render.ts`, `src/components/document.tsx`, `exporter.tsx`, `setlists.tsx`   | Canonical document, print/text export, prepared sets.                          |
-| `src/lib/server/music.ts`, `src/lib/preview-matching.ts`, `src/components/audio.tsx` | Provider adapters, preview identity matching, shared playback.                 |
-| `src/app/globals.css`, `workspace.css`, component CSS modules                        | Document/print styles and scoped screen workspace styles.                      |
-| `src/**/*.test.ts`, `e2e/`                                                           | Domain/storage/provider tests and a lean browser smoke suite.                  |
+| Location                                                                         | Responsibility                                                               |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `src/components/app.tsx`, `shell.tsx`, `home.tsx`                                | Routing, shell, search and recent content.                                   |
+| `src/components/chart-sheet.tsx`, `src/lib/sheet.ts`                             | Shared chart/lyrics reading and editing.                                     |
+| `src/components/setlists.tsx`, `setlist-detail.tsx`                              | Setlist library, running order, entry controls and exports.                  |
+| `src/components/gig.tsx`, `gig-dock.tsx`, `src/lib/setlists.ts`                  | Live/fallback resolution, gig routes, views, swipe intent and Shape-shifter. |
+| `src/components/workspace.tsx`, `src/lib/storage.ts`, `model.ts`                 | State, schemas, autosave, versions and backup/import.                        |
+| `src/lib/sectioning.ts`, `slicing-state.ts`, `analyze-client.ts`, `src/workers/` | Existing local detection and baseline safeguards.                            |
+| `src/lib/render.ts`, `src/components/document.tsx`                               | Canonical document and setlist printing.                                     |
+| `src/app/chrome.css`, `stage-pulse.tsx`                                          | Shared screen controls and atmosphere.                                       |
+| `src/app/globals.css`                                                            | Document and print geometry.                                                 |
+| `src/lib/server/music.ts`, `preview-matching.ts`, `src/components/audio.tsx`     | Provider adapters and preview identity/playback.                             |
+| `src/**/*.test.ts`, `e2e/`                                                       | Behaviour, backup compatibility, providers and browser smoke checks.         |
 
-See [providers and deployment](providers.md) for network boundaries and [development](development.md) for verification commands.
+See [providers and deployment](providers.md) for network boundaries and [development](development.md) for verification commands. Offline PWA work remains a later phase.

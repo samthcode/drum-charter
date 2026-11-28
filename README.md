@@ -2,7 +2,7 @@
 
 An account-free drum-chart editor: find a recording, turn lyrics into a song roadmap, add counts and performance notes, and assemble charts into setlists.
 
-The core workflow is implemented: song search, local lyric analysis and slicing, chart variants, saved versions, setlists, and print/text exports. Automatic sectioning uses editable heuristics. The structure lab includes a small source-annotated lyric benchmark; recording-verified accuracy across representative repertoire remains unestablished.
+The core workflow includes song search, local lyric analysis, one chart sheet, lyrics-only songs, arrangements, live setlists, gig navigation, and setlist print/text exports. Automatic sectioning uses editable heuristics. The structure lab includes a small source-annotated lyric benchmark; recording-verified accuracy across representative repertoire remains unestablished.
 
 ## Run locally
 
@@ -13,7 +13,7 @@ npm ci
 npm run dev
 ```
 
-Open **http://localhost:3000**. Choose **Explore an original demo**, **New chart**, or search for a recording. No account, database service, or paid API key is needed for local development.
+Open **http://localhost:3000**. Choose **Try the demo**, start a blank chart, or search for a recording. No account, database service, or paid API key is needed for local development.
 
 For an optimized local build:
 
@@ -26,17 +26,18 @@ Use localhost or HTTPS for browser crypto, clipboard, Workers, and storage. Deve
 
 ## Chart a song
 
-1. Search from the home bar. Picking a saved song or a catalog result opens its chart. You can also start a blank chart from the query or the top bar, then paste permitted lyrics in the editor.
-2. Review the initial section analysis in **Slice lyrics**. Edit cuts, types, counts, and notes directly, with shared chart undo/redo. Use **Slice original lyrics** for a separate cut draft, or add another arrangement from the chart menu.
-3. Refine counts, tempo, meter, lyric cues, and performance notes in Arrange/Edit. **Tap BPM** measures your tapping while an optional Deezer preview helps you listen.
-4. Open **Preview & export** for lyric detail, paper, and text or print. Copy/download Markdown or plain text, or choose **Print / Save as PDF**. Individual charts support A4/Letter; combined setlists use A4. Choose no additional browser print margins to retain the document’s 14 mm gutters.
-5. Save immutable chart versions and pin them in a setlist. Updating a prepared setlist to a newer chart version is explicit.
+1. Search from Home, pick a saved song or recording, or start a blank chart from the top bar.
+2. Add permitted lyrics to a chart to run the existing local section detector. Lyrics-only songs open directly in Lyrics without detecting sections.
+3. Use the pencil to edit the single **Section | Bars | Notes** chart sheet. Bar counts are optional. **Re-detect** and **Revert to detected** live in More, alongside arrangements and time signature. Chart / Lyrics switches the song view; the floating BPM button plays a count-in.
+4. Create a setlist and add songs or specific arrangements. Later chart and lyric edits flow through automatically. Drag the handles to reorder, or choose **Reorder** for Move up/down controls. Entry options hold transition notes and an **Edit arrangement** link.
+5. Tap a row or **Start set** for gig mode. Swipe horizontally or use previous/next to move between songs. The **View** control transforms the single dock into Chart / Lyrics; it is disabled when the other view is unavailable. View preference carries across songs when supported.
+6. From the setlist, choose **Print / Export** for A4 print/PDF, Markdown or plain text. Printing uses the latest chosen working arrangements, with saved copies as a fallback for deleted charts. Use no additional browser print margins to retain the document’s 14 mm gutters.
 
 ## Keep your work
 
 Charts, setlists, and any saved appearance preferences stay in **IndexedDB in this browser profile on this device**. Clearing site data, storage eviction, private browsing, or device loss can remove them. Use **Back up library** or **Download project**, and restore through **Import project or library backup**. Backups are unencrypted JSON containing editable data, potentially including lyrics and personal notes; imports accept up to **20 MB per file**.
 
-Local saving is separate from backup. Other devices and browser profiles do not share the library. Storage failures and conflicting tabs preserve the current tab’s work for recovery download. Deletion has confirmation and a backup option, but no trash or deletion undo. Versions pinned by setlists survive deletion of their source song/chart.
+Local saving is separate from backup. Other devices and browser profiles do not share the library. Storage failures and conflicting tabs preserve the current tab’s work for recovery download. Deletion has confirmation and a backup option, but no trash or deletion undo. Saved copies referenced by setlists survive deletion of their source song/chart. Setlist entries retain their chosen arrangement; deleting it falls back to its saved copy rather than another arrangement. Older version-only v1 backups still open.
 
 The backend mediates provider lookups; personal chart content stays local. Discovery and previews need network access. Generated PDF/Markdown/text files and audio are not stored in the library.
 

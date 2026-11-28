@@ -18,6 +18,10 @@ Account-free drum charts in the browser. The song page is one dark chart sheet p
 - **Lyrics** is the same song with no chart required. Songs may be lyrics only, a chart only, or both. Chart / Lyrics sits in the bottom dock next to Search. A lyrics-only song does not auto-detect sections.
 - Adding lyrics to a chart detects sections with the existing analyzer (`analyzeStructure` via `analyzeInWorker` and `captureAnalysis`). Do not rewrite that heuristic. The Auto-detect chip shows only on an empty chart that has never been detected. Re-detect and Revert live in More.
 - Time signature and alternate charts stay in **More**. BPM is the floating count-in above the dock, not in the header. Edit is the circular pencil. Do not add a second preview or export page for a single chart. Setlist printing still uses the document renderer.
+- **Setlists** follow the chosen working arrangement for gig view and printing. Entry `chartId` is optional; legacy entries resolve their saved version's chart ID. Required `versionId` retains an immutable recovery copy. Never silently switch to a different arrangement when a linked chart is deleted. New versions optionally retain lyric source so lyrics-only snapshots survive deletion. Backups and IndexedDB remain schema version 1.
+- **Gig view** at `/setlists/:id/play/:entryId/:view?` reuses the chart sheet in reading mode. Open a row or Start set. Previous/next buttons and deliberate horizontal swipes follow the running order on Chart and Lyrics. Preserve the current view when supported; otherwise use the available view. Vertical scrolling and interactive controls must not navigate. Entry IDs, including repeated songs, define position.
+- **Shape-shifter** is the single 54px gig dock. Its back arrow stays centred and stationary while navigation slides left and the selector enters from the right (360ms). Selection confirms briefly, then reverses the transition. Use the horizontal swap icon; left-align View and Up next. Disable switching when only one view exists. Keep panels mounted with inactive panels inert. The moving selection pill owns the background: no competing hover/pressed fills or sticky tap feedback. Preserve keyboard focus and reduced-motion support. The normal editing dock remains available outside gigs.
+- Reorder setlist rows using their drag handles (mouse or touch), or Reorder and Move up/down. Persist the order and announce changes. Screen rows are flat with 44px art and inset hairlines; print geometry remains separate.
 
 ## How to change it
 
@@ -30,5 +34,6 @@ Account-free drum charts in the browser. The song page is one dark chart sheet p
 ## Where things live
 
 - Sheet behaviour: `src/lib/sheet.ts`. Song page: `src/components/chart-sheet.tsx`.
+- Setlist resolution, documents, order and view fallback: `src/lib/setlists.ts`. Running order: `src/components/setlist-detail.tsx`. Gig route and dock: `gig.tsx`, `gig-dock.tsx`.
 - Songs, sections, and backup parsing: `src/lib/model.ts`, `src/lib/storage.ts`.
 - Screen chrome: `src/app/chrome.css`. Printed setlist geometry stays in `src/app/globals.css` and `src/components/document.tsx`.

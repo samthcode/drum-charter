@@ -192,6 +192,8 @@ export const VersionSchema = z.object({
   lyricsPermitted: z.boolean(),
   attribution: short,
   sourceWarnings: z.array(z.string().max(1000)).max(100).default([]),
+  // New snapshots retain lyrics-only songs; older v1 snapshots derive lyrics from sections.
+  source: SourceSchema.optional(),
 });
 export type ChartVersion = z.infer<typeof VersionSchema>;
 export const SetlistSchema = z.object({
@@ -199,7 +201,9 @@ export const SetlistSchema = z.object({
   name: short,
   notes: z.string().max(10_000),
   updatedAt: z.string().datetime(),
-  entries: z.array(z.object({ id, versionId: id, note: z.string().max(5000) })).max(300),
+  entries: z
+    .array(z.object({ id, versionId: id, chartId: id.optional(), note: z.string().max(5000) }))
+    .max(300),
 });
 export type Setlist = z.infer<typeof SetlistSchema>;
 export const LibrarySchema = z.object({

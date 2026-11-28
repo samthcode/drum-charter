@@ -102,7 +102,11 @@ export function createBackup(library: Library, chartId?: string, setlistId?: str
     const setlists = setlistId ? library.setlists.filter((s) => s.id === setlistId) : [];
     const versionIds = new Set(setlists.flatMap((s) => s.entries.map((e) => e.versionId)));
     const versions = library.versions.filter((v) => v.chartId === chartId || versionIds.has(v.id));
-    const chartIds = new Set([...(chartId ? [chartId] : []), ...versions.map((v) => v.chartId)]);
+    const chartIds = new Set([
+      ...(chartId ? [chartId] : []),
+      ...versions.map((v) => v.chartId),
+      ...setlists.flatMap((s) => s.entries.flatMap((e) => (e.chartId ? [e.chartId] : []))),
+    ]);
     const charts = library.charts.filter((c) => chartIds.has(c.id));
     const songIds = new Set(charts.map((c) => c.songId));
     selected = {
@@ -173,18 +177,31 @@ export function mergeBackup(current: Library, backup: Backup): Library {
       chart.id,
       add(merged.charts, { ...chart, songId: songMap.get(chart.songId)! }, chartKey, true),
     );
+  const orphanCharts = new Map<string, string>();
+  const importedChartId = (id: string) => {
+    const mapped = chartMap.get(id);
+    if (mapped) return mapped;
+    if (!orphanCharts.has(id))
+      orphanCharts.set(id, merged.charts.some((chart) => chart.id === id) ? uid() : id);
+    return orphanCharts.get(id)!;
+  };
   for (const version of incoming.versions)
     versionMap.set(
       version.id,
       add(merged.versions, {
         ...version,
-        chartId: chartMap.get(version.chartId) ?? version.chartId,
+        chartId: importedChartId(version.chartId),
+        song: { ...version.song, id: songMap.get(version.song.id) ?? version.song.id },
       }),
     );
   for (const setlist of incoming.setlists)
     add(merged.setlists, {
       ...setlist,
-      entries: setlist.entries.map((e) => ({ ...e, versionId: versionMap.get(e.versionId)! })),
+      entries: setlist.entries.map((e) => ({
+        ...e,
+        versionId: versionMap.get(e.versionId)!,
+        ...(e.chartId ? { chartId: importedChartId(e.chartId) } : {}),
+      })),
     });
   if (incoming.looks) {
     merged.looks ??= { defaultProfile: null, presets: [] };

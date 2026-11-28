@@ -1,0 +1,161 @@
+import 'fake-indexeddb/auto';
+import { describe, expect, it } from 'vitest';
+import { createDemo } from './demo';
+import { deleteChart, emptyLibrary, newChart, newSong, now, uid, type ChartVersion } from './model';
+import { parseLyrics } from './sectioning';
+import { createBackup, mergeBackup, parseBackup, validateLibrary } from './storage';
+import {
+  availableSongViews,
+  gigSongView,
+  reorderSetlist,
+  resolveSetlistEntry,
+  setlistDocument,
+  swipeDirection,
+} from './setlists';
+
+function fixture() {
+  const { song, chart } = createDemo();
+  const library = emptyLibrary();
+  const version: ChartVersion = {
+    id: uid(),
+    chartId: chart.id,
+    song: structuredClone(song),
+    number: 1,
+    createdAt: now(),
+    content: structuredClone(chart.content),
+    lyricsPermitted: true,
+    attribution: '',
+    sourceWarnings: [],
+    source: structuredClone(chart.source),
+  };
+  const entry = { id: uid(), chartId: chart.id, versionId: version.id, note: 'Straight in' };
+  const setlist = { id: uid(), name: 'Friday', notes: '', updatedAt: now(), entries: [entry] };
+  library.songs.push(song);
+  library.charts.push(chart);
+  library.versions.push(version);
+  library.setlists.push(setlist);
+  return { library, chart, song, version, entry, setlist };
+}
+
+describe('live setlists', () => {
+  it('follows edits to the chosen arrangement for performance and print, keeping its fallback immutable', () => {
+    const { library, chart, entry, version } = fixture();
+    const snapshot = structuredClone(version);
+    const alternative = {
+      ...structuredClone(chart),
+      id: uid(),
+      updatedAt: '2099-01-01T00:00:00.000Z',
+    };
+    library.charts.unshift(alternative);
+    chart.content.sections.find((section) => !section.candidate)!.notes = 'New ending';
+    chart.source = parseLyrics('New words\nChanged lyrics', 'manual');
+    expect(resolveSetlistEntry(library, entry)?.chart.source.raw).toContain('Changed lyrics');
+    expect(setlistDocument(library, entry)?.sections[0].notes).toBe('New ending');
+    expect(resolveSetlistEntry(library, entry)?.chart.id).toBe(chart.id);
+    expect(version).toEqual(snapshot);
+  });
+  it('opens a legacy version-only v1 backup and follows its original arrangement', () => {
+    const { library, entry, chart } = fixture();
+    delete (entry as { chartId?: string }).chartId;
+    delete library.versions[0].source;
+    const backup = parseBackup(JSON.stringify(createBackup(library)));
+    expect(backup.library.setlists[0].entries[0].chartId).toBeUndefined();
+    expect(
+      resolveSetlistEntry(backup.library, backup.library.setlists[0].entries[0])?.chart.id,
+    ).toBe(chart.id);
+  });
+  it('uses the saved copy after deletion rather than a different arrangement', () => {
+    const { library, chart, entry, version } = fixture();
+    library.charts.push({ ...structuredClone(chart), id: uid() });
+    deleteChart(library, chart.id);
+    const result = resolveSetlistEntry(library, entry)!;
+    expect(result.archived).toBe(true);
+    expect(result.chart.content).toEqual(version.content);
+    expect(result.chart.source.raw).toEqual(version.source?.raw);
+    expect(validateLibrary(library)).toEqual(library);
+  });
+  it('prints lyrics-only arrangements and preserves their source in fallback backups', () => {
+    const { library, chart, version, entry, setlist } = fixture();
+    chart.content.sections = [];
+    chart.view = 'lyrics';
+    version.content = structuredClone(chart.content);
+    version.source = structuredClone(chart.source);
+    expect(setlistDocument(library, entry)?.sections[0].lyrics.length).toBeGreaterThan(10);
+    chart.source.permitted = false;
+    expect(setlistDocument(library, entry)?.sections[0].lyrics).toEqual([]);
+    deleteChart(library, chart.id);
+    const restored = mergeBackup(
+      emptyLibrary(),
+      parseBackup(JSON.stringify(createBackup(library, undefined, setlist.id))),
+    );
+    const result = resolveSetlistEntry(restored, restored.setlists[0].entries[0])!;
+    expect(result.archived).toBe(true);
+    expect(gigSongView(result.chart)).toBe('lyrics');
+    expect(result.chart.source.raw).toBe(version.source.raw);
+  });
+  it('exports the explicit live target even when it differs from the fallback chart', () => {
+    const { library, chart, entry, setlist } = fixture();
+    const alternate = { ...structuredClone(chart), id: uid() };
+    library.charts.push(alternate);
+    entry.chartId = alternate.id;
+    const project = createBackup(library, undefined, setlist.id);
+    expect(project.library.charts.map((item) => item.id)).toContain(alternate.id);
+  });
+  it('remaps live links together with conflicting chart IDs during import', () => {
+    const { library, entry, chart } = fixture();
+    const incoming = structuredClone(library);
+    incoming.charts[0].content.notes = 'Imported arrangement';
+    incoming.setlists[0].name = 'Imported gig';
+    const merged = mergeBackup(library, createBackup(incoming));
+    const imported = merged.setlists.find((set) => set.name === 'Imported gig')!.entries[0];
+    expect(imported.chartId).not.toBe(chart.id);
+    expect(resolveSetlistEntry(merged, imported)?.chart.content.notes).toBe('Imported arrangement');
+    expect(resolveSetlistEntry(merged, entry)?.chart.content.notes).toBe(chart.content.notes);
+  });
+  it('never binds an imported deleted chart to an unrelated colliding working chart', () => {
+    const { library, chart, setlist } = fixture();
+    const backup = createBackup(library);
+    backup.library = structuredClone(backup.library);
+    deleteChart(backup.library, chart.id);
+    const current = emptyLibrary();
+    const other = newSong('Other song');
+    current.songs.push(other);
+    current.charts.push({ ...newChart(other.id), id: chart.id });
+    const restored = mergeBackup(current, backup);
+    const imported = restored.setlists.find((set) => set.id === setlist.id)!.entries[0];
+    expect(resolveSetlistEntry(restored, imported)?.archived).toBe(true);
+    expect(resolveSetlistEntry(restored, imported)?.song.title).toBe('Northbound');
+  });
+  it('keeps entry identities and notes attached through reorder and backup restore', () => {
+    const { library, setlist, entry } = fixture();
+    const second = { ...entry, id: uid(), note: 'Encore' };
+    setlist.entries.push(second);
+    reorderSetlist(setlist, second.id, entry.id);
+    const restored = parseBackup(JSON.stringify(createBackup(library))).library.setlists[0];
+    expect(restored.entries.map((item) => [item.id, item.note])).toEqual([
+      [second.id, 'Encore'],
+      [entry.id, 'Straight in'],
+    ]);
+    reorderSetlist(setlist, 'missing', entry.id);
+    expect(setlist.entries).toEqual(restored.entries);
+  });
+});
+
+describe('gig navigation', () => {
+  it('preserves supported views and falls back to the only available view', () => {
+    const { chart } = fixture();
+    expect(gigSongView(chart, 'lyrics')).toBe('lyrics');
+    chart.content.sections = [];
+    expect(availableSongViews(chart)).toEqual({ chart: false, lyrics: true });
+    expect(gigSongView(chart, 'chart')).toBe('lyrics');
+    chart.source = parseLyrics('', 'manual');
+    expect(availableSongViews(chart)).toEqual({ chart: true, lyrics: false });
+    expect(gigSongView(chart, 'lyrics')).toBe('chart');
+  });
+  it('requires clear horizontal intent and recognises both swipe directions', () => {
+    expect(swipeDirection(-120, 10)).toBe(1);
+    expect(swipeDirection(120, 10)).toBe(-1);
+    expect(swipeDirection(25, 0)).toBe(0);
+    expect(swipeDirection(90, 120)).toBe(0);
+  });
+});

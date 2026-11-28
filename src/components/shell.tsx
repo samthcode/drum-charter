@@ -17,6 +17,7 @@ function stagePulse(path: string) {
     path === '/' ||
     path === '/library' ||
     path === '/search' ||
+    path.startsWith('/setlists') ||
     /^\/charts\/[\w-]+\/edit$/.test(path)
   );
 }

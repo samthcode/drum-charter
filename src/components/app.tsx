@@ -12,6 +12,7 @@ import { SetlistsView, SetlistView } from './setlists';
 import { NotFoundPage } from './not-found';
 import { primaryChart, newChartForSong } from '@/lib/chart-names';
 import { useOpenChart } from './use-open-chart';
+import { GigView } from './gig';
 
 export function DrumCharterApp() {
   const { ready } = useWorkspace();
@@ -33,6 +34,15 @@ export function DrumCharterApp() {
   if (song) return <OpenSong key={song[1]} id={song[1]} />;
   const setlist = path.match(/^\/setlists\/([\w-]+)$/);
   if (setlist) return <SetlistView key={setlist[1]} id={setlist[1]} />;
+  const gig = path.match(/^\/setlists\/([\w-]+)\/play\/([\w-]+)(?:\/(chart|lyrics))?$/);
+  if (gig)
+    return (
+      <GigView
+        setlistId={gig[1]}
+        entryId={gig[2]}
+        view={gig[3] as 'chart' | 'lyrics' | undefined}
+      />
+    );
   const legacyExport = path.match(/^\/charts\/([\w-]+)\/export$/);
   if (legacyExport) return <Replace href={`/charts/${legacyExport[1]}/edit`} />;
   const chart = path.match(/^\/charts\/([\w-]+)\/edit$/);

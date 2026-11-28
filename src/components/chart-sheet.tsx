@@ -1,8 +1,10 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -23,6 +25,7 @@ import {
   type LyricSource,
   type Role,
   type Section,
+  type Song,
 } from '@/lib/model';
 import { parseLyrics } from '@/lib/sectioning';
 import {
@@ -59,12 +62,38 @@ import { SongHit, useSongMatches } from './song-search';
 import { SourceImport } from './source-import';
 import { useOpenChart } from './use-open-chart';
 import { Busy, ErrorMessage, numeric } from './ui';
+import {
+  availableSongViews,
+  gigHref,
+  gigSongView,
+  resolveSetlistEntry,
+  swipeDirection,
+} from '@/lib/setlists';
+import type { GigContext } from './gig';
+import { GigDock } from './gig-dock';
 
-export function EditorView({ id }: { id: string }) {
+export function EditorView({
+  id,
+  gig,
+  snapshot,
+}: {
+  id: string;
+  gig?: GigContext;
+  snapshot?: { chart: Chart; song: Song };
+}) {
   const { library, mutate, editChart } = useWorkspace();
   const router = useRouter();
-  const chart = library.charts.find((item) => item.id === id);
-  const song = library.songs.find((item) => item.id === chart?.songId);
+  const chart = snapshot?.chart ?? library.charts.find((item) => item.id === id);
+  const song = snapshot?.song ?? library.songs.find((item) => item.id === chart?.songId);
+  const view = chart
+    ? gig
+      ? gigSongView(chart, gig.requestedView)
+      : preferredView(chart)
+    : 'chart';
+  const inGig = Boolean(gig);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const previousView = useRef(view);
+  const swipe = useRef<{ x: number; y: number } | null>(null);
   const [editing, setEditing] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [barDraft, setBarDraft] = useState('');
@@ -97,6 +126,7 @@ export function EditorView({ id }: { id: string }) {
 
   const sourceKey = chart ? sourceAnalysisKey(chart.source) : '';
   const canDetect = Boolean(
+    !gig &&
     chart &&
     chart.view !== 'lyrics' &&
     !hasAnalysisBaseline(chart) &&
@@ -138,9 +168,37 @@ export function EditorView({ id }: { id: string }) {
   }, [editingId, editing]);
 
   useCountIn(playing ? (chart?.content.bpm ?? null) : null, audioRef);
+  useLayoutEffect(() => {
+    const changed = previousView.current !== view;
+    previousView.current = view;
+    const sheet = scrollRef.current;
+    if (!inGig || !changed || !sheet) return;
+    sheet.scrollTop = 0;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const animation = sheet.animate(
+      [
+        { opacity: 0, transform: 'translateX(12px)' },
+        { opacity: 1, transform: 'translateX(0)' },
+      ],
+      { duration: 240, easing: 'cubic-bezier(.22,1,.36,1)' },
+    );
+    return () => animation.cancel();
+  }, [inGig, view]);
+  useEffect(
+    () => () => {
+      void audioRef.current?.close();
+    },
+    [],
+  );
 
   if (!chart || !song) return <ChartNotFound />;
-  const view = preferredView(chart);
+  const nextEntry = gig?.setlist.entries[gig.index + 1];
+  const nextSong = nextEntry && resolveSetlistEntry(library, nextEntry)?.song;
+  function navigateGig(direction: -1 | 1) {
+    if (!gig) return;
+    const target = gig.setlist.entries[gig.index + direction];
+    if (target) router.replace(gigHref(gig.setlist.id, target.id, view), { scroll: false });
+  }
   const pending = isUntouchedLyricStart(chart);
   const lines = pending ? [] : resolvedSheetLines(chart.content.sections);
   const detectChip = showAutoDetect(chart);
@@ -284,6 +342,9 @@ export function EditorView({ id }: { id: string }) {
   }
 
   function chooseView(next: 'chart' | 'lyrics') {
+    // Shallow URL updates preserve the mounted dock and its return transition.
+    if (gig) window.history.replaceState(null, '', gigHref(gig.setlist.id, gig.entry.id, next));
+    if (snapshot) return;
     editChart(id, (current) => {
       current.view = next;
     });
@@ -401,10 +462,23 @@ export function EditorView({ id }: { id: string }) {
   ];
 
   return (
-    <div className="sheet-page" data-editing={editing ? 'true' : 'false'} data-view={view}>
+    <div
+      className="sheet-page"
+      data-editing={editing ? 'true' : 'false'}
+      data-view={view}
+      data-gig={Boolean(gig)}
+    >
+      {gig && (
+        <div className="gig-crumb">
+          <Link href={`/setlists/${gig.setlist.id}`}>‹ {gig.setlist.name}</Link>
+          <span>
+            {gig.index + 1} / {gig.setlist.entries.length}
+          </span>
+        </div>
+      )}
       <header className="sheet-head">
         <div className="sheet-identity">
-          <ChartBackLink iconOnly />
+          {!gig && <ChartBackLink iconOnly />}
           <SongArt song={song} big />
           <div className="sheet-heading">
             {field === 'title' && editing ? (
@@ -466,47 +540,90 @@ export function EditorView({ id }: { id: string }) {
             )}
           </div>
         </div>
-        <div className="sheet-tools">
-          <button
-            type="button"
-            className="icon-button sheet-icon"
-            aria-pressed={editing}
-            aria-label={editing ? 'Finish editing' : 'Edit'}
-            onClick={() => {
-              setEditing((value) => !value);
-              setEditingId(null);
-            }}
-          >
-            <Pencil size={16} aria-hidden="true" />
-          </button>
-          <ChartActions
-            chart={chart}
-            meter={chart.content.meter}
-            onMeterChange={(value) =>
-              change((current) => {
-                current.content.meter = value;
-              })
-            }
-            onDuplicate={() => {
-              const copy = duplicateChart(chart);
-              mutate((lib) => lib.charts.unshift(copy));
-              router.push(`/charts/${copy.id}/edit`);
-            }}
-            onDownload={() =>
-              downloadFile(
-                `${fileSlug(song.title)}-project.json`,
-                JSON.stringify(createBackup(library, id), null, 2),
-                'application/json',
-              )
-            }
-            onDelete={() => setDeleting(true)}
-            sourceUrl={safeExternalUrl(song.sourceUrl)}
-            items={menuItems}
-          />
-        </div>
+        {!gig && (
+          <div className="sheet-tools">
+            <button
+              type="button"
+              className="icon-button sheet-icon"
+              aria-pressed={editing}
+              aria-label={editing ? 'Finish editing' : 'Edit'}
+              onClick={() => {
+                setEditing((value) => !value);
+                setEditingId(null);
+              }}
+            >
+              <Pencil size={16} aria-hidden="true" />
+            </button>
+            <ChartActions
+              chart={chart}
+              meter={chart.content.meter}
+              onMeterChange={(value) =>
+                change((current) => {
+                  current.content.meter = value;
+                })
+              }
+              onDuplicate={() => {
+                const copy = duplicateChart(chart);
+                mutate((lib) => lib.charts.unshift(copy));
+                router.push(`/charts/${copy.id}/edit`);
+              }}
+              onDownload={() =>
+                downloadFile(
+                  `${fileSlug(song.title)}-project.json`,
+                  JSON.stringify(createBackup(library, id), null, 2),
+                  'application/json',
+                )
+              }
+              onDelete={() => setDeleting(true)}
+              sourceUrl={safeExternalUrl(song.sourceUrl)}
+              items={menuItems}
+            />
+          </div>
+        )}
       </header>
+      {gig?.archived && (
+        <p className="gig-archive" role="status">
+          Saved copy · original arrangement unavailable
+        </p>
+      )}
+      {gig?.entry.note && <p className="gig-entry-note">{gig.entry.note}</p>}
       <ErrorMessage>{error}</ErrorMessage>
-      <div className="sheet-scroll">
+      <div
+        ref={scrollRef}
+        className="sheet-scroll"
+        onPointerDown={(event) => {
+          const control = (event.target as Element).closest(
+            'button,a,input,textarea,select,[contenteditable]',
+          );
+          if (
+            !gig ||
+            !event.isPrimary ||
+            event.pointerType === 'mouse' ||
+            (control && !control.closest('.timeline-row'))
+          )
+            return;
+          swipe.current = { x: event.clientX, y: event.clientY };
+        }}
+        onPointerMove={(event) => {
+          if (
+            swipe.current &&
+            Math.abs(event.clientY - swipe.current.y) > 12 &&
+            Math.abs(event.clientY - swipe.current.y) > Math.abs(event.clientX - swipe.current.x)
+          )
+            swipe.current = null;
+        }}
+        onPointerCancel={() => {
+          swipe.current = null;
+        }}
+        onPointerUp={(event) => {
+          const start = swipe.current;
+          swipe.current = null;
+          if (start) {
+            const direction = swipeDirection(event.clientX - start.x, event.clientY - start.y);
+            if (direction) navigateGig(direction);
+          }
+        }}
+      >
         {view === 'lyrics' ? (
           <LyricsSheet
             saved={chart.source.raw}
@@ -516,11 +633,11 @@ export function EditorView({ id }: { id: string }) {
             reading={!editing}
             onChange={setLyricDraft}
             onCommit={saveLyrics}
-            onFind={() => setSourceOpen(true)}
+            onFind={gig ? undefined : () => setSourceOpen(true)}
           />
         ) : (
           <div className="timeline">
-            {detectChip && (
+            {detectChip && !gig && (
               <button type="button" className="detect-chip" onClick={() => void redetect()}>
                 Auto-detect from lyrics
               </button>
@@ -601,7 +718,20 @@ export function EditorView({ id }: { id: string }) {
         onCommit={commitBpm}
         onToggle={toggleCount}
       />
-      <SheetDock view={view} onView={chooseView} />
+      {gig ? (
+        <GigDock
+          view={view}
+          available={availableSongViews(chart)}
+          previous={gig.index > 0}
+          next={Boolean(nextEntry)}
+          nextTitle={nextSong?.title}
+          onView={chooseView}
+          onPrevious={() => navigateGig(-1)}
+          onNext={() => navigateGig(1)}
+        />
+      ) : (
+        <SheetDock view={view} onView={chooseView} />
+      )}
       {sourceOpen && (
         <SourceImport
           chart={chart}
@@ -1072,9 +1202,11 @@ function LyricsSheet({
   reading: boolean;
   onChange: (value: string) => void;
   onCommit: (value: string) => void;
-  onFind: () => void;
+  onFind?: () => void;
 }) {
   const stanzas: { stanza: number; text: string[] }[] = [];
+  if (reading && !saved.trim() && !lines.length && !onFind)
+    return <p className="sheet-placeholder">No lyrics available.</p>;
   for (const line of lines) {
     const last = stanzas.at(-1);
     if (!last || last.stanza !== line.stanza)
