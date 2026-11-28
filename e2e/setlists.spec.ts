@@ -1,8 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { setlistFixture } from './setlist-fixture';
 
-async function importSetlist(page: Page) {
-  const fixture = setlistFixture();
+async function importSetlist(page: Page, fixture = setlistFixture()) {
   await page.goto('/settings');
   await page.locator('input[type=file]').setInputFiles({
     name: 'legacy-v1.json',
@@ -100,4 +99,147 @@ test('arrangement edits flow into gig view and print, and drag reordering persis
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.reload();
   await expect(page.locator('.running-song').last()).toContainText('Northbound');
+});
+
+test('empty setlists has one creation action, a focused dialog and the shared search pill', async ({
+  page,
+}) => {
+  await page.goto('/setlists');
+  const create = page.getByRole('button', { name: 'New setlist', exact: true });
+  await expect(create).toHaveCount(1);
+  await expect(
+    page.getByRole('searchbox', { name: 'Search setlists, songs and more' }),
+  ).toBeVisible();
+  await expect(page.getByRole('searchbox', { name: 'Filter setlists' })).toHaveCount(0);
+  await create.click();
+  const dialog = page.getByRole('dialog', { name: 'New setlist', exact: true });
+  const name = dialog.getByRole('textbox', { name: 'Setlist name' });
+  await expect(name).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'Create setlist' })).toBeDisabled();
+  await name.fill('   ');
+  await expect(dialog.getByRole('button', { name: 'Create setlist' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(create).toBeFocused();
+  await create.click();
+  await name.fill('Saturday rehearsal');
+  await name.press('Enter');
+  await expect(
+    page.getByRole('heading', { name: 'Saturday rehearsal', exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add songs', exact: true })).toHaveCount(1);
+});
+
+test('setlist search prioritizes sets, searches their contents, and still opens songs and catalog recordings', async ({
+  page,
+}) => {
+  const recording = {
+    id: 'catalog-song',
+    title: 'Northbound live',
+    artist: 'Guest artist',
+    album: '',
+    duration: null,
+    provider: 'itunes',
+    providerId: '42',
+    sourceUrl: '',
+    version: '',
+    instrumental: false,
+    previewMatch: null,
+  };
+  await page.route('**/api/music?**', (route) => route.fulfill({ json: { data: [recording] } }));
+  const fixture = await importSetlist(page);
+  await page.goto('/setlists');
+  const search = page.getByRole('searchbox', { name: 'Search setlists, songs and more' });
+  const results = page.getByRole('region', { name: 'Search matches' });
+  await search.fill('Northbound');
+  await expect(results.getByRole('button').first()).toContainText('Friday Night');
+  await expect(results.getByRole('button', { name: /Northbound live/ })).toBeVisible();
+  await expect(results.getByRole('button', { name: /^Northbound DrumCharter demo/ })).toBeVisible();
+  await search.press('Enter');
+  await expect(page).toHaveURL(`/setlists/${fixture.setlist.id}`);
+  await page.goto('/setlists');
+  await search.fill('Keep the middle');
+  await expect(results.getByRole('button').first()).toContainText('Friday Night');
+  await search.fill('Northbound');
+  await results.getByRole('button', { name: /^Northbound DrumCharter demo/ }).click();
+  await expect(page).toHaveURL(`/charts/${fixture.first.chart.id}/edit`);
+  await page.goto('/setlists');
+  await search.fill('Northbound');
+  await results.getByRole('button', { name: /Northbound live/ }).click();
+  await expect(page.getByRole('heading', { name: 'Northbound live', exact: true })).toBeVisible();
+});
+
+for (const width of [390, 1440]) {
+  test(`multiple arrangements can be selected across searches and added in selection order at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const fixture = await importSetlist(page);
+    await page.getByRole('button', { name: 'Add songs', exact: true }).click();
+    const picker = page.getByRole('dialog', { name: 'Add songs', exact: true });
+    const search = picker.getByRole('searchbox', { name: 'Find a song or arrangement' });
+    await expect(search).toBeFocused();
+    await expect(picker.getByRole('button', { name: 'Add songs', exact: true })).toBeDisabled();
+    await search.fill('Afterglow');
+    await picker.getByRole('checkbox', { name: /Afterglow/ }).check();
+    await search.fill('Paper');
+    await picker.getByRole('checkbox', { name: /Paper Satellites/ }).check();
+    await search.fill('no matching song');
+    await expect(picker.getByRole('heading', { name: 'No matching songs' })).toBeVisible();
+    await expect(picker.getByRole('status')).toHaveText('2 selected');
+    await search.fill('');
+    await expect(picker.getByRole('checkbox', { checked: true })).toHaveCount(2);
+    await picker.getByRole('checkbox', { name: /Afterglow/ }).uncheck();
+    await expect(picker.getByRole('status')).toHaveText('1 selected');
+    await picker.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.locator('.running-entry')).toHaveCount(3);
+    await expect(page.getByRole('button', { name: 'Add songs', exact: true })).toBeFocused();
+    await page.getByRole('button', { name: 'Add songs', exact: true }).click();
+    await expect(picker.getByRole('checkbox', { checked: true })).toHaveCount(0);
+    await picker.getByRole('checkbox', { name: /Afterglow/ }).check();
+    await search.fill('Paper');
+    await picker.getByRole('checkbox', { name: /Paper Satellites/ }).check();
+    await picker.getByRole('button', { name: 'Add 2 songs', exact: true }).click();
+    await expect(picker).toHaveCount(0);
+    await expect(page.locator('.running-entry')).toHaveCount(5);
+    await expect(page.locator('.running-song').nth(3)).toContainText('Afterglow');
+    await expect(page.locator('.running-song').nth(4)).toContainText('Paper Satellites');
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Saved on this device' }),
+    ).toBeVisible();
+    await page.reload();
+    await expect(page.locator('.running-entry')).toHaveCount(5);
+    await page.locator('.running-song').last().click();
+    await expect(page.locator('.lyric-sheet')).toContainText('Lanterns over empty streets');
+    await expect(page.getByRole('button', { name: 'End of set' })).toBeDisabled();
+    await expect(page).toHaveURL(new RegExp(`/setlists/${fixture.setlist.id}/play/`));
+  });
+}
+
+test('the picker respects the remaining setlist capacity and allows deselection', async ({
+  page,
+}) => {
+  const fixture = setlistFixture();
+  fixture.setlist.entries = Array.from({ length: 299 }, (_, index) => ({
+    ...fixture.setlist.entries[0],
+    id: `limit-${index}`,
+  }));
+  await importSetlist(page, fixture);
+  await page.getByRole('button', { name: 'Add songs', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Add songs', exact: true });
+  const songs = picker.getByRole('checkbox');
+  await songs.first().check();
+  await expect(songs.nth(1)).toBeDisabled();
+  await songs.first().uncheck();
+  await expect(songs.nth(1)).toBeEnabled();
+  await songs.nth(1).check();
+  await picker.getByRole('button', { name: 'Add 1 song', exact: true }).click();
+  await expect(page.locator('.running-entry')).toHaveCount(300);
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: 'Add songs', exact: true }).click();
+  await expect(picker.getByRole('status')).toHaveText(
+    'This setlist has reached the 300-song limit.',
+  );
+  await expect(songs.first()).toBeDisabled();
+  await expect(picker.getByRole('button', { name: 'Add songs', exact: true })).toBeDisabled();
 });

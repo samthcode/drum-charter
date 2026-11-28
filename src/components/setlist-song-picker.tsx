@@ -1,0 +1,133 @@
+'use client';
+
+import Link from 'next/link';
+import { useState } from 'react';
+import { Plus, Search } from 'lucide-react';
+import { chartDisplayNames, songMatches } from '@/lib/chart-names';
+import { useWorkspace } from './workspace';
+import { Button, EmptyState, Modal } from './ui';
+import { SongArt } from './song-art';
+import checkbox from './checkbox.module.css';
+
+export function SetlistSongPicker({
+  remaining,
+  onAdd,
+  onClose,
+}: {
+  remaining: number;
+  onAdd: (chartIds: string[]) => void;
+  onClose: () => void;
+}) {
+  const { library } = useWorkspace();
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState<string[]>([]);
+  const labels = chartDisplayNames(library.charts);
+  const songs = new Map(library.songs.map((song) => [song.id, song]));
+  const charts = library.charts.flatMap((chart) => {
+    const song = songs.get(chart.songId);
+    return song ? [{ chart, song, label: labels.get(chart.id)! }] : [];
+  });
+  const q = query.trim().toLowerCase();
+  const matches = charts.filter(
+    ({ song, label }) => !q || songMatches(song, q) || label.toLowerCase().includes(q),
+  );
+
+  return (
+    <Modal
+      title="Add songs"
+      className="song-picker"
+      initialFocus="input[type=search]"
+      onClose={onClose}
+    >
+      <p className="muted song-picker-intro">
+        Choose arrangements in the order you want to play them.
+      </p>
+      <label className="search-pill song-picker-search">
+        <Search size={18} aria-hidden="true" />
+        <input
+          type="search"
+          aria-label="Find a song or arrangement"
+          placeholder="Song, artist or arrangement"
+          value={query}
+          maxLength={300}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      </label>
+      <div className="song-picker-list">
+        {charts.length === 0 ? (
+          <EmptyState
+            title="Create a song first"
+            action={
+              <Link href="/new" className="button button-secondary">
+                <Plus size={16} />
+                New chart
+              </Link>
+            }
+          >
+            Songs and lyrics live in your library.
+          </EmptyState>
+        ) : matches.length === 0 ? (
+          <EmptyState title="No matching songs">
+            Try another song, artist or arrangement.
+          </EmptyState>
+        ) : (
+          <ul className="surface-list" aria-label="Songs and arrangements">
+            {matches.map(({ chart, song, label }) => {
+              const checked = selected.includes(chart.id);
+              return (
+                <li key={chart.id}>
+                  <label className="search-hit song-picker-row" data-selected={checked}>
+                    <SongArt song={song} />
+                    <span className="surface-copy">
+                      <strong>{song.title}</strong>
+                      <small>
+                        {song.artist || 'Artist not set'} · {label}
+                      </small>
+                    </span>
+                    {checked && (
+                      <span className="song-picker-position" aria-hidden="true">
+                        {selected.indexOf(chart.id) + 1}
+                      </span>
+                    )}
+                    <input
+                      type="checkbox"
+                      className={checkbox.checkbox}
+                      aria-label={`${song.title} · ${label}`}
+                      checked={checked}
+                      disabled={!checked && selected.length >= remaining}
+                      onChange={() =>
+                        setSelected((current) =>
+                          checked
+                            ? current.filter((id) => id !== chart.id)
+                            : [...current, chart.id],
+                        )
+                      }
+                    />
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+      <div className="song-picker-footer">
+        <p className="muted" role="status">
+          {remaining === 0
+            ? 'This setlist has reached the 300-song limit.'
+            : selected.length === remaining
+              ? `${selected.length} selected · Setlist limit reached`
+              : `${selected.length} selected`}
+        </p>
+        <div className="button-row">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button kind="primary" disabled={selected.length === 0} onClick={() => onAdd(selected)}>
+            <Plus size={16} />
+            {selected.length > 0
+              ? `Add ${selected.length} ${selected.length === 1 ? 'song' : 'songs'}`
+              : 'Add songs'}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}

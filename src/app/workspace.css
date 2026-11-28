@@ -100,9 +100,6 @@
     margin-bottom: 12px;
   }
 
-  #main-content {
-    min-height: calc(100vh - 56px);
-  }
   .skip-link {
     left: 8px;
   }

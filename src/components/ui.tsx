@@ -138,12 +138,14 @@ export function Modal({
   onClose,
   wide = false,
   initialFocus,
+  className = '',
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   wide?: boolean;
   initialFocus?: string;
+  className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = `dialog-${title.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
@@ -160,7 +162,7 @@ export function Modal({
   return (
     <dialog
       ref={ref}
-      className={`modal ${wide ? 'modal-wide' : ''}`}
+      className={`modal ${wide ? 'modal-wide' : ''} ${className}`}
       aria-labelledby={titleId}
       onCancel={onClose}
       onClick={(e) => {
@@ -169,9 +171,9 @@ export function Modal({
     >
       <div className="modal-head">
         <h2 id={titleId}>{title}</h2>
-        <Button kind="ghost" onClick={onClose} aria-label="Close dialog">
+        <IconButton label="Close dialog" onClick={onClose}>
           <X size={18} />
-        </Button>
+        </IconButton>
       </div>
       {children}
     </dialog>

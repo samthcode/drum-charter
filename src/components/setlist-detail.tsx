@@ -25,6 +25,7 @@ import { NotFoundPage } from './not-found';
 import { ChartDocument } from './document';
 import { DocumentColorControl } from './document-color-control';
 import { SongArt } from './song-art';
+import { SetlistSongPicker } from './setlist-song-picker';
 
 export function SetlistView({ id }: { id: string }) {
   const { library, mutate, saveVersion } = useWorkspace();
@@ -34,8 +35,7 @@ export function SetlistView({ id }: { id: string }) {
     [previewing, setPreviewing] = useState(false),
     [organising, setOrganising] = useState(false);
   const [entryOptions, setEntryOptions] = useState<string | null>(null);
-  const [query, setQuery] = useState(''),
-    [notice, setNotice] = useState(''),
+  const [notice, setNotice] = useState(''),
     [fallback, setFallback] = useState(''),
     [monochrome, setMonochrome] = useState(false);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
@@ -98,17 +98,21 @@ export function SetlistView({ id }: { id: string }) {
     suppressClick.current = current.moved;
     if (current.moved && current.id !== current.target) move(current.id, current.target);
   }
-  function add(chartId: string) {
-    if (actual.entries.length >= 300) {
+  function add(chartIds: string[]) {
+    if (!chartIds.length) return;
+    if (actual.entries.length + chartIds.length > 300) {
       setNotice('A setlist can contain up to 300 songs.');
       return;
     }
-    const version = saveVersion(chartId);
-    if (!version) return;
-    edit((set) => set.entries.push({ id: uid(), chartId, versionId: version.id, note: '' }));
+    const entries = chartIds.flatMap((chartId) => {
+      const version = saveVersion(chartId);
+      return version ? [{ id: uid(), chartId, versionId: version.id, note: '' }] : [];
+    });
+    edit((set) => set.entries.push(...entries));
     setAdding(false);
-    setQuery('');
-    setNotice('Song added. Changes to this arrangement stay in sync.');
+    setNotice(
+      `${entries.length} ${entries.length === 1 ? 'song' : 'songs'} added. Changes to these arrangements stay in sync.`,
+    );
   }
   const exportText = (markdown: boolean) =>
     serializeSetlist(
@@ -145,9 +149,11 @@ export function SetlistView({ id }: { id: string }) {
             <IconButton label="Setlist options" onClick={() => setOptions(true)}>
               <Ellipsis size={18} />
             </IconButton>
-            <IconButton label="Add song" onClick={() => setAdding(true)}>
-              <Plus size={18} />
-            </IconButton>
+            {actual.entries.length > 0 && (
+              <IconButton label="Add songs" onClick={() => setAdding(true)}>
+                <Plus size={18} />
+              </IconButton>
+            )}
           </div>
         </div>
         {actual.notes && <p className="running-notes">{actual.notes}</p>}
@@ -265,7 +271,7 @@ export function SetlistView({ id }: { id: string }) {
               action={
                 <Button onClick={() => setAdding(true)}>
                   <Plus size={16} />
-                  Add song
+                  Add songs
                 </Button>
               }
             >
@@ -360,60 +366,11 @@ export function SetlistView({ id }: { id: string }) {
       )}
       <style media="print">{'@page { size: A4; margin: 0; }'}</style>
       {adding && (
-        <Modal title="Add a song to this setlist" onClose={() => setAdding(false)}>
-          <Field label="Find a song or arrangement">
-            <input
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Song, artist or arrangement"
-            />
-          </Field>
-          <div className="add-chart-list">
-            {library.charts
-              .filter((chart) => {
-                const song = library.songs.find((item) => item.id === chart.songId);
-                return (
-                  song &&
-                  `${song.title} ${song.artist} ${chart.content.name}`
-                    .toLowerCase()
-                    .includes(query.toLowerCase())
-                );
-              })
-              .map((chart) => {
-                const song = library.songs.find((item) => item.id === chart.songId)!;
-                return (
-                  <button
-                    type="button"
-                    className="add-live-chart"
-                    key={chart.id}
-                    onClick={() => add(chart.id)}
-                  >
-                    <SongArt song={song} />
-                    <span>
-                      <strong>{song.title}</strong>
-                      <small>
-                        {song.artist} · {chart.content.name}
-                      </small>
-                    </span>
-                    <Plus size={18} />
-                  </button>
-                );
-              })}
-          </div>
-          {!library.charts.length && (
-            <EmptyState
-              title="Create a song first"
-              action={
-                <Link href="/new" className="button">
-                  New chart
-                </Link>
-              }
-            >
-              Songs and lyrics live in your library.
-            </EmptyState>
-          )}
-        </Modal>
+        <SetlistSongPicker
+          remaining={Math.max(0, 300 - actual.entries.length)}
+          onAdd={add}
+          onClose={() => setAdding(false)}
+        />
       )}
       {options && (
         <Modal title="Setlist options" onClose={() => setOptions(false)}>

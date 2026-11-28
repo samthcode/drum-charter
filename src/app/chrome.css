@@ -1,5 +1,9 @@
 /* Shared screen chrome. Print keeps the document styles in globals.css. */
 @media screen {
+  html,
+  body {
+    overscroll-behavior-y: none;
+  }
   .stage-pulse {
     position: fixed;
     top: 0;
@@ -36,9 +40,15 @@
   #main-content {
     position: relative;
     z-index: 1;
+    min-height: var(--page-height);
   }
   .app-shell {
     --topbar-height: calc(56px + env(safe-area-inset-top, 0px));
+    --page-height: calc(100dvh - var(--topbar-height));
+    --page-gutter: 20px;
+    --page-inset-left: max(var(--page-gutter), env(safe-area-inset-left, 0px));
+    --page-inset-right: max(var(--page-gutter), env(safe-area-inset-right, 0px));
+    --page-max-width: calc(1120px + var(--page-inset-left) + var(--page-inset-right));
     --sheet-chrome: var(--canvas);
     --dock-zone: calc(148px + env(safe-area-inset-bottom));
   }
@@ -64,8 +74,7 @@
     grid-template-columns: 40px 1fr 40px;
     align-items: center;
     height: var(--topbar-height);
-    padding: env(safe-area-inset-top, 0px) max(14px, env(safe-area-inset-right, 0px)) 0
-      max(14px, env(safe-area-inset-left, 0px));
+    padding: env(safe-area-inset-top, 0px) var(--page-inset-right) 0 var(--page-inset-left);
     border-bottom: 0;
     background: transparent;
   }
@@ -183,11 +192,19 @@
   }
   .home {
     width: min(680px, 100%);
-    min-height: calc(100vh - 56px);
+    min-height: var(--page-height);
     margin: 0 auto;
     display: flex;
     flex-direction: column;
-    padding: 8px 20px 0;
+    padding: 8px var(--page-inset-right) 0 var(--page-inset-left);
+  }
+  .page {
+    width: 100%;
+    max-width: var(--page-max-width);
+    padding-inline: var(--page-inset-left) var(--page-inset-right);
+  }
+  .narrow-page {
+    max-width: 800px;
   }
   .home-section {
     margin-top: 22px;
@@ -470,14 +487,16 @@
 @media screen and (min-width: 960px) {
   .app-shell {
     --topbar-height: calc(72px + env(safe-area-inset-top, 0px));
+    --page-gutter: 24px;
   }
   .topbar {
-    width: min(1120px, calc(100% - 48px));
+    width: min(var(--page-max-width), 100%);
     height: var(--topbar-height);
     margin: 0 auto;
     display: flex;
     justify-content: space-between;
-    padding: calc(16px + env(safe-area-inset-top, 0px)) 0 0;
+    padding: calc(16px + env(safe-area-inset-top, 0px)) var(--page-inset-right) 0
+      var(--page-inset-left);
   }
   .topbar-brand {
     display: flex;
@@ -490,8 +509,7 @@
     font-weight: 600;
   }
   .home {
-    width: min(1120px, calc(100% - 48px));
-    padding: 8px 0 0;
+    width: min(var(--page-max-width), 100%);
   }
   .home-columns {
     display: grid;
@@ -535,11 +553,11 @@
 }
 .sheet-page {
   width: min(760px, 100%);
-  height: calc(100dvh - var(--topbar-height, 56px));
+  height: var(--page-height);
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  padding: 8px 20px var(--dock-zone, 148px);
+  padding: 8px var(--page-inset-right) var(--dock-zone, 148px) var(--page-inset-left);
   overflow: hidden;
   color: #f4f4f6;
 }
@@ -551,8 +569,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin: 0 -20px 18px;
-  padding: 4px 20px 12px;
+  margin: 0 calc(-1 * var(--page-inset-right)) 18px calc(-1 * var(--page-inset-left));
+  padding: 4px var(--page-inset-right) 12px var(--page-inset-left);
   background: var(--sheet-chrome, var(--canvas));
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
@@ -789,7 +807,7 @@
   align-items: center;
   justify-content: center;
   gap: 10px;
-  width: min(560px, calc(100% - 24px));
+  width: min(560px, calc(100% - var(--page-inset-left) - var(--page-inset-right)));
   transform: translateX(-50%);
   transition: gap 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -952,13 +970,6 @@
   }
 }
 @media screen and (max-width: 760px) {
-  .sheet-page {
-    padding-inline: 16px;
-  }
-  .sheet-head {
-    margin-inline: -16px;
-    padding-inline: 16px;
-  }
   .sheet-page .sheet-icon {
     width: 40px;
     height: 40px;
@@ -1690,11 +1701,201 @@
   }
 }
 
+/* Setlist chrome shares Home's search dock and the sheet's quiet controls. */
+@media screen {
+  .setlists-page {
+    width: min(800px, 100%);
+    min-height: var(--page-height);
+    display: flex;
+    flex-direction: column;
+    margin: 0 auto;
+    padding: 24px var(--page-inset-right) 0 var(--page-inset-left);
+  }
+  .setlists-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 32px;
+  }
+  .setlists-heading h1 {
+    margin: 0 0 5px;
+    font-size: 29px;
+    letter-spacing: -0.04em;
+  }
+  .setlists-heading p {
+    margin: 0;
+    font-size: 13px;
+  }
+  .setlists-heading > .button-row {
+    flex-wrap: nowrap;
+    flex: none;
+  }
+  .setlists-page .section-head h2 span {
+    margin-left: 6px;
+    color: var(--muted);
+    font-weight: 400;
+  }
+  .setlists-page .surface-row > .icon-button {
+    width: 40px;
+    height: 40px;
+    flex: none;
+    color: var(--muted);
+  }
+  .setlists-page .empty-state,
+  .running-order-page .empty-state {
+    padding: 48px 4px;
+  }
+  .setlists-page .empty-state h2,
+  .running-order-page .empty-state h2 {
+    font-size: 22px;
+    letter-spacing: -0.03em;
+  }
+  .setlists-page .button,
+  .running-order-page .button,
+  .modal .button {
+    min-height: 44px;
+    padding: 0 18px;
+    border-radius: 999px;
+    font-size: 14px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    box-shadow: none;
+  }
+  .setlists-page .button-secondary,
+  .running-order-page .button-secondary,
+  .modal .button-secondary {
+    background: var(--canvas);
+    border-color: var(--border);
+  }
+  .modal {
+    padding: 20px;
+    border-radius: 20px;
+    background: var(--canvas);
+    box-shadow: none;
+  }
+  .modal-head {
+    margin-bottom: 20px;
+    padding: 0;
+    border: 0;
+    flex-shrink: 0;
+  }
+  .modal-head h2 {
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.035em;
+  }
+  .modal-head .icon-button {
+    flex-shrink: 0;
+  }
+  .modal .field {
+    gap: 8px;
+    margin-bottom: 20px;
+  }
+  .modal .field-label {
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .modal .field input,
+  .modal .field textarea {
+    min-height: 48px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: var(--canvas);
+    font-size: 16px;
+  }
+  .modal .button-row.end {
+    bottom: -20px;
+    margin-bottom: -20px;
+    padding: 12px 0 20px;
+    background: var(--canvas);
+  }
+  .setlist-delete-dialog > p {
+    margin: 0 0 12px;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+  .setlist-delete-dialog .setlist-delete-backup {
+    justify-content: flex-start;
+    padding: 0;
+    margin: 4px 0 16px;
+    white-space: normal;
+    text-align: left;
+  }
+  .song-picker[open] {
+    display: flex;
+    flex-direction: column;
+    max-height: min(720px, calc(100dvh - 32px));
+    overflow: hidden;
+  }
+  .song-picker-intro {
+    flex-shrink: 0;
+    margin: 0 0 16px;
+    font-size: 14px;
+  }
+  .song-picker-search {
+    flex-shrink: 0;
+    margin-bottom: 12px;
+  }
+  .song-picker-list {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .song-picker-row {
+    cursor: pointer;
+    padding: 10px 4px;
+  }
+  .song-picker-row[data-selected='true'] {
+    background: rgba(185, 151, 232, 0.08);
+  }
+  .song-picker-row:has(:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .song-picker-row:has(:disabled) {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .song-picker-row::after {
+    display: none;
+  }
+  .song-picker-position {
+    color: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .song-picker-footer {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding-top: 20px;
+  }
+  .song-picker-footer p {
+    margin: 0;
+    font-size: 13px;
+  }
+  .song-picker-footer .button-row {
+    margin-left: auto;
+  }
+  @media (max-width: 480px) {
+    .setlists-heading {
+      flex-wrap: wrap;
+    }
+  }
+}
+
 /* Live running orders and the approved Shape-shifter performance dock. */
 @media screen {
   .running-order-page {
-    width: min(800px, calc(100% - 32px));
-    padding-bottom: 140px;
+    width: min(800px, 100%);
+    padding-bottom: 24px;
+  }
+  .running-order-page:has(.running-start) {
+    padding-bottom: calc(88px + env(safe-area-inset-bottom));
   }
   .running-heading {
     display: flex;
@@ -1785,15 +1986,13 @@
     min-width: 0;
     flex: 1;
   }
-  .running-song strong,
-  .add-live-chart strong {
+  .running-song strong {
     font-size: 16px;
     font-weight: 500;
     letter-spacing: -0.02em;
     display: block;
   }
-  .running-song small,
-  .add-live-chart small {
+  .running-song small {
     display: block;
     font-size: 12px;
     color: var(--muted);
@@ -1840,23 +2039,6 @@
     background: #08080c;
     padding: 0 28px;
   }
-  .add-live-chart {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-height: 68px;
-    border: 0;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-    padding: 10px 0;
-    text-align: left;
-    width: 100%;
-  }
-  .add-live-chart > span {
-    flex: 1;
-  }
   .gig-crumb {
     display: flex;
     justify-content: space-between;
@@ -1902,7 +2084,7 @@
     left: 50%;
     bottom: calc(16px + env(safe-area-inset-bottom));
     transform: translateX(-50%);
-    width: min(420px, calc(100% - 32px));
+    width: min(420px, calc(100% - var(--page-inset-left) - var(--page-inset-right)));
     height: var(--gig-height);
     display: flex;
     align-items: center;
