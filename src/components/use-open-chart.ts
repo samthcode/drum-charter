@@ -139,23 +139,6 @@ export function useOpenChart() {
     [mutate, router],
   );
 
-  const newArrangement = useCallback(
-    (songId: string) => {
-      const current = libraryRef.current;
-      const chart = newChartForSong(
-        songId,
-        current.charts,
-        undefined,
-        current.looks?.defaultProfile ?? undefined,
-      );
-      mutate((lib) => {
-        lib.charts.unshift(chart);
-      });
-      router.push(`/charts/${chart.id}/edit`);
-    },
-    [mutate, router],
-  );
-
   const demo = useCallback(() => {
     const { song, chart } = createDemo();
     if (libraryRef.current.looks?.defaultProfile)
@@ -167,5 +150,5 @@ export function useOpenChart() {
     router.push(`/charts/${chart.id}/edit`);
   }, [mutate, router]);
 
-  return { blank, openSong, openRecording, newArrangement, demo, opening };
+  return { blank, openSong, openRecording, demo, opening };
 }

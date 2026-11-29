@@ -15,7 +15,7 @@ Design work, in order:
 - [x] Merge the app and song headers to give the chart more vertical space.
 - [x] Section-linked reader: tap a section for its lyrics, pin an independent cue, align sections/lyrics on desktop and focus the reading view.
 - [x] Section-text editing: lyric sheet supports full-song range selection, individual corrections and local-copy editing without assuming detected boundaries are correct.
-- [ ] Arrangement management: browsing, switching and deleting arrangements.
+- [x] Arrangement management: song hub with full timeline previews, switching, naming, independent copies and safe deletion.
 - [ ] Navigation: decide whether to replace the sidebar.
 - [ ] Larger layout changes uncovered by the UI consistency audit.
 

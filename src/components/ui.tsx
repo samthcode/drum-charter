@@ -18,12 +18,14 @@ export function Button({
   children,
   className = '',
   kind = 'secondary',
+  ref,
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   kind?: 'primary' | 'secondary' | 'ghost' | 'danger';
+  ref?: Ref<HTMLButtonElement>;
 }) {
   return (
-    <button type="button" className={`button button-${kind} ${className}`} {...props}>
+    <button ref={ref} type="button" className={`button button-${kind} ${className}`} {...props}>
       {children}
     </button>
   );

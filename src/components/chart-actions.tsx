@@ -4,13 +4,12 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { Menu, MenuButton, MenuItems, MenuItem } from '@headlessui/react';
-import { Check, Download, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
-import { chartDisplayNames, chartsForSong } from '@/lib/chart-names';
+import { Download, Layers, MoreHorizontal, Trash2 } from 'lucide-react';
+import { chartsForSong, songHubHref } from '@/lib/chart-names';
 import { validMeter, type Chart } from '@/lib/model';
 import { Button, Field, Modal, numeric } from './ui';
 import { usePopup } from './use-popup';
 import { useWorkspace } from './workspace';
-import { useOpenChart } from './use-open-chart';
 import selector from './select.module.css';
 import styles from './chart-actions.module.css';
 
@@ -33,10 +32,8 @@ export function ChartActions({
 }) {
   const router = useRouter();
   const { library } = useWorkspace();
-  const { newArrangement } = useOpenChart();
   const { container, attachTrigger, refs, floatingStyles } = usePopup(240, 'bottom-end');
   const charts = chartsForSong(library.charts, chart.songId);
-  const labels = chartDisplayNames(library.charts);
   const [detail, setDetail] = useState<'tempo' | 'meter' | null>(null);
   const [draft, setDraft] = useState('');
   const itemClass = `${selector.item} ${styles.item}`;
@@ -113,7 +110,10 @@ export function ChartActions({
                             as="button"
                             type="button"
                             className={itemClass}
-                            onClick={item.onClick}
+                            onClick={() => {
+                              close();
+                              item.onClick();
+                            }}
                           >
                             {item.label}
                           </MenuItem>
@@ -122,30 +122,15 @@ export function ChartActions({
                     ))}
                   <div role="group" aria-label="Arrangements" className={styles.group}>
                     <p className={styles.heading}>Arrangements</p>
-                    {charts.length > 1 &&
-                      charts.map((item) => (
-                        <MenuItem
-                          key={item.id}
-                          as="button"
-                          type="button"
-                          className={itemClass}
-                          aria-current={item.id === chart.id ? 'true' : undefined}
-                          onClick={() => {
-                            if (item.id !== chart.id) router.push(`/charts/${item.id}/edit`);
-                          }}
-                        >
-                          <span>{labels.get(item.id)}</span>
-                          {item.id === chart.id && <Check size={16} aria-hidden="true" />}
-                        </MenuItem>
-                      ))}
                     <MenuItem
                       as="button"
                       type="button"
                       className={itemClass}
-                      onClick={() => newArrangement(chart.songId)}
+                      onClick={() => router.push(songHubHref(chart.songId, chart.id))}
                     >
-                      <Plus size={16} aria-hidden="true" />
-                      <span>New arrangement</span>
+                      <Layers size={16} aria-hidden="true" />
+                      <span>Browse arrangements</span>
+                      <span className={styles.value}>{charts.length}</span>
                     </MenuItem>
                   </div>
                   <div role="group" aria-label="Project" className={styles.group}>

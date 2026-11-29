@@ -1,16 +1,15 @@
 'use client';
 
-import Link from 'next/link';
 import { useEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useWorkspace } from './workspace';
+import { SongHub } from './song-hub';
 import { Busy } from './ui';
 import { HomeView } from './home';
 import { EditorView } from './chart-sheet';
 import { SettingsView } from './settings';
 import { SetlistsView, SetlistView } from './setlists';
 import { NotFoundPage } from './not-found';
-import { primaryChart, newChartForSong } from '@/lib/chart-names';
 import { useOpenChart } from './use-open-chart';
 import { GigView } from './gig';
 
@@ -31,7 +30,7 @@ export function DrumCharterApp() {
   if (path === '/settings') return <SettingsView />;
   if (path === '/setlists') return <SetlistsView />;
   const song = path.match(/^\/songs\/([\w-]+)$/);
-  if (song) return <OpenSong key={song[1]} id={song[1]} />;
+  if (song) return <SongHub key={song[1]} id={song[1]} />;
   const setlist = path.match(/^\/setlists\/([\w-]+)$/);
   if (setlist) return <SetlistView key={setlist[1]} id={setlist[1]} />;
   const gig = path.match(/^\/setlists\/([\w-]+)\/play\/([\w-]+)(?:\/(chart|lyrics))?$/);
@@ -73,51 +72,6 @@ function NewChartPage() {
   return (
     <div className="page">
       <Busy>Starting a blank chart…</Busy>
-    </div>
-  );
-}
-
-function OpenSong({ id }: { id: string }) {
-  const { library, mutate } = useWorkspace();
-  const router = useRouter();
-  const started = useRef(false);
-  const song = library.songs.find((item) => item.id === id);
-  useEffect(() => {
-    if (!song || started.current) return;
-    started.current = true;
-    const existing = primaryChart(library.charts, id);
-    if (existing) {
-      router.replace(`/charts/${existing.id}/edit`);
-      return;
-    }
-    const chart = newChartForSong(
-      id,
-      library.charts,
-      undefined,
-      library.looks?.defaultProfile ?? undefined,
-    );
-    mutate((current) => {
-      current.charts.unshift(chart);
-    });
-    router.replace(`/charts/${chart.id}/edit`);
-  }, [song, id, library, mutate, router]);
-  if (!song)
-    return (
-      <NotFoundPage
-        title="Song not found on this device"
-        action={
-          <Link className="button button-secondary" href="/settings">
-            Import project
-          </Link>
-        }
-      >
-        Songs live in the browser where you created them. Import a project or library backup to open
-        this song here.
-      </NotFoundPage>
-    );
-  return (
-    <div className="page">
-      <Busy>Opening chart…</Busy>
     </div>
   );
 }

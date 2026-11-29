@@ -41,6 +41,7 @@ import {
 import { createBackup, downloadFile, fileSlug } from '@/lib/storage';
 import { preferredView, resolvedSheetLines, sheetLabel, showAutoDetect } from '@/lib/sheet';
 import { useWorkspace } from './workspace';
+import { songHubHref } from '@/lib/chart-names';
 import { ChartActions } from './chart-actions';
 import { ShellMenuButton } from './shell';
 import { ChartNotFound } from './not-found';
@@ -514,6 +515,16 @@ export function EditorView({
                   if (event.key === 'Escape') setField(null);
                 }}
               />
+            ) : !editing && !gig && !snapshot ? (
+              <h1>
+                <Link
+                  className="sheet-title sheet-song-link"
+                  href={songHubHref(song.id, chart.id)}
+                  title="Browse arrangements"
+                >
+                  {song.title}
+                </Link>
+              </h1>
             ) : (
               <h1>
                 <button

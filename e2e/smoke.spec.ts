@@ -22,9 +22,7 @@ const recording = {
   previewMatch: null,
 };
 
-test('blank chart opens in the editor and alternate arrangements stay in the menu', async ({
-  page,
-}) => {
+test('blank chart opens in the editor and the song hub switches arrangements', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('searchbox', { name: 'Search a song to chart' })).toBeVisible();
   await expect(page.getByRole('link', { name: /sign in|sign up/i })).toHaveCount(0);
@@ -37,20 +35,26 @@ test('blank chart opens in the editor and alternate arrangements stay in the men
   await expect(menu).toBeFocused();
   const mainChartUrl = page.url();
   await page.getByRole('button', { name: 'More chart actions' }).click();
-  await page.getByRole('menuitem', { name: 'New arrangement' }).click();
+  await page.getByRole('menuitem', { name: /^Browse arrangements/ }).click();
+  await page.getByRole('button', { name: 'New arrangement' }).click();
+  await page
+    .getByRole('dialog', { name: 'New arrangement' })
+    .getByRole('button', { name: 'Save', exact: true })
+    .click();
+  await page.getByRole('link', { name: /^Open Arrangement 2 chart/ }).click();
   await expect(page).not.toHaveURL(mainChartUrl);
   await page.getByRole('button', { name: 'More chart actions' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Arrangement 2' })).toHaveAttribute(
-    'aria-current',
-    'true',
-  );
-  await page.getByRole('menuitem', { name: 'Main chart', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Browse arrangements/ }).click();
+  await expect(
+    page.getByRole('article', { name: 'Arrangement 2 arrangement', exact: true }),
+  ).toContainText('Current');
+  await page.getByRole('link', { name: /^Open Main chart chart/ }).click();
   await expect(page).toHaveURL(mainChartUrl);
   await page.getByRole('button', { name: 'More chart actions' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Main chart', exact: true })).toHaveAttribute(
-    'aria-current',
-    'true',
-  );
+  await page.getByRole('menuitem', { name: /^Browse arrangements/ }).click();
+  await expect(
+    page.getByRole('article', { name: 'Main chart arrangement', exact: true }),
+  ).toContainText('Current');
   await page.getByRole('button', { name: 'Open menu' }).click();
   await page.getByRole('link', { name: 'Home', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Home', exact: true })).toBeVisible();
@@ -129,11 +133,11 @@ test('Selection cap edits persist, with colour markers, bar suggestions and prec
     '32',
   );
   await rows().first().getByRole('textbox', { name: 'Notes', exact: true }).fill('Count it');
-  await page.getByRole('button', { name: 'Add section below Intro', exact: true }).click();
+  await page.getByRole('button', { name: 'Add below Intro', exact: true }).click();
   await chooseType(1, 'Verse');
   await rows().nth(1).getByRole('textbox', { name: 'Bars', exact: true }).fill('8 + 8');
   await page.getByRole('radio', { name: 'Select Verse 1', exact: true }).check();
-  await page.getByRole('button', { name: 'Add section above Verse 1', exact: true }).click();
+  await page.getByRole('button', { name: 'Add above Verse 1', exact: true }).click();
   await chooseType(1, 'Cue');
   await rows().nth(1).getByRole('textbox', { name: 'Cue', exact: true }).fill('Stop on one');
   await page.getByRole('radio', { name: 'Select Verse 1', exact: true }).check();

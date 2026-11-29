@@ -8,6 +8,10 @@ import {
 } from './model';
 export { chartsForSong } from './model';
 
+export function songHubHref(songId: string, currentChartId?: string) {
+  return `/songs/${encodeURIComponent(songId)}${currentChartId ? `?current=${encodeURIComponent(currentChartId)}` : ''}`;
+}
+
 /** The chart a song opens directly: the most recently edited arrangement. */
 export function primaryChart(charts: readonly Chart[], songId: string): Chart | undefined {
   let best: Chart | undefined;

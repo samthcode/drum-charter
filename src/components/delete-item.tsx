@@ -13,10 +13,12 @@ export function DeleteItemDialog({
   target,
   onClose,
   onDeleted,
+  chartNoun = 'chart',
 }: {
   target: DeleteTarget;
   onClose: () => void;
   onDeleted: () => void;
+  chartNoun?: 'chart' | 'arrangement';
 }) {
   const { library, mutate } = useWorkspace();
   const removingSong = target.kind === 'song';
@@ -39,10 +41,12 @@ export function DeleteItemDialog({
       .map((version) => version.id),
   );
   const setlists = library.setlists.filter((setlist) =>
-    setlist.entries.some((entry) => versions.has(entry.versionId)),
+    setlist.entries.some(
+      (entry) => charts.has(entry.chartId ?? '') || versions.has(entry.versionId),
+    ),
   );
   const exists = song && (removingSong || chart);
-  const action = removingSong ? 'Remove song' : 'Delete chart';
+  const action = removingSong ? 'Remove song' : `Delete ${chartNoun}`;
   return (
     <Modal title={`${action}?`} onClose={onClose} initialFocus="[data-delete-cancel]">
       {exists ? (
@@ -61,13 +65,13 @@ export function DeleteItemDialog({
           <p className="muted small">
             {removingSong
               ? `This permanently removes the song, all ${charts.size} of its chart variants, and saved versions that are not used by a setlist.`
-              : 'This permanently removes the working chart and saved versions that are not used by a setlist. The song and its other chart variants stay in your library.'}
+              : `This permanently removes the working ${chartNoun} and saved versions that are not used by a setlist. The song and its other arrangements stay in your library.`}
           </p>
           {setlists.length > 0 && (
             <p className="callout">
               Saved versions used by {setlists.length}{' '}
-              {setlists.length === 1 ? 'setlist' : 'setlists'} will be kept. Your prepared setlists
-              and their exports will not change.
+              {setlists.length === 1 ? 'setlist' : 'setlists'} will be kept. Setlists will use those
+              saved charts after deletion.
             </p>
           )}
           <p className="muted small">

@@ -5,7 +5,12 @@ import { createPortal } from 'react-dom';
 import { FileText, Plus, Trash2 } from 'lucide-react';
 import { flip, offset, shift, useFloating } from '@floating-ui/react-dom';
 import type { Chart, Section } from '@/lib/model';
-import { cueLyrics } from '@/lib/lyric-links';
+import {
+  TimelineCueLyrics,
+  TimelineNode,
+  TimelineReading,
+  timelineRowAttributes,
+} from './chart-timeline-reading';
 import { SectionLyrics } from './section-lyrics';
 import {
   SHEET_ROLES,
@@ -219,7 +224,7 @@ export function ChartTimeline({
                   data-position={position}
                   disabled={!editing}
                   onClick={() => insert(selectedId ?? undefined, position)}
-                  aria-label={`Add section ${position} ${selectedLabel}`}
+                  aria-label={`Add ${position} ${selectedLabel}`}
                 >
                   <span>
                     <Plus size={12} aria-hidden="true" /> Add {position}
@@ -288,9 +293,6 @@ function TimelineRow({
   const cue = Boolean(section.cue);
   const savedBars = barText(section),
     savedNotes = noteText(section);
-  const cueText = cueLyrics(section)
-    .map((line) => line.text)
-    .join(' · ');
   const [bars, setBars] = useState(savedBars),
     [notes, setNotes] = useState(savedNotes);
   const [seenBars, setSeenBars] = useState(savedBars),
@@ -367,9 +369,7 @@ function TimelineRow({
     <li
       className="timeline-row"
       data-section-id={section.id}
-      data-role={cue ? undefined : role}
-      data-cue={cue || undefined}
-      data-highlight={highlight === 'none' ? section.highlight : highlight}
+      {...timelineRowAttributes(section)}
       data-selected={selected}
       onClick={(event) => {
         if (
@@ -399,37 +399,17 @@ function TimelineRow({
                 });
             }}
           >
-            <span
-              ref={marker}
-              className="timeline-node"
-              data-kind={cue ? 'cue' : role === 'chorus' ? 'chorus' : 'section'}
-            />
+            <TimelineNode section={section} ref={marker} />
           </button>
         </span>
         <div className="timeline-main">
           <span className="timeline-pill" aria-hidden="true" />
-          <div className="timeline-reading" inert={editing} aria-hidden={editing}>
-            {cue ? (
-              <span className="timeline-cue">{savedNotes || 'Cue'}</span>
-            ) : (
-              <>
-                {onOpenLyrics ? (
-                  <button
-                    type="button"
-                    className="timeline-section timeline-section-link"
-                    aria-label={`Read ${label} lyrics`}
-                    onClick={() => onOpenLyrics(section.id)}
-                  >
-                    {label}
-                  </button>
-                ) : (
-                  <span className="timeline-section">{sheetLabel(section, sections)}</span>
-                )}
-                <span className="timeline-bars">{savedBars}</span>
-                <span className="timeline-notes">{savedNotes}</span>
-              </>
-            )}
-          </div>
+          <TimelineReading
+            section={section}
+            sections={sections}
+            editing={editing}
+            onOpenLyrics={onOpenLyrics}
+          />
           <div className="timeline-editing" inert={!editing} aria-hidden={!editing}>
             <div className="timeline-type-cell timeline-field-cell" onFocus={onSelect}>
               <Select
@@ -506,7 +486,7 @@ function TimelineRow({
             </label>
           </div>
         </div>
-        {!editing && cueText && <span className="timeline-cue-lyric">{cueText}</span>}
+        {!editing && <TimelineCueLyrics section={section} />}
       </div>
       {paired && (
         <div className="timeline-linked-lyrics">

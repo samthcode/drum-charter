@@ -18,11 +18,11 @@
   background: transparent;
 }
 .item.item[data-focus] {
-  background: var(--accent-soft);
+  background: var(--selection-fill);
 }
 @media (hover: hover) and (pointer: fine) {
   .item.item:hover {
-    background: var(--accent-soft);
+    background: var(--selection-fill);
   }
 }
 @media (max-width: 760px) {

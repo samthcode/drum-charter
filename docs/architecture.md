@@ -12,14 +12,18 @@ The catch-all page renders `DrumCharterApp`, which selects the client view:
 | ------------------------------------ | ------------------------------------------------------------------ |
 | `/`, `/library`, `/search`           | Home: recent songs, setlists and floating search.                  |
 | `/new`                               | Create a blank chart, then open it.                                |
-| `/songs/:id`                         | Open the most recently edited arrangement, creating one if needed. |
+| `/songs/:id`                         | Song hub: full timeline previews and arrangement management; optional `current` chart context. |
 | `/charts/:id/edit`                   | The single chart sheet and lyrics page.                            |
 | `/setlists`, `/setlists/:id`         | Setlist library and running order.                                 |
 | `/setlists/:id/play/:entryId/:view?` | Gig reading view; optional `chart` or `lyrics` preference.         |
 | `/settings`                          | Appearance, backup and import.                                     |
 | Legacy `/export` and `/look` routes  | Redirect to the chart or settings.                                 |
 
-Home search combines local matches and Apple catalog results. Manual charts and permitted pasted lyrics remain available when discovery providers fail. Alternate arrangements stay in More. Generated arrangement names follow creation order; explicit names remain custom. Setlists link to a specific arrangement and do not follow later changes to a song's primary arrangement.
+Home search combines local matches and Apple catalog results. Manual charts and permitted pasted lyrics remain available when discovery providers fail. Home retains its direct chart-opening shortcut. More → Browse arrangements and the reading song title open the song hub. Generated arrangement names follow creation order; explicit names remain custom. Setlists link to a specific arrangement and do not follow later changes to a song's primary arrangement.
+
+The song hub lists full compact timelines for every arrangement: sections, bar expressions, notes, musical highlights and pinned cue lyrics. `chart-timeline-reading.tsx` shares the reading markup, marker shapes and highlight resolution with the editor, without mounting editing inputs, IDs or popup observers in each preview. Phones use one column; wide screens use two. Empty and lyrics-only arrangements show appropriate text previews. Opening a preview follows the arrangement's own Chart / Lyrics preference. The `current` query parameter preserves the originating chart; browsing and renaming never silently switch it. Direct hub links use the most recently edited arrangement as context and never create a chart automatically.
+
+Each arrangement menu offers Rename, Make a copy and Delete. Creation and copy naming commit only on Save; Cancel/Escape are inert. Copying deep-clones source, original source, section text, cues and chart settings into a new chart ID, leaving saved versions unchanged. Deleting a working arrangement uses the existing deletion flow, retains pinned setlist snapshots and stays in the hub without selecting a replacement. The song survives deletion of its last arrangement. New explicitly creates a blank arrangement.
 
 ## Chart and lyrics
 
@@ -43,7 +47,7 @@ Adding lyrics to an untouched chart runs `analyzeInWorker` and the existing `ana
 
 The detector parses plain/LRC lyrics and source headings, retaining line IDs, stanza boundaries, timing and repeat evidence. It does not infer musical bar counts from text length. Unconfirmed candidates stay out of the performed/exported chart. The Worker is cancellable with a bounded timeout. This engine is independent of setlists and remains unchanged by Phase 4.
 
-Chart editing retains session undo/redo. Chart / Lyrics preferences are optional in v1 data. Lyrics with no sections default to Lyrics; otherwise the preferred or last chosen view applies. The BPM button above the dock uses Web Audio for a count-in. Time signature and alternate arrangements remain in More.
+Chart editing retains session undo/redo. Chart / Lyrics preferences are optional in v1 data. Lyrics with no sections default to Lyrics; otherwise the preferred or last chosen view applies. The BPM button above the dock uses Web Audio for a count-in. Time signature and the link to arrangement management remain in More.
 
 ## Live setlists and performance
 
@@ -85,6 +89,7 @@ Combined sets print on A4, retaining 14 mm internal gutters. The output-only mon
 | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | `src/components/app.tsx`, `shell.tsx`, `home.tsx`                                | Routing, shell, search and recent content.                                   |
 | `src/components/chart-sheet.tsx`, `chart-timeline.tsx`, `src/lib/sheet.ts`       | Shared chart/lyrics reading, Selection cap editing and transitions.          |
+| `src/components/song-hub.tsx`, `chart-timeline-reading.tsx`                    | Arrangement management and shared compact reading previews.                 |
 | `src/components/setlists.tsx`, `setlist-detail.tsx`                              | Setlist library, running order, entry controls and exports.                  |
 | `src/components/gig.tsx`, `gig-dock.tsx`, `src/lib/setlists.ts`                  | Live/fallback resolution, gig routes, views, swipe intent and Shape-shifter. |
 | `src/components/workspace.tsx`, `src/lib/storage.ts`, `model.ts`                 | State, schemas, autosave, versions and backup/import.                        |

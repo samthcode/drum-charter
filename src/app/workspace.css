@@ -14,6 +14,9 @@
     --accent-hover: #ffffff;
     --accent-soft: #24242c;
     --accent-ink: #08080c;
+    --selection-fill: #1b1b20;
+    --selection-ink: var(--text);
+    --selection-radius: 999px;
     --good: #9ddeb4;
     --warning: #f2cd84;
     --warning-bg: #3a301c;
