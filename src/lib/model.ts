@@ -49,6 +49,7 @@ export const SourceSchema = z.object({
   provider: z.enum(['manual', 'demo', 'lrclib']),
   attribution: short,
   url: z.string().max(1000),
+  // Legacy v1 export-inclusion flag; this is not evidence of a copyright licence.
   permitted: z.boolean(),
   warnings: z.array(z.string().max(1000)).max(100).default([]),
   // Optional on existing backups. Preserve both the formatted and synchronized source.
@@ -167,6 +168,7 @@ export const ChartSchema = z.object({
   automaticName: z.enum(['main', 'arrangement', 'custom']).optional(),
   updatedAt: z.string().datetime(),
   source: SourceSchema,
+  originalSource: SourceSchema.optional(),
   content: ChartContentSchema,
   workspace: WorkspaceSchema.nullable(),
   // Optional for schema-v1 backups; never infer this from an edited arrangement.

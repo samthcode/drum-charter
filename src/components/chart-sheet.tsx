@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { flushSync } from 'react-dom';
 import {
   useEffect,
   useLayoutEffect,
@@ -22,7 +23,9 @@ import {
   type LyricSource,
   type Song,
 } from '@/lib/model';
-import { parseLyrics } from '@/lib/sectioning';
+import { plainLyrics } from '@/lib/lyrics';
+import { FIND_SONG } from './new-chart';
+import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
 import {
   captureAnalysis,
   hasAnalysisBaseline,
@@ -83,7 +86,7 @@ export function EditorView({
   const [field, setField] = useState<null | 'title' | 'artist'>(null);
   const [fieldDraft, setFieldDraft] = useState('');
   const [playing, setPlaying] = useState(false);
-  const sourceRaw = chart?.source.raw ?? '';
+  const sourceRaw = plainLyrics(chart?.source.raw ?? '');
   const [lyricDraft, setLyricDraft] = useState(sourceRaw);
   const [seenRaw, setSeenRaw] = useState(sourceRaw);
   if (seenRaw !== sourceRaw) {
@@ -203,7 +206,13 @@ export function EditorView({
   function saveLyrics(raw: string) {
     if (raw === chart!.source.raw) return;
     try {
-      const parsed = parseLyrics(raw, chart!.source.provider);
+      const plain = parseLyrics(raw, chart!.source.provider);
+      plain.raw = plainLyrics(raw);
+      const parsed =
+        !plain.timing && chart!.source.timing
+          ? attachLyricTiming(plain, chart!.source.timing.raw, chart!.source.timing.duration)
+          : plain;
+      parsed.timing ??= chart!.source.timing ? structuredClone(chart!.source.timing) : undefined;
       editChart(id, (current) => {
         current.source = {
           ...parsed,
@@ -227,11 +236,23 @@ export function EditorView({
     });
   }
 
-  function imported(source: LyricSource, asCopy: boolean, instrumental: boolean) {
+  async function imported(
+    source: LyricSource,
+    asCopy: boolean,
+    instrumental: boolean,
+    signal?: AbortSignal,
+  ) {
+    const sections =
+      chart!.content.sections.length || chart!.view !== 'lyrics'
+        ? await analyzeInWorker(source, signal)
+        : null;
+    if (signal?.aborted) return;
     setSourceOpen(false);
     if (asCopy) {
       const copy = duplicateChart(chart!, `${chart!.content.name} · lyrics`);
       copy.source = source;
+      copy.originalSource = structuredClone(source);
+      if (sections) copy.content.sections = sections;
       copy.view = 'lyrics';
       mutate((lib) => {
         lib.charts.unshift(copy);
@@ -243,8 +264,17 @@ export function EditorView({
       router.push(`/charts/${copy.id}/edit`);
       return;
     }
-    editChart(id, (current) => {
+    change((current) => {
       current.source = source;
+      current.originalSource ??= structuredClone(source);
+      if (sections) {
+        current.content.sections = sections;
+        current.analysisBaseline = {
+          sourceKey: sourceAnalysisKey(source),
+          sections: structuredClone(sections),
+        };
+        current.workspace = null;
+      }
       if (current.view !== 'lyrics') current.view = 'chart';
     });
     if (instrumental)
@@ -335,6 +365,38 @@ export function EditorView({
     {
       label: 'Lyrics',
       items: [
+        { label: 'Choose different lyrics', onClick: () => setSourceOpen(true) },
+        ...(chart.originalSource
+          ? [
+              {
+                label: 'Revert to original',
+                onClick: async () => {
+                  try {
+                    const source = structuredClone(chart.originalSource!);
+                    const sections =
+                      chart.view === 'lyrics' && !chart.content.sections.length
+                        ? []
+                        : await analyzeInWorker(source);
+                    change((current) => {
+                      current.source = source;
+                      current.content.sections = sections;
+                      current.analysisBaseline = {
+                        sourceKey: sourceAnalysisKey(source),
+                        sections: structuredClone(sections),
+                      };
+                      current.workspace = null;
+                    });
+                  } catch (reason) {
+                    setError(
+                      reason instanceof Error
+                        ? reason.message
+                        : 'Could not restore original lyrics.',
+                    );
+                  }
+                },
+              },
+            ]
+          : []),
         ...(chart.source.lines.length
           ? [{ label: 'Re-detect from lyrics', onClick: () => void redetect() }]
           : []),
@@ -509,7 +571,7 @@ export function EditorView({
       >
         {view === 'lyrics' ? (
           <LyricsSheet
-            saved={chart.source.raw}
+            saved={plainLyrics(chart.source.raw)}
             raw={lyricDraft}
             lines={chart.source.lines}
             attribution={chart.source.attribution}
@@ -671,16 +733,23 @@ function SheetDock({
   view: 'chart' | 'lyrics';
   onView: (view: 'chart' | 'lyrics') => void;
 }) {
-  const { blank, openSong, openRecording } = useOpenChart();
+  const { blank, openSong, openRecording, opening } = useOpenChart();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const { trimmed, saved, catalog, busy, error } = useSongMatches(query);
 
   function openSearch() {
-    setOpen(true);
-    requestAnimationFrame(() => inputRef.current?.focus());
+    flushSync(() => setOpen(true));
+    inputRef.current?.focus();
   }
+  useEffect(() => {
+    const focus = () => {
+      setOpen(true);
+    };
+    window.addEventListener(FIND_SONG, focus);
+    return () => window.removeEventListener(FIND_SONG, focus);
+  }, []);
   function closeSearch() {
     setOpen(false);
     setQuery('');
@@ -691,6 +760,11 @@ function SheetDock({
     <div className="sheet-dock" data-open={open ? 'true' : 'false'}>
       {trimmed && (
         <div className="search-results dock-results" role="region" aria-label="Song matches">
+          {opening && (
+            <p className="search-status" role="status">
+              <Busy>Preparing lyrics and sections…</Busy>
+            </p>
+          )}
           {saved.map((song) => (
             <SongHit
               key={song.id}
@@ -712,10 +786,10 @@ function SheetDock({
               {catalog.map((song) => (
                 <SongHit
                   key={song.id}
+                  disabled={opening}
                   song={song}
                   onClick={() => {
-                    closeSearch();
-                    openRecording(song);
+                    void openRecording(song);
                   }}
                 />
               ))}
@@ -742,8 +816,7 @@ function SheetDock({
             closeSearch();
             openSong(saved[0].id);
           } else if (catalog[0]) {
-            closeSearch();
-            openRecording(catalog[0]);
+            void openRecording(catalog[0]);
           } else if (trimmed) {
             closeSearch();
             blank(trimmed);
@@ -834,6 +907,11 @@ function LyricsSheet({
   if (reading && (stanzas.length > 0 || saved.trim())) {
     return (
       <div className="lyric-sheet">
+        {onFind && (
+          <button type="button" className="detect-chip" onClick={onFind}>
+            Choose different lyrics
+          </button>
+        )}
         {stanzas.length > 0 ? (
           stanzas.map((stanza) => (
             <p key={stanza.stanza}>

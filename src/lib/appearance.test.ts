@@ -62,7 +62,7 @@ describe('chart appearance and saved looks', () => {
       showSubtitle: false,
       showArtist: false,
     };
-    const doc = buildRenderDocument(song, chart.content);
+    const doc = buildRenderDocument(song, chart.content, true, '', ['Source warning']);
     expect(
       doc.sections.every(
         (section) =>
@@ -76,7 +76,7 @@ describe('chart appearance and saved looks', () => {
     ).toBe(true);
     expect(doc.subtitle).toBe('');
     expect(doc.artist).toBe('');
-    expect(doc.warnings.length).toBeGreaterThan(0);
+    expect(doc.warnings).toContain('Source warning');
     for (const markdown of [true, false]) {
       const output = serializeDocument(doc, markdown);
       expect(output).toContain('Special performance note');

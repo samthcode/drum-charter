@@ -1,0 +1,117 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createMusicApi } from './music-api';
+const lyrics = { action: 'lyrics', title: 'Morning Road', artist: 'Test artist' };
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+// Compare delays with the same rapid typing burst; no request should escape the quiet period.
+describe.each([150, 250, 400])('search debounce at %i ms', (delay) => {
+  it('sends only the final query after typing stops', async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: ['match'] })));
+    vi.stubGlobal('fetch', fetcher);
+    const api = createMusicApi(delay);
+    for (const title of ['M', 'Mor', 'Morning']) {
+      const controller = new AbortController();
+      const old = api({ ...lyrics, title }, controller.signal).catch(
+        (reason: Error) => reason.name,
+      );
+      await vi.advanceTimersByTimeAsync(75);
+      controller.abort();
+      expect(await old).toBe('AbortError');
+    }
+    const final = api<string[]>({ ...lyrics, title: 'Morning Road' });
+    await vi.advanceTimersByTimeAsync(delay - 1);
+    expect(fetcher).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await final).toEqual(['match']);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('shared music searches', () => {
+  it.each([
+    { delay: 150, requests: 2 },
+    { delay: 250, requests: 1 },
+    { delay: 400, requests: 1 },
+  ])('compares a brief typing pause with a $delay ms delay', async ({ delay, requests }) => {
+    vi.useFakeTimers();
+    const fetcher = vi
+      .fn()
+      .mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ data: [] }))));
+    vi.stubGlobal('fetch', fetcher);
+    const api = createMusicApi(delay);
+    let controller: AbortController | undefined;
+    for (const [pause, title] of [
+      [0, 'M'],
+      [60, 'Mo'],
+      [60, 'Mor'],
+      [180, 'Morning'],
+      [60, 'Morning Road'],
+    ] as const) {
+      await vi.advanceTimersByTimeAsync(pause);
+      controller?.abort();
+      controller = new AbortController();
+      void api({ ...lyrics, title }, controller.signal).catch(() => {});
+    }
+    await vi.advanceTimersByTimeAsync(delay);
+    expect(fetcher).toHaveBeenCalledTimes(requests);
+  });
+  it('shares identical searches while allowing one caller to cancel', async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [1] })));
+    vi.stubGlobal('fetch', fetcher);
+    const api = createMusicApi();
+    const controller = new AbortController();
+    const first = api(lyrics, controller.signal).catch((reason: Error) => reason.name);
+    const second = api({ artist: lyrics.artist, title: lyrics.title, action: 'lyrics' });
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(await first).toBe('AbortError');
+    expect(await second).toEqual([1]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  it('aborts an obsolete request after it has started', async () => {
+    vi.useFakeTimers();
+    const fetcher = vi
+      .fn()
+      .mockImplementation(
+        (_url, { signal }: RequestInit) =>
+          new Promise((_resolve, reject) =>
+            signal?.addEventListener('abort', () => reject(signal.reason)),
+          ),
+      );
+    vi.stubGlobal('fetch', fetcher);
+    const api = createMusicApi();
+    const controller = new AbortController();
+    const work = api(lyrics, controller.signal).catch((reason: Error) => reason.name);
+    await vi.advanceTimersByTimeAsync(250);
+    controller.abort();
+    expect(await work).toBe('AbortError');
+    expect(fetcher.mock.calls[0][1].signal.aborted).toBe(true);
+  });
+  it('allows retry after errors and keeps playback requests immediate', async () => {
+    vi.useFakeTimers();
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'Slow down' }), {
+          status: 429,
+          headers: { 'Retry-After': '3' },
+        }),
+      )
+      .mockResolvedValue(new Response(JSON.stringify({ data: 'ready' })));
+    vi.stubGlobal('fetch', fetcher);
+    const api = createMusicApi();
+    const failed = api(lyrics).catch((reason: Error) => reason.message);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(await failed).toContain('Retry after 3 seconds');
+    const retry = api(lyrics);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(await retry).toBe('ready');
+    fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ data: 'audio' })));
+    expect(await api({ action: 'preview', id: '1' })).toBe('audio');
+  });
+});

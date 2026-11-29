@@ -27,6 +27,7 @@ import { type PreviewMatch, type Song } from '@/lib/model';
 import { stablePreviewMatch, type PreviewCandidate } from '@/lib/preview-matching';
 import { safeExternalUrl } from '@/lib/storage';
 import { Button, Busy, durationLabel, ErrorMessage, Field, Modal } from './ui';
+import { api } from '@/lib/music-api';
 import { PreviewLayout } from './preview-layout';
 
 type Preview = { url: string; title: string; artist: string; link: string };
@@ -53,19 +54,6 @@ const AudioContext = createContext<{
   seek: (owner: string, id: number, time: number) => void;
   stop: (owner?: string) => void;
 } | null>(null);
-export async function api<T>(params: Record<string, string>, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(`/api/music?${new URLSearchParams(params)}`, {
-    signal,
-    cache: 'no-store',
-  });
-  const body = await response.json();
-  if (!response.ok)
-    throw new Error(
-      `${body.error || 'The music provider is unavailable.'}${response.status === 429 && response.headers.get('Retry-After') ? ` Retry after ${response.headers.get('Retry-After')} seconds.` : ''}`,
-    );
-  return body.data as T;
-}
-
 /** One media element for the whole app. Its URL/buffer never enters project/library state. */
 export function AudioProvider({ children }: { children: ReactNode }) {
   const audio = useRef<HTMLAudioElement>(null),
@@ -285,27 +273,21 @@ export function SongPreview({
   useEffect(() => {
     if (savedId !== null || song.provider === 'demo' || !song.title.trim()) return;
     const abort = new AbortController();
-    // Avoid duplicate Strict Mode requests and requests on every metadata keystroke.
-    const timer = setTimeout(() => {
-      api<PreviewCandidate[]>(JSON.parse(paramsKey), abort.signal)
-        .then((matches) => {
-          if (!abort.signal.aborted)
-            setLookup({ key: paramsKey, matches, status: 'ready', error: '' });
-        })
-        .catch((error) => {
-          if (!abort.signal.aborted)
-            setLookup({
-              key: paramsKey,
-              matches: [],
-              status: 'error',
-              error: error instanceof Error ? error.message : 'Previews unavailable.',
-            });
-        });
-    }, 200);
-    return () => {
-      clearTimeout(timer);
-      abort.abort();
-    };
+    api<PreviewCandidate[]>(JSON.parse(paramsKey), abort.signal)
+      .then((matches) => {
+        if (!abort.signal.aborted)
+          setLookup({ key: paramsKey, matches, status: 'ready', error: '' });
+      })
+      .catch((error) => {
+        if (!abort.signal.aborted)
+          setLookup({
+            key: paramsKey,
+            matches: [],
+            status: 'error',
+            error: error instanceof Error ? error.message : 'Previews unavailable.',
+          });
+      });
+    return () => abort.abort();
   }, [paramsKey, savedId, song.provider, song.title, attempt]);
   const currentLookup =
     lookup.key === paramsKey

@@ -31,7 +31,8 @@ export function HomeView() {
                 </Button>
               }
             >
-              Search for a recording below, or start a blank chart from the top bar.
+              Search for a song below, or use New chart in the top right to search or start from
+              scratch.
             </EmptyState>
           ) : (
             <ul className="surface-list">

@@ -58,11 +58,11 @@ describe('lyric parsing and preservation', () => {
       expect(source.lines.map((line) => line.text)).toEqual(['Opening words', 'Here is the hook']);
     },
   );
-  it('does not mistake a re-intro for an initial intro when offering template candidates', () => {
+  it('preserves explicit re-intros without adding speculative intro/outro sections', () => {
     const sections = analyzeStructure(
       parseLyrics('[Verse]\nOpening words\n[Re-intro]\n[Chorus]\nThe hook'),
     );
-    expect(sections[0]).toMatchObject({ role: 'intro', candidate: true });
+    expect(sections.some((section) => section.provenance === 'template')).toBe(false);
     expect(sections.filter((section) => section.role === 're-intro')).toHaveLength(1);
     expect(sections.find((section) => section.role === 're-intro')!.candidate).toBe(false);
   });
@@ -134,8 +134,8 @@ describe('first-pass automatic sectioning', () => {
       source.lines.map((l) => l.id),
     );
     expect(sections.every((s) => s.bars === null && s.bpm === null && !s.meter)).toBe(true);
-    expect(sections[0]).toMatchObject({ role: 'intro', candidate: true });
-    expect(sections.at(-1)).toMatchObject({ role: 'outro', candidate: true });
+    expect(sections.some((section) => section.provenance === 'template')).toBe(false);
+    expect(sections.every((section) => section.lines.length > 0)).toBe(true);
   });
   it('discovers repeat boundaries without paragraph formatting', () => {
     const source = parseLyrics(

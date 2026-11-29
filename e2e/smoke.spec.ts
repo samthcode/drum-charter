@@ -1,4 +1,11 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+
+async function createBlank(page: Page) {
+  await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Start from scratch' }).click();
+  await page.getByLabel('Song name').fill('Untitled song');
+  await page.getByRole('button', { name: 'Create chart', exact: true }).click();
+}
 
 const recording = {
   id: 'provider-song',
@@ -20,7 +27,7 @@ test('blank chart opens in the editor and alternate arrangements stay in the men
   await page.goto('/');
   await expect(page.getByRole('searchbox', { name: 'Search a song to chart' })).toBeVisible();
   await expect(page.getByRole('link', { name: /sign in|sign up/i })).toHaveCount(0);
-  await page.getByRole('button', { name: 'New blank chart' }).click();
+  await createBlank(page);
   await expect(page.getByRole('heading', { level: 1, name: 'Untitled song' })).toBeVisible();
   const mainChartUrl = page.url();
   await page.getByRole('button', { name: 'More chart actions' }).click();
@@ -48,7 +55,14 @@ test('blank chart opens in the editor and alternate arrangements stay in the men
 test('search opens a saved or catalog song and can start a blank chart from the query', async ({
   page,
 }) => {
-  await page.route('**/api/music?**', (route) => route.fulfill({ json: { data: [recording] } }));
+  await page.route('**/api/music?**', (route) =>
+    route.fulfill({
+      json: {
+        data:
+          new URL(route.request().url()).searchParams.get('action') === 'lyrics' ? [] : [recording],
+      },
+    }),
+  );
   await page.goto('/');
   const search = page.getByRole('searchbox', { name: 'Search a song to chart' });
   await search.fill('Original');
@@ -90,7 +104,7 @@ test('Selection cap edits persist, with colour markers, bar suggestions and prec
   page,
 }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New blank chart' }).click();
+  await createBlank(page);
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByRole('button', { name: 'Add section', exact: true }).click();
   const rows = () => page.locator('.timeline-row');
@@ -154,7 +168,7 @@ test('Selection cap edits persist, with colour markers, bar suggestions and prec
 
 test('the count-in toggles and search expands from the dock', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New blank chart' }).click();
+  await createBlank(page);
   await page.getByRole('textbox', { name: 'Tempo' }).fill('116');
   await page.getByRole('textbox', { name: 'Tempo' }).press('Enter');
   const count = page.getByRole('button', { name: /count-in/ });
@@ -203,7 +217,7 @@ test('phone taps apply bar presets and open chart search', async ({ browser, bas
   });
   const page = await context.newPage();
   await page.goto('/');
-  await page.getByRole('button', { name: 'New blank chart' }).tap();
+  await createBlank(page);
   await page.getByRole('button', { name: 'Edit', exact: true }).tap();
   await page.getByRole('button', { name: 'Add section', exact: true }).tap();
   const bars = page.getByRole('textbox', { name: 'Bars', exact: true });
@@ -224,7 +238,7 @@ test('phone taps apply bar presets and open chart search', async ({ browser, bas
 
 test('lyrics on a chart are detected once and the chip stays off afterwards', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New blank chart' }).click();
+  await createBlank(page);
   await expect(page.getByRole('button', { name: 'Auto-detect from lyrics' })).toBeVisible();
   await page.getByRole('tab', { name: 'Lyrics' }).click();
   await page
@@ -257,7 +271,7 @@ test('a search can open a lyrics-only song', async ({ page }) => {
 
 test('a library backup restores into a fresh browser profile', async ({ page, browser }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New blank chart' }).click();
+  await createBlank(page);
   await expect(page.getByRole('heading', { level: 1, name: 'Untitled song' })).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   const download = page.waitForEvent('download');

@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { createDemo } from './demo';
 import { buildRenderDocument, serializeDocument } from './render';
-import { uid } from './model';
+import { newSection, uid } from './model';
 
 describe('one canonical export model', () => {
   it('excludes unconfirmed instrumental placeholders and preserves order', () => {
-    const { song, chart } = createDemo(),
-      doc = buildRenderDocument(song, chart.content);
+    const { song, chart } = createDemo();
+    chart.content.sections.unshift({ ...newSection('Intro?', 'intro'), candidate: true });
+    const doc = buildRenderDocument(song, chart.content);
     expect(doc.sections[0].title).toBe('Verse 1');
     expect(doc.sections).toHaveLength(8);
     expect(doc.warnings.join(' ')).toContain('Unconfirmed instrumental');
@@ -32,14 +33,14 @@ describe('one canonical export model', () => {
   });
   it('supports all/opening/selected/no lyrics and per-section overrides without deleting source', () => {
     const { song, chart } = createDemo();
-    const before = structuredClone(chart.content.sections[2].lines);
+    const before = structuredClone(chart.content.sections[1].lines);
     chart.content.profile.lyricMode = 'none';
-    chart.content.sections[2].lyricMode = 'selected';
-    chart.content.sections[2].cueIds = [before[1].id];
+    chart.content.sections[1].lyricMode = 'selected';
+    chart.content.sections[1].cueIds = [before[1].id];
     const doc = buildRenderDocument(song, chart.content);
     expect(doc.sections[0].lyrics).toEqual([]);
     expect(doc.sections[1].lyrics).toEqual([before[1].text]);
-    expect(chart.content.sections[2].lines).toEqual(before);
+    expect(chart.content.sections[1].lines).toEqual(before);
     chart.content.profile.lyricMode = 'all';
     expect(buildRenderDocument(song, chart.content).sections[0].lyrics).toHaveLength(4);
     chart.content.profile.lyricMode = 'opening';
@@ -62,14 +63,14 @@ describe('one canonical export model', () => {
   });
   it('preserves unknown counts and warns rather than fabricating a bar total', () => {
     const { song, chart } = createDemo();
-    chart.content.sections[1].bars = null;
+    chart.content.sections[0].bars = null;
     const doc = buildRenderDocument(song, chart.content);
     expect(doc.metadata).toContain('Bar total incomplete');
     expect(doc.sections[0].count).toBe('? bars');
   });
   it('renders bar-level tempo/meter changes and carries them forward', () => {
     const { song, chart } = createDemo();
-    chart.content.sections[1].changes.push({
+    chart.content.sections[0].changes.push({
       id: uid(),
       bar: 4,
       bpm: 90,

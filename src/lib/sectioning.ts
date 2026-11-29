@@ -547,22 +547,6 @@ export function analyzeStructure(
     if (hint.at === lines.length) inferred.push(candidate);
     else inferred.splice(Math.max(0, position), 0, candidate);
   }
-  if (lines.length && !inferred.some((s) => s.role === 'intro'))
-    inferred.unshift({
-      ...newSection('Intro?', 'intro'),
-      candidate: true,
-      provenance: 'template',
-      evidence:
-        'Suggested placeholder, not detected from lyrics. Confirm only if this recording has an intro.',
-    });
-  if (lines.length && !inferred.some((s) => s.role === 'outro'))
-    inferred.push({
-      ...newSection('Outro?', 'outro'),
-      candidate: true,
-      provenance: 'template',
-      evidence:
-        'Suggested placeholder, not detected from lyrics. Confirm only if this recording has an outro.',
-    });
   return inferred;
 }
 export function suggestionFields(s: RoleSuggestion) {

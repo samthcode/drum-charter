@@ -1,24 +1,32 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { primaryChart, newChartForSong } from '@/lib/chart-names';
 import { createDemo } from '@/lib/demo';
-import { newSong, type Song } from '@/lib/model';
+import { analyzeInWorker } from '@/lib/analyze-client';
+import { contentHash, newSection, sourceAnalysisKey, newSong, type Song } from '@/lib/model';
+import { captureAnalysis } from '@/lib/slicing-state';
+import { api } from '@/lib/music-api';
+import { bestLyrics, matchSource, type LyricsMatch } from '@/lib/lyrics';
 import { useWorkspace } from './workspace';
 
 export function useOpenChart() {
   const { library, mutate } = useWorkspace();
   const router = useRouter();
   const libraryRef = useRef(library);
+  const openingRef = useRef(false);
+  const requestRef = useRef<AbortController | null>(null);
+  useEffect(() => () => requestRef.current?.abort(), []);
+  const [opening, setOpening] = useState(false);
   useEffect(() => {
     libraryRef.current = library;
   }, [library]);
 
   const blank = useCallback(
-    (title = '', replace = false, view?: 'chart' | 'lyrics') => {
+    (title = '', replace = false, view?: 'chart' | 'lyrics', artist = '') => {
       const current = libraryRef.current;
-      const song = newSong(title.trim() || 'Untitled song');
+      const song = newSong(title.trim() || 'Untitled song', artist.trim());
       const chart = newChartForSong(
         song.id,
         current.charts,
@@ -60,7 +68,12 @@ export function useOpenChart() {
   );
 
   const openRecording = useCallback(
-    (song: Song) => {
+    async (song: Song) => {
+      if (openingRef.current) return;
+      openingRef.current = true;
+      setOpening(true);
+      const controller = new AbortController();
+      requestRef.current = controller;
       const current = libraryRef.current;
       const existing = song.providerId
         ? current.songs.find(
@@ -77,6 +90,37 @@ export function useOpenChart() {
             undefined,
             current.looks?.defaultProfile ?? undefined,
           );
+      if (chart && !existing) {
+        try {
+          const match = bestLyrics(
+            await api<LyricsMatch[]>(
+              { action: 'lyrics', title: song.title, artist: song.artist },
+              controller.signal,
+            ),
+            song.duration,
+          );
+          if (match) {
+            chart.source = matchSource(match);
+            chart.originalSource = structuredClone(chart.source);
+            chart.view = 'chart';
+            if (chart.source.lines.length) {
+              chart.content.sections = [
+                newSection('Section A', 'unknown', structuredClone(chart.source.lines)),
+              ];
+              const sections = await analyzeInWorker(chart.source, controller.signal);
+              captureAnalysis(
+                chart,
+                sections,
+                sourceAnalysisKey(chart.source),
+                contentHash(chart.content.sections),
+              );
+            }
+          }
+        } catch {
+          /* The song stays usable when the lyric provider is unavailable. */
+        }
+      }
+      if (controller.signal.aborted) return;
       mutate((lib) => {
         if (!existing) lib.songs.unshift(song);
         else {
@@ -88,6 +132,8 @@ export function useOpenChart() {
         }
         if (chart) lib.charts.unshift(chart);
       });
+      openingRef.current = false;
+      setOpening(false);
       router.push(`/charts/${(primary ?? chart)!.id}/edit`);
     },
     [mutate, router],
@@ -121,5 +167,5 @@ export function useOpenChart() {
     router.push(`/charts/${chart.id}/edit`);
   }, [mutate, router]);
 
-  return { blank, openSong, openRecording, newArrangement, demo };
+  return { blank, openSong, openRecording, newArrangement, demo, opening };
 }

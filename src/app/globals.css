@@ -1407,10 +1407,6 @@ fieldset {
   background: var(--surface);
   box-shadow: var(--shadow);
 }
-.lyric-menu-options .lyric-match:hover,
-.lyric-menu-options .lyric-match:focus-visible {
-  background: var(--accent-soft);
-}
 .lyric-confirm {
   display: flex;
   align-items: center;
@@ -1426,36 +1422,6 @@ fieldset {
   white-space: pre-wrap;
   font: inherit;
   font-size: 12px;
-}
-.lyrics-matches {
-  max-height: 220px;
-  overflow: auto;
-  margin: 15px 0;
-  border: 1px solid var(--border);
-  border-radius: 3px;
-}
-.lyric-match {
-  display: block;
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  padding: 11px 14px;
-  width: 100%;
-  text-align: left;
-  background: var(--surface);
-  color: var(--text);
-}
-.lyric-match.selected {
-  background: var(--accent-soft);
-  box-shadow: inset 3px 0 var(--accent);
-}
-.lyric-match strong,
-.lyric-match span {
-  display: block;
-  font-size: 12px;
-}
-.lyric-match span {
-  font-size: 11px;
-  color: var(--muted);
 }
 .editor-page {
   padding-bottom: 25px;

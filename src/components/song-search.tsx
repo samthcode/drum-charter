@@ -6,10 +6,11 @@ import { FilePlus2, ListMusic, Plus, Search } from 'lucide-react';
 import { DEFAULT_SEARCH_PROVIDER, SongSchema, type Song } from '@/lib/model';
 import { songMatches } from '@/lib/chart-names';
 import { resolveSetlistEntry } from '@/lib/setlists';
-import { api } from './audio';
+import { api } from '@/lib/music-api';
 import { useWorkspace } from './workspace';
 import { SongArt } from './song-art';
 import { Busy, ErrorMessage } from './ui';
+import { requestNewChart } from './new-chart';
 import { useOpenChart } from './use-open-chart';
 
 export function useSongMatches(query: string) {
@@ -34,28 +35,23 @@ export function useSongMatches(query: string) {
   useEffect(() => {
     if (trimmed.length < 2) return;
     const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      api<unknown>(
-        { action: 'search', q: trimmed, provider: DEFAULT_SEARCH_PROVIDER },
-        controller.signal,
-      )
-        .then((data) => {
-          if (controller.signal.aborted) return;
-          setResult({ query: trimmed, songs: SongSchema.array().parse(data), error: '' });
-        })
-        .catch((reason) => {
-          if (controller.signal.aborted) return;
-          setResult({
-            query: trimmed,
-            songs: [],
-            error: reason instanceof Error ? reason.message : 'Search failed.',
-          });
+    api<unknown>(
+      { action: 'search', q: trimmed, provider: DEFAULT_SEARCH_PROVIDER },
+      controller.signal,
+    )
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        setResult({ query: trimmed, songs: SongSchema.array().parse(data), error: '' });
+      })
+      .catch((reason) => {
+        if (controller.signal.aborted) return;
+        setResult({
+          query: trimmed,
+          songs: [],
+          error: reason instanceof Error ? reason.message : 'Search failed.',
         });
-    }, 250);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
+      });
+    return () => controller.abort();
   }, [trimmed]);
 
   return { trimmed, saved, catalog, busy, error };
@@ -64,7 +60,7 @@ export function useSongMatches(query: string) {
 export function SongSearch({ prioritizeSetlists = false }: { prioritizeSetlists?: boolean }) {
   const router = useRouter();
   const { library } = useWorkspace();
-  const { blank, openSong, openRecording } = useOpenChart();
+  const { blank, openSong, openRecording, opening } = useOpenChart();
   const [query, setQuery] = useState('');
   const { trimmed, saved, catalog, busy, error } = useSongMatches(query);
   const setlists =
@@ -131,6 +127,11 @@ export function SongSearch({ prioritizeSetlists = false }: { prioritizeSetlists?
               ))}
             </>
           )}
+          {opening && (
+            <p className="search-status" role="status">
+              <Busy>Preparing lyrics and sections…</Busy>
+            </p>
+          )}
           {saved.length > 0 && (
             <>
               <p className="search-label">Your songs</p>
@@ -152,7 +153,12 @@ export function SongSearch({ prioritizeSetlists = false }: { prioritizeSetlists?
                 <p className="search-status muted small">No catalog matches.</p>
               )}
               {catalog.map((song) => (
-                <SongHit key={song.id} song={song} onClick={() => openRecording(song)} />
+                <SongHit
+                  key={song.id}
+                  song={song}
+                  disabled={opening}
+                  onClick={() => void openRecording(song)}
+                />
               ))}
             </>
           )}
@@ -196,7 +202,7 @@ export function SongSearch({ prioritizeSetlists = false }: { prioritizeSetlists?
             type="button"
             className="search-add"
             aria-label="New chart"
-            onClick={() => blank(trimmed)}
+            onClick={requestNewChart}
           >
             <Plus size={16} aria-hidden="true" />
           </button>
@@ -206,9 +212,17 @@ export function SongSearch({ prioritizeSetlists = false }: { prioritizeSetlists?
   );
 }
 
-export function SongHit({ song, onClick }: { song: Song; onClick: () => void }) {
+export function SongHit({
+  song,
+  onClick,
+  disabled,
+}: {
+  song: Song;
+  onClick: () => void;
+  disabled?: boolean;
+}) {
   return (
-    <button type="button" className="search-hit" onClick={onClick}>
+    <button type="button" className="search-hit" onClick={onClick} disabled={disabled}>
       <SongArt song={song} />
       <span className="surface-copy">
         <strong>{song.title}</strong>

@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { flushSync } from 'react-dom';
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Download, FilePlus2, Home, ListMusic, Menu, Settings2, Sparkles, X } from 'lucide-react';
@@ -10,6 +11,8 @@ import { useWorkspace } from './workspace';
 import { Button, IconButton, SurfaceItem } from './ui';
 import { SongArt } from './song-art';
 import { StagePulse } from './stage-pulse';
+import { NEW_CHART, FIND_SONG, NewChartDialog } from './new-chart';
+import { SongSearch } from './song-search';
 import { useOpenChart } from './use-open-chart';
 
 function stagePulse(path: string) {
@@ -31,7 +34,24 @@ const links = [
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const { library, ready, status, error, reload, retry } = useWorkspace();
-  const { blank } = useOpenChart();
+  const [creating, setCreating] = useState(false);
+  const [extraSearch, setExtraSearch] = useState<string | null>(null);
+  useEffect(() => {
+    const open = () => setCreating(true);
+    window.addEventListener(NEW_CHART, open);
+    return () => window.removeEventListener(NEW_CHART, open);
+  }, []);
+  function findSong() {
+    const selector =
+      'input[aria-label="Search a song to chart"], input[aria-label="Search setlists, songs and more"]';
+    // Commit closing/revealing in this gesture so iOS can open the keyboard.
+    flushSync(() => {
+      setCreating(false);
+      if (!document.querySelector(selector)) setExtraSearch(path);
+      window.dispatchEvent(new Event(FIND_SONG));
+    });
+    document.querySelector<HTMLInputElement>(selector)?.focus();
+  }
   const [open, setOpen] = useState(false);
   const [drawerPath, setDrawerPath] = useState(path);
   const [reloadError, setReloadError] = useState('');
@@ -69,7 +89,7 @@ export function Shell({ children }: { children: ReactNode }) {
             DrumCharter
           </Link>
         </div>
-        <IconButton label="New blank chart" disabled={!ready} onClick={() => blank()}>
+        <IconButton label="New chart" disabled={!ready} onClick={() => setCreating(true)}>
           <FilePlus2 size={18} aria-hidden="true" />
         </IconButton>
       </header>
@@ -126,6 +146,12 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       )}
       <main id="main-content">{children}</main>
+      {extraSearch === path && (
+        <div className="revealed-song-search">
+          <SongSearch />
+        </div>
+      )}
+      {creating && <NewChartDialog onClose={() => setCreating(false)} onSearch={findSong} />}
     </div>
   );
 }

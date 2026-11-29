@@ -1,23 +1,15 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Search } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { flushSync } from 'react-dom';
+import { ArrowRight, Check, Search } from 'lucide-react';
 import type { Chart, LyricSource, Song } from '@/lib/model';
-import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
-import { api } from './audio';
+import { parseLyrics } from '@/lib/sectioning';
+import { api } from '@/lib/music-api';
+import { plainLyrics, matchSource, type LyricsMatch } from '@/lib/lyrics';
 import { Button, Busy, durationLabel, ErrorMessage, Field, Modal } from './ui';
 import checkboxStyles from './checkbox.module.css';
 
-export type LyricsMatch = {
-  id: number;
-  title: string;
-  artist: string;
-  album: string;
-  duration: number;
-  instrumental: boolean;
-  lyrics: string;
-  timedLyrics: string;
-};
 export function SourceImport({
   chart,
   song,
@@ -27,169 +19,305 @@ export function SourceImport({
   chart: Chart;
   song: Song;
   onClose: () => void;
-  onImport: (source: LyricSource, asCopy: boolean, instrumental: boolean) => void;
+  onImport: (
+    source: LyricSource,
+    asCopy: boolean,
+    instrumental: boolean,
+    signal?: AbortSignal,
+  ) => void | Promise<void>;
 }) {
-  const [raw, setRaw] = useState(chart.source.raw),
-    [matches, setMatches] = useState<LyricsMatch[] | null>(null),
-    [selected, setSelected] = useState<LyricsMatch | null>(null);
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState(''),
-    [permitted, setPermitted] = useState(false),
-    [asCopy, setAsCopy] = useState(chart.reviewed),
-    [timed, setTimed] = useState(false);
+  const id = useId();
+  const titleInput = useRef<HTMLInputElement>(null);
+  const artistInput = useRef<HTMLInputElement>(null);
+  const [raw, setRaw] = useState(plainLyrics(chart.source.raw));
+  const [editingLyrics, setEditingLyrics] = useState(!raw.trim());
+  const [selected, setSelected] = useState<LyricsMatch | null>(null);
+  const [artistOpen, setArtistOpen] = useState(false);
+  const [error, setError] = useState('');
+  const [asCopy, setAsCopy] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const [title, setTitle] = useState(song.title);
+  const [artist, setArtist] = useState(song.artist);
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{
+    key: string;
+    matches: LyricsMatch[];
+    error: string;
+  } | null>(null);
+  const queryTitle = title.trim();
+  const queryArtist = artist.trim();
+  const queryKey = JSON.stringify([queryTitle, queryArtist, attempt]);
+  const currentResult = result?.key === queryKey ? result : null;
+  const matches = currentResult?.matches ?? [];
+  const busy = Boolean(queryTitle && !currentResult);
+  const listedSelection = matches.find((match) => match.id === selected?.id);
+  const optionId = (match: LyricsMatch) => `${id}-edition-${match.id}`;
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
-  async function lookup() {
+  useEffect(() => {
+    if (!queryTitle) return;
+    const controller = new AbortController();
+    api<LyricsMatch[]>(
+      { action: 'lyrics', title: queryTitle, artist: queryArtist },
+      controller.signal,
+    )
+      .then((found) => {
+        if (!controller.signal.aborted) setResult({ key: queryKey, matches: found, error: '' });
+      })
+      .catch((reason) => {
+        if (!controller.signal.aborted)
+          setResult({
+            key: queryKey,
+            matches: [],
+            error: reason instanceof Error ? reason.message : 'Lyrics lookup failed.',
+          });
+      });
+    return () => controller.abort();
+  }, [queryTitle, queryArtist, queryKey]);
+
+  function choose(match: LyricsMatch, scroll = false) {
+    setSelected(match);
+    setRaw(plainLyrics(match.lyrics || match.timedLyrics));
+    setEditingLyrics(false);
+    setError('');
+    if (scroll) document.getElementById(optionId(match))?.scrollIntoView({ block: 'nearest' });
+  }
+  function browse(event: KeyboardEvent<HTMLElement>) {
+    if (event.nativeEvent.isComposing || busy || !matches.length) return;
+    const index = matches.findIndex((match) => match.id === selected?.id);
+    let next: number;
+    if (event.key === 'ArrowDown') next = (index + 1) % matches.length;
+    else if (event.key === 'ArrowUp') next = index <= 0 ? matches.length - 1 : index - 1;
+    else if (event.key === 'Enter') next = Math.max(0, index);
+    else return;
+    event.preventDefault();
+    choose(matches[next], true);
+  }
+  function changeArtist() {
+    flushSync(() => setArtistOpen(true));
+    artistInput.current?.focus();
+  }
+  function finishArtist() {
+    flushSync(() => setArtistOpen(false));
+    titleInput.current?.focus();
+  }
+  async function apply() {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    setBusy(true);
-    setError('');
+    setApplying(true);
     try {
-      setMatches(
-        await api<LyricsMatch[]>(
-          { action: 'lyrics', title: song.title, artist: song.artist },
-          controller.signal,
-        ),
-      );
-    } catch (e) {
+      const parsed = parseLyrics(raw, selected ? 'lrclib' : 'manual');
+      parsed.raw = plainLyrics(raw);
+      const source = selected ? matchSource(selected, raw) : parsed;
+      await onImport(source, asCopy, !!selected?.instrumental, controller.signal);
+    } catch (reason) {
       if (!controller.signal.aborted)
-        setError(e instanceof Error ? e.message : 'Lyrics lookup failed.');
+        setError(reason instanceof Error ? reason.message : 'Please check the lyrics.');
     } finally {
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted) setApplying(false);
     }
   }
-  function choose(match: LyricsMatch) {
-    setSelected(match);
-    setRaw(timed && match.timedLyrics ? match.timedLyrics : match.lyrics);
-  }
+
   return (
-    <Modal title="Add lyrics or an outline" onClose={onClose} wide>
-      <div className="button-row between">
-        <div>
-          <strong>{song.title}</strong>
-          <p className="muted small">
-            {song.artist} · {durationLabel(song.duration)}
-          </p>
+    <Modal
+      title="Choose lyrics"
+      onClose={onClose}
+      initialFocus="[data-lyric-search]"
+      className="lyric-command"
+    >
+      <div className="lyric-command-body">
+        <div className="lyric-command-search">
+          <Search size={18} aria-hidden="true" />
+          <input
+            ref={titleInput}
+            data-lyric-search
+            type="search"
+            role="combobox"
+            aria-label="Song title"
+            aria-autocomplete="list"
+            aria-expanded={matches.length > 0}
+            aria-controls={`${id}-editions`}
+            aria-activedescendant={listedSelection ? optionId(listedSelection) : undefined}
+            aria-describedby={`${id}-keyboard`}
+            value={title}
+            maxLength={160}
+            placeholder="Search a song title…"
+            onChange={(event) => setTitle(event.target.value)}
+            onKeyDown={browse}
+          />
         </div>
-        <Button onClick={lookup} disabled={busy || !song.title}>
-          {busy ? (
-            <Busy />
+        <div className="lyric-command-context">
+          {artistOpen ? (
+            <label className="lyric-command-artist">
+              <span>Artist</span>
+              <input
+                ref={artistInput}
+                aria-label="Artist"
+                value={artist}
+                maxLength={160}
+                placeholder="Any artist"
+                onChange={(event) => setArtist(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === 'Escape') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    finishArtist();
+                  }
+                }}
+              />
+            </label>
           ) : (
-            <>
-              <Search size={16} />
-              Find lyrics on LRCLIB
-            </>
+            <span>{artist || 'Any artist'}</span>
           )}
-        </Button>
-      </div>
-      {matches && (
-        <div className="lyrics-matches">
-          {matches.length === 0 && (
-            <p>No lyric matches. Paste your own text or create sections without lyrics.</p>
-          )}
+          <Button
+            kind="ghost"
+            className="lyric-command-quiet"
+            aria-expanded={artistOpen}
+            onClick={artistOpen ? finishArtist : changeArtist}
+          >
+            {artistOpen ? 'Done' : 'Change artist'}
+          </Button>
+        </div>
+        <div className="lyric-command-list-heading">
+          <span>Recordings</span>
+          <span role="status" aria-live="polite">
+            {busy ? <Busy>Finding lyrics…</Busy> : `${matches.length} results`}
+          </span>
+        </div>
+        <div
+          id={`${id}-editions`}
+          className="lyric-command-results"
+          role="listbox"
+          aria-label="Lyric editions"
+          aria-busy={busy}
+          onKeyDown={browse}
+        >
           {matches.map((match) => (
             <button
               key={match.id}
-              className={`lyric-match ${selected?.id === match.id ? 'selected' : ''}`}
+              id={optionId(match)}
+              type="button"
+              role="option"
+              tabIndex={-1}
+              aria-selected={selected?.id === match.id}
+              className="lyric-command-option"
+              onMouseDown={(event) => event.preventDefault()}
               onClick={() => choose(match)}
             >
-              <strong>
-                {match.title} — {match.artist}
-              </strong>
-              <span>
-                {match.album} · {durationLabel(match.duration)}
-                {match.instrumental ? ' · Instrumental' : ''}
-                {song.duration !== null && Math.abs(match.duration - song.duration) > 3
-                  ? ' · Duration differs—check version'
-                  : ''}
+              <span className="lyric-command-copy">
+                <strong>{match.title}</strong>
+                <span>{match.artist || 'Artist not set'}</span>
+                <small>
+                  {match.album ? `${match.album} · ` : ''}
+                  {durationLabel(match.duration)}
+                  {match.instrumental ? ' · Instrumental' : ''}
+                  {song.duration !== null && Math.abs(match.duration - song.duration) > 3
+                    ? ' · Different duration'
+                    : ''}
+                </small>
               </span>
+              <Check size={16} aria-hidden="true" />
             </button>
           ))}
         </div>
-      )}
-      {selected?.timedLyrics && (
-        <label className="check-field">
-          <input
-            type="checkbox"
-            className={checkboxStyles.checkbox}
-            checked={timed}
-            onChange={(e) => {
-              setTimed(e.target.checked);
-              setRaw(e.target.checked ? selected.timedLyrics : selected.lyrics);
-            }}
-          />
-          Use synchronized lyric text (timestamps are hints, not bar counts)
-        </label>
-      )}
-      <Field
-        label="Lyrics / outline"
-        hint="Headings and blank lines help, but are not required. Source text is preserved separately from later section edits."
-      >
-        <textarea
-          maxLength={60_000}
-          rows={8}
-          value={raw}
-          onChange={(e) => setRaw(e.target.value)}
-          placeholder={'Paste lyrics here, optionally with [Verse] or [Chorus] headings…'}
-        />
-      </Field>
-      <label className="check-field">
-        <input
-          type="checkbox"
-          className={checkboxStyles.checkbox}
-          checked={permitted}
-          onChange={(e) => setPermitted(e.target.checked)}
-        />
-        I wrote this text or have permission to use, save, and export it.
-      </label>
-      <p className="small muted">
-        LRCLIB is a free lyrics API. Its availability does not itself grant rights in a song’s
-        lyrics. Only import material you can use.
-      </p>
-      {chart.content.sections.length > 0 && (
-        <>
-          <label className="check-field">
-            <input
-              type="checkbox"
-              className={checkboxStyles.checkbox}
-              checked={asCopy}
-              onChange={(e) => setAsCopy(e.target.checked)}
-            />
-            Import into a new variant, keeping this chart unchanged
-          </label>
-          {!asCopy && (
-            <p className="warning-text">
-              Importing replaces the lyrics on this chart. Chart lines stay until you build a chart
-              from them. Saved versions and setlists remain unchanged.
+        {!busy && !matches.length && (
+          <p className="lyric-command-empty">
+            {queryTitle
+              ? 'No matches. Try another title or artist, or paste lyrics below.'
+              : 'Enter a song title to find lyrics.'}
+          </p>
+        )}
+        {currentResult?.error && (
+          <div className="lyric-command-retry">
+            <ErrorMessage>{currentResult.error}</ErrorMessage>
+            <Button kind="ghost" onClick={() => setAttempt((value) => value + 1)}>
+              Retry search
+            </Button>
+          </div>
+        )}
+        <section className="lyric-command-preview" aria-labelledby={`${id}-preview-heading`}>
+          <div className="lyric-command-preview-heading">
+            <h3 id={`${id}-preview-heading`}>Lyric preview</h3>
+            <Button
+              kind="ghost"
+              className="lyric-command-quiet"
+              onClick={() => setEditingLyrics((value) => !value)}
+            >
+              {editingLyrics ? 'Done editing' : 'Edit lyrics'}
+            </Button>
+          </div>
+          {selected && (
+            <p className="lyric-command-version">
+              {selected.title} · {selected.artist} · {durationLabel(selected.duration)}
             </p>
           )}
-        </>
-      )}
-      <ErrorMessage>{error}</ErrorMessage>
-      <div className="button-row end">
-        <Button onClick={onClose}>Cancel</Button>
-        <Button
-          kind="primary"
-          disabled={!permitted || (!raw.trim() && !selected?.instrumental)}
-          onClick={() => {
-            try {
-              const parsed = parseLyrics(raw, selected ? 'lrclib' : 'manual');
-              const source = selected
-                ? attachLyricTiming(parsed, selected.timedLyrics, selected.duration)
-                : parsed;
-              source.permitted = true;
-              if (selected)
-                source.attribution = `Lyrics: LRCLIB · ${selected.title} (${selected.id})`;
-              onImport(source, asCopy, !!selected?.instrumental);
-            } catch (e) {
-              setError(e instanceof Error ? e.message : 'Please check the lyrics.');
-            }
-          }}
-        >
-          Use these lyrics
-          <ArrowRight size={16} />
-        </Button>
+          {editingLyrics ? (
+            <Field label="Lyrics / outline">
+              <textarea
+                maxLength={60_000}
+                rows={6}
+                value={raw}
+                onChange={(event) => setRaw(event.target.value)}
+                placeholder="Paste lyrics here…"
+              />
+            </Field>
+          ) : (
+            <div
+              className="lyric-command-text"
+              role="region"
+              aria-label="Selected lyrics"
+              tabIndex={0}
+            >
+              {plainLyrics(raw) ||
+                (selected?.instrumental ? 'This recording is instrumental.' : 'No lyrics yet.')}
+            </div>
+          )}
+        </section>
+        {chart.content.sections.length > 0 && (
+          <details className="lyric-command-options">
+            <summary>Import options</summary>
+            <label className="check-field">
+              <input
+                type="checkbox"
+                className={checkboxStyles.checkbox}
+                checked={asCopy}
+                onChange={(event) => setAsCopy(event.target.checked)}
+              />
+              Import into a new arrangement
+            </label>
+            {!asCopy && (
+              <p className="small muted">
+                Replaces this chart’s lyrics and detected sections. Undo is available in More.
+              </p>
+            )}
+          </details>
+        )}
+        <ErrorMessage>{error}</ErrorMessage>
+        <p className="lyric-command-notice">Lyrics from LRCLIB. Use material you have rights to.</p>
+      </div>
+      <div className="lyric-command-footer">
+        <span id={`${id}-keyboard`} className="lyric-command-keyboard">
+          <kbd>↑</kbd>
+          <kbd>↓</kbd> Browse <kbd>↵</kbd> Preview
+        </span>
+        <div className="button-row end">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            kind="primary"
+            disabled={applying || (!raw.trim() && !selected?.instrumental)}
+            onClick={() => void apply()}
+          >
+            {applying ? (
+              <Busy>Using lyrics…</Busy>
+            ) : (
+              <>
+                Use these lyrics
+                <ArrowRight size={16} aria-hidden="true" />
+              </>
+            )}
+          </Button>
+        </div>
       </div>
     </Modal>
   );
