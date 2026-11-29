@@ -38,7 +38,7 @@ async function backup(page: Page) {
 
 test('empty charts offer a first section, and custom titles retain their musical role and explicit Off choice', async ({
   page,
-}) => {
+}, testInfo) => {
   await page.setViewportSize({ width: 320, height: 640 });
   const fixture = setlistFixture(),
     song = newSong('A blank page', 'Example Artist'),
@@ -51,6 +51,13 @@ test('empty charts offer a first section, and custom titles retain their musical
   await expect(
     page.getByRole('button', { name: 'Auto-detect from lyrics', exact: true }),
   ).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Add your first section', exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add section', exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('empty-editor-320.png') });
+  await page.getByRole('button', { name: 'Finish editing', exact: true }).click();
   await page.getByRole('button', { name: 'Add first section', exact: true }).click();
   await page.getByRole('button', { name: /^Section type:/ }).click();
   await page.getByRole('option', { name: 'Chorus', exact: true }).click();
@@ -233,9 +240,13 @@ test('active routes and legacy bookmarks reach their supported destinations', as
     await page.goto(`/charts/${fixture.first.chart.id}/${suffix}`);
     await expect(page).toHaveURL(new RegExp(`/charts/${fixture.first.chart.id}/edit$`));
   }
-  for (const path of ['/library', '/search']) {
+  for (const [path, heading] of [
+    ['/library', 'Songs'],
+    ['/songs', 'Songs'],
+    ['/search', 'Home'],
+  ]) {
     await page.goto(path);
-    await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
   }
   await page.goto('/settings/look');
   await expect(page).toHaveURL(/\/settings$/);

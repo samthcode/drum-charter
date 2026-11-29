@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useWorkspace } from './workspace';
 import { SongHub } from './song-hub';
+import { SongsView } from './songs';
 import { Busy } from './ui';
 import { HomeView } from './home';
 import { EditorView } from './chart-sheet';
@@ -22,7 +23,8 @@ export function DrumCharterApp() {
         <Busy>Opening your device-local workspace…</Busy>
       </div>
     );
-  if (path === '/' || path === '/library' || path === '/search') return <HomeView />;
+  if (path === '/' || path === '/search') return <HomeView />;
+  if (path === '/songs' || path === '/library') return <SongsView />;
   if (path === '/new') return <NewChartPage />;
   if (path === '/settings/look') return <Replace href="/settings" />;
   const look = path.match(/^\/charts\/([\w-]+)\/look$/);

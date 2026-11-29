@@ -1,6 +1,7 @@
 'use client';
 
 import { ListMusic, Sparkles } from 'lucide-react';
+import Link from 'next/link';
 import { recentSongs } from '@/lib/chart-names';
 import { useWorkspace } from './workspace';
 import { Button, EmptyState, SurfaceItem } from './ui';
@@ -20,7 +21,10 @@ export function HomeView() {
       <h1 className="sr-only">Home</h1>
       <div className="home-columns">
         <section className="home-section home-songs" aria-labelledby="recent-songs">
-          <h2 id="recent-songs">Recent Songs</h2>
+          <div className="home-section-head">
+            <h2 id="recent-songs">Recent Songs</h2>
+            <Link href="/songs">All songs</Link>
+          </div>
           {recent.length === 0 ? (
             <EmptyState
               title="No songs yet"

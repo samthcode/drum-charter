@@ -29,7 +29,7 @@ export function useSongMatches(query: string) {
     : [];
   const savedKeys = new Set(
     library.songs
-      .filter((song) => song.providerId)
+      .filter((song) => song.providerId && workingSongs.has(song.id))
       .map((song) => `${song.provider}:${song.providerId}`),
   );
   const catalog = (currentResult?.songs ?? []).filter(
@@ -61,14 +61,25 @@ export function useSongMatches(query: string) {
   return { trimmed, saved, catalog, busy, error };
 }
 
-export function SongSearch({ prioritizeSetlists = false }: { prioritizeSetlists?: boolean }) {
+export function SongSearch({
+  prioritizeSetlists = false,
+  librarySearch,
+}: {
+  prioritizeSetlists?: boolean;
+  librarySearch?: { query: string; onQueryChange: (query: string) => void; firstChartId?: string };
+}) {
   const dock = useRef<HTMLDivElement>(null);
   useVisualViewport(dock);
   const router = useRouter();
   const { library } = useWorkspace();
   const { blank, openSong, openRecording, opening } = useOpenChart();
-  const [query, setQuery] = useState('');
-  const { trimmed, saved, catalog, busy, error } = useSongMatches(query);
+  const [ownQuery, setOwnQuery] = useState('');
+  const query = librarySearch?.query ?? ownQuery;
+  const setQuery = librarySearch?.onQueryChange ?? setOwnQuery;
+  const trimmed = query.trim();
+  // The library already renders local matches with their main-chart shortcuts.
+  // Discovery uses the same cancelable catalog flow once no local chart matches.
+  const { saved, catalog, busy, error } = useSongMatches(librarySearch?.firstChartId ? '' : query);
   const setlists =
     prioritizeSetlists && trimmed
       ? library.setlists
@@ -88,20 +99,23 @@ export function SongSearch({ prioritizeSetlists = false }: { prioritizeSetlists?
           })
           .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       : [];
-  const searchLabel = prioritizeSetlists
-    ? 'Search setlists, songs and more'
-    : 'Search a song to chart';
+  const searchLabel = librarySearch
+    ? 'Search songs'
+    : prioritizeSetlists
+      ? 'Search setlists, songs and more'
+      : 'Search a song to chart';
 
   function chooseFirst() {
-    if (setlists[0]) router.push(`/setlists/${setlists[0].id}`);
+    if (librarySearch?.firstChartId) router.push(`/charts/${librarySearch.firstChartId}/edit`);
+    else if (setlists[0]) router.push(`/setlists/${setlists[0].id}`);
     else if (saved[0]) openSong(saved[0].id);
     else if (catalog[0]) openRecording(catalog[0]);
     else blank(trimmed);
   }
 
   return (
-    <div ref={dock} className="search-dock no-print">
-      {trimmed && (
+    <div ref={dock} className={`search-dock no-print ${librarySearch ? 'songs-search' : ''}`}>
+      {trimmed && !librarySearch?.firstChartId && (
         <div
           className="search-results"
           role="region"
@@ -197,9 +211,11 @@ export function SongSearch({ prioritizeSetlists = false }: { prioritizeSetlists?
             value={query}
             maxLength={160}
             placeholder={
-              prioritizeSetlists
-                ? 'Search setlists, songs and more...'
-                : 'Search a song to chart...'
+              librarySearch
+                ? 'Search songs…'
+                : prioritizeSetlists
+                  ? 'Search setlists, songs and more...'
+                  : 'Search a song to chart...'
             }
             aria-label={searchLabel}
             onChange={(event) => setQuery(event.target.value)}

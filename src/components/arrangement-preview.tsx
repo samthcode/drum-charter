@@ -1,0 +1,24 @@
+import type { Chart } from '@/lib/model';
+import { resolvedSheetLines } from '@/lib/sheet';
+import { isUntouchedLyricStart } from '@/lib/slicing-state';
+import { ChartTimelinePreview } from './chart-timeline-reading';
+
+/** Shared, non-editable preview for the song hub and inline library. */
+export function ArrangementPreview({ chart }: { chart: Chart }) {
+  const sections = isUntouchedLyricStart(chart) ? [] : resolvedSheetLines(chart.content.sections);
+  if (sections.length) return <ChartTimelinePreview sections={sections} />;
+  const lines = chart.source.lines.length
+    ? chart.source.lines.map((line) => line.text)
+    : chart.source.raw.trim().split('\n').filter(Boolean);
+  return lines.length ? (
+    <div className="arrangement-lyrics-preview">
+      <span>Lyrics only</span>
+      <p>
+        {lines.slice(0, 3).join('\n')}
+        {lines.length > 3 ? '\n…' : ''}
+      </p>
+    </div>
+  ) : (
+    <p className="arrangement-empty">Empty chart · open to add sections</p>
+  );
+}

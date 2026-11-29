@@ -5,12 +5,19 @@ import { useSearchParams } from 'next/navigation';
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
-import { ArrowLeft, Check, Copy, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react';
-import { chartDisplayNames, chartsForSong, newChartForSong, primaryChart } from '@/lib/chart-names';
-import { duplicateChart, type Chart } from '@/lib/model';
-import { resolvedSheetLines } from '@/lib/sheet';
-import { isUntouchedLyricStart } from '@/lib/slicing-state';
-import { ChartTimelinePreview } from './chart-timeline-reading';
+import { ArrowLeft, Check, Copy, Crown, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react';
+import {
+  chartDisplayNames,
+  chartsForSong,
+  mainChart,
+  newChartForSong,
+  primaryChart,
+} from '@/lib/chart-names';
+import { duplicateChart } from '@/lib/model';
+import { sortCollection } from '@/lib/collection-sort';
+import { CollectionSortControl, useCollectionSort } from './collection-sort';
+import { ArrangementPreview } from './arrangement-preview';
+import { MainChartControl } from './main-chart-control';
 import { DeleteItemDialog } from './delete-item';
 import { NotFoundPage } from './not-found';
 import { ShellMenuButton } from './shell';
@@ -28,6 +35,7 @@ export function SongHub({ id }: { id: string }) {
   const params = useSearchParams();
   const charts = chartsForSong(library.charts, id);
   const song = library.songs.find((item) => item.id === id);
+  const main = song && mainChart(library.charts, song);
   const [currentId, setCurrentId] = useState(() => {
     const requested = params.get('current');
     return requested
@@ -36,6 +44,11 @@ export function SongHub({ id }: { id: string }) {
   });
   const current = charts.find((chart) => chart.id === currentId);
   const labels = chartDisplayNames(library.charts);
+  const [order, setOrder] = useCollectionSort('arrangements', 'original');
+  const sortedCharts = sortCollection(charts, order, (chart) => ({
+    name: labels.get(chart.id)!,
+    updatedAt: chart.updatedAt,
+  }));
   const [operation, setOperation] = useState<NameOperation | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
@@ -85,22 +98,30 @@ export function SongHub({ id }: { id: string }) {
             <h2>
               Arrangements <span>{charts.length}</span>
             </h2>
-            <Button
-              ref={newButton}
-              className="song-hub-new"
-              onClick={() => setOperation({ kind: 'new' })}
-              aria-label="New arrangement"
-            >
-              <Plus size={15} aria-hidden="true" /> New
-            </Button>
+            <div className="song-hub-actions">
+              {charts.length > 1 && (
+                <CollectionSortControl
+                  noun="arrangements"
+                  value={order}
+                  onChange={setOrder}
+                  originalLabel="Creation order"
+                />
+              )}
+              <MainChartControl song={song} />
+              <Button
+                ref={newButton}
+                className="song-hub-new"
+                onClick={() => setOperation({ kind: 'new' })}
+                aria-label="New arrangement"
+              >
+                <Plus size={15} aria-hidden="true" /> New
+              </Button>
+            </div>
           </div>
           {charts.length ? (
             <div className="arrangement-list">
-              {charts.map((chart) => {
+              {sortedCharts.map((chart) => {
                 const name = labels.get(chart.id)!;
-                const sections = isUntouchedLyricStart(chart)
-                  ? []
-                  : resolvedSheetLines(chart.content.sections);
                 return (
                   <article
                     key={chart.id}
@@ -111,6 +132,12 @@ export function SongHub({ id }: { id: string }) {
                       <Link href={`/charts/${chart.id}/edit`} className="arrangement-identity">
                         <div className="arrangement-title">
                           <h3>{name}</h3>
+                          {chart.id === main?.id && (
+                            <span className="arrangement-main">
+                              <Crown size={12} aria-hidden="true" />
+                              <span className="sr-only">Main chart</span>
+                            </span>
+                          )}
                           {chart.id === current?.id && (
                             <span className="arrangement-current">
                               <Check size={11} aria-hidden="true" /> Current
@@ -132,11 +159,7 @@ export function SongHub({ id }: { id: string }) {
                     </header>
                     <Link href={`/charts/${chart.id}/edit`} className="arrangement-preview-link">
                       <span className="sr-only">Open {name} chart. </span>
-                      {sections.length ? (
-                        <ChartTimelinePreview sections={sections} />
-                      ) : (
-                        <EmptyArrangement chart={chart} />
-                      )}
+                      <ArrangementPreview chart={chart} />
                     </Link>
                   </article>
                 );
@@ -178,23 +201,6 @@ export function SongHub({ id }: { id: string }) {
         />
       )}
     </div>
-  );
-}
-
-function EmptyArrangement({ chart }: { chart: Chart }) {
-  const lines = chart.source.lines.length
-    ? chart.source.lines.map((line) => line.text)
-    : chart.source.raw.trim().split('\n').filter(Boolean);
-  return lines.length ? (
-    <div className="arrangement-lyrics-preview">
-      <span>Lyrics only</span>
-      <p>
-        {lines.slice(0, 3).join('\n')}
-        {lines.length > 3 ? '\n…' : ''}
-      </p>
-    </div>
-  ) : (
-    <p className="arrangement-empty">Empty chart · open to add sections</p>
   );
 }
 

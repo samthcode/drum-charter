@@ -5,6 +5,8 @@ import { useRef, useState } from 'react';
 import { Download, ListMusic, Plus, Trash2 } from 'lucide-react';
 import { now, uid, type Setlist } from '@/lib/model';
 import { createBackup, downloadFile, fileSlug } from '@/lib/storage';
+import { sortCollection } from '@/lib/collection-sort';
+import { CollectionSortControl, useCollectionSort } from './collection-sort';
 import { useWorkspace } from './workspace';
 import { Button, EmptyState, Field, IconButton, Modal, SurfaceItem } from './ui';
 import { SongSearch } from './song-search';
@@ -18,9 +20,11 @@ export function SetlistsView() {
     [deleting, setDeleting] = useState<Setlist | null>(null),
     [notice, setNotice] = useState('');
   const heading = useRef<HTMLHeadingElement>(null);
-  const sortedSetlists = [...library.setlists].sort((a, b) =>
-    b.updatedAt.localeCompare(a.updatedAt),
-  );
+  const [order, setOrder] = useCollectionSort('setlists', 'edited-desc');
+  const sortedSetlists = sortCollection(library.setlists, order, (setlist) => ({
+    name: setlist.name,
+    updatedAt: setlist.updatedAt,
+  }));
   function create() {
     if (!name.trim()) return;
     const setlist: Setlist = {
@@ -89,6 +93,9 @@ export function SetlistsView() {
             <h2 id="saved-setlists">
               Saved setlists <span>{library.setlists.length}</span>
             </h2>
+            {library.setlists.length > 1 && (
+              <CollectionSortControl noun="setlists" value={order} onChange={setOrder} />
+            )}
           </div>
           <ul className="surface-list">
             {sortedSetlists.map((s) => (

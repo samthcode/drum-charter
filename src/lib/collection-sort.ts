@@ -1,0 +1,26 @@
+export const COLLECTION_SORTS = [
+  { value: 'name-asc', label: 'Name A–Z' },
+  { value: 'name-desc', label: 'Name Z–A' },
+  { value: 'edited-desc', label: 'Recently edited' },
+  { value: 'edited-asc', label: 'Oldest edited' },
+] as const;
+export type CollectionSort = (typeof COLLECTION_SORTS)[number]['value'] | 'original';
+
+/** Sort a reading view without changing saved records or a performance's running order. */
+export function sortCollection<T>(
+  items: readonly T[],
+  order: CollectionSort,
+  describe: (item: T) => { name: string; updatedAt: string },
+): T[] {
+  if (order === 'original') return [...items];
+  return items
+    .map((item) => ({ item, ...describe(item) }))
+    .sort((a, b) => {
+      const name = a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+      if (order === 'name-asc') return name;
+      if (order === 'name-desc') return -name;
+      const date = a.updatedAt.localeCompare(b.updatedAt);
+      return (order === 'edited-desc' ? -date : date) || name;
+    })
+    .map(({ item }) => item);
+}

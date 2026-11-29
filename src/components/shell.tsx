@@ -12,7 +12,16 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Download, FilePlus2, Home, ListMusic, Menu, Settings2, Sparkles } from 'lucide-react';
+import {
+  Download,
+  FilePlus2,
+  Home,
+  Library,
+  ListMusic,
+  Menu,
+  Settings2,
+  Sparkles,
+} from 'lucide-react';
 import { recentSongs } from '@/lib/chart-names';
 import { createBackup, downloadFile } from '@/lib/storage';
 import { useWorkspace } from './workspace';
@@ -27,6 +36,7 @@ function stagePulse(path: string) {
   return (
     path === '/' ||
     path === '/library' ||
+    path === '/songs' ||
     path === '/search' ||
     path.startsWith('/setlists') ||
     /^\/charts\/[\w-]+\/edit$/.test(path)
@@ -35,6 +45,7 @@ function stagePulse(path: string) {
 
 const links = [
   { href: '/', label: 'Home', icon: Home },
+  { href: '/songs', label: 'Songs', icon: Library },
   { href: '/setlists', label: 'Setlists', icon: ListMusic },
   { href: '/settings', label: 'Settings', icon: Settings2 },
 ];
@@ -213,9 +224,11 @@ function NavigationDrawer({
   const { openSong, demo } = useOpenChart();
   const active = path.startsWith('/setlists')
     ? '/setlists'
-    : path.startsWith('/settings')
-      ? '/settings'
-      : '/';
+    : path.startsWith('/songs') || path === '/library'
+      ? '/songs'
+      : path.startsWith('/settings')
+        ? '/settings'
+        : '/';
   const recent = recentSongs(library.songs, library.charts, 6);
   return (
     <SharedDrawer

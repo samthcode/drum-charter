@@ -54,6 +54,49 @@ beforeEach(async () => {
   await eraseLibrary();
 });
 describe('local transactional repository', () => {
+  it('saves a preferred main chart without editing charts or prepared setlists', async () => {
+    const library = fixture();
+    const original = structuredClone(library);
+    library.songs[0].mainChartId = library.charts[0].id;
+    await saveLibrary(library, 0);
+    const restored = parseBackup(JSON.stringify(createBackup(await readLibrary()))).library;
+    expect(restored.songs[0].mainChartId).toBe(library.charts[0].id);
+    expect(restored.charts).toEqual(original.charts);
+    expect(restored.versions).toEqual(original.versions);
+    expect(restored.setlists).toEqual(original.setlists);
+    deleteChart(restored, library.charts[0].id);
+    expect(restored.songs[0].mainChartId).toBeUndefined();
+    expect(restored.setlists).toEqual(original.setlists);
+    expect(restored.versions).toEqual(original.versions);
+  });
+
+  it('remaps imported main preferences with colliding song and chart IDs', () => {
+    const current = fixture();
+    const incoming = structuredClone(current);
+    incoming.songs[0].title = 'A different song';
+    incoming.songs[0].mainChartId = incoming.charts[0].id;
+    incoming.charts[0].content.notes = 'Imported arrangement';
+    const result = mergeBackup(current, createBackup(incoming));
+    const imported = result.songs.find((song) => song.title === 'A different song')!;
+    const chart = result.charts.find((chart) => chart.songId === imported.id)!;
+    expect(chart.id).not.toBe(current.charts[0].id);
+    expect(imported.mainChartId).toBe(chart.id);
+    const emptyRestore = mergeBackup(emptyLibrary(), createBackup(incoming));
+    expect(mergeBackup(emptyRestore, createBackup(incoming))).toEqual(emptyRestore);
+  });
+
+  it('keeps the local main preference when merging a backup with another preference', () => {
+    const current = fixture();
+    const alternative = duplicateChart(current.charts[0], 'Live');
+    current.charts.unshift(alternative);
+    current.songs[0].mainChartId = current.charts[1].id;
+    const incoming = structuredClone(current);
+    incoming.songs[0].mainChartId = alternative.id;
+    const result = mergeBackup(current, createBackup(incoming));
+    expect(result.songs).toHaveLength(1);
+    expect(result.charts).toHaveLength(2);
+    expect(result.songs[0].mainChartId).toBe(current.songs[0].mainChartId);
+  });
   it('round-trips working lyric-size preferences without changing a prepared setlist snapshot', () => {
     const library = fixture();
     const snapshot = structuredClone(library.versions[0]);

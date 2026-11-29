@@ -216,11 +216,12 @@ export function ChartTimeline({
         </div>
       )}
       {!sections.length && editing && (
-        <div className="sheet-empty">
+        <div className="sheet-empty chart-empty-state">
+          <h2>Add your first section</h2>
           <p>Add a section, or leave a cue on its own line.</p>
-          <button id="add-first-section" type="button" className="button" onClick={() => insert()}>
+          <Button id="add-first-section" onClick={() => insert()}>
             <Plus size={16} aria-hidden="true" /> Add section
-          </button>
+          </Button>
         </div>
       )}
       {sections.length > 0 && (

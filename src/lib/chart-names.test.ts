@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { deleteChart, emptyLibrary, newChart, newSong, renumberChartNames } from './model';
 import { parseLyrics } from './sectioning';
-import { chartDisplayNames, newChartForSong, primaryChart, recentSongs } from './chart-names';
+import {
+  chartDisplayNames,
+  mainChart,
+  newChartForSong,
+  primaryChart,
+  recentSongs,
+} from './chart-names';
 import { createBackup, mergeBackup } from './storage';
 
 describe('chart names', () => {
@@ -107,5 +113,31 @@ describe('chart names', () => {
     expect(primaryChart([newer, older], song.id)?.id).toBe(newer.id);
     const recent = recentSongs([song], [older, newer], 1);
     expect(recent[0]?.chart.id).toBe(newer.id);
+  });
+
+  it('keeps an explicit Songs preference separate from the most recently edited chart', () => {
+    const song = newSong('Northbound');
+    const older = newChartForSong(song.id, []);
+    older.updatedAt = '2020-01-01T00:00:00.000Z';
+    const newer = newChartForSong(song.id, [older]);
+    newer.updatedAt = '2024-01-01T00:00:00.000Z';
+    song.mainChartId = older.id;
+    expect(mainChart([newer, older], song)?.id).toBe(older.id);
+    expect(primaryChart([newer, older], song.id)?.id).toBe(newer.id);
+    expect(recentSongs([song], [newer, older])[0]?.chart.id).toBe(newer.id);
+    newer.updatedAt = '2025-01-01T00:00:00.000Z';
+    expect(mainChart([newer, older], song)?.id).toBe(older.id);
+  });
+
+  it('falls back safely for legacy, missing and wrong-song main preferences', () => {
+    const song = newSong('Northbound');
+    const chart = newChartForSong(song.id, []);
+    const unrelated = newChartForSong(newSong().id, []);
+    expect(mainChart([chart], song)?.id).toBe(chart.id);
+    song.mainChartId = 'missing';
+    expect(mainChart([chart], song)?.id).toBe(chart.id);
+    song.mainChartId = unrelated.id;
+    expect(mainChart([unrelated, chart], song)?.id).toBe(chart.id);
+    expect(mainChart([], song)).toBeUndefined();
   });
 });

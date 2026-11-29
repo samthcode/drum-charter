@@ -28,11 +28,17 @@ async function setup(page: Page) {
   return fixture;
 }
 
-test('Home, setlists, chart and revealed search stay operable above a shrinking and panning keyboard viewport', async ({
+test('Home, Songs, setlists, chart and revealed search stay operable above a shrinking and panning keyboard viewport', async ({
   page,
 }) => {
   const fixture = await setup(page);
-  for (const route of ['/', '/setlists', `/charts/${fixture.first.chart.id}/edit`, '/settings']) {
+  for (const route of [
+    '/',
+    '/songs',
+    '/setlists',
+    `/charts/${fixture.first.chart.id}/edit`,
+    '/settings',
+  ]) {
     await page.goto(route);
     if (route.startsWith('/charts/'))
       await page.getByRole('button', { name: 'Search songs', exact: true }).click();
@@ -41,7 +47,7 @@ test('Home, setlists, chart and revealed search stay operable above a shrinking 
       await page.getByRole('button', { name: 'Search for a song', exact: true }).click();
     }
     const input = page.getByRole('searchbox', {
-      name: /Search (setlists, songs and more|a song to chart)/,
+      name: /Search (setlists, songs and more|a song to chart|songs)/,
     });
     await input.click();
     await showKeyboard(page, 400);
@@ -53,10 +59,16 @@ test('Home, setlists, chart and revealed search stay operable above a shrinking 
     // A full pan can leave zero bottom inset while the visible area is still short.
     await showKeyboard(page, 320, 524);
     await input.click();
-    await page
-      .getByRole('region', { name: /^(Search|Song) matches$/ })
-      .getByRole('button', { name: /^Northbound / })
-      .click();
+    if (route === '/songs')
+      await page
+        .getByRole('article', { name: 'Northbound', exact: true })
+        .getByRole('link', { name: /^Open main chart/ })
+        .click();
+    else
+      await page
+        .getByRole('region', { name: /^(Search|Song) matches$/ })
+        .getByRole('button', { name: /^Northbound / })
+        .click();
     await expect(page.getByRole('heading', { name: 'Northbound', exact: true })).toBeVisible();
     await showKeyboard(page, null);
   }

@@ -12,7 +12,7 @@ export function songHubHref(songId: string, currentChartId?: string) {
   return `/songs/${encodeURIComponent(songId)}${currentChartId ? `?current=${encodeURIComponent(currentChartId)}` : ''}`;
 }
 
-/** The chart a song opens directly: the most recently edited arrangement. */
+/** The latest edit, used by Recents and unpinned song shortcuts. */
 export function primaryChart(charts: readonly Chart[], songId: string): Chart | undefined {
   let best: Chart | undefined;
   for (const chart of charts) {
@@ -20,6 +20,14 @@ export function primaryChart(charts: readonly Chart[], songId: string): Chart | 
     if (!best || chart.updatedAt > best.updatedAt) best = chart;
   }
   return best;
+}
+
+/** Songs may pin a preferred chart; missing/deleted preferences use the recent chart. */
+export function mainChart(charts: readonly Chart[], song: Song): Chart | undefined {
+  return (
+    charts.find((chart) => chart.id === song.mainChartId && chart.songId === song.id) ??
+    primaryChart(charts, song.id)
+  );
 }
 
 /** Songs ordered by their latest chart edit. Songs with no chart are omitted. */

@@ -45,8 +45,8 @@ Preview/tempo design review and queued work:
 
 - [x] Implement Ribbon: the audio button expands in place into a preview/tap-BPM pill, using Search's motion; X dismisses it. Its detailed drawer shares a reusable native drawer component and raised charcoal background with the other drawers. Find preview metadata during creation and asynchronously on open, preserve saved choices and never autoplay. Tapping, manual tempo, count-in and recording correction share that one flow.
 - [ ] Resolve live preview access before host enablement: the current Deezer terms require express developer approval and widget playback. The deployed preview keeps audio disabled; Ribbon playback is covered with local fixtures. See [the provider deployment check](providers.md#configuration).
-- [ ] Let users sort setlists.
-- [ ] Add a dedicated Songs page that integrates the arrangement hub and its timeline previews.
+- [x] Shared sorting for the Songs, Setlists and arrangement libraries, with saved per-view choices. Recents, catalog relevance and performance running order retain their existing ordering.
+- [x] Dedicated Songs page: direct main-chart links, inline alternative timelines with a separate main comparison tab, and a crown chooser for the saved main preference. Home Recents retains the latest edited arrangement.
 - [ ] Quick text-input chart mode: enter one section per line, such as `intro 8 notes notes notes` and `verse 16 notes notes`. Explore whitespace, `|` and comma-delimited formats, with a preview of the parsed sections before applying them.
 
 Review follow-ups:

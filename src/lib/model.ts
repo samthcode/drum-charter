@@ -131,6 +131,8 @@ export const PreviewMatchSchema = z.object({
 export type PreviewMatch = z.infer<typeof PreviewMatchSchema>;
 export const SongSchema = z.object({
   id,
+  // Optional v1 preference. Recents still follows chart edit times.
+  mainChartId: id.optional(),
   title: short,
   artist: short,
   album: short,
@@ -451,6 +453,9 @@ function deleteUnpinnedVersions(
 export function deleteChart(library: Library, chartId: string): void {
   if (!library.charts.some((chart) => chart.id === chartId)) return;
   library.charts = library.charts.filter((chart) => chart.id !== chartId);
+  for (const song of library.songs) {
+    if (song.mainChartId === chartId) delete song.mainChartId;
+  }
   renumberChartNames(library.charts);
   deleteUnpinnedVersions(library, (version) => version.chartId === chartId);
 }

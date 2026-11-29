@@ -160,7 +160,18 @@ export function mergeBackup(current: Library, backup: Backup): Library {
     else list.push(copy);
     return copy.id;
   }
-  for (const song of incoming.songs) songMap.set(song.id, add(merged.songs, song));
+  // A local shortcut preference is not a conflicting edit of the song's identity.
+  // Resolve its chart reference after chart IDs have been mapped on import.
+  const songKey = (song: (typeof incoming.songs)[number]) => {
+    const record = { ...song };
+    delete record.mainChartId;
+    return JSON.stringify(record);
+  };
+  for (const song of incoming.songs) {
+    const record = { ...song };
+    delete record.mainChartId;
+    songMap.set(song.id, add(merged.songs, record, songKey));
+  }
   // An automatic number is positional, so renumbering alone is not a conflicting edit.
   const chartKey = (chart: Chart) => {
     const { automaticName, ...record } = chart;
@@ -177,6 +188,16 @@ export function mergeBackup(current: Library, backup: Backup): Library {
       chart.id,
       add(merged.charts, { ...chart, songId: songMap.get(chart.songId)! }, chartKey, true),
     );
+  for (const song of incoming.songs) {
+    const stored = merged.songs.find((item) => item.id === songMap.get(song.id))!;
+    const preferredId = song.mainChartId && chartMap.get(song.mainChartId);
+    if (
+      !stored.mainChartId &&
+      preferredId &&
+      merged.charts.some((chart) => chart.id === preferredId && chart.songId === stored.id)
+    )
+      stored.mainChartId = preferredId;
+  }
   const orphanCharts = new Map<string, string>();
   const importedChartId = (id: string) => {
     const mapped = chartMap.get(id);
