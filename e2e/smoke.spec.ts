@@ -5,6 +5,7 @@ async function createBlank(page: Page) {
   await page.getByRole('button', { name: 'Start from scratch' }).click();
   await page.getByLabel('Song name').fill('Untitled song');
   await page.getByRole('button', { name: 'Create chart', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Untitled song', exact: true })).toBeVisible();
 }
 
 const recording = {
@@ -29,6 +30,11 @@ test('blank chart opens in the editor and alternate arrangements stay in the men
   await expect(page.getByRole('link', { name: /sign in|sign up/i })).toHaveCount(0);
   await createBlank(page);
   await expect(page.getByRole('heading', { level: 1, name: 'Untitled song' })).toBeVisible();
+  const menu = page.getByRole('button', { name: 'Open menu' });
+  await menu.click();
+  await expect(page.getByRole('dialog', { name: 'Menu', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
   const mainChartUrl = page.url();
   await page.getByRole('button', { name: 'More chart actions' }).click();
   await page.getByRole('menuitem', { name: 'New arrangement' }).click();
@@ -45,7 +51,8 @@ test('blank chart opens in the editor and alternate arrangements stay in the men
     'aria-current',
     'true',
   );
-  await page.getByRole('link', { name: 'Back to home' }).click();
+  await page.getByRole('button', { name: 'Open menu' }).click();
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Home', exact: true })).toBeVisible();
   await page.getByRole('button', { name: /Untitled song/ }).click();
   await expect(page).toHaveURL(/\/charts\/[\w-]+\/edit$/);
@@ -218,6 +225,15 @@ test('phone taps apply bar presets and open chart search', async ({ browser, bas
   const page = await context.newPage();
   await page.goto('/');
   await createBlank(page);
+  const menu = page.getByRole('button', { name: 'Open menu' });
+  await menu.tap();
+  await page
+    .getByRole('dialog', { name: 'Menu', exact: true })
+    .getByRole('button', { name: 'New chart', exact: true })
+    .tap();
+  await expect(page.getByRole('dialog', { name: 'New chart', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Close dialog' }).tap();
+  await expect(menu).toBeFocused();
   await page.getByRole('button', { name: 'Edit', exact: true }).tap();
   await page.getByRole('button', { name: 'Add section', exact: true }).tap();
   const bars = page.getByRole('textbox', { name: 'Bars', exact: true });

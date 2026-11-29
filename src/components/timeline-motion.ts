@@ -127,12 +127,20 @@ export function moveTimeline(rows: HTMLElement[], state: TimelineMotion, editing
       pills.set(id, box);
       if (changedMode && old && !reduced) {
         const transform = matrix(pill);
+        const y = old.y + transform.m42 - box.y;
         animate(state, pill, [
           {
             transform: `translate(${old.x + transform.m41 - box.x}px, ${old.y + transform.m42 - box.y}px) scale(${(old.width * transform.m11) / box.width}, ${(old.height * transform.m22) / box.height})`,
           },
           { transform: 'translate(0, 0) scale(1)' },
         ]);
+        // Share the pill's vertical motion, while the spine owns the horizontal axis.
+        const marker = row.querySelector<HTMLElement>('.timeline-marker-slot');
+        if (marker)
+          animate(state, marker, [
+            { transform: `translateY(${y}px)` },
+            { transform: 'translateY(0)' },
+          ]);
       }
     }
   }

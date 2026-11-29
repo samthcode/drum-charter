@@ -6,6 +6,37 @@ This is a working collection of ideas and known gaps while product direction is 
 
 ## Existing TODO ideas
 
+### Current mobile-first refresh
+
+Use focused mockups for structural decisions, then implement the straightforward fixes without a separate mockup review for each one. Reuse the existing pill and selection language. Phone reading space, touch interaction and motion take priority.
+
+Design work, in order:
+
+- [x] Merge the app and song headers to give the chart more vertical space.
+- [x] Section-linked reader: tap a section for its lyrics, pin an independent cue, align sections/lyrics on desktop and focus the reading view.
+- [x] Section-text editing: lyric sheet supports full-song range selection, individual corrections and local-copy editing without assuming detected boundaries are correct.
+- [ ] Arrangement management: browsing, switching and deleting arrangements.
+- [ ] Navigation: decide whether to replace the sidebar.
+- [ ] Larger layout changes uncovered by the UI consistency audit.
+
+Lyric data requirement: sectioning copies lines from the main song text into each section. Section edits and cue choices must not modify the main text, another section, another arrangement or an immutable setlist snapshot. Refreshing from the source is explicit and must not silently replace edited section copies.
+
+Straightforward fixes after the design work:
+
+- [ ] Reduce empty space above the bottom dock.
+- [ ] Fix the cramped lyrics editor and add a lyric-size slider.
+- [ ] Reduce the minimum section-title width, give notes more room and reduce notes text size.
+- [ ] Allow custom section titles.
+- [ ] Restore the 30-second song preview and BPM tapping.
+- [ ] Improve desktop shape sizing and sharpness.
+- [ ] Verify and complete homepage setlist search.
+- [ ] Add the chart's empty-section state.
+- [ ] Exclude deleted songs from search and retry temporary provider limits automatically.
+- [ ] Add a visible Edit chart button to the setlist view.
+- [ ] Animate the sidebar if it remains.
+- [ ] Audit unreachable pages and obsolete routes.
+- [ ] Clean up smaller inconsistent UI elements.
+
 Remaining items carried over from `TODO.md`:
 
 - Add compact vertical song roadmap like on the homepage

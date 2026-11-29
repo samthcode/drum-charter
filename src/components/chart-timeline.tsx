@@ -2,9 +2,11 @@
 
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Plus, Trash2 } from 'lucide-react';
+import { FileText, Plus, Trash2 } from 'lucide-react';
 import { flip, offset, shift, useFloating } from '@floating-ui/react-dom';
 import type { Chart, Section } from '@/lib/model';
+import { cueLyrics } from '@/lib/lyric-links';
+import { SectionLyrics } from './section-lyrics';
 import {
   SHEET_ROLES,
   applyBarText,
@@ -16,6 +18,7 @@ import {
   nextSheetHighlight,
   noteText,
   sheetDisplayRole,
+  sheetHighlight,
   sheetLabel,
 } from '@/lib/sheet';
 import { Select } from './select';
@@ -24,16 +27,24 @@ import { moveTimeline, type TimelineMotion } from './timeline-motion';
 
 type Change = (fn: (chart: Chart) => void, remember?: boolean) => void;
 type EditSection = (id: string, fn: (section: Section) => void, remember?: boolean) => boolean;
-const HIGHLIGHT_NAME = { purple: 'Orchid', amber: 'Amber', crimson: 'Crimson' };
+const HIGHLIGHT_NAME = { purple: 'Orchid', amber: 'Amber', crimson: 'Crimson', none: 'Off' };
 
 export function ChartTimeline({
   sections,
   editing,
   onChange,
+  paired = false,
+  onOpenLyrics,
+  onCue,
+  onEditLyrics,
 }: {
   sections: Section[];
   editing: boolean;
   onChange: Change;
+  paired?: boolean;
+  onOpenLyrics?: (id: string) => void;
+  onCue?: (sectionId: string, lineId: string) => void;
+  onEditLyrics?: (id: string) => void;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
@@ -147,7 +158,7 @@ export function ChartTimeline({
   }
 
   return (
-    <div className="timeline">
+    <div className="timeline" data-paired={paired}>
       {!sections.length && editing && (
         <div className="sheet-empty">
           <p>Add a section, or leave a cue on its own line.</p>
@@ -158,13 +169,18 @@ export function ChartTimeline({
       )}
       {sections.length > 0 && (
         <>
-          <div className="timeline-head">
-            <span>Section</span>
-            <span>Bars</span>
-            <span>Notes</span>
-            <span className="timeline-select-heading" aria-hidden="true">
-              Select
-            </span>
+          <div className="timeline-head-wrap">
+            <div className="timeline-head">
+              <span>Section</span>
+              <span>Bars</span>
+              <span>Notes</span>
+              <span className="timeline-select-heading" aria-hidden="true">
+                Select
+              </span>
+            </div>
+            {paired && (
+              <span className="timeline-lyrics-heading">Lyrics · tap a line to pin a cue</span>
+            )}
           </div>
           <div className="timeline-body">
             <span className="timeline-spine" aria-hidden="true" />
@@ -180,6 +196,9 @@ export function ChartTimeline({
                   onUpdate={update}
                   onNext={() => nextLine(section.id)}
                   onNotice={setNotice}
+                  paired={paired}
+                  onOpenLyrics={onOpenLyrics}
+                  onCue={onCue}
                 />
               ))}
             </ol>
@@ -207,6 +226,17 @@ export function ChartTimeline({
                   </span>
                 </button>
               ))}
+              {onEditLyrics && selectedSection && !selectedSection.cue && (
+                <button
+                  type="button"
+                  className="timeline-edit-lyrics"
+                  disabled={!editing}
+                  aria-label={`Edit ${selectedLabel} lyrics`}
+                  onClick={() => onEditLyrics(selectedSection.id)}
+                >
+                  <FileText size={13} aria-hidden="true" /> Lyrics
+                </button>
+              )}
               <button
                 type="button"
                 className="timeline-remove"
@@ -236,6 +266,9 @@ function TimelineRow({
   onUpdate,
   onNext,
   onNotice,
+  paired,
+  onOpenLyrics,
+  onCue,
 }: {
   section: Section;
   sections: Section[];
@@ -245,12 +278,19 @@ function TimelineRow({
   onUpdate: EditSection;
   onNext: () => void;
   onNotice: (message: string) => void;
+  paired: boolean;
+  onOpenLyrics?: (id: string) => void;
+  onCue?: (sectionId: string, lineId: string) => void;
 }) {
   const label = sheetLabel(section, sections) ?? (section.cue ? 'Cue' : 'Section');
   const role = sheetDisplayRole(section.role);
+  const highlight = sheetHighlight(section);
   const cue = Boolean(section.cue);
   const savedBars = barText(section),
     savedNotes = noteText(section);
+  const cueText = cueLyrics(section)
+    .map((line) => line.text)
+    .join(' · ');
   const [bars, setBars] = useState(savedBars),
     [notes, setNotes] = useState(savedNotes);
   const [seenBars, setSeenBars] = useState(savedBars),
@@ -329,8 +369,7 @@ function TimelineRow({
       data-section-id={section.id}
       data-role={cue ? undefined : role}
       data-cue={cue || undefined}
-      data-anchor={role === 'chorus' && !cue ? 'chorus' : undefined}
-      data-highlight={section.highlight}
+      data-highlight={highlight === 'none' ? section.highlight : highlight}
       data-selected={selected}
       onClick={(event) => {
         if (
@@ -340,117 +379,143 @@ function TimelineRow({
           onSelect();
       }}
     >
-      <button
-        type="button"
-        className="timeline-marker"
-        disabled={!editing}
-        aria-hidden={!editing}
-        aria-label={`Cycle highlight for ${label}: ${section.highlight ? HIGHLIGHT_NAME[section.highlight] : 'Off'}`}
-        onClick={() => {
-          const next = nextSheetHighlight(section.highlight);
-          onUpdate(section.id, (current) => {
-            current.highlight = next;
-          });
-          onNotice(`${label} highlight: ${next ? HIGHLIGHT_NAME[next] : 'Off'}`);
-          if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-            marker.current?.animate([{ scale: '1' }, { scale: '1.15' }, { scale: '1' }], {
-              duration: 220,
-            });
-        }}
-      >
-        <span
-          ref={marker}
-          className="timeline-node"
-          data-kind={cue ? 'cue' : role === 'chorus' ? 'chorus' : 'section'}
-        />
-      </button>
-      <div className="timeline-main">
-        <span className="timeline-pill" aria-hidden="true" />
-        <div className="timeline-reading" aria-hidden={editing}>
-          {cue ? (
-            <span className="timeline-cue">{savedNotes || 'Cue'}</span>
-          ) : (
-            <>
-              <span className="timeline-section">{sheetLabel(section, sections)}</span>
-              <span className="timeline-bars">{savedBars}</span>
-              <span className="timeline-notes">{savedNotes}</span>
-            </>
-          )}
-        </div>
-        <div className="timeline-editing" inert={!editing} aria-hidden={!editing}>
-          <div className="timeline-type-cell timeline-field-cell" onFocus={onSelect}>
-            <Select
-              id={`line-type-${section.id}`}
-              value={type}
-              options={options}
-              ariaLabel="Section type"
-              className="timeline-type-trigger"
-              disabled={!editing}
-              onValueChange={(value) => {
-                onUpdate(section.id, (current) => {
-                  if (value === 'cue') applyCue(current);
-                  else applySheetRole(current, value as Section['role']);
+      <div className="timeline-chart-row">
+        <span className="timeline-marker-slot">
+          <button
+            type="button"
+            className="timeline-marker"
+            disabled={!editing}
+            aria-hidden={!editing}
+            aria-label={`Cycle highlight for ${label}: ${HIGHLIGHT_NAME[highlight]}`}
+            onClick={() => {
+              const next = nextSheetHighlight(highlight);
+              onUpdate(section.id, (current) => {
+                current.highlight = next;
+              });
+              onNotice(`${label} highlight: ${HIGHLIGHT_NAME[next]}`);
+              if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+                marker.current?.animate([{ scale: '1' }, { scale: '1.15' }, { scale: '1' }], {
+                  duration: 220,
                 });
-              }}
+            }}
+          >
+            <span
+              ref={marker}
+              className="timeline-node"
+              data-kind={cue ? 'cue' : role === 'chorus' ? 'chorus' : 'section'}
             />
+          </button>
+        </span>
+        <div className="timeline-main">
+          <span className="timeline-pill" aria-hidden="true" />
+          <div className="timeline-reading" inert={editing} aria-hidden={editing}>
+            {cue ? (
+              <span className="timeline-cue">{savedNotes || 'Cue'}</span>
+            ) : (
+              <>
+                {onOpenLyrics ? (
+                  <button
+                    type="button"
+                    className="timeline-section timeline-section-link"
+                    aria-label={`Read ${label} lyrics`}
+                    onClick={() => onOpenLyrics(section.id)}
+                  >
+                    {label}
+                  </button>
+                ) : (
+                  <span className="timeline-section">{sheetLabel(section, sections)}</span>
+                )}
+                <span className="timeline-bars">{savedBars}</span>
+                <span className="timeline-notes">{savedNotes}</span>
+              </>
+            )}
           </div>
-          <div className="timeline-bar-cell timeline-field-cell">
-            <input
-              id={`line-bars-${section.id}`}
-              ref={setReference}
-              className="timeline-bars-input"
-              data-field="bars"
-              aria-label="Bars"
-              aria-controls={editing && suggesting ? `bar-presets-${section.id}` : undefined}
-              disabled={!editing || cue}
-              value={bars}
-              placeholder="—"
-              maxLength={400}
-              onFocus={() => {
-                begin();
-                setSuggesting(true);
-              }}
-              onClick={() => setSuggesting(true)}
-              onChange={(event) => write('bars', event.target.value)}
-              onBlur={(event) => {
-                if (!(event.relatedTarget as Element | null)?.closest(`#bar-presets-${section.id}`))
+          <div className="timeline-editing" inert={!editing} aria-hidden={!editing}>
+            <div className="timeline-type-cell timeline-field-cell" onFocus={onSelect}>
+              <Select
+                id={`line-type-${section.id}`}
+                value={type}
+                options={options}
+                ariaLabel="Section type"
+                className="timeline-type-trigger"
+                disabled={!editing}
+                onValueChange={(value) => {
+                  onUpdate(section.id, (current) => {
+                    if (value === 'cue') applyCue(current);
+                    else applySheetRole(current, value as Section['role']);
+                  });
+                }}
+              />
+            </div>
+            <div className="timeline-bar-cell timeline-field-cell">
+              <input
+                id={`line-bars-${section.id}`}
+                ref={setReference}
+                className="timeline-bars-input"
+                data-field="bars"
+                aria-label="Bars"
+                aria-controls={editing && suggesting ? `bar-presets-${section.id}` : undefined}
+                disabled={!editing || cue}
+                value={bars}
+                placeholder="—"
+                maxLength={400}
+                onFocus={() => {
+                  begin();
+                  setSuggesting(true);
+                }}
+                onClick={() => setSuggesting(true)}
+                onChange={(event) => write('bars', event.target.value)}
+                onBlur={(event) => {
+                  if (
+                    !(event.relatedTarget as Element | null)?.closest(`#bar-presets-${section.id}`)
+                  )
+                    setSuggesting(false);
+                  setBars(savedBars);
+                }}
+                onKeyDown={key}
+              />
+            </div>
+            <div className="timeline-notes-cell timeline-field-cell">
+              <input
+                id={`line-notes-${section.id}`}
+                className="timeline-notes-input"
+                aria-label={cue ? 'Cue' : 'Notes'}
+                disabled={!editing}
+                value={notes}
+                placeholder={cue ? 'Cue' : 'Add note'}
+                maxLength={cue ? 400 : 10000}
+                onFocus={() => {
+                  begin();
                   setSuggesting(false);
-                setBars(savedBars);
-              }}
-              onKeyDown={key}
-            />
+                }}
+                onChange={(event) => write('notes', event.target.value)}
+                onBlur={() => setNotes(savedNotes)}
+                onKeyDown={key}
+              />
+            </div>
+            <label className="timeline-selector">
+              <input
+                id={`line-select-${section.id}`}
+                type="radio"
+                name={`selected-section-${sections[0]?.id}`}
+                checked={selected}
+                disabled={!editing}
+                aria-label={`Select ${label}`}
+                onChange={onSelect}
+              />
+            </label>
           </div>
-          <div className="timeline-notes-cell timeline-field-cell">
-            <input
-              id={`line-notes-${section.id}`}
-              className="timeline-notes-input"
-              aria-label={cue ? 'Cue' : 'Notes'}
-              disabled={!editing}
-              value={notes}
-              placeholder={cue ? 'Cue' : 'Add note'}
-              maxLength={cue ? 400 : 10000}
-              onFocus={() => {
-                begin();
-                setSuggesting(false);
-              }}
-              onChange={(event) => write('notes', event.target.value)}
-              onBlur={() => setNotes(savedNotes)}
-              onKeyDown={key}
-            />
-          </div>
-          <label className="timeline-selector">
-            <input
-              id={`line-select-${section.id}`}
-              type="radio"
-              name={`selected-section-${sections[0]?.id}`}
-              checked={selected}
-              disabled={!editing}
-              aria-label={`Select ${label}`}
-              onChange={onSelect}
-            />
-          </label>
         </div>
+        {!editing && cueText && <span className="timeline-cue-lyric">{cueText}</span>}
       </div>
+      {paired && (
+        <div className="timeline-linked-lyrics">
+          <SectionLyrics
+            section={section}
+            onCue={onCue ? (lineId) => onCue(section.id, lineId) : undefined}
+          />
+        </div>
+      )}
       {editing &&
         suggesting &&
         !cue &&

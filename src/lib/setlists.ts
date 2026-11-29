@@ -75,7 +75,11 @@ export function setlistDocument(library: Library, entry: SetlistEntry) {
 
 export function availableSongViews(chart: Chart) {
   const chartAvailable = chart.content.sections.some((section) => !section.candidate);
-  const lyricsAvailable = Boolean(chart.source.raw.trim() || chart.source.lines.length);
+  const lyricsAvailable = Boolean(
+    chart.source.raw.trim() ||
+    chart.source.lines.length ||
+    chart.content.sections.some((section) => !section.candidate && section.lines.length),
+  );
   return { chart: chartAvailable || !lyricsAvailable, lyrics: lyricsAvailable };
 }
 
@@ -85,8 +89,8 @@ export function gigSongView(chart: Chart, requested?: SongView): SongView {
   return available[view] ? view : available.chart ? 'chart' : 'lyrics';
 }
 
-export function gigHref(setlistId: string, entryId: string, view?: SongView) {
-  return `/setlists/${encodeURIComponent(setlistId)}/play/${encodeURIComponent(entryId)}${view ? `/${view}` : ''}`;
+export function gigHref(setlistId: string, entryId: string, view?: SongView, focused = false) {
+  return `/setlists/${encodeURIComponent(setlistId)}/play/${encodeURIComponent(entryId)}${view ? `/${view}` : ''}${focused ? '?focus=1' : ''}`;
 }
 
 export function reorderSetlist(setlist: Setlist, entryId: string, targetId: string) {

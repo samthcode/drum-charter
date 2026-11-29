@@ -21,6 +21,7 @@ import {
   cycleHighlight,
   insertSheetLine,
   nextSheetHighlight,
+  sheetHighlight,
   groupMarks,
   lineDetail,
   noteText,
@@ -37,7 +38,8 @@ describe('chart sheet lines', () => {
     expect(nextSheetHighlight(undefined)).toBe('purple');
     expect(nextSheetHighlight('purple')).toBe('amber');
     expect(nextSheetHighlight('amber')).toBe('crimson');
-    expect(nextSheetHighlight('crimson')).toBeUndefined();
+    expect(nextSheetHighlight('crimson')).toBe('none');
+    expect(nextSheetHighlight('none')).toBe('purple');
   });
 
   it('inserts on either side without changing existing occurrences or hidden candidates', () => {
@@ -161,8 +163,23 @@ describe('chart sheet lines', () => {
 
   it('toggles a highlight off when the same tint is chosen again', () => {
     expect(cycleHighlight(undefined, 'crimson')).toBe('crimson');
-    expect(cycleHighlight('crimson', 'crimson')).toBeUndefined();
+    expect(cycleHighlight('crimson', 'crimson')).toBe('none');
     expect(cycleHighlight('crimson', 'amber')).toBe('amber');
+  });
+});
+
+describe('default and explicit section highlights', () => {
+  it('starts choruses and bridges purple while preserving an explicit Off through v1 round trips', () => {
+    for (const role of ['chorus', 'bridge'] as const) {
+      const section = newSection(role, role);
+      expect(sheetHighlight(section)).toBe('purple');
+      section.highlight = 'none';
+      expect(sheetHighlight(SectionSchema.parse(JSON.parse(JSON.stringify(section))))).toBe('none');
+      applySheetRole(section, 'verse');
+      applySheetRole(section, role);
+      expect(sheetHighlight(section)).toBe('none');
+    }
+    expect(sheetHighlight(newSection('Verse', 'verse'))).toBe('none');
   });
 });
 

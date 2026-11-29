@@ -38,7 +38,13 @@ export function sheetPillName(name: string): string {
 }
 
 export const HIGHLIGHTS = ['crimson', 'amber', 'purple'] as const;
-export type Highlight = (typeof HIGHLIGHTS)[number];
+export type Highlight = (typeof HIGHLIGHTS)[number] | 'none';
+
+export function sheetHighlight(section: Pick<Section, 'highlight' | 'role' | 'cue'>): Highlight {
+  if (section.highlight !== undefined) return section.highlight;
+  if (section.cue) return 'crimson';
+  return ['chorus', 'bridge'].includes(sheetDisplayRole(section.role)) ? 'purple' : 'none';
+}
 
 /** Lines the sheet shows. Unconfirmed candidates stay in the chart and stay off the page. */
 export function sheetLines(sections: readonly Section[]): Section[] {
@@ -199,13 +205,13 @@ export function cycleHighlight(
   current: Highlight | undefined,
   next: Highlight,
 ): Highlight | undefined {
-  return current === next ? undefined : next;
+  return current === next ? 'none' : next;
 }
 
 /** The timeline marker cycles annotations without changing a section's musical type. */
-export function nextSheetHighlight(current: Highlight | undefined): Highlight | undefined {
-  const cycle = [undefined, 'purple', 'amber', 'crimson'] as const;
-  return cycle[(cycle.indexOf(current) + 1) % cycle.length];
+export function nextSheetHighlight(current: Highlight | undefined): Highlight {
+  const cycle = ['none', 'purple', 'amber', 'crimson'] as const;
+  return cycle[(cycle.indexOf(current ?? 'none') + 1) % cycle.length];
 }
 
 /** Insert beside the chosen occurrence, retaining hidden candidates and existing IDs. */

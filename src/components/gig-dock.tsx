@@ -1,6 +1,13 @@
 'use client';
 
-import { ArrowLeftRight, Check, ChevronLeft, ChevronRight } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Maximize2,
+  Minimize2,
+} from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { SongView } from '@/lib/setlists';
 
@@ -13,6 +20,8 @@ export function GigDock({
   onView,
   onPrevious,
   onNext,
+  focused,
+  onFocus,
 }: {
   view: SongView;
   available: Record<SongView, boolean>;
@@ -22,6 +31,8 @@ export function GigDock({
   onView: (view: SongView) => void;
   onPrevious: () => void;
   onNext: () => void;
+  focused: boolean;
+  onFocus: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [selection, setSelection] = useState({ source: view, value: view });
@@ -70,6 +81,7 @@ export function GigDock({
     <div
       className="gig-dock"
       data-open={open}
+      data-focused={focused}
       onPointerDownCapture={() => {
         keyboard.current = false;
       }}
@@ -77,7 +89,7 @@ export function GigDock({
         keyboard.current = true;
       }}
       onKeyDown={(event) => {
-        if (event.key === 'Escape') {
+        if (event.key === 'Escape' && open) {
           event.stopPropagation();
           close();
         }
@@ -98,11 +110,11 @@ export function GigDock({
             type="button"
             className="gig-next"
             disabled={!next}
-            aria-label={next ? `Next song: ${nextTitle}` : 'End of set'}
+            aria-label={next ? `Next song: Up next ${nextTitle}` : 'End of set: Last song'}
             onClick={onNext}
           >
             <span>
-              <small>{next ? 'Up next' : 'End of set'}</small>
+              <small aria-hidden="true">{next ? 'Up next' : 'End of set'}</small>{' '}
               <strong>{next ? nextTitle : 'Last song'}</strong>
             </span>
             <ChevronRight size={20} aria-hidden="true" />
@@ -113,8 +125,8 @@ export function GigDock({
             className="gig-view"
             aria-label={
               canSwitch
-                ? 'Change view'
-                : `${available.chart ? 'Lyrics' : 'Chart'} unavailable for this song`
+                ? `Change view: ${selectedView === 'chart' ? 'Chart' : 'Lyrics'}`
+                : `${available.chart ? 'Lyrics' : 'Chart'} unavailable for this song; View ${selectedView === 'chart' ? 'Chart' : 'Lyrics'}`
             }
             aria-controls={optionsId}
             aria-expanded={open}
@@ -130,7 +142,7 @@ export function GigDock({
                 );
             }}
           >
-            <small>View</small>
+            <small aria-hidden="true">View</small>{' '}
             <strong>
               {selectedView === 'chart' ? 'Chart' : 'Lyrics'}
               <ArrowLeftRight size={14} aria-hidden="true" />
@@ -174,6 +186,23 @@ export function GigDock({
           ))}
         </div>
       </div>
+      <button
+        type="button"
+        className="gig-focus"
+        aria-label={focused ? 'Exit focus view' : 'Focus view'}
+        aria-pressed={focused}
+        onClick={() => {
+          cancelTimer();
+          setOpen(false);
+          onFocus();
+        }}
+      >
+        {focused ? (
+          <Minimize2 size={17} aria-hidden="true" />
+        ) : (
+          <Maximize2 size={17} aria-hidden="true" />
+        )}
+      </button>
     </div>
   );
 }

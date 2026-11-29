@@ -3,7 +3,15 @@
 import Link from 'next/link';
 import { flushSync } from 'react-dom';
 import { usePathname } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { Download, FilePlus2, Home, ListMusic, Menu, Settings2, Sparkles, X } from 'lucide-react';
 import { recentSongs } from '@/lib/chart-names';
 import { createBackup, downloadFile } from '@/lib/storage';
@@ -30,6 +38,27 @@ const links = [
   { href: '/setlists', label: 'Setlists', icon: ListMusic },
   { href: '/settings', label: 'Settings', icon: Settings2 },
 ];
+
+const ShellMenuContext = createContext<{
+  open: boolean;
+  openMenu: (trigger: HTMLButtonElement) => void;
+} | null>(null);
+
+export function ShellMenuButton({ className = '' }: { className?: string }) {
+  const menu = useContext(ShellMenuContext);
+  if (!menu) throw new Error('ShellMenuButton must be rendered inside Shell');
+  return (
+    <IconButton
+      label="Open menu"
+      className={className}
+      aria-haspopup="dialog"
+      aria-expanded={menu.open}
+      onClick={(event) => menu.openMenu(event.currentTarget)}
+    >
+      <Menu size={18} aria-hidden="true" />
+    </IconButton>
+  );
+}
 
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
@@ -64,6 +93,10 @@ export function Shell({ children }: { children: ReactNode }) {
     setOpen(false);
     requestAnimationFrame(() => menuRef.current?.focus());
   }, []);
+  const openMenu = useCallback((trigger: HTMLButtonElement) => {
+    menuRef.current = trigger;
+    setOpen(true);
+  }, []);
   const statusLabel =
     status === 'saved'
       ? 'Saved on this device'
@@ -75,88 +108,106 @@ export function Shell({ children }: { children: ReactNode }) {
             ? 'Another tab has changes'
             : 'Local save unavailable';
   return (
-    <div className="app-shell">
-      {stagePulse(path) && <StagePulse />}
-      <a className="skip-link" href="#main-content">
-        Skip to main content
-      </a>
-      <header className="topbar no-print">
-        <div className="topbar-brand">
-          <IconButton ref={menuRef} label="Open menu" onClick={() => setOpen(true)}>
-            <Menu size={18} aria-hidden="true" />
+    <ShellMenuContext value={{ open, openMenu }}>
+      <div className="app-shell">
+        {stagePulse(path) && <StagePulse />}
+        <a className="skip-link" href="#main-content">
+          Skip to main content
+        </a>
+        <header className="topbar no-print">
+          <div className="topbar-brand">
+            <ShellMenuButton />
+            <Link href="/" className="wordmark">
+              DrumCharter
+            </Link>
+          </div>
+          <IconButton label="New chart" disabled={!ready} onClick={() => setCreating(true)}>
+            <FilePlus2 size={18} aria-hidden="true" />
           </IconButton>
-          <Link href="/" className="wordmark">
-            DrumCharter
-          </Link>
-        </div>
-        <IconButton label="New chart" disabled={!ready} onClick={() => setCreating(true)}>
-          <FilePlus2 size={18} aria-hidden="true" />
-        </IconButton>
-      </header>
-      <p className="sr-only" role="status">
-        {statusLabel}
-      </p>
-      {open && <Drawer statusLabel={statusLabel} onClose={closeDrawer} />}
-      {error && (
-        <div className="storage-warning no-print" role="alert">
-          <div>
-            <strong>
-              {status === 'conflict'
-                ? 'Your edits are protected in this tab.'
-                : 'Protect your work with a download.'}
-            </strong>
-            <p>{error}</p>
-            {reloadError && <p>{reloadError}</p>}
-          </div>
-          <div className="button-row">
-            <Button
-              onClick={() =>
-                downloadFile(
-                  'drumcharter-recovery.json',
-                  JSON.stringify(createBackup(library), null, 2),
-                  'application/json',
-                )
-              }
-            >
-              <Download size={15} aria-hidden="true" />
-              Download recovery backup
-            </Button>
-            {status === 'conflict' ? (
+        </header>
+        <p className="sr-only" role="status">
+          {statusLabel}
+        </p>
+        {open && (
+          <Drawer
+            statusLabel={statusLabel}
+            onClose={closeDrawer}
+            onNewChart={() => {
+              setOpen(false);
+              menuRef.current?.focus();
+              setCreating(true);
+            }}
+          />
+        )}
+        {error && (
+          <div className="storage-warning no-print" role="alert">
+            <div>
+              <strong>
+                {status === 'conflict'
+                  ? 'Your edits are protected in this tab.'
+                  : 'Protect your work with a download.'}
+              </strong>
+              <p>{error}</p>
+              {reloadError && <p>{reloadError}</p>}
+            </div>
+            <div className="button-row">
               <Button
-                onClick={() => {
-                  if (
-                    !window.confirm(
-                      'Download a recovery backup first. Reload the newer saved library and discard unsaved changes in this tab? You can then import the backup as copies.',
-                    )
+                onClick={() =>
+                  downloadFile(
+                    'drumcharter-recovery.json',
+                    JSON.stringify(createBackup(library), null, 2),
+                    'application/json',
                   )
-                    return;
-                  void reload().catch(() =>
-                    setReloadError(
-                      'Reload failed. Keep this tab open and download your recovery backup.',
-                    ),
-                  );
-                }}
+                }
               >
-                Reload saved library
+                <Download size={15} aria-hidden="true" />
+                Download recovery backup
               </Button>
-            ) : (
-              <Button onClick={retry}>Retry save</Button>
-            )}
+              {status === 'conflict' ? (
+                <Button
+                  onClick={() => {
+                    if (
+                      !window.confirm(
+                        'Download a recovery backup first. Reload the newer saved library and discard unsaved changes in this tab? You can then import the backup as copies.',
+                      )
+                    )
+                      return;
+                    void reload().catch(() =>
+                      setReloadError(
+                        'Reload failed. Keep this tab open and download your recovery backup.',
+                      ),
+                    );
+                  }}
+                >
+                  Reload saved library
+                </Button>
+              ) : (
+                <Button onClick={retry}>Retry save</Button>
+              )}
+            </div>
           </div>
-        </div>
-      )}
-      <main id="main-content">{children}</main>
-      {extraSearch === path && (
-        <div className="revealed-song-search">
-          <SongSearch />
-        </div>
-      )}
-      {creating && <NewChartDialog onClose={() => setCreating(false)} onSearch={findSong} />}
-    </div>
+        )}
+        <main id="main-content">{children}</main>
+        {extraSearch === path && (
+          <div className="revealed-song-search">
+            <SongSearch />
+          </div>
+        )}
+        {creating && <NewChartDialog onClose={() => setCreating(false)} onSearch={findSong} />}
+      </div>
+    </ShellMenuContext>
   );
 }
 
-function Drawer({ statusLabel, onClose }: { statusLabel: string; onClose: () => void }) {
+function Drawer({
+  statusLabel,
+  onClose,
+  onNewChart,
+}: {
+  statusLabel: string;
+  onClose: () => void;
+  onNewChart: () => void;
+}) {
   const path = usePathname();
   const { library } = useWorkspace();
   const { openSong, demo } = useOpenChart();
@@ -191,6 +242,10 @@ function Drawer({ statusLabel, onClose }: { statusLabel: string; onClose: () => 
           </IconButton>
         </div>
         <nav className="drawer-nav" aria-label="Main">
+          <button type="button" className="drawer-link" onClick={onNewChart}>
+            <FilePlus2 size={18} aria-hidden="true" />
+            New chart
+          </button>
           {links.map(({ href, label, icon: Icon }) => (
             <Link
               key={href}

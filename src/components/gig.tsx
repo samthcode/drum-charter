@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useCallback, useState } from 'react';
 import { resolveSetlistEntry, type SongView, type SetlistEntry } from '@/lib/setlists';
 import type { Setlist } from '@/lib/model';
 import { useWorkspace } from './workspace';
@@ -13,6 +14,8 @@ export type GigContext = {
   index: number;
   requestedView?: SongView;
   archived: boolean;
+  focused: boolean;
+  onFocus: (focused: boolean) => void;
 };
 
 export function GigView({
@@ -25,6 +28,18 @@ export function GigView({
   view?: SongView;
 }) {
   const { library } = useWorkspace();
+  const [focused, setFocused] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('focus') === '1',
+  );
+  const changeFocus = useCallback((value: boolean) => {
+    setFocused(value);
+    const url = new URL(window.location.href);
+    if (value) url.searchParams.set('focus', '1');
+    else url.searchParams.delete('focus');
+    window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+  }, []);
   const setlist = library.setlists.find((item) => item.id === setlistId);
   const index = setlist?.entries.findIndex((entry) => entry.id === entryId) ?? -1;
   const entry = setlist?.entries[index];
@@ -47,7 +62,15 @@ export function GigView({
       key={entry.id}
       id={resolved.chart.id}
       snapshot={resolved.archived ? resolved : undefined}
-      gig={{ setlist, entry, index, requestedView: view, archived: resolved.archived }}
+      gig={{
+        setlist,
+        entry,
+        index,
+        requestedView: view,
+        archived: resolved.archived,
+        focused,
+        onFocus: changeFocus,
+      }}
     />
   );
 }

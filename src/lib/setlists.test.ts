@@ -6,6 +6,7 @@ import { parseLyrics } from './sectioning';
 import { createBackup, mergeBackup, parseBackup, validateLibrary } from './storage';
 import {
   availableSongViews,
+  gigHref,
   gigSongView,
   reorderSetlist,
   resolveSetlistEntry,
@@ -142,6 +143,13 @@ describe('live setlists', () => {
 });
 
 describe('gig navigation', () => {
+  it('retains focus in gig links and offers lyric copies without a main source', () => {
+    const { chart } = fixture();
+    expect(gigHref('set', 'entry', 'lyrics', true)).toBe('/setlists/set/play/entry/lyrics?focus=1');
+    expect(gigHref('set', 'entry', 'chart')).toBe('/setlists/set/play/entry/chart');
+    chart.source = parseLyrics('');
+    expect(availableSongViews(chart).lyrics).toBe(true);
+  });
   it('preserves supported views and falls back to the only available view', () => {
     const { chart } = fixture();
     expect(gigSongView(chart, 'lyrics')).toBe('lyrics');

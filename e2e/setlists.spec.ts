@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import { setlistFixture } from './setlist-fixture';
 
 async function importSetlist(page: Page, fixture = setlistFixture()) {
@@ -21,6 +22,43 @@ async function importSetlist(page: Page, fixture = setlistFixture()) {
   return fixture;
 }
 
+test('gig focus stays compact across songs, with BPM restored when focus exits', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fixture = setlistFixture();
+  fixture.first.chart.content.bpm = 123;
+  await importSetlist(page, fixture);
+  await page.getByRole('link', { name: 'Start set' }).click();
+  const dock = page.locator('.gig-dock');
+  await expect(
+    page.getByRole('button', { name: 'Play count-in, 123 BPM', exact: true }),
+  ).toBeVisible();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await dock.getByRole('button', { name: 'Focus view', exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: 'Play count-in, 123 BPM', exact: true }),
+  ).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Open menu', exact: true })).toHaveCount(0);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await dock.getByRole('button', { name: /^Change view:/ }).click();
+  await dock.getByRole('button', { name: 'Lyrics', exact: true }).click();
+  await expect(page.locator('.lyric-sheet')).toContainText(
+    'The streetlights count the miles behind',
+  );
+  await expect(dock.getByRole('button', { name: 'Exit focus view', exact: true })).toBeVisible();
+  await dock
+    .getByRole('button', { name: 'Next song: Up next Paper Satellites', exact: true })
+    .click();
+  await expect(page.locator('.lyric-sheet')).toContainText('Lanterns over empty streets');
+  await expect(dock.getByRole('button', { name: 'Exit focus view', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dock.getByRole('button', { name: 'Focus view', exact: true })).toBeFocused();
+  await expect(
+    page.getByRole('button', { name: 'Play count-in, 116 BPM', exact: true }),
+  ).toBeVisible();
+});
+
 test('a v1 setlist opens live songs, switches views and navigates through lyrics-only and chart-only songs', async ({
   page,
 }) => {
@@ -28,7 +66,7 @@ test('a v1 setlist opens live songs, switches views and navigates through lyrics
   await page.getByRole('link', { name: 'Start set' }).click();
   await expect(page.getByRole('heading', { name: 'Northbound', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Previous song' })).toBeDisabled();
-  await page.getByRole('button', { name: 'Change view', exact: true }).click();
+  await page.getByRole('button', { name: /^Change view:/ }).click();
   const dock = await page.locator('.gig-dock').elementHandle();
   await page.getByRole('button', { name: 'Lyrics', exact: true }).click();
   await expect(page.locator('.sheet-page')).toHaveAttribute('data-view', 'lyrics');
@@ -38,7 +76,7 @@ test('a v1 setlist opens live songs, switches views and navigates through lyrics
   await expect(page.locator('.lyric-sheet')).toContainText(
     'The streetlights count the miles behind',
   );
-  await page.getByRole('button', { name: 'Next song: Paper Satellites' }).click();
+  await page.getByRole('button', { name: 'Next song: Up next Paper Satellites' }).click();
   await expect(page.locator('.lyric-sheet')).toContainText('Lanterns over empty streets');
   await expect(
     page.getByRole('button', { name: 'Chart unavailable for this song' }),
@@ -47,8 +85,8 @@ test('a v1 setlist opens live songs, switches views and navigates through lyrics
   await expect(page.locator('.lyric-sheet')).toContainText(
     'The streetlights count the miles behind',
   );
-  await page.getByRole('button', { name: 'Next song: Paper Satellites' }).click();
-  await page.getByRole('button', { name: 'Next song: Afterglow' }).click();
+  await page.getByRole('button', { name: 'Next song: Up next Paper Satellites' }).click();
+  await page.getByRole('button', { name: 'Next song: Up next Afterglow' }).click();
   await expect(page.locator('.timeline')).toContainText('Open hats');
   await expect(
     page.getByRole('button', { name: 'Lyrics unavailable for this song' }),

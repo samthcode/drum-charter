@@ -164,7 +164,10 @@ export function Modal({
       ref={ref}
       className={`modal ${wide ? 'modal-wide' : ''} ${className}`}
       aria-labelledby={titleId}
-      onCancel={onClose}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

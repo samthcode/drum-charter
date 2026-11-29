@@ -128,6 +128,7 @@ for (const path of ['/', '/settings', 'chart']) {
       await page.getByRole('button', { name: 'Start from scratch' }).click();
       await page.getByLabel('Song name').fill('Focus test');
       await page.getByRole('button', { name: 'Create chart', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Focus test', exact: true })).toBeVisible();
     }
     await page.evaluate(() => {
       const state = { clicking: false, focusDuringClick: false };
@@ -149,7 +150,15 @@ for (const path of ['/', '/settings', 'chart']) {
         focus.apply(this, args);
       };
     });
-    await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
+    if (path === 'chart') {
+      await page.getByRole('button', { name: 'Open menu' }).click();
+      await page
+        .getByRole('dialog', { name: 'Menu', exact: true })
+        .getByRole('button', { name: 'New chart', exact: true })
+        .click();
+    } else {
+      await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
+    }
     await page.getByRole('button', { name: 'Search for a song', exact: true }).click();
     await expect(page.getByRole('searchbox', { name: 'Search a song to chart' })).toBeFocused();
     expect(
