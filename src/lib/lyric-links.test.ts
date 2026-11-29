@@ -5,6 +5,7 @@ import {
   cueLyrics,
   copySourceLines,
   editLyricCopy,
+  editLyricCopyLine,
   lyricCopyText,
   editSectionLyrics,
   linkSectionLyrics,
@@ -34,6 +35,26 @@ function fixture() {
 }
 
 describe('independent section lyric copies', () => {
+  it('edits individual copy rows and retains their cue identity when adding lines before them', () => {
+    const { chart, first, second } = fixture();
+    const source = structuredClone(chart.source),
+      sibling = structuredClone(second);
+    const original = structuredClone(first);
+    const line = first.lines[0];
+    first.cueIds = [line.id];
+    const draft = editLyricCopyLine(first, line.id, `A pickup\n${line.text}`);
+    expect(draft.lines[1].id).toBe(line.id);
+    expect(draft.lines[0].id).not.toBe(line.id);
+    expect(draft.cueIds).toEqual([line.id]);
+    const changed = editLyricCopyLine(draft, line.id, 'A corrected cue');
+    expect(changed.lines[1].id).toBe(line.id);
+    expect(changed.cueIds).toEqual([line.id]);
+    expect(editLyricCopy(changed, lyricCopyText(changed.lines)).cueIds).toEqual([line.id]);
+    expect(first.lines).toEqual(original.lines);
+    expect(chart.source).toEqual(source);
+    expect(second).toEqual(sibling);
+    expect(() => editLyricCopyLine(first, line.id, 'x'.repeat(5001))).toThrow('5,000');
+  });
   it('treats local text literally and retains timing only on unchanged lines', () => {
     const { first } = fixture();
     first.lines[0].time = 12;

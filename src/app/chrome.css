@@ -2922,11 +2922,11 @@
 }
 .modal.section-lyric-modal {
   position: fixed;
-  inset: auto 0 var(--drawer-viewport-bottom, 0px);
+  inset: calc(var(--viewport-top, 0px) + 12px) 0 var(--drawer-viewport-bottom, 0px);
   width: min(520px, 100%);
   max-width: 100%;
-  height: min(660px, calc(var(--drawer-viewport-height, 100dvh) - 24px));
-  max-height: calc(var(--drawer-viewport-height, 100dvh) - 12px);
+  height: auto;
+  max-height: none;
   margin: 0 auto;
   padding: 10px 20px max(16px, env(safe-area-inset-bottom));
   overflow: hidden;
@@ -2954,11 +2954,11 @@
   animation: section-lyric-exit 220ms ease both;
   pointer-events: none;
 }
-.section-lyric-modal .modal-head {
+.modal.section-lyric-modal .modal-head {
   flex: none;
   min-height: 44px;
   padding: 0;
-  margin: 0 0 12px;
+  margin: 0 0 8px;
   border: 0;
 }
 .section-lyric-modal .modal-head h2 {
@@ -2977,22 +2977,8 @@
   border: 0;
   background: transparent;
 }
-.section-lyric-meta {
-  flex: none;
-  margin: -12px 44px 12px 0;
-  color: var(--muted);
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.section-lyric-modal[data-short-viewport='true']::before,
-.section-lyric-modal[data-short-viewport='true'] .section-lyric-meta {
-  display: none;
-}
-.section-lyric-modal[data-short-viewport='true'] .modal-head,
-.section-lyric-modal[data-short-viewport='true'] .section-lyric-mode {
-  margin-bottom: 8px;
+.section-lyric-modal[data-short-viewport='true']::before {
+  display: block;
 }
 .section-lyric-form {
   display: flex;
@@ -3002,7 +2988,7 @@
 }
 .section-lyric-form .section-lyric-mode {
   width: 100%;
-  margin-bottom: 16px;
+  margin-bottom: 8px;
 }
 .section-lyric-choose,
 .section-lyric-edit {
@@ -3151,7 +3137,7 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.section-lyric-source-line .section-lyric-pin {
+:is(.section-lyric-source-line, .section-lyric-copy-line) .section-lyric-pin {
   width: 44px;
   height: 44px;
   border: 0;
@@ -3165,28 +3151,90 @@
   color: #c5afdf;
   background: var(--selection-fill);
 }
-.section-lyric-edit > p {
+.section-lyric-copy-line .section-lyric-pin {
+  height: max(44px, calc(max(16px, var(--lyric-size, 18px)) * 1.6 + 14px));
+}
+.section-lyric-edit-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   flex: none;
-  margin: 0 0 16px;
+  margin: 0 0 8px;
+}
+.section-lyric-edit-tools p {
+  margin: 0;
   color: var(--muted);
   font-size: 12px;
 }
-.section-lyric-edit textarea {
-  flex: 1;
-  width: 100%;
-  min-height: 0;
-  resize: none;
-  margin: 0;
-  padding: 0;
+.section-lyric-edit-tools .icon-button {
+  width: 44px;
+  height: 44px;
   border: 0;
-  border-radius: 0;
   background: transparent;
-  color: inherit;
-  box-shadow: none;
+  flex: none;
+}
+.section-lyric-copy-lines {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0;
+}
+.section-lyric-copy-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: start;
+  gap: 4px;
+}
+.section-lyric-copy-line[data-break='true'] {
+  margin-top: 16px;
+}
+.section-lyric-copy-field {
+  display: grid;
+  min-width: 0;
+  border-radius: 0;
+}
+.section-lyric-copy-field::after {
+  content: attr(data-copy-text) ' ';
+  visibility: hidden;
+  white-space: pre-wrap;
+}
+.section-lyric-copy-field::after,
+.section-lyric-copy-field textarea {
+  box-sizing: border-box;
+  grid-area: 1 / 1;
+  min-height: 44px;
+  min-width: 0;
+  padding: 7px 0;
   font: inherit;
   font-size: max(16px, var(--lyric-size, 18px));
   line-height: 1.6;
   letter-spacing: -0.3px;
+  overflow-wrap: anywhere;
+}
+.section-lyric-copy-field:has(textarea:focus-visible) {
+  background: var(--selection-fill);
+}
+.section-lyric-copy-field textarea {
+  width: 100%;
+  height: 100%;
+  resize: none;
+  margin: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  box-shadow: none;
+  overflow: hidden;
+  outline: none;
+}
+.section-lyric-copy-field textarea:focus-visible {
+  outline: none;
+}
+.section-lyric-add-line {
+  margin-top: 8px;
 }
 .section-lyric-form .error-text {
   flex: none;
@@ -4761,7 +4809,7 @@
 .modal.song-picker[open] {
   max-height: calc(var(--viewport-height, 100dvh) - 24px);
 }
-.modal.bottom-drawer[data-keyboard='true'] {
+.modal.bottom-drawer:not(.section-lyric-modal)[data-keyboard='true'] {
   inset: auto 0 var(--viewport-bottom, 0px);
   margin: 0 auto;
 }

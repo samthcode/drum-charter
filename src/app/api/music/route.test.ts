@@ -31,11 +31,16 @@ describe('preview matching metadata', () => {
     });
     const response = await GET(new NextRequest(`http://localhost/api/music?${params}`));
     expect(response.status).toBe(200);
-    expect(searchPreviews).toHaveBeenCalledWith(title, 'Gorillaz & De La Soul', {
-      album: 'Demon Days',
-      duration: 222,
-      version: '',
-    });
+    expect(searchPreviews).toHaveBeenCalledWith(
+      title,
+      'Gorillaz & De La Soul',
+      {
+        album: 'Demon Days',
+        duration: 222,
+        version: '',
+      },
+      expect.any(AbortSignal),
+    );
   });
   it('rejects invalid matching durations without contacting Deezer', async () => {
     const response = await GET(
@@ -52,7 +57,7 @@ describe('song-search provider selection', () => {
       new NextRequest('http://localhost/api/music?action=search&q=Original+song'),
     );
     expect(response.status).toBe(200);
-    expect(searchSongs).toHaveBeenCalledWith('Original song', 'itunes');
+    expect(searchSongs).toHaveBeenCalledWith('Original song', 'itunes', expect.any(AbortSignal));
     expect(await response.json()).toEqual({ data: [] });
   });
 
@@ -63,7 +68,11 @@ describe('song-search provider selection', () => {
       ),
     );
     expect(response.status).toBe(200);
-    expect(searchSongs).toHaveBeenCalledWith('Original song', 'musicbrainz');
+    expect(searchSongs).toHaveBeenCalledWith(
+      'Original song',
+      'musicbrainz',
+      expect.any(AbortSignal),
+    );
   });
 
   it('rejects an unsupported provider without making an upstream request', async () => {
@@ -72,5 +81,18 @@ describe('song-search provider selection', () => {
     );
     expect(response.status).toBe(400);
     expect(searchSongs).not.toHaveBeenCalled();
+  });
+  it('forwards request cancellation to the provider and ends abandoned work quietly', async () => {
+    const controller = new AbortController();
+    const request = new NextRequest('http://localhost/api/music?action=search&q=Long+song+title', {
+      signal: controller.signal,
+    });
+    vi.mocked(searchSongs).mockImplementation(async (_query, _provider, signal) => {
+      expect(signal).toBe(request.signal);
+      controller.abort();
+      signal!.throwIfAborted();
+      return [];
+    });
+    expect((await GET(request)).status).toBe(499);
   });
 });

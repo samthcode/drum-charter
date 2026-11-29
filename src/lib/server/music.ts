@@ -19,10 +19,10 @@ type State = {
   next: Map<string, number>;
   cache: Map<string, { until: number; value: unknown }>;
   clients: Map<string, { until: number; count: number }>;
-  pending: Map<string, Promise<unknown>>;
+  pending: Map<string, { controller: AbortController; users: Set<symbol>; work: Promise<unknown> }>;
 };
 const globalMusic = globalThis as typeof globalThis & { drumcharterMusic?: State };
-const state = (globalMusic.drumcharterMusic ??= {
+const state: State = (globalMusic.drumcharterMusic ??= {
   next: new Map(),
   cache: new Map(),
   clients: new Map(),
@@ -56,27 +56,51 @@ function identity(): string {
     );
   return `DrumCharter/0.1.0 (${contact})`;
 }
-async function upstream(provider: string, url: URL): Promise<unknown> {
-  const time = Date.now(),
-    wait = Math.max(0, (state.next.get(provider) ?? 0) - time);
-  if (wait > 4000)
-    throw new ProviderError(
-      'This music source is busy. Please retry shortly.',
-      429,
-      Math.ceil(wait / 1000),
-    );
+function waitForSlot(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', abort);
+      resolve();
+    }, ms);
+    if (signal?.aborted) abort();
+    else signal?.addEventListener('abort', abort, { once: true });
+  });
+}
+
+async function upstream(provider: string, url: URL, signal?: AbortSignal): Promise<unknown> {
+  const started = Date.now();
+  // Reserve a slot only when it is used. Abandoned queries must not book future slots.
+  while (true) {
+    signal?.throwIfAborted();
+    const wait = Math.max(0, (state.next.get(provider) ?? 0) - Date.now());
+    if (Date.now() - started + wait > 4000)
+      throw new ProviderError(
+        'This music source is busy. Please retry shortly.',
+        429,
+        Math.ceil(wait / 1000),
+      );
+    if (!wait) break;
+    await waitForSlot(wait, signal);
+  }
   const interval = { musicbrainz: 1100, lrclib: 800, itunes: 3100, deezer: 400 }[provider] ?? 1000;
-  state.next.set(provider, time + wait + interval);
-  if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+  state.next.set(provider, Date.now() + interval);
   let response: Response;
   try {
     response = await fetch(url, {
       headers: { 'User-Agent': identity(), Accept: 'application/json' },
-      signal: AbortSignal.timeout(8000),
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(8000)])
+        : AbortSignal.timeout(8000),
       cache: 'no-store',
       redirect: 'error',
     });
   } catch (error) {
+    if (signal?.aborted) throw signal.reason;
     if (error instanceof ProviderError) throw error;
     throw new ProviderError(
       'The music source could not be reached. Retry, switch sources, or create a chart manually.',
@@ -124,24 +148,67 @@ async function upstream(provider: string, url: URL): Promise<unknown> {
     throw new ProviderError('The music source returned an unreadable response.');
   }
 }
-async function metadata<T>(key: string, get: () => Promise<T>): Promise<T> {
+async function metadata<T>(
+  key: string,
+  get: (signal: AbortSignal) => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  signal?.throwIfAborted();
   const cached = state.cache.get(key);
   if (cached && cached.until > Date.now()) return structuredClone(cached.value) as T;
-  const pending = state.pending.get(key);
-  if (pending) return structuredClone(await pending) as T;
-  const work = get();
-  state.pending.set(key, work);
-  try {
-    const value = await work;
-    if (state.cache.size >= 100) state.cache.delete(state.cache.keys().next().value!);
-    state.cache.set(key, {
-      until: Date.now() + (Array.isArray(value) && value.length === 0 ? 30_000 : 600_000),
-      value,
-    });
-    return structuredClone(value);
-  } finally {
-    state.pending.delete(key);
+  let pending = state.pending.get(key);
+  if (!pending) {
+    const controller = new AbortController();
+    const entry = {
+      controller,
+      users: new Set<symbol>(),
+      work: Promise.resolve()
+        .then(() => get(controller.signal))
+        .then((value) => {
+          controller.signal.throwIfAborted();
+          if (state.cache.size >= 100) state.cache.delete(state.cache.keys().next().value!);
+          state.cache.set(key, {
+            until: Date.now() + (Array.isArray(value) && value.length === 0 ? 30_000 : 600_000),
+            value,
+          });
+          return value;
+        })
+        .finally(() => {
+          if (state.pending.get(key) === entry) state.pending.delete(key);
+        }),
+    };
+    state.pending.set(key, entry);
+    pending = entry;
   }
+  const entry = pending;
+  return new Promise<T>((resolve, reject) => {
+    const user = Symbol();
+    const cleanup = () => {
+      signal?.removeEventListener('abort', abort);
+      entry.users.delete(user);
+    };
+    const abort = () => {
+      cleanup();
+      if (!entry.users.size) {
+        entry.controller.abort();
+        if (state.pending.get(key) === entry) state.pending.delete(key);
+      }
+      reject(signal?.reason);
+    };
+    entry.users.add(user);
+    signal?.addEventListener('abort', abort, { once: true });
+    entry.work.then(
+      (value) => {
+        cleanup();
+        resolve(structuredClone(value) as T);
+      },
+      (error) => {
+        cleanup();
+        reject(error);
+      },
+    );
+    if (signal?.aborted) abort();
+  });
 }
 const clean = (s: string | undefined) => (s ?? '').slice(0, 300);
 const emptySong = {
@@ -160,88 +227,93 @@ const emptySong = {
 export async function searchSongs(
   query: string,
   provider: 'musicbrainz' | 'itunes',
+  signal?: AbortSignal,
 ): Promise<Song[]> {
-  return metadata(`${provider}:${query.toLowerCase()}`, async () => {
-    if (provider === 'musicbrainz') {
-      const url = new URL('https://musicbrainz.org/ws/2/recording/');
-      // Escape Lucene operators: queries are text searches, not caller-provided query programs.
-      const words = query
-        .replace(/[+\-!(){}\[\]^"~*?:\\/]/g, ' ')
-        .split(/\s+/)
-        .filter(Boolean)
-        .map((word) => `"${word}"`)
-        .join(' ');
-      if (!words) throw new ProviderError('Enter a song title or artist name.', 400);
-      url.search = new URLSearchParams({
-        query: `(recording:(${words}) OR artist:(${words}))`,
-        fmt: 'json',
-        limit: '15',
-      }).toString();
+  return metadata(
+    `${provider}:${query.toLowerCase()}`,
+    async (sharedSignal) => {
+      if (provider === 'musicbrainz') {
+        const url = new URL('https://musicbrainz.org/ws/2/recording/');
+        // Escape Lucene operators: queries are text searches, not caller-provided query programs.
+        const words = query
+          .replace(/[+\-!(){}\[\]^"~*?:\\/]/g, ' ')
+          .split(/\s+/)
+          .filter(Boolean)
+          .map((word) => `"${word}"`)
+          .join(' ');
+        if (!words) throw new ProviderError('Enter a song title or artist name.', 400);
+        url.search = new URLSearchParams({
+          query: `(recording:(${words}) OR artist:(${words}))`,
+          fmt: 'json',
+          limit: '15',
+        }).toString();
+        const schema = z.object({
+          recordings: z.array(
+            z.object({
+              id: z.string(),
+              title: z.string(),
+              length: z.number().optional(),
+              disambiguation: z.string().optional(),
+              'artist-credit': z
+                .array(z.object({ name: z.string(), joinphrase: z.string().optional() }))
+                .optional(),
+              releases: z.array(z.object({ title: z.string() })).optional(),
+            }),
+          ),
+        });
+        const result = schema.safeParse(await upstream(provider, url, sharedSignal));
+        if (!result.success)
+          throw new ProviderError(
+            'MusicBrainz returned unexpected data. Try Apple search or manual entry.',
+          );
+        return result.data.recordings.slice(0, 15).map((r) => ({
+          ...emptySong,
+          id: `mb-${r.id}`,
+          provider: 'musicbrainz',
+          providerId: r.id,
+          title: clean(r.title),
+          artist: clean(r['artist-credit']?.map((a) => a.name + (a.joinphrase ?? '')).join('')),
+          album: clean(r.releases?.[0]?.title),
+          duration: r.length ? r.length / 1000 : null,
+          version: clean(r.disambiguation),
+          sourceUrl: `https://musicbrainz.org/recording/${encodeURIComponent(r.id)}`,
+        }));
+      }
+      const url = new URL('https://itunes.apple.com/search');
+      url.search = new URLSearchParams({ term: query, entity: 'song', limit: '15' }).toString();
       const schema = z.object({
-        recordings: z.array(
+        results: z.array(
           z.object({
-            id: z.string(),
-            title: z.string(),
-            length: z.number().optional(),
-            disambiguation: z.string().optional(),
-            'artist-credit': z
-              .array(z.object({ name: z.string(), joinphrase: z.string().optional() }))
-              .optional(),
-            releases: z.array(z.object({ title: z.string() })).optional(),
+            trackId: z.number(),
+            trackName: z.string(),
+            artistName: z.string(),
+            collectionName: z.string().optional(),
+            trackTimeMillis: z.number().optional(),
+            trackViewUrl: z.string().optional(),
+            artworkUrl100: z.string().optional(),
           }),
         ),
       });
-      const result = schema.safeParse(await upstream(provider, url));
+      const result = schema.safeParse(await upstream(provider, url, sharedSignal));
       if (!result.success)
         throw new ProviderError(
-          'MusicBrainz returned unexpected data. Try Apple search or manual entry.',
+          'Apple search returned unexpected data. Try another source or manual entry.',
         );
-      return result.data.recordings.slice(0, 15).map((r) => ({
+      return result.data.results.slice(0, 15).map((r) => ({
         ...emptySong,
-        id: `mb-${r.id}`,
-        provider: 'musicbrainz',
-        providerId: r.id,
-        title: clean(r.title),
-        artist: clean(r['artist-credit']?.map((a) => a.name + (a.joinphrase ?? '')).join('')),
-        album: clean(r.releases?.[0]?.title),
-        duration: r.length ? r.length / 1000 : null,
-        version: clean(r.disambiguation),
-        sourceUrl: `https://musicbrainz.org/recording/${encodeURIComponent(r.id)}`,
+        id: `apple-${r.trackId}`,
+        provider: 'itunes',
+        providerId: String(r.trackId),
+        title: clean(r.trackName),
+        artist: clean(r.artistName),
+        album: clean(r.collectionName),
+        duration: r.trackTimeMillis ? r.trackTimeMillis / 1000 : null,
+        sourceUrl: r.trackViewUrl ?? '',
+        artworkUrl: r.artworkUrl100 ?? '',
       }));
-    }
-    const url = new URL('https://itunes.apple.com/search');
-    url.search = new URLSearchParams({ term: query, entity: 'song', limit: '15' }).toString();
-    const schema = z.object({
-      results: z.array(
-        z.object({
-          trackId: z.number(),
-          trackName: z.string(),
-          artistName: z.string(),
-          collectionName: z.string().optional(),
-          trackTimeMillis: z.number().optional(),
-          trackViewUrl: z.string().optional(),
-          artworkUrl100: z.string().optional(),
-        }),
-      ),
-    });
-    const result = schema.safeParse(await upstream(provider, url));
-    if (!result.success)
-      throw new ProviderError(
-        'Apple search returned unexpected data. Try another source or manual entry.',
-      );
-    return result.data.results.slice(0, 15).map((r) => ({
-      ...emptySong,
-      id: `apple-${r.trackId}`,
-      provider: 'itunes',
-      providerId: String(r.trackId),
-      title: clean(r.trackName),
-      artist: clean(r.artistName),
-      album: clean(r.collectionName),
-      duration: r.trackTimeMillis ? r.trackTimeMillis / 1000 : null,
-      sourceUrl: r.trackViewUrl ?? '',
-      artworkUrl: r.artworkUrl100 ?? '',
-    }));
-  });
+    },
+    signal,
+  );
 }
 const LyricResultSchema = z.object({
   id: z.number(),
@@ -253,13 +325,13 @@ const LyricResultSchema = z.object({
   plainLyrics: z.string().nullable(),
   syncedLyrics: z.string().nullable().optional(),
 });
-export async function searchLyrics(title: string, artist: string) {
+export async function searchLyrics(title: string, artist: string, signal?: AbortSignal) {
   const url = new URL('https://lrclib.net/api/search');
   url.search = new URLSearchParams({
     track_name: title,
     ...(artist ? { artist_name: artist } : {}),
   }).toString();
-  const result = z.array(LyricResultSchema).safeParse(await upstream('lrclib', url));
+  const result = z.array(LyricResultSchema).safeParse(await upstream('lrclib', url, signal));
   if (!result.success)
     throw new ProviderError(
       'LRCLIB returned unexpected data. You can still paste lyrics or start with sections only.',
@@ -310,6 +382,7 @@ export async function searchPreviews(
   title: string,
   artist: string,
   options: Omit<PreviewIdentity, 'title' | 'artist'> = {},
+  signal?: AbortSignal,
 ) {
   requireDeezer();
   const target: PreviewIdentity = {
@@ -319,37 +392,42 @@ export async function searchPreviews(
     duration: options.duration ?? null,
     version: options.version ?? '',
   };
-  return metadata(`deezer-preview-v3:${JSON.stringify(target)}`, async () => {
-    const candidates = new Map<number, PreviewMatch>();
-    let ranked = rankPreviewMatches(target, []);
-    for (const query of previewSearchQueries(target)) {
-      const url = new URL('https://api.deezer.com/search');
-      url.search = new URLSearchParams({ q: query, limit: '20' }).toString();
-      const result = z
-        .object({ data: z.array(DeezerTrackSchema) })
-        .safeParse(await upstream('deezer', url));
-      if (!result.success)
-        throw new ProviderError(
-          'Deezer previews are unavailable. Continue editing or use the external listening link.',
-        );
-      for (const r of result.data.data.slice(0, 20)) {
-        if (r.readable === false || !isPreviewMediaUrl(r.preview)) continue;
-        candidates.set(r.id, {
-          id: r.id,
-          title: clean(r.title),
-          artist: clean(r.artist.name),
-          album: clean(r.album.title),
-          duration: r.duration,
-          version: clean(r.title_version),
-          link: r.link,
-        });
+  return metadata(
+    `deezer-preview-v3:${JSON.stringify(target)}`,
+    async (sharedSignal) => {
+      const candidates = new Map<number, PreviewMatch>();
+      let ranked = rankPreviewMatches(target, []);
+      for (const query of previewSearchQueries(target)) {
+        const url = new URL('https://api.deezer.com/search');
+        url.search = new URLSearchParams({ q: query, limit: '20' }).toString();
+        const result = z
+          .object({ data: z.array(DeezerTrackSchema) })
+          .safeParse(await upstream('deezer', url, sharedSignal));
+        if (!result.success)
+          throw new ProviderError(
+            'Deezer previews are unavailable. Continue editing or use the external listening link.',
+          );
+        for (const r of result.data.data.slice(0, 20)) {
+          if (r.readable === false || !isPreviewMediaUrl(r.preview)) continue;
+          candidates.set(r.id, {
+            id: r.id,
+            title: clean(r.title),
+            artist: clean(r.artist.name),
+            album: clean(r.album.title),
+            duration: r.duration,
+            version: clean(r.title_version),
+            link: r.link,
+          });
+        }
+        ranked = rankPreviewMatches(target, [...candidates.values()]);
+        // Usually one normalized query is enough. Broaden only when evidence is weak/missing.
+        if (ranked[0]?.automatic && (ranked[0].matchScore ?? 0) >= (target.album ? 0.95 : 0.9))
+          break;
       }
-      ranked = rankPreviewMatches(target, [...candidates.values()]);
-      // Usually one normalized query is enough. Broaden only when evidence is weak/missing.
-      if (ranked[0]?.automatic && (ranked[0].matchScore ?? 0) >= (target.album ? 0.95 : 0.9)) break;
-    }
-    return ranked.slice(0, 12);
-  });
+      return ranked.slice(0, 12);
+    },
+    signal,
+  );
 }
 export async function getPreview(trackId: string) {
   if (!/^\d{1,18}$/.test(trackId)) throw new ProviderError('Invalid Deezer recording ID.', 400);

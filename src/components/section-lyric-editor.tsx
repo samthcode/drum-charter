@@ -2,15 +2,30 @@
 
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { ChevronDown, ChevronUp, Pin, Search, X } from 'lucide-react';
-import { copySourceLines, editLyricCopy, lyricCopyText, toggleLyricCue } from '@/lib/lyric-links';
-import type { LyricSource, Section } from '@/lib/model';
+import { ChevronDown, ChevronUp, Pin, Plus, Search, X } from 'lucide-react';
+import {
+  copySourceLines,
+  editLyricCopy,
+  editLyricCopyLine,
+  lyricCopyText,
+  toggleLyricCue,
+} from '@/lib/lyric-links';
+import { uid, type LyricLine, type LyricSource, type Section } from '@/lib/model';
 import { barText, noteText } from '@/lib/sheet';
 import { Button, ErrorMessage, IconButton, Drawer } from './ui';
 import checkboxStyles from './checkbox.module.css';
 
 type Mode = 'choose' | 'edit';
 type LyricCopy = Pick<Section, 'lines' | 'cueIds'>;
+
+function revealCopyLine(container: HTMLDivElement, target: HTMLElement | null) {
+  const row = target?.closest<HTMLElement>('.section-lyric-copy-line');
+  if (!row || !container.contains(row) || !container.clientHeight) return;
+  const bottom = row.offsetTop + Math.min(row.offsetHeight, container.clientHeight);
+  if (row.offsetTop < container.scrollTop) container.scrollTop = row.offsetTop;
+  else if (bottom > container.scrollTop + container.clientHeight)
+    container.scrollTop = bottom - container.clientHeight;
+}
 
 export function SectionLyricEditor({
   section,
@@ -62,7 +77,14 @@ export function SectionLyricEditor({
   const body = useRef<HTMLFormElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const rows = useRef(new Map<string, HTMLDivElement>());
-  const textarea = useRef<HTMLTextAreaElement>(null);
+  const inputs = useRef(new Map<string, HTMLTextAreaElement>());
+  const copyScroll = useRef<HTMLDivElement>(null);
+  const [blankLine] = useState<LyricLine>(() => ({
+    id: `lyric-${uid()}`,
+    text: '',
+    stanza: 0,
+    time: null,
+  }));
   const tabs = useRef<HTMLDivElement>(null);
   const id = useId();
   const term = query.trim();
@@ -79,6 +101,19 @@ export function SectionLyricEditor({
   const notes = noteText(section);
   const meta = [bars && `${bars} bars`, notes].filter(Boolean).join(' · ');
   const empty = !raw.trim();
+
+  useEffect(() => {
+    const container = copyScroll.current;
+    if (!container) return;
+    const observer = new ResizeObserver(() => {
+      // Keep the active line inside the list as the keyboard contracts it.
+      // Scrolling the document here would compete with Safari's viewport pan.
+      const focused = document.activeElement;
+      if (focused instanceof HTMLTextAreaElement) revealCopyLine(container, focused);
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
@@ -149,7 +184,7 @@ export function SectionLyricEditor({
   function prepared() {
     return textDirty ? editLyricCopy(draft, raw) : draft;
   }
-  function changeMode(next: Mode, focusInput = false) {
+  function changeMode(next: Mode) {
     try {
       const copy = prepared();
       if (textDirty) {
@@ -168,9 +203,38 @@ export function SectionLyricEditor({
       setError('');
       setAnchor(null);
       flushSync(() => setMode(next));
-      if (focusInput && next === 'edit') textarea.current?.focus();
+      tabs.current
+        ?.querySelector<HTMLButtonElement>(`[data-lyric-mode="${next}"]`)
+        ?.focus({ preventScroll: true });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Check the section text.');
+    }
+  }
+  const editableLines = draft.lines.length ? draft.lines : [blankLine];
+  function commitText(next: Section) {
+    setDraft(next);
+    setRaw(lyricCopyText(next.lines));
+    setTextDirty(true);
+    setManualCopy(true);
+    setError('');
+  }
+  function editLine(lineId: string, text: string, caret?: number) {
+    try {
+      const current = draft.lines.length ? draft : { ...draft, lines: [blankLine] };
+      const index = current.lines.findIndex((line) => line.id === lineId);
+      const next = editLyricCopyLine(current, lineId, text);
+      const added = next.lines.length - current.lines.length;
+      if (added > 0) {
+        flushSync(() => commitText(next));
+        const target = inputs.current.get(next.lines[index + added].id);
+        target?.focus({ preventScroll: true });
+        const at = caret ?? target?.value.length ?? 0;
+        target?.setSelectionRange(at, at);
+        const container = copyScroll.current;
+        if (container) revealCopyLine(container, target ?? null);
+      } else commitText(next);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Check the lyric line.');
     }
   }
 
@@ -184,11 +248,7 @@ export function SectionLyricEditor({
       headerActions={sizeControl}
       className={`section-lyric-modal ${closing ? 'is-closing' : ''}`}
     >
-      {meta && (
-        <p className="section-lyric-meta" title={meta}>
-          {meta}
-        </p>
-      )}
+      {meta && <p className="sr-only">{meta}</p>}
       <form
         ref={body}
         className="section-lyric-form"
@@ -224,9 +284,6 @@ export function SectionLyricEditor({
                       ? 'edit'
                       : 'choose';
               changeMode(next);
-              tabs.current
-                ?.querySelector<HTMLButtonElement>(`[data-lyric-mode="${next}"]`)
-                ?.focus();
             }}
           >
             <span className="dock-view-plate" aria-hidden="true" />
@@ -240,7 +297,7 @@ export function SectionLyricEditor({
                 aria-selected={mode === item}
                 aria-controls={`${id}-${item}-panel`}
                 tabIndex={mode === item ? 0 : -1}
-                onClick={() => changeMode(item, true)}
+                onClick={() => changeMode(item)}
               >
                 {item === 'choose' ? 'Choose lines' : 'Edit copy'}
               </button>
@@ -386,24 +443,117 @@ export function SectionLyricEditor({
           aria-labelledby={source.lines.length ? `${id}-edit-tab` : undefined}
           hidden={mode !== 'edit'}
         >
-          <p>Only this section changes.</p>
-          <textarea
-            ref={textarea}
+          <div className="section-lyric-edit-tools">
+            <p>Only this section changes. Pin lines for cues.</p>
+            <IconButton
+              label="Clear section copy"
+              disabled={!raw.trim()}
+              onClick={() => commitText({ ...draft, lines: [], cueIds: [] })}
+            >
+              <X size={14} aria-hidden="true" />
+            </IconButton>
+          </div>
+          <div
+            ref={copyScroll}
+            className="section-lyric-copy-lines"
+            role="group"
             aria-label={`${label} lyric copy`}
-            value={raw}
-            maxLength={60_000}
-            placeholder="Write this section’s lyrics…"
-            onChange={(event) => {
-              setRaw(event.target.value);
-              setTextDirty(true);
-              setManualCopy(true);
-              setError('');
-            }}
-          />
+          >
+            {editableLines.map((line, index) => (
+              <div
+                key={line.id}
+                className="section-lyric-copy-line"
+                data-break={index > 0 && line.stanza !== editableLines[index - 1].stanza}
+              >
+                <div className="section-lyric-copy-field" data-copy-text={line.text || ' '}>
+                  <textarea
+                    ref={(node) => {
+                      if (node) inputs.current.set(line.id, node);
+                      else inputs.current.delete(line.id);
+                    }}
+                    rows={1}
+                    aria-label={`${label} lyric line ${index + 1}`}
+                    value={line.text}
+                    maxLength={60_000}
+                    placeholder="Write a lyric line…"
+                    onChange={(event) => editLine(line.id, event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.nativeEvent.isComposing) return;
+                      const field = event.currentTarget;
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        editLine(
+                          line.id,
+                          `${line.text.slice(0, field.selectionStart)}\n${line.text.slice(field.selectionEnd)}`,
+                          0,
+                        );
+                      } else if (
+                        event.key === 'Backspace' &&
+                        field.selectionStart === 0 &&
+                        field.selectionEnd === 0 &&
+                        index > 0
+                      ) {
+                        event.preventDefault();
+                        const previous = editableLines[index - 1];
+                        try {
+                          const next = editLyricCopyLine(
+                            {
+                              ...draft,
+                              lines: draft.lines.filter((item) => item.id !== line.id),
+                              cueIds: [
+                                ...new Set(
+                                  draft.cueIds.map((cue) => (cue === line.id ? previous.id : cue)),
+                                ),
+                              ],
+                            },
+                            previous.id,
+                            previous.text + line.text,
+                          );
+                          flushSync(() => commitText(next));
+                          const target = inputs.current.get(previous.id);
+                          target?.focus({ preventScroll: true });
+                          target?.setSelectionRange(previous.text.length, previous.text.length);
+                        } catch (reason) {
+                          setError(
+                            reason instanceof Error ? reason.message : 'Check the lyric line.',
+                          );
+                        }
+                      }
+                    }}
+                  />
+                </div>
+                <IconButton
+                  label={`Pin copy line ${index + 1}: ${line.text}`}
+                  className="section-lyric-pin"
+                  disabled={!line.text.trim()}
+                  aria-pressed={draft.cueIds.includes(line.id)}
+                  onClick={() =>
+                    setDraft((current) => {
+                      const next = { ...current, cueIds: [...current.cueIds] };
+                      toggleLyricCue(next, line.id);
+                      return next;
+                    })
+                  }
+                >
+                  <Pin size={15} aria-hidden="true" />
+                </IconButton>
+              </div>
+            ))}
+            <Button
+              kind="ghost"
+              className="section-lyric-add-line"
+              onClick={() => {
+                const last = editableLines.at(-1)!;
+                editLine(last.id, `${last.text}\n`, 0);
+              }}
+            >
+              <Plus size={14} aria-hidden="true" /> Add line
+            </Button>
+          </div>
         </div>
         <ErrorMessage>{error}</ErrorMessage>
         <footer className="section-lyric-footer">
-          <p>
+          <p className="sr-only">
             {manualCopy
               ? 'Copy edited · song text stays unchanged'
               : `Copies to ${label} · song text stays unchanged`}

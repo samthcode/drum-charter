@@ -112,6 +112,35 @@ export function editLyricCopy(section: Section, raw: string): Section {
   return { ...section, lines, cueIds: section.cueIds.filter((id) => retained.has(id)) };
 }
 
+/** Edit an identified draft row, including pasted/new lyric lines, without losing its cue. */
+export function editLyricCopyLine(section: Section, lineId: string, text: string): Section {
+  const index = section.lines.findIndex((line) => line.id === lineId);
+  if (index < 0) throw new Error('This lyric line is no longer in the copy.');
+  const original = section.lines[index];
+  const pieces = text.replace(/\r\n?/g, '\n').split('\n');
+  const retained = Math.max(
+    0,
+    pieces.findIndex((piece) => piece === original.text),
+  );
+  const replacements = pieces.map((piece, at) => ({
+    id: at === retained ? original.id : `lyric-${uid()}`,
+    text: piece,
+    stanza: original.stanza,
+    time: at === retained && piece === original.text ? original.time : null,
+  }));
+  const lines = [
+    ...section.lines.slice(0, index),
+    ...replacements,
+    ...section.lines.slice(index + 1),
+  ];
+  if (lines.length > MAX_LYRIC_LINES) throw new Error('Use at most 800 lyric lines per section.');
+  if (pieces.some((piece) => piece.length > 5000))
+    throw new Error('Use lyric lines shorter than 5,000 characters.');
+  if (lyricCopyText(lines).length > MAX_LYRIC_CHARACTERS)
+    throw new Error('Please use section lyrics shorter than 60,000 characters.');
+  return { ...section, lines };
+}
+
 /** Source editing does not silently refresh arrangement-specific section copies. */
 export function replaceSongLyrics(chart: Chart, parsed: LyricSource): void {
   const old = chart.source;

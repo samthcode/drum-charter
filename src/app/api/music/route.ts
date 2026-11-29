@@ -47,18 +47,24 @@ export async function GET(request: NextRequest) {
     const q = query.data;
     const data =
       q.action === 'search'
-        ? await searchSongs(q.q, q.provider)
+        ? await searchSongs(q.q, q.provider, request.signal)
         : q.action === 'lyrics'
-          ? await searchLyrics(q.title, q.artist)
+          ? await searchLyrics(q.title, q.artist, request.signal)
           : q.action === 'preview-search'
-            ? await searchPreviews(q.title, q.artist, {
-                album: q.album,
-                duration: q.duration,
-                version: q.version,
-              })
+            ? await searchPreviews(
+                q.title,
+                q.artist,
+                {
+                  album: q.album,
+                  duration: q.duration,
+                  version: q.version,
+                },
+                request.signal,
+              )
             : await getPreview(q.id);
     return NextResponse.json({ data }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
+    if (request.signal.aborted) return new NextResponse(null, { status: 499 });
     const known = error instanceof ProviderError;
     return NextResponse.json(
       {

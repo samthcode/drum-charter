@@ -3,6 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
 import { emptyLibrary, newChart, newSection, newSong, now, uid } from '../src/lib/model';
 import { parseLyrics } from '../src/lib/sectioning';
+import { keyboardFixture, showKeyboard } from './keyboard-fixture';
 
 async function openLinkedChart(
   page: Page,
@@ -71,6 +72,58 @@ async function projectBackup(page: Page) {
   const download = await downloading;
   return JSON.parse(await readFile((await download.path())!, 'utf8'));
 }
+
+test('copy rows stay editable above the keyboard and save multiple manual cues without changing the source', async ({
+  page,
+}, testInfo) => {
+  await keyboardFixture(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { chart, library } = await openLinkedChart(page, { noSource: true });
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit Verse 1 lyrics', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Verse 1', exact: true });
+  await sheet.getByRole('button', { name: 'Clear section copy', exact: true }).click();
+  const first = sheet.getByRole('textbox', { name: 'Verse 1 lyric line 1', exact: true });
+  const secondText = 'A second cue with enough words to wrap on a narrow phone';
+  await first.fill(`First cue\n${secondText}`);
+  await expect(sheet.getByRole('textbox')).toHaveCount(2);
+  await first.click();
+  await first.press('End');
+  await first.press('Enter');
+  const second = sheet.getByRole('textbox', { name: 'Verse 1 lyric line 2', exact: true });
+  await expect(second).toBeFocused();
+  await second.press('Backspace');
+  await expect(sheet.getByRole('textbox')).toHaveCount(2);
+  await expect(first).toBeFocused();
+  for (const height of [780, 700, 620, 540, 460, 400]) {
+    await showKeyboard(page, height);
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    await expect(first).toBeFocused();
+  }
+  await showKeyboard(page, 360, 60);
+  await expect(first).toBeFocused();
+  await sheet.getByRole('button', { name: 'Pin copy line 1: First cue', exact: true }).click();
+  await sheet.getByRole('button', { name: `Pin copy line 2: ${secondText}`, exact: true }).click();
+  await expect(sheet.getByRole('button', { name: /^Pin copy line/, pressed: true })).toHaveCount(2);
+  await page.screenshot({
+    path: testInfo.outputPath('copy-lines-keyboard.png'),
+    animations: 'disabled',
+  });
+  await sheet.getByRole('button', { name: 'Save section', exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  await showKeyboard(page, null);
+  const backup = await projectBackup(page);
+  const saved = backup.library.charts.find((item: { id: string }) => item.id === chart.id);
+  expect(saved.content.sections[0].lines.map((line: { text: string }) => line.text)).toEqual([
+    'First cue',
+    secondText,
+  ]);
+  expect(saved.content.sections[0].cueIds).toEqual(
+    saved.content.sections[0].lines.map((line: { id: string }) => line.id),
+  );
+  expect(saved.source).toEqual(chart.source);
+  expect(backup.library.versions).toEqual(library.versions);
+});
 
 test('phone section cues persist independently and source edits preserve copied lyrics', async ({
   page,
@@ -176,13 +229,12 @@ test('phone lyric sheet selects across boundaries, keeps multiple cues and saves
     .getByRole('button', { name: 'Pin cue line 4: Keep the rhythm moving on', exact: true })
     .click();
   await sheet.getByRole('tab', { name: 'Edit copy', exact: true }).click();
-  const copy = sheet.getByRole('textbox', { name: 'Verse 1 lyric copy', exact: true });
-  await expect(copy).toHaveValue(
-    'We follow the fading line\n\nWe drive into the morning\nKeep the rhythm moving on',
-  );
-  await copy.fill(
-    'An added pickup\nWe follow the fading line\n\nA corrected middle line\nKeep the rhythm moving on',
-  );
+  const copy = sheet.getByRole('textbox', { name: 'Verse 1 lyric line 1', exact: true });
+  await expect(copy).toHaveValue('We follow the fading line');
+  await copy.fill('An added pickup\nWe follow the fading line');
+  await sheet
+    .getByRole('textbox', { name: 'Verse 1 lyric line 3', exact: true })
+    .fill('A corrected middle line');
   await sheet.getByRole('tab', { name: 'Choose lines', exact: true }).click();
   await expect(sheet.locator('.section-lyric-source')).not.toContainText('An added pickup');
   await expect(
@@ -306,8 +358,9 @@ test('a narrow phone edits and clears a section without a song source, and Escap
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByRole('button', { name: 'Edit Verse 1 lyrics', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Verse 1', exact: true });
-  const copy = sheet.getByRole('textbox', { name: 'Verse 1 lyric copy', exact: true });
+  const copy = sheet.getByRole('textbox', { name: 'Verse 1 lyric line 1', exact: true });
   await expect(sheet.getByRole('tab')).toHaveCount(0);
+  await sheet.getByRole('button', { name: 'Clear section copy', exact: true }).click();
   await copy.fill('Only this section changes');
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await sheet.getByRole('button', { name: 'Save section', exact: true }).click();

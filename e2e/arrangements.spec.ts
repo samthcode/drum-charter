@@ -163,8 +163,9 @@ test('copies and renames stay local, cancel is inert, and copied section edits p
   await page.getByRole('button', { name: 'Edit Verse 1 lyrics', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Verse 1', exact: true });
   await sheet.getByRole('tab', { name: 'Edit copy', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Clear section copy', exact: true }).click();
   await sheet
-    .getByRole('textbox', { name: 'Verse 1 lyric copy', exact: true })
+    .getByRole('textbox', { name: 'Verse 1 lyric line 1', exact: true })
     .fill('A rehearsal-only pickup');
   await sheet.getByRole('button', { name: 'Save section', exact: true }).click();
   await expect(sheet).toHaveCount(0);

@@ -162,14 +162,31 @@ export function Modal({
   useEffect(() => {
     const d = ref.current;
     const previousFocus = document.activeElement;
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const { scrollX, scrollY } = window;
+    const style = document.body.style;
+    const previousStyle = {
+      overflow: style.overflow,
+      position: style.position,
+      top: style.top,
+      left: style.left,
+      width: style.width,
+    };
+    // Overflow alone still lets Safari scroll the page while revealing its keyboard.
+    Object.assign(style, {
+      overflow: 'hidden',
+      position: 'fixed',
+      top: `${-scrollY}px`,
+      left: `${-scrollX}px`,
+      width: '100%',
+    });
     d?.showModal();
-    if (initialFocus) d?.querySelector<HTMLElement>(initialFocus)?.focus();
+    if (initialFocus) d?.querySelector<HTMLElement>(initialFocus)?.focus({ preventScroll: true });
     return () => {
       d?.close();
-      document.body.style.overflow = overflow;
-      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
+      Object.assign(style, previousStyle);
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected)
+        previousFocus.focus({ preventScroll: true });
+      window.scrollTo({ left: scrollX, top: scrollY, behavior: 'instant' });
     };
   }, [initialFocus, ref]);
   return (

@@ -68,6 +68,8 @@ Chart editing retains session undo/redo. Chart / Lyrics preferences are optional
 
 The reusable `Drawer` wraps the native `Modal` in `ui.tsx`, adding bottom/side placement and shared visual-viewport sizing. Audio details, recording selection, lyric import/local-copy editing and navigation use one raised charcoal surface. Native modal focus, backdrop/Escape dismissal, scroll locking, nested-dialog restoration and reduced motion remain shared. The old standalone preview presentation and its styling have been removed.
 
+Lyric sheet's Edit copy view uses borderless growing line textareas with a cue pin aligned to the first line of each row. Enter, multiline paste and Backspace preserve identified lyric occurrences while editing only the local copy. Tabs retain focus without automatically invoking the keyboard. On phones, the drawer fills the visible viewport below a stable top inset, so keyboard entry contracts only the content area. Its list reveals the focused line as it resizes; modal focus changes use `preventScroll`. Shared dialogs fix the background body in place while open and restore its scroll position on close, preventing Safari's keyboard scroll from moving the page as well.
+
 ## Live setlists and performance
 
 Entries retain an ID, a required immutable fallback `versionId`, an optional live `chartId`, and transition notes. New entries snapshot the chosen arrangement once when added. Working edits flow into gig view, print and text export. Legacy entries use the chart ID already recorded in their saved version; opening an older backup requires no migration or schema-version change.

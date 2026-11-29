@@ -32,6 +32,29 @@ describe.each([150, 250, 400])('search debounce at %i ms', (delay) => {
 });
 
 describe('shared music searches', () => {
+  it('waits through word-length pauses in a long catalog title while keeping lyric searches responsive', async () => {
+    vi.useFakeTimers();
+    const fetcher = vi
+      .fn()
+      .mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ data: [] }))));
+    vi.stubGlobal('fetch', fetcher);
+    const api = createMusicApi();
+    let previous: AbortController | undefined;
+    for (const query of ['A very', 'A very long', 'A very long song', 'A very long song title']) {
+      previous?.abort();
+      previous = new AbortController();
+      void api({ action: 'search', q: query }, previous.signal).catch(() => {});
+      await vi.advanceTimersByTimeAsync(350);
+    }
+    expect(fetcher).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls[0][0]).toContain('A+very+long+song+title');
+    const lookup = api(lyrics);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(await lookup).toEqual([]);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
   it.each([
     { delay: 150, requests: 2 },
     { delay: 250, requests: 1 },

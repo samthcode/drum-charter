@@ -1,4 +1,5 @@
 export const SEARCH_DEBOUNCE_MS = 250;
+export const CATALOG_SEARCH_DEBOUNCE_MS = 450;
 
 type Params = Record<string, string>;
 type Subscriber = {
@@ -59,8 +60,8 @@ async function request(params: Params, signal?: AbortSignal): Promise<unknown> {
   }
 }
 
-/** One delay for lyric, catalog and preview searches. Each caller cancels its obsolete query. */
-export function createMusicApi(delay = SEARCH_DEBOUNCE_MS) {
+/** Share debounced searches; catalog typing gets extra time between words. */
+export function createMusicApi(delay?: number) {
   const pending = new Map<string, PendingSearch>();
   return function api<T>(params: Params, signal?: AbortSignal): Promise<T> {
     if (signal?.aborted) return Promise.reject(signal.reason);
@@ -81,12 +82,15 @@ export function createMusicApi(delay = SEARCH_DEBOUNCE_MS) {
         }
         entry.subscribers.clear();
       };
-      entry.timer = setTimeout(() => {
-        void request(params, entry.controller.signal).then(
-          (value) => settle(value, false),
-          (reason) => settle(reason, true),
-        );
-      }, delay);
+      entry.timer = setTimeout(
+        () => {
+          void request(params, entry.controller.signal).then(
+            (value) => settle(value, false),
+            (reason) => settle(reason, true),
+          );
+        },
+        delay ?? (params.action === 'search' ? CATALOG_SEARCH_DEBOUNCE_MS : SEARCH_DEBOUNCE_MS),
+      );
     }
     const entry = work;
     return new Promise<T>((resolve, reject) => {
