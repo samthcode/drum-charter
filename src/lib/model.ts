@@ -154,6 +154,8 @@ export const WorkspaceSchema = z.object({
 export type StructureWorkspace = z.infer<typeof WorkspaceSchema>;
 export const ChartContentSchema = z.object({
   name: short,
+  lyricSize: z.number().int().min(14).max(30).optional(),
+  chartSize: z.number().int().min(14).max(30).optional(),
   bpm: optionalNumber,
   beatUnit: z.enum(['quarter', 'dotted-quarter', 'eighth', 'half']),
   meter: z.string().max(12),

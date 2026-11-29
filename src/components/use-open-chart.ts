@@ -10,9 +10,11 @@ import { captureAnalysis } from '@/lib/slicing-state';
 import { api } from '@/lib/music-api';
 import { bestLyrics, matchSource, type LyricsMatch } from '@/lib/lyrics';
 import { useWorkspace } from './workspace';
+import { usePreviewDiscovery } from './audio';
 
 export function useOpenChart() {
   const { library, mutate } = useWorkspace();
+  const discovery = usePreviewDiscovery();
   const router = useRouter();
   const libraryRef = useRef(library);
   const openingRef = useRef(false);
@@ -27,6 +29,7 @@ export function useOpenChart() {
     (title = '', replace = false, view?: 'chart' | 'lyrics', artist = '') => {
       const current = libraryRef.current;
       const song = newSong(title.trim() || 'Untitled song', artist.trim());
+      void discovery.ensure(song);
       const chart = newChartForSong(
         song.id,
         current.charts,
@@ -42,7 +45,7 @@ export function useOpenChart() {
       if (replace) router.replace(href);
       else router.push(href);
     },
-    [mutate, router],
+    [discovery, mutate, router],
   );
 
   const openSong = useCallback(
@@ -90,6 +93,7 @@ export function useOpenChart() {
             undefined,
             current.looks?.defaultProfile ?? undefined,
           );
+      if (!existing) void discovery.ensure(song);
       if (chart && !existing) {
         try {
           const match = bestLyrics(
@@ -126,7 +130,7 @@ export function useOpenChart() {
         else {
           const stored = lib.songs.find((item) => item.id === existing.id);
           if (stored) {
-            stored.previewMatch = song.previewMatch;
+            if (!stored.previewMatch && song.previewMatch) stored.previewMatch = song.previewMatch;
             if (song.artworkUrl) stored.artworkUrl = song.artworkUrl;
           }
         }
@@ -136,7 +140,7 @@ export function useOpenChart() {
       setOpening(false);
       router.push(`/charts/${(primary ?? chart)!.id}/edit`);
     },
-    [mutate, router],
+    [discovery, mutate, router],
   );
 
   const demo = useCallback(() => {

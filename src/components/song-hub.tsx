@@ -208,7 +208,7 @@ function ArrangementMenu({
   const { container, attachTrigger, refs, floatingStyles } = usePopup(210, 'bottom-end');
   return (
     <Menu>
-      {({ close }) => (
+      {({ close, open }) => (
         <>
           <MenuButton
             ref={attachTrigger}
@@ -223,6 +223,8 @@ function ArrangementMenu({
               <MenuItems
                 transition
                 modal={false}
+                inert={!open}
+                aria-hidden={!open}
                 ref={refs.setFloating}
                 style={floatingStyles}
                 className={`${selector.content} ${menuStyles.panel}`}

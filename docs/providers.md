@@ -14,6 +14,8 @@ Copy `.env.example` to `.env.local` if needed. These variables are server-side; 
 
 Missing provider configuration does not prevent manual chart editing.
 
+Deployment check, 29 November 2026: the Vercel preview currently returns 503 for Deezer preview discovery because previews are disabled. Deezer's [current terms](https://developers.deezer.com/termsofuse), updated 27 October 2026, require express developer approval (Section II) and user access to recordings through the Deezer Widget (Section III.3). The existing direct-audio adapter is therefore not ready to enable under those terms. Ribbon playback is verified with local audio fixtures; live access needs an approved provider/widget flow before enabling it on the host. This check supersedes the historical direct-preview feasibility assumptions below and in the archive.
+
 ## Implemented integrations
 
 | Provider                 | Use                                                                  | Current boundaries                                                                                                                                         |
@@ -28,7 +30,7 @@ Preview matching uses normalized title/artist, compatible version, album, and du
 
 ## Requests and privacy
 
-`/api/music` validates action/query fields and exposes search, lyrics, preview search, and preview lookup. Upstream origins are fixed; response sizes, timeouts, queues, and client/provider request rates are bounded. Metadata requests are deduplicated/cached in process, and rate-limit responses supply actionable errors and `Retry-After`. The backend does not proxy or store audio.
+`/api/music` validates action/query fields and exposes search, lyrics, preview search, and preview lookup. Upstream origins are fixed; response sizes, timeouts, queues, and client/provider request rates are bounded. Metadata requests are deduplicated/cached in process, and rate-limit responses supply actionable errors and `Retry-After`. The backend does not proxy or store audio. Ribbon begins a shared recording-metadata lookup during song creation and resolves missing matches asynchronously on open. Existing saved choices win; media is requested only on Play. Successful automatic metadata uses the existing optional preview-match data in v1 songs. The shared browser client retries 429/502/503/504 responses at most twice, respects numeric or HTTP-date `Retry-After`, and limits the wait to 30 seconds. Longer cooldowns are surfaced without retrying early. Abandoning the final subscriber cancels a pending retry; search debouncing and request sharing still apply.
 
 Song/lyrics/preview queries send relevant recording metadata to providers. Host/provider logs may contain lookup queries. Apple artwork and Deezer media requests go directly to their respective CDNs. Personal chart notes and complete chart projects are not uploaded. Do not add content-bearing telemetry or log chart content, lyric response bodies, or secrets.
 

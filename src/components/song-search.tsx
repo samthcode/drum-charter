@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { FilePlus2, ListMusic, Plus, Search } from 'lucide-react';
 import { DEFAULT_SEARCH_PROVIDER, SongSchema, type Song } from '@/lib/model';
@@ -12,6 +12,7 @@ import { SongArt } from './song-art';
 import { Busy, ErrorMessage } from './ui';
 import { requestNewChart } from './new-chart';
 import { useOpenChart } from './use-open-chart';
+import { useVisualViewport } from './use-visual-viewport';
 
 export function useSongMatches(query: string) {
   const { library } = useWorkspace();
@@ -22,7 +23,10 @@ export function useSongMatches(query: string) {
   const currentResult = result?.query === trimmed ? result : null;
   const busy = trimmed.length >= 2 && !currentResult;
   const error = currentResult?.error ?? '';
-  const saved = trimmed ? library.songs.filter((song) => songMatches(song, trimmed)) : [];
+  const workingSongs = new Set(library.charts.map((chart) => chart.songId));
+  const saved = trimmed
+    ? library.songs.filter((song) => workingSongs.has(song.id) && songMatches(song, trimmed))
+    : [];
   const savedKeys = new Set(
     library.songs
       .filter((song) => song.providerId)
@@ -58,6 +62,8 @@ export function useSongMatches(query: string) {
 }
 
 export function SongSearch({ prioritizeSetlists = false }: { prioritizeSetlists?: boolean }) {
+  const dock = useRef<HTMLDivElement>(null);
+  useVisualViewport(dock);
   const router = useRouter();
   const { library } = useWorkspace();
   const { blank, openSong, openRecording, opening } = useOpenChart();
@@ -94,7 +100,7 @@ export function SongSearch({ prioritizeSetlists = false }: { prioritizeSetlists?
   }
 
   return (
-    <div className="search-dock no-print">
+    <div ref={dock} className="search-dock no-print">
       {trimmed && (
         <div
           className="search-results"

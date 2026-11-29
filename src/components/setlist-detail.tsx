@@ -11,6 +11,7 @@ import {
   Ellipsis,
   GripVertical,
   Play,
+  Pencil,
   Plus,
   Printer,
   Trash2,
@@ -186,7 +187,40 @@ export function SetlistView({ id }: { id: string }) {
                   data-entry={entry.id}
                   data-drop={dropTarget === entry.id}
                 >
-                  <span className="running-position">{String(index + 1).padStart(2, '0')}</span>
+                  <button
+                    type="button"
+                    className="running-grip"
+                    aria-label={`Reorder ${resolved?.song.title ?? 'song'}`}
+                    onClick={() => {
+                      if (suppressClick.current) {
+                        suppressClick.current = false;
+                        return;
+                      }
+                      setOrganising(true);
+                    }}
+                    onPointerDown={(event) => {
+                      if (!event.isPrimary || event.button !== 0) return;
+                      suppressClick.current = false;
+                      dragging.current = {
+                        id: entry.id,
+                        target: entry.id,
+                        y: event.clientY,
+                        moved: false,
+                      };
+                      event.currentTarget.setPointerCapture(event.pointerId);
+                    }}
+                    onPointerMove={dragMove}
+                    onPointerUp={finishDrag}
+                    onPointerCancel={() => {
+                      dragging.current = null;
+                      setDropTarget(null);
+                    }}
+                  >
+                    <span className="running-position" aria-hidden="true">
+                      {String(index + 1).padStart(2, '0')}
+                    </span>
+                    <GripVertical size={12} aria-hidden="true" />
+                  </button>
                   {resolved ? (
                     <Link className="running-song" href={gigHref(id, entry.id)}>
                       <SongArt song={resolved.song} />
@@ -201,6 +235,16 @@ export function SetlistView({ id }: { id: string }) {
                     </Link>
                   ) : (
                     <span className="running-song">Missing song</span>
+                  )}
+                  {!organising && resolved && !resolved.archived && (
+                    <Link
+                      className="icon-button running-edit"
+                      href={`/charts/${resolved.chart.id}/edit`}
+                      aria-label={`Edit chart for ${resolved.song.title}`}
+                      title="Edit chart"
+                    >
+                      <Pencil size={16} aria-hidden="true" />
+                    </Link>
                   )}
                   {organising ? (
                     <div className="running-moves">
@@ -231,37 +275,6 @@ export function SetlistView({ id }: { id: string }) {
                       <Ellipsis size={18} />
                     </button>
                   )}
-                  <button
-                    type="button"
-                    className="running-grip"
-                    aria-label={`Reorder ${resolved?.song.title ?? 'song'}`}
-                    onClick={() => {
-                      if (suppressClick.current) {
-                        suppressClick.current = false;
-                        return;
-                      }
-                      setOrganising(true);
-                    }}
-                    onPointerDown={(event) => {
-                      if (!event.isPrimary || event.button !== 0) return;
-                      suppressClick.current = false;
-                      dragging.current = {
-                        id: entry.id,
-                        target: entry.id,
-                        y: event.clientY,
-                        moved: false,
-                      };
-                      event.currentTarget.setPointerCapture(event.pointerId);
-                    }}
-                    onPointerMove={dragMove}
-                    onPointerUp={finishDrag}
-                    onPointerCancel={() => {
-                      dragging.current = null;
-                      setDropTarget(null);
-                    }}
-                  >
-                    <GripVertical size={16} />
-                  </button>
                 </li>
               ))}
             </ol>

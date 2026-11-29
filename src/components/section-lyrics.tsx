@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Pin } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import type { Section } from '@/lib/model';
 import { sheetLabel } from '@/lib/sheet';
 
@@ -46,12 +46,14 @@ export function SectionLyricsReader({
   onSection,
   onCue,
   onWholeSong,
+  sizeControl,
 }: {
   section: Section;
   sections: Section[];
   onSection: (id: string) => void;
   onCue?: (lineId: string) => void;
   onWholeSong?: () => void;
+  sizeControl?: ReactNode;
 }) {
   const index = sections.findIndex((item) => item.id === section.id);
   const label = sheetLabel(section, sections) ?? section.name;
@@ -69,6 +71,7 @@ export function SectionLyricsReader({
           </span>
         </div>
         <div className="section-lyrics-navigation">
+          {sizeControl}
           <button
             type="button"
             className="icon-button"

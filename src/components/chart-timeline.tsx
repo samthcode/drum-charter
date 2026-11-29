@@ -1,6 +1,13 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { FileText, Plus, Trash2 } from 'lucide-react';
 import { flip, offset, shift, useFloating } from '@floating-ui/react-dom';
@@ -27,6 +34,7 @@ import {
   sheetLabel,
 } from '@/lib/sheet';
 import { Select } from './select';
+import { Button, Field, Modal } from './ui';
 import { trackPopup } from './use-popup';
 import { moveTimeline, type TimelineMotion } from './timeline-motion';
 
@@ -42,6 +50,9 @@ export function ChartTimeline({
   onOpenLyrics,
   onCue,
   onEditLyrics,
+  onStartEditing,
+  onAddLyrics,
+  lyricControls,
 }: {
   sections: Section[];
   editing: boolean;
@@ -50,6 +61,9 @@ export function ChartTimeline({
   onOpenLyrics?: (id: string) => void;
   onCue?: (sectionId: string, lineId: string) => void;
   onEditLyrics?: (id: string) => void;
+  onStartEditing?: () => void;
+  onAddLyrics?: () => void;
+  lyricControls?: ReactNode;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
@@ -70,6 +84,19 @@ export function ChartTimeline({
 
   useLayoutEffect(() => {
     const rows = [...(list.current?.querySelectorAll<HTMLElement>('[data-section-id]') ?? [])];
+    const timeline = list.current?.closest<HTMLElement>('.timeline');
+    const labels = list.current?.querySelectorAll<HTMLElement>('.timeline-section');
+    const canvas = document.createElement('canvas').getContext('2d');
+    if (timeline && canvas && labels?.length) {
+      const style = getComputedStyle(labels[0]);
+      canvas.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      canvas.letterSpacing = style.letterSpacing;
+      const width = Math.max(
+        80,
+        ...[...labels].map((label) => canvas.measureText(label.textContent ?? '').width),
+      );
+      timeline.style.setProperty('--section-width', `${Math.ceil(width) + 2}px`);
+    }
     moveTimeline(rows, motion.current, editing);
     const selectedRow = rows.find((row) => row.dataset.sectionId === selectedId);
     const pill = selectedRow?.querySelector<HTMLElement>('.timeline-main');
@@ -164,6 +191,30 @@ export function ChartTimeline({
 
   return (
     <div className="timeline" data-paired={paired}>
+      {!sections.length && !editing && (
+        <div className="sheet-empty chart-empty-state">
+          <h2>{onStartEditing ? 'Start your chart' : 'No sections in this arrangement'}</h2>
+          <p>
+            {onStartEditing
+              ? 'Add your first section, or bring in lyrics to find the structure.'
+              : 'This saved chart has no sections yet.'}
+          </p>
+          {onStartEditing && (
+            <div className="button-row">
+              <Button
+                kind="primary"
+                onClick={() => {
+                  onStartEditing();
+                  insert();
+                }}
+              >
+                Add first section
+              </Button>
+              {onAddLyrics && <Button onClick={onAddLyrics}>Add lyrics</Button>}
+            </div>
+          )}
+        </div>
+      )}
       {!sections.length && editing && (
         <div className="sheet-empty">
           <p>Add a section, or leave a cue on its own line.</p>
@@ -184,7 +235,10 @@ export function ChartTimeline({
               </span>
             </div>
             {paired && (
-              <span className="timeline-lyrics-heading">Lyrics · tap a line to pin a cue</span>
+              <div className="timeline-lyrics-heading">
+                <span>Lyrics · tap a line to pin a cue</span>
+                {lyricControls}
+              </div>
             )}
           </div>
           <div className="timeline-body">
@@ -300,6 +354,8 @@ function TimelineRow({
   const startHistory = useRef(true);
   const marker = useRef<HTMLSpanElement>(null);
   const [suggesting, setSuggesting] = useState(false);
+  const [naming, setNaming] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
   if (seenBars !== savedBars) {
     setSeenBars(savedBars);
     if (bars.trim() !== savedBars) setBars(savedBars);
@@ -324,6 +380,7 @@ function TimelineRow({
     ...SHEET_ROLES.map(([value, text]) => ({ value, label: value === role ? label : text })),
     { value: 'cue', label: 'Cue' },
     ...(role === 'custom' ? [{ value: 'custom', label }] : []),
+    ...(!cue ? [{ value: 'custom-title', label: 'Custom title…' }] : []),
   ];
 
   function begin() {
@@ -420,6 +477,12 @@ function TimelineRow({
                 className="timeline-type-trigger"
                 disabled={!editing}
                 onValueChange={(value) => {
+                  if (value === 'custom-title') {
+                    setTitleDraft(label);
+                    document.getElementById(`line-type-${section.id}`)?.focus();
+                    setNaming(true);
+                    return;
+                  }
                   onUpdate(section.id, (current) => {
                     if (value === 'cue') applyCue(current);
                     else applySheetRole(current, value as Section['role']);
@@ -488,6 +551,47 @@ function TimelineRow({
         </div>
         {!editing && <TimelineCueLyrics section={section} />}
       </div>
+      {naming && (
+        <Modal title="Section title" onClose={() => setNaming(false)} initialFocus="input">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!titleDraft.trim()) return;
+              onUpdate(section.id, (current) => {
+                current.name = titleDraft.trim();
+                current.titleMode = 'custom';
+                current.locked = true;
+              });
+              setNaming(false);
+            }}
+          >
+            <Field label="Section title">
+              <input
+                required
+                maxLength={300}
+                value={titleDraft}
+                onFocus={(event) => event.currentTarget.select()}
+                onChange={(event) => setTitleDraft(event.target.value)}
+              />
+            </Field>
+            <div className="button-row end">
+              <Button
+                onClick={() => {
+                  onUpdate(section.id, (current) => {
+                    current.titleMode = 'auto';
+                  });
+                  setNaming(false);
+                }}
+              >
+                Use automatic title
+              </Button>
+              <Button type="submit" kind="primary" disabled={!titleDraft.trim()}>
+                Save
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
       {paired && (
         <div className="timeline-linked-lyrics">
           <SectionLyrics

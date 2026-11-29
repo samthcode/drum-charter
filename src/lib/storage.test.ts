@@ -54,6 +54,17 @@ beforeEach(async () => {
   await eraseLibrary();
 });
 describe('local transactional repository', () => {
+  it('round-trips working lyric-size preferences without changing a prepared setlist snapshot', () => {
+    const library = fixture();
+    const snapshot = structuredClone(library.versions[0]);
+    library.charts[0].content.lyricSize = 26;
+    library.charts[0].content.chartSize = 20;
+    const restored = parseBackup(JSON.stringify(createBackup(library)));
+    expect(restored.schemaVersion).toBe(1);
+    expect(restored.library.charts[0].content.lyricSize).toBe(26);
+    expect(restored.library.charts[0].content.chartSize).toBe(20);
+    expect(restored.library.versions[0]).toEqual(snapshot);
+  });
   it('starts empty without an account and restores complete saved data', async () => {
     expect(await readLibrary()).toEqual(emptyLibrary());
     const lib = fixture();

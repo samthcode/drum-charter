@@ -16,34 +16,44 @@ Design work, in order:
 - [x] Section-linked reader: tap a section for its lyrics, pin an independent cue, align sections/lyrics on desktop and focus the reading view.
 - [x] Section-text editing: lyric sheet supports full-song range selection, individual corrections and local-copy editing without assuming detected boundaries are correct.
 - [x] Arrangement management: song hub with full timeline previews, switching, naming, independent copies and safe deletion.
-- [ ] Navigation: decide whether to replace the sidebar.
-- [ ] Larger layout changes uncovered by the UI consistency audit.
 
 Lyric data requirement: sectioning copies lines from the main song text into each section. Section edits and cue choices must not modify the main text, another section, another arrangement or an immutable setlist snapshot. Refreshing from the source is explicit and must not silently replace edited section copies.
 
-Straightforward fixes after the design work:
+Small-fix batch:
 
-- [ ] Reduce empty space above the bottom dock.
-- [ ] Fix the cramped lyrics editor and add a lyric-size slider.
-- [ ] Reduce the minimum section-title width, give notes more room and reduce notes text size.
-- [ ] Allow custom section titles.
-- [ ] Restore the 30-second song preview and BPM tapping.
-- [ ] Improve desktop shape sizing and sharpness.
-- [ ] Verify and complete homepage setlist search.
-- [ ] Add the chart's empty-section state.
-- [ ] Exclude deleted songs from search and retry temporary provider limits automatically.
-- [ ] Add a visible Edit chart button to the setlist view.
+- [x] Reduce empty space above the bottom dock.
+- [x] Give the whole-song lyrics editor the available height and add a saved lyric-size slider.
+- [x] Reduce the minimum section-title width, give notes more room and reduce notes text size.
+- [x] Allow custom section titles while preserving their musical role and highlight.
+- [x] Restore the 30-second song preview and BPM tapping through More.
+- [x] Improve desktop marker sizing and sharpness while preserving centred transitions.
+- [x] Include setlists in homepage search.
+- [x] Add first-section and add-lyrics actions to an empty chart.
+- [x] Omit songs with no working arrangements from saved search results and retry temporary provider limits automatically.
+- [x] Add a visible Edit chart button to each live setlist entry.
+- [x] Audit active and legacy routes; retain supported bookmark redirects and remove the unused score-link component.
+- [x] Unify small selection controls around shared pill tokens and keep the new controls consistent.
+- [x] Compact vertical song roadmap: covered by the song hub's full timeline previews.
+
+Leave navigation until last:
+
+- [ ] Decide whether to replace the sidebar.
 - [ ] Animate the sidebar if it remains.
-- [ ] Audit unreachable pages and obsolete routes.
-- [ ] Clean up smaller inconsistent UI elements.
+- [ ] Review any larger layout changes that emerge from that decision.
 
-Remaining items carried over from `TODO.md`:
+Preview/tempo design review and queued work:
 
-- Add compact vertical song roadmap like on the homepage
+- [x] Implement Ribbon: the audio button expands in place into a preview/tap-BPM pill, using Search's motion; X dismisses it. Its detailed drawer shares a reusable native drawer component and raised charcoal background with the other drawers. Find preview metadata during creation and asynchronously on open, preserve saved choices and never autoplay. Tapping, manual tempo, count-in and recording correction share that one flow.
+- [ ] Resolve live preview access before host enablement: the current Deezer terms require express developer approval and widget playback. The deployed preview keeps audio disabled; Ribbon playback is covered with local fixtures. See [the provider deployment check](providers.md#configuration).
+- [ ] Let users sort setlists.
+- [ ] Add a dedicated Songs page that integrates the arrangement hub and its timeline previews.
+- [ ] Quick text-input chart mode: enter one section per line, such as `intro 8 notes notes notes` and `verse 16 notes notes`. Explore whitespace, `|` and comma-delimited formats, with a preview of the parsed sections before applying them.
 
-The live preview button now sits at the right of the editor toolbar. On wide desktop screens, the preview fills the right half of the workspace alongside the song title and toolbar, with independent scrolling for the whole left editor pane and the document. A draggable, keyboard-accessible divider adjusts the preview width while keeping table actions within the editor.
+Review follow-ups:
 
-The original song-page and chart-navigation items are implemented: each song has a page listing its charts, and the editor/export page has a chart picker and a link back to the song. See [architecture and workflow](architecture.md#application-boundary).
+- [x] Put the shared lyric-size control beside whole-song, section and paired lyrics, source previews and local-copy editors, including gig/focus readers. Gig sizing follows the reading URL without changing chart content or immutable copies.
+- [x] Give Home song hover, pressed and keyboard-focus states the shared selection pill.
+- [x] Make the gig dock's Lyrics choice open all song lyrics every time; section taps still open their own copy.
 
 ## Known gaps and retained improvements
 

@@ -12,11 +12,11 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Download, FilePlus2, Home, ListMusic, Menu, Settings2, Sparkles, X } from 'lucide-react';
+import { Download, FilePlus2, Home, ListMusic, Menu, Settings2, Sparkles } from 'lucide-react';
 import { recentSongs } from '@/lib/chart-names';
 import { createBackup, downloadFile } from '@/lib/storage';
 import { useWorkspace } from './workspace';
-import { Button, IconButton, SurfaceItem } from './ui';
+import { Button, IconButton, SurfaceItem, Drawer as SharedDrawer } from './ui';
 import { SongArt } from './song-art';
 import { StagePulse } from './stage-pulse';
 import { NEW_CHART, FIND_SONG, NewChartDialog } from './new-chart';
@@ -129,7 +129,7 @@ export function Shell({ children }: { children: ReactNode }) {
           {statusLabel}
         </p>
         {open && (
-          <Drawer
+          <NavigationDrawer
             statusLabel={statusLabel}
             onClose={closeDrawer}
             onNewChart={() => {
@@ -199,7 +199,7 @@ export function Shell({ children }: { children: ReactNode }) {
   );
 }
 
-function Drawer({
+function NavigationDrawer({
   statusLabel,
   onClose,
   onNewChart,
@@ -211,75 +211,60 @@ function Drawer({
   const path = usePathname();
   const { library } = useWorkspace();
   const { openSong, demo } = useOpenChart();
-  const closeRef = useRef<HTMLButtonElement>(null);
   const active = path.startsWith('/setlists')
     ? '/setlists'
     : path.startsWith('/settings')
       ? '/settings'
       : '/';
   const recent = recentSongs(library.songs, library.charts, 6);
-  useEffect(() => {
-    closeRef.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    window.addEventListener('keydown', onKey);
-    return () => {
-      document.body.style.overflow = previous;
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [onClose]);
   return (
-    <div className="drawer-root no-print">
-      <button className="drawer-backdrop" aria-label="Close menu" onClick={onClose} />
-      <div className="drawer" role="dialog" aria-modal="true" aria-label="Menu">
-        <div className="drawer-head">
-          <strong>DrumCharter</strong>
-          <IconButton ref={closeRef} label="Close menu" onClick={onClose}>
-            <X size={18} aria-hidden="true" />
-          </IconButton>
-        </div>
-        <nav className="drawer-nav" aria-label="Main">
-          <button type="button" className="drawer-link" onClick={onNewChart}>
-            <FilePlus2 size={18} aria-hidden="true" />
-            New chart
-          </button>
-          {links.map(({ href, label, icon: Icon }) => (
-            <Link
-              key={href}
-              href={href}
-              className="drawer-link"
-              aria-current={active === href ? 'page' : undefined}
-            >
-              <Icon size={18} aria-hidden="true" />
-              {label}
-            </Link>
-          ))}
-        </nav>
-        <section className="drawer-section" aria-labelledby="drawer-recent">
-          <h2 id="drawer-recent">Recent Songs</h2>
-          {recent.length === 0 ? (
-            <p className="muted small">Songs you chart show up here.</p>
-          ) : (
-            recent.map(({ song }) => (
-              <SurfaceItem
-                key={song.id}
-                title={song.title}
-                meta={song.artist || 'Artist not set'}
-                icon={<SongArt song={song} />}
-                onClick={() => openSong(song.id)}
-              />
-            ))
-          )}
-        </section>
-        <Button onClick={demo}>
-          <Sparkles size={16} aria-hidden="true" />
-          Try the demo
-        </Button>
-        <p className="drawer-status">{statusLabel}</p>
-      </div>
-    </div>
+    <SharedDrawer
+      title="DrumCharter"
+      ariaLabel="Menu"
+      closeLabel="Close menu"
+      placement="side"
+      className="drawer no-print"
+      onClose={onClose}
+      initialFocus="[aria-label='Close menu']"
+    >
+      <nav className="drawer-nav" aria-label="Main">
+        <button type="button" className="drawer-link" onClick={onNewChart}>
+          <FilePlus2 size={18} aria-hidden="true" />
+          New chart
+        </button>
+        {links.map(({ href, label, icon: Icon }) => (
+          <Link
+            key={href}
+            href={href}
+            className="drawer-link"
+            aria-current={active === href ? 'page' : undefined}
+          >
+            <Icon size={18} aria-hidden="true" />
+            {label}
+          </Link>
+        ))}
+      </nav>
+      <section className="drawer-section" aria-labelledby="drawer-recent">
+        <h2 id="drawer-recent">Recent Songs</h2>
+        {recent.length === 0 ? (
+          <p className="muted small">Songs you chart show up here.</p>
+        ) : (
+          recent.map(({ song }) => (
+            <SurfaceItem
+              key={song.id}
+              title={song.title}
+              meta={song.artist || 'Artist not set'}
+              icon={<SongArt song={song} />}
+              onClick={() => openSong(song.id)}
+            />
+          ))
+        )}
+      </section>
+      <Button onClick={demo}>
+        <Sparkles size={16} aria-hidden="true" />
+        Try the demo
+      </Button>
+      <p className="drawer-status">{statusLabel}</p>
+    </SharedDrawer>
   );
 }

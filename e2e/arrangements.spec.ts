@@ -145,6 +145,7 @@ test('copies and renames stay local, cancel is inert, and copied section edits p
     .getByRole('button', { name: 'Save', exact: true })
     .click();
   await expect(page.getByRole('button', { name: 'Manage Studio take', exact: true })).toBeFocused();
+  await expect(page.getByRole('menu', { name: 'Manage Studio take', exact: true })).toHaveCount(0);
   await expect(
     page.getByRole('article', { name: 'Live set arrangement', exact: true }),
   ).toContainText('Current');

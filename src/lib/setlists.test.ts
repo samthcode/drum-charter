@@ -147,6 +147,13 @@ describe('gig navigation', () => {
     const { chart } = fixture();
     expect(gigHref('set', 'entry', 'lyrics', true)).toBe('/setlists/set/play/entry/lyrics?focus=1');
     expect(gigHref('set', 'entry', 'chart')).toBe('/setlists/set/play/entry/chart');
+    expect(gigHref('set', 'entry', 'lyrics', true, 26)).toBe(
+      '/setlists/set/play/entry/lyrics?focus=1&lyricSize=26',
+    );
+    expect(gigHref('set', 'entry', 'lyrics', false, 999)).toBe('/setlists/set/play/entry/lyrics');
+    expect(gigHref('set', 'entry', 'chart', false, 26, 20)).toBe(
+      '/setlists/set/play/entry/chart?lyricSize=26&chartSize=20',
+    );
     chart.source = parseLyrics('');
     expect(availableSongViews(chart).lyrics).toBe(true);
   });

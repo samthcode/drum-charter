@@ -1,13 +1,13 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { ArrowRight, Check, Search } from 'lucide-react';
 import type { Chart, LyricSource, Song } from '@/lib/model';
 import { parseLyrics } from '@/lib/sectioning';
 import { api } from '@/lib/music-api';
 import { plainLyrics, matchSource, type LyricsMatch } from '@/lib/lyrics';
-import { Button, Busy, durationLabel, ErrorMessage, Field, Modal } from './ui';
+import { Button, Busy, durationLabel, ErrorMessage, Field, Drawer } from './ui';
 import checkboxStyles from './checkbox.module.css';
 
 export function SourceImport({
@@ -15,10 +15,12 @@ export function SourceImport({
   song,
   onClose,
   onImport,
+  sizeControl,
 }: {
   chart: Chart;
   song: Song;
   onClose: () => void;
+  sizeControl?: ReactNode;
   onImport: (
     source: LyricSource,
     asCopy: boolean,
@@ -120,8 +122,9 @@ export function SourceImport({
   }
 
   return (
-    <Modal
+    <Drawer
       title="Choose lyrics"
+      headerActions={sizeControl}
       onClose={onClose}
       initialFocus="[data-lyric-search]"
       className="lyric-command"
@@ -319,6 +322,6 @@ export function SourceImport({
           </Button>
         </div>
       </div>
-    </Modal>
+    </Drawer>
   );
 }

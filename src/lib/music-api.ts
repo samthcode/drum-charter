@@ -12,17 +12,51 @@ type PendingSearch = {
   subscribers: Set<Subscriber>;
 };
 
-async function request(params: Params, signal?: AbortSignal): Promise<unknown> {
-  const response = await fetch(`/api/music?${new URLSearchParams(params)}`, {
-    signal,
-    cache: 'no-store',
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const cancel = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', cancel);
+      resolve();
+    }, ms);
+    if (signal?.aborted) cancel();
+    else signal?.addEventListener('abort', cancel, { once: true });
   });
-  const body = await response.json();
-  if (!response.ok)
+}
+
+async function request(params: Params, signal?: AbortSignal): Promise<unknown> {
+  const started = Date.now();
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(`/api/music?${new URLSearchParams(params)}`, {
+      signal,
+      cache: 'no-store',
+    });
+    const body = await response.json().catch(() => ({}));
+    if (response.ok) return body.data;
+    const retry = response.headers.get('Retry-After');
+    const seconds = retry === null ? NaN : Number(retry);
+    const requested = Number.isFinite(seconds)
+      ? Math.max(0, seconds * 1000)
+      : retry
+        ? Math.max(0, Date.parse(retry) - Date.now())
+        : NaN;
+    const delay = Number.isFinite(requested) ? requested : 750 * 2 ** attempt;
+    if (
+      [429, 502, 503, 504].includes(response.status) &&
+      attempt < 2 &&
+      Date.now() - started + delay <= 30_000
+    ) {
+      await pause(delay, signal);
+      continue;
+    }
     throw new Error(
-      `${body.error || 'The music provider is unavailable.'}${response.status === 429 && response.headers.get('Retry-After') ? ` Retry after ${response.headers.get('Retry-After')} seconds.` : ''}`,
+      `${body.error || 'The music provider is unavailable.'}${response.status === 429 && retry ? ` Retry after ${retry}${Number.isFinite(seconds) ? ' seconds' : ''}.` : ''}`,
     );
-  return body.data;
+  }
 }
 
 /** One delay for lyric, catalog and preview searches. Each caller cancels its obsolete query. */

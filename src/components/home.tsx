@@ -87,7 +87,7 @@ export function HomeView() {
           )}
         </section>
       </div>
-      <SongSearch />
+      <SongSearch prioritizeSetlists />
     </div>
   );
 }

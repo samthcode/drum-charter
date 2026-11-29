@@ -5,30 +5,26 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from 'react';
 import { usePathname } from 'next/navigation';
-import {
-  Check,
-  ExternalLink,
-  Headphones,
-  LoaderCircle,
-  MoreHorizontal,
-  Pause,
-  Play,
-  RotateCcw,
-  Search,
-} from 'lucide-react';
+import { Check, Headphones, RotateCcw, Search } from 'lucide-react';
 import { type PreviewMatch, type Song } from '@/lib/model';
+import { useWorkspace } from './workspace';
+import {
+  canFindPreview,
+  createPreviewDiscovery,
+  idlePreview,
+  previewKey,
+  previewParams,
+} from '@/lib/preview-discovery';
 import { stablePreviewMatch, type PreviewCandidate } from '@/lib/preview-matching';
-import { safeExternalUrl } from '@/lib/storage';
-import { Button, Busy, durationLabel, ErrorMessage, Field, Modal } from './ui';
+import { Button, Busy, durationLabel, ErrorMessage, Field, Drawer } from './ui';
 import { api } from '@/lib/music-api';
-import { PreviewLayout } from './preview-layout';
 
 type Preview = { url: string; title: string; artist: string; link: string };
 type Playback = {
@@ -54,8 +50,20 @@ const AudioContext = createContext<{
   seek: (owner: string, id: number, time: number) => void;
   stop: (owner?: string) => void;
 } | null>(null);
+const AudioActionsContext = createContext<Omit<
+  NonNullable<ReturnType<typeof useAudioPlayer>>,
+  'playback'
+> | null>(null);
+const PreviewDiscoveryContext = createContext<ReturnType<typeof createPreviewDiscovery> | null>(
+  null,
+);
+export const usePreviewDiscovery = () => useContext(PreviewDiscoveryContext)!;
+export const useAudioActions = () => useContext(AudioActionsContext)!;
+const useAudioPlayer = () => useContext(AudioContext)!;
 /** One media element for the whole app. Its URL/buffer never enters project/library state. */
 export function AudioProvider({ children }: { children: ReactNode }) {
+  const [discovery] = useState(createPreviewDiscovery);
+  useEffect(() => () => discovery.dispose(), [discovery]);
   const audio = useRef<HTMLAudioElement>(null),
     request = useRef(0),
     controller = useRef<AbortController | null>(null),
@@ -167,293 +175,135 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     () => ({ playback, play, pause, seek, stop }),
     [playback, play, pause, seek, stop],
   );
+  const actions = useMemo(() => ({ play, pause, seek, stop }), [play, pause, seek, stop]);
   return (
-    <AudioContext value={value}>
-      {children}
-      <audio
-        ref={audio}
-        hidden
-        preload="none"
-        aria-hidden="true"
-        className="no-print"
-        onLoadedMetadata={(event) => {
-          if (isCurrent(event.currentTarget))
-            update({
-              duration: Math.min(
-                30,
-                Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 30,
-              ),
-            });
-        }}
-        onTimeUpdate={(event) => {
-          const element = event.currentTarget;
-          if (!isCurrent(element)) return;
-          const time = Math.min(current.current.duration, element.currentTime);
-          update({ time });
-          if (element.currentTime >= current.current.duration) {
-            element.pause();
-            update({ status: 'ended' });
-          }
-        }}
-        onPause={(event) => {
-          if (
-            isCurrent(event.currentTarget) &&
-            event.currentTarget.paused &&
-            current.current.status === 'playing'
-          )
-            update({ status: 'paused' });
-        }}
-        onEnded={(event) => {
-          if (isCurrent(event.currentTarget))
-            update({ status: 'ended', time: current.current.duration });
-        }}
-        onError={(event) => {
-          if (isCurrent(event.currentTarget)) {
-            event.currentTarget.pause();
-            update({
-              status: 'error',
-              error:
-                'Preview unavailable or expired. Press Play to refresh it, or choose another recording.',
-            });
-          }
-        }}
-      />
-    </AudioContext>
-  );
-}
-
-function previewParams(
-  song: Song,
-  title = song.title,
-  artist = song.artist,
-): Record<string, string> {
-  return {
-    action: 'preview-search',
-    title,
-    artist,
-    album: song.album,
-    version: song.version,
-    ...(song.duration !== null ? { duration: String(song.duration) } : {}),
-  };
-}
-type Lookup = {
-  key: string;
-  matches: PreviewCandidate[];
-  status: 'loading' | 'ready' | 'error';
-  error: string;
-};
-
-/** Always visible beneath a song title; metadata lookup never fetches/starts audio. */
-export function SongPreview({
-  song,
-  onChoose,
-  compact = false,
-}: {
-  song: Song;
-  onChoose: (match: PreviewMatch | null) => void;
-  compact?: boolean;
-}) {
-  const player = useContext(AudioContext)!;
-  const positionId = useId();
-  const stop = player.stop;
-  const paramsKey = JSON.stringify(previewParams(song));
-  const savedId = song.previewMatch?.id ?? null;
-  const [lookup, setLookup] = useState<Lookup>({
-    key: paramsKey,
-    matches: [],
-    status: 'loading',
-    error: '',
-  });
-  const [optionsOpen, setOptionsOpen] = useState(false),
-    [attempt, setAttempt] = useState(0);
-  useEffect(
-    () => () => stop(song.id),
-    [song.id, song.title, song.artist, song.album, song.duration, song.version, stop],
-  );
-  useEffect(() => {
-    if (savedId !== null || song.provider === 'demo' || !song.title.trim()) return;
-    const abort = new AbortController();
-    api<PreviewCandidate[]>(JSON.parse(paramsKey), abort.signal)
-      .then((matches) => {
-        if (!abort.signal.aborted)
-          setLookup({ key: paramsKey, matches, status: 'ready', error: '' });
-      })
-      .catch((error) => {
-        if (!abort.signal.aborted)
-          setLookup({
-            key: paramsKey,
-            matches: [],
-            status: 'error',
-            error: error instanceof Error ? error.message : 'Previews unavailable.',
-          });
-      });
-    return () => abort.abort();
-  }, [paramsKey, savedId, song.provider, song.title, attempt]);
-  const currentLookup =
-    lookup.key === paramsKey
-      ? lookup
-      : { key: paramsKey, matches: [], status: 'loading' as const, error: '' };
-  const automatic =
-    currentLookup.status === 'ready'
-      ? currentLookup.matches.find((m) => m.automatic !== false)
-      : null;
-  const selected = song.previewMatch ?? automatic ?? null;
-  const active = player.playback.owner === song.id && player.playback.trackId === selected?.id;
-  const playing = active && player.playback.status === 'playing';
-  const loadingAudio = active && player.playback.status === 'loading';
-  const finding =
-    !selected &&
-    song.provider !== 'demo' &&
-    !!song.title.trim() &&
-    currentLookup.status === 'loading';
-  const time = active ? player.playback.time : 0,
-    duration = active ? player.playback.duration : 30;
-  const displayTime = durationLabel(
-    active && player.playback.status === 'ended' ? Math.round(duration) : time,
-  );
-  const displayDuration = durationLabel(Math.round(duration));
-  const error =
-    active && player.playback.error ? player.playback.error : !selected ? currentLookup.error : '';
-  function choose(match: PreviewMatch | null) {
-    stop(song.id);
-    onChoose(match ? stablePreviewMatch(match) : null);
-    setOptionsOpen(false);
-  }
-  function retry() {
-    setLookup({ key: paramsKey, matches: [], status: 'loading', error: '' });
-    setAttempt((n) => n + 1);
-  }
-  return (
-    <PreviewLayout
-      compact={compact}
-      state={selected ? 'matched' : finding ? 'loading' : 'unavailable'}
-      controls={
-        <div className="song-preview-controls">
-          <Button
-            kind="secondary"
-            className="preview-play"
-            title={loadingAudio ? 'Loading preview' : playing ? 'Pause preview' : 'Play preview'}
-            disabled={!selected || loadingAudio}
-            aria-label={
-              loadingAudio
-                ? 'Loading song preview'
-                : playing
-                  ? 'Pause song preview'
-                  : `Play 30-second preview${selected ? ` of ${selected.title}` : ''}`
-            }
-            onClick={() => {
-              if (playing) player.pause();
-              else if (selected) void player.play(song.id, selected);
+    <PreviewDiscoveryContext value={discovery}>
+      <AudioActionsContext value={actions}>
+        <AudioContext value={value}>
+          {children}
+          <audio
+            ref={audio}
+            hidden
+            preload="none"
+            aria-hidden="true"
+            className="no-print"
+            onLoadedMetadata={(event) => {
+              if (isCurrent(event.currentTarget))
+                update({
+                  duration: Math.min(
+                    30,
+                    Number.isFinite(event.currentTarget.duration)
+                      ? event.currentTarget.duration
+                      : 30,
+                  ),
+                });
             }}
-          >
-            {loadingAudio ? (
-              <LoaderCircle size={15} className="spin" />
-            ) : playing ? (
-              <Pause size={15} />
-            ) : (
-              <Play size={15} />
-            )}
-          </Button>
-          <label className="sr-only" htmlFor={`preview-position-${positionId}`}>
-            Preview playback position
-          </label>
-          <input
-            id={`preview-position-${positionId}`}
-            type="range"
-            min={0}
-            max={duration}
-            step={0.1}
-            value={time}
-            disabled={!active || loadingAudio}
-            aria-valuetext={`${displayTime} of ${displayDuration}`}
-            onChange={(event) => {
-              if (selected) player.seek(song.id, selected.id, Number(event.target.value));
+            onTimeUpdate={(event) => {
+              const element = event.currentTarget;
+              if (!isCurrent(element)) return;
+              const time = Math.min(current.current.duration, element.currentTime);
+              update({ time });
+              if (element.currentTime >= current.current.duration) {
+                element.pause();
+                update({ status: 'ended' });
+              }
+            }}
+            onPause={(event) => {
+              if (
+                isCurrent(event.currentTarget) &&
+                event.currentTarget.paused &&
+                current.current.status === 'playing'
+              )
+                update({ status: 'paused' });
+            }}
+            onEnded={(event) => {
+              if (isCurrent(event.currentTarget))
+                update({ status: 'ended', time: current.current.duration });
+            }}
+            onError={(event) => {
+              if (isCurrent(event.currentTarget)) {
+                event.currentTarget.pause();
+                update({
+                  status: 'error',
+                  error:
+                    'Preview unavailable or expired. Press Play to refresh it, or choose another recording.',
+                });
+              }
             }}
           />
-          <span className="preview-clock">
-            {displayTime} / {displayDuration}
-          </span>
-          <Button
-            kind="ghost"
-            aria-label="Choose a different preview"
-            title="Preview options"
-            aria-haspopup="dialog"
-            aria-expanded={optionsOpen}
-            onClick={() => setOptionsOpen(true)}
-          >
-            <MoreHorizontal size={19} />
-          </Button>
-        </div>
-      }
-      caption={
-        <div className="song-preview-caption" role="status">
-          {selected ? (
-            <>
-              <a
-                href={safeExternalUrl(selected.link)}
-                target="_blank"
-                rel="noreferrer"
-                title={`Deezer preview: ${selected.title} — ${selected.artist}`}
-              >
-                <span className="preview-provider-label">Deezer preview</span>
-                <ExternalLink size={10} />
-              </a>
-              <span title={`${selected.title} — ${selected.artist} · ${selected.album}`}>
-                {selected.title} — {selected.artist}
-              </span>
-              <small>{song.previewMatch ? 'Your choice' : 'Suggested match'}</small>
-            </>
-          ) : finding ? (
-            <Busy>Finding an original recording…</Busy>
-          ) : (
-            <span>
-              {song.provider === 'demo'
-                ? 'Original demo · no commercial recording'
-                : currentLookup.status === 'ready' && currentLookup.matches.length
-                  ? 'Check preview options for a possible match'
-                  : 'No matching original preview available'}
-              {song.provider !== 'demo' && (
-                <button className="inline-link" onClick={retry}>
-                  Retry
-                </button>
-              )}
-            </span>
-          )}
-          {compact && !selected && (
-            <span className="preview-compact-status">
-              {finding ? (
-                <span title="Finding an original recording…">Finding…</span>
-              ) : song.provider === 'demo' ? (
-                <span title="Original demo · no commercial recording">Demo</span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={retry}
-                  aria-label="No audio preview available. Retry preview search"
-                  title={error || 'No matching preview available. Retry preview search.'}
-                >
-                  No audio
-                </button>
-              )}
-            </span>
-          )}
-        </div>
-      }
-    >
-      {error && <ErrorMessage>{error}</ErrorMessage>}
-      {optionsOpen && (
-        <PreviewOptions
-          song={song}
-          selected={selected}
-          seed={currentLookup.status === 'ready' ? currentLookup.matches : null}
-          onChoose={choose}
-          onClose={() => setOptionsOpen(false)}
-        />
-      )}
-    </PreviewLayout>
+        </AudioContext>
+      </AudioActionsContext>
+    </PreviewDiscoveryContext>
   );
 }
-function PreviewOptions({
+
+/** Resolve missing metadata on open; saved choices always win over a late automatic result. */
+export function useSongPreview(song: Song) {
+  const player = useAudioPlayer();
+  const discovery = usePreviewDiscovery();
+  const { mutate } = useWorkspace();
+  const lookup = useSyncExternalStore(
+    discovery.subscribe,
+    () => discovery.read(song),
+    () => idlePreview,
+  );
+  const key = previewKey(song),
+    savedId = song.previewMatch?.id ?? null;
+  useEffect(() => {
+    if (savedId === null) void discovery.ensure(song);
+  }, [discovery, key, savedId, song]);
+  const automatic = lookup.matches.find((match) => match.automatic !== false) ?? null;
+  useEffect(() => {
+    if (savedId !== null || !automatic) return;
+    mutate((current) => {
+      const stored = current.songs.find((item) => item.id === song.id);
+      if (stored && !stored.previewMatch && previewKey(stored) === key)
+        stored.previewMatch = stablePreviewMatch(automatic);
+    });
+  }, [automatic, key, mutate, savedId, song.id]);
+  const selected = song.previewMatch ?? automatic;
+  const active = player.playback.owner === song.id && player.playback.trackId === selected?.id;
+  const playing = active && player.playback.status === 'playing';
+  const loading = active && player.playback.status === 'loading';
+  const finding = !selected && canFindPreview(song) && ['idle', 'loading'].includes(lookup.status);
+  const error =
+    active && player.playback.error ? player.playback.error : !selected ? lookup.error : '';
+  function choose(match: PreviewMatch | null) {
+    player.stop(song.id);
+    mutate((current) => {
+      const stored = current.songs.find((item) => item.id === song.id);
+      if (stored) stored.previewMatch = match ? stablePreviewMatch(match) : null;
+    });
+    if (!match) void discovery.ensure({ ...song, previewMatch: null }, true);
+  }
+  const stopAudio = player.stop;
+  const stop = useCallback(() => stopAudio(song.id), [stopAudio, song.id]);
+  function toggle() {
+    if (playing) player.pause();
+    else if (selected) void player.play(song.id, selected);
+  }
+  return {
+    selected,
+    lookup,
+    active,
+    playing,
+    loading,
+    finding,
+    error,
+    choose,
+    toggle,
+    time: active ? player.playback.time : 0,
+    duration: active ? player.playback.duration : 30,
+    seek: (time: number) => {
+      if (selected) player.seek(song.id, selected.id, time);
+    },
+    stop,
+    retry: () => discovery.ensure({ ...song, previewMatch: null }, true),
+  };
+}
+export type SongPreviewController = ReturnType<typeof useSongPreview>;
+
+export function PreviewOptions({
   song,
   selected,
   seed,
@@ -514,7 +364,7 @@ function PreviewOptions({
   const choices: PreviewCandidate[] =
     selected && !matches.some((m) => m.id === selected.id) ? [selected, ...matches] : matches;
   return (
-    <Modal title="Choose a song preview" onClose={onClose} wide>
+    <Drawer title="Choose a song preview" onClose={onClose} wide>
       <p className="muted small">
         The best matching original recording is selected automatically. Choose another release if
         needed. Covers/remixes are excluded unless explicitly requested in the search title.
@@ -539,7 +389,7 @@ function PreviewOptions({
             <input maxLength={300} value={artist} onChange={(e) => setArtist(e.target.value)} />
           </Field>
         </div>
-        <Button type="submit" disabled={busy}>
+        <Button type="submit" disabled={!title.trim()} aria-busy={busy}>
           <Search size={15} />
           Search recordings
         </Button>
@@ -587,6 +437,6 @@ function PreviewOptions({
         )}
         <Button onClick={onClose}>Close</Button>
       </div>
-    </Modal>
+    </Drawer>
   );
 }

@@ -16,6 +16,10 @@ export type GigContext = {
   archived: boolean;
   focused: boolean;
   onFocus: (focused: boolean) => void;
+  chartSize: number | null;
+  onChartSize: (value: number) => void;
+  lyricSize: number | null;
+  onLyricSize: (value: number) => void;
 };
 
 export function GigView({
@@ -28,6 +32,32 @@ export function GigView({
   view?: SongView;
 }) {
   const { library } = useWorkspace();
+  const [lyricSize, setLyricSize] = useState<number | null>(() => {
+    const value =
+      typeof window === 'undefined'
+        ? NaN
+        : Number(new URLSearchParams(window.location.search).get('lyricSize'));
+    return Number.isInteger(value) && value >= 14 && value <= 30 ? value : null;
+  });
+  const changeLyricSize = useCallback((value: number) => {
+    setLyricSize(value);
+    const url = new URL(window.location.href);
+    url.searchParams.set('lyricSize', String(value));
+    window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+  }, []);
+  const [chartSize, setChartSize] = useState<number | null>(() => {
+    const value =
+      typeof window === 'undefined'
+        ? NaN
+        : Number(new URLSearchParams(window.location.search).get('chartSize'));
+    return Number.isInteger(value) && value >= 14 && value <= 30 ? value : null;
+  });
+  const changeChartSize = useCallback((value: number) => {
+    setChartSize(value);
+    const url = new URL(window.location.href);
+    url.searchParams.set('chartSize', String(value));
+    window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+  }, []);
   const [focused, setFocused] = useState(
     () =>
       typeof window !== 'undefined' &&
@@ -70,6 +100,10 @@ export function GigView({
         archived: resolved.archived,
         focused,
         onFocus: changeFocus,
+        chartSize,
+        onChartSize: changeChartSize,
+        lyricSize,
+        onLyricSize: changeLyricSize,
       }}
     />
   );

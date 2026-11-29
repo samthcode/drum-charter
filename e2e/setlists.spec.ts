@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { readFile } from 'node:fs/promises';
+import { parseLyrics } from '../src/lib/sectioning';
 import { setlistFixture } from './setlist-fixture';
 
 async function importSetlist(page: Page, fixture = setlistFixture()) {
@@ -281,3 +283,63 @@ test('the picker respects the remaining setlist capacity and allows deselection'
   await expect(songs.first()).toBeDisabled();
   await expect(picker.getByRole('button', { name: 'Add songs', exact: true })).toBeDisabled();
 });
+
+for (const mode of ['live arrangement', 'section copies only', 'saved copy']) {
+  test(`gig Lyrics always opens the whole song and text sizing stays local across songs (${mode})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const fixture = setlistFixture(),
+      chart = fixture.first.chart;
+    chart.content.sections[1].lines = structuredClone(chart.source.lines.slice(0, 2));
+    chart.content.sections[2].lines = structuredClone(chart.source.lines.slice(2, 4));
+    const firstLine = chart.source.lines[0].text,
+      chorusLine = chart.source.lines[2].text;
+    if (mode === 'section copies only') chart.source = parseLyrics('');
+    fixture.library.versions[0].content = structuredClone(chart.content);
+    if (mode === 'saved copy')
+      fixture.library.charts = fixture.library.charts.filter((item) => item.id !== chart.id);
+    await importSetlist(page, fixture);
+    await page.getByRole('link', { name: 'Start set', exact: true }).click();
+    const bottomSlider = page.getByRole('slider', { name: 'Text size', exact: true });
+    await expect(bottomSlider).toBeVisible();
+    await bottomSlider.press('End');
+    await bottomSlider.press('ArrowLeft');
+    await expect(bottomSlider).toHaveValue('29');
+    await expect(page).toHaveURL(/chartSize=29/);
+    await page.getByRole('button', { name: 'Read Chorus 1 lyrics', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Chorus 1 lyrics', exact: true })).toBeVisible();
+    const dock = page.locator('.gig-dock');
+    await dock.getByRole('button', { name: /^Change view:/ }).click();
+    await dock.getByRole('button', { name: 'Lyrics', exact: true }).click();
+    await expect(page.locator('.lyric-sheet')).toContainText(firstLine);
+    await expect(page.locator('.lyric-sheet')).toContainText(chorusLine);
+    await expect(page.locator('.section-lyrics-reader')).toHaveCount(0);
+    await expect(bottomSlider).toHaveValue('18');
+    await dock.getByRole('button', { name: 'Focus view', exact: true }).click();
+    await expect(page.locator('.sheet-reading-tools').getByRole('slider')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Lyric text size', exact: true }).click();
+    const slider = page.getByRole('slider', { name: 'Text size', exact: true });
+    await slider.press('End');
+    await slider.press('ArrowLeft');
+    await slider.press('Escape');
+    await expect(dock.getByRole('button', { name: 'Exit focus view', exact: true })).toBeVisible();
+    await dock
+      .getByRole('button', { name: 'Next song: Up next Paper Satellites', exact: true })
+      .click();
+    await page.getByRole('button', { name: 'Lyric text size', exact: true }).click();
+    await expect(slider).toHaveValue('29');
+    await slider.press('Escape');
+    await dock.getByRole('button', { name: 'Exit focus view', exact: true }).click();
+    await expect(bottomSlider).toHaveValue('29');
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await page.goto('/settings');
+    const downloading = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Back up library', exact: true }).click();
+    const backup = JSON.parse(await readFile((await (await downloading).path())!, 'utf8'));
+    expect(backup.library.versions).toEqual(fixture.library.versions);
+    expect(backup.library.charts.map((item: { content: unknown }) => item.content)).toEqual(
+      fixture.library.charts.map((item) => item.content),
+    );
+  });
+}

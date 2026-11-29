@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { ChevronDown, ChevronUp, Pin, Search, X } from 'lucide-react';
 import { copySourceLines, editLyricCopy, lyricCopyText, toggleLyricCue } from '@/lib/lyric-links';
 import type { LyricSource, Section } from '@/lib/model';
 import { barText, noteText } from '@/lib/sheet';
-import { Button, ErrorMessage, IconButton, Modal } from './ui';
+import { Button, ErrorMessage, IconButton, Drawer } from './ui';
 import checkboxStyles from './checkbox.module.css';
 
 type Mode = 'choose' | 'edit';
@@ -18,12 +18,14 @@ export function SectionLyricEditor({
   label,
   onSave,
   onClose,
+  sizeControl,
 }: {
   section: Section;
   source: LyricSource;
   label: string;
   onSave: (copy: LyricCopy) => void;
   onClose: () => void;
+  sizeControl?: ReactNode;
 }) {
   const [source] = useState(() => structuredClone(songSource));
   const [firstSourceId] = useState(
@@ -78,26 +80,6 @@ export function SectionLyricEditor({
   const meta = [bars && `${bars} bars`, notes].filter(Boolean).join(' · ');
   const empty = !raw.trim();
 
-  useEffect(() => {
-    const dialog = body.current?.closest('dialog');
-    const viewport = window.visualViewport;
-    if (!dialog || !viewport) return;
-    const fit = () => {
-      dialog.dataset.shortViewport = String(viewport.height < 500);
-      dialog.style.setProperty('--lyric-viewport-height', `${viewport.height}px`);
-      dialog.style.setProperty(
-        '--lyric-viewport-bottom',
-        `${Math.max(0, innerHeight - viewport.height - viewport.offsetTop)}px`,
-      );
-    };
-    fit();
-    viewport.addEventListener('resize', fit);
-    viewport.addEventListener('scroll', fit);
-    return () => {
-      viewport.removeEventListener('resize', fit);
-      viewport.removeEventListener('scroll', fit);
-    };
-  }, []);
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
       const row = firstSourceId && rows.current.get(firstSourceId);
@@ -193,10 +175,13 @@ export function SectionLyricEditor({
   }
 
   return (
-    <Modal
+    <Drawer
       title={label}
       onClose={close}
-      initialFocus={source.lines.length ? '[data-lyric-mode="choose"]' : '.modal-head button'}
+      initialFocus={
+        source.lines.length ? '[data-lyric-mode="choose"]' : '[aria-label="Close dialog"]'
+      }
+      headerActions={sizeControl}
       className={`section-lyric-modal ${closing ? 'is-closing' : ''}`}
     >
       {meta && (
@@ -442,7 +427,7 @@ export function SectionLyricEditor({
           </div>
         </footer>
       </form>
-    </Modal>
+    </Drawer>
   );
 }
 

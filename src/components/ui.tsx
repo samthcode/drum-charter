@@ -13,6 +13,7 @@ import {
   type Ref,
 } from 'react';
 import { X, LoaderCircle } from 'lucide-react';
+import { useVisualViewport } from './use-visual-viewport';
 
 export function Button({
   children,
@@ -141,6 +142,9 @@ export function Modal({
   wide = false,
   initialFocus,
   className = '',
+  headerActions,
+  closeLabel = 'Close dialog',
+  ariaLabel,
 }: {
   title: string;
   children: ReactNode;
@@ -148,40 +152,73 @@ export function Modal({
   wide?: boolean;
   initialFocus?: string;
   className?: string;
+  headerActions?: ReactNode;
+  closeLabel?: string;
+  ariaLabel?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  useVisualViewport(ref);
   const titleId = `dialog-${title.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
   useEffect(() => {
     const d = ref.current;
     const previousFocus = document.activeElement;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     d?.showModal();
     if (initialFocus) d?.querySelector<HTMLElement>(initialFocus)?.focus();
     return () => {
       d?.close();
+      document.body.style.overflow = overflow;
       if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
     };
-  }, [initialFocus]);
+  }, [initialFocus, ref]);
   return (
     <dialog
       ref={ref}
       className={`modal ${wide ? 'modal-wide' : ''} ${className}`}
-      aria-labelledby={titleId}
+      aria-labelledby={ariaLabel ? undefined : titleId}
+      aria-label={ariaLabel}
       onCancel={(event) => {
         event.preventDefault();
         onClose();
       }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target !== e.currentTarget) return;
+        const rect = e.currentTarget.getBoundingClientRect();
+        if (
+          e.clientX < rect.left ||
+          e.clientX > rect.right ||
+          e.clientY < rect.top ||
+          e.clientY > rect.bottom
+        )
+          onClose();
       }}
     >
       <div className="modal-head">
         <h2 id={titleId}>{title}</h2>
-        <IconButton label="Close dialog" onClick={onClose}>
+        {headerActions}
+        <IconButton label={closeLabel} onClick={onClose}>
           <X size={18} />
         </IconButton>
       </div>
       {children}
     </dialog>
+  );
+}
+/** Bottom drawers share native modal focus, dismissal and one surface/motion style. */
+export function Drawer({
+  className = '',
+  children,
+  placement = 'bottom',
+  ...props
+}: Parameters<typeof Modal>[0] & { placement?: 'bottom' | 'side' }) {
+  return (
+    <Modal
+      {...props}
+      className={`shared-drawer ${placement === 'bottom' ? 'bottom-drawer' : 'navigation-drawer'} ${className}`}
+    >
+      {children}
+    </Modal>
   );
 }
 export function EmptyState({

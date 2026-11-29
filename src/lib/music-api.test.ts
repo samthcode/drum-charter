@@ -92,7 +92,7 @@ describe('shared music searches', () => {
     expect(await work).toBe('AbortError');
     expect(fetcher.mock.calls[0][1].signal.aborted).toBe(true);
   });
-  it('allows retry after errors and keeps playback requests immediate', async () => {
+  it('respects a temporary provider limit, retries automatically and keeps playback requests immediate', async () => {
     vi.useFakeTimers();
     const fetcher = vi
       .fn()
@@ -105,13 +105,80 @@ describe('shared music searches', () => {
       .mockResolvedValue(new Response(JSON.stringify({ data: 'ready' })));
     vi.stubGlobal('fetch', fetcher);
     const api = createMusicApi();
-    const failed = api(lyrics).catch((reason: Error) => reason.message);
-    await vi.advanceTimersByTimeAsync(250);
-    expect(await failed).toContain('Retry after 3 seconds');
     const retry = api(lyrics);
     await vi.advanceTimersByTimeAsync(250);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
     expect(await retry).toBe('ready');
     fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ data: 'audio' })));
     expect(await api({ action: 'preview', id: '1' })).toBe('audio');
+  });
+  it('cancels a rate-limit wait when its final subscriber leaves', async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn().mockImplementation(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ error: 'Busy' }), {
+          status: 429,
+          headers: { 'Retry-After': '2' },
+        }),
+      ),
+    );
+    vi.stubGlobal('fetch', fetcher);
+    const api = createMusicApi();
+    const controller = new AbortController();
+    const work = api(lyrics, controller.signal).catch((error: Error) => error.name);
+    await vi.advanceTimersByTimeAsync(250);
+    controller.abort();
+    expect(await work).toBe('AbortError');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  it('honours a provider cooldown expressed as an HTTP date', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-29T12:00:00Z'));
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'Busy' }), {
+          status: 429,
+          headers: { 'Retry-After': 'Sun, 29 Nov 2026 12:00:03 GMT' },
+        }),
+      )
+      .mockResolvedValue(new Response(JSON.stringify({ data: 'ready' })));
+    vi.stubGlobal('fetch', fetcher);
+    const work = createMusicApi()(lyrics);
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await work).toBe('ready');
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+  it('stops after two transient retries and surfaces long provider cooldowns without retrying early', async () => {
+    vi.useFakeTimers();
+    const fetcher = vi
+      .fn()
+      .mockImplementation(() =>
+        Promise.resolve(new Response(JSON.stringify({ error: 'Unavailable' }), { status: 503 })),
+      );
+    vi.stubGlobal('fetch', fetcher);
+    const api = createMusicApi();
+    const work = api(lyrics).catch((error: Error) => error.message);
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(await work).toBe('Unavailable');
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    fetcher.mockClear().mockImplementation(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ error: 'Slow down' }), {
+          status: 429,
+          headers: { 'Retry-After': '60' },
+        }),
+      ),
+    );
+    const limited = api(lyrics).catch((error: Error) => error.message);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(await limited).toContain('Retry after 60 seconds');
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 });

@@ -12,6 +12,7 @@ import {
   useSyncExternalStore,
   type CSSProperties,
   type RefObject,
+  type ReactNode,
 } from 'react';
 import { Maximize2, Minimize2, Pause, Pencil, Play, Search, X } from 'lucide-react';
 import { replaceSongLyrics, toggleLyricCue } from '@/lib/lyric-links';
@@ -43,6 +44,10 @@ import { preferredView, resolvedSheetLines, sheetLabel, showAutoDetect } from '@
 import { useWorkspace } from './workspace';
 import { songHubHref } from '@/lib/chart-names';
 import { ChartActions } from './chart-actions';
+import { SheetAudio } from './sheet-audio';
+import { useAudioActions } from './audio';
+import { useVisualViewport } from './use-visual-viewport';
+import { LyricSizeControl, LyricSizeSlider } from './lyric-size';
 import { ShellMenuButton } from './shell';
 import { ChartNotFound } from './not-found';
 import { DeleteItemDialog } from './delete-item';
@@ -50,7 +55,7 @@ import { SongArt } from './song-art';
 import { SongHit, useSongMatches } from './song-search';
 import { SourceImport } from './source-import';
 import { useOpenChart } from './use-open-chart';
-import { Busy, ErrorMessage, numeric } from './ui';
+import { Busy, ErrorMessage } from './ui';
 import {
   availableSongViews,
   gigHref,
@@ -83,6 +88,9 @@ export function EditorView({
 }) {
   const { library, mutate, editChart } = useWorkspace();
   const router = useRouter();
+  const audioActions = useAudioActions();
+  const [dockMode, setDockMode] = useState<'idle' | 'search' | 'audio'>('idle');
+  const [audioDetails, setAudioDetails] = useState(false);
   const chart = snapshot?.chart ?? library.charts.find((item) => item.id === id);
   const song = snapshot?.song ?? library.songs.find((item) => item.id === chart?.songId);
   const view = chart
@@ -116,19 +124,14 @@ export function EditorView({
   const [field, setField] = useState<null | 'title' | 'artist'>(null);
   const [fieldDraft, setFieldDraft] = useState('');
   const [playing, setPlaying] = useState(false);
+  const [snapshotLyricSize, setSnapshotLyricSize] = useState<number | null>(null);
+  const [snapshotChartSize, setSnapshotChartSize] = useState<number | null>(null);
   const sourceRaw = plainLyrics(chart?.source.raw ?? '');
   const [lyricDraft, setLyricDraft] = useState(sourceRaw);
   const [seenRaw, setSeenRaw] = useState(sourceRaw);
   if (seenRaw !== sourceRaw) {
     setSeenRaw(sourceRaw);
     setLyricDraft(sourceRaw);
-  }
-  const bpmValue = chart?.content.bpm == null ? '' : String(chart.content.bpm);
-  const [bpmDraft, setBpmDraft] = useState(bpmValue);
-  const [seenBpm, setSeenBpm] = useState(bpmValue);
-  if (seenBpm !== bpmValue) {
-    setSeenBpm(bpmValue);
-    setBpmDraft(bpmValue);
   }
   const audioRef = useRef<AudioContext | null>(null);
 
@@ -215,7 +218,12 @@ export function EditorView({
     if (!gig) return;
     const target = gig.setlist.entries[gig.index + direction];
     if (target)
-      router.replace(gigHref(gig.setlist.id, target.id, view, focused), { scroll: false });
+      router.replace(
+        gigHref(gig.setlist.id, target.id, view, focused, gig.lyricSize, gig.chartSize),
+        {
+          scroll: false,
+        },
+      );
   }
   const pending = isUntouchedLyricStart(chart);
   const lines = pending ? [] : resolvedSheetLines(chart.content.sections);
@@ -223,14 +231,62 @@ export function EditorView({
   const lyricSections = lines.filter((section) => !section.cue);
   const hasLinkedLyrics = lyricSections.some((section) => section.lines.length > 0);
   const selectedLyricSection =
-    activeSection === 'song' && (chart.source.lines.length > 0 || chart.source.raw.trim())
+    activeSection === 'song'
       ? undefined
       : (lyricSections.find((section) => section.id === activeSection) ??
         lyricSections.find((section) => section.lines.length > 0));
   const paired = !gig && !editing && wide && combined && hasLinkedLyrics && view === 'chart';
   const readerView: ReaderView = paired ? 'both' : view;
+  const lyricSize = gig?.lyricSize ?? snapshotLyricSize ?? chart.content.lyricSize ?? 18;
+  const chartSize = gig?.chartSize ?? snapshotChartSize ?? chart.content.chartSize ?? 18;
+  function changeChartSize(value: number, remember = true) {
+    if (gig) gig.onChartSize(value);
+    else if (snapshot) setSnapshotChartSize(value);
+    else
+      change((current) => {
+        current.content.chartSize = value;
+      }, remember);
+  }
+  function changeLyricSize(value: number, remember = true) {
+    if (gig) gig.onLyricSize(value);
+    else if (snapshot) setSnapshotLyricSize(value);
+    else
+      change((current) => {
+        current.content.lyricSize = value;
+      }, remember);
+  }
+  const sizeControl = (
+    <div
+      className="reader-size-tools"
+      data-visible={focused}
+      inert={!focused}
+      aria-hidden={!focused}
+    >
+      <div>
+        <LyricSizeControl value={lyricSize} onChange={changeLyricSize} />
+      </div>
+    </div>
+  );
+  // A whole-song reader remains available for charts whose only lyrics are local copies.
+  const wholeSongSource =
+    chart.source.lines.length || chart.source.raw.trim()
+      ? chart.source
+      : {
+          ...chart.source,
+          raw: lyricSections
+            .map((section) => section.lines.map((line) => line.text).join('\n'))
+            .filter(Boolean)
+            .join('\n\n'),
+          lines: lyricSections.flatMap((section, stanza) =>
+            section.lines.map((line) => ({ ...line, stanza })),
+          ),
+        };
   function toggleFocus() {
-    if (!focused) setPlaying(false);
+    if (!focused) {
+      setPlaying(false);
+      audioActions.stop(song!.id);
+      setDockMode('idle');
+    }
     setFocused(!focused);
   }
   const lyricEditingSection = chart.content.sections.find(
@@ -255,8 +311,7 @@ export function EditorView({
     });
   }
   function openSectionLyrics(sectionId: string) {
-    setActiveSection(sectionId);
-    chooseView('lyrics');
+    chooseView('lyrics', sectionId);
     scrollRef.current?.scrollTo({ top: 0 });
   }
   function change(fn: (chart: Chart) => void, remember = true) {
@@ -304,11 +359,16 @@ export function EditorView({
     }
   }
 
-  function chooseView(next: 'chart' | 'lyrics') {
+  function chooseView(next: 'chart' | 'lyrics', sectionId = 'song') {
+    setActiveSection(sectionId);
     setCombined(false);
     // Shallow URL updates preserve the mounted dock and its return transition.
     if (gig)
-      window.history.replaceState(null, '', gigHref(gig.setlist.id, gig.entry.id, next, focused));
+      window.history.replaceState(
+        null,
+        '',
+        gigHref(gig.setlist.id, gig.entry.id, next, focused, gig.lyricSize, gig.chartSize),
+      );
     if (snapshot) return;
     editChart(id, (current) => {
       current.view = next;
@@ -407,17 +467,9 @@ export function EditorView({
     setField(null);
   }
 
-  function commitBpm() {
-    const value = numeric(bpmDraft);
-    if (value === chart!.content.bpm) return;
-    change((current) => {
-      current.content.bpm = value;
-    });
-    if (!value) setPlaying(false);
-  }
-
   function toggleCount() {
     if (!chart!.content.bpm) return;
+    audioActions.stop(song!.id);
     setPlaying((on) => {
       const next = !on;
       if (next) {
@@ -444,7 +496,9 @@ export function EditorView({
     {
       label: 'Lyrics',
       items: [
-        { label: 'Choose different lyrics', onClick: () => setSourceOpen(true) },
+        ...(editing
+          ? [{ label: 'Choose different lyrics', onClick: () => setSourceOpen(true) }]
+          : []),
         ...(chart.originalSource
           ? [
               {
@@ -495,6 +549,10 @@ export function EditorView({
       data-gig={Boolean(gig)}
       data-paired={paired}
       data-focused={focused}
+      data-reading-roomy={chartSize > 24}
+      style={
+        { '--lyric-size': `${lyricSize}px`, '--reading-scale': chartSize / 18 } as CSSProperties
+      }
     >
       <header className="sheet-head" inert={focused} aria-hidden={focused}>
         <div className="sheet-identity">
@@ -603,17 +661,17 @@ export function EditorView({
             </button>
             <ChartActions
               chart={chart}
+              onPreviewOpen={() => {
+                setPlaying(false);
+                setDockMode('audio');
+                setAudioDetails(true);
+              }}
+              onLyricSizeChange={changeLyricSize}
               onMeterChange={(value) =>
                 change((current) => {
                   current.content.meter = value;
                 })
               }
-              onBpmChange={(value) => {
-                change((current) => {
-                  current.content.bpm = value;
-                });
-                if (!value) setPlaying(false);
-              }}
               onDownload={() =>
                 downloadFile(
                   `${fileSlug(song.title)}-project.json`,
@@ -667,6 +725,7 @@ export function EditorView({
       >
         {readingSection ? (
           <SectionLyricsReader
+            sizeControl={sizeControl}
             section={readingSection}
             sections={lyricSections}
             onSection={(sectionId) => {
@@ -675,16 +734,17 @@ export function EditorView({
             }}
             onCue={gig || snapshot ? undefined : (lineId) => pinCue(readingSection.id, lineId)}
             onWholeSong={
-              chart.source.lines.length || chart.source.raw.trim()
+              wholeSongSource.lines.length || wholeSongSource.raw.trim()
                 ? () => setActiveSection('song')
                 : undefined
             }
           />
         ) : view === 'lyrics' && !paired ? (
           <LyricsSheet
-            saved={plainLyrics(chart.source.raw)}
+            sizeControl={sizeControl}
+            saved={plainLyrics(wholeSongSource.raw)}
             raw={lyricDraft}
-            lines={chart.source.lines}
+            lines={wholeSongSource.lines}
             attribution={chart.source.attribution}
             reading={!editing}
             onChange={setLyricDraft}
@@ -693,7 +753,7 @@ export function EditorView({
           />
         ) : (
           <>
-            {detectChip && !gig && (
+            {detectChip && !gig && chart.source.lines.length > 0 && (
               <button type="button" className="detect-chip" onClick={() => void redetect()}>
                 Auto-detect from lyrics
               </button>
@@ -703,23 +763,32 @@ export function EditorView({
               editing={editing}
               onChange={change}
               paired={paired}
+              lyricControls={paired ? sizeControl : undefined}
               onEditLyrics={gig || snapshot ? undefined : setLyricEditingId}
               onOpenLyrics={hasLinkedLyrics ? openSectionLyrics : undefined}
               onCue={gig || snapshot ? undefined : pinCue}
+              onStartEditing={gig || snapshot ? undefined : () => setEditing(true)}
+              onAddLyrics={gig || snapshot ? undefined : () => setSourceOpen(true)}
             />
           </>
         )}
       </div>
-      <CountIn
-        hidden={focused}
-        bpm={chart.content.bpm}
-        draft={bpmDraft}
-        editable={!gig}
-        playing={playing}
-        onDraft={setBpmDraft}
-        onCommit={commitBpm}
-        onToggle={toggleCount}
-      />
+      <div
+        className="sheet-reading-tools no-print"
+        data-hidden={focused || (!gig && view === 'chart' && !lines.length)}
+        inert={focused || (!gig && view === 'chart' && !lines.length)}
+        aria-hidden={focused || (!gig && view === 'chart' && !lines.length)}
+      >
+        {gig && <CountIn bpm={chart.content.bpm} playing={playing} onToggle={toggleCount} />}
+        {(view !== 'chart' || !!readingSection || lines.length > 0) && (
+          <LyricSizeSlider
+            value={view === 'chart' && !readingSection ? chartSize : lyricSize}
+            onChange={view === 'chart' && !readingSection ? changeChartSize : changeLyricSize}
+            compact
+            relative={view === 'chart' && !readingSection}
+          />
+        )}
+      </div>
       {gig ? (
         <GigDock
           focused={focused}
@@ -729,12 +798,43 @@ export function EditorView({
           previous={gig.index > 0}
           next={Boolean(nextEntry)}
           nextTitle={nextSong?.title}
-          onView={chooseView}
+          onView={(next) => {
+            if (next === 'lyrics') {
+              setActiveSection('song');
+              scrollRef.current?.scrollTo({ top: 0 });
+            }
+            chooseView(next);
+          }}
           onPrevious={() => navigateGig(-1)}
           onNext={() => navigateGig(1)}
         />
       ) : (
         <SheetDock
+          mode={dockMode}
+          onMode={setDockMode}
+          audio={
+            <SheetAudio
+              song={song}
+              bpm={chart.content.bpm}
+              expanded={dockMode === 'audio'}
+              hidden={focused || dockMode === 'search'}
+              detailsOpen={audioDetails}
+              countPlaying={playing}
+              onExpand={() => setDockMode('audio')}
+              onCollapse={() => setDockMode('idle')}
+              onDetails={() => setAudioDetails(true)}
+              onCloseDetails={() => setAudioDetails(false)}
+              onBpm={(value, remember = true) => {
+                change((current) => {
+                  current.content.bpm = value;
+                }, remember);
+                if (!value) setPlaying(false);
+              }}
+              onPreviewStart={() => setPlaying(false)}
+              onCount={toggleCount}
+              onStopCount={() => setPlaying(false)}
+            />
+          }
           view={readerView}
           showBoth={wide && !editing && hasLinkedLyrics}
           onView={(next) => {
@@ -752,6 +852,7 @@ export function EditorView({
           key={`${chart.id}:${lyricEditingSection.id}`}
           section={lyricEditingSection}
           source={chart.source}
+          sizeControl={<LyricSizeControl value={lyricSize} onChange={changeLyricSize} />}
           label={sheetLabel(lyricEditingSection, lines) ?? lyricEditingSection.name}
           onSave={saveSectionLyrics}
           onClose={() => setLyricEditingId(null)}
@@ -760,6 +861,7 @@ export function EditorView({
       {sourceOpen && (
         <SourceImport
           chart={chart}
+          sizeControl={<LyricSizeControl value={lyricSize} onChange={changeLyricSize} />}
           song={song}
           onClose={() => setSourceOpen(false)}
           onImport={imported}
@@ -777,31 +879,18 @@ export function EditorView({
 }
 
 function CountIn({
-  hidden = false,
   bpm,
-  draft,
-  editable,
   playing,
-  onDraft,
-  onCommit,
   onToggle,
 }: {
-  hidden?: boolean;
   bpm: number | null;
-  draft: string;
-  editable: boolean;
   playing: boolean;
-  onDraft: (value: string) => void;
-  onCommit: () => void;
   onToggle: () => void;
 }) {
   const label = `${bpm} BPM`;
   return (
     <div
       className="bpm-float"
-      data-hidden={hidden}
-      inert={hidden}
-      aria-hidden={hidden}
       data-playing={playing}
       style={bpm ? ({ '--beat': `${60 / bpm}s` } as CSSProperties) : undefined}
     >
@@ -816,20 +905,6 @@ function CountIn({
           {playing ? <Pause size={12} aria-hidden="true" /> : <Play size={12} aria-hidden="true" />}
           <span>{label}</span>
         </button>
-      ) : editable ? (
-        <input
-          aria-label="Tempo"
-          className="bpm-input"
-          inputMode="numeric"
-          value={draft}
-          placeholder="Set BPM"
-          maxLength={3}
-          onChange={(event) => onDraft(event.target.value)}
-          onBlur={onCommit}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') event.currentTarget.blur();
-          }}
-        />
       ) : (
         <span aria-label="BPM not set">— BPM</span>
       )}
@@ -876,12 +951,18 @@ function useCountIn(bpm: number | null, audioRef: RefObject<AudioContext | null>
 }
 
 function SheetDock({
+  mode,
+  onMode,
+  audio,
   view,
   onView,
   showBoth,
   focused,
   onFocus,
 }: {
+  mode: 'idle' | 'search' | 'audio';
+  onMode: (mode: 'idle' | 'search' | 'audio') => void;
+  audio: ReactNode;
   view: ReaderView;
   onView: (view: ReaderView) => void;
   showBoth: boolean;
@@ -890,9 +971,12 @@ function SheetDock({
 }) {
   const { blank, openSong, openRecording, opening } = useOpenChart();
   const [query, setQuery] = useState('');
-  const [open, setOpen] = useState(false);
+  const open = mode === 'search';
+  const setOpen = useCallback((value: boolean) => onMode(value ? 'search' : 'idle'), [onMode]);
   const inputRef = useRef<HTMLInputElement>(null);
-  const { trimmed, saved, catalog, busy, error } = useSongMatches(query);
+  const dock = useRef<HTMLDivElement>(null);
+  useVisualViewport(dock);
+  const { trimmed, saved, catalog, busy, error } = useSongMatches(open ? query : '');
 
   function openSearch() {
     flushSync(() => {
@@ -908,7 +992,7 @@ function SheetDock({
     };
     window.addEventListener(FIND_SONG, focus);
     return () => window.removeEventListener(FIND_SONG, focus);
-  }, [focused, onFocus]);
+  }, [focused, onFocus, setOpen]);
   function closeSearch() {
     setOpen(false);
     setQuery('');
@@ -916,8 +1000,14 @@ function SheetDock({
   }
 
   return (
-    <div className="sheet-dock" data-open={open ? 'true' : 'false'}>
-      {!focused && trimmed && (
+    <div
+      className="sheet-dock"
+      ref={dock}
+      data-open={open}
+      data-mode={mode}
+      style={{ '--reading-width': showBoth ? '282px' : '204px' } as CSSProperties}
+    >
+      {!focused && open && trimmed && (
         <div className="search-results dock-results" role="region" aria-label="Song matches">
           {opening && (
             <p className="search-status" role="status">
@@ -967,9 +1057,10 @@ function SheetDock({
         </div>
       )}
       <form
-        className="dock-search"
-        inert={focused}
-        aria-hidden={focused}
+        className="dock-search dock-expander"
+        data-expanded={open}
+        inert={focused || mode === 'audio'}
+        aria-hidden={focused || mode === 'audio'}
         role="search"
         onSubmit={(event) => {
           event.preventDefault();
@@ -1015,7 +1106,7 @@ function SheetDock({
           <X size={16} aria-hidden="true" />
         </button>
       </form>
-      <div className="dock-reading-controls">
+      <div className="dock-reading-controls" inert={mode !== 'idle'} aria-hidden={mode !== 'idle'}>
         <div
           className="dock-segment"
           data-three={showBoth}
@@ -1076,11 +1167,13 @@ function SheetDock({
           )}
         </button>
       </div>
+      {audio}
     </div>
   );
 }
 
 function LyricsSheet({
+  sizeControl,
   saved,
   raw,
   lines,
@@ -1090,6 +1183,7 @@ function LyricsSheet({
   onCommit,
   onFind,
 }: {
+  sizeControl: ReactNode;
   saved: string;
   raw: string;
   lines: Chart['source']['lines'];
@@ -1100,22 +1194,16 @@ function LyricsSheet({
   onFind?: () => void;
 }) {
   const stanzas: { stanza: number; text: string[] }[] = [];
-  if (reading && !saved.trim() && !lines.length && !onFind)
-    return <p className="sheet-placeholder">No lyrics available.</p>;
   for (const line of lines) {
     const last = stanzas.at(-1);
     if (!last || last.stanza !== line.stanza)
       stanzas.push({ stanza: line.stanza, text: [line.text] });
     else last.text.push(line.text);
   }
-  if (reading && (stanzas.length > 0 || saved.trim())) {
+  if (reading) {
     return (
       <div className="lyric-sheet">
-        {onFind && (
-          <button type="button" className="detect-chip" onClick={onFind}>
-            Choose different lyrics
-          </button>
-        )}
+        {sizeControl && <div className="lyric-sheet-tools">{sizeControl}</div>}
         {stanzas.length > 0 ? (
           stanzas.map((stanza) => (
             <p key={stanza.stanza}>
@@ -1127,8 +1215,8 @@ function LyricsSheet({
               ))}
             </p>
           ))
-        ) : raw.trim() ? (
-          <p className="lyric-raw">{raw}</p>
+        ) : saved.trim() ? (
+          <p className="lyric-raw">{saved}</p>
         ) : (
           <p className="sheet-placeholder">No lyrics yet.</p>
         )}
@@ -1137,7 +1225,12 @@ function LyricsSheet({
   }
   return (
     <div className="lyric-edit">
-      <p className="section-lyrics-hint">Whole song lyrics · section copies keep their own text.</p>
+      <div className="lyric-sheet-tools">
+        <p className="section-lyrics-hint">
+          Whole song lyrics · section copies keep their own text.
+        </p>
+        {sizeControl}
+      </div>
       <textarea
         aria-label="Lyrics"
         className="lyric-editor"

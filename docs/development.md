@@ -65,7 +65,7 @@ It retrieves metadata, lyrics, and preview URLs; it does not play or download au
 ## Coverage and limits
 
 - Vitest covers schemas, parsing/sectioning, baseline and draft safety, section naming, cue identities, tap tempo, renderers, IndexedDB revision conflicts, backup/import, and provider contracts.
-- Browser smoke covers creating and opening a chart, unified song search, setlists, and backup/restore. Layout, visual-regression, and print-geometry specs were removed so the shell can change quickly. Deeper editor behavior stays in Vitest.
+- Browser smoke covers chart creation, source/section lyric safety, independent pins, explicit Off highlights, custom titles, saved lyric sizing, focus/gig controls, arrangement management, universal search/retries, setlist editing/reordering, route compatibility and backup/restore. Preview playback uses a local silent WAV rather than provider audio. Selected flows include Axe accessibility checks. Layout, visual-regression and print-geometry assertions stay outside the committed suite; temporary visual/animation checks support review without freezing the design.
 - Manual keyboard, screen-reader, and real-device review remains open. Print still uses the document gutter; automated PDF geometry checks are not part of the smoke suite.
 - The [structure lab](structure-lab.md) adds six sourced historical lyric editions, independent reference scoring, tuning/held-out splits, and human/model feedback. Synthetic sectioning fixtures establish invariants and selected heuristic cases. A musician-reviewed real-repertoire benchmark, calibrated confidence, broad browser/device coverage, and representative provider/territory coverage remain open [roadmap work](roadmap.md).
 

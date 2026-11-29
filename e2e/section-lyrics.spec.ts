@@ -94,7 +94,7 @@ test('phone section cues persist independently and source edits preserve copied 
   await expect(page.locator('.timeline-row').nth(1)).toContainText('We drive into the morning');
   await expect(page.locator('.timeline-row').nth(2)).toContainText('Keep the rhythm moving on');
   await page.getByRole('tab', { name: 'Lyrics', exact: true }).click();
-  await page.getByRole('button', { name: 'Whole song lyrics', exact: true }).click();
+  await expect(page.locator('.section-lyrics-reader')).toHaveCount(0);
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByRole('textbox', { name: 'Lyrics', exact: true }).fill('A new source edition');
   await page.getByRole('button', { name: 'Finish editing', exact: true }).click();
@@ -333,4 +333,92 @@ test('a narrow phone edits and clears a section without a song source, and Escap
   await expect(page.getByRole('region', { name: 'Verse 1 lyrics', exact: true })).toContainText(
     'No lyrics in this section.',
   );
+});
+
+test('lyric sizing is accessible in whole, section, paired, source and local-copy views without changing lyric data', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route('**/api/music?**', (route) => route.fulfill({ json: { data: [] } }));
+  const { chart, library } = await openLinkedChart(page);
+  const slider = page.getByRole('slider', { name: 'Text size', exact: true });
+  await expect(slider).toBeVisible();
+  const initialSize = await slider.inputValue();
+  const track = (await slider.boundingBox())!;
+  await page.mouse.move(track.x + track.width / 4, track.y + track.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(track.x + (track.width * 3) / 4, track.y + track.height / 2, { steps: 10 });
+  await page.mouse.up();
+  expect(Number(await slider.inputValue())).toBeGreaterThan(Number(initialSize));
+  await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Undo', exact: true }).click();
+  await expect(slider).toHaveValue(initialSize);
+  await page.locator('.sheet-scroll').evaluate((node) => node.scrollTo(0, node.scrollHeight));
+  await expect(slider).toBeVisible();
+  await slider.press('End');
+  await expect(slider).toHaveValue('30');
+  await page.getByRole('button', { name: 'Read Chorus 1 lyrics', exact: true }).click();
+  await expect(slider).toHaveValue('18');
+  await page.getByRole('tab', { name: 'Chart', exact: true }).click();
+  await expect(slider).toHaveValue('30');
+  await page.getByRole('tab', { name: 'Lyrics', exact: true }).click();
+  await expect(page.locator('.section-lyrics-reader')).toHaveCount(0);
+  await expect(page.locator('.lyric-sheet')).toContainText('Streetlights count the miles');
+  await expect(slider).toHaveValue('18');
+  await expect(
+    page.getByRole('button', { name: 'Choose different lyrics', exact: true }),
+  ).toHaveCount(0);
+  await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
+  await expect(
+    page.getByRole('menuitem', { name: 'Choose different lyrics', exact: true }),
+  ).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await slider.press('Home');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('button', { name: 'Find lyrics', exact: true }).click();
+  const source = page.getByRole('dialog', { name: 'Choose lyrics', exact: true });
+  await source.getByRole('button', { name: 'Lyric text size', exact: true }).click();
+  await expect(source.getByRole('slider', { name: 'Text size', exact: true })).toHaveValue('14');
+  await source.getByRole('slider', { name: 'Text size', exact: true }).press('ArrowRight');
+  await page.keyboard.press('Escape');
+  await expect(source).toBeVisible();
+  await source.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await expect(slider).toHaveValue('15');
+  await page.getByRole('tab', { name: 'Chart', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit Verse 1 lyrics', exact: true }).click();
+  const copy = page.getByRole('dialog', { name: 'Verse 1', exact: true });
+  await copy.getByRole('button', { name: 'Lyric text size', exact: true }).click();
+  await copy.getByRole('slider', { name: 'Text size', exact: true }).press('ArrowRight');
+  await page.keyboard.press('Escape');
+  await expect(copy).toBeVisible();
+  await copy.getByRole('tab', { name: 'Edit copy', exact: true }).click();
+  await copy.getByRole('button', { name: 'Lyric text size', exact: true }).click();
+  await expect(copy.getByRole('slider', { name: 'Text size', exact: true })).toHaveValue('16');
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await page.keyboard.press('Escape');
+  await copy.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Finish editing', exact: true }).click();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.getByRole('tab', { name: 'Both', exact: true }).click();
+  await expect(slider).toHaveValue('30');
+  await page.getByRole('button', { name: 'Focus view', exact: true }).click();
+  await expect(page.locator('.sheet-reading-tools').getByRole('slider')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Lyric text size', exact: true }).click();
+  await expect(slider).toHaveValue('16');
+  await slider.press('Escape');
+  await expect(page.getByRole('button', { name: 'Exit focus view', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Exit focus view', exact: true }).click();
+  await expect(slider).toHaveValue('30');
+  await page.reload();
+  await expect(slider).toHaveValue('30');
+  await page.getByRole('tab', { name: 'Lyrics', exact: true }).click();
+  await expect(slider).toHaveValue('16');
+  const backup = await projectBackup(page);
+  const updated = backup.library.charts.find((item: { id: string }) => item.id === chart.id);
+  expect(updated.content.lyricSize).toBe(16);
+  expect(updated.content.chartSize).toBe(30);
+  expect(updated.content.sections).toEqual(chart.content.sections);
+  expect(updated.source).toEqual(chart.source);
+  expect(updated.originalSource).toEqual(chart.originalSource);
+  expect(backup.library.versions).toEqual(library.versions);
 });
