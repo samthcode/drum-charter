@@ -65,6 +65,7 @@ import {
 } from '@/lib/setlists';
 import type { GigContext } from './gig';
 import { GigDock } from './gig-dock';
+import { QuickInput } from './quick-input';
 import { ChartTimeline } from './chart-timeline';
 
 const WIDE_READER = '(min-width: 1100px)';
@@ -81,9 +82,11 @@ export function EditorView({
   id,
   gig,
   snapshot,
+  quick = false,
 }: {
   id: string;
   gig?: GigContext;
+  quick?: boolean;
   snapshot?: { chart: Chart; song: Song };
 }) {
   const { library, mutate, editChart } = useWorkspace();
@@ -138,6 +141,7 @@ export function EditorView({
   const sourceKey = chart ? sourceAnalysisKey(chart.source) : '';
   const canDetect = Boolean(
     !gig &&
+    !quick &&
     chart &&
     chart.view !== 'lyrics' &&
     !hasAnalysisBaseline(chart) &&
@@ -485,7 +489,10 @@ export function EditorView({
     });
   }
 
+  if (quick) return <QuickInput chart={chart} song={song} change={change} />;
+  const quickHref = `/charts/${id}/quick`;
   const menuGroups = [
+    { label: 'Chart', items: [{ label: 'Quick input', onClick: () => router.push(quickHref) }] },
     {
       label: 'History',
       items: [
@@ -692,6 +699,20 @@ export function EditorView({
         </p>
       )}
       {gig?.entry.note && <p className="gig-entry-note">{gig.entry.note}</p>}
+      {!gig &&
+        !editing &&
+        !focused &&
+        view === 'chart' &&
+        (!lines.length ||
+          (hasAnalysisBaseline(chart) &&
+            contentHash(chart.content.sections) ===
+              contentHash(chart.analysisBaseline!.sections))) && (
+          <div className="sheet-quick-start">
+            <Link className="button button-secondary" href={quickHref}>
+              Quick input
+            </Link>
+          </div>
+        )}
       <ErrorMessage>{error}</ErrorMessage>
       <div
         ref={scrollRef}

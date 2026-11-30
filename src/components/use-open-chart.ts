@@ -26,7 +26,7 @@ export function useOpenChart() {
   }, [library]);
 
   const blank = useCallback(
-    (title = '', replace = false, view?: 'chart' | 'lyrics', artist = '') => {
+    (title = '', replace = false, view?: 'chart' | 'lyrics' | 'quick', artist = '') => {
       const current = libraryRef.current;
       const song = newSong(title.trim() || 'Untitled song', artist.trim());
       void discovery.ensure(song);
@@ -41,7 +41,7 @@ export function useOpenChart() {
         lib.songs.unshift(song);
         lib.charts.unshift(chart);
       });
-      const href = `/charts/${chart.id}/edit`;
+      const href = `/charts/${chart.id}/${view === 'quick' ? 'quick' : 'edit'}`;
       if (replace) router.replace(href);
       else router.push(href);
     },

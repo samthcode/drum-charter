@@ -37,7 +37,7 @@ export function TimelineReading({
 }) {
   const label = sheetLabel(section, sections);
   return (
-    <div className="timeline-reading" inert={editing} aria-hidden={editing || undefined}>
+    <span className="timeline-reading" inert={editing} aria-hidden={editing || undefined}>
       {section.cue ? (
         <span className="timeline-cue">{noteText(section) || 'Cue'}</span>
       ) : (
@@ -58,7 +58,7 @@ export function TimelineReading({
           <span className="timeline-notes">{noteText(section)}</span>
         </>
       )}
-    </div>
+    </span>
   );
 }
 
@@ -70,27 +70,44 @@ export function TimelineCueLyrics({ section }: { section: Section }) {
 }
 
 /** The same reading geometry without editor fields, IDs or marker controls. */
-export function ChartTimelinePreview({ sections }: { sections: Section[] }) {
+export function ChartTimelinePreview({
+  sections,
+  onOpenSection,
+}: {
+  sections: Section[];
+  onOpenSection?: (sectionId: string) => void;
+}) {
   return (
     <div className="timeline arrangement-timeline">
       <div className="timeline-body">
         <span className="timeline-spine" aria-hidden="true" />
         <ol className="timeline-rows" aria-label="Chart sections">
-          {sections.map((section) => (
-            <li key={section.id} className="timeline-row" {...timelineRowAttributes(section)}>
-              <div className="timeline-chart-row">
-                <span className="timeline-marker-slot" aria-hidden="true">
-                  <span className="timeline-marker">
-                    <TimelineNode section={section} />
+          {sections.map((section) => {
+            const open = !section.cue && onOpenSection;
+            const Row = open ? 'button' : 'div';
+            return (
+              <li key={section.id} className="timeline-row" {...timelineRowAttributes(section)}>
+                <Row
+                  className="timeline-chart-row"
+                  {...(open && {
+                    type: 'button' as const,
+                    'aria-label': `Edit ${sheetLabel(section, sections) ?? 'Untitled section'}`,
+                    onClick: () => open(section.id),
+                  })}
+                >
+                  <span className="timeline-marker-slot" aria-hidden="true">
+                    <span className="timeline-marker">
+                      <TimelineNode section={section} />
+                    </span>
                   </span>
-                </span>
-                <div className="timeline-main">
-                  <TimelineReading section={section} sections={sections} />
-                </div>
-                <TimelineCueLyrics section={section} />
-              </div>
-            </li>
-          ))}
+                  <span className="timeline-main">
+                    <TimelineReading section={section} sections={sections} />
+                  </span>
+                  <TimelineCueLyrics section={section} />
+                </Row>
+              </li>
+            );
+          })}
         </ol>
       </div>
     </div>

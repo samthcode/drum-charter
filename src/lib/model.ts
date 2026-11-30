@@ -97,6 +97,7 @@ export const SectionSchema = z.object({
   highlight: z.enum(['crimson', 'amber', 'purple', 'none']).optional(),
   cue: z.boolean().optional(),
   group: z.string().max(40).optional(),
+  scriptLine: z.string().max(24_000).optional(),
 });
 export type Section = z.infer<typeof SectionSchema>;
 export const ProfileSchema = z.object({

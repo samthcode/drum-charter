@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
+import { SEARCH_DEBOUNCE_MS } from '../src/lib/music-api';
 
 const song = {
   id: 'catalog-test',
@@ -213,14 +214,21 @@ test('lyric searches automatically wait for a typing pause and cancel when close
   await page.getByRole('button', { name: 'More chart actions' }).click();
   await page.getByRole('menuitem', { name: 'Choose different lyrics', exact: true }).click();
   await expect(page.getByRole('listbox', { name: 'Lyric editions' })).toBeVisible();
+  await page.clock.install({ time: new Date('2030-01-01T00:00:00Z') });
+  await page.clock.pauseAt(new Date('2030-01-01T00:01:00Z'));
   queries.length = 0;
   const title = page.getByLabel('Song title', { exact: true });
-  await title.fill('');
-  await title.pressSequentially('Alternative title', { delay: 30 });
+  for (const value of ['Alternative', 'Alternative ti', 'Alternative title']) {
+    await title.fill(value);
+    await page.clock.runFor(SEARCH_DEBOUNCE_MS - 50);
+  }
+  expect(queries).toEqual([]);
+  await page.clock.runFor(50);
   await expect.poll(() => queries).toEqual(['Alternative title']);
   await title.fill('Never send this');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await page.waitForTimeout(300);
+  await expect(page.getByRole('dialog', { name: 'Choose lyrics' })).not.toBeVisible();
+  await page.clock.runFor(SEARCH_DEBOUNCE_MS);
   expect(queries).toEqual(['Alternative title']);
 });
 

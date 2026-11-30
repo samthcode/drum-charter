@@ -55,8 +55,11 @@
     --dock-motion: 280ms;
     --dock-ease: cubic-bezier(0.22, 1, 0.36, 1);
     --dock-zone: calc(120px + env(safe-area-inset-bottom));
+    --dock-pill-height: 54px;
+    --sheet-fade-depth: 28px;
+    --sheet-content-mask: linear-gradient(to top, transparent 0, #000 var(--sheet-fade-depth));
   }
-  .app-shell:has(:is(.sheet-page, .songs-page)) .stage-pulse {
+  .app-shell:has(:is(.sheet-page, .songs-page, [data-quick-input])) .stage-pulse {
     -webkit-mask-image: linear-gradient(
       to top,
       #000 0,
@@ -699,8 +702,8 @@
   overflow: auto;
   scrollbar-width: none;
   overscroll-behavior: contain;
-  -webkit-mask-image: linear-gradient(to top, transparent 0, #000 28px);
-  mask-image: linear-gradient(to top, transparent 0, #000 28px);
+  -webkit-mask-image: var(--sheet-content-mask);
+  mask-image: var(--sheet-content-mask);
 }
 .sheet-scroll::-webkit-scrollbar {
   display: none;
@@ -3704,7 +3707,7 @@
     flex-shrink: 0;
   }
   .gig-dock {
-    --gig-height: 54px;
+    --gig-height: var(--dock-pill-height);
     --gig-duration: 360ms;
     --gig-ease: cubic-bezier(0.22, 1, 0.36, 1);
     position: fixed;
@@ -4812,4 +4815,15 @@
 .modal.bottom-drawer:not(.section-lyric-modal)[data-keyboard='true'] {
   inset: auto 0 var(--viewport-bottom, 0px);
   margin: 0 auto;
+}
+
+.sheet-quick-start {
+  padding: 0 var(--page-gutter, 20px) 8px;
+}
+.sheet-quick-start .button {
+  min-height: 44px;
+  padding-inline: 16px;
+  border-radius: var(--selection-radius);
+  font-size: 14px;
+  font-weight: 500;
 }

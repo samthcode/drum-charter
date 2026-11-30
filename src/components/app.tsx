@@ -46,8 +46,8 @@ export function DrumCharterApp() {
     );
   const legacyExport = path.match(/^\/charts\/([\w-]+)\/export$/);
   if (legacyExport) return <Replace href={`/charts/${legacyExport[1]}/edit`} />;
-  const chart = path.match(/^\/charts\/([\w-]+)\/edit$/);
-  if (chart) return <EditorView key={chart[1]} id={chart[1]} />;
+  const chart = path.match(/^\/charts\/([\w-]+)\/(edit|quick)$/);
+  if (chart) return <EditorView key={chart[1]} id={chart[1]} quick={chart[2] === 'quick'} />;
   return <NotFoundPage />;
 }
 

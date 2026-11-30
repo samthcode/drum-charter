@@ -50,6 +50,15 @@ export function NewChartDialog({
           </Field>
           <div className="button-row end">
             <Button onClick={() => setScratch(false)}>Back</Button>
+            <Button
+              disabled={!title.trim()}
+              onClick={() => {
+                onClose();
+                blank(title, false, 'quick', artist);
+              }}
+            >
+              Quick input
+            </Button>
             <Button type="submit" kind="primary" disabled={!title.trim()}>
               Create chart
             </Button>
