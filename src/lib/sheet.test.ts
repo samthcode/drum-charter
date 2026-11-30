@@ -11,6 +11,8 @@ import {
 import { parseLyrics } from './sectioning';
 import { buildRenderDocument } from './render';
 import {
+  CUSTOM_CURRENT_VALUE,
+  SHEET_ROLES,
   applyBarText,
   applyCue,
   applyLineDetail,
@@ -29,6 +31,7 @@ import {
   preferredView,
   sheetDisplayRole,
   sheetLabel,
+  sheetTypeOptions,
   showAutoDetect,
   toggleGroupWithPrevious,
 } from './sheet';
@@ -215,7 +218,7 @@ describe('lyrics-only songs', () => {
 });
 
 describe('chart sheet columns', () => {
-  it('splits bars and notes and folds refrain into chorus for the label only', () => {
+  it('splits bars and notes and normalizes legacy refrain and interlude roles in v1 backups', () => {
     const section = newSection('Verse', 'verse');
     section.bars = 8;
     section.notes = 'Tight hats';
@@ -224,13 +227,19 @@ describe('chart sheet columns', () => {
     expect(barText(section)).toBe('8 + 8');
     expect(noteText(section)).toBe('Open hats');
     expect(section.bars).toBe(8);
-    const refrain = newSection('Refrain', 'refrain');
+    const legacyRefrain = SectionSchema.parse({
+      ...newSection('Refrain', 'chorus'),
+      role: 'refrain',
+    });
+    const legacyInterlude = SectionSchema.parse({
+      ...newSection('Interlude', 'instrumental'),
+      role: 'interlude',
+    });
     const chorus = newSection('Chorus', 'chorus');
-    expect(sheetDisplayRole('refrain')).toBe('chorus');
-    expect(sheetDisplayRole('post-chorus')).toBe('chorus');
-    expect(sheetDisplayRole('interlude')).toBe('instrumental');
-    expect(sheetLabel(refrain, [refrain, chorus])).toBe('Chorus 1');
-    expect(sheetLabel(chorus, [refrain, chorus])).toBe('Chorus 2');
+    expect(legacyRefrain.role).toBe('chorus');
+    expect(legacyInterlude.role).toBe('instrumental');
+    expect(sheetLabel(legacyRefrain, [legacyRefrain, chorus])).toBe('Chorus 1');
+    expect(sheetLabel(chorus, [legacyRefrain, chorus])).toBe('Chorus 2');
   });
 
   it('offers auto-detect only before a chart has been detected', () => {
@@ -248,5 +257,56 @@ describe('chart sheet columns', () => {
     detected.analysisBaseline = null;
     detected.content.sections[0].notes = 'Already charted';
     expect(showAutoDetect(detected)).toBe(false);
+  });
+
+  it('exposes Re-intro, Post-chorus, and Breakdown as core section types', () => {
+    expect(SHEET_ROLES).toContainEqual(['re-intro', 'Re-intro']);
+    expect(SHEET_ROLES).toContainEqual(['post-chorus', 'Post-chorus']);
+    expect(SHEET_ROLES).toContainEqual(['breakdown', 'Breakdown']);
+    expect(sheetDisplayRole('re-intro')).toBe('re-intro');
+    expect(sheetDisplayRole('post-chorus')).toBe('post-chorus');
+    expect(sheetDisplayRole('breakdown')).toBe('breakdown');
+    const intro = newSection('Intro', 'intro');
+    const first = newSection('Re-Intro', 're-intro');
+    const second = newSection('Re-Intro', 're-intro');
+    expect(sheetLabel(intro, [intro, first])).toBe('Intro');
+    expect(sheetLabel(first, [intro, first])).toBe('Re-intro');
+    expect(sheetLabel(first, [intro, first, second])).toBe('Re-intro 1');
+    expect(sheetLabel(second, [intro, first, second])).toBe('Re-intro 2');
+    const chorus = newSection('Chorus', 'chorus');
+    const post = newSection('Post-Chorus', 'post-chorus');
+    const post2 = newSection('Post-Chorus', 'post-chorus');
+    expect(sheetLabel(chorus, [chorus, post])).toBe('Chorus 1');
+    expect(sheetLabel(post, [chorus, post])).toBe('Post-chorus');
+    expect(sheetLabel(post, [chorus, post, post2])).toBe('Post-chorus 1');
+    expect(sheetLabel(post2, [chorus, post, post2])).toBe('Post-chorus 2');
+    const breakdown = newSection('Breakdown', 'breakdown');
+    expect(sheetLabel(breakdown, [breakdown])).toBe('Breakdown');
+  });
+
+  it('adds a custom title as its own dropdown option without overwriting the current section type', () => {
+    const chorus = newSection('Chorus', 'chorus');
+    chorus.name = 'Big hook';
+    chorus.titleMode = 'custom';
+    const { value, options } = sheetTypeOptions(chorus, [chorus]);
+    expect(value).toBe(CUSTOM_CURRENT_VALUE);
+    expect(options).toContainEqual({ value: 'chorus', label: 'Chorus' });
+    expect(options).toContainEqual({ value: 're-intro', label: 'Re-intro' });
+    expect(options).toContainEqual({ value: CUSTOM_CURRENT_VALUE, label: 'Big hook' });
+    expect(options).toContainEqual({ value: 'custom-title', label: 'Custom title…' });
+
+    const blank = blankSheetLine();
+    blank.name = 'Breakdown';
+    blank.titleMode = 'custom';
+    const blankSelect = sheetTypeOptions(blank, [blank]);
+    expect(blankSelect.value).toBe(CUSTOM_CURRENT_VALUE);
+    expect(blankSelect.options).toContainEqual({ value: 'unknown', label: 'Section' });
+    expect(blankSelect.options).toContainEqual({ value: CUSTOM_CURRENT_VALUE, label: 'Breakdown' });
+
+    applySheetRole(chorus, 'chorus');
+    const reverted = sheetTypeOptions(chorus, [chorus]);
+    expect(reverted.value).toBe('chorus');
+    expect(reverted.options).toContainEqual({ value: 'chorus', label: 'Chorus 1' });
+    expect(reverted.options.some((option) => option.value === CUSTOM_CURRENT_VALUE)).toBe(false);
   });
 });

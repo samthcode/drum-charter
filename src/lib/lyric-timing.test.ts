@@ -30,7 +30,7 @@ describe('timing evidence', () => {
     const hints = timingHints(source, DEFAULT_ANALYSIS_OPTIONS);
     expect(hints.map((hint) => [hint.at, hint.role])).toEqual([
       [0, 'intro'],
-      [3, 'interlude'],
+      [3, 'instrumental'],
       [5, 'outro'],
     ]);
     expect(hints[1].evidence).toContain('Empty lyric cue at 28.0s');
@@ -67,7 +67,7 @@ describe('timing evidence', () => {
       ['intro', 2],
       ['verse', 3],
     ]);
-    expect(sections.some((section) => section.role === 'interlude')).toBe(false);
+    expect(sections.some((section) => section.role === 'instrumental')).toBe(false);
   });
   it('refuses misaligned versions and preserves original occurrences', () => {
     const source = parseLyrics('First\nSecond\nFirst');

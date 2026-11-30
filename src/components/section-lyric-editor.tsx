@@ -153,11 +153,15 @@ export function SectionLyricEditor({
   function select(ids: Set<string>) {
     const lines = copySourceLines(source, [...ids]);
     setChosen(ids);
-    setDraft((current) => ({
-      ...current,
-      lines,
-      cueIds: current.cueIds.filter((cue) => ids.has(cue)),
-    }));
+    setDraft((current) => {
+      const retained = current.cueIds.filter((cue) => ids.has(cue));
+      const firstLine = !current.lines.length ? lines.find((line) => line.text.trim()) : undefined;
+      return {
+        ...current,
+        lines,
+        cueIds: retained.length || !firstLine ? retained : [firstLine.id],
+      };
+    });
     setRaw(lyricCopyText(lines));
     setTextDirty(false);
     setManualCopy(false);

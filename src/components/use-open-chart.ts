@@ -111,7 +111,9 @@ export function useOpenChart() {
               chart.content.sections = [
                 newSection('Section A', 'unknown', structuredClone(chart.source.lines)),
               ];
-              const sections = await analyzeInWorker(chart.source, controller.signal);
+              const sections = (await analyzeInWorker(chart.source, controller.signal)).filter(
+                (section) => !section.candidate,
+              );
               captureAnalysis(
                 chart,
                 sections,

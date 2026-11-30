@@ -3,7 +3,7 @@ import type { AnalysisOptions } from './sectioning';
 
 export type TimingHint = {
   at: number;
-  role: Extract<Role, 'intro' | 'interlude' | 'outro'>;
+  role: Extract<Role, 'intro' | 'instrumental' | 'outro'>;
   start: number;
   end: number;
   evidence: string;
@@ -46,7 +46,7 @@ export function timingHints(
   if (times[0] >= options.timingGapSeconds) add(0, 'intro', 0, times[0]);
   if (positive.length >= 2)
     gaps.forEach((gap, i) => {
-      if (gap >= threshold) add(i + 1, 'interlude', times[i], times[i + 1]);
+      if (gap >= threshold) add(i + 1, 'instrumental', times[i], times[i + 1]);
     });
   if (duration != null && duration - times.at(-1)! >= threshold)
     add(lines.length, 'outro', times.at(-1)!, duration);

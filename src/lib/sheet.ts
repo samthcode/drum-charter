@@ -11,30 +11,28 @@ import { hasAnalysisBaseline, isUntouchedLyricStart } from './slicing-state';
 
 export const SHEET_ROLES = [
   ['intro', 'Intro'],
+  ['re-intro', 'Re-intro'],
   ['verse', 'Verse'],
   ['pre-chorus', 'Pre-chorus'],
   ['chorus', 'Chorus'],
+  ['post-chorus', 'Post-chorus'],
   ['bridge', 'Bridge'],
+  ['breakdown', 'Breakdown'],
   ['instrumental', 'Instrumental'],
   ['solo', 'Solo'],
   ['outro', 'Outro'],
 ] as const satisfies readonly (readonly [Role, string])[];
 
-/** Roles the sheet draws as another drummer-facing type. Stored roles stay untouched. */
-const DISPLAY_ROLE: Partial<Record<Role, Role>> = {
-  refrain: 'chorus',
-  'post-chorus': 'chorus',
-  're-intro': 'intro',
-  interlude: 'instrumental',
-};
-
 export function sheetDisplayRole(role: Role): Role {
-  return DISPLAY_ROLE[role] ?? role;
+  return role;
 }
 
 /** Automatic titles capitalize each hyphenated word. The sheet uses the written form. */
 export function sheetPillName(name: string): string {
-  return name.replaceAll('Pre-Chorus', 'Pre-chorus').replaceAll('Post-Chorus', 'Post-chorus');
+  return name
+    .replaceAll('Pre-Chorus', 'Pre-chorus')
+    .replaceAll('Post-Chorus', 'Post-chorus')
+    .replaceAll('Re-Intro', 'Re-intro');
 }
 
 export const HIGHLIGHTS = ['crimson', 'amber', 'purple'] as const;
@@ -121,16 +119,41 @@ export function sheetLabel(section: Section, sections: readonly Section[]): stri
   const same = visible.filter((item) => sheetDisplayRole(item.role) === role);
   const index = same.findIndex((item) => item.id === section.id);
   const label =
-    role === 'pre-chorus'
-      ? 'Pre-chorus'
-      : role === 'unknown'
-        ? 'Section'
-        : role
-            .split('-')
-            .map((part) => part[0].toUpperCase() + part.slice(1))
-            .join('-');
+    SHEET_ROLES.find(([value]) => value === role)?.[1] ??
+    (role === 'unknown'
+      ? 'Section'
+      : role
+          .split('-')
+          .map((part) => part[0].toUpperCase() + part.slice(1))
+          .join('-'));
   const numbered = ['verse', 'chorus'].includes(role) || same.length > 1;
   return numbered ? `${label} ${index + 1}` : label;
+}
+
+export const CUSTOM_TITLE_VALUE = 'custom-title' as const;
+export const CUSTOM_CURRENT_VALUE = 'custom-current' as const;
+
+export function sheetTypeOptions(section: Section, sections: readonly Section[]) {
+  const label = sheetLabel(section, sections) ?? (section.cue ? 'Cue' : 'Section');
+  const role = sheetDisplayRole(section.role);
+  const cue = Boolean(section.cue);
+  const customTitle = !cue && section.titleMode === 'custom' && Boolean(section.name.trim());
+  const value = cue ? 'cue' : customTitle ? CUSTOM_CURRENT_VALUE : role;
+  const options = [
+    { value: 'unknown', label: 'Section' },
+    ...SHEET_ROLES.map(([optionValue, text]) => ({
+      value: optionValue,
+      label: !customTitle && optionValue === role ? label : text,
+    })),
+    { value: 'cue', label: 'Cue' },
+    ...(customTitle
+      ? [{ value: CUSTOM_CURRENT_VALUE, label }]
+      : role === 'custom'
+        ? [{ value: 'custom', label }]
+        : []),
+    ...(!cue ? [{ value: CUSTOM_TITLE_VALUE, label: 'Custom title…' }] : []),
+  ];
+  return { value, options };
 }
 
 /** Text after the section pill. Legacy charts use bars and notes until a freeform line is written. */

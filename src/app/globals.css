@@ -745,10 +745,8 @@ fieldset {
 }
 /* Shared identity colors: dots and section washes must stay in sync. */
 .role-unknown,
-.role-refrain,
 .role-post-chorus,
 .role-solo,
-.role-interlude,
 .role-custom {
   --section-color: #8293a2;
 }
@@ -769,8 +767,10 @@ fieldset {
   --section-color: #8196b2;
 }
 .role-bridge,
+.role-breakdown,
 .role-pre-chorus,
 .section-dot.bridge,
+.section-dot.breakdown,
 .section-dot.pre-chorus {
   --section-color: #cb9b50;
 }

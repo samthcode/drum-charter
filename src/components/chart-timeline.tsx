@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { FileText, Plus, Trash2 } from 'lucide-react';
+import { FileText, Pin, Plus, Trash2 } from 'lucide-react';
 import { flip, offset, shift, useFloating } from '@floating-ui/react-dom';
 import type { Chart, Section } from '@/lib/model';
 import {
@@ -20,18 +20,20 @@ import {
 } from './chart-timeline-reading';
 import { SectionLyrics } from './section-lyrics';
 import {
-  SHEET_ROLES,
+  CUSTOM_CURRENT_VALUE,
+  CUSTOM_TITLE_VALUE,
   applyBarText,
   applyCue,
   applyNoteText,
   applySheetRole,
   barText,
+  blankSheetLine,
   insertSheetLine,
   nextSheetHighlight,
   noteText,
-  sheetDisplayRole,
   sheetHighlight,
   sheetLabel,
+  sheetTypeOptions,
 } from '@/lib/sheet';
 import { Select } from './select';
 import { Button, Field, Modal } from './ui';
@@ -102,9 +104,12 @@ export function ChartTimeline({
     const pill = selectedRow?.querySelector<HTMLElement>('.timeline-main');
     const placeSelection = () => {
       if (!selectedRow || !pill || !selection.current) return;
+      const lyric = selectedRow.querySelector<HTMLElement>('.timeline-edit-lyric');
+      const extra = lyric?.offsetHeight ?? 0;
       const top = selectedRow.offsetTop + pill.offsetTop - 44;
       selection.current.style.transform = `translateY(${top}px)`;
-      selection.current.style.height = `${pill.offsetHeight + 88}px`;
+      selection.current.style.height = `${pill.offsetHeight + extra + 88}px`;
+      selection.current.style.setProperty('--selection-lyric-offset', `${extra}px`);
       selection.current.style.setProperty(
         '--line-tone',
         getComputedStyle(selectedRow).getPropertyValue('--line-tone'),
@@ -166,6 +171,25 @@ export function ChartTimeline({
       setSelected(created.id);
       focusTarget.current = `line-type-${created.id}`;
       setNotice('Section added. Undo is available in More.');
+    });
+  }
+
+  const hasIntro = sections.some((section) => !section.cue && section.role === 'intro');
+  const hasOutro = sections.some((section) => !section.cue && section.role === 'outro');
+
+  function insertBookend(role: 'intro' | 'outro') {
+    if (sections.length >= 300) {
+      setNotice('A chart can contain up to 300 sections.');
+      return;
+    }
+    onChange((chart) => {
+      const created = blankSheetLine();
+      applySheetRole(created, role);
+      if (role === 'intro') chart.content.sections.unshift(created);
+      else chart.content.sections.push(created);
+      setSelected(created.id);
+      focusTarget.current = `line-bars-${created.id}`;
+      setNotice(`${role === 'intro' ? 'Intro' : 'Outro'} added. Undo is available in More.`);
     });
   }
 
@@ -244,6 +268,18 @@ export function ChartTimeline({
           </div>
           <div className="timeline-body">
             <span className="timeline-spine" aria-hidden="true" />
+            {editing && !hasIntro && (
+              <button
+                type="button"
+                className="timeline-bookend"
+                data-position="start"
+                onClick={() => insertBookend('intro')}
+              >
+                <span>
+                  <Plus size={12} aria-hidden="true" /> Add intro
+                </span>
+              </button>
+            )}
             <ol className="timeline-rows" ref={list}>
               {sections.map((section) => (
                 <TimelineRow
@@ -262,6 +298,18 @@ export function ChartTimeline({
                 />
               ))}
             </ol>
+            {editing && !hasOutro && (
+              <button
+                type="button"
+                className="timeline-bookend"
+                data-position="end"
+                onClick={() => insertBookend('outro')}
+              >
+                <span>
+                  <Plus size={12} aria-hidden="true" /> Add outro
+                </span>
+              </button>
+            )}
             <div
               ref={selection}
               className="timeline-selection"
@@ -343,7 +391,6 @@ function TimelineRow({
   onCue?: (sectionId: string, lineId: string) => void;
 }) {
   const label = sheetLabel(section, sections) ?? (section.cue ? 'Cue' : 'Section');
-  const role = sheetDisplayRole(section.role);
   const highlight = sheetHighlight(section);
   const cue = Boolean(section.cue);
   const savedBars = barText(section),
@@ -375,14 +422,7 @@ function TimelineRow({
     strategy: 'fixed',
     middleware: [offset(8), flip({ padding: 8 }), shift({ padding: 8 })],
   });
-  const type = cue ? 'cue' : role;
-  const options = [
-    { value: 'unknown', label: 'Section' },
-    ...SHEET_ROLES.map(([value, text]) => ({ value, label: value === role ? label : text })),
-    { value: 'cue', label: 'Cue' },
-    ...(role === 'custom' ? [{ value: 'custom', label }] : []),
-    ...(!cue ? [{ value: 'custom-title', label: 'Custom title…' }] : []),
-  ];
+  const { value: type, options } = sheetTypeOptions(section, sections);
 
   function begin() {
     onSelect();
@@ -478,7 +518,8 @@ function TimelineRow({
                 className="timeline-type-trigger"
                 disabled={!editing}
                 onValueChange={(value) => {
-                  if (value === 'custom-title') {
+                  if (value === CUSTOM_CURRENT_VALUE) return;
+                  if (value === CUSTOM_TITLE_VALUE) {
                     setTitleDraft(label);
                     document.getElementById(`line-type-${section.id}`)?.focus();
                     setNaming(true);
@@ -551,6 +592,39 @@ function TimelineRow({
           </div>
         </div>
         {!editing && <TimelineCueLyrics section={section} />}
+        {editing &&
+          selected &&
+          !cue &&
+          (() => {
+            const firstLine = section.lines.find((line) => line.text.trim());
+            if (!firstLine) return null;
+            const pinned = section.cueIds.includes(firstLine.id);
+            return (
+              <div className="timeline-edit-lyric" data-pinned={pinned}>
+                <span className="timeline-edit-lyric-text">{firstLine.text}</span>
+                {onCue && (
+                  <button
+                    type="button"
+                    className="timeline-pin-lyric"
+                    aria-pressed={pinned}
+                    aria-label={
+                      pinned ? `Unpin first lyric for ${label}` : `Pin first lyric for ${label}`
+                    }
+                    onClick={() => {
+                      onCue(section.id, firstLine.id);
+                      onNotice(
+                        pinned
+                          ? `Unpinned first lyric for ${label}`
+                          : `Pinned first lyric for ${label}`,
+                      );
+                    }}
+                  >
+                    <Pin size={13} aria-hidden="true" /> {pinned ? 'Pinned' : 'Pin'}
+                  </button>
+                )}
+              </div>
+            );
+          })()}
       </div>
       {naming && (
         <Modal title="Section title" onClose={() => setNaming(false)} initialFocus="input">

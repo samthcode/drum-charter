@@ -189,19 +189,22 @@
   overflow-wrap: anywhere;
 }
 .page [data-role='intro'],
+.page [data-role='re-intro'],
 .page [data-role='outro'] {
   --role-tone: var(--muted);
 }
 .page [data-role='verse'] {
   --role-tone: #a9c5b8;
 }
-.page [data-role='pre-chorus'] {
+.page [data-role='pre-chorus'],
+.page [data-role='post-chorus'] {
   --role-tone: #c5b8ab;
 }
 .page [data-role='chorus'] {
   --role-tone: #b997e8;
 }
-.page [data-role='bridge'] {
+.page [data-role='bridge'],
+.page [data-role='breakdown'] {
   --role-tone: #d6c29b;
 }
 .page [data-role='instrumental'],

@@ -280,4 +280,21 @@ describe('manual partitions and naming-only assistance', () => {
     const a = newSection('A', 'unknown', parseLyrics('One line').lines);
     expect(splitSection([a], a.id, 0)).toEqual([a]);
   });
+  it('pins the first lyric line of each detected section by default', () => {
+    const sections = analyzeStructure(
+      parseLyrics('[Intro]\n[Verse]\nOpening words\nSecond line\n[Chorus]\nHere is the hook'),
+    );
+    const intro = sections.find((s) => s.role === 'intro')!;
+    const verse = sections.find((s) => s.role === 'verse')!;
+    const chorus = sections.find((s) => s.role === 'chorus')!;
+    expect(intro.cueIds).toEqual([]);
+    expect(verse.cueIds).toEqual([verse.lines[0].id]);
+    expect(chorus.cueIds).toEqual([chorus.lines[0].id]);
+  });
+  it('labels a unique closing passage after the final chorus as outro instead of unknown', () => {
+    const sections = lyricSections(
+      'First verse line one\nFirst verse line two\n\nHere is the hook\nSing it back again\n\nSecond verse line one\nSecond verse line two\n\nHere is the hook\nSing it back again\n\nFade out into the night\nQuiet drums at the end',
+    );
+    expect(sections.at(-1)?.role).toBe('outro');
+  });
 });

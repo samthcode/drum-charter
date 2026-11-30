@@ -285,12 +285,30 @@ test('lyrics on a chart are detected once and the chip stays off afterwards', as
   await page.getByRole('button', { name: 'More chart actions' }).click();
   await expect(page.getByRole('menuitem', { name: 'Re-detect from lyrics' })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Revert to detected structure' })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: 'Revert to original' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(page.locator('.timeline-edit-lyric')).toContainText('Cold open');
+  await expect(
+    page.getByRole('button', { name: 'Unpin first lyric for Intro', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Unpin first lyric for Intro', exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: 'Pin first lyric for Intro', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('button', { name: 'Pin first lyric for Intro', exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: 'Unpin first lyric for Intro', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('textbox', { name: 'Notes', exact: true }).first().fill('My change');
   await page.getByRole('button', { name: 'More chart actions' }).click();
-  await page.getByRole('menuitem', { name: 'Revert to detected structure' }).click();
+  await page.getByRole('menuitem', { name: 'Re-detect from lyrics' }).click();
   await expect(page.getByRole('textbox', { name: 'Notes', exact: true }).first()).toHaveValue('');
+  await page.getByRole('button', { name: 'More chart actions' }).click();
+  await page.getByRole('menuitem', { name: 'Undo', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Notes', exact: true }).first()).toHaveValue(
+    'My change',
+  );
 });
 
 test('a search can open a lyrics-only song', async ({ page }) => {

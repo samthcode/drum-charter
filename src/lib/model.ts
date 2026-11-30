@@ -11,17 +11,23 @@ export const ROLES = [
   'verse',
   'pre-chorus',
   'chorus',
-  'refrain',
   'post-chorus',
   'bridge',
-  'solo',
-  'interlude',
+  'breakdown',
   'instrumental',
+  'solo',
   'outro',
   'custom',
 ] as const;
-export const RoleSchema = z.enum(ROLES);
-export type Role = z.infer<typeof RoleSchema>;
+const LEGACY_ROLE: Record<string, (typeof ROLES)[number]> = {
+  refrain: 'chorus',
+  interlude: 'instrumental',
+};
+export const RoleSchema = z.preprocess(
+  (value) => (typeof value === 'string' && value in LEGACY_ROLE ? LEGACY_ROLE[value] : value),
+  z.enum(ROLES),
+);
+export type Role = (typeof ROLES)[number];
 const id = z
   .string()
   .min(1)
@@ -383,7 +389,6 @@ export function resolveSectionTitles(sections: Section[]): Section[] {
       'chorus',
       'pre-chorus',
       'post-chorus',
-      'refrain',
       'custom',
     ].includes(section.role);
     const number = alwaysNumbered || (totals.get(section.role) ?? 0) > 1 ? ` ${count}` : '';

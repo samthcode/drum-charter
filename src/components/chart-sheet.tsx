@@ -33,12 +33,7 @@ import {
 import { plainLyrics } from '@/lib/lyrics';
 import { FIND_SONG } from './new-chart';
 import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
-import {
-  captureAnalysis,
-  hasAnalysisBaseline,
-  isUntouchedLyricStart,
-  revertToAnalysis,
-} from '@/lib/slicing-state';
+import { captureAnalysis, hasAnalysisBaseline, isUntouchedLyricStart } from '@/lib/slicing-state';
 import { createBackup, downloadFile, fileSlug } from '@/lib/storage';
 import { preferredView, resolvedSheetLines, sheetLabel, showAutoDetect } from '@/lib/sheet';
 import { useWorkspace } from './workspace';
@@ -156,8 +151,9 @@ export function EditorView({
     const abort = new AbortController();
     const key = sourceKey;
     analyzeInWorker(chart.source, abort.signal)
-      .then((sections) => {
+      .then((detected) => {
         if (abort.signal.aborted) return;
+        const sections = detected.filter((section) => !section.candidate);
         editChart(chart.id, (current) => {
           if (current.view === 'lyrics' || sourceAnalysisKey(current.source) !== key) return;
           if (current.reviewed || current.workspace || hasAnalysisBaseline(current)) return;
@@ -387,7 +383,7 @@ export function EditorView({
   ) {
     const sections =
       chart!.content.sections.length || chart!.view !== 'lyrics'
-        ? await analyzeInWorker(source, signal)
+        ? (await analyzeInWorker(source, signal)).filter((section) => !section.candidate)
         : null;
     if (signal?.aborted) return;
     setSourceOpen(false);
@@ -432,15 +428,12 @@ export function EditorView({
       setSourceOpen(true);
       return;
     }
-    if (
-      lines.length > 0 &&
-      !window.confirm('Replace the current chart lines with a fresh detection from the lyrics?')
-    )
-      return;
     const key = sourceAnalysisKey(chart!.source);
     try {
-      const sections = await analyzeInWorker(chart!.source);
-      editChart(id, (current) => {
+      const sections = (await analyzeInWorker(chart!.source)).filter(
+        (section) => !section.candidate,
+      );
+      change((current) => {
         if (sourceAnalysisKey(current.source) !== key) return;
         current.analysisBaseline = { sourceKey: key, sections: structuredClone(sections) };
         current.content.sections = structuredClone(sections);
@@ -452,13 +445,6 @@ export function EditorView({
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Analysis failed.');
     }
-  }
-
-  function revert() {
-    change((current) => {
-      revertToAnalysis(current);
-      current.view = 'chart';
-    });
   }
 
   function commitField() {
@@ -506,43 +492,8 @@ export function EditorView({
         ...(editing
           ? [{ label: 'Choose different lyrics', onClick: () => setSourceOpen(true) }]
           : []),
-        ...(chart.originalSource
-          ? [
-              {
-                label: 'Revert to original',
-                onClick: async () => {
-                  try {
-                    const source = structuredClone(chart.originalSource!);
-                    const sections =
-                      chart.view === 'lyrics' && !chart.content.sections.length
-                        ? []
-                        : await analyzeInWorker(source);
-                    change((current) => {
-                      current.source = source;
-                      current.content.sections = sections;
-                      current.analysisBaseline = {
-                        sourceKey: sourceAnalysisKey(source),
-                        sections: structuredClone(sections),
-                      };
-                      current.workspace = null;
-                    });
-                  } catch (reason) {
-                    setError(
-                      reason instanceof Error
-                        ? reason.message
-                        : 'Could not restore original lyrics.',
-                    );
-                  }
-                },
-              },
-            ]
-          : []),
         ...(chart.source.lines.length
           ? [{ label: 'Re-detect from lyrics', onClick: () => void redetect() }]
-          : []),
-        ...(hasAnalysisBaseline(chart) &&
-        contentHash(chart.content.sections) !== contentHash(chart.analysisBaseline!.sections)
-          ? [{ label: 'Revert to detected structure', onClick: revert }]
           : []),
       ],
     },

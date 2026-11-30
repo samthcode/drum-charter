@@ -106,7 +106,8 @@ test('catalog creation arrives sectioned, hides timecodes, allows another title 
   await page.getByRole('textbox', { name: 'Lyrics', exact: true }).fill('Changed words');
   await page.getByRole('button', { name: 'Finish editing', exact: true }).click();
   await page.getByRole('button', { name: 'More chart actions' }).click();
-  await page.getByRole('menuitem', { name: 'Revert to original', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Revert to original' })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Undo', exact: true }).click();
   await expect(page.locator('.lyric-sheet')).toContainText('Morning on the road');
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.reload();

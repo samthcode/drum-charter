@@ -1,5 +1,6 @@
 import { roleLabel, ROLES, type LyricLine, type Role, type Section } from './model';
 import {
+  SHEET_ROLES,
   applyBarText,
   applyNoteText,
   applySheetRole,
@@ -8,28 +9,11 @@ import {
   sheetDisplayRole,
 } from './sheet';
 
+const CORE_ROLES: readonly Role[] = SHEET_ROLES.map(([role]) => role);
+
 export const QUICK_ROLES = [
-  'intro',
-  'verse',
-  'pre-chorus',
-  'chorus',
-  'bridge',
-  'instrumental',
-  'solo',
-  'outro',
-  ...ROLES.filter(
-    (role) =>
-      ![
-        'intro',
-        'verse',
-        'pre-chorus',
-        'chorus',
-        'bridge',
-        'instrumental',
-        'solo',
-        'outro',
-      ].includes(role),
-  ),
+  ...CORE_ROLES,
+  ...ROLES.filter((role) => !CORE_ROLES.includes(role)),
 ] as readonly Role[];
 
 export function quickRoleLabel(role: Role): string {

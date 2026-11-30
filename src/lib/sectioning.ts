@@ -25,15 +25,16 @@ export const DEFAULT_ANALYSIS_OPTIONS = AnalysisOptionsSchema.parse({});
 export const MAX_LYRIC_CHARACTERS = 60_000;
 export const MAX_LYRIC_LINES = 800;
 const headingPattern =
-  /^(?:\[|\()?((?:pre[- ]?chorus|post[- ]?chorus|chorus|verse|bridge|re[- ]?intro|intro|outro|interlude|instrumental|(?:guitar |drum )?solo|refrain|hook|tag)(?:\s*\d+)?)(?:\]|\)|:)?$/i;
+  /^(?:\[|\()?((?:pre[- ]?chorus|post[- ]?chorus|chorus|verse|bridge|breakdown|re[- ]?intro|intro|outro|interlude|instrumental|(?:guitar |drum )?solo|refrain|hook|tag)(?:\s*\d+)?)(?:\]|\)|:)?$/i;
 export function roleFromHeading(value: string): Role {
   const lower = value.toLowerCase();
   if (/pre[- ]?chorus/.test(lower)) return 'pre-chorus';
   if (/post[- ]?chorus/.test(lower)) return 'post-chorus';
   if (/re[- ]?intro/.test(lower)) return 're-intro';
-  if (/instrumental|interlude/.test(lower)) return 'interlude';
+  if (/breakdown/.test(lower)) return 'breakdown';
+  if (/instrumental|interlude/.test(lower)) return 'instrumental';
   if (/solo/.test(lower)) return 'solo';
-  if (/hook|tag|refrain/.test(lower)) return 'refrain';
+  if (/hook|tag|refrain/.test(lower)) return 'chorus';
   for (const role of ['chorus', 'verse', 'bridge', 'intro', 'outro'] as const)
     if (lower.includes(role)) return role;
   return 'unknown';
@@ -295,7 +296,7 @@ export function suggestSectionRoles(
       } else if (repeated && chorusPositions.length) {
         const before = group.every((i) => chorusPositions.includes(usable[i].i + 1));
         const after = group.every((i) => chorusPositions.includes(usable[i].i - 1));
-        role = before ? 'pre-chorus' : after ? 'post-chorus' : 'refrain';
+        role = before ? 'pre-chorus' : after ? 'post-chorus' : 'chorus';
         confidence = before ? 'medium' : 'low';
         evidence = before
           ? 'This passage repeats directly before separate chorus candidates.'
@@ -317,15 +318,19 @@ export function suggestSectionRoles(
           role === 'bridge'
             ? 'Late passage is shorter than at least two earlier verse candidates. This may be a bridge or another verse; listen to confirm.'
             : 'Different lyrics in a position between or before recurring passages; likely a verse.';
+      } else if (chorusPositions.length && index > Math.max(...chorusPositions)) {
+        role = 'outro';
+        confidence = 'low';
+        evidence = 'Closing passage after the final chorus; confirm whether it is an outro.';
       } else if (!chorusPositions.length)
         evidence =
           bookendOnly && repeated
-            ? 'The opening passage returns at the end. This could be a returning verse, refrain or chorus; choose its musical role.'
+            ? 'The opening passage returns at the end. This could be a returning verse or chorus; choose its musical role.'
             : 'No strong repeated chorus found. Keep a neutral label or name this section yourself.';
     }
     const n = (counter.get(role) ?? 0) + 1;
     counter.set(role, n);
-    const numbered = ['verse', 'chorus', 'pre-chorus', 'post-chorus', 'refrain'].includes(role);
+    const numbered = ['verse', 'chorus', 'pre-chorus', 'post-chorus'].includes(role);
     const name =
       section.locked || section.provenance === 'source-heading'
         ? section.name
@@ -498,6 +503,8 @@ export function analyzeStructure(
       marker?.role ?? 'unknown',
       structuredClone(lines.slice(at, end)),
     );
+    const firstLine = section.lines.find((line) => line.text.trim());
+    if (firstLine) section.cueIds = [firstLine.id];
     section.boundaryConfidence = marker ? 'high' : 'medium';
     if (marker)
       Object.assign(section, {
@@ -531,11 +538,11 @@ export function analyzeStructure(
     // Source headings already explain these passages; do not duplicate them.
     const position = inferred.findIndex((s) => s.lines[0]?.id === lines[hint.at]?.id);
     if (hint.at !== lines.length && position < 0) continue;
-    if (hint.role !== 'interlude' && inferred.some((s) => s.role === hint.role)) continue;
+    if (hint.role !== 'instrumental' && inferred.some((s) => s.role === hint.role)) continue;
     const previous = hint.at === lines.length ? inferred.at(-1) : inferred[position - 1];
     if (
       previous?.role === hint.role ||
-      (hint.role === 'interlude' && previous && !previous.lines.length)
+      (hint.role === 'instrumental' && previous && !previous.lines.length)
     )
       continue;
     const candidate = {

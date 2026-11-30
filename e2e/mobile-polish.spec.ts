@@ -77,6 +77,9 @@ test('empty charts offer a first section, and custom titles retain their musical
     page.getByRole('button', { name: 'Cycle highlight for Big hook: Off', exact: true }),
   ).toBeVisible();
   await page.getByRole('button', { name: /^Section type:/ }).click();
+  await expect(page.getByRole('option', { name: 'Chorus', exact: true })).toBeVisible();
+  await expect(page.getByRole('option', { name: 'Re-intro', exact: true })).toBeVisible();
+  await expect(page.getByRole('option', { name: 'Big hook', exact: true })).toBeVisible();
   await page.getByRole('option', { name: 'Custom title…', exact: true }).click();
   await dialog.getByRole('button', { name: 'Use automatic title', exact: true }).click();
   await expect(
