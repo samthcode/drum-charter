@@ -141,14 +141,12 @@ export function ChartTimeline({
     return () => observer.disconnect();
   }, [editing, paired, sections, selectedId]);
   useLayoutEffect(() => {
-    const scroll = list.current?.closest('.sheet-scroll');
-    if (!scroll) return;
     const rememberScroll = () => {
-      motion.current.scrollTop = scroll.scrollTop;
+      motion.current.scrollTop = window.scrollY;
     };
     rememberScroll();
-    scroll.addEventListener('scroll', rememberScroll, { passive: true });
-    return () => scroll.removeEventListener('scroll', rememberScroll);
+    window.addEventListener('scroll', rememberScroll, { passive: true });
+    return () => window.removeEventListener('scroll', rememberScroll);
   }, [hasSections]);
   useLayoutEffect(
     () => () => motion.current.animations.forEach((animation) => animation.cancel()),

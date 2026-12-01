@@ -8,9 +8,10 @@
     position: fixed;
     top: 0;
     right: 0;
-    bottom: 0;
     left: 0;
-    z-index: 0;
+    height: 100vh;
+    height: calc(50svh + 50lvh);
+    z-index: -1;
     pointer-events: none;
     overflow: hidden;
     contain: strict;
@@ -18,32 +19,33 @@
   .stage-aurora,
   .stage-dots {
     position: absolute;
+    top: 50%;
     right: 0;
-    bottom: 0;
     left: 0;
+    transform: translateY(-50%);
   }
   .stage-aurora {
-    height: 46vh;
+    height: min(440px, 52vh);
     background:
-      radial-gradient(ellipse 58% 42% at 50% 112%, rgba(132, 38, 78, 0.42), transparent 70%),
-      radial-gradient(ellipse 42% 36% at 22% 108%, rgba(62, 36, 128, 0.38), transparent 68%),
-      radial-gradient(ellipse 46% 38% at 80% 110%, rgba(48, 40, 130, 0.36), transparent 70%),
-      radial-gradient(ellipse 28% 22% at 50% 100%, rgba(170, 55, 90, 0.28), transparent 70%);
-    filter: blur(8px);
+      radial-gradient(ellipse 50% 48% at 50% 50%, rgba(132, 38, 78, 0.22), transparent 72%),
+      radial-gradient(ellipse 38% 42% at 28% 48%, rgba(62, 36, 128, 0.2), transparent 70%),
+      radial-gradient(ellipse 40% 42% at 72% 52%, rgba(48, 40, 130, 0.19), transparent 72%),
+      radial-gradient(ellipse 24% 26% at 50% 50%, rgba(170, 55, 90, 0.14), transparent 70%);
+    filter: blur(18px);
   }
   .stage-dots {
     display: block;
     width: 100%;
-    height: min(420px, 48vh);
+    height: min(380px, 46vh);
     mix-blend-mode: screen;
-    opacity: 0.95;
+    opacity: 0.72;
   }
   #main-content {
     position: relative;
-    z-index: 1;
     min-height: var(--page-height);
   }
   .app-shell {
+    isolation: isolate;
     --topbar-height: calc(56px + env(safe-area-inset-top, 0px));
     --page-height: calc(100dvh - var(--topbar-height));
     --page-gutter: 20px;
@@ -53,24 +55,65 @@
     --sheet-chrome: var(--canvas);
     --dock-motion: var(--dur-dock, 280ms);
     --dock-ease: var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
-    --dock-zone: calc(120px + env(safe-area-inset-bottom));
+    --dock-bottom: calc(14px + env(safe-area-inset-bottom));
+    --dock-zone: calc(106px + var(--dock-bottom));
     --dock-pill-height: 54px;
     --sheet-fade-depth: 28px;
     --sheet-content-mask: linear-gradient(to top, transparent 0, #000 var(--sheet-fade-depth));
   }
-  .app-shell:has(:is(.sheet-page, .songs-page, .setlists-page, [data-quick-input])) .stage-pulse {
-    -webkit-mask-image: linear-gradient(
-      to top,
-      #000 0,
-      #000 calc(var(--dock-zone) - 48px),
-      transparent calc(var(--dock-zone) - 16px)
-    );
-    mask-image: linear-gradient(
-      to top,
-      #000 0,
-      #000 calc(var(--dock-zone) - 48px),
-      transparent calc(var(--dock-zone) - 16px)
-    );
+  /* Real fixed DOM backdrop (.dock-scrim) + gradient feather (.dock-scrim::before) above
+     every bottom dock. Using a real DOM element with solid background-color at bottom: 0
+     lets iOS 26+ Safari's fixedContainerEdges sampler paint #08080c behind its floating
+     search bar (pseudo-elements resolve to their static host and are skipped by WebKit). */
+  .dock-scrim {
+    display: none;
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 10;
+    height: var(--fade-solid, calc(48px + var(--dock-bottom)));
+    pointer-events: none;
+    background-color: var(--canvas);
+    transition: height 320ms var(--dock-ease);
+  }
+  .dock-scrim::before {
+    content: '';
+    position: absolute;
+    right: 0;
+    bottom: calc(100% - 1px);
+    left: 0;
+    height: var(--fade-feather, 40px);
+    pointer-events: none;
+    background: linear-gradient(to top, var(--canvas) 0, transparent 100%);
+  }
+  .app-shell:has(
+      :is(
+        .home,
+        .songs-page,
+        .setlists-page:not(.settings-page),
+        .running-order-page:has(.running-start),
+        .sheet-page:not(.song-hub),
+        [data-quick-input]
+      )
+    )
+    .dock-scrim {
+    display: block;
+  }
+  .app-shell:has(.running-order-page:has(.running-start)) {
+    --fade-solid: calc(42px + var(--dock-bottom));
+    --fade-feather: 40px;
+  }
+  .app-shell:has(.sheet-page:not(.song-hub)) {
+    --fade-solid: calc(var(--dock-zone) - 6px);
+    --fade-feather: 38px;
+  }
+  .app-shell:has([data-quick-input]) {
+    --fade-solid: calc(48px + var(--dock-bottom));
+    --fade-feather: 40px;
+  }
+  .app-shell:has([data-keyboard='true']) .dock-scrim {
+    display: none;
   }
   .topbar {
     position: sticky;
@@ -194,7 +237,7 @@
     margin: 0 auto;
     display: flex;
     flex-direction: column;
-    padding: 8px var(--page-inset-right) 0 var(--page-inset-left);
+    padding: 8px var(--page-inset-right) calc(96px + var(--dock-bottom)) var(--page-inset-left);
   }
   .page {
     width: 100%;
@@ -484,14 +527,17 @@
     font-size: 16px;
   }
   .search-dock {
-    position: sticky;
-    bottom: 0;
+    position: fixed;
+    left: 50%;
+    bottom: var(--dock-bottom);
     z-index: 15;
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    margin-top: auto;
-    padding: 18px 0 calc(14px + env(safe-area-inset-bottom));
+    width: min(560px, calc(100% - var(--page-inset-left) - var(--page-inset-right)));
+    margin: 0;
+    padding: 0;
+    transform: translateX(-50%);
     background: transparent;
   }
   .search-results {
@@ -663,40 +709,28 @@
   .search-pill-wrap {
     width: min(560px, 100%);
   }
-  .stage-aurora {
-    height: 50vh;
-    background:
-      radial-gradient(ellipse 48% 46% at 50% 118%, rgba(132, 38, 78, 0.4), transparent 70%),
-      radial-gradient(ellipse 32% 40% at 28% 112%, rgba(62, 36, 128, 0.36), transparent 68%),
-      radial-gradient(ellipse 34% 40% at 74% 114%, rgba(48, 40, 130, 0.34), transparent 70%),
-      radial-gradient(ellipse 22% 24% at 50% 100%, rgba(170, 55, 90, 0.22), transparent 70%);
-    filter: blur(8px);
-  }
-  .stage-dots {
-    height: 420px;
-  }
 }
 
 .app-shell:has(.sheet-page) {
   --topbar-height: 0px;
-  height: 100dvh;
   min-height: 100dvh;
-  overflow: hidden;
 }
 .app-shell:has(.sheet-page) #main-content {
   min-height: 0;
-  overflow: hidden;
 }
 .sheet-page {
   width: 100%;
-  height: var(--page-height);
+  min-height: var(--page-height);
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  padding: 0 var(--page-inset-right) var(--dock-zone, 120px) var(--page-inset-left);
-  overflow: hidden;
+  padding: 0 var(--page-inset-right) calc(var(--dock-zone, 120px) + var(--sheet-fade-depth))
+    var(--page-inset-left);
   color: #f4f4f6;
   transition: padding-bottom 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sheet-page.song-hub {
+  padding-bottom: 0;
 }
 .sheet-head {
   position: sticky;
@@ -826,15 +860,7 @@
   width: 100%;
   max-width: calc(760px - var(--page-inset-left) - var(--page-inset-right));
   align-self: center;
-  overflow-x: hidden;
-  overflow-y: auto;
-  scrollbar-width: none;
-  overscroll-behavior: contain;
-  -webkit-mask-image: var(--sheet-content-mask);
-  mask-image: var(--sheet-content-mask);
-}
-.sheet-scroll::-webkit-scrollbar {
-  display: none;
+  overflow-x: clip;
 }
 .detect-chip {
   height: 32px;
@@ -962,7 +988,7 @@
   position: fixed;
   z-index: 26;
   left: 50%;
-  bottom: calc(16px + env(safe-area-inset-bottom));
+  bottom: var(--dock-bottom);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1357,7 +1383,7 @@
   position: fixed;
   z-index: 26;
   left: 50%;
-  bottom: calc(68px + env(safe-area-inset-bottom));
+  bottom: calc(54px + var(--dock-bottom));
   display: flex;
   align-items: center;
   gap: 20px;
@@ -1369,7 +1395,7 @@
     transform 320ms var(--dock-ease);
 }
 .sheet-page[data-gig='true'] .sheet-reading-tools {
-  bottom: calc(74px + env(safe-area-inset-bottom));
+  bottom: calc(60px + var(--dock-bottom));
   width: min(420px, calc(100% - var(--page-inset-left) - var(--page-inset-right)));
 }
 .sheet-page[data-focused='true'] .sheet-reading-tools {
@@ -1464,8 +1490,9 @@
     translate 320ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 180ms ease;
 }
+.app-shell:has(.sheet-page[data-focused='true']),
 .sheet-page[data-focused='true'] {
-  --dock-zone: calc(60px + env(safe-area-inset-bottom));
+  --dock-zone: calc(46px + var(--dock-bottom));
 }
 .sheet-page[data-focused='true'][data-focus-size='true'] {
   --dock-zone: calc(106px + env(safe-area-inset-bottom));
@@ -1952,54 +1979,26 @@
 }
 .timeline-row[data-cue='true'] {
   --node-tone: #d46072;
-  --spot: 212, 96, 114;
-  --spot-alpha: 0.06;
 }
 .timeline-row[data-highlight='purple'] {
   --line-rgb: 185, 151, 232;
   --line-tone: #b997e8;
   --node-tone: #b997e8;
-  --spot: 185, 151, 232;
-  --spot-alpha: 0.06;
 }
 .timeline-row[data-highlight='amber'] {
   --line-rgb: 226, 187, 117;
   --line-tone: #e2bb75;
   --node-tone: #e2bb75;
-  --spot: 226, 187, 117;
-  --spot-alpha: 0.055;
 }
 .timeline-row[data-highlight='crimson'] {
   --line-rgb: 236, 141, 166;
   --line-tone: #ec8da6;
   --node-tone: #ec8da6;
-  --spot: 236, 141, 166;
-  --spot-alpha: 0.06;
 }
 .timeline-row[data-highlight='none'] {
   --line-rgb: 178, 178, 184;
   --line-tone: #b2b2b8;
   --node-tone: #8d8d96;
-  --spot-alpha: 0;
-}
-.timeline-row::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(
-      ellipse 86% 70% at 50% 0%,
-      rgba(var(--spot), var(--spot-alpha)),
-      transparent 72%
-    ),
-    radial-gradient(
-      ellipse 86% 70% at 50% 100%,
-      rgba(var(--spot), var(--spot-alpha)),
-      transparent 72%
-    );
-  mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
-  pointer-events: none;
-  transition: opacity 160ms ease;
 }
 .timeline-row::after {
   content: '';
@@ -2432,7 +2431,6 @@
 .sheet-page[data-editing='true'] .timeline-row[data-selected='true'] {
   padding-block: 36px;
 }
-.sheet-page[data-editing='true'] .timeline-row::before,
 .sheet-page[data-editing='true'] .timeline-row::after {
   opacity: 0;
 }
@@ -2662,15 +2660,8 @@
 .song-hub-scroll {
   flex: 1;
   min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
   margin: 0 calc(-1 * var(--page-inset-right)) 0 calc(-1 * var(--page-inset-left));
   padding: 0 var(--page-inset-right) 0 var(--page-inset-left);
-  scrollbar-width: none;
-}
-.song-hub-scroll::-webkit-scrollbar {
-  display: none;
 }
 .song-hub-body {
   width: 100%;
@@ -3123,12 +3114,6 @@
   align-items: center;
   gap: 12px;
   margin-left: auto;
-}
-.songs-search {
-  flex-shrink: 0;
-  width: min(736px, 100%);
-  align-self: center;
-  padding-top: 10px;
 }
 .songs-search .search-pill-wrap {
   width: min(560px, 100%);
@@ -3794,6 +3779,9 @@
     margin: 0 auto;
     padding: 24px var(--page-inset-right) 0 var(--page-inset-left);
   }
+  .setlists-page:not(.settings-page) {
+    padding-bottom: calc(96px + var(--dock-bottom));
+  }
   .setlists-heading {
     display: flex;
     align-items: center;
@@ -3981,7 +3969,7 @@
     padding-bottom: 24px;
   }
   .running-order-page:has(.running-start) {
-    padding-bottom: calc(88px + env(safe-area-inset-bottom));
+    padding-bottom: calc(96px + var(--dock-bottom));
   }
   .running-heading {
     display: flex;
@@ -4151,7 +4139,7 @@
   .running-start {
     position: fixed;
     z-index: 26;
-    bottom: calc(20px + env(safe-area-inset-bottom));
+    bottom: var(--dock-bottom);
     left: 50%;
     transform: translateX(-50%);
   }
@@ -4215,7 +4203,7 @@
     position: fixed;
     z-index: 26;
     left: 50%;
-    bottom: calc(16px + env(safe-area-inset-bottom));
+    bottom: var(--dock-bottom);
     transform: translateX(-50%);
     width: min(420px, calc(100% - var(--page-inset-left) - var(--page-inset-right)));
     height: var(--gig-height);
@@ -4575,6 +4563,15 @@
   right: var(--page-gutter, 20px);
   z-index: 20;
   animation: reveal-song-search var(--dur-dock) var(--ease-out) both;
+}
+.revealed-song-search .search-dock:not([data-keyboard='true']) {
+  position: static;
+  left: auto;
+  bottom: auto;
+  width: min(560px, 100%);
+  margin: 0 auto;
+  padding: 0 0 var(--dock-bottom);
+  transform: none;
 }
 @keyframes reveal-song-search {
   from {
@@ -5359,7 +5356,7 @@
   font-size: 11px;
 }
 .sheet-page[data-focused='false'] {
-  --dock-zone: calc(120px + env(safe-area-inset-bottom));
+  --dock-zone: calc(106px + var(--dock-bottom));
 }
 
 /* Keyboard-safe search is shared by Home, setlists, chart pills and revealed search. */
@@ -5534,10 +5531,21 @@
   .song-arrangement-panel {
     animation: none !important;
   }
+  .dock-scrim,
   .song-inline-arrangements,
   .song-alternatives > svg,
   .lyric-size-popover,
   .tempo-tap-beats i {
     transition: none !important;
+  }
+}
+
+/* In iOS Safari browser mode, position: fixed bottom: 0 already clears Safari's bottom
+   toolbar in both expanded and collapsed states; keep a tight inset without double-padding. */
+@supports (-webkit-touch-callout: none) {
+  @media screen and (display-mode: browser) and (max-width: 600px) {
+    .app-shell {
+      --dock-bottom: 12px;
+    }
   }
 }

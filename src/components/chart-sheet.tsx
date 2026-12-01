@@ -207,8 +207,10 @@ export function EditorView({
 
   // Entrance directional slide when stepping between songs in Gig View.
   const gigDirection = gig?.transitionDirection ?? 0;
+  const gigEntryId = gig?.entry.id;
   useLayoutEffect(() => {
     const sheet = scrollRef.current;
+    if (gigEntryId) window.scrollTo({ top: 0, behavior: 'instant' });
     if (!gigDirection || !sheet || prefersReducedMotion()) return;
     const animation = sheet.animate(
       [
@@ -218,7 +220,7 @@ export function EditorView({
       { duration: DUR_MED, easing: MOTION_EASE },
     );
     return () => animation.cancel();
-  }, [gigDirection]);
+  }, [gigDirection, gigEntryId]);
 
   // Directional view slide between Chart, Lyrics, and Both.
   useLayoutEffect(() => {
@@ -226,7 +228,7 @@ export function EditorView({
     previousView.current = readerView;
     const sheet = scrollRef.current;
     if (prev === readerView || !sheet) return;
-    sheet.scrollTop = 0;
+    window.scrollTo({ top: 0, behavior: 'instant' });
     if (prefersReducedMotion()) return;
     const keyframes =
       prev === 'both' || readerView === 'both'
@@ -438,7 +440,7 @@ export function EditorView({
   }
   function openSectionLyrics(sectionId: string) {
     chooseView('lyrics', sectionId);
-    scrollRef.current?.scrollTo({ top: 0 });
+    window.scrollTo({ top: 0, behavior: 'instant' });
   }
   function change(fn: (chart: Chart) => void, remember = true) {
     editChart(id, (current) => {
@@ -859,7 +861,7 @@ export function EditorView({
             sections={lyricSections}
             onSection={(sectionId) => {
               setActiveSection(sectionId);
-              scrollRef.current?.scrollTo({ top: 0 });
+              window.scrollTo({ top: 0, behavior: 'instant' });
             }}
             onCue={gig || snapshot ? undefined : (lineId) => pinCue(readingSection.id, lineId)}
             onWholeSong={
@@ -933,7 +935,7 @@ export function EditorView({
           onView={(next) => {
             if (next === 'lyrics') {
               setActiveSection('song');
-              scrollRef.current?.scrollTo({ top: 0 });
+              window.scrollTo({ top: 0, behavior: 'instant' });
             }
             chooseView(next);
           }}

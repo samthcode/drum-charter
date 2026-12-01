@@ -53,7 +53,6 @@ export function QuickInput({ chart, song, change }: { chart: Chart; song: Song; 
   const router = useRouter();
   const saveEntry = useRef<() => boolean>(null);
   const page = useRef<HTMLDivElement>(null);
-  const scroll = useRef<HTMLDivElement>(null);
   const formId = useId();
   useVisualViewport(page);
   const [sectionId, setSectionId] = useState<string | null>(null);
@@ -137,12 +136,12 @@ export function QuickInput({ chart, song, change }: { chart: Chart; song: Song; 
 
   function openSection(id: string) {
     setSectionId(id);
-    scroll.current?.scrollTo(0, 0);
+    window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
   function showScript() {
     setSectionId(null);
-    scroll.current?.scrollTo(0, 0);
+    window.scrollTo({ top: 0, behavior: 'instant' });
     requestAnimationFrame(() => {
       document.getElementById('script-heading')?.focus({ preventScroll: true });
     });
@@ -199,7 +198,7 @@ export function QuickInput({ chart, song, change }: { chart: Chart; song: Song; 
 
   return (
     <div ref={page} className={styles.page} data-quick-input>
-      <div ref={scroll} className={styles.scroll}>
+      <div className={styles.scroll}>
         <header className={styles.header} data-has-back={Boolean(section)}>
           {section && (
             <Button

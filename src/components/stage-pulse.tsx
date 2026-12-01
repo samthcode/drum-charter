@@ -37,21 +37,22 @@ function paintWave(canvas: HTMLCanvasElement) {
     const ny = y / cssHeight;
     for (let x = shift - SX; x < cssWidth + SX; x += SX) {
       const nx = x / cssWidth;
-      const dx = (nx - 0.5) / 0.64;
-      const dy = (ny - 1.08) / 0.78;
-      const hill = Math.exp(-(dx * dx * 0.95 + dy * dy));
+      const dx = (nx - 0.5) / 0.5;
+      const dy = (ny - 0.5) / 0.44;
+      const hill = Math.exp(-(dx * dx * 1.15 + dy * dy * 1.25));
       const wave = 0.5 + 0.5 * Math.sin(nx * Math.PI * 2.15 + ny * 3.6);
       const ridge = 0.5 + 0.5 * Math.sin((nx - 0.18) * 8.5 + ny * 5.5);
-      const z = hill * (0.7 + 0.3 * wave) * (0.86 + 0.14 * ridge);
-      const edge = 1 - Math.pow(Math.abs(nx - 0.5) * 1.55, 2.2);
-      const fade = Math.pow(clamp(ny, 0, 1), 0.62) * clamp(edge, 0, 1);
+      const z = hill * (0.72 + 0.28 * wave) * (0.86 + 0.14 * ridge);
+      const edgeX = 1 - Math.pow(Math.abs(nx - 0.5) * 1.85, 2.2);
+      const edgeY = 1 - Math.pow(Math.abs(ny - 0.5) * 1.85, 2.2);
+      const fade = clamp(edgeX, 0, 1) * clamp(edgeY, 0, 1);
       const intensity = z * fade;
-      if (intensity < 0.038) continue;
+      if (intensity < 0.045) continue;
       const toneIdx = Math.round(clamp(hill, 0, 1) * TONE_STEPS);
-      const alphaIdx = Math.round(clamp(0.1 + intensity * 0.72, 0.1, 0.82) * ALPHA_STEPS);
+      const alphaIdx = Math.round(clamp(0.06 + intensity * 0.4, 0.06, 0.46) * ALPHA_STEPS);
       const key = `${toneIdx}:${alphaIdx}`;
       const list = buckets.get(key);
-      const r = 0.42 + intensity * 1.62;
+      const r = 0.4 + intensity * 1.3;
       if (list) list.push(x, y, r);
       else buckets.set(key, [x, y, r]);
     }

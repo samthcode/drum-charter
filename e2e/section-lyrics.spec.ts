@@ -406,7 +406,7 @@ test('lyric sizing is accessible in whole, section, paired, source and local-cop
   await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Undo', exact: true }).click();
   await expect(slider).toHaveValue(initialSize);
-  await page.locator('.sheet-scroll').evaluate((node) => node.scrollTo(0, node.scrollHeight));
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await expect(slider).toBeVisible();
   await slider.press('End');
   await expect(slider).toHaveValue('30');

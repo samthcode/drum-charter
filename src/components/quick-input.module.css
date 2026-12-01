@@ -5,29 +5,18 @@
   display: flex;
   flex-direction: column;
   width: min(100%, var(--qi-page-width));
-  height: max(
-    0px,
-    calc(var(--viewport-height, 100dvh) + var(--viewport-top, 0px) - var(--topbar-height))
-  );
+  min-height: 100dvh;
   margin: 0 auto;
-  padding-bottom: var(--qi-dock-zone);
+  padding-bottom: calc(var(--qi-dock-zone) + var(--sheet-fade-depth));
 }
 .page[data-keyboard='true'] {
-  --qi-dock-zone: calc(var(--dock-pill-height) + 8px);
+  --qi-dock-zone: calc(var(--viewport-bottom, 0px) + var(--dock-pill-height) + 12px);
 }
 .scroll {
   flex: 1;
   min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: none;
-  padding: 24px var(--page-gutter, 20px) var(--sheet-fade-depth);
-  -webkit-mask-image: var(--sheet-content-mask);
-  mask-image: var(--sheet-content-mask);
-}
-.scroll::-webkit-scrollbar {
-  display: none;
+  overflow-x: clip;
+  padding: 24px var(--page-gutter, 20px) 0;
 }
 
 .page h1,

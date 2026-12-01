@@ -132,6 +132,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <ShellMenuContext value={{ open, openMenu }}>
       <div className="app-shell">
         {stagePulse(path) && <StagePulse />}
+        <div className="dock-scrim no-print" aria-hidden="true" />
         <a className="skip-link" href="#main-content">
           Skip to main content
         </a>

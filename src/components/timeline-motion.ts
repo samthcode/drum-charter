@@ -38,7 +38,7 @@ export function moveTimeline(
 ) {
   const changedMode = state.editing !== editing;
   const changedLayout = changedMode || (state.paired !== undefined && state.paired !== paired);
-  const scrollTop = rows[0]?.closest('.sheet-scroll')?.scrollTop ?? 0;
+  const scrollTop = window.scrollY;
   const scrollDelta = changedMode ? scrollTop - (state.scrollTop ?? scrollTop) : 0;
   state.scrollTop = scrollTop;
   const reduced = prefersReducedMotion();
