@@ -1,15 +1,18 @@
 /* The interactive workspace is deliberately separate from the print document.
    Screen-only rules cannot change the PDF's page geometry or document gutters. */
 @media screen {
-  /* The screen workspace has one palette, including on devices preferring dark mode. */
-  :root[data-theme],
-  :root:not([data-theme]) {
+  /* The screen workspace has one palette and one unified motion language. */
+  :root {
     --canvas: #08080c;
     --surface: #101014;
     --surface-alt: #141418;
+    --drawer-surface: var(--canvas);
+    --drawer-control: #14141a;
     --text: #f4f4f6;
     --muted: #b3b3b3;
     --border: #2a2a32;
+    --border-subtle: rgba(255, 255, 255, 0.08);
+    --border-control: rgba(255, 255, 255, 0.14);
     --accent: #f4f4f6;
     --accent-hover: #ffffff;
     --accent-soft: #24242c;
@@ -17,14 +20,35 @@
     --selection-fill: #1b1b20;
     --selection-ink: var(--text);
     --selection-radius: 999px;
-    --good: #9ddeb4;
     --warning: #f2cd84;
     --warning-bg: #3a301c;
     --danger: #ffb4ab;
     --danger-bg: #3f2424;
-    --hero: #141418;
-    --hero-text: #f4f5f7;
-    --shadow: 0 16px 40px #0008;
+
+    /* Shared musical role colors (reused across timeline, quick-input, and set script). */
+    --role-intro: #abbbb1;
+    --role-verse: #a9c5b8;
+    --role-pre-chorus: #c5b8ab;
+    --role-chorus: #b997e8;
+    --role-post-chorus: #b997e8;
+    --role-bridge: #d6c29b;
+    --role-breakdown: #d6c29b;
+    --role-instrumental: #abbbb1;
+    --role-solo: #d6c29b;
+    --role-outro: #abbbb1;
+
+    /* Unified motion tokens. */
+    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+    --ease-spring: cubic-bezier(0.22, 1.28, 0.36, 1);
+    --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+    --dur-instant: 120ms;
+    --dur-fast: 180ms;
+    --dur-med: 240ms;
+    --dur-dock: 280ms;
+    --dur-slow: 320ms;
+    --dur-gig: 360ms;
+
     color-scheme: dark;
   }
   html {
@@ -48,33 +72,57 @@
     margin-bottom: 10px;
   }
   .button {
-    min-height: 32px;
-    padding: 5px 9px;
-    border-radius: 10px;
-    font-size: 12px;
-    gap: 6px;
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: var(--selection-radius);
+    font-size: 14px;
+    font-weight: 600;
+    gap: 7px;
+  }
+  .button-compact {
+    min-height: 36px;
+    padding: 0 13px;
+    font-size: 13px;
+  }
+  .button-secondary {
+    background: transparent;
+    border-color: var(--border-control);
+    color: var(--text);
+  }
+  .button-secondary:hover:not(:disabled) {
+    background: var(--selection-fill);
+    border-color: rgba(255, 255, 255, 0.22);
+  }
+  .button-ghost {
+    border-color: transparent;
+  }
+  .button-ghost:hover:not(:disabled) {
+    background: var(--selection-fill);
+    border-color: transparent;
+    color: var(--text);
   }
   input:not([type='checkbox']):not([type='file']),
   textarea,
   select {
-    padding: 5px 7px;
-    border-radius: 4px;
-    min-height: 32px;
+    padding: 8px 11px;
+    border-radius: 10px;
+    border-color: var(--border-control);
+    background: #0d0d13;
+    min-height: 40px;
   }
   .field {
-    gap: 4px;
-    margin-bottom: 10px;
+    gap: 6px;
+    margin-bottom: 12px;
   }
   .field-grid {
     gap: 10px;
   }
   .field-hint {
-    font-size: 11px;
+    font-size: 12px;
   }
-  .panel,
-  .form-panel {
-    padding: 12px;
-    border: 1px solid rgba(255, 255, 255, 0.1);
+  .panel {
+    padding: 14px;
+    border: 1px solid var(--border-subtle);
     border-radius: 12px;
     background: #0b0b10;
     box-shadow: none;
@@ -85,10 +133,11 @@
   }
   .notice,
   .callout {
-    padding: 8px 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
   }
   .empty-state {
-    padding: 24px 12px;
+    padding: 28px 12px;
     border: 0;
     border-radius: 0;
     background: transparent;
@@ -96,22 +145,20 @@
   .empty-icon {
     width: 44px;
     height: 44px;
+    border-radius: 999px;
+    background: var(--selection-fill);
     margin-bottom: 10px;
   }
   .empty-state p {
     line-height: 1.5;
-    margin-bottom: 12px;
+    margin-bottom: 14px;
   }
-
   .skip-link {
     left: 8px;
   }
   .page {
     max-width: 1400px;
     padding: 16px;
-  }
-  .narrow-page {
-    max-width: 800px;
   }
   .page-heading {
     gap: 12px;
@@ -126,93 +173,14 @@
   .storage-warning {
     padding: 12px 16px;
   }
-  .library-quick-actions {
-    margin: 0 0 16px;
-  }
-  .library-toolbar,
-  .song-list {
-    max-width: none;
-  }
-  .library-toolbar {
-    margin-bottom: 8px;
-  }
-  .library-toolbar h2 {
-    font-size: 14px;
-  }
-  .search-field input:not([type]) {
-    padding: 7px 0;
-    font-size: 12px;
-  }
-  .song-list {
-    border-radius: 6px;
-  }
-  .song-info strong {
-    font-size: 14px;
-  }
-  .song-info span,
-  .chart-links {
-    font-size: 12px;
-  }
   .song-art {
     width: 36px;
     height: 36px;
   }
-  .song-row > th,
-  .song-row > td {
-    padding: 9px 10px;
-  }
-  .chart-link-row {
-    max-width: none;
-  }
-  .chart-link-row a {
-    min-height: 30px;
-  }
-  .song-actions .button {
-    min-height: 30px;
-  }
-  .local-footnote {
-    font-size: 11px;
-  }
-  .search-panel {
-    gap: 10px;
-    padding: 12px;
-  }
-  .search-panel > .button {
-    height: 34px;
-  }
-  .result-row {
-    padding: 10px 12px;
-  }
-  .result-title strong {
-    font-size: 14px;
-  }
-  .settings-grid {
-    gap: 12px;
-  }
-  .settings-grid .panel p {
-    line-height: 1.5;
-  }
   .local-stats {
-    padding: 12px 0;
-    margin: 12px 0;
-  }
-  .setlist-cards {
-    gap: 12px;
-  }
-  .setlist-card {
-    padding: 14px;
-  }
-  .setlist-card > svg {
-    margin-bottom: 8px;
-  }
-  .setlist-entry {
-    padding: 12px;
-    gap: 12px;
-    margin: 8px 0;
-  }
-  .setlist-intro {
-    padding: 12px;
-    margin-bottom: 12px;
+    padding: 14px 0;
+    margin: 14px 0;
+    border-color: var(--border-subtle);
   }
   .setlist-print {
     overflow: hidden;
@@ -223,12 +191,17 @@
   .setlist-transition {
     min-width: 0;
   }
-
   .modal {
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 12px;
-    background: #0b0b10;
+    border: 1px solid var(--border-control);
+    border-radius: 16px;
+    background: var(--drawer-surface);
     box-shadow: none;
+  }
+  .modal-head {
+    border-bottom-color: var(--border-subtle);
+  }
+  .modal .button-row.end {
+    background: var(--drawer-surface);
   }
 }
 @media screen and (max-width: 760px) {
@@ -243,65 +216,15 @@
   .page-heading h1 {
     font-size: 23px;
   }
-  .library-quick-actions {
-    gap: 4px;
-    margin-bottom: 12px;
-  }
-  .library-quick-actions .button {
-    white-space: normal;
-  }
-  .library-toolbar {
-    gap: 8px;
-  }
-  .song-row > th,
-  .song-row > td {
-    padding: 0;
-  }
-  .song-row {
-    padding: 10px;
-  }
-  .chart-link-row a {
-    min-height: 44px;
-  }
-  .chart-link-row {
-    max-width: none;
-  }
-  .song-actions .button {
-    min-height: 44px;
-  }
-  .button {
-    min-height: 44px;
-    padding: 7px 9px;
-  }
-  input:not([type='checkbox']):not([type='file']),
-  select {
-    min-height: 44px;
-    font-size: 16px;
-  }
-  textarea {
-    font-size: 16px;
-  }
-  .field-grid.three {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .settings-grid .panel {
+  .storage-warning {
     padding: 12px;
-  }
-  .setlist-cards {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .setlist-entry {
-    gap: 8px;
-  }
-  .set-entry-controls .button {
-    min-height: 44px;
   }
   .modal {
-    padding: 12px;
+    padding: 14px;
   }
   .modal .button-row.end {
-    bottom: -12px;
-    padding-bottom: 12px;
-    margin-bottom: -12px;
+    bottom: -14px;
+    padding-bottom: 14px;
+    margin-bottom: -14px;
   }
 }

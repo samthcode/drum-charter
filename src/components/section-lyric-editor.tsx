@@ -11,6 +11,8 @@ import {
   toggleLyricCue,
 } from '@/lib/lyric-links';
 import { uid, type LyricLine, type LyricSource, type Section } from '@/lib/model';
+import { pluralize } from '@/lib/format';
+import { prefersReducedMotion } from '@/lib/motion';
 import { barText, noteText } from '@/lib/sheet';
 import { Button, ErrorMessage, IconButton, Drawer } from './ui';
 import checkboxStyles from './checkbox.module.css';
@@ -72,8 +74,6 @@ export function SectionLyricEditor({
   const [query, setQuery] = useState('');
   const [match, setMatch] = useState(0);
   const [error, setError] = useState('');
-  const [closing, setClosing] = useState(false);
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const body = useRef<HTMLFormElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const rows = useRef(new Map<string, HTMLDivElement>());
@@ -129,26 +129,16 @@ export function SectionLyricEditor({
     if (!row || !container) return;
     container.scrollTo({
       top: Math.max(0, row.offsetTop - (container.clientHeight - row.offsetHeight) / 2),
-      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
-        ? 'instant'
-        : 'smooth',
+      behavior: prefersReducedMotion() ? 'instant' : 'smooth',
     });
   }, [term, activeMatch, source]);
-  useEffect(
-    () => () => {
-      if (closeTimer.current) clearTimeout(closeTimer.current);
-    },
-    [],
-  );
 
-  function close() {
-    if (closeTimer.current) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      onClose();
-      return;
-    }
-    setClosing(true);
-    closeTimer.current = setTimeout(onClose, 220);
+  function toggleCueLine(lineId: string) {
+    setDraft((current) => {
+      const next = { ...current, cueIds: [...current.cueIds] };
+      toggleLyricCue(next, lineId);
+      return next;
+    });
   }
   function select(ids: Set<string>) {
     const lines = copySourceLines(source, [...ids]);
@@ -245,12 +235,12 @@ export function SectionLyricEditor({
   return (
     <Drawer
       title={label}
-      onClose={close}
+      onClose={onClose}
       initialFocus={
         source.lines.length ? '[data-lyric-mode="choose"]' : '[aria-label="Close dialog"]'
       }
       headerActions={sizeControl}
-      className={`section-lyric-modal ${closing ? 'is-closing' : ''}`}
+      className="section-lyric-modal"
     >
       {meta && <p className="sr-only">{meta}</p>}
       <form
@@ -258,10 +248,9 @@ export function SectionLyricEditor({
         className="section-lyric-form"
         onSubmit={(event) => {
           event.preventDefault();
-          if (closing || closeTimer.current) return;
           try {
             onSave(prepared());
-            close();
+            onClose();
           } catch (reason) {
             setError(reason instanceof Error ? reason.message : 'The section could not be saved.');
           }
@@ -424,13 +413,7 @@ export function SectionLyricEditor({
                       className="section-lyric-pin"
                       disabled={!selected}
                       aria-pressed={draft.cueIds.includes(line.id)}
-                      onClick={() =>
-                        setDraft((current) => {
-                          const next = { ...current, cueIds: [...current.cueIds] };
-                          toggleLyricCue(next, line.id);
-                          return next;
-                        })
-                      }
+                      onClick={() => toggleCueLine(line.id)}
                     >
                       <Pin size={15} aria-hidden="true" />
                     </IconButton>
@@ -531,13 +514,7 @@ export function SectionLyricEditor({
                   className="section-lyric-pin"
                   disabled={!line.text.trim()}
                   aria-pressed={draft.cueIds.includes(line.id)}
-                  onClick={() =>
-                    setDraft((current) => {
-                      const next = { ...current, cueIds: [...current.cueIds] };
-                      toggleLyricCue(next, line.id);
-                      return next;
-                    })
-                  }
+                  onClick={() => toggleCueLine(line.id)}
                 >
                   <Pin size={15} aria-hidden="true" />
                 </IconButton>
@@ -563,20 +540,20 @@ export function SectionLyricEditor({
               : `Copies to ${label} · song text stays unchanged`}
           </p>
           <div>
-            <Button className="section-lyric-cancel" disabled={closing} onClick={close}>
+            <Button className="section-lyric-cancel" onClick={onClose}>
               Cancel
             </Button>
             <Button
               kind="primary"
               className="section-lyric-save"
               type="submit"
-              disabled={closing || (empty && !section.lines.length)}
+              disabled={empty && !section.lines.length}
             >
               {empty
                 ? 'Clear section lyrics'
                 : mode === 'edit' || manualCopy
                   ? 'Save section'
-                  : `Use ${draft.lines.length} ${draft.lines.length === 1 ? 'line' : 'lines'}`}
+                  : `Use ${pluralize(draft.lines.length, 'line')}`}
             </Button>
           </div>
         </footer>

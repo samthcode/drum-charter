@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { WorkspaceProvider } from '@/components/workspace';
 import { AudioProvider } from '@/components/audio';
+import { ToastProvider } from '@/components/toast';
 import { Shell } from '@/components/shell';
 import './globals.css';
 import './workspace.css';
@@ -21,9 +22,11 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="en" suppressHydrationWarning>
       <body>
         <WorkspaceProvider>
-          <AudioProvider>
-            <Shell>{children}</Shell>
-          </AudioProvider>
+          <ToastProvider>
+            <AudioProvider>
+              <Shell>{children}</Shell>
+            </AudioProvider>
+          </ToastProvider>
         </WorkspaceProvider>
       </body>
     </html>

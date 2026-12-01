@@ -1,9 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { ArrowDownWideNarrow, Check } from 'lucide-react';
+import { ArrowDownWideNarrow } from 'lucide-react';
 import { COLLECTION_SORTS, type CollectionSort } from '@/lib/collection-sort';
-import { Drawer, IconButton } from './ui';
+import { ChoiceDrawer } from './choice-drawer';
+import { IconButton } from './ui';
 
 export function useCollectionSort(
   collection: 'songs' | 'setlists' | 'arrangements',
@@ -56,32 +57,17 @@ export function CollectionSortControl({
         aria-expanded={open}
         onClick={() => setOpen(true)}
       >
-        <ArrowDownWideNarrow size={17} aria-hidden="true" />
+        <ArrowDownWideNarrow size={18} aria-hidden="true" />
       </IconButton>
       {open && (
-        <Drawer
+        <ChoiceDrawer
           title={`Sort ${noun}`}
+          groupLabel={`Sort ${noun}`}
+          value={value}
+          options={options}
+          onSelect={onChange}
           onClose={() => setOpen(false)}
-          initialFocus="[aria-pressed='true']"
-        >
-          <div className="collection-sort-choices" role="group" aria-label={`Sort ${noun}`}>
-            {options.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                className="collection-sort-choice"
-                aria-pressed={value === option.value}
-                onClick={() => {
-                  onChange(option.value);
-                  setOpen(false);
-                }}
-              >
-                <span>{option.label}</span>
-                {value === option.value && <Check size={16} aria-hidden="true" />}
-              </button>
-            ))}
-          </div>
-        </Drawer>
+        />
       )}
     </>
   );

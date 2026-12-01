@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ChartSchema, contentHash, duplicateChart, newChart, sourceAnalysisKey } from './model';
-import { analyzeStructure, makeWorkspace, parseLyrics, splitSection } from './sectioning';
-import {
-  applySlicingDraft,
-  captureAnalysis,
-  hasAnalysisBaseline,
-  revertToAnalysis,
-} from './slicing-state';
+import { analyzeStructure, parseLyrics } from './sectioning';
+import { captureAnalysis, hasAnalysisBaseline } from './slicing-state';
 
 const create = () =>
   newChart(
@@ -34,8 +29,6 @@ describe('source-keyed original analysis', () => {
     const restored = ChartSchema.parse(JSON.parse(JSON.stringify(chart)));
     expect(restored.analysisBaseline!.sections[1].bars).toBeNull();
     expect(hasAnalysisBaseline(restored)).toBe(true);
-    expect(revertToAnalysis(restored)).toBe(true);
-    expect(restored.content.sections[1].bars).toBeNull();
   });
   it('never overwrites edits, an existing baseline, or an active legacy draft', () => {
     for (const mode of ['edit', 'draft', 'reviewed'] as const) {
@@ -43,7 +36,13 @@ describe('source-keyed original analysis', () => {
       const before = contentHash(chart.content.sections);
       if (mode === 'edit') chart.content.sections[0].notes = 'Keep this';
       if (mode === 'draft')
-        chart.workspace = makeWorkspace(chart.content.sections, 'manual', chart.content.sections);
+        chart.workspace = {
+          sections: structuredClone(chart.content.sections),
+          mode: 'manual',
+          baseHash: before,
+          undo: [],
+          redo: [],
+        };
       if (mode === 'reviewed') chart.reviewed = true;
       const snapshot = structuredClone(chart.content);
       expect(
@@ -91,7 +90,7 @@ describe('source-keyed original analysis', () => {
     expect(chart.content).toEqual(before);
     expect(hasAnalysisBaseline(chart)).toBe(true);
   });
-  it('rejects late results and reversion for different source lyrics', () => {
+  it('rejects late results for different source lyrics', () => {
     const chart = create();
     const oldKey = sourceAnalysisKey(chart.source);
     const sections = analyzeStructure(chart.source);
@@ -102,7 +101,6 @@ describe('source-keyed original analysis', () => {
       false,
     );
     expect(hasAnalysisBaseline(chart)).toBe(false);
-    expect(revertToAnalysis(chart)).toBe(false);
     expect(chart.content).toEqual(content);
   });
   it('loads legacy schema-v1 charts without inventing an original analysis', () => {
@@ -110,7 +108,6 @@ describe('source-keyed original analysis', () => {
     chart.reviewed = true;
     chart.content.sections[0].notes = 'Legacy edits';
     expect(hasAnalysisBaseline(chart)).toBe(false);
-    expect(revertToAnalysis(chart)).toBe(false);
     expect(chart.content.sections[0].notes).toBe('Legacy edits');
   });
   it('duplicates work and baseline without sharing section objects', () => {
@@ -126,40 +123,7 @@ describe('source-keyed original analysis', () => {
     expect(copy.songId).toBe(chart.songId);
     expect(copy.id).not.toBe(chart.id);
     expect(copy.content.sections).toEqual(chart.content.sections);
-    revertToAnalysis(copy);
+    copy.content.sections[1].notes = 'Copy edit';
     expect(chart.content.sections[1].notes).toBe('My work');
-    expect(copy.content.sections[1].notes).toBe('');
-  });
-});
-
-describe('manual draft replacement', () => {
-  it('keeps cuts isolated and applies as one snapshot-recoverable edit', () => {
-    const chart = create();
-    const original = structuredClone(chart.content);
-    chart.workspace = makeWorkspace(chart.content.sections, 'manual', chart.content.sections);
-    chart.workspace.sections = splitSection(
-      chart.workspace.sections,
-      chart.workspace.sections[0].id,
-      1,
-    );
-    expect(chart.content).toEqual(original);
-    const undo = structuredClone(chart);
-    expect(applySlicingDraft(chart)).toBe(true);
-    expect(chart.workspace).toBeNull();
-    expect(chart.content.sections).toHaveLength(2);
-    Object.assign(chart, undo);
-    expect(chart.content).toEqual(original);
-    expect(chart.workspace!.sections).toHaveLength(2);
-  });
-  it('rejects stale drafts but permits unrelated chart metadata changes', () => {
-    const chart = create();
-    chart.workspace = makeWorkspace(chart.content.sections, 'manual', chart.content.sections);
-    chart.content.notes = 'Metadata can change';
-    expect(applySlicingDraft(chart)).toBe(true);
-    chart.workspace = makeWorkspace(chart.content.sections, 'manual', chart.content.sections);
-    chart.content.sections[0].bars = 12;
-    expect(applySlicingDraft(chart)).toBe(false);
-    expect(chart.content.sections[0].bars).toBe(12);
-    expect(chart.workspace).not.toBeNull();
   });
 });

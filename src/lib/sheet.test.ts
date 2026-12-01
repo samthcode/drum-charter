@@ -4,7 +4,6 @@ import {
   newChart,
   newSection,
   newSong,
-  resolveSectionTitles,
   SectionSchema,
   sourceAnalysisKey,
 } from './model';
@@ -15,25 +14,19 @@ import {
   SHEET_ROLES,
   applyBarText,
   applyCue,
-  applyLineDetail,
   applyNoteText,
   applySheetRole,
   barText,
   blankSheetLine,
-  cycleHighlight,
   insertSheetLine,
   nextSheetHighlight,
   sheetHighlight,
-  groupMarks,
-  lineDetail,
   noteText,
-  pillLabel,
   preferredView,
   sheetDisplayRole,
   sheetLabel,
   sheetTypeOptions,
   showAutoDetect,
-  toggleGroupWithPrevious,
 } from './sheet';
 
 describe('chart sheet lines', () => {
@@ -88,6 +81,7 @@ describe('chart sheet lines', () => {
     applySheetRole(section, 'verse');
     expect(noteText(SectionSchema.parse(section))).toBe(notes);
   });
+
   it('shows legacy bars and notes without new fields', () => {
     const section = newSection('Chorus', 'chorus');
     section.bars = 8;
@@ -96,78 +90,17 @@ describe('chart sheet lines', () => {
     expect(parsed.expression).toBeUndefined();
     expect(parsed.cue).toBeUndefined();
     expect(parsed.highlight).toBeUndefined();
-    expect(lineDetail(parsed)).toBe('8 Open hats. Build into the last two bars.');
-    expect(pillLabel(parsed, 'Chorus 1')).toBe('Chorus 1');
+    expect(barText(parsed)).toBe('8');
+    expect(noteText(parsed)).toBe('Open hats. Build into the last two bars.');
+    expect(sheetLabel(parsed, [parsed])).toBe('Chorus 1');
   });
 
-  it('keeps a plain bar count on the existing bars field', () => {
-    const section = newSection('Intro', 'intro');
-    section.bars = 4;
-    section.notes = 'Count it';
-    applyLineDetail(section, '8');
-    expect(section.bars).toBe(8);
-    expect(section.expression).toBeUndefined();
-    expect(section.notes).toBe('');
-    expect(lineDetail(section)).toBe('8');
-  });
-
-  it('stores freeform expressions without dropping the previous count or note', () => {
-    const section = newSection('Verse', 'verse');
-    section.bars = 8;
-    section.notes = 'Tight hats';
-    applyLineDetail(section, '8 + 8');
-    applyLineDetail(section, 'who cares');
-    expect(section.expression).toBe('who cares');
-    expect(section.bars).toBe(8);
-    expect(section.notes).toBe('Tight hats');
-    expect(lineDetail(section)).toBe('who cares');
-    applyLineDetail(section, 'who cares');
-    expect(section.notes).toBe('Tight hats');
-  });
-
-  it('clears a line without inventing a bar count', () => {
+  it('clears bar counts without inventing a number', () => {
     const section = newSection('Outro', 'outro');
     section.bars = 16;
-    applyLineDetail(section, '   ');
+    applyBarText(section, '   ');
     expect(section.bars).toBeNull();
-    expect(lineDetail(section)).toBe('');
-  });
-
-  it('hides the pill on a cue and numbers section chips', () => {
-    const intro = blankSheetLine();
-    applySheetRole(intro, 'intro');
-    const verse = blankSheetLine();
-    applySheetRole(verse, 'verse');
-    const again = blankSheetLine();
-    applySheetRole(again, 'verse');
-    const cue = blankSheetLine();
-    applyCue(cue);
-    cue.expression = '1 - bang bang... "It\'s my life"';
-    const [first, second, third, fourth] = resolveSectionTitles([intro, verse, again, cue]);
-    expect(pillLabel(first, first.name)).toBe('Intro');
-    expect(pillLabel(second, second.name)).toBe('Verse 1');
-    expect(pillLabel(third, third.name)).toBe('Verse 2');
-    expect(pillLabel(fourth, fourth.name)).toBeNull();
-    expect(lineDetail(cue)).toContain('bang bang');
-  });
-
-  it('groups a line with the previous one and can undo that link', () => {
-    const sections = [blankSheetLine(), blankSheetLine(), blankSheetLine()];
-    toggleGroupWithPrevious(sections, sections[1].id);
-    expect(sections[0].group).toBeTruthy();
-    expect(sections[0].group).toBe(sections[1].group);
-    expect(groupMarks(sections).get(sections[0].id)).toBe('start');
-    expect(groupMarks(sections).get(sections[1].id)).toBe('end');
-    toggleGroupWithPrevious(sections, sections[1].id);
-    expect(sections[0].group).toBeUndefined();
-    expect(sections[1].group).toBeUndefined();
-    expect(groupMarks(sections).size).toBe(0);
-  });
-
-  it('toggles a highlight off when the same tint is chosen again', () => {
-    expect(cycleHighlight(undefined, 'crimson')).toBe('crimson');
-    expect(cycleHighlight('crimson', 'crimson')).toBe('none');
-    expect(cycleHighlight('crimson', 'amber')).toBe('amber');
+    expect(barText(section)).toBe('');
   });
 });
 

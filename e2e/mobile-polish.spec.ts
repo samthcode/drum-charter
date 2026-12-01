@@ -207,7 +207,7 @@ test('visible setlist Edit links open the chosen chart, and restored preview con
   await page.getByRole('link', { name: `Edit chart for ${song.title}`, exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/charts/${fixture.first.chart.id}/edit$`));
   await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
-  await page.getByRole('menuitem', { name: /^Song preview/ }).click();
+  await page.getByRole('menuitem', { name: /^Tempo & preview/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Preview & tempo', exact: true });
   await dialog.getByRole('button', { name: /^Play 30-second preview/ }).click();
   await expect.poll(() => previewRequests).toBe(1);

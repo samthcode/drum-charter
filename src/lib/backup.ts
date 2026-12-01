@@ -1,0 +1,28 @@
+import { createBackup, downloadFile, fileSlug } from './storage';
+import type { Library } from './model';
+
+function dateStamp(date = new Date()): string {
+  return date.toISOString().slice(0, 10);
+}
+
+/** Download a full library backup with a consistent dated filename. */
+export function downloadLibraryBackup(library: Library, prefix = 'drumcharter-library'): string {
+  const filename = `${prefix}-${dateStamp()}.json`;
+  downloadFile(filename, JSON.stringify(createBackup(library), null, 2), 'application/json');
+  return filename;
+}
+
+/** Download a single chart or setlist project backup with a consistent dated filename. */
+export function downloadProjectBackup(
+  library: Library,
+  name: string,
+  scope: { chartId?: string; setlistId?: string },
+): string {
+  const filename = `${fileSlug(name)}-project-${dateStamp()}.json`;
+  downloadFile(
+    filename,
+    JSON.stringify(createBackup(library, scope.chartId, scope.setlistId), null, 2),
+    'application/json',
+  );
+  return filename;
+}

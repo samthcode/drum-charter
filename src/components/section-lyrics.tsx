@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, Pin } from 'lucide-react';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { DUR_MED, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
 import type { Section } from '@/lib/model';
 import { sheetLabel } from '@/lib/sheet';
 
@@ -58,7 +59,27 @@ export function SectionLyricsReader({
   const index = sections.findIndex((item) => item.id === section.id);
   const label = sheetLabel(section, sections) ?? section.name;
   const heading = useRef<HTMLHeadingElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const prevIndex = useRef(index);
+
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
+
+  useLayoutEffect(() => {
+    const previous = prevIndex.current;
+    prevIndex.current = index;
+    const node = bodyRef.current;
+    if (previous === index || !node || prefersReducedMotion()) return;
+    const dir = index > previous ? 1 : -1;
+    const animation = node.animate(
+      [
+        { opacity: 0, transform: `translateX(${dir * 12}px)` },
+        { opacity: 1, transform: 'translateX(0)' },
+      ],
+      { duration: DUR_MED, easing: MOTION_EASE },
+    );
+    return () => animation.cancel();
+  }, [index]);
+
   return (
     <section className="section-lyrics-reader" aria-label={`${label} lyrics`}>
       <div className="section-lyrics-heading">
@@ -93,7 +114,9 @@ export function SectionLyricsReader({
         </div>
       </div>
       {onCue && <p className="section-lyrics-hint">Tap lines to pin your cues.</p>}
-      <SectionLyrics section={section} onCue={onCue} />
+      <div ref={bodyRef}>
+        <SectionLyrics section={section} onCue={onCue} />
+      </div>
       {onWholeSong && (
         <button type="button" className="detect-chip" onClick={onWholeSong}>
           Whole song lyrics

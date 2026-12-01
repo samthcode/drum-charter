@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -12,6 +13,8 @@ import { createPortal } from 'react-dom';
 import { FileText, Pin, Plus, Trash2 } from 'lucide-react';
 import { flip, offset, shift, useFloating } from '@floating-ui/react-dom';
 import type { Chart, Section } from '@/lib/model';
+import { cueLyrics } from '@/lib/lyric-links';
+import { MOTION_SPRING, prefersReducedMotion } from '@/lib/motion';
 import {
   TimelineCueLyrics,
   TimelineNode,
@@ -36,6 +39,7 @@ import {
   sheetTypeOptions,
 } from '@/lib/sheet';
 import { Select } from './select';
+import { useToast } from './toast';
 import { Button, Field, Modal } from './ui';
 import { trackPopup } from './use-popup';
 import { moveTimeline, type TimelineMotion } from './timeline-motion';
@@ -43,6 +47,13 @@ import { moveTimeline, type TimelineMotion } from './timeline-motion';
 type Change = (fn: (chart: Chart) => void, remember?: boolean) => void;
 type EditSection = (id: string, fn: (section: Section) => void, remember?: boolean) => boolean;
 const HIGHLIGHT_NAME = { purple: 'Orchid', amber: 'Amber', crimson: 'Crimson', none: 'Off' };
+
+let cachedMeasureContext: CanvasRenderingContext2D | null | undefined;
+function getMeasureContext() {
+  if (cachedMeasureContext === undefined && typeof document !== 'undefined')
+    cachedMeasureContext = document.createElement('canvas').getContext('2d');
+  return cachedMeasureContext ?? null;
+}
 
 export function ChartTimeline({
   sections,
@@ -67,15 +78,20 @@ export function ChartTimeline({
   onAddLyrics?: () => void;
   lyricControls?: ReactNode;
 }) {
+  const { showToast } = useToast();
+  const radioName = useId();
   const [selected, setSelected] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const list = useRef<HTMLOListElement>(null);
+  const head = useRef<HTMLDivElement>(null);
   const selection = useRef<HTMLDivElement>(null);
   const motion = useRef<TimelineMotion>({
     editing,
+    paired,
     centres: new Map(),
     fields: new Map(),
     pills: new Map(),
+    headers: new Map(),
     animations: new Map(),
   });
   const focusTarget = useRef<string | null>(null);
@@ -88,7 +104,7 @@ export function ChartTimeline({
     const rows = [...(list.current?.querySelectorAll<HTMLElement>('[data-section-id]') ?? [])];
     const timeline = list.current?.closest<HTMLElement>('.timeline');
     const labels = list.current?.querySelectorAll<HTMLElement>('.timeline-section');
-    const canvas = document.createElement('canvas').getContext('2d');
+    const canvas = getMeasureContext();
     if (timeline && canvas && labels?.length) {
       const style = getComputedStyle(labels[0]);
       canvas.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
@@ -99,7 +115,7 @@ export function ChartTimeline({
       );
       timeline.style.setProperty('--section-width', `${Math.ceil(width) + 2}px`);
     }
-    moveTimeline(rows, motion.current, editing);
+    moveTimeline(rows, motion.current, editing, head.current, paired);
     const selectedRow = rows.find((row) => row.dataset.sectionId === selectedId);
     const pill = selectedRow?.querySelector<HTMLElement>('.timeline-main');
     const placeSelection = () => {
@@ -123,7 +139,7 @@ export function ChartTimeline({
       focusTarget.current = null;
     }
     return () => observer.disconnect();
-  }, [editing, sections, selectedId]);
+  }, [editing, paired, sections, selectedId]);
   useLayoutEffect(() => {
     const scroll = list.current?.closest('.sheet-scroll');
     if (!scroll) return;
@@ -160,12 +176,14 @@ export function ChartTimeline({
   function insert(beside?: string, position: 'above' | 'below' = 'below') {
     if (sections.length >= 300) {
       setNotice('A chart can contain up to 300 sections.');
+      showToast('Chart limit: 300 sections');
       return;
     }
     onChange((chart) => {
       const created = insertSheetLine(chart.content.sections, beside, position);
       if (!created) {
         setNotice('A chart can contain up to 300 sections.');
+        showToast('Chart limit: 300 sections');
         return;
       }
       setSelected(created.id);
@@ -180,6 +198,7 @@ export function ChartTimeline({
   function insertBookend(role: 'intro' | 'outro') {
     if (sections.length >= 300) {
       setNotice('A chart can contain up to 300 sections.');
+      showToast('Chart limit: 300 sections');
       return;
     }
     onChange((chart) => {
@@ -243,18 +262,21 @@ export function ChartTimeline({
         <div className="sheet-empty chart-empty-state">
           <h2>Add your first section</h2>
           <p>Add a section, or leave a cue on its own line.</p>
-          <Button id="add-first-section" onClick={() => insert()}>
-            <Plus size={16} aria-hidden="true" /> Add section
-          </Button>
+          <div className="button-row">
+            <Button id="add-first-section" kind="primary" onClick={() => insert()}>
+              <Plus size={16} aria-hidden="true" /> Add section
+            </Button>
+            {onAddLyrics && <Button onClick={onAddLyrics}>Add lyrics</Button>}
+          </div>
         </div>
       )}
       {sections.length > 0 && (
         <>
           <div className="timeline-head-wrap">
-            <div className="timeline-head">
-              <span>Section</span>
-              <span>Bars</span>
-              <span>Notes</span>
+            <div className="timeline-head" ref={head}>
+              <span data-col="section">Section</span>
+              <span data-col="bars">Bars</span>
+              <span data-col="notes">Notes</span>
               <span className="timeline-select-heading" aria-hidden="true">
                 Select
               </span>
@@ -293,6 +315,7 @@ export function ChartTimeline({
                   onNext={() => nextLine(section.id)}
                   onNotice={setNotice}
                   paired={paired}
+                  radioName={radioName}
                   onOpenLyrics={onOpenLyrics}
                   onCue={onCue}
                 />
@@ -370,6 +393,7 @@ function TimelineRow({
   sections,
   editing,
   selected,
+  radioName,
   onSelect,
   onUpdate,
   onNext,
@@ -382,6 +406,7 @@ function TimelineRow({
   sections: Section[];
   editing: boolean;
   selected: boolean;
+  radioName: string;
   onSelect: () => void;
   onUpdate: EditSection;
   onNext: () => void;
@@ -491,9 +516,10 @@ function TimelineRow({
                 current.highlight = next;
               });
               onNotice(`${label} highlight: ${HIGHLIGHT_NAME[next]}`);
-              if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-                marker.current?.animate([{ scale: '1' }, { scale: '1.15' }, { scale: '1' }], {
+              if (!prefersReducedMotion())
+                marker.current?.animate([{ scale: '1' }, { scale: '1.18' }, { scale: '1' }], {
                   duration: 220,
+                  easing: MOTION_SPRING,
                 });
             }}
           >
@@ -517,6 +543,7 @@ function TimelineRow({
                 ariaLabel="Section type"
                 className="timeline-type-trigger"
                 disabled={!editing}
+                trackAnimation
                 onValueChange={(value) => {
                   if (value === CUSTOM_CURRENT_VALUE) return;
                   if (value === CUSTOM_TITLE_VALUE) {
@@ -582,7 +609,7 @@ function TimelineRow({
               <input
                 id={`line-select-${section.id}`}
                 type="radio"
-                name={`selected-section-${sections[0]?.id}`}
+                name={radioName}
                 checked={selected}
                 disabled={!editing}
                 aria-label={`Select ${label}`}
@@ -596,26 +623,39 @@ function TimelineRow({
           selected &&
           !cue &&
           (() => {
+            const pinnedCues = cueLyrics(section).filter((line) => line.text.trim());
             const firstLine = section.lines.find((line) => line.text.trim());
-            if (!firstLine) return null;
-            const pinned = section.cueIds.includes(firstLine.id);
+            const targetLine = pinnedCues[0] ?? firstLine;
+            if (!targetLine) return null;
+            const pinned = section.cueIds.includes(targetLine.id);
+            const extraCount = Math.max(0, pinnedCues.length - 1);
+            const isFirst = targetLine.id === firstLine?.id;
             return (
               <div className="timeline-edit-lyric" data-pinned={pinned}>
-                <span className="timeline-edit-lyric-text">{firstLine.text}</span>
+                <span className="timeline-edit-lyric-text">
+                  {targetLine.text}
+                  {extraCount > 0 ? ` (+${extraCount})` : ''}
+                </span>
                 {onCue && (
                   <button
                     type="button"
                     className="timeline-pin-lyric"
                     aria-pressed={pinned}
                     aria-label={
-                      pinned ? `Unpin first lyric for ${label}` : `Pin first lyric for ${label}`
+                      isFirst
+                        ? pinned
+                          ? `Unpin first lyric for ${label}`
+                          : `Pin first lyric for ${label}`
+                        : pinned
+                          ? `Unpin lyric cue for ${label}`
+                          : `Pin lyric cue for ${label}`
                     }
                     onClick={() => {
-                      onCue(section.id, firstLine.id);
+                      onCue(section.id, targetLine.id);
                       onNotice(
                         pinned
-                          ? `Unpinned first lyric for ${label}`
-                          : `Pinned first lyric for ${label}`,
+                          ? `Unpinned ${isFirst ? 'first lyric' : 'lyric cue'} for ${label}`
+                          : `Pinned ${isFirst ? 'first lyric' : 'lyric cue'} for ${label}`,
                       );
                     }}
                   >

@@ -12,6 +12,7 @@ test('quick input saves reviewed notes, cues and custom lyric pins with the arra
   await page.getByLabel('Song name').fill('Quick rehearsal');
   await page.getByRole('button', { name: 'Quick input', exact: true }).click();
   const script = page.getByLabel('Arrangement script');
+  await expect(page.getByRole('button', { name: 'Script', exact: true })).toHaveCount(0);
   await script.fill(
     'intro 8 some notes\nchorus 8\nbridge; 4; floor tom | hold, then stop\noutro, 8',
   );
@@ -19,6 +20,7 @@ test('quick input saves reviewed notes, cues and custom lyric pins with the arra
   await page.getByRole('button', { name: 'Review sections', exact: true }).click();
   await showKeyboard(page, null);
   await expect(page.getByRole('heading', { name: 'Intro', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Script', exact: true })).toBeVisible();
   await page.getByLabel('Bar count or expression').fill('4 + 4');
   await page.getByRole('button', { name: 'Save & next' }).click();
 

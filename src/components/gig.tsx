@@ -20,6 +20,7 @@ export type GigContext = {
   onChartSize: (value: number) => void;
   lyricSize: number | null;
   onLyricSize: (value: number) => void;
+  transitionDirection?: -1 | 0 | 1;
 };
 
 export function GigView({
@@ -70,16 +71,28 @@ export function GigView({
     else url.searchParams.delete('focus');
     window.history.replaceState(null, '', `${url.pathname}${url.search}`);
   }, []);
+
   const setlist = library.setlists.find((item) => item.id === setlistId);
   const index = setlist?.entries.findIndex((entry) => entry.id === entryId) ?? -1;
   const entry = setlist?.entries[index];
   const resolved = entry && resolveSetlistEntry(library, entry);
+
+  const [navState, setNavState] = useState<{ index: number; direction: -1 | 0 | 1 }>({
+    index,
+    direction: 0,
+  });
+  if (navState.index !== index) {
+    const direction: -1 | 0 | 1 =
+      navState.index >= 0 && index >= 0 ? (index > navState.index ? 1 : -1) : 0;
+    setNavState({ index, direction });
+  }
+
   if (!setlist || !entry || !resolved)
     return (
       <NotFoundPage
         title="Song unavailable in this setlist"
         action={
-          <Link className="button" href={`/setlists/${setlistId}`}>
+          <Link className="button button-secondary" href={`/setlists/${setlistId}`}>
             Back to setlist
           </Link>
         }
@@ -104,6 +117,7 @@ export function GigView({
         onChartSize: changeChartSize,
         lyricSize,
         onLyricSize: changeLyricSize,
+        transitionDirection: navState.direction,
       }}
     />
   );

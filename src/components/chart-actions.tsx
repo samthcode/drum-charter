@@ -1,20 +1,21 @@
 'use client';
 
-import { useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { Menu, MenuButton, MenuItems, MenuItem } from '@headlessui/react';
-import { Download, Layers, MoreHorizontal, Play, Trash2 } from 'lucide-react';
-import { chartsForSong, songHubHref } from '@/lib/chart-names';
-import { validMeter, type Chart } from '@/lib/model';
+import { Crown, Download, Layers, Play, Trash2 } from 'lucide-react';
+import { chartDisplayNames, chartsForSong, mainChart, songHubHref } from '@/lib/chart-names';
+import { bpmLabel } from '@/lib/format';
+import { setMainChart, validMeter, type Chart } from '@/lib/model';
+import { ActionMenu, type ActionMenuGroup } from './action-menu';
+import { useToast } from './toast';
 import { Button, Field, Modal } from './ui';
-import { usePopup } from './use-popup';
 import { useWorkspace } from './workspace';
 import { LyricSizeSlider } from './lyric-size';
-import selector from './select.module.css';
-import styles from './chart-actions.module.css';
 
-type ActionGroup = { label: string; items: { label: string; onClick: () => void }[] };
+type ActionGroup = {
+  label: string;
+  items: { label: string; icon?: ReactNode; onClick: () => void }[];
+};
 
 export function ChartActions({
   chart,
@@ -34,165 +35,113 @@ export function ChartActions({
   groups: ActionGroup[];
 }) {
   const router = useRouter();
-  const { library } = useWorkspace();
-  const { container, attachTrigger, refs, floatingStyles } = usePopup(240, 'bottom-end');
+  const { library, mutate } = useWorkspace();
+  const { showToast } = useToast();
+  const triggerEl = useRef<HTMLButtonElement | null>(null);
   const charts = chartsForSong(library.charts, chart.songId);
+  const song = library.songs.find((item) => item.id === chart.songId);
+  const main = song ? mainChart(library.charts, song) : undefined;
+  const chartName = chartDisplayNames(library.charts).get(chart.id) ?? chart.content.name;
   const [detail, setDetail] = useState<'meter' | 'lyrics' | null>(null);
   const [draft, setDraft] = useState('');
-  const itemClass = `${selector.item} ${styles.item}`;
   const valid = validMeter(draft);
+
   function closeDetail() {
     setDetail(null);
-    const trigger = refs.reference.current;
-    if (trigger instanceof HTMLElement) trigger.focus();
+    triggerEl.current?.focus();
   }
   function openDetail(value: 'meter' | 'lyrics') {
     setDraft(value === 'lyrics' ? String(chart.content.lyricSize ?? 18) : chart.content.meter);
     setDetail(value);
   }
+
+  const menuGroups: ActionMenuGroup[] = [
+    {
+      label: 'Song',
+      items: [
+        {
+          label: 'Tempo & preview',
+          icon: <Play size={15} aria-hidden="true" />,
+          value: bpmLabel(chart.content.bpm, 'Not set'),
+          onClick: onPreviewOpen,
+        },
+        {
+          label: 'Lyric text size',
+          value: `${chart.content.lyricSize ?? 18}px`,
+          onClick: () => openDetail('lyrics'),
+        },
+        {
+          label: 'Time signature',
+          value: chart.content.meter || 'Not set',
+          onClick: () => openDetail('meter'),
+        },
+      ],
+    },
+    ...groups.map((group) => ({
+      label: group.label,
+      items: group.items.map((item) => ({
+        label: item.label,
+        icon: item.icon,
+        onClick: item.onClick,
+      })),
+    })),
+    {
+      label: 'Arrangements',
+      items: [
+        ...(charts.length > 1 && chart.id !== main?.id
+          ? [
+              {
+                label: 'Make main arrangement',
+                icon: <Crown size={16} aria-hidden="true" />,
+                onClick: () => {
+                  mutate((current) => {
+                    setMainChart(current, chart.songId, chart.id);
+                  });
+                  showToast(`${chartName} is now the main arrangement`);
+                },
+              },
+            ]
+          : []),
+        {
+          label: 'Browse arrangements',
+          icon: <Layers size={16} aria-hidden="true" />,
+          value: charts.length,
+          restoreFocus: false,
+          onClick: () => router.push(songHubHref(chart.songId, chart.id)),
+        },
+      ],
+    },
+    {
+      label: 'Project',
+      items: [
+        {
+          label: 'Download project',
+          icon: <Download size={16} aria-hidden="true" />,
+          onClick: onDownload,
+        },
+        {
+          label: 'Delete chart',
+          icon: <Trash2 size={16} aria-hidden="true" />,
+          destructive: true,
+          onClick: onDelete,
+        },
+      ],
+    },
+  ];
+
   return (
     <div className="chart-actions">
-      <Menu>
-        {({ close, open }) => (
-          <>
-            <MenuButton
-              ref={attachTrigger}
-              className="icon-button sheet-icon"
-              aria-label="More chart actions"
-              title="More chart actions"
-            >
-              <MoreHorizontal size={16} aria-hidden="true" />
-            </MenuButton>
-            {container &&
-              createPortal(
-                <MenuItems
-                  transition
-                  inert={!open}
-                  aria-hidden={!open}
-                  ref={refs.setFloating}
-                  style={floatingStyles}
-                  modal={false}
-                  className={`chart-actions-panel ${selector.content} ${styles.panel}`}
-                  aria-label="More chart actions"
-                >
-                  <div role="group" aria-label="Song" className={styles.group}>
-                    <p className={styles.heading}>Song</p>
-                    <MenuItem
-                      as="button"
-                      type="button"
-                      className={itemClass}
-                      onClick={() => {
-                        close();
-                        const trigger = refs.reference.current;
-                        if (trigger instanceof HTMLElement) trigger.focus();
-                        onPreviewOpen();
-                      }}
-                    >
-                      <span>Tempo</span>
-                      <span className={styles.value}>
-                        {chart.content.bpm ? `${chart.content.bpm} BPM` : 'Not set'}
-                      </span>
-                    </MenuItem>
-                    <MenuItem
-                      as="button"
-                      type="button"
-                      className={itemClass}
-                      onClick={() => {
-                        close();
-                        const trigger = refs.reference.current;
-                        if (trigger instanceof HTMLElement) trigger.focus();
-                        onPreviewOpen();
-                      }}
-                    >
-                      <Play size={15} aria-hidden="true" />
-                      <span>Song preview</span>
-                      <span className={styles.value}>30s</span>
-                    </MenuItem>
-                    <MenuItem
-                      as="button"
-                      type="button"
-                      className={itemClass}
-                      onClick={() => openDetail('lyrics')}
-                    >
-                      <span>Lyric text size</span>
-                      <span className={styles.value}>{chart.content.lyricSize ?? 18}px</span>
-                    </MenuItem>
-                    <MenuItem
-                      as="button"
-                      type="button"
-                      className={itemClass}
-                      onClick={() => openDetail('meter')}
-                    >
-                      <span>Time signature</span>
-                      <span className={styles.value}>{chart.content.meter || 'Not set'}</span>
-                    </MenuItem>
-                  </div>
-                  {groups
-                    .filter((group) => group.items.length)
-                    .map((group) => (
-                      <div
-                        key={group.label}
-                        role="group"
-                        aria-label={group.label}
-                        className={styles.group}
-                      >
-                        <p className={styles.heading}>{group.label}</p>
-                        {group.items.map((item) => (
-                          <MenuItem
-                            key={item.label}
-                            as="button"
-                            type="button"
-                            className={itemClass}
-                            onClick={() => {
-                              close();
-                              item.onClick();
-                            }}
-                          >
-                            {item.label}
-                          </MenuItem>
-                        ))}
-                      </div>
-                    ))}
-                  <div role="group" aria-label="Arrangements" className={styles.group}>
-                    <p className={styles.heading}>Arrangements</p>
-                    <MenuItem
-                      as="button"
-                      type="button"
-                      className={itemClass}
-                      onClick={() => router.push(songHubHref(chart.songId, chart.id))}
-                    >
-                      <Layers size={16} aria-hidden="true" />
-                      <span>Browse arrangements</span>
-                      <span className={styles.value}>{charts.length}</span>
-                    </MenuItem>
-                  </div>
-                  <div role="group" aria-label="Project" className={styles.group}>
-                    <p className={styles.heading}>Project</p>
-                    <MenuItem as="button" type="button" className={itemClass} onClick={onDownload}>
-                      <Download size={16} aria-hidden="true" />
-                      <span>Download project</span>
-                    </MenuItem>
-                    <MenuItem
-                      as="button"
-                      type="button"
-                      className={`${itemClass} ${styles.destructive}`}
-                      onClick={() => {
-                        close();
-                        const trigger = refs.reference.current;
-                        if (trigger instanceof HTMLElement) trigger.focus();
-                        onDelete();
-                      }}
-                    >
-                      <Trash2 size={16} aria-hidden="true" />
-                      <span>Delete chart</span>
-                    </MenuItem>
-                  </div>
-                </MenuItems>,
-                container,
-              )}
-          </>
-        )}
-      </Menu>
+      <ActionMenu
+        label="More chart actions"
+        groups={menuGroups}
+        triggerClassName="icon-button sheet-icon"
+        panelClassName="chart-actions-panel"
+        minWidth={240}
+        iconSize={18}
+        triggerRef={(node) => {
+          triggerEl.current = node;
+        }}
+      />
       {detail === 'lyrics' && (
         <Modal title="Lyric text size" onClose={closeDetail} initialFocus="input">
           <form

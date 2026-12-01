@@ -6,6 +6,8 @@ const SX = 6.4;
 const SY = 5.6;
 const VIOLET = [46, 38, 134] as const;
 const CRIMSON = [168, 52, 86] as const;
+const TONE_STEPS = 8;
+const ALPHA_STEPS = 12;
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
@@ -15,7 +17,7 @@ function paintWave(canvas: HTMLCanvasElement) {
   const cssWidth = canvas.clientWidth;
   const cssHeight = canvas.clientHeight;
   if (cssWidth < 1 || cssHeight < 1) return;
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const width = Math.round(cssWidth * dpr);
   const height = Math.round(cssHeight * dpr);
   if (canvas.width !== width || canvas.height !== height) {
@@ -26,6 +28,9 @@ function paintWave(canvas: HTMLCanvasElement) {
   if (!context) return;
   context.setTransform(dpr, 0, 0, dpr, 0, 0);
   context.clearRect(0, 0, cssWidth, cssHeight);
+
+  // Bucket dots by quantized color+alpha to replace ~10k draw calls with ~80 batched fills.
+  const buckets = new Map<string, number[]>();
   let row = 0;
   for (let y = cssHeight; y > -SY; y -= SY, row += 1) {
     const shift = row % 2 === 1 ? SX * 0.5 : 0;
@@ -42,15 +47,33 @@ function paintWave(canvas: HTMLCanvasElement) {
       const fade = Math.pow(clamp(ny, 0, 1), 0.62) * clamp(edge, 0, 1);
       const intensity = z * fade;
       if (intensity < 0.038) continue;
-      const tone = clamp(hill, 0, 1);
-      const red = VIOLET[0] + (CRIMSON[0] - VIOLET[0]) * tone;
-      const green = VIOLET[1] + (CRIMSON[1] - VIOLET[1]) * tone;
-      const blue = VIOLET[2] + (CRIMSON[2] - VIOLET[2]) * tone;
-      context.fillStyle = `rgba(${Math.round(red)},${Math.round(green)},${Math.round(blue)},${0.1 + intensity * 0.72})`;
-      context.beginPath();
-      context.arc(x, y, 0.42 + intensity * 1.62, 0, Math.PI * 2);
-      context.fill();
+      const toneIdx = Math.round(clamp(hill, 0, 1) * TONE_STEPS);
+      const alphaIdx = Math.round(clamp(0.1 + intensity * 0.72, 0.1, 0.82) * ALPHA_STEPS);
+      const key = `${toneIdx}:${alphaIdx}`;
+      const list = buckets.get(key);
+      const r = 0.42 + intensity * 1.62;
+      if (list) list.push(x, y, r);
+      else buckets.set(key, [x, y, r]);
     }
+  }
+
+  for (const [key, points] of buckets) {
+    const [tStr, aStr] = key.split(':');
+    const tone = Number(tStr) / TONE_STEPS;
+    const alpha = Number(aStr) / ALPHA_STEPS;
+    const red = Math.round(VIOLET[0] + (CRIMSON[0] - VIOLET[0]) * tone);
+    const green = Math.round(VIOLET[1] + (CRIMSON[1] - VIOLET[1]) * tone);
+    const blue = Math.round(VIOLET[2] + (CRIMSON[2] - VIOLET[2]) * tone);
+    context.fillStyle = `rgba(${red},${green},${blue},${alpha.toFixed(2)})`;
+    context.beginPath();
+    for (let i = 0; i < points.length; i += 3) {
+      const x = points[i];
+      const y = points[i + 1];
+      const r = points[i + 2];
+      context.moveTo(x + r, y);
+      context.arc(x, y, r, 0, Math.PI * 2);
+    }
+    context.fill();
   }
 }
 
@@ -59,11 +82,21 @@ function HalftoneWave() {
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const draw = () => paintWave(canvas);
-    draw();
+    let frame = 0;
+    const draw = () => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        paintWave(canvas);
+      });
+    };
+    paintWave(canvas);
     const observer = new ResizeObserver(draw);
     observer.observe(canvas);
-    return () => observer.disconnect();
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
   }, []);
   return <canvas ref={canvasRef} className="stage-dots" />;
 }

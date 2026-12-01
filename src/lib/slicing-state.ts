@@ -51,22 +51,3 @@ export function captureAnalysis(
 export function hasAnalysisBaseline(chart: Chart): boolean {
   return chart.analysisBaseline?.sourceKey === sourceAnalysisKey(chart.source);
 }
-
-/** Caller records the entire operation as one chart-history entry. */
-export function revertToAnalysis(chart: Chart): boolean {
-  if (!hasAnalysisBaseline(chart)) return false;
-  chart.content.sections = structuredClone(chart.analysisBaseline!.sections);
-  chart.reviewed = true;
-  return true;
-}
-
-export function applySlicingDraft(chart: Chart): boolean {
-  if (!chart.workspace || chart.workspace.baseHash !== contentHash(chart.content.sections))
-    return false;
-  chart.content.sections = chart.workspace.sections
-    .filter((section) => !section.candidate)
-    .map((section) => ({ ...structuredClone(section), boundaryLocked: true }));
-  chart.workspace = null;
-  chart.reviewed = true;
-  return true;
-}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type Ref } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type Ref } from 'react';
 import {
   AudioLines,
   ChevronUp,
@@ -90,13 +90,13 @@ export function SheetAudio({
   const preview = useSongPreview(song);
   const { stop } = preview;
   const tap = useTapTempo(onBpm);
-  const toggle = useRef<HTMLButtonElement>(null),
-    play = useRef<HTMLButtonElement>(null),
-    details = useRef<HTMLButtonElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const play = useRef<HTMLButtonElement>(null);
+  const details = useRef<HTMLButtonElement>(null);
   const [options, setOptions] = useState(false);
   const saved = bpm == null ? '' : String(bpm);
-  const [draft, setDraft] = useState(saved),
-    [seen, setSeen] = useState(saved);
+  const [draft, setDraft] = useState(saved);
+  const [seen, setSeen] = useState(saved);
   if (seen !== saved) {
     setSeen(saved);
     setDraft(saved);
@@ -121,13 +121,18 @@ export function SheetAudio({
   }
   function commit() {
     const next = numeric(draft);
-    if (draft.trim() && next === null) return;
+    if (draft.trim() && next === null) {
+      setDraft(saved);
+      return;
+    }
     if (next !== bpm) {
       tap.reset();
       onBpm(next);
     }
   }
   const unavailable = !preview.selected && !preview.finding;
+  const scrubberFill =
+    preview.duration > 0 ? `${Math.min(100, (preview.time / preview.duration) * 100)}%` : '0%';
   return (
     <>
       <div
@@ -137,7 +142,7 @@ export function SheetAudio({
         inert={hidden}
         aria-hidden={hidden}
         onKeyDown={(event) => {
-          if (event.key === 'Escape' && expanded && !detailsOpen) {
+          if (event.key === 'Escape' && expanded && !document.querySelector('dialog[open]')) {
             event.stopPropagation();
             collapse();
           }
@@ -178,6 +183,11 @@ export function SheetAudio({
             <ChevronUp size={12} aria-hidden="true" />
           </button>
           <TempoTapButton bpm={bpm} measurement={tap.measurement} onTap={tap.tap} />
+          {!detailsOpen && (
+            <output className="sr-only" aria-live="polite">
+              {tap.measurement.bpm ? `${tap.measurement.bpm} BPM · tempo updated` : ''}
+            </output>
+          )}
           <button
             type="button"
             className="dock-close audio-close"
@@ -214,7 +224,10 @@ export function SheetAudio({
           </div>
           <div className="audio-playback">
             <PreviewPlay preview={preview} onStart={onPreviewStart} />
-            <label className="audio-scrubber">
+            <label
+              className="audio-scrubber"
+              style={{ '--range-fill': scrubberFill } as CSSProperties}
+            >
               <span className="sr-only">Preview playback position</span>
               <input
                 type="range"

@@ -22,7 +22,7 @@ export function NewChartDialog({
   const [title, setTitle] = useState('');
   const [artist, setArtist] = useState('');
   return (
-    <Modal title="New chart" onClose={onClose}>
+    <Modal title="New chart" onClose={onClose} initialFocus="[data-new-chart-primary]">
       {scratch ? (
         <form
           onSubmit={(event) => {
@@ -54,6 +54,15 @@ export function NewChartDialog({
               disabled={!title.trim()}
               onClick={() => {
                 onClose();
+                blank(title, false, 'lyrics', artist);
+              }}
+            >
+              Lyrics only
+            </Button>
+            <Button
+              disabled={!title.trim()}
+              onClick={() => {
+                onClose();
                 blank(title, false, 'quick', artist);
               }}
             >
@@ -66,7 +75,7 @@ export function NewChartDialog({
         </form>
       ) : (
         <div className="button-row">
-          <Button kind="primary" onClick={onSearch}>
+          <Button data-new-chart-primary kind="primary" onClick={onSearch}>
             Search for a song
           </Button>
           <Button onClick={() => setScratch(true)}>Start from scratch</Button>

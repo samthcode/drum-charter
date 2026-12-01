@@ -1,10 +1,11 @@
 'use client';
 
-import { ListMusic, Sparkles } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { recentSongs } from '@/lib/chart-names';
+import { artistLabel, bpmLabel, pluralize } from '@/lib/format';
 import { useWorkspace } from './workspace';
-import { Button, EmptyState, SurfaceItem } from './ui';
+import { Button, EmptyState, ListBadge, SurfaceItem } from './ui';
 import { SongArt } from './song-art';
 import { SongSearch } from './song-search';
 import { useOpenChart } from './use-open-chart';
@@ -29,7 +30,7 @@ export function HomeView() {
             <EmptyState
               title="No songs yet"
               action={
-                <Button onClick={demo}>
+                <Button kind="primary" onClick={demo}>
                   <Sparkles size={16} aria-hidden="true" />
                   Try the demo
                 </Button>
@@ -62,7 +63,10 @@ export function HomeView() {
           )}
         </section>
         <section className="home-section home-setlists" aria-labelledby="home-setlists">
-          <h2 id="home-setlists">Setlists</h2>
+          <div className="home-section-head">
+            <h2 id="home-setlists">Setlists</h2>
+            <Link href="/setlists">All setlists</Link>
+          </div>
           {setlists.length === 0 ? (
             <SurfaceItem
               href="/setlists"
@@ -77,16 +81,11 @@ export function HomeView() {
                   <SurfaceItem
                     href={`/setlists/${setlist.id}`}
                     title={setlist.name}
-                    meta={`${setlist.entries.length} ${setlist.entries.length === 1 ? 'song' : 'songs'}`}
+                    meta={pluralize(setlist.entries.length, 'song')}
                     icon={<ListBadge />}
                   />
                 </li>
               ))}
-              {library.setlists.length > setlists.length && (
-                <li>
-                  <SurfaceItem href="/setlists" title="All setlists" icon={<ListBadge />} />
-                </li>
-              )}
             </ul>
           )}
         </section>
@@ -96,21 +95,7 @@ export function HomeView() {
   );
 }
 
-function ListBadge() {
-  return (
-    <span className="surface-badge" aria-hidden="true">
-      <ListMusic size={16} />
-    </span>
-  );
-}
-
 function songLine(artist: string, bpm: number | null, sections: number, lyricsOnly = false) {
-  const sectionLabel = lyricsOnly
-    ? 'Lyrics'
-    : sections === 1
-      ? '1 section'
-      : `${sections} sections`;
-  return [artist || 'Artist not set', bpm ? `${bpm} BPM` : '', sectionLabel]
-    .filter(Boolean)
-    .join(' · ');
+  const sectionLabel = lyricsOnly ? 'Lyrics' : pluralize(sections, 'section');
+  return [artistLabel(artist), bpm ? bpmLabel(bpm) : '', sectionLabel].filter(Boolean).join(' · ');
 }

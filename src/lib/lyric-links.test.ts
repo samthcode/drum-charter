@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ChartSchema, newChart, newSection } from './model';
+import { ChartSchema, newChart, newSection, type Chart, type Section } from './model';
 import { parseLyrics } from './sectioning';
 import {
   cueLyrics,
@@ -7,11 +7,22 @@ import {
   editLyricCopy,
   editLyricCopyLine,
   lyricCopyText,
-  editSectionLyrics,
-  linkSectionLyrics,
   replaceSongLyrics,
   toggleLyricCue,
 } from './lyric-links';
+
+function copyIntoSection(chart: Chart, section: Section, ids: readonly string[]) {
+  const selected = new Set(ids);
+  section.lines = copySourceLines(chart.source, ids);
+  section.cueIds = section.cueIds.filter((id) => selected.has(id));
+  section.boundaryLocked = true;
+}
+
+function applyCopyEdit(section: Section, raw: string) {
+  const edited = editLyricCopy(section, raw);
+  section.lines = edited.lines;
+  section.cueIds = edited.cueIds;
+}
 
 function fixture() {
   const chart = newChart(
@@ -21,14 +32,14 @@ function fixture() {
   const first = newSection('Chorus 1', 'chorus');
   const second = newSection('Chorus 2', 'chorus');
   chart.content.sections = [first, second];
-  linkSectionLyrics(
+  copyIntoSection(
     chart,
-    first.id,
+    first,
     chart.source.lines.map((line) => line.id),
   );
-  linkSectionLyrics(
+  copyIntoSection(
     chart,
-    second.id,
+    second,
     chart.source.lines.map((line) => line.id),
   );
   return { chart, first, second };
@@ -111,7 +122,7 @@ describe('independent section lyric copies', () => {
     const other = structuredClone(second),
       snapshot = structuredClone(chart.content);
     toggleLyricCue(first, first.lines[1].id);
-    editSectionLyrics(chart, first.id, 'We drive into the sunrise\nKeep the rhythm moving on');
+    applyCopyEdit(first, 'We drive into the sunrise\nKeep the rhythm moving on');
     expect(first.lines[0].text).toBe('We drive into the sunrise');
     expect(chart.source).toEqual(source);
     expect(chart.originalSource).toEqual(original);
@@ -123,11 +134,7 @@ describe('independent section lyric copies', () => {
     const { chart, first } = fixture();
     const pinned = first.lines[1].id;
     toggleLyricCue(first, pinned);
-    editSectionLyrics(
-      chart,
-      first.id,
-      'Take a breath\nWe drive into the morning\nKeep the rhythm moving on',
-    );
+    applyCopyEdit(first, 'Take a breath\nWe drive into the morning\nKeep the rhythm moving on');
     expect(first.cueIds).toEqual([pinned]);
     expect(cueLyrics(first)[0].text).toBe('Keep the rhythm moving on');
     expect(first.lines[2].id).toBe(pinned);
@@ -136,9 +143,9 @@ describe('independent section lyric copies', () => {
   it('updates an edited cue locally and removes a deleted cue without pinning another line', () => {
     const { chart, first } = fixture();
     toggleLyricCue(first, first.lines[0].id);
-    editSectionLyrics(chart, first.id, 'We drive into the sunrise\nKeep the rhythm moving on');
+    applyCopyEdit(first, 'We drive into the sunrise\nKeep the rhythm moving on');
     expect(cueLyrics(first)[0].text).toBe('We drive into the sunrise');
-    editSectionLyrics(chart, first.id, 'Keep the rhythm moving on');
+    applyCopyEdit(first, 'Keep the rhythm moving on');
     expect(first.cueIds).toEqual([]);
     expect(chart.source.lines[0].text).toBe('We drive into the morning');
   });
@@ -152,7 +159,7 @@ describe('independent section lyric copies', () => {
   });
   it('changes main song lyrics without silently refreshing section copies', () => {
     const { chart, first, second } = fixture();
-    editSectionLyrics(chart, first.id, 'Our local chorus');
+    applyCopyEdit(first, 'Our local chorus');
     const local = structuredClone(first),
       other = structuredClone(second),
       oldSource = structuredClone(chart.source);
@@ -164,9 +171,9 @@ describe('independent section lyric copies', () => {
   });
   it('refreshes only the explicitly chosen section and remains a valid v1 chart', () => {
     const { chart, first, second } = fixture();
-    editSectionLyrics(chart, first.id, 'Local ending');
+    applyCopyEdit(first, 'Local ending');
     const other = structuredClone(second);
-    linkSectionLyrics(chart, first.id, [chart.source.lines[1].id]);
+    copyIntoSection(chart, first, [chart.source.lines[1].id]);
     expect(first.lines.map((line) => line.text)).toEqual(['Keep the rhythm moving on']);
     expect(second).toEqual(other);
     expect(ChartSchema.parse(chart)).toEqual(chart);
@@ -174,7 +181,7 @@ describe('independent section lyric copies', () => {
   it('rejects missing source IDs atomically', () => {
     const { chart, first } = fixture();
     const previous = structuredClone(first);
-    expect(() => linkSectionLyrics(chart, first.id, ['not-in-the-source'])).toThrow('changed');
+    expect(() => copyIntoSection(chart, first, ['not-in-the-source'])).toThrow('changed');
     expect(first).toEqual(previous);
   });
 });

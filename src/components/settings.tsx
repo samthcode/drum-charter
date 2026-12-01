@@ -3,24 +3,38 @@
 import { useRef, useState } from 'react';
 import { Download, HardDrive, ShieldCheck, Trash2, Upload } from 'lucide-react';
 import { type Backup } from '@/lib/model';
-import {
-  createBackup,
-  downloadFile,
-  MAX_BACKUP_BYTES,
-  mergeBackup,
-  parseBackup,
-} from '@/lib/storage';
+import { MAX_BACKUP_BYTES, mergeBackup, parseBackup } from '@/lib/storage';
+import { downloadLibraryBackup } from '@/lib/backup';
+import { pluralize } from '@/lib/format';
 import { useWorkspace } from './workspace';
-import { Button, Busy, ErrorMessage, Field } from './ui';
+import { useToast } from './toast';
+import { Button, Busy, ErrorMessage, Field, Modal, PageHeader } from './ui';
 
 export function SettingsView() {
   const { library, mutate, status, error, retry } = useWorkspace();
+  const { showToast } = useToast();
   const input = useRef<HTMLInputElement>(null);
-  const [backup, setBackup] = useState<Backup | null>(null),
-    [importError, setImportError] = useState(''),
-    [message, setMessage] = useState(''),
-    [busy, setBusy] = useState(false),
-    [deleteText, setDeleteText] = useState('');
+  const [backup, setBackup] = useState<Backup | null>(null);
+  const [importError, setImportError] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteText, setDeleteText] = useState('');
+
+  const workingSongs = library.songs.filter((song) =>
+    library.charts.some((chart) => chart.songId === song.id),
+  );
+  const statusLabel =
+    status === 'saved'
+      ? 'Saved on this device'
+      : status === 'saving'
+        ? 'Saving locally…'
+        : status === 'loading'
+          ? 'Opening local library…'
+          : status === 'conflict'
+            ? 'Another tab has changes'
+            : 'Local save unavailable';
+
   async function readFile(file?: File) {
     if (!file) return;
     setBusy(true);
@@ -39,20 +53,27 @@ export function SettingsView() {
       if (input.current) input.current.value = '';
     }
   }
+
+  function closeDelete() {
+    setDeleteOpen(false);
+    setDeleteText('');
+  }
+
   return (
-    <div className="page settings-page">
-      <div className="page-heading">
-        <div>
-          <h1>Settings & backups</h1>
-          <p className="muted">
-            No accounts. No cloud library. A few good habits to protect your charts.
-          </p>
-        </div>
-      </div>
-      <div className="settings-grid">
-        <section className="panel">
+    <div className="setlists-page settings-page">
+      <PageHeader
+        title="Settings & backups"
+        subtitle="No accounts. No cloud library. A few good habits to protect your charts."
+      />
+      {message && (
+        <p className="notice settings-notice" role="status">
+          {message}
+        </p>
+      )}
+      <div className="settings-sections">
+        <section className="settings-section">
           <h2>
-            <HardDrive size={19} />
+            <HardDrive size={18} aria-hidden="true" />
             Saved on this device
           </h2>
           <p>
@@ -66,12 +87,12 @@ export function SettingsView() {
           </p>
           <div className="local-stats">
             <div>
-              <strong>{library.songs.length}</strong>
+              <strong>{workingSongs.length}</strong>
               <span>songs</span>
             </div>
             <div>
               <strong>{library.charts.length}</strong>
-              <span>charts</span>
+              <span>arrangements</span>
             </div>
             <div>
               <strong>{library.versions.length}</strong>
@@ -83,98 +104,99 @@ export function SettingsView() {
             </div>
           </div>
           <p className="small">
-            Storage status: <strong>{status === 'saved' ? 'Saved on this device' : status}</strong>
+            Storage status: <strong>{statusLabel}</strong>
           </p>
           {error && (
-            <>
+            <div className="button-row">
               <ErrorMessage>{error}</ErrorMessage>
               {status !== 'conflict' && <Button onClick={retry}>Retry local save</Button>}
-            </>
+            </div>
           )}
-          <Button
-            onClick={async () => {
-              try {
-                if (!navigator.storage?.persist) {
+          <div className="button-row">
+            <Button
+              onClick={async () => {
+                try {
+                  if (!navigator.storage?.persist) {
+                    setMessage(
+                      'This browser does not support persistent-storage requests. Keep a downloaded backup.',
+                    );
+                    return;
+                  }
+                  const granted = await navigator.storage.persist();
                   setMessage(
-                    'This browser does not support persistent-storage requests. Keep a downloaded backup.',
+                    granted
+                      ? 'Persistent storage granted. It can still be deleted by clearing site data—keep backups.'
+                      : 'The browser did not grant persistent storage. Keep downloaded backups.',
                   );
-                  return;
+                } catch {
+                  setMessage(
+                    'Could not request persistent storage. Download a backup to protect your work.',
+                  );
                 }
-                const granted = await navigator.storage.persist();
-                setMessage(
-                  granted
-                    ? 'Persistent storage granted. It can still be deleted by clearing site data—keep backups.'
-                    : 'The browser did not grant persistent storage. Keep downloaded backups.',
-                );
-              } catch {
-                setMessage(
-                  'Could not request persistent storage. Download a backup to protect your work.',
-                );
-              }
-            }}
-          >
-            <ShieldCheck size={16} />
-            Request persistent browser storage
-          </Button>
+              }}
+            >
+              <ShieldCheck size={16} aria-hidden="true" />
+              Request persistent browser storage
+            </Button>
+          </div>
         </section>
-        <section className="panel">
+
+        <section className="settings-section">
           <h2>
-            <Download size={19} />
+            <Download size={18} aria-hidden="true" />
             Backup & restore
           </h2>
           <p>
-            A library backup contains editable source/configuration, drafts, slicing state, saved
-            chart versions, and setlist dependencies—not generated PDFs or audio.
+            A library backup contains editable source/configuration, drafts, saved chart versions,
+            and setlist dependencies—not generated PDFs or audio.
           </p>
-          <Button
-            kind="primary"
-            className="full-width"
-            onClick={() => {
-              downloadFile(
-                `drumcharter-library-${new Date().toISOString().slice(0, 10)}.json`,
-                JSON.stringify(createBackup(library), null, 2),
-                'application/json',
-              );
-              setMessage(
-                'Backup download requested. Keep the file somewhere safe; DrumCharter cannot verify that you retained it.',
-              );
-            }}
-          >
-            <Download size={16} />
-            Back up library
-          </Button>
+          <div className="button-row">
+            <Button
+              kind="primary"
+              onClick={() => {
+                downloadLibraryBackup(library);
+                showToast('Library backup downloaded');
+                setMessage(
+                  'Backup download requested. Keep the file somewhere safe; DrumCharter cannot verify that you retained it.',
+                );
+              }}
+            >
+              <Download size={16} aria-hidden="true" />
+              Back up library
+            </Button>
+            <input
+              ref={input}
+              id="backup-input"
+              aria-label="Choose project or library backup"
+              type="file"
+              accept=".json,application/json"
+              className="sr-only"
+              onChange={(e) => void readFile(e.target.files?.[0])}
+            />
+            <Button onClick={() => input.current?.click()} disabled={busy}>
+              {busy ? (
+                <Busy>Reading backup</Busy>
+              ) : (
+                <>
+                  <Upload size={16} aria-hidden="true" />
+                  Import project or library backup
+                </>
+              )}
+            </Button>
+          </div>
           <p className="small muted">
             Backups may contain lyrics and personal notes. Files are not encrypted by default. Keep
             downloaded PDFs separately if you want a fixed visual archive.
           </p>
-          <hr />
-          <input
-            ref={input}
-            id="backup-input"
-            aria-label="Choose project or library backup"
-            type="file"
-            accept=".json,application/json"
-            className="sr-only"
-            onChange={(e) => void readFile(e.target.files?.[0])}
-          />
-          <Button className="full-width" onClick={() => input.current?.click()} disabled={busy}>
-            {busy ? (
-              <Busy>Reading backup</Busy>
-            ) : (
-              <>
-                <Upload size={16} />
-                Import project or library backup
-              </>
-            )}
-          </Button>
           <ErrorMessage>{importError}</ErrorMessage>
           {backup && (
             <div className="import-summary">
               <h3>Review import</h3>
               <p>
-                {backup.library.songs.length} songs · {backup.library.charts.length} charts ·{' '}
-                {backup.library.versions.length} versions · {backup.library.setlists.length}{' '}
-                setlists
+                {pluralize(backup.library.songs.length, 'song')} ·{' '}
+                {pluralize(backup.library.charts.length, 'arrangement')} ·{' '}
+                {pluralize(backup.library.versions.length, 'version')} ·{' '}
+                {pluralize(backup.library.setlists.length, 'setlist')}
               </p>
               <p className="small muted">
                 Identical records are kept once. Conflicting IDs become copies, with chart/setlist
@@ -189,6 +211,7 @@ export function SettingsView() {
                       const merged = mergeBackup(library, backup);
                       mutate((lib) => Object.assign(lib, merged));
                       setBackup(null);
+                      showToast('Backup imported');
                       setMessage(
                         'Imported into your working library. Check the local save status before closing this tab.',
                       );
@@ -203,7 +226,8 @@ export function SettingsView() {
             </div>
           )}
         </section>
-        <section className="panel">
+
+        <section className="settings-section">
           <h2>Privacy & music sources</h2>
           <p>
             Chart content and automatic sectioning stay on your device. Song/lyrics/preview lookups
@@ -221,9 +245,10 @@ export function SettingsView() {
             track/territory availability.
           </p>
         </section>
-        <section className="panel danger-panel">
+
+        <section className="settings-section settings-danger">
           <h2>
-            <Trash2 size={19} />
+            <Trash2 size={18} aria-hidden="true" />
             Delete local library
           </h2>
           <p>
@@ -234,17 +259,38 @@ export function SettingsView() {
             Download a library backup first. Other tabs may still contain older copies; close them
             before deleting.
           </p>
-          <Field label="Type DELETE to confirm">
-            <input
-              value={deleteText}
-              autoComplete="off"
-              onChange={(e) => setDeleteText(e.target.value)}
-            />
-          </Field>
+          <div className="button-row">
+            <Button kind="danger" onClick={() => setDeleteOpen(true)}>
+              <Trash2 size={16} aria-hidden="true" />
+              Delete local library
+            </Button>
+          </div>
+        </section>
+      </div>
+
+      {deleteOpen && (
+        <Modal title="Delete local library?" onClose={closeDelete} initialFocus="input">
+          <p>
+            This permanently clears all songs, arrangements, saved versions, and setlists stored in
+            this browser profile.
+          </p>
+          <p className="muted small">
+            There is no undo. Download a library backup first if you may want to restore your work.
+          </p>
           <Button
-            kind="danger"
-            disabled={deleteText !== 'DELETE'}
             onClick={() => {
+              downloadLibraryBackup(library);
+              showToast('Library backup downloaded');
+            }}
+          >
+            <Download size={16} aria-hidden="true" />
+            Back up library first
+          </Button>
+          <form
+            className="delete-chart-confirm"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (deleteText !== 'DELETE') return;
               mutate((lib) => {
                 lib.songs = [];
                 lib.charts = [];
@@ -252,21 +298,29 @@ export function SettingsView() {
                 lib.setlists = [];
                 delete lib.looks;
               });
-              setDeleteText('');
+              closeDelete();
+              showToast('Local library cleared');
               setMessage(
                 'Local library cleared in this tab. Wait for the local save status to confirm the deletion.',
               );
             }}
           >
-            <Trash2 size={16} />
-            Delete local library
-          </Button>
-        </section>
-      </div>
-      {message && (
-        <p className="notice" role="status">
-          {message}
-        </p>
+            <Field label="Type DELETE to confirm">
+              <input
+                value={deleteText}
+                autoComplete="off"
+                onChange={(e) => setDeleteText(e.target.value)}
+              />
+            </Field>
+            <div className="button-row end">
+              <Button onClick={closeDelete}>Cancel</Button>
+              <Button type="submit" kind="danger" disabled={deleteText !== 'DELETE'}>
+                <Trash2 size={16} aria-hidden="true" />
+                Delete local library
+              </Button>
+            </div>
+          </form>
+        </Modal>
       )}
     </div>
   );

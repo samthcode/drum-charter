@@ -14,7 +14,18 @@ import {
   type RefObject,
   type ReactNode,
 } from 'react';
-import { Maximize2, Minimize2, Pause, Pencil, Play, Search, X } from 'lucide-react';
+import {
+  ChevronLeft,
+  FilePlus2,
+  Maximize2,
+  Minimize2,
+  Pause,
+  Pencil,
+  Play,
+  Search,
+  X,
+  Zap,
+} from 'lucide-react';
 import { replaceSongLyrics, toggleLyricCue } from '@/lib/lyric-links';
 import { SectionLyricsReader } from './section-lyrics';
 import { SectionLyricEditor } from './section-lyric-editor';
@@ -34,10 +45,13 @@ import { plainLyrics } from '@/lib/lyrics';
 import { FIND_SONG } from './new-chart';
 import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
 import { captureAnalysis, hasAnalysisBaseline, isUntouchedLyricStart } from '@/lib/slicing-state';
-import { createBackup, downloadFile, fileSlug } from '@/lib/storage';
+import { downloadProjectBackup } from '@/lib/backup';
+import { artistLabel } from '@/lib/format';
+import { DUR_MED, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
 import { preferredView, resolvedSheetLines, sheetLabel, showAutoDetect } from '@/lib/sheet';
 import { useWorkspace } from './workspace';
-import { songHubHref } from '@/lib/chart-names';
+import { useToast } from './toast';
+import { chartDisplayNames, chartsForSong, songHubHref } from '@/lib/chart-names';
 import { ChartActions } from './chart-actions';
 import { SheetAudio } from './sheet-audio';
 import { useAudioActions } from './audio';
@@ -50,7 +64,7 @@ import { SongArt } from './song-art';
 import { SongHit, useSongMatches } from './song-search';
 import { SourceImport } from './source-import';
 import { useOpenChart } from './use-open-chart';
-import { Busy, ErrorMessage } from './ui';
+import { Busy, ErrorMessage, IconButton } from './ui';
 import {
   availableSongViews,
   gigHref,
@@ -85,19 +99,23 @@ export function EditorView({
   snapshot?: { chart: Chart; song: Song };
 }) {
   const { library, mutate, editChart } = useWorkspace();
+  const { showToast } = useToast();
   const router = useRouter();
   const audioActions = useAudioActions();
   const [dockMode, setDockMode] = useState<'idle' | 'search' | 'audio'>('idle');
   const [audioDetails, setAudioDetails] = useState(false);
   const chart = snapshot?.chart ?? library.charts.find((item) => item.id === id);
   const song = snapshot?.song ?? library.songs.find((item) => item.id === chart?.songId);
+  const [gigLocalView, setGigLocalView] = useState<'chart' | 'lyrics' | undefined>(
+    gig?.requestedView,
+  );
   const view = chart
     ? gig
-      ? gigSongView(chart, gig.requestedView)
+      ? gigSongView(chart, gigLocalView ?? gig.requestedView)
       : preferredView(chart)
     : 'chart';
   const scrollRef = useRef<HTMLDivElement>(null);
-  const previousView = useRef(view);
+  const previousView = useRef<ReaderView>(view);
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const [editing, setEditing] = useState(false);
   const wide = useSyncExternalStore(subscribeWidth, wideReader, narrowReader);
@@ -173,43 +191,113 @@ export function EditorView({
     return () => abort.abort();
   }, [canDetect, chart, editChart, sourceKey]);
 
+  const pending = chart ? isUntouchedLyricStart(chart) : false;
+  const lines = chart && !pending ? resolvedSheetLines(chart.content.sections) : [];
+  const lyricSections = lines.filter((section) => !section.cue);
+  const hasLinkedLyrics = lyricSections.some((section) => section.lines.length > 0);
+  const paired = !gig && !editing && wide && combined && hasLinkedLyrics && view === 'chart';
+  const readerView: ReaderView = paired ? 'both' : view;
+
   useCountIn(playing ? (chart?.content.bpm ?? null) : null, audioRef);
+
+  // Entrance directional slide when stepping between songs in Gig View.
+  const gigDirection = gig?.transitionDirection ?? 0;
   useLayoutEffect(() => {
-    const changed = previousView.current !== view;
-    previousView.current = view;
     const sheet = scrollRef.current;
-    if (!changed || !sheet) return;
-    sheet.scrollTop = 0;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!gigDirection || !sheet || prefersReducedMotion()) return;
     const animation = sheet.animate(
       [
-        { opacity: 0, transform: 'translateX(12px)' },
+        { opacity: 0, transform: `translateX(${gigDirection * 16}px)` },
         { opacity: 1, transform: 'translateX(0)' },
       ],
-      { duration: 240, easing: 'cubic-bezier(.22,1,.36,1)' },
+      { duration: DUR_MED, easing: MOTION_EASE },
     );
     return () => animation.cancel();
-  }, [view]);
+  }, [gigDirection]);
+
+  // Directional view slide between Chart, Lyrics, and Both.
+  useLayoutEffect(() => {
+    const prev = previousView.current;
+    previousView.current = readerView;
+    const sheet = scrollRef.current;
+    if (prev === readerView || !sheet) return;
+    sheet.scrollTop = 0;
+    if (prefersReducedMotion()) return;
+    const keyframes =
+      prev === 'both' || readerView === 'both'
+        ? [{ opacity: 0 }, { opacity: 1 }]
+        : [
+            { opacity: 0, transform: `translateX(${readerView === 'lyrics' ? 12 : -12}px)` },
+            { opacity: 1, transform: 'translateX(0)' },
+          ];
+    const animation = sheet.animate(keyframes, { duration: DUR_MED, easing: MOTION_EASE });
+    return () => animation.cancel();
+  }, [readerView]);
+
   useEffect(
     () => () => {
       void audioRef.current?.close();
     },
     [],
   );
+
+  // Escape in Focus mode closes open popovers/menus/dialogs first before leaving Focus.
   useEffect(() => {
     if (!focused) return;
     const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      const target = event.target instanceof Element ? event.target : null;
       if (
-        event.key === 'Escape' &&
-        !(event.target instanceof Element && event.target.closest('dialog'))
-      ) {
-        setFocused(false);
-        document.querySelector<HTMLButtonElement>('[aria-label="Exit focus view"]')?.focus();
-      }
+        target?.closest('dialog, [role="menu"], [role="listbox"], .lyric-size-popover') ||
+        document.querySelector('dialog[open], .lyric-size-popover:not([aria-hidden="true"])')
+      )
+        return;
+      setFocused(false);
+      document.querySelector<HTMLButtonElement>('[aria-label="Exit focus view"]')?.focus();
     };
     window.addEventListener('keydown', escape);
     return () => window.removeEventListener('keydown', escape);
   }, [focused, setFocused]);
+
+  const undoRef = useRef<(redo?: boolean) => void>(() => {});
+  const navigateGigRef = useRef<(direction: -1 | 1) => void>(() => {});
+
+  // Session undo/redo (Cmd/Ctrl+Z) and Gig arrow-key song navigation.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('input, textarea, select, [contenteditable], dialog')) return;
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && !gig && !snapshot) {
+        const key = event.key.toLowerCase();
+        if (key === 'z') {
+          event.preventDefault();
+          undoRef.current(event.shiftKey);
+        } else if (key === 'y' && event.ctrlKey) {
+          event.preventDefault();
+          undoRef.current(true);
+        }
+        return;
+      }
+      if (
+        gig &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.shiftKey &&
+        !target?.closest('button, a, [role="tab"], [role="slider"]')
+      ) {
+        if (event.key === 'ArrowLeft') {
+          event.preventDefault();
+          navigateGigRef.current(-1);
+        } else if (event.key === 'ArrowRight') {
+          event.preventDefault();
+          navigateGigRef.current(1);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [gig, snapshot]);
 
   if (!chart || !song) return <ChartNotFound />;
   const nextEntry = gig?.setlist.entries[gig.index + 1];
@@ -225,18 +313,13 @@ export function EditorView({
         },
       );
   }
-  const pending = isUntouchedLyricStart(chart);
-  const lines = pending ? [] : resolvedSheetLines(chart.content.sections);
+  navigateGigRef.current = navigateGig;
   const detectChip = showAutoDetect(chart);
-  const lyricSections = lines.filter((section) => !section.cue);
-  const hasLinkedLyrics = lyricSections.some((section) => section.lines.length > 0);
   const selectedLyricSection =
     activeSection === 'song'
       ? undefined
       : (lyricSections.find((section) => section.id === activeSection) ??
         lyricSections.find((section) => section.lines.length > 0));
-  const paired = !gig && !editing && wide && combined && hasLinkedLyrics && view === 'chart';
-  const readerView: ReaderView = paired ? 'both' : view;
   const lyricSize = gig?.lyricSize ?? snapshotLyricSize ?? chart.content.lyricSize ?? 18;
   const chartSize = gig?.chartSize ?? snapshotChartSize ?? chart.content.chartSize ?? 18;
   function changeChartSize(value: number, remember = true) {
@@ -255,13 +338,8 @@ export function EditorView({
         current.content.lyricSize = value;
       }, remember);
   }
-  const sizeControl = (
-    <div
-      className="reader-size-tools"
-      data-visible={focused}
-      inert={!focused}
-      aria-hidden={!focused}
-    >
+  const pairedSizeControl = (
+    <div className="reader-size-tools" data-visible={paired} inert={!paired} aria-hidden={!paired}>
       <div>
         <LyricSizeControl value={lyricSize} onChange={changeLyricSize} />
       </div>
@@ -294,6 +372,16 @@ export function EditorView({
   );
   const readingSection =
     view === 'lyrics' && !paired && !editing ? selectedLyricSection : undefined;
+  const showDockSize = view !== 'chart' || Boolean(readingSection) || lines.length > 0;
+  const dockSizeIsChart = view === 'chart' && !readingSection;
+  const dockSizeControl = showDockSize ? (
+    <LyricSizeControl
+      value={dockSizeIsChart ? chartSize : lyricSize}
+      onChange={dockSizeIsChart ? changeChartSize : changeLyricSize}
+      relative={dockSizeIsChart}
+      placement="top-end"
+    />
+  ) : null;
   function saveSectionLyrics(copy: Pick<Section, 'lines' | 'cueIds'>) {
     change((current) => {
       const section = current.content.sections.find((item) => item.id === lyricEditingId);
@@ -341,6 +429,7 @@ export function EditorView({
       );
     });
   }
+  undoRef.current = undo;
 
   function saveLyrics(raw: string) {
     if (raw === chart!.source.raw) return;
@@ -362,13 +451,16 @@ export function EditorView({
   function chooseView(next: 'chart' | 'lyrics', sectionId = 'song') {
     setActiveSection(sectionId);
     setCombined(false);
-    // Shallow URL updates preserve the mounted dock and its return transition.
-    if (gig)
+    // In Gig View, keep view switching purely local/URL reading state without mutating chart data.
+    if (gig) {
+      setGigLocalView(next);
       window.history.replaceState(
         null,
         '',
         gigHref(gig.setlist.id, gig.entry.id, next, focused, gig.lyricSize, gig.chartSize),
       );
+      return;
+    }
     if (snapshot) return;
     editChart(id, (current) => {
       current.view = next;
@@ -478,7 +570,16 @@ export function EditorView({
   if (quick) return <QuickInput chart={chart} song={song} change={change} />;
   const quickHref = `/charts/${id}/quick`;
   const menuGroups = [
-    { label: 'Chart', items: [{ label: 'Quick input', onClick: () => router.push(quickHref) }] },
+    {
+      label: 'Chart',
+      items: [
+        {
+          label: 'Quick input',
+          icon: <Zap size={16} aria-hidden="true" />,
+          onClick: () => router.push(quickHref),
+        },
+      ],
+    },
     {
       label: 'History',
       items: [
@@ -498,6 +599,10 @@ export function EditorView({
       ],
     },
   ];
+
+  const songCharts = chartsForSong(library.charts, song.id);
+  const arrangementName =
+    songCharts.length > 1 ? chartDisplayNames(library.charts).get(chart.id) : null;
 
   return (
     <div
@@ -531,7 +636,21 @@ export function EditorView({
                   if (event.key === 'Escape') setField(null);
                 }}
               />
-            ) : !editing && !gig && !snapshot ? (
+            ) : editing ? (
+              <h1>
+                <button
+                  type="button"
+                  className="sheet-title sheet-editable"
+                  title={`Edit title: ${song.title}`}
+                  onClick={() => {
+                    setField('title');
+                    setFieldDraft(song.title);
+                  }}
+                >
+                  {song.title}
+                </button>
+              </h1>
+            ) : !gig && !snapshot ? (
               <h1>
                 <Link
                   className="sheet-title sheet-song-link"
@@ -542,19 +661,8 @@ export function EditorView({
                 </Link>
               </h1>
             ) : (
-              <h1>
-                <button
-                  type="button"
-                  className="sheet-title"
-                  title={song.title}
-                  onClick={() => {
-                    if (!editing) return;
-                    setField('title');
-                    setFieldDraft(song.title);
-                  }}
-                >
-                  {song.title}
-                </button>
+              <h1 className="sheet-title" title={song.title}>
+                {song.title}
               </h1>
             )}
             {field === 'artist' && editing ? (
@@ -571,19 +679,26 @@ export function EditorView({
                   if (event.key === 'Escape') setField(null);
                 }}
               />
-            ) : (
+            ) : editing ? (
               <p className="sheet-meta">
                 <button
                   type="button"
-                  title={song.artist}
+                  className="sheet-editable"
+                  title={song.artist ? `Edit artist: ${song.artist}` : 'Add artist'}
                   onClick={() => {
-                    if (!editing) return;
                     setField('artist');
                     setFieldDraft(song.artist);
                   }}
                 >
-                  {song.artist || (editing ? 'Add artist' : 'Artist not set')}
+                  {song.artist || 'Add artist'}
                 </button>
+              </p>
+            ) : (
+              <p className="sheet-meta" title={song.artist}>
+                <span>
+                  {artistLabel(song.artist)}
+                  {arrangementName ? ` · ${arrangementName}` : ''}
+                </span>
               </p>
             )}
           </div>
@@ -591,7 +706,8 @@ export function EditorView({
         {gig ? (
           <div className="gig-crumb">
             <Link href={`/setlists/${gig.setlist.id}`} title={gig.setlist.name}>
-              ‹ {gig.setlist.name}
+              <ChevronLeft size={15} aria-hidden="true" />
+              <span>{gig.setlist.name}</span>
             </Link>
             <span>
               {gig.index + 1} / {gig.setlist.entries.length}
@@ -599,6 +715,16 @@ export function EditorView({
           </div>
         ) : (
           <div className="sheet-tools">
+            {!readingSection && (
+              <Link
+                href={quickHref}
+                className="icon-button sheet-icon"
+                aria-label="Quick input"
+                title="Quick input"
+              >
+                <Zap size={16} aria-hidden="true" />
+              </Link>
+            )}
             <button
               type="button"
               className="icon-button sheet-icon"
@@ -630,13 +756,10 @@ export function EditorView({
                   current.content.meter = value;
                 })
               }
-              onDownload={() =>
-                downloadFile(
-                  `${fileSlug(song.title)}-project.json`,
-                  JSON.stringify(createBackup(library, id), null, 2),
-                  'application/json',
-                )
-              }
+              onDownload={() => {
+                downloadProjectBackup(library, song.title, { chartId: id });
+                showToast('Project backup downloaded');
+              }}
               onDelete={() => setDeleting(true)}
               groups={menuGroups}
             />
@@ -650,21 +773,14 @@ export function EditorView({
         </p>
       )}
       {gig?.entry.note && <p className="gig-entry-note">{gig.entry.note}</p>}
-      {!gig &&
-        !editing &&
-        !focused &&
-        view === 'chart' &&
-        (!lines.length ||
-          (hasAnalysisBaseline(chart) &&
-            contentHash(chart.content.sections) ===
-              contentHash(chart.analysisBaseline!.sections))) && (
-          <div className="sheet-quick-start">
-            <Link className="button button-secondary" href={quickHref}>
-              Quick input
-            </Link>
-          </div>
-        )}
-      <ErrorMessage>{error}</ErrorMessage>
+      {error && (
+        <div className="sheet-error-banner">
+          <ErrorMessage>{error}</ErrorMessage>
+          <IconButton label="Dismiss error" onClick={() => setError('')}>
+            <X size={16} aria-hidden="true" />
+          </IconButton>
+        </div>
+      )}
       <div
         ref={scrollRef}
         className="sheet-scroll"
@@ -697,7 +813,6 @@ export function EditorView({
       >
         {readingSection ? (
           <SectionLyricsReader
-            sizeControl={sizeControl}
             section={readingSection}
             sections={lyricSections}
             onSection={(sectionId) => {
@@ -713,7 +828,6 @@ export function EditorView({
           />
         ) : view === 'lyrics' && !paired ? (
           <LyricsSheet
-            sizeControl={sizeControl}
             saved={plainLyrics(wholeSongSource.raw)}
             raw={lyricDraft}
             lines={wholeSongSource.lines}
@@ -735,7 +849,7 @@ export function EditorView({
               editing={editing}
               onChange={change}
               paired={paired}
-              lyricControls={paired ? sizeControl : undefined}
+              lyricControls={paired ? pairedSizeControl : undefined}
               onEditLyrics={gig || snapshot ? undefined : setLyricEditingId}
               onOpenLyrics={hasLinkedLyrics ? openSectionLyrics : undefined}
               onCue={gig || snapshot ? undefined : pinCue}
@@ -752,12 +866,12 @@ export function EditorView({
         aria-hidden={focused || (!gig && view === 'chart' && !lines.length)}
       >
         {gig && <CountIn bpm={chart.content.bpm} playing={playing} onToggle={toggleCount} />}
-        {(view !== 'chart' || !!readingSection || lines.length > 0) && (
+        {showDockSize && (
           <LyricSizeSlider
-            value={view === 'chart' && !readingSection ? chartSize : lyricSize}
-            onChange={view === 'chart' && !readingSection ? changeChartSize : changeLyricSize}
+            value={dockSizeIsChart ? chartSize : lyricSize}
+            onChange={dockSizeIsChart ? changeChartSize : changeLyricSize}
             compact
-            relative={view === 'chart' && !readingSection}
+            relative={dockSizeIsChart}
           />
         )}
       </div>
@@ -765,6 +879,7 @@ export function EditorView({
         <GigDock
           focused={focused}
           onFocus={toggleFocus}
+          sizeControl={dockSizeControl}
           view={view}
           available={availableSongViews(chart)}
           previous={gig.index > 0}
@@ -784,6 +899,7 @@ export function EditorView({
         <SheetDock
           mode={dockMode}
           onMode={setDockMode}
+          sizeControl={dockSizeControl}
           audio={
             <SheetAudio
               song={song}
@@ -843,7 +959,10 @@ export function EditorView({
         <DeleteItemDialog
           target={{ kind: 'chart', id }}
           onClose={() => setDeleting(false)}
-          onDeleted={() => router.push('/')}
+          onDeleted={() => {
+            showToast('Chart deleted');
+            router.push(songCharts.length > 1 ? songHubHref(song.id) : '/');
+          }}
         />
       )}
     </div>
@@ -931,6 +1050,7 @@ function SheetDock({
   showBoth,
   focused,
   onFocus,
+  sizeControl,
 }: {
   mode: 'idle' | 'search' | 'audio';
   onMode: (mode: 'idle' | 'search' | 'audio') => void;
@@ -940,15 +1060,23 @@ function SheetDock({
   showBoth: boolean;
   focused: boolean;
   onFocus: () => void;
+  sizeControl?: ReactNode;
 }) {
   const { blank, openSong, openRecording, opening } = useOpenChart();
   const [query, setQuery] = useState('');
   const open = mode === 'search';
   const setOpen = useCallback((value: boolean) => onMode(value ? 'search' : 'idle'), [onMode]);
   const inputRef = useRef<HTMLInputElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const dock = useRef<HTMLDivElement>(null);
   useVisualViewport(dock);
   const { trimmed, saved, catalog, busy, error } = useSongMatches(open ? query : '');
+  const showFocusSize = focused && Boolean(sizeControl);
+  const readingWidth = focused
+    ? (showBoth ? 216 : 144) + 40 + (showFocusSize ? 40 : 0)
+    : showBoth
+      ? 282
+      : 204;
 
   function openSearch() {
     flushSync(() => {
@@ -965,10 +1093,12 @@ function SheetDock({
     window.addEventListener(FIND_SONG, focus);
     return () => window.removeEventListener(FIND_SONG, focus);
   }, [focused, onFocus, setOpen]);
-  function closeSearch() {
+  function closeSearch(restoreFocus = false) {
     setOpen(false);
     setQuery('');
     inputRef.current?.blur();
+    if (restoreFocus)
+      requestAnimationFrame(() => toggleRef.current?.focus({ preventScroll: true }));
   }
 
   return (
@@ -977,7 +1107,7 @@ function SheetDock({
       ref={dock}
       data-open={open}
       data-mode={mode}
-      style={{ '--reading-width': showBoth ? '282px' : '204px' } as CSSProperties}
+      style={{ '--reading-width': `${readingWidth}px` } as CSSProperties}
     >
       {!focused && open && trimmed && (
         <div className="search-results dock-results" role="region" aria-label="Song matches">
@@ -986,24 +1116,33 @@ function SheetDock({
               <Busy>Preparing lyrics and sections…</Busy>
             </p>
           )}
-          {saved.map((song) => (
-            <SongHit
-              key={song.id}
-              song={song}
-              onClick={() => {
-                closeSearch();
-                openSong(song.id);
-              }}
-            />
-          ))}
+          {saved.length > 0 && (
+            <>
+              <p className="search-label">Your songs</p>
+              {saved.map((song) => (
+                <SongHit
+                  key={song.id}
+                  song={song}
+                  onClick={() => {
+                    closeSearch();
+                    openSong(song.id);
+                  }}
+                />
+              ))}
+            </>
+          )}
           {trimmed.length >= 2 && (
             <>
+              <p className="search-label">Catalog</p>
               {busy && (
                 <p className="search-status" role="status">
                   <Busy>Searching recordings…</Busy>
                 </p>
               )}
               <ErrorMessage>{error}</ErrorMessage>
+              {!busy && catalog.length === 0 && !error && (
+                <p className="search-status muted small">No catalog matches.</p>
+              )}
               {catalog.map((song) => (
                 <SongHit
                   key={song.id}
@@ -1024,7 +1163,19 @@ function SheetDock({
               blank(trimmed);
             }}
           >
-            {`Create a blank chart for "${trimmed}"`}
+            <FilePlus2 size={16} aria-hidden="true" />
+            <span>{`Create a blank chart for "${trimmed}"`}</span>
+          </button>
+          <button
+            type="button"
+            className="search-hit search-create"
+            onClick={() => {
+              closeSearch();
+              blank(trimmed, false, 'lyrics');
+            }}
+          >
+            <FilePlus2 size={16} aria-hidden="true" />
+            <span>{`Lyrics only for "${trimmed}"`}</span>
           </button>
         </div>
       )}
@@ -1048,6 +1199,7 @@ function SheetDock({
         }}
       >
         <button
+          ref={toggleRef}
           type="button"
           className="dock-search-toggle"
           aria-label="Search songs"
@@ -1060,20 +1212,25 @@ function SheetDock({
           ref={inputRef}
           type="search"
           aria-label="Search a song to chart"
-          placeholder="Search a song to chart..."
+          placeholder="Search a song to chart…"
           value={query}
           maxLength={160}
           onChange={(event) => setQuery(event.target.value)}
           onFocus={() => setOpen(true)}
           onKeyDown={(event) => {
-            if (event.key === 'Escape') closeSearch();
+            if (event.key === 'Escape') {
+              event.stopPropagation();
+              closeSearch(true);
+            }
           }}
         />
         <button
           type="button"
           className="dock-close"
           aria-label="Close search"
-          onClick={closeSearch}
+          inert={!open}
+          aria-hidden={!open}
+          onClick={() => closeSearch(true)}
         >
           <X size={16} aria-hidden="true" />
         </button>
@@ -1114,6 +1271,7 @@ function SheetDock({
                 key={item}
                 type="button"
                 role="tab"
+                tabIndex={view === item ? 0 : -1}
                 aria-selected={view === item}
                 onClick={() => onView(item)}
               >
@@ -1122,6 +1280,16 @@ function SheetDock({
             ),
           )}
         </div>
+        {sizeControl && (
+          <div
+            className="dock-focus-size"
+            data-visible={showFocusSize}
+            inert={!showFocusSize}
+            aria-hidden={!showFocusSize}
+          >
+            {sizeControl}
+          </div>
+        )}
         <button
           type="button"
           className="icon-button dock-focus"
@@ -1145,7 +1313,6 @@ function SheetDock({
 }
 
 function LyricsSheet({
-  sizeControl,
   saved,
   raw,
   lines,
@@ -1155,7 +1322,6 @@ function LyricsSheet({
   onCommit,
   onFind,
 }: {
-  sizeControl: ReactNode;
   saved: string;
   raw: string;
   lines: Chart['source']['lines'];
@@ -1175,7 +1341,6 @@ function LyricsSheet({
   if (reading) {
     return (
       <div className="lyric-sheet">
-        {sizeControl && <div className="lyric-sheet-tools">{sizeControl}</div>}
         {stanzas.length > 0 ? (
           stanzas.map((stanza) => (
             <p key={stanza.stanza}>
@@ -1192,6 +1357,7 @@ function LyricsSheet({
         ) : (
           <p className="sheet-placeholder">No lyrics yet.</p>
         )}
+        {attribution && <p className="lyric-attribution">{attribution}</p>}
       </div>
     );
   }
@@ -1201,7 +1367,6 @@ function LyricsSheet({
         <p className="section-lyrics-hint">
           Whole song lyrics · section copies keep their own text.
         </p>
-        {sizeControl}
       </div>
       <textarea
         aria-label="Lyrics"

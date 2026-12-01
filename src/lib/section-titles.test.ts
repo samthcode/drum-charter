@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  enableLegacyAutomaticTitles,
   newSection,
   resolveSectionTitles,
   roleLabel,
@@ -63,13 +62,6 @@ describe('automatic section titles', () => {
       'Chorus 7',
       'Big finish',
     ]);
-    const snapshot = structuredClone([old, custom]);
-    enableLegacyAutomaticTitles([old, custom]);
-    expect(resolveSectionTitles([old, custom]).map((s) => s.name)).toEqual([
-      'Chorus 1',
-      'Big finish',
-    ]);
-    expect(resolveSectionTitles(snapshot).map((s) => s.name)).toEqual(['Chorus 7', 'Big finish']);
     setSectionRole(old, 'verse');
     setSectionRole(custom, 'verse');
     expect(resolveSectionTitles([old, custom]).map((s) => s.name)).toEqual([

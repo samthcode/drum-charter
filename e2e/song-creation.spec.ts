@@ -43,9 +43,7 @@ test('new chart choices focus existing search and create a named chart with an o
   await page.getByLabel('Artist (optional)').fill('Our band');
   await page.getByRole('button', { name: 'Create chart', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Rehearsal idea', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Our band', exact: true })).toContainText(
-    'Our band',
-  );
+  await expect(page.locator('.sheet-meta')).toContainText('Our band');
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Rehearsal idea', exact: true })).toBeVisible();

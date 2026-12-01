@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useId, useMemo, useRef, useState } from 'react';
 import { Tab, TabGroup, TabList, TabPanel, TabPanels } from '@headlessui/react';
-import { ArrowUpRight, ChevronDown, Crown, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Crown, Layers, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
   chartDisplayNames,
   mainChart,
@@ -12,19 +12,21 @@ import {
   songMatches,
 } from '@/lib/chart-names';
 import { sortCollection } from '@/lib/collection-sort';
-import type { Chart, Song } from '@/lib/model';
+import { artistLabel, bpmLabel, pluralize } from '@/lib/format';
+import { setMainChart, type Chart, type Song } from '@/lib/model';
 import { ArrangementPreview } from './arrangement-preview';
-import { MainChartControl } from './main-chart-control';
 import { SongSearch } from './song-search';
 import { requestNewChart } from './new-chart';
 import { CollectionSortControl, useCollectionSort } from './collection-sort';
 import { DeleteItemDialog } from './delete-item';
+import { useToast } from './toast';
 import { Button, EmptyState, IconButton } from './ui';
 import { useVisualViewport } from './use-visual-viewport';
 import { useWorkspace } from './workspace';
 
 export function SongsView() {
   const { library } = useWorkspace();
+  const { showToast } = useToast();
   const [query, setQuery] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -68,8 +70,8 @@ export function SongsView() {
             Songs
           </h1>
           <p className="muted">
-            {workingSongs.length} {workingSongs.length === 1 ? 'song' : 'songs'} ·{' '}
-            {library.charts.length} {library.charts.length === 1 ? 'arrangement' : 'arrangements'}
+            {pluralize(workingSongs.length, 'song')} ·{' '}
+            {pluralize(library.charts.length, 'arrangement')}
           </p>
         </div>
         <div className="button-row">
@@ -90,7 +92,7 @@ export function SongsView() {
                   setEditing(true);
                 }}
               >
-                <Pencil size={17} aria-hidden="true" />
+                <Pencil size={18} aria-hidden="true" />
               </IconButton>
             ))}
         </div>
@@ -135,7 +137,7 @@ export function SongsView() {
         }}
       />
       <span className="sr-only" role="status">
-        {trimmed ? `${songs.length} matching songs` : ''}
+        {trimmed ? pluralize(songs.length, 'matching song') : ''}
       </span>
       {deleting && (
         <DeleteItemDialog
@@ -143,6 +145,7 @@ export function SongsView() {
           onClose={() => setDeleting(null)}
           onDeleted={() => {
             setDeleting(null);
+            showToast('Song removed');
             requestAnimationFrame(() => (editButton.current ?? heading.current)?.focus());
           }}
         />
@@ -176,7 +179,7 @@ function SongRow({
       <ArrowUpRight size={16} aria-hidden="true" />
       <span className="library-song-copy">
         <strong>{song.title}</strong>
-        <span>{song.artist || 'Artist not set'}</span>
+        <span>{artistLabel(song.artist)}</span>
         <small>
           {main ? (
             alternatives.length ? (
@@ -214,27 +217,47 @@ function SongRow({
             <Trash2 size={16} aria-hidden="true" />
           </IconButton>
         )}
+        {!editing && alternatives.length === 0 && (
+          <Link
+            href={songHubHref(song.id, main?.id)}
+            className="icon-button song-hub-shortcut"
+            aria-label={`Arrangements for ${song.title}`}
+            title="Song page & arrangements"
+          >
+            <Layers size={16} aria-hidden="true" />
+          </Link>
+        )}
         {!editing && alternatives.length > 0 && (
           <button
             type="button"
             className="song-alternatives"
             aria-expanded={expanded}
             aria-controls={panelId}
-            aria-label={`${alternatives.length} ${alternatives.length === 1 ? 'alternative' : 'alternatives'} for ${song.title}`}
+            aria-label={`${pluralize(alternatives.length, 'alternative')} for ${song.title}`}
             onClick={onToggle}
           >
-            <span>
-              {alternatives.length} {alternatives.length === 1 ? 'alternative' : 'alternatives'}
-            </span>
+            <span>{pluralize(alternatives.length, 'alternative')}</span>
             <ChevronDown size={14} aria-hidden="true" />
           </button>
         )}
       </div>
       {!editing && alternatives.length > 0 && (
-        <div id={panelId} hidden={!expanded} className="song-inline-arrangements">
-          {expanded && main && (
-            <InlineArrangements song={song} main={main} alternatives={alternatives} names={names} />
-          )}
+        <div
+          id={panelId}
+          className="song-inline-arrangements"
+          data-open={expanded ? 'true' : 'false'}
+          aria-hidden={!expanded}
+        >
+          <div className="song-inline-inner">
+            {expanded && main && (
+              <InlineArrangements
+                song={song}
+                main={main}
+                alternatives={alternatives}
+                names={names}
+              />
+            )}
+          </div>
         </div>
       )}
     </article>
@@ -252,6 +275,8 @@ function InlineArrangements({
   alternatives: Chart[];
   names: Map<string, string>;
 }) {
+  const { mutate } = useWorkspace();
+  const { showToast } = useToast();
   const charts = [main, ...alternatives];
   const [selectedId, setSelectedId] = useState(alternatives[0].id);
   const selectedIndex = Math.max(
@@ -260,42 +285,67 @@ function InlineArrangements({
   );
   return (
     <div className="song-inline-preview">
-      <div className="song-preview-tools">
-        <MainChartControl song={song} />
-        <Link className="song-page-link" href={songHubHref(song.id)}>
-          Song page <ArrowUpRight size={13} aria-hidden="true" />
-        </Link>
-      </div>
-      <TabGroup selectedIndex={selectedIndex} onChange={(index) => setSelectedId(charts[index].id)}>
-        <TabList className="song-arrangement-tabs" aria-label={`${song.title} arrangements`}>
-          {charts.map((chart, index) => (
-            <Tab
-              key={chart.id}
-              className={`song-arrangement-tab ${index === 0 ? 'song-main-tab' : ''}`}
-            >
-              {index === 0 && <Crown size={12} aria-hidden="true" />}
-              <span>{names.get(chart.id)}</span>
-              {index === 0 && <span className="sr-only"> Main chart</span>}
-            </Tab>
-          ))}
-        </TabList>
+      <TabGroup
+        key={main.id}
+        selectedIndex={selectedIndex}
+        onChange={(index) => setSelectedId(charts[index].id)}
+      >
+        <div className="song-preview-tools">
+          <TabList className="song-arrangement-tabs" aria-label={`${song.title} arrangements`}>
+            {charts.map((chart, index) => (
+              <Tab
+                key={chart.id}
+                className={`song-arrangement-tab ${index === 0 ? 'song-main-tab' : ''}`}
+              >
+                {index === 0 && <Crown size={12} aria-hidden="true" />}
+                <span>{names.get(chart.id)}</span>
+                {index === 0 && <span className="sr-only"> Main chart</span>}
+              </Tab>
+            ))}
+          </TabList>
+          <Link className="song-page-link" href={songHubHref(song.id)}>
+            Song page <ArrowUpRight size={13} aria-hidden="true" />
+          </Link>
+        </div>
         <TabPanels>
-          {charts.map((chart) => (
-            <TabPanel key={chart.id}>
-              <Link href={`/charts/${chart.id}/edit`} className="arrangement-preview-link">
-                <span className="sr-only">
-                  Open {song.title} {names.get(chart.id)} chart.{' '}
-                </span>
-                <ArrangementPreview chart={chart} />
-                <span className="song-preview-foot">
-                  <span>{chart.content.bpm ? `${chart.content.bpm} BPM` : 'BPM not set'}</span>
-                  <span>
-                    Open chart <ArrowUpRight size={13} aria-hidden="true" />
+          {charts.map((chart) => {
+            const label = names.get(chart.id) ?? chart.content.name;
+            const isMain = chart.id === main.id;
+            return (
+              <TabPanel key={chart.id} className="song-arrangement-panel">
+                <Link href={`/charts/${chart.id}/edit`} className="arrangement-preview-link">
+                  <span className="sr-only">
+                    Open {song.title} {label} chart.{' '}
                   </span>
-                </span>
-              </Link>
-            </TabPanel>
-          ))}
+                  <ArrangementPreview chart={chart} />
+                </Link>
+                <div className="song-preview-foot">
+                  <span>{bpmLabel(chart.content.bpm)}</span>
+                  <div className="song-preview-foot-actions">
+                    {!isMain && (
+                      <button
+                        type="button"
+                        className="song-make-main"
+                        aria-label={`Make main arrangement: ${label}`}
+                        onClick={() => {
+                          mutate((current) => {
+                            setMainChart(current, song.id, chart.id);
+                          });
+                          showToast(`${label} is now the main arrangement`);
+                        }}
+                      >
+                        <Crown size={12} aria-hidden="true" />
+                        <span>Make main</span>
+                      </button>
+                    )}
+                    <Link href={`/charts/${chart.id}/edit`} className="song-open-link">
+                      Open chart <ArrowUpRight size={13} aria-hidden="true" />
+                    </Link>
+                  </div>
+                </div>
+              </TabPanel>
+            );
+          })}
         </TabPanels>
       </TabGroup>
     </div>

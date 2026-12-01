@@ -1,20 +1,25 @@
 'use client';
 
-import Link from 'next/link';
 import { useState } from 'react';
-import { Plus, Search } from 'lucide-react';
-import { chartDisplayNames, songMatches } from '@/lib/chart-names';
+import { Crown, Plus, Search } from 'lucide-react';
+import { chartDisplayNames, chartsForSong, mainChart, songMatches } from '@/lib/chart-names';
+import { artistLabel, pluralize } from '@/lib/format';
+import { requestNewChart } from './new-chart';
 import { useWorkspace } from './workspace';
 import { Button, EmptyState, Modal } from './ui';
 import { SongArt } from './song-art';
 import checkbox from './checkbox.module.css';
 
+const naturalOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
 export function SetlistSongPicker({
   remaining,
+  existingChartIds,
   onAdd,
   onClose,
 }: {
   remaining: number;
+  existingChartIds?: Set<string>;
   onAdd: (chartIds: string[]) => void;
   onClose: () => void;
 }) {
@@ -23,10 +28,20 @@ export function SetlistSongPicker({
   const [selected, setSelected] = useState<string[]>([]);
   const labels = chartDisplayNames(library.charts);
   const songs = new Map(library.songs.map((song) => [song.id, song]));
-  const charts = library.charts.flatMap((chart) => {
-    const song = songs.get(chart.songId);
-    return song ? [{ chart, song, label: labels.get(chart.id)! }] : [];
-  });
+  const charts = library.charts
+    .flatMap((chart) => {
+      const song = songs.get(chart.songId);
+      if (!song) return [];
+      const songCharts = chartsForSong(library.charts, song.id);
+      const isMain = songCharts.length > 1 && mainChart(songCharts, song)?.id === chart.id;
+      return [{ chart, song, label: labels.get(chart.id)!, isMain }];
+    })
+    .sort(
+      (a, b) =>
+        naturalOrder.compare(a.song.title, b.song.title) ||
+        Number(b.isMain) - Number(a.isMain) ||
+        naturalOrder.compare(a.label, b.label),
+    );
   const q = query.trim().toLowerCase();
   const matches = charts.filter(
     ({ song, label }) => !q || songMatches(song, q) || label.toLowerCase().includes(q),
@@ -47,7 +62,7 @@ export function SetlistSongPicker({
         <input
           type="search"
           aria-label="Find a song or arrangement"
-          placeholder="Song, artist or arrangement"
+          placeholder="Song, artist or arrangement…"
           value={query}
           maxLength={300}
           onChange={(event) => setQuery(event.target.value)}
@@ -58,10 +73,16 @@ export function SetlistSongPicker({
           <EmptyState
             title="Create a song first"
             action={
-              <Link href="/new" className="button button-secondary">
-                <Plus size={16} />
+              <Button
+                kind="primary"
+                onClick={() => {
+                  onClose();
+                  requestNewChart();
+                }}
+              >
+                <Plus size={16} aria-hidden="true" />
                 New chart
-              </Link>
+              </Button>
             }
           >
             Songs and lyrics live in your library.
@@ -72,8 +93,9 @@ export function SetlistSongPicker({
           </EmptyState>
         ) : (
           <ul className="surface-list" aria-label="Songs and arrangements">
-            {matches.map(({ chart, song, label }) => {
+            {matches.map(({ chart, song, label, isMain }) => {
               const checked = selected.includes(chart.id);
+              const inSet = existingChartIds?.has(chart.id) ?? false;
               return (
                 <li key={chart.id}>
                   <label className="search-hit song-picker-row" data-selected={checked}>
@@ -81,7 +103,10 @@ export function SetlistSongPicker({
                     <span className="surface-copy">
                       <strong>{song.title}</strong>
                       <small>
-                        {song.artist || 'Artist not set'} · {label}
+                        {artistLabel(song.artist)} ·{' '}
+                        {isMain && <Crown size={11} className="inline-crown" aria-hidden="true" />}{' '}
+                        {label}
+                        {inSet ? ' · In set' : ''}
                       </small>
                     </span>
                     {checked && (
@@ -121,10 +146,8 @@ export function SetlistSongPicker({
         <div className="button-row">
           <Button onClick={onClose}>Cancel</Button>
           <Button kind="primary" disabled={selected.length === 0} onClick={() => onAdd(selected)}>
-            <Plus size={16} />
-            {selected.length > 0
-              ? `Add ${selected.length} ${selected.length === 1 ? 'song' : 'songs'}`
-              : 'Add songs'}
+            <Plus size={16} aria-hidden="true" />
+            {selected.length > 0 ? `Add ${pluralize(selected.length, 'song')}` : 'Add songs'}
           </Button>
         </div>
       </div>

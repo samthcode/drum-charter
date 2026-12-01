@@ -3,9 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
-import { ArrowLeft, Check, Copy, Crown, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Check, Copy, Crown, Download, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
   chartDisplayNames,
   chartsForSong,
@@ -13,8 +11,11 @@ import {
   newChartForSong,
   primaryChart,
 } from '@/lib/chart-names';
-import { duplicateChart } from '@/lib/model';
+import { duplicateChart, setMainChart } from '@/lib/model';
 import { sortCollection } from '@/lib/collection-sort';
+import { downloadProjectBackup } from '@/lib/backup';
+import { artistLabel, bpmLabel } from '@/lib/format';
+import { ActionMenu } from './action-menu';
 import { CollectionSortControl, useCollectionSort } from './collection-sort';
 import { ArrangementPreview } from './arrangement-preview';
 import { MainChartControl } from './main-chart-control';
@@ -22,16 +23,15 @@ import { DeleteItemDialog } from './delete-item';
 import { NotFoundPage } from './not-found';
 import { ShellMenuButton } from './shell';
 import { SongArt } from './song-art';
+import { useToast } from './toast';
 import { Button, EmptyState, ErrorMessage, Field, Modal } from './ui';
-import { usePopup } from './use-popup';
 import { useWorkspace } from './workspace';
-import selector from './select.module.css';
-import menuStyles from './chart-actions.module.css';
 
 type NameOperation = { kind: 'new' } | { kind: 'rename' | 'copy'; chartId: string };
 
 export function SongHub({ id }: { id: string }) {
-  const { library } = useWorkspace();
+  const { library, mutate } = useWorkspace();
+  const { showToast } = useToast();
   const params = useSearchParams();
   const charts = chartsForSong(library.charts, id);
   const song = library.songs.find((item) => item.id === id);
@@ -51,7 +51,6 @@ export function SongHub({ id }: { id: string }) {
   }));
   const [operation, setOperation] = useState<NameOperation | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
-  const [notice, setNotice] = useState('');
   const newButton = useRef<HTMLButtonElement>(null);
 
   if (!song)
@@ -59,7 +58,7 @@ export function SongHub({ id }: { id: string }) {
       <NotFoundPage
         title="Song not found on this device"
         action={
-          <Link className="button" href="/settings">
+          <Link className="button button-secondary" href="/settings">
             Import project
           </Link>
         }
@@ -78,7 +77,7 @@ export function SongHub({ id }: { id: string }) {
             <h1 className="sheet-title" title={song.title}>
               {song.title}
             </h1>
-            <p className="sheet-meta">{song.artist || 'Artist not set'}</p>
+            <p className="sheet-meta">{artistLabel(song.artist)}</p>
           </div>
         </div>
         {current && (
@@ -88,7 +87,7 @@ export function SongHub({ id }: { id: string }) {
             aria-label={`Back to ${labels.get(current.id)}`}
             title="Back to current chart"
           >
-            <ArrowLeft size={17} aria-hidden="true" />
+            <ArrowLeft size={18} aria-hidden="true" />
           </Link>
         )}
       </header>
@@ -107,17 +106,25 @@ export function SongHub({ id }: { id: string }) {
                   originalLabel="Creation order"
                 />
               )}
-              <MainChartControl song={song} />
-              <Button
-                ref={newButton}
-                className="song-hub-new"
-                onClick={() => setOperation({ kind: 'new' })}
-                aria-label="New arrangement"
-              >
-                <Plus size={15} aria-hidden="true" /> New
-              </Button>
+              {charts.length > 0 && (
+                <Button
+                  ref={newButton}
+                  kind="primary"
+                  className="song-hub-new"
+                  onClick={() => setOperation({ kind: 'new' })}
+                  aria-label="New arrangement"
+                >
+                  <Plus size={16} aria-hidden="true" /> New
+                </Button>
+              )}
             </div>
           </div>
+          {charts.length > 1 && (
+            <div className="song-hub-main">
+              <span className="song-hub-main-label">Main chart</span>
+              <MainChartControl song={song} />
+            </div>
+          )}
           {charts.length ? (
             <div className="arrangement-list">
               {sortedCharts.map((chart) => {
@@ -145,16 +152,59 @@ export function SongHub({ id }: { id: string }) {
                           )}
                         </div>
                         <p className="arrangement-meta">
-                          {chart.content.bpm ? `${chart.content.bpm} BPM` : 'BPM not set'}
+                          {bpmLabel(chart.content.bpm)}
                           {chart.content.meter ? ` · ${chart.content.meter}` : ''}
                         </p>
                       </Link>
-                      <ArrangementMenu
-                        name={name}
-                        onAction={(action) => {
-                          if (action === 'delete') setDeleting(chart.id);
-                          else setOperation({ kind: action, chartId: chart.id });
-                        }}
+                      <ActionMenu
+                        label={`Manage ${name}`}
+                        triggerClassName="icon-button arrangement-menu-trigger"
+                        groups={[
+                          {
+                            items: [
+                              ...(charts.length > 1 && chart.id !== main?.id
+                                ? [
+                                    {
+                                      label: 'Make main arrangement',
+                                      icon: <Crown size={16} aria-hidden="true" />,
+                                      onClick: () => {
+                                        mutate((current) => {
+                                          setMainChart(current, song.id, chart.id);
+                                        });
+                                        showToast(`${name} is now the main arrangement`);
+                                      },
+                                    },
+                                  ]
+                                : []),
+                              {
+                                label: 'Rename',
+                                icon: <Pencil size={16} aria-hidden="true" />,
+                                onClick: () => setOperation({ kind: 'rename', chartId: chart.id }),
+                              },
+                              {
+                                label: 'Make a copy',
+                                icon: <Copy size={16} aria-hidden="true" />,
+                                onClick: () => setOperation({ kind: 'copy', chartId: chart.id }),
+                              },
+                              {
+                                label: 'Download project',
+                                icon: <Download size={16} aria-hidden="true" />,
+                                onClick: () => {
+                                  downloadProjectBackup(library, `${song.title}-${name}`, {
+                                    chartId: chart.id,
+                                  });
+                                  showToast('Project backup downloaded');
+                                },
+                              },
+                              {
+                                label: 'Delete arrangement',
+                                icon: <Trash2 size={16} aria-hidden="true" />,
+                                destructive: true,
+                                onClick: () => setDeleting(chart.id),
+                              },
+                            ],
+                          },
+                        ]}
                       />
                     </header>
                     <Link href={`/charts/${chart.id}/edit`} className="arrangement-preview-link">
@@ -166,15 +216,23 @@ export function SongHub({ id }: { id: string }) {
               })}
             </div>
           ) : (
-            <EmptyState title="Make an arrangement for this song">
+            <EmptyState
+              title="Make an arrangement for this song"
+              action={
+                <Button
+                  ref={newButton}
+                  kind="primary"
+                  onClick={() => setOperation({ kind: 'new' })}
+                >
+                  <Plus size={16} aria-hidden="true" /> New arrangement
+                </Button>
+              }
+            >
               Start with a blank chart. Your song stays in the library.
             </EmptyState>
           )}
         </div>
       </div>
-      <span className="sr-only" role="status">
-        {notice}
-      </span>
       {operation && (
         <ArrangementNameDialog
           key={operation.kind === 'new' ? 'new' : `${operation.kind}:${operation.chartId}`}
@@ -183,7 +241,7 @@ export function SongHub({ id }: { id: string }) {
           onClose={() => setOperation(null)}
           onSaved={(name) => {
             setOperation(null);
-            setNotice(`${name} saved.`);
+            showToast(`${name} saved`);
           }}
         />
       )}
@@ -195,76 +253,12 @@ export function SongHub({ id }: { id: string }) {
           onDeleted={() => {
             if (deleting === currentId) setCurrentId(null);
             setDeleting(null);
-            setNotice('Arrangement deleted. Setlists retain their saved charts.');
+            showToast('Arrangement deleted');
             requestAnimationFrame(() => newButton.current?.focus());
           }}
         />
       )}
     </div>
-  );
-}
-
-function ArrangementMenu({
-  name,
-  onAction,
-}: {
-  name: string;
-  onAction: (action: 'rename' | 'copy' | 'delete') => void;
-}) {
-  const { container, attachTrigger, refs, floatingStyles } = usePopup(210, 'bottom-end');
-  return (
-    <Menu>
-      {({ close, open }) => (
-        <>
-          <MenuButton
-            ref={attachTrigger}
-            className="icon-button arrangement-menu-trigger"
-            aria-label={`Manage ${name}`}
-            title={`Manage ${name}`}
-          >
-            <MoreHorizontal size={18} aria-hidden="true" />
-          </MenuButton>
-          {container &&
-            createPortal(
-              <MenuItems
-                transition
-                modal={false}
-                inert={!open}
-                aria-hidden={!open}
-                ref={refs.setFloating}
-                style={floatingStyles}
-                className={`${selector.content} ${menuStyles.panel}`}
-                aria-label={`Manage ${name}`}
-              >
-                {(
-                  [
-                    ['rename', 'Rename', Pencil],
-                    ['copy', 'Make a copy', Copy],
-                    ['delete', 'Delete arrangement', Trash2],
-                  ] as const
-                ).map(([action, label, Icon]) => (
-                  <MenuItem
-                    key={action}
-                    as="button"
-                    type="button"
-                    className={`${selector.item} ${menuStyles.item} ${action === 'delete' ? menuStyles.destructive : ''}`}
-                    onClick={() => {
-                      close();
-                      const trigger = refs.reference.current;
-                      if (trigger instanceof HTMLElement) trigger.focus();
-                      onAction(action);
-                    }}
-                  >
-                    <Icon size={16} aria-hidden="true" />
-                    <span>{label}</span>
-                  </MenuItem>
-                ))}
-              </MenuItems>,
-              container,
-            )}
-        </>
-      )}
-    </Menu>
   );
 }
 

@@ -3,14 +3,14 @@
   .trigger {
     width: 100%;
     min-width: 0;
-    min-height: 38px;
+    min-height: 40px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
     padding: 7px 12px;
     border: 1px solid var(--border);
-    border-radius: 999px;
+    border-radius: var(--selection-radius, 999px);
     background: var(--surface);
     color: var(--text);
     text-align: left;
@@ -18,8 +18,8 @@
     font-size: 14px;
     line-height: 1.4;
     transition:
-      background 0.12s,
-      border-color 0.12s;
+      background-color var(--dur-instant, 120ms) ease,
+      border-color var(--dur-instant, 120ms) ease;
   }
   .trigger > span {
     min-width: 0;
@@ -47,13 +47,16 @@
     padding: 4px;
     background: var(--surface);
     color: var(--text);
+    transform-origin: top right;
     transition:
-      opacity 140ms ease,
-      translate 180ms cubic-bezier(0.22, 1, 0.36, 1);
+      opacity var(--dur-fast, 180ms) ease,
+      translate var(--dur-fast, 180ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+      scale var(--dur-fast, 180ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
   }
   .content[data-closed] {
     opacity: 0;
-    translate: 0 -4px;
+    translate: 0 -6px;
+    scale: 0.96;
     pointer-events: none;
   }
   .item {
@@ -64,13 +67,16 @@
     gap: 8px;
     padding: 8px 10px;
     border: 0;
-    border-radius: var(--selection-radius);
+    border-radius: var(--selection-radius, 999px);
     color: var(--text);
     font-size: 14px;
     line-height: 1.4;
     outline: none;
     cursor: pointer;
     user-select: none;
+    transition:
+      background-color var(--dur-instant, 120ms) ease,
+      color var(--dur-instant, 120ms) ease;
   }
   .item > span {
     min-width: 0;

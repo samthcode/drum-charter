@@ -1,8 +1,7 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, ChevronLeft, ChevronRight, Code2, Pin, RotateCcw } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Pin, RotateCcw } from 'lucide-react';
 import { useEffect, useId, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { analyzeInWorker } from '@/lib/analyze-client';
 import { toggleLyricCue } from '@/lib/lyric-links';
@@ -38,6 +37,7 @@ import {
   sheetLines,
 } from '@/lib/sheet';
 import { hasAnalysisBaseline } from '@/lib/slicing-state';
+import { prefersReducedMotion } from '@/lib/motion';
 import { ChartTimelinePreview } from './chart-timeline-reading';
 import { Button } from './ui';
 import { SongArt } from './song-art';
@@ -76,7 +76,10 @@ export function QuickInput({ chart, song, change }: { chart: Chart; song: Song; 
       (sections) => {
         if (!controller.signal.aborted) setAnalysis({ source, sections });
       },
-      () => {},
+      (reason) => {
+        if (!controller.signal.aborted)
+          setAnnouncement(reason instanceof Error ? reason.message : 'Lyric analysis unavailable.');
+      },
     );
     return () => controller.abort();
   }, [hasBaseline, source]);
@@ -197,26 +200,27 @@ export function QuickInput({ chart, song, change }: { chart: Chart; song: Song; 
   return (
     <div ref={page} className={styles.page} data-quick-input>
       <div ref={scroll} className={styles.scroll}>
-        <header className={styles.header}>
-          <Link
-            href={chartHref}
-            className="icon-button"
-            aria-label="Back to chart"
-            onClick={(event) => {
-              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-              event.preventDefault();
-              close();
-            }}
-          >
-            <ArrowLeft size={18} />
-          </Link>
+        <header className={styles.header} data-has-back={Boolean(section)}>
+          {section && (
+            <Button
+              className={styles.scriptBack}
+              title="Back to quick input script"
+              onClick={() => {
+                if (saveEntry.current?.()) showScript();
+              }}
+            >
+              <ArrowLeft size={16} aria-hidden="true" /> Script
+            </Button>
+          )}
           <SongArt song={song} />
           <div>
             <p>Quick input</p>
             <h1>{song.title}</h1>
             {song.artist && <p>{song.artist}</p>}
           </div>
-          <Button onClick={close}>Done</Button>
+          <Button onClick={close} title="Save and return to chart">
+            Done
+          </Button>
         </header>
         {(canReset || reset) && (
           <div className={styles.reset}>
@@ -242,7 +246,7 @@ export function QuickInput({ chart, song, change }: { chart: Chart; song: Song; 
                   showScript();
                 }}
               >
-                <RotateCcw size={14} /> Restore detected sections
+                <RotateCcw size={14} aria-hidden="true" /> Restore detected sections
               </Button>
             )}
           </div>
@@ -263,7 +267,6 @@ export function QuickInput({ chart, song, change }: { chart: Chart; song: Song; 
             position={index + 1}
             sectionCount={sections.length}
             onSave={saveSection}
-            onOverview={showScript}
             onNext={() => {
               const next = sections[index + 1];
               if (next) openSection(next.id);
@@ -339,7 +342,6 @@ function SectionEntry({
   position,
   onSave,
   onNext,
-  onOverview,
   saveRef,
   formId,
   sectionCount,
@@ -352,7 +354,6 @@ function SectionEntry({
   position: number;
   onSave: (draft: Section, cue: string) => boolean;
   onNext: () => void;
-  onOverview: () => void;
   saveRef: Ref<() => boolean>;
   formId: string;
   sectionCount: number;
@@ -377,9 +378,7 @@ function SectionEntry({
     const offset = line.getBoundingClientRect().top - list.getBoundingClientRect().top;
     list.scrollTo({
       top: list.scrollTop + offset - (list.clientHeight - line.clientHeight) / 2,
-      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
-        ? 'instant'
-        : 'smooth',
+      behavior: prefersReducedMotion() ? 'instant' : 'smooth',
     });
   }, [matchedId]);
 
@@ -477,9 +476,6 @@ function SectionEntry({
             {title}
           </h2>
         </div>
-        <Button onClick={() => proceed(onOverview)}>
-          <Code2 size={16} aria-hidden="true" /> Script
-        </Button>
       </div>
       <div className={styles.types}>
         <h3>Section type</h3>
@@ -559,7 +555,7 @@ function SectionEntry({
           Cue after section
           <input
             value={cue}
-            maxLength={10_000}
+            maxLength={400}
             placeholder="e.g. Watch for the cutoff"
             onChange={(event) => setCue(event.target.value)}
           />
@@ -607,7 +603,7 @@ function SectionEntry({
           />
         </label>
         <Button onClick={addCustom} disabled={!custom.trim()}>
-          <Pin size={14} /> Pin custom lyrics
+          <Pin size={14} aria-hidden="true" /> Pin custom lyrics
         </Button>
       </section>
     </form>

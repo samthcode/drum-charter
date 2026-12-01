@@ -23,9 +23,11 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { recentSongs } from '@/lib/chart-names';
-import { createBackup, downloadFile } from '@/lib/storage';
+import { downloadLibraryBackup } from '@/lib/backup';
+import { artistLabel } from '@/lib/format';
 import { useWorkspace } from './workspace';
-import { Button, IconButton, SurfaceItem, Drawer as SharedDrawer } from './ui';
+import { useToast } from './toast';
+import { Button, IconButton, Modal, SurfaceItem, Drawer as SharedDrawer } from './ui';
 import { SongArt } from './song-art';
 import { StagePulse } from './stage-pulse';
 import { NEW_CHART, FIND_SONG, NewChartDialog } from './new-chart';
@@ -38,8 +40,9 @@ function stagePulse(path: string) {
     path === '/library' ||
     path === '/songs' ||
     path === '/search' ||
-    path.startsWith('/setlists') ||
-    /^\/charts\/[\w-]+\/(edit|quick)$/.test(path)
+    path === '/setlists' ||
+    /^\/charts\/[\w-]+\/(edit|quick)$/.test(path) ||
+    /^\/setlists\/[\w-]+\/play\/[\w-]+(?:\/(chart|lyrics))?$/.test(path)
   );
 }
 
@@ -74,24 +77,34 @@ export function ShellMenuButton({ className = '' }: { className?: string }) {
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const { library, ready, status, error, reload, retry } = useWorkspace();
+  const { showToast } = useToast();
   const [creating, setCreating] = useState(false);
+  const [openedFromDrawer, setOpenedFromDrawer] = useState(false);
   const [extraSearch, setExtraSearch] = useState<string | null>(null);
+  const [confirmReload, setConfirmReload] = useState(false);
+
   useEffect(() => {
-    const open = () => setCreating(true);
+    const open = () => {
+      setOpenedFromDrawer(false);
+      setCreating(true);
+    };
     window.addEventListener(NEW_CHART, open);
     return () => window.removeEventListener(NEW_CHART, open);
   }, []);
+
   function findSong() {
     const selector =
-      'input[aria-label="Search a song to chart"], input[aria-label="Search setlists, songs and more"]';
+      'input[aria-label="Search a song to chart"], input[aria-label="Search setlists, songs and more"], input[aria-label="Search songs"]';
     // Commit closing/revealing in this gesture so iOS can open the keyboard.
     flushSync(() => {
       setCreating(false);
+      setOpenedFromDrawer(false);
       if (!document.querySelector(selector)) setExtraSearch(path);
       window.dispatchEvent(new Event(FIND_SONG));
     });
     document.querySelector<HTMLInputElement>(selector)?.focus();
   }
+
   const [open, setOpen] = useState(false);
   const [drawerPath, setDrawerPath] = useState(path);
   const [reloadError, setReloadError] = useState('');
@@ -118,6 +131,12 @@ export function Shell({ children }: { children: ReactNode }) {
           : status === 'conflict'
             ? 'Another tab has changes'
             : 'Local save unavailable';
+
+  function downloadRecovery() {
+    downloadLibraryBackup(library, 'drumcharter-recovery');
+    showToast('Recovery backup downloaded');
+  }
+
   return (
     <ShellMenuContext value={{ open, openMenu }}>
       <div className="app-shell">
@@ -132,24 +151,30 @@ export function Shell({ children }: { children: ReactNode }) {
               DrumCharter
             </Link>
           </div>
-          <IconButton label="New chart" disabled={!ready} onClick={() => setCreating(true)}>
+          <IconButton
+            label="New chart"
+            disabled={!ready}
+            onClick={() => {
+              setOpenedFromDrawer(false);
+              setCreating(true);
+            }}
+          >
             <FilePlus2 size={18} aria-hidden="true" />
           </IconButton>
         </header>
         <p className="sr-only" role="status">
           {statusLabel}
         </p>
-        {open && (
-          <NavigationDrawer
-            statusLabel={statusLabel}
-            onClose={closeDrawer}
-            onNewChart={() => {
-              setOpen(false);
-              menuRef.current?.focus();
-              setCreating(true);
-            }}
-          />
-        )}
+        <NavigationDrawer
+          open={open}
+          statusLabel={statusLabel}
+          onClose={closeDrawer}
+          onNewChart={() => {
+            setOpen(false);
+            setOpenedFromDrawer(true);
+            setCreating(true);
+          }}
+        />
         {error && (
           <div className="storage-warning no-print" role="alert">
             <div>
@@ -162,36 +187,12 @@ export function Shell({ children }: { children: ReactNode }) {
               {reloadError && <p>{reloadError}</p>}
             </div>
             <div className="button-row">
-              <Button
-                onClick={() =>
-                  downloadFile(
-                    'drumcharter-recovery.json',
-                    JSON.stringify(createBackup(library), null, 2),
-                    'application/json',
-                  )
-                }
-              >
-                <Download size={15} aria-hidden="true" />
+              <Button onClick={downloadRecovery}>
+                <Download size={16} aria-hidden="true" />
                 Download recovery backup
               </Button>
               {status === 'conflict' ? (
-                <Button
-                  onClick={() => {
-                    if (
-                      !window.confirm(
-                        'Download a recovery backup first. Reload the newer saved library and discard unsaved changes in this tab? You can then import the backup as copies.',
-                      )
-                    )
-                      return;
-                    void reload().catch(() =>
-                      setReloadError(
-                        'Reload failed. Keep this tab open and download your recovery backup.',
-                      ),
-                    );
-                  }}
-                >
-                  Reload saved library
-                </Button>
+                <Button onClick={() => setConfirmReload(true)}>Reload saved library</Button>
               ) : (
                 <Button onClick={retry}>Retry save</Button>
               )}
@@ -204,17 +205,66 @@ export function Shell({ children }: { children: ReactNode }) {
             <SongSearch />
           </div>
         )}
-        {creating && <NewChartDialog onClose={() => setCreating(false)} onSearch={findSong} />}
+        {creating && (
+          <NewChartDialog
+            onClose={() => {
+              const returnToMenu = openedFromDrawer;
+              setCreating(false);
+              setOpenedFromDrawer(false);
+              if (returnToMenu) requestAnimationFrame(() => menuRef.current?.focus());
+            }}
+            onSearch={findSong}
+          />
+        )}
+        {confirmReload && (
+          <Modal
+            title="Reload saved library?"
+            onClose={() => setConfirmReload(false)}
+            initialFocus="[data-reload-cancel]"
+          >
+            <p>
+              Reloading loads the newer library saved in another tab and discards unsaved edits in
+              this tab.
+            </p>
+            <p className="muted small">
+              Download a recovery backup first if you want to import your edits as copies afterward.
+            </p>
+            <Button onClick={downloadRecovery}>
+              <Download size={16} aria-hidden="true" />
+              Download recovery backup
+            </Button>
+            <div className="button-row end delete-chart-confirm">
+              <Button data-reload-cancel onClick={() => setConfirmReload(false)}>
+                Cancel
+              </Button>
+              <Button
+                kind="danger"
+                onClick={() => {
+                  setConfirmReload(false);
+                  void reload().catch(() =>
+                    setReloadError(
+                      'Reload failed. Keep this tab open and download your recovery backup.',
+                    ),
+                  );
+                }}
+              >
+                Reload saved library
+              </Button>
+            </div>
+          </Modal>
+        )}
       </div>
     </ShellMenuContext>
   );
 }
 
 function NavigationDrawer({
+  open,
   statusLabel,
   onClose,
   onNewChart,
 }: {
+  open: boolean;
   statusLabel: string;
   onClose: () => void;
   onNewChart: () => void;
@@ -232,6 +282,7 @@ function NavigationDrawer({
   const recent = recentSongs(library.songs, library.charts, 6);
   return (
     <SharedDrawer
+      open={open}
       title="DrumCharter"
       ariaLabel="Menu"
       closeLabel="Close menu"
@@ -266,7 +317,7 @@ function NavigationDrawer({
             <SurfaceItem
               key={song.id}
               title={song.title}
-              meta={song.artist || 'Artist not set'}
+              meta={artistLabel(song.artist)}
               icon={<SongArt song={song} />}
               onClick={() => openSong(song.id)}
             />

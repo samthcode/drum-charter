@@ -8,14 +8,20 @@ export const trackPopup: typeof autoUpdate = (reference, floating, update, optio
   autoUpdate(reference, floating, update, { ...options, animationFrame: true });
 
 /** Keep selectors and action menus in the workspace theme and inside the viewport. */
-export function usePopup(minWidth = 0, placement: 'bottom-start' | 'bottom-end' = 'bottom-start') {
+export function usePopup(
+  minWidth = 0,
+  placement: 'bottom-start' | 'bottom-end' | 'top-start' | 'top-end' | 'top' = 'bottom-start',
+  options?: { trackAnimation?: boolean; offsetPx?: number },
+) {
   const [container, setContainer] = useState<HTMLElement | null>(null);
+  const trackAnimation = options?.trackAnimation ?? false;
+  const offsetPx = options?.offsetPx ?? 3;
   const { refs, floatingStyles } = useFloating({
     placement,
     strategy: 'fixed',
-    whileElementsMounted: trackPopup,
+    whileElementsMounted: trackAnimation ? trackPopup : autoUpdate,
     middleware: [
-      offset(3),
+      offset(offsetPx),
       flip({ padding: 8 }),
       shift({ padding: 8 }),
       size({
@@ -31,7 +37,7 @@ export function usePopup(minWidth = 0, placement: 'bottom-start' | 'bottom-end' 
   });
   const setReference = refs.setReference;
   const attachTrigger = useCallback(
-    (node: HTMLButtonElement | null) => {
+    (node: HTMLElement | null) => {
       setReference(node);
       if (node)
         setContainer(

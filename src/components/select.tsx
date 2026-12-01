@@ -48,6 +48,7 @@ export function Select({
   describedBy,
   ariaLabel,
   className = '',
+  trackAnimation = false,
 }: {
   id: string;
   value: string;
@@ -58,13 +59,14 @@ export function Select({
   describedBy?: string;
   ariaLabel?: string;
   className?: string;
+  trackAnimation?: boolean;
 }) {
   const {
     container,
     attachTrigger,
     refs: { setFloating },
     floatingStyles,
-  } = usePopup(180);
+  } = usePopup(180, 'bottom-start', { trackAnimation });
   const label = options.find((option) => option.value === value)?.label ?? '';
   return (
     <Listbox value={value} onChange={onValueChange} disabled={disabled} name={name}>

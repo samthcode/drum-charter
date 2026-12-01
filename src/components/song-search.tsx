@@ -2,14 +2,15 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { FilePlus2, ListMusic, Plus, Search } from 'lucide-react';
+import { FilePlus2, Plus, Search } from 'lucide-react';
 import { DEFAULT_SEARCH_PROVIDER, SongSchema, type Song } from '@/lib/model';
 import { songMatches } from '@/lib/chart-names';
+import { artistLabel, pluralize } from '@/lib/format';
 import { resolveSetlistEntry } from '@/lib/setlists';
 import { api } from '@/lib/music-api';
 import { useWorkspace } from './workspace';
 import { SongArt } from './song-art';
-import { Busy, ErrorMessage } from './ui';
+import { Busy, ErrorMessage, ListBadge } from './ui';
 import { requestNewChart } from './new-chart';
 import { useOpenChart } from './use-open-chart';
 import { useVisualViewport } from './use-visual-viewport';
@@ -134,14 +135,10 @@ export function SongSearch({
                   className="search-hit"
                   onClick={() => router.push(`/setlists/${setlist.id}`)}
                 >
-                  <span className="surface-badge" aria-hidden="true">
-                    <ListMusic size={18} />
-                  </span>
+                  <ListBadge />
                   <span className="surface-copy">
                     <strong>{setlist.name}</strong>
-                    <small>
-                      {setlist.entries.length} {setlist.entries.length === 1 ? 'song' : 'songs'}
-                    </small>
+                    <small>{pluralize(setlist.entries.length, 'song')}</small>
                   </span>
                 </button>
               ))}
@@ -214,8 +211,8 @@ export function SongSearch({
               librarySearch
                 ? 'Search songs…'
                 : prioritizeSetlists
-                  ? 'Search setlists, songs and more...'
-                  : 'Search a song to chart...'
+                  ? 'Search setlists, songs and more…'
+                  : 'Search a song to chart…'
             }
             aria-label={searchLabel}
             onChange={(event) => setQuery(event.target.value)}
@@ -249,7 +246,7 @@ export function SongHit({
       <span className="surface-copy">
         <strong>{song.title}</strong>
         <small>
-          {song.artist || 'Artist not set'}
+          {artistLabel(song.artist)}
           {song.album ? ` · ${song.album}` : ''}
         </small>
       </span>

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import {
   cloneElement,
   isValidElement,
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -12,8 +13,54 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
-import { X, LoaderCircle } from 'lucide-react';
+import { ListMusic, LoaderCircle, X } from 'lucide-react';
+import { durationLabel } from '@/lib/format';
 import { useVisualViewport } from './use-visual-viewport';
+
+export { durationLabel };
+
+// Ref-counted body scroll lock so nested modals/drawers never clobber the saved scroll position.
+let bodyLockCount = 0;
+let savedScroll = { x: 0, y: 0 };
+let savedBodyStyle: {
+  overflow: string;
+  position: string;
+  top: string;
+  left: string;
+  width: string;
+} | null = null;
+
+function lockBodyScroll() {
+  if (bodyLockCount === 0) {
+    const style = document.body.style;
+    savedScroll = { x: window.scrollX, y: window.scrollY };
+    savedBodyStyle = {
+      overflow: style.overflow,
+      position: style.position,
+      top: style.top,
+      left: style.left,
+      width: style.width,
+    };
+    // Overflow alone still lets Safari scroll the page while revealing its keyboard.
+    Object.assign(style, {
+      overflow: 'hidden',
+      position: 'fixed',
+      top: `${-savedScroll.y}px`,
+      left: `${-savedScroll.x}px`,
+      width: '100%',
+    });
+  }
+  bodyLockCount++;
+}
+
+function unlockBodyScroll() {
+  bodyLockCount = Math.max(0, bodyLockCount - 1);
+  if (bodyLockCount === 0 && savedBodyStyle) {
+    Object.assign(document.body.style, savedBodyStyle);
+    savedBodyStyle = null;
+    window.scrollTo({ left: savedScroll.x, top: savedScroll.y, behavior: 'instant' });
+  }
+}
 
 export function Button({
   children,
@@ -49,6 +96,34 @@ export function IconButton({
     >
       {children}
     </button>
+  );
+}
+export function ListBadge({ size = 18 }: { size?: number }) {
+  return (
+    <span className="surface-badge" aria-hidden="true">
+      <ListMusic size={size} aria-hidden="true" />
+    </span>
+  );
+}
+export function PageHeader({
+  title,
+  subtitle,
+  actions,
+  className = '',
+}: {
+  title: string;
+  subtitle?: ReactNode;
+  actions?: ReactNode;
+  className?: string;
+}) {
+  return (
+    <header className={`setlists-heading ${className}`}>
+      <div>
+        <h1>{title}</h1>
+        {subtitle && <p className="muted">{subtitle}</p>}
+      </div>
+      {actions && <div className="button-row">{actions}</div>}
+    </header>
   );
 }
 export function SurfaceItem({
@@ -139,6 +214,7 @@ export function Modal({
   title,
   children,
   onClose,
+  open = true,
   wide = false,
   initialFocus,
   className = '',
@@ -149,6 +225,7 @@ export function Modal({
   title: string;
   children: ReactNode;
   onClose: () => void;
+  open?: boolean;
   wide?: boolean;
   initialFocus?: string;
   className?: string;
@@ -157,47 +234,47 @@ export function Modal({
   ariaLabel?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useVisualViewport(ref);
-  const titleId = `dialog-${title.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
+  const onCloseRef = useRef(onClose);
+  const previousFocusRef = useRef<Element | null>(null);
   useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+  useVisualViewport(ref);
+  const titleId = useId();
+
+  const requestClose = useCallback(() => {
+    onCloseRef.current();
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
     const d = ref.current;
-    const previousFocus = document.activeElement;
-    const { scrollX, scrollY } = window;
-    const style = document.body.style;
-    const previousStyle = {
-      overflow: style.overflow,
-      position: style.position,
-      top: style.top,
-      left: style.left,
-      width: style.width,
-    };
-    // Overflow alone still lets Safari scroll the page while revealing its keyboard.
-    Object.assign(style, {
-      overflow: 'hidden',
-      position: 'fixed',
-      top: `${-scrollY}px`,
-      left: `${-scrollX}px`,
-      width: '100%',
-    });
-    d?.showModal();
+    previousFocusRef.current = document.activeElement;
+    lockBodyScroll();
+    if (d && !d.open) d.showModal();
     if (initialFocus) d?.querySelector<HTMLElement>(initialFocus)?.focus({ preventScroll: true });
     return () => {
-      d?.close();
-      Object.assign(style, previousStyle);
-      if (previousFocus instanceof HTMLElement && previousFocus.isConnected)
-        previousFocus.focus({ preventScroll: true });
-      window.scrollTo({ left: scrollX, top: scrollY, behavior: 'instant' });
+      const active = document.activeElement;
+      const shouldRestore = !active || active === document.body || Boolean(d?.contains(active));
+      if (d?.open) d.close();
+      unlockBodyScroll();
+      const prev = previousFocusRef.current;
+      if (shouldRestore && prev instanceof HTMLElement && prev.isConnected)
+        prev.focus({ preventScroll: true });
     };
-  }, [initialFocus, ref]);
+  }, [open, initialFocus]);
+
   return (
     <dialog
       ref={ref}
       className={`modal ${wide ? 'modal-wide' : ''} ${className}`}
+      inert={!open}
+      aria-hidden={!open || undefined}
       aria-labelledby={ariaLabel ? undefined : titleId}
       aria-label={ariaLabel}
       onCancel={(event) => {
         event.preventDefault();
-        onClose();
+        requestClose();
       }}
       onClick={(e) => {
         if (e.target !== e.currentTarget) return;
@@ -208,21 +285,21 @@ export function Modal({
           e.clientY < rect.top ||
           e.clientY > rect.bottom
         )
-          onClose();
+          requestClose();
       }}
     >
       <div className="modal-head">
         <h2 id={titleId}>{title}</h2>
         {headerActions}
-        <IconButton label={closeLabel} onClick={onClose}>
-          <X size={18} />
+        <IconButton label={closeLabel} onClick={requestClose}>
+          <X size={18} aria-hidden="true" />
         </IconButton>
       </div>
       {children}
     </dialog>
   );
 }
-/** Bottom drawers share native modal focus, dismissal and one surface/motion style. */
+/** Bottom and side drawers share native modal focus, dismissal and one surface/motion style. */
 export function Drawer({
   className = '',
   children,
@@ -261,17 +338,11 @@ export function EmptyState({
 export function Busy({ children = 'Loading…' }: { children?: ReactNode }) {
   return (
     <span className="busy">
-      <LoaderCircle size={16} className="spin" />
+      <LoaderCircle size={16} className="spin" aria-hidden="true" />
       {children}
     </span>
   );
 }
-export const durationLabel = (seconds: number | null) =>
-  seconds === null
-    ? 'Duration unknown'
-    : `${Math.floor(seconds / 60)}:${Math.floor(seconds % 60)
-        .toString()
-        .padStart(2, '0')}`;
 export const numeric = (value: string, max = 999, integer = false): number | null => {
   const n = Number(value);
   return value !== '' && Number.isFinite(n) && n > 0 && n <= max

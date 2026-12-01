@@ -30,16 +30,6 @@ export function lyricCopyText(lines: readonly LyricLine[]): string {
     .join('\n');
 }
 
-/** Copy source lines into one occurrence. Never retain shared mutable line objects. */
-export function linkSectionLyrics(chart: Chart, sectionId: string, ids: readonly string[]): void {
-  const section = chart.content.sections.find((item) => item.id === sectionId);
-  if (!section) throw new Error('This section is no longer available.');
-  const selected = new Set(ids);
-  section.lines = copySourceLines(chart.source, ids);
-  section.cueIds = section.cueIds.filter((id) => selected.has(id));
-  section.boundaryLocked = true;
-}
-
 /** A bounded text diff keeps cues on their own occurrence when lines are inserted or removed. */
 function editedLines(before: readonly LyricLine[], after: readonly LyricLine[]): LyricLine[] {
   const beforeCount = new Map<string, number>();
@@ -77,15 +67,6 @@ function editedLines(before: readonly LyricLine[], after: readonly LyricLine[]):
         identities.set(leftNew + k, before[leftOld + k].id);
   }
   return after.map((line, index) => ({ ...line, id: identities.get(index) ?? `lyric-${uid()}` }));
-}
-
-/** Edit only the arrangement's section copy. Source text and other copies stay unchanged. */
-export function editSectionLyrics(chart: Chart, sectionId: string, raw: string): void {
-  const section = chart.content.sections.find((item) => item.id === sectionId);
-  if (!section) throw new Error('This section is no longer available.');
-  const edited = editLyricCopy(section, raw);
-  section.lines = edited.lines;
-  section.cueIds = edited.cueIds;
 }
 
 /** Build a local draft; canceling it cannot mutate the chart. */

@@ -8,7 +8,8 @@ import {
   Maximize2,
   Minimize2,
 } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { prefersReducedMotion } from '@/lib/motion';
 import type { SongView } from '@/lib/setlists';
 
 export function GigDock({
@@ -22,6 +23,7 @@ export function GigDock({
   onNext,
   focused,
   onFocus,
+  sizeControl,
 }: {
   view: SongView;
   available: Record<SongView, boolean>;
@@ -33,6 +35,7 @@ export function GigDock({
   onNext: () => void;
   focused: boolean;
   onFocus: () => void;
+  sizeControl?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [selection, setSelection] = useState({ source: view, value: view });
@@ -74,7 +77,7 @@ export function GigDock({
     cancelTimer();
     setSelection({ source: view, value: nextView });
     onView(nextView);
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) close();
+    if (prefersReducedMotion()) close();
     else timer.current = setTimeout(close, nextView === view ? 70 : 150);
   }
   return (
@@ -186,6 +189,21 @@ export function GigDock({
           ))}
         </div>
       </div>
+      {sizeControl && (
+        <div
+          className="gig-focus-size"
+          data-visible={focused}
+          inert={!focused}
+          aria-hidden={!focused}
+          onClickCapture={() => {
+            if (!open) return;
+            cancelTimer();
+            setOpen(false);
+          }}
+        >
+          {sizeControl}
+        </div>
+      )}
       <button
         type="button"
         className="gig-focus"

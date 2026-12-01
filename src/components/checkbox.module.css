@@ -12,6 +12,9 @@
     border-radius: 4px;
     background: var(--surface);
     cursor: pointer;
+    transition:
+      background-color var(--dur-instant, 120ms) ease,
+      border-color var(--dur-instant, 120ms) ease;
   }
   input[type='checkbox'].checkbox::before {
     content: '';
@@ -20,6 +23,8 @@
     border: solid var(--surface);
     border-width: 0 2px 2px 0;
     transform: translateY(-1px) rotate(45deg) scale(0);
+    transition: transform var(--dur-fast, 180ms)
+      var(--ease-spring, cubic-bezier(0.22, 1.28, 0.36, 1));
   }
   input[type='checkbox'].checkbox:checked {
     border-color: var(--accent);

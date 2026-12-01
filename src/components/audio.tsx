@@ -390,7 +390,7 @@ export function PreviewOptions({
           </Field>
         </div>
         <Button type="submit" disabled={!title.trim()} aria-busy={busy}>
-          <Search size={15} />
+          <Search size={16} aria-hidden="true" />
           Search recordings
         </Button>
       </form>
@@ -399,8 +399,15 @@ export function PreviewOptions({
           <Busy>Finding preview recordings…</Busy>
         </p>
       )}
-      <ErrorMessage>{error}</ErrorMessage>
-      {!busy && choices.length === 0 && (
+      {error && (
+        <div className="button-row">
+          <ErrorMessage>{error}</ErrorMessage>
+          <Button kind="ghost" onClick={() => void search()} disabled={!title.trim() || busy}>
+            Retry
+          </Button>
+        </div>
+      )}
+      {!busy && !error && choices.length === 0 && (
         <p className="callout">
           No original recording with an available preview was found. Try a shorter title and the
           primary artist. You can keep editing without audio.
@@ -410,6 +417,7 @@ export function PreviewOptions({
         {choices.map((match) => (
           <button
             key={match.id}
+            type="button"
             className={`preview-choice ${selected?.id === match.id ? 'selected' : ''}`}
             aria-pressed={selected?.id === match.id}
             onClick={() => onChoose(match)}
@@ -424,14 +432,18 @@ export function PreviewOptions({
               </span>
               {'matchReason' in match && match.matchReason && <small>{match.matchReason}</small>}
             </span>
-            {selected?.id === match.id ? <Check size={18} /> : <Headphones size={18} />}
+            {selected?.id === match.id ? (
+              <Check size={18} aria-hidden="true" />
+            ) : (
+              <Headphones size={18} aria-hidden="true" />
+            )}
           </button>
         ))}
       </div>
       <div className="button-row end">
         {song.previewMatch && (
           <Button onClick={() => onChoose(null)}>
-            <RotateCcw size={15} />
+            <RotateCcw size={16} aria-hidden="true" />
             Use automatic match
           </Button>
         )}

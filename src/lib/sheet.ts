@@ -2,7 +2,6 @@ import {
   newSection,
   resolveSectionTitles,
   setSectionRole,
-  uid,
   type Chart,
   type Role,
   type Section,
@@ -25,14 +24,6 @@ export const SHEET_ROLES = [
 
 export function sheetDisplayRole(role: Role): Role {
   return role;
-}
-
-/** Automatic titles capitalize each hyphenated word. The sheet uses the written form. */
-export function sheetPillName(name: string): string {
-  return name
-    .replaceAll('Pre-Chorus', 'Pre-chorus')
-    .replaceAll('Post-Chorus', 'Post-chorus')
-    .replaceAll('Re-Intro', 'Re-intro');
 }
 
 export const HIGHLIGHTS = ['crimson', 'amber', 'purple'] as const;
@@ -156,44 +147,6 @@ export function sheetTypeOptions(section: Section, sections: readonly Section[])
   return { value, options };
 }
 
-/** Text after the section pill. Legacy charts use bars and notes until a freeform line is written. */
-export function lineDetail(section: Section): string {
-  if (section.expression !== undefined && section.expression !== '') return section.expression;
-  const parts: string[] = [];
-  if (section.bars != null) parts.push(String(section.bars));
-  if (section.notes.trim()) parts.push(section.notes.trim());
-  return parts.join(' ');
-}
-
-export function applyLineDetail(section: Section, text: string): void {
-  const next = text.trim();
-  if (next === lineDetail(section)) return;
-  if (/^[1-9]\d{0,3}$/.test(next)) {
-    section.bars = Number(next);
-    section.expression = undefined;
-    section.notes = '';
-    return;
-  }
-  if (!next) {
-    section.bars = null;
-    section.expression = undefined;
-    section.notes = '';
-    return;
-  }
-  section.expression = next;
-}
-
-export function pillLabel(section: Section, resolvedName: string): string | null {
-  if (section.cue) return null;
-  if (section.role === 'unknown' && section.titleMode === 'auto') return null;
-  const name = resolvedName.trim();
-  return name || null;
-}
-
-export function isTotalDetail(text: string): boolean {
-  return /^<[^>\n]+>$/.test(text.trim());
-}
-
 export function blankSheetLine(): Section {
   const section = newSection('', 'unknown');
   section.locked = true;
@@ -224,13 +177,6 @@ export function applyCue(section: Section): void {
   section.cue = true;
 }
 
-export function cycleHighlight(
-  current: Highlight | undefined,
-  next: Highlight,
-): Highlight | undefined {
-  return current === next ? 'none' : next;
-}
-
 /** The timeline marker cycles annotations without changing a section's musical type. */
 export function nextSheetHighlight(current: Highlight | undefined): Highlight {
   const cycle = ['none', 'purple', 'amber', 'crimson'] as const;
@@ -248,46 +194,6 @@ export function insertSheetLine(
   const index = sections.findIndex((item) => item.id === beside);
   sections.splice(index < 0 ? sections.length : index + Number(position === 'below'), 0, section);
   return section;
-}
-
-export function toggleGroupWithPrevious(sections: Section[], id: string): void {
-  const index = sections.findIndex((section) => section.id === id);
-  if (index < 0) return;
-  let previousIndex = -1;
-  for (let cursor = index - 1; cursor >= 0; cursor--) {
-    if (!sections[cursor].candidate) {
-      previousIndex = cursor;
-      break;
-    }
-  }
-  if (previousIndex < 0) return;
-  const current = sections[index];
-  const previous = sections[previousIndex];
-  if (current.group && current.group === previous.group) {
-    const group = current.group;
-    current.group = undefined;
-    if (!sections.some((section) => section.id !== previous.id && section.group === group))
-      previous.group = undefined;
-    return;
-  }
-  const group = previous.group || uid();
-  previous.group = group;
-  current.group = group;
-}
-
-export function groupMarks(
-  lines: readonly { id: string; group?: string }[],
-): Map<string, 'start' | 'middle' | 'end'> {
-  const marks = new Map<string, 'start' | 'middle' | 'end'>();
-  lines.forEach((line, index) => {
-    if (!line.group) return;
-    const previous = lines[index - 1]?.group === line.group;
-    const next = lines[index + 1]?.group === line.group;
-    if (previous && next) marks.set(line.id, 'middle');
-    else if (next) marks.set(line.id, 'start');
-    else if (previous) marks.set(line.id, 'end');
-  });
-  return marks;
 }
 
 export function resolvedSheetLines(sections: readonly Section[]): Section[] {

@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
-import { AppearanceSchema, defaultAppearance, paperContrast } from './appearance';
+import { AppearanceSchema, defaultAppearance } from './appearance';
 import { createDemo } from './demo';
 import {
   defaultProfile,
@@ -40,8 +40,6 @@ describe('chart appearance and saved looks', () => {
     ]) {
       expect(AppearanceSchema.safeParse(patch).success).toBe(false);
     }
-    expect(paperContrast('#000000')).toBeCloseTo(21);
-    expect(paperContrast('#ffffff')).toBeCloseTo(1);
   });
 
   it('hides utility fields consistently in the render and both text formats, preserving source and warnings', () => {

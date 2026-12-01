@@ -1,9 +1,7 @@
 import { z } from 'zod';
 import { timingHints } from './lyric-timing';
 import {
-  contentHash,
   newSection,
-  resolveSectionTitles,
   roleLabel,
   type LyricLine,
   type LyricSource,
@@ -564,94 +562,4 @@ export function suggestionFields(s: RoleSuggestion) {
     evidence: s.evidence,
     family: s.family,
   };
-}
-export function makeWorkspace(sections: Section[], mode: 'auto' | 'manual', base: Section[]) {
-  return {
-    sections: structuredClone(sections),
-    mode,
-    baseHash: contentHash(base),
-    undo: [],
-    redo: [],
-  };
-}
-export type SplitCounts = { firstBars: number | null; secondBars: number | null };
-export function splitSection(
-  sections: Section[],
-  sectionId: string,
-  afterLine: number,
-  counts: SplitCounts = { firstBars: null, secondBars: null },
-): Section[] {
-  if (
-    [counts.firstBars, counts.secondBars].some(
-      (bars) => bars !== null && (!Number.isInteger(bars) || bars < 1 || bars > 9999),
-    )
-  )
-    throw new Error('Bar counts must be whole numbers from 1 to 9999, or unknown.');
-  const at = sections.findIndex((s) => s.id === sectionId),
-    old = sections[at];
-  if (!old || afterLine < 0 || afterLine >= old.lines.length - 1) return sections;
-  const retained = [
-    old.notes,
-    old.bars
-      ? `Previous unsplit section: ${old.bars} bars. Review counts for both new sections.`
-      : '',
-    old.changes.length
-      ? 'Previous change annotations: ' +
-        old.changes.map((c) => `bar ${c.bar}: ${c.bpm ?? ''} ${c.meter} ${c.note}`).join('; ')
-      : '',
-  ]
-    .filter(Boolean)
-    .join('\n');
-  if (retained.length > 10_000)
-    throw new Error(
-      'The split would exceed the section notes limit while preserving annotations. Download a backup, then shorten the section notes before splitting.',
-    );
-  const a = {
-    ...old,
-    lines: old.lines.slice(0, afterLine + 1),
-    bars: counts.firstBars,
-    changes: [],
-    notes: retained,
-    boundaryLocked: true,
-    boundaryConfidence: 'high' as const,
-  };
-  const b = {
-    ...newSection('Unnamed section', 'unknown', old.lines.slice(afterLine + 1)),
-    bars: counts.secondBars,
-    boundaryLocked: true,
-    boundaryConfidence: 'high' as const,
-  };
-  a.cueIds = old.cueIds.filter((id) => a.lines.some((l) => l.id === id));
-  b.cueIds = old.cueIds.filter((id) => b.lines.some((l) => l.id === id));
-  return [...sections.slice(0, at), a, b, ...sections.slice(at + 1)];
-}
-export function mergeSections(sections: Section[], index: number): Section[] {
-  const a = sections[index],
-    b = sections[index + 1];
-  if (!a || !b) return sections;
-  const titles = resolveSectionTitles(sections);
-  const aName = titles[index].name,
-    bName = titles[index + 1].name;
-  const merged: Section = {
-    ...a,
-    lines: [...a.lines, ...b.lines],
-    cueIds: [...a.cueIds, ...b.cueIds],
-    boundaryLocked: true,
-    bars: a.bars !== null && b.bars !== null && a.bars + b.bars <= 9999 ? a.bars + b.bars : null,
-    notes: [
-      a.notes,
-      b.notes ? `${bName}: ${b.notes}` : '',
-      b.changes.length
-        ? `${bName} change annotations: ${b.changes.map((c) => JSON.stringify(c)).join('; ')}`
-        : '',
-      aName !== bName ? `Merged with ${bName}; review the section label.` : '',
-      b.bpm || b.meter || b.pickup
-        ? `${bName} previous metadata: ${b.bpm ?? '?'} BPM; ${b.meter || 'meter unknown'}; ${b.pickup}`
-        : '',
-    ]
-      .filter(Boolean)
-      .join('\n'),
-    candidate: false,
-  };
-  return [...sections.slice(0, index), merged, ...sections.slice(index + 2)];
 }

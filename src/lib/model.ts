@@ -160,7 +160,6 @@ export const WorkspaceSchema = z.object({
   undo: z.array(z.array(SectionSchema).max(300)).max(15),
   redo: z.array(z.array(SectionSchema).max(300)).max(15),
 });
-export type StructureWorkspace = z.infer<typeof WorkspaceSchema>;
 export const ChartContentSchema = z.object({
   name: short,
   lyricSize: z.number().int().min(14).max(30).optional(),
@@ -407,12 +406,6 @@ export function hasAutomaticSectionTitle(section: Section): boolean {
     (section.role === 'unknown' && (/^section [a-z]$/.test(name) || name === 'unnamed section'))
   );
 }
-export function enableLegacyAutomaticTitles(sections: Section[]): void {
-  for (const section of sections) {
-    if (section.titleMode === undefined && hasAutomaticSectionTitle(section))
-      section.titleMode = 'auto';
-  }
-}
 export function setSectionRole(section: Section, role: Role): void {
   if (section.titleMode === undefined && hasAutomaticSectionTitle(section))
     section.titleMode = 'auto';
@@ -422,9 +415,6 @@ export function setSectionRole(section: Section, role: Role): void {
 export function setSectionCustomTitle(section: Section, title: string): void {
   section.name = title;
   section.titleMode = title.trim() ? 'custom' : 'auto';
-}
-export function sectionArrangementKey(sections: Section[]): string {
-  return JSON.stringify(sections.map((section) => [section.id, section.role, section.candidate]));
 }
 function hashText(input: string): string {
   let hash = 2166136261;
@@ -480,6 +470,14 @@ export function deleteSong(library: Library, songId: string): void {
   );
 }
 
+/** Remove a setlist and prune versions whose working chart is already gone and unpinned elsewhere. */
+export function deleteSetlist(library: Library, setlistId: string): void {
+  if (!library.setlists.some((setlist) => setlist.id === setlistId)) return;
+  library.setlists = library.setlists.filter((setlist) => setlist.id !== setlistId);
+  const workingCharts = new Set(library.charts.map((chart) => chart.id));
+  deleteUnpinnedVersions(library, (version) => !workingCharts.has(version.chartId));
+}
+
 export function duplicateChart(chart: Chart, name = `${chart.content.name} (copy)`): Chart {
   const copy = structuredClone(chart);
   return {
@@ -489,4 +487,13 @@ export function duplicateChart(chart: Chart, name = `${chart.content.name} (copy
     automaticName: 'custom',
     content: { ...copy.content, name },
   };
+}
+
+/** Persist Song.mainChartId without touching chart timestamps, lyrics, or setlist snapshots. */
+export function setMainChart(library: Library, songId: string, chartId: string): boolean {
+  const song = library.songs.find((item) => item.id === songId);
+  if (!song || !library.charts.some((item) => item.id === chartId && item.songId === songId))
+    return false;
+  song.mainChartId = chartId;
+  return true;
 }

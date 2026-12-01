@@ -41,14 +41,3 @@ export const chartFonts = {
   serif: 'Georgia, "Times New Roman", serif',
   mono: '"Courier New", Courier, monospace',
 };
-
-/** WCAG contrast ratio against the white chart paper. */
-export function paperContrast(hex: string): number {
-  const rgb = hex.slice(1).match(/.{2}/g);
-  if (!rgb || rgb.length !== 3) return 1;
-  const [r, g, b] = rgb.map((part) => {
-    const value = parseInt(part, 16) / 255;
-    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  });
-  return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05);
-}

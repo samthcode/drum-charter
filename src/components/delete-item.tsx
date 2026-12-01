@@ -1,13 +1,15 @@
 'use client';
 
 import { Download, Trash2 } from 'lucide-react';
-import { deleteChart, deleteSong } from '@/lib/model';
+import { deleteChart, deleteSetlist, deleteSong } from '@/lib/model';
 import { chartDisplayNames } from '@/lib/chart-names';
-import { createBackup, downloadFile, fileSlug } from '@/lib/storage';
+import { downloadLibraryBackup, downloadProjectBackup } from '@/lib/backup';
+import { pluralize } from '@/lib/format';
 import { useWorkspace } from './workspace';
+import { useToast } from './toast';
 import { Button, Modal } from './ui';
 
-export type DeleteTarget = { kind: 'chart' | 'song'; id: string };
+export type DeleteTarget = { kind: 'chart' | 'song' | 'setlist'; id: string };
 
 export function DeleteItemDialog({
   target,
@@ -21,78 +23,105 @@ export function DeleteItemDialog({
   chartNoun?: 'chart' | 'arrangement';
 }) {
   const { library, mutate } = useWorkspace();
+  const { showToast } = useToast();
   const removingSong = target.kind === 'song';
-  const chart = removingSong ? undefined : library.charts.find((item) => item.id === target.id);
+  const removingSetlist = target.kind === 'setlist';
+  const setlist = removingSetlist
+    ? library.setlists.find((item) => item.id === target.id)
+    : undefined;
+  const chart =
+    target.kind === 'chart' ? library.charts.find((item) => item.id === target.id) : undefined;
   const chartName = chart ? chartDisplayNames(library.charts).get(chart.id) : '';
-  const song = library.songs.find((item) => item.id === (removingSong ? target.id : chart?.songId));
+  const song = removingSetlist
+    ? undefined
+    : library.songs.find((item) => item.id === (removingSong ? target.id : chart?.songId));
   const charts = new Set(
-    library.charts
-      .filter((item) => (removingSong ? item.songId === target.id : item.id === target.id))
-      .map((item) => item.id),
+    removingSetlist
+      ? []
+      : library.charts
+          .filter((item) => (removingSong ? item.songId === target.id : item.id === target.id))
+          .map((item) => item.id),
   );
   const workingCharts = new Set(library.charts.map((item) => item.id));
   const versions = new Set(
-    library.versions
-      .filter(
-        (version) =>
-          charts.has(version.chartId) ||
-          (removingSong && !workingCharts.has(version.chartId) && version.song.id === target.id),
-      )
-      .map((version) => version.id),
+    removingSetlist
+      ? []
+      : library.versions
+          .filter(
+            (version) =>
+              charts.has(version.chartId) ||
+              (removingSong &&
+                !workingCharts.has(version.chartId) &&
+                version.song.id === target.id),
+          )
+          .map((version) => version.id),
   );
-  const setlists = library.setlists.filter((setlist) =>
-    setlist.entries.some(
-      (entry) => charts.has(entry.chartId ?? '') || versions.has(entry.versionId),
-    ),
-  );
-  const exists = song && (removingSong || chart);
-  const action = removingSong ? 'Remove song' : `Delete ${chartNoun}`;
+  const setlists = removingSetlist
+    ? []
+    : library.setlists.filter((item) =>
+        item.entries.some(
+          (entry) => charts.has(entry.chartId ?? '') || versions.has(entry.versionId),
+        ),
+      );
+  const exists = removingSetlist ? Boolean(setlist) : Boolean(song && (removingSong || chart));
+  const action = removingSetlist
+    ? 'Delete setlist'
+    : removingSong
+      ? 'Remove song'
+      : `Delete ${chartNoun}`;
+
   return (
     <Modal title={`${action}?`} onClose={onClose} initialFocus="[data-delete-cancel]">
       {exists ? (
         <>
           <p>
-            {removingSong ? (
+            {removingSetlist ? (
               <>
-                Remove <strong>{song.title}</strong> from your library?
+                Delete <strong>{setlist!.name}</strong>?
+              </>
+            ) : removingSong ? (
+              <>
+                Remove <strong>{song!.title}</strong> from your library?
               </>
             ) : (
               <>
-                Delete <strong>{chartName}</strong> for <strong>{song.title}</strong>?
+                Delete <strong>{chartName}</strong> for <strong>{song!.title}</strong>?
               </>
             )}
           </p>
           <p className="muted small">
-            {removingSong
-              ? `This permanently removes the song, all ${charts.size} of its chart variants, and saved versions that are not used by a setlist.`
-              : `This permanently removes the working ${chartNoun} and saved versions that are not used by a setlist. The song and its other arrangements stay in your library.`}
+            {removingSetlist
+              ? 'This removes only the setlist. Your songs and charts stay in your library.'
+              : removingSong
+                ? `This permanently removes the song, all ${pluralize(charts.size, 'chart variant')}, and saved versions that are not used by a setlist.`
+                : `This permanently removes the working ${chartNoun} and saved versions that are not used by a setlist. The song and its other arrangements stay in your library.`}
           </p>
           {setlists.length > 0 && (
             <p className="callout">
-              Saved versions used by {setlists.length}{' '}
-              {setlists.length === 1 ? 'setlist' : 'setlists'} will be kept. Setlists will use those
-              saved charts after deletion.
+              Saved versions used by {pluralize(setlists.length, 'setlist')} will be kept. Setlists
+              will use those saved charts after deletion.
             </p>
           )}
           <p className="muted small">
             There is no undo for deletion. Download a {removingSong ? 'library' : 'project'} backup
             first if you may want to restore{' '}
-            {removingSong ? 'this song and its charts' : 'this chart'}.
+            {removingSetlist
+              ? 'this setlist'
+              : removingSong
+                ? 'this song and its charts'
+                : 'this chart'}
+            .
           </p>
           <Button
-            onClick={() =>
-              downloadFile(
-                removingSong ? 'drumcharter-library.json' : `${fileSlug(song.title)}-project.json`,
-                JSON.stringify(
-                  removingSong ? createBackup(library) : createBackup(library, target.id),
-                  null,
-                  2,
-                ),
-                'application/json',
-              )
-            }
+            onClick={() => {
+              if (removingSong) downloadLibraryBackup(library);
+              else if (removingSetlist)
+                downloadProjectBackup(library, setlist!.name, { setlistId: setlist!.id });
+              else downloadProjectBackup(library, song!.title, { chartId: target.id });
+              showToast('Backup downloaded');
+            }}
           >
-            <Download size={15} />
+            <Download size={16} aria-hidden="true" />
             Download {removingSong ? 'library' : 'project'} backup
           </Button>
           <div className="button-row end delete-chart-confirm">
@@ -103,13 +132,14 @@ export function DeleteItemDialog({
               kind="danger"
               onClick={() => {
                 mutate((current) => {
-                  if (removingSong) deleteSong(current, target.id);
+                  if (removingSetlist) deleteSetlist(current, target.id);
+                  else if (removingSong) deleteSong(current, target.id);
                   else deleteChart(current, target.id);
                 });
                 onDeleted();
               }}
             >
-              <Trash2 size={15} />
+              <Trash2 size={16} aria-hidden="true" />
               {action}
             </Button>
           </div>
@@ -117,8 +147,8 @@ export function DeleteItemDialog({
       ) : (
         <>
           <p>
-            This {removingSong ? 'song' : 'chart'} is no longer in your library. It may have been
-            deleted in another tab.
+            This {removingSetlist ? 'setlist' : removingSong ? 'song' : 'chart'} is no longer in
+            your library. It may have been deleted in another tab.
           </p>
           <Button onClick={onClose}>Close</Button>
         </>

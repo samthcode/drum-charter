@@ -2,6 +2,7 @@
 
 import { Code2 } from 'lucide-react';
 import { Fragment } from 'react';
+import { pluralize } from '@/lib/format';
 import { parseScriptLine, type ScriptLine } from '@/lib/quick-input';
 import { sheetDisplayRole } from '@/lib/sheet';
 import styles from './quick-input.module.css';
@@ -40,9 +41,7 @@ export function SetScript({
         <label id="script-heading" htmlFor="arrangement-script" tabIndex={-1}>
           <Code2 size={17} aria-hidden="true" /> Arrangement script
         </label>
-        <span>
-          {count} {count === 1 ? 'section' : 'sections'}
-        </span>
+        <span>{pluralize(count, 'section')}</span>
       </div>
       <div className={styles.scriptEditor}>
         <div className={styles.scriptScroll}>
@@ -114,12 +113,12 @@ export function SetScript({
         </p>
       </div>
       {oversizedLine ? (
-        <p className={styles.scriptNotice} role="status">
+        <p className={styles.scriptNotice} role="alert">
           Shorten line {oversizedLine}.
         </p>
       ) : (
         count > limit && (
-          <p className={styles.scriptNotice} role="status">
+          <p className={styles.scriptNotice} role="alert">
             Room for {limit} sections.
           </p>
         )
