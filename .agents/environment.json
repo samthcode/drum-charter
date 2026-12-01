@@ -1,0 +1,3 @@
+{
+  "install": "NEXT_TELEMETRY_DISABLED=1 npm ci && ([ -x \"${PLAYWRIGHT_CHROMIUM_EXECUTABLE:-/usr/bin/google-chrome}\" ] || npx playwright install chromium) && ([ ! -f ~/.bashrc ] || sed -i '/case \\$- in/,/esac/d' ~/.bashrc) && (grep -qxF 'export NEXT_TELEMETRY_DISABLED=1' ~/.bashrc 2>/dev/null || echo 'export NEXT_TELEMETRY_DISABLED=1' >> ~/.bashrc) && (command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1 || true)"
+}
