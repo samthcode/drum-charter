@@ -113,3 +113,77 @@ test('search pills in song picking, lyric discovery and section copying remain u
   await expect(copy).toHaveCount(0);
   await showKeyboard(page, null);
 });
+
+test('empty-state Add songs keeps New chart reachable above the mobile keyboard and scrolls long lists without scrolling the page', async ({
+  page,
+}) => {
+  await keyboardFixture(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/setlists');
+  await page.getByRole('button', { name: 'New setlist', exact: true }).click();
+  const create = page.getByRole('dialog', { name: 'New setlist', exact: true });
+  await create.getByLabel('Setlist name').fill('Empty gig');
+  await create.getByRole('button', { name: 'Create setlist', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Empty gig', exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Add songs', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Add songs', exact: true });
+  await picker.getByRole('searchbox', { name: 'Find a song or arrangement', exact: true }).click();
+  for (const height of [720, 560, 420, 380]) {
+    await showKeyboard(page, height);
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+  }
+  await showKeyboard(page, 360, 20);
+  const newChart = picker.getByRole('button', { name: 'New chart', exact: true });
+  await expect(newChart).toBeVisible();
+  await newChart.click();
+  await expect(page.getByRole('dialog', { name: 'New chart', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await showKeyboard(page, null);
+
+  // Also verify a long song list scrolls inside the picker while the background page stays locked.
+  const fixture = setlistFixture();
+  for (let i = 1; i <= 15; i++) {
+    const songId = `extra-song-${i}`;
+    const chartId = `extra-chart-${i}`;
+    fixture.library.songs.push({
+      ...fixture.first.song,
+      id: songId,
+      title: `Track ${String(i).padStart(2, '0')}`,
+      artist: 'Stage Band',
+    });
+    fixture.library.charts.push({
+      ...fixture.first.chart,
+      id: chartId,
+      songId,
+      content: { ...fixture.first.chart.content, name: 'Main' },
+    });
+  }
+  await page.goto('/settings');
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'long-picker.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        format: 'drumcharter-project',
+        schemaVersion: 1,
+        exportedAt: new Date().toISOString(),
+        library: fixture.library,
+      }),
+    ),
+  });
+  await page.getByRole('button', { name: 'Import safely', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
+
+  await page.goto(`/setlists/${fixture.setlist.id}`);
+  await page.getByRole('button', { name: 'Add songs', exact: true }).click();
+  const longPicker = page.getByRole('dialog', { name: 'Add songs', exact: true });
+  await showKeyboard(page, 400, 0);
+  const lastTrack = longPicker.getByRole('checkbox', { name: /Track 15/ });
+  await lastTrack.scrollIntoViewIfNeeded();
+  await lastTrack.check();
+  await expect(page.evaluate(() => window.scrollY)).resolves.toBe(0);
+  await longPicker.getByRole('button', { name: 'Add 1 song', exact: true }).click();
+  await expect(longPicker).toHaveCount(0);
+  await showKeyboard(page, null);
+});

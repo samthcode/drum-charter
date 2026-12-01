@@ -6,7 +6,7 @@ import { chartDisplayNames, chartsForSong, mainChart, songMatches } from '@/lib/
 import { artistLabel, pluralize } from '@/lib/format';
 import { requestNewChart } from './new-chart';
 import { useWorkspace } from './workspace';
-import { Button, EmptyState, Modal } from './ui';
+import { Button, Drawer, EmptyState } from './ui';
 import { SongArt } from './song-art';
 import checkbox from './checkbox.module.css';
 
@@ -48,7 +48,7 @@ export function SetlistSongPicker({
   );
 
   return (
-    <Modal
+    <Drawer
       title="Add songs"
       className="song-picker"
       initialFocus="input[type=search]"
@@ -151,6 +151,6 @@ export function SetlistSongPicker({
           </Button>
         </div>
       </div>
-    </Modal>
+    </Drawer>
   );
 }

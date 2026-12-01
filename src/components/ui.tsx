@@ -23,6 +23,7 @@ export { durationLabel };
 // Ref-counted body scroll lock so nested modals/drawers never clobber the saved scroll position.
 let bodyLockCount = 0;
 let savedScroll = { x: 0, y: 0 };
+let savedHtmlOverflow = '';
 let savedBodyStyle: {
   overflow: string;
   position: string;
@@ -33,8 +34,10 @@ let savedBodyStyle: {
 
 function lockBodyScroll() {
   if (bodyLockCount === 0) {
+    const html = document.documentElement;
     const style = document.body.style;
     savedScroll = { x: window.scrollX, y: window.scrollY };
+    savedHtmlOverflow = html.style.overflow;
     savedBodyStyle = {
       overflow: style.overflow,
       position: style.position,
@@ -42,6 +45,7 @@ function lockBodyScroll() {
       left: style.left,
       width: style.width,
     };
+    html.style.overflow = 'hidden';
     // Overflow alone still lets Safari scroll the page while revealing its keyboard.
     Object.assign(style, {
       overflow: 'hidden',
@@ -57,10 +61,49 @@ function lockBodyScroll() {
 function unlockBodyScroll() {
   bodyLockCount = Math.max(0, bodyLockCount - 1);
   if (bodyLockCount === 0 && savedBodyStyle) {
+    document.documentElement.style.overflow = savedHtmlOverflow;
     Object.assign(document.body.style, savedBodyStyle);
     savedBodyStyle = null;
     window.scrollTo({ left: savedScroll.x, top: savedScroll.y, behavior: 'instant' });
   }
+}
+
+function verticalScrollers(target: EventTarget | null, boundary: HTMLElement): HTMLElement[] {
+  const scrollers: HTMLElement[] = [];
+  let node = target instanceof Element ? target : null;
+  while (node) {
+    if (node instanceof HTMLElement) {
+      const { overflowY } = getComputedStyle(node);
+      if (
+        (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') &&
+        node.scrollHeight > node.clientHeight + 1
+      ) {
+        scrollers.push(node);
+      }
+    }
+    if (node === boundary) break;
+    node = node.parentElement;
+  }
+  return scrollers;
+}
+
+function hasHorizontalScroller(target: EventTarget | null, boundary: HTMLElement): boolean {
+  let node = target instanceof Element ? target : null;
+  while (node) {
+    if (node instanceof HTMLElement) {
+      if (node instanceof HTMLInputElement) return true;
+      const { overflowX } = getComputedStyle(node);
+      if (
+        (overflowX === 'auto' || overflowX === 'scroll' || overflowX === 'overlay') &&
+        node.scrollWidth > node.clientWidth + 1
+      ) {
+        return true;
+      }
+    }
+    if (node === boundary) break;
+    node = node.parentElement;
+  }
+  return false;
 }
 
 export function Button({
@@ -278,7 +321,64 @@ export function Modal({
     lockBodyScroll();
     if (d && !d.open) d.showModal();
     if (initialFocus) d?.querySelector<HTMLElement>(initialFocus)?.focus({ preventScroll: true });
+
+    let startX = 0;
+    let startY = 0;
+    let lastY = 0;
+    let onBackdrop = false;
+    let interactiveSlider = false;
+
+    const onTouchStart = (event: TouchEvent) => {
+      if (!d || event.touches.length !== 1) return;
+      const touch = event.touches[0];
+      startX = touch.clientX;
+      startY = touch.clientY;
+      lastY = startY;
+      const target = event.target;
+      interactiveSlider =
+        (target instanceof HTMLInputElement && target.type === 'range') ||
+        Boolean(target instanceof Element && target.closest('[role="slider"]'));
+      if (target === d) {
+        const rect = d.getBoundingClientRect();
+        onBackdrop =
+          startX < rect.left || startX > rect.right || startY < rect.top || startY > rect.bottom;
+      } else {
+        onBackdrop = false;
+      }
+    };
+
+    const onTouchMove = (event: TouchEvent) => {
+      if (!d || event.touches.length !== 1 || interactiveSlider || !event.cancelable) return;
+      const touch = event.touches[0];
+      const deltaY = touch.clientY - lastY;
+      lastY = touch.clientY;
+      if (onBackdrop) {
+        event.preventDefault();
+        return;
+      }
+      const totalX = Math.abs(touch.clientX - startX);
+      const totalY = Math.abs(touch.clientY - startY);
+      if (totalX > totalY && hasHorizontalScroller(event.target, d)) return;
+      const scrollers = verticalScrollers(event.target, d);
+      if (!scrollers.length) {
+        event.preventDefault();
+        return;
+      }
+      if (deltaY === 0) return;
+      const canScroll = scrollers.some((scroller) =>
+        deltaY > 0
+          ? scroller.scrollTop > 0
+          : scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1,
+      );
+      if (!canScroll) event.preventDefault();
+    };
+
+    d?.addEventListener('touchstart', onTouchStart, { passive: true });
+    d?.addEventListener('touchmove', onTouchMove, { passive: false });
+
     return () => {
+      d?.removeEventListener('touchstart', onTouchStart);
+      d?.removeEventListener('touchmove', onTouchMove);
       const active = document.activeElement;
       const shouldRestore = !active || active === document.body || Boolean(d?.contains(active));
       if (d?.open) d.close();

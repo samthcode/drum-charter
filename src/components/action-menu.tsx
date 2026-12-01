@@ -29,7 +29,7 @@ export function ActionMenu({
   className = '',
   triggerClassName = 'icon-button',
   panelClassName = '',
-  minWidth = 210,
+  minWidth = 232,
   placement = 'bottom-end',
   iconSize = 18,
   triggerRef,

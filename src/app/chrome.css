@@ -3898,25 +3898,68 @@
     white-space: normal;
     text-align: left;
   }
-  .song-picker[open] {
+  .modal.song-picker {
+    position: fixed;
+    top: calc(var(--viewport-top, 0px) + 12px);
+    right: 0;
+    bottom: auto;
+    left: 0;
+    width: min(540px, 100%);
+    max-width: 100%;
+    height: calc(var(--viewport-height, 100dvh) - 12px);
+    max-height: none;
+    margin: 0 auto;
+    padding: 10px 18px max(14px, env(safe-area-inset-bottom));
+    overflow: hidden;
+    overscroll-behavior: contain;
+    border-radius: 24px 24px 0 0;
+    border-bottom: 0;
+  }
+  .modal.song-picker[data-keyboard='true'] {
+    padding-bottom: 12px;
+  }
+  .modal.song-picker[data-short-viewport='true']::before {
+    display: block;
+  }
+  .modal.song-picker .modal-head {
+    flex: none;
+    margin: 0 0 6px;
+  }
+  .modal.song-picker[open] {
     display: flex;
     flex-direction: column;
-    max-height: min(720px, calc(100dvh - 32px));
-    overflow: hidden;
   }
   .song-picker-intro {
     flex-shrink: 0;
-    margin: 0 0 16px;
-    font-size: 14px;
+    margin: 0 0 10px;
+    font-size: 13px;
+    line-height: 1.35;
   }
   .song-picker-search {
     flex-shrink: 0;
-    margin-bottom: 12px;
+    min-height: 46px;
+    margin-bottom: 8px;
   }
   .song-picker-list {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  .song-picker-list .empty-state {
+    margin: auto 0;
+    padding: 8px;
+  }
+  .song-picker-list .empty-state h2 {
+    font-size: 17px;
+    margin-bottom: 4px;
+  }
+  .song-picker-list .empty-state p {
+    margin-bottom: 10px;
+    line-height: 1.4;
   }
   .song-picker-row {
     cursor: pointer;
@@ -3948,8 +3991,8 @@
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 12px;
-    padding-top: 20px;
+    gap: 10px 12px;
+    padding-top: 10px;
   }
   .song-picker-footer p {
     margin: 0;
@@ -3957,6 +4000,25 @@
   }
   .song-picker-footer .button-row {
     margin-left: auto;
+  }
+  @media (min-width: 800px) {
+    .modal.song-picker {
+      inset: 0;
+      margin: auto;
+      width: min(540px, calc(100vw - 28px));
+      height: min(680px, calc(var(--viewport-height, 100dvh) - 48px));
+      padding: 20px;
+      border-radius: 20px;
+      border-bottom: 1px solid var(--border);
+      animation-name: modal-enter;
+      animation-duration: var(--dur-fast);
+    }
+    .modal.song-picker::before {
+      display: none;
+    }
+    .modal.song-picker .modal-head {
+      margin: 0 0 12px;
+    }
   }
   @media (max-width: 480px) {
     .setlists-heading {
@@ -5389,11 +5451,9 @@
   --drawer-viewport-bottom: var(--viewport-bottom, 0px);
   inset: var(--viewport-top, 0px) 0 var(--viewport-bottom, 0px);
   max-height: calc(var(--viewport-height, 100dvh) - 24px);
+  overscroll-behavior: contain;
 }
-.modal.song-picker[open] {
-  max-height: calc(var(--viewport-height, 100dvh) - 24px);
-}
-.modal.bottom-drawer:not(.section-lyric-modal)[data-keyboard='true'] {
+.modal.bottom-drawer:not(.section-lyric-modal):not(.song-picker)[data-keyboard='true'] {
   inset: auto 0 var(--viewport-bottom, 0px);
   margin: 0 auto;
 }

@@ -15,7 +15,7 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
       const zoomed = viewport.scale > 1.05;
       const layoutHeight = Math.max(innerHeight, document.documentElement.clientHeight);
       const height = zoomed ? layoutHeight : viewport.height;
-      const top = zoomed ? 0 : viewport.offsetTop;
+      const top = zoomed ? 0 : Math.max(0, viewport.offsetTop);
       const bottom = Math.max(0, layoutHeight - height - top);
       element.style.setProperty('--viewport-height', `${height}px`);
       element.style.setProperty('--viewport-top', `${top}px`);
