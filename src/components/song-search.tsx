@@ -135,7 +135,7 @@ export function SongSearch({
                   className="search-hit"
                   onClick={() => router.push(`/setlists/${setlist.id}`)}
                 >
-                  <ListBadge />
+                  <ListBadge name={setlist.name} />
                   <span className="surface-copy">
                     <strong>{setlist.name}</strong>
                     <small>{pluralize(setlist.entries.length, 'song')}</small>

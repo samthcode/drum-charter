@@ -124,7 +124,7 @@ export function SetlistsView() {
                   href={`/setlists/${s.id}`}
                   title={s.name}
                   meta={`${pluralize(s.entries.length, 'song')} · Edited ${new Date(s.updatedAt).toLocaleDateString()}`}
-                  icon={<ListBadge />}
+                  icon={<ListBadge name={s.name} />}
                 />
                 <ActionMenu
                   label={`Manage ${s.name}`}

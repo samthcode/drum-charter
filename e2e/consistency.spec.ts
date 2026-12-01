@@ -80,7 +80,7 @@ test('Gig view switching between Chart and Lyrics does not mutate chart.view or 
   expect(after?.updatedAt).toBe(originalChart.updatedAt);
 });
 
-test('Focus mode Escape closes an open text-size popover before exiting Focus mode', async ({
+test('Focus mode Escape closes an open inline text-size slider before exiting Focus mode', async ({
   page,
 }) => {
   const fixture = setlistFixture();
@@ -89,13 +89,18 @@ test('Focus mode Escape closes an open text-size popover before exiting Focus mo
   await page.getByRole('tab', { name: 'Lyrics', exact: true }).click();
   await page.getByRole('button', { name: 'Focus view', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Exit focus view', exact: true })).toBeVisible();
+  await expect(page.locator('.sheet-reading-tools').getByRole('slider')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Lyric text size', exact: true }).click();
-  const slider = page.getByRole('slider', { name: 'Text size', exact: true });
+  const slider = page
+    .locator('.sheet-reading-tools')
+    .getByRole('slider', { name: 'Text size', exact: true });
   await expect(slider).toBeVisible();
+  await expect(slider).toBeFocused();
 
-  // First Escape closes only the popover; Focus mode stays active.
+  // First Escape closes only the inline slider; Focus mode stays active.
   await page.keyboard.press('Escape');
+  await expect(page.locator('.sheet-reading-tools').getByRole('slider')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Exit focus view', exact: true })).toBeVisible();
 
   // Second Escape exits Focus mode.
@@ -111,10 +116,18 @@ test('Settings Delete library uses a confirmation modal and Setlists menu suppor
 
   // Setlists row ActionMenu supports Duplicate setlist without leaving the page.
   await page.goto('/setlists');
+  await expect(page.locator('.setlist-badge-letters').first()).toHaveText('FR');
   await page.getByRole('button', { name: 'Manage Friday Night', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Duplicate setlist', exact: true }).click();
   await expect(page.getByRole('link', { name: /Friday Night copy/ })).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
+  // Setlist detail page also displays the setlist badge in its header.
+  await page.goto(`/setlists/${fixture.setlist.id}`);
+  await expect(page.locator('.running-identity .setlist-badge-letters')).toHaveText('FR');
+  expect((await new AxeBuilder({ page }).include('.running-heading').analyze()).violations).toEqual(
+    [],
+  );
 
   // Settings uses flattened editorial sections and gates Delete local library behind a modal.
   await page.goto('/settings');
@@ -148,6 +161,7 @@ test('Main arrangement is unified into tabs on /songs and exposed in overflow me
   // /songs inline preview unifies the main badge into the tab and omits duplicate crown selector.
   await page.goto('/songs');
   const row = page.getByRole('article', { name: fixture.first.song.title, exact: true });
+  await expect(row.locator('.song-art')).toBeVisible();
   await row.getByRole('button', { name: /^1 alternative for/ }).click();
   await expect(row.getByRole('button', { name: /Change main chart/ })).toHaveCount(0);
   await row.getByRole('button', { name: 'Make main arrangement: Live', exact: true }).click();
@@ -175,4 +189,115 @@ test('Main arrangement is unified into tabs on /songs and exposed in overflow me
     .getByRole('link', { name: /^Open main chart/ })
     .click();
   await expect(page).toHaveURL(new RegExp(`/charts/${live.id}/edit$`));
+});
+
+test('Sidebar omits demo button and Home empty state offers sample song or demo only when empty', async ({
+  page,
+}) => {
+  const sampleSong = {
+    id: 'sample-shut-up',
+    title: 'Shut Up and Dance',
+    artist: 'WALK THE MOON',
+    album: 'TALKING IS HARD',
+    duration: 199,
+    provider: 'itunes',
+    providerId: '930123456',
+    sourceUrl: 'https://music.apple.com/us/song/shut-up-and-dance/930123456',
+    version: '',
+    instrumental: false,
+    previewMatch: null,
+  };
+  const sampleLyrics = {
+    id: 12345,
+    title: 'Shut Up and Dance',
+    artist: 'WALK THE MOON',
+    album: 'TALKING IS HARD',
+    duration: 199,
+    instrumental: false,
+    lyrics:
+      'Step out into the bright light\nHold the groove through the night\nKeep the pulse steady and clear\nEvery beat is right here\n\nHands up and move to the sound\nFeet off the floor spinning round\nKeep the rhythm rolling along\n\nSecond verse carries the line\nKeeping the pocket in time\nBuild up the snare on the turn\nWatch all the stage lights burn\n\nHands up and move to the sound\nFeet off the floor spinning round\nKeep the rhythm rolling along',
+    timedLyrics: '',
+  };
+  await page.route('**/api/music?**', async (route) => {
+    const action = new URL(route.request().url()).searchParams.get('action');
+    await route.fulfill({
+      json: {
+        data: action === 'lyrics' ? [sampleLyrics] : action === 'search' ? [sampleSong] : [],
+      },
+    });
+  });
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open menu', exact: true }).click();
+  const menu = page.getByRole('dialog', { name: 'Menu', exact: true });
+  await expect(
+    menu.getByRole('button', { name: /Try the demo|Chart "Shut Up and Dance"/i }),
+  ).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  const tryButton = page.getByRole('button', {
+    name: /^(?:Try the demo|Chart "Shut Up and Dance")$/,
+  });
+  await expect(tryButton).toBeVisible();
+  const label = await tryButton.textContent();
+  if (label?.includes('Shut Up and Dance')) {
+    await expect(page.getByText(/Just a suggestion to try it out/)).toBeVisible();
+  }
+  await tryButton.click();
+  if (label?.includes('Shut Up and Dance')) {
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Shut Up and Dance', exact: true }),
+    ).toBeVisible();
+    await expect(page.locator('.timeline')).toContainText('Verse 1');
+    await expect(page.locator('.timeline')).toContainText('Chorus 1');
+    await page.getByRole('tab', { name: 'Lyrics', exact: true }).click();
+    await expect(page.locator('.lyric-sheet')).toContainText('Hands up and move to the sound');
+    await saved(page);
+
+    // Deleting the chart leaves the song record with no charts; re-opening must still fetch lyrics and sections.
+    await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Delete chart', exact: true }).click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Delete chart', exact: true })
+      .click();
+    await expect(tryButton).toBeVisible();
+    await tryButton.click();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Shut Up and Dance', exact: true }),
+    ).toBeVisible();
+    await expect(page.locator('.timeline')).toContainText('Verse 1');
+    await expect(page.locator('.timeline')).toContainText('Chorus 1');
+    await page.getByRole('tab', { name: 'Lyrics', exact: true }).click();
+    await expect(page.locator('.lyric-sheet')).toContainText('Hands up and move to the sound');
+  } else {
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Northbound', exact: true }),
+    ).toBeVisible();
+  }
+  await saved(page);
+
+  await page.goto('/');
+  await expect(
+    page.getByRole('button', { name: /Try the demo|Chart "Shut Up and Dance"/i }),
+  ).toHaveCount(0);
+});
+
+test('Lyrics edit mode places Find lyrics in the toolbar and saves edits cleanly', async ({
+  page,
+}) => {
+  const fixture = setlistFixture();
+  await importLibrary(page, fixture.library);
+  await page.goto(`/charts/${fixture.first.chart.id}/edit`);
+  await page.getByRole('tab', { name: 'Lyrics', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+
+  await expect(
+    page.locator('.lyric-sheet-tools').getByRole('button', { name: 'Find lyrics', exact: true }),
+  ).toBeVisible();
+  const editor = page.getByRole('textbox', { name: 'Lyrics', exact: true });
+  await editor.fill('Fresh edited verse line\nSecond edited line');
+  await page.getByRole('button', { name: 'Finish editing', exact: true }).click();
+  await expect(page.locator('.lyric-sheet')).toContainText('Fresh edited verse line');
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });

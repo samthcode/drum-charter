@@ -37,7 +37,16 @@ import { useWorkspace } from './workspace';
 import { useToast } from './toast';
 import { ActionMenu } from './action-menu';
 import { DeleteItemDialog } from './delete-item';
-import { Button, Drawer, EmptyState, ErrorMessage, Field, IconButton, Modal } from './ui';
+import {
+  Button,
+  Drawer,
+  EmptyState,
+  ErrorMessage,
+  Field,
+  IconButton,
+  ListBadge,
+  Modal,
+} from './ui';
 import { SelectField } from './select';
 import { NotFoundPage } from './not-found';
 import { ChartDocument } from './document';
@@ -258,14 +267,17 @@ export function SetlistView({ id }: { id: string }) {
           Setlists
         </Link>
         <div className="running-heading">
-          <div>
-            <h1 ref={headingRef} tabIndex={-1}>
-              {actual.name}
-            </h1>
-            <p className="muted">
-              {pluralize(actual.entries.length, 'song')}
-              {totalTime ? ` · ${totalTime}` : ''}
-            </p>
+          <div className="running-identity">
+            <ListBadge name={actual.name} big />
+            <div>
+              <h1 ref={headingRef} tabIndex={-1}>
+                {actual.name}
+              </h1>
+              <p className="muted">
+                {pluralize(actual.entries.length, 'song')}
+                {totalTime ? ` · ${totalTime}` : ''}
+              </p>
+            </div>
           </div>
           <div className="button-row">
             <ActionMenu

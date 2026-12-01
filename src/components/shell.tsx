@@ -12,16 +12,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import {
-  Download,
-  FilePlus2,
-  Home,
-  Library,
-  ListMusic,
-  Menu,
-  Settings2,
-  Sparkles,
-} from 'lucide-react';
+import { Download, FilePlus2, Home, Library, ListMusic, Menu, Settings2 } from 'lucide-react';
 import { recentSongs } from '@/lib/chart-names';
 import { downloadLibraryBackup } from '@/lib/backup';
 import { artistLabel } from '@/lib/format';
@@ -271,7 +262,7 @@ function NavigationDrawer({
 }) {
   const path = usePathname();
   const { library } = useWorkspace();
-  const { openSong, demo } = useOpenChart();
+  const { openSong } = useOpenChart();
   const active = path.startsWith('/setlists')
     ? '/setlists'
     : path.startsWith('/songs') || path === '/library'
@@ -324,10 +315,6 @@ function NavigationDrawer({
           ))
         )}
       </section>
-      <Button onClick={demo}>
-        <Sparkles size={16} aria-hidden="true" />
-        Try the demo
-      </Button>
       <p className="drawer-status">{statusLabel}</p>
     </SharedDrawer>
   );

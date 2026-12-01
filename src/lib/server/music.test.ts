@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getPreview, guardRequest, searchLyrics, searchPreviews, searchSongs } from './music';
+import {
+  getPreview,
+  guardRequest,
+  musicProvidersConfigured,
+  searchLyrics,
+  searchPreviews,
+  searchSongs,
+} from './music';
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => {
@@ -232,7 +239,9 @@ describe('bounded provider adapters', () => {
   });
   it('requires an actual configured contact for production provider access', async () => {
     vi.stubEnv('NODE_ENV', 'production');
+    expect(musicProvidersConfigured()).toBe(true);
     vi.stubEnv('DRUMCHARTER_CONTACT', '');
+    expect(musicProvidersConfigured()).toBe(false);
     await expect(searchSongs('production contact missing', 'musicbrainz')).rejects.toMatchObject({
       status: 503,
     });

@@ -15,6 +15,7 @@ import { sortCollection } from '@/lib/collection-sort';
 import { artistLabel, bpmLabel, pluralize } from '@/lib/format';
 import { setMainChart, type Chart, type Song } from '@/lib/model';
 import { ArrangementPreview } from './arrangement-preview';
+import { SongArt } from './song-art';
 import { SongSearch } from './song-search';
 import { requestNewChart } from './new-chart';
 import { CollectionSortControl, useCollectionSort } from './collection-sort';
@@ -176,7 +177,7 @@ function SongRow({
   const alternatives = charts.filter((chart) => chart.id !== main?.id);
   const identity = (
     <>
-      <ArrowUpRight size={16} aria-hidden="true" />
+      <SongArt song={song} />
       <span className="library-song-copy">
         <strong>{song.title}</strong>
         <span>{artistLabel(song.artist)}</span>

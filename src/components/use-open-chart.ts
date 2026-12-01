@@ -5,12 +5,27 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { primaryChart, newChartForSong } from '@/lib/chart-names';
 import { createDemo } from '@/lib/demo';
 import { analyzeInWorker } from '@/lib/analyze-client';
-import { contentHash, newSection, sourceAnalysisKey, newSong, type Song } from '@/lib/model';
+import {
+  contentHash,
+  DEFAULT_SEARCH_PROVIDER,
+  newSection,
+  newSong,
+  SongSchema,
+  sourceAnalysisKey,
+  type Song,
+} from '@/lib/model';
 import { captureAnalysis } from '@/lib/slicing-state';
 import { api } from '@/lib/music-api';
 import { bestLyrics, matchSource, type LyricsMatch } from '@/lib/lyrics';
 import { useWorkspace } from './workspace';
 import { usePreviewDiscovery } from './audio';
+
+export const SAMPLE_SONG = {
+  title: 'Shut Up and Dance',
+  artist: 'WALK THE MOON',
+  album: 'TALKING IS HARD',
+  duration: 199,
+} as const;
 
 export function useOpenChart() {
   const { library, mutate } = useWorkspace();
@@ -70,13 +85,8 @@ export function useOpenChart() {
     [mutate, router],
   );
 
-  const openRecording = useCallback(
-    async (song: Song) => {
-      if (openingRef.current) return;
-      openingRef.current = true;
-      setOpening(true);
-      const controller = new AbortController();
-      requestRef.current = controller;
+  const openRecordingWithSignal = useCallback(
+    async (song: Song, signal: AbortSignal) => {
       const current = libraryRef.current;
       const existing = song.providerId
         ? current.songs.find(
@@ -93,13 +103,13 @@ export function useOpenChart() {
             undefined,
             current.looks?.defaultProfile ?? undefined,
           );
-      if (!existing) void discovery.ensure(song);
-      if (chart && !existing) {
+      if (!existing || chart) void discovery.ensure(existing ?? song);
+      if (chart) {
         try {
           const match = bestLyrics(
             await api<LyricsMatch[]>(
               { action: 'lyrics', title: song.title, artist: song.artist },
-              controller.signal,
+              signal,
             ),
             song.duration,
           );
@@ -111,7 +121,7 @@ export function useOpenChart() {
               chart.content.sections = [
                 newSection('Section A', 'unknown', structuredClone(chart.source.lines)),
               ];
-              const sections = (await analyzeInWorker(chart.source, controller.signal)).filter(
+              const sections = (await analyzeInWorker(chart.source, signal)).filter(
                 (section) => !section.candidate,
               );
               captureAnalysis(
@@ -126,7 +136,7 @@ export function useOpenChart() {
           /* The song stays usable when the lyric provider is unavailable. */
         }
       }
-      if (controller.signal.aborted) return;
+      if (signal.aborted) return;
       mutate((lib) => {
         if (!existing) lib.songs.unshift(song);
         else {
@@ -138,12 +148,72 @@ export function useOpenChart() {
         }
         if (chart) lib.charts.unshift(chart);
       });
-      openingRef.current = false;
-      setOpening(false);
       router.push(`/charts/${(primary ?? chart)!.id}/edit`);
     },
     [discovery, mutate, router],
   );
+
+  const openRecording = useCallback(
+    async (song: Song) => {
+      if (openingRef.current) return;
+      openingRef.current = true;
+      setOpening(true);
+      const controller = new AbortController();
+      requestRef.current = controller;
+      try {
+        await openRecordingWithSignal(song, controller.signal);
+      } finally {
+        openingRef.current = false;
+        setOpening(false);
+      }
+    },
+    [openRecordingWithSignal],
+  );
+
+  const trySampleSong = useCallback(async () => {
+    if (openingRef.current) return;
+    openingRef.current = true;
+    setOpening(true);
+    const controller = new AbortController();
+    requestRef.current = controller;
+    const fallback: Song = {
+      ...newSong(SAMPLE_SONG.title, SAMPLE_SONG.artist),
+      album: SAMPLE_SONG.album,
+      duration: SAMPLE_SONG.duration,
+    };
+    let candidate = fallback;
+    try {
+      const data = await api<unknown>(
+        {
+          action: 'search',
+          q: `${SAMPLE_SONG.title} ${SAMPLE_SONG.artist}`,
+          provider: DEFAULT_SEARCH_PROVIDER,
+        },
+        controller.signal,
+      );
+      const matches = SongSchema.array().parse(data);
+      const normalize = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ');
+      const wantTitle = normalize(SAMPLE_SONG.title);
+      const wantArtist = normalize(SAMPLE_SONG.artist);
+      const exact =
+        matches.find(
+          (item) => normalize(item.title) === wantTitle && normalize(item.artist) === wantArtist,
+        ) ??
+        matches.find(
+          (item) =>
+            normalize(item.title) === wantTitle && normalize(item.artist).includes(wantArtist),
+        );
+      if (exact) candidate = exact;
+    } catch {
+      /* Fall back to direct lyric lookup using the known title and artist. */
+    }
+    try {
+      if (!controller.signal.aborted) await openRecordingWithSignal(candidate, controller.signal);
+    } finally {
+      openingRef.current = false;
+      setOpening(false);
+    }
+  }, [openRecordingWithSignal]);
 
   const demo = useCallback(() => {
     const { song, chart } = createDemo();
@@ -156,5 +226,5 @@ export function useOpenChart() {
     router.push(`/charts/${chart.id}/edit`);
   }, [mutate, router]);
 
-  return { blank, openSong, openRecording, demo, opening };
+  return { blank, openSong, openRecording, trySampleSong, demo, opening };
 }

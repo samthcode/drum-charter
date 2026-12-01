@@ -5,14 +5,14 @@ import Link from 'next/link';
 import { recentSongs } from '@/lib/chart-names';
 import { artistLabel, bpmLabel, pluralize } from '@/lib/format';
 import { useWorkspace } from './workspace';
-import { Button, EmptyState, ListBadge, SurfaceItem } from './ui';
+import { Busy, Button, EmptyState, ListBadge, SurfaceItem } from './ui';
 import { SongArt } from './song-art';
 import { SongSearch } from './song-search';
-import { useOpenChart } from './use-open-chart';
+import { SAMPLE_SONG, useOpenChart } from './use-open-chart';
 
-export function HomeView() {
+export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: boolean }) {
   const { library } = useWorkspace();
-  const { openSong, demo } = useOpenChart();
+  const { openSong, trySampleSong, demo, opening } = useOpenChart();
   const recent = recentSongs(library.songs, library.charts);
   const setlists = [...library.setlists]
     .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
@@ -30,10 +30,28 @@ export function HomeView() {
             <EmptyState
               title="No songs yet"
               action={
-                <Button kind="primary" onClick={demo}>
-                  <Sparkles size={16} aria-hidden="true" />
-                  Try the demo
-                </Button>
+                hasMusicProviders ? (
+                  <div className="empty-suggestion">
+                    <Button kind="primary" disabled={opening} onClick={() => void trySampleSong()}>
+                      {opening ? (
+                        <Busy>Preparing lyrics and sections…</Busy>
+                      ) : (
+                        <>
+                          <Sparkles size={16} aria-hidden="true" />
+                          {`Chart "${SAMPLE_SONG.title}"`}
+                        </>
+                      )}
+                    </Button>
+                    <span className="empty-suggestion-note">
+                      Just a suggestion to try it out · {SAMPLE_SONG.artist}
+                    </span>
+                  </div>
+                ) : (
+                  <Button kind="primary" onClick={demo}>
+                    <Sparkles size={16} aria-hidden="true" />
+                    Try the demo
+                  </Button>
+                )
               }
             >
               Search for a song below, or use New chart in the top right to search or start from
@@ -82,7 +100,7 @@ export function HomeView() {
                     href={`/setlists/${setlist.id}`}
                     title={setlist.name}
                     meta={pluralize(setlist.entries.length, 'song')}
-                    icon={<ListBadge />}
+                    icon={<ListBadge name={setlist.name} />}
                   />
                 </li>
               ))}

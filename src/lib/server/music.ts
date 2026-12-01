@@ -45,11 +45,18 @@ export function guardRequest(client: string) {
       );
   } else state.clients.set(client, { until: time + 60_000, count: 1 });
 }
-function identity(): string {
+function configuredContact(): string {
   const contact =
     process.env.DRUMCHARTER_CONTACT?.trim() ||
     (process.env.NODE_ENV !== 'production' ? 'http://localhost:3000; local development' : '');
-  if (!contact || /[\r\n]/.test(contact))
+  return contact && !/[\r\n]/.test(contact) ? contact : '';
+}
+export function musicProvidersConfigured(): boolean {
+  return Boolean(configuredContact());
+}
+function identity(): string {
+  const contact = configuredContact();
+  if (!contact)
     throw new ProviderError(
       'The host needs to configure DRUMCHARTER_CONTACT before enabling music providers. Manual charts still work.',
       503,

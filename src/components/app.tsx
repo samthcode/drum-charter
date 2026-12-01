@@ -14,7 +14,7 @@ import { NotFoundPage } from './not-found';
 import { useOpenChart } from './use-open-chart';
 import { GigView } from './gig';
 
-export function DrumCharterApp() {
+export function DrumCharterApp({ hasMusicProviders = false }: { hasMusicProviders?: boolean }) {
   const { ready } = useWorkspace();
   const path = usePathname();
   if (!ready)
@@ -23,7 +23,7 @@ export function DrumCharterApp() {
         <Busy>Opening your device-local workspace…</Busy>
       </div>
     );
-  if (path === '/' || path === '/search') return <HomeView />;
+  if (path === '/' || path === '/search') return <HomeView hasMusicProviders={hasMusicProviders} />;
   if (path === '/songs' || path === '/library') return <SongsView />;
   if (path === '/new') return <NewChartPage />;
   if (path === '/settings/look') return <Replace href="/settings" />;

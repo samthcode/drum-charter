@@ -23,6 +23,7 @@ import {
   Pencil,
   Play,
   Search,
+  Type,
   X,
   Zap,
 } from 'lucide-react';
@@ -121,10 +122,14 @@ export function EditorView({
   const wide = useSyncExternalStore(subscribeWidth, wideReader, narrowReader);
   const [combined, setCombined] = useState(true);
   const [localFocused, setLocalFocused] = useState(false);
+  const [focusSizeOpen, setFocusSizeOpen] = useState(false);
+  const focusSizeButtonRef = useRef<HTMLButtonElement>(null);
+  const readingToolsRef = useRef<HTMLDivElement>(null);
   const focused = gig?.focused ?? localFocused;
   const onGigFocus = gig?.onFocus;
   const setFocused = useCallback(
     (value: boolean) => {
+      if (!value) setFocusSizeOpen(false);
       if (onGigFocus) onGigFocus(value);
       else setLocalFocused(value);
     },
@@ -241,7 +246,7 @@ export function EditorView({
     [],
   );
 
-  // Escape in Focus mode closes open popovers/menus/dialogs first before leaving Focus.
+  // Escape in Focus mode closes open popovers/menus/dialogs and the inline size slider first.
   useEffect(() => {
     if (!focused) return;
     const escape = (event: KeyboardEvent) => {
@@ -252,12 +257,36 @@ export function EditorView({
         document.querySelector('dialog[open], .lyric-size-popover:not([aria-hidden="true"])')
       )
         return;
+      if (focusSizeOpen) {
+        event.preventDefault();
+        setFocusSizeOpen(false);
+        requestAnimationFrame(() => focusSizeButtonRef.current?.focus({ preventScroll: true }));
+        return;
+      }
       setFocused(false);
       document.querySelector<HTMLButtonElement>('[aria-label="Exit focus view"]')?.focus();
     };
     window.addEventListener('keydown', escape);
     return () => window.removeEventListener('keydown', escape);
-  }, [focused, setFocused]);
+  }, [focused, focusSizeOpen, setFocused]);
+
+  useEffect(() => {
+    if (!focused || !focusSizeOpen) return;
+    readingToolsRef.current
+      ?.querySelector<HTMLInputElement>('input[type="range"]')
+      ?.focus({ preventScroll: true });
+    const dismiss = (event: PointerEvent) => {
+      if (!(event.target instanceof Element)) return;
+      if (
+        event.target.closest('.sheet-reading-tools') ||
+        focusSizeButtonRef.current?.contains(event.target)
+      )
+        return;
+      setFocusSizeOpen(false);
+    };
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, [focused, focusSizeOpen]);
 
   const undoRef = useRef<(redo?: boolean) => void>(() => {});
   const navigateGigRef = useRef<(direction: -1 | 1) => void>(() => {});
@@ -360,6 +389,7 @@ export function EditorView({
           ),
         };
   function toggleFocus() {
+    setFocusSizeOpen(false);
     if (!focused) {
       setPlaying(false);
       audioActions.stop(song!.id);
@@ -374,13 +404,21 @@ export function EditorView({
     view === 'lyrics' && !paired && !editing ? selectedLyricSection : undefined;
   const showDockSize = view !== 'chart' || Boolean(readingSection) || lines.length > 0;
   const dockSizeIsChart = view === 'chart' && !readingSection;
+  const focusSizeVisible = focused && showDockSize && focusSizeOpen;
+  const readingToolsVisible = (!focused && (Boolean(gig) || showDockSize)) || focusSizeVisible;
+  const dockSizeLabel = dockSizeIsChart ? 'Chart text size' : 'Lyric text size';
   const dockSizeControl = showDockSize ? (
-    <LyricSizeControl
-      value={dockSizeIsChart ? chartSize : lyricSize}
-      onChange={dockSizeIsChart ? changeChartSize : changeLyricSize}
-      relative={dockSizeIsChart}
-      placement="top-end"
-    />
+    <button
+      ref={focusSizeButtonRef}
+      type="button"
+      className="icon-button"
+      aria-label={dockSizeLabel}
+      title={dockSizeLabel}
+      aria-expanded={focusSizeVisible}
+      onClick={() => setFocusSizeOpen((open) => !open)}
+    >
+      <Type size={17} aria-hidden="true" />
+    </button>
   ) : null;
   function saveSectionLyrics(copy: Pick<Section, 'lines' | 'cueIds'>) {
     change((current) => {
@@ -432,7 +470,7 @@ export function EditorView({
   undoRef.current = undo;
 
   function saveLyrics(raw: string) {
-    if (raw === chart!.source.raw) return;
+    if (raw === plainLyrics(chart!.source.raw)) return;
     try {
       const plain = parseLyrics(raw, chart!.source.provider);
       plain.raw = plainLyrics(raw);
@@ -449,6 +487,8 @@ export function EditorView({
   }
 
   function chooseView(next: 'chart' | 'lyrics', sectionId = 'song') {
+    if (editing && view === 'lyrics') saveLyrics(lyricDraft);
+    setFocusSizeOpen(false);
     setActiveSection(sectionId);
     setCombined(false);
     // In Gig View, keep view switching purely local/URL reading state without mutating chart data.
@@ -612,6 +652,7 @@ export function EditorView({
       data-gig={Boolean(gig)}
       data-paired={paired}
       data-focused={focused}
+      data-focus-size={focusSizeVisible}
       data-reading-roomy={chartSize > 24}
       style={
         { '--lyric-size': `${lyricSize}px`, '--reading-scale': chartSize / 18 } as CSSProperties
@@ -738,6 +779,7 @@ export function EditorView({
                   setLyricEditingId(readingSection.id);
                   return;
                 }
+                if (editing && view === 'lyrics') saveLyrics(lyricDraft);
                 setEditing((value) => !value);
               }}
             >
@@ -860,12 +902,15 @@ export function EditorView({
         )}
       </div>
       <div
+        ref={readingToolsRef}
         className="sheet-reading-tools no-print"
-        data-hidden={focused || (!gig && view === 'chart' && !lines.length)}
-        inert={focused || (!gig && view === 'chart' && !lines.length)}
-        aria-hidden={focused || (!gig && view === 'chart' && !lines.length)}
+        data-hidden={!readingToolsVisible}
+        inert={!readingToolsVisible}
+        aria-hidden={!readingToolsVisible}
       >
-        {gig && <CountIn bpm={chart.content.bpm} playing={playing} onToggle={toggleCount} />}
+        {gig && !focused && (
+          <CountIn bpm={chart.content.bpm} playing={playing} onToggle={toggleCount} />
+        )}
         {showDockSize && (
           <LyricSizeSlider
             value={dockSizeIsChart ? chartSize : lyricSize}
@@ -1073,7 +1118,7 @@ function SheetDock({
   const { trimmed, saved, catalog, busy, error } = useSongMatches(open ? query : '');
   const showFocusSize = focused && Boolean(sizeControl);
   const readingWidth = focused
-    ? (showBoth ? 216 : 144) + 40 + (showFocusSize ? 40 : 0)
+    ? (showBoth ? 246 : 172) + 40 + (showFocusSize ? 42 : 0)
     : showBoth
       ? 282
       : 204;
@@ -1367,6 +1412,11 @@ function LyricsSheet({
         <p className="section-lyrics-hint">
           Whole song lyrics · section copies keep their own text.
         </p>
+        {onFind && (
+          <button type="button" className="detect-chip" onClick={onFind}>
+            Find lyrics
+          </button>
+        )}
       </div>
       <textarea
         aria-label="Lyrics"
@@ -1377,9 +1427,6 @@ function LyricsSheet({
         onChange={(event) => onChange(event.target.value)}
         onBlur={(event) => onCommit(event.target.value)}
       />
-      <button type="button" className="detect-chip" onClick={onFind}>
-        Find lyrics
-      </button>
       {attribution && <p className="lyric-attribution">{attribution}</p>}
     </div>
   );

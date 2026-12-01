@@ -15,6 +15,7 @@ import {
 } from 'react';
 import { ListMusic, LoaderCircle, X } from 'lucide-react';
 import { durationLabel } from '@/lib/format';
+import { setlistBadgeTone, setlistInitials } from '@/lib/setlist-badge';
 import { useVisualViewport } from './use-visual-viewport';
 
 export { durationLabel };
@@ -98,9 +99,33 @@ export function IconButton({
     </button>
   );
 }
-export function ListBadge({ size = 18 }: { size?: number }) {
+export function ListBadge({
+  name,
+  size = 18,
+  big = false,
+}: {
+  name?: string;
+  size?: number;
+  big?: boolean;
+}) {
+  const initials = name ? setlistInitials(name) : '';
+  if (name && initials) {
+    const tone = setlistBadgeTone(name);
+    return (
+      <span
+        className={`surface-badge setlist-badge setlist-badge-${tone}${big ? ' big' : ''}`}
+        aria-hidden="true"
+      >
+        <span className="setlist-badge-letters">{initials}</span>
+        <span className="setlist-badge-bars">
+          <span />
+          <span />
+        </span>
+      </span>
+    );
+  }
   return (
-    <span className="surface-badge" aria-hidden="true">
+    <span className={`surface-badge${big ? ' big' : ''}`} aria-hidden="true">
       <ListMusic size={size} aria-hidden="true" />
     </span>
   );
