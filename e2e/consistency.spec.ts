@@ -43,7 +43,9 @@ test('New chart search on /songs focuses the existing search pill without spawni
   await page.goto('/songs');
   await page.locator('.topbar').getByRole('button', { name: 'New chart', exact: true }).click();
   await page.getByRole('button', { name: 'Search for a song', exact: true }).click();
-  await expect(page.getByRole('searchbox', { name: 'Search songs', exact: true })).toBeFocused();
+  await expect(
+    page.getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true }),
+  ).toBeFocused();
   await expect(page.locator('.revealed-song-search')).toHaveCount(0);
 });
 

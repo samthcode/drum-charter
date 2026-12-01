@@ -105,7 +105,7 @@ test('catalog quick input can clear the guess and match repeated sections to the
   });
   await page.goto('/');
   await page
-    .getByRole('searchbox', { name: /Search (?:a song to chart|setlists, songs and more)/ })
+    .getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true })
     .fill('Quick song');
   await page.getByRole('button', { name: /Quick song.*Test Artist/ }).click();
   await page.getByRole('link', { name: 'Quick input' }).click();

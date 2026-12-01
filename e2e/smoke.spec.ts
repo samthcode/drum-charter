@@ -25,7 +25,7 @@ const recording = {
 test('blank chart opens in the editor and the song hub switches arrangements', async ({ page }) => {
   await page.goto('/');
   await expect(
-    page.getByRole('searchbox', { name: /Search (?:a song to chart|setlists, songs and more)/ }),
+    page.getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true }),
   ).toBeVisible();
   await expect(page.getByRole('link', { name: /sign in|sign up/i })).toHaveCount(0);
   await createBlank(page);
@@ -65,7 +65,7 @@ test('blank chart opens in the editor and the song hub switches arrangements', a
   await expect(page.getByRole('heading', { level: 1, name: 'Untitled song' })).toBeVisible();
 });
 
-test('search opens a saved or catalog song and can start a blank chart from the query', async ({
+test('search opens a saved or catalog song and can create an empty chart or setlist from the query', async ({
   page,
 }) => {
   await page.route('**/api/music?**', (route) =>
@@ -78,7 +78,8 @@ test('search opens a saved or catalog song and can start a blank chart from the 
   );
   await page.goto('/');
   const search = page.getByRole('searchbox', {
-    name: /Search (?:a song to chart|setlists, songs and more)/,
+    name: 'Search songs, setlists or create',
+    exact: true,
   });
   await search.fill('Original');
   await page.getByRole('button', { name: /Original Provider Song/ }).click();
@@ -97,8 +98,16 @@ test('search opens a saved or catalog song and can start a blank chart from the 
   await expect(page).toHaveURL(chartUrl);
   await page.goto('/');
   await search.fill('Garage sketch');
-  await page.getByRole('button', { name: 'Create a blank chart for "Garage sketch"' }).click();
+  await expect(page.getByRole('button', { name: /Lyrics only/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Create empty chart "Garage sketch"' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Garage sketch' })).toBeVisible();
+  await page.getByRole('button', { name: 'Search songs', exact: true }).click();
+  await search.fill('Sunday set');
+  await expect(page.getByRole('button', { name: 'Create empty chart "Sunday set"' })).toBeVisible();
+  await page.getByRole('button', { name: 'Create setlist "Sunday set"' }).click();
+  await expect(page).toHaveURL(/\/setlists\/[\w-]+$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Sunday set' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
 });
 
 test('setlists can be created from the menu and opened from home', async ({ page }) => {
@@ -220,7 +229,10 @@ test('the drawer count-in toggles and search expands from the dock', async ({ pa
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await page.getByRole('button', { name: 'Close preview and tap tempo', exact: true }).click();
   await page.getByRole('button', { name: 'Search songs', exact: true }).click();
-  const search = page.getByRole('searchbox', { name: 'Search a song to chart', exact: true });
+  const search = page.getByRole('searchbox', {
+    name: 'Search songs, setlists or create',
+    exact: true,
+  });
   await search.fill('Night');
   await page.getByRole('button', { name: 'Close search', exact: true }).click();
   await page.mouse.move(0, 0);
@@ -259,7 +271,7 @@ test('phone taps apply bar presets and open chart search', async ({ browser, bas
   await page.getByRole('button', { name: 'Finish editing', exact: true }).tap();
   await page.getByRole('button', { name: 'Search songs', exact: true }).tap();
   await page
-    .getByRole('searchbox', { name: /Search (?:a song to chart|setlists, songs and more)/ })
+    .getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true })
     .fill('Night');
   await page.getByRole('button', { name: 'Close search', exact: true }).tap();
   await expect(page.getByRole('tab', { name: 'Chart', selected: true })).toBeVisible();
@@ -311,12 +323,12 @@ test('lyrics on a chart are detected once and the chip stays off afterwards', as
   );
 });
 
-test('a search can open a lyrics-only song', async ({ page }) => {
+test('new chart can open a lyrics-only song', async ({ page }) => {
   await page.goto('/');
-  await page
-    .getByRole('searchbox', { name: /Search (?:a song to chart|setlists, songs and more)/ })
-    .fill('Garage lyrics');
-  await page.getByRole('button', { name: 'Lyrics only for "Garage lyrics"' }).click();
+  await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Start from scratch', exact: true }).click();
+  await page.getByLabel('Song name').fill('Garage lyrics');
+  await page.getByRole('button', { name: 'Lyrics only', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Garage lyrics' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Lyrics', selected: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Lyrics' })).toHaveCount(0);

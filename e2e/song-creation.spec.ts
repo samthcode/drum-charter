@@ -35,7 +35,7 @@ test('new chart choices focus existing search and create a named chart with an o
   await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
   await page.getByRole('button', { name: 'Search for a song', exact: true }).click();
   await expect(
-    page.getByRole('searchbox', { name: /Search (?:a song to chart|setlists, songs and more)/ }),
+    page.getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true }),
   ).toBeFocused();
   await page.getByRole('button', { name: 'New chart', exact: true }).last().click();
   await page.getByRole('button', { name: 'Start from scratch' }).click();
@@ -54,7 +54,7 @@ test('search appears on screens without a song search', async ({ page }) => {
   await page.getByRole('button', { name: 'New chart', exact: true }).click();
   await page.getByRole('button', { name: 'Search for a song', exact: true }).click();
   await expect(
-    page.getByRole('searchbox', { name: /Search (?:a song to chart|setlists, songs and more)/ }),
+    page.getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true }),
   ).toBeFocused();
   await expect(page.locator('.revealed-song-search')).toBeVisible();
 });
@@ -71,7 +71,7 @@ test('catalog creation arrives sectioned, hides timecodes, allows another title 
   });
   await page.goto('/');
   await page
-    .getByRole('searchbox', { name: /Search (?:a song to chart|setlists, songs and more)/ })
+    .getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true })
     .fill('Morning');
   await page.getByRole('button', { name: /Morning Road/ }).click();
   await expect(page.getByRole('heading', { name: 'Morning Road', exact: true })).toBeVisible();
@@ -122,7 +122,7 @@ test('a provider failure still opens a usable chart with lyric search available'
   );
   await page.goto('/');
   await page
-    .getByRole('searchbox', { name: /Search (?:a song to chart|setlists, songs and more)/ })
+    .getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true })
     .fill('Morning');
   await page.getByRole('button', { name: /Morning Road/ }).click();
   await expect(page.getByRole('heading', { name: 'Morning Road', exact: true })).toBeVisible();
@@ -157,11 +157,7 @@ for (const path of ['/', '/settings', 'chart']) {
       );
       const focus = HTMLInputElement.prototype.focus;
       HTMLInputElement.prototype.focus = function (...args) {
-        if (
-          ['Search a song to chart', 'Search setlists, songs and more'].includes(
-            this.getAttribute('aria-label') || '',
-          )
-        )
+        if (this.getAttribute('aria-label') === 'Search songs, setlists or create')
           state.focusDuringClick = state.clicking;
         focus.apply(this, args);
       };
@@ -177,7 +173,7 @@ for (const path of ['/', '/settings', 'chart']) {
     }
     await page.getByRole('button', { name: 'Search for a song', exact: true }).click();
     await expect(
-      page.getByRole('searchbox', { name: /Search (?:a song to chart|setlists, songs and more)/ }),
+      page.getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true }),
     ).toBeFocused();
     expect(
       await page.evaluate(
@@ -187,10 +183,10 @@ for (const path of ['/', '/settings', 'chart']) {
       ),
     ).toBe(true);
     await page
-      .getByRole('searchbox', { name: /Search (?:a song to chart|setlists, songs and more)/ })
+      .getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true })
       .pressSequentially('Morning', { delay: 30 });
     await expect(
-      page.getByRole('searchbox', { name: /Search (?:a song to chart|setlists, songs and more)/ }),
+      page.getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true }),
     ).toHaveValue('Morning');
   });
 }
@@ -238,7 +234,8 @@ test('desktop search expands only when hovering its own button area', async ({ p
   await page.getByLabel('Song name').fill('Hover test');
   await page.getByRole('button', { name: 'Create chart', exact: true }).click();
   const search = page.getByRole('searchbox', {
-    name: /Search (?:a song to chart|setlists, songs and more)/,
+    name: 'Search songs, setlists or create',
+    exact: true,
   });
   await page.getByRole('tab', { name: 'Chart', exact: true }).hover();
   await expect(search).not.toBeVisible();
@@ -268,7 +265,7 @@ test('command picker browses editions by keyboard, previews lyrics and changes a
   });
   await page.goto('/');
   await page
-    .getByRole('searchbox', { name: /Search (?:a song to chart|setlists, songs and more)/ })
+    .getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true })
     .fill('Morning');
   await page.getByRole('button', { name: /Morning Road/ }).click();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();

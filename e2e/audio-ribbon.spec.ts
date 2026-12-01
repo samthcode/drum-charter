@@ -65,7 +65,7 @@ test('creation discovers a recording without blocking the chart or starting audi
   });
   await page.goto('/');
   await page
-    .getByRole('searchbox', { name: 'Search setlists, songs and more', exact: true })
+    .getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true })
     .fill('Night');
   await page.getByRole('button', { name: /^Night Drive Example Artist/ }).click();
   await expect(page.getByRole('heading', { name: 'Night Drive', exact: true })).toBeVisible();

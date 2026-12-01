@@ -150,7 +150,7 @@ test('Home searches setlists and hides songs with no working arrangements while 
   await importLibrary(page, fixture.library);
   await page.goto('/');
   const search = page.getByRole('searchbox', {
-    name: 'Search setlists, songs and more',
+    name: 'Search songs, setlists or create',
     exact: true,
   });
   await search.fill('Night');

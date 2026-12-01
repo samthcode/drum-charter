@@ -607,6 +607,9 @@
     color: var(--text);
     font-weight: 600;
   }
+  .search-create svg {
+    flex: none;
+  }
   .search-pill-wrap {
     position: relative;
   }

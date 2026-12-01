@@ -154,7 +154,9 @@ test('single-arrangement lyrics open immediately and retained records without ch
     await route.fulfill({ json: { data: [] } });
   });
   await page.goto('/library');
-  await page.getByRole('searchbox', { name: 'Search songs', exact: true }).fill('Paper');
+  await page
+    .getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true })
+    .fill('Paper');
   await expect(page.getByRole('article')).toHaveCount(1);
   await expect(page.getByRole('button', { name: /alternative arrangement/ })).toHaveCount(0);
   expect(catalogRequests).toBe(0);
@@ -196,8 +198,10 @@ test('empty Songs shares the Setlists top bar and offers new charts and catalog 
     .click();
   await expect(page.getByRole('dialog', { name: 'New chart', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
-  await page.getByRole('searchbox', { name: 'Search songs', exact: true }).fill('Northern');
-  const results = page.getByRole('region', { name: 'Song matches', exact: true });
+  await page
+    .getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true })
+    .fill('Northern');
+  const results = page.getByRole('region', { name: 'Search matches', exact: true });
   await expect(results.getByRole('button', { name: /Northern Lights/ })).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await results.getByRole('button', { name: /Northern Lights/ }).click();

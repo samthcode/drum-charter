@@ -47,8 +47,10 @@ test('Home, Songs, setlists, chart and revealed search stay operable above a shr
       await page.getByRole('button', { name: 'Search for a song', exact: true }).click();
     }
     const input = page.getByRole('searchbox', {
-      name: /Search (setlists, songs and more|a song to chart|songs)/,
+      name: 'Search songs, setlists or create',
+      exact: true,
     });
+    await expect(input).toHaveAttribute('placeholder', 'Search songs, setlists or create…');
     await input.click();
     await showKeyboard(page, 400);
     await input.click();

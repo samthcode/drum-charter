@@ -148,7 +148,7 @@ test('empty setlists has one creation action, a focused dialog and the shared se
   const create = page.getByRole('button', { name: 'New setlist', exact: true });
   await expect(create).toHaveCount(1);
   await expect(
-    page.getByRole('searchbox', { name: 'Search setlists, songs and more' }),
+    page.getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true }),
   ).toBeVisible();
   await expect(page.getByRole('searchbox', { name: 'Filter setlists' })).toHaveCount(0);
   await create.click();
@@ -188,7 +188,10 @@ test('setlist search prioritizes sets, searches their contents, and still opens 
   await page.route('**/api/music?**', (route) => route.fulfill({ json: { data: [recording] } }));
   const fixture = await importSetlist(page);
   await page.goto('/setlists');
-  const search = page.getByRole('searchbox', { name: 'Search setlists, songs and more' });
+  const search = page.getByRole('searchbox', {
+    name: 'Search songs, setlists or create',
+    exact: true,
+  });
   const results = page.getByRole('region', { name: 'Search matches' });
   await search.fill('Northbound');
   await expect(results.getByRole('button').first()).toContainText('Friday Night');

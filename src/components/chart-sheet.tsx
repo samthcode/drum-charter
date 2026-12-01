@@ -2,7 +2,6 @@
 
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { flushSync } from 'react-dom';
 import {
   useEffect,
   useCallback,
@@ -14,19 +13,7 @@ import {
   type RefObject,
   type ReactNode,
 } from 'react';
-import {
-  ChevronLeft,
-  FilePlus2,
-  Maximize2,
-  Minimize2,
-  Pause,
-  Pencil,
-  Play,
-  Search,
-  Type,
-  X,
-  Zap,
-} from 'lucide-react';
+import { ChevronLeft, Maximize2, Minimize2, Pause, Pencil, Play, Type, X, Zap } from 'lucide-react';
 import { replaceSongLyrics, toggleLyricCue } from '@/lib/lyric-links';
 import { SectionLyricsReader } from './section-lyrics';
 import { SectionLyricEditor } from './section-lyric-editor';
@@ -43,7 +30,6 @@ import {
   type Song,
 } from '@/lib/model';
 import { plainLyrics } from '@/lib/lyrics';
-import { FIND_SONG } from './new-chart';
 import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
 import { captureAnalysis, hasAnalysisBaseline, isUntouchedLyricStart } from '@/lib/slicing-state';
 import { downloadProjectBackup } from '@/lib/backup';
@@ -62,10 +48,9 @@ import { ShellMenuButton } from './shell';
 import { ChartNotFound } from './not-found';
 import { DeleteItemDialog } from './delete-item';
 import { SongArt } from './song-art';
-import { SongHit, useSongMatches } from './song-search';
+import { SongSearch } from './song-search';
 import { SourceImport } from './source-import';
-import { useOpenChart } from './use-open-chart';
-import { Busy, ErrorMessage, IconButton } from './ui';
+import { ErrorMessage, IconButton } from './ui';
 import {
   availableSongViews,
   gigHref,
@@ -1109,15 +1094,9 @@ function SheetDock({
   onFocus: () => void;
   sizeControl?: ReactNode;
 }) {
-  const { blank, openSong, openRecording, opening } = useOpenChart();
-  const [query, setQuery] = useState('');
   const open = mode === 'search';
-  const setOpen = useCallback((value: boolean) => onMode(value ? 'search' : 'idle'), [onMode]);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const toggleRef = useRef<HTMLButtonElement>(null);
   const dock = useRef<HTMLDivElement>(null);
   useVisualViewport(dock);
-  const { trimmed, saved, catalog, busy, error } = useSongMatches(open ? query : '');
   const showFocusSize = focused && Boolean(sizeControl);
   const readingWidth = focused
     ? (showBoth ? 246 : 172) + 40 + (showFocusSize ? 42 : 0)
@@ -1125,28 +1104,11 @@ function SheetDock({
       ? 282
       : 204;
 
-  function openSearch() {
-    flushSync(() => {
-      if (focused) onFocus();
-      setOpen(true);
-    });
-    inputRef.current?.focus();
-  }
-  useEffect(() => {
-    const focus = () => {
-      if (focused) onFocus();
-      setOpen(true);
-    };
-    window.addEventListener(FIND_SONG, focus);
-    return () => window.removeEventListener(FIND_SONG, focus);
-  }, [focused, onFocus, setOpen]);
-  function closeSearch(restoreFocus = false) {
-    setOpen(false);
-    setQuery('');
-    inputRef.current?.blur();
-    if (restoreFocus)
-      requestAnimationFrame(() => toggleRef.current?.focus({ preventScroll: true }));
-  }
+  const openSearch = useCallback(() => {
+    if (focused) onFocus();
+    onMode('search');
+  }, [focused, onFocus, onMode]);
+  const closeSearch = useCallback(() => onMode('idle'), [onMode]);
 
   return (
     <div
@@ -1156,132 +1118,15 @@ function SheetDock({
       data-mode={mode}
       style={{ '--reading-width': `${readingWidth}px` } as CSSProperties}
     >
-      {!focused && open && trimmed && (
-        <div className="search-results dock-results" role="region" aria-label="Song matches">
-          {opening && (
-            <p className="search-status" role="status">
-              <Busy>Preparing lyrics and sections…</Busy>
-            </p>
-          )}
-          {saved.length > 0 && (
-            <>
-              <p className="search-label">Your songs</p>
-              {saved.map((song) => (
-                <SongHit
-                  key={song.id}
-                  song={song}
-                  onClick={() => {
-                    closeSearch();
-                    openSong(song.id);
-                  }}
-                />
-              ))}
-            </>
-          )}
-          {trimmed.length >= 2 && (
-            <>
-              <p className="search-label">Catalog</p>
-              {busy && (
-                <p className="search-status" role="status">
-                  <Busy>Searching recordings…</Busy>
-                </p>
-              )}
-              <ErrorMessage>{error}</ErrorMessage>
-              {!busy && catalog.length === 0 && !error && (
-                <p className="search-status muted small">No catalog matches.</p>
-              )}
-              {catalog.map((song) => (
-                <SongHit
-                  key={song.id}
-                  disabled={opening}
-                  song={song}
-                  onClick={() => {
-                    void openRecording(song);
-                  }}
-                />
-              ))}
-            </>
-          )}
-          <button
-            type="button"
-            className="search-hit search-create"
-            onClick={() => {
-              closeSearch();
-              blank(trimmed);
-            }}
-          >
-            <FilePlus2 size={16} aria-hidden="true" />
-            <span>{`Create a blank chart for "${trimmed}"`}</span>
-          </button>
-          <button
-            type="button"
-            className="search-hit search-create"
-            onClick={() => {
-              closeSearch();
-              blank(trimmed, false, 'lyrics');
-            }}
-          >
-            <FilePlus2 size={16} aria-hidden="true" />
-            <span>{`Lyrics only for "${trimmed}"`}</span>
-          </button>
-        </div>
-      )}
-      <form
-        className="dock-search dock-expander"
-        data-expanded={open}
-        inert={focused || mode === 'audio'}
-        aria-hidden={focused || mode === 'audio'}
-        role="search"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (saved[0]) {
-            closeSearch();
-            openSong(saved[0].id);
-          } else if (catalog[0]) {
-            void openRecording(catalog[0]);
-          } else if (trimmed) {
-            closeSearch();
-            blank(trimmed);
-          }
+      <SongSearch
+        dock={{
+          open,
+          hidden: focused || mode === 'audio',
+          focused,
+          onOpen: openSearch,
+          onClose: closeSearch,
         }}
-      >
-        <button
-          ref={toggleRef}
-          type="button"
-          className="dock-search-toggle"
-          aria-label="Search songs"
-          aria-expanded={open}
-          onClick={openSearch}
-        >
-          <Search size={18} aria-hidden="true" />
-        </button>
-        <input
-          ref={inputRef}
-          type="search"
-          aria-label="Search a song to chart"
-          placeholder="Search a song to chart…"
-          value={query}
-          maxLength={160}
-          onChange={(event) => setQuery(event.target.value)}
-          onFocus={() => setOpen(true)}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              event.stopPropagation();
-              closeSearch(true);
-            }
-          }}
-        />
-        <button
-          type="button"
-          className="dock-close"
-          aria-label="Close search"
-          inert={!open}
-          aria-hidden={!open}
-          onClick={() => closeSearch(true)}
-        >
-          <X size={16} aria-hidden="true" />
-        </button>
-      </form>
+      />
       <div className="dock-reading-controls" inert={mode !== 'idle'} aria-hidden={mode !== 'idle'}>
         <div
           className="dock-segment"

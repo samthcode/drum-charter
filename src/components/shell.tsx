@@ -22,7 +22,7 @@ import { Button, IconButton, Modal, SurfaceItem, Drawer as SharedDrawer } from '
 import { SongArt } from './song-art';
 import { StagePulse } from './stage-pulse';
 import { NEW_CHART, FIND_SONG, NewChartDialog } from './new-chart';
-import { SongSearch } from './song-search';
+import { SEARCH_LABEL, SongSearch } from './song-search';
 import { useOpenChart } from './use-open-chart';
 
 function stagePulse(path: string) {
@@ -84,8 +84,7 @@ export function Shell({ children }: { children: ReactNode }) {
   }, []);
 
   function findSong() {
-    const selector =
-      'input[aria-label="Search a song to chart"], input[aria-label="Search setlists, songs and more"], input[aria-label="Search songs"]';
+    const selector = `input[aria-label="${SEARCH_LABEL}"]`;
     // Commit closing/revealing in this gesture so iOS can open the keyboard.
     flushSync(() => {
       setCreating(false);
