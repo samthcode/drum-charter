@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { setlistFixture } from './setlist-fixture';
 import { keyboardFixture, showKeyboard } from './keyboard-fixture';
+import { moreAction, openPillSearch } from './pill-helpers';
 
 async function setup(page: Page) {
   await keyboardFixture(page);
@@ -28,7 +29,7 @@ async function setup(page: Page) {
   return fixture;
 }
 
-test('Home, Songs, setlists, chart and revealed search stay operable above a shrinking and panning keyboard viewport', async ({
+test('Home, Songs, setlists, chart and Settings pill search stay operable above a shrinking and panning keyboard viewport', async ({
   page,
 }) => {
   const fixture = await setup(page);
@@ -40,16 +41,7 @@ test('Home, Songs, setlists, chart and revealed search stay operable above a shr
     '/settings',
   ]) {
     await page.goto(route);
-    if (route.startsWith('/charts/'))
-      await page.getByRole('button', { name: 'Search songs', exact: true }).click();
-    if (route === '/settings') {
-      await page.getByRole('button', { name: 'New chart', exact: true }).click();
-      await page.getByRole('button', { name: 'Search for a song', exact: true }).click();
-    }
-    const input = page.getByRole('searchbox', {
-      name: 'Search songs, setlists or create',
-      exact: true,
-    });
+    const input = await openPillSearch(page);
     await expect(input).toHaveAttribute('placeholder', 'Search songs, setlists or create…');
     await input.click();
     await showKeyboard(page, 400);
@@ -61,16 +53,10 @@ test('Home, Songs, setlists, chart and revealed search stay operable above a shr
     // A full pan can leave zero bottom inset while the visible area is still short.
     await showKeyboard(page, 320, 524);
     await input.click();
-    if (route === '/songs')
-      await page
-        .getByRole('article', { name: 'Northbound', exact: true })
-        .getByRole('link', { name: /^Open main chart/ })
-        .click();
-    else
-      await page
-        .getByRole('region', { name: /^(Search|Song) matches$/ })
-        .getByRole('button', { name: /^Northbound / })
-        .click();
+    await page
+      .getByRole('region', { name: /^(Search|Song) matches$/ })
+      .getByRole('button', { name: /^Northbound / })
+      .click();
     await expect(page.getByRole('heading', { name: 'Northbound', exact: true })).toBeVisible();
     await showKeyboard(page, null);
   }
@@ -81,7 +67,10 @@ test('search pills in song picking, lyric discovery and section copying remain u
 }) => {
   const fixture = await setup(page);
   await page.goto(`/setlists/${fixture.setlist.id}`);
-  await page.getByRole('button', { name: 'Add songs', exact: true }).click();
+  await page
+    .locator('.pill-dock')
+    .getByRole('button', { name: /Add songs/ })
+    .click();
   const picker = page.getByRole('dialog', { name: 'Add songs', exact: true });
   await showKeyboard(page, 400, 20);
   await picker.getByRole('searchbox', { name: 'Find a song or arrangement', exact: true }).click();
@@ -93,8 +82,7 @@ test('search pills in song picking, lyric discovery and section copying remain u
 
   await page.goto(`/charts/${fixture.first.chart.id}/edit`);
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Choose different lyrics', exact: true }).click();
+  await moreAction(page, 'Choose different lyrics');
   const source = page.getByRole('dialog', { name: 'Choose lyrics', exact: true });
   await showKeyboard(page, 380, 40);
   await source.getByRole('combobox', { name: 'Song title', exact: true }).click();
@@ -126,7 +114,7 @@ test('empty-state Add songs keeps New chart reachable above the mobile keyboard 
   await create.getByRole('button', { name: 'Create setlist', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Empty gig', exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Add songs', exact: true }).click();
+  await page.locator('.pill-dock').getByRole('button', { name: 'Add songs', exact: true }).click();
   const picker = page.getByRole('dialog', { name: 'Add songs', exact: true });
   await picker.getByRole('searchbox', { name: 'Find a song or arrangement', exact: true }).click();
   for (const height of [720, 560, 420, 380]) {
@@ -176,7 +164,10 @@ test('empty-state Add songs keeps New chart reachable above the mobile keyboard 
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
 
   await page.goto(`/setlists/${fixture.setlist.id}`);
-  await page.getByRole('button', { name: 'Add songs', exact: true }).click();
+  await page
+    .locator('.pill-dock')
+    .getByRole('button', { name: /Add songs/ })
+    .click();
   const longPicker = page.getByRole('dialog', { name: 'Add songs', exact: true });
   await showKeyboard(page, 400, 0);
   const lastTrack = longPicker.getByRole('checkbox', { name: /Track 15/ });

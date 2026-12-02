@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { newSong, type Library } from '../src/lib/model';
 import { setlistFixture } from './setlist-fixture';
 import { silentPreview } from './audio-fixture';
+import { moreAction } from './pill-helpers';
 
 const recording = (id = 42, title = 'Night Drive', artist = 'Example Artist') => ({
   id,
@@ -70,7 +71,7 @@ test('creation discovers a recording without blocking the chart or starting audi
   await page.getByRole('button', { name: /^Night Drive Example Artist/ }).click();
   await expect(page.getByRole('heading', { name: 'Night Drive', exact: true })).toBeVisible();
   await expect.poll(() => searches).toBe(1);
-  await page.getByRole('button', { name: 'Show preview and tap tempo', exact: true }).click();
+  await page.getByRole('button', { name: /Show preview and tap tempo/ }).click();
   const ribbon = page.locator('.audio-ribbon');
   await expect(
     ribbon.getByRole('button', { name: 'Play 30-second preview', exact: true }),
@@ -83,7 +84,7 @@ test('creation discovers a recording without blocking the chart or starting audi
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   const url = page.url();
   await page.reload();
-  await page.getByRole('button', { name: 'Show preview and tap tempo', exact: true }).click();
+  await page.getByRole('button', { name: /Show preview and tap tempo/ }).click();
   await expect(
     ribbon.getByRole('button', { name: 'Play 30-second preview of Night Drive', exact: true }),
   ).toBeEnabled();
@@ -122,8 +123,7 @@ test('a late automatic match preserves a user-chosen recording and chart edits m
     .getByRole('textbox', { name: 'Notes', exact: true })
     .first()
     .fill('Keep this manual correction');
-  await page.getByRole('button', { name: 'Show preview and tap tempo', exact: true }).click();
-  await page.getByRole('button', { name: /^Preview and tempo details/ }).click();
+  await page.getByRole('button', { name: /Show preview and tap tempo/ }).click();
   const drawer = page.getByRole('dialog', { name: 'Preview & tempo', exact: true });
   await drawer.getByRole('button', { name: 'Change', exact: true }).click();
   const choices = page.getByRole('dialog', { name: 'Choose a song preview', exact: true });
@@ -140,7 +140,6 @@ test('a late automatic match preserves a user-chosen recording and chart edits m
   ).toBeEnabled();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await drawer.getByRole('button', { name: 'Close dialog', exact: true }).click();
-  await page.getByRole('button', { name: 'Close preview and tap tempo', exact: true }).click();
   const exported = await backup(page);
   expect(
     exported.library.songs.find((item) => item.id === fixture.first.song.id)!.previewMatch,
@@ -172,12 +171,12 @@ test('Ribbon plays real media, shares tapping with the drawer, arbitrates count-
   );
   await importLibrary(page, fixture.library);
   await page.goto(`/charts/${fixture.first.chart.id}/edit`);
-  const gate = page.getByRole('button', { name: 'Show preview and tap tempo', exact: true });
+  const gate = page.getByRole('button', { name: /Show preview and tap tempo/ });
   await gate.focus();
   await gate.press('Enter');
   const ribbon = page.locator('.audio-ribbon');
   await expect(ribbon.getByRole('button', { name: /^Play 30-second preview/ })).toBeFocused();
-  await expect(page.getByRole('tab', { name: 'Chart', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Change view/ })).toHaveCount(0);
   await ribbon.getByRole('button', { name: /^Play 30-second preview/ }).click();
   await expect(
     ribbon.getByRole('button', { name: 'Pause song preview', exact: true }),
@@ -197,21 +196,22 @@ test('Ribbon plays real media, shares tapping with the drawer, arbitrates count-
   await expect(
     drawer.getByRole('slider', { name: 'Preview playback position', exact: true }),
   ).toHaveAttribute('max', '30');
-  await drawer.getByRole('button', { name: `Play count-in, ${detected} BPM`, exact: true }).click();
+  await drawer
+    .getByRole('button', { name: new RegExp(`Count in ${detected} BPM — Play count-in`) })
+    .click();
   await expect(drawer.getByRole('button', { name: /^Play 30-second preview/ })).toBeVisible();
   await drawer.getByRole('button', { name: /^Play 30-second preview/ }).click();
   await expect(
-    drawer.getByRole('button', { name: `Play count-in, ${detected} BPM`, exact: true }),
+    drawer.getByRole('button', { name: new RegExp(`Count in ${detected} BPM — Play count-in`) }),
   ).toHaveAttribute('aria-pressed', 'false');
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await drawer.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await expect(ribbon.getByRole('button', { name: /^Preview and tempo details/ })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(gate).toBeFocused();
-  await expect(page.getByRole('tab', { name: 'Chart', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Change view/ })).toBeVisible();
   await expect(page.locator('audio')).not.toHaveAttribute('src');
-  await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Undo', exact: true }).click();
+  await moreAction(page, 'Undo');
   const exported = await backup(page);
   expect(
     exported.library.charts.find((item) => item.id === fixture.first.chart.id)!.content.bpm,

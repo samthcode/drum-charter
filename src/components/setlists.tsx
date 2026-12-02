@@ -1,20 +1,23 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useRef, useState } from 'react';
-import { Copy, Download, ListMusic, Pencil, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { ArrowUpDown, Copy, Download, ListMusic, Pencil, Plus, Trash2 } from 'lucide-react';
 import { now, uid, type Setlist } from '@/lib/model';
-import { downloadLibraryBackup, downloadProjectBackup } from '@/lib/backup';
+import { downloadProjectBackup } from '@/lib/backup';
 import { pluralize } from '@/lib/format';
 import { sortCollection } from '@/lib/collection-sort';
 import { ActionMenu } from './action-menu';
-import { CollectionSortControl, useCollectionSort } from './collection-sort';
+import { useCollectionSort } from './collection-sort';
 import { DeleteItemDialog } from './delete-item';
 import { useToast } from './toast';
-import { useVisualViewport } from './use-visual-viewport';
 import { useWorkspace } from './workspace';
-import { Button, EmptyState, Field, IconButton, ListBadge, Modal, SurfaceItem } from './ui';
-import { SongSearch } from './song-search';
+import { EmptyState, Field, ListBadge, PillSheet, SurfaceItem } from './ui';
+import { PillDock, PillHeroButton, PillIconCell, PillSortStrip, sortLongLabel } from './pill-dock';
+import { PillMenuButton } from './shell';
+import { FIND_SONG } from './new-chart';
+import { PillSearchBar, usePillSearch } from './song-search';
 export { SetlistView } from './setlist-detail';
 
 export function SetlistsView() {
@@ -26,14 +29,29 @@ export function SetlistsView() {
   const [renaming, setRenaming] = useState<Setlist | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [panel, setPanel] = useState<'idle' | 'sort'>('idle');
   const heading = useRef<HTMLHeadingElement>(null);
-  const page = useRef<HTMLDivElement>(null);
-  useVisualViewport(page);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const createFormId = useId();
+  const renameFormId = useId();
   const [order, setOrder] = useCollectionSort('setlists', 'edited-desc');
   const sortedSetlists = sortCollection(library.setlists, order, (setlist) => ({
     name: setlist.name,
     updatedAt: setlist.updatedAt,
   }));
+  const search = usePillSearch({
+    prioritizeSetlists: true,
+    active: panel === 'idle',
+  });
+
+  useEffect(() => {
+    const open = () => {
+      flushSync(() => setPanel('idle'));
+      searchInputRef.current?.focus({ preventScroll: true });
+    };
+    window.addEventListener(FIND_SONG, open);
+    return () => window.removeEventListener(FIND_SONG, open);
+  }, []);
 
   function closeCreate() {
     setCreating(false);
@@ -67,8 +85,8 @@ export function SetlistsView() {
   }
 
   return (
-    <div ref={page} className="setlists-page" data-select-scope>
-      <div className="setlists-heading">
+    <div className="setlists-page" data-select-scope>
+      <header className="setlists-heading">
         <div>
           <h1 ref={heading} tabIndex={-1}>
             Setlists
@@ -77,38 +95,11 @@ export function SetlistsView() {
             {pluralize(library.setlists.length, 'setlist')} · stored on this device
           </p>
         </div>
-        <div className="button-row">
-          {library.setlists.length > 1 && (
-            <CollectionSortControl noun="setlists" value={order} onChange={setOrder} />
-          )}
-          <IconButton
-            label="Back up library"
-            onClick={() => {
-              downloadLibraryBackup(library);
-              showToast('Library backup downloaded');
-            }}
-          >
-            <Download size={18} aria-hidden="true" />
-          </IconButton>
-          {library.setlists.length > 0 && (
-            <Button onClick={() => setCreating(true)}>
-              <Plus size={16} aria-hidden="true" /> New setlist
-            </Button>
-          )}
-        </div>
-      </div>
+      </header>
       {library.setlists.length === 0 ? (
-        <EmptyState
-          icon={<ListMusic size={24} aria-hidden="true" />}
-          title="Build your first set"
-          action={
-            <Button kind="primary" onClick={() => setCreating(true)}>
-              <Plus size={16} aria-hidden="true" />
-              New setlist
-            </Button>
-          }
-        >
-          Arrange songs in performance order, add transition notes, and export the whole set.
+        <EmptyState icon={<ListMusic size={24} aria-hidden="true" />} title="Build your first set">
+          Arrange songs in performance order, add transition notes, and export the whole set. Use
+          New setlist below to start.
         </EmptyState>
       ) : (
         <section aria-labelledby="saved-setlists">
@@ -167,7 +158,53 @@ export function SetlistsView() {
           </ul>
         </section>
       )}
-      <SongSearch prioritizeSetlists />
+      <PillDock
+        above={search.results}
+        anchor={<PillMenuButton />}
+        activePanel={panel}
+        onClosePanel={() => setPanel('idle')}
+        backLabel="Close sort"
+        idle={
+          <>
+            <PillSearchBar
+              search={search}
+              inputRef={searchInputRef}
+              divided={library.setlists.length > 1}
+              onEscape={() => {
+                search.clear();
+                searchInputRef.current?.blur();
+              }}
+            />
+            {library.setlists.length > 1 && (
+              <PillIconCell
+                label={`Sort setlists: ${sortLongLabel(order)}`}
+                divided={false}
+                tight
+                onClick={() => setPanel('sort')}
+              >
+                <ArrowUpDown size={16} aria-hidden="true" />
+              </PillIconCell>
+            )}
+            <PillHeroButton onClick={() => setCreating(true)}>
+              <Plus size={15} aria-hidden="true" />
+              New setlist
+            </PillHeroButton>
+          </>
+        }
+        panels={[
+          {
+            id: 'sort',
+            content: (
+              <PillSortStrip
+                noun="setlists"
+                value={order}
+                onChange={setOrder}
+                onDone={() => setPanel('idle')}
+              />
+            ),
+          },
+        ]}
+      />
       {deleting && (
         <DeleteItemDialog
           target={{ kind: 'setlist', id: deleting }}
@@ -180,8 +217,22 @@ export function SetlistsView() {
         />
       )}
       {renaming && (
-        <Modal title="Rename setlist" onClose={() => setRenaming(null)} initialFocus="input">
+        <PillSheet
+          title="Rename setlist"
+          onClose={() => setRenaming(null)}
+          closeLabel="Cancel"
+          initialFocus="input"
+          actions={
+            <>
+              <span className="pill-sheet-context">{renaming.name}</span>
+              <PillHeroButton type="submit" form={renameFormId} disabled={!renameDraft.trim()}>
+                Save
+              </PillHeroButton>
+            </>
+          }
+        >
           <form
+            id={renameFormId}
             onSubmit={(e) => {
               e.preventDefault();
               const next = renameDraft.trim();
@@ -206,24 +257,32 @@ export function SetlistsView() {
                 onChange={(e) => setRenameDraft(e.target.value)}
               />
             </Field>
-            <div className="button-row end">
-              <Button onClick={() => setRenaming(null)}>Cancel</Button>
-              <Button type="submit" kind="primary" disabled={!renameDraft.trim()}>
-                Save
-              </Button>
-            </div>
           </form>
-        </Modal>
+        </PillSheet>
       )}
       {creating && (
-        <Modal title="New setlist" onClose={closeCreate} initialFocus="input">
+        <PillSheet
+          title="New setlist"
+          subtitle="Give your next gig or rehearsal a running order."
+          onClose={closeCreate}
+          closeLabel="Cancel"
+          initialFocus="input"
+          actions={
+            <>
+              <span className="pill-sheet-context">New setlist</span>
+              <PillHeroButton type="submit" form={createFormId} disabled={!name.trim()}>
+                Create setlist
+              </PillHeroButton>
+            </>
+          }
+        >
           <form
+            id={createFormId}
             onSubmit={(e) => {
               e.preventDefault();
               create();
             }}
           >
-            <p className="muted">Give your next gig or rehearsal a running order.</p>
             <Field label="Setlist name">
               <input
                 required
@@ -233,14 +292,8 @@ export function SetlistsView() {
                 placeholder="Friday night"
               />
             </Field>
-            <div className="button-row end">
-              <Button onClick={closeCreate}>Cancel</Button>
-              <Button type="submit" kind="primary" disabled={!name.trim()}>
-                Create setlist
-              </Button>
-            </div>
           </form>
-        </Modal>
+        </PillSheet>
       )}
     </div>
   );

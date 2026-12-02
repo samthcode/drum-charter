@@ -1,24 +1,31 @@
 'use client';
 
-import { useRef, useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { Crown, Download, Layers, Play, Trash2 } from 'lucide-react';
 import { chartDisplayNames, chartsForSong, mainChart, songHubHref } from '@/lib/chart-names';
 import { bpmLabel } from '@/lib/format';
 import { setMainChart, validMeter, type Chart } from '@/lib/model';
-import { ActionMenu, type ActionMenuGroup } from './action-menu';
 import { useToast } from './toast';
-import { Button, Field, Modal } from './ui';
+import { Field, PillSheet } from './ui';
+import { PillHeroButton } from './pill-dock';
 import { useWorkspace } from './workspace';
 import { LyricSizeSlider } from './lyric-size';
 
-type ActionGroup = {
+export type ChartActionGroup = {
   label: string;
   items: { label: string; icon?: ReactNode; onClick: () => void }[];
 };
 
-export function ChartActions({
+/**
+ * Upward-morphing More sheet for Chart/Lyrics sheets, replacing the top-right
+ * ActionMenu popover and its standalone Modal sub-dialogs.
+ */
+export function ChartActionsSheet({
+  open,
+  onClose,
   chart,
+  songTitle,
   onDownload,
   onDelete,
   onMeterChange,
@@ -26,36 +33,46 @@ export function ChartActions({
   onPreviewOpen,
   groups,
 }: {
+  open: boolean;
+  onClose: () => void;
   chart: Chart;
+  songTitle: string;
   onDownload: () => void;
   onDelete: () => void;
   onMeterChange: (value: string) => void;
   onLyricSizeChange: (value: number) => void;
   onPreviewOpen: () => void;
-  groups: ActionGroup[];
+  groups: ChartActionGroup[];
 }) {
   const router = useRouter();
   const { library, mutate } = useWorkspace();
   const { showToast } = useToast();
-  const triggerEl = useRef<HTMLButtonElement | null>(null);
   const charts = chartsForSong(library.charts, chart.songId);
   const song = library.songs.find((item) => item.id === chart.songId);
   const main = song ? mainChart(library.charts, song) : undefined;
   const chartName = chartDisplayNames(library.charts).get(chart.id) ?? chart.content.name;
   const [detail, setDetail] = useState<'meter' | 'lyrics' | null>(null);
   const [draft, setDraft] = useState('');
+  const meterFormId = useId();
+  const lyricsFormId = useId();
   const valid = validMeter(draft);
 
-  function closeDetail() {
-    setDetail(null);
-    triggerEl.current?.focus();
-  }
   function openDetail(value: 'meter' | 'lyrics') {
+    onClose();
     setDraft(value === 'lyrics' ? String(chart.content.lyricSize ?? 18) : chart.content.meter);
     setDetail(value);
   }
 
-  const menuGroups: ActionMenuGroup[] = [
+  const sheetGroups: {
+    label: string;
+    items: {
+      label: string;
+      icon?: ReactNode;
+      value?: ReactNode;
+      destructive?: boolean;
+      onClick: () => void;
+    }[];
+  }[] = [
     {
       label: 'Song',
       items: [
@@ -63,7 +80,10 @@ export function ChartActions({
           label: 'Tempo & preview',
           icon: <Play size={15} aria-hidden="true" />,
           value: bpmLabel(chart.content.bpm, 'Not set'),
-          onClick: onPreviewOpen,
+          onClick: () => {
+            onClose();
+            onPreviewOpen();
+          },
         },
         {
           label: 'Lyric text size',
@@ -77,14 +97,19 @@ export function ChartActions({
         },
       ],
     },
-    ...groups.map((group) => ({
-      label: group.label,
-      items: group.items.map((item) => ({
-        label: item.label,
-        icon: item.icon,
-        onClick: item.onClick,
+    ...groups
+      .filter((group) => group.items.length > 0)
+      .map((group) => ({
+        label: group.label,
+        items: group.items.map((item) => ({
+          label: item.label,
+          icon: item.icon,
+          onClick: () => {
+            onClose();
+            item.onClick();
+          },
+        })),
       })),
-    })),
     {
       label: 'Arrangements',
       items: [
@@ -94,6 +119,7 @@ export function ChartActions({
                 label: 'Make main arrangement',
                 icon: <Crown size={16} aria-hidden="true" />,
                 onClick: () => {
+                  onClose();
                   mutate((current) => {
                     setMainChart(current, chart.songId, chart.id);
                   });
@@ -106,8 +132,10 @@ export function ChartActions({
           label: 'Browse arrangements',
           icon: <Layers size={16} aria-hidden="true" />,
           value: charts.length,
-          restoreFocus: false,
-          onClick: () => router.push(songHubHref(chart.songId, chart.id)),
+          onClick: () => {
+            onClose();
+            router.push(songHubHref(chart.songId, chart.id));
+          },
         },
       ],
     },
@@ -117,61 +145,109 @@ export function ChartActions({
         {
           label: 'Download project',
           icon: <Download size={16} aria-hidden="true" />,
-          onClick: onDownload,
+          onClick: () => {
+            onClose();
+            onDownload();
+          },
         },
         {
           label: 'Delete chart',
           icon: <Trash2 size={16} aria-hidden="true" />,
           destructive: true,
-          onClick: onDelete,
+          onClick: () => {
+            onClose();
+            onDelete();
+          },
         },
       ],
     },
   ];
 
   return (
-    <div className="chart-actions">
-      <ActionMenu
-        label="More chart actions"
-        groups={menuGroups}
-        triggerClassName="icon-button sheet-icon"
-        panelClassName="chart-actions-panel"
-        minWidth={240}
-        iconSize={18}
-        triggerRef={(node) => {
-          triggerEl.current = node;
-        }}
-      />
+    <>
+      {open && (
+        <PillSheet
+          title={songTitle}
+          subtitle={charts.length > 1 ? chartName : 'Chart options'}
+          ariaLabel="More chart actions"
+          onClose={onClose}
+          initialFocus=".pill-sheet-item"
+        >
+          <div className="pill-sheet-list">
+            {sheetGroups.map((group) => (
+              <div key={group.label} role="group" aria-label={group.label}>
+                <p className="pill-sheet-group-label">{group.label}</p>
+                {group.items.map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    className={`pill-sheet-item ${item.destructive ? 'destructive' : ''}`}
+                    onClick={item.onClick}
+                  >
+                    {item.icon}
+                    <span>{item.label}</span>
+                    {item.value !== undefined && (
+                      <span className="pill-sheet-item-value">{item.value}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            ))}
+          </div>
+        </PillSheet>
+      )}
       {detail === 'lyrics' && (
-        <Modal title="Lyric text size" onClose={closeDetail} initialFocus="input">
+        <PillSheet
+          title="Lyric text size"
+          onClose={() => setDetail(null)}
+          closeLabel="Cancel"
+          initialFocus="input"
+          actions={
+            <>
+              <span className="pill-sheet-context">{draft}px</span>
+              <PillHeroButton type="submit" form={lyricsFormId}>
+                Save
+              </PillHeroButton>
+            </>
+          }
+        >
           <form
+            id={lyricsFormId}
             onSubmit={(event) => {
               event.preventDefault();
               onLyricSizeChange(Number(draft));
-              closeDetail();
+              setDetail(null);
             }}
           >
             <LyricSizeSlider value={Number(draft)} onChange={(value) => setDraft(String(value))} />
             <p className="lyric-size-sample" style={{ fontSize: `${draft}px` }}>
               {chart.source.lines[0]?.text || 'Lyric text size'}
             </p>
-            <div className="button-row end">
-              <Button onClick={closeDetail}>Cancel</Button>
-              <Button type="submit" kind="primary">
-                Save
-              </Button>
-            </div>
           </form>
-        </Modal>
+        </PillSheet>
       )}
       {detail === 'meter' && (
-        <Modal title="Time signature" onClose={closeDetail} initialFocus="input">
+        <PillSheet
+          title="Time signature"
+          onClose={() => setDetail(null)}
+          closeLabel="Cancel"
+          initialFocus="input"
+          actions={
+            <>
+              <span className="pill-sheet-context">{draft || 'Unset'}</span>
+              <PillHeroButton type="submit" form={meterFormId} disabled={!valid}>
+                Save
+              </PillHeroButton>
+            </>
+          }
+        >
           <form
+            id={meterFormId}
             onSubmit={(event) => {
               event.preventDefault();
               if (!valid) return;
               onMeterChange(draft);
-              closeDetail();
+              setDetail(null);
             }}
           >
             <Field label="Time signature" hint="For example, 4/4 or 6/8. Leave empty to clear.">
@@ -183,15 +259,9 @@ export function ChartActions({
                 onChange={(event) => setDraft(event.target.value)}
               />
             </Field>
-            <div className="button-row end">
-              <Button onClick={closeDetail}>Cancel</Button>
-              <Button type="submit" kind="primary" disabled={!valid}>
-                Save
-              </Button>
-            </div>
           </form>
-        </Modal>
+        </PillSheet>
       )}
-    </div>
+    </>
   );
 }

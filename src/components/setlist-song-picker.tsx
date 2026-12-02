@@ -6,7 +6,8 @@ import { chartDisplayNames, chartsForSong, mainChart, songMatches } from '@/lib/
 import { artistLabel, pluralize } from '@/lib/format';
 import { requestNewChart } from './new-chart';
 import { useWorkspace } from './workspace';
-import { Button, Drawer, EmptyState } from './ui';
+import { Button, EmptyState, PillSheet } from './ui';
+import { PillHeroButton } from './pill-dock';
 import { SongArt } from './song-art';
 import checkbox from './checkbox.module.css';
 
@@ -46,17 +47,34 @@ export function SetlistSongPicker({
   const matches = charts.filter(
     ({ song, label }) => !q || songMatches(song, q) || label.toLowerCase().includes(q),
   );
+  const statusText =
+    remaining === 0
+      ? 'This setlist has reached the 300-song limit.'
+      : selected.length === remaining
+        ? `${selected.length} selected · Setlist limit reached`
+        : `${selected.length} selected`;
 
   return (
-    <Drawer
+    <PillSheet
       title="Add songs"
+      subtitle="Choose arrangements in the order you want to play them."
+      size="tall"
       className="song-picker"
-      initialFocus="input[type=search]"
+      closeLabel="Cancel"
+      initialFocus=".pill-sheet-dismiss"
       onClose={onClose}
+      actions={
+        <>
+          <span className="pill-sheet-context" role="status">
+            {statusText}
+          </span>
+          <PillHeroButton disabled={selected.length === 0} onClick={() => onAdd(selected)}>
+            <Plus size={15} aria-hidden="true" />
+            {selected.length > 0 ? `Add ${pluralize(selected.length, 'song')}` : 'Add songs'}
+          </PillHeroButton>
+        </>
+      }
     >
-      <p className="muted song-picker-intro">
-        Choose arrangements in the order you want to play them.
-      </p>
       <label className="search-pill song-picker-search">
         <Search size={18} aria-hidden="true" />
         <input
@@ -135,22 +153,6 @@ export function SetlistSongPicker({
           </ul>
         )}
       </div>
-      <div className="song-picker-footer">
-        <p className="muted" role="status">
-          {remaining === 0
-            ? 'This setlist has reached the 300-song limit.'
-            : selected.length === remaining
-              ? `${selected.length} selected · Setlist limit reached`
-              : `${selected.length} selected`}
-        </p>
-        <div className="button-row">
-          <Button onClick={onClose}>Cancel</Button>
-          <Button kind="primary" disabled={selected.length === 0} onClick={() => onAdd(selected)}>
-            <Plus size={16} aria-hidden="true" />
-            {selected.length > 0 ? `Add ${pluralize(selected.length, 'song')}` : 'Add songs'}
-          </Button>
-        </div>
-      </div>
-    </Drawer>
+    </PillSheet>
   );
 }

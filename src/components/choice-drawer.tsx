@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { Check } from 'lucide-react';
-import { Drawer } from './ui';
+import { PillSheet } from './ui';
 
 export type DrawerChoice<T extends string> = {
   value: T;
@@ -10,7 +10,7 @@ export type DrawerChoice<T extends string> = {
   leading?: ReactNode;
 };
 
-/** Shared bottom-drawer option picker (used by CollectionSortControl and MainChartControl). */
+/** Shared Living Pill option picker (used by MainChartControl and Sort fallback). */
 export function ChoiceDrawer<T extends string>({
   title,
   groupLabel,
@@ -29,8 +29,7 @@ export function ChoiceDrawer<T extends string>({
   onClose: () => void;
 }) {
   return (
-    <Drawer title={title} onClose={onClose} initialFocus="[aria-pressed='true']">
-      {hint && <p className="muted small choice-drawer-hint">{hint}</p>}
+    <PillSheet title={title} subtitle={hint} onClose={onClose} initialFocus="[aria-pressed='true']">
       <div className="choice-drawer-list" role="group" aria-label={groupLabel}>
         {options.map((option) => {
           const selected = option.value === value;
@@ -54,6 +53,6 @@ export function ChoiceDrawer<T extends string>({
           );
         })}
       </div>
-    </Drawer>
+    </PillSheet>
   );
 }

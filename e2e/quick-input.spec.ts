@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { keyboardFixture, showKeyboard } from './keyboard-fixture';
+import { moreAction, switchSheetView } from './pill-helpers';
 
 test('quick input saves reviewed notes, cues and custom lyric pins with the arrangement', async ({
   page,
@@ -48,8 +49,7 @@ test('quick input saves reviewed notes, cues and custom lyric pins with the arra
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
 
   await page.reload();
-  await page.getByRole('button', { name: 'More chart actions' }).click();
-  await page.getByRole('menuitem', { name: 'Quick input' }).click();
+  await moreAction(page, 'Quick input');
   const savedScript = await script.inputValue();
   await script.fill('');
   await script.fill(savedScript.replace('Open hats', 'Ride cymbal'));
@@ -108,7 +108,7 @@ test('catalog quick input can clear the guess and match repeated sections to the
     .getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true })
     .fill('Quick song');
   await page.getByRole('button', { name: /Quick song.*Test Artist/ }).click();
-  await page.getByRole('link', { name: 'Quick input' }).click();
+  await moreAction(page, 'Quick input');
   await expect(page.getByText('4 detected sections')).toBeVisible();
   await page.getByRole('button', { name: 'Start from scratch' }).click();
   await page.getByRole('button', { name: 'Restore detected sections' }).click();
@@ -123,7 +123,7 @@ test('catalog quick input can clear the guess and match repeated sections to the
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page).toHaveURL(/\/edit$/);
   await expect(page.locator('.timeline-row')).toHaveCount(2);
-  await page.getByRole('tab', { name: 'Lyrics', exact: true }).click();
+  await switchSheetView(page, 'Lyrics');
   await expect(page.getByText('First verse line', { exact: true })).toBeVisible();
 });
 
@@ -184,8 +184,7 @@ test('set script highlights as you type and stays in sync through review and rel
   await expect(page.locator('.timeline-row')).toHaveCount(3);
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.reload();
-  await page.getByRole('button', { name: 'More chart actions' }).click();
-  await page.getByRole('menuitem', { name: 'Quick input' }).click();
+  await moreAction(page, 'Quick input');
   await expect(script).toHaveValue(updated.replace('chorus - 8 -', 'chorus - 12 -'));
   const arrangement = page.getByRole('region', { name: 'All sections' });
   const row = arrangement.getByRole('button', { name: 'Edit Chorus 1', exact: true });

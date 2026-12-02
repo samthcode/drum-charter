@@ -7,18 +7,44 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   type ButtonHTMLAttributes,
+  type MouseEvent,
   type ReactElement,
   type ReactNode,
   type Ref,
+  type RefObject,
 } from 'react';
 import { ListMusic, LoaderCircle, X } from 'lucide-react';
 import { durationLabel } from '@/lib/format';
+import { prefersReducedMotion } from '@/lib/motion';
 import { setlistBadgeTone, setlistInitials } from '@/lib/setlist-badge';
 import { useVisualViewport } from './use-visual-viewport';
 
 export { durationLabel };
+
+let lastInputWasKeyboard = false;
+let inputTrackerInstalled = false;
+
+function ensureInputModalityTracker() {
+  if (inputTrackerInstalled || typeof window === 'undefined') return;
+  inputTrackerInstalled = true;
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      if (!event.metaKey && !event.ctrlKey && !event.altKey) lastInputWasKeyboard = true;
+    },
+    { capture: true, passive: true },
+  );
+  window.addEventListener(
+    'pointerdown',
+    () => {
+      lastInputWasKeyboard = false;
+    },
+    { capture: true, passive: true },
+  );
+}
 
 // Ref-counted body scroll lock so nested modals/drawers never clobber the saved scroll position.
 let bodyLockCount = 0;
@@ -36,6 +62,8 @@ function lockBodyScroll() {
   if (bodyLockCount === 0) {
     const html = document.documentElement;
     const style = document.body.style;
+    const stickyHeader = document.querySelector<HTMLElement>('.sheet-head');
+    const stickyTopBefore = stickyHeader ? stickyHeader.getBoundingClientRect().top : null;
     savedScroll = { x: window.scrollX, y: window.scrollY };
     savedHtmlOverflow = html.style.overflow;
     savedBodyStyle = {
@@ -54,6 +82,11 @@ function lockBodyScroll() {
       left: `${-savedScroll.x}px`,
       width: '100%',
     });
+    html.dataset.scrollLocked = 'true';
+    if (stickyHeader && stickyTopBefore !== null) {
+      const delta = Math.round(stickyTopBefore - stickyHeader.getBoundingClientRect().top);
+      html.style.setProperty('--sheet-head-lock-y', `${Math.max(0, delta)}px`);
+    }
   }
   bodyLockCount++;
 }
@@ -61,7 +94,10 @@ function lockBodyScroll() {
 function unlockBodyScroll() {
   bodyLockCount = Math.max(0, bodyLockCount - 1);
   if (bodyLockCount === 0 && savedBodyStyle) {
-    document.documentElement.style.overflow = savedHtmlOverflow;
+    const html = document.documentElement;
+    html.style.overflow = savedHtmlOverflow;
+    html.style.removeProperty('--sheet-head-lock-y');
+    delete html.dataset.scrollLocked;
     Object.assign(document.body.style, savedBodyStyle);
     savedBodyStyle = null;
     window.scrollTo({ left: savedScroll.x, top: savedScroll.y, behavior: 'instant' });
@@ -278,49 +314,218 @@ export function Field({
     </div>
   );
 }
-export function Modal({
-  title,
-  children,
+function measureSearchStackHeight() {
+  const results = document.querySelector<HTMLElement>('.pill-dock-stage .pill-results');
+  if (!results) return null;
+  const resultsRect = results.getBoundingClientRect();
+  if (resultsRect.height < 8) return null;
+  const dock = document.querySelector<HTMLElement>('.pill-dock-stage .pill-dock');
+  const bottom = dock ? dock.getBoundingClientRect().bottom : resultsRect.bottom;
+  const height = Math.round(bottom - resultsRect.top);
+  return height > 62 ? Math.min(height, window.innerHeight - 24) : null;
+}
+
+const pillReturnTimers = new WeakMap<HTMLElement, number>();
+const SHEET_EASE = 'cubic-bezier(0.32, 0.72, 0, 1)';
+
+function setPillDockReturning(active: boolean) {
+  const stages = document.querySelectorAll<HTMLElement>('.pill-dock-stage');
+  stages.forEach((stage) => {
+    const prev = pillReturnTimers.get(stage);
+    if (prev !== undefined) {
+      window.clearTimeout(prev);
+      pillReturnTimers.delete(stage);
+    }
+    if (!active || prefersReducedMotion()) {
+      delete stage.dataset.returning;
+      return;
+    }
+    delete stage.dataset.returning;
+    void stage.offsetWidth;
+    stage.dataset.returning = 'true';
+    const id = window.setTimeout(() => {
+      pillReturnTimers.delete(stage);
+      if (stage.dataset.returning === 'true') delete stage.dataset.returning;
+    }, 280);
+    pillReturnTimers.set(stage, id);
+  });
+}
+
+function useDialogLifecycle({
+  open,
   onClose,
-  open = true,
-  wide = false,
   initialFocus,
-  className = '',
-  headerActions,
-  closeLabel = 'Close dialog',
-  ariaLabel,
+  bodyRef,
 }: {
-  title: string;
-  children: ReactNode;
+  open: boolean;
   onClose: () => void;
-  open?: boolean;
-  wide?: boolean;
   initialFocus?: string;
-  className?: string;
-  headerActions?: ReactNode;
-  closeLabel?: string;
-  ariaLabel?: string;
+  bodyRef: RefObject<HTMLDivElement | null>;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const onCloseRef = useRef(onClose);
   const previousFocusRef = useRef<Element | null>(null);
+  const closingRef = useRef(false);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearOpenMorphRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
   useVisualViewport(ref);
-  const titleId = useId();
 
   const requestClose = useCallback(() => {
-    onCloseRef.current();
-  }, []);
+    if (closingRef.current) return;
+    const d = ref.current;
+    const body = bodyRef.current;
+    if (!d || !d.open || prefersReducedMotion()) {
+      onCloseRef.current();
+      return;
+    }
+
+    closingRef.current = true;
+    clearOpenMorphRef.current?.();
+    const currentHeight = Math.round(d.getBoundingClientRect().height);
+    const searchStackHeight = measureSearchStackHeight();
+    const targetHeight = searchStackHeight ?? 54;
+    const returningToSearch = searchStackHeight !== null;
+    const heightDelta = Math.abs(currentHeight - targetHeight);
+
+    d.dataset.closing = 'true';
+    d.style.transition = 'none';
+    d.style.height = `${currentHeight}px`;
+    if (body) {
+      body.style.transition = 'none';
+    }
+    void d.offsetHeight;
+
+    const duration = heightDelta > 8 ? 240 : 170;
+    d.style.transition = `height ${duration}ms ${SHEET_EASE}, border-radius ${duration}ms ${SHEET_EASE}, background-color 200ms ease`;
+    d.style.height = `${targetHeight}px`;
+    d.style.borderRadius = returningToSearch ? '22px 22px 27px 27px' : '27px';
+    d.style.backgroundColor = returningToSearch ? 'var(--drawer-surface)' : 'var(--canvas)';
+    if (body) {
+      body.style.transition = `opacity 150ms ease, transform 220ms ${SHEET_EASE}`;
+      body.style.opacity = '0';
+      body.style.transform = 'translateY(6px) scale(0.985)';
+    }
+
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      d.removeEventListener('transitionend', onEnd);
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+      closingRef.current = false;
+      // Close the native dialog BEFORE clearing collapsed styles so it never
+      // flashes back to full height at the top before React unmounts it.
+      if (d.open) d.close();
+      setPillDockReturning(true);
+      delete d.dataset.closing;
+      delete d.dataset.morphing;
+      d.style.transition = '';
+      d.style.height = '';
+      d.style.borderRadius = '';
+      d.style.backgroundColor = '';
+      if (body) {
+        body.style.transition = '';
+        body.style.opacity = '';
+        body.style.transform = '';
+      }
+      onCloseRef.current();
+    };
+    const onEnd = (event: TransitionEvent) => {
+      if (event.target === d && event.propertyName === 'height') finish();
+    };
+    if (heightDelta > 8) d.addEventListener('transitionend', onEnd);
+    closeTimerRef.current = setTimeout(finish, duration + 24);
+  }, [bodyRef]);
 
   useEffect(() => {
+    ensureInputModalityTracker();
+  }, []);
+
+  useLayoutEffect(() => {
     if (!open) return;
+    ensureInputModalityTracker();
+    setPillDockReturning(false);
+    closingRef.current = false;
     const d = ref.current;
+    const body = bodyRef.current;
+    // Measure any open search results stack before showModal hides the resting dock.
+    const searchStackHeight = measureSearchStackHeight();
     previousFocusRef.current = document.activeElement;
     lockBodyScroll();
     if (d && !d.open) d.showModal();
-    if (initialFocus) d?.querySelector<HTMLElement>(initialFocus)?.focus({ preventScroll: true });
+
+    let cleanupTimer: ReturnType<typeof setTimeout> | null = null;
+    const clearMorph = () => {
+      if (cleanupTimer) {
+        clearTimeout(cleanupTimer);
+        cleanupTimer = null;
+      }
+      if (d) {
+        delete d.dataset.morphing;
+        d.style.transition = '';
+        d.style.height = '';
+        d.style.borderRadius = '';
+        d.style.backgroundColor = '';
+      }
+      if (body) {
+        body.style.transition = '';
+        body.style.opacity = '';
+        body.style.transform = '';
+      }
+    };
+    clearOpenMorphRef.current = clearMorph;
+
+    const onEnd = (event: TransitionEvent) => {
+      if (event.target === d && event.propertyName === 'height') clearMorph();
+    };
+
+    if (d && !prefersReducedMotion()) {
+      const fromSearch = searchStackHeight !== null;
+      const startHeight = searchStackHeight ?? 54;
+      const targetHeight = Math.round(d.getBoundingClientRect().height);
+      const heightChanged = Math.abs(targetHeight - startHeight) > 8;
+      if (heightChanged || fromSearch) {
+        d.dataset.morphing = 'true';
+        d.style.transition = 'none';
+        d.style.height = `${startHeight}px`;
+        d.style.borderRadius = fromSearch ? '22px 22px 27px 27px' : '27px';
+        d.style.backgroundColor = fromSearch ? 'var(--drawer-surface)' : 'var(--canvas)';
+        if (body) {
+          body.style.transition = 'none';
+          body.style.opacity = '0';
+          body.style.transform = fromSearch
+            ? 'translateY(8px) scale(0.985)'
+            : 'translateY(6px) scale(0.985)';
+        }
+        // Flush initial geometry before starting the morph.
+        void d.offsetHeight;
+        d.style.transition = `height 340ms ${SHEET_EASE}, border-radius 340ms ${SHEET_EASE}, background-color 240ms ease`;
+        d.style.height = `${targetHeight}px`;
+        d.style.borderRadius = '';
+        d.style.backgroundColor = '';
+        if (body) {
+          body.style.transition = `opacity 220ms ease 55ms, transform 320ms ${SHEET_EASE} 25ms`;
+          body.style.opacity = '1';
+          body.style.transform = 'translateY(0) scale(1)';
+        }
+        if (heightChanged) d.addEventListener('transitionend', onEnd);
+        cleanupTimer = setTimeout(clearMorph, 380);
+      }
+    }
+
+    if (initialFocus) {
+      if (initialFocus === '.pill-sheet-dismiss' && !lastInputWasKeyboard) {
+        d?.focus({ preventScroll: true });
+      } else {
+        d?.querySelector<HTMLElement>(initialFocus)?.focus({ preventScroll: true });
+      }
+    }
 
     let startX = 0;
     let startY = 0;
@@ -377,22 +582,88 @@ export function Modal({
     d?.addEventListener('touchmove', onTouchMove, { passive: false });
 
     return () => {
+      d?.removeEventListener('transitionend', onEnd);
       d?.removeEventListener('touchstart', onTouchStart);
       d?.removeEventListener('touchmove', onTouchMove);
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+      closingRef.current = false;
       const active = document.activeElement;
       const shouldRestore = !active || active === document.body || Boolean(d?.contains(active));
       if (d?.open) d.close();
+      if (d) delete d.dataset.closing;
+      clearMorph();
+      clearOpenMorphRef.current = null;
       unlockBodyScroll();
       const prev = previousFocusRef.current;
       if (shouldRestore && prev instanceof HTMLElement && prev.isConnected)
         prev.focus({ preventScroll: true });
     };
-  }, [open, initialFocus]);
+  }, [open, initialFocus, bodyRef]);
+
+  const handleBackdropClick = (e: MouseEvent<HTMLDialogElement>) => {
+    if (e.target !== e.currentTarget) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (
+      e.clientX < rect.left ||
+      e.clientX > rect.right ||
+      e.clientY < rect.top ||
+      e.clientY > rect.bottom
+    )
+      requestClose();
+  };
+
+  return { ref, requestClose, handleBackdropClick };
+}
+
+/**
+ * Upward-morphing Living Pill sheet built on native <dialog>.
+ * Top holds only content/identity; bottom 54px rail holds the universal bottom-left
+ * dismiss button plus all sheet actions.
+ */
+export function PillSheet({
+  title,
+  subtitle,
+  children,
+  actions,
+  onClose,
+  open = true,
+  size = 'compact',
+  initialFocus,
+  className = '',
+  closeLabel = 'Close dialog',
+  ariaLabel,
+  hideTitle = false,
+}: {
+  title: string;
+  subtitle?: ReactNode;
+  children: ReactNode;
+  actions?: ReactNode;
+  onClose: () => void;
+  open?: boolean;
+  size?: 'compact' | 'tall';
+  initialFocus?: string;
+  className?: string;
+  closeLabel?: string;
+  ariaLabel?: string;
+  hideTitle?: boolean;
+}) {
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const { ref, requestClose, handleBackdropClick } = useDialogLifecycle({
+    open,
+    onClose,
+    initialFocus,
+    bodyRef,
+  });
+  const titleId = useId();
 
   return (
     <dialog
       ref={ref}
-      className={`modal ${wide ? 'modal-wide' : ''} ${className}`}
+      tabIndex={-1}
+      className={`modal pill-sheet ${size === 'tall' ? 'pill-sheet-tall' : ''} ${className}`}
       inert={!open}
       aria-hidden={!open || undefined}
       aria-labelledby={ariaLabel ? undefined : titleId}
@@ -401,43 +672,40 @@ export function Modal({
         event.preventDefault();
         requestClose();
       }}
-      onClick={(e) => {
-        if (e.target !== e.currentTarget) return;
-        const rect = e.currentTarget.getBoundingClientRect();
-        if (
-          e.clientX < rect.left ||
-          e.clientX > rect.right ||
-          e.clientY < rect.top ||
-          e.clientY > rect.bottom
-        )
-          requestClose();
-      }}
+      onClick={handleBackdropClick}
     >
-      <div className="modal-head">
-        <h2 id={titleId}>{title}</h2>
-        {headerActions}
-        <IconButton label={closeLabel} onClick={requestClose}>
-          <X size={18} aria-hidden="true" />
-        </IconButton>
+      <div ref={bodyRef} className="pill-sheet-body">
+        {hideTitle ? (
+          <h2 id={titleId} className="sr-only">
+            {title}
+          </h2>
+        ) : (
+          <div className="pill-sheet-head">
+            <h2 id={titleId}>{title}</h2>
+            {subtitle && <p className="pill-sheet-subtitle">{subtitle}</p>}
+          </div>
+        )}
+        {children}
       </div>
-      {children}
+      <div className="pill-sheet-bar">
+        <button
+          type="button"
+          className="pill-anchor pill-vdiv pill-sheet-dismiss"
+          aria-label={closeLabel}
+          title={closeLabel}
+          onClick={requestClose}
+        >
+          <X size={18} aria-hidden="true" />
+        </button>
+        <div className="pill-sheet-actions">
+          {actions ?? (
+            <button type="button" className="pill-sheet-close-label" onClick={requestClose}>
+              Close
+            </button>
+          )}
+        </div>
+      </div>
     </dialog>
-  );
-}
-/** Bottom and side drawers share native modal focus, dismissal and one surface/motion style. */
-export function Drawer({
-  className = '',
-  children,
-  placement = 'bottom',
-  ...props
-}: Parameters<typeof Modal>[0] & { placement?: 'bottom' | 'side' }) {
-  return (
-    <Modal
-      {...props}
-      className={`shared-drawer ${placement === 'bottom' ? 'bottom-drawer' : 'navigation-drawer'} ${className}`}
-    >
-      {children}
-    </Modal>
   );
 }
 export function EmptyState({

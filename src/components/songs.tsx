@@ -1,9 +1,20 @@
 'use client';
 
 import Link from 'next/link';
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Tab, TabGroup, TabList, TabPanel, TabPanels } from '@headlessui/react';
-import { ArrowUpRight, ChevronDown, Crown, Layers, Pencil, Plus, Trash2 } from 'lucide-react';
+import {
+  ArrowUpDown,
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  Crown,
+  Layers,
+  Pencil,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import {
   chartDisplayNames,
   mainChart,
@@ -16,13 +27,14 @@ import { artistLabel, bpmLabel, pluralize } from '@/lib/format';
 import { setMainChart, type Chart, type Song } from '@/lib/model';
 import { ArrangementPreview } from './arrangement-preview';
 import { SongArt } from './song-art';
-import { SongSearch } from './song-search';
-import { requestNewChart } from './new-chart';
-import { CollectionSortControl, useCollectionSort } from './collection-sort';
+import { PillSearchBar, usePillSearch } from './song-search';
+import { FIND_SONG, requestNewChart } from './new-chart';
+import { useCollectionSort } from './collection-sort';
 import { DeleteItemDialog } from './delete-item';
 import { useToast } from './toast';
 import { Button, EmptyState, IconButton } from './ui';
-import { useVisualViewport } from './use-visual-viewport';
+import { PillDock, PillHeroButton, PillIconCell, PillSortStrip, sortLongLabel } from './pill-dock';
+import { PillMenuButton } from './shell';
 import { useWorkspace } from './workspace';
 
 export function SongsView() {
@@ -32,11 +44,11 @@ export function SongsView() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [panel, setPanel] = useState<'idle' | 'sort'>('idle');
   const [order, setOrder] = useCollectionSort('songs', 'name-asc');
   const editButton = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const page = useRef<HTMLDivElement>(null);
-  useVisualViewport(page);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const names = useMemo(() => chartDisplayNames(library.charts), [library.charts]);
   const bySong = useMemo(() => {
     const groups = new Map<string, Chart[]>();
@@ -63,9 +75,31 @@ export function SongsView() {
       updatedAt: primaryChart(bySong.get(song.id)!, song.id)?.updatedAt ?? '',
     }),
   );
+
+  const search = usePillSearch({
+    active: !editing && panel === 'idle',
+    librarySearch: {
+      query,
+      onQueryChange: setQuery,
+      firstChartId: songs[0] ? mainChart(bySong.get(songs[0].id)!, songs[0])?.id : undefined,
+    },
+  });
+
+  useEffect(() => {
+    const open = () => {
+      flushSync(() => {
+        setEditing(false);
+        setPanel('idle');
+      });
+      searchInputRef.current?.focus({ preventScroll: true });
+    };
+    window.addEventListener(FIND_SONG, open);
+    return () => window.removeEventListener(FIND_SONG, open);
+  }, []);
+
   return (
-    <div ref={page} className="setlists-page songs-page" data-select-scope>
-      <div className="setlists-heading">
+    <div className="setlists-page songs-page" data-select-scope>
+      <header className="setlists-heading">
         <div>
           <h1 ref={heading} tabIndex={-1}>
             Songs
@@ -75,29 +109,7 @@ export function SongsView() {
             {pluralize(library.charts.length, 'arrangement')}
           </p>
         </div>
-        <div className="button-row">
-          {workingSongs.length > 1 && (
-            <CollectionSortControl noun="songs" value={order} onChange={setOrder} />
-          )}
-          {(workingSongs.length > 0 || editing) &&
-            (editing ? (
-              <Button ref={editButton} onClick={() => setEditing(false)}>
-                Done
-              </Button>
-            ) : (
-              <IconButton
-                ref={editButton}
-                label="Edit songs"
-                onClick={() => {
-                  setExpandedId(null);
-                  setEditing(true);
-                }}
-              >
-                <Pencil size={18} aria-hidden="true" />
-              </IconButton>
-            ))}
-        </div>
-      </div>
+      </header>
       <div className="songs-scroll">
         <div className="songs-body">
           {songs.map((song) => (
@@ -130,12 +142,72 @@ export function SongsView() {
           )}
         </div>
       </div>
-      <SongSearch
-        librarySearch={{
-          query,
-          onQueryChange: setQuery,
-          firstChartId: songs[0] ? mainChart(bySong.get(songs[0].id)!, songs[0])?.id : undefined,
-        }}
+      <PillDock
+        above={search.results}
+        anchor={<PillMenuButton />}
+        activePanel={panel}
+        onClosePanel={() => setPanel('idle')}
+        backLabel="Close sort"
+        modeBar={
+          editing ? (
+            <>
+              <span className="pill-mode-hint">Tap trash to remove songs</span>
+              <PillHeroButton ref={editButton} onClick={() => setEditing(false)}>
+                <Check size={15} aria-hidden="true" />
+                Done
+              </PillHeroButton>
+            </>
+          ) : undefined
+        }
+        idle={
+          <>
+            <PillSearchBar
+              search={search}
+              inputRef={searchInputRef}
+              divided={workingSongs.length > 0}
+              onEscape={() => {
+                setQuery('');
+                searchInputRef.current?.blur();
+              }}
+            />
+            {workingSongs.length > 1 && (
+              <PillIconCell
+                label={`Sort songs: ${sortLongLabel(order)}`}
+                divided={workingSongs.length > 0}
+                tight
+                onClick={() => setPanel('sort')}
+              >
+                <ArrowUpDown size={16} aria-hidden="true" />
+              </PillIconCell>
+            )}
+            {workingSongs.length > 0 && (
+              <PillIconCell
+                ref={editButton}
+                label="Edit songs"
+                divided={false}
+                onClick={() => {
+                  setExpandedId(null);
+                  setEditing(true);
+                }}
+              >
+                <Pencil size={17} aria-hidden="true" />
+              </PillIconCell>
+            )}
+          </>
+        }
+        panels={[
+          {
+            id: 'sort',
+            content: (
+              <PillSortStrip
+                noun="songs"
+                value={order}
+                onChange={setOrder}
+                onDone={() => setPanel('idle')}
+              />
+            ),
+          },
+        ]}
       />
       <span className="sr-only" role="status">
         {trimmed ? pluralize(songs.length, 'matching song') : ''}

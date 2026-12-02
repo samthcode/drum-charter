@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { SEARCH_DEBOUNCE_MS } from '../src/lib/music-api';
+import { moreAction, switchSheetView } from './pill-helpers';
 
 const song = {
   id: 'catalog-test',
@@ -49,14 +50,18 @@ test('new chart choices focus existing search and create a named chart with an o
   await expect(page.getByRole('heading', { name: 'Rehearsal idea', exact: true })).toBeVisible();
 });
 
-test('search appears on screens without a song search', async ({ page }) => {
+test('search opens inside the Settings pill when triggered from New chart', async ({ page }) => {
   await page.goto('/settings');
-  await page.getByRole('button', { name: 'New chart', exact: true }).click();
+  await page.getByRole('button', { name: 'Open menu', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Menu', exact: true })
+    .getByRole('button', { name: 'New chart', exact: true })
+    .click();
   await page.getByRole('button', { name: 'Search for a song', exact: true }).click();
   await expect(
     page.getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true }),
   ).toBeFocused();
-  await expect(page.locator('.revealed-song-search')).toBeVisible();
+  await expect(page.locator('.revealed-song-search')).toHaveCount(0);
 });
 
 test('catalog creation arrives sectioned, hides timecodes, allows another title and restores original', async ({
@@ -76,9 +81,12 @@ test('catalog creation arrives sectioned, hides timecodes, allows another title 
   await page.getByRole('button', { name: /Morning Road/ }).click();
   await expect(page.getByRole('heading', { name: 'Morning Road', exact: true })).toBeVisible();
   await expect(page.locator('.timeline-row')).toHaveCount(2);
-  await page.getByRole('button', { name: 'More chart actions' }).click();
+  await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
   const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('menuitem', { name: 'Download project', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'More chart actions', exact: true })
+    .getByRole('button', { name: 'Download project', exact: true })
+    .click();
   const download = await downloadPromise;
   const backup = JSON.parse(await readFile((await download.path())!, 'utf8'));
   expect(backup.schemaVersion).toBe(1);
@@ -87,7 +95,7 @@ test('catalog creation arrives sectioned, hides timecodes, allows another title 
   ]);
   expect(backup.library.charts[0].source.timing.raw).toBe(edition.timedLyrics);
   expect(backup.library.charts[0].source.raw).not.toContain('[00:');
-  await page.getByRole('tab', { name: 'Lyrics', exact: true }).click();
+  await switchSheetView(page, 'Lyrics');
   await expect(page.locator('.lyric-sheet')).toContainText('Morning on the road');
   await expect(page.locator('.lyric-sheet')).not.toContainText('[00:');
   await expect(
@@ -102,10 +110,11 @@ test('catalog creation arrives sectioned, hides timecodes, allows another title 
   await page.getByRole('button', { name: 'Use these lyrics' }).click();
   expect(lyricQueries.at(-1)).toBe('Alternate title');
   await page.getByRole('textbox', { name: 'Lyrics', exact: true }).fill('Changed words');
-  await page.getByRole('button', { name: 'Finish editing', exact: true }).click();
-  await page.getByRole('button', { name: 'More chart actions' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Revert to original' })).toHaveCount(0);
-  await page.getByRole('menuitem', { name: 'Undo', exact: true }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
+  const moreDialog = page.getByRole('dialog', { name: 'More chart actions', exact: true });
+  await expect(moreDialog.getByRole('button', { name: 'Revert to original' })).toHaveCount(0);
+  await moreDialog.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(page.locator('.lyric-sheet')).toContainText('Morning on the road');
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.reload();
@@ -127,8 +136,7 @@ test('a provider failure still opens a usable chart with lyric search available'
   await page.getByRole('button', { name: /Morning Road/ }).click();
   await expect(page.getByRole('heading', { name: 'Morning Road', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await page.getByRole('button', { name: 'More chart actions' }).click();
-  await page.getByRole('menuitem', { name: 'Choose different lyrics', exact: true }).click();
+  await moreAction(page, 'Choose different lyrics');
   await expect(page.getByRole('dialog', { name: 'Choose lyrics', exact: true })).toBeVisible();
 });
 
@@ -162,14 +170,14 @@ for (const path of ['/', '/settings', 'chart']) {
         focus.apply(this, args);
       };
     });
-    if (path === 'chart') {
-      await page.getByRole('button', { name: 'Open menu' }).click();
+    if (path === '/') {
+      await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
+    } else {
+      await page.getByRole('button', { name: 'Open menu', exact: true }).click();
       await page
         .getByRole('dialog', { name: 'Menu', exact: true })
         .getByRole('button', { name: 'New chart', exact: true })
         .click();
-    } else {
-      await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
     }
     await page.getByRole('button', { name: 'Search for a song', exact: true }).click();
     await expect(
@@ -206,9 +214,8 @@ test('lyric searches automatically wait for a typing pause and cancel when close
   await page.getByLabel('Song name').fill('Morning Road');
   await page.getByRole('button', { name: 'Create chart', exact: true }).click();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await page.getByRole('button', { name: 'More chart actions' }).click();
-  await page.getByRole('menuitem', { name: 'Choose different lyrics', exact: true }).click();
-  await expect(page.getByRole('listbox', { name: 'Lyric editions' })).toBeVisible();
+  await moreAction(page, 'Choose different lyrics');
+  await expect(page.getByRole('option', { name: /Morning Road/ })).toBeVisible();
   await page.clock.install({ time: new Date('2030-01-01T00:00:00Z') });
   await page.clock.pauseAt(new Date('2030-01-01T00:01:00Z'));
   queries.length = 0;
@@ -227,7 +234,7 @@ test('lyric searches automatically wait for a typing pause and cancel when close
   expect(queries).toEqual(['Alternative title']);
 });
 
-test('desktop search expands only when hovering its own button area', async ({ page }) => {
+test('chart pill search opens deliberately on click and closes on Escape', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
   await page.getByRole('button', { name: 'Start from scratch' }).click();
@@ -237,12 +244,14 @@ test('desktop search expands only when hovering its own button area', async ({ p
     name: 'Search songs, setlists or create',
     exact: true,
   });
-  await page.getByRole('tab', { name: 'Chart', exact: true }).hover();
-  await expect(search).not.toBeVisible();
-  await page.getByRole('button', { name: 'Search songs', exact: true }).hover();
+  await page.getByRole('button', { name: /Change view/ }).hover();
+  await expect(search).toHaveCount(0);
+  await page.getByRole('button', { name: 'Search songs', exact: true }).click();
   await expect(search).toBeVisible();
-  await page.getByRole('tab', { name: 'Lyrics', exact: true }).hover();
-  await expect(search).not.toBeVisible();
+  await expect(search).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Change view/ })).toBeVisible();
 });
 
 test('command picker browses editions by keyboard, previews lyrics and changes artist', async ({
@@ -269,8 +278,7 @@ test('command picker browses editions by keyboard, previews lyrics and changes a
     .fill('Morning');
   await page.getByRole('button', { name: /Morning Road/ }).click();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await page.getByRole('button', { name: 'More chart actions' }).click();
-  await page.getByRole('menuitem', { name: 'Choose different lyrics', exact: true }).click();
+  await moreAction(page, 'Choose different lyrics');
   const query = page.getByRole('combobox', { name: 'Song title' });
   await expect(query).toBeFocused();
   const options = page.getByRole('option');
@@ -312,12 +320,11 @@ test('command picker supports manual lyrics when no edition is found', async ({ 
   await page.getByLabel('Song name').fill('Manual lyrics');
   await page.getByRole('button', { name: 'Create chart', exact: true }).click();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await page.getByRole('button', { name: 'More chart actions' }).click();
-  await page.getByRole('menuitem', { name: 'Choose different lyrics', exact: true }).click();
+  await moreAction(page, 'Choose different lyrics');
   await page.getByLabel('Lyrics / outline', { exact: true }).fill('[Verse]\nOriginal test words');
   await page.getByRole('button', { name: 'Use these lyrics', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Choose lyrics' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Finish editing', exact: true }).click();
-  await page.getByRole('tab', { name: 'Lyrics', exact: true }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await switchSheetView(page, 'Lyrics');
   await expect(page.locator('.lyric-sheet')).toContainText('Original test words');
 });

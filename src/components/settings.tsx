@@ -11,7 +11,9 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
+import { flushSync } from 'react-dom';
 import {
+  ArrowLeftRight,
   Check,
   Download,
   Footprints,
@@ -52,7 +54,11 @@ import {
 import { useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
-import { Button, Busy, ErrorMessage, Field, Modal } from './ui';
+import { Button, Busy, ErrorMessage, Field, PillSheet } from './ui';
+import { PillCell, PillDock, PillHeroButton, PillIconCell } from './pill-dock';
+import { PillMenuButton } from './shell';
+import { FIND_SONG } from './new-chart';
+import { PillSearchBar, usePillSearch } from './song-search';
 import {
   CompactPreviewDock,
   createPreviewSections,
@@ -62,15 +68,15 @@ import {
 
 type CategoryId = 'all' | 'reading' | 'editing' | 'audio' | 'gig' | 'library' | 'print' | 'data';
 
-const CATEGORIES: readonly { id: CategoryId; label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'reading', label: 'Sheet' },
-  { id: 'editing', label: 'Editor' },
-  { id: 'audio', label: 'Audio & BPM' },
-  { id: 'gig', label: 'Gig & Pedals' },
-  { id: 'library', label: 'Home & Sort' },
-  { id: 'print', label: 'Print' },
-  { id: 'data', label: 'Storage & Backups' },
+const CATEGORIES: readonly { id: CategoryId; label: string; shortLabel: string }[] = [
+  { id: 'all', label: 'All', shortLabel: 'All' },
+  { id: 'reading', label: 'Sheet', shortLabel: 'Sheet' },
+  { id: 'editing', label: 'Editor', shortLabel: 'Editor' },
+  { id: 'audio', label: 'Audio & BPM', shortLabel: 'Audio' },
+  { id: 'gig', label: 'Gig & Pedals', shortLabel: 'Gig' },
+  { id: 'library', label: 'Home & Sort', shortLabel: 'Home' },
+  { id: 'print', label: 'Print', shortLabel: 'Print' },
+  { id: 'data', label: 'Storage & Backups', shortLabel: 'Storage' },
 ];
 
 type PedalPrefKey = 'pedalNext' | 'pedalPrev' | 'pedalCountIn' | 'pedalToggleView';
@@ -831,6 +837,8 @@ export function SettingsView() {
 
   const [category, setCategory] = useState<CategoryId>('all');
   const [query, setQuery] = useState('');
+  const [dockPanel, setDockPanel] = useState<'idle' | 'search'>('idle');
+  const [categoryOpen, setCategoryOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(true);
   const [previewMode, setPreviewMode] = useState<PreviewMode>('chart');
   const [previewSections, setPreviewSections] = useState<Section[]>(createPreviewSections);
@@ -876,6 +884,7 @@ export function SettingsView() {
 
   // Backup / import / delete state
   const input = useRef<HTMLInputElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [backup, setBackup] = useState<Backup | null>(null);
   const [restorePrefs, setRestorePrefs] = useState(true);
   const [importError, setImportError] = useState('');
@@ -883,6 +892,69 @@ export function SettingsView() {
   const [busy, setBusy] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteText, setDeleteText] = useState('');
+  const deleteFormId = useId();
+  const search = usePillSearch();
+
+  const filterScrollGuardRef = useRef<(() => void) | null>(null);
+
+  const stopFilterScrollGuard = useCallback(() => {
+    filterScrollGuardRef.current?.();
+    filterScrollGuardRef.current = null;
+  }, []);
+
+  const preserveFilterScroll = useCallback(() => {
+    if (filterScrollGuardRef.current || typeof window === 'undefined') return;
+    const lockedY = window.scrollY;
+    const timers: number[] = [];
+    const restore = () => {
+      if (Math.abs(window.scrollY - lockedY) > 1) {
+        window.scrollTo({ top: lockedY, behavior: 'instant' });
+      }
+    };
+    const cancelOnUserScroll = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest('.pill-dock-stage')) return;
+      cleanup();
+    };
+    const cleanup = () => {
+      for (const id of timers) window.clearTimeout(id);
+      timers.length = 0;
+      window.removeEventListener('scroll', restore);
+      window.visualViewport?.removeEventListener('resize', restore);
+      window.visualViewport?.removeEventListener('scroll', restore);
+      window.removeEventListener('touchstart', cancelOnUserScroll, true);
+      window.removeEventListener('wheel', cancelOnUserScroll, true);
+      if (filterScrollGuardRef.current === cleanup) filterScrollGuardRef.current = null;
+    };
+    filterScrollGuardRef.current = cleanup;
+    window.addEventListener('scroll', restore, { passive: true });
+    window.visualViewport?.addEventListener('resize', restore);
+    window.visualViewport?.addEventListener('scroll', restore);
+    window.addEventListener('touchstart', cancelOnUserScroll, { capture: true, passive: true });
+    window.addEventListener('wheel', cancelOnUserScroll, { capture: true, passive: true });
+    for (const delay of [0, 60, 160, 320]) {
+      timers.push(window.setTimeout(restore, delay));
+    }
+    timers.push(window.setTimeout(cleanup, 480));
+  }, []);
+
+  useEffect(() => stopFilterScrollGuard, [stopFilterScrollGuard]);
+
+  const openSongSearch = useCallback(() => {
+    stopFilterScrollGuard();
+    flushSync(() => setDockPanel('search'));
+    searchInputRef.current?.focus({ preventScroll: true });
+  }, [stopFilterScrollGuard]);
+
+  const closeSongSearch = useCallback(() => {
+    search.clear();
+    searchInputRef.current?.blur();
+    setDockPanel('idle');
+  }, [search]);
+
+  useEffect(() => {
+    window.addEventListener(FIND_SONG, openSongSearch);
+    return () => window.removeEventListener(FIND_SONG, openSongSearch);
+  }, [openSongSearch]);
 
   // Interactive 120 BPM count-in tester state
   const [testingCountIn, setTestingCountIn] = useState(false);
@@ -1121,8 +1193,7 @@ export function SettingsView() {
         return;
       }
       const previewRect = previewEl.getBoundingClientRect();
-      // Sticky toolbar sits below topbar on desktop (>=1024px) and scrolls away on mobile.
-      const threshold = window.innerWidth >= 1024 ? 170 : 84;
+      const threshold = window.innerWidth >= 1024 ? 28 : 20;
       const previewPassed = previewRect.bottom < threshold;
       if (!previewPassed) {
         setCompactDockReady(false);
@@ -1131,7 +1202,7 @@ export function SettingsView() {
       }
       // Stay docked only while at least one visual card (Sheet, Atmosphere, Authoring)
       // still occupies the main reading area beneath the compact dock.
-      const dockBottomClearance = window.innerWidth >= 1024 ? 320 : 215;
+      const dockBottomClearance = window.innerWidth >= 1024 ? 220 : 180;
       const cards = [sheetCardRef.current, atmosphereCardRef.current, authoringCardRef.current];
       const inVisualZone = cards.some((card) => {
         if (!card) return false;
@@ -1204,6 +1275,7 @@ export function SettingsView() {
 
   const testerBeatCount = beatsPerBar(prefs.defaultMeter || '4/4');
   const scalePercent = Math.round((prefs.defaultChartScale / 18) * 100);
+  const activeCategoryLabel = CATEGORIES.find((item) => item.id === category)?.shortLabel ?? 'All';
 
   return (
     <div className="setlists-page settings-page prefs-hub">
@@ -1215,24 +1287,11 @@ export function SettingsView() {
           </p>
         </div>
         {modifiedCount > 0 && (
-          <div className="prefs-header-actions">
-            <span className="prefs-modified-text">
-              {activeProfile !== 'custom' && activeProfile !== 'rehearsal'
-                ? `${STAGE_PROFILES.find((p) => p.id === activeProfile)?.name} profile`
-                : pluralize(modifiedCount, 'customised setting')}
-            </span>
-            <Button
-              kind="secondary"
-              className="button-compact"
-              onClick={() => {
-                resetAllPrefs();
-                showToast('Preferences reset to defaults');
-              }}
-            >
-              <RotateCcw size={14} aria-hidden="true" />
-              Reset defaults
-            </Button>
-          </div>
+          <span className="prefs-modified-badge">
+            {activeProfile !== 'custom' && activeProfile !== 'rehearsal'
+              ? `${STAGE_PROFILES.find((p) => p.id === activeProfile)?.name} profile`
+              : pluralize(modifiedCount, 'customised setting')}
+          </span>
         )}
       </header>
 
@@ -1241,52 +1300,6 @@ export function SettingsView() {
           {message}
         </p>
       )}
-
-      {/* Sticky Filter Toolbar */}
-      <div className="prefs-toolbar">
-        <div className="prefs-search-wrap">
-          <Search size={16} className="prefs-search-icon" aria-hidden="true" />
-          <input
-            type="search"
-            className="prefs-search-input"
-            aria-label="Filter preferences"
-            placeholder="Filter settings (swipe, click, A4)…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          {query && (
-            <button
-              type="button"
-              className="prefs-search-clear"
-              aria-label="Clear filter"
-              onClick={() => setQuery('')}
-            >
-              <X size={15} aria-hidden="true" />
-            </button>
-          )}
-        </div>
-
-        <div className="prefs-cats" role="group" aria-label="Preference categories">
-          {CATEGORIES.map((item) => {
-            const active = !normalizedQuery && category === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className="prefs-cat-chip"
-                aria-pressed={active}
-                data-active={active ? 'true' : undefined}
-                onClick={() => {
-                  setCategory(item.id);
-                  if (normalizedQuery) setQuery('');
-                }}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
 
       {/* One-Tap Stage Profiles */}
       {showProfiles && (
@@ -2612,8 +2625,161 @@ export function SettingsView() {
         </div>
       )}
 
+      <PillDock
+        activePanel={dockPanel}
+        onClosePanel={closeSongSearch}
+        above={dockPanel === 'search' ? search.results : undefined}
+        anchor={<PillMenuButton />}
+        idle={
+          <>
+            <div className="pill-search-form">
+              <SlidersHorizontal size={15} className="pill-search-icon" aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="Filter preferences"
+                placeholder="Filter settings…"
+                value={query}
+                onPointerDown={preserveFilterScroll}
+                onFocus={preserveFilterScroll}
+                onBlur={stopFilterScrollGuard}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  if (!query && next.trim()) {
+                    stopFilterScrollGuard();
+                    if (window.scrollY > 120) window.scrollTo({ top: 0, behavior: 'instant' });
+                  }
+                  setQuery(next);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape' && query) {
+                    event.preventDefault();
+                    setQuery('');
+                  }
+                }}
+              />
+              {query && (
+                <button
+                  type="button"
+                  className="pill-search-clear"
+                  aria-label="Clear filter"
+                  onClick={() => setQuery('')}
+                >
+                  <X size={15} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+            <PillCell
+              kicker="Section"
+              value={normalizedQuery ? 'Filtered' : activeCategoryLabel}
+              icon={<ArrowLeftRight size={13} aria-hidden="true" />}
+              divided
+              aria-haspopup="dialog"
+              aria-expanded={categoryOpen}
+              srHint="— Choose settings section"
+              onClick={() => setCategoryOpen(true)}
+            />
+            <PillIconCell label="Search songs" onClick={openSongSearch}>
+              <Search size={16} aria-hidden="true" />
+            </PillIconCell>
+          </>
+        }
+        panels={[
+          {
+            id: 'search',
+            content: (
+              <PillSearchBar search={search} inputRef={searchInputRef} onEscape={closeSongSearch} />
+            ),
+          },
+        ]}
+      />
+
+      {categoryOpen && (
+        <PillSheet
+          title="Settings section"
+          subtitle={
+            modifiedCount > 0
+              ? `${pluralize(modifiedCount, 'customised setting')}`
+              : 'Jump to a group of preferences.'
+          }
+          onClose={() => setCategoryOpen(false)}
+          initialFocus="[aria-pressed='true']"
+          actions={
+            modifiedCount > 0 ? (
+              <PillHeroButton
+                kind="secondary"
+                onClick={() => {
+                  resetAllPrefs();
+                  setCategoryOpen(false);
+                  showToast('Preferences reset to defaults');
+                }}
+              >
+                <RotateCcw size={14} aria-hidden="true" />
+                Reset defaults
+              </PillHeroButton>
+            ) : undefined
+          }
+        >
+          <div className="pill-sheet-list" role="group" aria-label="Preference categories">
+            {CATEGORIES.map((item) => {
+              const active = !normalizedQuery && category === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="pill-sheet-item"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setCategory(item.id);
+                    if (normalizedQuery) setQuery('');
+                    setCategoryOpen(false);
+                    window.scrollTo({ top: 0, behavior: 'instant' });
+                  }}
+                >
+                  <span>{item.label}</span>
+                  {active && <Check size={16} aria-hidden="true" />}
+                </button>
+              );
+            })}
+          </div>
+        </PillSheet>
+      )}
+
       {deleteOpen && (
-        <Modal title="Delete local library?" onClose={closeDelete} initialFocus="input">
+        <PillSheet
+          title="Delete local library?"
+          onClose={closeDelete}
+          closeLabel="Cancel"
+          initialFocus="input"
+          actions={
+            <>
+              <PillIconCell
+                label="Back up library first"
+                divided
+                onClick={() => {
+                  downloadLibraryBackup(
+                    library,
+                    'drumcharter-library',
+                    prefs.includePrefsInBackup ? prefs : undefined,
+                  );
+                  markBackupDone();
+                  showToast('Library backup downloaded');
+                }}
+              >
+                <Download size={16} aria-hidden="true" />
+              </PillIconCell>
+              <span className="pill-sheet-context">Type DELETE above</span>
+              <PillHeroButton
+                type="submit"
+                form={deleteFormId}
+                kind="danger"
+                disabled={deleteText !== 'DELETE'}
+              >
+                <Trash2 size={15} aria-hidden="true" />
+                Delete local library
+              </PillHeroButton>
+            </>
+          }
+        >
           <p>
             This permanently clears all songs, arrangements, saved versions, and setlists stored in
             this browser profile.
@@ -2621,21 +2787,8 @@ export function SettingsView() {
           <p className="muted small">
             There is no undo. Download a library backup first if you may want to restore your work.
           </p>
-          <Button
-            onClick={() => {
-              downloadLibraryBackup(
-                library,
-                'drumcharter-library',
-                prefs.includePrefsInBackup ? prefs : undefined,
-              );
-              markBackupDone();
-              showToast('Library backup downloaded');
-            }}
-          >
-            <Download size={16} aria-hidden="true" />
-            Back up library first
-          </Button>
           <form
+            id={deleteFormId}
             className="delete-chart-confirm"
             onSubmit={(event) => {
               event.preventDefault();
@@ -2662,15 +2815,8 @@ export function SettingsView() {
                 onChange={(e) => setDeleteText(e.target.value)}
               />
             </Field>
-            <div className="button-row end">
-              <Button onClick={closeDelete}>Cancel</Button>
-              <Button type="submit" kind="danger" disabled={deleteText !== 'DELETE'}>
-                <Trash2 size={16} aria-hidden="true" />
-                Delete local library
-              </Button>
-            </div>
           </form>
-        </Modal>
+        </PillSheet>
       )}
     </div>
   );

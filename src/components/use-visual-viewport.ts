@@ -27,15 +27,34 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(fit);
     };
+    const settleTimers = new Set<number>();
+    const scheduleSettle = () => {
+      schedule();
+      for (const delay of [120, 350]) {
+        const id = window.setTimeout(() => {
+          settleTimers.delete(id);
+          schedule();
+        }, delay);
+        settleTimers.add(id);
+      }
+    };
     fit();
     viewport.addEventListener('resize', schedule);
     viewport.addEventListener('scroll', schedule);
     window.addEventListener('resize', schedule);
+    window.addEventListener('scroll', schedule, { passive: true });
+    element.addEventListener('focusin', scheduleSettle);
+    element.addEventListener('focusout', scheduleSettle);
     return () => {
       cancelAnimationFrame(frame);
+      for (const id of settleTimers) clearTimeout(id);
+      settleTimers.clear();
       viewport.removeEventListener('resize', schedule);
       viewport.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', schedule);
+      window.removeEventListener('scroll', schedule);
+      element.removeEventListener('focusin', scheduleSettle);
+      element.removeEventListener('focusout', scheduleSettle);
     };
   }, [ref]);
 }

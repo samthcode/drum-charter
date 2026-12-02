@@ -13,7 +13,25 @@ import {
   type RefObject,
   type ReactNode,
 } from 'react';
-import { ChevronLeft, Maximize2, Minimize2, Pause, Pencil, Play, Type, X, Zap } from 'lucide-react';
+import { flushSync } from 'react-dom';
+import {
+  ArrowLeftRight,
+  AudioLines,
+  Check,
+  ChevronLeft,
+  Maximize2,
+  Minimize2,
+  MoreHorizontal,
+  Pause,
+  Pencil,
+  Play,
+  Redo2,
+  Search,
+  Type,
+  Undo2,
+  X,
+  Zap,
+} from 'lucide-react';
 import { replaceSongLyrics, toggleLyricCue } from '@/lib/lyric-links';
 import { SectionLyricsReader } from './section-lyrics';
 import { SectionLyricEditor } from './section-lyric-editor';
@@ -33,7 +51,7 @@ import { plainLyrics } from '@/lib/lyrics';
 import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
 import { captureAnalysis, hasAnalysisBaseline, isUntouchedLyricStart } from '@/lib/slicing-state';
 import { downloadProjectBackup } from '@/lib/backup';
-import { artistLabel } from '@/lib/format';
+import { artistLabel, bpmLabel } from '@/lib/format';
 import { DUR_MED, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
 import { preferredView, resolvedSheetLines, sheetLabel, showAutoDetect } from '@/lib/sheet';
 import { startCountInLoop, type CountInOptions } from '@/lib/count-in';
@@ -43,19 +61,20 @@ import { useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
 import { chartDisplayNames, chartsForSong, songHubHref } from '@/lib/chart-names';
-import { ChartActions } from './chart-actions';
+import { ChartActionsSheet } from './chart-actions';
 import { ChoiceDrawer } from './choice-drawer';
-import { SheetAudio } from './sheet-audio';
+import { useSheetAudio } from './sheet-audio';
 import { useAudioActions } from './audio';
-import { useVisualViewport } from './use-visual-viewport';
 import { LyricSizeControl, LyricSizeSlider } from './lyric-size';
-import { ShellMenuButton } from './shell';
+import { PillMenuButton } from './shell';
 import { ChartNotFound } from './not-found';
 import { DeleteItemDialog } from './delete-item';
 import { SongArt } from './song-art';
-import { SongSearch } from './song-search';
+import { FIND_SONG } from './new-chart';
+import { PillSearchBar, usePillSearch } from './song-search';
 import { SourceImport } from './source-import';
 import { ErrorMessage, IconButton } from './ui';
+import { PillCell, PillChoiceStrip, PillDock, PillHeroButton, PillIconCell } from './pill-dock';
 import {
   availableSongViews,
   gigHref,
@@ -94,8 +113,9 @@ export function EditorView({
   const { showToast } = useToast();
   const router = useRouter();
   const audioActions = useAudioActions();
-  const [dockMode, setDockMode] = useState<'idle' | 'search' | 'audio'>('idle');
+  const [dockMode, setDockMode] = useState<'idle' | 'search' | 'audio' | 'view'>('idle');
   const [audioDetails, setAudioDetails] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const chart = snapshot?.chart ?? library.charts.find((item) => item.id === id);
   const song = snapshot?.song ?? library.songs.find((item) => item.id === chart?.songId);
   const [gigLocalView, setGigLocalView] = useState<'chart' | 'lyrics' | undefined>(
@@ -316,7 +336,11 @@ export function EditorView({
         return;
       }
       setFocused(false);
-      document.querySelector<HTMLButtonElement>('[aria-label="Exit focus view"]')?.focus();
+      requestAnimationFrame(() => {
+        document
+          .querySelector<HTMLButtonElement>('[aria-label="Focus view"]')
+          ?.focus({ preventScroll: true });
+      });
     };
     window.addEventListener('keydown', escape);
     return () => window.removeEventListener('keydown', escape);
@@ -444,6 +468,12 @@ export function EditorView({
         },
       );
   }
+  function jumpToGigEntry(entryId: string) {
+    if (!gig) return;
+    router.replace(gigHref(gig.setlist.id, entryId, view, focused, gig.lyricSize, gig.chartSize), {
+      scroll: false,
+    });
+  }
   navigateGigRef.current = navigateGig;
   const detectChip = prefs.autoDetectLyrics !== 'manual' && showAutoDetect(chart);
   const selectedLyricSection =
@@ -546,7 +576,8 @@ export function EditorView({
   }
   function change(fn: (chart: Chart) => void, remember = true) {
     editChart(id, (current) => {
-      if (remember) setPast((history) => [...history.slice(-29), structuredClone(current)]);
+      const previous = remember ? structuredClone(current) : null;
+      if (previous) setPast((history) => [...history.slice(-29), previous]);
       setFuture([]);
       const before = contentHash(current.content.sections);
       fn(current);
@@ -741,6 +772,15 @@ export function EditorView({
           icon: <Zap size={16} aria-hidden="true" />,
           onClick: () => router.push(quickHref),
         },
+        ...(editing
+          ? [
+              {
+                label: 'Focus view',
+                icon: <Maximize2 size={16} aria-hidden="true" />,
+                onClick: toggleFocus,
+              },
+            ]
+          : []),
       ],
     },
     {
@@ -790,7 +830,6 @@ export function EditorView({
       )}
       <header className="sheet-head" inert={focused} aria-hidden={focused}>
         <div className="sheet-identity">
-          <ShellMenuButton className="sheet-menu" />
           <SongArt song={song} big />
           <div className="sheet-heading">
             {field === 'title' && editing ? (
@@ -885,71 +924,15 @@ export function EditorView({
             </span>
           </div>
         ) : (
-          <div className="sheet-tools">
-            {!readingSection && (
-              <Link
-                href={quickHref}
-                className="icon-button sheet-icon"
-                aria-label="Quick input"
-                title="Quick input"
-              >
-                <Zap size={16} aria-hidden="true" />
-              </Link>
-            )}
-            <button
-              type="button"
-              className="icon-button sheet-icon"
-              aria-pressed={editing}
-              aria-label={
-                editing ? 'Finish editing' : readingSection ? 'Edit section lyrics' : 'Edit'
-              }
-              title={readingSection ? 'Edit section lyrics' : undefined}
-              onClick={() => {
-                if (readingSection) {
-                  setLyricEditingId(readingSection.id);
-                  return;
-                }
-                if (editing) {
-                  if (view === 'lyrics') saveLyrics(lyricDraft);
-                  setEditing(false);
-                  return;
-                }
-                if (view === 'chart') {
-                  if (prefs.editInputType === 'quick') {
-                    router.push(quickHref);
-                    return;
-                  }
-                  if (prefs.editInputType === 'ask') {
-                    setEditChoiceOpen(true);
-                    return;
-                  }
-                }
-                setEditing(true);
-              }}
-            >
-              <Pencil size={16} aria-hidden="true" />
-            </button>
-            <ChartActions
-              chart={chart}
-              onPreviewOpen={() => {
-                setPlaying(false);
-                setDockMode('audio');
-                setAudioDetails(true);
-              }}
-              onLyricSizeChange={changeLyricSize}
-              onMeterChange={(value) =>
-                change((current) => {
-                  current.content.meter = value;
-                })
-              }
-              onDownload={() => {
-                downloadProjectBackup(library, song.title, { chartId: id });
-                showToast('Project backup downloaded');
-              }}
-              onDelete={() => setDeleting(true)}
-              groups={menuGroups}
-            />
-          </div>
+          (editing || chart.content.bpm || chart.content.meter) && (
+            <span className="sheet-status-meta">
+              {editing
+                ? 'Editing'
+                : [chart.content.bpm ? bpmLabel(chart.content.bpm) : '', chart.content.meter]
+                    .filter(Boolean)
+                    .join(' · ')}
+            </span>
+          )
         )}
       </header>
       {focused && <h1 className="sr-only">{song.title}</h1>}
@@ -1052,45 +1035,46 @@ export function EditorView({
           </>
         )}
       </div>
-      <div
-        ref={readingToolsRef}
-        className="sheet-reading-tools no-print"
-        data-hidden={!readingToolsVisible}
-        inert={!readingToolsVisible}
-        aria-hidden={!readingToolsVisible}
-      >
-        {gig && !focused && (wakeLocked || (prefs.gigShowUpNext && nextSong && nextBpm)) && (
-          <div className="gig-reading-meta">
-            {wakeLocked && (
-              <span className="wake-lock-pill" title="Screen kept awake">
-                Awake
-              </span>
-            )}
-            {prefs.gigShowUpNext && nextSong && nextBpm && (
-              <span className="gig-up-next-peek" aria-hidden="true">
-                <span>Next</span>
-                <strong>{nextBpm} BPM</strong>
-              </span>
-            )}
-          </div>
-        )}
-        {gig && !focused && (
-          <CountIn bpm={chart.content.bpm} playing={playing} onToggle={toggleCount} />
-        )}
-        {showDockSize && (
-          <LyricSizeSlider
-            value={dockSizeIsChart ? chartSize : lyricSize}
-            onChange={dockSizeIsChart ? changeChartSize : changeLyricSize}
-            compact
-            relative={dockSizeIsChart}
-          />
-        )}
-      </div>
       {gig ? (
         <GigDock
+          setlist={gig.setlist}
+          currentEntryId={gig.entry.id}
           focused={focused}
           onFocus={toggleFocus}
           sizeControl={dockSizeControl}
+          shelf={
+            <>
+              {!focused && (wakeLocked || (prefs.gigShowUpNext && nextSong && nextBpm)) && (
+                <div className="gig-reading-meta">
+                  {wakeLocked && (
+                    <span className="wake-lock-pill" title="Screen kept awake">
+                      Awake
+                    </span>
+                  )}
+                  {prefs.gigShowUpNext && nextSong && nextBpm && (
+                    <span className="gig-up-next-peek" aria-hidden="true">
+                      <span>Next</span>
+                      <strong>{nextBpm} BPM</strong>
+                    </span>
+                  )}
+                </div>
+              )}
+              <div ref={readingToolsRef} className="sheet-reading-tools sheet-reading-tools-inner">
+                {!focused && (
+                  <CountIn bpm={chart.content.bpm} playing={playing} onToggle={toggleCount} />
+                )}
+                {showDockSize && (
+                  <LyricSizeSlider
+                    value={dockSizeIsChart ? chartSize : lyricSize}
+                    onChange={dockSizeIsChart ? changeChartSize : changeLyricSize}
+                    compact
+                    relative={dockSizeIsChart}
+                  />
+                )}
+              </div>
+            </>
+          }
+          shelfHidden={!readingToolsVisible}
           view={view}
           available={availableSongViews(chart)}
           previous={gig.index > 0}
@@ -1106,38 +1090,80 @@ export function EditorView({
           }}
           onPrevious={() => navigateGig(-1)}
           onNext={() => navigateGig(1)}
+          onJump={jumpToGigEntry}
         />
       ) : (
         <SheetDock
+          chart={chart}
+          song={song}
           mode={dockMode}
           onMode={setDockMode}
+          editing={editing}
+          readingSection={Boolean(readingSection)}
+          pastCount={past.length}
+          futureCount={future.length}
+          onUndo={() => undo(false)}
+          onRedo={() => undo(true)}
+          onQuickInput={() => router.push(quickHref)}
+          onToggleEdit={() => {
+            if (readingSection) {
+              setLyricEditingId(readingSection.id);
+              return;
+            }
+            if (editing) {
+              if (view === 'lyrics') saveLyrics(lyricDraft);
+              setDockMode('idle');
+              setEditing(false);
+              return;
+            }
+            setDockMode('idle');
+            if (view === 'chart') {
+              if (prefs.editInputType === 'quick') {
+                router.push(quickHref);
+                return;
+              }
+              if (prefs.editInputType === 'ask') {
+                setEditChoiceOpen(true);
+                return;
+              }
+            }
+            setEditing(true);
+          }}
+          onOpenMore={() => {
+            setDockMode('idle');
+            setMoreOpen(true);
+          }}
           sizeControl={dockSizeControl}
-          audio={
-            <SheetAudio
-              song={song}
-              bpm={chart.content.bpm}
-              expanded={dockMode === 'audio'}
-              hidden={focused || dockMode === 'search'}
-              detailsOpen={audioDetails}
-              countPlaying={playing}
-              onExpand={() => setDockMode('audio')}
-              onCollapse={() => setDockMode('idle')}
-              onDetails={() => setAudioDetails(true)}
-              onCloseDetails={() => setAudioDetails(false)}
-              onBpm={(value, remember = true) => {
-                change((current) => {
-                  current.content.bpm = value;
-                }, remember);
-                if (!value) stopCountIn();
-              }}
-              onPreviewStart={stopCountIn}
-              onCount={toggleCount}
-              onStopCount={stopCountIn}
-            />
+          shelf={
+            showDockSize ? (
+              <div ref={readingToolsRef} className="sheet-reading-tools sheet-reading-tools-inner">
+                <LyricSizeSlider
+                  value={dockSizeIsChart ? chartSize : lyricSize}
+                  onChange={dockSizeIsChart ? changeChartSize : changeLyricSize}
+                  compact
+                  relative={dockSizeIsChart}
+                />
+              </div>
+            ) : undefined
           }
+          shelfHidden={!readingToolsVisible}
+          audioDetails={audioDetails}
+          onOpenAudioDetails={() => setAudioDetails(true)}
+          onCloseAudioDetails={() => setAudioDetails(false)}
+          countPlaying={playing}
+          onBpm={(value, remember = true) => {
+            change((current) => {
+              current.content.bpm = value;
+            }, remember);
+            if (!value) stopCountIn();
+          }}
+          onPreviewStart={stopCountIn}
+          onCount={toggleCount}
+          onStopCount={stopCountIn}
           view={readerView}
           showBoth={wide && !editing && hasLinkedLyrics}
           onView={(next) => {
+            if (editing && view === 'lyrics' && next !== 'lyrics') saveLyrics(lyricDraft);
             if (next === 'both') {
               chooseView('chart');
               setManualCombined(true);
@@ -1145,6 +1171,30 @@ export function EditorView({
           }}
           focused={focused}
           onFocus={toggleFocus}
+        />
+      )}
+      {!gig && (
+        <ChartActionsSheet
+          open={moreOpen}
+          onClose={() => setMoreOpen(false)}
+          chart={chart}
+          songTitle={song.title}
+          onPreviewOpen={() => {
+            stopCountIn();
+            setAudioDetails(true);
+          }}
+          onLyricSizeChange={changeLyricSize}
+          onMeterChange={(value) =>
+            change((current) => {
+              current.content.meter = value;
+            })
+          }
+          onDownload={() => {
+            downloadProjectBackup(library, song.title, { chartId: id });
+            showToast('Project backup downloaded');
+          }}
+          onDelete={() => setDeleting(true)}
+          groups={menuGroups}
         />
       )}
       {editChoiceOpen && !gig && !snapshot && (
@@ -1177,7 +1227,9 @@ export function EditorView({
           key={`${chart.id}:${lyricEditingSection.id}`}
           section={lyricEditingSection}
           source={chart.source}
-          sizeControl={<LyricSizeControl value={lyricSize} onChange={changeLyricSize} />}
+          sizeControl={
+            <LyricSizeControl value={lyricSize} onChange={changeLyricSize} placement="top" />
+          }
           label={
             sheetLabel(lyricEditingSection, lines, prefs.sectionNumbering) ??
             lyricEditingSection.name
@@ -1189,7 +1241,9 @@ export function EditorView({
       {sourceOpen && (
         <SourceImport
           chart={chart}
-          sizeControl={<LyricSizeControl value={lyricSize} onChange={changeLyricSize} />}
+          sizeControl={
+            <LyricSizeControl value={lyricSize} onChange={changeLyricSize} placement="top" />
+          }
           song={song}
           onClose={() => setSourceOpen(false)}
           onImport={imported}
@@ -1302,133 +1356,296 @@ function useCountIn({
 }
 
 function SheetDock({
+  chart,
+  song,
   mode,
   onMode,
-  audio,
+  editing,
+  readingSection,
+  pastCount,
+  futureCount,
+  onUndo,
+  onRedo,
+  onQuickInput,
+  onToggleEdit,
+  onOpenMore,
   view,
   onView,
   showBoth,
   focused,
   onFocus,
   sizeControl,
+  shelf,
+  shelfHidden,
+  audioDetails,
+  onOpenAudioDetails,
+  onCloseAudioDetails,
+  countPlaying,
+  onBpm,
+  onPreviewStart,
+  onCount,
+  onStopCount,
 }: {
-  mode: 'idle' | 'search' | 'audio';
-  onMode: (mode: 'idle' | 'search' | 'audio') => void;
-  audio: ReactNode;
+  chart: Chart;
+  song: Song;
+  mode: 'idle' | 'search' | 'audio' | 'view';
+  onMode: (mode: 'idle' | 'search' | 'audio' | 'view') => void;
+  editing: boolean;
+  readingSection: boolean;
+  pastCount: number;
+  futureCount: number;
+  onUndo: () => void;
+  onRedo: () => void;
+  onQuickInput: () => void;
+  onToggleEdit: () => void;
+  onOpenMore: () => void;
   view: ReaderView;
   onView: (view: ReaderView) => void;
   showBoth: boolean;
   focused: boolean;
   onFocus: () => void;
   sizeControl?: ReactNode;
+  shelf?: ReactNode;
+  shelfHidden?: boolean;
+  audioDetails: boolean;
+  onOpenAudioDetails: () => void;
+  onCloseAudioDetails: () => void;
+  countPlaying: boolean;
+  onBpm: (value: number | null, remember?: boolean) => void;
+  onPreviewStart: () => void;
+  onCount: () => void;
+  onStopCount: () => void;
 }) {
-  const open = mode === 'search';
-  const dock = useRef<HTMLDivElement>(null);
-  useVisualViewport(dock);
-  const showFocusSize = focused && Boolean(sizeControl);
-  const readingWidth = focused
-    ? (showBoth ? 246 : 172) + 40 + (showFocusSize ? 42 : 0)
-    : showBoth
-      ? 282
-      : 204;
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const search = usePillSearch({
+    active: !focused && !editing && mode === 'search',
+    onNavigate: () => onMode('idle'),
+  });
+  const audio = useSheetAudio({
+    song,
+    bpm: chart.content.bpm,
+    active: !focused && !editing && mode === 'audio',
+    detailsOpen: audioDetails,
+    countPlaying,
+    onDetails: onOpenAudioDetails,
+    onCloseDetails: onCloseAudioDetails,
+    onBpm,
+    onPreviewStart,
+    onCount,
+    onStopCount,
+  });
+
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
 
   const openSearch = useCallback(() => {
-    if (focused) onFocus();
-    onMode('search');
+    flushSync(() => {
+      if (focused) onFocus();
+      onMode('search');
+    });
+    searchInputRef.current?.focus({ preventScroll: true });
   }, [focused, onFocus, onMode]);
-  const closeSearch = useCallback(() => onMode('idle'), [onMode]);
+
+  useEffect(() => {
+    window.addEventListener(FIND_SONG, openSearch);
+    return () => window.removeEventListener(FIND_SONG, openSearch);
+  }, [openSearch]);
+
+  const viewOptions = [
+    { value: 'chart' as const, label: 'Chart' },
+    { value: 'lyrics' as const, label: 'Lyrics' },
+    ...(showBoth ? [{ value: 'both' as const, label: 'Both' }] : []),
+  ];
+
+  function chooseView(next: ReaderView) {
+    if (timer.current) clearTimeout(timer.current);
+    onView(next);
+    if (!focused) {
+      if (prefersReducedMotion()) onMode('idle');
+      else timer.current = setTimeout(() => onMode('idle'), next === view ? 70 : 150);
+    }
+  }
+
+  const viewLabel = view === 'chart' ? 'Chart' : view === 'lyrics' ? 'Lyrics' : 'Both';
+  const bpmValue = chart.content.bpm ? String(chart.content.bpm) : '—';
+
+  const modeBar = focused ? (
+    <>
+      <div className="pill-focus-choices">
+        <PillChoiceStrip
+          ariaLabel="Song view"
+          value={view}
+          options={viewOptions}
+          showCheck={false}
+          onSelect={chooseView}
+        />
+      </div>
+      {sizeControl && <div className="pill-focus-size pill-vdiv">{sizeControl}</div>}
+      <PillIconCell
+        label="Exit focus view"
+        divided={false}
+        aria-pressed={true}
+        onClick={() => {
+          onMode('idle');
+          onFocus();
+        }}
+      >
+        <Minimize2 size={17} aria-hidden="true" />
+      </PillIconCell>
+    </>
+  ) : editing ? (
+    <>
+      <PillIconCell label="Undo" divided tight disabled={pastCount === 0} onClick={onUndo}>
+        <Undo2 size={16} aria-hidden="true" />
+      </PillIconCell>
+      <PillIconCell label="Redo" divided tight disabled={futureCount === 0} onClick={onRedo}>
+        <Redo2 size={16} aria-hidden="true" />
+      </PillIconCell>
+      <PillIconCell label="Quick input" divided tight onClick={onQuickInput}>
+        <Zap size={16} aria-hidden="true" />
+      </PillIconCell>
+      <PillIconCell label="Show preview and tap tempo" divided tight onClick={onOpenAudioDetails}>
+        <AudioLines size={16} aria-hidden="true" />
+      </PillIconCell>
+      <PillIconCell
+        label="More chart actions"
+        divided
+        tight
+        aria-haspopup="dialog"
+        onClick={onOpenMore}
+      >
+        <MoreHorizontal size={17} aria-hidden="true" />
+      </PillIconCell>
+      <PillCell
+        kicker="View"
+        value={view === 'lyrics' ? 'Lyrics' : 'Chart'}
+        icon={<ArrowLeftRight size={12} aria-hidden="true" />}
+        flex
+        divided
+        srHint={`— Switch to ${view === 'lyrics' ? 'Chart' : 'Lyrics'}`}
+        onClick={() => onView(view === 'lyrics' ? 'chart' : 'lyrics')}
+      />
+      <PillHeroButton onClick={onToggleEdit}>
+        <Check size={15} aria-hidden="true" />
+        Done
+      </PillHeroButton>
+    </>
+  ) : undefined;
+
+  const focusedWidth = (showBoth ? 214 : 156) + (sizeControl ? 42 : 0) + 42;
 
   return (
-    <div
-      className="sheet-dock"
-      ref={dock}
-      data-open={open}
-      data-mode={mode}
-      style={{ '--reading-width': `${readingWidth}px` } as CSSProperties}
-    >
-      <SongSearch
-        dock={{
-          open,
-          hidden: focused || mode === 'audio',
-          focused,
-          onOpen: openSearch,
-          onClose: closeSearch,
-        }}
-      />
-      <div className="dock-reading-controls" inert={mode !== 'idle'} aria-hidden={mode !== 'idle'}>
-        <div
-          className="dock-segment"
-          data-three={showBoth}
-          role="tablist"
-          aria-label="Song view"
-          onKeyDown={(event) => {
-            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-            event.preventDefault();
-            const tabs = [
-              ...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
-            ];
-            const index = tabs.indexOf(document.activeElement as HTMLButtonElement);
-            const next =
-              event.key === 'Home'
-                ? 0
-                : event.key === 'End'
-                  ? tabs.length - 1
-                  : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
-            tabs[next]?.focus();
-            tabs[next]?.click();
-          }}
-          style={
-            {
-              '--view-index': view === 'chart' ? 0 : view === 'lyrics' ? 1 : 2,
-              '--view-count': showBoth ? 3 : 2,
-            } as CSSProperties
-          }
-        >
-          <span className="dock-view-plate" aria-hidden="true" />
-          {(['chart', 'lyrics', ...(showBoth ? ['both' as const] : [])] as ReaderView[]).map(
-            (item) => (
-              <button
-                key={item}
-                type="button"
-                role="tab"
-                tabIndex={view === item ? 0 : -1}
-                aria-selected={view === item}
-                onClick={() => onView(item)}
-              >
-                {item === 'chart' ? 'Chart' : item === 'lyrics' ? 'Lyrics' : 'Both'}
-              </button>
+    <>
+      <PillDock
+        className="pill-chart-dock"
+        style={{ '--pill-focused-width': `${focusedWidth}px` } as CSSProperties}
+        compact={focused}
+        focused={focused}
+        above={search.results}
+        shelf={shelf}
+        shelfHidden={shelfHidden}
+        anchor={<PillMenuButton />}
+        activePanel={mode}
+        onClosePanel={() => onMode('idle')}
+        backLabel={
+          mode === 'search'
+            ? 'Close search'
+            : mode === 'audio'
+              ? 'Close preview and tap tempo'
+              : 'Close view switcher'
+        }
+        modeBar={modeBar}
+        idle={
+          <>
+            <PillIconCell label="Search songs" divided tight onClick={openSearch}>
+              <Search size={17} aria-hidden="true" />
+            </PillIconCell>
+            <PillCell
+              kicker="Audio"
+              value={bpmValue}
+              divided
+              className="pill-audio-cell"
+              srHint={`— Show preview and tap tempo${chart.content.bpm ? `, ${chart.content.bpm} BPM` : ''}`}
+              aria-expanded={mode === 'audio'}
+              onClick={() => onMode('audio')}
+            />
+            <PillCell
+              kicker="View"
+              value={viewLabel}
+              icon={<ArrowLeftRight size={13} aria-hidden="true" />}
+              flex
+              divided
+              srHint="— Change view"
+              aria-expanded={mode === 'view'}
+              onClick={() => onMode('view')}
+            />
+            <PillIconCell
+              label="Focus view"
+              divided
+              tight
+              aria-pressed={false}
+              onClick={() => {
+                onMode('idle');
+                onFocus();
+              }}
+            >
+              <Maximize2 size={16} aria-hidden="true" />
+            </PillIconCell>
+            <PillIconCell
+              label={readingSection ? 'Edit section lyrics' : 'Edit'}
+              divided
+              tight
+              aria-pressed={false}
+              onClick={onToggleEdit}
+            >
+              <Pencil size={16} aria-hidden="true" />
+            </PillIconCell>
+            <PillIconCell
+              label="More chart actions"
+              divided={false}
+              tight
+              aria-haspopup="dialog"
+              onClick={onOpenMore}
+            >
+              <MoreHorizontal size={17} aria-hidden="true" />
+            </PillIconCell>
+          </>
+        }
+        panels={[
+          {
+            id: 'search',
+            content: (
+              <PillSearchBar
+                search={search}
+                inputRef={searchInputRef}
+                onEscape={() => onMode('idle')}
+              />
             ),
-          )}
-        </div>
-        {sizeControl && (
-          <div
-            className="dock-focus-size"
-            data-visible={showFocusSize}
-            inert={!showFocusSize}
-            aria-hidden={!showFocusSize}
-          >
-            {sizeControl}
-          </div>
-        )}
-        <button
-          type="button"
-          className="icon-button dock-focus"
-          aria-label={focused ? 'Exit focus view' : 'Focus view'}
-          aria-pressed={focused}
-          onClick={() => {
-            closeSearch();
-            onFocus();
-          }}
-        >
-          {focused ? (
-            <Minimize2 size={17} aria-hidden="true" />
-          ) : (
-            <Maximize2 size={17} aria-hidden="true" />
-          )}
-        </button>
-      </div>
-      {audio}
-    </div>
+          },
+          {
+            id: 'audio',
+            content: audio.ribbon,
+          },
+          {
+            id: 'view',
+            content: (
+              <PillChoiceStrip
+                ariaLabel="Song view"
+                value={view}
+                options={viewOptions}
+                onSelect={chooseView}
+              />
+            ),
+          },
+        ]}
+      />
+      {audio.detailsSheet}
+    </>
   );
 }
 

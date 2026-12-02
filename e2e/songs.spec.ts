@@ -3,6 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
 import { duplicateChart, newSong, uid, type Library } from '../src/lib/model';
 import { setlistFixture } from './setlist-fixture';
+import { expectSheetView, openPillSearch } from './pill-helpers';
 
 function songsFixture() {
   const fixture = setlistFixture();
@@ -154,30 +155,27 @@ test('single-arrangement lyrics open immediately and retained records without ch
     await route.fulfill({ json: { data: [] } });
   });
   await page.goto('/library');
-  await page
-    .getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true })
-    .fill('Paper');
+  let search = await openPillSearch(page);
+  await search.fill('Paper');
   await expect(page.getByRole('article')).toHaveCount(1);
   await expect(page.getByRole('button', { name: /alternative arrangement/ })).toHaveCount(0);
   expect(catalogRequests).toBe(0);
   await page.getByRole('link', { name: /^Open main chart/ }).click();
-  await expect(page.getByRole('tab', { name: 'Lyrics', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  await expectSheetView(page, 'Lyrics');
   await page.goto('/songs');
-  await page.getByRole('searchbox').fill('zznothing');
+  search = await openPillSearch(page);
+  await search.fill('zznothing');
   await expect(
     page.getByRole('heading', { name: 'No saved songs found', exact: true }),
   ).toBeVisible();
-  await page.getByRole('searchbox').fill('Uncharted');
+  await search.fill('Uncharted');
   await expect(page.getByRole('article')).toHaveCount(0);
-  await page.getByRole('searchbox').fill('');
+  await search.fill('');
   await expect(page.getByRole('article')).toHaveCount(3);
   await expect(page.locator('.setlists-heading')).toContainText('3 songs · 5 arrangements');
 });
 
-test('empty Songs shares the Setlists top bar and offers new charts and catalog discovery', async ({
+test('empty Songs offers new charts and catalog discovery via the bottom pill', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 740 });
@@ -189,18 +187,15 @@ test('empty Songs shares the Setlists top bar and offers new charts and catalog 
     await route.fulfill({ json: { data: action === 'search' ? [recording] : [] } });
   });
   await page.goto('/songs');
-  await expect(
-    page.locator('.topbar').getByRole('link', { name: 'DrumCharter', exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Songs', exact: true })).toBeVisible();
   await page
     .locator('.empty-state')
     .getByRole('button', { name: 'New chart', exact: true })
     .click();
   await expect(page.getByRole('dialog', { name: 'New chart', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
-  await page
-    .getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true })
-    .fill('Northern');
+  const search = await openPillSearch(page);
+  await search.fill('Northern');
   const results = page.getByRole('region', { name: 'Search matches', exact: true });
   await expect(results.getByRole('button', { name: /Northern Lights/ })).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
@@ -282,20 +277,29 @@ test('shared sorting applies to Songs, Setlists and arrangements and leaves Rece
   });
   await importLibrary(page, fixture.library);
   await page.goto('/songs');
-  await page.getByRole('button', { name: /^Sort songs:/ }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Name Z–A', exact: true }).click();
+  await page.getByRole('button', { name: /Sort songs:/ }).click();
+  await page
+    .getByRole('group', { name: 'Sort songs', exact: true })
+    .getByRole('button', { name: 'Name Z–A', exact: true })
+    .click();
   await expect(page.getByRole('article').first()).toHaveAttribute('aria-label', 'Paper Satellites');
   await page.reload();
   await expect(page.getByRole('article').first()).toHaveAttribute('aria-label', 'Paper Satellites');
   await page.goto('/setlists');
-  await page.getByRole('button', { name: /^Sort setlists:/ }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Name A–Z', exact: true }).click();
+  await page.getByRole('button', { name: /Sort setlists:/ }).click();
+  await page
+    .getByRole('group', { name: 'Sort setlists', exact: true })
+    .getByRole('button', { name: 'Name A–Z', exact: true })
+    .click();
   await expect(page.locator('.surface-list .surface-item').first()).toContainText(
     'Acoustic evening',
   );
   await page.goto(`/songs/${fixture.first.song.id}`);
-  await page.getByRole('button', { name: /^Sort arrangements:/ }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Name A–Z', exact: true }).click();
+  await page.getByRole('button', { name: /Sort arrangements:/ }).click();
+  await page
+    .getByRole('group', { name: 'Sort arrangements', exact: true })
+    .getByRole('button', { name: 'Name A–Z', exact: true })
+    .click();
   await expect(page.getByRole('article').first()).toHaveAttribute(
     'aria-label',
     'Acoustic arrangement',

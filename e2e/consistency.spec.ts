@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
 import { duplicateChart, type Library } from '../src/lib/model';
+import { moreAction, switchSheetView } from './pill-helpers';
 import { setlistFixture } from './setlist-fixture';
 
 async function saved(page: Page) {
@@ -41,7 +42,11 @@ test('New chart search on /songs focuses the existing search pill without spawni
   page,
 }) => {
   await page.goto('/songs');
-  await page.locator('.topbar').getByRole('button', { name: 'New chart', exact: true }).click();
+  await page.getByRole('button', { name: 'Open menu', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Menu', exact: true })
+    .getByRole('button', { name: 'New chart', exact: true })
+    .click();
   await page.getByRole('button', { name: 'Search for a song', exact: true }).click();
   await expect(
     page.getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true }),
@@ -49,16 +54,14 @@ test('New chart search on /songs focuses the existing search pill without spawni
   await expect(page.locator('.revealed-song-search')).toHaveCount(0);
 });
 
-test('Quick Input hides the stacked global topbar so only its own header is shown', async ({
-  page,
-}) => {
+test('Quick Input renders only its own header without a global topbar', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
   await page.getByRole('button', { name: 'Start from scratch' }).click();
   await page.getByLabel('Song name').fill('Single header check');
   await page.getByRole('button', { name: 'Quick input', exact: true }).click();
   await expect(page.locator('[data-quick-input]')).toBeVisible();
-  await expect(page.locator('.topbar')).toBeHidden();
+  await expect(page.locator('.topbar')).toHaveCount(0);
 });
 
 test('Gig view switching between Chart and Lyrics does not mutate chart.view or updatedAt', async ({
@@ -69,10 +72,10 @@ test('Gig view switching between Chart and Lyrics does not mutate chart.view or 
   await importLibrary(page, fixture.library);
   await page.goto(`/setlists/${fixture.setlist.id}/play/${fixture.setlist.entries[0].id}`);
   const dock = page.locator('.gig-dock');
-  await dock.getByRole('button', { name: /^Change view:/ }).click();
+  await dock.getByRole('button', { name: /Change view/ }).click();
   await dock.getByRole('button', { name: 'Lyrics', exact: true }).click();
   await expect(page.locator('.lyric-sheet')).toBeVisible();
-  await dock.getByRole('button', { name: /^Change view:/ }).click();
+  await dock.getByRole('button', { name: /Change view/ }).click();
   await dock.getByRole('button', { name: 'Chart', exact: true }).click();
   await expect(page.locator('.timeline')).toBeVisible();
 
@@ -88,7 +91,7 @@ test('Focus mode Escape closes an open inline text-size slider before exiting Fo
   const fixture = setlistFixture();
   await importLibrary(page, fixture.library);
   await page.goto(`/charts/${fixture.first.chart.id}/edit`);
-  await page.getByRole('tab', { name: 'Lyrics', exact: true }).click();
+  await switchSheetView(page, 'Lyrics');
   await page.getByRole('button', { name: 'Focus view', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Exit focus view', exact: true })).toBeVisible();
   await expect(page.locator('.sheet-reading-tools').getByRole('slider')).toHaveCount(0);
@@ -182,8 +185,7 @@ test('Main arrangement is unified into tabs on /songs and exposed in overflow me
 
   // Chart Sheet More menu exposes Make main arrangement when viewing Live (non-main).
   await page.goto(`/charts/${live.id}/edit`);
-  await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Make main arrangement', exact: true }).click();
+  await moreAction(page, 'Make main arrangement');
   await saved(page);
   await page.goto('/songs');
   await page
@@ -252,13 +254,12 @@ test('Sidebar omits demo button and Home empty state offers sample song or demo 
     ).toBeVisible();
     await expect(page.locator('.timeline')).toContainText('Verse 1');
     await expect(page.locator('.timeline')).toContainText('Chorus 1');
-    await page.getByRole('tab', { name: 'Lyrics', exact: true }).click();
+    await switchSheetView(page, 'Lyrics');
     await expect(page.locator('.lyric-sheet')).toContainText('Hands up and move to the sound');
     await saved(page);
 
     // Deleting the chart leaves the song record with no charts; re-opening must still fetch lyrics and sections.
-    await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Delete chart', exact: true }).click();
+    await moreAction(page, 'Delete chart');
     await page
       .getByRole('dialog')
       .getByRole('button', { name: 'Delete chart', exact: true })
@@ -270,7 +271,7 @@ test('Sidebar omits demo button and Home empty state offers sample song or demo 
     ).toBeVisible();
     await expect(page.locator('.timeline')).toContainText('Verse 1');
     await expect(page.locator('.timeline')).toContainText('Chorus 1');
-    await page.getByRole('tab', { name: 'Lyrics', exact: true }).click();
+    await switchSheetView(page, 'Lyrics');
     await expect(page.locator('.lyric-sheet')).toContainText('Hands up and move to the sound');
   } else {
     await expect(
@@ -291,7 +292,7 @@ test('Lyrics edit mode places Find lyrics in the toolbar and saves edits cleanly
   const fixture = setlistFixture();
   await importLibrary(page, fixture.library);
   await page.goto(`/charts/${fixture.first.chart.id}/edit`);
-  await page.getByRole('tab', { name: 'Lyrics', exact: true }).click();
+  await switchSheetView(page, 'Lyrics');
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
 
   await expect(
@@ -299,7 +300,7 @@ test('Lyrics edit mode places Find lyrics in the toolbar and saves edits cleanly
   ).toBeVisible();
   const editor = page.getByRole('textbox', { name: 'Lyrics', exact: true });
   await editor.fill('Fresh edited verse line\nSecond edited line');
-  await page.getByRole('button', { name: 'Finish editing', exact: true }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page.locator('.lyric-sheet')).toContainText('Fresh edited verse line');
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });

@@ -3,6 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
 import { newChart, newSong, type Library } from '../src/lib/model';
 import { silentPreview } from './audio-fixture';
+import { moreAction } from './pill-helpers';
 import { setlistFixture } from './setlist-fixture';
 
 async function importLibrary(page: Page, library: Library) {
@@ -57,7 +58,7 @@ test('empty charts offer a first section, and custom titles retain their musical
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add section', exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('empty-editor-320.png') });
-  await page.getByRole('button', { name: 'Finish editing', exact: true }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
   await page.getByRole('button', { name: 'Add first section', exact: true }).click();
   await page.getByRole('button', { name: /^Section type:/ }).click();
   await page.getByRole('option', { name: 'Chorus', exact: true }).click();
@@ -105,8 +106,7 @@ test('whole-song editing and the lyric-size slider save independently of section
   const lyrics = page.getByRole('textbox', { name: 'Lyrics', exact: true });
   await expect(lyrics).toBeEditable();
   await lyrics.fill(chart.source.raw + '\nA final local lyric line');
-  await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
-  await page.getByRole('menuitem', { name: /^Lyric text size/ }).click();
+  await moreAction(page, /^Lyric text size/);
   const dialog = page.getByRole('dialog', { name: 'Lyric text size', exact: true });
   const slider = dialog.getByRole('slider', { name: 'Text size', exact: true });
   await slider.focus();
@@ -118,8 +118,7 @@ test('whole-song editing and the lyric-size slider save independently of section
   await saved(page);
   await page.reload();
   await expect(page.getByText('A final local lyric line', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
-  await page.getByRole('menuitem', { name: /^Lyric text size/ }).click();
+  await moreAction(page, /^Lyric text size/);
   await expect(slider).toHaveValue('26');
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   const exported = await backup(page),
@@ -158,8 +157,7 @@ test('Home searches setlists and hides songs with no working arrangements while 
   await search.press('Enter');
   await expect(page).toHaveURL(new RegExp(`/setlists/${fixture.setlist.id}$`));
   await page.goto(`/charts/${fixture.first.chart.id}/edit`);
-  await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Delete chart', exact: true }).click();
+  await moreAction(page, 'Delete chart');
   await page
     .getByRole('dialog', { name: 'Delete chart?', exact: true })
     .getByRole('button', { name: 'Delete chart', exact: true })
@@ -206,8 +204,7 @@ test('visible setlist Edit links open the chosen chart, and restored preview con
   await page.goto(`/setlists/${fixture.setlist.id}`);
   await page.getByRole('link', { name: `Edit chart for ${song.title}`, exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/charts/${fixture.first.chart.id}/edit$`));
-  await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
-  await page.getByRole('menuitem', { name: /^Tempo & preview/ }).click();
+  await moreAction(page, /^Tempo & preview/);
   const dialog = page.getByRole('dialog', { name: 'Preview & tempo', exact: true });
   await dialog.getByRole('button', { name: /^Play 30-second preview/ }).click();
   await expect.poll(() => previewRequests).toBe(1);
@@ -229,7 +226,7 @@ test('visible setlist Edit links open the chosen chart, and restored preview con
   );
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await expect(
-    page.getByRole('button', { name: new RegExp(`Tap tempo.*${detected}.*BPM`) }),
+    page.getByRole('button', { name: new RegExp(`Show preview and tap tempo, ${detected} BPM`) }),
   ).toBeVisible();
   const exported = await backup(page);
   expect(JSON.stringify(exported)).not.toContain('test.dzcdn.net');
@@ -246,7 +243,7 @@ test('active routes and legacy bookmarks reach their supported destinations', as
   for (const [path, heading] of [
     ['/library', 'Songs'],
     ['/songs', 'Songs'],
-    ['/search', 'Home'],
+    ['/search', 'DrumCharter'],
   ]) {
     await page.goto(path);
     await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();

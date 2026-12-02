@@ -7,7 +7,8 @@ import { downloadLibraryBackup, downloadProjectBackup } from '@/lib/backup';
 import { pluralize } from '@/lib/format';
 import { useWorkspace } from './workspace';
 import { useToast } from './toast';
-import { Button, Modal } from './ui';
+import { PillSheet } from './ui';
+import { PillHeroButton, PillIconCell } from './pill-dock';
 
 export type DeleteTarget = { kind: 'chart' | 'song' | 'setlist'; id: string };
 
@@ -71,7 +72,46 @@ export function DeleteItemDialog({
       : `Delete ${chartNoun}`;
 
   return (
-    <Modal title={`${action}?`} onClose={onClose} initialFocus="[data-delete-cancel]">
+    <PillSheet
+      title={`${action}?`}
+      onClose={onClose}
+      closeLabel="Cancel"
+      initialFocus=".pill-sheet-dismiss"
+      actions={
+        exists ? (
+          <>
+            <PillIconCell
+              label={`Download ${removingSong ? 'library' : 'project'} backup`}
+              divided
+              onClick={() => {
+                if (removingSong) downloadLibraryBackup(library);
+                else if (removingSetlist)
+                  downloadProjectBackup(library, setlist!.name, { setlistId: setlist!.id });
+                else downloadProjectBackup(library, song!.title, { chartId: target.id });
+                showToast('Backup downloaded');
+              }}
+            >
+              <Download size={16} aria-hidden="true" />
+            </PillIconCell>
+            <span className="pill-sheet-context">Cannot be undone</span>
+            <PillHeroButton
+              kind="danger"
+              onClick={() => {
+                mutate((current) => {
+                  if (removingSetlist) deleteSetlist(current, target.id);
+                  else if (removingSong) deleteSong(current, target.id);
+                  else deleteChart(current, target.id);
+                });
+                onDeleted();
+              }}
+            >
+              <Trash2 size={15} aria-hidden="true" />
+              {action}
+            </PillHeroButton>
+          </>
+        ) : undefined
+      }
+    >
       {exists ? (
         <>
           <p>
@@ -112,47 +152,13 @@ export function DeleteItemDialog({
                 : 'this chart'}
             .
           </p>
-          <Button
-            onClick={() => {
-              if (removingSong) downloadLibraryBackup(library);
-              else if (removingSetlist)
-                downloadProjectBackup(library, setlist!.name, { setlistId: setlist!.id });
-              else downloadProjectBackup(library, song!.title, { chartId: target.id });
-              showToast('Backup downloaded');
-            }}
-          >
-            <Download size={16} aria-hidden="true" />
-            Download {removingSong ? 'library' : 'project'} backup
-          </Button>
-          <div className="button-row end delete-chart-confirm">
-            <Button data-delete-cancel onClick={onClose}>
-              Cancel
-            </Button>
-            <Button
-              kind="danger"
-              onClick={() => {
-                mutate((current) => {
-                  if (removingSetlist) deleteSetlist(current, target.id);
-                  else if (removingSong) deleteSong(current, target.id);
-                  else deleteChart(current, target.id);
-                });
-                onDeleted();
-              }}
-            >
-              <Trash2 size={16} aria-hidden="true" />
-              {action}
-            </Button>
-          </div>
         </>
       ) : (
-        <>
-          <p>
-            This {removingSetlist ? 'setlist' : removingSong ? 'song' : 'chart'} is no longer in
-            your library. It may have been deleted in another tab.
-          </p>
-          <Button onClick={onClose}>Close</Button>
-        </>
+        <p>
+          This {removingSetlist ? 'setlist' : removingSong ? 'song' : 'chart'} is no longer in your
+          library. It may have been deleted in another tab.
+        </p>
       )}
-    </Modal>
+    </PillSheet>
   );
 }

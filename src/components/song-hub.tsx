@@ -2,8 +2,19 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useRef, useState } from 'react';
-import { ArrowLeft, Check, Copy, Crown, Download, Pencil, Plus, Trash2 } from 'lucide-react';
+import { useId, useRef, useState } from 'react';
+import {
+  ArrowLeftRight,
+  Check,
+  ChevronLeft,
+  Copy,
+  Crown,
+  Download,
+  Menu,
+  Pencil,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import {
   chartDisplayNames,
   chartsForSong,
@@ -16,15 +27,25 @@ import { sortCollection } from '@/lib/collection-sort';
 import { downloadProjectBackup } from '@/lib/backup';
 import { artistLabel, bpmLabel } from '@/lib/format';
 import { ActionMenu } from './action-menu';
-import { CollectionSortControl, useCollectionSort } from './collection-sort';
+import { ChoiceDrawer } from './choice-drawer';
+import { useCollectionSort } from './collection-sort';
 import { ArrangementPreview } from './arrangement-preview';
-import { MainChartControl } from './main-chart-control';
 import { DeleteItemDialog } from './delete-item';
 import { NotFoundPage } from './not-found';
-import { ShellMenuButton } from './shell';
+import { useShellMenu } from './shell';
 import { SongArt } from './song-art';
 import { useToast } from './toast';
-import { Button, EmptyState, ErrorMessage, Field, Modal } from './ui';
+import { EmptyState, ErrorMessage, Field, PillSheet } from './ui';
+import {
+  PillAnchorLink,
+  PillCell,
+  PillDock,
+  PillHeroButton,
+  PillIconCell,
+  PillSortStrip,
+  sortLongLabel,
+  sortShortLabel,
+} from './pill-dock';
 import { useWorkspace } from './workspace';
 
 type NameOperation = { kind: 'new' } | { kind: 'rename' | 'copy'; chartId: string };
@@ -32,6 +53,7 @@ type NameOperation = { kind: 'new' } | { kind: 'rename' | 'copy'; chartId: strin
 export function SongHub({ id }: { id: string }) {
   const { library, mutate } = useWorkspace();
   const { showToast } = useToast();
+  const menu = useShellMenu();
   const params = useSearchParams();
   const charts = chartsForSong(library.charts, id);
   const song = library.songs.find((item) => item.id === id);
@@ -51,6 +73,8 @@ export function SongHub({ id }: { id: string }) {
   }));
   const [operation, setOperation] = useState<NameOperation | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [panel, setPanel] = useState<'idle' | 'sort'>('idle');
+  const [mainOpen, setMainOpen] = useState(false);
   const newButton = useRef<HTMLButtonElement>(null);
 
   if (!song)
@@ -71,7 +95,6 @@ export function SongHub({ id }: { id: string }) {
     <div className="sheet-page song-hub">
       <header className="sheet-head">
         <div className="sheet-identity">
-          <ShellMenuButton className="sheet-menu" />
           <SongArt song={song} big />
           <div className="sheet-heading">
             <h1 className="sheet-title" title={song.title}>
@@ -80,16 +103,6 @@ export function SongHub({ id }: { id: string }) {
             <p className="sheet-meta">{artistLabel(song.artist)}</p>
           </div>
         </div>
-        {current && (
-          <Link
-            href={`/charts/${current.id}/edit`}
-            className="icon-button sheet-icon"
-            aria-label={`Back to ${labels.get(current.id)}`}
-            title="Back to current chart"
-          >
-            <ArrowLeft size={18} aria-hidden="true" />
-          </Link>
-        )}
       </header>
       <div className="song-hub-scroll">
         <div className="song-hub-body">
@@ -97,34 +110,7 @@ export function SongHub({ id }: { id: string }) {
             <h2>
               Arrangements <span>{charts.length}</span>
             </h2>
-            <div className="song-hub-actions">
-              {charts.length > 1 && (
-                <CollectionSortControl
-                  noun="arrangements"
-                  value={order}
-                  onChange={setOrder}
-                  originalLabel="Creation order"
-                />
-              )}
-              {charts.length > 0 && (
-                <Button
-                  ref={newButton}
-                  kind="primary"
-                  className="song-hub-new"
-                  onClick={() => setOperation({ kind: 'new' })}
-                  aria-label="New arrangement"
-                >
-                  <Plus size={16} aria-hidden="true" /> New
-                </Button>
-              )}
-            </div>
           </div>
-          {charts.length > 1 && (
-            <div className="song-hub-main">
-              <span className="song-hub-main-label">Main chart</span>
-              <MainChartControl song={song} />
-            </div>
-          )}
           {charts.length ? (
             <div className="arrangement-list">
               {sortedCharts.map((chart) => {
@@ -216,23 +202,107 @@ export function SongHub({ id }: { id: string }) {
               })}
             </div>
           ) : (
-            <EmptyState
-              title="Make an arrangement for this song"
-              action={
-                <Button
-                  ref={newButton}
-                  kind="primary"
-                  onClick={() => setOperation({ kind: 'new' })}
-                >
-                  <Plus size={16} aria-hidden="true" /> New arrangement
-                </Button>
-              }
-            >
-              Start with a blank chart. Your song stays in the library.
+            <EmptyState title="Make an arrangement for this song">
+              Start with a blank chart from the bottom bar. Your song stays in the library.
             </EmptyState>
           )}
         </div>
       </div>
+      <PillDock
+        anchor={
+          <PillAnchorLink
+            href={current ? `/charts/${current.id}/edit` : '/songs'}
+            label={current ? `Back to ${labels.get(current.id)}` : 'Back to Songs'}
+          >
+            <ChevronLeft size={20} aria-hidden="true" />
+          </PillAnchorLink>
+        }
+        activePanel={panel}
+        onClosePanel={() => setPanel('idle')}
+        backLabel="Close sort"
+        idle={
+          <>
+            <PillIconCell
+              label="Open menu"
+              divided
+              tight
+              aria-haspopup="dialog"
+              aria-expanded={menu.open}
+              onClick={(event) => menu.openMenu(event.currentTarget)}
+            >
+              <Menu size={17} aria-hidden="true" />
+            </PillIconCell>
+            {charts.length > 1 ? (
+              <PillCell
+                kicker="Sort"
+                value={sortShortLabel(order, 'Order')}
+                icon={<ArrowLeftRight size={13} aria-hidden="true" />}
+                flex
+                divided
+                srHint={`— Sort arrangements: ${sortLongLabel(order, 'Creation order')}`}
+                onClick={() => setPanel('sort')}
+              />
+            ) : (
+              <span className="pill-spacer" aria-hidden="true" />
+            )}
+            {charts.length > 1 && main && (
+              <PillCell
+                kicker="Main"
+                value={labels.get(main.id)}
+                icon={<Crown size={12} aria-hidden="true" />}
+                flex
+                divided
+                srHint={`— Change main chart for ${song.title}`}
+                aria-haspopup="dialog"
+                aria-expanded={mainOpen}
+                onClick={() => setMainOpen(true)}
+              />
+            )}
+            <PillHeroButton
+              ref={newButton}
+              aria-label="New arrangement"
+              onClick={() => setOperation({ kind: 'new' })}
+            >
+              <Plus size={15} aria-hidden="true" />
+              New
+            </PillHeroButton>
+          </>
+        }
+        panels={[
+          {
+            id: 'sort',
+            content: (
+              <PillSortStrip
+                noun="arrangements"
+                value={order}
+                onChange={setOrder}
+                originalLabel="Creation order"
+                onDone={() => setPanel('idle')}
+              />
+            ),
+          },
+        ]}
+      />
+      {mainOpen && main && (
+        <ChoiceDrawer
+          title="Main chart"
+          groupLabel="Main chart choice"
+          hint={`${song.title} · Opens from Songs`}
+          value={main.id}
+          options={charts.map((chart) => ({
+            value: chart.id,
+            label: labels.get(chart.id) ?? chart.content.name,
+            leading: chart.id === main.id ? <Crown size={16} aria-hidden="true" /> : null,
+          }))}
+          onSelect={(chartId) => {
+            mutate((current) => {
+              setMainChart(current, song.id, chartId);
+            });
+            showToast(`${labels.get(chartId)} is now the main arrangement`);
+          }}
+          onClose={() => setMainOpen(false)}
+        />
+      )}
       {operation && (
         <ArrangementNameDialog
           key={operation.kind === 'new' ? 'new' : `${operation.kind}:${operation.chartId}`}
@@ -274,6 +344,7 @@ function ArrangementNameDialog({
   onSaved: (name: string) => void;
 }) {
   const { library, mutate } = useWorkspace();
+  const formId = useId();
   const target =
     operation.kind === 'new'
       ? undefined
@@ -295,8 +366,22 @@ function ArrangementNameDialog({
         ? 'Make a copy'
         : 'Rename arrangement';
   return (
-    <Modal title={title} onClose={onClose} initialFocus="input">
+    <PillSheet
+      title={title}
+      onClose={onClose}
+      closeLabel="Cancel"
+      initialFocus="input"
+      actions={
+        <>
+          <span className="pill-sheet-context">{title}</span>
+          <PillHeroButton type="submit" form={formId} disabled={!name.trim()}>
+            Save
+          </PillHeroButton>
+        </>
+      }
+    >
       <form
+        id={formId}
         onSubmit={(event) => {
           event.preventDefault();
           const value = name.trim();
@@ -359,13 +444,7 @@ function ArrangementNameDialog({
           />
         </Field>
         <ErrorMessage>{error}</ErrorMessage>
-        <div className="button-row end">
-          <Button onClick={onClose}>Cancel</Button>
-          <Button kind="primary" type="submit" disabled={!name.trim()}>
-            Save
-          </Button>
-        </div>
       </form>
-    </Modal>
+    </PillSheet>
   );
 }

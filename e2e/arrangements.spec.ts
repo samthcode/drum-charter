@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { duplicateChart, newSection, newSong, type Library } from '../src/lib/model';
 import { parseLyrics } from '../src/lib/sectioning';
 import { setlistFixture } from './setlist-fixture';
+import { expectSheetView, moreAction } from './pill-helpers';
 
 function arrangementFixture() {
   const fixture = setlistFixture();
@@ -89,8 +90,7 @@ test('phone hub shows complete timelines and switches the current arrangement wi
   const fixture = arrangementFixture();
   await importLibrary(page, fixture.library);
   await page.goto(`/charts/${fixture.first.chart.id}/edit`);
-  await page.getByRole('button', { name: 'More chart actions' }).click();
-  await page.getByRole('menuitem', { name: /^Browse arrangements/ }).click();
+  await moreAction(page, /^Browse arrangements/);
   const live = page.getByRole('article', { name: 'Live set arrangement', exact: true });
   const studio = page.getByRole('article', { name: 'Studio arrangement', exact: true });
   await expect(live).toContainText('Current');
@@ -223,10 +223,7 @@ test('lyrics-only and empty songs have honest previews and explicit creation', a
     'Lanterns over empty streets',
   );
   await page.getByRole('link', { name: /^Open Main chart chart/ }).click();
-  await expect(page.getByRole('tab', { name: 'Lyrics', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  await expectSheetView(page, 'Lyrics');
   await page.goto(`/songs/${fixture.emptySong.id}`);
   await expect(
     page.getByRole('heading', { name: 'Make an arrangement for this song', exact: true }),

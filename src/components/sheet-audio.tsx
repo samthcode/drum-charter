@@ -1,22 +1,22 @@
 'use client';
 
-import { useEffect, useRef, useState, type CSSProperties, type Ref } from 'react';
+import { useEffect, useState, type CSSProperties, type Ref } from 'react';
 import {
-  AudioLines,
   ChevronUp,
   ExternalLink,
   LoaderCircle,
   Pause,
   Play,
+  SlidersHorizontal,
   Timer,
-  X,
 } from 'lucide-react';
 import type { Song } from '@/lib/model';
 import { safeExternalUrl } from '@/lib/storage';
 import { PreviewOptions, useSongPreview, type SongPreviewController } from './audio';
 import { usePreferences } from './preferences';
 import { TempoTapButton, useTapTempo } from './tap-tempo';
-import { Button, Drawer, ErrorMessage, Field, durationLabel, numeric } from './ui';
+import { Button, ErrorMessage, Field, PillSheet, durationLabel, numeric } from './ui';
+import { PillCell, PillIconCell } from './pill-dock';
 
 function PreviewPlay({
   preview,
@@ -57,15 +57,16 @@ function PreviewPlay({
   );
 }
 
-export function SheetAudio({
+/**
+ * Shared audio preview + tap-BPM controller for PillDock's inline Audio panel
+ * and the upward-morphing Preview & tempo PillSheet.
+ */
+export function useSheetAudio({
   song,
   bpm,
-  expanded,
-  hidden,
+  active,
   detailsOpen,
   countPlaying,
-  onExpand,
-  onCollapse,
   onDetails,
   onCloseDetails,
   onBpm,
@@ -75,12 +76,9 @@ export function SheetAudio({
 }: {
   song: Song;
   bpm: number | null;
-  expanded: boolean;
-  hidden: boolean;
+  active: boolean;
   detailsOpen: boolean;
   countPlaying: boolean;
-  onExpand: () => void;
-  onCollapse: () => void;
   onDetails: () => void;
   onCloseDetails: () => void;
   onBpm: (value: number | null, remember?: boolean) => void;
@@ -92,9 +90,6 @@ export function SheetAudio({
   const preview = useSongPreview(song);
   const { stop } = preview;
   const tap = useTapTempo(onBpm);
-  const toggle = useRef<HTMLButtonElement>(null);
-  const play = useRef<HTMLButtonElement>(null);
-  const details = useRef<HTMLButtonElement>(null);
   const [options, setOptions] = useState(false);
   const saved = bpm == null ? '' : String(bpm);
   const [draft, setDraft] = useState(saved);
@@ -103,26 +98,21 @@ export function SheetAudio({
     setSeen(saved);
     setDraft(saved);
   }
-  // Leaving the controls for focus/search must not leave hidden audio running.
+
+  // Leaving the audio panel/drawer stops hidden preview audio and count-in when configured.
+  const keepRunning = active || detailsOpen;
   useEffect(() => {
-    if (hidden) stop();
-  }, [hidden, stop]);
-  useEffect(() => () => stop(), [stop]);
-  function collapse() {
-    if (prefs.stopAudioOnCollapse) {
-      stop();
-      onStopCount();
+    if (!keepRunning) {
+      if (prefs.stopAudioOnCollapse) {
+        stop();
+        onStopCount();
+      }
+      tap.reset();
     }
-    tap.reset();
-    onCollapse();
-    requestAnimationFrame(() => toggle.current?.focus({ preventScroll: true }));
-  }
-  function open() {
-    onExpand();
-    requestAnimationFrame(() =>
-      (play.current?.disabled ? details.current : play.current)?.focus({ preventScroll: true }),
-    );
-  }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keepRunning, stop, prefs.stopAudioOnCollapse]);
+  useEffect(() => () => stop(), [stop]);
+
   function commit() {
     const next = numeric(draft);
     if (draft.trim() && next === null) {
@@ -134,193 +124,154 @@ export function SheetAudio({
       onBpm(next);
     }
   }
+
   const unavailable = !preview.selected && !preview.finding;
   const scrubberFill =
     preview.duration > 0 ? `${Math.min(100, (preview.time / preview.duration) * 100)}%` : '0%';
-  return (
-    <>
-      <div
-        className="dock-audio dock-expander"
-        data-expanded={expanded}
-        data-hidden={hidden}
-        inert={hidden}
-        aria-hidden={hidden}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape' && expanded && !document.querySelector('dialog[open]')) {
-            event.stopPropagation();
-            collapse();
-          }
-        }}
+
+  const ribbon = (
+    <div className="pill-audio-ribbon audio-ribbon">
+      <PreviewPlay preview={preview} onStart={onPreviewStart} />
+      <button
+        type="button"
+        className="audio-details"
+        aria-label={`Preview and tempo details: ${preview.finding ? 'Finding…' : unavailable ? 'No audio' : 'Preview'} ${!preview.selected ? 'Details' : preview.playing ? durationLabel(preview.time) : '30s'}`}
+        aria-haspopup="dialog"
+        onClick={onDetails}
       >
-        <button
-          ref={toggle}
-          type="button"
-          className="dock-audio-toggle"
-          aria-label="Show preview and tap tempo"
-          aria-expanded={expanded}
-          inert={expanded}
-          aria-hidden={expanded}
-          onClick={open}
-        >
-          <AudioLines size={18} aria-hidden="true" />
-        </button>
-        <div className="audio-ribbon" inert={!expanded} aria-hidden={!expanded}>
-          <PreviewPlay ref={play} preview={preview} onStart={onPreviewStart} />
-          <button
-            ref={details}
-            type="button"
-            className="audio-details"
-            aria-label={`Preview and tempo details: ${preview.finding ? 'Finding…' : unavailable ? 'No audio' : 'Preview'} ${!preview.selected ? 'Details' : preview.playing ? durationLabel(preview.time) : '30s'}`}
-            aria-haspopup="dialog"
-            onClick={onDetails}
-          >
-            <span>
-              <span>{preview.finding ? 'Finding…' : unavailable ? 'No audio' : 'Preview'}</span>
-              <small>
-                {!preview.selected
-                  ? 'Details'
-                  : preview.playing
-                    ? durationLabel(preview.time)
-                    : '30s'}
-              </small>
-            </span>
-            <ChevronUp size={12} aria-hidden="true" />
-          </button>
-          <TempoTapButton bpm={bpm} measurement={tap.measurement} onTap={tap.tap} />
-          {!detailsOpen && (
-            <output className="sr-only" aria-live="polite">
-              {tap.measurement.bpm ? `${tap.measurement.bpm} BPM · tempo updated` : ''}
-            </output>
-          )}
-          <button
-            type="button"
-            className="dock-close audio-close"
-            aria-label="Close preview and tap tempo"
-            onClick={collapse}
-          >
-            <X size={16} aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-      {detailsOpen && (
-        <Drawer
-          title="Preview & tempo"
-          className="audio-drawer"
-          onClose={onCloseDetails}
-          initialFocus="[aria-label='Close dialog']"
-        >
-          <div className="audio-recording">
-            <div>
-              <strong>{preview.selected?.title ?? song.title}</strong>
-              <p>
-                {preview.selected
-                  ? `${preview.selected.artist} · 30-second preview`
-                  : preview.finding
-                    ? 'Finding a matching recording…'
-                    : song.provider === 'demo'
-                      ? 'Original demo · no commercial preview'
-                      : 'No matching preview available'}
-              </p>
-            </div>
-            <Button kind="ghost" className="audio-change" onClick={() => setOptions(true)}>
-              Change
-            </Button>
-          </div>
-          <div className="audio-playback">
-            <PreviewPlay preview={preview} onStart={onPreviewStart} />
-            <label
-              className="audio-scrubber"
-              style={{ '--range-fill': scrubberFill } as CSSProperties}
-            >
-              <span className="sr-only">Preview playback position</span>
-              <input
-                type="range"
-                min={0}
-                max={preview.duration}
-                step={0.1}
-                value={preview.time}
-                disabled={!preview.active || preview.loading}
-                aria-valuetext={`${durationLabel(preview.time)} of ${durationLabel(preview.duration)}`}
-                onChange={(event) => preview.seek(Number(event.target.value))}
-              />
-            </label>
-            <span className="audio-clock">
-              {durationLabel(preview.time)} / {durationLabel(preview.duration)}
-            </span>
-          </div>
-          <ErrorMessage>{preview.error}</ErrorMessage>
-          {unavailable && song.provider !== 'demo' && (
-            <Button kind="ghost" onClick={() => void preview.retry()}>
-              Retry preview search
-            </Button>
-          )}
-          <div className="audio-tempo">
-            <div className="audio-tap-group">
-              <TempoTapButton bpm={bpm} measurement={tap.measurement} onTap={tap.tap} large />
-            </div>
-            <div className="audio-tempo-settings">
-              <Field label="Tempo" hint="Leave empty to clear.">
-                <input
-                  value={draft}
-                  inputMode="decimal"
-                  maxLength={6}
-                  placeholder="BPM"
-                  aria-invalid={!!draft.trim() && numeric(draft) === null}
-                  onChange={(event) => setDraft(event.target.value)}
-                  onBlur={commit}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') event.currentTarget.blur();
-                  }}
-                />
-              </Field>
-              <Button
-                className="audio-count"
-                disabled={!bpm}
-                aria-pressed={countPlaying}
-                aria-label={
-                  !bpm
-                    ? 'Set a tempo to use count-in'
-                    : countPlaying
-                      ? `Stop count-in, ${bpm} BPM`
-                      : `Play count-in, ${bpm} BPM`
-                }
-                onClick={onCount}
-              >
-                {countPlaying ? (
-                  <Pause size={15} aria-hidden="true" />
-                ) : (
-                  <Timer size={15} aria-hidden="true" />
-                )}{' '}
-                {countPlaying ? 'Stop count-in' : 'Count in'}
-              </Button>
-            </div>
-          </div>
-          <div className="audio-drawer-foot">
-            <output aria-live="polite">
-              {tap.measurement.bpm
-                ? `${tap.measurement.bpm} BPM · tempo updated`
-                : `Tap ${prefs.tapCount === 3 ? 'three' : prefs.tapCount === 8 ? 'eight' : 'four'} steady beats to set the tempo.`}
-            </output>
-            {preview.selected && (
-              <a href={safeExternalUrl(preview.selected.link)} target="_blank" rel="noreferrer">
-                Deezer preview <ExternalLink size={11} aria-hidden="true" />
-              </a>
-            )}
-          </div>
-          {options && (
-            <PreviewOptions
-              song={song}
-              selected={preview.selected}
-              seed={preview.lookup.status === 'ready' ? preview.lookup.matches : null}
-              onChoose={(match) => {
-                preview.choose(match);
-                setOptions(false);
-              }}
-              onClose={() => setOptions(false)}
-            />
-          )}
-        </Drawer>
+        <span>
+          <span>{preview.finding ? 'Finding…' : unavailable ? 'No audio' : 'Preview'}</span>
+          <small>
+            {!preview.selected ? 'Details' : preview.playing ? durationLabel(preview.time) : '30s'}
+          </small>
+        </span>
+        <ChevronUp size={12} aria-hidden="true" />
+      </button>
+      <TempoTapButton bpm={bpm} measurement={tap.measurement} onTap={tap.tap} />
+      {!detailsOpen && (
+        <output className="sr-only" aria-live="polite">
+          {tap.measurement.bpm ? `${tap.measurement.bpm} BPM · tempo updated` : ''}
+        </output>
       )}
-    </>
+    </div>
   );
+
+  const detailsSheet = detailsOpen ? (
+    <PillSheet
+      title="Preview & tempo"
+      subtitle={
+        preview.selected
+          ? `${preview.selected.artist} · 30-second preview`
+          : preview.finding
+            ? 'Finding a matching recording…'
+            : song.provider === 'demo'
+              ? 'Original demo · no commercial preview'
+              : 'No matching preview available'
+      }
+      className="audio-drawer"
+      onClose={onCloseDetails}
+      initialFocus=".pill-sheet-dismiss"
+      actions={
+        <>
+          <PillIconCell label="Change" divided onClick={() => setOptions(true)}>
+            <SlidersHorizontal size={16} aria-hidden="true" />
+          </PillIconCell>
+          <PillCell
+            kicker="Count in"
+            value={countPlaying ? 'Stop' : bpm ? `${bpm} BPM` : 'Unset'}
+            icon={
+              countPlaying ? (
+                <Pause size={13} aria-hidden="true" />
+              ) : (
+                <Timer size={13} aria-hidden="true" />
+              )
+            }
+            flex
+            divided
+            disabled={!bpm}
+            aria-pressed={countPlaying}
+            srHint={
+              !bpm
+                ? '— Set a tempo to use count-in'
+                : countPlaying
+                  ? `— Stop count-in, ${bpm} BPM`
+                  : '— Play count-in'
+            }
+            onClick={onCount}
+          />
+          <div className="pill-audio-sheet-tap">
+            <TempoTapButton bpm={bpm} measurement={tap.measurement} onTap={tap.tap} />
+          </div>
+        </>
+      }
+    >
+      <div className="audio-playback">
+        <PreviewPlay preview={preview} onStart={onPreviewStart} />
+        <label className="audio-scrubber" style={{ '--range-fill': scrubberFill } as CSSProperties}>
+          <span className="sr-only">Preview playback position</span>
+          <input
+            type="range"
+            min={0}
+            max={preview.duration}
+            step={0.1}
+            value={preview.time}
+            disabled={!preview.active || preview.loading}
+            aria-valuetext={`${durationLabel(preview.time)} of ${durationLabel(preview.duration)}`}
+            onChange={(event) => preview.seek(Number(event.target.value))}
+          />
+        </label>
+        <span className="audio-clock">
+          {durationLabel(preview.time)} / {durationLabel(preview.duration)}
+        </span>
+      </div>
+      <ErrorMessage>{preview.error}</ErrorMessage>
+      {unavailable && song.provider !== 'demo' && (
+        <Button kind="ghost" className="audio-retry" onClick={() => void preview.retry()}>
+          Retry preview search
+        </Button>
+      )}
+      <div className="audio-tempo-settings">
+        <Field label="Tempo" hint="Leave empty to clear.">
+          <input
+            value={draft}
+            inputMode="decimal"
+            maxLength={6}
+            placeholder="BPM"
+            aria-invalid={!!draft.trim() && numeric(draft) === null}
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={commit}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') event.currentTarget.blur();
+            }}
+          />
+        </Field>
+      </div>
+      <div className="audio-drawer-foot">
+        <output aria-live="polite">
+          {tap.measurement.bpm
+            ? `${tap.measurement.bpm} BPM · tempo updated`
+            : `Tap ${prefs.tapCount === 4 ? 'four' : prefs.tapCount} steady beats to set the tempo.`}
+        </output>
+        {preview.selected && (
+          <a href={safeExternalUrl(preview.selected.link)} target="_blank" rel="noreferrer">
+            Deezer preview <ExternalLink size={11} aria-hidden="true" />
+          </a>
+        )}
+      </div>
+      {options && (
+        <PreviewOptions
+          song={song}
+          selected={preview.selected}
+          seed={preview.lookup.status === 'ready' ? preview.lookup.matches : null}
+          onChoose={(match) => {
+            preview.choose(match);
+            setOptions(false);
+          }}
+          onClose={() => setOptions(false)}
+        />
+      )}
+    </PillSheet>
+  ) : null;
+
+  return { ribbon, detailsSheet, playing: preview.playing, stop };
 }

@@ -1,6 +1,7 @@
 'use client';
 
-import { Download, Play, Sparkles, X } from 'lucide-react';
+import { useEffect, useRef } from 'react';
+import { Download, Play, Plus, Sparkles, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { mainChart, recentSongs } from '@/lib/chart-names';
@@ -11,16 +12,21 @@ import { useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
 import { Busy, Button, EmptyState, IconButton, ListBadge, SurfaceItem } from './ui';
+import { PillDock, PillHeroButton } from './pill-dock';
+import { PillMenuButton } from './shell';
 import { SongArt } from './song-art';
-import { SongSearch } from './song-search';
+import { FIND_SONG, requestNewChart } from './new-chart';
+import { PillSearchBar, usePillSearch } from './song-search';
 import { SAMPLE_SONG, useOpenChart } from './use-open-chart';
 
 export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: boolean }) {
   const router = useRouter();
-  const { library } = useWorkspace();
+  const { library, ready } = useWorkspace();
   const { prefs, backupReminder, markBackupDone, dismissBackupNudge } = usePreferences();
   const { showToast } = useToast();
   const { openSong, trySampleSong, demo, opening } = useOpenChart();
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const search = usePillSearch({ prioritizeSetlists: true });
   const recent = recentSongs(library.songs, library.charts, prefs.recentLimit);
   const sortedSetlists = [...library.setlists].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
   const setlists = sortedSetlists.slice(0, 5);
@@ -28,6 +34,12 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
     prefs.homeOrder === 'pinned-first'
       ? (library.setlists.find((s) => s.id === prefs.pinnedSetlistId) ?? sortedSetlists[0] ?? null)
       : null;
+
+  useEffect(() => {
+    const focus = () => searchInputRef.current?.focus({ preventScroll: true });
+    window.addEventListener(FIND_SONG, focus);
+    return () => window.removeEventListener(FIND_SONG, focus);
+  }, []);
 
   const songsSection = (
     <section className="home-section home-songs" aria-labelledby="recent-songs">
@@ -63,8 +75,7 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
             )
           }
         >
-          Search for a song below, or use New chart in the top right to search or start from
-          scratch.
+          Search for a song below, or tap + in the pill to start from scratch.
         </EmptyState>
       ) : (
         <ul className="surface-list">
@@ -134,7 +145,7 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
 
   return (
     <div className="home">
-      <h1 className="sr-only">Home</h1>
+      <h1 className="home-wordmark">DrumCharter</h1>
       {backupReminder.due && (
         <div className="backup-nudge-banner" role="status">
           <div className="backup-nudge-copy">
@@ -207,7 +218,26 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
           </>
         )}
       </div>
-      <SongSearch prioritizeSetlists />
+      <PillDock
+        above={search.results}
+        anchor={<PillMenuButton />}
+        idle={
+          <PillSearchBar
+            search={search}
+            inputRef={searchInputRef}
+            suffix={
+              <PillHeroButton
+                aria-label="New chart"
+                iconOnly
+                disabled={!ready}
+                onClick={requestNewChart}
+              >
+                <Plus size={18} aria-hidden="true" />
+              </PillHeroButton>
+            }
+          />
+        }
+      />
     </div>
   );
 }

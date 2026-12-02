@@ -24,7 +24,8 @@ import {
   previewParams,
 } from '@/lib/preview-discovery';
 import { stablePreviewMatch, type PreviewCandidate } from '@/lib/preview-matching';
-import { Button, Busy, durationLabel, ErrorMessage, Field, Drawer } from './ui';
+import { Button, Busy, durationLabel, ErrorMessage, Field, PillSheet } from './ui';
+import { PillHeroButton } from './pill-dock';
 import { api } from '@/lib/music-api';
 
 type Preview = { url: string; title: string; artist: string; link: string };
@@ -369,12 +370,43 @@ export function PreviewOptions({
   const choices: PreviewCandidate[] =
     selected && !matches.some((m) => m.id === selected.id) ? [selected, ...matches] : matches;
   return (
-    <Drawer title="Choose a song preview" onClose={onClose} wide>
-      <p className="muted small">
-        The best matching original recording is selected automatically. Choose another release if
-        needed. Covers/remixes are excluded unless explicitly requested in the search title.
-      </p>
+    <PillSheet
+      title="Choose a song preview"
+      subtitle="The best matching original recording is selected automatically. Choose another release if needed."
+      size="tall"
+      onClose={onClose}
+      actions={
+        <>
+          {song.previewMatch && (
+            <button
+              type="button"
+              className="pill-cell pill-vdiv"
+              aria-label="Use automatic match"
+              onClick={() => onChoose(null)}
+            >
+              <small aria-hidden="true">Reset</small>
+              <strong>
+                <RotateCcw size={13} aria-hidden="true" />
+                <span>Auto match</span>
+              </strong>
+            </button>
+          )}
+          <span className="pill-sheet-context">{choices.length} recordings</span>
+          <PillHeroButton
+            type="submit"
+            form="preview-options-search-form"
+            aria-label="Search recordings"
+            disabled={!title.trim()}
+            aria-busy={busy}
+          >
+            <Search size={14} aria-hidden="true" />
+            Search
+          </PillHeroButton>
+        </>
+      }
+    >
       <form
+        id="preview-options-search-form"
         onSubmit={(e) => {
           e.preventDefault();
           void search();
@@ -394,10 +426,6 @@ export function PreviewOptions({
             <input maxLength={300} value={artist} onChange={(e) => setArtist(e.target.value)} />
           </Field>
         </div>
-        <Button type="submit" disabled={!title.trim()} aria-busy={busy}>
-          <Search size={16} aria-hidden="true" />
-          Search recordings
-        </Button>
       </form>
       {busy && (
         <p role="status">
@@ -445,15 +473,6 @@ export function PreviewOptions({
           </button>
         ))}
       </div>
-      <div className="button-row end">
-        {song.previewMatch && (
-          <Button onClick={() => onChoose(null)}>
-            <RotateCcw size={16} aria-hidden="true" />
-            Use automatic match
-          </Button>
-        )}
-        <Button onClick={onClose}>Close</Button>
-      </div>
-    </Drawer>
+    </PillSheet>
   );
 }

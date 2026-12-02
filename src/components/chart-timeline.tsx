@@ -42,7 +42,8 @@ import {
 import { usePreferences } from './preferences';
 import { Select } from './select';
 import { useToast } from './toast';
-import { Button, Field, Modal } from './ui';
+import { Button, Field, PillSheet } from './ui';
+import { PillHeroButton } from './pill-dock';
 import { trackPopup } from './use-popup';
 import { moveTimeline, type TimelineMotion } from './timeline-motion';
 
@@ -680,8 +681,38 @@ function TimelineRow({
           })()}
       </div>
       {naming && (
-        <Modal title="Section title" onClose={() => setNaming(false)} initialFocus="input">
+        <PillSheet
+          title="Section title"
+          onClose={() => setNaming(false)}
+          closeLabel="Cancel"
+          initialFocus="input"
+          actions={
+            <>
+              <button
+                type="button"
+                className="pill-cell pill-flex pill-vdiv"
+                onClick={() => {
+                  onUpdate(section.id, (current) => {
+                    current.titleMode = 'auto';
+                  });
+                  setNaming(false);
+                }}
+              >
+                <small aria-hidden="true">Reset</small>
+                <strong>Use automatic title</strong>
+              </button>
+              <PillHeroButton
+                type="submit"
+                form={`section-title-form-${section.id}`}
+                disabled={!titleDraft.trim()}
+              >
+                Save
+              </PillHeroButton>
+            </>
+          }
+        >
           <form
+            id={`section-title-form-${section.id}`}
             onSubmit={(event) => {
               event.preventDefault();
               if (!titleDraft.trim()) return;
@@ -702,23 +733,8 @@ function TimelineRow({
                 onChange={(event) => setTitleDraft(event.target.value)}
               />
             </Field>
-            <div className="button-row end">
-              <Button
-                onClick={() => {
-                  onUpdate(section.id, (current) => {
-                    current.titleMode = 'auto';
-                  });
-                  setNaming(false);
-                }}
-              >
-                Use automatic title
-              </Button>
-              <Button type="submit" kind="primary" disabled={!titleDraft.trim()}>
-                Save
-              </Button>
-            </div>
           </form>
-        </Modal>
+        </PillSheet>
       )}
       {paired && (
         <div className="timeline-linked-lyrics">

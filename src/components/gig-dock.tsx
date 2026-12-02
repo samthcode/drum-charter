@@ -5,14 +5,23 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  ListMusic,
   Maximize2,
   Minimize2,
 } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { prefersReducedMotion } from '@/lib/motion';
-import type { SongView } from '@/lib/setlists';
+import { artistLabel, bpmLabel } from '@/lib/format';
+import type { Setlist } from '@/lib/model';
+import { resolveSetlistEntry, type SongView } from '@/lib/setlists';
+import { useWorkspace } from './workspace';
+import { SongArt } from './song-art';
+import { PillSheet } from './ui';
+import { PillAnchorButton, PillCell, PillChoiceStrip, PillDock, PillIconCell } from './pill-dock';
 
 export function GigDock({
+  setlist,
+  currentEntryId,
   view,
   available,
   previous,
@@ -22,10 +31,15 @@ export function GigDock({
   onView,
   onPrevious,
   onNext,
+  onJump,
   focused,
   onFocus,
   sizeControl,
+  shelf,
+  shelfHidden = false,
 }: {
+  setlist: Setlist;
+  currentEntryId: string;
   view: SongView;
   available: Record<SongView, boolean>;
   previous: boolean;
@@ -35,194 +49,199 @@ export function GigDock({
   onView: (view: SongView) => void;
   onPrevious: () => void;
   onNext: () => void;
+  onJump: (entryId: string) => void;
   focused: boolean;
   onFocus: () => void;
   sizeControl?: ReactNode;
+  shelf?: ReactNode;
+  shelfHidden?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const { library } = useWorkspace();
+  const [panel, setPanel] = useState<'idle' | 'view'>('idle');
+  const [jumpOpen, setJumpOpen] = useState(false);
   const [selection, setSelection] = useState({ source: view, value: view });
   if (selection.source !== view) setSelection({ source: view, value: view });
   const selectedView = selection.value;
-  const keyboard = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const gate = useRef<HTMLButtonElement>(null);
-  const choices = useRef<HTMLDivElement>(null);
-  const optionsId = useId();
   const canSwitch = available.chart && available.lyrics;
+
   function cancelTimer() {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
   }
-  function close() {
-    cancelTimer();
-    setOpen(false);
-    if (keyboard.current) gate.current?.focus({ preventScroll: true });
-  }
+
   useEffect(
     () => () => {
       if (timer.current) clearTimeout(timer.current);
     },
     [],
   );
-  useEffect(() => {
-    if (!open) return;
-    const dismiss = (event: PointerEvent) => {
-      if (!(event.target instanceof Element) || event.target.closest('.gig-dock')) return;
-      cancelTimer();
-      setOpen(false);
-    };
-    document.addEventListener('pointerdown', dismiss);
-    return () => document.removeEventListener('pointerdown', dismiss);
-  }, [open]);
+
   function choose(nextView: SongView) {
     if (!available[nextView]) return;
     cancelTimer();
     setSelection({ source: view, value: nextView });
     onView(nextView);
-    if (prefersReducedMotion()) close();
-    else timer.current = setTimeout(close, nextView === view ? 70 : 150);
+    if (prefersReducedMotion()) setPanel('idle');
+    else timer.current = setTimeout(() => setPanel('idle'), nextView === view ? 70 : 150);
   }
+
+  const viewOptions = [
+    { value: 'chart' as const, label: 'Chart', disabled: !available.chart },
+    { value: 'lyrics' as const, label: 'Lyrics', disabled: !available.lyrics },
+  ];
+
   return (
-    <div
-      className="gig-dock"
-      data-open={open}
-      data-focused={focused}
-      onPointerDownCapture={() => {
-        keyboard.current = false;
-      }}
-      onKeyDownCapture={() => {
-        keyboard.current = true;
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape' && open) {
-          event.stopPropagation();
-          close();
-        }
-      }}
-    >
-      <button
-        type="button"
-        className="gig-back"
-        aria-label={open ? 'Return to song navigation' : 'Previous song'}
-        disabled={!open && !previous}
-        onClick={open ? close : onPrevious}
-      >
-        <ChevronLeft size={20} aria-hidden="true" />
-      </button>
-      <div className="gig-window">
-        <div className="gig-navigation" inert={open} aria-hidden={open}>
-          <button
-            type="button"
-            className="gig-next"
-            disabled={!next}
-            aria-label={next ? `Next song: Up next ${nextTitle}` : 'End of set: Last song'}
-            onClick={onNext}
-          >
-            <span>
-              {showUpNext && <small aria-hidden="true">{next ? 'Up next' : 'End of set'}</small>}{' '}
-              <strong>{next ? nextTitle : 'Last song'}</strong>
-            </span>
-            <ChevronRight size={20} aria-hidden="true" />
-          </button>
-          <button
-            ref={gate}
-            type="button"
-            className="gig-view"
-            aria-label={
-              canSwitch
-                ? `Change view: ${selectedView === 'chart' ? 'Chart' : 'Lyrics'}`
-                : `${available.chart ? 'Lyrics' : 'Chart'} unavailable for this song; View ${selectedView === 'chart' ? 'Chart' : 'Lyrics'}`
-            }
-            aria-controls={optionsId}
-            aria-expanded={open}
-            disabled={!canSwitch}
-            onClick={() => {
-              cancelTimer();
-              setOpen(true);
-              if (keyboard.current)
-                requestAnimationFrame(() =>
-                  choices.current
-                    ?.querySelector<HTMLButtonElement>(`[data-view="${view}"]`)
-                    ?.focus({ preventScroll: true }),
-                );
-            }}
-          >
-            <small aria-hidden="true">View</small>{' '}
-            <strong>
-              {selectedView === 'chart' ? 'Chart' : 'Lyrics'}
-              <ArrowLeftRight size={14} aria-hidden="true" />
-            </strong>
-          </button>
-        </div>
-        <div
-          ref={choices}
-          id={optionsId}
-          className="gig-views"
-          role="group"
-          aria-label="Song view"
-          data-view={selectedView}
-          inert={!open}
-          aria-hidden={!open}
-          onKeyDown={(event) => {
-            if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
-            event.preventDefault();
-            const buttons = [
-              ...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'),
-            ];
-            const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-            buttons[
-              (index + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length
-            ]?.focus();
-          }}
-        >
-          <span className="gig-selection" aria-hidden="true" />
-          {(['chart', 'lyrics'] as const).map((choice) => (
-            <button
-              key={choice}
-              type="button"
-              data-view={choice}
-              disabled={!available[choice]}
-              aria-pressed={selectedView === choice}
-              onClick={() => choose(choice)}
-            >
-              {choice === 'chart' ? 'Chart' : 'Lyrics'}
-              <Check size={14} aria-hidden="true" />
-            </button>
-          ))}
-        </div>
-      </div>
-      {sizeControl && (
-        <div
-          className="gig-focus-size"
-          data-visible={focused}
-          inert={!focused}
-          aria-hidden={!focused}
-          onClickCapture={() => {
-            if (!open) return;
-            cancelTimer();
-            setOpen(false);
-          }}
-        >
-          {sizeControl}
-        </div>
-      )}
-      <button
-        type="button"
-        className="gig-focus"
-        aria-label={focused ? 'Exit focus view' : 'Focus view'}
-        aria-pressed={focused}
-        onClick={() => {
+    <>
+      <PillDock
+        className="gig-pill-dock gig-dock"
+        focused={focused}
+        shelf={shelf}
+        shelfHidden={shelfHidden}
+        activePanel={panel}
+        onClosePanel={() => {
           cancelTimer();
-          setOpen(false);
-          onFocus();
+          setPanel('idle');
         }}
-      >
-        {focused ? (
-          <Minimize2 size={17} aria-hidden="true" />
-        ) : (
-          <Maximize2 size={17} aria-hidden="true" />
-        )}
-      </button>
-    </div>
+        backLabel="Return to song navigation"
+        anchor={
+          <PillAnchorButton label="Previous song" disabled={!previous} onClick={onPrevious}>
+            <ChevronLeft size={20} aria-hidden="true" />
+          </PillAnchorButton>
+        }
+        idle={
+          <>
+            <button
+              type="button"
+              className="pill-cell pill-flex pill-vdiv pill-gig-next"
+              disabled={!next}
+              onClick={onNext}
+            >
+              <span className="pill-gig-next-copy">
+                {next && <span className="sr-only">Next song: </span>}
+                <small>{next ? 'Up next' : 'End of set:'} </small>
+                <strong>
+                  <span>{next ? (showUpNext ? nextTitle : 'Next song') : 'Last song'}</span>
+                </strong>
+              </span>
+              <ChevronRight size={18} aria-hidden="true" />
+            </button>
+            {!focused && setlist.entries.length > 1 && (
+              <PillIconCell
+                label={`Running order (${setlist.entries.length} songs)`}
+                divided
+                tight
+                aria-haspopup="dialog"
+                aria-expanded={jumpOpen}
+                onClick={() => {
+                  cancelTimer();
+                  setPanel('idle');
+                  setJumpOpen(true);
+                }}
+              >
+                <ListMusic size={17} aria-hidden="true" />
+              </PillIconCell>
+            )}
+            <PillCell
+              kicker="View"
+              value={selectedView === 'chart' ? 'Chart' : 'Lyrics'}
+              icon={<ArrowLeftRight size={13} aria-hidden="true" />}
+              divided
+              className="pill-gig-view"
+              srHint={
+                canSwitch
+                  ? '— Change view'
+                  : `— ${available.chart ? 'Lyrics' : 'Chart'} unavailable for this song`
+              }
+              aria-expanded={panel === 'view'}
+              disabled={!canSwitch}
+              onClick={() => {
+                cancelTimer();
+                setPanel('view');
+              }}
+            />
+            {focused && sizeControl && (
+              <div className="pill-focus-size pill-vdiv">{sizeControl}</div>
+            )}
+            <PillIconCell
+              label={focused ? 'Exit focus view' : 'Focus view'}
+              divided={false}
+              tight
+              aria-pressed={focused}
+              onClick={() => {
+                cancelTimer();
+                setPanel('idle');
+                onFocus();
+              }}
+            >
+              {focused ? (
+                <Minimize2 size={17} aria-hidden="true" />
+              ) : (
+                <Maximize2 size={17} aria-hidden="true" />
+              )}
+            </PillIconCell>
+          </>
+        }
+        panels={[
+          {
+            id: 'view',
+            content: (
+              <PillChoiceStrip
+                ariaLabel="Song view"
+                value={selectedView}
+                options={viewOptions}
+                onSelect={choose}
+              />
+            ),
+          },
+        ]}
+      />
+      {jumpOpen && (
+        <PillSheet
+          title={setlist.name}
+          subtitle={`Running order · ${setlist.entries.length} songs`}
+          ariaLabel="Jump to song in setlist"
+          onClose={() => setJumpOpen(false)}
+          initialFocus="[aria-pressed='true']"
+        >
+          <div className="pill-sheet-list" role="group" aria-label="Running order">
+            {setlist.entries.map((entry, index) => {
+              const resolved = resolveSetlistEntry(library, entry);
+              const isCurrent = entry.id === currentEntryId;
+              return (
+                <button
+                  key={entry.id}
+                  type="button"
+                  className="pill-sheet-item gig-jump-item"
+                  aria-pressed={isCurrent}
+                  disabled={!resolved}
+                  onClick={() => {
+                    setJumpOpen(false);
+                    if (!isCurrent) onJump(entry.id);
+                  }}
+                >
+                  <span className="gig-jump-pos" aria-hidden="true">
+                    {String(index + 1).padStart(2, '0')}
+                  </span>
+                  {resolved && <SongArt song={resolved.song} />}
+                  <span className="surface-copy">
+                    <strong>{resolved?.song.title ?? 'Missing song'}</strong>
+                    {resolved && (
+                      <small>
+                        {artistLabel(resolved.song.artist)}
+                        {resolved.chart.content.bpm
+                          ? ` · ${bpmLabel(resolved.chart.content.bpm)}`
+                          : ''}
+                      </small>
+                    )}
+                  </span>
+                  {isCurrent && <Check size={16} aria-hidden="true" />}
+                </button>
+              );
+            })}
+          </div>
+        </PillSheet>
+      )}
+    </>
   );
 }

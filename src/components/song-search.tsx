@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { FilePlus2, ListPlus, Plus, Search, X } from 'lucide-react';
@@ -21,7 +21,7 @@ import { useVisualViewport } from './use-visual-viewport';
 export const SEARCH_LABEL = 'Search songs, setlists or create';
 export const SEARCH_PLACEHOLDER = `${SEARCH_LABEL}…`;
 
-function useSongMatches(query: string) {
+function useSongMatches(query: string, fetchCatalog = true) {
   const { library } = useWorkspace();
   const { prefs } = usePreferences();
   const provider = prefs.searchProvider;
@@ -33,8 +33,8 @@ function useSongMatches(query: string) {
   } | null>(null);
   const trimmed = query.trim();
   const currentResult = result?.query === trimmed && result?.provider === provider ? result : null;
-  const busy = trimmed.length >= 2 && !currentResult;
-  const error = currentResult?.error ?? '';
+  const busy = fetchCatalog && trimmed.length >= 2 && !currentResult;
+  const error = fetchCatalog ? (currentResult?.error ?? '') : '';
   const workingSongs = new Set(library.charts.map((chart) => chart.songId));
   const saved = trimmed
     ? library.songs.filter((song) => workingSongs.has(song.id) && songMatches(song, trimmed))
@@ -44,12 +44,14 @@ function useSongMatches(query: string) {
       .filter((song) => song.providerId && workingSongs.has(song.id))
       .map((song) => `${song.provider}:${song.providerId}`),
   );
-  const catalog = (currentResult?.songs ?? []).filter(
-    (song) => !savedKeys.has(`${song.provider}:${song.providerId}`),
-  );
+  const catalog = fetchCatalog
+    ? (currentResult?.songs ?? []).filter(
+        (song) => !savedKeys.has(`${song.provider}:${song.providerId}`),
+      )
+    : [];
 
   useEffect(() => {
-    if (trimmed.length < 2) return;
+    if (!fetchCatalog || trimmed.length < 2) return;
     const controller = new AbortController();
     api<unknown>({ action: 'search', q: trimmed, provider }, controller.signal)
       .then((data) => {
@@ -66,50 +68,50 @@ function useSongMatches(query: string) {
         });
       });
     return () => controller.abort();
-  }, [trimmed, provider]);
+  }, [trimmed, provider, fetchCatalog]);
 
   return { trimmed, saved, catalog, busy, error };
 }
 
-export function SongSearch({
+export type LibrarySearchBinding = {
+  query: string;
+  onQueryChange: (query: string) => void;
+  firstChartId?: string;
+};
+
+/**
+ * Shared search controller for PillDock (both Home's always-open bar and
+ * Shape-shifter Search panels on Songs, Setlists, Chart, and Settings).
+ */
+export function usePillSearch({
   prioritizeSetlists = false,
   librarySearch,
-  dock,
+  active = true,
+  onNavigate,
 }: {
   prioritizeSetlists?: boolean;
-  librarySearch?: { query: string; onQueryChange: (query: string) => void; firstChartId?: string };
-  dock?: {
-    open: boolean;
-    hidden: boolean;
-    focused: boolean;
-    onOpen: () => void;
-    onClose: () => void;
-  };
-}) {
-  const dockRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const toggleRef = useRef<HTMLButtonElement>(null);
-  useVisualViewport(dockRef);
+  librarySearch?: LibrarySearchBinding;
+  active?: boolean;
+  onNavigate?: () => void;
+} = {}) {
   const router = useRouter();
   const { library, mutate } = useWorkspace();
   const { showToast } = useToast();
   const { blank, openSong, openRecording, opening } = useOpenChart();
   const [ownQuery, setOwnQuery] = useState('');
-  const [prevDockOpen, setPrevDockOpen] = useState(Boolean(dock?.open));
-  if (dock && prevDockOpen !== dock.open) {
-    setPrevDockOpen(dock.open);
-    if (!dock.open) setOwnQuery('');
+  const [wasActive, setWasActive] = useState(active);
+  if (wasActive !== active) {
+    setWasActive(active);
+    if (!active && !librarySearch) setOwnQuery('');
   }
+
   const query = librarySearch?.query ?? ownQuery;
   const setQuery = librarySearch?.onQueryChange ?? setOwnQuery;
   const trimmed = query.trim();
-  const showResults = dock
-    ? !dock.focused && dock.open && Boolean(trimmed)
-    : Boolean(trimmed) && !librarySearch?.firstChartId;
-  // The library already renders local matches with their main-chart shortcuts.
-  // Discovery uses the same cancelable catalog flow once no local chart matches.
-  const matchQuery = dock ? (dock.open ? query : '') : librarySearch?.firstChartId ? '' : query;
-  const { saved, catalog, busy, error } = useSongMatches(matchQuery);
+  const showResults = active && Boolean(trimmed);
+  const fetchCatalog = active && !librarySearch?.firstChartId;
+  const { saved, catalog, busy, error } = useSongMatches(active ? query : '', fetchCatalog);
+
   const setlists = showResults
     ? library.setlists
         .filter((setlist) => {
@@ -129,31 +131,14 @@ export function SongSearch({
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     : [];
 
-  const dockOnOpen = dock?.onOpen;
-  useEffect(() => {
-    if (!dockOnOpen) return;
-    const focus = () => dockOnOpen();
-    window.addEventListener(FIND_SONG, focus);
-    return () => window.removeEventListener(FIND_SONG, focus);
-  }, [dockOnOpen]);
-
-  function openDockSearch() {
-    flushSync(() => {
-      dock?.onOpen();
-    });
-    inputRef.current?.focus();
-  }
-
-  function closeDockSearch(restoreFocus = false) {
-    dock?.onClose();
-    setOwnQuery('');
-    inputRef.current?.blur();
-    if (restoreFocus)
-      requestAnimationFrame(() => toggleRef.current?.focus({ preventScroll: true }));
+  function finish() {
+    if (!librarySearch) setOwnQuery('');
+    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+    onNavigate?.();
   }
 
   function createBlankChart(title: string) {
-    if (dock) closeDockSearch();
+    finish();
     blank(title);
   }
 
@@ -171,7 +156,7 @@ export function SongSearch({
       updatedAt: now(),
       entries: [],
     };
-    if (dock) closeDockSearch();
+    finish();
     mutate((lib) => {
       lib.setlists.unshift(setlist);
     });
@@ -181,13 +166,13 @@ export function SongSearch({
   function chooseFirst() {
     if (librarySearch?.firstChartId) router.push(`/charts/${librarySearch.firstChartId}/edit`);
     else if (prioritizeSetlists && setlists[0]) {
-      if (dock) closeDockSearch();
+      finish();
       router.push(`/setlists/${setlists[0].id}`);
     } else if (saved[0]) {
-      if (dock) closeDockSearch();
+      finish();
       openSong(saved[0].id);
     } else if (setlists[0]) {
-      if (dock) closeDockSearch();
+      finish();
       router.push(`/setlists/${setlists[0].id}`);
     } else if (catalog[0]) void openRecording(catalog[0]);
     else if (trimmed) createBlankChart(trimmed);
@@ -203,7 +188,7 @@ export function SongSearch({
           type="button"
           className="search-hit"
           onClick={() => {
-            if (dock) closeDockSearch();
+            finish();
             router.push(`/setlists/${setlist.id}`);
           }}
         >
@@ -217,12 +202,8 @@ export function SongSearch({
     </>
   );
 
-  const results = showResults && (
-    <div
-      className={dock ? 'search-results dock-results' : 'search-results'}
-      role="region"
-      aria-label="Search matches"
-    >
+  const results = showResults ? (
+    <div className="pill-results search-results" role="region" aria-label="Search matches">
       {prioritizeSetlists && setlistSection}
       {opening && (
         <p className="search-status" role="status">
@@ -237,7 +218,7 @@ export function SongSearch({
               key={song.id}
               song={song}
               onClick={() => {
-                if (dock) closeDockSearch();
+                finish();
                 openSong(song.id);
               }}
             />
@@ -245,7 +226,7 @@ export function SongSearch({
         </>
       )}
       {!prioritizeSetlists && setlistSection}
-      {trimmed.length >= 2 && (
+      {fetchCatalog && trimmed.length >= 2 && (
         <>
           <p className="search-label">Catalog</p>
           {busy && (
@@ -284,12 +265,137 @@ export function SongSearch({
         <span>{`Create setlist "${trimmed}"`}</span>
       </button>
     </div>
+  ) : null;
+
+  return {
+    query,
+    setQuery,
+    trimmed,
+    showResults,
+    results,
+    chooseFirst,
+    clear: () => setQuery(''),
+  };
+}
+
+export function PillSearchBar({
+  search,
+  inputRef,
+  placeholder = SEARCH_PLACEHOLDER,
+  divided = false,
+  onFocus,
+  onEscape,
+  suffix,
+}: {
+  search: ReturnType<typeof usePillSearch>;
+  inputRef?: RefObject<HTMLInputElement | null>;
+  placeholder?: string;
+  divided?: boolean;
+  onFocus?: () => void;
+  onEscape?: () => void;
+  suffix?: ReactNode;
+}) {
+  const localRef = useRef<HTMLInputElement>(null);
+  const resolvedRef = inputRef ?? localRef;
+  return (
+    <form
+      className={`pill-search-form ${divided ? 'pill-vdiv' : ''}`}
+      role="search"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (search.trimmed) search.chooseFirst();
+      }}
+    >
+      <Search size={17} aria-hidden="true" />
+      <input
+        ref={resolvedRef}
+        type="search"
+        value={search.query}
+        maxLength={160}
+        placeholder={placeholder}
+        aria-label={SEARCH_LABEL}
+        onChange={(event) => search.setQuery(event.target.value)}
+        onFocus={onFocus}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && onEscape) {
+            event.stopPropagation();
+            onEscape();
+          }
+        }}
+      />
+      {search.query && (
+        <button
+          type="button"
+          className="pill-icon-cell pill-tight"
+          aria-label="Clear search"
+          onClick={() => {
+            search.clear();
+            resolvedRef.current?.focus();
+          }}
+        >
+          <X size={15} aria-hidden="true" />
+        </button>
+      )}
+      {suffix}
+    </form>
   );
+}
+
+/** Fallback SongSearch used by Shell when FIND_SONG triggers on a page without a search pill. */
+export function SongSearch({
+  prioritizeSetlists = false,
+  librarySearch,
+  dock,
+}: {
+  prioritizeSetlists?: boolean;
+  librarySearch?: LibrarySearchBinding;
+  dock?: {
+    open: boolean;
+    hidden: boolean;
+    focused: boolean;
+    onOpen: () => void;
+    onClose: () => void;
+  };
+}) {
+  const dockRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  useVisualViewport(dockRef);
+
+  const search = usePillSearch({
+    prioritizeSetlists,
+    librarySearch,
+    active: dock ? !dock.focused && dock.open : true,
+    onNavigate: dock ? () => closeDockSearch(false) : undefined,
+  });
+
+  const dockOnOpen = dock?.onOpen;
+  useEffect(() => {
+    if (!dockOnOpen) return;
+    const focus = () => dockOnOpen();
+    window.addEventListener(FIND_SONG, focus);
+    return () => window.removeEventListener(FIND_SONG, focus);
+  }, [dockOnOpen]);
+
+  function openDockSearch() {
+    flushSync(() => {
+      dock?.onOpen();
+    });
+    inputRef.current?.focus();
+  }
+
+  function closeDockSearch(restoreFocus = false) {
+    dock?.onClose();
+    search.clear();
+    inputRef.current?.blur();
+    if (restoreFocus)
+      requestAnimationFrame(() => toggleRef.current?.focus({ preventScroll: true }));
+  }
 
   if (dock) {
     return (
       <>
-        {results}
+        {search.results}
         <form
           className="dock-search dock-expander"
           data-expanded={dock.open}
@@ -298,7 +404,7 @@ export function SongSearch({
           role="search"
           onSubmit={(event) => {
             event.preventDefault();
-            if (trimmed) chooseFirst();
+            if (search.trimmed) search.chooseFirst();
           }}
         >
           <button
@@ -316,9 +422,9 @@ export function SongSearch({
             type="search"
             aria-label={SEARCH_LABEL}
             placeholder={SEARCH_PLACEHOLDER}
-            value={query}
+            value={search.query}
             maxLength={160}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => search.setQuery(event.target.value)}
             onFocus={dock.onOpen}
             onKeyDown={(event) => {
               if (event.key === 'Escape') {
@@ -344,13 +450,13 @@ export function SongSearch({
 
   return (
     <div ref={dockRef} className={`search-dock no-print ${librarySearch ? 'songs-search' : ''}`}>
-      {results}
+      {search.results}
       <form
         className="search-pill-wrap"
         role="search"
         onSubmit={(event) => {
           event.preventDefault();
-          if (trimmed) chooseFirst();
+          if (search.trimmed) search.chooseFirst();
         }}
       >
         <div className="search-pill">
@@ -358,11 +464,11 @@ export function SongSearch({
           <input
             ref={inputRef}
             type="search"
-            value={query}
+            value={search.query}
             maxLength={160}
             placeholder={SEARCH_PLACEHOLDER}
             aria-label={SEARCH_LABEL}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => search.setQuery(event.target.value)}
           />
           <button
             type="button"

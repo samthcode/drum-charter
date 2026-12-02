@@ -2,21 +2,25 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { flushSync } from 'react-dom';
 import {
   ArrowDown,
-  ArrowLeft,
   ArrowUp,
+  ArrowUpDown,
+  Check,
+  ChevronLeft,
   Copy,
   Download,
   FileText,
   GripVertical,
   Layers,
   MoreHorizontal,
-  Play,
   Pencil,
+  Play,
   Plus,
   Printer,
+  Search,
   Trash2,
 } from 'lucide-react';
 import { chartDisplayNames, chartsForSong, songHubHref } from '@/lib/chart-names';
@@ -37,23 +41,16 @@ import { downloadFile, fileSlug } from '@/lib/storage';
 import { useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
-import { ActionMenu } from './action-menu';
 import { DeleteItemDialog } from './delete-item';
-import {
-  Button,
-  Drawer,
-  EmptyState,
-  ErrorMessage,
-  Field,
-  IconButton,
-  ListBadge,
-  Modal,
-} from './ui';
+import { Button, EmptyState, ErrorMessage, Field, ListBadge, PillSheet } from './ui';
+import { PillAnchorLink, PillDock, PillHeroButton, PillHeroLink, PillIconCell } from './pill-dock';
 import { SelectField } from './select';
 import { NotFoundPage } from './not-found';
 import { ChartDocument } from './document';
 import { DocumentColorControl } from './document-color-control';
 import { SongArt } from './song-art';
+import { FIND_SONG } from './new-chart';
+import { PillSearchBar, usePillSearch } from './song-search';
 import { SetlistSongPicker } from './setlist-song-picker';
 
 function applyPrintPreferences(
@@ -95,6 +92,8 @@ export function SetlistView({ id }: { id: string }) {
   const router = useRouter();
   const setlist = library.setlists.find((item) => item.id === id);
   const [adding, setAdding] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [dockPanel, setDockPanel] = useState<'idle' | 'search'>('idle');
   const [options, setOptions] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [notesDraft, setNotesDraft] = useState('');
@@ -115,6 +114,25 @@ export function SetlistView({ id }: { id: string }) {
   const listRef = useRef<HTMLOListElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const previousTops = useRef<Map<string, number> | null>(null);
+  const inlineSearchRef = useRef<HTMLInputElement>(null);
+  const panelSearchRef = useRef<HTMLInputElement>(null);
+  const search = usePillSearch({ prioritizeSetlists: true });
+  const detailsFormId = useId();
+  const hasEntries = (setlist?.entries.length ?? 0) > 0;
+
+  useEffect(() => {
+    const focusSearch = () => {
+      if (hasEntries) {
+        flushSync(() => setDockPanel('search'));
+        panelSearchRef.current?.focus({ preventScroll: true });
+      } else {
+        inlineSearchRef.current?.focus({ preventScroll: true });
+      }
+    };
+    window.addEventListener(FIND_SONG, focusSearch);
+    return () => window.removeEventListener(FIND_SONG, focusSearch);
+  }, [hasEntries]);
+  const entryFormId = useId();
 
   const entryOrderKey = setlist?.entries.map((entry) => entry.id).join(',') ?? '';
 
@@ -245,6 +263,7 @@ export function SetlistView({ id }: { id: string }) {
   }
 
   function openSetlistOptions() {
+    setMoreOpen(false);
     setNameDraft(actual.name);
     setNotesDraft(actual.notes);
     setOptions(true);
@@ -260,6 +279,7 @@ export function SetlistView({ id }: { id: string }) {
   }
 
   function duplicateCurrentSetlist() {
+    setMoreOpen(false);
     const copy: Setlist = {
       id: uid(),
       name: `${actual.name} copy`.slice(0, 300),
@@ -298,13 +318,39 @@ export function SetlistView({ id }: { id: string }) {
       .filter((value): value is string => Boolean(value)),
   );
 
+  const modeBar = organising ? (
+    <>
+      <span className="pill-mode-hint">Drag handles or use arrows to reorder</span>
+      <PillHeroButton onClick={() => setOrganising(false)}>
+        <Check size={15} aria-hidden="true" />
+        Done
+      </PillHeroButton>
+    </>
+  ) : previewing ? (
+    <>
+      <button
+        type="button"
+        className="pill-anchor pill-vdiv"
+        aria-label="Back to songs"
+        title="Back to songs"
+        onClick={() => {
+          setPreviewing(false);
+          setFallback('');
+        }}
+      >
+        <ChevronLeft size={20} aria-hidden="true" />
+      </button>
+      <span className="pill-mode-hint">Print / Export</span>
+      <PillHeroButton disabled={missing || !items.length} onClick={() => window.print()}>
+        <Printer size={15} aria-hidden="true" />
+        Print / PDF
+      </PillHeroButton>
+    </>
+  ) : undefined;
+
   return (
     <div className="page setlist-page running-order-page" data-select-scope>
       <div className="no-print">
-        <Link className="back-link" href="/setlists">
-          <ArrowLeft size={16} aria-hidden="true" />
-          Setlists
-        </Link>
         <div className="running-heading">
           <div className="running-identity">
             <ListBadge name={actual.name} big />
@@ -318,69 +364,16 @@ export function SetlistView({ id }: { id: string }) {
               </p>
             </div>
           </div>
-          <div className="button-row">
-            <ActionMenu
-              label="Setlist options"
-              groups={[
-                {
-                  items: [
-                    {
-                      label: 'Edit name & notes',
-                      icon: <Pencil size={16} aria-hidden="true" />,
-                      onClick: openSetlistOptions,
-                    },
-                    {
-                      label: 'Duplicate setlist',
-                      icon: <Copy size={16} aria-hidden="true" />,
-                      restoreFocus: false,
-                      onClick: duplicateCurrentSetlist,
-                    },
-                    {
-                      label: 'Download setlist backup',
-                      icon: <Download size={16} aria-hidden="true" />,
-                      onClick: () => {
-                        downloadProjectBackup(library, actual.name, { setlistId: id });
-                        showToast('Setlist backup downloaded');
-                      },
-                    },
-                    {
-                      label: 'Delete setlist',
-                      icon: <Trash2 size={16} aria-hidden="true" />,
-                      destructive: true,
-                      onClick: () => setDeletingSetlist(true),
-                    },
-                  ],
-                },
-              ]}
-            />
-            {actual.entries.length > 0 && (
-              <IconButton label="Add songs" onClick={() => setAdding(true)}>
-                <Plus size={18} aria-hidden="true" />
-              </IconButton>
-            )}
-          </div>
         </div>
         {actual.notes && <p className="running-notes">{actual.notes}</p>}
         <div className="running-actions">
-          <h2>{previewing ? 'Print / Export' : 'Running order'}</h2>
-          <div className="button-row">
-            <Button
-              kind="ghost"
-              onClick={() => {
-                setPreviewing((was) => {
-                  if (was) setFallback('');
-                  return !was;
-                });
-              }}
-            >
-              {previewing ? 'Back to songs' : 'Print / Export'}
-            </Button>
-            {!previewing && actual.entries.length > 0 && (
-              <Button kind="ghost" onClick={() => setOrganising(!organising)}>
-                {organising ? 'Done reordering' : 'Reorder'}
-              </Button>
-            )}
-          </div>
+          <h2>
+            {previewing
+              ? 'Print / Export'
+              : organising
+                ? 'Reordering running order'
+                : 'Running order'}
+          </h2>
         </div>
         <p className="running-notice" role="status">
           {notice}
@@ -521,14 +514,6 @@ export function SetlistView({ id }: { id: string }) {
           <div className="button-row export-setlist-actions">
             <DocumentColorControl monochrome={monochrome} onChange={setMonochromeOverride} />
             <Button
-              kind="primary"
-              disabled={missing || !items.length}
-              onClick={() => window.print()}
-            >
-              <Printer size={16} aria-hidden="true" />
-              Print / Save as PDF
-            </Button>
-            <Button
               disabled={missing || !items.length}
               onClick={() => {
                 downloadFile(
@@ -567,17 +552,106 @@ export function SetlistView({ id }: { id: string }) {
             <textarea readOnly value={fallback} rows={8} />
           </Field>
         )}
-        {!previewing && items.length > 0 && (
-          <div className="running-start">
-            <Link
-              className="button button-primary"
-              href={gigHref(id, actual.entries[0].id, undefined, prefs.gigStartFocus)}
-            >
-              <Play size={16} aria-hidden="true" />
-              Start set
-            </Link>
-          </div>
-        )}
+        <PillDock
+          className="pill-setlist-dock"
+          activePanel={items.length > 0 ? dockPanel : 'idle'}
+          onClosePanel={() => {
+            search.clear();
+            panelSearchRef.current?.blur();
+            setDockPanel('idle');
+          }}
+          above={items.length === 0 || dockPanel === 'search' ? search.results : undefined}
+          anchor={
+            <PillAnchorLink href="/setlists" label="Back to Setlists">
+              <ChevronLeft size={20} aria-hidden="true" />
+            </PillAnchorLink>
+          }
+          modeBar={modeBar}
+          idle={
+            items.length > 0 ? (
+              <>
+                <PillIconCell
+                  label="Search songs"
+                  divided
+                  tight
+                  onClick={() => {
+                    flushSync(() => setDockPanel('search'));
+                    panelSearchRef.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  <Search size={16} aria-hidden="true" />
+                </PillIconCell>
+                <PillIconCell
+                  label="Setlist options"
+                  divided
+                  tight
+                  aria-haspopup="dialog"
+                  aria-expanded={moreOpen}
+                  onClick={() => setMoreOpen(true)}
+                >
+                  <MoreHorizontal size={18} aria-hidden="true" />
+                </PillIconCell>
+                <span className="pill-spacer" aria-hidden="true" />
+                <PillHeroButton kind="accent" onClick={() => setAdding(true)}>
+                  <Plus size={14} aria-hidden="true" />
+                  Add songs
+                </PillHeroButton>
+                <PillHeroLink
+                  href={gigHref(id, actual.entries[0].id, undefined, prefs.gigStartFocus)}
+                >
+                  <Play size={14} aria-hidden="true" />
+                  Start set
+                </PillHeroLink>
+              </>
+            ) : (
+              <>
+                <PillSearchBar
+                  search={search}
+                  inputRef={inlineSearchRef}
+                  divided
+                  onEscape={() => {
+                    search.clear();
+                    inlineSearchRef.current?.blur();
+                  }}
+                />
+                <PillIconCell
+                  label="Setlist options"
+                  divided
+                  tight
+                  aria-haspopup="dialog"
+                  aria-expanded={moreOpen}
+                  onClick={() => setMoreOpen(true)}
+                >
+                  <MoreHorizontal size={18} aria-hidden="true" />
+                </PillIconCell>
+                <PillHeroButton onClick={() => setAdding(true)}>
+                  <Plus size={15} aria-hidden="true" />
+                  Add songs
+                </PillHeroButton>
+              </>
+            )
+          }
+          panels={
+            items.length > 0
+              ? [
+                  {
+                    id: 'search',
+                    content: (
+                      <PillSearchBar
+                        search={search}
+                        inputRef={panelSearchRef}
+                        onEscape={() => {
+                          search.clear();
+                          panelSearchRef.current?.blur();
+                          setDockPanel('idle');
+                        }}
+                      />
+                    ),
+                  },
+                ]
+              : []
+          }
+        />
       </div>
       {previewing && (
         <div className="setlist-print">
@@ -618,6 +692,73 @@ export function SetlistView({ id }: { id: string }) {
         </div>
       )}
       <style media="print">{`@page { size: ${prefs.printPaper}; margin: 0; }`}</style>
+      {moreOpen && (
+        <PillSheet
+          title={actual.name}
+          subtitle={`${pluralize(actual.entries.length, 'song')}${totalTime ? ` · ${totalTime}` : ''}`}
+          ariaLabel="Setlist options"
+          onClose={() => setMoreOpen(false)}
+          initialFocus=".pill-sheet-item"
+        >
+          <div className="pill-sheet-list">
+            {actual.entries.length > 0 && (
+              <button
+                type="button"
+                className="pill-sheet-item"
+                onClick={() => {
+                  setMoreOpen(false);
+                  setOrganising(true);
+                }}
+              >
+                <ArrowUpDown size={16} aria-hidden="true" />
+                <span>Reorder running order</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="pill-sheet-item"
+              onClick={() => {
+                setMoreOpen(false);
+                setPreviewing(true);
+              }}
+            >
+              <Printer size={16} aria-hidden="true" />
+              <span>Print / Export</span>
+            </button>
+            <button type="button" className="pill-sheet-item" onClick={openSetlistOptions}>
+              <Pencil size={16} aria-hidden="true" />
+              <span>Edit name &amp; notes</span>
+            </button>
+            <button type="button" className="pill-sheet-item" onClick={duplicateCurrentSetlist}>
+              <Copy size={16} aria-hidden="true" />
+              <span>Duplicate setlist</span>
+            </button>
+            <button
+              type="button"
+              className="pill-sheet-item"
+              onClick={() => {
+                setMoreOpen(false);
+                downloadProjectBackup(library, actual.name, { setlistId: id });
+                showToast('Setlist backup downloaded');
+              }}
+            >
+              <Download size={16} aria-hidden="true" />
+              <span>Download setlist backup</span>
+            </button>
+            <button
+              type="button"
+              className="pill-sheet-item destructive"
+              onClick={() => {
+                setMoreOpen(false);
+                setDeletingSetlist(true);
+              }}
+            >
+              <Trash2 size={16} aria-hidden="true" />
+              <span>Delete setlist</span>
+            </button>
+          </div>
+        </PillSheet>
+      )}
       {adding && (
         <SetlistSongPicker
           remaining={Math.max(0, 300 - actual.entries.length)}
@@ -627,8 +768,22 @@ export function SetlistView({ id }: { id: string }) {
         />
       )}
       {options && (
-        <Modal title="Setlist details" onClose={() => setOptions(false)} initialFocus="input">
+        <PillSheet
+          title="Setlist details"
+          onClose={() => setOptions(false)}
+          closeLabel="Cancel"
+          initialFocus="input"
+          actions={
+            <>
+              <span className="pill-sheet-context">Name &amp; notes</span>
+              <PillHeroButton type="submit" form={detailsFormId} disabled={!nameDraft.trim()}>
+                Save
+              </PillHeroButton>
+            </>
+          }
+        >
           <form
+            id={detailsFormId}
             onSubmit={(event) => {
               event.preventDefault();
               const nextName = nameDraft.trim();
@@ -657,14 +812,8 @@ export function SetlistView({ id }: { id: string }) {
                 onChange={(event) => setNotesDraft(event.target.value)}
               />
             </Field>
-            <div className="button-row end">
-              <Button onClick={() => setOptions(false)}>Cancel</Button>
-              <Button type="submit" kind="primary" disabled={!nameDraft.trim()}>
-                Save
-              </Button>
-            </div>
           </form>
-        </Modal>
+        </PillSheet>
       )}
       {deletingSetlist && (
         <DeleteItemDialog
@@ -678,11 +827,47 @@ export function SetlistView({ id }: { id: string }) {
         />
       )}
       {selected && (
-        <Drawer
+        <PillSheet
           title={selectedChart ? selectedChart.song.title : 'Song options'}
           onClose={() => setEntryOptions(null)}
+          closeLabel="Cancel"
+          actions={
+            <>
+              {selectedChart && (
+                <Link
+                  className="pill-icon-cell pill-vdiv"
+                  href={songHubHref(selectedChart.song.id, selectedChart.chart.id)}
+                  aria-label="Song page"
+                  title="Song page"
+                >
+                  <Layers size={16} aria-hidden="true" />
+                </Link>
+              )}
+              <PillIconCell
+                label="Remove from setlist"
+                divided
+                className="pill-sheet-item-danger"
+                onClick={() => {
+                  edit((set) => {
+                    set.entries = set.entries.filter((item) => item.id !== selected.id);
+                  });
+                  setEntryOptions(null);
+                  setNotice('Song removed from this setlist.');
+                  showToast('Removed from setlist');
+                  requestAnimationFrame(() => headingRef.current?.focus());
+                }}
+              >
+                <Trash2 size={16} aria-hidden="true" />
+              </PillIconCell>
+              <span className="pill-sheet-context">Entry</span>
+              <PillHeroButton type="submit" form={entryFormId}>
+                Save
+              </PillHeroButton>
+            </>
+          }
         >
           <form
+            id={entryFormId}
             onSubmit={(event) => {
               event.preventDefault();
               const switched =
@@ -724,42 +909,8 @@ export function SetlistView({ id }: { id: string }) {
                 onChange={(event) => setEntryNoteDraft(event.target.value)}
               />
             </Field>
-            <div className="button-row between delete-chart-confirm">
-              <div className="button-row">
-                {selectedChart && (
-                  <Link
-                    className="button button-secondary"
-                    href={songHubHref(selectedChart.song.id, selectedChart.chart.id)}
-                  >
-                    <Layers size={16} aria-hidden="true" />
-                    Song page
-                  </Link>
-                )}
-                <Button
-                  kind="danger"
-                  onClick={() => {
-                    edit((set) => {
-                      set.entries = set.entries.filter((item) => item.id !== selected.id);
-                    });
-                    setEntryOptions(null);
-                    setNotice('Song removed from this setlist.');
-                    showToast('Removed from setlist');
-                    requestAnimationFrame(() => headingRef.current?.focus());
-                  }}
-                >
-                  <Trash2 size={16} aria-hidden="true" />
-                  Remove
-                </Button>
-              </div>
-              <div className="button-row">
-                <Button onClick={() => setEntryOptions(null)}>Cancel</Button>
-                <Button type="submit" kind="primary">
-                  Save
-                </Button>
-              </div>
-            </div>
           </form>
-        </Drawer>
+        </PillSheet>
       )}
     </div>
   );

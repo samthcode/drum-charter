@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { emptyLibrary, newChart, newSection, newSong, now, uid } from '../src/lib/model';
 import { parseLyrics } from '../src/lib/sectioning';
 import { keyboardFixture, showKeyboard } from './keyboard-fixture';
+import { expectSheetView, moreAction, switchSheetView } from './pill-helpers';
 
 async function openLinkedChart(
   page: Page,
@@ -66,9 +67,12 @@ async function openLinkedChart(
 }
 
 async function projectBackup(page: Page) {
-  await page.getByRole('button', { name: 'More chart actions' }).click();
+  await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
   const downloading = page.waitForEvent('download');
-  await page.getByRole('menuitem', { name: 'Download project', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'More chart actions', exact: true })
+    .getByRole('button', { name: 'Download project', exact: true })
+    .click();
   const download = await downloading;
   return JSON.parse(await readFile((await download.path())!, 'utf8'));
 }
@@ -143,16 +147,16 @@ test('phone section cues persist independently and source edits preserve copied 
   await page
     .getByRole('button', { name: 'Pin cue: Keep the rhythm moving on', exact: true })
     .click();
-  await page.getByRole('tab', { name: 'Chart', exact: true }).click();
+  await switchSheetView(page, 'Chart');
   await expect(page.locator('.timeline-row').nth(1)).toContainText('We drive into the morning');
   await expect(page.locator('.timeline-row').nth(2)).toContainText('Keep the rhythm moving on');
-  await page.getByRole('tab', { name: 'Lyrics', exact: true }).click();
+  await switchSheetView(page, 'Lyrics');
   await expect(page.locator('.section-lyrics-reader')).toHaveCount(0);
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByRole('textbox', { name: 'Lyrics', exact: true }).fill('A new source edition');
-  await page.getByRole('button', { name: 'Finish editing', exact: true }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page.locator('.lyric-sheet')).toContainText('A new source edition');
-  await page.getByRole('tab', { name: 'Chart', exact: true }).click();
+  await switchSheetView(page, 'Chart');
   await page.getByRole('button', { name: 'Read Chorus 1 lyrics', exact: true }).click();
   await expect(firstCue).toHaveAttribute('aria-pressed', 'true');
   await expect(
@@ -160,7 +164,7 @@ test('phone section cues persist independently and source edits preserve copied 
   ).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.reload();
-  await page.getByRole('tab', { name: 'Chart', exact: true }).click();
+  await switchSheetView(page, 'Chart');
   await expect(page.locator('.timeline-row').nth(1)).toContainText('We drive into the morning');
   await expect(page.locator('.timeline-row').nth(2)).toContainText('Keep the rhythm moving on');
 });
@@ -169,10 +173,7 @@ test('desktop pairs each section with its own lyrics and focus preserves keyboar
   page,
 }) => {
   await openLinkedChart(page);
-  await expect(page.getByRole('tab', { name: 'Both', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  await expectSheetView(page, 'Both');
   const chorus = page.locator('.timeline-row').nth(2);
   await chorus
     .getByRole('button', { name: 'Pin cue: Keep the rhythm moving on', exact: true })
@@ -184,18 +185,23 @@ test('desktop pairs each section with its own lyrics and focus preserves keyboar
   await expect(page.getByRole('button', { name: 'Open menu', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Search songs', exact: true })).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Tempo', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('tab', { name: 'Both', exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole('group', { name: 'Song view', exact: true })
+      .getByRole('button', { name: 'Both', exact: true }),
+  ).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Focus view', exact: true })).toBeFocused();
   await expect(page.getByRole('button', { name: 'Open menu', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Search songs', exact: true })).toBeVisible();
-  await page.getByRole('tab', { name: 'Chart', exact: true }).focus();
+  await page.getByRole('button', { name: /Change view/ }).click();
+  const group = page.getByRole('group', { name: 'Song view', exact: true });
+  await group.getByRole('button', { name: 'Chart', exact: true }).focus();
   await page.keyboard.press('ArrowRight');
-  await expect(page.getByRole('tab', { name: 'Lyrics', exact: true })).toBeFocused();
-  await expect(page.getByRole('tab', { name: 'Lyrics', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  const lyricsChoice = group.getByRole('button', { name: 'Lyrics', exact: true });
+  await expect(lyricsChoice).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expectSheetView(page, 'Lyrics');
 });
 
 test('phone lyric sheet selects across boundaries, keeps multiple cues and saves only one copy', async ({
@@ -245,7 +251,7 @@ test('phone lyric sheet selects across boundaries, keeps multiple cues and saves
   await sheet.getByRole('button', { name: 'Save section', exact: true }).click();
   await expect(sheet).toHaveCount(0);
   await expect(trigger).toBeFocused();
-  await page.getByRole('button', { name: 'Finish editing', exact: true }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
   const backup = await projectBackup(page);
   const saved = backup.library.charts.find((item: { id: string }) => item.id === chart.id);
   expect(backup.schemaVersion).toBe(1);
@@ -264,13 +270,11 @@ test('phone lyric sheet selects across boundaries, keeps multiple cues and saves
   await expect(
     page.getByRole('button', { name: 'Pin cue: Keep the rhythm moving on', exact: true }),
   ).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: 'More chart actions' }).click();
-  await page.getByRole('menuitem', { name: 'Undo', exact: true }).click();
+  await moreAction(page, 'Undo');
   await expect(
     page.getByRole('button', { name: 'Pin cue: An added pickup', exact: true }),
   ).toHaveCount(0);
-  await page.getByRole('button', { name: 'More chart actions' }).click();
-  await page.getByRole('menuitem', { name: 'Redo', exact: true }).click();
+  await moreAction(page, 'Redo');
   await page.getByRole('button', { name: 'Edit section lyrics', exact: true }).click();
   await sheet.getByRole('tab', { name: 'Edit copy', exact: true }).click();
   await copy.fill('Discard this draft');
@@ -284,7 +288,7 @@ test('phone lyric sheet selects across boundaries, keeps multiple cues and saves
   ).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.reload();
-  await page.getByRole('tab', { name: 'Chart', exact: true }).click();
+  await switchSheetView(page, 'Chart');
   await page.getByRole('button', { name: 'Read Verse 1 lyrics', exact: true }).click();
   await expect(
     page.getByRole('button', { name: 'Pin cue: An added pickup', exact: true }),
@@ -311,7 +315,7 @@ test('lyric search keeps the full song visible and selects the intended repeated
     .click();
   await sheet.getByRole('button', { name: 'Use 2 lines', exact: true }).click();
   await expect(sheet).toHaveCount(0);
-  await page.getByRole('button', { name: 'Finish editing', exact: true }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
   const backup = await projectBackup(page);
   const saved = backup.library.charts.find((item: { id: string }) => item.id === chart.id);
   expect(saved.content.sections[0].lines.map((line: { id: string }) => line.id)).toEqual(
@@ -365,7 +369,7 @@ test('a narrow phone edits and clears a section without a song source, and Escap
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await sheet.getByRole('button', { name: 'Save section', exact: true }).click();
   await expect(sheet).toHaveCount(0);
-  await page.getByRole('button', { name: 'Focus view', exact: true }).click();
+  await moreAction(page, 'Focus view');
   const trigger = page.getByRole('button', { name: 'Edit Verse 1 lyrics', exact: true });
   await trigger.click();
   await copy.fill('Discard this draft');
@@ -374,7 +378,7 @@ test('a narrow phone edits and clears a section without a song source, and Escap
   await expect(trigger).toBeFocused();
   await expect(page.getByRole('button', { name: 'Exit focus view', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Exit focus view', exact: true }).click();
-  await page.getByRole('button', { name: 'Finish editing', exact: true }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
   await page.getByRole('button', { name: 'Read Verse 1 lyrics', exact: true }).click();
   await expect(
     page.getByRole('button', { name: 'Pin cue: Only this section changes', exact: true }),
@@ -403,8 +407,7 @@ test('lyric sizing is accessible in whole, section, paired, source and local-cop
   await page.mouse.move(track.x + (track.width * 3) / 4, track.y + track.height / 2, { steps: 10 });
   await page.mouse.up();
   expect(Number(await slider.inputValue())).toBeGreaterThan(Number(initialSize));
-  await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Undo', exact: true }).click();
+  await moreAction(page, 'Undo');
   await expect(slider).toHaveValue(initialSize);
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await expect(slider).toBeVisible();
@@ -412,9 +415,9 @@ test('lyric sizing is accessible in whole, section, paired, source and local-cop
   await expect(slider).toHaveValue('30');
   await page.getByRole('button', { name: 'Read Chorus 1 lyrics', exact: true }).click();
   await expect(slider).toHaveValue('18');
-  await page.getByRole('tab', { name: 'Chart', exact: true }).click();
+  await switchSheetView(page, 'Chart');
   await expect(slider).toHaveValue('30');
-  await page.getByRole('tab', { name: 'Lyrics', exact: true }).click();
+  await switchSheetView(page, 'Lyrics');
   await expect(page.locator('.section-lyrics-reader')).toHaveCount(0);
   await expect(page.locator('.lyric-sheet')).toContainText('Streetlights count the miles');
   await expect(slider).toHaveValue('18');
@@ -423,7 +426,9 @@ test('lyric sizing is accessible in whole, section, paired, source and local-cop
   ).toHaveCount(0);
   await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
   await expect(
-    page.getByRole('menuitem', { name: 'Choose different lyrics', exact: true }),
+    page
+      .getByRole('dialog', { name: 'More chart actions', exact: true })
+      .getByRole('button', { name: 'Choose different lyrics', exact: true }),
   ).toHaveCount(0);
   await page.keyboard.press('Escape');
   await slider.press('Home');
@@ -435,9 +440,9 @@ test('lyric sizing is accessible in whole, section, paired, source and local-cop
   await source.getByRole('slider', { name: 'Text size', exact: true }).press('ArrowRight');
   await page.keyboard.press('Escape');
   await expect(source).toBeVisible();
-  await source.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await source.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(slider).toHaveValue('15');
-  await page.getByRole('tab', { name: 'Chart', exact: true }).click();
+  await switchSheetView(page, 'Chart');
   await page.getByRole('button', { name: 'Edit Verse 1 lyrics', exact: true }).click();
   const copy = page.getByRole('dialog', { name: 'Verse 1', exact: true });
   await copy.getByRole('button', { name: 'Lyric text size', exact: true }).click();
@@ -450,9 +455,9 @@ test('lyric sizing is accessible in whole, section, paired, source and local-cop
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await page.keyboard.press('Escape');
   await copy.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await page.getByRole('button', { name: 'Finish editing', exact: true }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.getByRole('tab', { name: 'Both', exact: true }).click();
+  await switchSheetView(page, 'Both');
   await expect(slider).toHaveValue('30');
   await page.getByRole('button', { name: 'Focus view', exact: true }).click();
   await expect(page.locator('.sheet-reading-tools').getByRole('slider')).toHaveCount(0);
@@ -464,7 +469,7 @@ test('lyric sizing is accessible in whole, section, paired, source and local-cop
   await expect(slider).toHaveValue('30');
   await page.reload();
   await expect(slider).toHaveValue('30');
-  await page.getByRole('tab', { name: 'Lyrics', exact: true }).click();
+  await switchSheetView(page, 'Lyrics');
   await expect(slider).toHaveValue('16');
   const backup = await projectBackup(page);
   const updated = backup.library.charts.find((item: { id: string }) => item.id === chart.id);

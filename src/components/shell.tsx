@@ -19,7 +19,8 @@ import { artistLabel } from '@/lib/format';
 import { useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
-import { Button, IconButton, Modal, SurfaceItem, Drawer as SharedDrawer } from './ui';
+import { Button, PillSheet, SurfaceItem } from './ui';
+import { PillAnchorButton, PillHeroButton, PillIconCell } from './pill-dock';
 import { SongArt } from './song-art';
 import { StagePulse } from './stage-pulse';
 import { NEW_CHART, FIND_SONG, NewChartDialog } from './new-chart';
@@ -33,6 +34,9 @@ function stagePulse(path: string) {
     path === '/songs' ||
     path === '/search' ||
     path === '/setlists' ||
+    path === '/settings' ||
+    /^\/setlists\/[\w-]+$/.test(path) ||
+    /^\/songs\/[\w-]+$/.test(path) ||
     /^\/charts\/[\w-]+\/(edit|quick)$/.test(path) ||
     /^\/setlists\/[\w-]+\/play\/[\w-]+(?:\/(chart|lyrics))?$/.test(path)
   );
@@ -50,19 +54,32 @@ const ShellMenuContext = createContext<{
   openMenu: (trigger: HTMLButtonElement) => void;
 } | null>(null);
 
-export function ShellMenuButton({ className = '' }: { className?: string }) {
+export function useShellMenu() {
   const menu = useContext(ShellMenuContext);
-  if (!menu) throw new Error('ShellMenuButton must be rendered inside Shell');
+  if (!menu) throw new Error('useShellMenu must be rendered inside Shell');
+  return menu;
+}
+
+/** Universal bottom-left Menu anchor for PillDock. */
+export function PillMenuButton({
+  divided = true,
+  className = '',
+}: {
+  divided?: boolean;
+  className?: string;
+}) {
+  const menu = useShellMenu();
   return (
-    <IconButton
+    <PillAnchorButton
       label="Open menu"
+      divided={divided}
       className={className}
       aria-haspopup="dialog"
       aria-expanded={menu.open}
       onClick={(event) => menu.openMenu(event.currentTarget)}
     >
       <Menu size={18} aria-hidden="true" />
-    </IconButton>
+    </PillAnchorButton>
   );
 }
 
@@ -91,10 +108,10 @@ export function Shell({ children }: { children: ReactNode }) {
     flushSync(() => {
       setCreating(false);
       setOpenedFromDrawer(false);
-      if (!document.querySelector(selector)) setExtraSearch(path);
       window.dispatchEvent(new Event(FIND_SONG));
+      if (!document.querySelector(selector)) setExtraSearch(path);
     });
-    document.querySelector<HTMLInputElement>(selector)?.focus();
+    document.querySelector<HTMLInputElement>(selector)?.focus({ preventScroll: true });
   }
 
   const [open, setOpen] = useState(false);
@@ -144,32 +161,17 @@ export function Shell({ children }: { children: ReactNode }) {
       <div className="app-shell">
         {showStagePulse && <StagePulse />}
         <div className="dock-scrim no-print" aria-hidden="true" />
-        <a className="skip-link" href="#main-content">
-          Skip to main content
-        </a>
-        <header className="topbar no-print">
-          <div className="topbar-brand">
-            <ShellMenuButton />
-            <Link href="/" className="wordmark">
-              DrumCharter
-            </Link>
-          </div>
-          <IconButton
-            label="New chart"
-            disabled={!ready}
-            onClick={() => {
-              setOpenedFromDrawer(false);
-              setCreating(true);
-            }}
-          >
-            <FilePlus2 size={18} aria-hidden="true" />
-          </IconButton>
-        </header>
+        <nav aria-label="Skip navigation">
+          <a className="skip-link" href="#main-content">
+            Skip to main content
+          </a>
+        </nav>
         <p className="sr-only" role="status">
           {statusLabel}
         </p>
-        <NavigationDrawer
+        <NavigationSheet
           open={open}
+          ready={ready}
           statusLabel={statusLabel}
           onClose={closeDrawer}
           onNewChart={() => {
@@ -220,10 +222,32 @@ export function Shell({ children }: { children: ReactNode }) {
           />
         )}
         {confirmReload && (
-          <Modal
+          <PillSheet
             title="Reload saved library?"
             onClose={() => setConfirmReload(false)}
-            initialFocus="[data-reload-cancel]"
+            closeLabel="Cancel"
+            initialFocus=".pill-sheet-dismiss"
+            actions={
+              <>
+                <PillIconCell label="Download recovery backup" divided onClick={downloadRecovery}>
+                  <Download size={16} aria-hidden="true" />
+                </PillIconCell>
+                <span className="pill-sheet-context">Discards unsaved tab edits</span>
+                <PillHeroButton
+                  kind="danger"
+                  onClick={() => {
+                    setConfirmReload(false);
+                    void reload().catch(() =>
+                      setReloadError(
+                        'Reload failed. Keep this tab open and download your recovery backup.',
+                      ),
+                    );
+                  }}
+                >
+                  Reload library
+                </PillHeroButton>
+              </>
+            }
           >
             <p>
               Reloading loads the newer library saved in another tab and discards unsaved edits in
@@ -232,42 +256,22 @@ export function Shell({ children }: { children: ReactNode }) {
             <p className="muted small">
               Download a recovery backup first if you want to import your edits as copies afterward.
             </p>
-            <Button onClick={downloadRecovery}>
-              <Download size={16} aria-hidden="true" />
-              Download recovery backup
-            </Button>
-            <div className="button-row end delete-chart-confirm">
-              <Button data-reload-cancel onClick={() => setConfirmReload(false)}>
-                Cancel
-              </Button>
-              <Button
-                kind="danger"
-                onClick={() => {
-                  setConfirmReload(false);
-                  void reload().catch(() =>
-                    setReloadError(
-                      'Reload failed. Keep this tab open and download your recovery backup.',
-                    ),
-                  );
-                }}
-              >
-                Reload saved library
-              </Button>
-            </div>
-          </Modal>
+          </PillSheet>
         )}
       </div>
     </ShellMenuContext>
   );
 }
 
-function NavigationDrawer({
+function NavigationSheet({
   open,
+  ready,
   statusLabel,
   onClose,
   onNewChart,
 }: {
   open: boolean;
+  ready: boolean;
   statusLabel: string;
   onClose: () => void;
   onNewChart: () => void;
@@ -283,36 +287,45 @@ function NavigationDrawer({
         ? '/settings'
         : '/';
   const recent = recentSongs(library.songs, library.charts, 6);
+  if (!open) return null;
   return (
-    <SharedDrawer
+    <PillSheet
       open={open}
       title="DrumCharter"
+      subtitle={statusLabel}
       ariaLabel="Menu"
       closeLabel="Close menu"
-      placement="side"
-      className="drawer no-print"
+      className="navigation-pill-sheet no-print"
       onClose={onClose}
-      initialFocus="[aria-label='Close menu']"
+      initialFocus=".pill-sheet-dismiss"
+      actions={
+        <>
+          <span className="pill-sheet-context">Navigation</span>
+          <PillHeroButton disabled={!ready} onClick={onNewChart}>
+            <FilePlus2 size={15} aria-hidden="true" />
+            New chart
+          </PillHeroButton>
+        </>
+      }
     >
-      <nav className="drawer-nav" aria-label="Main">
-        <button type="button" className="drawer-link" onClick={onNewChart}>
-          <FilePlus2 size={18} aria-hidden="true" />
-          New chart
-        </button>
+      <nav className="pill-nav-grid" aria-label="Main">
         {links.map(({ href, label, icon: Icon }) => (
           <Link
             key={href}
             href={href}
-            className="drawer-link"
+            className="pill-nav-tile"
             aria-current={active === href ? 'page' : undefined}
+            onClick={onClose}
           >
             <Icon size={18} aria-hidden="true" />
-            {label}
+            <span>{label}</span>
           </Link>
         ))}
       </nav>
       <section className="drawer-section" aria-labelledby="drawer-recent">
-        <h2 id="drawer-recent">Recent Songs</h2>
+        <h3 id="drawer-recent" className="pill-sheet-group-label">
+          Recent Songs
+        </h3>
         {recent.length === 0 ? (
           <p className="muted small">Songs you chart show up here.</p>
         ) : (
@@ -322,12 +335,14 @@ function NavigationDrawer({
               title={song.title}
               meta={artistLabel(song.artist)}
               icon={<SongArt song={song} />}
-              onClick={() => openSong(song.id)}
+              onClick={() => {
+                onClose();
+                openSong(song.id);
+              }}
             />
           ))
         )}
       </section>
-      <p className="drawer-status">{statusLabel}</p>
-    </SharedDrawer>
+    </PillSheet>
   );
 }

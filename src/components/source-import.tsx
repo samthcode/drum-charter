@@ -7,7 +7,8 @@ import type { Chart, LyricSource, Song } from '@/lib/model';
 import { parseLyrics } from '@/lib/sectioning';
 import { api } from '@/lib/music-api';
 import { plainLyrics, matchSource, type LyricsMatch } from '@/lib/lyrics';
-import { Button, Busy, durationLabel, ErrorMessage, Field, Drawer } from './ui';
+import { Button, Busy, durationLabel, ErrorMessage, Field, PillSheet } from './ui';
+import { PillHeroButton } from './pill-dock';
 import checkboxStyles from './checkbox.module.css';
 
 export function SourceImport({
@@ -122,12 +123,34 @@ export function SourceImport({
   }
 
   return (
-    <Drawer
+    <PillSheet
       title="Choose lyrics"
-      headerActions={sizeControl}
+      size="tall"
       onClose={onClose}
+      closeLabel="Cancel"
       initialFocus="[data-lyric-search]"
       className="lyric-command"
+      actions={
+        <>
+          {sizeControl && <div className="pill-sheet-size">{sizeControl}</div>}
+          <span id={`${id}-keyboard`} className="pill-sheet-context">
+            ↑↓ Browse · ↵ Preview
+          </span>
+          <PillHeroButton
+            disabled={applying || (!raw.trim() && !selected?.instrumental)}
+            onClick={() => void apply()}
+          >
+            {applying ? (
+              <Busy>Using lyrics…</Busy>
+            ) : (
+              <>
+                Use these lyrics
+                <ArrowRight size={15} aria-hidden="true" />
+              </>
+            )}
+          </PillHeroButton>
+        </>
+      }
     >
       <div className="lyric-command-body">
         <div className="lyric-command-search">
@@ -299,29 +322,6 @@ export function SourceImport({
         <ErrorMessage>{error}</ErrorMessage>
         <p className="lyric-command-notice">Lyrics from LRCLIB. Use material you have rights to.</p>
       </div>
-      <div className="lyric-command-footer">
-        <span id={`${id}-keyboard`} className="lyric-command-keyboard">
-          <kbd>↑</kbd>
-          <kbd>↓</kbd> Browse <kbd>↵</kbd> Preview
-        </span>
-        <div className="button-row end">
-          <Button onClick={onClose}>Cancel</Button>
-          <Button
-            kind="primary"
-            disabled={applying || (!raw.trim() && !selected?.instrumental)}
-            onClick={() => void apply()}
-          >
-            {applying ? (
-              <Busy>Using lyrics…</Busy>
-            ) : (
-              <>
-                Use these lyrics
-                <ArrowRight size={16} aria-hidden="true" />
-              </>
-            )}
-          </Button>
-        </div>
-      </div>
-    </Drawer>
+    </PillSheet>
   );
 }

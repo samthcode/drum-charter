@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { newSong } from '../src/lib/model';
+import { openPillSearch } from './pill-helpers';
 
 test('long catalog titles wait through word pauses and send only the final query', async ({
   page,
@@ -15,12 +16,9 @@ test('long catalog titles wait through word pauses and send only the final query
   });
   await page.goto('/songs');
   await expect(page.getByRole('heading', { name: 'Songs', exact: true })).toBeVisible();
+  const input = await openPillSearch(page);
   await page.clock.install({ time: new Date('2030-01-01T00:00:00Z') });
   await page.clock.pauseAt(new Date('2030-01-01T00:01:00Z'));
-  const input = page.getByRole('searchbox', {
-    name: 'Search songs, setlists or create',
-    exact: true,
-  });
   for (const title of [
     'A very',
     'A very long',

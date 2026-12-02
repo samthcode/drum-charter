@@ -14,7 +14,8 @@ import { uid, type LyricLine, type LyricSource, type Section } from '@/lib/model
 import { pluralize } from '@/lib/format';
 import { prefersReducedMotion } from '@/lib/motion';
 import { barText, noteText } from '@/lib/sheet';
-import { Button, ErrorMessage, IconButton, Drawer } from './ui';
+import { Button, ErrorMessage, IconButton, PillSheet } from './ui';
+import { PillHeroButton } from './pill-dock';
 import checkboxStyles from './checkbox.module.css';
 
 type Mode = 'choose' | 'edit';
@@ -232,18 +233,40 @@ export function SectionLyricEditor({
     }
   }
 
+  const formId = `${id}-form`;
+
   return (
-    <Drawer
+    <PillSheet
       title={label}
+      subtitle={meta || undefined}
+      size="tall"
       onClose={onClose}
-      initialFocus={
-        source.lines.length ? '[data-lyric-mode="choose"]' : '[aria-label="Close dialog"]'
-      }
-      headerActions={sizeControl}
+      closeLabel="Cancel"
+      initialFocus={source.lines.length ? '[data-lyric-mode="choose"]' : '.pill-sheet-dismiss'}
       className="section-lyric-modal"
+      actions={
+        <>
+          {sizeControl && <div className="pill-sheet-size">{sizeControl}</div>}
+          <span className="pill-sheet-context">
+            {manualCopy ? 'Local copy' : `${pluralize(draft.lines.length, 'line')}`}
+          </span>
+          <PillHeroButton
+            type="submit"
+            form={formId}
+            className="section-lyric-save"
+            disabled={empty && !section.lines.length}
+          >
+            {empty
+              ? 'Clear section lyrics'
+              : mode === 'edit' || manualCopy
+                ? 'Save section'
+                : `Use ${pluralize(draft.lines.length, 'line')}`}
+          </PillHeroButton>
+        </>
+      }
     >
-      {meta && <p className="sr-only">{meta}</p>}
       <form
+        id={formId}
         ref={body}
         className="section-lyric-form"
         onSubmit={(event) => {
@@ -533,32 +556,13 @@ export function SectionLyricEditor({
           </div>
         </div>
         <ErrorMessage>{error}</ErrorMessage>
-        <footer className="section-lyric-footer">
-          <p className="sr-only">
-            {manualCopy
-              ? 'Copy edited · song text stays unchanged'
-              : `Copies to ${label} · song text stays unchanged`}
-          </p>
-          <div>
-            <Button className="section-lyric-cancel" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button
-              kind="primary"
-              className="section-lyric-save"
-              type="submit"
-              disabled={empty && !section.lines.length}
-            >
-              {empty
-                ? 'Clear section lyrics'
-                : mode === 'edit' || manualCopy
-                  ? 'Save section'
-                  : `Use ${pluralize(draft.lines.length, 'line')}`}
-            </Button>
-          </div>
-        </footer>
+        <p className="sr-only">
+          {manualCopy
+            ? 'Copy edited · song text stays unchanged'
+            : `Copies to ${label} · song text stays unchanged`}
+        </p>
       </form>
-    </Drawer>
+    </PillSheet>
   );
 }
 
