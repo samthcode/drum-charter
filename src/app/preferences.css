@@ -1402,26 +1402,39 @@
 
   /* ── Shared Global Preference Feature Styles ────────────────────── */
 
-  /* 1. Full-viewport silent/visual perimeter beat flash */
+  /* 1. Full-viewport silent/visual perimeter beat flash.
+     Keep visibility: hidden while idle so iOS Safari's fixedContainerEdges hit-test
+     passes straight through to .dock-scrim instead of stopping on an opacity: 0 layer. */
   .beat-flash-edge {
     position: fixed;
     inset: 0;
     z-index: 75;
     pointer-events: none;
+    visibility: hidden;
     opacity: 0;
     box-shadow: inset 0 0 0 3px transparent;
-    transition: opacity 150ms ease;
+    transition:
+      opacity 150ms ease,
+      visibility 0s linear 150ms;
   }
 
   .beat-flash-edge[data-beat='downbeat'] {
+    visibility: visible;
     opacity: 1;
+    transition:
+      opacity 150ms ease,
+      visibility 0s;
     box-shadow:
       inset 0 0 0 3px rgba(185, 151, 232, 0.85),
       inset 0 0 32px rgba(185, 151, 232, 0.24);
   }
 
   .beat-flash-edge[data-beat='beat'] {
+    visibility: visible;
     opacity: 1;
+    transition:
+      opacity 150ms ease,
+      visibility 0s;
     box-shadow:
       inset 0 0 0 2px rgba(244, 244, 246, 0.44),
       inset 0 0 18px rgba(244, 244, 246, 0.1);
