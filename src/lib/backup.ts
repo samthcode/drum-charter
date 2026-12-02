@@ -1,14 +1,22 @@
 import { createBackup, downloadFile, fileSlug } from './storage';
-import type { Library } from './model';
+import type { Backup, Library } from './model';
 
 function dateStamp(date = new Date()): string {
   return date.toISOString().slice(0, 10);
 }
 
 /** Download a full library backup with a consistent dated filename. */
-export function downloadLibraryBackup(library: Library, prefix = 'drumcharter-library'): string {
+export function downloadLibraryBackup(
+  library: Library,
+  prefix = 'drumcharter-library',
+  preferences?: Backup['preferences'],
+): string {
   const filename = `${prefix}-${dateStamp()}.json`;
-  downloadFile(filename, JSON.stringify(createBackup(library), null, 2), 'application/json');
+  downloadFile(
+    filename,
+    JSON.stringify(createBackup(library, undefined, undefined, preferences), null, 2),
+    'application/json',
+  );
   return filename;
 }
 

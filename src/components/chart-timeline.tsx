@@ -13,6 +13,7 @@ import { createPortal } from 'react-dom';
 import { FileText, Pin, Plus, Trash2 } from 'lucide-react';
 import { flip, offset, shift, useFloating } from '@floating-ui/react-dom';
 import type { Chart, Section } from '@/lib/model';
+import type { Preferences } from '@/lib/preferences';
 import { cueLyrics } from '@/lib/lyric-links';
 import { MOTION_SPRING, prefersReducedMotion } from '@/lib/motion';
 import {
@@ -38,6 +39,7 @@ import {
   sheetLabel,
   sheetTypeOptions,
 } from '@/lib/sheet';
+import { usePreferences } from './preferences';
 import { Select } from './select';
 import { useToast } from './toast';
 import { Button, Field, Modal } from './ui';
@@ -78,6 +80,7 @@ export function ChartTimeline({
   onAddLyrics?: () => void;
   lyricControls?: ReactNode;
 }) {
+  const { prefs } = usePreferences();
   const { showToast } = useToast();
   const radioName = useId();
   const [selected, setSelected] = useState<string | null>(null);
@@ -139,7 +142,7 @@ export function ChartTimeline({
       focusTarget.current = null;
     }
     return () => observer.disconnect();
-  }, [editing, paired, sections, selectedId]);
+  }, [editing, paired, prefs.sectionNumbering, sections, selectedId]);
   useLayoutEffect(() => {
     const rememberScroll = () => {
       motion.current.scrollTop = window.scrollY;
@@ -155,7 +158,8 @@ export function ChartTimeline({
 
   const selectedSection = sections.find((section) => section.id === selectedId);
   const selectedLabel = selectedSection
-    ? (sheetLabel(selectedSection, sections) ?? (selectedSection.cue ? 'Cue' : 'Section'))
+    ? (sheetLabel(selectedSection, sections, prefs.sectionNumbering) ??
+      (selectedSection.cue ? 'Cue' : 'Section'))
     : 'Section';
 
   const update: EditSection = (id, fn, remember = true) => {
@@ -316,6 +320,9 @@ export function ChartTimeline({
                   radioName={radioName}
                   onOpenLyrics={onOpenLyrics}
                   onCue={onCue}
+                  defaultHighlights={prefs.defaultHighlights}
+                  sectionNumbering={prefs.sectionNumbering}
+                  barSuggestions={prefs.barSuggestions}
                 />
               ))}
             </ol>
@@ -399,6 +406,9 @@ function TimelineRow({
   paired,
   onOpenLyrics,
   onCue,
+  defaultHighlights,
+  sectionNumbering,
+  barSuggestions,
 }: {
   section: Section;
   sections: Section[];
@@ -412,9 +422,13 @@ function TimelineRow({
   paired: boolean;
   onOpenLyrics?: (id: string) => void;
   onCue?: (sectionId: string, lineId: string) => void;
+  defaultHighlights: Preferences['defaultHighlights'];
+  sectionNumbering: Preferences['sectionNumbering'];
+  barSuggestions: readonly string[];
 }) {
-  const label = sheetLabel(section, sections) ?? (section.cue ? 'Cue' : 'Section');
-  const highlight = sheetHighlight(section);
+  const label =
+    sheetLabel(section, sections, sectionNumbering) ?? (section.cue ? 'Cue' : 'Section');
+  const highlight = sheetHighlight(section, defaultHighlights);
   const cue = Boolean(section.cue);
   const savedBars = barText(section),
     savedNotes = noteText(section);
@@ -445,7 +459,7 @@ function TimelineRow({
     strategy: 'fixed',
     middleware: [offset(8), flip({ padding: 8 }), shift({ padding: 8 })],
   });
-  const { value: type, options } = sheetTypeOptions(section, sections);
+  const { value: type, options } = sheetTypeOptions(section, sections, sectionNumbering);
 
   function begin() {
     onSelect();
@@ -490,7 +504,7 @@ function TimelineRow({
     <li
       className="timeline-row"
       data-section-id={section.id}
-      {...timelineRowAttributes(section)}
+      {...timelineRowAttributes(section, defaultHighlights)}
       data-selected={selected}
       onClick={(event) => {
         if (
@@ -530,6 +544,7 @@ function TimelineRow({
             section={section}
             sections={sections}
             editing={editing}
+            numbering={sectionNumbering}
             onOpenLyrics={onOpenLyrics}
           />
           <div className="timeline-editing" inert={!editing} aria-hidden={!editing}>
@@ -726,7 +741,7 @@ function TimelineRow({
             style={
               {
                 ...floatingStyles,
-                '--bar-index': [8, 16, 32].indexOf(Number(bars)),
+                '--bar-index': barSuggestions.indexOf(bars.trim()),
               } as CSSProperties
             }
             onMouseDown={(event) => event.preventDefault()}
@@ -744,18 +759,18 @@ function TimelineRow({
             <div className="timeline-bar-options">
               <span
                 className="timeline-bar-plate"
-                data-visible={[8, 16, 32].includes(Number(bars))}
+                data-visible={barSuggestions.includes(bars.trim())}
                 aria-hidden="true"
               />
-              {[8, 16, 32].map((count) => (
+              {barSuggestions.map((count) => (
                 <button
                   key={count}
                   type="button"
                   aria-label={`Use ${count} bars`}
-                  aria-pressed={bars.trim() === String(count)}
+                  aria-pressed={bars.trim() === count}
                   onClick={() => {
                     startHistory.current = true;
-                    write('bars', String(count));
+                    write('bars', count);
                     startHistory.current = true;
                   }}
                 >

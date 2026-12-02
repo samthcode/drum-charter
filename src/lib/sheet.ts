@@ -29,10 +29,16 @@ export function sheetDisplayRole(role: Role): Role {
 export const HIGHLIGHTS = ['crimson', 'amber', 'purple'] as const;
 export type Highlight = (typeof HIGHLIGHTS)[number] | 'none';
 
-export function sheetHighlight(section: Pick<Section, 'highlight' | 'role' | 'cue'>): Highlight {
+export function sheetHighlight(
+  section: Pick<Section, 'highlight' | 'role' | 'cue'>,
+  defaultHighlights: 'chorus-bridge' | 'chorus-only' | 'none' = 'chorus-bridge',
+): Highlight {
   if (section.highlight !== undefined) return section.highlight;
   if (section.cue) return 'crimson';
-  return ['chorus', 'bridge'].includes(sheetDisplayRole(section.role)) ? 'purple' : 'none';
+  if (defaultHighlights === 'none') return 'none';
+  const role = sheetDisplayRole(section.role);
+  if (defaultHighlights === 'chorus-only') return role === 'chorus' ? 'purple' : 'none';
+  return ['chorus', 'bridge'].includes(role) ? 'purple' : 'none';
 }
 
 /** Lines the sheet shows. Unconfirmed candidates stay in the chart and stay off the page. */
@@ -40,10 +46,23 @@ export function sheetLines(sections: readonly Section[]): Section[] {
   return sections.filter((section) => !section.candidate);
 }
 
-export function preferredView(chart: Chart): 'chart' | 'lyrics' {
+export function preferredView(
+  chart: Chart,
+  options?: {
+    defaultView?: 'smart' | 'chart' | 'lyrics' | 'last';
+    lastView?: 'chart' | 'lyrics';
+  },
+): 'chart' | 'lyrics' {
   if (chart.view) return chart.view;
   const hasSections = chart.content.sections.some((section) => !section.candidate);
   const hasLyrics = chart.source.raw.trim().length > 0 || chart.source.lines.length > 0;
+  const pref = options?.defaultView ?? 'smart';
+  if (pref === 'last' && options?.lastView) {
+    if (options.lastView === 'lyrics' && hasLyrics) return 'lyrics';
+    if (options.lastView === 'chart' && (hasSections || !hasLyrics)) return 'chart';
+  }
+  if (pref === 'chart') return 'chart';
+  if (pref === 'lyrics' && hasLyrics) return 'lyrics';
   return !hasSections && hasLyrics ? 'lyrics' : 'chart';
 }
 
@@ -95,7 +114,11 @@ export function applyNoteText(section: Section, text: string): void {
 }
 
 /** Folded, numbered label for one sheet row. Cues and blank lines have none. */
-export function sheetLabel(section: Section, sections: readonly Section[]): string | null {
+export function sheetLabel(
+  section: Section,
+  sections: readonly Section[],
+  numbering: 'auto' | 'always' | 'never' = 'auto',
+): string | null {
   if (section.cue || section.candidate) return null;
   if (section.role === 'unknown' && section.titleMode === 'auto') return null;
   if (section.titleMode === 'custom') return section.name.trim() || null;
@@ -117,15 +140,20 @@ export function sheetLabel(section: Section, sections: readonly Section[]): stri
           .split('-')
           .map((part) => part[0].toUpperCase() + part.slice(1))
           .join('-'));
-  const numbered = ['verse', 'chorus'].includes(role) || same.length > 1;
+  if (numbering === 'never') return label;
+  const numbered = numbering === 'always' || ['verse', 'chorus'].includes(role) || same.length > 1;
   return numbered ? `${label} ${index + 1}` : label;
 }
 
 export const CUSTOM_TITLE_VALUE = 'custom-title' as const;
 export const CUSTOM_CURRENT_VALUE = 'custom-current' as const;
 
-export function sheetTypeOptions(section: Section, sections: readonly Section[]) {
-  const label = sheetLabel(section, sections) ?? (section.cue ? 'Cue' : 'Section');
+export function sheetTypeOptions(
+  section: Section,
+  sections: readonly Section[],
+  numbering: 'auto' | 'always' | 'never' = 'auto',
+) {
+  const label = sheetLabel(section, sections, numbering) ?? (section.cue ? 'Cue' : 'Section');
   const role = sheetDisplayRole(section.role);
   const cue = Boolean(section.cue);
   const customTitle = !cue && section.titleMode === 'custom' && Boolean(section.name.trim());

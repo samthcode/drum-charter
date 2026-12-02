@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { uid } from './uid';
 import { AppearanceSchema } from './appearance';
+import { PreferencesSchema } from './preferences';
 
 export const DEFAULT_SEARCH_PROVIDER = 'itunes' as const;
 
@@ -238,6 +239,7 @@ export const BackupSchema = z.object({
   schemaVersion: z.literal(1),
   exportedAt: z.string().datetime(),
   library: LibrarySchema,
+  preferences: PreferencesSchema.optional(),
 });
 export type Backup = z.infer<typeof BackupSchema>;
 

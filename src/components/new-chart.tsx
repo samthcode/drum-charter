@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { usePreferences } from './preferences';
 import { Button, Field, Modal } from './ui';
 import { useOpenChart } from './use-open-chart';
 
@@ -18,9 +19,13 @@ export function NewChartDialog({
   onSearch: () => void;
 }) {
   const { blank } = useOpenChart();
-  const [scratch, setScratch] = useState(false);
+  const { prefs } = usePreferences();
+  const directScratch = prefs.newChartFlow !== 'search';
+  const [scratch, setScratch] = useState(directScratch);
   const [title, setTitle] = useState('');
   const [artist, setArtist] = useState('');
+  const primaryView: 'chart' | 'quick' | 'lyrics' =
+    prefs.newChartFlow === 'quick' ? 'quick' : prefs.newChartFlow === 'lyrics' ? 'lyrics' : 'chart';
   return (
     <Modal title="New chart" onClose={onClose} initialFocus="[data-new-chart-primary]">
       {scratch ? (
@@ -29,11 +34,12 @@ export function NewChartDialog({
             event.preventDefault();
             if (!title.trim()) return;
             onClose();
-            blank(title, false, 'chart', artist);
+            blank(title, false, primaryView, artist);
           }}
         >
           <Field label="Song name">
             <input
+              data-new-chart-primary
               autoFocus
               value={title}
               maxLength={300}
@@ -49,26 +55,54 @@ export function NewChartDialog({
             />
           </Field>
           <div className="button-row end">
-            <Button onClick={() => setScratch(false)}>Back</Button>
+            {directScratch ? (
+              <Button onClick={onSearch}>Search for a song</Button>
+            ) : (
+              <Button onClick={() => setScratch(false)}>Back</Button>
+            )}
             <Button
+              type={primaryView === 'lyrics' ? 'submit' : 'button'}
+              kind={primaryView === 'lyrics' ? 'primary' : 'secondary'}
               disabled={!title.trim()}
-              onClick={() => {
-                onClose();
-                blank(title, false, 'lyrics', artist);
-              }}
+              onClick={
+                primaryView === 'lyrics'
+                  ? undefined
+                  : () => {
+                      onClose();
+                      blank(title, false, 'lyrics', artist);
+                    }
+              }
             >
               Lyrics only
             </Button>
             <Button
+              type={primaryView === 'quick' ? 'submit' : 'button'}
+              kind={primaryView === 'quick' ? 'primary' : 'secondary'}
               disabled={!title.trim()}
-              onClick={() => {
-                onClose();
-                blank(title, false, 'quick', artist);
-              }}
+              onClick={
+                primaryView === 'quick'
+                  ? undefined
+                  : () => {
+                      onClose();
+                      blank(title, false, 'quick', artist);
+                    }
+              }
             >
               Quick input
             </Button>
-            <Button type="submit" kind="primary" disabled={!title.trim()}>
+            <Button
+              type={primaryView === 'chart' ? 'submit' : 'button'}
+              kind={primaryView === 'chart' ? 'primary' : 'secondary'}
+              disabled={!title.trim()}
+              onClick={
+                primaryView === 'chart'
+                  ? undefined
+                  : () => {
+                      onClose();
+                      blank(title, false, 'chart', artist);
+                    }
+              }
+            >
               Create chart
             </Button>
           </div>

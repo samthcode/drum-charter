@@ -5,6 +5,7 @@ import { useCallback, useState } from 'react';
 import { resolveSetlistEntry, type SongView, type SetlistEntry } from '@/lib/setlists';
 import type { Setlist } from '@/lib/model';
 import { useWorkspace } from './workspace';
+import { usePreferences } from './preferences';
 import { EditorView } from './chart-sheet';
 import { NotFoundPage } from './not-found';
 
@@ -33,6 +34,7 @@ export function GigView({
   view?: SongView;
 }) {
   const { library } = useWorkspace();
+  const { prefs } = usePreferences();
   const [lyricSize, setLyricSize] = useState<number | null>(() => {
     const value =
       typeof window === 'undefined'
@@ -59,18 +61,24 @@ export function GigView({
     url.searchParams.set('chartSize', String(value));
     window.history.replaceState(null, '', `${url.pathname}${url.search}`);
   }, []);
-  const [focused, setFocused] = useState(
-    () =>
-      typeof window !== 'undefined' &&
-      new URLSearchParams(window.location.search).get('focus') === '1',
-  );
+  const [explicitFocus, setExplicitFocus] = useState<boolean | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const param = new URLSearchParams(window.location.search).get('focus');
+    if (param === '1') return true;
+    if (param === '0') return false;
+    return null;
+  });
+  const focused = explicitFocus ?? prefs.gigStartFocus;
   const changeFocus = useCallback((value: boolean) => {
-    setFocused(value);
+    setExplicitFocus(value);
     const url = new URL(window.location.href);
     if (value) url.searchParams.set('focus', '1');
     else url.searchParams.delete('focus');
     window.history.replaceState(null, '', `${url.pathname}${url.search}`);
   }, []);
+
+  const effectiveChartSize = chartSize ?? (prefs.gigUniformScale ? prefs.defaultChartScale : null);
+  const effectiveLyricSize = lyricSize ?? (prefs.gigUniformScale ? prefs.defaultLyricSize : null);
 
   const setlist = library.setlists.find((item) => item.id === setlistId);
   const index = setlist?.entries.findIndex((entry) => entry.id === entryId) ?? -1;
@@ -113,9 +121,9 @@ export function GigView({
         archived: resolved.archived,
         focused,
         onFocus: changeFocus,
-        chartSize,
+        chartSize: effectiveChartSize,
         onChartSize: changeChartSize,
-        lyricSize,
+        lyricSize: effectiveLyricSize,
         onLyricSize: changeLyricSize,
         transitionDirection: navState.direction,
       }}

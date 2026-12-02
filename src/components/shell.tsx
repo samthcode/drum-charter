@@ -17,6 +17,7 @@ import { recentSongs } from '@/lib/chart-names';
 import { downloadLibraryBackup } from '@/lib/backup';
 import { artistLabel } from '@/lib/format';
 import { useWorkspace } from './workspace';
+import { usePreferences } from './preferences';
 import { useToast } from './toast';
 import { Button, IconButton, Modal, SurfaceItem, Drawer as SharedDrawer } from './ui';
 import { SongArt } from './song-art';
@@ -68,6 +69,7 @@ export function ShellMenuButton({ className = '' }: { className?: string }) {
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const { library, ready, status, error, reload, retry } = useWorkspace();
+  const { prefs, markBackupDone } = usePreferences();
   const { showToast } = useToast();
   const [creating, setCreating] = useState(false);
   const [openedFromDrawer, setOpenedFromDrawer] = useState(false);
@@ -122,15 +124,25 @@ export function Shell({ children }: { children: ReactNode }) {
             ? 'Another tab has changes'
             : 'Local save unavailable';
 
+  const showStagePulse =
+    !prefs.oledBlack &&
+    prefs.stagePulse !== 'off' &&
+    (prefs.stagePulse === 'home' ? path === '/' || path === '/search' : stagePulse(path));
+
   function downloadRecovery() {
-    downloadLibraryBackup(library, 'drumcharter-recovery');
+    downloadLibraryBackup(
+      library,
+      'drumcharter-recovery',
+      prefs.includePrefsInBackup ? prefs : undefined,
+    );
+    markBackupDone();
     showToast('Recovery backup downloaded');
   }
 
   return (
     <ShellMenuContext value={{ open, openMenu }}>
       <div className="app-shell">
-        {stagePulse(path) && <StagePulse />}
+        {showStagePulse && <StagePulse />}
         <div className="dock-scrim no-print" aria-hidden="true" />
         <a className="skip-link" href="#main-content">
           Skip to main content

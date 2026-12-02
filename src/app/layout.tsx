@@ -1,11 +1,13 @@
 import type { Metadata, Viewport } from 'next';
 import { WorkspaceProvider } from '@/components/workspace';
+import { PreferencesProvider } from '@/components/preferences';
 import { AudioProvider } from '@/components/audio';
 import { ToastProvider } from '@/components/toast';
 import { Shell } from '@/components/shell';
 import './globals.css';
 import './workspace.css';
 import './chrome.css';
+import './preferences.css';
 
 export const metadata: Metadata = {
   title: 'DrumCharter — Find your form',
@@ -22,11 +24,13 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="en" suppressHydrationWarning>
       <body>
         <WorkspaceProvider>
-          <ToastProvider>
-            <AudioProvider>
-              <Shell>{children}</Shell>
-            </AudioProvider>
-          </ToastProvider>
+          <PreferencesProvider>
+            <ToastProvider>
+              <AudioProvider>
+                <Shell>{children}</Shell>
+              </AudioProvider>
+            </ToastProvider>
+          </PreferencesProvider>
         </WorkspaceProvider>
       </body>
     </html>

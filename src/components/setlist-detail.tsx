@@ -30,10 +30,12 @@ import {
 } from '@/lib/format';
 import { DUR_MED, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
 import { now, uid, type Setlist } from '@/lib/model';
+import type { Preferences } from '@/lib/preferences';
 import { gigHref, reorderSetlist, resolveSetlistEntry, setlistDocument } from '@/lib/setlists';
-import { serializeSetlist } from '@/lib/render';
+import { buildRenderDocument, serializeSetlist } from '@/lib/render';
 import { downloadFile, fileSlug } from '@/lib/storage';
 import { useWorkspace } from './workspace';
+import { usePreferences } from './preferences';
 import { useToast } from './toast';
 import { ActionMenu } from './action-menu';
 import { DeleteItemDialog } from './delete-item';
@@ -54,8 +56,41 @@ import { DocumentColorControl } from './document-color-control';
 import { SongArt } from './song-art';
 import { SetlistSongPicker } from './setlist-song-picker';
 
+function applyPrintPreferences(
+  resolved: NonNullable<ReturnType<typeof resolveSetlistEntry>> | undefined,
+  baseDoc: ReturnType<typeof setlistDocument>,
+  prefs: Pick<Preferences, 'printPaper' | 'printLyrics' | 'printDensity'>,
+) {
+  if (!resolved || !baseDoc) return baseDoc;
+  const prof = resolved.chart.content.profile;
+  const paper = prof.paper === 'A4' ? prefs.printPaper : prof.paper;
+  const density = prof.density === 'comfortable' ? prefs.printDensity : prof.density;
+  const lyricMode = prof.lyricMode === 'opening' ? prefs.printLyrics : prof.lyricMode;
+  if (paper === prof.paper && density === prof.density && lyricMode === prof.lyricMode) {
+    return baseDoc;
+  }
+  const hasSections = resolved.chart.content.sections.some((section) => !section.candidate);
+  if (!hasSections) {
+    return {
+      ...baseDoc,
+      profile: { ...baseDoc.profile, paper, density },
+    };
+  }
+  return buildRenderDocument(
+    resolved.song,
+    {
+      ...resolved.chart.content,
+      profile: { ...prof, paper, density, lyricMode },
+    },
+    resolved.chart.source.permitted,
+    resolved.chart.source.attribution,
+    resolved.chart.source.warnings,
+  );
+}
+
 export function SetlistView({ id }: { id: string }) {
   const { library, mutate, saveVersion } = useWorkspace();
+  const { prefs } = usePreferences();
   const { showToast } = useToast();
   const router = useRouter();
   const setlist = library.setlists.find((item) => item.id === id);
@@ -71,7 +106,8 @@ export function SetlistView({ id }: { id: string }) {
   const [entryChartDraft, setEntryChartDraft] = useState('');
   const [notice, setNotice] = useState('');
   const [fallback, setFallback] = useState('');
-  const [monochrome, setMonochrome] = useState(false);
+  const [monochromeOverride, setMonochromeOverride] = useState<boolean | null>(null);
+  const monochrome = monochromeOverride ?? prefs.printMonochrome;
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const dragging = useRef<{ id: string; target: string; y: number; moved: boolean } | null>(null);
@@ -121,11 +157,14 @@ export function SetlistView({ id }: { id: string }) {
 
   const actual = setlist;
   const chartLabels = chartDisplayNames(library.charts);
-  const items = actual.entries.map((entry) => ({
-    entry,
-    resolved: resolveSetlistEntry(library, entry),
-    document: setlistDocument(library, entry),
-  }));
+  const items = actual.entries.map((entry) => {
+    const resolved = resolveSetlistEntry(library, entry);
+    return {
+      entry,
+      resolved,
+      document: applyPrintPreferences(resolved, setlistDocument(library, entry), prefs),
+    };
+  });
   const missing = items.some((item) => !item.document);
   const totalTime = totalDurationLabel(items.map((item) => item.resolved?.song.duration));
   const selected = actual.entries.find((entry) => entry.id === entryOptions);
@@ -408,7 +447,10 @@ export function SetlistView({ id }: { id: string }) {
                       <GripVertical size={12} aria-hidden="true" />
                     </button>
                     {resolved ? (
-                      <Link className="running-song" href={gigHref(id, entry.id)}>
+                      <Link
+                        className="running-song"
+                        href={gigHref(id, entry.id, undefined, prefs.gigStartFocus)}
+                      >
                         <SongArt song={resolved.song} />
                         <span>
                           <strong>{resolved.song.title}</strong>
@@ -477,7 +519,7 @@ export function SetlistView({ id }: { id: string }) {
           ))}
         {previewing && (
           <div className="button-row export-setlist-actions">
-            <DocumentColorControl monochrome={monochrome} onChange={setMonochrome} />
+            <DocumentColorControl monochrome={monochrome} onChange={setMonochromeOverride} />
             <Button
               kind="primary"
               disabled={missing || !items.length}
@@ -527,7 +569,10 @@ export function SetlistView({ id }: { id: string }) {
         )}
         {!previewing && items.length > 0 && (
           <div className="running-start">
-            <Link className="button button-primary" href={gigHref(id, actual.entries[0].id)}>
+            <Link
+              className="button button-primary"
+              href={gigHref(id, actual.entries[0].id, undefined, prefs.gigStartFocus)}
+            >
               <Play size={16} aria-hidden="true" />
               Start set
             </Link>
@@ -536,7 +581,7 @@ export function SetlistView({ id }: { id: string }) {
       </div>
       {previewing && (
         <div className="setlist-print">
-          <section className="chart-paper setlist-cover">
+          <section className={`chart-paper paper-${prefs.printPaper.toLowerCase()} setlist-cover`}>
             <header className="paper-header">
               <p className="eyebrow">DRUMCHARTER SETLIST</p>
               <h1>{actual.name}</h1>
@@ -572,7 +617,7 @@ export function SetlistView({ id }: { id: string }) {
           )}
         </div>
       )}
-      <style media="print">{'@page { size: A4; margin: 0; }'}</style>
+      <style media="print">{`@page { size: ${prefs.printPaper}; margin: 0; }`}</style>
       {adding && (
         <SetlistSongPicker
           remaining={Math.max(0, 300 - actual.entries.length)}

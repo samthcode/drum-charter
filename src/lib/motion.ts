@@ -11,6 +11,9 @@ export const DUR_SLOW = 320;
 export const DUR_GIG = 360;
 
 export function prefersReducedMotion(): boolean {
+  if (typeof document !== 'undefined' && document.documentElement.dataset.motion === 'reduced') {
+    return true;
+  }
   return (
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&

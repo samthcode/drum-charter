@@ -21,8 +21,9 @@ export function addTempoTap(taps: number[], time: number): number[] {
 }
 
 /** Average recent intervals close to the median so a missed beat doesn't halve the estimate. */
-export function detectTapBpm(taps: number[]): number | null {
-  if (taps.length < 4) return null;
+export function detectTapBpm(taps: number[], minTaps = 4): number | null {
+  const required = Math.max(3, minTaps);
+  if (taps.length < required) return null;
   const intervals = taps.slice(1).map((time, i) => time - taps[i]);
   if (
     intervals.some(
@@ -41,11 +42,12 @@ export function detectTapBpm(taps: number[]): number | null {
 }
 
 /** The displayed, applicable tempo is deliberately steadier than the raw measurement. */
-export function recordTempoTap(previous: TapTempoState, time: number): TapTempoState {
+export function recordTempoTap(previous: TapTempoState, time: number, minTaps = 4): TapTempoState {
+  const required = Math.max(3, minTaps);
   const taps = addTempoTap(previous.taps, time);
   if (taps === previous.taps) return previous;
-  if (taps.length < 4) return { taps, smoothedBpm: null, bpm: null };
-  const measured = detectTapBpm(taps);
+  if (taps.length < required) return { taps, smoothedBpm: null, bpm: null };
+  const measured = detectTapBpm(taps, required);
   if (measured === null) return { ...previous, taps };
   const smoothedBpm =
     previous.smoothedBpm === null

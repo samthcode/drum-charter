@@ -14,6 +14,7 @@ import {
 import type { Song } from '@/lib/model';
 import { safeExternalUrl } from '@/lib/storage';
 import { PreviewOptions, useSongPreview, type SongPreviewController } from './audio';
+import { usePreferences } from './preferences';
 import { TempoTapButton, useTapTempo } from './tap-tempo';
 import { Button, Drawer, ErrorMessage, Field, durationLabel, numeric } from './ui';
 
@@ -87,6 +88,7 @@ export function SheetAudio({
   onCount: () => void;
   onStopCount: () => void;
 }) {
+  const { prefs } = usePreferences();
   const preview = useSongPreview(song);
   const { stop } = preview;
   const tap = useTapTempo(onBpm);
@@ -107,8 +109,10 @@ export function SheetAudio({
   }, [hidden, stop]);
   useEffect(() => () => stop(), [stop]);
   function collapse() {
-    stop();
-    onStopCount();
+    if (prefs.stopAudioOnCollapse) {
+      stop();
+      onStopCount();
+    }
     tap.reset();
     onCollapse();
     requestAnimationFrame(() => toggle.current?.focus({ preventScroll: true }));
@@ -295,7 +299,7 @@ export function SheetAudio({
             <output aria-live="polite">
               {tap.measurement.bpm
                 ? `${tap.measurement.bpm} BPM · tempo updated`
-                : 'Tap four steady beats to set the tempo.'}
+                : `Tap ${prefs.tapCount === 3 ? 'three' : prefs.tapCount === 8 ? 'eight' : 'four'} steady beats to set the tempo.`}
             </output>
             {preview.selected && (
               <a href={safeExternalUrl(preview.selected.link)} target="_blank" rel="noreferrer">

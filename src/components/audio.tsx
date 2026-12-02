@@ -15,6 +15,7 @@ import { usePathname } from 'next/navigation';
 import { Check, Headphones, RotateCcw, Search } from 'lucide-react';
 import { type PreviewMatch, type Song } from '@/lib/model';
 import { useWorkspace } from './workspace';
+import { usePreferences } from './preferences';
 import {
   canFindPreview,
   createPreviewDiscovery,
@@ -239,6 +240,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
 
 /** Resolve missing metadata on open; saved choices always win over a late automatic result. */
 export function useSongPreview(song: Song) {
+  const { prefs } = usePreferences();
   const player = useAudioPlayer();
   const discovery = usePreviewDiscovery();
   const { mutate } = useWorkspace();
@@ -250,8 +252,8 @@ export function useSongPreview(song: Song) {
   const key = previewKey(song),
     savedId = song.previewMatch?.id ?? null;
   useEffect(() => {
-    if (savedId === null) void discovery.ensure(song);
-  }, [discovery, key, savedId, song]);
+    if (savedId === null && prefs.autoFetchPreview) void discovery.ensure(song);
+  }, [discovery, key, prefs.autoFetchPreview, savedId, song]);
   const automatic = lookup.matches.find((match) => match.automatic !== false) ?? null;
   useEffect(() => {
     if (savedId !== null || !automatic) return;
@@ -265,7 +267,10 @@ export function useSongPreview(song: Song) {
   const active = player.playback.owner === song.id && player.playback.trackId === selected?.id;
   const playing = active && player.playback.status === 'playing';
   const loading = active && player.playback.status === 'loading';
-  const finding = !selected && canFindPreview(song) && ['idle', 'loading'].includes(lookup.status);
+  const finding =
+    !selected &&
+    canFindPreview(song) &&
+    (lookup.status === 'loading' || (prefs.autoFetchPreview && lookup.status === 'idle'));
   const error =
     active && player.playback.error ? player.playback.error : !selected ? lookup.error : '';
   function choose(match: PreviewMatch | null) {

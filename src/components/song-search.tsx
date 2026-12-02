@@ -4,19 +4,13 @@ import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { FilePlus2, ListPlus, Plus, Search, X } from 'lucide-react';
-import {
-  DEFAULT_SEARCH_PROVIDER,
-  now,
-  SongSchema,
-  uid,
-  type Setlist,
-  type Song,
-} from '@/lib/model';
+import { now, SongSchema, uid, type Setlist, type Song } from '@/lib/model';
 import { songMatches } from '@/lib/chart-names';
 import { artistLabel, pluralize } from '@/lib/format';
 import { resolveSetlistEntry } from '@/lib/setlists';
 import { api } from '@/lib/music-api';
 import { useWorkspace } from './workspace';
+import { usePreferences } from './preferences';
 import { useToast } from './toast';
 import { SongArt } from './song-art';
 import { Busy, ErrorMessage, ListBadge } from './ui';
@@ -29,11 +23,16 @@ export const SEARCH_PLACEHOLDER = `${SEARCH_LABEL}…`;
 
 function useSongMatches(query: string) {
   const { library } = useWorkspace();
-  const [result, setResult] = useState<{ query: string; songs: Song[]; error: string } | null>(
-    null,
-  );
+  const { prefs } = usePreferences();
+  const provider = prefs.searchProvider;
+  const [result, setResult] = useState<{
+    query: string;
+    provider: string;
+    songs: Song[];
+    error: string;
+  } | null>(null);
   const trimmed = query.trim();
-  const currentResult = result?.query === trimmed ? result : null;
+  const currentResult = result?.query === trimmed && result?.provider === provider ? result : null;
   const busy = trimmed.length >= 2 && !currentResult;
   const error = currentResult?.error ?? '';
   const workingSongs = new Set(library.charts.map((chart) => chart.songId));
@@ -52,24 +51,22 @@ function useSongMatches(query: string) {
   useEffect(() => {
     if (trimmed.length < 2) return;
     const controller = new AbortController();
-    api<unknown>(
-      { action: 'search', q: trimmed, provider: DEFAULT_SEARCH_PROVIDER },
-      controller.signal,
-    )
+    api<unknown>({ action: 'search', q: trimmed, provider }, controller.signal)
       .then((data) => {
         if (controller.signal.aborted) return;
-        setResult({ query: trimmed, songs: SongSchema.array().parse(data), error: '' });
+        setResult({ query: trimmed, provider, songs: SongSchema.array().parse(data), error: '' });
       })
       .catch((reason) => {
         if (controller.signal.aborted) return;
         setResult({
           query: trimmed,
+          provider,
           songs: [],
           error: reason instanceof Error ? reason.message : 'Search failed.',
         });
       });
     return () => controller.abort();
-  }, [trimmed]);
+  }, [trimmed, provider]);
 
   return { trimmed, saved, catalog, busy, error };
 }

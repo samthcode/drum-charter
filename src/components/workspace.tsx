@@ -167,6 +167,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       generation.current++;
       dirty.current = true;
       publish(next);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('drumcharter:library-edit'));
+      }
       if (!paused.current) {
         setStatus('saving');
         if (timer.current) clearTimeout(timer.current);

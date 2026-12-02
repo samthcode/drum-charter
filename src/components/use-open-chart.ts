@@ -7,7 +7,7 @@ import { createDemo } from '@/lib/demo';
 import { analyzeInWorker } from '@/lib/analyze-client';
 import {
   contentHash,
-  DEFAULT_SEARCH_PROVIDER,
+  defaultProfile,
   newSection,
   newSong,
   SongSchema,
@@ -18,6 +18,7 @@ import { captureAnalysis } from '@/lib/slicing-state';
 import { api } from '@/lib/music-api';
 import { bestLyrics, matchSource, type LyricsMatch } from '@/lib/lyrics';
 import { useWorkspace } from './workspace';
+import { usePreferences } from './preferences';
 import { usePreviewDiscovery } from './audio';
 
 export const SAMPLE_SONG = {
@@ -29,9 +30,11 @@ export const SAMPLE_SONG = {
 
 export function useOpenChart() {
   const { library, mutate } = useWorkspace();
+  const { prefs } = usePreferences();
   const discovery = usePreviewDiscovery();
   const router = useRouter();
   const libraryRef = useRef(library);
+  const prefsRef = useRef(prefs);
   const openingRef = useRef(false);
   const requestRef = useRef<AbortController | null>(null);
   useEffect(() => () => requestRef.current?.abort(), []);
@@ -39,18 +42,30 @@ export function useOpenChart() {
   useEffect(() => {
     libraryRef.current = library;
   }, [library]);
+  useEffect(() => {
+    prefsRef.current = prefs;
+  }, [prefs]);
+
+  const createChart = useCallback((songId: string, current: typeof library) => {
+    const currentPrefs = prefsRef.current;
+    const profile = current.looks?.defaultProfile ?? {
+      ...defaultProfile(),
+      paper: currentPrefs.printPaper,
+      lyricMode: currentPrefs.printLyrics,
+      density: currentPrefs.printDensity,
+    };
+    const chart = newChartForSong(songId, current.charts, undefined, profile);
+    chart.content.meter = currentPrefs.defaultMeter;
+    chart.content.beatUnit = currentPrefs.defaultBeatUnit;
+    return chart;
+  }, []);
 
   const blank = useCallback(
     (title = '', replace = false, view?: 'chart' | 'lyrics' | 'quick', artist = '') => {
       const current = libraryRef.current;
       const song = newSong(title.trim() || 'Untitled song', artist.trim());
-      void discovery.ensure(song);
-      const chart = newChartForSong(
-        song.id,
-        current.charts,
-        undefined,
-        current.looks?.defaultProfile ?? undefined,
-      );
+      if (prefsRef.current.autoFetchPreview) void discovery.ensure(song);
+      const chart = createChart(song.id, current);
       if (view === 'lyrics') chart.view = 'lyrics';
       mutate((lib) => {
         lib.songs.unshift(song);
@@ -60,7 +75,7 @@ export function useOpenChart() {
       if (replace) router.replace(href);
       else router.push(href);
     },
-    [discovery, mutate, router],
+    [createChart, discovery, mutate, router],
   );
 
   const openSong = useCallback(
@@ -71,18 +86,13 @@ export function useOpenChart() {
         router.push(`/charts/${existing.id}/edit`);
         return;
       }
-      const chart = newChartForSong(
-        songId,
-        current.charts,
-        undefined,
-        current.looks?.defaultProfile ?? undefined,
-      );
+      const chart = createChart(songId, current);
       mutate((lib) => {
         lib.charts.unshift(chart);
       });
       router.push(`/charts/${chart.id}/edit`);
     },
-    [mutate, router],
+    [createChart, mutate, router],
   );
 
   const openRecordingWithSignal = useCallback(
@@ -95,15 +105,9 @@ export function useOpenChart() {
         : undefined;
       const songId = existing?.id ?? song.id;
       const primary = existing ? primaryChart(current.charts, existing.id) : undefined;
-      const chart = primary
-        ? null
-        : newChartForSong(
-            songId,
-            current.charts,
-            undefined,
-            current.looks?.defaultProfile ?? undefined,
-          );
-      if (!existing || chart) void discovery.ensure(existing ?? song);
+      const chart = primary ? null : createChart(songId, current);
+      if ((!existing || chart) && prefsRef.current.autoFetchPreview)
+        void discovery.ensure(existing ?? song);
       if (chart) {
         try {
           const match = bestLyrics(
@@ -150,7 +154,7 @@ export function useOpenChart() {
       });
       router.push(`/charts/${(primary ?? chart)!.id}/edit`);
     },
-    [discovery, mutate, router],
+    [createChart, discovery, mutate, router],
   );
 
   const openRecording = useCallback(
@@ -187,7 +191,7 @@ export function useOpenChart() {
         {
           action: 'search',
           q: `${SAMPLE_SONG.title} ${SAMPLE_SONG.artist}`,
-          provider: DEFAULT_SEARCH_PROVIDER,
+          provider: prefsRef.current.searchProvider,
         },
         controller.signal,
       );

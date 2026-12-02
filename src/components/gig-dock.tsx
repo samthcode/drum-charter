@@ -18,6 +18,7 @@ export function GigDock({
   previous,
   next,
   nextTitle,
+  showUpNext = true,
   onView,
   onPrevious,
   onNext,
@@ -30,6 +31,7 @@ export function GigDock({
   previous: boolean;
   next: boolean;
   nextTitle?: string;
+  showUpNext?: boolean;
   onView: (view: SongView) => void;
   onPrevious: () => void;
   onNext: () => void;
@@ -117,7 +119,7 @@ export function GigDock({
             onClick={onNext}
           >
             <span>
-              <small aria-hidden="true">{next ? 'Up next' : 'End of set'}</small>{' '}
+              {showUpNext && <small aria-hidden="true">{next ? 'Up next' : 'End of set'}</small>}{' '}
               <strong>{next ? nextTitle : 'Last song'}</strong>
             </span>
             <ChevronRight size={20} aria-hidden="true" />

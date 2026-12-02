@@ -1,10 +1,25 @@
-import type { Ref } from 'react';
+'use client';
+
+import { useLayoutEffect, useRef, type Ref } from 'react';
 import type { Section } from '@/lib/model';
+import type { Preferences } from '@/lib/preferences';
 import { cueLyrics } from '@/lib/lyric-links';
 import { barText, noteText, sheetDisplayRole, sheetHighlight, sheetLabel } from '@/lib/sheet';
+import { SectionLyrics } from './section-lyrics';
+import { usePreferences } from './preferences';
 
-export function timelineRowAttributes(section: Section) {
-  const highlight = sheetHighlight(section);
+let cachedMeasureContext: CanvasRenderingContext2D | null | undefined;
+function getMeasureContext() {
+  if (cachedMeasureContext === undefined && typeof document !== 'undefined')
+    cachedMeasureContext = document.createElement('canvas').getContext('2d');
+  return cachedMeasureContext ?? null;
+}
+
+export function timelineRowAttributes(
+  section: Section,
+  defaultHighlights: Preferences['defaultHighlights'] = 'chorus-bridge',
+) {
+  const highlight = sheetHighlight(section, defaultHighlights);
   return {
     'data-role': section.cue ? undefined : sheetDisplayRole(section.role),
     'data-cue': section.cue || undefined,
@@ -28,14 +43,16 @@ export function TimelineReading({
   section,
   sections,
   editing = false,
+  numbering = 'auto',
   onOpenLyrics,
 }: {
   section: Section;
   sections: Section[];
   editing?: boolean;
+  numbering?: Preferences['sectionNumbering'];
   onOpenLyrics?: (id: string) => void;
 }) {
-  const label = sheetLabel(section, sections);
+  const label = sheetLabel(section, sections, numbering);
   return (
     <span className="timeline-reading" inert={editing} aria-hidden={editing || undefined}>
       {section.cue ? (
@@ -73,25 +90,73 @@ export function TimelineCueLyrics({ section }: { section: Section }) {
 export function ChartTimelinePreview({
   sections,
   onOpenSection,
+  compact = true,
+  showHead = false,
+  paired = false,
+  onCue,
 }: {
   sections: Section[];
   onOpenSection?: (sectionId: string) => void;
+  compact?: boolean;
+  showHead?: boolean;
+  paired?: boolean;
+  onCue?: (sectionId: string, lineId: string) => void;
 }) {
+  const { prefs } = usePreferences();
+  const listRef = useRef<HTMLOListElement>(null);
+
+  useLayoutEffect(() => {
+    if (compact) return;
+    const timeline = listRef.current?.closest<HTMLElement>('.timeline');
+    const labels = listRef.current?.querySelectorAll<HTMLElement>('.timeline-section');
+    const canvas = getMeasureContext();
+    if (!timeline || !canvas || !labels?.length) return;
+    const style = getComputedStyle(labels[0]);
+    canvas.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    canvas.letterSpacing = style.letterSpacing;
+    const width = Math.max(
+      80,
+      ...[...labels].map((label) => canvas.measureText(label.textContent ?? '').width),
+    );
+    timeline.style.setProperty('--section-width', `${Math.ceil(width) + 2}px`);
+  }, [compact, paired, prefs.defaultChartScale, prefs.sectionNumbering, sections]);
+
   return (
-    <div className="timeline arrangement-timeline">
+    <div
+      className={compact ? 'timeline arrangement-timeline' : 'timeline'}
+      data-paired={!compact && paired ? true : undefined}
+    >
+      {showHead && (
+        <div className="timeline-head-wrap">
+          <div className="timeline-head">
+            <span data-col="section">Section</span>
+            <span data-col="bars">Bars</span>
+            <span data-col="notes">Notes</span>
+          </div>
+          {paired && (
+            <div className="timeline-lyrics-heading">
+              <span>{onCue ? 'Lyrics · tap a line to pin a cue' : 'Lyrics'}</span>
+            </div>
+          )}
+        </div>
+      )}
       <div className="timeline-body">
         <span className="timeline-spine" aria-hidden="true" />
-        <ol className="timeline-rows" aria-label="Chart sections">
+        <ol ref={listRef} className="timeline-rows" aria-label="Chart sections">
           {sections.map((section) => {
             const open = !section.cue && onOpenSection;
             const Row = open ? 'button' : 'div';
             return (
-              <li key={section.id} className="timeline-row" {...timelineRowAttributes(section)}>
+              <li
+                key={section.id}
+                className="timeline-row"
+                {...timelineRowAttributes(section, prefs.defaultHighlights)}
+              >
                 <Row
                   className="timeline-chart-row"
                   {...(open && {
                     type: 'button' as const,
-                    'aria-label': `Edit ${sheetLabel(section, sections) ?? 'Untitled section'}`,
+                    'aria-label': `Edit ${sheetLabel(section, sections, prefs.sectionNumbering) ?? 'Untitled section'}`,
                     onClick: () => open(section.id),
                   })}
                 >
@@ -101,10 +166,22 @@ export function ChartTimelinePreview({
                     </span>
                   </span>
                   <span className="timeline-main">
-                    <TimelineReading section={section} sections={sections} />
+                    <TimelineReading
+                      section={section}
+                      sections={sections}
+                      numbering={prefs.sectionNumbering}
+                    />
                   </span>
                   <TimelineCueLyrics section={section} />
                 </Row>
+                {!compact && paired && !section.cue && (
+                  <div className="timeline-linked-lyrics">
+                    <SectionLyrics
+                      section={section}
+                      onCue={onCue ? (lineId) => onCue(section.id, lineId) : undefined}
+                    />
+                  </div>
+                )}
               </li>
             );
           })}

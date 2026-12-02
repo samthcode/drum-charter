@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import { ArrowDownWideNarrow } from 'lucide-react';
 import { COLLECTION_SORTS, type CollectionSort } from '@/lib/collection-sort';
+import { syncSortPreference } from '@/lib/preferences';
+import { usePreferences } from './preferences';
 import { ChoiceDrawer } from './choice-drawer';
 import { IconButton } from './ui';
 
@@ -10,24 +12,26 @@ export function useCollectionSort(
   collection: 'songs' | 'setlists' | 'arrangements',
   fallback: CollectionSort,
 ) {
-  const key = `drumcharter:sort:v1:${collection}`;
-  const [order, setOrder] = useState<CollectionSort>(() => {
-    try {
-      const saved = localStorage.getItem(key);
-      return (saved === 'original' && fallback === 'original') ||
-        COLLECTION_SORTS.some((option) => option.value === saved)
-        ? (saved as CollectionSort)
-        : fallback;
-    } catch {
-      return fallback;
-    }
-  });
+  const { prefs, setPref } = usePreferences();
+  const prefOrder: CollectionSort =
+    collection === 'songs'
+      ? prefs.songsSort
+      : collection === 'setlists'
+        ? prefs.setlistsSort
+        : prefs.arrangementsSort;
+  const isValid =
+    (prefOrder === 'original' && fallback === 'original') ||
+    COLLECTION_SORTS.some((option) => option.value === prefOrder);
+  const order: CollectionSort = isValid ? prefOrder : fallback;
+
   function choose(next: CollectionSort) {
-    setOrder(next);
-    try {
-      localStorage.setItem(key, next);
-    } catch {
-      /* Reading preferences remain usable without storage. */
+    syncSortPreference(collection, next);
+    if (collection === 'songs' && next !== 'original') {
+      setPref('songsSort', next);
+    } else if (collection === 'setlists' && next !== 'original') {
+      setPref('setlistsSort', next);
+    } else if (collection === 'arrangements') {
+      setPref('arrangementsSort', next);
     }
   }
   return [order, choose] as const;

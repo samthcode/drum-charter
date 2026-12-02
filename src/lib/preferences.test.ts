@@ -1,0 +1,431 @@
+import { describe, expect, it } from 'vitest';
+import { createDemo } from './demo';
+import { BackupSchema, emptyLibrary, newChart, newSection, newSong } from './model';
+import {
+  applyStageProfile,
+  countModifiedPreferences,
+  DEFAULT_BACKUP_HEALTH,
+  DEFAULT_PREFERENCES,
+  detectStageProfile,
+  formatKeyCode,
+  isBackupReminderDue,
+  PreferencesSchema,
+  STAGE_PROFILES,
+  type BackupHealth,
+} from './preferences';
+import { preferredView, sheetHighlight, sheetLabel } from './sheet';
+import { createBackup, parseBackup } from './storage';
+import { detectTapBpm, emptyTapTempo, recordTempoTap } from './tap-tempo';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const tapsAt = (intervalMs: number, count: number, start = 1000) =>
+  Array.from({ length: count }, (_, i) => start + i * intervalMs);
+
+describe('PreferencesSchema', () => {
+  it('parses an empty object into the expected defaults', () => {
+    const parsed = PreferencesSchema.parse({});
+    expect(parsed).toEqual(DEFAULT_PREFERENCES);
+    expect(parsed.defaultView).toBe('smart');
+    expect(parsed.wideLayout).toBe('both');
+    expect(parsed.defaultChartScale).toBe(18);
+    expect(parsed.defaultLyricSize).toBe(18);
+    expect(parsed.defaultHighlights).toBe('chorus-bridge');
+    expect(parsed.highlightPalette).toBe('orchid');
+    expect(parsed.stagePulse).toBe('all');
+    expect(parsed.oledBlack).toBe(false);
+    expect(parsed.autoDetectLyrics).toBe('auto');
+    expect(parsed.newChartFlow).toBe('search');
+    expect(parsed.defaultMeter).toBe('4/4');
+    expect(parsed.defaultBeatUnit).toBe('quarter');
+    expect(parsed.barSuggestions).toEqual(['8', '16', '32']);
+    expect(parsed.sectionNumbering).toBe('auto');
+    expect(parsed.homeOrder).toBe('songs-first');
+    expect(parsed.pinnedSetlistId).toBeNull();
+    expect(parsed.recentLimit).toBe(5);
+    expect(parsed.homeSongTarget).toBe('latest');
+    expect(parsed.searchProvider).toBe('itunes');
+    expect(parsed.autoFetchPreview).toBe(true);
+    expect(parsed.clickSound).toBe('woodblock');
+    expect(parsed.countInLength).toBe('continuous');
+    expect(parsed.clickVolume).toBe(75);
+    expect(parsed.tapCount).toBe(4);
+    expect(parsed.printPaper).toBe('A4');
+    expect(parsed.printLyrics).toBe('opening');
+    expect(parsed.printDensity).toBe('comfortable');
+    expect(parsed.backupReminder).toBe('quarterly');
+    expect(parsed.includePrefsInBackup).toBe(true);
+  });
+
+  it('supports partial parsing while filling missing fields with defaults', () => {
+    const parsed = PreferencesSchema.parse({
+      oledBlack: true,
+      defaultChartScale: 24,
+      homeOrder: 'pinned-first',
+      pinnedSetlistId: 'setlist-1',
+      tapCount: 8,
+    });
+    expect(parsed.oledBlack).toBe(true);
+    expect(parsed.defaultChartScale).toBe(24);
+    expect(parsed.homeOrder).toBe('pinned-first');
+    expect(parsed.pinnedSetlistId).toBe('setlist-1');
+    expect(parsed.tapCount).toBe(8);
+    expect(parsed.defaultLyricSize).toBe(DEFAULT_PREFERENCES.defaultLyricSize);
+    expect(parsed.searchProvider).toBe(DEFAULT_PREFERENCES.searchProvider);
+  });
+
+  it('rejects out-of-bounds sizes, volumes, and invalid enum or literal values', () => {
+    expect(PreferencesSchema.safeParse({ defaultChartScale: 13 }).success).toBe(false);
+    expect(PreferencesSchema.safeParse({ defaultChartScale: 31 }).success).toBe(false);
+    expect(PreferencesSchema.safeParse({ defaultChartScale: 18.5 }).success).toBe(false);
+    expect(PreferencesSchema.safeParse({ defaultLyricSize: 12 }).success).toBe(false);
+    expect(PreferencesSchema.safeParse({ defaultLyricSize: 32 }).success).toBe(false);
+    expect(PreferencesSchema.safeParse({ clickVolume: 5 }).success).toBe(false);
+    expect(PreferencesSchema.safeParse({ clickVolume: 101 }).success).toBe(false);
+    expect(PreferencesSchema.safeParse({ tapCount: 5 }).success).toBe(false);
+    expect(PreferencesSchema.safeParse({ recentLimit: 10 }).success).toBe(false);
+    expect(PreferencesSchema.safeParse({ barSuggestions: [] }).success).toBe(false);
+    expect(PreferencesSchema.safeParse({ barSuggestions: ['99'] }).success).toBe(false);
+    expect(PreferencesSchema.safeParse({ searchProvider: 'spotify' }).success).toBe(false);
+
+    // Boundary valid values
+    expect(
+      PreferencesSchema.safeParse({
+        defaultChartScale: 14,
+        defaultLyricSize: 30,
+        clickVolume: 10,
+        tapCount: 3,
+        recentLimit: 12,
+      }).success,
+    ).toBe(true);
+  });
+});
+
+describe('stage profiles & modification counting', () => {
+  it('round-trips applyStageProfile and detectStageProfile for every built-in profile', () => {
+    expect(detectStageProfile(DEFAULT_PREFERENCES)).toBe('rehearsal');
+
+    for (const profile of STAGE_PROFILES) {
+      const applied = applyStageProfile(DEFAULT_PREFERENCES, profile.id);
+      expect(detectStageProfile(applied)).toBe(profile.id);
+    }
+
+    const gig = applyStageProfile(DEFAULT_PREFERENCES, 'gig');
+    expect(gig.oledBlack).toBe(true);
+    expect(gig.stagePulse).toBe('off');
+    expect(gig.defaultChartScale).toBe(22);
+    expect(gig.homeOrder).toBe('setlists-first');
+
+    const charting = applyStageProfile(gig, 'charting');
+    expect(detectStageProfile(charting)).toBe('charting');
+    expect(charting.editInputType).toBe('quick');
+    expect(charting.autoDetectLyrics).toBe('auto');
+
+    // Deviating from a profile key turns detection into 'custom'
+    const custom = { ...gig, defaultChartScale: 26 };
+    expect(detectStageProfile(custom)).toBe('custom');
+  });
+
+  it('accurately counts modified preferences compared to defaults', () => {
+    expect(countModifiedPreferences(DEFAULT_PREFERENCES)).toBe(0);
+
+    const oneChange = { ...DEFAULT_PREFERENCES, oledBlack: true };
+    expect(countModifiedPreferences(oneChange)).toBe(1);
+
+    const multiChange = PreferencesSchema.parse({
+      oledBlack: true,
+      stagePulse: 'home',
+      barSuggestions: ['4', '8', '16', '32'],
+      tapCount: 8,
+    });
+    expect(countModifiedPreferences(multiChange)).toBe(4);
+
+    // Same array contents as default should not count as modified
+    const clonedDefaults = {
+      ...DEFAULT_PREFERENCES,
+      barSuggestions: [...DEFAULT_PREFERENCES.barSuggestions],
+    };
+    expect(countModifiedPreferences(clonedDefaults)).toBe(0);
+  });
+});
+
+describe('isBackupReminderDue', () => {
+  const now = Date.parse('2026-06-15T12:00:00.000Z');
+
+  it('returns false when library has no data or reminder is set to never', () => {
+    const busyHealth: BackupHealth = {
+      lastBackupAt: null,
+      editsSinceBackup: 25,
+      dismissedAt: null,
+    };
+    expect(isBackupReminderDue({ backupReminder: 'edits10' }, busyHealth, false, now).due).toBe(
+      false,
+    );
+    expect(isBackupReminderDue({ backupReminder: 'never' }, busyHealth, true, now).due).toBe(false);
+  });
+
+  it('triggers edits10 only at 10 or more edits since backup', () => {
+    const nine: BackupHealth = { lastBackupAt: null, editsSinceBackup: 9, dismissedAt: null };
+    const ten: BackupHealth = { lastBackupAt: null, editsSinceBackup: 10, dismissedAt: null };
+
+    expect(isBackupReminderDue({ backupReminder: 'edits10' }, nine, true, now).due).toBe(false);
+    const due = isBackupReminderDue({ backupReminder: 'edits10' }, ten, true, now);
+    expect(due.due).toBe(true);
+    expect(due.reason).toContain('10');
+  });
+
+  it('triggers monthly when never backed up after 5 edits or after 30 days with edits', () => {
+    const fewEdits: BackupHealth = { lastBackupAt: null, editsSinceBackup: 4, dismissedAt: null };
+    expect(isBackupReminderDue({ backupReminder: 'monthly' }, fewEdits, true, now).due).toBe(false);
+
+    const fiveEdits: BackupHealth = { lastBackupAt: null, editsSinceBackup: 5, dismissedAt: null };
+    const firstBackup = isBackupReminderDue({ backupReminder: 'monthly' }, fiveEdits, true, now);
+    expect(firstBackup.due).toBe(true);
+    expect(firstBackup.reason).toMatch(/no backup/i);
+
+    const recentBackup: BackupHealth = {
+      lastBackupAt: new Date(now - 15 * DAY_MS).toISOString(),
+      editsSinceBackup: 8,
+      dismissedAt: null,
+    };
+    expect(isBackupReminderDue({ backupReminder: 'monthly' }, recentBackup, true, now).due).toBe(
+      false,
+    );
+
+    const staleNoEdits: BackupHealth = {
+      lastBackupAt: new Date(now - 45 * DAY_MS).toISOString(),
+      editsSinceBackup: 0,
+      dismissedAt: null,
+    };
+    expect(isBackupReminderDue({ backupReminder: 'monthly' }, staleNoEdits, true, now).due).toBe(
+      false,
+    );
+
+    const staleWithEdits: BackupHealth = {
+      lastBackupAt: new Date(now - 31 * DAY_MS).toISOString(),
+      editsSinceBackup: 2,
+      dismissedAt: null,
+    };
+    const monthlyDue = isBackupReminderDue(
+      { backupReminder: 'monthly' },
+      staleWithEdits,
+      true,
+      now,
+    );
+    expect(monthlyDue.due).toBe(true);
+    expect(monthlyDue.reason).toMatch(/30 days/i);
+  });
+
+  it('triggers quarterly after 15 initial edits or after 90 days with edits', () => {
+    const fourteen: BackupHealth = { lastBackupAt: null, editsSinceBackup: 14, dismissedAt: null };
+    expect(isBackupReminderDue({ backupReminder: 'quarterly' }, fourteen, true, now).due).toBe(
+      false,
+    );
+
+    const fifteen: BackupHealth = { lastBackupAt: null, editsSinceBackup: 15, dismissedAt: null };
+    expect(isBackupReminderDue({ backupReminder: 'quarterly' }, fifteen, true, now).due).toBe(true);
+
+    const sixtyDays: BackupHealth = {
+      lastBackupAt: new Date(now - 60 * DAY_MS).toISOString(),
+      editsSinceBackup: 5,
+      dismissedAt: null,
+    };
+    expect(isBackupReminderDue({ backupReminder: 'quarterly' }, sixtyDays, true, now).due).toBe(
+      false,
+    );
+
+    const ninetyOneDays: BackupHealth = {
+      lastBackupAt: new Date(now - 91 * DAY_MS).toISOString(),
+      editsSinceBackup: 2,
+      dismissedAt: null,
+    };
+    const quarterlyDue = isBackupReminderDue(
+      { backupReminder: 'quarterly' },
+      ninetyOneDays,
+      true,
+      now,
+    );
+    expect(quarterlyDue.due).toBe(true);
+    expect(quarterlyDue.reason).toMatch(/3 months/i);
+  });
+
+  it('respects the 21-day cooldown after dismissal', () => {
+    const withinCooldown: BackupHealth = {
+      ...DEFAULT_BACKUP_HEALTH,
+      editsSinceBackup: 15,
+      dismissedAt: new Date(now - 10 * DAY_MS).toISOString(),
+    };
+    expect(isBackupReminderDue({ backupReminder: 'edits10' }, withinCooldown, true, now).due).toBe(
+      false,
+    );
+
+    const afterCooldown: BackupHealth = {
+      ...DEFAULT_BACKUP_HEALTH,
+      editsSinceBackup: 15,
+      dismissedAt: new Date(now - 22 * DAY_MS).toISOString(),
+    };
+    expect(isBackupReminderDue({ backupReminder: 'edits10' }, afterCooldown, true, now).due).toBe(
+      true,
+    );
+  });
+});
+
+describe('backup round-trip with and without preferences', () => {
+  it('round-trips a v1 backup including preferences', () => {
+    const { song, chart } = createDemo();
+    const lib = emptyLibrary();
+    lib.songs.push(song);
+    lib.charts.push(chart);
+
+    const customPrefs = applyStageProfile(DEFAULT_PREFERENCES, 'gig');
+    const backup = createBackup(lib, undefined, undefined, customPrefs);
+    expect(BackupSchema.safeParse(backup).success).toBe(true);
+    expect(backup.preferences).toEqual(customPrefs);
+
+    const restored = parseBackup(JSON.stringify(backup));
+    expect(restored.schemaVersion).toBe(1);
+    expect(restored.preferences).toEqual(customPrefs);
+    expect(restored.library.songs).toHaveLength(1);
+  });
+
+  it('parses legacy v1 backups without a preferences field', () => {
+    const { song, chart } = createDemo();
+    const lib = emptyLibrary();
+    lib.songs.push(song);
+    lib.charts.push(chart);
+
+    const backup = createBackup(lib);
+    expect('preferences' in backup).toBe(false);
+
+    const raw = JSON.stringify(backup);
+    const restored = parseBackup(raw);
+    expect(restored.schemaVersion).toBe(1);
+    expect(restored.preferences).toBeUndefined();
+    expect(restored.library.charts[0].id).toBe(chart.id);
+  });
+});
+
+describe('sheet helpers with preference parameters', () => {
+  it('applies defaultHighlights preference while preserving explicit highlights and cues', () => {
+    const chorus = newSection('Chorus', 'chorus');
+    const bridge = newSection('Bridge', 'bridge');
+    const verse = newSection('Verse', 'verse');
+    const explicitOff = { ...newSection('Chorus', 'chorus'), highlight: 'none' as const };
+    const cue = { ...newSection('Stop', 'unknown'), cue: true };
+
+    expect(sheetHighlight(chorus, 'chorus-bridge')).toBe('purple');
+    expect(sheetHighlight(bridge, 'chorus-bridge')).toBe('purple');
+    expect(sheetHighlight(verse, 'chorus-bridge')).toBe('none');
+
+    expect(sheetHighlight(chorus, 'chorus-only')).toBe('purple');
+    expect(sheetHighlight(bridge, 'chorus-only')).toBe('none');
+
+    expect(sheetHighlight(chorus, 'none')).toBe('none');
+    expect(sheetHighlight(bridge, 'none')).toBe('none');
+
+    // Explicit highlight and cues override defaultHighlights
+    expect(sheetHighlight(explicitOff, 'chorus-bridge')).toBe('none');
+    expect(sheetHighlight(cue, 'none')).toBe('crimson');
+  });
+
+  it('respects preferredView defaultView and lastView options', () => {
+    const song = newSong('Test');
+    const both = newChart(song.id, {
+      raw: 'Line one',
+      lines: [{ id: 'l1', text: 'Line one', stanza: 0, time: null }],
+      markers: [],
+      provider: 'manual',
+      attribution: '',
+      url: '',
+      permitted: true,
+      warnings: [],
+    });
+    both.content.sections = [newSection('Verse', 'verse')];
+
+    expect(preferredView(both, { defaultView: 'smart' })).toBe('chart');
+    expect(preferredView(both, { defaultView: 'lyrics' })).toBe('lyrics');
+    expect(preferredView(both, { defaultView: 'chart' })).toBe('chart');
+    expect(preferredView(both, { defaultView: 'last', lastView: 'lyrics' })).toBe('lyrics');
+    expect(preferredView(both, { defaultView: 'last', lastView: 'chart' })).toBe('chart');
+
+    // Lyrics-only chart without sections falls back to lyrics in smart mode
+    const lyricsOnly = newChart(song.id, {
+      raw: 'Just lyrics',
+      lines: [{ id: 'l2', text: 'Just lyrics', stanza: 0, time: null }],
+      markers: [],
+      provider: 'manual',
+      attribution: '',
+      url: '',
+      permitted: true,
+      warnings: [],
+    });
+    lyricsOnly.content.sections = [];
+    expect(preferredView(lyricsOnly, { defaultView: 'smart' })).toBe('lyrics');
+    expect(preferredView(lyricsOnly, { defaultView: 'chart' })).toBe('chart');
+
+    // Explicit chart.view wins over preferences
+    const pinnedLyrics = { ...both, view: 'lyrics' as const };
+    expect(preferredView(pinnedLyrics, { defaultView: 'chart' })).toBe('lyrics');
+  });
+
+  it('formats section labels according to sectionNumbering preference', () => {
+    const intro = newSection('Intro', 'intro');
+    const verse1 = newSection('Verse', 'verse');
+    const verse2 = newSection('Verse', 'verse');
+    const bridge = newSection('Bridge', 'bridge');
+    const sections = [intro, verse1, verse2, bridge];
+
+    // auto: verses numbered, single intro/bridge unnumbered
+    expect(sheetLabel(intro, sections, 'auto')).toBe('Intro');
+    expect(sheetLabel(verse1, sections, 'auto')).toBe('Verse 1');
+    expect(sheetLabel(verse2, sections, 'auto')).toBe('Verse 2');
+    expect(sheetLabel(bridge, sections, 'auto')).toBe('Bridge');
+
+    // always: every section gets a number
+    expect(sheetLabel(intro, sections, 'always')).toBe('Intro 1');
+    expect(sheetLabel(bridge, sections, 'always')).toBe('Bridge 1');
+    expect(sheetLabel(verse2, sections, 'always')).toBe('Verse 2');
+
+    // never: no section gets auto-numbered
+    expect(sheetLabel(verse1, sections, 'never')).toBe('Verse');
+    expect(sheetLabel(verse2, sections, 'never')).toBe('Verse');
+    expect(sheetLabel(intro, sections, 'never')).toBe('Intro');
+  });
+});
+
+describe('tap tempo with custom minTaps', () => {
+  it('supports minTaps of 3, 4, and 8 in detectTapBpm', () => {
+    expect(detectTapBpm(tapsAt(500, 2), 3)).toBeNull();
+    expect(detectTapBpm(tapsAt(500, 3), 3)).toBe(120);
+
+    expect(detectTapBpm(tapsAt(500, 3), 4)).toBeNull();
+    expect(detectTapBpm(tapsAt(500, 4), 4)).toBe(120);
+
+    expect(detectTapBpm(tapsAt(500, 7), 8)).toBeNull();
+    expect(detectTapBpm(tapsAt(500, 8), 8)).toBe(120);
+  });
+
+  it('applies custom minTaps in recordTempoTap before reporting BPM', () => {
+    for (const minTaps of [3, 4, 8] as const) {
+      let state = emptyTapTempo();
+      for (let i = 0; i < minTaps - 1; i++) {
+        state = recordTempoTap(state, 1000 + i * 500, minTaps);
+        expect(state.bpm).toBeNull();
+      }
+      state = recordTempoTap(state, 1000 + (minTaps - 1) * 500, minTaps);
+      expect(state.bpm).toBe(120);
+    }
+  });
+});
+
+describe('formatKeyCode', () => {
+  it('formats pedal and keyboard codes into readable labels', () => {
+    expect(formatKeyCode('')).toBe('Unbound');
+    expect(formatKeyCode('Space')).toBe('Space');
+    expect(formatKeyCode('PageDown')).toBe('Page Down');
+    expect(formatKeyCode('PageUp')).toBe('Page Up');
+    expect(formatKeyCode('KeyV')).toBe('V');
+    expect(formatKeyCode('Digit4')).toBe('4');
+    expect(formatKeyCode('ArrowRight')).toBe('→');
+  });
+});

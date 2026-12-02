@@ -36,10 +36,15 @@ import { downloadProjectBackup } from '@/lib/backup';
 import { artistLabel } from '@/lib/format';
 import { DUR_MED, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
 import { preferredView, resolvedSheetLines, sheetLabel, showAutoDetect } from '@/lib/sheet';
+import { startCountInLoop, type CountInOptions } from '@/lib/count-in';
+import { readLastChartView, writeLastChartView } from '@/lib/preferences';
+import { useWakeLock } from '@/lib/wake-lock';
 import { useWorkspace } from './workspace';
+import { usePreferences } from './preferences';
 import { useToast } from './toast';
 import { chartDisplayNames, chartsForSong, songHubHref } from '@/lib/chart-names';
 import { ChartActions } from './chart-actions';
+import { ChoiceDrawer } from './choice-drawer';
 import { SheetAudio } from './sheet-audio';
 import { useAudioActions } from './audio';
 import { useVisualViewport } from './use-visual-viewport';
@@ -85,6 +90,7 @@ export function EditorView({
   snapshot?: { chart: Chart; song: Song };
 }) {
   const { library, mutate, editChart } = useWorkspace();
+  const { prefs } = usePreferences();
   const { showToast } = useToast();
   const router = useRouter();
   const audioActions = useAudioActions();
@@ -98,14 +104,19 @@ export function EditorView({
   const view = chart
     ? gig
       ? gigSongView(chart, gigLocalView ?? gig.requestedView)
-      : preferredView(chart)
+      : preferredView(chart, {
+          defaultView: prefs.defaultView,
+          lastView: readLastChartView(chart.id),
+        })
     : 'chart';
   const scrollRef = useRef<HTMLDivElement>(null);
   const previousView = useRef<ReaderView>(view);
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const [editing, setEditing] = useState(false);
+  const [editChoiceOpen, setEditChoiceOpen] = useState(false);
   const wide = useSyncExternalStore(subscribeWidth, wideReader, narrowReader);
-  const [combined, setCombined] = useState(true);
+  const [manualCombined, setManualCombined] = useState<boolean | null>(null);
+  const combined = manualCombined ?? prefs.wideLayout === 'both';
   const [localFocused, setLocalFocused] = useState(false);
   const [focusSizeOpen, setFocusSizeOpen] = useState(false);
   const focusSizeButtonRef = useRef<HTMLButtonElement>(null);
@@ -130,6 +141,8 @@ export function EditorView({
   const [field, setField] = useState<null | 'title' | 'artist'>(null);
   const [fieldDraft, setFieldDraft] = useState('');
   const [playing, setPlaying] = useState(false);
+  const [beatPulse, setBeatPulse] = useState<null | 'downbeat' | 'beat'>(null);
+  const beatPulseTimerRef = useRef<number | null>(null);
   const [snapshotLyricSize, setSnapshotLyricSize] = useState<number | null>(null);
   const [snapshotChartSize, setSnapshotChartSize] = useState<number | null>(null);
   const sourceRaw = plainLyrics(chart?.source.raw ?? '');
@@ -140,38 +153,79 @@ export function EditorView({
     setLyricDraft(sourceRaw);
   }
   const audioRef = useRef<AudioContext | null>(null);
+  const autoDetectedKeyRef = useRef<string | null>(null);
+
+  const clearBeatPulse = useCallback(() => {
+    if (beatPulseTimerRef.current !== null) {
+      window.clearTimeout(beatPulseTimerRef.current);
+      beatPulseTimerRef.current = null;
+    }
+    setBeatPulse(null);
+  }, []);
+  const triggerBeatPulse = useCallback((isDownbeat: boolean) => {
+    if (beatPulseTimerRef.current !== null) {
+      window.clearTimeout(beatPulseTimerRef.current);
+    }
+    setBeatPulse(isDownbeat ? 'downbeat' : 'beat');
+    beatPulseTimerRef.current = window.setTimeout(() => {
+      beatPulseTimerRef.current = null;
+      setBeatPulse(null);
+    }, 150);
+  }, []);
+  const stopCountIn = useCallback(() => {
+    setPlaying(false);
+    clearBeatPulse();
+  }, [clearBeatPulse]);
+  useEffect(() => clearBeatPulse, [clearBeatPulse]);
+
+  const wakeLockActive =
+    Boolean(chart) &&
+    ((Boolean(gig) && prefs.keepAwake !== 'off') || (!gig && prefs.keepAwake === 'sheets'));
+  const wakeLocked = useWakeLock(wakeLockActive);
 
   const sourceKey = chart ? sourceAnalysisKey(chart.source) : '';
   const canDetect = Boolean(
+    prefs.autoDetectLyrics !== 'manual' &&
     !gig &&
     !quick &&
     chart &&
     chart.view !== 'lyrics' &&
     !hasAnalysisBaseline(chart) &&
-    !chart.reviewed &&
-    !chart.workspace &&
     chart.source.lines.length > 0 &&
-    (chart.content.sections.length === 0 || isUntouchedLyricStart(chart)),
+    (chart.content.sections.length === 0 || isUntouchedLyricStart(chart)) &&
+    (prefs.autoDetectLyrics === 'auto' ? !chart.workspace : !chart.reviewed && !chart.workspace),
   );
 
   useEffect(() => {
     if (!canDetect || !chart) return;
-    const abort = new AbortController();
     const key = sourceKey;
+    if (prefs.autoDetectLyrics === 'auto' && autoDetectedKeyRef.current === key) return;
+    const abort = new AbortController();
+    const autoMode = prefs.autoDetectLyrics === 'auto';
     analyzeInWorker(chart.source, abort.signal)
       .then((detected) => {
         if (abort.signal.aborted) return;
+        if (autoMode) autoDetectedKeyRef.current = key;
         const sections = detected.filter((section) => !section.candidate);
         editChart(chart.id, (current) => {
           if (current.view === 'lyrics' || sourceAnalysisKey(current.source) !== key) return;
-          if (current.reviewed || current.workspace || hasAnalysisBaseline(current)) return;
-          if (current.content.sections.length === 0)
-            current.content.sections = [
-              newSection('Section A', 'unknown', structuredClone(current.source.lines)),
-            ];
-          if (!isUntouchedLyricStart(current)) return;
-          captureAnalysis(current, sections, key, contentHash(current.content.sections));
-          current.view = 'chart';
+          if (current.workspace || hasAnalysisBaseline(current)) return;
+          if (!current.reviewed) {
+            if (current.content.sections.length === 0)
+              current.content.sections = [
+                newSection('Section A', 'unknown', structuredClone(current.source.lines)),
+              ];
+            if (!isUntouchedLyricStart(current)) return;
+            captureAnalysis(current, sections, key, contentHash(current.content.sections));
+            current.view = 'chart';
+            return;
+          }
+          if (autoMode && showAutoDetect(current)) {
+            current.analysisBaseline = { sourceKey: key, sections: structuredClone(sections) };
+            current.content.sections = structuredClone(sections);
+            current.reviewed = true;
+            current.view = 'chart';
+          }
         });
       })
       .catch((reason) => {
@@ -179,7 +233,7 @@ export function EditorView({
           setError(reason instanceof Error ? reason.message : 'Analysis failed.');
       });
     return () => abort.abort();
-  }, [canDetect, chart, editChart, sourceKey]);
+  }, [canDetect, chart, editChart, prefs.autoDetectLyrics, sourceKey]);
 
   const pending = chart ? isUntouchedLyricStart(chart) : false;
   const lines = chart && !pending ? resolvedSheetLines(chart.content.sections) : [];
@@ -187,8 +241,19 @@ export function EditorView({
   const hasLinkedLyrics = lyricSections.some((section) => section.lines.length > 0);
   const paired = !gig && !editing && wide && combined && hasLinkedLyrics && view === 'chart';
   const readerView: ReaderView = paired ? 'both' : view;
+  const activeBeatPulse = playing ? beatPulse : null;
 
-  useCountIn(playing ? (chart?.content.bpm ?? null) : null, audioRef);
+  useCountIn({
+    bpm: playing ? (chart?.content.bpm ?? null) : null,
+    audioRef,
+    sound: prefs.clickSound,
+    accentBeatOne: prefs.accentBeatOne,
+    length: prefs.countInLength,
+    volume: prefs.clickVolume,
+    meter: chart?.content.meter,
+    onBeat: triggerBeatPulse,
+    onComplete: stopCountIn,
+  });
 
   // Entrance directional slide when stepping between songs in Gig View.
   const gigDirection = gig?.transitionDirection ?? 0;
@@ -277,8 +342,11 @@ export function EditorView({
 
   const undoRef = useRef<(redo?: boolean) => void>(() => {});
   const navigateGigRef = useRef<(direction: -1 | 1) => void>(() => {});
+  const toggleCountRef = useRef<() => void>(() => {});
+  const toggleGigViewRef = useRef<() => void>(() => {});
+  const hasBpmRef = useRef(false);
 
-  // Session undo/redo (Cmd/Ctrl+Z) and Gig arrow-key song navigation.
+  // Session undo/redo (Cmd/Ctrl+Z), Bluetooth foot-pedal bindings, and Gig arrow-key navigation.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
@@ -296,12 +364,49 @@ export function EditorView({
         return;
       }
       if (
-        gig &&
-        !event.metaKey &&
-        !event.ctrlKey &&
-        !event.shiftKey &&
-        !target?.closest('button, a, [role="tab"], [role="slider"]')
-      ) {
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        document.querySelector('dialog[open]') ||
+        target?.closest('[role="menu"], [role="listbox"]')
+      )
+        return;
+      const onInteractive = Boolean(
+        target?.closest('button, a, [role="tab"], [role="slider"], [role="menuitem"]'),
+      );
+      const isActivationKey = event.code === 'Space' || event.code === 'Enter';
+      const isArrowKey =
+        event.code === 'ArrowLeft' ||
+        event.code === 'ArrowRight' ||
+        event.code === 'ArrowUp' ||
+        event.code === 'ArrowDown';
+      const allowKey = (!isActivationKey && !isArrowKey) || !onInteractive;
+
+      if (gig && allowKey) {
+        if (prefs.pedalNext && event.code === prefs.pedalNext) {
+          event.preventDefault();
+          navigateGigRef.current(1);
+          return;
+        }
+        if (prefs.pedalPrev && event.code === prefs.pedalPrev) {
+          event.preventDefault();
+          navigateGigRef.current(-1);
+          return;
+        }
+        if (prefs.pedalToggleView && event.code === prefs.pedalToggleView) {
+          event.preventDefault();
+          toggleGigViewRef.current();
+          return;
+        }
+      }
+      if (!editing && allowKey && prefs.pedalCountIn && event.code === prefs.pedalCountIn) {
+        if (hasBpmRef.current) {
+          event.preventDefault();
+          toggleCountRef.current();
+          return;
+        }
+      }
+      if (gig && !event.shiftKey && !onInteractive) {
         if (event.key === 'ArrowLeft') {
           event.preventDefault();
           navigateGigRef.current(-1);
@@ -313,11 +418,21 @@ export function EditorView({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [gig, snapshot]);
+  }, [
+    editing,
+    gig,
+    prefs.pedalCountIn,
+    prefs.pedalNext,
+    prefs.pedalPrev,
+    prefs.pedalToggleView,
+    snapshot,
+  ]);
 
   if (!chart || !song) return <ChartNotFound />;
   const nextEntry = gig?.setlist.entries[gig.index + 1];
-  const nextSong = nextEntry && resolveSetlistEntry(library, nextEntry)?.song;
+  const nextResolved = nextEntry ? resolveSetlistEntry(library, nextEntry) : undefined;
+  const nextSong = nextResolved?.song;
+  const nextBpm = nextResolved?.chart.content.bpm ?? null;
   function navigateGig(direction: -1 | 1) {
     if (!gig) return;
     const target = gig.setlist.entries[gig.index + direction];
@@ -330,14 +445,16 @@ export function EditorView({
       );
   }
   navigateGigRef.current = navigateGig;
-  const detectChip = showAutoDetect(chart);
+  const detectChip = prefs.autoDetectLyrics !== 'manual' && showAutoDetect(chart);
   const selectedLyricSection =
     activeSection === 'song'
       ? undefined
       : (lyricSections.find((section) => section.id === activeSection) ??
         lyricSections.find((section) => section.lines.length > 0));
-  const lyricSize = gig?.lyricSize ?? snapshotLyricSize ?? chart.content.lyricSize ?? 18;
-  const chartSize = gig?.chartSize ?? snapshotChartSize ?? chart.content.chartSize ?? 18;
+  const lyricSize =
+    gig?.lyricSize ?? snapshotLyricSize ?? chart.content.lyricSize ?? prefs.defaultLyricSize;
+  const chartSize =
+    gig?.chartSize ?? snapshotChartSize ?? chart.content.chartSize ?? prefs.defaultChartScale;
   function changeChartSize(value: number, remember = true) {
     if (gig) gig.onChartSize(value);
     else if (snapshot) setSnapshotChartSize(value);
@@ -477,7 +594,7 @@ export function EditorView({
     if (editing && view === 'lyrics') saveLyrics(lyricDraft);
     setFocusSizeOpen(false);
     setActiveSection(sectionId);
-    setCombined(false);
+    setManualCombined(false);
     // In Gig View, keep view switching purely local/URL reading state without mutating chart data.
     if (gig) {
       setGigLocalView(next);
@@ -489,6 +606,7 @@ export function EditorView({
       return;
     }
     if (snapshot) return;
+    writeLastChartView(id, next);
     editChart(id, (current) => {
       current.view = next;
     });
@@ -582,17 +700,35 @@ export function EditorView({
     setPlaying((on) => {
       const next = !on;
       if (next) {
-        const Context =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-        if (!Context) return on;
-        const audio = audioRef.current ?? new Context();
-        audioRef.current = audio;
-        void audio.resume();
+        if (prefs.clickSound !== 'silent') {
+          const Context =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+          if (Context) {
+            const audio = audioRef.current ?? new Context();
+            audioRef.current = audio;
+            void audio.resume();
+          }
+        }
+      } else {
+        clearBeatPulse();
       }
       return next;
     });
   }
+  hasBpmRef.current = Boolean(chart.content.bpm);
+  toggleCountRef.current = toggleCount;
+  toggleGigViewRef.current = () => {
+    if (!gig) return;
+    const avail = availableSongViews(chart);
+    if (!avail.chart || !avail.lyrics) return;
+    const nextView: 'chart' | 'lyrics' = view === 'chart' ? 'lyrics' : 'chart';
+    if (nextView === 'lyrics') {
+      setActiveSection('song');
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+    chooseView(nextView);
+  };
 
   if (quick) return <QuickInput chart={chart} song={song} change={change} />;
   const quickHref = `/charts/${id}/quick`;
@@ -645,6 +781,13 @@ export function EditorView({
         { '--lyric-size': `${lyricSize}px`, '--reading-scale': chartSize / 18 } as CSSProperties
       }
     >
+      {(prefs.visualBeatFlash || prefs.clickSound === 'silent') && (
+        <div
+          className="beat-flash-edge"
+          data-beat={activeBeatPulse ?? undefined}
+          aria-hidden="true"
+        />
+      )}
       <header className="sheet-head" inert={focused} aria-hidden={focused}>
         <div className="sheet-identity">
           <ShellMenuButton className="sheet-menu" />
@@ -766,8 +909,22 @@ export function EditorView({
                   setLyricEditingId(readingSection.id);
                   return;
                 }
-                if (editing && view === 'lyrics') saveLyrics(lyricDraft);
-                setEditing((value) => !value);
+                if (editing) {
+                  if (view === 'lyrics') saveLyrics(lyricDraft);
+                  setEditing(false);
+                  return;
+                }
+                if (view === 'chart') {
+                  if (prefs.editInputType === 'quick') {
+                    router.push(quickHref);
+                    return;
+                  }
+                  if (prefs.editInputType === 'ask') {
+                    setEditChoiceOpen(true);
+                    return;
+                  }
+                }
+                setEditing(true);
               }}
             >
               <Pencil size={16} aria-hidden="true" />
@@ -817,7 +974,14 @@ export function EditorView({
           const control = (event.target as Element).closest(
             'button,a,input,textarea,select,[contenteditable]',
           );
-          if (!gig || !event.isPrimary || event.pointerType === 'mouse' || control) return;
+          if (
+            !gig ||
+            !prefs.gigSwipeNav ||
+            !event.isPrimary ||
+            event.pointerType === 'mouse' ||
+            control
+          )
+            return;
           swipe.current = { x: event.clientX, y: event.clientY };
         }}
         onPointerMove={(event) => {
@@ -834,7 +998,7 @@ export function EditorView({
         onPointerUp={(event) => {
           const start = swipe.current;
           swipe.current = null;
-          if (start) {
+          if (start && prefs.gigSwipeNav) {
             const direction = swipeDirection(event.clientX - start.x, event.clientY - start.y);
             if (direction) navigateGig(direction);
           }
@@ -895,6 +1059,21 @@ export function EditorView({
         inert={!readingToolsVisible}
         aria-hidden={!readingToolsVisible}
       >
+        {gig && !focused && (wakeLocked || (prefs.gigShowUpNext && nextSong && nextBpm)) && (
+          <div className="gig-reading-meta">
+            {wakeLocked && (
+              <span className="wake-lock-pill" title="Screen kept awake">
+                Awake
+              </span>
+            )}
+            {prefs.gigShowUpNext && nextSong && nextBpm && (
+              <span className="gig-up-next-peek" aria-hidden="true">
+                <span>Next</span>
+                <strong>{nextBpm} BPM</strong>
+              </span>
+            )}
+          </div>
+        )}
         {gig && !focused && (
           <CountIn bpm={chart.content.bpm} playing={playing} onToggle={toggleCount} />
         )}
@@ -917,6 +1096,7 @@ export function EditorView({
           previous={gig.index > 0}
           next={Boolean(nextEntry)}
           nextTitle={nextSong?.title}
+          showUpNext={prefs.gigShowUpNext}
           onView={(next) => {
             if (next === 'lyrics') {
               setActiveSection('song');
@@ -948,11 +1128,11 @@ export function EditorView({
                 change((current) => {
                   current.content.bpm = value;
                 }, remember);
-                if (!value) setPlaying(false);
+                if (!value) stopCountIn();
               }}
-              onPreviewStart={() => setPlaying(false)}
+              onPreviewStart={stopCountIn}
               onCount={toggleCount}
-              onStopCount={() => setPlaying(false)}
+              onStopCount={stopCountIn}
             />
           }
           view={readerView}
@@ -960,11 +1140,36 @@ export function EditorView({
           onView={(next) => {
             if (next === 'both') {
               chooseView('chart');
-              setCombined(true);
+              setManualCombined(true);
             } else chooseView(next);
           }}
           focused={focused}
           onFocus={toggleFocus}
+        />
+      )}
+      {editChoiceOpen && !gig && !snapshot && (
+        <ChoiceDrawer
+          title="Edit with"
+          groupLabel="Edit input mode"
+          hint="Change your default anytime in Settings."
+          value="timeline"
+          options={[
+            {
+              value: 'timeline',
+              label: 'Timeline pills',
+              leading: <Pencil size={16} aria-hidden="true" />,
+            },
+            {
+              value: 'quick',
+              label: 'Quick script',
+              leading: <Zap size={16} aria-hidden="true" />,
+            },
+          ]}
+          onSelect={(choice) => {
+            if (choice === 'quick') router.push(quickHref);
+            else setEditing(true);
+          }}
+          onClose={() => setEditChoiceOpen(false)}
         />
       )}
       {lyricEditingSection && !gig && !snapshot && (
@@ -973,7 +1178,10 @@ export function EditorView({
           section={lyricEditingSection}
           source={chart.source}
           sizeControl={<LyricSizeControl value={lyricSize} onChange={changeLyricSize} />}
-          label={sheetLabel(lyricEditingSection, lines) ?? lyricEditingSection.name}
+          label={
+            sheetLabel(lyricEditingSection, lines, prefs.sectionNumbering) ??
+            lyricEditingSection.name
+          }
           onSave={saveSectionLyrics}
           onClose={() => setLyricEditingId(null)}
         />
@@ -1035,42 +1243,62 @@ function CountIn({
   );
 }
 
-function useCountIn(bpm: number | null, audioRef: RefObject<AudioContext | null>) {
+function useCountIn({
+  bpm,
+  audioRef,
+  sound,
+  accentBeatOne,
+  length,
+  volume,
+  meter,
+  onBeat,
+  onComplete,
+}: {
+  bpm: number | null;
+  audioRef: RefObject<AudioContext | null>;
+  sound: CountInOptions['sound'];
+  accentBeatOne: boolean;
+  length: CountInOptions['length'];
+  volume: number;
+  meter: string | undefined;
+  onBeat: (isDownbeat: boolean) => void;
+  onComplete: () => void;
+}) {
+  const onBeatRef = useRef(onBeat);
+  const onCompleteRef = useRef(onComplete);
+  useEffect(() => {
+    onBeatRef.current = onBeat;
+    onCompleteRef.current = onComplete;
+  });
+
   useEffect(() => {
     if (!bpm) return;
-    const audio = audioRef.current;
-    if (!audio) return;
-    const interval = 60 / bpm;
-    let next = audio.currentTime + 0.06;
-    let timer = 0;
-    let stopped = false;
-    const click = (time: number) => {
-      const osc = audio.createOscillator();
-      const gain = audio.createGain();
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(1500, time);
-      gain.gain.setValueAtTime(0.0001, time);
-      gain.gain.exponentialRampToValueAtTime(0.4, time + 0.002);
-      gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.028);
-      osc.connect(gain);
-      gain.connect(audio.destination);
-      osc.start(time);
-      osc.stop(time + 0.04);
+    let cancelled = false;
+    let stopLoop: (() => void) | null = null;
+    const audio = sound === 'silent' ? null : audioRef.current;
+
+    const start = () => {
+      if (cancelled) return;
+      stopLoop = startCountInLoop({
+        audio,
+        bpm,
+        options: { sound, accentBeatOne, length, volume, meter },
+        onBeat: (_beatIndex, isDownbeat) => onBeatRef.current(isDownbeat),
+        onComplete: () => onCompleteRef.current(),
+      });
     };
-    const pump = () => {
-      if (stopped) return;
-      while (next < audio.currentTime + 0.12) {
-        click(next);
-        next += interval;
-      }
-      timer = window.setTimeout(pump, 25);
-    };
-    void audio.resume().then(pump);
+
+    if (audio) {
+      void audio.resume().then(start, start);
+    } else {
+      start();
+    }
+
     return () => {
-      stopped = true;
-      window.clearTimeout(timer);
+      cancelled = true;
+      stopLoop?.();
     };
-  }, [audioRef, bpm]);
+  }, [accentBeatOne, audioRef, bpm, length, meter, sound, volume]);
 }
 
 function SheetDock({

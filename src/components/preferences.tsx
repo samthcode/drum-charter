@@ -1,0 +1,235 @@
+'use client';
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import {
+  applyStageProfile,
+  countModifiedPreferences,
+  DEFAULT_BACKUP_HEALTH,
+  DEFAULT_PREFERENCES,
+  detectStageProfile,
+  isBackupReminderDue,
+  PREFS_STORAGE_KEY,
+  readBackupHealth,
+  readPreferences,
+  writeBackupHealth,
+  writePreferences,
+  type BackupHealth,
+  type Preferences,
+  type StageProfileId,
+} from '@/lib/preferences';
+import { useWorkspace } from './workspace';
+
+type PreferencesContextValue = {
+  prefs: Preferences;
+  setPref: <K extends keyof Preferences>(key: K, value: Preferences[K]) => void;
+  updatePrefs: (patch: Partial<Preferences>) => void;
+  replacePrefs: (next: Preferences) => void;
+  resetPref: <K extends keyof Preferences>(key: K) => void;
+  resetAllPrefs: () => void;
+  applyProfile: (id: StageProfileId) => void;
+  activeProfile: StageProfileId | 'custom';
+  modifiedCount: number;
+  backupHealth: BackupHealth;
+  backupReminder: { due: boolean; reason: string };
+  recordLibraryEdit: () => void;
+  markBackupDone: () => void;
+  dismissBackupNudge: () => void;
+};
+
+const PreferencesContext = createContext<PreferencesContextValue | null>(null);
+
+export const BACKUP_EDIT_EVENT = 'drumcharter:library-edit';
+
+function applyDocumentAttributes(prefs: Preferences) {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  if (prefs.oledBlack) root.dataset.oled = 'true';
+  else delete root.dataset.oled;
+
+  if (prefs.highlightPalette !== 'orchid') root.dataset.palette = prefs.highlightPalette;
+  else delete root.dataset.palette;
+
+  if (prefs.reduceMotion === 'always') root.dataset.motion = 'reduced';
+  else delete root.dataset.motion;
+
+  if (!prefs.showPinnedCues) root.dataset.pinnedCues = 'hidden';
+  else delete root.dataset.pinnedCues;
+
+  const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (themeMeta) themeMeta.content = prefs.oledBlack ? '#000000' : '#08080c';
+}
+
+export function PreferencesProvider({ children }: { children: ReactNode }) {
+  const { library } = useWorkspace();
+  const [prefs, setPrefs] = useState<Preferences>(DEFAULT_PREFERENCES);
+  const [backupHealth, setBackupHealth] = useState<BackupHealth>(DEFAULT_BACKUP_HEALTH);
+  const [hydrated, setHydrated] = useState(false);
+
+  // Hydrate from localStorage on client mount so SSR and initial hydration stay identical.
+  useEffect(() => {
+    const loaded = readPreferences();
+    const health = readBackupHealth();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- client-only localStorage hydration
+    setPrefs(loaded);
+    setBackupHealth(health);
+    applyDocumentAttributes(loaded);
+    setHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    applyDocumentAttributes(prefs);
+  }, [hydrated, prefs]);
+
+  // Listen to storage changes from other tabs.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === PREFS_STORAGE_KEY || event.key?.startsWith('drumcharter:sort:v1:')) {
+        const next = readPreferences();
+        setPrefs(next);
+        applyDocumentAttributes(next);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  const recordLibraryEdit = useCallback(() => {
+    setBackupHealth((prev) => {
+      const next: BackupHealth = { ...prev, editsSinceBackup: prev.editsSinceBackup + 1 };
+      writeBackupHealth(next);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener(BACKUP_EDIT_EVENT, recordLibraryEdit);
+    return () => window.removeEventListener(BACKUP_EDIT_EVENT, recordLibraryEdit);
+  }, [recordLibraryEdit]);
+
+  const commit = useCallback((updater: (current: Preferences) => Preferences) => {
+    setPrefs((prev) => {
+      const next = updater(prev);
+      writePreferences(next);
+      applyDocumentAttributes(next);
+      return next;
+    });
+  }, []);
+
+  const setPref = useCallback(
+    <K extends keyof Preferences>(key: K, value: Preferences[K]) => {
+      commit((current) => ({ ...current, [key]: value }));
+    },
+    [commit],
+  );
+
+  const updatePrefs = useCallback(
+    (patch: Partial<Preferences>) => {
+      commit((current) => ({ ...current, ...patch }));
+    },
+    [commit],
+  );
+
+  const replacePrefs = useCallback(
+    (next: Preferences) => {
+      commit(() => next);
+    },
+    [commit],
+  );
+
+  const resetPref = useCallback(
+    <K extends keyof Preferences>(key: K) => {
+      commit((current) => ({ ...current, [key]: structuredClone(DEFAULT_PREFERENCES[key]) }));
+    },
+    [commit],
+  );
+
+  const resetAllPrefs = useCallback(() => {
+    commit(() => structuredClone(DEFAULT_PREFERENCES));
+  }, [commit]);
+
+  const applyProfile = useCallback(
+    (id: StageProfileId) => {
+      commit((current) => applyStageProfile(current, id));
+    },
+    [commit],
+  );
+
+  const markBackupDone = useCallback(() => {
+    const next: BackupHealth = {
+      lastBackupAt: new Date().toISOString(),
+      editsSinceBackup: 0,
+      dismissedAt: null,
+    };
+    setBackupHealth(next);
+    writeBackupHealth(next);
+  }, []);
+
+  const dismissBackupNudge = useCallback(() => {
+    setBackupHealth((prev) => {
+      const next: BackupHealth = { ...prev, dismissedAt: new Date().toISOString() };
+      writeBackupHealth(next);
+      return next;
+    });
+  }, []);
+
+  const hasData = library.charts.length > 0 || library.setlists.length > 0;
+  const activeProfile = useMemo(() => detectStageProfile(prefs), [prefs]);
+  const modifiedCount = useMemo(() => countModifiedPreferences(prefs), [prefs]);
+  const backupReminder = useMemo(
+    () =>
+      hydrated ? isBackupReminderDue(prefs, backupHealth, hasData) : { due: false, reason: '' },
+    [hydrated, prefs, backupHealth, hasData],
+  );
+
+  const value = useMemo<PreferencesContextValue>(
+    () => ({
+      prefs,
+      setPref,
+      updatePrefs,
+      replacePrefs,
+      resetPref,
+      resetAllPrefs,
+      applyProfile,
+      activeProfile,
+      modifiedCount,
+      backupHealth,
+      backupReminder,
+      recordLibraryEdit,
+      markBackupDone,
+      dismissBackupNudge,
+    }),
+    [
+      prefs,
+      setPref,
+      updatePrefs,
+      replacePrefs,
+      resetPref,
+      resetAllPrefs,
+      applyProfile,
+      activeProfile,
+      modifiedCount,
+      backupHealth,
+      backupReminder,
+      recordLibraryEdit,
+      markBackupDone,
+      dismissBackupNudge,
+    ],
+  );
+
+  return <PreferencesContext value={value}>{children}</PreferencesContext>;
+}
+
+export function usePreferences(): PreferencesContextValue {
+  const ctx = useContext(PreferencesContext);
+  if (!ctx) throw new Error('PreferencesProvider missing');
+  return ctx;
+}

@@ -96,7 +96,12 @@ export async function eraseLibrary(): Promise<void> {
   const db = await database();
   await db.delete('library', 'root');
 }
-export function createBackup(library: Library, chartId?: string, setlistId?: string): Backup {
+export function createBackup(
+  library: Library,
+  chartId?: string,
+  setlistId?: string,
+  preferences?: Backup['preferences'],
+): Backup {
   let selected = library;
   if (chartId || setlistId) {
     const setlists = setlistId ? library.setlists.filter((s) => s.id === setlistId) : [];
@@ -122,6 +127,7 @@ export function createBackup(library: Library, chartId?: string, setlistId?: str
     schemaVersion: 1,
     exportedAt: now(),
     library: validateLibrary(selected),
+    ...(preferences ? { preferences } : {}),
   };
 }
 export function parseBackup(raw: string): Backup {
