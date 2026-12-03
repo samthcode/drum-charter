@@ -16,7 +16,7 @@ npm run format:check   # configured source/configuration formatting
 Markdown is outside the package formatting script. Check documentation edits explicitly:
 
 ```sh
-npx --no-install prettier --check README.md TODO.md 'docs/**/*.md'
+npx --no-install prettier --check README.md AGENTS.md 'docs/**/*.md'
 git diff --check
 ```
 
@@ -69,4 +69,4 @@ It retrieves metadata, lyrics, and preview URLs; it does not play or download au
 - Manual keyboard, screen-reader, and real-device review remains open. Print still uses the document gutter; automated PDF geometry checks are not part of the smoke suite.
 - The [structure lab](structure-lab.md) adds six sourced historical lyric editions, independent reference scoring, tuning/held-out splits, and human/model feedback. Synthetic sectioning fixtures establish invariants and selected heuristic cases. A musician-reviewed real-repertoire benchmark, calibrated confidence, broad browser/device coverage, and representative provider/territory coverage remain open [roadmap work](roadmap.md).
 
-Run checks appropriate to the change. Record verification against the actual commit/patch in its review or CI results. Historical test totals, screenshots, and smoke-test anecdotes in the [archive](archive/README.md) describe earlier states and are not a current passing-test claim.
+Run checks appropriate to the change. Record verification against the actual commit/patch in its review or CI results.

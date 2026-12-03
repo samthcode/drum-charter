@@ -2,58 +2,7 @@
 
 The core chart, library, export, and setlist workflows are implemented. Current behavior is described in [architecture and workflow](architecture.md).
 
-This is a working collection of ideas and known gaps while product direction is being decided. Beyond the original TODO list, items are retained for consideration without a fixed order, schedule, or release commitment. Earlier M0–M3 build milestones are [archived](archive/planning/README.md#7-delivery-milestones).
-
-## Existing TODO ideas
-
-### Current mobile-first refresh
-
-Use focused mockups for structural decisions, then implement the straightforward fixes without a separate mockup review for each one. Reuse the existing pill and selection language. Phone reading space, touch interaction and motion take priority.
-
-Design work, in order:
-
-- [x] Merge the app and song headers to give the chart more vertical space.
-- [x] Section-linked reader: tap a section for its lyrics, pin an independent cue, align sections/lyrics on desktop and focus the reading view.
-- [x] Section-text editing: lyric sheet supports full-song range selection, individual corrections and local-copy editing without assuming detected boundaries are correct.
-- [x] Arrangement management: song hub with full timeline previews, switching, naming, independent copies and safe deletion.
-
-Lyric data requirement: sectioning copies lines from the main song text into each section. Section edits and cue choices must not modify the main text, another section, another arrangement or an immutable setlist snapshot. Refreshing from the source is explicit and must not silently replace edited section copies.
-
-Small-fix batch:
-
-- [x] Reduce empty space above the bottom dock.
-- [x] Give the whole-song lyrics editor the available height and add a saved lyric-size slider.
-- [x] Reduce the minimum section-title width, give notes more room and reduce notes text size.
-- [x] Allow custom section titles while preserving their musical role and highlight.
-- [x] Restore the 30-second song preview and BPM tapping through More.
-- [x] Improve desktop marker sizing and sharpness while preserving centred transitions.
-- [x] Include setlists in homepage search.
-- [x] Add first-section and add-lyrics actions to an empty chart.
-- [x] Omit songs with no working arrangements from saved search results and retry temporary provider limits automatically.
-- [x] Add a visible Edit chart button to each live setlist entry.
-- [x] Audit active and legacy routes; retain supported bookmark redirects and remove the unused score-link component.
-- [x] Unify small selection controls around shared pill tokens and keep the new controls consistent.
-- [x] Compact vertical song roadmap: covered by the song hub's full timeline previews.
-
-Leave navigation until last:
-
-- [ ] Decide whether to replace the sidebar.
-- [ ] Animate the sidebar if it remains.
-- [ ] Review any larger layout changes that emerge from that decision.
-
-Preview/tempo design review and queued work:
-
-- [x] Implement Ribbon: the audio button expands in place into a preview/tap-BPM pill, using Search's motion; X dismisses it. Its detailed drawer shares a reusable native drawer component and raised charcoal background with the other drawers. Find preview metadata during creation and asynchronously on open, preserve saved choices and never autoplay. Tapping, manual tempo, count-in and recording correction share that one flow.
-- [ ] Resolve live preview access before host enablement: the current Deezer terms require express developer approval and widget playback. The deployed preview keeps audio disabled; Ribbon playback is covered with local fixtures. See [the provider deployment check](providers.md#configuration).
-- [x] Shared sorting for the Songs, Setlists and arrangement libraries, with saved per-view choices. Recents, catalog relevance and performance running order retain their existing ordering.
-- [x] Dedicated Songs page: direct main-chart links, inline alternative timelines with a separate main comparison tab, and a crown chooser for the saved main preference. Home Recents retains the latest edited arrangement.
-- [ ] Quick text-input chart mode: enter one section per line, such as `intro 8 notes notes notes` and `verse 16 notes notes`. Explore whitespace, `|` and comma-delimited formats, with a preview of the parsed sections before applying them.
-
-Review follow-ups:
-
-- [x] Put the shared lyric-size control beside whole-song, section and paired lyrics, source previews and local-copy editors, including gig/focus readers. Gig sizing follows the reading URL without changing chart content or immutable copies.
-- [x] Give Home song hover, pressed and keyboard-focus states the shared selection pill.
-- [x] Make the gig dock's Lyrics choice open all song lyrics every time; section taps still open their own copy.
+This is a working collection of known gaps and later ideas. Items are retained for consideration without a fixed order, schedule, or release commitment.
 
 ## Known gaps and retained improvements
 
@@ -70,7 +19,7 @@ The [local structure lab](structure-lab.md) now supplies source-annotated seed s
 
 ### Editing, library, and storage
 
-- Review long-song and mobile editing density, keyboard/touch operation, and large-section patterns alongside the existing TODO ideas.
+- Review long-song and mobile editing density, keyboard/touch operation, and large-section patterns.
 - Improve heavy-library performance, backup-size feedback, and migration/legacy-format fixtures. Imports currently accept up to 20 MB per file; the entire library is saved as one revision-checked IndexedDB record.
 - Consider richer version-history UI, trash/deletion undo, archive/recovery flows, library tags/sorting, and clearer variant organization. Existing deletion recovery uses explicit project/library backups.
 - Consider clearer backup reminders/history and import summaries. A download timestamp cannot prove a backup was retained or restored successfully.
@@ -84,6 +33,7 @@ The [local structure lab](structure-lab.md) now supplies source-annotated seed s
 
 ### Providers and deployment
 
+- Resolve live preview access before host enablement. Deezer's terms require express developer approval and widget playback; the deployed preview keeps audio disabled. Ribbon playback is covered with local fixtures. See [the provider deployment check](providers.md#configuration).
 - Improve recording identity matching, potentially using cross-provider ISRCs. Current preview matching uses title/artist/version/album/duration and allows explicit correction.
 - Evaluate preview and lyric matching across representative repertoire and territories; prior sample smoke tests do not establish broad coverage.
 - Decide deployment host/region/budget, supported browsers, commercial scope, territories, provider permissions/attribution, and lyric display/retention/export policy before public release.
@@ -100,5 +50,3 @@ These remain ideas to revisit rather than an assumed next phase:
 - Collaboration and public chart publishing, including rights, access control, moderation, and abuse handling.
 - Better templates, performance packages, setlist presentation overrides, and duration estimates that distinguish recording length from chart-performance estimates.
 - Full notation, MusicXML/MIDI, audio transcription, automatic audio-based BPM/meter/bar detection, and full-song streaming remain outside the present product scope. Revisit only with an explicit change of direction and suitable technical/provider arrangements.
-
-The [archive](archive/README.md) keeps the original algorithm proposals, UX alternatives, future relational schema, provider research, and redesign evidence for reference. Their presence does not make them implementation requirements.

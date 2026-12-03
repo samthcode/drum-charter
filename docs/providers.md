@@ -1,6 +1,6 @@
 # Providers and deployment
 
-This documents implemented configuration and operating boundaries. Historical [provider research and primary-source links](archive/planning/proposals/api-feasibility.md#sources) are retained for reference; provider access, terms, quotas, and content permissions need rechecking for the intended deployment. The documentation consolidation did not revalidate external services or terms.
+This documents implemented configuration and operating boundaries. Provider access, terms, quotas, and content permissions need rechecking for the intended deployment.
 
 ## Configuration
 
@@ -14,7 +14,7 @@ Copy `.env.example` to `.env.local` if needed. These variables are server-side; 
 
 Missing provider configuration does not prevent manual chart editing.
 
-Deployment check, 29 November 2026: the Vercel preview currently returns 503 for Deezer preview discovery because previews are disabled. Deezer's [current terms](https://developers.deezer.com/termsofuse), updated 27 October 2026, require express developer approval (Section II) and user access to recordings through the Deezer Widget (Section III.3). The existing direct-audio adapter is therefore not ready to enable under those terms. Ribbon playback is verified with local audio fixtures; live access needs an approved provider/widget flow before enabling it on the host. This check supersedes the historical direct-preview feasibility assumptions below and in the archive.
+Deployment check, 29 November 2026: the Vercel preview currently returns 503 for Deezer preview discovery because previews are disabled. Deezer's [current terms](https://developers.deezer.com/termsofuse), updated 27 October 2026, require express developer approval (Section II) and user access to recordings through the Deezer Widget (Section III.3). The existing direct-audio adapter is therefore not ready to enable under those terms. Ribbon playback is verified with local audio fixtures; live access needs an approved provider/widget flow before enabling it on the host.
 
 ## Implemented integrations
 

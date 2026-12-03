@@ -26,16 +26,16 @@ Use localhost or HTTPS for browser crypto, clipboard, Workers, and storage. Deve
 
 ## Chart a song
 
-1. Search from Home, pick a saved song or recording, or start a blank chart from the top bar.
+1. Search from Home, pick a saved song or recording, or start a chart with **New chart** in the bottom pill.
 2. New chart offers song search or a named blank chart with an optional artist. Catalog recordings automatically load the closest-duration lyric edition and run the existing local section detector before opening. Choose different lyrics opens an editable title/artist search. Previews and song pages hide timecodes while source timing stays in backups for detection. More → Revert to original restores the imported lyrics and structure; lyrics-only songs still skip automatic detection.
-3. Use the pencil to edit the single **Section | Bars | Notes** chart sheet. Each row becomes one subtle pill: edit its type, count or note, and tap its timeline marker to cycle the highlight. Select a row with its end-cap control to add a section above or below. Counts suggest 8, 16 and 32, and also accept free-form expressions. **Re-detect**, **Revert to detected** and **Undo / Redo** live in More, alongside arrangements and time signature. Chart / Lyrics switches the song view; the floating BPM button plays a count-in.
+3. Use the pencil to edit the single **Section | Bars | Notes** chart sheet. Each row becomes one subtle pill: edit its type, count or note, and tap its timeline marker to cycle the highlight. Select a row with its end-cap control to add a section above or below. Counts suggest 8, 16 and 32, and also accept free-form expressions. **Re-detect**, **Revert to detected** and **Undo / Redo** live in More, alongside arrangements and time signature. Chart, Lyrics and Both switch from the bottom pill. The **Audio** cell shows the tempo and opens the preview and tap-tempo ribbon, which plays the count-in.
 4. Create a setlist and add songs or specific arrangements. Later chart and lyric edits flow through automatically. Drag the handles to reorder, or choose **Reorder** for Move up/down controls. Entry options hold transition notes and an **Edit arrangement** link.
 5. Tap a row or **Start set** for gig mode. Swipe horizontally or use previous/next to move between songs. The **View** control transforms the single dock into Chart / Lyrics; it is disabled when the other view is unavailable. View preference carries across songs when supported.
 6. From the setlist, choose **Print / Export** for A4 print/PDF, Markdown or plain text. Printing uses the latest chosen working arrangements, with saved copies as a fallback for deleted charts. Use no additional browser print margins to retain the document’s 14 mm gutters.
 
 ## Keep your work
 
-Charts, setlists, and any saved appearance preferences stay in **IndexedDB in this browser profile on this device**. Clearing site data, storage eviction, private browsing, or device loss can remove them. Use **Back up library** or **Download project**, and restore through **Import project or library backup**. Backups are unencrypted JSON containing editable data, potentially including lyrics and personal notes; imports accept up to **20 MB per file**.
+Charts, setlists and chart content stay in **IndexedDB in this browser profile on this device**. Settings & Preferences stay in local storage on this device and can be included in a library backup. Clearing site data, storage eviction, private browsing, or device loss can remove them. Use **Back up library** or **Download project**, and restore through **Import project or library backup**. Backups are unencrypted JSON containing editable data, potentially including lyrics and personal notes; imports accept up to **20 MB per file**.
 
 Local saving is separate from backup. Other devices and browser profiles do not share the library. Storage failures and conflicting tabs preserve the current tab’s work for recovery download. Deletion has confirmation and a backup option, but no trash or deletion undo. Saved copies referenced by setlists survive deletion of their source song/chart. Setlist entries retain their chosen arrangement; deleting it falls back to its saved copy rather than another arrangement. Older version-only v1 backups still open.
 
@@ -57,8 +57,7 @@ See [development and validation](docs/development.md) for browser setup, product
 ## Documentation
 
 - [Architecture and workflow](docs/architecture.md): current behavior, data model, and code map.
-- [Roadmap](docs/roadmap.md): all original TODO items, known gaps, and retained future ideas.
+- [Roadmap](docs/roadmap.md): known gaps and retained future ideas.
 - [Providers and deployment](docs/providers.md): configuration, network/privacy boundaries, and deployment constraints. Read before public deployment.
-- [Historical archive](docs/archive/README.md): superseded plans, redesign notes, research, and screenshots.
 
 For section-detection research and iterative human/model review, see the [structure lab](docs/structure-lab.md). Start with `npm run structure:lab -- seed` and `npm run structure:lab -- cycle`.
