@@ -195,6 +195,10 @@ export function attachLyricTiming(
   return copy;
 }
 
+function normalizeForComparison(s: string): string {
+  const stripped = normalizeLine(s.replace(/\([^()]*\)/g, ' '));
+  return stripped || normalizeLine(s);
+}
 function tokenSimilarity(a: string, b: string): number {
   if (a === b) return a ? 1 : 0;
   const x = new Set(a.split(' ')),
@@ -202,10 +206,8 @@ function tokenSimilarity(a: string, b: string): number {
   const common = [...x].filter((t) => y.has(t)).length;
   return (2 * common) / (x.size + y.size);
 }
-export function passageSimilarity(a: LyricLine[], b: LyricLine[]): number {
-  if (!a.length || !b.length) return 0;
-  const x = a.map((l) => normalizeLine(l.text)),
-    y = b.map((l) => normalizeLine(l.text));
+function normalizedPassageSimilarity(x: string[], y: string[]): number {
+  if (!x.length || !y.length) return 0;
   let prev = new Float64Array(y.length + 1);
   for (const line of x) {
     const next = new Float64Array(y.length + 1);
@@ -214,6 +216,42 @@ export function passageSimilarity(a: LyricLine[], b: LyricLine[]): number {
     prev = next;
   }
   return prev[y.length] / Math.max(x.length, y.length);
+}
+export function passageSimilarity(a: LyricLine[], b: LyricLine[]): number {
+  return normalizedPassageSimilarity(
+    a.map((l) => normalizeLine(l.text)),
+    b.map((l) => normalizeLine(l.text)),
+  );
+}
+function sharedHookMatch(x: string[], y: string[], options: AnalysisOptions): boolean {
+  const qualifies = (i: number, j: number, len: number): boolean => {
+    if (len < 2) return false;
+    if (
+      len < 3 &&
+      (i !== 0 ||
+        j !== 0 ||
+        Math.max(x.length, y.length) > Math.min(x.length, y.length) * 1.6 ||
+        len / Math.min(x.length, y.length) < 1 / 3)
+    )
+      return false;
+    const run = x.slice(i, i + len);
+    if (new Set(run.filter(Boolean)).size < 2) return false;
+    if (run.filter((line) => line.split(' ').filter(Boolean).length >= 3).length < 2) return false;
+    return new Set(run.flatMap((line) => line.split(' ').filter(Boolean))).size >= 8;
+  };
+  let prev = new Int32Array(y.length + 1);
+  for (let i = 0; i < x.length; i++) {
+    const next = new Int32Array(y.length + 1);
+    for (let j = 0; j < y.length; j++) {
+      if (tokenSimilarity(x[i], y[j]) >= options.boundaryLineSimilarity) {
+        const len = prev[j] + 1;
+        next[j + 1] = len;
+        if (qualifies(i - len + 1, j - len + 1, len)) return true;
+      }
+    }
+    prev = next;
+  }
+  return false;
 }
 
 export type RoleSuggestion = {
@@ -233,17 +271,17 @@ export function suggestSectionRoles(
     .filter(({ s }) => s.lines.length > 0 && !s.candidate);
   if (usable.length > 200 || usable.reduce((n, { s }) => n + s.lines.length, 0) > MAX_LYRIC_LINES)
     throw new Error('Too many sections or lines to analyze safely.');
+  const normalized = usable.map(({ s }) => s.lines.map((l) => normalizeForComparison(l.text)));
   const parent = usable.map((_, i) => i);
   const find = (n: number): number => (parent[n] === n ? n : (parent[n] = find(parent[n])));
   for (let i = 0; i < usable.length; i++)
     for (let j = i + 1; j < usable.length; j++) {
-      const a = usable[i].s.lines,
-        b = usable[j].s.lines;
-      if (
+      const a = normalized[i],
+        b = normalized[j];
+      const wholeMatch =
         Math.max(a.length, b.length) <= Math.min(a.length, b.length) * 1.6 &&
-        passageSimilarity(a, b) >= options.repeatSimilarity
-      )
-        parent[find(j)] = find(i);
+        normalizedPassageSimilarity(a, b) >= options.repeatSimilarity;
+      if (wholeMatch || sharedHookMatch(a, b, options)) parent[find(j)] = find(i);
     }
   const groups = new Map<number, number[]>();
   usable.forEach((_, i) => groups.set(find(i), [...(groups.get(find(i)) ?? []), i]));

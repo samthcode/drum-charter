@@ -179,6 +179,49 @@ describe('first-pass automatic sectioning', () => {
     const a = parseLyrics('Copper lanterns by the shore\nMorning opens every door').lines;
     expect(passageSimilarity(a, a.toReversed())).toBeLessThan(0.72);
   });
+  it('detects recurring choruses when only the opening multi-line hook repeats', () => {
+    const raw = [
+      'Early dawn on painted stone\nWalking through the quiet road\nLong shadows stretch across the lane\nWait until the evening rain',
+      'Welcome to the harbour lights\nSuch a silver shining bay (such a silver bay)\nSuch a quiet summer night\nPlenty room beside the pier\nAny season of the year\nAlways glad to see you here',
+      'Autumn leaves begin to fall\nLanterns hanging on the wall\nDistant music down the hall\nEchoes answering the call',
+      'Welcome to the harbour lights\nSuch a silver shining bay (such a silver bay)\nSuch a quiet summer night\nSinging loudly by the shore\nDancing on the wooden floor\nNever asking anymore',
+      'Morning breaks above the hill\nHarbour water calm and still',
+    ].join('\n\n');
+    const sections = lyricSections(raw);
+    expect(sections.map((s) => s.role)).toEqual(['verse', 'chorus', 'verse', 'chorus', 'outro']);
+  });
+  it('matches choruses and pre-choruses across ad-libs, double choruses, and reordered tags', () => {
+    const raw = [
+      'Copper lanterns light the street\nQuiet footsteps keep the beat\nEvery shadow starts to fade\nUnderneath the cedar shade',
+      'Everyone was warning me to watch the road ahead\nNever leave a promise sitting broken and unsaid (oh yeah)\nCarry every story till the river meets the sea\nNever let the winter turn the melody away\nKeep the embers burning low',
+      'Silver moon is not my guide, uh\nJust a spark that lingers in the dark tonight (oh baby)\nStill the tide is turning wide (ooh)\nCalling out across the bay (oh baby)\nStill the tide is turning wide\n(Ooh yeah) no no',
+      'Forty miles of open sky\nWatching painted clouds go by\nEvery bridge along the way\nCarries us another day\nWaiting for the morning train\nListening to summer rain',
+      'Everyone was warning me to watch the road ahead\nAnd never leave a promise sitting broken and unsaid (never leave it)\nSuddenly the harbour bells began to ring aloud\nStanding in the middle of a noisy evening crowd\nWaiting for the curtain call\nEchoes bouncing off the wall',
+      'Silver moon is not my guide (hoo)\nJust a spark that lingers in the dark tonight, uh\nStill the tide is turning wide\nNo no no (hoo)\nSilver moon is not my guide, uh\nJust a spark that lingers in the dark tonight (oh baby)\nStill the tide is turning wide (no no)\nCalling out across the bay (oh baby)\nStill the tide is turning wide\n(Oh yeah)',
+      'Calling out across the bay, uh\nStill the tide is turning wide\nNo no no (oh)\nSilver moon is not my guide\nJust a spark that lingers in the dark tonight (you know the melody, baby)\nStill the tide is turning wide\nNo no no',
+      'Fade away into the blue\nQuiet drums are carrying through',
+    ].join('\n\n');
+    const sections = lyricSections(raw);
+    expect(sections.map((s) => s.role)).toEqual([
+      'verse',
+      'pre-chorus',
+      'chorus',
+      'verse',
+      'pre-chorus',
+      'chorus',
+      'chorus',
+      'outro',
+    ]);
+  });
+  it('does not promote repetitive filler lines into a shared chorus hook', () => {
+    const raw = [
+      'Early dawn on painted stone\nWalking through the quiet road\nLong shadows stretch across the lane\nWait until the evening rain\nYeah\nYeah\nYeah',
+      'Clouds reveal a distant shore\nNothing quite the same as before\nAutumn leaves begin to fall\nEchoes answering the call\nYeah\nYeah\nYeah',
+      'Winter settles on the hill\nAutumn branches standing still',
+    ].join('\n\n');
+    const sections = lyricSections(raw);
+    expect(sections.every((s) => s.role === 'unknown')).toBe(true);
+  });
 });
 describe('manual partitions and naming-only assistance', () => {
   it('naming leaves boundaries, order, text and protected custom names unchanged', () => {
