@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { keyboardFixture, showKeyboard } from './keyboard-fixture';
-import { moreAction, switchSheetView } from './pill-helpers';
+import { moreAction } from './pill-helpers';
 
-test('quick input saves reviewed notes, cues and custom lyric pins with the arrangement', async ({
+test('quick input hands off scripted sections to the cut page and edits metadata in PillSheet', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -13,60 +13,36 @@ test('quick input saves reviewed notes, cues and custom lyric pins with the arra
   await page.getByLabel('Song name').fill('Quick rehearsal');
   await page.getByRole('button', { name: 'Quick input', exact: true }).click();
   const script = page.getByLabel('Arrangement script');
-  await expect(page.getByRole('button', { name: 'Script', exact: true })).toHaveCount(0);
   await script.fill(
     'intro 8 some notes\nchorus 8\nbridge; 4; floor tom | hold, then stop\noutro, 8',
   );
   await showKeyboard(page, 520, 40);
-  await page.getByRole('button', { name: 'Review sections', exact: true }).click();
+  await page.getByRole('button', { name: 'Open cut page', exact: true }).click();
   await showKeyboard(page, null);
-  await expect(page.getByRole('heading', { name: 'Intro', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Script', exact: true })).toBeVisible();
-  await page.getByLabel('Bar count or expression').fill('4 + 4');
-  await page.getByRole('button', { name: 'Save & next' }).click();
+  await expect(page).toHaveURL(/\/cut\?from=quick$/);
 
+  // Edit Intro metadata in the shorter PillSheet
+  await page.getByRole('button', { name: 'Edit Intro details' }).click();
+  await page.getByLabel('Bar count or expression').fill('4 + 4');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+
+  // Edit Chorus 1 metadata in the shorter PillSheet
+  await page.getByRole('button', { name: 'Edit Chorus 1 details' }).click();
   await page.getByRole('button', { name: '16', exact: true }).click();
   await page.getByLabel('Section notes').fill('Open hats');
-  await page.getByLabel('Cue after section').fill('Watch the cutoff');
-  await page.getByLabel('Custom lyrics', { exact: true }).fill('Sing it back');
-  await page.getByRole('button', { name: 'Pin custom lyrics' }).click();
-  await expect(page.getByRole('button', { name: 'Sing it back' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  await page.getByRole('button', { name: 'Pin custom lyrics' }).scrollIntoViewIfNeeded();
-  const saveNext = page.getByRole('button', { name: 'Save & next', exact: true });
-  await expect(saveNext).toBeInViewport();
-  await showKeyboard(page, 520, 40);
-  await saveNext.click({ trial: true });
-  await showKeyboard(page, null);
-  await page.getByRole('button', { name: 'Script', exact: true }).click();
-  await expect(script).toHaveValue(/chorus 16 Open hats/);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page).toHaveURL(/\/edit$/);
-  await expect(page.locator('.timeline-row')).toHaveCount(5);
-  await expect(page.getByText('Watch the cutoff', { exact: true })).toBeVisible();
-  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
-
-  await page.reload();
-  await moreAction(page, 'Quick input');
-  const savedScript = await script.inputValue();
-  await script.fill('');
-  await script.fill(savedScript.replace('Open hats', 'Ride cymbal'));
-  await page.getByRole('button', { name: 'Review sections' }).click();
-  await page.getByRole('button', { name: 'Save & next' }).click();
-  await expect(page.getByLabel('Cue after section')).toHaveValue('Watch the cutoff');
-  await expect(page.getByRole('button', { name: 'Sing it back' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  await expect(page.locator('.timeline-row')).toHaveCount(4);
+  await expect(page.getByText('Open hats', { exact: true })).toBeVisible();
 });
 
-test('catalog quick input can clear the guess and match repeated sections to the source', async ({
+test('cut page supports quick input stamp tray, freeform cutting, boundary moves, heading removal and copy/paste', async ({
   page,
 }) => {
   const lyrics =
-    '[Verse]\nFirst verse line\n[Chorus]\nFirst chorus line\n[Verse]\nSecond verse line\n[Chorus]\nSecond chorus line';
+    '[Verse]\nFirst verse line\nSecond verse line\n[Chorus]\nFirst chorus line\nSecond chorus line';
   await page.route('**/api/music?**', (route) => {
     const query = new URL(route.request().url()).searchParams;
     return route.fulfill({
@@ -103,33 +79,41 @@ test('catalog quick input can clear the guess and match repeated sections to the
       },
     });
   });
+
   await page.goto('/');
   await page
     .getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true })
     .fill('Quick song');
   await page.getByRole('button', { name: /Quick song.*Test Artist/ }).click();
+
+  // Open Quick Input, start from scratch, script two sections, and stamp them on the Cut page
   await moreAction(page, 'Quick input');
-  await expect(page.getByText('4 detected sections')).toBeVisible();
+  await expect(page.getByText('2 detected sections')).toBeVisible();
   await page.getByRole('button', { name: 'Start from scratch' }).click();
-  await page.getByRole('button', { name: 'Restore detected sections' }).click();
-  await page.getByRole('button', { name: 'Start from scratch' }).click();
-  await page.getByLabel('Arrangement script').fill('chorus 8\nchorus 16');
-  await page.getByRole('button', { name: 'Review sections' }).click();
-  await expect(page.getByRole('button', { name: /First chorus line.*Best match/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Save & next' }).click();
-  const line = page.getByRole('button', { name: /Second chorus line.*Best match/ });
-  await line.click();
-  await expect(line).toHaveAttribute('aria-pressed', 'true');
+  await page.getByLabel('Arrangement script').fill('intro 4 guitar\nchorus 8 open hats');
+  await page.getByRole('button', { name: 'Cut & assign lyrics', exact: true }).click();
+  await expect(page).toHaveURL(/\/cut\?from=quick$/);
+
+  // Stamp Intro as lyric-free, then place Chorus 1 at line 3
+  await page.getByRole('button', { name: 'No lyrics', exact: true }).click();
+  await page.getByRole('button', { name: /Place Chorus 1 after line 2/ }).click();
+
+  // Standalone freeform cut at line 1 and copy/paste metadata via the PillSheet
+  await page.getByRole('button', { name: 'Start section at line 1' }).click();
+  await page.getByRole('button', { name: 'Edit Chorus 1 details' }).click();
+  await page.getByRole('button', { name: 'Copy Chorus 1 metadata' }).click();
+  await page.getByRole('button', { name: 'Paste metadata into Verse 1' }).click();
+
+  // Move boundary and remove heading
+  await page.getByRole('button', { name: 'Move Chorus 2 heading down' }).click();
+  await page.getByRole('button', { name: 'Remove Chorus 2 heading' }).click();
+
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page).toHaveURL(/\/edit$/);
   await expect(page.locator('.timeline-row')).toHaveCount(2);
-  await switchSheetView(page, 'Lyrics');
-  await expect(page.getByText('First verse line', { exact: true })).toBeVisible();
 });
 
-test('set script highlights as you type and stays in sync through review and reload', async ({
-  page,
-}) => {
+test('set script highlights as you type and persists through reload', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
@@ -139,18 +123,6 @@ test('set script highlights as you type and stays in sync through review and rel
   const script = page.getByLabel('Arrangement script');
   await script.pressSequentially('intro');
   await expect(page.locator('[aria-hidden="true"] [data-part="role"]')).toHaveText('intro');
-  const longScript = Array.from(
-    { length: 16 },
-    (_, index) => `verse - 8 - ${index + 1} cross-stick | keep it quiet, wait for the handoff`,
-  ).join('\n');
-  await script.fill(longScript);
-  await script.press('Control+Home');
-  const highlight = page.locator('[aria-hidden="true"] [data-part="notes"]').last();
-  await expect(highlight).not.toBeInViewport();
-  await script.press('Control+End');
-  await script.pressSequentially(' - cut');
-  await expect(highlight).toHaveText('16 cross-stick | keep it quiet, wait for the handoff - cut');
-  await expect(highlight).toBeInViewport();
 
   const body =
     'intro | 8 | clean guitar; watch, then | hit\nverse, 16, rim; closed hats\nchorus - 8 - open hats';
@@ -163,31 +135,11 @@ test('set script highlights as you type and stays in sync through review and rel
   await expect(page.locator('[aria-hidden="true"] [data-part="notes"]').first()).toHaveText(
     'clean guitar; watch, then | hit',
   );
-  await page.getByRole('button', { name: 'Review sections' }).click();
-  await expect(page.getByLabel('Section notes')).toHaveValue('clean guitar; watch, then | hit');
-  await page.getByRole('button', { name: 'Save & next' }).click();
-  await expect(page.getByLabel('Bar count or expression')).toHaveValue('16');
-  const barPicker = page.getByRole('group', { name: 'Bars', exact: true });
-  await barPicker.getByRole('button', { name: '24', exact: true }).click();
-  await expect(barPicker.getByLabel('Bar count or expression')).toHaveValue('24');
-  await page.getByLabel('Section notes').fill('Cross-stick | stay back; wait, then build');
-  await page.getByRole('button', { name: 'Script', exact: true }).click();
-  const updated = body.replace(
-    'verse, 16, rim; closed hats',
-    'verse, 24, Cross-stick | stay back; wait, then build',
-  );
-  await expect(script).toHaveValue(updated);
-
-  await script.fill(updated.replace('chorus - 8 -', 'chorus - 12 -'));
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page).toHaveURL(/\/edit$/);
   await expect(page.locator('.timeline-row')).toHaveCount(3);
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.reload();
   await moreAction(page, 'Quick input');
-  await expect(script).toHaveValue(updated.replace('chorus - 8 -', 'chorus - 12 -'));
-  const arrangement = page.getByRole('region', { name: 'All sections' });
-  const row = arrangement.getByRole('button', { name: 'Edit Chorus 1', exact: true });
-  await row.click();
-  await expect(page.getByLabel('Bar count or expression')).toHaveValue('12');
+  await expect(script).toHaveValue(body);
 });

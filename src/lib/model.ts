@@ -76,6 +76,15 @@ export const ChangeSchema = z.object({
   meter: z.string().max(12),
   note: z.string().max(1000),
 });
+export const LyricRangeSchema = z
+  .object({
+    start: z.number().int().min(0).max(800),
+    end: z.number().int().min(0).max(800),
+  })
+  .refine((range) => range.end >= range.start, {
+    message: 'Lyric range end must be at least start.',
+  });
+export type LyricRange = z.infer<typeof LyricRangeSchema>;
 export const SectionSchema = z.object({
   id,
   name: short,
@@ -83,7 +92,11 @@ export const SectionSchema = z.object({
   titleMode: z.enum(['auto', 'custom']).optional(),
   role: RoleSchema,
   lines: z.array(LineSchema).max(800),
+  // Optional v1 half-open [start, end) range into chart.source.lines.
+  lyricRange: LyricRangeSchema.optional(),
   bars: z.number().int().positive().max(9999).nullable(),
+  // Optional v1 marker for suggested/default bar counts (plumbed for automatic detection).
+  barsAuto: z.boolean().optional(),
   bpm: optionalNumber,
   meter: z.string().max(12),
   pickup: short,
@@ -165,6 +178,8 @@ export const ChartContentSchema = z.object({
   name: short,
   lyricSize: z.number().int().min(14).max(30).optional(),
   chartSize: z.number().int().min(14).max(30).optional(),
+  // Optional v1 pinned cue indices into chart.source.lines, preserved across cuts/merges/edits.
+  cueLines: z.array(z.number().int().min(0).max(799)).max(800).optional(),
   bpm: optionalNumber,
   beatUnit: z.enum(['quarter', 'dotted-quarter', 'eighth', 'half']),
   meter: z.string().max(12),

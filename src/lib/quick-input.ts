@@ -1,24 +1,5 @@
-import { roleLabel, ROLES, type LyricLine, type Role, type Section } from './model';
-import {
-  SHEET_ROLES,
-  applyBarText,
-  applyNoteText,
-  applySheetRole,
-  barText,
-  blankSheetLine,
-  sheetDisplayRole,
-} from './sheet';
-
-const CORE_ROLES: readonly Role[] = SHEET_ROLES.map(([role]) => role);
-
-export const QUICK_ROLES = [
-  ...CORE_ROLES,
-  ...ROLES.filter((role) => !CORE_ROLES.includes(role)),
-] as readonly Role[];
-
-export function quickRoleLabel(role: Role): string {
-  return role === 'unknown' ? 'Unspecified' : roleLabel(role);
-}
+import { ROLES, type Section } from './model';
+import { applyBarText, applyNoteText, applySheetRole, barText, blankSheetLine } from './sheet';
 
 type ScriptToken = { kind: 'role' | 'bars' | 'notes'; start: number; end: number };
 export type ScriptLine = { text: string; sectionId?: string };
@@ -202,43 +183,4 @@ export function applyScriptLines(lines: ScriptLine[], current: readonly Section[
       ),
     ],
   };
-}
-
-export function matchQuickLyrics(
-  active: Section | undefined,
-  role: Role,
-  chart: readonly Section[],
-  detected: readonly Section[],
-): LyricLine | undefined {
-  const sections = chart.filter((section) => !section.cue && !section.candidate);
-  const guesses = detected.filter((section) => !section.cue && !section.candidate);
-  const index = active
-    ? sections.findIndex((section) => section.id === active.id)
-    : sections.length;
-  const ids = new Set(active?.lines.map((line) => line.id));
-  const ranked = guesses
-    .map((section) => ({
-      section,
-      overlap: section.lines.filter((line) => ids.has(line.id)).length,
-    }))
-    .sort((a, b) => b.overlap - a.overlap);
-  if (ranked[0]?.overlap && (active?.role === role || role === 'unknown'))
-    return ranked[0].section.lines[0];
-
-  const groupedRole = sheetDisplayRole(role);
-  const occurrence = sections
-    .slice(0, index)
-    .filter((section) => sheetDisplayRole(section.role) === groupedRole).length;
-  const sameRole = guesses.filter(
-    (section) => sheetDisplayRole(section.role) === groupedRole && section.lines.length,
-  );
-  if (role !== 'unknown' && sameRole.length)
-    return sameRole[Math.min(occurrence, sameRole.length - 1)].lines[0];
-  const priorIds = new Set(sections[index - 1]?.lines.map((line) => line.id));
-  const prior = guesses.findLastIndex((section) =>
-    section.lines.some((line) => priorIds.has(line.id)),
-  );
-  return guesses
-    .slice(Math.min(prior >= 0 ? prior + 1 : index, Math.max(0, guesses.length - 1)))
-    .find((section) => section.lines.length)?.lines[0];
 }

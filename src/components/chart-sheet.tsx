@@ -26,6 +26,7 @@ import {
   Pencil,
   Play,
   Redo2,
+  Scissors,
   Search,
   Type,
   Undo2,
@@ -85,7 +86,9 @@ import {
 import type { GigContext } from './gig';
 import { GigDock } from './gig-dock';
 import { QuickInput } from './quick-input';
+import { CutPage } from './cut-page';
 import { ChartTimeline } from './chart-timeline';
+import { extractCueLines, shouldOfferCutPrompt } from '@/lib/cut';
 
 const WIDE_READER = '(min-width: 1100px)';
 function subscribeWidth(notify: () => void) {
@@ -102,10 +105,12 @@ export function EditorView({
   gig,
   snapshot,
   quick = false,
+  cut = false,
 }: {
   id: string;
   gig?: GigContext;
   quick?: boolean;
+  cut?: boolean;
   snapshot?: { chart: Chart; song: Song };
 }) {
   const { library, mutate, editChart } = useWorkspace();
@@ -157,6 +162,7 @@ export function EditorView({
   const [sourceOpen, setSourceOpen] = useState(false);
   const [lyricEditingId, setLyricEditingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [cutPromptDismissed, setCutPromptDismissed] = useState(false);
   const [error, setError] = useState('');
   const [field, setField] = useState<null | 'title' | 'artist'>(null);
   const [fieldDraft, setFieldDraft] = useState('');
@@ -208,6 +214,7 @@ export function EditorView({
     prefs.autoDetectLyrics !== 'manual' &&
     !gig &&
     !quick &&
+    !cut &&
     chart &&
     chart.view !== 'lyrics' &&
     !hasAnalysisBaseline(chart) &&
@@ -567,7 +574,18 @@ export function EditorView({
     if (gig || snapshot) return;
     change((current) => {
       const section = current.content.sections.find((item) => item.id === sectionId);
-      if (section) toggleLyricCue(section, lineId);
+      if (!section) return;
+      toggleLyricCue(section, lineId);
+      if (current.content.cueLines !== undefined) {
+        const lineIndex = current.source.lines.findIndex((line) => line.id === lineId);
+        if (lineIndex >= 0) {
+          const pinned = section.cueIds.includes(lineId);
+          const next = new Set(extractCueLines(current));
+          if (pinned) next.add(lineIndex);
+          else next.delete(lineIndex);
+          current.content.cueLines = [...next].sort((a, b) => a - b);
+        }
+      }
     });
   }
   function openSectionLyrics(sectionId: string) {
@@ -761,12 +779,21 @@ export function EditorView({
     chooseView(nextView);
   };
 
+  if (cut) return <CutPage chart={chart} song={song} />;
   if (quick) return <QuickInput chart={chart} song={song} change={change} />;
   const quickHref = `/charts/${id}/quick`;
+  const cutHref = `/charts/${id}/cut`;
+  const offerCutPrompt =
+    !gig && !snapshot && !editing && !focused && !cutPromptDismissed && shouldOfferCutPrompt(chart);
   const menuGroups = [
     {
       label: 'Chart',
       items: [
+        {
+          label: 'Cut sections',
+          icon: <Scissors size={16} aria-hidden="true" />,
+          onClick: () => router.push(cutHref),
+        },
         {
           label: 'Quick input',
           icon: <Zap size={16} aria-hidden="true" />,
@@ -1019,6 +1046,22 @@ export function EditorView({
               <button type="button" className="detect-chip" onClick={() => void redetect()}>
                 Auto-detect from lyrics
               </button>
+            )}
+            {offerCutPrompt && !detectChip && (
+              <div className="cut-prompt-row" role="region" aria-label="Restructure sections">
+                <Link href={cutHref} className="detect-chip">
+                  <Scissors size={14} aria-hidden="true" />
+                  <span>Cut lyrics into sections</span>
+                </Link>
+                <button
+                  type="button"
+                  className="cut-prompt-dismiss"
+                  aria-label="Dismiss cut suggestion"
+                  onClick={() => setCutPromptDismissed(true)}
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              </div>
             )}
             <ChartTimeline
               sections={lines}

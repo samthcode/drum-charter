@@ -1,0 +1,815 @@
+import {
+  newSection,
+  type Chart,
+  type LyricLine,
+  type LyricRange,
+  type LyricSource,
+  type Role,
+  type Section,
+} from './model';
+import { normalizeLine, suggestSectionRoles } from './sectioning';
+import { isUntouchedLyricStart } from './slicing-state';
+
+export const DEFAULT_CUT_BARS = 8;
+
+export type BarCountSuggester = (
+  section: Section,
+  source: LyricSource,
+  chart?: Chart,
+) => number | null;
+
+export const defaultBarCountSuggester: BarCountSuggester = () => DEFAULT_CUT_BARS;
+
+export type SectionMetadataClipboard = {
+  role: Role;
+  name: string;
+  titleMode?: 'auto' | 'custom';
+  bars: number | null;
+  barsAuto?: boolean;
+  expression?: string;
+  notes: string;
+  fromLabel: string;
+};
+
+export type CutSegment =
+  | { kind: 'unassigned'; start: number; end: number }
+  | { kind: 'section'; section: Section; index: number; start: number; end: number };
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function isCutSection(section: Section): boolean {
+  return !section.candidate && !section.cue;
+}
+
+/** Return the visible non-cue, non-candidate sections participating in lyric ranges. */
+export function cutSections(sections: readonly Section[]): Section[] {
+  return sections.filter(isCutSection);
+}
+
+/** Resolve a section's half-open [start, end) range into chart.source.lines, if representable. */
+export function sectionLineRange(section: Section, source: LyricSource): LyricRange | null {
+  const max = source.lines.length;
+  if (section.lyricRange) {
+    const start = clamp(section.lyricRange.start, 0, max);
+    const end = clamp(section.lyricRange.end, start, max);
+    return { start, end };
+  }
+  if (!section.lines.length) return null;
+  const firstId = section.lines[0].id;
+  const start = source.lines.findIndex((line) => line.id === firstId);
+  if (start < 0 || start + section.lines.length > max) return null;
+  for (let offset = 0; offset < section.lines.length; offset++) {
+    if (source.lines[start + offset]?.id !== section.lines[offset].id) return null;
+  }
+  return { start, end: start + section.lines.length };
+}
+
+/** Derive lines from lyricRange when set, falling back to legacy section.lines copies. */
+export function resolveSectionLines(section: Section, source: LyricSource): LyricLine[] {
+  if (section.lyricRange) {
+    const max = source.lines.length;
+    const start = clamp(section.lyricRange.start, 0, max);
+    const end = clamp(section.lyricRange.end, start, max);
+    return source.lines.slice(start, end);
+  }
+  return section.lines;
+}
+
+/** Collect all pinned cue line indices into chart.source.lines, deduplicated and sorted. */
+export function extractCueLines(chart: Chart): number[] {
+  const max = chart.source.lines.length;
+  const indices = new Set<number>();
+  if (chart.content.cueLines) {
+    for (const index of chart.content.cueLines) {
+      if (index >= 0 && index < max) indices.add(index);
+    }
+  }
+  const byId = new Map(chart.source.lines.map((line, index) => [line.id, index]));
+  for (const section of chart.content.sections) {
+    if (!isCutSection(section)) continue;
+    for (const id of section.cueIds) {
+      const index = byId.get(id);
+      if (index !== undefined) indices.add(index);
+    }
+  }
+  return [...indices].sort((a, b) => a - b);
+}
+
+/**
+ * Sync derived section.lines and section.cueIds from lyricRange + content.cueLines so
+ * reading views, print rendering, and frozen setlist versions share one source of truth.
+ */
+export function syncChartRanges(chart: Chart): void {
+  const source = chart.source;
+  const max = source.lines.length;
+  const cueSet = new Set(
+    (chart.content.cueLines ?? []).filter((index) => index >= 0 && index < max),
+  );
+
+  for (const section of chart.content.sections) {
+    if (!isCutSection(section) || !section.lyricRange) continue;
+    const start = clamp(section.lyricRange.start, 0, max);
+    const end = clamp(section.lyricRange.end, start, max);
+    section.lyricRange = { start, end };
+    section.lines = structuredClone(source.lines.slice(start, end));
+    const sectionCues: string[] = [];
+    for (let i = start; i < end; i++) {
+      if (cueSet.has(i)) sectionCues.push(source.lines[i].id);
+    }
+    section.cueIds = sectionCues;
+  }
+}
+
+/**
+ * Normalize a chart's sections onto half-open lyricRanges and chart-level cueLines.
+ * Preserves existing section order, metadata, lyric-free sections, and all pinned cues.
+ */
+export function ensureCutRanges(chart: Chart): void {
+  const source = chart.source;
+  const max = source.lines.length;
+  const cues = extractCueLines(chart);
+  chart.content.cueLines = cues;
+
+  const visible = cutSections(chart.content.sections);
+  let cursor = 0;
+
+  for (const section of visible) {
+    const inferred = sectionLineRange(section, source);
+    if (inferred) {
+      const start = Math.max(cursor, inferred.start);
+      const end = Math.max(start, inferred.end);
+      section.lyricRange = { start, end };
+      cursor = end;
+    } else if (!section.lines.length) {
+      section.lyricRange = { start: cursor, end: cursor };
+    } else {
+      // Legacy section whose lines didn't align cleanly by ID: match first/last by normalized text.
+      const firstText = normalizeLine(section.lines[0].text);
+      const foundStart = source.lines.findIndex(
+        (line, idx) => idx >= cursor && normalizeLine(line.text) === firstText,
+      );
+      if (foundStart >= 0) {
+        const end = clamp(foundStart + section.lines.length, foundStart, max);
+        section.lyricRange = { start: foundStart, end };
+        cursor = end;
+      } else {
+        section.lyricRange = { start: cursor, end: cursor };
+      }
+    }
+  }
+
+  syncChartRanges(chart);
+}
+
+/** Build ordered segments (sections + unassigned lyric spans) covering 0..source.lines.length. */
+export function buildCutSegments(sections: readonly Section[], source: LyricSource): CutSegment[] {
+  const max = source.lines.length;
+  const visible = cutSections(sections);
+  const segments: CutSegment[] = [];
+  let cursor = 0;
+
+  visible.forEach((section, index) => {
+    const range = sectionLineRange(section, source) ?? { start: cursor, end: cursor };
+    const start = clamp(range.start, cursor, max);
+    const end = clamp(range.end, start, max);
+    if (start > cursor) {
+      segments.push({ kind: 'unassigned', start: cursor, end: start });
+    }
+    segments.push({ kind: 'section', section, index, start, end });
+    cursor = end;
+  });
+
+  if (cursor < max) {
+    segments.push({ kind: 'unassigned', start: cursor, end: max });
+  }
+
+  return segments;
+}
+
+function makeCutSection(
+  source: LyricSource,
+  start: number,
+  end: number,
+  barSuggester: BarCountSuggester = defaultBarCountSuggester,
+  chart?: Chart,
+): Section {
+  const section = newSection('', 'unknown', structuredClone(source.lines.slice(start, end)));
+  section.lyricRange = { start, end };
+  section.titleMode = 'auto';
+  section.locked = false;
+  section.boundaryLocked = true;
+  section.evidence = '';
+  const suggestedBars = barSuggester(section, source, chart);
+  section.bars = suggestedBars;
+  section.barsAuto = suggestedBars !== null;
+  return section;
+}
+
+function applySuggestedRoles(chart: Chart, targetIds: Set<string>): void {
+  if (!targetIds.size) return;
+  syncChartRanges(chart);
+  const visible = cutSections(chart.content.sections);
+  if (!visible.length) return;
+  try {
+    const suggestions = suggestSectionRoles(visible);
+    const byId = new Map(suggestions.map((item) => [item.sectionId, item]));
+    for (const section of visible) {
+      if (!targetIds.has(section.id) || section.locked) continue;
+      const suggestion = byId.get(section.id);
+      if (suggestion && suggestion.role !== 'unknown') {
+        section.role = suggestion.role;
+        section.confidence = suggestion.confidence;
+        section.family = suggestion.family;
+        section.evidence = suggestion.evidence;
+      }
+    }
+  } catch {
+    // Fallback cleanly to manual 'unknown' when analysis limits are exceeded.
+  }
+}
+
+/**
+ * Cut the lyrics at `lineIndex` (0..source.lines.length - 1) to start a new section.
+ * - Inside an existing section: splits it into [start, lineIndex) and [lineIndex, end).
+ * - Inside an unassigned region: creates [gapStart, lineIndex) (when gapStart < lineIndex)
+ *   and [lineIndex, gapEnd).
+ * Existing section metadata and all line-indexed cues are preserved untouched.
+ */
+export function cutAtLine(
+  chart: Chart,
+  lineIndex: number,
+  options?: { barSuggester?: BarCountSuggester },
+): string | null {
+  const max = chart.source.lines.length;
+  if (max === 0 || lineIndex < 0 || lineIndex >= max) return null;
+  if (chart.content.sections.length >= 300) return null;
+
+  ensureCutRanges(chart);
+  const suggester = options?.barSuggester ?? defaultBarCountSuggester;
+  const visible = cutSections(chart.content.sections);
+
+  // Case 1: lineIndex falls strictly inside an existing section.
+  for (const section of visible) {
+    const range = section.lyricRange!;
+    if (range.start < lineIndex && lineIndex < range.end) {
+      const oldEnd = range.end;
+      range.end = lineIndex;
+      section.boundaryLocked = true;
+      const created = makeCutSection(chart.source, lineIndex, oldEnd, suggester, chart);
+      const rawIndex = chart.content.sections.indexOf(section);
+      chart.content.sections.splice(rawIndex + 1, 0, created);
+      applySuggestedRoles(chart, new Set([created.id]));
+      syncChartRanges(chart);
+      return created.id;
+    }
+  }
+
+  // Case 2: lineIndex falls inside an unassigned gap.
+  const segments = buildCutSegments(chart.content.sections, chart.source);
+  const gap = segments.find(
+    (seg): seg is { kind: 'unassigned'; start: number; end: number } =>
+      seg.kind === 'unassigned' && lineIndex >= seg.start && lineIndex < seg.end,
+  );
+  if (!gap) return null;
+
+  // Find where in chart.content.sections to insert (just before the first section whose start >= gap.end).
+  const nextSection = visible.find((sec) => sec.lyricRange!.start >= gap.end);
+  const insertAt = nextSection
+    ? chart.content.sections.indexOf(nextSection)
+    : chart.content.sections.length;
+
+  const createdIds = new Set<string>();
+  const toInsert: Section[] = [];
+
+  if (lineIndex > gap.start) {
+    if (chart.content.sections.length + 2 > 300) return null;
+    const upper = makeCutSection(chart.source, gap.start, lineIndex, suggester, chart);
+    const lower = makeCutSection(chart.source, lineIndex, gap.end, suggester, chart);
+    toInsert.push(upper, lower);
+    createdIds.add(upper.id);
+    createdIds.add(lower.id);
+  } else {
+    const single = makeCutSection(chart.source, gap.start, gap.end, suggester, chart);
+    toInsert.push(single);
+    createdIds.add(single.id);
+  }
+
+  chart.content.sections.splice(insertAt, 0, ...toInsert);
+  applySuggestedRoles(chart, createdIds);
+  syncChartRanges(chart);
+  return toInsert.at(-1)!.id;
+}
+
+/**
+ * Remove a section heading and merge its lyrics into the neighbouring section without
+ * creating unassigned lyrics or disturbing the receiving section's metadata or cues.
+ * - For index > 0: folds lyrics up into the section above.
+ * - For index === 0: folds lyrics into the next section (or deletes if lyric-free).
+ */
+export function removeSectionHeading(chart: Chart, sectionId: string): boolean {
+  ensureCutRanges(chart);
+  const visible = cutSections(chart.content.sections);
+  const index = visible.findIndex((section) => section.id === sectionId);
+  if (index < 0) return false;
+
+  const target = visible[index];
+  const tRange = target.lyricRange!;
+  const hasLyrics = tRange.end > tRange.start;
+
+  if (index > 0) {
+    const upper = visible[index - 1];
+    const uRange = upper.lyricRange!;
+    if (hasLyrics) {
+      upper.lyricRange =
+        uRange.start === uRange.end
+          ? { start: tRange.start, end: tRange.end }
+          : {
+              start: Math.min(uRange.start, tRange.start),
+              end: Math.max(uRange.end, tRange.end),
+            };
+    }
+    upper.boundaryLocked = true;
+  } else if (visible.length > 1) {
+    const next = visible[1];
+    const nRange = next.lyricRange!;
+    if (hasLyrics) {
+      next.lyricRange =
+        nRange.start === nRange.end
+          ? { start: tRange.start, end: tRange.end }
+          : {
+              start: Math.min(tRange.start, nRange.start),
+              end: Math.max(tRange.end, nRange.end),
+            };
+    }
+    next.boundaryLocked = true;
+  } else if (hasLyrics) {
+    // Sole lyric-bearing section has no neighbour to merge into.
+    return false;
+  }
+
+  const rawIndex = chart.content.sections.indexOf(target);
+  if (rawIndex >= 0) chart.content.sections.splice(rawIndex, 1);
+  syncChartRanges(chart);
+  return true;
+}
+
+/** Check whether a section's header/top boundary can move up or down by one line. */
+export function canMoveBoundary(
+  sections: readonly Section[],
+  source: LyricSource,
+  sectionId: string,
+): { up: boolean; down: boolean } {
+  const visible = cutSections(sections);
+  const index = visible.findIndex((section) => section.id === sectionId);
+  if (index < 0) return { up: false, down: false };
+
+  const current = visible[index];
+  const upper = index > 0 ? visible[index - 1] : undefined;
+  const curRange = sectionLineRange(current, source);
+  if (!curRange) return { up: false, down: false };
+  const upperRange = upper ? sectionLineRange(upper, source) : null;
+
+  const prevEnd = upperRange ? upperRange.end : 0;
+  const hasGapAbove = curRange.start > prevEnd;
+  const upperHasLines = Boolean(upperRange && upperRange.end > upperRange.start);
+  const up = hasGapAbove || upperHasLines;
+  const down = Boolean(upper && curRange.end > curRange.start);
+
+  return { up, down };
+}
+
+/**
+ * Move a section's header/top boundary up or down by one lyric line without disturbing metadata or cues.
+ * - 'up': moves the header up one line (pulling the line above into `sectionId`).
+ * - 'down': moves the header down one line (leaving `sectionId`'s first line in the section above).
+ */
+export function moveBoundary(chart: Chart, sectionId: string, direction: 'up' | 'down'): boolean {
+  ensureCutRanges(chart);
+  const visible = cutSections(chart.content.sections);
+  const index = visible.findIndex((section) => section.id === sectionId);
+  if (index < 0) return false;
+
+  const current = visible[index];
+  const upper = index > 0 ? visible[index - 1] : undefined;
+  const curRange = current.lyricRange!;
+
+  if (direction === 'down') {
+    if (!upper || curRange.end <= curRange.start) return false;
+    const uRange = upper.lyricRange!;
+    const movedLine = curRange.start;
+    curRange.start = movedLine + 1;
+    if (uRange.end === movedLine) {
+      if (uRange.start === uRange.end) {
+        uRange.start = movedLine;
+        uRange.end = movedLine + 1;
+      } else {
+        uRange.end = movedLine + 1;
+      }
+    }
+    upper.boundaryLocked = true;
+    current.boundaryLocked = true;
+    syncChartRanges(chart);
+    return true;
+  }
+
+  // direction === 'up'
+  const uRange = upper?.lyricRange;
+  const prevEnd = uRange ? uRange.end : 0;
+  if (curRange.start > prevEnd) {
+    const pulled = curRange.start - 1;
+    if (curRange.start === curRange.end) {
+      curRange.start = pulled;
+      curRange.end = pulled + 1;
+    } else {
+      curRange.start = pulled;
+    }
+    current.boundaryLocked = true;
+    syncChartRanges(chart);
+    return true;
+  }
+
+  if (!upper || !uRange || uRange.end <= uRange.start) return false;
+  const pulled = uRange.end - 1;
+  uRange.end = pulled;
+  if (curRange.start === curRange.end) {
+    curRange.start = pulled;
+    curRange.end = pulled + 1;
+  } else {
+    curRange.start = pulled;
+  }
+  upper.boundaryLocked = true;
+  current.boundaryLocked = true;
+  syncChartRanges(chart);
+  return true;
+}
+
+/** Insert a lyric-free section (e.g. Intro, Instrumental, Solo, Outro) at the given index. */
+export function insertEmptyCutSection(
+  chart: Chart,
+  options?: { atIndex?: number; role?: Role; bars?: number | null },
+): string | null {
+  if (chart.content.sections.length >= 300) return null;
+  ensureCutRanges(chart);
+  const visible = cutSections(chart.content.sections);
+  const targetIdx = clamp(options?.atIndex ?? visible.length, 0, visible.length);
+  const prev = targetIdx > 0 ? visible[targetIdx - 1] : undefined;
+  const next = targetIdx < visible.length ? visible[targetIdx] : undefined;
+  const anchor = prev ? prev.lyricRange!.end : next ? next.lyricRange!.start : 0;
+
+  const role = options?.role ?? 'instrumental';
+  const section = newSection('', role, []);
+  section.lyricRange = { start: anchor, end: anchor };
+  section.titleMode = 'auto';
+  section.locked = true;
+  section.boundaryLocked = true;
+  section.evidence = '';
+  const bars = options?.bars === undefined ? DEFAULT_CUT_BARS : options.bars;
+  section.bars = bars;
+  section.barsAuto = options?.bars === undefined;
+
+  const insertRaw = next ? chart.content.sections.indexOf(next) : chart.content.sections.length;
+  chart.content.sections.splice(insertRaw, 0, section);
+  syncChartRanges(chart);
+  return section.id;
+}
+
+/** Clear all cuts on the chart so the user can cut from scratch while keeping song lyrics & cues. */
+export function clearAllCuts(chart: Chart): void {
+  const cues = extractCueLines(chart);
+  chart.content.cueLines = cues;
+  chart.content.sections = [];
+  chart.reviewed = true;
+}
+
+/** Copy a section's metadata (type, bars, notes) for pasting into another section. */
+export function copySectionMetadata(section: Section, fromLabel: string): SectionMetadataClipboard {
+  return {
+    role: section.role,
+    name: section.name,
+    titleMode: section.titleMode,
+    bars: section.bars,
+    barsAuto: section.barsAuto,
+    expression: section.expression,
+    notes: section.notes,
+    fromLabel,
+  };
+}
+
+/** Paste copied metadata into a target section without modifying its lyric range or cues. */
+export function pasteSectionMetadata(target: Section, clipboard: SectionMetadataClipboard): void {
+  target.role = clipboard.role;
+  target.titleMode = clipboard.titleMode ?? 'auto';
+  target.name = clipboard.titleMode === 'custom' ? clipboard.name : '';
+  target.bars = clipboard.bars;
+  target.barsAuto = false;
+  target.expression = clipboard.expression;
+  target.notes = clipboard.notes;
+  target.locked = true;
+}
+
+/**
+ * Stamp a pre-created Quick Input section onto the Cut page at `lineIndex` (or as lyric-free
+ * when `lineIndex === null`), preserving its metadata verbatim.
+ */
+export function stampQuickSection(
+  chart: Chart,
+  template: Section,
+  lineIndex: number | null,
+): string | null {
+  if (chart.content.sections.length >= 300) return null;
+  ensureCutRanges(chart);
+  const placed = structuredClone(template);
+  placed.boundaryLocked = true;
+  placed.locked = true;
+  if (placed.bars === null && !placed.expression) {
+    placed.bars = DEFAULT_CUT_BARS;
+    placed.barsAuto = true;
+  }
+
+  const visible = cutSections(chart.content.sections);
+
+  if (lineIndex === null) {
+    const last = visible.at(-1);
+    const anchor = last ? last.lyricRange!.end : 0;
+    placed.lyricRange = { start: anchor, end: anchor };
+    chart.content.sections.push(placed);
+    syncChartRanges(chart);
+    return placed.id;
+  }
+
+  const max = chart.source.lines.length;
+  if (lineIndex < 0 || lineIndex >= max) return null;
+
+  // Splitting an existing placed section.
+  for (const section of visible) {
+    const range = section.lyricRange!;
+    if (range.start < lineIndex && lineIndex < range.end) {
+      const oldEnd = range.end;
+      range.end = lineIndex;
+      placed.lyricRange = { start: lineIndex, end: oldEnd };
+      const rawIndex = chart.content.sections.indexOf(section);
+      chart.content.sections.splice(rawIndex + 1, 0, placed);
+      syncChartRanges(chart);
+      return placed.id;
+    }
+  }
+
+  // Placing inside an unassigned span.
+  const segments = buildCutSegments(chart.content.sections, chart.source);
+  const gap = segments.find(
+    (seg): seg is { kind: 'unassigned'; start: number; end: number } =>
+      seg.kind === 'unassigned' && lineIndex >= seg.start && lineIndex < seg.end,
+  );
+  if (!gap) return null;
+
+  const nextSection = visible.find((sec) => sec.lyricRange!.start >= gap.end);
+  const insertAt = nextSection
+    ? chart.content.sections.indexOf(nextSection)
+    : chart.content.sections.length;
+  placed.lyricRange = { start: lineIndex, end: gap.end };
+  chart.content.sections.splice(insertAt, 0, placed);
+  syncChartRanges(chart);
+  return placed.id;
+}
+
+function diceSimilarity(a: string, b: string): number {
+  const x = normalizeLine(a);
+  const y = normalizeLine(b);
+  if (!x || !y) return 0;
+  if (x === y) return 1;
+  const xWords = x.split(' ').filter(Boolean);
+  const yWords = y.split(' ').filter(Boolean);
+  const ySet = new Set(yWords);
+  const commonWords = xWords.filter((word) => ySet.has(word)).length;
+  const wordScore = (2 * commonWords) / (xWords.length + yWords.length);
+  if (wordScore >= 0.5) return wordScore;
+  // Character bigram Dice handles typo fixes on short 1-2 word lines.
+  const bigrams = (text: string) => {
+    const list: string[] = [];
+    for (let i = 0; i < text.length - 1; i++) list.push(text.slice(i, i + 2));
+    return list;
+  };
+  const bx = bigrams(x);
+  const by = bigrams(y);
+  if (!bx.length || !by.length) return wordScore;
+  const byCount = new Map<string, number>();
+  for (const gram of by) byCount.set(gram, (byCount.get(gram) ?? 0) + 1);
+  let shared = 0;
+  for (const gram of bx) {
+    const count = byCount.get(gram) ?? 0;
+    if (count > 0) {
+      shared++;
+      byCount.set(gram, count - 1);
+    }
+  }
+  return Math.max(wordScore, (2 * shared) / (bx.length + by.length));
+}
+
+/**
+ * Match old lyric lines to new lyric lines using exact LCS anchors plus fuzzy similarity
+ * within each gap. Returns oldIndex -> newIndex (or null when removed with no close match).
+ */
+export function matchLyricLineIndices(
+  before: readonly LyricLine[],
+  after: readonly LyricLine[],
+): (number | null)[] {
+  const beforeNorm = before.map((line) => normalizeLine(line.text));
+  const afterNorm = after.map((line) => normalizeLine(line.text));
+
+  const beforeCount = new Map<string, number>();
+  const afterCount = new Map<string, number>();
+  beforeNorm.forEach((text) => beforeCount.set(text, (beforeCount.get(text) ?? 0) + 1));
+  afterNorm.forEach((text) => afterCount.set(text, (afterCount.get(text) ?? 0) + 1));
+  const uncertainRepeat = (text: string) =>
+    Math.max(beforeCount.get(text) ?? 0, afterCount.get(text) ?? 0) > 1 &&
+    beforeCount.get(text) !== afterCount.get(text);
+
+  const width = after.length + 1;
+  const table = new Uint16Array((before.length + 1) * width);
+  for (let i = before.length - 1; i >= 0; i--) {
+    for (let j = after.length - 1; j >= 0; j--) {
+      table[i * width + j] =
+        beforeNorm[i] && beforeNorm[i] === afterNorm[j] && !uncertainRepeat(beforeNorm[i])
+          ? 1 + table[(i + 1) * width + j + 1]
+          : Math.max(table[(i + 1) * width + j], table[i * width + j + 1]);
+    }
+  }
+
+  const anchors: [number, number][] = [[-1, -1]];
+  let i = 0;
+  let j = 0;
+  while (i < before.length && j < after.length) {
+    if (beforeNorm[i] && beforeNorm[i] === afterNorm[j] && !uncertainRepeat(beforeNorm[i])) {
+      anchors.push([i++, j++]);
+    } else if (table[(i + 1) * width + j] >= table[i * width + j + 1]) {
+      i++;
+    } else {
+      j++;
+    }
+  }
+  anchors.push([before.length, after.length]);
+
+  const mapping: (number | null)[] = Array(before.length).fill(null);
+  for (let at = 1; at < anchors.length; at++) {
+    const [leftOld, leftNew] = anchors[at - 1];
+    const [rightOld, rightNew] = anchors[at];
+    if (rightOld < before.length) mapping[rightOld] = rightNew;
+
+    // Fuzzy-match modified lines inside the gap (order-preserving greedy best match >= 0.55).
+    const oldStart = leftOld + 1;
+    const oldEnd = rightOld;
+    const newStart = leftNew + 1;
+    const newEnd = rightNew;
+    if (oldStart < oldEnd && newStart < newEnd) {
+      let searchFrom = newStart;
+      for (let oi = oldStart; oi < oldEnd; oi++) {
+        let bestIdx = -1;
+        let bestScore = 0.55;
+        for (let ni = searchFrom; ni < newEnd; ni++) {
+          const score = diceSimilarity(before[oi].text, after[ni].text);
+          if (score >= bestScore) {
+            bestScore = score;
+            bestIdx = ni;
+          }
+        }
+        if (bestIdx >= 0) {
+          mapping[oi] = bestIdx;
+          searchFrom = bestIdx + 1;
+        }
+      }
+    }
+  }
+
+  return mapping;
+}
+
+/**
+ * Update chart.source with edited lyrics while remapping every section's lyricRange and
+ * every pinned cue line number. A cue is dropped only when its line is removed with no close match.
+ */
+export function remapLyricsAndCues(chart: Chart, parsed: LyricSource): void {
+  ensureCutRanges(chart);
+  const oldSource = chart.source;
+  const oldLines = oldSource.lines;
+  const newLines = parsed.lines;
+  const oldToNew = matchLyricLineIndices(oldLines, newLines);
+
+  // Preserve line IDs on matched lines for continuity.
+  const newIdByIndex = new Map<number, string>();
+  oldToNew.forEach((newIndex, oldIndex) => {
+    if (newIndex !== null && !newIdByIndex.has(newIndex)) {
+      newIdByIndex.set(newIndex, oldLines[oldIndex].id);
+    }
+  });
+  const remappedLines: LyricLine[] = newLines.map((line, index) => ({
+    ...line,
+    id: newIdByIndex.get(index) ?? line.id,
+  }));
+
+  // Remap cue line indices.
+  const oldCues = extractCueLines(chart);
+  const nextCues = new Set<number>();
+  for (const oldIdx of oldCues) {
+    const mapped = oldToNew[oldIdx];
+    if (mapped !== null && mapped !== undefined) nextCues.add(mapped);
+  }
+  chart.content.cueLines = [...nextCues].sort((a, b) => a - b);
+
+  // Remap every section's lyricRange monotonically.
+  const visible = cutSections(chart.content.sections);
+  const maxNew = remappedLines.length;
+  let cursor = 0;
+
+  for (let sIdx = 0; sIdx < visible.length; sIdx++) {
+    const section = visible[sIdx];
+    const oldRange = section.lyricRange!;
+    if (oldRange.start === oldRange.end) {
+      // Anchor empty section near its previous old index.
+      let mappedPos = cursor;
+      for (let k = oldRange.start; k < oldLines.length; k++) {
+        if (oldToNew[k] !== null) {
+          mappedPos = Math.max(cursor, oldToNew[k]!);
+          break;
+        }
+      }
+      section.lyricRange = {
+        start: clamp(mappedPos, cursor, maxNew),
+        end: clamp(mappedPos, cursor, maxNew),
+      };
+      continue;
+    }
+
+    let firstMapped: number | null = null;
+    let lastMapped: number | null = null;
+    for (let k = oldRange.start; k < oldRange.end; k++) {
+      const m = oldToNew[k];
+      if (m !== null && m !== undefined) {
+        if (firstMapped === null) firstMapped = m;
+        lastMapped = m;
+      }
+    }
+
+    if (firstMapped !== null && lastMapped !== null) {
+      const start = clamp(Math.max(cursor, firstMapped), 0, maxNew);
+      // Extend to include lines inserted right before the next section's first surviving line.
+      let nextStart = maxNew;
+      for (let nIdx = sIdx + 1; nIdx < visible.length; nIdx++) {
+        const nr = visible[nIdx].lyricRange!;
+        for (let k = nr.start; k < nr.end; k++) {
+          if (oldToNew[k] !== null && oldToNew[k] !== undefined) {
+            nextStart = oldToNew[k]!;
+            break;
+          }
+        }
+        if (nextStart < maxNew) break;
+      }
+      const end = clamp(Math.max(start, lastMapped + 1), start, nextStart);
+      section.lyricRange = { start, end };
+      cursor = end;
+    } else {
+      section.lyricRange = { start: cursor, end: cursor };
+    }
+  }
+
+  chart.originalSource ??= structuredClone(oldSource);
+  chart.source = {
+    ...parsed,
+    lines: remappedLines,
+    permitted: oldSource.permitted || parsed.permitted,
+    attribution: oldSource.attribution || parsed.attribution,
+    url: oldSource.url || parsed.url,
+  };
+  syncChartRanges(chart);
+}
+
+/**
+ * Quiet, non-forcing signal that automatic sectioning may have struggled, so the Cut page
+ * entry point can be offered more prominently without forcing it (songs like Bohemian Rhapsody
+ * legitimately have many unlabelled sections).
+ */
+export function shouldOfferCutPrompt(chart: Chart): boolean {
+  const lineCount = chart.source.lines.length;
+  if (lineCount < 8) return false;
+  if (isUntouchedLyricStart(chart)) return true;
+
+  const visible = cutSections(chart.content.sections);
+  if (visible.length === 0) return true;
+  if (visible.length === 1 && lineCount >= 12) return true;
+
+  const fallback = visible.some((section) =>
+    section.evidence.toLowerCase().includes('too many competing repeat patterns'),
+  );
+  if (fallback) return true;
+
+  const withLyrics = visible.filter(
+    (section) => resolveSectionLines(section, chart.source).length > 0,
+  );
+  if (!withLyrics.length) return false;
+
+  const unlabelledLow = withLyrics.filter(
+    (section) => !section.locked && section.role === 'unknown' && section.confidence === 'low',
+  );
+  return withLyrics.length >= 2 && unlabelledLow.length / withLyrics.length >= 0.7;
+}

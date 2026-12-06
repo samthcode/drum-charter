@@ -128,9 +128,6 @@
   gap: 14px;
   margin-bottom: 22px;
 }
-.header[data-has-back='true'] {
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
-}
 .header :global(.button) {
   white-space: nowrap;
 }
@@ -149,49 +146,17 @@
   color: var(--muted);
   font-size: 13px;
 }
-.options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.options button {
-  border-radius: var(--selection-radius);
-  background: transparent;
-  color: var(--text);
-  border: 1px solid var(--border);
-  min-height: 40px;
-  padding: 6px 12px;
-  font-size: 13px;
-  font-weight: 650;
-  cursor: pointer;
-}
-.options button[aria-pressed='true'] {
-  color: var(--selection-ink);
-  background: var(--selection-fill);
-  border-color: transparent;
-}
-@media (hover: hover) {
-  .options button:hover {
-    background: var(--selection-fill);
-    color: var(--selection-ink);
-  }
-}
-.reset,
-.rowTitle {
+.reset {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 10px;
+  padding: 8px 0;
 }
 .reset span,
-.rowTitle span,
-.arrangement small,
-.entryHead span {
+.arrangement small {
   color: var(--muted);
   font-size: 13px;
-}
-.reset {
-  padding: 8px 0;
 }
 .reset button {
   color: var(--qi-accent);
@@ -204,14 +169,6 @@
 .page .status:empty {
   margin-bottom: 0;
 }
-.entry {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-areas: 'head head' 'types bars' 'annotations lyrics';
-  gap: 18px;
-  min-width: 0;
-  animation: enter var(--dur-fast, 180ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
-}
 @keyframes enter {
   from {
     opacity: 0;
@@ -221,20 +178,6 @@
     opacity: 1;
     transform: translateY(0);
   }
-}
-.entryHead {
-  grid-area: head;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-}
-.entryHead > div {
-  min-width: 0;
-}
-.entryHead h2 {
-  color: var(--role-tone, inherit);
-  overflow-wrap: anywhere;
 }
 .page [data-role='intro'],
 .page [data-role='re-intro'],
@@ -259,127 +202,11 @@
 .page [data-role='solo'] {
   --role-tone: var(--role-instrumental);
 }
-.types,
-.bars,
-.annotations,
-.lyrics,
 .script {
   display: grid;
   align-content: start;
   gap: 9px;
   min-width: 0;
-}
-.types {
-  grid-area: types;
-}
-.bars {
-  grid-area: bars;
-}
-.barPicker {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr)) minmax(58px, 1.85fr);
-  gap: 1px;
-  padding: 3px;
-  border: 1px solid var(--border);
-  border-radius: var(--selection-radius);
-  background: var(--canvas);
-}
-.barPicker button {
-  min-width: 0;
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--selection-radius);
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-variant-numeric: tabular-nums;
-}
-.barPicker button[aria-pressed='true'] {
-  background: var(--selection-fill);
-  color: var(--selection-ink);
-}
-.barPicker :is(button, input):focus-visible {
-  outline-offset: -2px;
-}
-.barCustom {
-  position: relative;
-  min-width: 0;
-  padding-inline-start: 4px;
-}
-.barCustom::before {
-  content: '';
-  position: absolute;
-  inset: 14px auto 14px 1px;
-  border-inline-start: 1px solid var(--border);
-  pointer-events: none;
-}
-.page .barCustom input:not([type='checkbox']):not([type='file']) {
-  min-height: 44px;
-  padding: 0 5px;
-  border: 0;
-  border-radius: var(--selection-radius);
-  background: transparent;
-  color: var(--text);
-  text-align: center;
-  box-shadow: none;
-}
-@media (hover: hover) {
-  .barPicker button:hover {
-    background: var(--selection-fill);
-    color: var(--selection-ink);
-  }
-}
-.annotations {
-  grid-area: annotations;
-}
-.lyrics {
-  grid-area: lyrics;
-}
-.lyrics ul {
-  list-style: none;
-  max-height: 210px;
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 0;
-  margin: 0;
-}
-.lyrics li button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  min-height: 44px;
-  padding: 6px 10px;
-  border-radius: var(--selection-radius);
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  cursor: pointer;
-  text-align: left;
-}
-.lyrics li button span {
-  overflow-wrap: anywhere;
-}
-.lyrics li svg {
-  flex: 0 0 auto;
-  color: var(--muted);
-}
-.lyrics li small {
-  display: block;
-  color: var(--qi-accent);
-}
-.lyrics li[data-match='true'] button,
-.lyrics li button:hover {
-  background: var(--selection-fill);
-}
-.lyrics li button[aria-pressed='true'] svg {
-  fill: var(--qi-accent);
-  color: var(--qi-accent);
-}
-.lyrics > button {
-  justify-self: start;
 }
 .page .footer {
   transition: none;
@@ -564,12 +391,6 @@
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 8px;
   }
-  .header[data-has-back='true'] {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-  }
-  .header .scriptBack {
-    padding-inline: 12px;
-  }
   .header :global(.song-art) {
     display: none;
   }
@@ -578,13 +399,6 @@
 @media (max-width: 700px) {
   .scroll {
     padding-top: 14px;
-  }
-  .options button {
-    min-height: 44px;
-  }
-  .entry {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: 'head' 'types' 'bars' 'annotations' 'lyrics';
   }
 }
 

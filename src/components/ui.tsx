@@ -58,12 +58,16 @@ let savedBodyStyle: {
   width: string;
 } | null = null;
 
+let savedStickyLocks: HTMLElement[] = [];
+
 function lockBodyScroll() {
   if (bodyLockCount === 0) {
     const html = document.documentElement;
     const style = document.body.style;
     const stickyHeader = document.querySelector<HTMLElement>('.sheet-head');
     const stickyTopBefore = stickyHeader ? stickyHeader.getBoundingClientRect().top : null;
+    const stickyNodes = [...document.querySelectorAll<HTMLElement>('[data-sticky-lock]')];
+    const stickyTopsBefore = stickyNodes.map((node) => node.getBoundingClientRect().top);
     savedScroll = { x: window.scrollX, y: window.scrollY };
     savedHtmlOverflow = html.style.overflow;
     savedBodyStyle = {
@@ -87,6 +91,11 @@ function lockBodyScroll() {
       const delta = Math.round(stickyTopBefore - stickyHeader.getBoundingClientRect().top);
       html.style.setProperty('--sheet-head-lock-y', `${Math.max(0, delta)}px`);
     }
+    savedStickyLocks = stickyNodes;
+    stickyNodes.forEach((node, index) => {
+      const delta = Math.round(stickyTopsBefore[index] - node.getBoundingClientRect().top);
+      if (delta > 0) node.style.setProperty('--sticky-lock-y', `${delta}px`);
+    });
   }
   bodyLockCount++;
 }
@@ -97,6 +106,10 @@ function unlockBodyScroll() {
     const html = document.documentElement;
     html.style.overflow = savedHtmlOverflow;
     html.style.removeProperty('--sheet-head-lock-y');
+    for (const node of savedStickyLocks) {
+      node.style.removeProperty('--sticky-lock-y');
+    }
+    savedStickyLocks = [];
     delete html.dataset.scrollLocked;
     Object.assign(document.body.style, savedBodyStyle);
     savedBodyStyle = null;
@@ -623,6 +636,22 @@ function useDialogLifecycle({
  * Top holds only content/identity; bottom 54px rail holds the universal bottom-left
  * dismiss button plus all sheet actions.
  */
+function revealFocusedSheetField(container: HTMLElement) {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLTextAreaElement) && !(active instanceof HTMLInputElement)) return;
+  if (active.type === 'range' || !container.contains(active) || !container.clientHeight) return;
+  const field = active.closest<HTMLElement>('.field, [data-field-group]') ?? active;
+  const containerRect = container.getBoundingClientRect();
+  const targetRect = active.getBoundingClientRect();
+  const fieldRect = field.getBoundingClientRect();
+  const pad = 12;
+  if (targetRect.bottom > containerRect.bottom - pad) {
+    container.scrollTop += targetRect.bottom - (containerRect.bottom - pad);
+  } else if (fieldRect.top < containerRect.top + pad) {
+    container.scrollTop -= containerRect.top + pad - fieldRect.top;
+  }
+}
+
 export function PillSheet({
   title,
   subtitle,
@@ -658,6 +687,36 @@ export function PillSheet({
     bodyRef,
   });
   const titleId = useId();
+
+  // Keep focused inputs/textareas visible inside the sheet body when mobile keyboards shrink the viewport.
+  useEffect(() => {
+    if (!open) return;
+    const container = bodyRef.current;
+    if (!container) return;
+    const timers = new Set<number>();
+    const reveal = () => revealFocusedSheetField(container);
+    const scheduleReveal = () => {
+      reveal();
+      for (const delay of [80, 220, 400]) {
+        const id = window.setTimeout(() => {
+          timers.delete(id);
+          reveal();
+        }, delay);
+        timers.add(id);
+      }
+    };
+    const observer = new ResizeObserver(reveal);
+    observer.observe(container);
+    container.addEventListener('focusin', scheduleReveal);
+    window.visualViewport?.addEventListener('resize', reveal);
+    return () => {
+      observer.disconnect();
+      container.removeEventListener('focusin', scheduleReveal);
+      window.visualViewport?.removeEventListener('resize', reveal);
+      for (const id of timers) clearTimeout(id);
+      timers.clear();
+    };
+  }, [open]);
 
   return (
     <dialog

@@ -875,6 +875,9 @@ html[data-scroll-locked='true'] .sheet-head {
   overflow-x: clip;
 }
 .detect-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   height: 32px;
   margin: 0 0 16px;
   padding: 0 12px;
@@ -894,6 +897,32 @@ html[data-scroll-locked='true'] .sheet-head {
   background: var(--selection-fill);
   border-color: rgba(255, 255, 255, 0.22);
   color: var(--selection-ink);
+}
+.cut-prompt-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 16px;
+}
+.cut-prompt-row .detect-chip {
+  margin: 0;
+}
+.cut-prompt-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.cut-prompt-dismiss:hover {
+  background: var(--selection-fill);
+  color: var(--text);
 }
 .sheet-empty {
   margin: 8px 0 18px;
