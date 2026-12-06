@@ -17,9 +17,12 @@ import {
   resolveSectionLines,
   shouldOfferCutPrompt,
   stampQuickSection,
+  syncChartRanges,
 } from './cut';
 import { BackupSchema, emptyLibrary, newChart, newSection, newSong, now } from './model';
-import { analyzeStructure, parseLyrics } from './sectioning';
+import { analyzeStructure, parseLyrics, recalculateSectionRoles } from './sectioning';
+import { applySheetRole } from './sheet';
+import { DEMO_LYRICS } from './demo';
 
 function sampleChart(rawLyrics: string) {
   const source = parseLyrics(rawLyrics, 'manual');
@@ -354,5 +357,73 @@ describe('cut-to-section range model', () => {
     expect(restored.content.cueLines).toEqual([0, 4]);
     expect(restored.content.sections[0].lyricRange).toEqual({ start: 0, end: 4 });
     expect(restored.content.sections[1].barsAuto).toBe(true);
+  });
+
+  it('recalculates cut-page labels with two distinct undo snapshots without altering ranges, bars, notes, or cues', () => {
+    const { chart } = sampleChart(DEMO_LYRICS);
+    chart.content.sections = analyzeStructure(chart.source).filter((s) => !s.candidate);
+    ensureCutRanges(chart);
+    chart.content.cueLines = [0, 4, 6, 16];
+    syncChartRanges(chart);
+    chart.content.sections.forEach((section, index) => {
+      section.bars = index === 1 ? 4 : 8;
+      section.notes = `Groove ${index}`;
+    });
+
+    const beforeUserEdit = structuredClone(chart);
+    const target = chart.content.sections[1]; // Pre-Chorus 1
+    applySheetRole(target, 'chorus');
+    syncChartRanges(chart);
+    const afterUserEdit = structuredClone(chart);
+    const result = recalculateSectionRoles(chart.content.sections, target.id);
+
+    expect(result.updatedIds).toHaveLength(4);
+    expect(chart.content.sections.map((s) => s.role)).toEqual([
+      'verse',
+      'chorus',
+      'post-chorus',
+      'verse',
+      'chorus',
+      'post-chorus',
+      'bridge',
+      'post-chorus',
+    ]);
+    // Ranges, bars, notes, and pinned cues remain untouched.
+    expect(chart.content.sections.map((s) => s.lyricRange)).toEqual(
+      beforeUserEdit.content.sections.map((s) => s.lyricRange),
+    );
+    expect(chart.content.sections.map((s) => s.bars)).toEqual(
+      beforeUserEdit.content.sections.map((s) => s.bars),
+    );
+    expect(chart.content.sections.map((s) => s.notes)).toEqual(
+      beforeUserEdit.content.sections.map((s) => s.notes),
+    );
+    expect(extractCueLines(chart)).toEqual([0, 4, 6, 16]);
+
+    // Step 1 undo restores afterUserEdit: automatic updates revert while user's relabel stays pinned.
+    expect(afterUserEdit.content.sections.map((s) => s.role)).toEqual([
+      'verse',
+      'chorus',
+      'chorus',
+      'verse',
+      'pre-chorus',
+      'chorus',
+      'bridge',
+      'chorus',
+    ]);
+    expect(afterUserEdit.content.sections[1].locked).toBe(true);
+
+    // Step 2 undo restores beforeUserEdit: user's relabel is also reverted.
+    expect(beforeUserEdit.content.sections.map((s) => s.role)).toEqual([
+      'verse',
+      'pre-chorus',
+      'chorus',
+      'verse',
+      'pre-chorus',
+      'chorus',
+      'bridge',
+      'chorus',
+    ]);
+    expect(beforeUserEdit.content.sections.every((s) => !s.locked)).toBe(true);
   });
 });

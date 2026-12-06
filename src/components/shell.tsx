@@ -18,7 +18,7 @@ import { downloadLibraryBackup } from '@/lib/backup';
 import { artistLabel } from '@/lib/format';
 import { useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
-import { useToast } from './toast';
+import { ToastViewport, useToast } from './toast';
 import { Button, PillSheet, SurfaceItem } from './ui';
 import { PillAnchorButton, PillHeroButton, PillIconCell } from './pill-dock';
 import { SongArt } from './song-art';
@@ -258,6 +258,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </p>
           </PillSheet>
         )}
+        <ToastViewport />
       </div>
     </ShellMenuContext>
   );

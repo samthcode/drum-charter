@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { timingHints } from './lyric-timing';
 import {
+  hasAutomaticSectionTitle,
   newSection,
   roleLabel,
   type LyricLine,
@@ -262,13 +263,38 @@ export type RoleSuggestion = {
   evidence: string;
   family: string | null;
 };
+export type SuggestRoleOptions = {
+  /**
+   * When true, unlocked sections are re-evaluated from scratch around locked (user-pinned)
+   * anchors instead of preserving their previous automatic labels.
+   */
+  recalculate?: boolean;
+  /**
+   * ID of the section the user just relabelled. When a similarity group contains this anchor,
+   * its role takes precedence for unlocked sections in the same group.
+   */
+  anchorSectionId?: string;
+};
+export type RecalculateResult = {
+  /** IDs of other (non-anchor) sections whose role changed. */
+  updatedIds: string[];
+  /** Per-section before/after role transitions for non-anchor sections. */
+  changes: Array<{ sectionId: string; from: Role; to: Role }>;
+};
+
+/** Bookend roles apply to a single position (start/end) and never propagate across similar repeats. */
+const NON_PROPAGATING_ROLES = new Set<Role>(['intro', 'outro']);
+
 export function suggestSectionRoles(
   sections: Section[],
   options = DEFAULT_ANALYSIS_OPTIONS,
+  context?: SuggestRoleOptions,
 ): RoleSuggestion[] {
+  const recalculate = Boolean(context?.recalculate);
+  const anchorSectionId = context?.anchorSectionId;
   const usable = sections
     .map((s, i) => ({ s, i }))
-    .filter(({ s }) => s.lines.length > 0 && !s.candidate);
+    .filter(({ s }) => s.lines.length > 0 && !s.candidate && !s.cue);
   if (usable.length > 200 || usable.reduce((n, { s }) => n + s.lines.length, 0) > MAX_LYRIC_LINES)
     throw new Error('Too many sections or lines to analyze safely.');
   const normalized = usable.map(({ s }) => s.lines.map((l) => normalizeForComparison(l.text)));
@@ -293,88 +319,333 @@ export function suggestSectionRoles(
     repeats[0][1].length === 2 &&
     repeats[0][1][0] === 0 &&
     repeats[0][1][1] === usable.length - 1;
-  const explicitChorus = usable.findIndex(({ s }) => s.role === 'chorus');
-  let chorusRoot = explicitChorus >= 0 ? find(explicitChorus) : -1;
-  if (chorusRoot < 0) {
-    const ranked = repeats
-      .filter(
-        ([, group]) =>
-          !bookendOnly &&
-          group.length < usable.length &&
-          group.some((i) => usable[i].s.lines.length >= 2),
-      )
-      .map(([root, group]) => ({
-        root,
-        score:
-          group.length * usable[group[0]].s.lines.length +
-          group[group.length - 1] / Math.max(usable.length, 1),
-      }));
-    ranked.sort((a, b) => b.score - a.score);
-    chorusRoot = ranked[0]?.root ?? -1;
+
+  // Resolve user-pinned roles per similarity group. Bookend pins (intro/outro) stay local
+  // to their own section rather than propagating across repeated passages.
+  const groupPinnedRole = new Map<number, Role>();
+  const groupLockedRoles = new Map<number, Set<Role>>();
+  let anchorRoot = -1;
+  for (const [root, members] of groups) {
+    const lockedMembers = members.filter(
+      (ui) => usable[ui].s.locked && !NON_PROPAGATING_ROLES.has(usable[ui].s.role),
+    );
+    if (!lockedMembers.length) continue;
+    const roleSet = new Set(lockedMembers.map((ui) => usable[ui].s.role));
+    groupLockedRoles.set(root, roleSet);
+    const anchorMember = anchorSectionId
+      ? lockedMembers.find((ui) => usable[ui].s.id === anchorSectionId)
+      : undefined;
+    if (anchorMember !== undefined) {
+      anchorRoot = root;
+      groupPinnedRole.set(root, usable[anchorMember].s.role);
+    } else if (roleSet.size === 1) {
+      groupPinnedRole.set(root, usable[lockedMembers[0]].s.role);
+    } else {
+      const counts = new Map<Role, number>();
+      for (const ui of lockedMembers) {
+        const r = usable[ui].s.role;
+        counts.set(r, (counts.get(r) ?? 0) + 1);
+      }
+      const best = [...counts.entries()].sort(
+        (a, b) => b[1] - a[1] || Number(b[0] === 'chorus') - Number(a[0] === 'chorus'),
+      )[0][0];
+      groupPinnedRole.set(root, best);
+    }
   }
-  const chorusPositions =
-    chorusRoot >= 0 ? (groups.get(chorusRoot) ?? []).map((i) => usable[i].i) : [];
+
+  const resolvePinnedRoleForUsable = (ui: number): Role | undefined => {
+    const { s } = usable[ui];
+    if (s.locked) return s.role;
+    const root = find(ui);
+    if (!groupPinnedRole.has(root)) return undefined;
+    const lockedSet = groupLockedRoles.get(root);
+    if (lockedSet && lockedSet.size > 1 && root !== anchorRoot && lockedSet.has(s.role)) {
+      return s.role;
+    }
+    return groupPinnedRole.get(root);
+  };
+
+  const pinnedPrePositions: number[] = [];
+  const pinnedPostPositions: number[] = [];
+  for (let ui = 0; ui < usable.length; ui++) {
+    const pinned = resolvePinnedRoleForUsable(ui);
+    if (pinned === 'pre-chorus') pinnedPrePositions.push(usable[ui].i);
+    else if (pinned === 'post-chorus') pinnedPostPositions.push(usable[ui].i);
+  }
+
+  const chorusRoots = new Set<number>();
+  let chorusPositions: number[] = [];
+  let hasPinnedChorus = false;
+
+  if (recalculate) {
+    const pinnedChorusPos = new Set<number>();
+    sections.forEach((s, index) => {
+      if (!s.candidate && !s.cue && s.locked && s.role === 'chorus') {
+        pinnedChorusPos.add(index);
+      }
+    });
+    for (let ui = 0; ui < usable.length; ui++) {
+      if (resolvePinnedRoleForUsable(ui) === 'chorus') {
+        pinnedChorusPos.add(usable[ui].i);
+        chorusRoots.add(find(ui));
+      }
+    }
+    if (pinnedChorusPos.size > 0) {
+      hasPinnedChorus = true;
+      chorusPositions = [...pinnedChorusPos].sort((a, b) => a - b);
+    } else {
+      const ranked = repeats
+        .filter(([root, group]) => {
+          if (groupPinnedRole.has(root) || bookendOnly || group.length >= usable.length)
+            return false;
+          const active = group.filter(
+            (i) => !(usable[i].s.locked && NON_PROPAGATING_ROLES.has(usable[i].s.role)),
+          );
+          return active.length >= 2 && active.some((i) => usable[i].s.lines.length >= 2);
+        })
+        .map(([root, group]) => {
+          const active = group.filter(
+            (i) => !(usable[i].s.locked && NON_PROPAGATING_ROLES.has(usable[i].s.role)),
+          );
+          const afterPinnedPre = pinnedPrePositions.length
+            ? active.filter((i) => pinnedPrePositions.includes(usable[i].i - 1)).length
+            : 0;
+          const beforePinnedPost = pinnedPostPositions.length
+            ? active.filter((i) => pinnedPostPositions.includes(usable[i].i + 1)).length
+            : 0;
+          return {
+            root,
+            active,
+            anchorAlignment: afterPinnedPre + beforePinnedPost,
+            score:
+              active.length * usable[active[0]].s.lines.length +
+              active[active.length - 1] / Math.max(usable.length, 1),
+          };
+        });
+      ranked.sort((a, b) => b.anchorAlignment - a.anchorAlignment || b.score - a.score);
+      const elected = ranked[0];
+      if (elected) {
+        chorusRoots.add(elected.root);
+        chorusPositions = elected.active.map((i) => usable[i].i);
+      }
+    }
+  } else {
+    const explicitChorus = usable.findIndex(({ s }) => s.role === 'chorus');
+    let chorusRoot = explicitChorus >= 0 ? find(explicitChorus) : -1;
+    if (chorusRoot < 0) {
+      const ranked = repeats
+        .filter(
+          ([root, group]) =>
+            !groupPinnedRole.has(root) &&
+            !bookendOnly &&
+            group.length < usable.length &&
+            group.some((i) => usable[i].s.lines.length >= 2),
+        )
+        .map(([root, group]) => ({
+          root,
+          score:
+            group.length * usable[group[0]].s.lines.length +
+            group[group.length - 1] / Math.max(usable.length, 1),
+        }));
+      ranked.sort((a, b) => b.score - a.score);
+      chorusRoot = ranked[0]?.root ?? -1;
+    }
+    if (chorusRoot >= 0) {
+      chorusRoots.add(chorusRoot);
+      chorusPositions = (groups.get(chorusRoot) ?? []).map((i) => usable[i].i);
+    }
+  }
+
+  // Classify unpinned repeated groups relative to chorusPositions.
+  const groupAutoRole = new Map<number, 'chorus' | 'pre-chorus' | 'post-chorus' | null>();
+  if (chorusPositions.length) {
+    const minChorus = Math.min(...chorusPositions);
+    const maxChorus = Math.max(...chorusPositions);
+    for (const [root, group] of repeats) {
+      if (groupPinnedRole.has(root)) continue;
+      if (chorusRoots.has(root)) {
+        groupAutoRole.set(root, 'chorus');
+        continue;
+      }
+      const beforeAll = group.every((i) => chorusPositions.includes(usable[i].i + 1));
+      const afterAll = group.every((i) => chorusPositions.includes(usable[i].i - 1));
+      const beforeCount = group.filter((i) => chorusPositions.includes(usable[i].i + 1)).length;
+      const afterCount = group.filter((i) => chorusPositions.includes(usable[i].i - 1)).length;
+      const beforeMostly =
+        recalculate &&
+        beforeCount > 0 &&
+        afterCount === 0 &&
+        group.every((i) => chorusPositions.includes(usable[i].i + 1) || usable[i].i < minChorus);
+      const afterMostly =
+        recalculate &&
+        afterCount > 0 &&
+        beforeCount === 0 &&
+        group.every((i) => chorusPositions.includes(usable[i].i - 1) || usable[i].i > maxChorus);
+      if (beforeAll || beforeMostly) groupAutoRole.set(root, 'pre-chorus');
+      else if (afterAll || afterMostly) groupAutoRole.set(root, 'post-chorus');
+      else if (recalculate && hasPinnedChorus) groupAutoRole.set(root, null);
+      else groupAutoRole.set(root, 'chorus');
+    }
+  }
+
+  const hookPositions = [...chorusPositions];
+  if (recalculate && chorusPositions.length) {
+    for (const [root, autoRole] of groupAutoRole) {
+      if (autoRole === 'pre-chorus' || autoRole === 'post-chorus') {
+        for (const ui of groups.get(root) ?? []) hookPositions.push(usable[ui].i);
+      }
+    }
+    hookPositions.push(...pinnedPrePositions, ...pinnedPostPositions);
+  }
+  const lastHookPosition = hookPositions.length ? Math.max(...hookPositions) : -1;
+  const trailingUsable =
+    lastHookPosition >= 0 ? usable.filter(({ i }) => i > lastHookPosition) : [];
+
   const counter = new Map<Role, number>();
   return sections.map((section, index) => {
     const ui = usable.findIndex((v) => v.i === index);
-    const group = ui < 0 ? [] : (groups.get(find(ui)) ?? []);
+    const root = ui < 0 ? -1 : find(ui);
+    const group = ui < 0 ? [] : (groups.get(root) ?? []);
     const repeated = group.length > 1;
     let role = section.role;
     let confidence: Section['confidence'] =
       section.provenance === 'source-heading' ? 'high' : 'low';
     let evidence = section.evidence;
-    const family = repeated ? `repeat-${find(ui)}` : null;
-    if (!section.locked && role === 'unknown' && ui >= 0) {
-      if (repeated && find(ui) === chorusRoot) {
-        role = 'chorus';
-        confidence = 'medium';
-        evidence = `Similar passage appears ${group.length} times. Compare differences before accepting the Chorus label.`;
-      } else if (repeated && chorusPositions.length) {
-        const before = group.every((i) => chorusPositions.includes(usable[i].i + 1));
-        const after = group.every((i) => chorusPositions.includes(usable[i].i - 1));
-        role = before ? 'pre-chorus' : after ? 'post-chorus' : 'chorus';
-        confidence = before ? 'medium' : 'low';
-        evidence = before
-          ? 'This passage repeats directly before separate chorus candidates.'
-          : 'This shorter passage repeats; its musical role needs review.';
-      } else if (chorusPositions.length && index < Math.max(...chorusPositions)) {
-        const preceding = chorusPositions.filter((p) => p < index).length;
-        const earlyVerses = usable.filter(
-          ({ s, i }, j) =>
-            i < (chorusPositions[1] ?? -1) &&
-            groups.get(find(j))?.length === 1 &&
-            (s.role === 'unknown' || s.role === 'verse'),
-        );
-        const shorterContrast =
-          earlyVerses.length >= 2 &&
-          earlyVerses.every(({ s }) => s.lines.length > section.lines.length * 1.4);
-        role = preceding >= 2 && shorterContrast ? 'bridge' : 'verse';
-        confidence = 'low';
-        evidence =
-          role === 'bridge'
-            ? 'Late passage is shorter than at least two earlier verse candidates. This may be a bridge or another verse; listen to confirm.'
-            : 'Different lyrics in a position between or before recurring passages; likely a verse.';
-      } else if (chorusPositions.length && index > Math.max(...chorusPositions)) {
-        role = 'outro';
-        confidence = 'low';
-        evidence = 'Closing passage after the final chorus; confirm whether it is an outro.';
-      } else if (!chorusPositions.length)
-        evidence =
-          bookendOnly && repeated
-            ? 'The opening passage returns at the end. This could be a returning verse or chorus; choose its musical role.'
-            : 'No strong repeated chorus found. Keep a neutral label or name this section yourself.';
+    const family = repeated ? `repeat-${root}` : null;
+    const canAssign = !section.locked && ui >= 0 && (recalculate || role === 'unknown');
+
+    if (canAssign) {
+      const pinnedGroupRole = resolvePinnedRoleForUsable(ui);
+      if (pinnedGroupRole !== undefined) {
+        role = pinnedGroupRole;
+        confidence = role === 'unknown' ? 'low' : 'medium';
+        evidence = 'Matched to a similar section you labelled.';
+      } else {
+        if (recalculate) role = 'unknown';
+        const autoGroup = repeated ? groupAutoRole.get(root) : undefined;
+        if (repeated && chorusRoots.has(root)) {
+          role = 'chorus';
+          confidence = 'medium';
+          evidence = `Similar passage appears ${group.length} times. Compare differences before accepting the Chorus label.`;
+        } else if (repeated && autoGroup) {
+          role = autoGroup;
+          confidence = autoGroup === 'pre-chorus' ? 'medium' : 'low';
+          evidence =
+            autoGroup === 'pre-chorus'
+              ? 'This passage repeats directly before separate chorus candidates.'
+              : autoGroup === 'post-chorus'
+                ? 'This passage repeats directly after chorus sections.'
+                : 'This shorter passage repeats; its musical role needs review.';
+        } else if (
+          chorusPositions.length &&
+          (index < lastHookPosition ||
+            (recalculate && trailingUsable.length > 1 && index !== trailingUsable.at(-1)!.i))
+        ) {
+          const preceding = chorusPositions.filter((p) => p < index).length;
+          const earlyVerses = usable.filter(({ s, i }, j) => {
+            if (i >= (chorusPositions[1] ?? -1)) return false;
+            const r = find(j);
+            if (recalculate) {
+              if (s.locked) return s.role === 'unknown' || s.role === 'verse';
+              const pr = resolvePinnedRoleForUsable(j);
+              if (pr !== undefined) return pr === 'unknown' || pr === 'verse';
+              return groups.get(r)?.length === 1;
+            }
+            return groups.get(r)?.length === 1 && (s.role === 'unknown' || s.role === 'verse');
+          });
+          const shorterContrast =
+            earlyVerses.length >= 2 &&
+            earlyVerses.every(({ s }) => s.lines.length > section.lines.length * 1.4);
+          role = preceding >= 2 && shorterContrast ? 'bridge' : 'verse';
+          confidence = 'low';
+          evidence =
+            role === 'bridge'
+              ? 'Late passage is shorter than at least two earlier verse candidates. This may be a bridge or another verse; listen to confirm.'
+              : 'Different lyrics in a position between or before recurring passages; likely a verse.';
+        } else if (chorusPositions.length && index > lastHookPosition) {
+          role = 'outro';
+          confidence = 'low';
+          evidence = 'Closing passage after the final chorus; confirm whether it is an outro.';
+        } else if (!chorusPositions.length) {
+          confidence = 'low';
+          evidence =
+            bookendOnly && repeated
+              ? 'The opening passage returns at the end. This could be a returning verse or chorus; choose its musical role.'
+              : 'No strong repeated chorus found. Keep a neutral label or name this section yourself.';
+        }
+      }
     }
     const n = (counter.get(role) ?? 0) + 1;
     counter.set(role, n);
     const numbered = ['verse', 'chorus', 'pre-chorus', 'post-chorus'].includes(role);
     const name =
-      section.locked || section.provenance === 'source-heading'
+      section.locked || (!recalculate && section.provenance === 'source-heading')
         ? section.name
         : role === 'unknown'
-          ? section.name
+          ? recalculate
+            ? `Section ${n}`
+            : section.name
           : `${roleLabel(role)}${numbered ? ` ${n}` : ''}`;
     return { sectionId: section.id, role, name, confidence, evidence, family };
   });
+}
+
+/**
+ * Treat `anchorSectionId` (and every other user-locked section) as fixed anchors,
+ * rerun `suggestSectionRoles` around them, and update only automatic labels.
+ * Boundaries, bars, notes, lyrics, cues, and highlights stay untouched.
+ */
+export function recalculateSectionRoles(
+  sections: Section[],
+  anchorSectionId: string,
+  options = DEFAULT_ANALYSIS_OPTIONS,
+): RecalculateResult {
+  const anchor = sections.find((section) => section.id === anchorSectionId);
+  if (!anchor || anchor.candidate || anchor.cue) return { updatedIds: [], changes: [] };
+  anchor.locked = true;
+  if (NON_PROPAGATING_ROLES.has(anchor.role)) return { updatedIds: [], changes: [] };
+
+  let suggestions: RoleSuggestion[];
+  try {
+    suggestions = suggestSectionRoles(sections, options, {
+      recalculate: true,
+      anchorSectionId,
+    });
+  } catch {
+    return { updatedIds: [], changes: [] };
+  }
+
+  const updatedIds: string[] = [];
+  const changes: RecalculateResult['changes'] = [];
+  for (let i = 0; i < sections.length; i++) {
+    const section = sections[i];
+    const suggestion = suggestions[i];
+    if (
+      !suggestion ||
+      section.id === anchorSectionId ||
+      section.locked ||
+      section.candidate ||
+      section.cue ||
+      section.lines.length === 0
+    ) {
+      continue;
+    }
+    if (suggestion.role === section.role) continue;
+    changes.push({ sectionId: section.id, from: section.role, to: suggestion.role });
+    updatedIds.push(section.id);
+    if (section.titleMode === undefined && hasAutomaticSectionTitle(section)) {
+      section.titleMode = 'auto';
+    }
+    section.role = suggestion.role;
+    if (section.titleMode === 'auto') {
+      section.name = suggestion.name;
+    }
+    section.confidence = suggestion.confidence;
+    section.evidence = suggestion.evidence;
+    section.family = suggestion.family;
+  }
+
+  return { updatedIds, changes };
 }
 
 type RepeatBoundaries = {

@@ -13,6 +13,8 @@ import { createPortal } from 'react-dom';
 import { FileText, Pin, Plus, Trash2 } from 'lucide-react';
 import { flip, offset, shift, useFloating } from '@floating-ui/react-dom';
 import type { Chart, Section } from '@/lib/model';
+import { pluralize } from '@/lib/format';
+import { recalculateSectionRoles } from '@/lib/sectioning';
 import type { Preferences } from '@/lib/preferences';
 import { cueLyrics } from '@/lib/lyric-links';
 import { MOTION_SPRING, prefersReducedMotion } from '@/lib/motion';
@@ -68,6 +70,7 @@ export function ChartTimeline({
   onEditLyrics,
   onStartEditing,
   onAddLyrics,
+  onRelabel,
   lyricControls,
 }: {
   sections: Section[];
@@ -79,6 +82,7 @@ export function ChartTimeline({
   onEditLyrics?: (id: string) => void;
   onStartEditing?: () => void;
   onAddLyrics?: () => void;
+  onRelabel?: (sectionId: string, role: Section['role']) => number;
   lyricControls?: ReactNode;
 }) {
   const { prefs } = usePreferences();
@@ -174,6 +178,42 @@ export function ChartTimeline({
       if (current) fn(current);
     }, remember);
     return true;
+  };
+
+  const relabel = (id: string, value: string) => {
+    if (value === 'cue') {
+      update(id, (current) => {
+        applyCue(current);
+      });
+      return;
+    }
+    const original = sections.find((section) => section.id === id);
+    if (!original) return;
+    const role = value as Section['role'];
+    if (
+      !original.cue &&
+      original.role === role &&
+      original.locked &&
+      original.titleMode !== 'custom'
+    ) {
+      return;
+    }
+    let updatedCount = 0;
+    if (onRelabel) {
+      updatedCount = onRelabel(id, role);
+    } else {
+      onChange((chart) => {
+        const current = chart.content.sections.find((section) => section.id === id);
+        if (!current) return;
+        applySheetRole(current, role);
+        const result = recalculateSectionRoles(chart.content.sections, current.id);
+        updatedCount = result.updatedIds.length;
+      });
+    }
+    if (updatedCount > 0) {
+      const summary = `Updated ${pluralize(updatedCount, 'other section')}`;
+      setNotice(`${summary}. Undo is available.`);
+    }
   };
 
   function insert(beside?: string, position: 'above' | 'below' = 'below') {
@@ -315,6 +355,7 @@ export function ChartTimeline({
                   selected={editing && selectedId === section.id}
                   onSelect={() => setSelected(section.id)}
                   onUpdate={update}
+                  onRelabel={relabel}
                   onNext={() => nextLine(section.id)}
                   onNotice={setNotice}
                   paired={paired}
@@ -402,6 +443,7 @@ function TimelineRow({
   radioName,
   onSelect,
   onUpdate,
+  onRelabel,
   onNext,
   onNotice,
   paired,
@@ -418,6 +460,7 @@ function TimelineRow({
   radioName: string;
   onSelect: () => void;
   onUpdate: EditSection;
+  onRelabel: (id: string, value: string) => void;
   onNext: () => void;
   onNotice: (message: string) => void;
   paired: boolean;
@@ -566,10 +609,7 @@ function TimelineRow({
                     setNaming(true);
                     return;
                   }
-                  onUpdate(section.id, (current) => {
-                    if (value === 'cue') applyCue(current);
-                    else applySheetRole(current, value as Section['role']);
-                  });
+                  onRelabel(section.id, value);
                 }}
               />
             </div>

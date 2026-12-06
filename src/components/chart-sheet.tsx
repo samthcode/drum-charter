@@ -49,12 +49,18 @@ import {
   type Song,
 } from '@/lib/model';
 import { plainLyrics } from '@/lib/lyrics';
-import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
+import { attachLyricTiming, parseLyrics, recalculateSectionRoles } from '@/lib/sectioning';
 import { captureAnalysis, hasAnalysisBaseline, isUntouchedLyricStart } from '@/lib/slicing-state';
 import { downloadProjectBackup } from '@/lib/backup';
-import { artistLabel, bpmLabel } from '@/lib/format';
+import { artistLabel, bpmLabel, pluralize } from '@/lib/format';
 import { DUR_MED, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
-import { preferredView, resolvedSheetLines, sheetLabel, showAutoDetect } from '@/lib/sheet';
+import {
+  applySheetRole,
+  preferredView,
+  resolvedSheetLines,
+  sheetLabel,
+  showAutoDetect,
+} from '@/lib/sheet';
 import { startCountInLoop, type CountInOptions } from '@/lib/count-in';
 import { readLastChartView, writeLastChartView } from '@/lib/preferences';
 import { useWakeLock } from '@/lib/wake-lock';
@@ -115,7 +121,15 @@ export function EditorView({
 }) {
   const { library, mutate, editChart } = useWorkspace();
   const { prefs } = usePreferences();
-  const { showToast } = useToast();
+  const { showToast, dismissToast } = useToast();
+  const recalcToastIdRef = useRef<number | null>(null);
+  const clearRecalcToast = useCallback(() => {
+    if (recalcToastIdRef.current !== null) {
+      dismissToast(recalcToastIdRef.current);
+      recalcToastIdRef.current = null;
+    }
+  }, [dismissToast]);
+  useEffect(() => clearRecalcToast, [clearRecalcToast]);
   const router = useRouter();
   const audioActions = useAudioActions();
   const [dockMode, setDockMode] = useState<'idle' | 'search' | 'audio' | 'view'>('idle');
@@ -593,6 +607,7 @@ export function EditorView({
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
   function change(fn: (chart: Chart) => void, remember = true) {
+    clearRecalcToast();
     editChart(id, (current) => {
       const previous = remember ? structuredClone(current) : null;
       if (previous) setPast((history) => [...history.slice(-29), previous]);
@@ -603,10 +618,40 @@ export function EditorView({
     });
   }
 
+  function relabelSection(sectionId: string, role: Section['role']): number {
+    let updatedCount = 0;
+    clearRecalcToast();
+    editChart(id, (current) => {
+      const target = current.content.sections.find((section) => section.id === sectionId);
+      if (!target) return;
+      const beforeUserEdit = structuredClone(current);
+      const beforeHash = contentHash(current.content.sections);
+      applySheetRole(target, role);
+      if (beforeHash !== contentHash(current.content.sections)) current.reviewed = true;
+      const afterUserEdit = structuredClone(current);
+      const result = recalculateSectionRoles(current.content.sections, target.id);
+      updatedCount = result.updatedIds.length;
+      if (updatedCount > 0) current.reviewed = true;
+      const snapshots = updatedCount > 0 ? [beforeUserEdit, afterUserEdit] : [beforeUserEdit];
+      setPast((history) => [...history, ...snapshots].slice(-30));
+      setFuture([]);
+    });
+    if (updatedCount > 0) {
+      recalcToastIdRef.current = showToast(`Updated ${pluralize(updatedCount, 'other section')}`, {
+        action: {
+          label: 'Undo',
+          onClick: () => undoRef.current(false),
+        },
+      });
+    }
+    return updatedCount;
+  }
+
   function undo(redo = false) {
     const source = redo ? future : past;
     const previous = source.at(-1);
     if (!previous) return;
+    clearRecalcToast();
     if (redo) {
       setFuture((history) => history.slice(0, -1));
       setPast((history) => [...history, structuredClone(chart!)]);
@@ -1074,6 +1119,7 @@ export function EditorView({
               onCue={gig || snapshot ? undefined : pinCue}
               onStartEditing={gig || snapshot ? undefined : () => setEditing(true)}
               onAddLyrics={gig || snapshot ? undefined : () => setSourceOpen(true)}
+              onRelabel={gig || snapshot ? undefined : relabelSection}
             />
           </>
         )}

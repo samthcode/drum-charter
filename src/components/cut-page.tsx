@@ -53,7 +53,7 @@ import {
   type Section,
   type Song,
 } from '@/lib/model';
-import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
+import { attachLyricTiming, parseLyrics, recalculateSectionRoles } from '@/lib/sectioning';
 import {
   applyBarText,
   applyNoteText,
@@ -126,7 +126,8 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
   const searchParams = useSearchParams();
   const { editChart, mutate } = useWorkspace();
   const { prefs } = usePreferences();
-  const { showToast } = useToast();
+  const { showToast, dismissToast } = useToast();
+  const recalcToastIdRef = useRef<number | null>(null);
 
   const fromQuick = searchParams.get('from') === 'quick';
   const [past, setPast] = useState<Chart[]>([]);
@@ -177,8 +178,18 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
   );
   const cueLineSet = useMemo(() => new Set(extractCueLines(chart)), [chart]);
 
+  const clearRecalcToast = useCallback(() => {
+    if (recalcToastIdRef.current !== null) {
+      dismissToast(recalcToastIdRef.current);
+      recalcToastIdRef.current = null;
+    }
+  }, [dismissToast]);
+
+  useEffect(() => clearRecalcToast, [clearRecalcToast]);
+
   const change = useCallback(
     (fn: (current: Chart) => void, remember = true) => {
+      clearRecalcToast();
       editChart(chart.id, (current) => {
         if (remember) {
           const snapshot = structuredClone(current);
@@ -189,7 +200,7 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
         current.reviewed = true;
       });
     },
-    [chart.id, editChart],
+    [chart.id, clearRecalcToast, editChart],
   );
 
   const undo = useCallback(
@@ -197,6 +208,7 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
       const source = redo ? future : past;
       const previous = source.at(-1);
       if (!previous) return;
+      clearRecalcToast();
       if (redo) {
         setFuture((history) => history.slice(0, -1));
         setPast((history) => [...history, structuredClone(chart)]);
@@ -211,7 +223,7 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
       });
       setAnnouncement(redo ? 'Redid change.' : 'Undid last change.');
     },
-    [chart, future, mutate, past],
+    [chart, clearRecalcToast, future, mutate, past],
   );
 
   const undoRef = useRef(undo);
@@ -384,27 +396,61 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
     sectionId: string,
     draft: {
       role: Role;
+      roleTouched: boolean;
       customTitle: string;
       useCustomTitle: boolean;
       barsText: string;
       notes: string;
     },
   ) {
-    change((current) => {
+    let updatedCount = 0;
+    clearRecalcToast();
+    editChart(chart.id, (current) => {
       const target = current.content.sections.find((item) => item.id === sectionId);
       if (!target) return;
-      applySheetRole(target, draft.role);
+      const beforeUserEdit = structuredClone(current);
+      const roleChanged = draft.role !== target.role;
+      if (roleChanged || draft.roleTouched) {
+        applySheetRole(target, draft.role);
+      }
       if (draft.useCustomTitle && draft.customTitle.trim()) {
         setSectionCustomTitle(target, draft.customTitle.trim());
-      } else {
+        target.locked = true;
+      } else if (roleChanged || draft.roleTouched || target.titleMode === 'custom') {
         target.titleMode = 'auto';
       }
-      applyBarText(target, draft.barsText);
-      target.barsAuto = false;
+      if (draft.barsText.trim() !== barText(target)) {
+        applyBarText(target, draft.barsText);
+        target.barsAuto = false;
+      }
       applyNoteText(target, draft.notes);
+      current.reviewed = true;
+
+      const snapshots: Chart[] = [beforeUserEdit];
+      if (roleChanged || draft.roleTouched) {
+        syncChartRanges(current);
+        const afterUserEdit = structuredClone(current);
+        const result = recalculateSectionRoles(current.content.sections, target.id);
+        updatedCount = result.updatedIds.length;
+        if (updatedCount > 0) snapshots.push(afterUserEdit);
+      }
+
+      setPast((history) => [...history, ...snapshots].slice(-30));
+      setFuture([]);
     });
     setEditingSectionId(null);
-    setAnnouncement('Section updated.');
+    if (updatedCount > 0) {
+      const summary = `Updated ${pluralize(updatedCount, 'other section')}`;
+      setAnnouncement(`${summary}. Undo available.`);
+      recalcToastIdRef.current = showToast(summary, {
+        action: {
+          label: 'Undo',
+          onClick: () => undoRef.current(false),
+        },
+      });
+    } else {
+      setAnnouncement('Section updated.');
+    }
   }
 
   function handleSaveLyrics(raw: string) {
@@ -593,14 +639,14 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
                       stanzaBreak
                       onCut={() => handleGapTap(segment.start)}
                     />
-                    {renderLyricSpan(
-                      chart.source.lines,
-                      segment.start,
-                      segment.end,
-                      cueLineSet,
-                      nextStampSection ? `Place ${nextStampLabel}` : undefined,
-                      handleGapTap,
-                    )}
+                    <LyricSpan
+                      lines={chart.source.lines}
+                      start={segment.start}
+                      end={segment.end}
+                      cueLineSet={cueLineSet}
+                      stampLabel={nextStampSection ? `Place ${nextStampLabel}` : undefined}
+                      onCut={handleGapTap}
+                    />
                   </div>
                 );
               }
@@ -709,14 +755,14 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
                     <p className={styles.emptySectionNote}>No lyrics in this section</p>
                   ) : (
                     <div className={styles.linesList}>
-                      {renderLyricSpan(
-                        chart.source.lines,
-                        start,
-                        end,
-                        cueLineSet,
-                        nextStampSection ? `Place ${nextStampLabel}` : undefined,
-                        handleGapTap,
-                      )}
+                      <LyricSpan
+                        lines={chart.source.lines}
+                        start={start}
+                        end={end}
+                        cueLineSet={cueLineSet}
+                        stampLabel={nextStampSection ? `Place ${nextStampLabel}` : undefined}
+                        onCut={handleGapTap}
+                      />
                     </div>
                   )}
                 </section>
@@ -814,14 +860,21 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
   );
 }
 
-function renderLyricSpan(
-  lines: Chart['source']['lines'],
-  start: number,
-  end: number,
-  cueLineSet: Set<number>,
-  stampLabel: string | undefined,
-  onCut: (lineIndex: number) => void,
-) {
+function LyricSpan({
+  lines,
+  start,
+  end,
+  cueLineSet,
+  stampLabel,
+  onCut,
+}: {
+  lines: Chart['source']['lines'];
+  start: number;
+  end: number;
+  cueLineSet: Set<number>;
+  stampLabel?: string;
+  onCut: (lineIndex: number) => void;
+}) {
   const nodes = [];
   for (let i = start; i < end; i++) {
     const line = lines[i];
@@ -853,7 +906,7 @@ function renderLyricSpan(
       </Fragment>,
     );
   }
-  return nodes;
+  return <>{nodes}</>;
 }
 
 function CutGapButton({
@@ -902,6 +955,7 @@ function SectionMetaSheet({
   onCopy: () => void;
   onSave: (draft: {
     role: Role;
+    roleTouched: boolean;
     customTitle: string;
     useCustomTitle: boolean;
     barsText: string;
@@ -911,6 +965,7 @@ function SectionMetaSheet({
 }) {
   const formId = useId();
   const [role, setRole] = useState<Role>(section.role);
+  const [roleTouched, setRoleTouched] = useState(false);
   const [useCustomTitle, setUseCustomTitle] = useState(
     section.titleMode === 'custom' && Boolean(section.name.trim()),
   );
@@ -953,7 +1008,7 @@ function SectionMetaSheet({
         className={styles.sheetForm}
         onSubmit={(event) => {
           event.preventDefault();
-          onSave({ role, customTitle, useCustomTitle, barsText, notes });
+          onSave({ role, roleTouched, customTitle, useCustomTitle, barsText, notes });
         }}
       >
         <div className={styles.sheetFieldGroup} data-field-group>
@@ -968,6 +1023,7 @@ function SectionMetaSheet({
               aria-pressed={!useCustomTitle && role === 'unknown'}
               onClick={() => {
                 setRole('unknown');
+                setRoleTouched(true);
                 setUseCustomTitle(false);
               }}
             >
@@ -982,6 +1038,7 @@ function SectionMetaSheet({
                 aria-pressed={!useCustomTitle && role === value}
                 onClick={() => {
                   setRole(value);
+                  setRoleTouched(true);
                   setUseCustomTitle(false);
                 }}
               >
