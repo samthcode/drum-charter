@@ -3,9 +3,11 @@ import {
   recordDismissedSpot,
   suggestBarsForSection,
 } from './bar-detection';
+import { toggleLyricCue } from './lyric-links';
 import {
   newSection,
   type Chart,
+  type LyricCue,
   type LyricLine,
   type LyricRange,
   type LyricSource,
@@ -84,36 +86,129 @@ export function resolveSectionLines(section: Section, source: LyricSource): Lyri
   return section.lines;
 }
 
-/** Collect all pinned cue line indices into chart.source.lines, deduplicated and sorted. */
-export function extractCueLines(chart: Chart): number[] {
+function collectSectionPinIndices(chart: Chart, indices: Set<number>): void {
+  const sourceLines = chart.source.lines;
+  const max = sourceLines.length;
+  if (!max) return;
+  const byId = new Map(sourceLines.map((line, index) => [line.id, index]));
+  const normIndices = new Map<string, number[]>();
+  for (let i = 0; i < max; i++) {
+    const norm = normalizeLine(sourceLines[i].text);
+    if (!norm) continue;
+    const list = normIndices.get(norm);
+    if (list) list.push(i);
+    else normIndices.set(norm, [i]);
+  }
+
+  for (const section of chart.content.sections) {
+    if (!isCutSection(section) || !section.cueIds.length) continue;
+    const localById = new Map(section.lines.map((line) => [line.id, line]));
+    const range = section.lyricRange
+      ? {
+          start: clamp(section.lyricRange.start, 0, max),
+          end: clamp(section.lyricRange.end, 0, max),
+        }
+      : null;
+
+    for (const id of section.cueIds) {
+      const direct = byId.get(id);
+      if (direct !== undefined) {
+        indices.add(direct);
+        continue;
+      }
+      // Fallback for pre-migration pins whose ID is only in section.lines: match text to source.
+      const localLine = localById.get(id);
+      if (!localLine) continue;
+      const norm = normalizeLine(localLine.text);
+      if (!norm) continue;
+      if (range) {
+        for (let i = range.start; i < range.end; i++) {
+          if (normalizeLine(sourceLines[i].text) === norm) {
+            indices.add(i);
+            break;
+          }
+        }
+      } else {
+        const matches = normIndices.get(norm);
+        if (matches && matches.length === 1) indices.add(matches[0]);
+      }
+    }
+  }
+}
+
+/** Collect all pinned line indices into chart.source.lines, deduplicated and sorted. */
+export function extractPinnedLines(chart: Chart): number[] {
   const max = chart.source.lines.length;
   const indices = new Set<number>();
+  if (chart.content.pinnedLines) {
+    for (const index of chart.content.pinnedLines) {
+      if (index >= 0 && index < max) indices.add(index);
+    }
+  }
   if (chart.content.cueLines) {
     for (const index of chart.content.cueLines) {
       if (index >= 0 && index < max) indices.add(index);
     }
   }
-  const byId = new Map(chart.source.lines.map((line, index) => [line.id, index]));
-  for (const section of chart.content.sections) {
-    if (!isCutSection(section)) continue;
-    for (const id of section.cueIds) {
-      const index = byId.get(id);
-      if (index !== undefined) indices.add(index);
-    }
+  if (chart.content.pinnedLines === undefined) {
+    collectSectionPinIndices(chart, indices);
   }
   return [...indices].sort((a, b) => a - b);
 }
 
 /**
- * Sync derived section.lines and section.cueIds from lyricRange + content.cueLines so
+ * Migrate pre-consolidation charts (legacy content.cueLines and/or section.cueIds) onto the
+ * single chart-level content.pinnedLines store while preserving local-copy-only pins.
+ */
+export function migrateChartPinnedLines(chart: Chart): void {
+  const hadLegacyCueLines = chart.content.cueLines !== undefined;
+  const hasSectionPins = chart.content.sections.some(
+    (section) => isCutSection(section) && section.cueIds.length > 0,
+  );
+  if (chart.content.pinnedLines === undefined && !hadLegacyCueLines && !hasSectionPins) return;
+
+  const pinned = extractPinnedLines(chart);
+  const pinnedSet = new Set(pinned);
+  if (chart.content.pinnedLines !== undefined || hadLegacyCueLines || pinned.length > 0) {
+    chart.content.pinnedLines = pinned;
+  }
+  delete chart.content.cueLines;
+
+  const source = chart.source;
+  const max = source.lines.length;
+  const byId = new Map(source.lines.map((line, index) => [line.id, index]));
+
+  for (const section of chart.content.sections) {
+    if (!isCutSection(section)) continue;
+    if (section.lyricRange) {
+      const start = clamp(section.lyricRange.start, 0, max);
+      const end = clamp(section.lyricRange.end, start, max);
+      const next: string[] = [];
+      for (let i = start; i < end; i++) {
+        if (pinnedSet.has(i)) next.push(source.lines[i].id);
+      }
+      section.cueIds = next;
+    } else if (hadLegacyCueLines && pinnedSet.size > 0) {
+      const existing = new Set(section.cueIds);
+      for (const line of section.lines) {
+        const idx = byId.get(line.id);
+        if (idx !== undefined && pinnedSet.has(idx) && !existing.has(line.id)) {
+          section.cueIds.push(line.id);
+          existing.add(line.id);
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Sync derived section.lines and section.cueIds from lyricRange + content.pinnedLines so
  * reading views, print rendering, and frozen setlist versions share one source of truth.
  */
 export function syncChartRanges(chart: Chart): void {
   const source = chart.source;
   const max = source.lines.length;
-  const cueSet = new Set(
-    (chart.content.cueLines ?? []).filter((index) => index >= 0 && index < max),
-  );
+  const pinnedSet = new Set(extractPinnedLines(chart));
 
   for (const section of chart.content.sections) {
     if (!isCutSection(section) || !section.lyricRange) continue;
@@ -121,23 +216,134 @@ export function syncChartRanges(chart: Chart): void {
     const end = clamp(section.lyricRange.end, start, max);
     section.lyricRange = { start, end };
     section.lines = structuredClone(source.lines.slice(start, end));
-    const sectionCues: string[] = [];
+    const sectionPins: string[] = [];
     for (let i = start; i < end; i++) {
-      if (cueSet.has(i)) sectionCues.push(source.lines[i].id);
+      if (pinnedSet.has(i)) sectionPins.push(source.lines[i].id);
     }
-    section.cueIds = sectionCues;
+    section.cueIds = sectionPins;
   }
 }
 
 /**
- * Normalize a chart's sections onto half-open lyricRanges and chart-level cueLines.
- * Preserves existing section order, metadata, lyric-free sections, and all pinned cues.
+ * Toggle a pinned line from any reading/editing surface, keeping content.pinnedLines
+ * (single source of truth for source lines) and derived section.cueIds in sync.
+ */
+export function toggleChartPinnedLine(chart: Chart, sectionId: string, lineId: string): void {
+  const section = chart.content.sections.find((item) => item.id === sectionId);
+  if (!section || !section.lines.some((line) => line.id === lineId)) return;
+
+  migrateChartPinnedLines(chart);
+  toggleLyricCue(section, lineId);
+
+  const lineIndex = chart.source.lines.findIndex((line) => line.id === lineId);
+  if (lineIndex < 0) return;
+
+  const pinnedNow = section.cueIds.includes(lineId);
+  const next = new Set(extractPinnedLines(chart));
+  if (pinnedNow) {
+    next.add(lineIndex);
+  } else {
+    const pinnedElsewhere = chart.content.sections.some(
+      (other) =>
+        other.id !== section.id &&
+        isCutSection(other) &&
+        !other.lyricRange &&
+        other.cueIds.includes(lineId),
+    );
+    if (!pinnedElsewhere) next.delete(lineIndex);
+  }
+  chart.content.pinnedLines = [...next].sort((a, b) => a - b);
+  delete chart.content.cueLines;
+  if (section.lyricRange) syncChartRanges(chart);
+}
+
+/**
+ * Apply an edited section lyric copy from SectionLyricEditor while keeping content.pinnedLines
+ * in sync and preserving local-copy-only lines/pins when the copy diverges from chart.source.
+ */
+export function applySectionLyricsCopy(
+  chart: Chart,
+  sectionId: string,
+  copy: Pick<Section, 'lines' | 'cueIds'>,
+): void {
+  const section = chart.content.sections.find((item) => item.id === sectionId);
+  if (!section) throw new Error('This section is no longer available.');
+
+  migrateChartPinnedLines(chart);
+  const sourceLines = chart.source.lines;
+  const byId = new Map(sourceLines.map((line, index) => [line.id, index]));
+
+  const previousIndices = new Set<number>();
+  if (section.lyricRange) {
+    const start = clamp(section.lyricRange.start, 0, sourceLines.length);
+    const end = clamp(section.lyricRange.end, start, sourceLines.length);
+    for (let i = start; i < end; i++) previousIndices.add(i);
+  } else {
+    for (const line of section.lines) {
+      const idx = byId.get(line.id);
+      if (idx !== undefined) previousIndices.add(idx);
+    }
+  }
+
+  section.lines = structuredClone(copy.lines);
+  section.cueIds = [...copy.cueIds];
+  section.boundaryLocked = true;
+
+  // Keep lyricRange only when the copy still matches a contiguous slice of chart.source.lines verbatim.
+  if (section.lyricRange) {
+    const exactMatch = exactSourceSlice(copy.lines, sourceLines);
+    if (exactMatch) section.lyricRange = exactMatch;
+    else delete section.lyricRange;
+  }
+
+  const next = new Set(extractPinnedLines(chart));
+  const copiedPinIds = new Set(copy.cueIds);
+
+  for (const prevIdx of previousIndices) {
+    const lineId = sourceLines[prevIdx]?.id;
+    if (!lineId || copiedPinIds.has(lineId)) continue;
+    const pinnedElsewhere = chart.content.sections.some(
+      (other) => other.id !== section.id && isCutSection(other) && other.cueIds.includes(lineId),
+    );
+    if (!pinnedElsewhere) next.delete(prevIdx);
+  }
+
+  for (const id of copy.cueIds) {
+    const idx = byId.get(id);
+    if (idx !== undefined) next.add(idx);
+  }
+
+  chart.content.pinnedLines = [...next].sort((a, b) => a - b);
+  delete chart.content.cueLines;
+  if (section.lyricRange) syncChartRanges(chart);
+}
+
+function exactSourceSlice(
+  lines: readonly LyricLine[],
+  sourceLines: readonly LyricLine[],
+): LyricRange | null {
+  if (!lines.length) return null;
+  const start = sourceLines.findIndex(
+    (line) => line.id === lines[0].id && line.text === lines[0].text,
+  );
+  if (start < 0 || start + lines.length > sourceLines.length) return null;
+  for (let offset = 0; offset < lines.length; offset++) {
+    const src = sourceLines[start + offset];
+    if (src.id !== lines[offset].id || src.text !== lines[offset].text) return null;
+  }
+  return { start, end: start + lines.length };
+}
+
+/**
+ * Normalize a chart's sections onto half-open lyricRanges and chart-level pinnedLines.
+ * Preserves existing section order, metadata, lyric-free sections, and all pinned lines.
  */
 export function ensureCutRanges(chart: Chart): void {
   const source = chart.source;
   const max = source.lines.length;
-  const cues = extractCueLines(chart);
-  chart.content.cueLines = cues;
+  const pinned = extractPinnedLines(chart);
+  chart.content.pinnedLines = pinned;
+  delete chart.content.cueLines;
 
   const visible = cutSections(chart.content.sections);
   let cursor = 0;
@@ -571,12 +777,146 @@ export function insertEmptyCutSection(
   return section.id;
 }
 
-/** Clear all cuts on the chart so the user can cut from scratch while keeping song lyrics & cues. */
+const CUE_PLACEMENT_ORDER: Record<LyricCue['placement'], number> = {
+  before: 0,
+  end: 1,
+  after: 2,
+};
+
+/** Canonicalize a cue's slot so gaps between lines always use `(prevLine, 'after')`, reserving `'before'` for line 0. */
+export function canonicalCueSlot(
+  line: number,
+  placement: LyricCue['placement'],
+): { line: number; placement: LyricCue['placement'] } {
+  if (placement === 'before' && line > 0) {
+    return { line: line - 1, placement: 'after' };
+  }
+  return { line, placement };
+}
+
+/** Normalize, deduplicate, and sort written lyric cues against the current source line count. */
+export function normalizeLyricCues(
+  cues: readonly LyricCue[] | undefined,
+  lineCount: number,
+): LyricCue[] {
+  if (!cues?.length || lineCount <= 0) return [];
+  const bySlot = new Map<string, LyricCue>();
+  for (const raw of cues) {
+    const text = raw.text.trim();
+    if (!text || raw.line < 0 || raw.line >= lineCount) continue;
+    const slot = canonicalCueSlot(raw.line, raw.placement);
+    if (slot.line < 0 || slot.line >= lineCount) continue;
+    const key = `${slot.line}:${slot.placement}`;
+    const existing = bySlot.get(key);
+    if (!existing) {
+      bySlot.set(key, { line: slot.line, placement: slot.placement, text: text.slice(0, 300) });
+    } else if (existing.text !== text) {
+      existing.text = `${existing.text} · ${text}`.slice(0, 300);
+    }
+  }
+  return [...bySlot.values()].sort(
+    (a, b) =>
+      a.line - b.line || CUE_PLACEMENT_ORDER[a.placement] - CUE_PLACEMENT_ORDER[b.placement],
+  );
+}
+
+/** Insert or update a written lyric cue on `chart.content.lyricCues` (empty text deletes that slot). */
+export function upsertLyricCue(chart: Chart, cue: LyricCue): void {
+  const lineCount = chart.source.lines.length;
+  if (lineCount <= 0 || cue.line < 0 || cue.line >= lineCount) return;
+  const slot = canonicalCueSlot(cue.line, cue.placement);
+  const trimmed = cue.text.trim().slice(0, 300);
+  const existing = (chart.content.lyricCues ?? []).filter((item) => {
+    const itemSlot = canonicalCueSlot(item.line, item.placement);
+    return !(itemSlot.line === slot.line && itemSlot.placement === slot.placement);
+  });
+  if (trimmed) {
+    existing.push({ line: slot.line, placement: slot.placement, text: trimmed });
+  }
+  const normalized = normalizeLyricCues(existing, lineCount);
+  if (normalized.length) chart.content.lyricCues = normalized;
+  else delete chart.content.lyricCues;
+}
+
+/** Remove a written lyric cue at the given line and placement slot. */
+export function removeLyricCue(chart: Chart, line: number, placement: LyricCue['placement']): void {
+  if (!chart.content.lyricCues?.length) return;
+  const slot = canonicalCueSlot(line, placement);
+  const remaining = chart.content.lyricCues.filter((item) => {
+    const itemSlot = canonicalCueSlot(item.line, item.placement);
+    return !(itemSlot.line === slot.line && itemSlot.placement === slot.placement);
+  });
+  const normalized = normalizeLyricCues(remaining, chart.source.lines.length);
+  if (normalized.length) chart.content.lyricCues = normalized;
+  else delete chart.content.lyricCues;
+}
+
+/**
+ * Resolve written lyric cues attached to source lines belonging to `section`.
+ * When `pinnedOnly` is true (chart view), only cues whose associated lyric line is
+ * pinned on `section` are included.
+ */
+export function lyricCuesForSection(
+  cues: readonly LyricCue[] | undefined,
+  section: Section,
+  source: LyricSource,
+  options?: { pinnedOnly?: boolean },
+): LyricCue[] {
+  if (!cues?.length || section.cue || section.candidate || !source.lines.length) return [];
+  const pinnedOnly = Boolean(options?.pinnedOnly);
+  const pinnedIds = pinnedOnly ? new Set(section.cueIds) : null;
+  if (pinnedOnly && !pinnedIds?.size) return [];
+
+  const lineIndices = new Set<number>();
+  const range = sectionLineRange(section, source);
+  if (range) {
+    for (let i = range.start; i < range.end; i++) {
+      if (!pinnedIds || pinnedIds.has(source.lines[i].id)) lineIndices.add(i);
+    }
+  } else if (section.lines.length) {
+    const byId = new Map(source.lines.map((line, index) => [line.id, index]));
+    for (const line of section.lines) {
+      if (pinnedIds && !pinnedIds.has(line.id)) continue;
+      const idx = byId.get(line.id);
+      if (idx !== undefined) lineIndices.add(idx);
+    }
+  }
+  if (!lineIndices.size) return [];
+  return normalizeLyricCues(
+    cues.filter((cue) => {
+      const slot = canonicalCueSlot(cue.line, cue.placement);
+      return lineIndices.has(slot.line);
+    }),
+    source.lines.length,
+  );
+}
+
+/** Clear all cuts, pinned lines, and lyric cues on the chart so the user can start fresh cleanly. */
 export function clearAllCuts(chart: Chart): void {
-  const cues = extractCueLines(chart);
-  chart.content.cueLines = cues;
+  chart.content.pinnedLines = [];
+  delete chart.content.cueLines;
+  delete chart.content.lyricCues;
   chart.content.sections = [];
   chart.reviewed = true;
+}
+
+/** Replace chart sections with a fresh structure detection, clearing stale pinned lines and lyric cues. */
+export function applyRedetectedSections(
+  chart: Chart,
+  sections: Section[],
+  sourceKey: string,
+): void {
+  chart.analysisBaseline = { sourceKey, sections: structuredClone(sections) };
+  chart.content.sections = structuredClone(sections).map((section) => ({
+    ...section,
+    cueIds: [],
+  }));
+  chart.content.pinnedLines = [];
+  delete chart.content.cueLines;
+  delete chart.content.lyricCues;
+  chart.content.dismissedSpots = undefined;
+  chart.reviewed = true;
+  chart.view = 'chart';
 }
 
 /** Copy a section's metadata (type, bars, notes) for pasting into another section. */
@@ -783,11 +1123,15 @@ export function matchLyricLineIndices(
 }
 
 /**
- * Update chart.source with edited lyrics while remapping every section's lyricRange and
- * every pinned cue line number. A cue is dropped only when its line is removed with no close match.
+ * Update chart.source with edited lyrics while remapping pinned lines, written lyric cues,
+ * and (when range-backed) every section's lyricRange. A pin or cue is dropped only when its
+ * line is removed with no close match. Returns any dropped written lyric cues so the UI can notify.
  */
-export function remapLyricsAndCues(chart: Chart, parsed: LyricSource): void {
-  ensureCutRanges(chart);
+export function remapLyricsAndCues(chart: Chart, parsed: LyricSource): { droppedCues: LyricCue[] } {
+  const hasRanges = chart.content.sections.some((section) => Boolean(section.lyricRange));
+  if (hasRanges) ensureCutRanges(chart);
+  else migrateChartPinnedLines(chart);
+
   const oldSource = chart.source;
   const oldLines = oldSource.lines;
   const newLines = parsed.lines;
@@ -805,68 +1149,96 @@ export function remapLyricsAndCues(chart: Chart, parsed: LyricSource): void {
     id: newIdByIndex.get(index) ?? line.id,
   }));
 
-  // Remap cue line indices.
-  const oldCues = extractCueLines(chart);
-  const nextCues = new Set<number>();
-  for (const oldIdx of oldCues) {
+  // Always remap pinned line indices.
+  const hadPinnedStore =
+    chart.content.pinnedLines !== undefined || chart.content.cueLines !== undefined;
+  const oldPins = extractPinnedLines(chart);
+  const nextPins = new Set<number>();
+  for (const oldIdx of oldPins) {
     const mapped = oldToNew[oldIdx];
-    if (mapped !== null && mapped !== undefined) nextCues.add(mapped);
+    if (mapped !== null && mapped !== undefined) nextPins.add(mapped);
   }
-  chart.content.cueLines = [...nextCues].sort((a, b) => a - b);
+  if (hadPinnedStore || nextPins.size > 0) {
+    chart.content.pinnedLines = [...nextPins].sort((a, b) => a - b);
+  }
+  delete chart.content.cueLines;
 
-  // Remap every section's lyricRange monotonically.
-  const visible = cutSections(chart.content.sections);
-  const maxNew = remappedLines.length;
-  let cursor = 0;
-
-  for (let sIdx = 0; sIdx < visible.length; sIdx++) {
-    const section = visible[sIdx];
-    const oldRange = section.lyricRange!;
-    if (oldRange.start === oldRange.end) {
-      // Anchor empty section near its previous old index.
-      let mappedPos = cursor;
-      for (let k = oldRange.start; k < oldLines.length; k++) {
-        if (oldToNew[k] !== null) {
-          mappedPos = Math.max(cursor, oldToNew[k]!);
-          break;
-        }
-      }
-      section.lyricRange = {
-        start: clamp(mappedPos, cursor, maxNew),
-        end: clamp(mappedPos, cursor, maxNew),
-      };
-      continue;
-    }
-
-    let firstMapped: number | null = null;
-    let lastMapped: number | null = null;
-    for (let k = oldRange.start; k < oldRange.end; k++) {
-      const m = oldToNew[k];
-      if (m !== null && m !== undefined) {
-        if (firstMapped === null) firstMapped = m;
-        lastMapped = m;
+  // Remap written lyric cues and collect any whose line was removed with no close match.
+  const droppedCues: LyricCue[] = [];
+  if (chart.content.lyricCues?.length) {
+    const surviving: LyricCue[] = [];
+    for (const cue of chart.content.lyricCues) {
+      const mapped = oldToNew[cue.line];
+      if (mapped === null || mapped === undefined) {
+        droppedCues.push(structuredClone(cue));
+      } else {
+        surviving.push({
+          line: mapped,
+          placement: cue.placement,
+          text: cue.text,
+        });
       }
     }
+    const normalized = normalizeLyricCues(surviving, remappedLines.length);
+    if (normalized.length) chart.content.lyricCues = normalized;
+    else delete chart.content.lyricCues;
+  }
 
-    if (firstMapped !== null && lastMapped !== null) {
-      const start = clamp(Math.max(cursor, firstMapped), 0, maxNew);
-      // Extend to include lines inserted right before the next section's first surviving line.
-      let nextStart = maxNew;
-      for (let nIdx = sIdx + 1; nIdx < visible.length; nIdx++) {
-        const nr = visible[nIdx].lyricRange!;
-        for (let k = nr.start; k < nr.end; k++) {
-          if (oldToNew[k] !== null && oldToNew[k] !== undefined) {
-            nextStart = oldToNew[k]!;
+  if (hasRanges) {
+    // Remap every section's lyricRange monotonically.
+    const visible = cutSections(chart.content.sections);
+    const maxNew = remappedLines.length;
+    let cursor = 0;
+
+    for (let sIdx = 0; sIdx < visible.length; sIdx++) {
+      const section = visible[sIdx];
+      const oldRange = section.lyricRange!;
+      if (oldRange.start === oldRange.end) {
+        // Anchor empty section near its previous old index.
+        let mappedPos = cursor;
+        for (let k = oldRange.start; k < oldLines.length; k++) {
+          if (oldToNew[k] !== null) {
+            mappedPos = Math.max(cursor, oldToNew[k]!);
             break;
           }
         }
-        if (nextStart < maxNew) break;
+        section.lyricRange = {
+          start: clamp(mappedPos, cursor, maxNew),
+          end: clamp(mappedPos, cursor, maxNew),
+        };
+        continue;
       }
-      const end = clamp(Math.max(start, lastMapped + 1), start, nextStart);
-      section.lyricRange = { start, end };
-      cursor = end;
-    } else {
-      section.lyricRange = { start: cursor, end: cursor };
+
+      let firstMapped: number | null = null;
+      let lastMapped: number | null = null;
+      for (let k = oldRange.start; k < oldRange.end; k++) {
+        const m = oldToNew[k];
+        if (m !== null && m !== undefined) {
+          if (firstMapped === null) firstMapped = m;
+          lastMapped = m;
+        }
+      }
+
+      if (firstMapped !== null && lastMapped !== null) {
+        const start = clamp(Math.max(cursor, firstMapped), 0, maxNew);
+        // Extend to include lines inserted right before the next section's first surviving line.
+        let nextStart = maxNew;
+        for (let nIdx = sIdx + 1; nIdx < visible.length; nIdx++) {
+          const nr = visible[nIdx].lyricRange!;
+          for (let k = nr.start; k < nr.end; k++) {
+            if (oldToNew[k] !== null && oldToNew[k] !== undefined) {
+              nextStart = oldToNew[k]!;
+              break;
+            }
+          }
+          if (nextStart < maxNew) break;
+        }
+        const end = clamp(Math.max(start, lastMapped + 1), start, nextStart);
+        section.lyricRange = { start, end };
+        cursor = end;
+      } else {
+        section.lyricRange = { start: cursor, end: cursor };
+      }
     }
   }
 
@@ -878,7 +1250,8 @@ export function remapLyricsAndCues(chart: Chart, parsed: LyricSource): void {
     attribution: oldSource.attribution || parsed.attribution,
     url: oldSource.url || parsed.url,
   };
-  syncChartRanges(chart);
+  if (hasRanges) syncChartRanges(chart);
+  return { droppedCues };
 }
 
 /**

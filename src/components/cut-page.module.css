@@ -522,19 +522,57 @@
   color: #b4b4c0;
 }
 
-.cueBadge {
+.rowBadges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 8px;
+  min-width: 0;
+}
+
+.pinBadge {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin-left: 8px;
   padding: 2px 7px;
-  border: 1px solid rgba(226, 187, 117, 0.28);
+  border: 1px solid rgba(185, 151, 232, 0.32);
   border-radius: 999px;
-  background: rgba(226, 187, 117, 0.08);
-  color: #e2bb75;
+  background: rgba(185, 151, 232, 0.1);
+  color: #c5afdf;
   font-size: 11px;
   font-weight: 560;
   white-space: nowrap;
+}
+
+.writtenCueBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 160px;
+  padding: 2px 7px;
+  border: 1px solid rgba(226, 187, 117, 0.3);
+  border-radius: 999px;
+  background: rgba(226, 187, 117, 0.08);
+  color: var(--cue-end-ink, #ecc880);
+  font-size: 11px;
+  font-weight: 560;
+  white-space: nowrap;
+}
+
+.writtenCueBadge[data-placement='between'] {
+  border-color: rgba(236, 141, 166, 0.34);
+  background: rgba(236, 141, 166, 0.1);
+  color: var(--cue-between-ink, #f2a7bc);
+}
+
+.writtenCueMarker {
+  flex: none;
+  font-size: 10px;
+}
+
+.writtenCueText {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .emptySectionNote {

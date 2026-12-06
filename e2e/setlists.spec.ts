@@ -310,7 +310,10 @@ for (const mode of ['live arrangement', 'section copies only', 'saved copy']) {
     chart.content.sections[2].lines = structuredClone(chart.source.lines.slice(2, 4));
     const firstLine = chart.source.lines[0].text,
       chorusLine = chart.source.lines[2].text;
-    if (mode === 'section copies only') chart.source = parseLyrics('');
+    if (mode === 'section copies only') {
+      chart.source = parseLyrics('');
+      chart.content.pinnedLines = [];
+    }
     fixture.library.versions[0].content = structuredClone(chart.content);
     if (mode === 'saved copy')
       fixture.library.charts = fixture.library.charts.filter((item) => item.id !== chart.id);

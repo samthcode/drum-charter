@@ -385,6 +385,40 @@ describe('editable backups and safe imports', () => {
     expect(backup).not.toContain('pdfBlob');
     expect(backup).not.toContain('apiKey');
   });
+  it('migrates legacy cueLines and section.cueIds on v1 backup import and library load while keeping versions immutable', async () => {
+    const lib = fixture();
+    const chart = lib.charts[0];
+    // Simulate a pre-consolidation v1 backup where pins live in legacy cueLines + section.cueIds.
+    delete chart.content.pinnedLines;
+    chart.content.cueLines = [1, 5];
+    chart.content.sections.forEach((section, index) => {
+      section.cueIds = index === 0 ? [chart.source.lines[0].id] : [];
+    });
+    const legacyVersion = structuredClone(lib.versions[0]);
+    delete legacyVersion.content.pinnedLines;
+    legacyVersion.content.cueLines = [2];
+    lib.versions = [legacyVersion];
+
+    const rawBackup = JSON.stringify({
+      format: 'drumcharter-project',
+      schemaVersion: 1,
+      exportedAt: now(),
+      library: lib,
+    });
+    const parsed = parseBackup(rawBackup);
+    expect(parsed.schemaVersion).toBe(1);
+    expect(parsed.library.charts[0].content.cueLines).toBeUndefined();
+    expect(parsed.library.charts[0].content.pinnedLines).toEqual([0, 1, 5]);
+    // Frozen ChartVersion stays untouched in storage so saveLibrary immutability check succeeds.
+    expect(parsed.library.versions[0]).toEqual(legacyVersion);
+
+    const rev = await saveLibrary(parsed.library, 0);
+    expect(rev).toBe(1);
+    const reloaded = await readLibrary();
+    expect(reloaded.charts[0].content.pinnedLines).toEqual([0, 1, 5]);
+    expect(reloaded.charts[0].content.cueLines).toBeUndefined();
+    expect(reloaded.versions[0]).toEqual(legacyVersion);
+  });
   it('never treats javascript or data URLs as safe external links', () => {
     expect(safeExternalUrl('javascript:alert(1)')).toBeUndefined();
     expect(safeExternalUrl('data:text/html,hello')).toBeUndefined();

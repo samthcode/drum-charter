@@ -947,6 +947,288 @@ html[data-scroll-locked='true'] .sheet-head {
 .lyric-sheet p {
   margin: 0 0 1.15em;
 }
+.lyric-sheet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin: 0 0 14px;
+}
+.lyric-sheet-actions .detect-chip {
+  margin: 0;
+}
+.lyric-sheet-edit-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.lyric-stanza {
+  margin: 0 0 1.15em;
+}
+.lyric-stanza:last-of-type {
+  margin-bottom: 0;
+}
+.lyric-line-block {
+  display: block;
+}
+.lyric-line-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.lyric-line-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.lyric-cue-end {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 1px 0 6px;
+  padding: 2px 6px 2px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cue-end-ink);
+  font: inherit;
+  font-size: max(13px, 0.78em);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.32;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.lyric-cue-elbow {
+  flex: none;
+  color: var(--cue-end-elbow);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.95em;
+  user-select: none;
+}
+.lyric-cue-between {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin: 8px 0;
+  padding: 3px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cue-between-ink);
+  font: inherit;
+  font-size: max(13px, 0.78em);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.32;
+  text-align: left;
+}
+.lyric-cue-rule-left {
+  width: 14px;
+  height: 1px;
+  background: var(--cue-between-rule);
+  flex: none;
+}
+.lyric-cue-rule-right {
+  flex: 1;
+  min-width: 12px;
+  height: 1px;
+  background: linear-gradient(to right, var(--cue-between-rule), transparent);
+}
+.lyric-cue-between-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.lyric-cue-diamond {
+  width: 7px;
+  height: 7px;
+  border-radius: 1px;
+  background: var(--cue-between-accent);
+  transform: rotate(45deg);
+  flex: none;
+}
+.lyric-cue-text {
+  min-width: 0;
+}
+.lyric-cue-edit-icon {
+  flex: none;
+  opacity: 0.55;
+  transition: opacity var(--dur-instant) ease;
+}
+.lyric-cue-interactive {
+  cursor: pointer;
+  transition: background-color var(--dur-instant) ease;
+}
+.lyric-cue-interactive:hover,
+.lyric-cue-interactive:focus-visible {
+  background: rgba(255, 255, 255, 0.05);
+}
+.lyric-cue-interactive:hover .lyric-cue-edit-icon,
+.lyric-cue-interactive:focus-visible .lyric-cue-edit-icon {
+  opacity: 1;
+}
+.lyric-cue-interactive:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+/* Gig mode stage contrast boost for written lyric cues (read-only). */
+.sheet-page[data-gig='true'] {
+  --cue-end-ink: #ffde8f;
+  --cue-end-elbow: #fbbf24;
+  --cue-between-ink: #ffb8cc;
+  --cue-between-accent: #fb7185;
+  --cue-between-rule: rgba(251, 113, 133, 0.58);
+}
+.sheet-page[data-gig='true'] .lyric-cue-end,
+.sheet-page[data-gig='true'] .lyric-cue-between {
+  font-weight: 620;
+}
+.sheet-page[data-gig='true'] .lyric-cue-between {
+  padding-left: 8px;
+  border-left: 2.5px solid var(--cue-between-accent);
+  border-radius: 0;
+}
+
+/* Edit mode between-line tap targets & end-of-line add triggers */
+.lyric-sheet[data-editing-cues='true'] .lyric-stanza {
+  margin-bottom: 0;
+}
+.lyric-cue-add-end {
+  appearance: none;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 26px;
+  padding: 2px 9px;
+  border: 1px dashed rgba(226, 187, 117, 0.34);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cue-end-ink);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  white-space: nowrap;
+  opacity: 0.72;
+  cursor: pointer;
+  transition:
+    opacity var(--dur-instant) ease,
+    background-color var(--dur-instant) ease,
+    border-color var(--dur-instant) ease;
+}
+.lyric-cue-add-end:hover,
+.lyric-cue-add-end:focus-visible {
+  opacity: 1;
+  background: rgba(226, 187, 117, 0.12);
+  border-color: rgba(226, 187, 117, 0.6);
+}
+.lyric-cue-gap {
+  appearance: none;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 26px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cue-between-ink);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.lyric-cue-gap[data-stanza-break='true'] {
+  height: 34px;
+}
+.lyric-cue-gap-chip {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px dashed rgba(236, 141, 166, 0.38);
+  border-radius: 999px;
+  background: var(--canvas);
+  color: var(--cue-between-ink);
+  opacity: 0;
+  white-space: nowrap;
+  transition:
+    opacity var(--dur-instant) ease,
+    border-color var(--dur-instant) ease,
+    background-color var(--dur-instant) ease;
+}
+.lyric-cue-gap-line {
+  flex: 1;
+  border-top: 1px dashed rgba(236, 141, 166, 0);
+  transition: border-color var(--dur-instant) ease;
+}
+.lyric-cue-gap[data-stanza-break='true'] .lyric-cue-gap-line,
+.lyric-cue-gap[data-edge='true'] .lyric-cue-gap-line {
+  border-top-color: rgba(236, 141, 166, 0.16);
+}
+.lyric-cue-gap[data-stanza-break='true'] .lyric-cue-gap-chip,
+.lyric-cue-gap[data-edge='true'] .lyric-cue-gap-chip {
+  opacity: 0.62;
+}
+.lyric-cue-gap:hover .lyric-cue-gap-line,
+.lyric-cue-gap:focus-visible .lyric-cue-gap-line,
+.lyric-cue-gap:active .lyric-cue-gap-line {
+  border-top-color: rgba(236, 141, 166, 0.55);
+}
+.lyric-cue-gap:hover .lyric-cue-gap-chip,
+.lyric-cue-gap:focus-visible .lyric-cue-gap-chip,
+.lyric-cue-gap:active .lyric-cue-gap-chip {
+  opacity: 1;
+  border-color: rgba(236, 141, 166, 0.72);
+  background: rgba(236, 141, 166, 0.12);
+}
+.lyric-cue-gap:focus-visible {
+  outline: none;
+}
+@media (hover: none) {
+  .lyric-cue-gap .lyric-cue-gap-line {
+    border-top-color: rgba(236, 141, 166, 0.12);
+  }
+  .lyric-cue-gap[data-stanza-break='true'] .lyric-cue-gap-chip,
+  .lyric-cue-gap[data-edge='true'] .lyric-cue-gap-chip {
+    opacity: 0.78;
+  }
+}
+
+/* LyricCueSheet PillSheet form */
+.lyric-cue-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lyric-cue-input {
+  width: 100%;
+  font-size: 16px;
+}
+.lyric-cue-delete-btn {
+  color: var(--danger);
+}
+.lyric-cue-delete-btn:hover:not(:disabled) {
+  background: rgba(255, 180, 171, 0.12);
+  color: var(--danger);
+}
 .lyric-editor {
   display: block;
   width: 100%;
@@ -1722,6 +2004,44 @@ html[data-scroll-locked='true'] .sheet-head {
   font-size: calc(13px * var(--reading-scale, 1));
   font-weight: 400;
   overflow-wrap: anywhere;
+}
+.timeline-lyric-cues {
+  grid-column: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 0 8px;
+  font-size: calc(12.5px * var(--reading-scale, 1));
+  font-weight: 560;
+  line-height: 1.35;
+}
+.timeline-lyric-cue {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.timeline-lyric-cue[data-placement='end'] {
+  color: var(--cue-end-ink);
+}
+.timeline-lyric-cue[data-placement='between'] {
+  color: var(--cue-between-ink);
+}
+.timeline-lyric-cue-diamond {
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  background: var(--cue-between-accent);
+  transform: rotate(45deg) translateY(-1px);
+  flex: none;
+}
+.section-lyric-item {
+  display: flex;
+  flex-direction: column;
+}
+.section-lyric-item .lyric-cue-end {
+  margin-top: -4px;
+  margin-bottom: 6px;
 }
 .section-lyrics-reader {
   padding: 12px 0 32px;

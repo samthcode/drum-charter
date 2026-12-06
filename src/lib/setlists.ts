@@ -1,3 +1,4 @@
+import { migrateChartPinnedLines } from './cut';
 import { newSection, type Chart, type ChartVersion, type Library, type Setlist } from './model';
 import { parseLyrics } from './sectioning';
 import { preferredView } from './sheet';
@@ -18,29 +19,34 @@ export function resolveSetlistEntry(library: Library, entry: SetlistEntry) {
 
 function chartFromVersion(version: ChartVersion): Chart {
   const lines = version.content.sections.flatMap((section) => section.lines);
-  return {
+  const chart: Chart = {
     id: version.chartId,
     songId: version.song.id,
     source: {
-      ...(version.source ?? {
-        raw: lines.map((line) => line.text).join('\n'),
-        lines,
-        markers: [],
-        provider: 'manual',
-        attribution: version.attribution,
-        url: '',
-        permitted: version.lyricsPermitted,
-        warnings: version.sourceWarnings,
-      }),
+      ...(version.source
+        ? structuredClone(version.source)
+        : {
+            raw: lines.map((line) => line.text).join('\n'),
+            lines: structuredClone(lines),
+            markers: [],
+            provider: 'manual' as const,
+            attribution: version.attribution,
+            url: '',
+            permitted: version.lyricsPermitted,
+            warnings: version.sourceWarnings,
+          }),
       permitted: version.lyricsPermitted,
       attribution: version.attribution,
       warnings: version.sourceWarnings,
     },
     updatedAt: version.createdAt,
-    content: version.content,
+    content: structuredClone(version.content),
     reviewed: true,
     workspace: null,
   };
+  // Saved ChartVersions are immutable in storage; migrate legacy pins when reading snapshots.
+  migrateChartPinnedLines(chart);
+  return chart;
 }
 
 export function setlistDocument(library: Library, entry: SetlistEntry) {

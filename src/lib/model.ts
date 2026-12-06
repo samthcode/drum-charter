@@ -106,6 +106,8 @@ export const SectionSchema = z.object({
   pickup: short,
   notes: z.string().max(10_000),
   changes: z.array(ChangeSchema).max(100),
+  // Derived from chart.content.pinnedLines for range-backed sections; also retains
+  // local-copy-only pins whose line IDs do not exist in chart.source.lines.
   cueIds: z.array(id).max(800),
   lyricMode: z.enum(['inherit', 'all', 'opening', 'selected', 'none']),
   locked: z.boolean(),
@@ -181,12 +183,22 @@ export const WorkspaceSchema = z.object({
   undo: z.array(z.array(SectionSchema).max(300)).max(15),
   redo: z.array(z.array(SectionSchema).max(300)).max(15),
 });
+export const LyricCueSchema = z.object({
+  line: z.number().int().min(0).max(799),
+  placement: z.enum(['before', 'end', 'after']),
+  text: z.string().trim().min(1).max(300),
+});
+export type LyricCue = z.infer<typeof LyricCueSchema>;
 export const ChartContentSchema = z.object({
   name: short,
   lyricSize: z.number().int().min(14).max(30).optional(),
   chartSize: z.number().int().min(14).max(30).optional(),
-  // Optional v1 pinned cue indices into chart.source.lines, preserved across cuts/merges/edits.
+  // Optional v1 pinned line indices into chart.source.lines, preserved across cuts/merges/edits.
+  pinnedLines: z.array(z.number().int().min(0).max(799)).max(800).optional(),
+  // Legacy v1 alias for pinnedLines; accepted on load/backup import and migrated into pinnedLines.
   cueLines: z.array(z.number().int().min(0).max(799)).max(800).optional(),
+  // Optional v1 written lyric cues attached to source lines (separate from pinnedLines).
+  lyricCues: z.array(LyricCueSchema).max(800).optional(),
   bpm: optionalNumber,
   // Optional v1 marker: true when BPM was auto-populated, false when explicitly edited/cleared.
   bpmAuto: z.boolean().optional(),

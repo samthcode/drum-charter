@@ -56,6 +56,30 @@ describe('live setlists', () => {
     expect(resolveSetlistEntry(library, entry)?.chart.id).toBe(chart.id);
     expect(version).toEqual(snapshot);
   });
+  it('migrates legacy pinned lines on read for immutable frozen setlist snapshots', () => {
+    const { library, chart, entry, version } = fixture();
+    // Simulate a pre-consolidation frozen version with legacy cueLines and empty section.cueIds.
+    delete version.content.pinnedLines;
+    version.content.cueLines = [1];
+    version.content.sections.forEach((section) => {
+      section.cueIds = [];
+    });
+    const frozenBeforeRead = structuredClone(version);
+    deleteChart(library, chart.id);
+
+    const resolved = resolveSetlistEntry(library, entry)!;
+    expect(resolved.archived).toBe(true);
+    expect(resolved.chart.content.pinnedLines).toEqual([1]);
+    expect(resolved.chart.content.cueLines).toBeUndefined();
+    expect(resolved.chart.content.sections[0].cueIds).toEqual([chart.source.lines[1].id]);
+    // Reading must never mutate the stored immutable ChartVersion record.
+    expect(version).toEqual(frozenBeforeRead);
+
+    // Printing with lyricMode='selected' also reads the migrated pinned line cleanly.
+    version.content.profile.lyricMode = 'selected';
+    const doc = setlistDocument(library, entry)!;
+    expect(doc.sections[0].lyrics).toEqual([chart.source.lines[1].text]);
+  });
   it('opens a legacy version-only v1 backup and follows its original arrangement', () => {
     const { library, entry, chart } = fixture();
     delete (entry as { chartId?: string }).chartId;

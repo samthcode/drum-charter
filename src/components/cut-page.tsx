@@ -26,12 +26,13 @@ import {
 import {
   buildCutSegments,
   canMoveBoundary,
+  canonicalCueSlot,
   clearAllCuts,
   copySectionMetadata,
   cutAtLine,
   cutSections,
   ensureCutRanges,
-  extractCueLines,
+  extractPinnedLines,
   insertEmptyCutSection,
   moveBoundary,
   pasteSectionMetadata,
@@ -42,7 +43,15 @@ import {
 } from '@/lib/cut';
 import { artistLabel, bpmLabel, pluralize } from '@/lib/format';
 import { plainLyrics } from '@/lib/lyrics';
-import { now, roleLabel, type Chart, type Role, type Section, type Song } from '@/lib/model';
+import {
+  now,
+  roleLabel,
+  type Chart,
+  type LyricCue,
+  type Role,
+  type Section,
+  type Song,
+} from '@/lib/model';
 import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
 import {
   applySectionEditDraft,
@@ -145,7 +154,17 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
     () => buildCutSegments(displayedRows, chart.source),
     [chart.source, displayedRows],
   );
-  const cueLineSet = useMemo(() => new Set(extractCueLines(chart)), [chart]);
+  const pinnedLineSet = useMemo(() => new Set(extractPinnedLines(chart)), [chart]);
+  const writtenCueLines = useMemo(() => {
+    const map = new Map<number, LyricCue[]>();
+    for (const cue of chart.content.lyricCues ?? []) {
+      const slot = canonicalCueSlot(cue.line, cue.placement);
+      const list = map.get(slot.line);
+      if (list) list.push({ ...cue, ...slot });
+      else map.set(slot.line, [{ ...cue, ...slot }]);
+    }
+    return map;
+  }, [chart.content.lyricCues]);
 
   const clearRecalcToast = useCallback(() => {
     if (recalcToastIdRef.current !== null) {
@@ -393,12 +412,27 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
           ? attachLyricTiming(plain, chart.source.timing.raw, chart.source.timing.duration)
           : plain;
       parsed.timing ??= chart.source.timing ? structuredClone(chart.source.timing) : undefined;
+      let droppedCues: LyricCue[] = [];
       change((current) => {
-        remapLyricsAndCues(current, parsed);
+        droppedCues = remapLyricsAndCues(current, parsed).droppedCues;
       });
       setLyricsSheetOpen(false);
       setError('');
-      showToast('Lyrics updated · cuts and cues preserved');
+      if (droppedCues.length > 0) {
+        recalcToastIdRef.current = showToast(
+          droppedCues.length === 1
+            ? '1 lyric cue was removed with its line'
+            : `${droppedCues.length} lyric cues were removed with their lines`,
+          {
+            action: {
+              label: 'Undo',
+              onClick: () => undoRef.current(false),
+            },
+          },
+        );
+      } else {
+        showToast('Lyrics updated · cuts, pins, and cues preserved');
+      }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Those lyrics could not be saved.');
     }
@@ -591,7 +625,8 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
                       lines={chart.source.lines}
                       start={segment.start}
                       end={segment.end}
-                      cueLineSet={cueLineSet}
+                      pinnedLineSet={pinnedLineSet}
+                      writtenCueLines={writtenCueLines}
                       stampLabel={nextStampSection ? `Place ${nextStampLabel}` : undefined}
                       onCut={handleGapTap}
                     />
@@ -794,7 +829,8 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
                         lines={chart.source.lines}
                         start={start}
                         end={end}
-                        cueLineSet={cueLineSet}
+                        pinnedLineSet={pinnedLineSet}
+                        writtenCueLines={writtenCueLines}
                         stampLabel={nextStampSection ? `Place ${nextStampLabel}` : undefined}
                         onCut={handleGapTap}
                       />
@@ -954,14 +990,16 @@ function LyricSpan({
   lines,
   start,
   end,
-  cueLineSet,
+  pinnedLineSet,
+  writtenCueLines,
   stampLabel,
   onCut,
 }: {
   lines: Chart['source']['lines'];
   start: number;
   end: number;
-  cueLineSet: Set<number>;
+  pinnedLineSet: Set<number>;
+  writtenCueLines: Map<number, LyricCue[]>;
   stampLabel?: string;
   onCut: (lineIndex: number) => void;
 }) {
@@ -969,7 +1007,8 @@ function LyricSpan({
   for (let i = start; i < end; i++) {
     const line = lines[i];
     if (!line) continue;
-    const hasCue = cueLineSet.has(i);
+    const isPinned = pinnedLineSet.has(i);
+    const lineCues = writtenCueLines.get(i);
     nodes.push(
       <Fragment key={line.id}>
         <div className={styles.lyricRow}>
@@ -977,10 +1016,27 @@ function LyricSpan({
             <span className={styles.lineNumMask}>{i + 1}</span>
           </span>
           <span className={styles.lyricText}>{line.text}</span>
-          {hasCue && (
-            <span className={styles.cueBadge} title="Pinned cue">
-              <Pin size={11} aria-hidden="true" />
-              Cue
+          {(isPinned || lineCues?.length) && (
+            <span className={styles.rowBadges}>
+              {isPinned && (
+                <span className={styles.pinBadge} title="Pinned line">
+                  <Pin size={11} aria-hidden="true" />
+                  Pinned
+                </span>
+              )}
+              {lineCues?.map((cue, idx) => (
+                <span
+                  key={`${cue.placement}-${idx}`}
+                  className={styles.writtenCueBadge}
+                  data-placement={cue.placement === 'end' ? 'end' : 'between'}
+                  title={cue.text}
+                >
+                  <span className={styles.writtenCueMarker} aria-hidden="true">
+                    {cue.placement === 'end' ? '└' : '◆'}
+                  </span>
+                  <span className={styles.writtenCueText}>{cue.text}</span>
+                </span>
+              ))}
             </span>
           )}
         </div>

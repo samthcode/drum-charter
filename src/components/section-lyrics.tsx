@@ -1,40 +1,70 @@
 import { ChevronLeft, ChevronRight, Pencil, Pin } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { canonicalCueSlot } from '@/lib/cut';
 import { DUR_MED, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
-import type { Section } from '@/lib/model';
+import type { LyricCue, LyricSource, Section } from '@/lib/model';
 import { sheetLabel } from '@/lib/sheet';
+import { LyricCueBetweenRule, LyricCueEndNote } from './lyric-cue-sheet';
 
 /** Both reader layouts use the section's own lyric copy. */
 export function SectionLyrics({
   section,
+  source,
+  lyricCues,
   onCue,
 }: {
   section: Section;
+  source?: LyricSource;
+  lyricCues?: readonly LyricCue[];
   onCue?: (lineId: string) => void;
 }) {
   if (!section.lines.length)
     return <p className="section-lyrics-empty">No lyrics in this section.</p>;
+
+  const sourceIndexById = source
+    ? new Map(source.lines.map((line, index) => [line.id, index]))
+    : null;
+  const cueBySlot = new Map<string, LyricCue>();
+  if (lyricCues?.length) {
+    for (const cue of lyricCues) {
+      const slot = canonicalCueSlot(cue.line, cue.placement);
+      cueBySlot.set(`${slot.line}:${slot.placement}`, { ...cue, ...slot });
+    }
+  }
+
   return (
     <div className="section-lyrics-lines">
       {section.lines.map((line) => {
         const pinned = section.cueIds.includes(line.id);
-        return onCue ? (
-          <button
-            key={line.id}
-            type="button"
-            className="section-lyric-line"
-            aria-label={`Pin cue: ${line.text}`}
-            aria-pressed={pinned}
-            onClick={() => onCue(line.id)}
-          >
-            <span>{line.text}</span>
-            <Pin size={14} aria-hidden="true" />
-          </button>
-        ) : (
-          <p key={line.id} className="section-lyric-line" data-pinned={pinned}>
-            <span>{line.text}</span>
-            {pinned && <Pin size={14} aria-hidden="true" />}
-          </p>
+        const sourceIdx = sourceIndexById?.get(line.id);
+        const beforeCue = sourceIdx === 0 ? cueBySlot.get('0:before') : undefined;
+        const endCue = sourceIdx !== undefined ? cueBySlot.get(`${sourceIdx}:end`) : undefined;
+        const afterCue = sourceIdx !== undefined ? cueBySlot.get(`${sourceIdx}:after`) : undefined;
+        return (
+          <Fragment key={line.id}>
+            {beforeCue && <LyricCueBetweenRule text={beforeCue.text} />}
+            <div className="section-lyric-item">
+              {onCue ? (
+                <button
+                  type="button"
+                  className="section-lyric-line"
+                  aria-label={`Pin cue: ${line.text}`}
+                  aria-pressed={pinned}
+                  onClick={() => onCue(line.id)}
+                >
+                  <span>{line.text}</span>
+                  <Pin size={14} aria-hidden="true" />
+                </button>
+              ) : (
+                <p className="section-lyric-line" data-pinned={pinned}>
+                  <span>{line.text}</span>
+                  {pinned && <Pin size={14} aria-hidden="true" />}
+                </p>
+              )}
+              {endCue && <LyricCueEndNote text={endCue.text} />}
+            </div>
+            {afterCue && <LyricCueBetweenRule text={afterCue.text} />}
+          </Fragment>
         );
       })}
     </div>
@@ -44,6 +74,8 @@ export function SectionLyrics({
 export function SectionLyricsReader({
   section,
   sections,
+  source,
+  lyricCues,
   onSection,
   onCue,
   onWholeSong,
@@ -52,6 +84,8 @@ export function SectionLyricsReader({
 }: {
   section: Section;
   sections: Section[];
+  source?: LyricSource;
+  lyricCues?: readonly LyricCue[];
   onSection: (id: string) => void;
   onCue?: (lineId: string) => void;
   onWholeSong?: () => void;
@@ -128,7 +162,7 @@ export function SectionLyricsReader({
       </div>
       {onCue && <p className="section-lyrics-hint">Tap lines to pin your cues.</p>}
       <div ref={bodyRef}>
-        <SectionLyrics section={section} onCue={onCue} />
+        <SectionLyrics section={section} source={source} lyricCues={lyricCues} onCue={onCue} />
       </div>
       {onWholeSong && (
         <button type="button" className="detect-chip" onClick={onWholeSong}>

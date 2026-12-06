@@ -25,12 +25,16 @@ import {
   Pause,
   Pencil,
   Play,
+  Plus,
+  Redo2,
   Scissors,
   Search,
   Type,
+  Undo2,
   X,
 } from 'lucide-react';
-import { replaceSongLyrics, toggleLyricCue } from '@/lib/lyric-links';
+import { Fragment } from 'react';
+import { LyricCueBetweenRule, LyricCueEndNote, LyricCueSheet } from './lyric-cue-sheet';
 import { SectionLyricsReader } from './section-lyrics';
 import { SectionLyricEditor } from './section-lyric-editor';
 import { analyzeInWorker } from '@/lib/analyze-client';
@@ -42,6 +46,7 @@ import {
   sourceAnalysisKey,
   type Section,
   type Chart,
+  type LyricCue,
   type LyricSource,
   type Song,
 } from '@/lib/model';
@@ -82,7 +87,7 @@ import { PillSearchBar, usePillSearch } from './song-search';
 import { SourceImport } from './source-import';
 import { EditLyricsSheet } from './edit-lyrics-sheet';
 import { Button, ErrorMessage, IconButton } from './ui';
-import { PillCell, PillChoiceStrip, PillDock, PillIconCell } from './pill-dock';
+import { PillCell, PillChoiceStrip, PillDock, PillHeroButton, PillIconCell } from './pill-dock';
 import {
   availableSongViews,
   gigHref,
@@ -96,7 +101,17 @@ import { GigDock } from './gig-dock';
 import { QuickInput } from './quick-input';
 import { CutPage } from './cut-page';
 import { ChartTimeline } from './chart-timeline';
-import { extractCueLines, remapLyricsAndCues, shouldOfferCutPrompt } from '@/lib/cut';
+import {
+  applyRedetectedSections,
+  applySectionLyricsCopy,
+  canonicalCueSlot,
+  migrateChartPinnedLines,
+  remapLyricsAndCues,
+  removeLyricCue,
+  shouldOfferCutPrompt,
+  toggleChartPinnedLine,
+  upsertLyricCue,
+} from '@/lib/cut';
 
 const WIDE_READER = '(min-width: 1100px)';
 function subscribeWidth(notify: () => void) {
@@ -175,6 +190,11 @@ export function EditorView({
   const [future, setFuture] = useState<Chart[]>([]);
   const [sourceOpen, setSourceOpen] = useState(false);
   const [lyricsEditOpen, setLyricsEditOpen] = useState(false);
+  const [editingLyricsCues, setEditingLyricsCues] = useState(false);
+  const [cueDraftTarget, setCueDraftTarget] = useState<{
+    line: number;
+    placement: LyricCue['placement'];
+  } | null>(null);
   const [lyricEditingId, setLyricEditingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [cutPromptDismissed, setCutPromptDismissed] = useState(false);
@@ -391,6 +411,19 @@ export function EditorView({
     return () => document.removeEventListener('pointerdown', dismiss);
   }, [focused, focusSizeOpen]);
 
+  useEffect(() => {
+    if (!editingLyricsCues) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (document.querySelector('dialog[open]')) return;
+      event.preventDefault();
+      setEditingLyricsCues(false);
+      setCueDraftTarget(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editingLyricsCues]);
+
   const undoRef = useRef<(redo?: boolean) => void>(() => {});
   const navigateGigRef = useRef<(direction: -1 | 1) => void>(() => {});
   const toggleCountRef = useRef<() => void>(() => {});
@@ -563,6 +596,8 @@ export function EditorView({
       setPlaying(false);
       audioActions.stop(song!.id);
       setDockMode('idle');
+      setEditingLyricsCues(false);
+      setCueDraftTarget(null);
     }
     setFocused(!focused);
   }
@@ -570,6 +605,14 @@ export function EditorView({
     (section) => section.id === lyricEditingId,
   );
   const readingSection = view === 'lyrics' && !paired ? selectedLyricSection : undefined;
+  const canEditLyricsCues =
+    !gig &&
+    !snapshot &&
+    view === 'lyrics' &&
+    !paired &&
+    !readingSection &&
+    chart.source.lines.length > 0;
+  const lyricsCueEditActive = editingLyricsCues && canEditLyricsCues && !focused;
   const showDockSize = view !== 'chart' || Boolean(readingSection) || lines.length > 0;
   const dockSizeIsChart = view === 'chart' && !readingSection;
   const focusSizeVisible = focused && showDockSize && focusSizeOpen;
@@ -594,31 +637,15 @@ export function EditorView({
     </button>
   ) : null;
   function saveSectionLyrics(copy: Pick<Section, 'lines' | 'cueIds'>) {
-    if (gig || snapshot) return;
+    if (gig || snapshot || !lyricEditingId) return;
     change((current) => {
-      const section = current.content.sections.find((item) => item.id === lyricEditingId);
-      if (!section) throw new Error('This section is no longer available.');
-      section.lines = structuredClone(copy.lines);
-      section.cueIds = [...copy.cueIds];
-      section.boundaryLocked = true;
+      applySectionLyricsCopy(current, lyricEditingId, copy);
     });
   }
   function pinCue(sectionId: string, lineId: string) {
     if (gig || snapshot) return;
     change((current) => {
-      const section = current.content.sections.find((item) => item.id === sectionId);
-      if (!section) return;
-      toggleLyricCue(section, lineId);
-      if (current.content.cueLines !== undefined) {
-        const lineIndex = current.source.lines.findIndex((line) => line.id === lineId);
-        if (lineIndex >= 0) {
-          const pinned = section.cueIds.includes(lineId);
-          const next = new Set(extractCueLines(current));
-          if (pinned) next.add(lineIndex);
-          else next.delete(lineIndex);
-          current.content.cueLines = [...next].sort((a, b) => a - b);
-        }
-      }
+      toggleChartPinnedLine(current, sectionId, lineId);
     });
   }
   function openSectionLyrics(sectionId: string) {
@@ -695,13 +722,25 @@ export function EditorView({
           ? attachLyricTiming(plain, chart!.source.timing.raw, chart!.source.timing.duration)
           : plain;
       parsed.timing ??= chart!.source.timing ? structuredClone(chart!.source.timing) : undefined;
+      let droppedCues: LyricCue[] = [];
       change((current) => {
-        const hasRanges = current.content.sections.some((section) => Boolean(section.lyricRange));
-        if (hasRanges) remapLyricsAndCues(current, parsed);
-        else replaceSongLyrics(current, parsed);
+        droppedCues = remapLyricsAndCues(current, parsed).droppedCues;
       });
       setLyricsEditOpen(false);
       setError('');
+      if (droppedCues.length > 0) {
+        recalcToastIdRef.current = showToast(
+          droppedCues.length === 1
+            ? '1 lyric cue was removed with its line'
+            : `${droppedCues.length} lyric cues were removed with their lines`,
+          {
+            action: {
+              label: 'Undo',
+              onClick: () => undoRef.current(false),
+            },
+          },
+        );
+      }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Those lyrics could not be saved.');
     }
@@ -711,6 +750,8 @@ export function EditorView({
     setFocusSizeOpen(false);
     setActiveSection(sectionId);
     setManualCombined(false);
+    setEditingLyricsCues(false);
+    setCueDraftTarget(null);
     // In Gig View (setlist or standalone), keep view switching purely local/URL reading state without mutating chart data.
     if (gig) {
       setGigLocalView(next);
@@ -750,7 +791,13 @@ export function EditorView({
       const copy = duplicateChart(chart!, `${chart!.content.name} · lyrics`);
       copy.source = source;
       copy.originalSource = structuredClone(source);
-      if (sections) copy.content.sections = sections;
+      if (sections) {
+        copy.content.sections = sections;
+        delete copy.content.pinnedLines;
+        delete copy.content.cueLines;
+        delete copy.content.lyricCues;
+        migrateChartPinnedLines(copy);
+      }
       copy.view = 'lyrics';
       mutate((lib) => {
         lib.charts.unshift(copy);
@@ -767,6 +814,10 @@ export function EditorView({
       current.originalSource ??= structuredClone(source);
       if (sections) {
         current.content.sections = sections;
+        delete current.content.pinnedLines;
+        delete current.content.cueLines;
+        delete current.content.lyricCues;
+        migrateChartPinnedLines(current);
         current.content.dismissedSpots = undefined;
         current.analysisBaseline = {
           sourceKey: sourceAnalysisKey(source),
@@ -801,16 +852,13 @@ export function EditorView({
       );
       change((current) => {
         if (sourceAnalysisKey(current.source) !== key) return;
-        current.analysisBaseline = { sourceKey: key, sections: structuredClone(sections) };
-        current.content.sections = structuredClone(sections);
+        applyRedetectedSections(current, sections, key);
         if (current.content.bpm != null) {
           applyAutoTimingToChart(current, {
             duration: song!.duration,
             allowTempoAdjustment: current.content.bpmAuto === true,
           });
         }
-        current.reviewed = true;
-        current.view = 'chart';
       });
       setError('');
     } catch (reason) {
@@ -1058,6 +1106,8 @@ export function EditorView({
           <SectionLyricsReader
             section={readingSection}
             sections={lyricSections}
+            source={chart.source}
+            lyricCues={chart.content.lyricCues}
             onSection={(sectionId) => {
               setActiveSection(sectionId);
               window.scrollTo({ top: 0, behavior: 'instant' });
@@ -1074,7 +1124,20 @@ export function EditorView({
           <LyricsSheet
             saved={plainLyrics(wholeSongSource.raw)}
             lines={wholeSongSource.lines}
+            lyricCues={chart.source.lines.length ? chart.content.lyricCues : undefined}
             attribution={chart.source.attribution}
+            canEdit={canEditLyricsCues && !focused}
+            editing={lyricsCueEditActive}
+            onToggleEdit={() => {
+              setDockMode('idle');
+              setCueDraftTarget(null);
+              setEditingLyricsCues((on) => !on);
+            }}
+            onEditCue={
+              lyricsCueEditActive
+                ? (line, placement) => setCueDraftTarget({ line, placement })
+                : undefined
+            }
             onAdd={gig || snapshot ? undefined : () => setLyricsEditOpen(true)}
             onFind={gig || snapshot ? undefined : () => setSourceOpen(true)}
           />
@@ -1103,6 +1166,8 @@ export function EditorView({
             )}
             <ChartTimeline
               sections={lines}
+              source={chart.source}
+              lyricCues={chart.content.lyricCues}
               editable={!gig && !snapshot}
               gig={Boolean(gig)}
               onChange={change}
@@ -1191,11 +1256,21 @@ export function EditorView({
             setDockMode('idle');
             setMoreOpen(true);
           }}
+          editingCues={lyricsCueEditActive}
+          canUndo={past.length > 0}
+          canRedo={future.length > 0}
+          onUndo={() => undo(false)}
+          onRedo={() => undo(true)}
+          onEditLyrics={() => setLyricsEditOpen(true)}
+          onDoneEditingCues={() => {
+            setEditingLyricsCues(false);
+            setCueDraftTarget(null);
+          }}
           sizeControl={dockSizeControl}
           shelf={
             showDockSize || canEnterStandaloneGig ? (
               <div ref={readingToolsRef} className="sheet-reading-tools sheet-reading-tools-inner">
-                {!focused && canEnterStandaloneGig && (
+                {!focused && !lyricsCueEditActive && canEnterStandaloneGig && (
                   <Link
                     href={standalonePlayHref}
                     className="gig-enter-trigger"
@@ -1286,13 +1361,50 @@ export function EditorView({
             plainLyrics(chart.source.raw) || chart.source.lines.map((line) => line.text).join('\n')
           }
           subtitle={
-            lines.length > 0
-              ? 'Cuts and pinned cues remap automatically'
+            lines.length > 0 || chart.content.lyricCues?.length
+              ? 'Cuts, pins, and lyric cues remap automatically'
               : 'Whole song lyrics · paste or type below'
           }
           onSave={saveLyrics}
           onFind={() => setSourceOpen(true)}
           onClose={() => setLyricsEditOpen(false)}
+        />
+      )}
+      {cueDraftTarget && !gig && !snapshot && chart.source.lines[cueDraftTarget.line] && (
+        <LyricCueSheet
+          key={`${cueDraftTarget.line}:${cueDraftTarget.placement}`}
+          placement={cueDraftTarget.placement}
+          lineText={chart.source.lines[cueDraftTarget.line].text}
+          isLastLine={cueDraftTarget.line === chart.source.lines.length - 1}
+          initialText={
+            chart.content.lyricCues?.find((item) => {
+              const a = canonicalCueSlot(item.line, item.placement);
+              const b = canonicalCueSlot(cueDraftTarget.line, cueDraftTarget.placement);
+              return a.line === b.line && a.placement === b.placement;
+            })?.text ?? ''
+          }
+          editing={Boolean(
+            chart.content.lyricCues?.some((item) => {
+              const a = canonicalCueSlot(item.line, item.placement);
+              const b = canonicalCueSlot(cueDraftTarget.line, cueDraftTarget.placement);
+              return a.line === b.line && a.placement === b.placement;
+            }),
+          )}
+          onSave={(text) =>
+            change((current) => {
+              upsertLyricCue(current, {
+                line: cueDraftTarget.line,
+                placement: cueDraftTarget.placement,
+                text,
+              });
+            })
+          }
+          onDelete={() =>
+            change((current) => {
+              removeLyricCue(current, cueDraftTarget.line, cueDraftTarget.placement);
+            })
+          }
+          onClose={() => setCueDraftTarget(null)}
         />
       )}
       {lyricEditingSection && !gig && !snapshot && (
@@ -1436,6 +1548,13 @@ function SheetDock({
   cutProminent,
   onOpenCut,
   onOpenMore,
+  editingCues = false,
+  canUndo = false,
+  canRedo = false,
+  onUndo,
+  onRedo,
+  onEditLyrics,
+  onDoneEditingCues,
   view,
   onView,
   showBoth,
@@ -1460,6 +1579,13 @@ function SheetDock({
   cutProminent: boolean;
   onOpenCut: () => void;
   onOpenMore: () => void;
+  editingCues?: boolean;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  onUndo?: () => void;
+  onRedo?: () => void;
+  onEditLyrics?: () => void;
+  onDoneEditingCues?: () => void;
   view: ReaderView;
   onView: (view: ReaderView) => void;
   showBoth: boolean;
@@ -1560,6 +1686,24 @@ function SheetDock({
       >
         <Minimize2 size={17} aria-hidden="true" />
       </PillIconCell>
+    </>
+  ) : editingCues ? (
+    <>
+      <PillIconCell label="Undo" divided={false} tight disabled={!canUndo} onClick={onUndo}>
+        <Undo2 size={17} aria-hidden="true" />
+      </PillIconCell>
+      <PillIconCell label="Redo" tight disabled={!canRedo} onClick={onRedo}>
+        <Redo2 size={17} aria-hidden="true" />
+      </PillIconCell>
+      <PillCell
+        kicker="Lyrics"
+        value="Edit text"
+        flex
+        divided={false}
+        srHint="— Edit song lyrics text"
+        onClick={onEditLyrics}
+      />
+      <PillHeroButton onClick={onDoneEditingCues}>Done</PillHeroButton>
     </>
   ) : undefined;
 
@@ -1678,37 +1822,142 @@ function SheetDock({
 function LyricsSheet({
   saved,
   lines,
+  lyricCues,
   attribution,
+  canEdit = false,
+  editing = false,
+  onToggleEdit,
+  onEditCue,
   onAdd,
   onFind,
 }: {
   saved: string;
   lines: Chart['source']['lines'];
+  lyricCues?: readonly LyricCue[];
   attribution: string;
+  canEdit?: boolean;
+  editing?: boolean;
+  onToggleEdit?: () => void;
+  onEditCue?: (line: number, placement: LyricCue['placement']) => void;
   onAdd?: () => void;
   onFind?: () => void;
 }) {
-  const stanzas: { stanza: number; text: string[] }[] = [];
-  for (const line of lines) {
+  const stanzas: {
+    stanza: number;
+    items: { line: Chart['source']['lines'][number]; index: number }[];
+  }[] = [];
+  lines.forEach((line, index) => {
     const last = stanzas.at(-1);
     if (!last || last.stanza !== line.stanza)
-      stanzas.push({ stanza: line.stanza, text: [line.text] });
-    else last.text.push(line.text);
+      stanzas.push({ stanza: line.stanza, items: [{ line, index }] });
+    else last.items.push({ line, index });
+  });
+
+  const cueBySlot = new Map<string, LyricCue>();
+  if (lyricCues?.length) {
+    for (const cue of lyricCues) {
+      const slot = canonicalCueSlot(cue.line, cue.placement);
+      cueBySlot.set(`${slot.line}:${slot.placement}`, { ...cue, ...slot });
+    }
   }
+
+  const beforeFirstCue = cueBySlot.get('0:before');
   const hasText = stanzas.length > 0 || Boolean(saved.trim());
+
   return (
-    <div className="lyric-sheet">
+    <div className="lyric-sheet" data-editing-cues={editing ? 'true' : undefined}>
       {stanzas.length > 0 ? (
-        stanzas.map((stanza) => (
-          <p key={stanza.stanza}>
-            {stanza.text.map((text, index) => (
-              <span key={`${stanza.stanza}-${index}`}>
-                {text}
-                <br />
-              </span>
-            ))}
-          </p>
-        ))
+        <>
+          {(canEdit || editing) && (
+            <div className="lyric-sheet-actions">
+              {editing ? (
+                <p className="lyric-sheet-edit-hint">
+                  Tap + Cue on a line for an end note, or tap between lines for a beat divider.
+                </p>
+              ) : (
+                <button type="button" className="detect-chip" onClick={onToggleEdit}>
+                  <Pencil size={14} aria-hidden="true" />
+                  <span>Edit cues</span>
+                </button>
+              )}
+            </div>
+          )}
+          {beforeFirstCue ? (
+            <LyricCueBetweenRule
+              text={beforeFirstCue.text}
+              editable={editing}
+              ariaLabel={`Edit cue before line 1: ${beforeFirstCue.text}`}
+              onClick={onEditCue ? () => onEditCue(0, 'before') : undefined}
+            />
+          ) : (
+            editing &&
+            onEditCue && (
+              <LyricCueGapButton
+                label="Add cue before line 1"
+                edge
+                onClick={() => onEditCue(0, 'before')}
+              />
+            )
+          )}
+          {stanzas.map((stanza) => (
+            <div key={stanza.stanza} className="lyric-stanza">
+              {stanza.items.map(({ line, index }) => {
+                const endCue = cueBySlot.get(`${index}:end`);
+                const afterCue = cueBySlot.get(`${index}:after`);
+                const isLast = index === lines.length - 1;
+                const nextStanzaBreak = !isLast && lines[index + 1]?.stanza !== line.stanza;
+                return (
+                  <Fragment key={line.id}>
+                    <div className="lyric-line-block" data-line-index={index}>
+                      <div className="lyric-line-row">
+                        <span className="lyric-line-text">{line.text}</span>
+                        {editing && !endCue && onEditCue && (
+                          <button
+                            type="button"
+                            className="lyric-cue-add-end"
+                            aria-label={`Add cue to line ${index + 1}: ${line.text}`}
+                            onClick={() => onEditCue(index, 'end')}
+                          >
+                            <Plus size={11} aria-hidden="true" />
+                            Cue
+                          </button>
+                        )}
+                      </div>
+                      {endCue && (
+                        <LyricCueEndNote
+                          text={endCue.text}
+                          editable={editing}
+                          ariaLabel={`Edit cue for line ${index + 1}: ${endCue.text}`}
+                          onClick={onEditCue ? () => onEditCue(index, 'end') : undefined}
+                        />
+                      )}
+                    </div>
+                    {afterCue ? (
+                      <LyricCueBetweenRule
+                        text={afterCue.text}
+                        editable={editing}
+                        ariaLabel={`Edit cue after line ${index + 1}: ${afterCue.text}`}
+                        onClick={onEditCue ? () => onEditCue(index, 'after') : undefined}
+                      />
+                    ) : (
+                      editing &&
+                      onEditCue && (
+                        <LyricCueGapButton
+                          label={
+                            isLast ? 'Add cue after last line' : `Add cue after line ${index + 1}`
+                          }
+                          stanzaBreak={nextStanzaBreak}
+                          edge={isLast}
+                          onClick={() => onEditCue(index, 'after')}
+                        />
+                      )
+                    )}
+                  </Fragment>
+                );
+              })}
+            </div>
+          ))}
+        </>
       ) : saved.trim() ? (
         <p className="lyric-raw">{saved}</p>
       ) : (
@@ -1728,5 +1977,34 @@ function LyricsSheet({
       )}
       {attribution && hasText && <p className="lyric-attribution">{attribution}</p>}
     </div>
+  );
+}
+
+function LyricCueGapButton({
+  label,
+  stanzaBreak = false,
+  edge = false,
+  onClick,
+}: {
+  label: string;
+  stanzaBreak?: boolean;
+  edge?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="lyric-cue-gap"
+      data-stanza-break={stanzaBreak ? 'true' : undefined}
+      data-edge={edge ? 'true' : undefined}
+      aria-label={label}
+      onClick={onClick}
+    >
+      <span className="lyric-cue-gap-chip" aria-hidden="true">
+        <Plus size={10} />
+        Cue
+      </span>
+      <span className="lyric-cue-gap-line" aria-hidden="true" />
+    </button>
   );
 }

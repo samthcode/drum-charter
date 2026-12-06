@@ -1,4 +1,5 @@
 import { openDB, type IDBPDatabase } from 'idb';
+import { migrateChartPinnedLines } from './cut';
 import {
   BackupSchema,
   LibrarySchema,
@@ -52,6 +53,9 @@ export function validateLibrary(input: unknown): Library {
     if (!songs.has(chart.songId)) throw new Error('A chart references a missing song.');
     const ids = chart.content.sections.map((s) => s.id);
     if (new Set(ids).size !== ids.length) throw new Error('Duplicate section IDs in a chart.');
+    // Consolidate legacy cueLines / section.cueIds into chart-level pinnedLines on load.
+    // Frozen ChartVersions remain immutable in storage and migrate on read in setlists.ts.
+    migrateChartPinnedLines(chart);
   }
   for (const setlist of library.setlists) {
     if (new Set(setlist.entries.map((e) => e.id)).size !== setlist.entries.length)
@@ -144,12 +148,12 @@ export function parseBackup(raw: string): Backup {
     throw new Error(
       'This is not a supported DrumCharter v1 backup, or it contains invalid data. Your library has not changed.',
     );
-  validateLibrary(result.data.library);
-  return result.data;
+  const library = validateLibrary(result.data.library);
+  return { ...result.data, library };
 }
 export function mergeBackup(current: Library, backup: Backup): Library {
   const incoming = validateLibrary(backup.library);
-  const merged = structuredClone(current);
+  const merged = validateLibrary(structuredClone(current));
   const songMap = new Map<string, string>(),
     chartMap = new Map<string, string>(),
     versionMap = new Map<string, string>();

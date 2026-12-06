@@ -1,3 +1,4 @@
+import { migrateChartPinnedLines } from './cut';
 import { newChart, newSong, now, type Chart, type Song } from './model';
 import { analyzeStructure, parseLyrics } from './sectioning';
 
@@ -27,6 +28,7 @@ export function createDemo(): { song: Song; chart: Chart } {
           ? 'Tight hats, light kick. Leave space.'
           : '',
   }));
+  migrateChartPinnedLines(chart);
   chart.reviewed = true;
   chart.updatedAt = now();
   return { song, chart };

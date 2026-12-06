@@ -37,6 +37,13 @@
     --role-solo: #d6c29b;
     --role-outro: #abbbb1;
 
+    /* Written lyric cues (Option C: amber hanging end-of-line note + rose-crimson beat rule). */
+    --cue-end-ink: #ecc880;
+    --cue-end-elbow: rgba(226, 187, 117, 0.58);
+    --cue-between-ink: #f2a7bc;
+    --cue-between-accent: #ec8da6;
+    --cue-between-rule: rgba(236, 141, 166, 0.44);
+
     /* Unified motion tokens. */
     --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
     --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
@@ -216,6 +223,11 @@
     --role-post-chorus: #38bdf8;
     --role-bridge: #fbbf24;
     --role-verse: #6ee7b7;
+    --cue-end-ink: #fbbf24;
+    --cue-end-elbow: #f59e0b;
+    --cue-between-ink: #fb7185;
+    --cue-between-accent: #fb7185;
+    --cue-between-rule: rgba(251, 113, 133, 0.54);
   }
   html[data-palette='highvis'] .timeline-row[data-highlight='purple'] {
     --line-rgb: 56, 189, 248;
@@ -237,6 +249,11 @@
     --role-post-chorus: #f4f4f6;
     --role-bridge: #d4d4dc;
     --role-verse: #b8b8c2;
+    --cue-end-ink: #d4d4dc;
+    --cue-end-elbow: rgba(212, 212, 220, 0.55);
+    --cue-between-ink: #e4e4ea;
+    --cue-between-accent: #e4e4ea;
+    --cue-between-rule: rgba(228, 228, 234, 0.36);
   }
   html[data-palette='minimal'] .timeline-row[data-highlight='purple'] {
     --line-rgb: 244, 244, 246;
@@ -259,7 +276,8 @@
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
-  html[data-pinned-cues='hidden'] .timeline-cue-lyric {
+  html[data-pinned-cues='hidden'] .timeline-cue-lyric,
+  html[data-pinned-cues='hidden'] .timeline-lyric-cues {
     display: none;
   }
 }

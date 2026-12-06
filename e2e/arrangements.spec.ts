@@ -32,6 +32,7 @@ function arrangementFixture() {
   chart.content.sections[0].notes = 'Build';
   chart.content.sections[1].expression = '8 + 8';
   chart.content.sections[1].cueIds = chart.source.lines.slice(0, 2).map((line) => line.id);
+  chart.content.pinnedLines = [0, 1];
   chart.content.sections[2].highlight = 'none';
   chart.content.sections[4].titleMode = 'custom';
   const pinned = library.versions.find((version) => version.chartId === chart.id)!;

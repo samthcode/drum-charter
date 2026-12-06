@@ -6,7 +6,15 @@ import { ChartTimeline } from './chart-timeline';
 /** Shared, non-editable preview for the song hub and inline library. */
 export function ArrangementPreview({ chart }: { chart: Chart }) {
   const sections = isUntouchedLyricStart(chart) ? [] : resolvedSheetLines(chart.content.sections);
-  if (sections.length) return <ChartTimeline sections={sections} compact />;
+  if (sections.length)
+    return (
+      <ChartTimeline
+        sections={sections}
+        source={chart.source}
+        lyricCues={chart.content.lyricCues}
+        compact
+      />
+    );
   const lines = chart.source.lines.length
     ? chart.source.lines.map((line) => line.text)
     : chart.source.raw.trim().split('\n').filter(Boolean);

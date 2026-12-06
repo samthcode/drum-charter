@@ -2,8 +2,9 @@
 
 import { useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { FileText, Plus } from 'lucide-react';
-import type { Chart, Section } from '@/lib/model';
+import type { Chart, LyricCue, LyricSource, Section } from '@/lib/model';
 import type { Preferences } from '@/lib/preferences';
+import { lyricCuesForSection } from '@/lib/cut';
 import { cueLyrics } from '@/lib/lyric-links';
 import { MOTION_SPRING, prefersReducedMotion } from '@/lib/motion';
 import {
@@ -64,12 +65,39 @@ export function TimelineCueLyrics({ section }: { section: Section }) {
   return text ? <span className="timeline-cue-lyric">{text}</span> : null;
 }
 
+/** Written lyric cues belonging to a section, kept visually distinct from orchid pinned lines. */
+export function TimelineLyricCues({ cues }: { cues: readonly LyricCue[] }) {
+  if (!cues.length) return null;
+  return (
+    <div className="timeline-lyric-cues" aria-label="Written lyric cues">
+      {cues.map((cue, index) => (
+        <span
+          key={`${cue.line}-${cue.placement}-${index}`}
+          className="timeline-lyric-cue"
+          data-placement={cue.placement === 'end' ? 'end' : 'between'}
+        >
+          {cue.placement === 'end' ? (
+            <span className="lyric-cue-elbow" aria-hidden="true">
+              └
+            </span>
+          ) : (
+            <span className="timeline-lyric-cue-diamond" aria-hidden="true" />
+          )}
+          <span>{cue.text}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
 /**
  * Single unified chart timeline renderer used across the editable chart view,
  * read-only gig mode, song hub arrangement previews, and preferences live preview.
  */
 export function ChartTimeline({
   sections,
+  source,
+  lyricCues,
   editable = false,
   gig = false,
   compact = false,
@@ -84,6 +112,8 @@ export function ChartTimeline({
   lyricControls,
 }: {
   sections: Section[];
+  source?: LyricSource;
+  lyricCues?: readonly LyricCue[];
   editable?: boolean;
   gig?: boolean;
   compact?: boolean;
@@ -218,6 +248,8 @@ export function ChartTimeline({
                   key={section.id}
                   section={section}
                   sections={sections}
+                  source={source}
+                  lyricCues={lyricCues}
                   editable={editable}
                   gig={gig}
                   compact={compact}
@@ -275,6 +307,8 @@ export function ChartTimeline({
 function TimelineRow({
   section,
   sections,
+  source,
+  lyricCues,
   editable,
   gig,
   compact,
@@ -289,6 +323,8 @@ function TimelineRow({
 }: {
   section: Section;
   sections: Section[];
+  source?: LyricSource;
+  lyricCues?: readonly LyricCue[];
   editable: boolean;
   gig: boolean;
   compact: boolean;
@@ -309,6 +345,9 @@ function TimelineRow({
   const notes = noteText(section);
   const showUncertain = !gig && isUncertainBars(section);
   const hasLyrics = !section.cue && section.lines.length > 0;
+  const sectionLyricCues = source
+    ? lyricCuesForSection(lyricCues, section, source, { pinnedOnly: true })
+    : [];
 
   return (
     <li
@@ -457,12 +496,15 @@ function TimelineRow({
         </div>
 
         <TimelineCueLyrics section={section} />
+        <TimelineLyricCues cues={sectionLyricCues} />
       </div>
 
       {!compact && paired && !section.cue && (
         <div className="timeline-linked-lyrics">
           <SectionLyrics
             section={section}
+            source={source}
+            lyricCues={lyricCues}
             onCue={onCue ? (lineId) => onCue(section.id, lineId) : undefined}
           />
         </div>

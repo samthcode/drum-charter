@@ -393,6 +393,7 @@ export function spotTimingGapsInSections(
     meter?: string;
     duration?: number | null;
     dismissedSpots?: readonly string[];
+    pinnedLines?: readonly number[];
   },
 ): SpottingContext {
   const ctx: SpottingContext = {
@@ -526,15 +527,19 @@ export function spotTimingGapsInSections(
       } else {
         // Gap sits inside `owner`: split `owner` at `at` and insert Instrumental in between.
         const oldEnd = ownerRange.end;
+        const hasChartPins = options.pinnedLines !== undefined;
+        const pinnedIndices = hasChartPins ? new Set(options.pinnedLines) : null;
         const ownerCueSet = new Set(owner.cueIds);
         const beforeLines = structuredClone(lines.slice(ownerRange.start, at));
         const afterLines = structuredClone(lines.slice(at, oldEnd));
 
         owner.lyricRange = { start: ownerRange.start, end: at };
         owner.lines = beforeLines;
-        owner.cueIds = beforeLines
-          .filter((line) => ownerCueSet.has(line.id))
-          .map((line) => line.id);
+        owner.cueIds = pinnedIndices
+          ? beforeLines
+              .filter((_, offset) => pinnedIndices.has(ownerRange.start + offset))
+              .map((line) => line.id)
+          : beforeLines.filter((line) => ownerCueSet.has(line.id)).map((line) => line.id);
 
         const afterSection = newSection('', owner.role, afterLines);
         afterSection.lyricRange = { start: at, end: oldEnd };
@@ -542,10 +547,10 @@ export function spotTimingGapsInSections(
         afterSection.locked = false;
         afterSection.boundaryLocked = false;
         afterSection.provenance = owner.provenance;
-        afterSection.cueIds = afterLines
-          .filter((line) => ownerCueSet.has(line.id))
-          .map((line) => line.id);
-        if (!afterSection.cueIds.length && afterLines[0]?.text.trim()) {
+        afterSection.cueIds = pinnedIndices
+          ? afterLines.filter((_, offset) => pinnedIndices.has(at + offset)).map((line) => line.id)
+          : afterLines.filter((line) => ownerCueSet.has(line.id)).map((line) => line.id);
+        if (!hasChartPins && !afterSection.cueIds.length && afterLines[0]?.text.trim()) {
           afterSection.cueIds = [afterLines[0].id];
         }
 
@@ -900,6 +905,7 @@ export function applyAutoTimingToChart(
           meter: chart.content.meter,
           duration: options.duration,
           dismissedSpots: chart.content.dismissedSpots,
+          pinnedLines: chart.content.pinnedLines,
         })
       : { trimmedEndTimes: new Map(), spottedSpans: new Map(), spotsAdded: [] };
 
