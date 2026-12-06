@@ -1,4 +1,9 @@
 import {
+  applyAutoTimingToChart,
+  recordDismissedSpot,
+  suggestBarsForSection,
+} from './bar-detection';
+import {
   newSection,
   type Chart,
   type LyricLine,
@@ -18,7 +23,8 @@ export type BarCountSuggester = (
   chart?: Chart,
 ) => number | null;
 
-export const defaultBarCountSuggester: BarCountSuggester = () => DEFAULT_CUT_BARS;
+export const defaultBarCountSuggester: BarCountSuggester = (section, source, chart) =>
+  suggestBarsForSection(section, source, chart)?.bars ?? DEFAULT_CUT_BARS;
 
 export type SectionMetadataClipboard = {
   role: Role;
@@ -204,6 +210,10 @@ function makeCutSection(
   const suggestedBars = barSuggester(section, source, chart);
   section.bars = suggestedBars;
   section.barsAuto = suggestedBars !== null;
+  if (barSuggester === defaultBarCountSuggester) {
+    const snap = suggestBarsForSection(section, source, chart);
+    if (snap) section.barsConfident = snap.confident;
+  }
   return section;
 }
 
@@ -262,6 +272,7 @@ export function cutAtLine(
       chart.content.sections.splice(rawIndex + 1, 0, created);
       applySuggestedRoles(chart, new Set([created.id]));
       syncChartRanges(chart);
+      if (!options?.barSuggester) applyAutoTimingToChart(chart, { spotGaps: false });
       return created.id;
     }
   }
@@ -299,6 +310,7 @@ export function cutAtLine(
   chart.content.sections.splice(insertAt, 0, ...toInsert);
   applySuggestedRoles(chart, createdIds);
   syncChartRanges(chart);
+  if (!options?.barSuggester) applyAutoTimingToChart(chart, { spotGaps: false });
   return toInsert.at(-1)!.id;
 }
 
@@ -349,9 +361,11 @@ export function removeSectionHeading(chart: Chart, sectionId: string): boolean {
     return false;
   }
 
+  recordDismissedSpot(chart, target);
   const rawIndex = chart.content.sections.indexOf(target);
   if (rawIndex >= 0) chart.content.sections.splice(rawIndex, 1);
   syncChartRanges(chart);
+  applyAutoTimingToChart(chart, { spotGaps: false });
   return true;
 }
 
@@ -411,6 +425,7 @@ export function moveBoundary(chart: Chart, sectionId: string, direction: 'up' | 
     upper.boundaryLocked = true;
     current.boundaryLocked = true;
     syncChartRanges(chart);
+    applyAutoTimingToChart(chart, { spotGaps: false });
     return true;
   }
 
@@ -427,6 +442,7 @@ export function moveBoundary(chart: Chart, sectionId: string, direction: 'up' | 
     }
     current.boundaryLocked = true;
     syncChartRanges(chart);
+    applyAutoTimingToChart(chart, { spotGaps: false });
     return true;
   }
 
@@ -442,6 +458,7 @@ export function moveBoundary(chart: Chart, sectionId: string, direction: 'up' | 
   upper.boundaryLocked = true;
   current.boundaryLocked = true;
   syncChartRanges(chart);
+  applyAutoTimingToChart(chart, { spotGaps: false });
   return true;
 }
 
@@ -504,6 +521,7 @@ export function pasteSectionMetadata(target: Section, clipboard: SectionMetadata
   target.name = clipboard.titleMode === 'custom' ? clipboard.name : '';
   target.bars = clipboard.bars;
   target.barsAuto = false;
+  target.barsConfident = undefined;
   target.expression = clipboard.expression;
   target.notes = clipboard.notes;
   target.locked = true;

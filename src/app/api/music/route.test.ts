@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { searchPreviews, searchSongs } from '@/lib/server/music';
+import { lookupBpm, searchPreviews, searchSongs } from '@/lib/server/music';
 import { GET } from './route';
 
 vi.mock('@/lib/server/music', () => ({
@@ -8,6 +8,7 @@ vi.mock('@/lib/server/music', () => ({
   searchLyrics: vi.fn(),
   searchPreviews: vi.fn(),
   getPreview: vi.fn(),
+  lookupBpm: vi.fn(),
   guardRequest: vi.fn(),
   ProviderError: class extends Error {},
 }));
@@ -16,6 +17,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(searchSongs).mockResolvedValue([]);
   vi.mocked(searchPreviews).mockResolvedValue([]);
+  vi.mocked(lookupBpm).mockResolvedValue({ status: 'miss', bpm: null, source: null });
 });
 
 describe('preview matching metadata', () => {
@@ -94,5 +96,37 @@ describe('song-search provider selection', () => {
       return [];
     });
     expect((await GET(request)).status).toBe(499);
+  });
+});
+
+describe('automatic BPM route', () => {
+  it('forwards validated title, artist, and optional deezerId to lookupBpm', async () => {
+    vi.mocked(lookupBpm).mockResolvedValue({ status: 'found', bpm: 156, source: 'freqblog' });
+    const params = new URLSearchParams({
+      action: 'bpm',
+      title: "Don't Stop Me Now",
+      artist: 'Queen',
+      deezerId: '12345',
+    });
+    const response = await GET(new NextRequest(`http://localhost/api/music?${params}`));
+    expect(response.status).toBe(200);
+    expect(lookupBpm).toHaveBeenCalledWith(
+      "Don't Stop Me Now",
+      'Queen',
+      { deezerId: '12345', album: '', duration: undefined, version: '' },
+      expect.any(AbortSignal),
+    );
+    expect(await response.json()).toEqual({
+      data: { status: 'found', bpm: 156, source: 'freqblog' },
+    });
+  });
+
+  it('rejects empty titles or invalid deezerId for BPM lookups', async () => {
+    expect((await GET(new NextRequest('http://localhost/api/music?action=bpm'))).status).toBe(400);
+    expect(
+      (await GET(new NextRequest('http://localhost/api/music?action=bpm&title=Song&deezerId=bad')))
+        .status,
+    ).toBe(400);
+    expect(lookupBpm).not.toHaveBeenCalled();
   });
 });

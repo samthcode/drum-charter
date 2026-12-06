@@ -4,7 +4,14 @@ import { useLayoutEffect, useRef, type Ref } from 'react';
 import type { Section } from '@/lib/model';
 import type { Preferences } from '@/lib/preferences';
 import { cueLyrics } from '@/lib/lyric-links';
-import { barText, noteText, sheetDisplayRole, sheetHighlight, sheetLabel } from '@/lib/sheet';
+import {
+  barText,
+  isUncertainBars,
+  noteText,
+  sheetDisplayRole,
+  sheetHighlight,
+  sheetLabel,
+} from '@/lib/sheet';
 import { SectionLyrics } from './section-lyrics';
 import { usePreferences } from './preferences';
 
@@ -43,16 +50,19 @@ export function TimelineReading({
   section,
   sections,
   editing = false,
+  hideUncertain = false,
   numbering = 'auto',
   onOpenLyrics,
 }: {
   section: Section;
   sections: Section[];
   editing?: boolean;
+  hideUncertain?: boolean;
   numbering?: Preferences['sectionNumbering'];
   onOpenLyrics?: (id: string) => void;
 }) {
   const label = sheetLabel(section, sections, numbering);
+  const showUncertain = !hideUncertain && isUncertainBars(section);
   return (
     <span className="timeline-reading" inert={editing} aria-hidden={editing || undefined}>
       {section.cue ? (
@@ -71,7 +81,19 @@ export function TimelineReading({
           ) : (
             <span className="timeline-section">{label}</span>
           )}
-          <span className="timeline-bars">{barText(section)}</span>
+          <span
+            className="timeline-bars"
+            data-auto={!hideUncertain && section.barsAuto ? 'true' : undefined}
+            data-uncertain={showUncertain ? 'true' : undefined}
+            title={showUncertain ? 'Estimated bar count — check against the recording' : undefined}
+          >
+            {barText(section)}
+            {showUncertain && (
+              <span className="timeline-bars-uncertain" aria-label="uncertain">
+                ?
+              </span>
+            )}
+          </span>
           <span className="timeline-notes">{noteText(section)}</span>
         </>
       )}

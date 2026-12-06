@@ -56,6 +56,8 @@ import { artistLabel, bpmLabel, pluralize } from '@/lib/format';
 import { DUR_MED, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
 import {
   applySheetRole,
+  confirmAllUncertainBars,
+  isUncertainBars,
   preferredView,
   resolvedSheetLines,
   sheetLabel,
@@ -71,7 +73,8 @@ import { chartDisplayNames, chartsForSong, songHubHref } from '@/lib/chart-names
 import { ChartActionsSheet } from './chart-actions';
 import { ChoiceDrawer } from './choice-drawer';
 import { useSheetAudio } from './sheet-audio';
-import { useAudioActions } from './audio';
+import { useAudioActions, useAutoBpm } from './audio';
+import { analyzeChartTempoSuggestion, applyAutoTimingToChart } from '@/lib/bar-detection';
 import { LyricSizeControl, LyricSizeSlider } from './lyric-size';
 import { PillMenuButton } from './shell';
 import { ChartNotFound } from './not-found';
@@ -223,6 +226,8 @@ export function EditorView({
     ((Boolean(gig) && prefs.keepAwake !== 'off') || (!gig && prefs.keepAwake === 'sheets'));
   const wakeLocked = useWakeLock(wakeLockActive);
 
+  useAutoBpm(song, chart, !gig && !snapshot && !cut);
+
   const sourceKey = chart ? sourceAnalysisKey(chart.source) : '';
   const canDetect = Boolean(
     prefs.autoDetectLyrics !== 'manual' &&
@@ -258,12 +263,24 @@ export function EditorView({
               ];
             if (!isUntouchedLyricStart(current)) return;
             captureAnalysis(current, sections, key, contentHash(current.content.sections));
+            if (current.content.bpm != null) {
+              applyAutoTimingToChart(current, {
+                duration: song?.duration ?? null,
+                allowTempoAdjustment: current.content.bpmAuto === true,
+              });
+            }
             current.view = 'chart';
             return;
           }
           if (autoMode && showAutoDetect(current)) {
             current.analysisBaseline = { sourceKey: key, sections: structuredClone(sections) };
             current.content.sections = structuredClone(sections);
+            if (current.content.bpm != null) {
+              applyAutoTimingToChart(current, {
+                duration: song?.duration ?? null,
+                allowTempoAdjustment: current.content.bpmAuto === true,
+              });
+            }
             current.reviewed = true;
             current.view = 'chart';
           }
@@ -274,7 +291,7 @@ export function EditorView({
           setError(reason instanceof Error ? reason.message : 'Analysis failed.');
       });
     return () => abort.abort();
-  }, [canDetect, chart, editChart, prefs.autoDetectLyrics, sourceKey]);
+  }, [canDetect, chart, editChart, prefs.autoDetectLyrics, song?.duration, sourceKey]);
 
   const pending = chart ? isUntouchedLyricStart(chart) : false;
   const lines = chart && !pending ? resolvedSheetLines(chart.content.sections) : [];
@@ -739,11 +756,18 @@ export function EditorView({
       current.originalSource ??= structuredClone(source);
       if (sections) {
         current.content.sections = sections;
+        current.content.dismissedSpots = undefined;
         current.analysisBaseline = {
           sourceKey: sourceAnalysisKey(source),
           sections: structuredClone(sections),
         };
         current.workspace = null;
+        if (current.content.bpm != null) {
+          applyAutoTimingToChart(current, {
+            duration: song!.duration,
+            allowTempoAdjustment: current.content.bpmAuto === true,
+          });
+        }
       }
       if (current.view !== 'lyrics') current.view = 'chart';
     });
@@ -768,6 +792,12 @@ export function EditorView({
         if (sourceAnalysisKey(current.source) !== key) return;
         current.analysisBaseline = { sourceKey: key, sections: structuredClone(sections) };
         current.content.sections = structuredClone(sections);
+        if (current.content.bpm != null) {
+          applyAutoTimingToChart(current, {
+            duration: song!.duration,
+            allowTempoAdjustment: current.content.bpmAuto === true,
+          });
+        }
         current.reviewed = true;
         current.view = 'chart';
       });
@@ -830,10 +860,30 @@ export function EditorView({
   const cutHref = `/charts/${id}/cut`;
   const offerCutPrompt =
     !gig && !snapshot && !editing && !focused && !cutPromptDismissed && shouldOfferCutPrompt(chart);
+  const uncertainBarCount = lines.filter(isUncertainBars).length;
   const menuGroups = [
     {
       label: 'Chart',
       items: [
+        ...(uncertainBarCount > 0
+          ? [
+              {
+                label: 'Confirm estimated bars',
+                icon: <Check size={16} aria-hidden="true" />,
+                value: uncertainBarCount,
+                onClick: () => {
+                  change((current) => {
+                    confirmAllUncertainBars(current.content.sections);
+                  });
+                  showToast(
+                    uncertainBarCount === 1
+                      ? 'Confirmed 1 bar count'
+                      : `Confirmed ${uncertainBarCount} bar counts`,
+                  );
+                },
+              },
+            ]
+          : []),
         {
           label: 'Cut sections',
           icon: <Scissors size={16} aria-hidden="true" />,
@@ -1111,6 +1161,7 @@ export function EditorView({
             <ChartTimeline
               sections={lines}
               editing={editing}
+              gig={Boolean(gig)}
               onChange={change}
               paired={paired}
               lyricControls={paired ? pairedSizeControl : undefined}
@@ -1243,6 +1294,13 @@ export function EditorView({
           onBpm={(value, remember = true) => {
             change((current) => {
               current.content.bpm = value;
+              current.content.bpmAuto = false;
+              if (value) {
+                applyAutoTimingToChart(current, {
+                  duration: song.duration,
+                  allowTempoAdjustment: false,
+                });
+              }
             }, remember);
             if (!value) stopCountIn();
           }}
@@ -1276,6 +1334,12 @@ export function EditorView({
           onMeterChange={(value) =>
             change((current) => {
               current.content.meter = value;
+              if (current.content.bpm != null) {
+                applyAutoTimingToChart(current, {
+                  duration: song.duration,
+                  allowTempoAdjustment: false,
+                });
+              }
             })
           }
           onDownload={() => {
@@ -1511,9 +1575,11 @@ function SheetDock({
     active: !focused && !editing && mode === 'search',
     onNavigate: () => onMode('idle'),
   });
+  const tempoSuggestion = analyzeChartTempoSuggestion(chart, song.duration);
   const audio = useSheetAudio({
     song,
     bpm: chart.content.bpm,
+    tempoSuggestion,
     active: !focused && !editing && mode === 'audio',
     detailsOpen: audioDetails,
     countPlaying,

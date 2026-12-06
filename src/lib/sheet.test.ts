@@ -18,7 +18,10 @@ import {
   applySheetRole,
   barText,
   blankSheetLine,
+  confirmAllUncertainBars,
+  confirmSectionBars,
   insertSheetLine,
+  isUncertainBars,
   nextSheetHighlight,
   sheetHighlight,
   noteText,
@@ -101,6 +104,41 @@ describe('chart sheet lines', () => {
     applyBarText(section, '   ');
     expect(section.bars).toBeNull();
     expect(barText(section)).toBe('');
+  });
+
+  it('confirms uncertain auto bar counts individually, in bulk, or when re-applying the same number', () => {
+    const intro = newSection('Intro', 'intro');
+    intro.bars = 2;
+    intro.barsAuto = true;
+    intro.barsConfident = false;
+
+    const verse = newSection('Verse', 'verse');
+    verse.bars = 8;
+    verse.barsAuto = true;
+    verse.barsConfident = true;
+
+    const outro = newSection('Outro', 'outro');
+    outro.bars = 10;
+    outro.barsAuto = true;
+    outro.barsConfident = false;
+
+    expect(isUncertainBars(intro)).toBe(true);
+    expect(isUncertainBars(verse)).toBe(false);
+    expect(isUncertainBars(outro)).toBe(true);
+
+    // Re-applying the same text confirms an uncertain count instead of no-oping.
+    applyBarText(intro, '2');
+    expect(intro.bars).toBe(2);
+    expect(intro.barsAuto).toBe(false);
+    expect(intro.barsConfident).toBeUndefined();
+    expect(isUncertainBars(intro)).toBe(false);
+
+    // Bulk confirmation clears remaining uncertain sections without disturbing confident auto ones.
+    expect(confirmAllUncertainBars([intro, verse, outro])).toBe(1);
+    expect(outro.barsAuto).toBe(false);
+    expect(outro.barsConfident).toBeUndefined();
+    expect(verse.barsAuto).toBe(true);
+    expect(confirmSectionBars(outro)).toBe(false);
   });
 });
 

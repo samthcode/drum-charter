@@ -1,0 +1,702 @@
+import { describe, expect, it } from 'vitest';
+import {
+  analyzeChartTempoSuggestion,
+  applyAutoTimingToChart,
+  calculateRawBars,
+  computeSectionBarSuggestions,
+  recordDismissedSpot,
+  snapBarCount,
+  suggestTempoAdjustment,
+} from './bar-detection';
+import { cutAtLine, cutSections, ensureCutRanges, moveBoundary, removeSectionHeading } from './cut';
+import { BackupSchema, emptyLibrary, newChart, newSong, now } from './model';
+import {
+  analyzeStructure,
+  attachLyricTiming,
+  parseLyrics,
+  recalculateSectionRoles,
+} from './sectioning';
+import { applyBarText, applySheetRole } from './sheet';
+
+function buildTimedChart(
+  plainRaw: string,
+  lrcRaw: string,
+  duration: number | null,
+  bpm: number | null,
+  meter = '4/4',
+) {
+  const song = newSong('Test Song', 'Test Artist');
+  song.duration = duration;
+  const plain = parseLyrics(plainRaw, 'lrclib');
+  const source = attachLyricTiming(plain, lrcRaw, duration);
+  const chart = newChart(song.id, source);
+  chart.content.bpm = bpm;
+  chart.content.bpmAuto = bpm !== null;
+  chart.content.meter = meter;
+  chart.content.sections = analyzeStructure(source).filter((section) => !section.candidate);
+  chart.reviewed = true;
+  return { song, chart };
+}
+
+describe('bar-count maths and snapping', () => {
+  it('computes bars = seconds * BPM / (60 * beats per bar)', () => {
+    // 16s at 120 BPM in 4/4 = 16 * 120 / 240 = 8 bars
+    expect(calculateRawBars(16, 120, '4/4')).toBeCloseTo(8, 6);
+    // 12s at 120 BPM in 3/4 = 12 * 120 / 180 = 8 bars
+    expect(calculateRawBars(12, 120, '3/4')).toBeCloseTo(8, 6);
+    // 24s at 120 BPM in 6/8 = 24 * 120 / 360 = 8 bars
+    expect(calculateRawBars(24, 120, '6/8')).toBeCloseTo(8, 6);
+    expect(calculateRawBars(0, 120, '4/4')).toBeNull();
+    expect(calculateRawBars(16, 0, '4/4')).toBeNull();
+  });
+
+  it('weighs calculations towards 4, 8, 12, 16, and multiples of 4 for long sections', () => {
+    // Exact multiples of 4
+    expect(snapBarCount(4.0)).toMatchObject({
+      bars: 4,
+      confident: true,
+      snappedToMultipleOf4: true,
+    });
+    expect(snapBarCount(8.0)).toMatchObject({
+      bars: 8,
+      confident: true,
+      snappedToMultipleOf4: true,
+    });
+    expect(snapBarCount(12.0)).toMatchObject({
+      bars: 12,
+      confident: true,
+      snappedToMultipleOf4: true,
+    });
+    expect(snapBarCount(16.0)).toMatchObject({
+      bars: 16,
+      confident: true,
+      snappedToMultipleOf4: true,
+    });
+
+    // Real-world LRCLIB vocal pickups/ad-libs and tempo drift pull strongly to 4/8/12/16/24
+    expect(snapBarCount(3.44)).toMatchObject({
+      bars: 4,
+      confident: true,
+      snappedToMultipleOf4: true,
+    });
+    expect(snapBarCount(6.78)).toMatchObject({
+      bars: 8,
+      confident: true,
+      snappedToMultipleOf4: true,
+    });
+    expect(snapBarCount(7.45)).toMatchObject({
+      bars: 8,
+      confident: true,
+      snappedToMultipleOf4: true,
+    });
+    expect(snapBarCount(8.55)).toMatchObject({
+      bars: 8,
+      confident: true,
+      snappedToMultipleOf4: true,
+    });
+    expect(snapBarCount(8.89)).toMatchObject({
+      bars: 8,
+      confident: true,
+      snappedToMultipleOf4: true,
+    });
+    expect(snapBarCount(9.14)).toMatchObject({
+      bars: 8,
+      confident: true,
+      snappedToMultipleOf4: true,
+    });
+    expect(snapBarCount(10.93)).toMatchObject({
+      bars: 12,
+      confident: true,
+      snappedToMultipleOf4: true,
+    });
+    expect(snapBarCount(15.1)).toMatchObject({
+      bars: 16,
+      confident: true,
+      snappedToMultipleOf4: true,
+    });
+    expect(snapBarCount(15.4)).toMatchObject({
+      bars: 16,
+      confident: true,
+      snappedToMultipleOf4: true,
+    });
+    expect(snapBarCount(16.65)).toMatchObject({
+      bars: 16,
+      confident: true,
+      snappedToMultipleOf4: true,
+    });
+    expect(snapBarCount(23.4)).toMatchObject({
+      bars: 24,
+      confident: true,
+      snappedToMultipleOf4: true,
+    });
+  });
+
+  it('allows non-multiple-of-4 bar counts when close to a whole integer (e.g. Queen 5/10 bars)', () => {
+    expect(snapBarCount(5.0)).toMatchObject({
+      bars: 5,
+      confident: true,
+      snappedToMultipleOf4: false,
+    });
+    expect(snapBarCount(6.05)).toMatchObject({
+      bars: 6,
+      confident: true,
+      snappedToMultipleOf4: false,
+    });
+    expect(snapBarCount(9.8)).toMatchObject({
+      bars: 10,
+      confident: true,
+      snappedToMultipleOf4: false,
+    });
+    expect(snapBarCount(14.0)).toMatchObject({
+      bars: 14,
+      confident: true,
+      snappedToMultipleOf4: false,
+    });
+    expect(snapBarCount(5.15)).toMatchObject({
+      bars: 5,
+      confident: true,
+      snappedToMultipleOf4: false,
+    });
+    expect(snapBarCount(9.9)).toMatchObject({
+      bars: 10,
+      confident: true,
+      snappedToMultipleOf4: false,
+    });
+    expect(snapBarCount(10.18)).toMatchObject({
+      bars: 10,
+      confident: true,
+      snappedToMultipleOf4: false,
+    });
+    expect(snapBarCount(2.05)).toMatchObject({
+      bars: 2,
+      confident: true,
+      snappedToMultipleOf4: false,
+    });
+  });
+
+  it('flags uncertain bar counts when neither close to a multiple of 4 nor a whole integer', () => {
+    expect(snapBarCount(5.48)).toMatchObject({ confident: false });
+    expect(snapBarCount(6.5)).toMatchObject({ confident: false });
+    expect(snapBarCount(9.5)).toMatchObject({ confident: false });
+    expect(snapBarCount(13.48)).toMatchObject({ confident: false });
+    expect(snapBarCount(0.3)).toBeNull();
+  });
+});
+
+describe('half-time and double-time tempo detection', () => {
+  it('suggests double time when BPM * 2 snaps much more cleanly across the song', () => {
+    // True song: 156 BPM with 5, 10, 5, 7 bar sections (at 78 BPM: 2.5, 5.0, 2.5, 3.5 bars)
+    const barAt156 = 240 / 156;
+    const durations = [5, 10, 5, 7].map((bars) => bars * barAt156);
+    const result = suggestTempoAdjustment(durations, 78, '4/4');
+    expect(result.adjustment).toBe('double');
+    expect(result.suggestedBpm).toBe(156);
+
+    // True song: 130 BPM with 4, 8, 12, 8 bar sections (at 65 BPM: 2, 4, 6, 4)
+    const barAt130 = 240 / 130;
+    const mult4Durations = [4, 8, 12, 8].map((bars) => bars * barAt130);
+    const mult4Result = suggestTempoAdjustment(mult4Durations, 65, '4/4');
+    expect(mult4Result.adjustment).toBe('double');
+    expect(mult4Result.suggestedBpm).toBe(130);
+  });
+
+  it('suggests half time when BPM / 2 snaps much more cleanly across the song', () => {
+    // True song: 90 BPM with sections slightly offset by 0.2 bars (3.2, 5.2, 7.2, 5.2 -> at 180 BPM: 6.4, 10.4, 14.4, 10.4, all unconfident)
+    const barAt90 = 240 / 90;
+    const durations = [3.2, 5.2, 7.2, 5.2].map((bars) => bars * barAt90);
+    const result = suggestTempoAdjustment(durations, 180, '4/4');
+    expect(result.adjustment).toBe('half');
+    expect(result.suggestedBpm).toBe(90);
+  });
+
+  it('keeps the original tempo when it already snaps cleanly (no false flips)', () => {
+    // Normal 120 BPM song with 8, 8, 8, 16 bars and minor +-0.1 bar timing jitter
+    const barAt120 = 2.0;
+    const normal = [8.1, 7.9, 8.05, 15.95].map((bars) => bars * barAt120);
+    expect(suggestTempoAdjustment(normal, 120, '4/4').adjustment).toBe('none');
+
+    // Genuine 174 BPM Drum & Bass with 8, 16, 16, 8 bars
+    const barAt174 = 240 / 174;
+    const dnb = [8, 16, 16, 8].map((bars) => bars * barAt174);
+    expect(suggestTempoAdjustment(dnb, 174, '4/4').adjustment).toBe('none');
+
+    // Genuine 90 BPM song with 5, 10, 5, 10 bar sections should not falsely double to 180 BPM
+    const barAt90 = 240 / 90;
+    const oddBars = [5, 10, 5, 10].map((bars) => bars * barAt90);
+    expect(suggestTempoAdjustment(oddBars, 90, '4/4').adjustment).toBe('none');
+  });
+});
+
+describe('intro, outro, and instrumental spotting with bar counts', () => {
+  // 120 BPM in 4/4 => 1 bar = 2.0 seconds.
+  // Typical line length = 4.0s (2 bars per line).
+  // Intro: 0s -> 8s = 4 bars.
+  // Verse 1: 8s -> 24s = 8 bars (lines at 8, 12, 16, 20; ends ~24s).
+  // Chorus 1: 24s -> 40s = 8 bars (lines at 24, 28, 32, 36; line 36 ends ~40s).
+  // Instrumental gap: 40s -> 56s = 8 bars (next line starts at 56s; gap 36->56 = 20s, minus 4s line = 16s = 8 bars).
+  // Verse 2: 56s -> 72s = 8 bars (lines at 56, 60, 64, 68; last line ends ~72s).
+  // Outro: 72s -> 88s = 8 bars (track duration 88s).
+  const PLAIN = [
+    '[Verse 1]',
+    'Walking down the empty street tonight',
+    'Watching all the neon fade from sight',
+    'Footsteps echo on the rainy stone',
+    'Counting every bar out on my own',
+    '',
+    '[Chorus]',
+    'Hold the groove and let the cymbals ring',
+    'Feel the pocket tighten on the swing',
+    'Every measure landing right on one',
+    'Keep the rhythm moving till we are done',
+    '',
+    '[Verse 2]',
+    'Coming back around the second bend',
+    'Driving steady all the way to end',
+    'Snare is cracking clean across the floor',
+    'Bring it home and open up the door',
+  ].join('\n');
+
+  const LRC = [
+    '[00:08.00]Walking down the empty street tonight',
+    '[00:12.00]Watching all the neon fade from sight',
+    '[00:16.00]Footsteps echo on the rainy stone',
+    '[00:20.00]Counting every bar out on my own',
+    '[00:24.00]Hold the groove and let the cymbals ring',
+    '[00:28.00]Feel the pocket tighten on the swing',
+    '[00:32.00]Every measure landing right on one',
+    '[00:36.00]Keep the rhythm moving till we are done',
+    '[00:56.00]Coming back around the second bend',
+    '[01:00.00]Driving steady all the way to end',
+    '[01:04.00]Snare is cracking clean across the floor',
+    '[01:08.00]Bring it home and open up the door',
+  ].join('\n');
+
+  it('spots intro, instrumental, and outro, snaps bar counts, and trims preceding sections', () => {
+    const { chart } = buildTimedChart(PLAIN, LRC, 88, 120);
+    const result = applyAutoTimingToChart(chart, { duration: 88 });
+
+    expect(result.applied).toBe(true);
+    expect(result.spotsAdded.map((spot) => [spot.role, spot.snap.bars])).toEqual([
+      ['intro', 4],
+      ['instrumental', 8],
+      ['outro', 8],
+    ]);
+
+    const summary = chart.content.sections.map((section) => [
+      section.role,
+      section.bars,
+      section.barsAuto,
+      section.barsConfident,
+      section.spotKey ?? null,
+    ]);
+    expect(summary).toEqual([
+      ['intro', 4, true, true, 'intro'],
+      ['verse', 8, true, true, null],
+      ['chorus', 8, true, true, null],
+      ['instrumental', 8, true, true, 'instrumental:8'],
+      ['verse', 8, true, true, null],
+      ['outro', 8, true, true, 'outro'],
+    ]);
+  });
+
+  it('skips intro when the opening gap is under about a bar and skips outro when final line fills duration', () => {
+    // First line at 1.0s = 0.5 bars at 120 BPM (under a bar -> skip Intro).
+    // Last line at 29.0s, typical line 4.0s => vocal ends at 33.0s; track duration 34.0s => 1.0s = 0.5 bars (skip Outro).
+    const shortPlain = [
+      '[Verse]',
+      'Line one',
+      'Line two',
+      'Line three',
+      'Line four',
+      '[Chorus]',
+      'Line five',
+      'Line six',
+      'Line seven',
+      'Line eight',
+    ].join('\n');
+    const shortLrc = [
+      '[00:01.00]Line one',
+      '[00:05.00]Line two',
+      '[00:09.00]Line three',
+      '[00:13.00]Line four',
+      '[00:17.00]Line five',
+      '[00:21.00]Line six',
+      '[00:25.00]Line seven',
+      '[00:29.00]Line eight',
+    ].join('\n');
+
+    const { chart } = buildTimedChart(shortPlain, shortLrc, 34, 120);
+    applyAutoTimingToChart(chart, { duration: 34 });
+
+    expect(chart.content.sections.map((s) => [s.role, s.bars])).toEqual([
+      ['verse', 8],
+      ['chorus', 8],
+    ]);
+  });
+
+  it('splits a section when an instrumental gap occurs between two consecutive lines inside it', () => {
+    const plain = [
+      '[Verse]',
+      'Line one of the opening half',
+      'Line two before the guitar break',
+      'Line three returning after solo',
+      'Line four finishing the verse',
+    ].join('\n');
+    // Line spacing = 4s; gap between line 2 (4s) and line 3 (24s) is 20s => minus 4s = 16s = 8 bars!
+    const lrc = [
+      '[00:00.00]Line one of the opening half',
+      '[00:04.00]Line two before the guitar break',
+      '[00:24.00]Line three returning after solo',
+      '[00:28.00]Line four finishing the verse',
+    ].join('\n');
+
+    const { chart } = buildTimedChart(plain, lrc, 32, 120);
+    applyAutoTimingToChart(chart, { duration: 32 });
+
+    expect(chart.content.sections.map((s) => [s.role, s.bars, s.lines.length])).toEqual([
+      ['verse', 4, 2],
+      ['instrumental', 8, 0],
+      ['verse', 4, 2],
+    ]);
+  });
+
+  it('keeps deleted spotted sections deleted when the song is recalculated', () => {
+    const { chart } = buildTimedChart(PLAIN, LRC, 88, 120);
+    applyAutoTimingToChart(chart, { duration: 88 });
+
+    // User deletes Intro and Instrumental.
+    const intro = chart.content.sections.find((s) => s.role === 'intro')!;
+    const inst = chart.content.sections.find((s) => s.role === 'instrumental')!;
+    recordDismissedSpot(chart, intro);
+    recordDismissedSpot(chart, inst);
+    chart.content.sections = chart.content.sections.filter(
+      (s) => s.id !== intro.id && s.id !== inst.id,
+    );
+
+    // Recalculate (e.g., after BPM or meter change).
+    chart.content.bpm = 122;
+    applyAutoTimingToChart(chart, { duration: 88 });
+
+    expect(chart.content.sections.some((s) => s.role === 'intro')).toBe(false);
+    expect(chart.content.sections.some((s) => s.role === 'instrumental')).toBe(false);
+    expect(chart.content.sections.some((s) => s.role === 'outro')).toBe(true);
+    expect(chart.content.dismissedSpots).toEqual(['intro', 'instrumental:8']);
+  });
+
+  it('preserves user-edited bar counts and manual BPM overrides on recalculation', () => {
+    const { chart } = buildTimedChart(PLAIN, LRC, 88, 120);
+    applyAutoTimingToChart(chart, { duration: 88 });
+
+    const verse1 = chart.content.sections.find((s) => s.role === 'verse')!;
+    const chorus1 = chart.content.sections.find((s) => s.role === 'chorus')!;
+    applyBarText(verse1, '10'); // user overrides bars
+    applyBarText(chorus1, '4 + 4'); // user enters freeform expression
+
+    expect(verse1.barsAuto).toBe(false);
+    expect(chorus1.barsAuto).toBe(false);
+
+    // Change meter to 3/4 and recalculate: user edits stay intact, auto sections update.
+    chart.content.meter = '3/4';
+    applyAutoTimingToChart(chart, { duration: 88 });
+
+    expect(verse1.bars).toBe(10);
+    expect(chorus1.expression).toBe('4 + 4');
+    // Intro was 8s at 120 BPM in 3/4 => 8 * 120 / 180 = 5.33 -> 5 (uncertain) or 4/5
+    const intro = chart.content.sections.find((s) => s.role === 'intro')!;
+    expect(intro.barsAuto).toBe(true);
+    expect(intro.bars).not.toBe(4);
+  });
+
+  it('skips spotting and bar calculation quietly without timestamps or BPM', () => {
+    const plainOnly = newChart('song-1', parseLyrics('[Verse]\nLine one\nLine two'));
+    plainOnly.content.bpm = 120;
+    plainOnly.content.sections = analyzeStructure(plainOnly.source);
+    const noTiming = applyAutoTimingToChart(plainOnly);
+    expect(noTiming.applied).toBe(false);
+    expect(noTiming.spotsAdded).toEqual([]);
+    expect(plainOnly.content.sections.every((s) => s.bars === null)).toBe(true);
+
+    const { chart: noBpm } = buildTimedChart(PLAIN, LRC, 88, null);
+    const skipped = applyAutoTimingToChart(noBpm, { duration: 88 });
+    expect(skipped.applied).toBe(false);
+    expect(skipped.spotsAdded).toEqual([]);
+    expect(noBpm.content.sections.every((s) => s.bars === null)).toBe(true);
+  });
+
+  it('auto-adjusts half-time BPM when bpmAuto is true and exposes suggestion when manual', () => {
+    // True 156 BPM song with 5, 10, 5, 7 bar sections; API gave half-time 78 BPM.
+    const barAt156 = 240 / 156;
+    const t0 = 0;
+    const t1 = 5 * barAt156;
+    const t2 = 15 * barAt156;
+    const t3 = 20 * barAt156;
+    const dur = 27 * barAt156;
+    const fmt = (sec: number) => {
+      const m = Math.floor(sec / 60);
+      const s = (sec % 60).toFixed(2).padStart(5, '0');
+      return `[${String(m).padStart(2, '0')}:${s}]`;
+    };
+    const plain = [
+      '[Verse 1]',
+      'A1',
+      'A2',
+      '[Chorus 1]',
+      'B1',
+      'B2',
+      'B3',
+      'B4',
+      '[Verse 2]',
+      'C1',
+      'C2',
+      '[Chorus 2]',
+      'D1',
+      'D2',
+      'D3',
+    ].join('\n');
+    const lrc = [
+      `${fmt(t0)}A1`,
+      `${fmt(t0 + 2.5 * barAt156)}A2`,
+      `${fmt(t1)}B1`,
+      `${fmt(t1 + 2.5 * barAt156)}B2`,
+      `${fmt(t1 + 5.0 * barAt156)}B3`,
+      `${fmt(t1 + 7.5 * barAt156)}B4`,
+      `${fmt(t2)}C1`,
+      `${fmt(t2 + 2.5 * barAt156)}C2`,
+      `${fmt(t3)}D1`,
+      `${fmt(t3 + 2.5 * barAt156)}D2`,
+      `${fmt(t3 + 5.0 * barAt156)}D3`,
+    ].join('\n');
+
+    const { chart } = buildTimedChart(plain, lrc, dur, 78);
+    // When manual (bpmAuto = false), BPM is NOT overwritten, but suggestion is available.
+    chart.content.bpmAuto = false;
+    const manualSuggestion = analyzeChartTempoSuggestion(chart, dur);
+    expect(manualSuggestion?.adjustment).toBe('double');
+    expect(manualSuggestion?.suggestedBpm).toBe(156);
+    applyAutoTimingToChart(chart, { duration: dur, allowTempoAdjustment: true });
+    expect(chart.content.bpm).toBe(78);
+
+    // When automatic (bpmAuto = true), allowTempoAdjustment snaps tempo to 156 BPM.
+    chart.content.bpmAuto = true;
+    const auto = applyAutoTimingToChart(chart, { duration: dur, allowTempoAdjustment: true });
+    expect(auto.bpm).toBe(156);
+    expect(chart.content.bpm).toBe(156);
+    expect(
+      computeSectionBarSuggestions(chart.content.sections, chart.source, {
+        bpm: 156,
+        duration: dur,
+      }).map((item) => item.snap.bars),
+    ).toEqual([5, 10, 5, 8]);
+  });
+
+  it('snaps instrumental gaps and trims preceding sections cleanly (Shut Up and Dance fixture)', () => {
+    // Fixed timestamps mirroring the second half of Shut Up and Dance (128 BPM, 4/4, 1 bar = 1.875s):
+    // Chorus 2 + ad-lib -> 8-bar Instrumental 1 -> 8-bar Pre-chorus 3 -> 4-bar Instrumental 2 -> 8-bar Chorus 3 -> 8-bar Chorus 4 -> Outro.
+    const plain = [
+      '[Chorus]',
+      'Chorus two line one',
+      'Chorus two line two',
+      'Chorus two line three',
+      'Chorus two line four',
+      'Chorus two line five',
+      'Chorus two line six',
+      'Chorus two line seven',
+      'Chorus two ad-lib',
+      '',
+      '[Pre-chorus]',
+      'Bridge line one',
+      'Bridge line two',
+      'Bridge line three',
+      'Bridge line four',
+      'Bridge line five',
+      'Bridge line six',
+      '',
+      '[Chorus]',
+      'Chorus three line one',
+      'Chorus three line two',
+      'Chorus three line three',
+      'Chorus three line four',
+      'Chorus three line five',
+      'Chorus three line six',
+      'Chorus three line seven',
+      '',
+      '[Chorus]',
+      'Chorus four line one',
+      'Chorus four line two',
+      'Chorus four line three',
+      'Chorus four line four',
+      'Chorus four line five',
+      'Chorus four line six',
+      'Chorus four line seven',
+      '',
+      '[Outro]',
+      'Outro line one',
+      'Outro line two',
+      'Outro line three',
+      'Outro line four',
+    ].join('\n');
+    const lrc = [
+      '[01:29.12]Chorus two line one',
+      '[01:31.31]Chorus two line two',
+      '[01:33.19]Chorus two line three',
+      '[01:35.01]Chorus two line four',
+      '[01:37.83]Chorus two line five',
+      '[01:40.77]Chorus two line six',
+      '[01:42.85]Chorus two line seven',
+      '[01:47.42]Chorus two ad-lib',
+      '[02:02.32]Bridge line one',
+      '[02:05.78]Bridge line two',
+      '[02:07.89]Bridge line three',
+      '[02:11.60]Bridge line four',
+      '[02:13.14]Bridge line five',
+      '[02:15.46]Bridge line six',
+      '[02:25.56]Chorus three line one',
+      '[02:27.70]Chorus three line two',
+      '[02:29.43]Chorus three line three',
+      '[02:31.38]Chorus three line four',
+      '[02:34.18]Chorus three line five',
+      '[02:36.97]Chorus three line six',
+      '[02:39.13]Chorus three line seven',
+      '[02:42.23]Chorus four line one',
+      '[02:43.34]Chorus four line two',
+      '[02:44.37]Chorus four line three',
+      '[02:46.35]Chorus four line four',
+      '[02:49.09]Chorus four line five',
+      '[02:51.98]Chorus four line six',
+      '[02:54.03]Chorus four line seven',
+      '[02:59.36]Outro line one',
+      '[03:01.70]Outro line two',
+      '[03:07.57]Outro line three',
+      '[03:09.28]Outro line four',
+    ].join('\n');
+
+    const { chart } = buildTimedChart(plain, lrc, 199, 128);
+    // Dismiss intro for this second-half fixture so we focus on Chorus 2..Outro.
+    chart.content.dismissedSpots = ['intro'];
+    applyAutoTimingToChart(chart, { duration: 199 });
+
+    expect(
+      chart.content.sections.map((section) => [section.role, section.bars, section.barsConfident]),
+    ).toEqual([
+      ['chorus', 10, true],
+      ['instrumental', 8, true],
+      ['pre-chorus', 8, true],
+      ['instrumental', 4, true],
+      ['chorus', 8, true],
+      ['chorus', 8, true],
+      ['outro', 10, false],
+    ]);
+  });
+
+  it('keeps pre-chorus adjacency across spotted instrumentals and leaves bars untouched during role recalculation (#35 + #36)', () => {
+    // Verse 1 -> Pre-chorus 1 -> Chorus 1 -> Verse 2 -> Pre-chorus 2 -> [spotted 4-bar Instrumental] -> Chorus 2
+    const plain = [
+      'Morning light across the empty floor',
+      'Waiting by the open backstage door',
+      '',
+      'Hold your breath and count it in now',
+      'Everybody raise your hands up high',
+      '',
+      'Turn the speakers up and let it ring',
+      'Every single voice begins to sing',
+      '',
+      'Evening shadows falling on the street',
+      'Rhythm pounding steady in the heat',
+      '',
+      'Hold your breath and count it in now',
+      'Everybody raise your hands up high',
+      '',
+      'Turn the speakers up and let it ring',
+      'Every single voice begins to sing',
+    ].join('\n');
+    // 120 BPM in 4/4 => 1 bar = 2s, typical line = 4s; gap from 36s to 48s = 12s -> minus 4s = 8s = 4-bar Instrumental.
+    const lrc = [
+      '[00:00.00]Morning light across the empty floor',
+      '[00:04.00]Waiting by the open backstage door',
+      '[00:08.00]Hold your breath and count it in now',
+      '[00:12.00]Everybody raise your hands up high',
+      '[00:16.00]Turn the speakers up and let it ring',
+      '[00:20.00]Every single voice begins to sing',
+      '[00:24.00]Evening shadows falling on the street',
+      '[00:28.00]Rhythm pounding steady in the heat',
+      '[00:32.00]Hold your breath and count it in now',
+      '[00:36.00]Everybody raise your hands up high',
+      '[00:48.00]Turn the speakers up and let it ring',
+      '[00:52.00]Every single voice begins to sing',
+    ].join('\n');
+
+    const { chart } = buildTimedChart(plain, lrc, 56, 120);
+    applyAutoTimingToChart(chart, { duration: 56 });
+    expect(chart.content.sections.map((s) => [s.role, s.bars])).toEqual([
+      ['verse', 4],
+      ['pre-chorus', 4],
+      ['chorus', 4],
+      ['verse', 4],
+      ['pre-chorus', 4],
+      ['instrumental', 4],
+      ['chorus', 4],
+    ]);
+
+    // 1. Relabelling a spotted lyric-free Instrumental -> Solo must lock it without altering any vocal sections.
+    const inst = chart.content.sections.find((s) => s.role === 'instrumental')!;
+    applySheetRole(inst, 'solo');
+    const soloResult = recalculateSectionRoles(chart.content.sections, inst.id);
+    expect(soloResult.updatedIds).toEqual([]);
+    expect(inst.locked).toBe(true);
+
+    // 2. Relabelling the first Chorus keeps both Pre-choruses as 'pre-chorus' even across the spotted Solo,
+    //    and preserves every section's bar counts and auto flags.
+    const chorus1 = chart.content.sections.find((s) => s.role === 'chorus')!;
+    applySheetRole(chorus1, 'chorus');
+    recalculateSectionRoles(chart.content.sections, chorus1.id);
+    expect(chart.content.sections.map((s) => [s.role, s.bars, s.barsAuto])).toEqual([
+      ['verse', 4, true],
+      ['pre-chorus', 4, true],
+      ['chorus', 4, true],
+      ['verse', 4, true],
+      ['pre-chorus', 4, true],
+      ['solo', 4, true],
+      ['chorus', 4, true],
+    ]);
+  });
+
+  it('integrates with cut page cutting, boundary moves, heading removal, and schema v1 backups', () => {
+    const { song, chart } = buildTimedChart(PLAIN, LRC, 88, 120);
+    applyAutoTimingToChart(chart, { duration: 88 });
+    ensureCutRanges(chart);
+
+    // Removing the spotted Intro via Cut page records it in dismissedSpots so recalculation keeps it deleted.
+    const intro = cutSections(chart.content.sections).find((s) => s.role === 'intro')!;
+    expect(removeSectionHeading(chart, intro.id)).toBe(true);
+    expect(chart.content.dismissedSpots).toContain('intro');
+
+    // Moving a boundary updates auto bar counts on adjacent auto sections.
+    const chorus = cutSections(chart.content.sections).find((s) => s.role === 'chorus')!;
+    expect(moveBoundary(chart, chorus.id, 'down')).toBe(true);
+    // Chorus moved down 1 line (from 24s to 28s), Verse 1 extended (8s to 28s = 20s = 10 bars).
+    const verse1 = cutSections(chart.content.sections).find((s) => s.role === 'verse')!;
+    expect(verse1.bars).toBe(10);
+
+    // Cutting inside a timed section calculates bar counts from timestamps rather than blindly using 8.
+    cutAtLine(chart, 2); // splits Verse 1 at line 2 (16s): [8..16)=4 bars, [16..28)=6 bars
+    const afterCut = cutSections(chart.content.sections);
+    expect(afterCut[0].bars).toBe(4);
+    expect(afterCut[1].bars).toBe(6);
+
+    // Schema v1 backup round-trip preserves all new optional fields.
+    song.bpm = 120;
+    song.bpmSource = 'freqblog';
+    const library = emptyLibrary();
+    library.songs.push(song);
+    library.charts.push(chart);
+    const parsed = BackupSchema.parse({
+      format: 'drumcharter-project',
+      schemaVersion: 1,
+      exportedAt: now(),
+      library,
+    });
+    expect(parsed.library.songs[0].bpm).toBe(120);
+    expect(parsed.library.songs[0].bpmSource).toBe('freqblog');
+    expect(parsed.library.charts[0].content.dismissedSpots).toContain('intro');
+  });
+});

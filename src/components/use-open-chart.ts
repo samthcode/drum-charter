@@ -19,7 +19,9 @@ import { api } from '@/lib/music-api';
 import { bestLyrics, matchSource, type LyricsMatch } from '@/lib/lyrics';
 import { useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
-import { usePreviewDiscovery } from './audio';
+import { useBpmDiscovery, usePreviewDiscovery } from './audio';
+import { canLookupBpm, readCachedBpm } from '@/lib/bpm-discovery';
+import { applyAutoTimingToChart } from '@/lib/bar-detection';
 
 export const SAMPLE_SONG = {
   title: 'Shut Up and Dance',
@@ -32,6 +34,7 @@ export function useOpenChart() {
   const { library, mutate } = useWorkspace();
   const { prefs } = usePreferences();
   const discovery = usePreviewDiscovery();
+  const bpmDiscovery = useBpmDiscovery();
   const router = useRouter();
   const libraryRef = useRef(library);
   const prefsRef = useRef(prefs);
@@ -64,8 +67,23 @@ export function useOpenChart() {
     (title = '', replace = false, view?: 'chart' | 'lyrics' | 'quick', artist = '') => {
       const current = libraryRef.current;
       const song = newSong(title.trim() || 'Untitled song', artist.trim());
-      if (prefsRef.current.autoFetchPreview) void discovery.ensure(song);
+      if (prefsRef.current.autoFetchPreview) {
+        void discovery.ensure(song);
+        if (canLookupBpm(song)) {
+          const cached = readCachedBpm(song.title, song.artist);
+          if (cached?.status === 'found') {
+            song.bpm = cached.bpm;
+            song.bpmSource = cached.source;
+          } else {
+            void bpmDiscovery.ensure(song);
+          }
+        }
+      }
       const chart = createChart(song.id, current);
+      if (song.bpm != null) {
+        chart.content.bpm = song.bpm;
+        chart.content.bpmAuto = true;
+      }
       if (view === 'lyrics') chart.view = 'lyrics';
       mutate((lib) => {
         lib.songs.unshift(song);
@@ -75,7 +93,7 @@ export function useOpenChart() {
       if (replace) router.replace(href);
       else router.push(href);
     },
-    [createChart, discovery, mutate, router],
+    [bpmDiscovery, createChart, discovery, mutate, router],
   );
 
   const openSong = useCallback(
@@ -87,6 +105,11 @@ export function useOpenChart() {
         return;
       }
       const chart = createChart(songId, current);
+      const existingSong = current.songs.find((item) => item.id === songId);
+      if (existingSong?.bpm != null) {
+        chart.content.bpm = existingSong.bpm;
+        chart.content.bpmAuto = true;
+      }
       mutate((lib) => {
         lib.charts.unshift(chart);
       });
@@ -106,8 +129,30 @@ export function useOpenChart() {
       const songId = existing?.id ?? song.id;
       const primary = existing ? primaryChart(current.charts, existing.id) : undefined;
       const chart = primary ? null : createChart(songId, current);
-      if ((!existing || chart) && prefsRef.current.autoFetchPreview)
-        void discovery.ensure(existing ?? song);
+      const targetSong = existing ?? song;
+      if ((!existing || chart) && prefsRef.current.autoFetchPreview) {
+        void discovery.ensure(targetSong);
+        if (targetSong.bpm == null && canLookupBpm(targetSong)) {
+          void bpmDiscovery.ensure(targetSong);
+        }
+      }
+      const cachedBpm =
+        targetSong.bpm != null
+          ? { bpm: targetSong.bpm, source: targetSong.bpmSource }
+          : prefsRef.current.autoFetchPreview && canLookupBpm(targetSong)
+            ? (() => {
+                const hit = readCachedBpm(targetSong.title, targetSong.artist);
+                return hit?.status === 'found' ? { bpm: hit.bpm, source: hit.source } : null;
+              })()
+            : null;
+      if (cachedBpm && !existing) {
+        song.bpm = cachedBpm.bpm;
+        if (cachedBpm.source) song.bpmSource = cachedBpm.source;
+      }
+      if (chart && cachedBpm) {
+        chart.content.bpm = cachedBpm.bpm;
+        chart.content.bpmAuto = true;
+      }
       if (chart) {
         try {
           const match = bestLyrics(
@@ -134,6 +179,22 @@ export function useOpenChart() {
                 sourceAnalysisKey(chart.source),
                 contentHash(chart.content.sections),
               );
+              // If BPM already resolved (cached or finished during lyric fetch), apply bar counts & spotting now.
+              const ready = bpmDiscovery.read(targetSong);
+              if (chart.content.bpm == null && ready.status === 'found' && ready.bpm) {
+                chart.content.bpm = ready.bpm;
+                chart.content.bpmAuto = true;
+                if (!existing) {
+                  song.bpm = ready.bpm;
+                  if (ready.source) song.bpmSource = ready.source;
+                }
+              }
+              if (chart.content.bpm != null) {
+                applyAutoTimingToChart(chart, {
+                  duration: song.duration,
+                  allowTempoAdjustment: chart.content.bpmAuto === true,
+                });
+              }
             }
           }
         } catch {
@@ -148,13 +209,17 @@ export function useOpenChart() {
           if (stored) {
             if (!stored.previewMatch && song.previewMatch) stored.previewMatch = song.previewMatch;
             if (song.artworkUrl) stored.artworkUrl = song.artworkUrl;
+            if (stored.bpm == null && cachedBpm) {
+              stored.bpm = cachedBpm.bpm;
+              if (cachedBpm.source) stored.bpmSource = cachedBpm.source;
+            }
           }
         }
         if (chart) lib.charts.unshift(chart);
       });
       router.push(`/charts/${(primary ?? chart)!.id}/edit`);
     },
-    [createChart, discovery, mutate, router],
+    [bpmDiscovery, createChart, discovery, mutate, router],
   );
 
   const openRecording = useCallback(

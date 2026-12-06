@@ -11,6 +11,7 @@ import {
   Timer,
 } from 'lucide-react';
 import type { Song } from '@/lib/model';
+import type { TempoSuggestion } from '@/lib/bar-detection';
 import { safeExternalUrl } from '@/lib/storage';
 import { PreviewOptions, useSongPreview, type SongPreviewController } from './audio';
 import { usePreferences } from './preferences';
@@ -64,6 +65,7 @@ function PreviewPlay({
 export function useSheetAudio({
   song,
   bpm,
+  tempoSuggestion,
   active,
   detailsOpen,
   countPlaying,
@@ -76,6 +78,7 @@ export function useSheetAudio({
 }: {
   song: Song;
   bpm: number | null;
+  tempoSuggestion?: TempoSuggestion | null;
   active: boolean;
   detailsOpen: boolean;
   countPlaying: boolean;
@@ -246,12 +249,32 @@ export function useSheetAudio({
           />
         </Field>
       </div>
+      {tempoSuggestion && tempoSuggestion.adjustment !== 'none' && (
+        <div className="audio-tempo-suggestion" role="status">
+          <span>
+            Sections align cleaner at <strong>{tempoSuggestion.suggestedBpm} BPM</strong> (
+            {tempoSuggestion.adjustment === 'double' ? 'double time' : 'half time'})
+          </span>
+          <Button
+            kind="ghost"
+            onClick={() => {
+              tap.reset();
+              onBpm(tempoSuggestion.suggestedBpm);
+            }}
+          >
+            Use {tempoSuggestion.suggestedBpm}
+          </Button>
+        </div>
+      )}
       <div className="audio-drawer-foot">
         <output aria-live="polite">
           {tap.measurement.bpm
             ? `${tap.measurement.bpm} BPM · tempo updated`
             : `Tap ${prefs.tapCount === 4 ? 'four' : prefs.tapCount} steady beats to set the tempo.`}
         </output>
+        {song.bpmSource === 'freqblog' && (
+          <span className="audio-credit">Audio analysis by FreqBlog</span>
+        )}
         {preview.selected && (
           <a href={safeExternalUrl(preview.selected.link)} target="_blank" rel="noreferrer">
             Deezer preview <ExternalLink size={11} aria-hidden="true" />

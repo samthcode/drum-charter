@@ -86,9 +86,42 @@ export function noteText(section: Section): string {
   return section.notes.trim();
 }
 
+/** True when a section carries a low-confidence automatic bar count estimate. */
+export function isUncertainBars(section: Section): boolean {
+  return Boolean(
+    !section.cue &&
+    !section.candidate &&
+    section.barsAuto &&
+    section.barsConfident === false &&
+    barText(section),
+  );
+}
+
+/** Accept an estimated bar count so it is treated as user-confirmed and preserved on recalculation. */
+export function confirmSectionBars(section: Section): boolean {
+  if (!section.barsAuto && section.barsConfident !== false) return false;
+  section.barsAuto = false;
+  section.barsConfident = undefined;
+  return true;
+}
+
+/** Accept every uncertain estimated bar count across the chart's sections. */
+export function confirmAllUncertainBars(sections: Section[]): number {
+  let count = 0;
+  for (const section of sections) {
+    if (isUncertainBars(section) && confirmSectionBars(section)) count++;
+  }
+  return count;
+}
+
 export function applyBarText(section: Section, text: string): void {
   const next = text.trim();
-  if (next === barText(section)) return;
+  if (next === barText(section)) {
+    if (section.barsAuto || section.barsConfident === false) confirmSectionBars(section);
+    return;
+  }
+  section.barsAuto = false;
+  section.barsConfident = undefined;
   if (/^[1-9]\d{0,2}$/.test(next)) {
     section.bars = Number(next);
     section.expression = undefined;

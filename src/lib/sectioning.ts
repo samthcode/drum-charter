@@ -373,6 +373,29 @@ export function suggestSectionRoles(
     else if (pinned === 'post-chorus') pinnedPostPositions.push(usable[ui].i);
   }
 
+  // Resolve adjacency across optional lyric-free structural gaps (e.g. a spotted
+  // Instrumental build between a Pre-chorus and Chorus) without skipping vocal sections.
+  const nextVocalOrChorusIndex = (rawIndex: number): number => {
+    for (let k = rawIndex + 1; k < sections.length; k++) {
+      const candidate = sections[k];
+      if (candidate.candidate || candidate.cue) continue;
+      if (candidate.lines.length > 0 || (candidate.locked && candidate.role === 'chorus')) {
+        return k;
+      }
+    }
+    return -1;
+  };
+  const prevVocalOrChorusIndex = (rawIndex: number): number => {
+    for (let k = rawIndex - 1; k >= 0; k--) {
+      const candidate = sections[k];
+      if (candidate.candidate || candidate.cue) continue;
+      if (candidate.lines.length > 0 || (candidate.locked && candidate.role === 'chorus')) {
+        return k;
+      }
+    }
+    return -1;
+  };
+
   const chorusRoots = new Set<number>();
   let chorusPositions: number[] = [];
   let hasPinnedChorus = false;
@@ -408,10 +431,22 @@ export function suggestSectionRoles(
             (i) => !(usable[i].s.locked && NON_PROPAGATING_ROLES.has(usable[i].s.role)),
           );
           const afterPinnedPre = pinnedPrePositions.length
-            ? active.filter((i) => pinnedPrePositions.includes(usable[i].i - 1)).length
+            ? active.filter((i) => {
+                const prev = prevVocalOrChorusIndex(usable[i].i);
+                return (
+                  pinnedPrePositions.includes(usable[i].i - 1) ||
+                  (prev >= 0 && pinnedPrePositions.includes(prev))
+                );
+              }).length
             : 0;
           const beforePinnedPost = pinnedPostPositions.length
-            ? active.filter((i) => pinnedPostPositions.includes(usable[i].i + 1)).length
+            ? active.filter((i) => {
+                const next = nextVocalOrChorusIndex(usable[i].i);
+                return (
+                  pinnedPostPositions.includes(usable[i].i + 1) ||
+                  (next >= 0 && pinnedPostPositions.includes(next))
+                );
+              }).length
             : 0;
           return {
             root,
@@ -457,6 +492,16 @@ export function suggestSectionRoles(
   }
 
   // Classify unpinned repeated groups relative to chorusPositions.
+  const isBeforeChorus = (rawIndex: number): boolean => {
+    if (chorusPositions.includes(rawIndex + 1)) return true;
+    const next = nextVocalOrChorusIndex(rawIndex);
+    return next >= 0 && chorusPositions.includes(next);
+  };
+  const isAfterChorus = (rawIndex: number): boolean => {
+    if (chorusPositions.includes(rawIndex - 1)) return true;
+    const prev = prevVocalOrChorusIndex(rawIndex);
+    return prev >= 0 && chorusPositions.includes(prev);
+  };
   const groupAutoRole = new Map<number, 'chorus' | 'pre-chorus' | 'post-chorus' | null>();
   if (chorusPositions.length) {
     const minChorus = Math.min(...chorusPositions);
@@ -467,20 +512,20 @@ export function suggestSectionRoles(
         groupAutoRole.set(root, 'chorus');
         continue;
       }
-      const beforeAll = group.every((i) => chorusPositions.includes(usable[i].i + 1));
-      const afterAll = group.every((i) => chorusPositions.includes(usable[i].i - 1));
-      const beforeCount = group.filter((i) => chorusPositions.includes(usable[i].i + 1)).length;
-      const afterCount = group.filter((i) => chorusPositions.includes(usable[i].i - 1)).length;
+      const beforeAll = group.every((i) => isBeforeChorus(usable[i].i));
+      const afterAll = group.every((i) => isAfterChorus(usable[i].i));
+      const beforeCount = group.filter((i) => isBeforeChorus(usable[i].i)).length;
+      const afterCount = group.filter((i) => isAfterChorus(usable[i].i)).length;
       const beforeMostly =
         recalculate &&
         beforeCount > 0 &&
         afterCount === 0 &&
-        group.every((i) => chorusPositions.includes(usable[i].i + 1) || usable[i].i < minChorus);
+        group.every((i) => isBeforeChorus(usable[i].i) || usable[i].i < minChorus);
       const afterMostly =
         recalculate &&
         afterCount > 0 &&
         beforeCount === 0 &&
-        group.every((i) => chorusPositions.includes(usable[i].i - 1) || usable[i].i > maxChorus);
+        group.every((i) => isAfterChorus(usable[i].i) || usable[i].i > maxChorus);
       if (beforeAll || beforeMostly) groupAutoRole.set(root, 'pre-chorus');
       else if (afterAll || afterMostly) groupAutoRole.set(root, 'post-chorus');
       else if (recalculate && hasPinnedChorus) groupAutoRole.set(root, null);
@@ -604,6 +649,9 @@ export function recalculateSectionRoles(
   if (!anchor || anchor.candidate || anchor.cue) return { updatedIds: [], changes: [] };
   anchor.locked = true;
   if (NON_PROPAGATING_ROLES.has(anchor.role)) return { updatedIds: [], changes: [] };
+  if (anchor.lines.length === 0 && anchor.role !== 'chorus') {
+    return { updatedIds: [], changes: [] };
+  }
 
   let suggestions: RoleSuggestion[];
   try {

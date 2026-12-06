@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getPreview,
   guardRequest,
+  lookupBpm,
   musicProvidersConfigured,
   searchLyrics,
   searchPreviews,
@@ -251,5 +252,64 @@ describe('bounded provider adapters', () => {
     const client = crypto.randomUUID();
     for (let i = 0; i < 40; i++) guardRequest(client);
     expect(() => guardRequest(client)).toThrow('Too many requests');
+  });
+});
+
+describe('automatic BPM lookup (FreqBlog primary, Deezer fallback)', () => {
+  it('calls FreqBlog server-side with X-Api-Key and ?wait=15 and returns snapped BPM', async () => {
+    vi.stubEnv('FREQBLOG_API_KEY', 'fb_live_test_key');
+    fetchMock.mockResolvedValueOnce(json({ bpm: 155.82, bpm_snapped: 156 }));
+
+    const result = await lookupBpm("Don't Stop Me Now", 'Queen');
+    expect(result).toEqual({ status: 'found', bpm: 156, source: 'freqblog' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const [url, options] = fetchMock.mock.calls[0];
+    const parsedUrl = new URL(String(url));
+    expect(parsedUrl.origin).toBe('https://api.freqblog.com');
+    expect(parsedUrl.pathname).toBe('/lookup');
+    expect(parsedUrl.searchParams.get('track')).toBe("Don't Stop Me Now");
+    expect(parsedUrl.searchParams.get('artist')).toBe('Queen');
+    expect(parsedUrl.searchParams.get('wait')).toBe('15');
+    expect(new Headers(options?.headers).get('X-Api-Key')).toBe('fb_live_test_key');
+  });
+
+  it('treats FreqBlog 202 backfill as pending (retry later) without caching it as a miss', async () => {
+    vi.stubEnv('FREQBLOG_API_KEY', 'fb_live_test_key');
+    vi.stubEnv('DEEZER_PREVIEWS_ENABLED', 'false');
+    fetchMock
+      .mockResolvedValueOnce(json({ status: 'queued' }, 202, { 'Retry-After': '15' }))
+      .mockResolvedValueOnce(json({ bpm: 124.1, bpm_snapped: 124 }));
+
+    const first = await lookupBpm('Backfill Track', 'Artist One');
+    expect(first).toEqual({ status: 'pending', bpm: null, source: null, retryAfter: 15 });
+
+    // Second call must hit FreqBlog again because 202 is never cached as a miss.
+    const second = await lookupBpm('Backfill Track', 'Artist One');
+    expect(second).toEqual({ status: 'found', bpm: 124, source: 'freqblog' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('falls back to Deezer track BPM when FreqBlog misses or is unconfigured, ignoring Deezer bpm=0', async () => {
+    vi.stubEnv('FREQBLOG_API_KEY', '');
+    fetchMock.mockResolvedValueOnce(json({ ...track, id: 555, bpm: 132 }));
+
+    const found = await lookupBpm('Deezer Fallback Song', 'Original artist', { deezerId: '555' });
+    expect(found).toEqual({ status: 'found', bpm: 132, source: 'deezer' });
+
+    // Deezer bpm: 0 is treated as unknown -> miss.
+    fetchMock.mockResolvedValueOnce(json({ ...track, id: 556, bpm: 0 }));
+    const zero = await lookupBpm('Zero Bpm Song', 'Original artist', { deezerId: '556' });
+    expect(zero).toEqual({ status: 'miss', bpm: null, source: null });
+  });
+
+  it('falls back cleanly to Deezer when FreqBlog returns 429 over quota', async () => {
+    vi.stubEnv('FREQBLOG_API_KEY', 'fb_live_test_key');
+    fetchMock
+      .mockResolvedValueOnce(json({ error: 'quota exceeded' }, 429, { 'Retry-After': '30' }))
+      .mockResolvedValueOnce(json({ ...track, id: 777, bpm: 118 }));
+
+    const result = await lookupBpm('Quota Fallback Track', 'Artist Two', { deezerId: '777' });
+    expect(result).toEqual({ status: 'found', bpm: 118, source: 'deezer' });
   });
 });

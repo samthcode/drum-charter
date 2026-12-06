@@ -276,6 +276,12 @@
   border-color: rgba(255, 255, 255, 0.16);
 }
 
+.barsBadge[data-uncertain='true'] {
+  color: #e2bb75;
+  border-style: dashed;
+  border-color: rgba(226, 187, 117, 0.45);
+}
+
 .sectionNote {
   min-width: 0;
   overflow: hidden;
@@ -760,6 +766,19 @@
   background: var(--selection-fill);
   border-color: var(--chip-tone, var(--text));
   color: var(--chip-tone, var(--selection-ink));
+}
+
+.confirmBarsChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-color: rgba(226, 187, 117, 0.42);
+  background: rgba(226, 187, 117, 0.12);
+  color: #e2bb75;
+}
+
+.confirmBarsChip:hover {
+  background: rgba(226, 187, 117, 0.2);
 }
 
 .barsRow {

@@ -10,13 +10,14 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { FileText, Pin, Plus, Trash2 } from 'lucide-react';
+import { Check, FileText, Pin, Plus, Trash2 } from 'lucide-react';
 import { flip, offset, shift, useFloating } from '@floating-ui/react-dom';
 import type { Chart, Section } from '@/lib/model';
 import { pluralize } from '@/lib/format';
 import { recalculateSectionRoles } from '@/lib/sectioning';
 import type { Preferences } from '@/lib/preferences';
 import { cueLyrics } from '@/lib/lyric-links';
+import { recordDismissedSpot } from '@/lib/bar-detection';
 import { MOTION_SPRING, prefersReducedMotion } from '@/lib/motion';
 import {
   TimelineCueLyrics,
@@ -34,7 +35,9 @@ import {
   applySheetRole,
   barText,
   blankSheetLine,
+  confirmSectionBars,
   insertSheetLine,
+  isUncertainBars,
   nextSheetHighlight,
   noteText,
   sheetHighlight,
@@ -63,6 +66,7 @@ function getMeasureContext() {
 export function ChartTimeline({
   sections,
   editing,
+  gig = false,
   onChange,
   paired = false,
   onOpenLyrics,
@@ -75,6 +79,7 @@ export function ChartTimeline({
 }: {
   sections: Section[];
   editing: boolean;
+  gig?: boolean;
   onChange: Change;
   paired?: boolean;
   onOpenLyrics?: (id: string) => void;
@@ -267,6 +272,8 @@ export function ChartTimeline({
     const neighbor = sections[index + 1] ?? sections[index - 1];
     focusTarget.current = neighbor ? `line-select-${neighbor.id}` : 'add-first-section';
     onChange((chart) => {
+      const target = chart.content.sections.find((section) => section.id === selectedId);
+      if (target) recordDismissedSpot(chart, target);
       chart.content.sections = chart.content.sections.filter(
         (section) => section.id !== selectedId,
       );
@@ -352,6 +359,7 @@ export function ChartTimeline({
                   section={section}
                   sections={sections}
                   editing={editing}
+                  gig={gig}
                   selected={editing && selectedId === section.id}
                   onSelect={() => setSelected(section.id)}
                   onUpdate={update}
@@ -439,6 +447,7 @@ function TimelineRow({
   section,
   sections,
   editing,
+  gig,
   selected,
   radioName,
   onSelect,
@@ -456,6 +465,7 @@ function TimelineRow({
   section: Section;
   sections: Section[];
   editing: boolean;
+  gig: boolean;
   selected: boolean;
   radioName: string;
   onSelect: () => void;
@@ -474,6 +484,7 @@ function TimelineRow({
     sheetLabel(section, sections, sectionNumbering) ?? (section.cue ? 'Cue' : 'Section');
   const highlight = sheetHighlight(section, defaultHighlights);
   const cue = Boolean(section.cue);
+  const uncertainBars = isUncertainBars(section);
   const savedBars = barText(section),
     savedNotes = noteText(section);
   const [bars, setBars] = useState(savedBars),
@@ -522,9 +533,21 @@ function TimelineRow({
     );
     if (changed) startHistory.current = false;
   }
+  function confirmBars() {
+    if (!uncertainBars) return;
+    onUpdate(
+      section.id,
+      (current) => {
+        confirmSectionBars(current);
+      },
+      true,
+    );
+    onNotice(`Confirmed ${savedBars} bars for ${label}`);
+  }
   function key(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === 'Enter') {
       event.preventDefault();
+      if (event.currentTarget.dataset.field === 'bars' && uncertainBars) confirmBars();
       setSuggesting(false);
       onNext();
     }
@@ -588,6 +611,7 @@ function TimelineRow({
             section={section}
             sections={sections}
             editing={editing}
+            hideUncertain={gig}
             numbering={sectionNumbering}
             onOpenLyrics={onOpenLyrics}
           />
@@ -619,6 +643,7 @@ function TimelineRow({
                 ref={setReference}
                 className="timeline-bars-input"
                 data-field="bars"
+                data-uncertain={uncertainBars ? 'true' : undefined}
                 aria-label="Bars"
                 aria-controls={editing && suggesting ? `bar-presets-${section.id}` : undefined}
                 disabled={!editing || cue}
@@ -811,7 +836,22 @@ function TimelineRow({
               }
             }}
           >
-            <span>Bars</span>
+            {uncertainBars ? (
+              <button
+                type="button"
+                className="timeline-bar-confirm"
+                aria-label={`Confirm ${savedBars} bars`}
+                onClick={() => {
+                  confirmBars();
+                  setSuggesting(false);
+                }}
+              >
+                <Check size={13} aria-hidden="true" />
+                <span>Confirm {savedBars}</span>
+              </button>
+            ) : (
+              <span>Bars</span>
+            )}
             <div className="timeline-bar-options">
               <span
                 className="timeline-bar-plate"

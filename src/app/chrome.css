@@ -2154,6 +2154,18 @@ html[data-scroll-locked='true'] .sheet-head {
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
+.timeline-bars[data-auto='true'] {
+  color: var(--muted);
+}
+.timeline-bars[data-uncertain='true'],
+.sheet-page .timeline-editing .timeline-bars-input[data-uncertain='true'] {
+  color: #e2bb75;
+}
+.timeline-bars-uncertain {
+  margin-left: 1px;
+  font-size: 0.85em;
+  opacity: 0.85;
+}
 .timeline-notes,
 .timeline-bars {
   min-width: 0;
@@ -2506,6 +2518,26 @@ html[data-scroll-locked='true'] .sheet-head {
   color: var(--text);
   font-size: 12px;
   animation: timeline-preset-enter 180ms var(--timeline-ease, ease-out);
+}
+.timeline-bar-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid rgba(226, 187, 117, 0.42);
+  border-radius: var(--selection-radius);
+  background: rgba(226, 187, 117, 0.12);
+  color: #e2bb75;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 560;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.timeline-bar-confirm:hover {
+  background: rgba(226, 187, 117, 0.2);
 }
 .timeline-bar-options {
   position: relative;
@@ -4856,6 +4888,24 @@ html[data-scroll-locked='true'] .sheet-head {
 }
 .audio-tempo-settings .field-hint {
   font-size: 11px;
+}
+.audio-tempo-suggestion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--muted);
+  font-size: 12px;
+}
+.audio-tempo-suggestion strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.audio-credit {
+  color: var(--muted);
 }
 .modal.audio-drawer .audio-retry {
   align-self: flex-start;

@@ -14,6 +14,7 @@ import {
 import {
   ArrowDown,
   ArrowUp,
+  Check,
   ChevronLeft,
   ClipboardPaste,
   Copy,
@@ -59,6 +60,7 @@ import {
   applyNoteText,
   applySheetRole,
   barText,
+  isUncertainBars,
   noteText,
   SHEET_ROLES,
   sheetDisplayRole,
@@ -71,6 +73,7 @@ import { usePreferences } from './preferences';
 import { SongArt } from './song-art';
 import { useToast } from './toast';
 import { Button, ErrorMessage, PillSheet } from './ui';
+import { useAutoBpm } from './audio';
 import { useWorkspace } from './workspace';
 import styles from './cut-page.module.css';
 
@@ -128,6 +131,7 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
   const { prefs } = usePreferences();
   const { showToast, dismissToast } = useToast();
   const recalcToastIdRef = useRef<number | null>(null);
+  useAutoBpm(song, chart, true);
 
   const fromQuick = searchParams.get('from') === 'quick';
   const [past, setPast] = useState<Chart[]>([]);
@@ -400,6 +404,7 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
       customTitle: string;
       useCustomTitle: boolean;
       barsText: string;
+      barsConfirmed: boolean;
       notes: string;
     },
   ) {
@@ -419,9 +424,10 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
       } else if (roleChanged || draft.roleTouched || target.titleMode === 'custom') {
         target.titleMode = 'auto';
       }
-      if (draft.barsText.trim() !== barText(target)) {
+      if (draft.barsText.trim() !== barText(target) || draft.barsConfirmed) {
         applyBarText(target, draft.barsText);
         target.barsAuto = false;
+        target.barsConfident = undefined;
       }
       applyNoteText(target, draft.notes);
       current.reviewed = true;
@@ -691,8 +697,20 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
                       <span
                         className={styles.barsBadge}
                         data-auto={section.barsAuto ? 'true' : undefined}
+                        data-uncertain={
+                          section.barsAuto && section.barsConfident === false ? 'true' : undefined
+                        }
+                        title={
+                          section.barsAuto && section.barsConfident === false && bars
+                            ? 'Estimated bar count — check against the recording'
+                            : undefined
+                        }
                       >
-                        {bars || '—'}
+                        {bars
+                          ? section.barsAuto && section.barsConfident === false
+                            ? `${bars}?`
+                            : bars
+                          : '—'}
                       </span>
                       <span
                         className={`${styles.sectionNote} ${!notes ? styles.sectionNotePlaceholder : ''}`}
@@ -959,6 +977,7 @@ function SectionMetaSheet({
     customTitle: string;
     useCustomTitle: boolean;
     barsText: string;
+    barsConfirmed: boolean;
     notes: string;
   }) => void;
   onClose: () => void;
@@ -973,7 +992,11 @@ function SectionMetaSheet({
     section.titleMode === 'custom' ? section.name : '',
   );
   const [barsText, setBarsText] = useState(barText(section));
+  const [barsConfirmed, setBarsConfirmed] = useState(false);
   const [notes, setNotes] = useState(noteText(section));
+  const initialBars = barText(section);
+  const showConfirmChip =
+    isUncertainBars(section) && !barsConfirmed && barsText.trim() === initialBars;
 
   const rangeSubtitle =
     section.lyricRange && section.lyricRange.end > section.lyricRange.start
@@ -1008,7 +1031,15 @@ function SectionMetaSheet({
         className={styles.sheetForm}
         onSubmit={(event) => {
           event.preventDefault();
-          onSave({ role, roleTouched, customTitle, useCustomTitle, barsText, notes });
+          onSave({
+            role,
+            roleTouched,
+            customTitle,
+            useCustomTitle,
+            barsText,
+            barsConfirmed,
+            notes,
+          });
         }}
       >
         <div className={styles.sheetFieldGroup} data-field-group>
@@ -1072,6 +1103,16 @@ function SectionMetaSheet({
             Bars
           </p>
           <div className={styles.barsRow} role="group" aria-labelledby={`${formId}-bars`}>
+            {showConfirmChip && (
+              <button
+                type="button"
+                className={`${styles.choiceChip} ${styles.confirmBarsChip}`}
+                onClick={() => setBarsConfirmed(true)}
+              >
+                <Check size={13} aria-hidden="true" />
+                <span>Confirm {initialBars}</span>
+              </button>
+            )}
             {BAR_PRESETS.map((preset) => (
               <button
                 key={preset}

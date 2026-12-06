@@ -23,6 +23,9 @@ import {
   previewKey,
   previewParams,
 } from '@/lib/preview-discovery';
+import { canLookupBpm, createBpmDiscovery, idleBpm } from '@/lib/bpm-discovery';
+import { applyAutoTimingToChart } from '@/lib/bar-detection';
+import type { Chart } from '@/lib/model';
 import { stablePreviewMatch, type PreviewCandidate } from '@/lib/preview-matching';
 import { Button, Busy, durationLabel, ErrorMessage, Field, PillSheet } from './ui';
 import { PillHeroButton } from './pill-dock';
@@ -59,13 +62,17 @@ const AudioActionsContext = createContext<Omit<
 const PreviewDiscoveryContext = createContext<ReturnType<typeof createPreviewDiscovery> | null>(
   null,
 );
+const BpmDiscoveryContext = createContext<ReturnType<typeof createBpmDiscovery> | null>(null);
 export const usePreviewDiscovery = () => useContext(PreviewDiscoveryContext)!;
+export const useBpmDiscovery = () => useContext(BpmDiscoveryContext)!;
 export const useAudioActions = () => useContext(AudioActionsContext)!;
 const useAudioPlayer = () => useContext(AudioContext)!;
 /** One media element for the whole app. Its URL/buffer never enters project/library state. */
 export function AudioProvider({ children }: { children: ReactNode }) {
   const [discovery] = useState(createPreviewDiscovery);
+  const [bpmDiscovery] = useState(() => createBpmDiscovery());
   useEffect(() => () => discovery.dispose(), [discovery]);
+  useEffect(() => () => bpmDiscovery.dispose(), [bpmDiscovery]);
   const audio = useRef<HTMLAudioElement>(null),
     request = useRef(0),
     controller = useRef<AbortController | null>(null),
@@ -179,63 +186,65 @@ export function AudioProvider({ children }: { children: ReactNode }) {
   );
   const actions = useMemo(() => ({ play, pause, seek, stop }), [play, pause, seek, stop]);
   return (
-    <PreviewDiscoveryContext value={discovery}>
-      <AudioActionsContext value={actions}>
-        <AudioContext value={value}>
-          {children}
-          <audio
-            ref={audio}
-            hidden
-            preload="none"
-            aria-hidden="true"
-            className="no-print"
-            onLoadedMetadata={(event) => {
-              if (isCurrent(event.currentTarget))
-                update({
-                  duration: Math.min(
-                    30,
-                    Number.isFinite(event.currentTarget.duration)
-                      ? event.currentTarget.duration
-                      : 30,
-                  ),
-                });
-            }}
-            onTimeUpdate={(event) => {
-              const element = event.currentTarget;
-              if (!isCurrent(element)) return;
-              const time = Math.min(current.current.duration, element.currentTime);
-              update({ time });
-              if (element.currentTime >= current.current.duration) {
-                element.pause();
-                update({ status: 'ended' });
-              }
-            }}
-            onPause={(event) => {
-              if (
-                isCurrent(event.currentTarget) &&
-                event.currentTarget.paused &&
-                current.current.status === 'playing'
-              )
-                update({ status: 'paused' });
-            }}
-            onEnded={(event) => {
-              if (isCurrent(event.currentTarget))
-                update({ status: 'ended', time: current.current.duration });
-            }}
-            onError={(event) => {
-              if (isCurrent(event.currentTarget)) {
-                event.currentTarget.pause();
-                update({
-                  status: 'error',
-                  error:
-                    'Preview unavailable or expired. Press Play to refresh it, or choose another recording.',
-                });
-              }
-            }}
-          />
-        </AudioContext>
-      </AudioActionsContext>
-    </PreviewDiscoveryContext>
+    <BpmDiscoveryContext value={bpmDiscovery}>
+      <PreviewDiscoveryContext value={discovery}>
+        <AudioActionsContext value={actions}>
+          <AudioContext value={value}>
+            {children}
+            <audio
+              ref={audio}
+              hidden
+              preload="none"
+              aria-hidden="true"
+              className="no-print"
+              onLoadedMetadata={(event) => {
+                if (isCurrent(event.currentTarget))
+                  update({
+                    duration: Math.min(
+                      30,
+                      Number.isFinite(event.currentTarget.duration)
+                        ? event.currentTarget.duration
+                        : 30,
+                    ),
+                  });
+              }}
+              onTimeUpdate={(event) => {
+                const element = event.currentTarget;
+                if (!isCurrent(element)) return;
+                const time = Math.min(current.current.duration, element.currentTime);
+                update({ time });
+                if (element.currentTime >= current.current.duration) {
+                  element.pause();
+                  update({ status: 'ended' });
+                }
+              }}
+              onPause={(event) => {
+                if (
+                  isCurrent(event.currentTarget) &&
+                  event.currentTarget.paused &&
+                  current.current.status === 'playing'
+                )
+                  update({ status: 'paused' });
+              }}
+              onEnded={(event) => {
+                if (isCurrent(event.currentTarget))
+                  update({ status: 'ended', time: current.current.duration });
+              }}
+              onError={(event) => {
+                if (isCurrent(event.currentTarget)) {
+                  event.currentTarget.pause();
+                  update({
+                    status: 'error',
+                    error:
+                      'Preview unavailable or expired. Press Play to refresh it, or choose another recording.',
+                  });
+                }
+              }}
+            />
+          </AudioContext>
+        </AudioActionsContext>
+      </PreviewDiscoveryContext>
+    </BpmDiscoveryContext>
   );
 }
 
@@ -308,6 +317,100 @@ export function useSongPreview(song: Song) {
   };
 }
 export type SongPreviewController = ReturnType<typeof useSongPreview>;
+
+/**
+ * Resolve automatic BPM on open (FreqBlog -> Deezer) via the persistent client cache.
+ * Stores BPM on the song and populates auto BPM / bar counts / timing spots on the chart
+ * without ever overwriting user-edited BPM or bars.
+ */
+export function useAutoBpm(song: Song | undefined, chart: Chart | undefined, enabled = true) {
+  const { prefs } = usePreferences();
+  const bpmDiscovery = useBpmDiscovery();
+  const { mutate } = useWorkspace();
+  const retriedPendingRef = useRef<string | null>(null);
+
+  const active = Boolean(enabled && prefs.autoFetchPreview && song && chart && canLookupBpm(song));
+  const songId = song?.id ?? '';
+  const chartId = chart?.id ?? '';
+  const songTitle = song?.title ?? '';
+  const songArtist = song?.artist ?? '';
+  const songBpm = song?.bpm ?? null;
+  const chartBpm = chart?.content.bpm ?? null;
+  const chartBpmAuto = chart?.content.bpmAuto;
+  const needsLookup = active && songBpm === null;
+
+  const lookup = useSyncExternalStore(
+    bpmDiscovery.subscribe,
+    () => (song ? bpmDiscovery.read(song) : idleBpm),
+    () => idleBpm,
+  );
+
+  // Start async BPM lookup when the song has no stored BPM yet.
+  useEffect(() => {
+    if (!needsLookup || !song) return;
+    void bpmDiscovery.ensure(song);
+  }, [bpmDiscovery, needsLookup, song, songArtist, songTitle]);
+
+  // If FreqBlog returned 202 (backfill in progress), retry once after Retry-After (~15s).
+  useEffect(() => {
+    if (!needsLookup || !song || lookup.status !== 'pending') return;
+    const retryKey = `${songId}:${songTitle}:${songArtist}`;
+    if (retriedPendingRef.current === retryKey) return;
+    const delayMs = Math.max(5_000, Math.min(30_000, (lookup.retryAfter || 15) * 1000));
+    const timer = window.setTimeout(() => {
+      retriedPendingRef.current = retryKey;
+      void bpmDiscovery.ensure(song, true);
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [
+    bpmDiscovery,
+    lookup.retryAfter,
+    lookup.status,
+    needsLookup,
+    song,
+    songArtist,
+    songId,
+    songTitle,
+  ]);
+
+  // Apply resolved BPM (from cache/network or already on song) to the song and chart.
+  const resolvedBpm = songBpm ?? (lookup.status === 'found' ? lookup.bpm : null);
+  const resolvedSource = song?.bpmSource ?? (lookup.status === 'found' ? lookup.source : null);
+  useEffect(() => {
+    if (!active || !resolvedBpm || !songId || !chartId) return;
+    const shouldSaveSong = songBpm === null;
+    const shouldPopulateChart = chartBpm === null && chartBpmAuto !== false;
+    if (!shouldSaveSong && !shouldPopulateChart) return;
+    mutate((current) => {
+      const storedSong = current.songs.find((item) => item.id === songId);
+      if (storedSong && storedSong.bpm == null) {
+        storedSong.bpm = resolvedBpm;
+        if (resolvedSource) storedSong.bpmSource = resolvedSource;
+      }
+      const storedChart = current.charts.find((item) => item.id === chartId);
+      if (storedChart && storedChart.content.bpm == null && storedChart.content.bpmAuto !== false) {
+        storedChart.content.bpm = resolvedBpm;
+        storedChart.content.bpmAuto = true;
+        applyAutoTimingToChart(storedChart, {
+          duration: storedSong?.duration ?? null,
+          allowTempoAdjustment: true,
+        });
+      }
+    });
+  }, [
+    active,
+    chartBpm,
+    chartBpmAuto,
+    chartId,
+    mutate,
+    resolvedBpm,
+    resolvedSource,
+    songBpm,
+    songId,
+  ]);
+
+  return lookup;
+}
 
 export function PreviewOptions({
   song,

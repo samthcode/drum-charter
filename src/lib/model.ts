@@ -97,6 +97,10 @@ export const SectionSchema = z.object({
   bars: z.number().int().positive().max(9999).nullable(),
   // Optional v1 marker for suggested/default bar counts (plumbed for automatic detection).
   barsAuto: z.boolean().optional(),
+  // Optional v1 confidence flag for automatic bar counts (false = uncertain, review recommended).
+  barsConfident: z.boolean().optional(),
+  // Optional v1 identity for timing-spotted sections (e.g. 'intro', 'outro', 'instrumental:12').
+  spotKey: z.string().max(120).optional(),
   bpm: optionalNumber,
   meter: z.string().max(12),
   pickup: short,
@@ -165,6 +169,9 @@ export const SongSchema = z.object({
   version: short,
   instrumental: z.boolean(),
   previewMatch: PreviewMatchSchema.nullable().default(null),
+  // Optional v1 cached song tempo and provenance (auto-detected or manual).
+  bpm: optionalNumber.optional(),
+  bpmSource: z.enum(['freqblog', 'deezer', 'manual']).optional(),
 });
 export type Song = z.infer<typeof SongSchema>;
 export const WorkspaceSchema = z.object({
@@ -181,10 +188,14 @@ export const ChartContentSchema = z.object({
   // Optional v1 pinned cue indices into chart.source.lines, preserved across cuts/merges/edits.
   cueLines: z.array(z.number().int().min(0).max(799)).max(800).optional(),
   bpm: optionalNumber,
+  // Optional v1 marker: true when BPM was auto-populated, false when explicitly edited/cleared.
+  bpmAuto: z.boolean().optional(),
   beatUnit: z.enum(['quarter', 'dotted-quarter', 'eighth', 'half']),
   meter: z.string().max(12),
   notes: z.string().max(10_000),
   sections: z.array(SectionSchema).max(300),
+  // Optional v1 list of spotted-section keys the user deleted so recalculation keeps them deleted.
+  dismissedSpots: z.array(z.string().max(120)).max(100).optional(),
   profile: ProfileSchema,
 });
 export type ChartContent = z.infer<typeof ChartContentSchema>;

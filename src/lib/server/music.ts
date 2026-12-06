@@ -159,6 +159,7 @@ async function metadata<T>(
   key: string,
   get: (signal: AbortSignal) => Promise<T>,
   signal?: AbortSignal,
+  shouldCache: (value: T) => boolean = () => true,
 ): Promise<T> {
   signal?.throwIfAborted();
   const cached = state.cache.get(key);
@@ -173,11 +174,13 @@ async function metadata<T>(
         .then(() => get(controller.signal))
         .then((value) => {
           controller.signal.throwIfAborted();
-          if (state.cache.size >= 100) state.cache.delete(state.cache.keys().next().value!);
-          state.cache.set(key, {
-            until: Date.now() + (Array.isArray(value) && value.length === 0 ? 30_000 : 600_000),
-            value,
-          });
+          if (shouldCache(value)) {
+            if (state.cache.size >= 100) state.cache.delete(state.cache.keys().next().value!);
+            state.cache.set(key, {
+              until: Date.now() + (Array.isArray(value) && value.length === 0 ? 30_000 : 600_000),
+              value,
+            });
+          }
           return value;
         })
         .finally(() => {
@@ -354,11 +357,14 @@ export async function searchLyrics(title: string, artist: string, signal?: Abort
     timedLyrics: (r.syncedLyrics ?? '').slice(0, 60_000),
   }));
 }
-function requireDeezer() {
-  if (
+function deezerEnabled(): boolean {
+  return !(
     process.env.DEEZER_PREVIEWS_ENABLED !== 'true' &&
     (process.env.NODE_ENV === 'production' || process.env.DEEZER_PREVIEWS_ENABLED === 'false')
-  )
+  );
+}
+function requireDeezer() {
+  if (!deezerEnabled())
     throw new ProviderError(
       'Deezer previews are not enabled by this host. Use the external listening link. The host must review Deezer terms before enabling this feature.',
       503,
@@ -373,6 +379,7 @@ const DeezerTrackSchema = z.object({
   artist: z.object({ name: z.string() }),
   album: z.object({ title: z.string() }),
   preview: z.string().optional(),
+  bpm: z.number().min(0).max(999).optional(),
   isrc: z.string().optional(),
   readable: z.boolean().optional(),
 });
@@ -453,4 +460,191 @@ export async function getPreview(trackId: string) {
     artist: clean(data.data.artist.name),
     link: data.data.link,
   };
+}
+
+export type BpmLookupResult =
+  | { status: 'found'; bpm: number; source: 'freqblog' | 'deezer' }
+  | { status: 'pending'; bpm: null; source: null; retryAfter: number }
+  | { status: 'miss'; bpm: null; source: null }
+  | { status: 'rate_limited'; bpm: null; source: null; retryAfter: number };
+
+const FreqBlogLookupSchema = z.object({
+  bpm: z.number().nullable().optional(),
+  bpm_snapped: z.number().nullable().optional(),
+});
+
+function configuredFreqBlogKey(): string {
+  const key = process.env.FREQBLOG_API_KEY?.trim() ?? '';
+  return key && !/[\r\n]/.test(key) ? key : '';
+}
+
+function validBpmValue(value: number | null | undefined): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 20 || value > 400)
+    return null;
+  return Math.round(value);
+}
+
+type FreqBlogOutcome =
+  | { kind: 'found'; bpm: number }
+  | { kind: 'pending'; retryAfter: number }
+  | { kind: 'rate_limited'; retryAfter: number }
+  | { kind: 'miss' }
+  | { kind: 'unconfigured' }
+  | { kind: 'error' };
+
+async function lookupFreqBlogBpm(
+  title: string,
+  artist: string,
+  signal?: AbortSignal,
+): Promise<FreqBlogOutcome> {
+  const apiKey = configuredFreqBlogKey();
+  if (!apiKey) return { kind: 'unconfigured' };
+  const nowMs = Date.now();
+  const nextAllowed = state.next.get('freqblog') ?? 0;
+  if (nextAllowed - nowMs > 4000) {
+    return { kind: 'rate_limited', retryAfter: Math.ceil((nextAllowed - nowMs) / 1000) };
+  }
+  const wait = Math.max(0, nextAllowed - nowMs);
+  if (wait > 0) await waitForSlot(wait, signal);
+  signal?.throwIfAborted();
+  state.next.set('freqblog', Date.now() + 350);
+
+  const url = new URL('https://api.freqblog.com/lookup');
+  url.search = new URLSearchParams({
+    track: title,
+    ...(artist ? { artist } : {}),
+    wait: '15',
+  }).toString();
+
+  const contact = configuredContact();
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      headers: {
+        'X-Api-Key': apiKey,
+        Accept: 'application/json',
+        'User-Agent': contact ? `DrumCharter/0.1.0 (${contact})` : 'DrumCharter/0.1.0',
+      },
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(20_000)])
+        : AbortSignal.timeout(20_000),
+      cache: 'no-store',
+      redirect: 'error',
+    });
+  } catch (error) {
+    if (signal?.aborted) throw signal.reason;
+    if (error instanceof ProviderError) throw error;
+    return { kind: 'error' };
+  }
+
+  if (response.status === 202) {
+    const retryAfter = Math.min(60, Math.max(5, Number(response.headers.get('Retry-After')) || 15));
+    return { kind: 'pending', retryAfter };
+  }
+  if (response.status === 404) return { kind: 'miss' };
+  if (response.status === 429) {
+    const retryAfter = Math.min(
+      86_400,
+      Math.max(10, Number(response.headers.get('Retry-After')) || 60),
+    );
+    state.next.set(
+      'freqblog',
+      Math.max(state.next.get('freqblog') ?? 0, Date.now() + retryAfter * 1000),
+    );
+    return { kind: 'rate_limited', retryAfter };
+  }
+  if (!response.ok) return { kind: 'error' };
+
+  try {
+    const payload = await response.json();
+    const parsed = FreqBlogLookupSchema.safeParse(payload);
+    if (!parsed.success) return { kind: 'miss' };
+    const bpm = validBpmValue(parsed.data.bpm_snapped) ?? validBpmValue(parsed.data.bpm);
+    return bpm !== null ? { kind: 'found', bpm } : { kind: 'miss' };
+  } catch {
+    return { kind: 'error' };
+  }
+}
+
+async function lookupDeezerBpm(
+  title: string,
+  artist: string,
+  options: Omit<PreviewIdentity, 'title' | 'artist'> & { deezerId?: string },
+  signal?: AbortSignal,
+): Promise<number | null> {
+  if (!deezerEnabled() || !musicProvidersConfigured()) return null;
+  try {
+    let trackId = options.deezerId;
+    if (!trackId) {
+      const matches = await searchPreviews(
+        title,
+        artist,
+        { album: options.album, duration: options.duration, version: options.version },
+        signal,
+      );
+      const top = matches.find((match) => match.automatic !== false) ?? matches[0];
+      if (!top) return null;
+      trackId = String(top.id);
+    }
+    if (!/^\d{1,18}$/.test(trackId)) return null;
+    const raw = await upstream(
+      'deezer',
+      new URL(`https://api.deezer.com/track/${trackId}`),
+      signal,
+    );
+    const parsed = DeezerTrackSchema.safeParse(raw);
+    if (!parsed.success) return null;
+    // Deezer commonly returns 0 when BPM is unknown.
+    return validBpmValue(parsed.data.bpm);
+  } catch {
+    if (signal?.aborted) throw signal.reason;
+    return null;
+  }
+}
+
+/**
+ * Automatic BPM lookup: FreqBlog first (holding for backfill via ?wait=),
+ * then Deezer track BPM fallback (ignoring 0). Treats FreqBlog 202 as pending
+ * ("retry later") rather than caching a miss.
+ */
+export async function lookupBpm(
+  title: string,
+  artist: string,
+  options: Omit<PreviewIdentity, 'title' | 'artist'> & { deezerId?: string } = {},
+  signal?: AbortSignal,
+): Promise<BpmLookupResult> {
+  const key = `bpm-v1:${JSON.stringify({
+    title: title.trim().toLowerCase(),
+    artist: artist.trim().toLowerCase(),
+    deezerId: options.deezerId ?? '',
+  })}`;
+  return metadata(
+    key,
+    async (sharedSignal): Promise<BpmLookupResult> => {
+      const freqblog = await lookupFreqBlogBpm(title, artist, sharedSignal);
+      if (freqblog.kind === 'found') {
+        return { status: 'found', bpm: freqblog.bpm, source: 'freqblog' };
+      }
+
+      const deezerBpm = await lookupDeezerBpm(title, artist, options, sharedSignal);
+      if (deezerBpm !== null) {
+        return { status: 'found', bpm: deezerBpm, source: 'deezer' };
+      }
+
+      if (freqblog.kind === 'pending') {
+        return { status: 'pending', bpm: null, source: null, retryAfter: freqblog.retryAfter };
+      }
+      if (freqblog.kind === 'rate_limited') {
+        return {
+          status: 'rate_limited',
+          bpm: null,
+          source: null,
+          retryAfter: freqblog.retryAfter,
+        };
+      }
+      return { status: 'miss', bpm: null, source: null };
+    },
+    signal,
+    (value) => value.status === 'found' || value.status === 'miss',
+  );
 }

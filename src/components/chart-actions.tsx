@@ -14,7 +14,7 @@ import { LyricSizeSlider } from './lyric-size';
 
 export type ChartActionGroup = {
   label: string;
-  items: { label: string; icon?: ReactNode; onClick: () => void }[];
+  items: { label: string; icon?: ReactNode; value?: ReactNode; onClick: () => void }[];
 };
 
 /**
@@ -104,6 +104,7 @@ export function ChartActionsSheet({
         items: group.items.map((item) => ({
           label: item.label,
           icon: item.icon,
+          value: item.value,
           onClick: () => {
             onClose();
             item.onClick();

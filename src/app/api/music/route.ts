@@ -4,6 +4,7 @@ import { DEFAULT_SEARCH_PROVIDER } from '@/lib/model';
 import {
   getPreview,
   guardRequest,
+  lookupBpm,
   ProviderError,
   searchLyrics,
   searchPreviews,
@@ -33,6 +34,18 @@ const QuerySchema = z.discriminatedUnion('action', [
     version: z.string().trim().max(300).default(''),
   }),
   z.object({ action: z.literal('preview'), id: z.string().regex(/^\d{1,18}$/) }),
+  z.object({
+    action: z.literal('bpm'),
+    title: z.string().trim().min(1).max(300),
+    artist: z.string().trim().max(300).default(''),
+    deezerId: z
+      .string()
+      .regex(/^\d{1,18}$/)
+      .optional(),
+    album: z.string().trim().max(300).default(''),
+    duration: z.coerce.number().min(0).max(86400).optional(),
+    version: z.string().trim().max(300).default(''),
+  }),
 ]);
 export async function GET(request: NextRequest) {
   const query = QuerySchema.safeParse(Object.fromEntries(request.nextUrl.searchParams));
@@ -61,7 +74,19 @@ export async function GET(request: NextRequest) {
                 },
                 request.signal,
               )
-            : await getPreview(q.id);
+            : q.action === 'bpm'
+              ? await lookupBpm(
+                  q.title,
+                  q.artist,
+                  {
+                    deezerId: q.deezerId,
+                    album: q.album,
+                    duration: q.duration,
+                    version: q.version,
+                  },
+                  request.signal,
+                )
+              : await getPreview(q.id);
     return NextResponse.json({ data }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     if (request.signal.aborted) return new NextResponse(null, { status: 499 });

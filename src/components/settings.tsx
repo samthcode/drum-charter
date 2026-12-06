@@ -143,7 +143,7 @@ const PANEL_META = {
   audio: {
     category: 'audio' as const,
     keywords:
-      'tempo audio bpm count-in metronome deck 120 click sound woodblock rim electronic silent visual only accent beat one flash length 1 bar 2 bars continuous volume tap tempo ribbon collapse',
+      'tempo audio bpm freqblog count-in metronome deck 120 click sound woodblock rim electronic silent visual only accent beat one flash length 1 bar 2 bars continuous volume tap tempo ribbon collapse',
   },
   gig: {
     category: 'gig' as const,
@@ -163,7 +163,7 @@ const PANEL_META = {
   data: {
     category: 'data' as const,
     keywords:
-      'storage saved device indexeddb persistent browser backup restore download json import export reminder edits monthly preferences privacy music sources lrclib deezer danger zone delete local library clear',
+      'storage saved device indexeddb persistent browser backup restore download json import export reminder edits monthly preferences privacy music sources lrclib deezer freqblog credit danger zone delete local library clear',
   },
 };
 
@@ -2581,7 +2581,7 @@ export function SettingsView() {
                       Public API requests may still appear in hosting/provider logs. No analytics,
                       audio downloads, user accounts, or cloud synchronization are included. LRCLIB
                       is free and requests identify DrumCharter; Deezer previews depend on host
-                      enablement and territory availability.
+                      enablement and territory availability. Audio analysis by FreqBlog.
                     </p>
                   </div>
 
