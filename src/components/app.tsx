@@ -12,7 +12,7 @@ import { SettingsView } from './settings';
 import { SetlistsView, SetlistView } from './setlists';
 import { NotFoundPage } from './not-found';
 import { useOpenChart } from './use-open-chart';
-import { GigView } from './gig';
+import { GigView, StandaloneGigView } from './gig';
 
 export function DrumCharterApp({ hasMusicProviders = false }: { hasMusicProviders?: boolean }) {
   const { ready } = useWorkspace();
@@ -46,6 +46,15 @@ export function DrumCharterApp({ hasMusicProviders = false }: { hasMusicProvider
     );
   const legacyExport = path.match(/^\/charts\/([\w-]+)\/export$/);
   if (legacyExport) return <Replace href={`/charts/${legacyExport[1]}/edit`} />;
+  const standaloneGig = path.match(/^\/charts\/([\w-]+)\/play(?:\/(chart|lyrics))?$/);
+  if (standaloneGig)
+    return (
+      <StandaloneGigView
+        key={standaloneGig[1]}
+        chartId={standaloneGig[1]}
+        view={standaloneGig[2] as 'chart' | 'lyrics' | undefined}
+      />
+    );
   const chart = path.match(/^\/charts\/([\w-]+)\/(edit|quick|cut)$/);
   if (chart)
     return (

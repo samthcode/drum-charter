@@ -7,12 +7,13 @@ import type { Setlist } from '@/lib/model';
 import { useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
 import { EditorView } from './chart-sheet';
-import { NotFoundPage } from './not-found';
+import { ChartNotFound, NotFoundPage } from './not-found';
 
 export type GigContext = {
-  setlist: Setlist;
-  entry: SetlistEntry;
-  index: number;
+  setlist?: Setlist;
+  entry?: SetlistEntry;
+  index?: number;
+  exitHref: string;
   requestedView?: SongView;
   archived: boolean;
   focused: boolean;
@@ -24,16 +25,8 @@ export type GigContext = {
   transitionDirection?: -1 | 0 | 1;
 };
 
-export function GigView({
-  setlistId,
-  entryId,
-  view,
-}: {
-  setlistId: string;
-  entryId: string;
-  view?: SongView;
-}) {
-  const { library } = useWorkspace();
+/** Shared reading-only stage state (URL-scoped focus and sizing, never mutating chart data). */
+function useGigReadingState() {
   const { prefs } = usePreferences();
   const [lyricSize, setLyricSize] = useState<number | null>(() => {
     const value =
@@ -77,8 +70,27 @@ export function GigView({
     window.history.replaceState(null, '', `${url.pathname}${url.search}`);
   }, []);
 
-  const effectiveChartSize = chartSize ?? (prefs.gigUniformScale ? prefs.defaultChartScale : null);
-  const effectiveLyricSize = lyricSize ?? (prefs.gigUniformScale ? prefs.defaultLyricSize : null);
+  return {
+    focused,
+    onFocus: changeFocus,
+    chartSize: chartSize ?? (prefs.gigUniformScale ? prefs.defaultChartScale : null),
+    onChartSize: changeChartSize,
+    lyricSize: lyricSize ?? (prefs.gigUniformScale ? prefs.defaultLyricSize : null),
+    onLyricSize: changeLyricSize,
+  };
+}
+
+export function GigView({
+  setlistId,
+  entryId,
+  view,
+}: {
+  setlistId: string;
+  entryId: string;
+  view?: SongView;
+}) {
+  const { library } = useWorkspace();
+  const stage = useGigReadingState();
 
   const setlist = library.setlists.find((item) => item.id === setlistId);
   const index = setlist?.entries.findIndex((entry) => entry.id === entryId) ?? -1;
@@ -117,15 +129,34 @@ export function GigView({
         setlist,
         entry,
         index,
+        exitHref: `/setlists/${setlist.id}`,
         requestedView: view,
         archived: resolved.archived,
-        focused,
-        onFocus: changeFocus,
-        chartSize: effectiveChartSize,
-        onChartSize: changeChartSize,
-        lyricSize: effectiveLyricSize,
-        onLyricSize: changeLyricSize,
+        ...stage,
         transitionDirection: navState.direction,
+      }}
+    />
+  );
+}
+
+/** Read-only gig mode for a standalone song, reusing the exact same gig stage and dock. */
+export function StandaloneGigView({ chartId, view }: { chartId: string; view?: SongView }) {
+  const { library } = useWorkspace();
+  const stage = useGigReadingState();
+  const chart = library.charts.find((item) => item.id === chartId);
+  const song = library.songs.find((item) => item.id === chart?.songId);
+
+  if (!chart || !song) return <ChartNotFound />;
+
+  return (
+    <EditorView
+      key={chart.id}
+      id={chart.id}
+      gig={{
+        exitHref: `/charts/${chart.id}/edit`,
+        requestedView: view,
+        archived: false,
+        ...stage,
       }}
     />
   );

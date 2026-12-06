@@ -1,8 +1,8 @@
 import { ROLES, type Section } from './model';
-import { applyBarText, applyNoteText, applySheetRole, barText, blankSheetLine } from './sheet';
+import { applyBarText, applyNoteText, applySheetRole, blankSheetLine } from './sheet';
 
 type ScriptToken = { kind: 'role' | 'bars' | 'notes'; start: number; end: number };
-export type ScriptLine = { text: string; sectionId?: string };
+export type ScriptLine = { text: string };
 
 const roleNames = ROLES.flatMap((role) => [
   { role, name: role },
@@ -62,125 +62,22 @@ function decodeQuoted(text: string): string | undefined {
   }
 }
 
-export function syncScriptLine(section: Section, previous = section.scriptLine ?? ''): string {
-  const parsed = parseScriptLine(previous);
-  const role = section.role;
-  const bars = barText(section);
-  const notes = section.notes.trim();
-  if (
-    previous &&
-    (parsed.role ?? 'unknown') === role &&
-    (parsed.bars ?? '') === bars &&
-    parsed.notes === notes
-  )
-    return previous;
-  const barField = /^[1-9]\d{0,3}$/.test(bars) ? bars : JSON.stringify(bars);
-  const notesField =
-    /[\r\n]/.test(notes) || notes.startsWith('@"') ? '@' + JSON.stringify(notes) : notes;
-  const replacements = {
-    role: (parsed.role ?? 'unknown') !== role ? role : undefined,
-    bars: (parsed.bars ?? '') !== bars ? barField : undefined,
-    notes: parsed.notes !== notes ? notesField : undefined,
-  };
-  if (
-    previous &&
-    Boolean(parsed.bars) === Boolean(bars) &&
-    Boolean(parsed.notes) === Boolean(notes) &&
-    parsed.tokens.some((token) => token.kind === 'role')
-  ) {
-    const patched = parsed.tokens.toReversed().reduce((text, { kind, start, end }) => {
-      const replacement = replacements[kind];
-      return replacement === undefined
-        ? text
-        : text.slice(0, start) + replacement + text.slice(end);
-    }, previous);
-    const updated = parseScriptLine(patched);
-    if (updated.role === role && (updated.bars ?? '') === bars && updated.notes === notes)
-      return patched;
-  }
-  const second = parsed.tokens[1];
-  const separator = second
-    ? previous.slice(parsed.tokens[0].end, second.start).match(/[|,;-]/)?.[0]
-    : undefined;
-  const joiner =
-    separator === '|' || separator === '-'
-      ? ` ${separator} `
-      : separator
-        ? separator + ' '
-        : /^[|,;-]/.test(notesField)
-          ? ' | '
-          : ' ';
-  // An empty count is only needed when the notes could be parsed as a count or a separator.
-  const needsEmptyCount = /^[|,;"-]/.test(notesField) || countPattern.test(notesField);
-  return [role, bars || needsEmptyCount ? barField : '', notesField].filter(Boolean).join(joiner);
-}
-
-export function editScriptLines(previous: ScriptLine[], text: string): ScriptLine[] {
-  const next = text.split('\n').map((text): ScriptLine => ({ text }));
-  let start = 0;
-  while (start < next.length && previous[start]?.text === next[start].text) {
-    next[start] = previous[start];
-    start++;
-  }
-  let oldEnd = previous.length - 1;
-  let newEnd = next.length - 1;
-  while (oldEnd >= start && newEnd >= start && previous[oldEnd].text === next[newEnd].text)
-    next[newEnd--] = previous[oldEnd--];
-
-  const unused = previous.slice(start, oldEnd + 1);
-  const edited: ScriptLine[] = [];
-  for (let index = start; index <= newEnd; index++) {
-    const line = next[index];
-    if (!line.text.trim()) continue;
-    const match = unused.findIndex((item) => item.sectionId && item.text === line.text);
-    if (match >= 0) line.sectionId = unused.splice(match, 1)[0].sectionId;
-    else edited.push(line);
-  }
-  const remaining = unused.filter((item) => item.sectionId);
-  edited.forEach((line, index) => {
-    line.sectionId = remaining[index]?.sectionId;
-  });
-  return next;
-}
-
 export function scriptLineExceedsLimits(text: string): boolean {
   const { notes, bars } = parseScriptLine(text);
   return text.length > 24_000 || notes.length > 10_000 || (bars?.length ?? 0) > 400;
 }
 
-export function applyScriptLines(lines: ScriptLine[], current: readonly Section[]) {
-  const existing = new Map(current.map((section) => [section.id, section]));
-  const nextLines = lines.map((line) => {
-    if (!line.text.trim()) return { line };
-    const parsed = parseScriptLine(line.text);
-    const original = line.sectionId ? existing.get(line.sectionId) : undefined;
-    const section = original ? { ...original } : blankSheetLine();
-    if (section.role !== (parsed.role ?? 'unknown'))
-      applySheetRole(section, parsed.role ?? 'unknown');
-    if (barText(section) !== (parsed.bars ?? ''))
-      applyBarText(section, (parsed.bars ?? '').slice(0, 400));
-    if (section.notes.trim() !== parsed.notes) applyNoteText(section, parsed.notes);
-    section.scriptLine = line.text === syncScriptLine(section, '') ? undefined : line.text;
-    return { line: { ...line, sectionId: section.id }, section };
-  });
-  const kept = new Set(nextLines.flatMap(({ section }) => (section ? [section.id] : [])));
-  const attachments = new Map<string, Section[]>();
-  let anchor = '';
-  for (const row of current) {
-    if (kept.has(row.id)) anchor = row.id;
-    else if (row.cue || row.candidate) {
-      const after = attachments.get(anchor) ?? [];
-      after.push(row);
-      attachments.set(anchor, after);
-    }
+/** Create fresh chart sections from quick-input script text (create-only, never edits existing sections). */
+export function createSectionsFromScript(text: string): Section[] {
+  const sections: Section[] = [];
+  for (const rawLine of text.split('\n')) {
+    if (!rawLine.trim()) continue;
+    const parsed = parseScriptLine(rawLine);
+    const section = blankSheetLine();
+    applySheetRole(section, parsed.role ?? 'unknown');
+    if (parsed.bars) applyBarText(section, parsed.bars.slice(0, 400));
+    if (parsed.notes) applyNoteText(section, parsed.notes);
+    sections.push(section);
   }
-  return {
-    lines: nextLines.map(({ line }) => line),
-    rows: [
-      ...(attachments.get('') ?? []),
-      ...nextLines.flatMap(({ section }) =>
-        section ? [section, ...(attachments.get(section.id) ?? [])] : [],
-      ),
-    ],
-  };
+  return sections;
 }

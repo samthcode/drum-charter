@@ -1,11 +1,14 @@
 import {
+  contentHash,
   newSection,
   resolveSectionTitles,
+  setSectionCustomTitle,
   setSectionRole,
   type Chart,
   type Role,
   type Section,
 } from './model';
+import { recalculateSectionRoles } from './sectioning';
 import { hasAnalysisBaseline, isUntouchedLyricStart } from './slicing-state';
 
 export const SHEET_ROLES = [
@@ -178,36 +181,6 @@ export function sheetLabel(
   return numbered ? `${label} ${index + 1}` : label;
 }
 
-export const CUSTOM_TITLE_VALUE = 'custom-title' as const;
-export const CUSTOM_CURRENT_VALUE = 'custom-current' as const;
-
-export function sheetTypeOptions(
-  section: Section,
-  sections: readonly Section[],
-  numbering: 'auto' | 'always' | 'never' = 'auto',
-) {
-  const label = sheetLabel(section, sections, numbering) ?? (section.cue ? 'Cue' : 'Section');
-  const role = sheetDisplayRole(section.role);
-  const cue = Boolean(section.cue);
-  const customTitle = !cue && section.titleMode === 'custom' && Boolean(section.name.trim());
-  const value = cue ? 'cue' : customTitle ? CUSTOM_CURRENT_VALUE : role;
-  const options = [
-    { value: 'unknown', label: 'Section' },
-    ...SHEET_ROLES.map(([optionValue, text]) => ({
-      value: optionValue,
-      label: !customTitle && optionValue === role ? label : text,
-    })),
-    { value: 'cue', label: 'Cue' },
-    ...(customTitle
-      ? [{ value: CUSTOM_CURRENT_VALUE, label }]
-      : role === 'custom'
-        ? [{ value: 'custom', label }]
-        : []),
-    ...(!cue ? [{ value: CUSTOM_TITLE_VALUE, label: 'Custom title…' }] : []),
-  ];
-  return { value, options };
-}
-
 export function blankSheetLine(): Section {
   const section = newSection('', 'unknown');
   section.locked = true;
@@ -262,4 +235,93 @@ export function resolvedSheetLines(sections: readonly Section[]): Section[] {
     resolveSectionTitles([...sections]).map((section) => [section.id, section]),
   );
   return sheetLines(sections).map((section) => resolved.get(section.id) ?? section);
+}
+
+export type SectionEditDraft = {
+  role: Role;
+  roleTouched: boolean;
+  isCue: boolean;
+  customTitle: string;
+  useCustomTitle: boolean;
+  barsText: string;
+  barsConfirmed: boolean;
+  notes: string;
+  highlight?: Highlight;
+  highlightTouched: boolean;
+};
+
+export type SectionEditResult = {
+  changed: boolean;
+  updatedIds: string[];
+  snapshots: Chart[];
+};
+
+/**
+ * Apply an in-place or cut-page section metadata edit, triggering automatic section role
+ * recalculation (#35) when the section's musical role is explicitly changed, and returning
+ * undo snapshots (two when recalculation propagated so step-1 undo keeps the user's edit).
+ */
+export function applySectionEditDraft(
+  chart: Chart,
+  sectionId: string,
+  draft: SectionEditDraft,
+  options?: { onBeforeRecalculate?: (chart: Chart) => void },
+): SectionEditResult {
+  const target = chart.content.sections.find((section) => section.id === sectionId);
+  if (!target) return { changed: false, updatedIds: [], snapshots: [] };
+
+  const beforeUserEdit = structuredClone(chart);
+  const beforeHash = contentHash(chart.content.sections);
+
+  let shouldRecalculate = false;
+  if (draft.isCue) {
+    applyCue(target);
+    applyNoteText(target, draft.notes);
+  } else {
+    const wasCue = Boolean(target.cue);
+    const roleChanged = wasCue || draft.role !== target.role;
+    if (roleChanged || draft.roleTouched) {
+      applySheetRole(target, draft.role);
+      shouldRecalculate = true;
+    }
+    if (draft.useCustomTitle && draft.customTitle.trim()) {
+      setSectionCustomTitle(target, draft.customTitle.trim());
+      target.locked = true;
+    } else if (roleChanged || draft.roleTouched || target.titleMode === 'custom') {
+      target.titleMode = 'auto';
+    }
+    if (draft.barsText.trim() !== barText(target) || draft.barsConfirmed) {
+      applyBarText(target, draft.barsText);
+      confirmSectionBars(target);
+    }
+    applyNoteText(target, draft.notes);
+  }
+
+  if (draft.highlightTouched) {
+    target.highlight = draft.highlight;
+  }
+
+  const userChanged = contentHash(chart.content.sections) !== beforeHash;
+  if (!userChanged && !shouldRecalculate) {
+    return { changed: false, updatedIds: [], snapshots: [] };
+  }
+
+  if (userChanged) chart.reviewed = true;
+
+  const snapshots: Chart[] = [beforeUserEdit];
+  let updatedIds: string[] = [];
+
+  if (shouldRecalculate && !target.cue) {
+    options?.onBeforeRecalculate?.(chart);
+    const afterUserEdit = structuredClone(chart);
+    const result = recalculateSectionRoles(chart.content.sections, target.id);
+    updatedIds = result.updatedIds;
+    if (updatedIds.length > 0) {
+      chart.reviewed = true;
+      snapshots.push(afterUserEdit);
+    }
+  }
+
+  const changed = userChanged || updatedIds.length > 0;
+  return { changed, updatedIds, snapshots: changed ? snapshots : [] };
 }

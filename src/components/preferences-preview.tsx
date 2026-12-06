@@ -4,7 +4,7 @@ import { useSyncExternalStore, type CSSProperties } from 'react';
 import { ChevronDown, ChevronUp, Sparkles, X } from 'lucide-react';
 import { newSection, type Section } from '@/lib/model';
 import { STAGE_PROFILES, type Preferences, type StageProfileId } from '@/lib/preferences';
-import { ChartTimelinePreview } from './chart-timeline-reading';
+import { ChartTimeline } from './chart-timeline';
 
 export type PreviewMode = 'chart' | 'lyrics';
 
@@ -208,7 +208,7 @@ export function PreferencesPreview({
                 ))}
             </div>
           ) : (
-            <ChartTimelinePreview
+            <ChartTimeline
               sections={sections}
               compact={false}
               showHead
@@ -328,7 +328,7 @@ export function CompactPreviewDock({
             </p>
           </div>
         ) : (
-          <ChartTimelinePreview sections={sliceSections} compact={false} showHead={false} />
+          <ChartTimeline sections={sliceSections} compact={false} showHead={false} />
         )}
         <div className="prefs-preview-pulse" aria-hidden="true" />
       </div>

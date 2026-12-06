@@ -5,7 +5,6 @@ import {
   Fragment,
   useCallback,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
@@ -14,10 +13,8 @@ import {
 import {
   ArrowDown,
   ArrowUp,
-  Check,
   ChevronLeft,
   ClipboardPaste,
-  Copy,
   FileText,
   Pin,
   Plus,
@@ -45,27 +42,18 @@ import {
 } from '@/lib/cut';
 import { artistLabel, bpmLabel, pluralize } from '@/lib/format';
 import { plainLyrics } from '@/lib/lyrics';
+import { now, roleLabel, type Chart, type Role, type Section, type Song } from '@/lib/model';
+import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
 import {
-  now,
-  roleLabel,
-  setSectionCustomTitle,
-  type Chart,
-  type Role,
-  type Section,
-  type Song,
-} from '@/lib/model';
-import { attachLyricTiming, parseLyrics, recalculateSectionRoles } from '@/lib/sectioning';
-import {
-  applyBarText,
-  applyNoteText,
-  applySheetRole,
+  applySectionEditDraft,
   barText,
-  isUncertainBars,
   noteText,
   SHEET_ROLES,
   sheetDisplayRole,
   sheetHighlight,
   sheetLabel,
+  sheetLines,
+  type SectionEditDraft,
 } from '@/lib/sheet';
 import { isUntouchedLyricStart } from '@/lib/slicing-state';
 import { PillAnchorButton, PillCell, PillDock, PillHeroButton, PillIconCell } from './pill-dock';
@@ -75,34 +63,9 @@ import { useToast } from './toast';
 import { Button, ErrorMessage, PillSheet } from './ui';
 import { useAutoBpm } from './audio';
 import { useWorkspace } from './workspace';
+import { ROLE_TONES, SectionEditSheet, type SectionEditField } from './section-edit-sheet';
+import { EditLyricsSheet } from './edit-lyrics-sheet';
 import styles from './cut-page.module.css';
-
-const BAR_PRESETS = ['4', '8', '12', '16', '24', '32'] as const;
-
-const ROLE_TONES: Record<Role, string> = {
-  intro: 'var(--role-intro)',
-  're-intro': 'var(--role-intro)',
-  verse: 'var(--role-verse)',
-  'pre-chorus': 'var(--role-pre-chorus)',
-  chorus: 'var(--role-chorus)',
-  'post-chorus': 'var(--role-post-chorus)',
-  bridge: 'var(--role-bridge)',
-  breakdown: 'var(--role-breakdown)',
-  instrumental: 'var(--role-instrumental)',
-  solo: 'var(--role-solo)',
-  outro: 'var(--role-outro)',
-  unknown: 'var(--muted)',
-  custom: 'var(--text)',
-};
-
-const EMPTY_SECTION_ROLES: readonly [Role, string][] = [
-  ['intro', 'Intro'],
-  ['instrumental', 'Instrumental'],
-  ['solo', 'Solo'],
-  ['breakdown', 'Breakdown'],
-  ['outro', 'Outro'],
-  ['unknown', 'Section'],
-];
 
 /** Crisp backslash-in-circle icon for removing a section heading while keeping its lyrics. */
 function RemoveHeadingIcon({ size = 15 }: { size?: number }) {
@@ -137,9 +100,13 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
   const [past, setPast] = useState<Chart[]>([]);
   const [future, setFuture] = useState<Chart[]>([]);
   const [clipboard, setClipboard] = useState<SectionMetadataClipboard | null>(null);
-  const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
+  const [editingTarget, setEditingTarget] = useState<{
+    id: string;
+    field: SectionEditField;
+  } | null>(null);
   const [lyricsSheetOpen, setLyricsSheetOpen] = useState(false);
   const [insertSheetOpen, setInsertSheetOpen] = useState(false);
+  const [insertAt, setInsertAt] = useState<'auto' | number>('auto');
   const [announcement, setAnnouncement] = useState('');
   const [error, setError] = useState('');
 
@@ -157,8 +124,8 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
   });
 
   const activeStampSet = useMemo(() => new Set(stampQueueIds), [stampQueueIds]);
-  const liveSections = useMemo(
-    () => cutSections(chart.content.sections).filter((section) => !activeStampSet.has(section.id)),
+  const liveRows = useMemo(
+    () => sheetLines(chart.content.sections).filter((section) => !activeStampSet.has(section.id)),
     [activeStampSet, chart.content.sections],
   );
   const pendingStampSections = useMemo(
@@ -172,13 +139,11 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
   const isUntouched = !fromQuick && isUntouchedLyricStart(chart);
 
   // Build ordered spine segments: when untouched start, present lyrics cleanly unassigned for freeform cutting.
-  const displayedSections = useMemo(
-    () => (isUntouched ? [] : liveSections),
-    [isUntouched, liveSections],
-  );
+  const displayedRows = useMemo(() => (isUntouched ? [] : liveRows), [isUntouched, liveRows]);
+  const displayedSections = useMemo(() => cutSections(displayedRows), [displayedRows]);
   const segments = useMemo(
-    () => buildCutSegments(displayedSections, chart.source),
-    [chart.source, displayedSections],
+    () => buildCutSegments(displayedRows, chart.source),
+    [chart.source, displayedRows],
   );
   const cueLineSet = useMemo(() => new Set(extractCueLines(chart)), [chart]);
 
@@ -282,7 +247,6 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
     change((current) => {
       const target = current.content.sections.find((item) => item.id === sectionId);
       if (!target) return;
-      // Compute live placed sections (excluding still-queued items and target).
       const placed = cutSections(current.content.sections).filter(
         (item) => item.id !== sectionId && !remainingSet.has(item.id),
       );
@@ -294,7 +258,6 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
         const anchor = lastPlaced?.lyricRange?.end ?? 0;
         target.lyricRange = { start: anchor, end: anchor };
       } else {
-        // Place target starting at lineIndex; split a placed section if inside it, else take until next placed start.
         const containing = placed.find(
           (item) =>
             item.lyricRange && item.lyricRange.start < lineIndex && lineIndex < item.lyricRange.end,
@@ -312,7 +275,6 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
         }
       }
 
-      // Reorder target into chronological order among placed sections, keeping queued items at the end.
       const queued = current.content.sections.filter((item) => remainingSet.has(item.id));
       const others = current.content.sections.filter(
         (item) => item.id !== sectionId && !remainingSet.has(item.id),
@@ -355,11 +317,13 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
     showToast('Switched to freeform cutting');
   }
 
-  function handleRemoveHeading(sectionId: string, label: string) {
+  function handleRemoveHeading(sectionId: string, label: string, isCue = false) {
     change((current) => {
       removeSectionHeading(current, sectionId);
     });
-    setAnnouncement(`Removed ${label}; lyrics merged into neighbouring section.`);
+    setAnnouncement(
+      isCue ? `Removed cue.` : `Removed ${label}; lyrics merged into neighbouring section.`,
+    );
     showToast(`Removed ${label}`);
   }
 
@@ -367,11 +331,7 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
     change((current) => {
       moveBoundary(current, sectionId, direction);
     });
-    setAnnouncement(
-      direction === 'up'
-        ? `Moved ${label} heading up one line.`
-        : `Moved ${label} heading down one line.`,
-    );
+    setAnnouncement(direction === 'up' ? `Moved ${label} up.` : `Moved ${label} down.`);
   }
 
   function handleCopy(section: Section, label: string) {
@@ -396,55 +356,20 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
     showToast('Cleared cuts — tap between lines to cut');
   }
 
-  function handleSaveSectionMeta(
-    sectionId: string,
-    draft: {
-      role: Role;
-      roleTouched: boolean;
-      customTitle: string;
-      useCustomTitle: boolean;
-      barsText: string;
-      barsConfirmed: boolean;
-      notes: string;
-    },
-  ) {
+  function handleSaveSectionMeta(sectionId: string, draft: SectionEditDraft) {
     let updatedCount = 0;
     clearRecalcToast();
     editChart(chart.id, (current) => {
-      const target = current.content.sections.find((item) => item.id === sectionId);
-      if (!target) return;
-      const beforeUserEdit = structuredClone(current);
-      const roleChanged = draft.role !== target.role;
-      if (roleChanged || draft.roleTouched) {
-        applySheetRole(target, draft.role);
+      const result = applySectionEditDraft(current, sectionId, draft, {
+        onBeforeRecalculate: syncChartRanges,
+      });
+      updatedCount = result.updatedIds.length;
+      if (result.snapshots.length > 0) {
+        setPast((history) => [...history, ...result.snapshots].slice(-30));
+        setFuture([]);
       }
-      if (draft.useCustomTitle && draft.customTitle.trim()) {
-        setSectionCustomTitle(target, draft.customTitle.trim());
-        target.locked = true;
-      } else if (roleChanged || draft.roleTouched || target.titleMode === 'custom') {
-        target.titleMode = 'auto';
-      }
-      if (draft.barsText.trim() !== barText(target) || draft.barsConfirmed) {
-        applyBarText(target, draft.barsText);
-        target.barsAuto = false;
-        target.barsConfident = undefined;
-      }
-      applyNoteText(target, draft.notes);
-      current.reviewed = true;
-
-      const snapshots: Chart[] = [beforeUserEdit];
-      if (roleChanged || draft.roleTouched) {
-        syncChartRanges(current);
-        const afterUserEdit = structuredClone(current);
-        const result = recalculateSectionRoles(current.content.sections, target.id);
-        updatedCount = result.updatedIds.length;
-        if (updatedCount > 0) snapshots.push(afterUserEdit);
-      }
-
-      setPast((history) => [...history, ...snapshots].slice(-30));
-      setFuture([]);
     });
-    setEditingSectionId(null);
+    setEditingTarget(null);
     if (updatedCount > 0) {
       const summary = `Updated ${pluralize(updatedCount, 'other section')}`;
       setAnnouncement(`${summary}. Undo available.`);
@@ -479,23 +404,40 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
     }
   }
 
-  function handleInsertEmpty(role: Role) {
+  function handleInsertRow(choice: Role | 'cue') {
+    let createdId: string | null = null;
     change((current) => {
       if (isUntouchedLyricStart(current)) clearAllCuts(current);
-      const atIndex = role === 'intro' ? 0 : undefined;
-      insertEmptyCutSection(current, { role, atIndex });
+      const atIndex = insertAt === 'auto' ? (choice === 'intro' ? 0 : undefined) : insertAt;
+      createdId =
+        choice === 'cue'
+          ? insertEmptyCutSection(current, { cue: true, atIndex })
+          : insertEmptyCutSection(current, { role: choice, atIndex });
     });
     setInsertSheetOpen(false);
-    showToast(`Added ${roleLabel(role)}`);
+    setInsertAt('auto');
+    if (choice === 'cue' && createdId) {
+      setEditingTarget({ id: createdId, field: 'notes' });
+    } else {
+      showToast(`Added ${choice === 'cue' ? 'Cue' : roleLabel(choice)}`);
+    }
   }
 
   const chartHref = `/charts/${chart.id}/edit`;
-  const editingSection = editingSectionId
-    ? chart.content.sections.find((item) => item.id === editingSectionId)
+  const editingSection = editingTarget
+    ? chart.content.sections.find((item) => item.id === editingTarget.id)
     : undefined;
   const editingSectionLabel = editingSection
-    ? (sheetLabel(editingSection, displayedSections, prefs.sectionNumbering) ?? 'Section')
+    ? (sheetLabel(editingSection, displayedRows, prefs.sectionNumbering) ??
+      (editingSection.cue ? 'Cue' : 'Section'))
     : 'Section';
+  const editingSubtitle = editingSection
+    ? editingSection.cue
+      ? 'Timeline cue'
+      : editingSection.lyricRange && editingSection.lyricRange.end > editingSection.lyricRange.start
+        ? `Lines ${editingSection.lyricRange.start + 1}–${editingSection.lyricRange.end}`
+        : 'No lyrics'
+    : undefined;
 
   const nextStampLabel = nextStampSection
     ? (sheetLabel(nextStampSection, cutSections(chart.content.sections), prefs.sectionNumbering) ??
@@ -571,7 +513,7 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
         <span className="sheet-status-meta">
           {[chart.content.bpm ? bpmLabel(chart.content.bpm) : '', chart.content.meter]
             .filter(Boolean)
-            .join(' · ') || pluralize(displayedSections.length, 'section')}
+            .join(' · ') || pluralize(displayedRows.length, 'section')}
         </span>
       </header>
 
@@ -592,7 +534,7 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
                 ? `Tap between lines to place ${nextStampLabel}, or go freeform.`
                 : 'Tap the space between any two lines to cut a section. Tap a header to edit.'}
             </p>
-            {displayedSections.length > 0 && !nextStampSection && (
+            {displayedRows.length > 0 && !nextStampSection && (
               <div className={styles.introActions}>
                 <button type="button" className={styles.subtleChip} onClick={handleStartFresh}>
                   <RotateCcw size={13} aria-hidden="true" />
@@ -603,7 +545,7 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
           </div>
         )}
 
-        {lineCount === 0 && displayedSections.length === 0 ? (
+        {lineCount === 0 && displayedRows.length === 0 ? (
           <div className={styles.emptyPageState}>
             <h2>Add lyrics to start cutting</h2>
             <p>
@@ -617,7 +559,7 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
               </Button>
               <Button onClick={() => setInsertSheetOpen(true)}>
                 <Plus size={16} aria-hidden="true" />
-                Add empty section
+                Add section
               </Button>
             </div>
           </div>
@@ -657,6 +599,70 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
                 );
               }
 
+              if (segment.kind === 'cue') {
+                const { section } = segment;
+                const highlight = sheetHighlight(section, prefs.defaultHighlights);
+                const cueText = noteText(section);
+                const movable = canMoveBoundary(displayedRows, chart.source, section.id);
+                return (
+                  <section
+                    key={section.id}
+                    className={styles.section}
+                    data-highlight={highlight === 'none' ? undefined : highlight}
+                    aria-label={cueText || 'Cue'}
+                  >
+                    <div className={styles.sectionHead} data-sticky-lock>
+                      <button
+                        type="button"
+                        className={styles.cueSummary}
+                        aria-label={`Edit cue: ${cueText || 'Cue'}`}
+                        onClick={() => setEditingTarget({ id: section.id, field: 'notes' })}
+                      >
+                        <span className={styles.nodeSlot} aria-hidden="true">
+                          <span className={styles.node} data-kind="cue" />
+                        </span>
+                        <span className={styles.cueTitle}>{cueText || 'Cue'}</span>
+                      </button>
+                      <div className={styles.headerActions}>
+                        {(movable.up || movable.down) && (
+                          <>
+                            <button
+                              type="button"
+                              className={styles.headerIcon}
+                              aria-label="Move cue up"
+                              title="Move cue up"
+                              disabled={!movable.up}
+                              onClick={() => handleMoveBoundary(section.id, 'up', 'Cue')}
+                            >
+                              <ArrowUp size={15} aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.headerIcon}
+                              aria-label="Move cue down"
+                              title="Move cue down"
+                              disabled={!movable.down}
+                              onClick={() => handleMoveBoundary(section.id, 'down', 'Cue')}
+                            >
+                              <ArrowDown size={15} aria-hidden="true" />
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          className={styles.headerIcon}
+                          aria-label="Remove cue"
+                          title="Remove cue"
+                          onClick={() => handleRemoveHeading(section.id, 'Cue', true)}
+                        >
+                          <RemoveHeadingIcon size={15} />
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+                );
+              }
+
               const { section, index, start, end } = segment;
               const role = sheetDisplayRole(section.role);
               const highlight = sheetHighlight(section, prefs.defaultHighlights);
@@ -664,7 +670,8 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
                 sheetLabel(section, displayedSections, prefs.sectionNumbering) ?? 'Section';
               const bars = barText(section);
               const notes = noteText(section);
-              const movable = canMoveBoundary(displayedSections, chart.source, section.id);
+              const movable = canMoveBoundary(displayedRows, chart.source, section.id);
+              const showMoveControls = index > 0 || movable.up || movable.down;
               const canRemoveHeading = index > 0 || displayedSections.length > 1 || start >= end;
 
               return (
@@ -676,26 +683,30 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
                   aria-label={label}
                 >
                   <div className={styles.sectionHead} data-sticky-lock>
-                    <button
-                      type="button"
-                      className={styles.sectionSummary}
-                      aria-label={`Edit ${label} details`}
-                      onClick={() => setEditingSectionId(section.id)}
-                    >
-                      <span className={styles.nodeSlot} aria-hidden="true">
-                        <span
-                          className={styles.node}
-                          data-kind={role === 'chorus' ? 'chorus' : 'section'}
-                        />
-                      </span>
-                      <span className={styles.sectionName}>
-                        <span>{label}</span>
-                        {!section.locked && section.role !== 'unknown' && (
-                          <span className={styles.autoTag}>auto</span>
-                        )}
-                      </span>
-                      <span
+                    <div className={styles.sectionSummary}>
+                      <button
+                        type="button"
+                        className={styles.summaryNameBtn}
+                        aria-label={`Edit ${label} details`}
+                        onClick={() => setEditingTarget({ id: section.id, field: 'type' })}
+                      >
+                        <span className={styles.nodeSlot} aria-hidden="true">
+                          <span
+                            className={styles.node}
+                            data-kind={role === 'chorus' ? 'chorus' : 'section'}
+                          />
+                        </span>
+                        <span className={styles.sectionName}>
+                          <span>{label}</span>
+                          {!section.locked && section.role !== 'unknown' && (
+                            <span className={styles.autoTag}>auto</span>
+                          )}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
                         className={styles.barsBadge}
+                        aria-label={bars ? `Edit ${label} bars: ${bars}` : `Set bars for ${label}`}
                         data-auto={section.barsAuto ? 'true' : undefined}
                         data-uncertain={
                           section.barsAuto && section.barsConfident === false ? 'true' : undefined
@@ -705,19 +716,25 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
                             ? 'Estimated bar count — check against the recording'
                             : undefined
                         }
+                        onClick={() => setEditingTarget({ id: section.id, field: 'bars' })}
                       >
                         {bars
                           ? section.barsAuto && section.barsConfident === false
                             ? `${bars}?`
                             : bars
                           : '—'}
-                      </span>
-                      <span
+                      </button>
+                      <button
+                        type="button"
                         className={`${styles.sectionNote} ${!notes ? styles.sectionNotePlaceholder : ''}`}
+                        aria-label={
+                          notes ? `Edit ${label} notes: ${notes}` : `Add note for ${label}`
+                        }
+                        onClick={() => setEditingTarget({ id: section.id, field: 'notes' })}
                       >
                         {notes || 'Add note…'}
-                      </span>
-                    </button>
+                      </button>
+                    </div>
 
                     <div className={styles.headerActions}>
                       {clipboard && (
@@ -731,13 +748,13 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
                           <span>Paste</span>
                         </button>
                       )}
-                      {index > 0 && (
+                      {showMoveControls && (
                         <>
                           <button
                             type="button"
                             className={styles.headerIcon}
                             aria-label={`Move ${label} heading up`}
-                            title="Move section heading up one line"
+                            title="Move section up"
                             disabled={!movable.up}
                             onClick={() => handleMoveBoundary(section.id, 'up', label)}
                           >
@@ -747,7 +764,7 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
                             type="button"
                             className={styles.headerIcon}
                             aria-label={`Move ${label} heading down`}
-                            title="Move section heading down one line"
+                            title="Move section down"
                             disabled={!movable.down}
                             onClick={() => handleMoveBoundary(section.id, 'down', label)}
                           >
@@ -819,26 +836,36 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
             />
             <PillCell
               kicker="Section"
-              value="+ Empty"
+              value="+ Add"
               divided={false}
-              onClick={() => setInsertSheetOpen(true)}
+              onClick={() => {
+                setInsertAt('auto');
+                setInsertSheetOpen(true);
+              }}
             />
             <PillHeroButton onClick={() => router.replace(chartHref)}>Done</PillHeroButton>
           </>
         }
       />
 
-      {editingSection && (
-        <SectionMetaSheet
-          key={editingSection.id}
+      {editingSection && editingTarget && (
+        <SectionEditSheet
+          key={`${editingSection.id}:${editingTarget.field}`}
           section={editingSection}
-          label={editingSectionLabel}
-          onCopy={() => {
-            handleCopy(editingSection, editingSectionLabel);
-            setEditingSectionId(null);
-          }}
+          sections={displayedRows}
+          initialField={editingTarget.field}
+          subtitle={editingSubtitle}
+          allowCue
+          onCopy={
+            !editingSection.cue
+              ? () => {
+                  handleCopy(editingSection, editingSectionLabel);
+                  setEditingTarget(null);
+                }
+              : undefined
+          }
           onSave={(draft) => handleSaveSectionMeta(editingSection.id, draft)}
-          onClose={() => setEditingSectionId(null)}
+          onClose={() => setEditingTarget(null)}
         />
       )}
 
@@ -854,23 +881,68 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
 
       {insertSheetOpen && (
         <PillSheet
-          title="Add lyric-free section"
-          subtitle="Adds a section without lyrics to your timeline"
+          title="Add section or cue"
+          subtitle="Adds a lyric-free section or cue to your timeline"
           onClose={() => setInsertSheetOpen(false)}
           closeLabel="Cancel"
         >
+          {displayedRows.length > 0 && (
+            <div className={styles.insertPosRow}>
+              <label className={styles.insertPosLabel} htmlFor="cut-insert-position">
+                Position
+              </label>
+              <select
+                id="cut-insert-position"
+                className={styles.insertPosSelect}
+                value={String(insertAt)}
+                onChange={(event) => {
+                  const val = event.target.value;
+                  setInsertAt(val === 'auto' ? 'auto' : Number(val));
+                }}
+              >
+                <option value="auto">Automatic (start for Intro, end otherwise)</option>
+                <option value="0">At start</option>
+                {displayedRows.map((row, idx) => {
+                  const rowName = row.cue
+                    ? `Cue: ${noteText(row) || 'Cue'}`
+                    : (sheetLabel(row, displayedSections, prefs.sectionNumbering) ?? 'Section');
+                  return (
+                    <option key={row.id} value={String(idx + 1)}>
+                      After {rowName}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+          )}
           <div className={styles.chipGrid}>
-            {EMPTY_SECTION_ROLES.map(([role, text]) => (
+            {SHEET_ROLES.map(([role, text]) => (
               <button
                 key={role}
                 type="button"
                 className={styles.choiceChip}
                 style={{ '--chip-tone': ROLE_TONES[role] } as CSSProperties}
-                onClick={() => handleInsertEmpty(role)}
+                onClick={() => handleInsertRow(role)}
               >
                 {text}
               </button>
             ))}
+            <button
+              type="button"
+              className={styles.choiceChip}
+              style={{ '--chip-tone': ROLE_TONES.unknown } as CSSProperties}
+              onClick={() => handleInsertRow('unknown')}
+            >
+              Section
+            </button>
+            <button
+              type="button"
+              className={styles.choiceChip}
+              style={{ '--chip-tone': '#ec8da6' } as CSSProperties}
+              onClick={() => handleInsertRow('cue')}
+            >
+              Cue
+            </button>
           </div>
         </PillSheet>
       )}
@@ -957,257 +1029,5 @@ function CutGapButton({
         {stampLabel && <span className={styles.cutGapLabel}>{stampLabel}</span>}
       </span>
     </button>
-  );
-}
-
-/** 3B shorter PillSheet editor carrying strictly section type, bars, and notes. */
-function SectionMetaSheet({
-  section,
-  label,
-  onCopy,
-  onSave,
-  onClose,
-}: {
-  section: Section;
-  label: string;
-  onCopy: () => void;
-  onSave: (draft: {
-    role: Role;
-    roleTouched: boolean;
-    customTitle: string;
-    useCustomTitle: boolean;
-    barsText: string;
-    barsConfirmed: boolean;
-    notes: string;
-  }) => void;
-  onClose: () => void;
-}) {
-  const formId = useId();
-  const [role, setRole] = useState<Role>(section.role);
-  const [roleTouched, setRoleTouched] = useState(false);
-  const [useCustomTitle, setUseCustomTitle] = useState(
-    section.titleMode === 'custom' && Boolean(section.name.trim()),
-  );
-  const [customTitle, setCustomTitle] = useState(
-    section.titleMode === 'custom' ? section.name : '',
-  );
-  const [barsText, setBarsText] = useState(barText(section));
-  const [barsConfirmed, setBarsConfirmed] = useState(false);
-  const [notes, setNotes] = useState(noteText(section));
-  const initialBars = barText(section);
-  const showConfirmChip =
-    isUncertainBars(section) && !barsConfirmed && barsText.trim() === initialBars;
-
-  const rangeSubtitle =
-    section.lyricRange && section.lyricRange.end > section.lyricRange.start
-      ? `Lines ${section.lyricRange.start + 1}–${section.lyricRange.end}`
-      : 'No lyrics';
-
-  return (
-    <PillSheet
-      title={label}
-      subtitle={rangeSubtitle}
-      onClose={onClose}
-      closeLabel="Cancel"
-      actions={
-        <>
-          <button
-            type="button"
-            className={styles.sheetCopyBtn}
-            aria-label={`Copy ${label} metadata`}
-            onClick={onCopy}
-          >
-            <Copy size={14} aria-hidden="true" />
-            <span>Copy</span>
-          </button>
-          <PillHeroButton type="submit" form={formId}>
-            Save
-          </PillHeroButton>
-        </>
-      }
-    >
-      <form
-        id={formId}
-        className={styles.sheetForm}
-        onSubmit={(event) => {
-          event.preventDefault();
-          onSave({
-            role,
-            roleTouched,
-            customTitle,
-            useCustomTitle,
-            barsText,
-            barsConfirmed,
-            notes,
-          });
-        }}
-      >
-        <div className={styles.sheetFieldGroup} data-field-group>
-          <p className={styles.sheetFieldLabel} id={`${formId}-role`}>
-            Section type
-          </p>
-          <div className={styles.chipGrid} role="group" aria-labelledby={`${formId}-role`}>
-            <button
-              type="button"
-              className={styles.choiceChip}
-              style={{ '--chip-tone': ROLE_TONES.unknown } as CSSProperties}
-              aria-pressed={!useCustomTitle && role === 'unknown'}
-              onClick={() => {
-                setRole('unknown');
-                setRoleTouched(true);
-                setUseCustomTitle(false);
-              }}
-            >
-              Section
-            </button>
-            {SHEET_ROLES.map(([value, text]) => (
-              <button
-                key={value}
-                type="button"
-                className={styles.choiceChip}
-                style={{ '--chip-tone': ROLE_TONES[value] } as CSSProperties}
-                aria-pressed={!useCustomTitle && role === value}
-                onClick={() => {
-                  setRole(value);
-                  setRoleTouched(true);
-                  setUseCustomTitle(false);
-                }}
-              >
-                {text}
-              </button>
-            ))}
-            <button
-              type="button"
-              className={styles.choiceChip}
-              style={{ '--chip-tone': 'var(--text)' } as CSSProperties}
-              aria-pressed={useCustomTitle}
-              onClick={() => setUseCustomTitle((open) => !open)}
-            >
-              Custom title…
-            </button>
-          </div>
-          {useCustomTitle && (
-            <input
-              className={styles.customTitleInput}
-              aria-label="Custom section title"
-              placeholder="e.g. Drum break"
-              value={customTitle}
-              maxLength={300}
-              onChange={(event) => setCustomTitle(event.target.value)}
-            />
-          )}
-        </div>
-
-        <div className={styles.sheetFieldGroup} data-field-group>
-          <p className={styles.sheetFieldLabel} id={`${formId}-bars`}>
-            Bars
-          </p>
-          <div className={styles.barsRow} role="group" aria-labelledby={`${formId}-bars`}>
-            {showConfirmChip && (
-              <button
-                type="button"
-                className={`${styles.choiceChip} ${styles.confirmBarsChip}`}
-                onClick={() => setBarsConfirmed(true)}
-              >
-                <Check size={13} aria-hidden="true" />
-                <span>Confirm {initialBars}</span>
-              </button>
-            )}
-            {BAR_PRESETS.map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                className={styles.choiceChip}
-                aria-pressed={barsText === preset}
-                onClick={() => setBarsText(preset)}
-              >
-                {preset}
-              </button>
-            ))}
-            <button
-              type="button"
-              className={styles.choiceChip}
-              aria-pressed={barsText === ''}
-              onClick={() => setBarsText('')}
-            >
-              Unset
-            </button>
-            <input
-              className={styles.barsCustomInput}
-              aria-label="Bar count or expression"
-              placeholder="Other"
-              value={barsText}
-              maxLength={400}
-              onChange={(event) => setBarsText(event.target.value)}
-            />
-          </div>
-        </div>
-
-        <div className={styles.sheetFieldGroup} data-field-group>
-          <label className={styles.sheetFieldLabel} htmlFor={`${formId}-notes`}>
-            Section notes
-          </label>
-          <textarea
-            id={`${formId}-notes`}
-            className={styles.noteTextarea}
-            rows={2}
-            value={notes}
-            maxLength={10_000}
-            placeholder="e.g. Cross-stick, open hats on bar 5"
-            onChange={(event) => setNotes(event.target.value)}
-          />
-        </div>
-      </form>
-    </PillSheet>
-  );
-}
-
-/** Whole-song lyrics editor inside a PillSheet, preserving cuts & cues via fuzzy line remapping. */
-function EditLyricsSheet({
-  initialRaw,
-  onSave,
-  onClose,
-}: {
-  initialRaw: string;
-  onSave: (raw: string) => void;
-  onClose: () => void;
-}) {
-  const formId = useId();
-  const [draft, setDraft] = useState(initialRaw);
-
-  return (
-    <PillSheet
-      title="Edit lyrics"
-      subtitle="Cuts and pinned cues remap automatically"
-      size="tall"
-      onClose={onClose}
-      closeLabel="Cancel"
-      initialFocus="textarea"
-      actions={
-        <PillHeroButton type="submit" form={formId}>
-          Save lyrics
-        </PillHeroButton>
-      }
-    >
-      <form
-        id={formId}
-        onSubmit={(event) => {
-          event.preventDefault();
-          onSave(draft);
-        }}
-      >
-        <p className={styles.lyricsHint}>
-          Leave a blank line between stanzas to make natural cut points easier to spot.
-        </p>
-        <textarea
-          className={styles.lyricsTextarea}
-          aria-label="Song lyrics"
-          placeholder="Paste or type song lyrics here…"
-          value={draft}
-          maxLength={60_000}
-          onChange={(event) => setDraft(event.target.value)}
-        />
-      </form>
-    </PillSheet>
   );
 }

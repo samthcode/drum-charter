@@ -1,0 +1,79 @@
+'use client';
+
+import { useId, useState } from 'react';
+import { Search } from 'lucide-react';
+import { PillHeroButton } from './pill-dock';
+import { PillSheet } from './ui';
+import styles from './cut-page.module.css';
+
+/** Shared whole-song lyrics editor inside a PillSheet, preserving cuts & cues via fuzzy line remapping. */
+export function EditLyricsSheet({
+  initialRaw,
+  subtitle = 'Cuts and pinned cues remap automatically',
+  onSave,
+  onFind,
+  onClose,
+}: {
+  initialRaw: string;
+  subtitle?: string;
+  onSave: (raw: string) => void;
+  onFind?: () => void;
+  onClose: () => void;
+}) {
+  const formId = useId();
+  const [draft, setDraft] = useState(initialRaw);
+
+  return (
+    <PillSheet
+      title="Edit lyrics"
+      subtitle={subtitle}
+      size="tall"
+      onClose={onClose}
+      closeLabel="Cancel"
+      initialFocus="textarea"
+      actions={
+        <>
+          {onFind && (
+            <button
+              type="button"
+              className="pill-cell pill-vdiv"
+              onClick={() => {
+                onClose();
+                onFind();
+              }}
+            >
+              <small aria-hidden="true">Source</small>
+              <strong>
+                <Search size={12} aria-hidden="true" />
+                <span>Find lyrics</span>
+              </strong>
+            </button>
+          )}
+          <PillHeroButton type="submit" form={formId}>
+            Save lyrics
+          </PillHeroButton>
+        </>
+      }
+    >
+      <form
+        id={formId}
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSave(draft);
+        }}
+      >
+        <p className={styles.lyricsHint}>
+          Leave a blank line between stanzas to make natural cut points easier to spot.
+        </p>
+        <textarea
+          className={styles.lyricsTextarea}
+          aria-label="Song lyrics"
+          placeholder="Paste or type song lyrics here…"
+          value={draft}
+          maxLength={60_000}
+          onChange={(event) => setDraft(event.target.value)}
+        />
+      </form>
+    </PillSheet>
+  );
+}

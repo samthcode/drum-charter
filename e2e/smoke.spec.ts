@@ -124,36 +124,46 @@ test('setlists can be created from the menu and opened from home', async ({ page
   await expect(page.getByRole('heading', { level: 1, name: 'Friday night' })).toBeVisible();
 });
 
-test('Selection cap edits persist, with colour markers, bar suggestions and precise insertion', async ({
+test('in-place chart edits and cut page restructuring persist with highlights, bar presets, and cues', async ({
   page,
 }) => {
   await page.goto('/');
   await createBlank(page);
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await page.getByRole('button', { name: 'Add section', exact: true }).click();
+  await page.getByRole('button', { name: 'Add first section', exact: true }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByRole('button', { name: 'Intro', exact: true }).click();
+  await sheet.getByRole('button', { name: '32', exact: true }).click();
+  await sheet.getByLabel('Section notes').fill('Count it');
+  await sheet.getByRole('button', { name: 'Save', exact: true }).click();
   const rows = () => page.locator('.timeline-row');
-  const chooseType = async (index: number, type: string) => {
-    await rows()
-      .nth(index)
-      .getByRole('button', { name: /^Section type:/ })
-      .click();
-    await page.getByRole('option', { name: type, exact: true }).click();
-  };
-  await chooseType(0, 'Intro');
-  await rows().first().getByRole('textbox', { name: 'Bars', exact: true }).click();
-  await page.getByRole('button', { name: 'Use 32 bars', exact: true }).click();
-  await expect(rows().first().getByRole('textbox', { name: 'Bars', exact: true })).toHaveValue(
-    '32',
-  );
-  await rows().first().getByRole('textbox', { name: 'Notes', exact: true }).fill('Count it');
-  await page.getByRole('button', { name: 'Add below Intro', exact: true }).click();
-  await chooseType(1, 'Verse');
-  await rows().nth(1).getByRole('textbox', { name: 'Bars', exact: true }).fill('8 + 8');
-  await page.getByRole('radio', { name: 'Select Verse 1', exact: true }).check();
-  await page.getByRole('button', { name: 'Add above Verse 1', exact: true }).click();
-  await chooseType(1, 'Cue');
-  await rows().nth(1).getByRole('textbox', { name: 'Cue', exact: true }).fill('Stop on one');
-  await page.getByRole('radio', { name: 'Select Verse 1', exact: true }).check();
+  await expect(rows()).toHaveCount(1);
+  await expect(page.locator('.timeline-reading').first()).toContainText('Intro');
+  await expect(page.locator('.timeline-reading').first()).toContainText('32');
+  await expect(page.locator('.timeline-reading').first()).toContainText('Count it');
+
+  // Repurposed pencil opens the Cut page to add sections and cues
+  await page.getByRole('button', { name: 'Cut sections', exact: true }).click();
+  await expect(page).toHaveURL(/\/cut$/);
+  await page.getByRole('button', { name: /Section.*\+ Add/ }).click();
+  await page
+    .getByRole('dialog', { name: 'Add section or cue' })
+    .getByRole('button', { name: 'Verse', exact: true })
+    .click();
+  await page.getByRole('button', { name: /Section.*\+ Add/ }).click();
+  const addDialog = page.getByRole('dialog', { name: 'Add section or cue' });
+  await addDialog.getByLabel('Position').selectOption('1');
+  await addDialog.getByRole('button', { name: 'Cue', exact: true }).click();
+  await page.getByRole('dialog').getByLabel('Cue').fill('Stop on one');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page).toHaveURL(/\/edit$/);
+
+  // Edit Verse bars in place on the chart view
+  await page.getByRole('button', { name: /^Edit Verse 1 bars/ }).click();
+  await page.getByRole('dialog').getByLabel('Bar count or expression').fill('8 + 8');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
+
+  // Cycle highlight subtly via the spine marker node
   await rows()
     .first()
     .getByRole('button', { name: /^Cycle highlight/ })
@@ -163,30 +173,32 @@ test('Selection cap edits persist, with colour markers, bar suggestions and prec
       .first()
       .getByRole('button', { name: /^Cycle highlight/ }),
   ).toHaveAttribute('aria-label', 'Cycle highlight for Intro: Orchid');
-  await expect(page.getByRole('radio', { name: 'Select Verse 1', exact: true })).toBeChecked();
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
-  await expect(page.getByRole('textbox', { name: 'Bars', exact: true })).toHaveCount(0);
+
   await expect(page.locator('.timeline-reading')).toContainText(['32', 'Stop on one', '8 + 8']);
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.reload();
   await expect(page.locator('.timeline-reading')).toContainText(['32', 'Stop on one', '8 + 8']);
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await page.getByRole('radio', { name: 'Select Verse 1', exact: true }).check();
-  await page.getByRole('button', { name: 'Delete selected section', exact: true }).click();
-  await expect(rows()).toHaveCount(2);
-  await expect(page.getByRole('radio', { name: 'Select Cue', exact: true })).toBeFocused();
+
+  // Undo reverts in-place edit cleanly
+  await page.getByRole('button', { name: /^Edit Verse 1 notes|^Add note for Verse 1/ }).click();
+  await page.getByRole('dialog').getByLabel('Section notes').fill('Ghost notes');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('.timeline-reading')).toContainText(['Ghost notes']);
   await moreAction(page, 'Undo');
-  await expect(rows()).toHaveCount(3);
+  await expect(page.locator('.timeline-reading')).not.toContainText(['Ghost notes']);
   await expect(page.getByRole('dialog', { name: 'More chart actions' })).toHaveCount(0);
+
+  // Edit whole-song lyrics via PillSheet
   await switchSheetView(page, 'Lyrics');
+  await page.getByRole('button', { name: 'Add lyrics', exact: true }).click();
   await page
-    .getByRole('textbox', { name: 'Lyrics', exact: true })
+    .getByRole('dialog', { name: 'Edit lyrics' })
+    .getByRole('textbox', { name: 'Song lyrics', exact: true })
     .fill('Streetlights count the miles\n\nHands on the wheel');
+  await page.getByRole('button', { name: 'Save lyrics', exact: true }).click();
   await switchSheetView(page, 'Chart');
   await switchSheetView(page, 'Lyrics');
-  await expect(page.getByRole('textbox', { name: 'Lyrics', exact: true })).toHaveValue(
-    /Streetlights count the miles/,
-  );
+  await expect(page.locator('.lyric-sheet')).toContainText('Streetlights count the miles');
 });
 
 test('the drawer count-in toggles and search expands from the dock', async ({ page }) => {
@@ -215,13 +227,11 @@ test('the drawer count-in toggles and search expands from the dock', async ({ pa
   await expect(
     page.getByRole('button', { name: /Show preview and tap tempo, 128 BPM/ }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await tempo();
   await field.fill('');
   await field.press('Enter');
   await expect(field).toHaveValue('');
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.reload();
   await tempo();
@@ -238,7 +248,10 @@ test('the drawer count-in toggles and search expands from the dock', async ({ pa
   await expect(search).toBeHidden();
 });
 
-test('phone taps apply bar presets and open chart search', async ({ browser, baseURL }) => {
+test('phone taps apply bar presets in the unified PillSheet and open chart search', async ({
+  browser,
+  baseURL,
+}) => {
   const context = await browser.newContext({
     baseURL,
     viewport: { width: 390, height: 844 },
@@ -257,17 +270,15 @@ test('phone taps apply bar presets and open chart search', async ({ browser, bas
   await expect(page.getByRole('dialog', { name: 'New chart', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Close dialog' }).tap();
   await expect(menu).toBeFocused();
-  await page.getByRole('button', { name: 'Edit', exact: true }).tap();
-  await page.getByRole('button', { name: 'Add section', exact: true }).tap();
-  const bars = page.getByRole('textbox', { name: 'Bars', exact: true });
-  await bars.tap();
-  for (const count of [16, 32, 8]) {
-    await page.getByRole('button', { name: `Use ${count} bars`, exact: true }).tap();
-    await expect(bars).toHaveValue(String(count));
+  await page.getByRole('button', { name: 'Add first section', exact: true }).tap();
+  const sheet = page.getByRole('dialog');
+  const barsInput = sheet.getByLabel('Bar count or expression');
+  for (const count of ['16', '32', '8']) {
+    await sheet.getByRole('button', { name: count, exact: true }).tap();
+    await expect(barsInput).toHaveValue(count);
   }
-  await page.getByRole('textbox', { name: 'Notes', exact: true }).tap();
-  await expect(page.getByRole('group', { name: 'Common bar lengths' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Done', exact: true }).tap();
+  await sheet.getByRole('button', { name: 'Save', exact: true }).tap();
+  await expect(page.locator('.timeline-reading')).toContainText(['8']);
   await page.getByRole('button', { name: 'Search songs', exact: true }).tap();
   await page
     .getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true })
@@ -283,12 +294,12 @@ test('lyrics on a chart are detected once and the chip stays off afterwards', as
   await expect(page.getByRole('heading', { name: 'Start your chart', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Auto-detect from lyrics' })).toHaveCount(0);
   await switchSheetView(page, 'Lyrics');
-  await expect(page.getByRole('textbox', { name: 'Lyrics' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('button', { name: 'Add lyrics', exact: true }).click();
   await page
-    .getByRole('textbox', { name: 'Lyrics' })
+    .getByRole('dialog', { name: 'Edit lyrics' })
+    .getByRole('textbox', { name: 'Song lyrics', exact: true })
     .fill('[Intro]\nCold open\n\n[Chorus]\nSing it back\n');
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByRole('button', { name: 'Save lyrics', exact: true }).click();
   await switchSheetView(page, 'Chart');
   await expect(page.locator('.timeline-reading').getByText('Intro', { exact: true })).toBeVisible();
   await expect(page.locator('.timeline-reading').getByText(/Chorus/)).toBeVisible();
@@ -301,26 +312,15 @@ test('lyrics on a chart are detected once and the chip stays off afterwards', as
   ).toHaveCount(0);
   await expect(moreDialog.getByRole('button', { name: 'Revert to original' })).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await expect(page.locator('.timeline-edit-lyric')).toContainText('Cold open');
-  await expect(
-    page.getByRole('button', { name: 'Unpin first lyric for Intro', exact: true }),
-  ).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: 'Unpin first lyric for Intro', exact: true }).click();
-  await expect(
-    page.getByRole('button', { name: 'Pin first lyric for Intro', exact: true }),
-  ).toHaveAttribute('aria-pressed', 'false');
-  await page.getByRole('button', { name: 'Pin first lyric for Intro', exact: true }).click();
-  await expect(
-    page.getByRole('button', { name: 'Unpin first lyric for Intro', exact: true }),
-  ).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('textbox', { name: 'Notes', exact: true }).first().fill('My change');
+
+  await page.getByRole('button', { name: /^Add note for Intro/ }).click();
+  await page.getByRole('dialog').getByLabel('Section notes').fill('My change');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('.timeline-reading').first()).toContainText('My change');
   await moreAction(page, 'Re-detect from lyrics');
-  await expect(page.getByRole('textbox', { name: 'Notes', exact: true }).first()).toHaveValue('');
+  await expect(page.locator('.timeline-reading').first()).not.toContainText('My change');
   await moreAction(page, 'Undo');
-  await expect(page.getByRole('textbox', { name: 'Notes', exact: true }).first()).toHaveValue(
-    'My change',
-  );
+  await expect(page.locator('.timeline-reading').first()).toContainText('My change');
 });
 
 test('new chart can open a lyrics-only song', async ({ page }) => {
@@ -331,10 +331,11 @@ test('new chart can open a lyrics-only song', async ({ page }) => {
   await page.getByRole('button', { name: 'Lyrics only', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Garage lyrics' })).toBeVisible();
   await expectSheetView(page, 'Lyrics');
-  await expect(page.getByRole('textbox', { name: 'Lyrics' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Find lyrics', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await expect(page.getByRole('textbox', { name: 'Lyrics' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Song lyrics' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add lyrics', exact: true }).click();
+  await expect(
+    page.getByRole('dialog', { name: 'Edit lyrics' }).getByRole('textbox', { name: 'Song lyrics' }),
+  ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Intro section' })).toHaveCount(0);
 });
 

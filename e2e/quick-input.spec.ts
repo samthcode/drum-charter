@@ -1,8 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { keyboardFixture, showKeyboard } from './keyboard-fixture';
-import { moreAction } from './pill-helpers';
 
-test('quick input hands off scripted sections to the cut page and edits metadata in PillSheet', async ({
+test('quick input is create-only, hands off scripted sections to the cut page, and edits metadata in the unified PillSheet', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -21,12 +20,12 @@ test('quick input hands off scripted sections to the cut page and edits metadata
   await showKeyboard(page, null);
   await expect(page).toHaveURL(/\/cut\?from=quick$/);
 
-  // Edit Intro metadata in the shorter PillSheet
+  // Edit Intro bars in the unified PillSheet
   await page.getByRole('button', { name: 'Edit Intro details' }).click();
   await page.getByLabel('Bar count or expression').fill('4 + 4');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
 
-  // Edit Chorus 1 metadata in the shorter PillSheet
+  // Edit Chorus 1 bars & notes in the unified PillSheet
   await page.getByRole('button', { name: 'Edit Chorus 1 details' }).click();
   await page.getByRole('button', { name: '16', exact: true }).click();
   await page.getByLabel('Section notes').fill('Open hats');
@@ -36,9 +35,20 @@ test('quick input hands off scripted sections to the cut page and edits metadata
   await expect(page).toHaveURL(/\/edit$/);
   await expect(page.locator('.timeline-row')).toHaveCount(4);
   await expect(page.getByText('Open hats', { exact: true })).toBeVisible();
+
+  // Quick input is create-only: absent from More and /quick redirects back to /edit
+  await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
+  const more = page.getByRole('dialog', { name: 'More chart actions', exact: true });
+  await expect(more.getByRole('button', { name: 'Quick input' })).toHaveCount(0);
+  await expect(more.getByRole('button', { name: 'Cut sections' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  const quickUrl = page.url().replace(/\/edit$/, '/quick');
+  await page.goto(quickUrl);
+  await expect(page).toHaveURL(/\/edit$/);
 });
 
-test('cut page supports quick input stamp tray, freeform cutting, boundary moves, heading removal and copy/paste', async ({
+test('cut page supports freeform cutting, boundary moves, heading removal and copy/paste via repurposed pencil', async ({
   page,
 }) => {
   const lyrics =
@@ -86,23 +96,27 @@ test('cut page supports quick input stamp tray, freeform cutting, boundary moves
     .fill('Quick song');
   await page.getByRole('button', { name: /Quick song.*Test Artist/ }).click();
 
-  // Open Quick Input, start from scratch, script two sections, and stamp them on the Cut page
-  await moreAction(page, 'Quick input');
-  await expect(page.getByText('2 detected sections')).toBeVisible();
-  await page.getByRole('button', { name: 'Start from scratch' }).click();
-  await page.getByLabel('Arrangement script').fill('intro 4 guitar\nchorus 8 open hats');
-  await page.getByRole('button', { name: 'Cut & assign lyrics', exact: true }).click();
-  await expect(page).toHaveURL(/\/cut\?from=quick$/);
+  // Open Cut page directly via the repurposed pencil button in the bottom pill
+  await page.getByRole('button', { name: 'Cut sections', exact: true }).click();
+  await expect(page).toHaveURL(/\/cut$/);
 
-  // Stamp Intro as lyric-free, then place Chorus 1 at line 3
-  await page.getByRole('button', { name: 'No lyrics', exact: true }).click();
-  await page.getByRole('button', { name: /Place Chorus 1 after line 2/ }).click();
+  // Start fresh, cut at line 3, copy/paste metadata via unified PillSheet
+  await page.getByRole('button', { name: 'Start fresh', exact: true }).click();
+  await page.getByRole('button', { name: 'Cut after line 2', exact: true }).click();
+  await page
+    .getByRole('button', { name: /^Edit .* details/ })
+    .nth(1)
+    .click();
+  await page.getByRole('button', { name: 'Chorus', exact: true }).click();
+  await page.getByLabel('Section notes').fill('Open hats');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
 
-  // Standalone freeform cut at line 1 and copy/paste metadata via the PillSheet
-  await page.getByRole('button', { name: 'Start section at line 1' }).click();
   await page.getByRole('button', { name: 'Edit Chorus 1 details' }).click();
   await page.getByRole('button', { name: 'Copy Chorus 1 metadata' }).click();
-  await page.getByRole('button', { name: 'Paste metadata into Verse 1' }).click();
+  await page
+    .getByRole('button', { name: /^Paste metadata into/ })
+    .first()
+    .click();
 
   // Move boundary and remove heading
   await page.getByRole('button', { name: 'Move Chorus 2 heading down' }).click();
@@ -110,10 +124,10 @@ test('cut page supports quick input stamp tray, freeform cutting, boundary moves
 
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page).toHaveURL(/\/edit$/);
-  await expect(page.locator('.timeline-row')).toHaveCount(2);
+  await expect(page.locator('.timeline-row')).toHaveCount(1);
 });
 
-test('set script highlights as you type and persists through reload', async ({ page }) => {
+test('set script highlights as you type and hands off to cut page', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
@@ -135,11 +149,10 @@ test('set script highlights as you type and persists through reload', async ({ p
   await expect(page.locator('[aria-hidden="true"] [data-part="notes"]').first()).toHaveText(
     'clean guitar; watch, then | hit',
   );
+  await page.getByRole('button', { name: 'Open cut page', exact: true }).click();
+  await expect(page).toHaveURL(/\/cut\?from=quick$/);
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page).toHaveURL(/\/edit$/);
   await expect(page.locator('.timeline-row')).toHaveCount(3);
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
-  await page.reload();
-  await moreAction(page, 'Quick input');
-  await expect(script).toHaveValue(body);
 });

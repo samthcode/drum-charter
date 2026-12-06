@@ -39,7 +39,8 @@ export type SectionMetadataClipboard = {
 
 export type CutSegment =
   | { kind: 'unassigned'; start: number; end: number }
-  | { kind: 'section'; section: Section; index: number; start: number; end: number };
+  | { kind: 'section'; section: Section; index: number; start: number; end: number }
+  | { kind: 'cue'; section: Section; index: number };
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
@@ -169,23 +170,28 @@ export function ensureCutRanges(chart: Chart): void {
   syncChartRanges(chart);
 }
 
-/** Build ordered segments (sections + unassigned lyric spans) covering 0..source.lines.length. */
+/** Build ordered segments (sections, standalone cues, and unassigned lyric spans) covering 0..source.lines.length. */
 export function buildCutSegments(sections: readonly Section[], source: LyricSource): CutSegment[] {
   const max = source.lines.length;
-  const visible = cutSections(sections);
+  const visibleRows = sections.filter((section) => !section.candidate);
   const segments: CutSegment[] = [];
   let cursor = 0;
+  let sectionIndex = 0;
 
-  visible.forEach((section, index) => {
-    const range = sectionLineRange(section, source) ?? { start: cursor, end: cursor };
+  for (const row of visibleRows) {
+    if (row.cue) {
+      segments.push({ kind: 'cue', section: row, index: sectionIndex });
+      continue;
+    }
+    const range = sectionLineRange(row, source) ?? { start: cursor, end: cursor };
     const start = clamp(range.start, cursor, max);
     const end = clamp(range.end, start, max);
     if (start > cursor) {
       segments.push({ kind: 'unassigned', start: cursor, end: start });
     }
-    segments.push({ kind: 'section', section, index, start, end });
+    segments.push({ kind: 'section', section: row, index: sectionIndex++, start, end });
     cursor = end;
-  });
+  }
 
   if (cursor < max) {
     segments.push({ kind: 'unassigned', start: cursor, end: max });
@@ -321,6 +327,14 @@ export function cutAtLine(
  * - For index === 0: folds lyrics into the next section (or deletes if lyric-free).
  */
 export function removeSectionHeading(chart: Chart, sectionId: string): boolean {
+  const direct = chart.content.sections.find((section) => section.id === sectionId);
+  if (!direct || direct.candidate) return false;
+  if (direct.cue) {
+    const rawIdx = chart.content.sections.indexOf(direct);
+    if (rawIdx >= 0) chart.content.sections.splice(rawIdx, 1);
+    return true;
+  }
+
   ensureCutRanges(chart);
   const visible = cutSections(chart.content.sections);
   const index = visible.findIndex((section) => section.id === sectionId);
@@ -369,37 +383,66 @@ export function removeSectionHeading(chart: Chart, sectionId: string): boolean {
   return true;
 }
 
-/** Check whether a section's header/top boundary can move up or down by one line. */
+/** Check whether a section's header/top boundary (or cue/lyric-free row) can move up or down. */
 export function canMoveBoundary(
   sections: readonly Section[],
   source: LyricSource,
   sectionId: string,
 ): { up: boolean; down: boolean } {
+  const allVisible = sections.filter((section) => !section.candidate);
+  const rowIndex = allVisible.findIndex((section) => section.id === sectionId);
+  if (rowIndex < 0) return { up: false, down: false };
+  const row = allVisible[rowIndex];
+  if (row.cue) {
+    return { up: rowIndex > 0, down: rowIndex < allVisible.length - 1 };
+  }
+
   const visible = cutSections(sections);
   const index = visible.findIndex((section) => section.id === sectionId);
   if (index < 0) return { up: false, down: false };
 
   const current = visible[index];
   const upper = index > 0 ? visible[index - 1] : undefined;
-  const curRange = sectionLineRange(current, source);
-  if (!curRange) return { up: false, down: false };
-  const upperRange = upper ? sectionLineRange(upper, source) : null;
+  const lower = index < visible.length - 1 ? visible[index + 1] : undefined;
+  const curRange = sectionLineRange(current, source) ?? { start: 0, end: 0 };
+  const upperRange = upper ? (sectionLineRange(upper, source) ?? { start: 0, end: 0 }) : null;
+  const lowerRange = lower ? (sectionLineRange(lower, source) ?? { start: 0, end: 0 }) : null;
+
+  const curEmpty = curRange.end <= curRange.start;
+  const upperEmpty = Boolean(upper && upperRange && upperRange.end <= upperRange.start);
+  const lowerEmpty = Boolean(lower && lowerRange && lowerRange.end <= lowerRange.start);
 
   const prevEnd = upperRange ? upperRange.end : 0;
   const hasGapAbove = curRange.start > prevEnd;
   const upperHasLines = Boolean(upperRange && upperRange.end > upperRange.start);
-  const up = hasGapAbove || upperHasLines;
-  const down = Boolean(upper && curRange.end > curRange.start);
+  const up = hasGapAbove || upperHasLines || (curEmpty && upperEmpty);
+  const down = Boolean(upper && !curEmpty) || (curEmpty && lowerEmpty);
 
   return { up, down };
 }
 
 /**
  * Move a section's header/top boundary up or down by one lyric line without disturbing metadata or cues.
+ * - For cue rows or adjacent lyric-free sections: swaps their order cleanly.
  * - 'up': moves the header up one line (pulling the line above into `sectionId`).
  * - 'down': moves the header down one line (leaving `sectionId`'s first line in the section above).
  */
 export function moveBoundary(chart: Chart, sectionId: string, direction: 'up' | 'down'): boolean {
+  const allVisible = chart.content.sections.filter((section) => !section.candidate);
+  const rowIndex = allVisible.findIndex((section) => section.id === sectionId);
+  if (rowIndex < 0) return false;
+  const targetRow = allVisible[rowIndex];
+  if (targetRow.cue) {
+    const swapIdx = direction === 'up' ? rowIndex - 1 : rowIndex + 1;
+    const neighbor = allVisible[swapIdx];
+    if (!neighbor) return false;
+    const rawA = chart.content.sections.indexOf(targetRow);
+    const rawB = chart.content.sections.indexOf(neighbor);
+    chart.content.sections[rawA] = neighbor;
+    chart.content.sections[rawB] = targetRow;
+    return true;
+  }
+
   ensureCutRanges(chart);
   const visible = cutSections(chart.content.sections);
   const index = visible.findIndex((section) => section.id === sectionId);
@@ -407,10 +450,19 @@ export function moveBoundary(chart: Chart, sectionId: string, direction: 'up' | 
 
   const current = visible[index];
   const upper = index > 0 ? visible[index - 1] : undefined;
+  const lower = index < visible.length - 1 ? visible[index + 1] : undefined;
   const curRange = current.lyricRange!;
+  const curEmpty = curRange.end <= curRange.start;
 
   if (direction === 'down') {
-    if (!upper || curRange.end <= curRange.start) return false;
+    if (curEmpty && lower && lower.lyricRange!.end <= lower.lyricRange!.start) {
+      const rawA = chart.content.sections.indexOf(current);
+      const rawB = chart.content.sections.indexOf(lower);
+      chart.content.sections[rawA] = lower;
+      chart.content.sections[rawB] = current;
+      return true;
+    }
+    if (!upper || curEmpty) return false;
     const uRange = upper.lyricRange!;
     const movedLine = curRange.start;
     curRange.start = movedLine + 1;
@@ -431,6 +483,13 @@ export function moveBoundary(chart: Chart, sectionId: string, direction: 'up' | 
 
   // direction === 'up'
   const uRange = upper?.lyricRange;
+  if (curEmpty && upper && uRange && uRange.end <= uRange.start && curRange.start <= uRange.end) {
+    const rawA = chart.content.sections.indexOf(current);
+    const rawB = chart.content.sections.indexOf(upper);
+    chart.content.sections[rawA] = upper;
+    chart.content.sections[rawB] = current;
+    return true;
+  }
   const prevEnd = uRange ? uRange.end : 0;
   if (curRange.start > prevEnd) {
     const pulled = curRange.start - 1;
@@ -462,17 +521,38 @@ export function moveBoundary(chart: Chart, sectionId: string, direction: 'up' | 
   return true;
 }
 
-/** Insert a lyric-free section (e.g. Intro, Instrumental, Solo, Outro) at the given index. */
+/** Insert a lyric-free section (e.g. Intro, Instrumental, Solo, Outro) or standalone cue at the given index. */
 export function insertEmptyCutSection(
   chart: Chart,
-  options?: { atIndex?: number; role?: Role; bars?: number | null },
+  options?: { atIndex?: number; role?: Role; bars?: number | null; cue?: boolean; note?: string },
 ): string | null {
   if (chart.content.sections.length >= 300) return null;
   ensureCutRanges(chart);
-  const visible = cutSections(chart.content.sections);
-  const targetIdx = clamp(options?.atIndex ?? visible.length, 0, visible.length);
-  const prev = targetIdx > 0 ? visible[targetIdx - 1] : undefined;
-  const next = targetIdx < visible.length ? visible[targetIdx] : undefined;
+  const allVisible = chart.content.sections.filter((section) => !section.candidate);
+  const targetVisibleIdx = clamp(options?.atIndex ?? allVisible.length, 0, allVisible.length);
+  const nextVisible =
+    targetVisibleIdx < allVisible.length ? allVisible[targetVisibleIdx] : undefined;
+  const insertRaw = nextVisible
+    ? chart.content.sections.indexOf(nextVisible)
+    : chart.content.sections.length;
+
+  if (options?.cue) {
+    const section = newSection('', 'unknown', []);
+    section.cue = true;
+    section.bars = null;
+    section.expression = options.note?.trim() || undefined;
+    section.locked = true;
+    section.boundaryLocked = true;
+    section.evidence = '';
+    chart.content.sections.splice(insertRaw, 0, section);
+    return section.id;
+  }
+
+  // Determine lyric range anchor from neighbouring non-cue sections around insertRaw.
+  const beforeSections = chart.content.sections.slice(0, insertRaw).filter(isCutSection);
+  const afterSections = chart.content.sections.slice(insertRaw).filter(isCutSection);
+  const prev = beforeSections.at(-1);
+  const next = afterSections[0];
   const anchor = prev ? prev.lyricRange!.end : next ? next.lyricRange!.start : 0;
 
   const role = options?.role ?? 'instrumental';
@@ -486,7 +566,6 @@ export function insertEmptyCutSection(
   section.bars = bars;
   section.barsAuto = options?.bars === undefined;
 
-  const insertRaw = next ? chart.content.sections.indexOf(next) : chart.content.sections.length;
   chart.content.sections.splice(insertRaw, 0, section);
   syncChartRanges(chart);
   return section.id;

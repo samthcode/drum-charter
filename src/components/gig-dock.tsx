@@ -17,15 +17,23 @@ import { resolveSetlistEntry, type SongView } from '@/lib/setlists';
 import { useWorkspace } from './workspace';
 import { SongArt } from './song-art';
 import { PillSheet } from './ui';
-import { PillAnchorButton, PillCell, PillChoiceStrip, PillDock, PillIconCell } from './pill-dock';
+import {
+  PillAnchorButton,
+  PillAnchorLink,
+  PillCell,
+  PillChoiceStrip,
+  PillDock,
+  PillIconCell,
+} from './pill-dock';
 
 export function GigDock({
   setlist,
   currentEntryId,
+  exitHref,
   view,
   available,
-  previous,
-  next,
+  previous = false,
+  next = false,
   nextTitle,
   showUpNext = true,
   onView,
@@ -38,18 +46,19 @@ export function GigDock({
   shelf,
   shelfHidden = false,
 }: {
-  setlist: Setlist;
-  currentEntryId: string;
+  setlist?: Setlist;
+  currentEntryId?: string;
+  exitHref: string;
   view: SongView;
   available: Record<SongView, boolean>;
-  previous: boolean;
-  next: boolean;
+  previous?: boolean;
+  next?: boolean;
   nextTitle?: string;
   showUpNext?: boolean;
   onView: (view: SongView) => void;
-  onPrevious: () => void;
-  onNext: () => void;
-  onJump: (entryId: string) => void;
+  onPrevious?: () => void;
+  onNext?: () => void;
+  onJump?: (entryId: string) => void;
   focused: boolean;
   onFocus: () => void;
   sizeControl?: ReactNode;
@@ -64,6 +73,7 @@ export function GigDock({
   const selectedView = selection.value;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const canSwitch = available.chart && available.lyrics;
+  const isSetlist = Boolean(setlist);
 
   function cancelTimer() {
     if (timer.current) clearTimeout(timer.current);
@@ -96,6 +106,7 @@ export function GigDock({
       <PillDock
         className="gig-pill-dock gig-dock"
         focused={focused}
+        compact={!isSetlist && focused}
         shelf={shelf}
         shelfHidden={shelfHidden}
         activePanel={panel}
@@ -103,30 +114,38 @@ export function GigDock({
           cancelTimer();
           setPanel('idle');
         }}
-        backLabel="Return to song navigation"
+        backLabel={isSetlist ? 'Return to song navigation' : 'Close view switcher'}
         anchor={
-          <PillAnchorButton label="Previous song" disabled={!previous} onClick={onPrevious}>
-            <ChevronLeft size={20} aria-hidden="true" />
-          </PillAnchorButton>
+          isSetlist ? (
+            <PillAnchorButton label="Previous song" disabled={!previous} onClick={onPrevious}>
+              <ChevronLeft size={20} aria-hidden="true" />
+            </PillAnchorButton>
+          ) : (
+            <PillAnchorLink href={exitHref} label="Exit gig mode">
+              <ChevronLeft size={20} aria-hidden="true" />
+            </PillAnchorLink>
+          )
         }
         idle={
           <>
-            <button
-              type="button"
-              className="pill-cell pill-flex pill-vdiv pill-gig-next"
-              disabled={!next}
-              onClick={onNext}
-            >
-              <span className="pill-gig-next-copy">
-                {next && <span className="sr-only">Next song: </span>}
-                <small>{next ? 'Up next' : 'End of set:'} </small>
-                <strong>
-                  <span>{next ? (showUpNext ? nextTitle : 'Next song') : 'Last song'}</span>
-                </strong>
-              </span>
-              <ChevronRight size={18} aria-hidden="true" />
-            </button>
-            {!focused && setlist.entries.length > 1 && (
+            {isSetlist && (
+              <button
+                type="button"
+                className="pill-cell pill-flex pill-vdiv pill-gig-next"
+                disabled={!next}
+                onClick={onNext}
+              >
+                <span className="pill-gig-next-copy">
+                  {next && <span className="sr-only">Next song: </span>}
+                  <small>{next ? 'Up next' : 'End of set:'} </small>
+                  <strong>
+                    <span>{next ? (showUpNext ? nextTitle : 'Next song') : 'Last song'}</span>
+                  </strong>
+                </span>
+                <ChevronRight size={18} aria-hidden="true" />
+              </button>
+            )}
+            {setlist && !focused && setlist.entries.length > 1 && (
               <PillIconCell
                 label={`Running order (${setlist.entries.length} songs)`}
                 divided
@@ -146,6 +165,7 @@ export function GigDock({
               kicker="View"
               value={selectedView === 'chart' ? 'Chart' : 'Lyrics'}
               icon={<ArrowLeftRight size={13} aria-hidden="true" />}
+              flex={!isSetlist}
               divided
               className="pill-gig-view"
               srHint={
@@ -196,7 +216,7 @@ export function GigDock({
           },
         ]}
       />
-      {jumpOpen && (
+      {setlist && jumpOpen && (
         <PillSheet
           title={setlist.name}
           subtitle={`Running order · ${setlist.entries.length} songs`}
@@ -217,7 +237,7 @@ export function GigDock({
                   disabled={!resolved}
                   onClick={() => {
                     setJumpOpen(false);
-                    if (!isCurrent) onJump(entry.id);
+                    if (!isCurrent) onJump?.(entry.id);
                   }}
                 >
                   <span className="gig-jump-pos" aria-hidden="true">

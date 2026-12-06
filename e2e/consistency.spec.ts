@@ -286,21 +286,18 @@ test('Sidebar omits demo button and Home empty state offers sample song or demo 
   ).toHaveCount(0);
 });
 
-test('Lyrics edit mode places Find lyrics in the toolbar and saves edits cleanly', async ({
-  page,
-}) => {
+test('Edit lyrics PillSheet exposes Find lyrics and saves edits cleanly', async ({ page }) => {
   const fixture = setlistFixture();
   await importLibrary(page, fixture.library);
   await page.goto(`/charts/${fixture.first.chart.id}/edit`);
   await switchSheetView(page, 'Lyrics');
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await moreAction(page, 'Edit lyrics');
 
-  await expect(
-    page.locator('.lyric-sheet-tools').getByRole('button', { name: 'Find lyrics', exact: true }),
-  ).toBeVisible();
-  const editor = page.getByRole('textbox', { name: 'Lyrics', exact: true });
+  const sheet = page.getByRole('dialog', { name: 'Edit lyrics', exact: true });
+  await expect(sheet.getByRole('button', { name: /Find lyrics/ })).toBeVisible();
+  const editor = sheet.getByRole('textbox', { name: 'Song lyrics', exact: true });
   await editor.fill('Fresh edited verse line\nSecond edited line');
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Save lyrics', exact: true }).click();
   await expect(page.locator('.lyric-sheet')).toContainText('Fresh edited verse line');
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });

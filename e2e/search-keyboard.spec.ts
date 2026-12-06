@@ -81,8 +81,7 @@ test('search pills in song picking, lyric discovery and section copying remain u
   await showKeyboard(page, null);
 
   await page.goto(`/charts/${fixture.first.chart.id}/edit`);
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await moreAction(page, 'Choose different lyrics');
+  await moreAction(page, 'Find lyrics');
   const source = page.getByRole('dialog', { name: 'Choose lyrics', exact: true });
   await showKeyboard(page, 380, 40);
   await source.getByRole('combobox', { name: 'Song title', exact: true }).click();
@@ -91,8 +90,11 @@ test('search pills in song picking, lyric discovery and section copying remain u
   await expect(source).toHaveCount(0);
   await showKeyboard(page, null);
 
-  await page.getByRole('radio', { name: 'Select Verse 1', exact: true }).check();
-  await page.getByRole('button', { name: 'Edit Verse 1 lyrics', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit Verse 1 type', exact: true }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Edit Verse 1 lyrics', exact: true })
+    .click();
   const copy = page.getByRole('dialog', { name: 'Verse 1', exact: true });
   await showKeyboard(page, 360, 60);
   await copy.getByRole('searchbox', { name: 'Find in full song', exact: true }).click();

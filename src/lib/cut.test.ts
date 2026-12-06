@@ -426,4 +426,39 @@ describe('cut-to-section range model', () => {
     ]);
     expect(beforeUserEdit.content.sections.every((s) => !s.locked)).toBe(true);
   });
+
+  it('inserts, reorders, and removes standalone cues and lyric-free sections on the cut page', () => {
+    const { chart } = sampleChart('');
+    chart.content.sections = [];
+
+    const introId = insertEmptyCutSection(chart, { role: 'intro', bars: 4 })!;
+    const verseId = insertEmptyCutSection(chart, { role: 'verse', bars: 16 })!;
+    const cueId = insertEmptyCutSection(chart, { cue: true, note: 'Stop on 1', atIndex: 1 })!;
+
+    expect(buildCutSegments(chart.content.sections, chart.source).map((seg) => seg.kind)).toEqual([
+      'section',
+      'cue',
+      'section',
+    ]);
+
+    // Move cue down past Verse
+    expect(canMoveBoundary(chart.content.sections, chart.source, cueId)).toEqual({
+      up: true,
+      down: true,
+    });
+    expect(moveBoundary(chart, cueId, 'down')).toBe(true);
+    expect(chart.content.sections.map((s) => s.id)).toEqual([introId, verseId, cueId]);
+
+    // Move lyric-free Verse up past lyric-free Intro
+    expect(canMoveBoundary(chart.content.sections, chart.source, verseId)).toEqual({
+      up: true,
+      down: false,
+    });
+    expect(moveBoundary(chart, verseId, 'up')).toBe(true);
+    expect(chart.content.sections.map((s) => s.id)).toEqual([verseId, introId, cueId]);
+
+    // Remove cue cleanly
+    expect(removeSectionHeading(chart, cueId)).toBe(true);
+    expect(chart.content.sections.map((s) => s.id)).toEqual([verseId, introId]);
+  });
 });

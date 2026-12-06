@@ -158,9 +158,11 @@ test('copies and renames stay local, cancel is inert, and copied section edits p
     .click();
   await expect(page.getByRole('article')).toHaveCount(4);
   await page.getByRole('link', { name: /^Open Live rehearsal chart/ }).click();
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await page.getByRole('radio', { name: 'Select Verse 1', exact: true }).check();
-  await page.getByRole('button', { name: 'Edit Verse 1 lyrics', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit Verse 1 type', exact: true }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Edit Verse 1 lyrics', exact: true })
+    .click();
   const sheet = page.getByRole('dialog', { name: 'Verse 1', exact: true });
   await sheet.getByRole('tab', { name: 'Edit copy', exact: true }).click();
   await sheet.getByRole('button', { name: 'Clear section copy', exact: true }).click();

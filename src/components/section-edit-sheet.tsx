@@ -1,0 +1,458 @@
+'use client';
+
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { Check, ChevronDown, ChevronUp, Copy, FileText } from 'lucide-react';
+import type { Role, Section } from '@/lib/model';
+import { BAR_SUGGESTION_OPTIONS } from '@/lib/preferences';
+import {
+  SHEET_ROLES,
+  barText,
+  isUncertainBars,
+  noteText,
+  sheetDisplayRole,
+  sheetHighlight,
+  sheetLabel,
+  type Highlight,
+  type SectionEditDraft,
+} from '@/lib/sheet';
+import { usePreferences } from './preferences';
+import { PillHeroButton } from './pill-dock';
+import { PillSheet } from './ui';
+import styles from './section-edit-sheet.module.css';
+
+export type SectionEditField = 'type' | 'bars' | 'notes';
+
+export const ROLE_TONES: Record<Role, string> = {
+  intro: 'var(--role-intro, #abbbb1)',
+  're-intro': 'var(--role-intro, #abbbb1)',
+  verse: 'var(--role-verse, #a9c5b8)',
+  'pre-chorus': 'var(--role-pre-chorus, #c5b8ab)',
+  chorus: 'var(--role-chorus, #b997e8)',
+  'post-chorus': 'var(--role-post-chorus, #c5b8ab)',
+  bridge: 'var(--role-bridge, #d6c29b)',
+  breakdown: 'var(--role-breakdown, #d6c29b)',
+  instrumental: 'var(--role-instrumental, #abbbb1)',
+  solo: 'var(--role-solo, #abbbb1)',
+  outro: 'var(--role-outro, #abbbb1)',
+  unknown: 'var(--muted)',
+  custom: 'var(--text)',
+};
+
+const HIGHLIGHT_OPTIONS: readonly { value: Highlight; label: string; color: string }[] = [
+  { value: 'none', label: 'Off', color: '#8d8d96' },
+  { value: 'purple', label: 'Orchid', color: '#b997e8' },
+  { value: 'amber', label: 'Amber', color: '#e2bb75' },
+  { value: 'crimson', label: 'Crimson', color: '#ec8da6' },
+];
+
+/**
+ * Unified Living Pill quick-edit sheet for section type, bars, notes, and highlight.
+ * Shared across the non-gig Chart View (in-place edits) and the Cut Page.
+ */
+export function SectionEditSheet({
+  section,
+  sections,
+  initialField = 'type',
+  subtitle,
+  allowCue = true,
+  onSave,
+  onClose,
+  onCopy,
+  onEditLyrics,
+}: {
+  section: Section;
+  sections: readonly Section[];
+  initialField?: SectionEditField;
+  subtitle?: string;
+  allowCue?: boolean;
+  onSave: (draft: SectionEditDraft) => void;
+  onClose: () => void;
+  onCopy?: () => void;
+  onEditLyrics?: () => void;
+}) {
+  const { prefs } = usePreferences();
+  const formId = useId();
+  const railRef = useRef<HTMLDivElement>(null);
+  const customInputRef = useRef<HTMLInputElement>(null);
+
+  const [role, setRole] = useState<Role>(section.role);
+  const [roleTouched, setRoleTouched] = useState(false);
+  const [isCue, setIsCue] = useState(Boolean(section.cue));
+  const [useCustomTitle, setUseCustomTitle] = useState(
+    !section.cue && section.titleMode === 'custom' && Boolean(section.name.trim()),
+  );
+  const [customTitle, setCustomTitle] = useState(
+    section.titleMode === 'custom' ? section.name : '',
+  );
+  const [barsText, setBarsText] = useState(barText(section));
+  const [barsConfirmed, setBarsConfirmed] = useState(false);
+  const [notes, setNotes] = useState(noteText(section));
+  const [highlightOverride, setHighlightOverride] = useState<Highlight | undefined>(
+    section.highlight,
+  );
+  const [highlightTouched, setHighlightTouched] = useState(false);
+  const [typesExpanded, setTypesExpanded] = useState(initialField === 'type');
+
+  const initialBars = barText(section);
+  const showConfirmChip =
+    !isCue && isUncertainBars(section) && !barsConfirmed && barsText.trim() === initialBars;
+
+  // Build live preview section state so header updates immediately as fields change.
+  const previewSection: Section = {
+    ...section,
+    role,
+    cue: isCue || undefined,
+    name: useCustomTitle ? customTitle : section.name,
+    titleMode: useCustomTitle && customTitle.trim() ? 'custom' : 'auto',
+    highlight: highlightOverride,
+  };
+  const previewSections = sections.map((item) => (item.id === section.id ? previewSection : item));
+  const liveLabel = isCue
+    ? 'Cue'
+    : (sheetLabel(previewSection, previewSections, prefs.sectionNumbering) ?? 'Section');
+  const activeHighlight = sheetHighlight(previewSection, prefs.defaultHighlights);
+  const highlightTone =
+    activeHighlight === 'purple'
+      ? '#b997e8'
+      : activeHighlight === 'amber'
+        ? '#e2bb75'
+        : activeHighlight === 'crimson'
+          ? '#ec8da6'
+          : undefined;
+  const liveTone =
+    highlightTone ?? (isCue ? '#ec8da6' : (ROLE_TONES[sheetDisplayRole(role)] ?? 'var(--text)'));
+  const nodeKind = isCue ? 'cue' : sheetDisplayRole(role) === 'chorus' ? 'chorus' : 'section';
+
+  const trimmedBars = barsText.trim();
+  const preferredBarSet = new Set<string>(prefs.barSuggestions);
+
+  // Center the active role chip when opened in compact 1-row rail mode.
+  useEffect(() => {
+    if (typesExpanded) return;
+    const active = railRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    active?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  }, [typesExpanded]);
+
+  function submitDraft() {
+    onSave({
+      role,
+      roleTouched,
+      isCue,
+      customTitle,
+      useCustomTitle,
+      barsText,
+      barsConfirmed,
+      notes,
+      highlight: highlightOverride,
+      highlightTouched,
+    });
+  }
+
+  const initialFocusSelector =
+    initialField === 'notes'
+      ? `#${formId}-notes`
+      : initialField === 'bars' && !isCue
+        ? `#${formId}-bars-input`
+        : '[data-type-chip][aria-pressed="true"]';
+
+  return (
+    <PillSheet
+      title={liveLabel}
+      hideTitle
+      onClose={onClose}
+      closeLabel="Cancel"
+      initialFocus={initialFocusSelector}
+      actions={
+        <>
+          {onCopy && (
+            <button
+              type="button"
+              className={`${styles.sheetBarAction} pill-vdiv`}
+              aria-label={`Copy ${liveLabel} metadata`}
+              onClick={onCopy}
+            >
+              <Copy size={14} aria-hidden="true" />
+              <span>Copy</span>
+            </button>
+          )}
+          {onEditLyrics && !isCue && (
+            <button
+              type="button"
+              className={`${styles.sheetBarAction} pill-vdiv`}
+              aria-label={`Edit ${liveLabel} lyrics`}
+              onClick={onEditLyrics}
+            >
+              <FileText size={14} aria-hidden="true" />
+              <span>Lyrics</span>
+            </button>
+          )}
+          <PillHeroButton type="submit" form={formId}>
+            Save
+          </PillHeroButton>
+        </>
+      }
+    >
+      <div
+        className={styles.liveHead}
+        style={
+          {
+            '--preview-tone': liveTone,
+            '--preview-node': liveTone,
+          } as CSSProperties
+        }
+      >
+        <div className={styles.liveIdentity}>
+          <span className={styles.liveNodeWrap} aria-hidden="true">
+            <span className={styles.liveNode} data-kind={nodeKind} />
+          </span>
+          <div className={styles.liveCopy}>
+            <div className={styles.liveTitleRow}>
+              <span className={styles.liveTitle}>{liveLabel}</span>
+              {!isCue && (
+                <span
+                  className={styles.liveBars}
+                  data-uncertain={showConfirmChip ? 'true' : undefined}
+                  data-empty={!trimmedBars ? 'true' : undefined}
+                >
+                  {trimmedBars ? (showConfirmChip ? `${trimmedBars}?` : trimmedBars) : '—'}
+                </span>
+              )}
+            </div>
+            {subtitle && <p className={styles.liveSubtitle}>{subtitle}</p>}
+          </div>
+        </div>
+
+        <div className={styles.highlightGroup} role="group" aria-label="Row highlight">
+          {HIGHLIGHT_OPTIONS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              className={styles.swatch}
+              data-tone={option.value}
+              aria-label={`Highlight: ${option.label}`}
+              title={`Highlight: ${option.label}`}
+              aria-pressed={activeHighlight === option.value}
+              style={{ '--swatch-color': option.color } as CSSProperties}
+              onClick={() => {
+                setHighlightOverride(option.value);
+                setHighlightTouched(true);
+              }}
+            >
+              <span className={styles.swatchDot} aria-hidden="true" />
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <form
+        id={formId}
+        className={styles.form}
+        onSubmit={(event) => {
+          event.preventDefault();
+          submitDraft();
+        }}
+      >
+        <div className={styles.fieldGroup} data-field-group>
+          <div className={styles.fieldHeader}>
+            <p className={styles.fieldLabel} id={`${formId}-role`}>
+              Section type
+            </p>
+            <button
+              type="button"
+              className={styles.headerToggle}
+              aria-expanded={typesExpanded}
+              onClick={() => setTypesExpanded((open) => !open)}
+            >
+              <span>{typesExpanded ? 'Compact' : 'All types'}</span>
+              {typesExpanded ? (
+                <ChevronUp size={13} aria-hidden="true" />
+              ) : (
+                <ChevronDown size={13} aria-hidden="true" />
+              )}
+            </button>
+          </div>
+          <div
+            ref={railRef}
+            className={typesExpanded ? styles.chipGrid : styles.chipRail}
+            role="group"
+            aria-labelledby={`${formId}-role`}
+          >
+            <button
+              type="button"
+              data-type-chip
+              className={styles.choiceChip}
+              style={{ '--chip-tone': ROLE_TONES.unknown } as CSSProperties}
+              aria-pressed={!isCue && !useCustomTitle && role === 'unknown'}
+              onClick={() => {
+                setIsCue(false);
+                setRole('unknown');
+                setRoleTouched(true);
+                setUseCustomTitle(false);
+              }}
+            >
+              Section
+            </button>
+            {SHEET_ROLES.map(([value, text]) => (
+              <button
+                key={value}
+                type="button"
+                data-type-chip
+                className={styles.choiceChip}
+                style={{ '--chip-tone': ROLE_TONES[value] } as CSSProperties}
+                aria-pressed={!isCue && !useCustomTitle && role === value}
+                onClick={() => {
+                  setIsCue(false);
+                  setRole(value);
+                  setRoleTouched(true);
+                  setUseCustomTitle(false);
+                }}
+              >
+                {text}
+              </button>
+            ))}
+            {allowCue && (
+              <button
+                type="button"
+                data-type-chip
+                className={styles.choiceChip}
+                style={{ '--chip-tone': '#ec8da6' } as CSSProperties}
+                aria-pressed={isCue}
+                onClick={() => {
+                  setIsCue(true);
+                  setUseCustomTitle(false);
+                }}
+              >
+                Cue
+              </button>
+            )}
+            <button
+              type="button"
+              data-type-chip
+              className={styles.choiceChip}
+              style={{ '--chip-tone': 'var(--text)' } as CSSProperties}
+              aria-pressed={!isCue && useCustomTitle}
+              onClick={() => {
+                setIsCue(false);
+                setUseCustomTitle((open) => {
+                  const next = !open;
+                  if (next) {
+                    requestAnimationFrame(() => customInputRef.current?.focus());
+                  }
+                  return next;
+                });
+              }}
+            >
+              Custom title…
+            </button>
+          </div>
+          {!isCue && useCustomTitle && (
+            <div className={styles.customTitleRow}>
+              <input
+                ref={customInputRef}
+                className={styles.customTitleInput}
+                aria-label="Custom section title"
+                placeholder="e.g. Drum break"
+                value={customTitle}
+                maxLength={300}
+                onChange={(event) => setCustomTitle(event.target.value)}
+              />
+              <button
+                type="button"
+                className={styles.resetAutoBtn}
+                onClick={() => {
+                  setUseCustomTitle(false);
+                  setCustomTitle('');
+                }}
+              >
+                Use automatic title
+              </button>
+            </div>
+          )}
+        </div>
+
+        {!isCue && (
+          <div className={styles.fieldGroup} data-field-group>
+            <div className={styles.fieldHeader}>
+              <p className={styles.fieldLabel} id={`${formId}-bars`}>
+                Bars
+              </p>
+              {showConfirmChip && (
+                <button
+                  type="button"
+                  className={styles.confirmBarsChip}
+                  onClick={() => setBarsConfirmed(true)}
+                >
+                  <Check size={12} aria-hidden="true" />
+                  <span>Confirm {initialBars}</span>
+                </button>
+              )}
+            </div>
+            <div className={styles.barsRow} role="group" aria-labelledby={`${formId}-bars`}>
+              {BAR_SUGGESTION_OPTIONS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  className={`${styles.choiceChip} ${styles.barChip} ${
+                    preferredBarSet.has(preset) ? styles.barChipPreferred : ''
+                  }`}
+                  aria-pressed={trimmedBars === preset}
+                  onClick={() => {
+                    setBarsText(preset);
+                    setBarsConfirmed(true);
+                  }}
+                >
+                  {preset}
+                </button>
+              ))}
+              <button
+                type="button"
+                className={styles.choiceChip}
+                aria-pressed={trimmedBars === ''}
+                onClick={() => {
+                  setBarsText('');
+                  setBarsConfirmed(true);
+                }}
+              >
+                Unset
+              </button>
+              <input
+                id={`${formId}-bars-input`}
+                className={styles.barsCustomInput}
+                aria-label="Bar count or expression"
+                placeholder="Other"
+                value={barsText}
+                maxLength={400}
+                onChange={(event) => setBarsText(event.target.value)}
+              />
+            </div>
+          </div>
+        )}
+
+        <div className={styles.fieldGroup} data-field-group>
+          <label className={styles.fieldLabel} htmlFor={`${formId}-notes`}>
+            {isCue ? 'Cue' : 'Section notes'}
+          </label>
+          <textarea
+            id={`${formId}-notes`}
+            className={styles.noteTextarea}
+            rows={2}
+            value={notes}
+            maxLength={isCue ? 400 : 10_000}
+            placeholder={isCue ? 'e.g. Stop on beat 1' : 'e.g. Cross-stick, open hats on bar 5'}
+            onFocus={(event) => {
+              const len = event.currentTarget.value.length;
+              event.currentTarget.setSelectionRange(len, len);
+            }}
+            onChange={(event) => setNotes(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                submitDraft();
+              }
+            }}
+          />
+        </div>
+      </form>
+    </PillSheet>
+  );
+}

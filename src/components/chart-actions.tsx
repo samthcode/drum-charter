@@ -2,7 +2,7 @@
 
 import { useId, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { Crown, Download, Layers, Play, Trash2 } from 'lucide-react';
+import { Crown, Download, Layers, Pencil, Play, Trash2 } from 'lucide-react';
 import { chartDisplayNames, chartsForSong, mainChart, songHubHref } from '@/lib/chart-names';
 import { bpmLabel } from '@/lib/format';
 import { setMainChart, validMeter, type Chart } from '@/lib/model';
@@ -51,15 +51,23 @@ export function ChartActionsSheet({
   const song = library.songs.find((item) => item.id === chart.songId);
   const main = song ? mainChart(library.charts, song) : undefined;
   const chartName = chartDisplayNames(library.charts).get(chart.id) ?? chart.content.name;
-  const [detail, setDetail] = useState<'meter' | 'lyrics' | null>(null);
+  const [detail, setDetail] = useState<'meter' | 'lyrics' | 'song' | null>(null);
   const [draft, setDraft] = useState('');
+  const [titleDraft, setTitleDraft] = useState('');
+  const [artistDraft, setArtistDraft] = useState('');
   const meterFormId = useId();
   const lyricsFormId = useId();
+  const songFormId = useId();
   const valid = validMeter(draft);
 
-  function openDetail(value: 'meter' | 'lyrics') {
+  function openDetail(value: 'meter' | 'lyrics' | 'song') {
     onClose();
-    setDraft(value === 'lyrics' ? String(chart.content.lyricSize ?? 18) : chart.content.meter);
+    if (value === 'song') {
+      setTitleDraft(song?.title ?? songTitle);
+      setArtistDraft(song?.artist ?? '');
+    } else {
+      setDraft(value === 'lyrics' ? String(chart.content.lyricSize ?? 18) : chart.content.meter);
+    }
     setDetail(value);
   }
 
@@ -94,6 +102,11 @@ export function ChartActionsSheet({
           label: 'Time signature',
           value: chart.content.meter || 'Not set',
           onClick: () => openDetail('meter'),
+        },
+        {
+          label: 'Song title & artist',
+          icon: <Pencil size={15} aria-hidden="true" />,
+          onClick: () => openDetail('song'),
         },
       ],
     },
@@ -258,6 +271,53 @@ export function ChartActionsSheet({
                 placeholder="4/4"
                 aria-invalid={!valid}
                 onChange={(event) => setDraft(event.target.value)}
+              />
+            </Field>
+          </form>
+        </PillSheet>
+      )}
+      {detail === 'song' && (
+        <PillSheet
+          title="Song details"
+          onClose={() => setDetail(null)}
+          closeLabel="Cancel"
+          initialFocus="input"
+          actions={
+            <PillHeroButton type="submit" form={songFormId} disabled={!titleDraft.trim()}>
+              Save
+            </PillHeroButton>
+          }
+        >
+          <form
+            id={songFormId}
+            onSubmit={(event) => {
+              event.preventDefault();
+              const nextTitle = titleDraft.trim();
+              if (!nextTitle) return;
+              mutate((lib) => {
+                const stored = lib.songs.find((item) => item.id === chart.songId);
+                if (!stored) return;
+                stored.title = nextTitle;
+                stored.artist = artistDraft.trim();
+              });
+              setDetail(null);
+              showToast('Song updated');
+            }}
+          >
+            <Field label="Song title">
+              <input
+                required
+                maxLength={300}
+                value={titleDraft}
+                onChange={(event) => setTitleDraft(event.target.value)}
+              />
+            </Field>
+            <Field label="Artist">
+              <input
+                maxLength={300}
+                placeholder="Artist name"
+                value={artistDraft}
+                onChange={(event) => setArtistDraft(event.target.value)}
               />
             </Field>
           </form>

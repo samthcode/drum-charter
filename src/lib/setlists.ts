@@ -89,6 +89,16 @@ export function gigSongView(chart: Chart, requested?: SongView): SongView {
   return available[view] ? view : available.chart ? 'chart' : 'lyrics';
 }
 
+function gigQuery(focused = false, lyricSize?: number | null, chartSize?: number | null) {
+  const query = new URLSearchParams();
+  if (focused) query.set('focus', '1');
+  if (lyricSize != null && Number.isInteger(lyricSize) && lyricSize >= 14 && lyricSize <= 30)
+    query.set('lyricSize', String(lyricSize));
+  if (chartSize != null && Number.isInteger(chartSize) && chartSize >= 14 && chartSize <= 30)
+    query.set('chartSize', String(chartSize));
+  return query.size ? `?${query}` : '';
+}
+
 export function gigHref(
   setlistId: string,
   entryId: string,
@@ -97,13 +107,17 @@ export function gigHref(
   lyricSize?: number | null,
   chartSize?: number | null,
 ) {
-  const query = new URLSearchParams();
-  if (focused) query.set('focus', '1');
-  if (lyricSize != null && Number.isInteger(lyricSize) && lyricSize >= 14 && lyricSize <= 30)
-    query.set('lyricSize', String(lyricSize));
-  if (chartSize != null && Number.isInteger(chartSize) && chartSize >= 14 && chartSize <= 30)
-    query.set('chartSize', String(chartSize));
-  return `/setlists/${encodeURIComponent(setlistId)}/play/${encodeURIComponent(entryId)}${view ? `/${view}` : ''}${query.size ? `?${query}` : ''}`;
+  return `/setlists/${encodeURIComponent(setlistId)}/play/${encodeURIComponent(entryId)}${view ? `/${view}` : ''}${gigQuery(focused, lyricSize, chartSize)}`;
+}
+
+export function standaloneGigHref(
+  chartId: string,
+  view?: SongView,
+  focused = false,
+  lyricSize?: number | null,
+  chartSize?: number | null,
+) {
+  return `/charts/${encodeURIComponent(chartId)}/play${view ? `/${view}` : ''}${gigQuery(focused, lyricSize, chartSize)}`;
 }
 
 export function reorderSetlist(setlist: Setlist, entryId: string, targetId: string) {

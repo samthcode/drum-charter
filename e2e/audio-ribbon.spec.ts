@@ -118,12 +118,11 @@ test('a late automatic match preserves a user-chosen recording and chart edits m
   });
   await importLibrary(page, fixture.library);
   await page.goto(`/charts/${fixture.first.chart.id}/edit`);
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await page
-    .getByRole('textbox', { name: 'Notes', exact: true })
-    .first()
-    .fill('Keep this manual correction');
-  await page.getByRole('button', { name: /Show preview and tap tempo/ }).click();
+  await page.locator('.timeline-row').first().locator('[data-field="notes"]').click();
+  const sectionSheet = page.getByRole('dialog');
+  await sectionSheet.getByLabel('Section notes').fill('Keep this manual correction');
+  await sectionSheet.getByRole('button', { name: 'Save', exact: true }).click();
+  await moreAction(page, /^Tempo & preview/);
   const drawer = page.getByRole('dialog', { name: 'Preview & tempo', exact: true });
   await drawer.getByRole('button', { name: 'Change', exact: true }).click();
   const choices = page.getByRole('dialog', { name: 'Choose a song preview', exact: true });

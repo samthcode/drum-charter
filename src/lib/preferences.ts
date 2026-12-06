@@ -9,7 +9,6 @@ export const DefaultHighlightsSchema = z.enum(['chorus-bridge', 'chorus-only', '
 export const HighlightPaletteSchema = z.enum(['orchid', 'highvis', 'minimal']);
 export const StagePulseModeSchema = z.enum(['all', 'home', 'off']);
 export const MotionPreferenceSchema = z.enum(['system', 'always']);
-export const EditInputTypeSchema = z.enum(['timeline', 'quick', 'ask']);
 export const NewChartFlowSchema = z.enum(['search', 'blank', 'quick', 'lyrics']);
 export const AutoDetectLyricsSchema = z.enum(['chip', 'auto', 'manual']);
 export const DefaultMeterSchema = z.enum(['4/4', '3/4', '6/8', '12/8', '']);
@@ -51,7 +50,6 @@ export const PreferencesSchema = z.object({
   reduceMotion: MotionPreferenceSchema.default('system'),
 
   // Editing & Authoring
-  editInputType: EditInputTypeSchema.default('timeline'),
   newChartFlow: NewChartFlowSchema.default('search'),
   autoDetectLyrics: AutoDetectLyricsSchema.default('auto'),
   defaultMeter: DefaultMeterSchema.default('4/4'),
@@ -130,7 +128,6 @@ export const STAGE_PROFILES: readonly {
       gigUniformScale: false,
       clickSound: 'woodblock',
       visualBeatFlash: true,
-      editInputType: 'timeline',
     },
   },
   {
@@ -158,7 +155,7 @@ export const STAGE_PROFILES: readonly {
   {
     id: 'charting',
     name: 'Charting Desk',
-    tagline: 'Quick script · Auto-detect · Paired layout',
+    tagline: 'Quick create · Auto-detect · Paired layout',
     accent: 'sage',
     patch: {
       defaultView: 'chart',
@@ -168,7 +165,7 @@ export const STAGE_PROFILES: readonly {
       stagePulse: 'all',
       oledBlack: false,
       highlightPalette: 'orchid',
-      editInputType: 'quick',
+      newChartFlow: 'quick',
       autoDetectLyrics: 'auto',
       homeOrder: 'songs-first',
       autoFetchPreview: true,

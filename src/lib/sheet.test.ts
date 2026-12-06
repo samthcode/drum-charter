@@ -10,11 +10,11 @@ import {
 import { parseLyrics } from './sectioning';
 import { buildRenderDocument } from './render';
 import {
-  CUSTOM_CURRENT_VALUE,
   SHEET_ROLES,
   applyBarText,
   applyCue,
   applyNoteText,
+  applySectionEditDraft,
   applySheetRole,
   barText,
   blankSheetLine,
@@ -28,9 +28,10 @@ import {
   preferredView,
   sheetDisplayRole,
   sheetLabel,
-  sheetTypeOptions,
   showAutoDetect,
 } from './sheet';
+import { analyzeStructure } from './sectioning';
+import { DEMO_LYRICS } from './demo';
 
 describe('chart sheet lines', () => {
   it('cycles every highlight and returns to an unannotated section', () => {
@@ -254,30 +255,123 @@ describe('chart sheet columns', () => {
     const breakdown = newSection('Breakdown', 'breakdown');
     expect(sheetLabel(breakdown, [breakdown])).toBe('Breakdown');
   });
+});
 
-  it('adds a custom title as its own dropdown option without overwriting the current section type', () => {
-    const chorus = newSection('Chorus', 'chorus');
-    chorus.name = 'Big hook';
-    chorus.titleMode = 'custom';
-    const { value, options } = sheetTypeOptions(chorus, [chorus]);
-    expect(value).toBe(CUSTOM_CURRENT_VALUE);
-    expect(options).toContainEqual({ value: 'chorus', label: 'Chorus' });
-    expect(options).toContainEqual({ value: 're-intro', label: 'Re-intro' });
-    expect(options).toContainEqual({ value: CUSTOM_CURRENT_VALUE, label: 'Big hook' });
-    expect(options).toContainEqual({ value: 'custom-title', label: 'Custom title…' });
+describe('unified in-place section editing and recalculation', () => {
+  it('applies bar, note, custom title, cue, and explicit highlight edits cleanly', () => {
+    const chart = newChart('song-1');
+    const verse = newSection('Verse 1', 'verse');
+    verse.bars = 8;
+    verse.barsAuto = true;
+    verse.barsConfident = false;
+    chart.content.sections = [verse];
 
-    const blank = blankSheetLine();
-    blank.name = 'Breakdown';
-    blank.titleMode = 'custom';
-    const blankSelect = sheetTypeOptions(blank, [blank]);
-    expect(blankSelect.value).toBe(CUSTOM_CURRENT_VALUE);
-    expect(blankSelect.options).toContainEqual({ value: 'unknown', label: 'Section' });
-    expect(blankSelect.options).toContainEqual({ value: CUSTOM_CURRENT_VALUE, label: 'Breakdown' });
+    // Confirm bars, add note, and set explicit highlight
+    const edit1 = applySectionEditDraft(chart, verse.id, {
+      role: 'verse',
+      roleTouched: false,
+      isCue: false,
+      customTitle: '',
+      useCustomTitle: false,
+      barsText: '8',
+      barsConfirmed: true,
+      notes: 'Cross-stick on 2 & 4',
+      highlight: 'amber',
+      highlightTouched: true,
+    });
+    expect(edit1.changed).toBe(true);
+    expect(edit1.updatedIds).toEqual([]);
+    expect(edit1.snapshots).toHaveLength(1);
+    expect(isUncertainBars(verse)).toBe(false);
+    expect(noteText(verse)).toBe('Cross-stick on 2 & 4');
+    expect(verse.highlight).toBe('amber');
 
-    applySheetRole(chorus, 'chorus');
-    const reverted = sheetTypeOptions(chorus, [chorus]);
-    expect(reverted.value).toBe('chorus');
-    expect(reverted.options).toContainEqual({ value: 'chorus', label: 'Chorus 1' });
-    expect(reverted.options.some((option) => option.value === CUSTOM_CURRENT_VALUE)).toBe(false);
+    // No-op draft produces no undo snapshot
+    const noop = applySectionEditDraft(chart, verse.id, {
+      role: 'verse',
+      roleTouched: false,
+      isCue: false,
+      customTitle: '',
+      useCustomTitle: false,
+      barsText: '8',
+      barsConfirmed: false,
+      notes: 'Cross-stick on 2 & 4',
+      highlight: 'amber',
+      highlightTouched: false,
+    });
+    expect(noop.changed).toBe(false);
+    expect(noop.snapshots).toHaveLength(0);
+
+    // Custom title retains musical role and explicit Off highlight
+    const edit2 = applySectionEditDraft(chart, verse.id, {
+      role: 'chorus',
+      roleTouched: true,
+      isCue: false,
+      customTitle: 'Big hook',
+      useCustomTitle: true,
+      barsText: '4 + 4',
+      barsConfirmed: true,
+      notes: 'Open hats',
+      highlight: 'none',
+      highlightTouched: true,
+    });
+    expect(edit2.changed).toBe(true);
+    expect(verse.role).toBe('chorus');
+    expect(verse.titleMode).toBe('custom');
+    expect(verse.name).toBe('Big hook');
+    expect(barText(verse)).toBe('4 + 4');
+    expect(sheetHighlight(verse)).toBe('none');
+
+    // Converting to Cue preserves phrase in cue notes and clears bars
+    const edit3 = applySectionEditDraft(chart, verse.id, {
+      role: 'chorus',
+      roleTouched: false,
+      isCue: true,
+      customTitle: '',
+      useCustomTitle: false,
+      barsText: '',
+      barsConfirmed: false,
+      notes: 'Full stop on beat 1',
+      highlight: 'crimson',
+      highlightTouched: true,
+    });
+    expect(edit3.changed).toBe(true);
+    expect(verse.cue).toBe(true);
+    expect(barText(verse)).toBe('');
+    expect(noteText(verse)).toBe('Full stop on beat 1');
+  });
+
+  it('recalculates sibling section roles (#35) when relabelling in place without altering bars or notes', () => {
+    const source = parseLyrics(DEMO_LYRICS, 'manual');
+    const chart = newChart('song-2', source);
+    chart.content.sections = analyzeStructure(source).filter((section) => !section.candidate);
+    chart.content.sections.forEach((section, index) => {
+      section.bars = index === 1 ? 4 : 8;
+      section.notes = `Keep note ${index}`;
+    });
+
+    const target = chart.content.sections[1]; // Pre-Chorus 1
+    const result = applySectionEditDraft(chart, target.id, {
+      role: 'chorus',
+      roleTouched: true,
+      isCue: false,
+      customTitle: '',
+      useCustomTitle: false,
+      barsText: '4',
+      barsConfirmed: false,
+      notes: 'Keep note 1',
+      highlightTouched: false,
+    });
+
+    expect(result.changed).toBe(true);
+    expect(result.updatedIds.length).toBeGreaterThan(0);
+    // Two snapshots: beforeUserEdit and afterUserEdit so Undo steps cleanly.
+    expect(result.snapshots).toHaveLength(2);
+    expect(chart.content.sections[1].role).toBe('chorus');
+    expect(chart.content.sections[1].locked).toBe(true);
+    expect(chart.content.sections.map((section) => section.bars)).toEqual([8, 4, 8, 8, 8, 8, 8, 8]);
+    expect(chart.content.sections.map((section) => section.notes)).toEqual(
+      chart.content.sections.map((_, index) => `Keep note ${index}`),
+    );
   });
 });

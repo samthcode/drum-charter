@@ -138,7 +138,7 @@ const PANEL_META = {
   authoring: {
     category: 'editing' as const,
     keywords:
-      'authoring editor input timeline pills quick script ask new chart flow search catalog blank lyrics auto-detect chip manual meter 4/4 3/4 6/8 12/8 time signature beat unit bar count chips 4 8 12 16 24 32 section numbering',
+      'authoring editor new chart flow search catalog blank quick script lyrics auto-detect chip manual meter 4/4 3/4 6/8 12/8 time signature beat unit bar count chips 4 8 12 16 24 32 section numbering',
   },
   audio: {
     category: 'audio' as const,
@@ -570,133 +570,6 @@ function ViewWireframe({ kind }: { kind: Preferences['defaultView'] }) {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-    </svg>
-  );
-}
-
-function InputTypePictogram({ kind }: { kind: Preferences['editInputType'] }) {
-  if (kind === 'timeline') {
-    return (
-      <svg viewBox="0 0 64 36" className="prefs-wire-svg" aria-hidden="true">
-        <line
-          x1="11"
-          y1="5"
-          x2="11"
-          y2="31"
-          stroke="currentColor"
-          strokeOpacity="0.35"
-          strokeWidth="1.2"
-        />
-        <circle cx="11" cy="11" r="2.2" fill="#a9c5b8" />
-        <rect
-          x="18"
-          y="7"
-          width="38"
-          height="8"
-          rx="4"
-          fill="currentColor"
-          fillOpacity="0.1"
-          stroke="currentColor"
-          strokeOpacity="0.35"
-        />
-        <circle cx="11" cy="24" r="3" fill="none" stroke="#b997e8" strokeWidth="1.4" />
-        <rect
-          x="18"
-          y="19"
-          width="38"
-          height="10"
-          rx="5"
-          fill="#b997e8"
-          fillOpacity="0.22"
-          stroke="#b997e8"
-          strokeWidth="1.2"
-        />
-        <rect x="23" y="22.8" width="11" height="2.4" rx="1" fill="#b997e8" />
-        <rect
-          x="38"
-          y="22.8"
-          width="12"
-          height="2.4"
-          rx="1"
-          fill="currentColor"
-          fillOpacity="0.65"
-        />
-      </svg>
-    );
-  }
-  if (kind === 'quick') {
-    return (
-      <svg viewBox="0 0 64 36" className="prefs-wire-svg" aria-hidden="true">
-        <rect
-          x="7"
-          y="5"
-          width="50"
-          height="26"
-          rx="4"
-          fill="currentColor"
-          fillOpacity="0.06"
-          stroke="currentColor"
-          strokeOpacity="0.26"
-        />
-        {/* Line 1: Verse token + bars + notes */}
-        <rect x="11" y="10" width="9" height="3" rx="1.5" fill="#a9c5b8" />
-        <rect x="22" y="10" width="4.5" height="3" rx="1.5" fill="currentColor" fillOpacity="0.7" />
-        <rect x="29" y="10" width="18" height="3" rx="1.5" fill="currentColor" fillOpacity="0.32" />
-        {/* Line 2: Chorus token + bars + notes + active caret */}
-        <rect x="11" y="16.5" width="9" height="3" rx="1.5" fill="#b997e8" />
-        <rect
-          x="22"
-          y="16.5"
-          width="6"
-          height="3"
-          rx="1.5"
-          fill="currentColor"
-          fillOpacity="0.82"
-        />
-        <rect x="30.5" y="16.5" width="14" height="3" rx="1.5" fill="#b997e8" fillOpacity="0.55" />
-        <rect x="46.5" y="15.2" width="1.6" height="5.6" rx="0.8" fill="currentColor" />
-        {/* Line 3: Bridge token + bars */}
-        <rect x="11" y="23" width="9" height="3" rx="1.5" fill="#d6c29b" fillOpacity="0.8" />
-        <rect
-          x="22"
-          y="23"
-          width="4.5"
-          height="3"
-          rx="1.5"
-          fill="currentColor"
-          fillOpacity="0.45"
-        />
-        <rect x="29" y="23" width="11" height="3" rx="1.5" fill="currentColor" fillOpacity="0.22" />
-      </svg>
-    );
-  }
-  return (
-    <svg viewBox="0 0 64 36" className="prefs-wire-svg" aria-hidden="true">
-      <rect
-        x="8"
-        y="9"
-        width="21"
-        height="18"
-        rx="4"
-        fill="currentColor"
-        fillOpacity="0.08"
-        stroke="currentColor"
-        strokeOpacity="0.35"
-      />
-      <rect
-        x="35"
-        y="9"
-        width="21"
-        height="18"
-        rx="4"
-        fill="#b997e8"
-        fillOpacity="0.14"
-        stroke="#b997e8"
-        strokeOpacity="0.65"
-      />
-      <circle cx="14" cy="18" r="2" fill="#a9c5b8" />
-      <rect x="18" y="16.8" width="8" height="2.4" rx="1" fill="currentColor" fillOpacity="0.65" />
-      <path d="M40 15h11M40 20h8" stroke="#b997e8" strokeWidth="1.6" strokeLinecap="round" />
     </svg>
   );
 }
@@ -1616,9 +1489,8 @@ export function SettingsView() {
                 <PanelHeader
                   icon={<PenLine size={16} />}
                   title="Authoring & Input Inspector"
-                  subtitle="Editing flow, default time signature, bar chips, and numbering."
+                  subtitle="New chart flow, default time signature, bar chips, and numbering."
                   modified={countDiffs(prefs, [
-                    'editInputType',
                     'newChartFlow',
                     'autoDetectLyrics',
                     'defaultMeter',
@@ -1627,39 +1499,6 @@ export function SettingsView() {
                     'sectionNumbering',
                   ])}
                 />
-
-                <div className="prefs-control">
-                  <span className="prefs-control-label">Preferred chart editor</span>
-                  <div
-                    className="prefs-input-grid"
-                    role="group"
-                    aria-label="Preferred chart editor"
-                  >
-                    {(
-                      [
-                        { value: 'timeline', label: 'Timeline pills', caption: 'Inline rows' },
-                        { value: 'quick', label: 'Quick script', caption: 'Fast typing' },
-                        { value: 'ask', label: 'Ask each time', caption: 'Choose per edit' },
-                      ] as const
-                    ).map((item) => {
-                      const active = prefs.editInputType === item.value;
-                      return (
-                        <button
-                          key={item.value}
-                          type="button"
-                          className="prefs-wire-card"
-                          aria-pressed={active}
-                          data-active={active ? 'true' : undefined}
-                          onClick={() => setPref('editInputType', item.value)}
-                        >
-                          <InputTypePictogram kind={item.value} />
-                          <strong>{item.label}</strong>
-                          <span>{item.caption}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
 
                 <div className="prefs-select-row">
                   <Field label="New chart starting flow">

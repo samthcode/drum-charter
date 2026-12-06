@@ -223,32 +223,6 @@
 .footer button:focus-visible {
   outline-offset: -4px;
 }
-.arrangement {
-  min-width: 0;
-  animation: enter var(--dur-fast, 180ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
-}
-.page .arrangement h2 {
-  margin-bottom: 12px;
-}
-.arrangement :global(button.timeline-chart-row) {
-  width: 100%;
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--selection-radius);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-}
-.arrangement :global(button.timeline-chart-row:focus-visible) {
-  outline-offset: -2px;
-}
-@media (hover: hover) {
-  .arrangement :global(button.timeline-chart-row:hover) {
-    background: var(--selection-fill);
-  }
-}
 
 .script {
   gap: 12px;

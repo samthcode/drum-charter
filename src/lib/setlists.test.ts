@@ -11,6 +11,7 @@ import {
   reorderSetlist,
   resolveSetlistEntry,
   setlistDocument,
+  standaloneGigHref,
   swipeDirection,
 } from './setlists';
 
@@ -154,6 +155,11 @@ describe('gig navigation', () => {
     expect(gigHref('set', 'entry', 'chart', false, 26, 20)).toBe(
       '/setlists/set/play/entry/chart?lyricSize=26&chartSize=20',
     );
+    expect(standaloneGigHref('chart-1')).toBe('/charts/chart-1/play');
+    expect(standaloneGigHref('chart-1', 'lyrics', true, 24, 20)).toBe(
+      '/charts/chart-1/play/lyrics?focus=1&lyricSize=24&chartSize=20',
+    );
+    expect(standaloneGigHref('chart-1', 'chart', false, 999, 5)).toBe('/charts/chart-1/play/chart');
     chart.source = parseLyrics('');
     expect(availableSongViews(chart).lyrics).toBe(true);
   });

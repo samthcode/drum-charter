@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Pin } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Pencil, Pin } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { DUR_MED, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
 import type { Section } from '@/lib/model';
@@ -47,6 +47,7 @@ export function SectionLyricsReader({
   onSection,
   onCue,
   onWholeSong,
+  onEditLyrics,
   sizeControl,
 }: {
   section: Section;
@@ -54,6 +55,7 @@ export function SectionLyricsReader({
   onSection: (id: string) => void;
   onCue?: (lineId: string) => void;
   onWholeSong?: () => void;
+  onEditLyrics?: () => void;
   sizeControl?: ReactNode;
 }) {
   const index = sections.findIndex((item) => item.id === section.id);
@@ -93,6 +95,17 @@ export function SectionLyricsReader({
         </div>
         <div className="section-lyrics-navigation">
           {sizeControl}
+          {onEditLyrics && (
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Edit section lyrics"
+              title="Edit section lyrics"
+              onClick={onEditLyrics}
+            >
+              <Pencil size={16} aria-hidden="true" />
+            </button>
+          )}
           <button
             type="button"
             className="icon-button"

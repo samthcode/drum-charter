@@ -52,21 +52,13 @@ test('empty charts offer a first section, and custom titles retain their musical
   await expect(
     page.getByRole('button', { name: 'Auto-detect from lyrics', exact: true }),
   ).toHaveCount(0);
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await expect(
-    page.getByRole('heading', { name: 'Add your first section', exact: true }),
-  ).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add section', exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('empty-editor-320.png') });
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
   await page.getByRole('button', { name: 'Add first section', exact: true }).click();
-  await page.getByRole('button', { name: /^Section type:/ }).click();
-  await page.getByRole('option', { name: 'Chorus', exact: true }).click();
-  await page.getByRole('button', { name: /^Section type:/ }).click();
-  await page.getByRole('option', { name: 'Custom title…', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Section title', exact: true });
-  await dialog.getByRole('textbox', { name: 'Section title', exact: true }).fill('Big hook');
-  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  let sheet = page.getByRole('dialog');
+  await sheet.getByRole('button', { name: 'Chorus', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Custom title…', exact: true }).click();
+  await sheet.getByRole('textbox', { name: 'Custom section title', exact: true }).fill('Big hook');
+  await sheet.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(
     page.getByRole('button', { name: 'Cycle highlight for Big hook: Orchid', exact: true }),
   ).toBeVisible();
@@ -77,12 +69,12 @@ test('empty charts offer a first section, and custom titles retain their musical
   await expect(
     page.getByRole('button', { name: 'Cycle highlight for Big hook: Off', exact: true }),
   ).toBeVisible();
-  await page.getByRole('button', { name: /^Section type:/ }).click();
-  await expect(page.getByRole('option', { name: 'Chorus', exact: true })).toBeVisible();
-  await expect(page.getByRole('option', { name: 'Re-intro', exact: true })).toBeVisible();
-  await expect(page.getByRole('option', { name: 'Big hook', exact: true })).toBeVisible();
-  await page.getByRole('option', { name: 'Custom title…', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Use automatic title', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit Big hook type', exact: true }).click();
+  sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('button', { name: 'Chorus', exact: true })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Re-intro', exact: true })).toBeVisible();
+  await sheet.getByRole('button', { name: 'Use automatic title', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(
     page.getByRole('button', { name: 'Cycle highlight for Chorus 1: Off', exact: true }),
   ).toBeVisible();
@@ -102,10 +94,12 @@ test('whole-song editing and the lyric-size slider save independently of section
     chart = fixture.library.charts.find((item) => item.songId === fixture.lyricSong.id)!;
   await importLibrary(page, fixture.library);
   await page.goto(`/charts/${chart.id}/edit`);
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  const lyrics = page.getByRole('textbox', { name: 'Lyrics', exact: true });
+  await moreAction(page, 'Edit lyrics');
+  const lyricsDialog = page.getByRole('dialog', { name: 'Edit lyrics', exact: true });
+  const lyrics = lyricsDialog.getByRole('textbox', { name: 'Song lyrics', exact: true });
   await expect(lyrics).toBeEditable();
   await lyrics.fill(chart.source.raw + '\nA final local lyric line');
+  await lyricsDialog.getByRole('button', { name: 'Save lyrics', exact: true }).click();
   await moreAction(page, /^Lyric text size/);
   const dialog = page.getByRole('dialog', { name: 'Lyric text size', exact: true });
   const slider = dialog.getByRole('slider', { name: 'Text size', exact: true });

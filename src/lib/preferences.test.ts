@@ -118,8 +118,13 @@ describe('stage profiles & modification counting', () => {
 
     const charting = applyStageProfile(gig, 'charting');
     expect(detectStageProfile(charting)).toBe('charting');
-    expect(charting.editInputType).toBe('quick');
+    expect(charting.newChartFlow).toBe('quick');
     expect(charting.autoDetectLyrics).toBe('auto');
+
+    // Legacy editInputType from older stored preferences or backups is stripped cleanly.
+    const legacyParsed = PreferencesSchema.parse({ editInputType: 'quick', oledBlack: true });
+    expect(legacyParsed.oledBlack).toBe(true);
+    expect('editInputType' in legacyParsed).toBe(false);
 
     // Deviating from a profile key turns detection into 'custom'
     const custom = { ...gig, defaultChartScale: 26 };

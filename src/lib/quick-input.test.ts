@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { newSection } from './model';
-import { applyScriptLines, editScriptLines, parseScriptLine, syncScriptLine } from './quick-input';
-import { applyCue, barText } from './sheet';
+import { createSectionsFromScript, parseScriptLine, scriptLineExceedsLimits } from './quick-input';
+import { barText, noteText } from './sheet';
 
-describe('arrangement script', () => {
+describe('arrangement script (create-only)', () => {
   it.each([
     ['intro | 8 | pick; tap | wait, then open', 'intro', '8', 'pick; tap | wait, then open'],
     [
@@ -29,67 +28,32 @@ describe('arrangement script', () => {
     ]);
   });
 
-  it('updates a section in place and preserves annotations, separators and punctuation', () => {
-    const intro = newSection('', 'intro');
-    intro.cueIds = ['pin'];
-    intro.notes = 'rim; then open';
-    intro.bars = 8;
-    const cue = newSection();
-    applyCue(cue);
-    cue.expression = 'cutoff';
-    const verse = newSection('', 'verse');
-    verse.bars = 16;
-    const script = [
-      { text: 'Intro | 8 | rim; then open', sectionId: intro.id },
-      { text: 'verse, 16', sectionId: verse.id },
-    ];
-    const changed = editScriptLines(script, 'Intro | 12 | rim; then open\nbridge; 8\nverse, 16');
-    const applied = applyScriptLines(changed, [intro, cue, verse]);
-    expect(applied.rows.map((row) => row.id)).toEqual([
-      intro.id,
-      cue.id,
-      applied.lines[1].sectionId,
-      verse.id,
-    ]);
-    expect(applied.rows[0].cueIds).toEqual(['pin']);
-    expect(barText(applied.rows[0])).toBe('12');
-    expect(syncScriptLine({ ...applied.rows[0], bars: 24 })).toBe('Intro | 24 | rim; then open');
-    expect(syncScriptLine({ ...applied.rows[0], notes: 'rim, then open | wait; stop' })).toBe(
-      'Intro | 12 | rim, then open | wait; stop',
+  it('creates fresh sections from script lines without mutating or linking existing sections', () => {
+    const sections = createSectionsFromScript(
+      [
+        'intro | 8 | sparse guitar',
+        '',
+        'verse, 16, cross-stick',
+        'chorus; 4 + 4; open hats',
+        'unrecognized groove',
+      ].join('\n'),
     );
+
+    expect(sections).toHaveLength(4);
+    expect(sections.map((s) => s.role)).toEqual(['intro', 'verse', 'chorus', 'unknown']);
+    expect(sections.map((s) => barText(s))).toEqual(['8', '16', '4 + 4', '']);
+    expect(sections.map((s) => noteText(s))).toEqual([
+      'sparse guitar',
+      'cross-stick',
+      'open hats',
+      'unrecognized groove',
+    ]);
+    expect(sections.every((s) => s.locked && s.boundaryLocked)).toBe(true);
+    expect(new Set(sections.map((s) => s.id)).size).toBe(4);
   });
 
-  it('keeps leading punctuation when notes are written from the section editor', () => {
-    const section = { ...newSection('', 'intro'), bars: 8, notes: '; rim | hi-hat, then stop' };
-    expect(parseScriptLine(syncScriptLine(section, 'intro 8 old note')).notes).toBe(section.notes);
-    expect(
-      parseScriptLine(syncScriptLine({ ...section, bars: null }, 'intro old note')).notes,
-    ).toBe(section.notes);
-  });
-
-  it('preserves dashed formatting on review and round-trips quoted subtraction', () => {
-    const section = { ...newSection('', 'chorus'), bars: 16, notes: 'open hats - then stop' };
-    const script = syncScriptLine(section, 'chorus - 8 - old note');
-    expect(script).toBe('chorus - 16 - open hats - then stop');
-    const expression = syncScriptLine({ ...section, expression: '8 - 4' }, script);
-    expect(parseScriptLine(expression)).toMatchObject({ bars: '8 - 4', notes: section.notes });
-    expect(syncScriptLine({ ...section, notes: '' }, script)).toBe('chorus - 16');
-  });
-
-  it('round-trips omitted counts, free-form counts and multiline notes', () => {
-    const section = newSection('', 'chorus');
-    section.notes = '8 on the floor\n| Then stop';
-    expect(parseScriptLine(syncScriptLine(section)).notes).toBe(section.notes);
-    section.expression = 'until cue | take 2';
-    expect(parseScriptLine(syncScriptLine(section))).toMatchObject({
-      bars: section.expression,
-      notes: section.notes,
-    });
-    section.expression = undefined;
-    section.notes = '8 taps | stop';
-    expect(parseScriptLine(syncScriptLine(section))).toMatchObject({
-      bars: '',
-      notes: section.notes,
-    });
+  it('flags lines exceeding script safety limits', () => {
+    expect(scriptLineExceedsLimits('verse 8 normal note')).toBe(false);
+    expect(scriptLineExceedsLimits(`verse 8 ${'x'.repeat(10_001)}`)).toBe(true);
   });
 });
