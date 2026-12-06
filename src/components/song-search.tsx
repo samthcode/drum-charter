@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
-import { useRouter } from 'next/navigation';
+import { useAppRouter as useRouter } from '@/lib/navigation';
 import { FilePlus2, ListPlus, Plus, Search, X } from 'lucide-react';
-import { now, SongSchema, uid, type Setlist, type Song } from '@/lib/model';
+import { now, parseSongsResponse, uid, type Setlist, type Song } from '@/lib/model-core';
 import { songMatches } from '@/lib/chart-names';
 import { artistLabel, pluralize } from '@/lib/format';
 import { resolveSetlistEntry } from '@/lib/setlists';
@@ -14,7 +14,7 @@ import { usePreferences } from './preferences';
 import { useToast } from './toast';
 import { SongArt } from './song-art';
 import { Busy, ErrorMessage, ListBadge } from './ui';
-import { FIND_SONG, requestNewChart } from './new-chart';
+import { FIND_SONG, requestNewChart } from '@/lib/new-chart-events';
 import { useOpenChart } from './use-open-chart';
 import { useVisualViewport } from './use-visual-viewport';
 
@@ -56,7 +56,7 @@ function useSongMatches(query: string, fetchCatalog = true) {
     api<unknown>({ action: 'search', q: trimmed, provider }, controller.signal)
       .then((data) => {
         if (controller.signal.aborted) return;
-        setResult({ query: trimmed, provider, songs: SongSchema.array().parse(data), error: '' });
+        setResult({ query: trimmed, provider, songs: parseSongsResponse(data), error: '' });
       })
       .catch((reason) => {
         if (controller.signal.aborted) return;

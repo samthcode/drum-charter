@@ -41,14 +41,27 @@ export function matchSource(
   return source;
 }
 
-export function bestLyrics(matches: LyricsMatch[], duration: number | null) {
-  return matches
-    .filter((match) => match.lyrics.trim() || match.timedLyrics.trim() || match.instrumental)
-    .sort(
-      (a, b) =>
-        (duration === null
-          ? 0
-          : Math.abs(a.duration - duration) - Math.abs(b.duration - duration)) ||
-        Number(Boolean(b.timedLyrics)) - Number(Boolean(a.timedLyrics)),
-    )[0];
+export function hasTimedLyrics(match: Pick<LyricsMatch, 'timedLyrics'>): boolean {
+  return Boolean(match.timedLyrics.trim());
+}
+
+/** Rank lyric editions with timestamps first, breaking ties by closest recording duration. */
+export function rankLyrics(
+  matches: readonly LyricsMatch[],
+  duration: number | null,
+): LyricsMatch[] {
+  return [...matches].sort(
+    (a, b) =>
+      Number(hasTimedLyrics(b)) - Number(hasTimedLyrics(a)) ||
+      (duration === null ? 0 : Math.abs(a.duration - duration) - Math.abs(b.duration - duration)),
+  );
+}
+
+export function bestLyrics(matches: readonly LyricsMatch[], duration: number | null) {
+  return rankLyrics(
+    matches.filter(
+      (match) => match.lyrics.trim() || match.timedLyrics.trim() || match.instrumental,
+    ),
+    duration,
+  )[0];
 }

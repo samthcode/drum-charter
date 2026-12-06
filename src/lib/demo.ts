@@ -1,5 +1,5 @@
 import { migrateChartPinnedLines } from './cut';
-import { newChart, newSong, now, type Chart, type Song } from './model';
+import { newChart, newSong, now, type Chart, type Song } from './model-core';
 import { analyzeStructure, parseLyrics } from './sectioning';
 
 // Original lyrics written for this demo. Not a third-party song or claimed real recording.

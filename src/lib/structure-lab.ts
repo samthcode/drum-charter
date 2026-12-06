@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { RoleSchema, SourceSchema, newSection, type LyricSource, type Section } from './model';
 import {
-  AnalysisOptionsSchema,
   DEFAULT_ANALYSIS_OPTIONS,
   ENGINE_VERSION,
   analyzeStructure,
@@ -13,6 +12,23 @@ import {
   type AnalysisOptions,
 } from './sectioning';
 import { timingHints } from './lyric-timing';
+
+export const AnalysisOptionsSchema = z.object({
+  repeatSimilarity: z.number().min(0.5).max(1).default(DEFAULT_ANALYSIS_OPTIONS.repeatSimilarity),
+  boundaryAnchorSimilarity: z
+    .number()
+    .min(0.7)
+    .max(1)
+    .default(DEFAULT_ANALYSIS_OPTIONS.boundaryAnchorSimilarity),
+  boundaryLineSimilarity: z
+    .number()
+    .min(0.5)
+    .max(1)
+    .default(DEFAULT_ANALYSIS_OPTIONS.boundaryLineSimilarity),
+  completeRepeatedEndings: z.boolean().default(DEFAULT_ANALYSIS_OPTIONS.completeRepeatedEndings),
+  timingGapSeconds: z.number().min(5).max(120).default(DEFAULT_ANALYSIS_OPTIONS.timingGapSeconds),
+  timingGapFactor: z.number().min(1.5).max(10).default(DEFAULT_ANALYSIS_OPTIONS.timingGapFactor),
+});
 
 const key = z.string().regex(/^[\w-]{1,120}$/);
 export const SpanSchema = z.object({

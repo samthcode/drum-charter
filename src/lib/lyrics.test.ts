@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { bestLyrics, matchSource, plainLyrics, type LyricsMatch } from './lyrics';
+import {
+  bestLyrics,
+  hasTimedLyrics,
+  matchSource,
+  plainLyrics,
+  rankLyrics,
+  type LyricsMatch,
+} from './lyrics';
 import { ChartSchema, newChart } from './model';
 
 const match: LyricsMatch = {
@@ -34,12 +41,30 @@ describe('lyric creation pipeline', () => {
       'Hello\n[Chorus]\nWorld',
     );
   });
-  it('prefers recording duration, breaks ties with timing, and ignores empty editions', () => {
-    const timed = { ...match, id: 2 };
+  it('prefers timed editions over closer unsynced ones, breaks ties by duration, and ignores empty editions', () => {
+    const exactUnsynced = { ...match, id: 1, duration: 120, timedLyrics: '' };
+    const furtherTimed = { ...match, id: 2, duration: 180 };
+    const closerTimed = { ...match, id: 3, duration: 126 };
+    const furtherUnsynced = { ...match, id: 4, duration: 150, timedLyrics: '   ' };
+
+    expect(hasTimedLyrics(closerTimed)).toBe(true);
+    expect(hasTimedLyrics(furtherUnsynced)).toBe(false);
+
+    // Timed edition beats an exact-duration unsynced edition.
+    expect(bestLyrics([exactUnsynced, furtherTimed], 120)?.id).toBe(2);
+
+    // Ranking surfaces timed editions first (closest duration first), then unsynced (closest first).
     expect(
-      bestLyrics([{ ...match, id: 3, duration: 180 }, { ...match, timedLyrics: '' }, timed], 120)
-        ?.id,
-    ).toBe(2);
+      rankLyrics([furtherUnsynced, exactUnsynced, furtherTimed, closerTimed], 120).map((m) => m.id),
+    ).toEqual([3, 2, 1, 4]);
+    expect(bestLyrics([furtherUnsynced, exactUnsynced, furtherTimed, closerTimed], 120)?.id).toBe(
+      3,
+    );
+
+    // Without a target duration, timed editions still outrank unsynced ones.
+    expect(bestLyrics([exactUnsynced, furtherTimed], null)?.id).toBe(2);
+
+    // Empty editions are ignored.
     expect(bestLyrics([{ ...match, lyrics: '', timedLyrics: '' }], null)).toBeUndefined();
   });
 });

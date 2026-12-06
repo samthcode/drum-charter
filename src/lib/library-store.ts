@@ -1,0 +1,289 @@
+import { openDB, type IDBPDatabase } from 'idb';
+import { migrateChartPinnedLines } from './cut';
+import { emptyLibrary, now, type Backup, type ChartVersion, type Library } from './model-core';
+
+export const MAX_BACKUP_BYTES = 20 * 1024 * 1024;
+
+export class ConflictError extends Error {
+  constructor() {
+    super('A newer library was saved in another tab. Your edits are still in this tab.');
+    this.name = 'ConflictError';
+  }
+}
+
+let dbPromise: Promise<IDBPDatabase> | undefined;
+let initialLoadPromise: Promise<Library> | undefined;
+const versionFingerprintCache = new WeakMap<ChartVersion, string>();
+
+function versionFingerprint(version: ChartVersion): string {
+  let cached = versionFingerprintCache.get(version);
+  if (cached === undefined) {
+    cached = JSON.stringify(version);
+    versionFingerprintCache.set(version, cached);
+  }
+  return cached;
+}
+
+function database() {
+  if (!dbPromise)
+    dbPromise = openDB('drumcharter', 1, {
+      upgrade(db) {
+        db.createObjectStore('library');
+      },
+      blocking() {
+        dbPromise?.then((db) => db.close());
+        dbPromise = undefined;
+      },
+      terminated() {
+        dbPromise = undefined;
+      },
+    }).catch((error) => {
+      dbPromise = undefined;
+      throw error;
+    });
+  return dbPromise;
+}
+
+export function checkLibraryIntegrity(library: Library): Library {
+  for (const key of ['songs', 'charts', 'versions', 'setlists'] as const) {
+    const list = library[key];
+    const seen = new Set<string>();
+    for (const item of list) {
+      if (seen.has(item.id)) throw new Error(`Duplicate ${key} IDs in project.`);
+      seen.add(item.id);
+    }
+  }
+  const presets = library.looks?.presets;
+  if (presets) {
+    const seenPresets = new Set<string>();
+    for (const preset of presets) {
+      if (seenPresets.has(preset.id)) throw new Error('Duplicate look preset IDs.');
+      seenPresets.add(preset.id);
+    }
+  }
+  const songs = new Set(library.songs.map((s) => s.id));
+  const versions = new Set(library.versions.map((v) => v.id));
+  for (const chart of library.charts) {
+    if (!songs.has(chart.songId)) throw new Error('A chart references a missing song.');
+    const seenSections = new Set<string>();
+    for (const section of chart.content.sections) {
+      if (seenSections.has(section.id)) throw new Error('Duplicate section IDs in a chart.');
+      seenSections.add(section.id);
+    }
+    // Consolidate legacy cueLines / section.cueIds into chart-level pinnedLines on load.
+    // Frozen ChartVersions remain immutable in storage and migrate on read in setlists.ts.
+    migrateChartPinnedLines(chart);
+  }
+  for (const setlist of library.setlists) {
+    const seenEntries = new Set<string>();
+    for (const entry of setlist.entries) {
+      if (seenEntries.has(entry.id)) throw new Error('Duplicate setlist entry IDs.');
+      seenEntries.add(entry.id);
+      if (!versions.has(entry.versionId))
+        throw new Error('A setlist references a missing chart version.');
+    }
+  }
+  return library;
+}
+
+/**
+ * Fast structural check for libraries already written by DrumCharter into local IndexedDB.
+ * Falls back to full Zod validation (loaded lazily) whenever legacy defaults/coercions or anomalies appear.
+ */
+export function canFastPathLibrary(input: unknown): input is Library {
+  if (!input || typeof input !== 'object') return false;
+  const candidate = input as Partial<Library>;
+  if (
+    candidate.schemaVersion !== 1 ||
+    typeof candidate.revision !== 'number' ||
+    !Array.isArray(candidate.songs) ||
+    !Array.isArray(candidate.charts) ||
+    !Array.isArray(candidate.versions) ||
+    !Array.isArray(candidate.setlists)
+  ) {
+    return false;
+  }
+  for (const song of candidate.songs) {
+    if (
+      !song ||
+      typeof song !== 'object' ||
+      typeof song.id !== 'string' ||
+      !('previewMatch' in song)
+    )
+      return false;
+  }
+  for (const chart of candidate.charts) {
+    if (
+      !chart ||
+      typeof chart !== 'object' ||
+      typeof chart.id !== 'string' ||
+      !chart.source ||
+      !Array.isArray(chart.source.warnings) ||
+      !chart.content ||
+      !Array.isArray(chart.content.sections)
+    ) {
+      return false;
+    }
+    for (const section of chart.content.sections) {
+      const role = section?.role as string | undefined;
+      if (
+        !section ||
+        typeof section.id !== 'string' ||
+        role === 'refrain' ||
+        role === 'interlude' ||
+        !section.boundaryConfidence
+      ) {
+        return false;
+      }
+    }
+  }
+  for (const version of candidate.versions) {
+    if (
+      !version ||
+      typeof version !== 'object' ||
+      typeof version.id !== 'string' ||
+      !Array.isArray(version.sourceWarnings) ||
+      !version.song ||
+      !('previewMatch' in version.song)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+async function parseTrustedLibrary(input: unknown): Promise<Library> {
+  if (canFastPathLibrary(input)) {
+    return checkLibraryIntegrity(input);
+  }
+  const { validateLibrary } = await import('./storage');
+  return validateLibrary(input);
+}
+
+export async function readLibrary(): Promise<Library> {
+  const db = await database();
+  const saved = await db.get('library', 'root');
+  return saved === undefined ? emptyLibrary() : parseTrustedLibrary(saved);
+}
+
+/**
+ * Start reading the local library eagerly at client module load time so IndexedDB I/O
+ * overlaps with React hydration instead of waiting for post-hydration effects.
+ */
+export function preloadLibrary(): Promise<Library> {
+  if (!initialLoadPromise) {
+    initialLoadPromise = readLibrary().catch((error) => {
+      initialLoadPromise = undefined;
+      throw error;
+    });
+  }
+  return initialLoadPromise;
+}
+
+export function consumePreloadedLibrary(): Promise<Library> {
+  const promise = initialLoadPromise ?? readLibrary();
+  initialLoadPromise = undefined;
+  return promise;
+}
+
+export async function saveLibrary(library: Library, expectedRevision: number): Promise<number> {
+  const parsed = await parseTrustedLibrary(library);
+  const db = await database();
+  const tx = db.transaction('library', 'readwrite');
+  const previous = (await tx.store.get('root')) as Library | undefined;
+  if ((previous?.revision ?? 0) !== expectedRevision) {
+    tx.abort();
+    await tx.done.catch(() => {});
+    throw new ConflictError();
+  }
+  if (previous && Array.isArray(previous.versions) && previous.versions.length > 0) {
+    const previousVersions = new Map<string, ChartVersion>(previous.versions.map((v) => [v.id, v]));
+    for (const version of parsed.versions) {
+      const existing = previousVersions.get(version.id);
+      if (existing && versionFingerprint(existing) !== versionFingerprint(version)) {
+        tx.abort();
+        await tx.done.catch(() => {});
+        throw new Error('Saved chart versions are immutable. Save a new version instead.');
+      }
+    }
+  }
+  const revision = expectedRevision + 1;
+  await tx.store.put({ ...parsed, revision }, 'root');
+  await tx.done;
+  return revision;
+}
+
+export async function eraseLibrary(): Promise<void> {
+  initialLoadPromise = undefined;
+  const db = await database();
+  await db.delete('library', 'root');
+}
+
+export function selectBackupLibrary(
+  library: Library,
+  chartId?: string,
+  setlistId?: string,
+): Library {
+  if (!chartId && !setlistId) return library;
+  const setlists = setlistId ? library.setlists.filter((s) => s.id === setlistId) : [];
+  const versionIds = new Set(setlists.flatMap((s) => s.entries.map((e) => e.versionId)));
+  const versions = library.versions.filter((v) => v.chartId === chartId || versionIds.has(v.id));
+  const chartIds = new Set([
+    ...(chartId ? [chartId] : []),
+    ...versions.map((v) => v.chartId),
+    ...setlists.flatMap((s) => s.entries.flatMap((e) => (e.chartId ? [e.chartId] : []))),
+  ]);
+  const charts = library.charts.filter((c) => chartIds.has(c.id));
+  const songIds = new Set(charts.map((c) => c.songId));
+  return {
+    ...library,
+    songs: library.songs.filter((s) => songIds.has(s.id)),
+    charts,
+    versions,
+    setlists,
+  };
+}
+
+/** Build a v1 backup from an already-trusted local library without pulling Zod into initial bundles. */
+export function buildLocalBackup(
+  library: Library,
+  chartId?: string,
+  setlistId?: string,
+  preferences?: Backup['preferences'],
+): Backup {
+  const selected = checkLibraryIntegrity(selectBackupLibrary(library, chartId, setlistId));
+  return {
+    format: 'drumcharter-project',
+    schemaVersion: 1,
+    exportedAt: now(),
+    library: selected,
+    ...(preferences ? { preferences } : {}),
+  };
+}
+
+export function downloadFile(name: string, content: string, type = 'text/plain;charset=utf-8') {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export const fileSlug = (name: string) =>
+  name
+    .normalize('NFKD')
+    .replace(/[^\w\s-]/g, '')
+    .trim()
+    .replace(/\s+/g, '-')
+    .slice(0, 80)
+    .toLowerCase() || 'drumcharter';
+
+export function safeExternalUrl(input: string): string | undefined {
+  try {
+    const url = new URL(input);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}

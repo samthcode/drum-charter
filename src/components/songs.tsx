@@ -1,9 +1,8 @@
 'use client';
 
-import Link from 'next/link';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { AppLink as Link } from './app-link';
+import { Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Tab, TabGroup, TabList, TabPanel, TabPanels } from '@headlessui/react';
 import {
   ArrowUpDown,
   ArrowUpRight,
@@ -24,18 +23,20 @@ import {
 } from '@/lib/chart-names';
 import { sortCollection } from '@/lib/collection-sort';
 import { artistLabel, bpmLabel, pluralize } from '@/lib/format';
-import { setMainChart, type Chart, type Song } from '@/lib/model';
+import { setMainChart, type Chart, type Song } from '@/lib/model-core';
 import { ArrangementPreview } from './arrangement-preview';
 import { SongArt } from './song-art';
 import { PillSearchBar, usePillSearch } from './song-search';
-import { FIND_SONG, requestNewChart } from './new-chart';
+import { FIND_SONG, requestNewChart } from '@/lib/new-chart-events';
+import { lazyView } from '@/lib/lazy-view';
 import { useCollectionSort } from './collection-sort';
-import { DeleteItemDialog } from './delete-item';
 import { useToast } from './toast';
 import { Button, EmptyState, IconButton } from './ui';
 import { PillDock, PillHeroButton, PillIconCell, PillSortStrip, sortLongLabel } from './pill-dock';
 import { PillMenuButton } from './shell';
-import { useWorkspace } from './workspace';
+import { useWorkspace, useWorkspaceActions } from './workspace';
+
+const DeleteItemDialog = lazyView(() => import('./delete-item').then((m) => m.DeleteItemDialog));
 
 export function SongsView() {
   const { library } = useWorkspace();
@@ -213,15 +214,17 @@ export function SongsView() {
         {trimmed ? pluralize(songs.length, 'matching song') : ''}
       </span>
       {deleting && (
-        <DeleteItemDialog
-          target={{ kind: 'song', id: deleting }}
-          onClose={() => setDeleting(null)}
-          onDeleted={() => {
-            setDeleting(null);
-            showToast('Song removed');
-            requestAnimationFrame(() => (editButton.current ?? heading.current)?.focus());
-          }}
-        />
+        <Suspense fallback={null}>
+          <DeleteItemDialog
+            target={{ kind: 'song', id: deleting }}
+            onClose={() => setDeleting(null)}
+            onDeleted={() => {
+              setDeleting(null);
+              showToast('Song removed');
+              requestAnimationFrame(() => (editButton.current ?? heading.current)?.focus());
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );
@@ -348,79 +351,107 @@ function InlineArrangements({
   alternatives: Chart[];
   names: Map<string, string>;
 }) {
-  const { mutate } = useWorkspace();
+  const { mutate } = useWorkspaceActions();
   const { showToast } = useToast();
+  const tabBaseId = useId();
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const charts = [main, ...alternatives];
   const [selectedId, setSelectedId] = useState(alternatives[0].id);
   const selectedIndex = Math.max(
     0,
     charts.findIndex((chart) => chart.id === selectedId),
   );
+  const activeChart = charts[selectedIndex];
+  const activeLabel = names.get(activeChart.id) ?? activeChart.content.name;
+  const activeIsMain = activeChart.id === main.id;
+
   return (
     <div className="song-inline-preview">
-      <TabGroup
-        key={main.id}
-        selectedIndex={selectedIndex}
-        onChange={(index) => setSelectedId(charts[index].id)}
-      >
-        <div className="song-preview-tools">
-          <TabList className="song-arrangement-tabs" aria-label={`${song.title} arrangements`}>
-            {charts.map((chart, index) => (
-              <Tab
+      <div className="song-preview-tools">
+        <div
+          className="song-arrangement-tabs"
+          role="tablist"
+          aria-label={`${song.title} arrangements`}
+        >
+          {charts.map((chart, index) => {
+            const isSelected = index === selectedIndex;
+            return (
+              <button
                 key={chart.id}
+                ref={(node) => {
+                  tabRefs.current[index] = node;
+                }}
+                id={`${tabBaseId}-tab-${chart.id}`}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                aria-controls={`${tabBaseId}-panel-${chart.id}`}
+                tabIndex={isSelected ? 0 : -1}
+                data-selected={isSelected ? '' : undefined}
                 className={`song-arrangement-tab ${index === 0 ? 'song-main-tab' : ''}`}
+                onClick={() => setSelectedId(chart.id)}
+                onKeyDown={(event) => {
+                  let next = -1;
+                  if (event.key === 'ArrowRight') next = (index + 1) % charts.length;
+                  else if (event.key === 'ArrowLeft')
+                    next = (index - 1 + charts.length) % charts.length;
+                  else if (event.key === 'Home') next = 0;
+                  else if (event.key === 'End') next = charts.length - 1;
+                  if (next >= 0) {
+                    event.preventDefault();
+                    setSelectedId(charts[next].id);
+                    tabRefs.current[next]?.focus();
+                  }
+                }}
               >
                 {index === 0 && <Crown size={12} aria-hidden="true" />}
                 <span>{names.get(chart.id)}</span>
                 {index === 0 && <span className="sr-only"> Main chart</span>}
-              </Tab>
-            ))}
-          </TabList>
-          <Link className="song-page-link" href={songHubHref(song.id)}>
-            Song page <ArrowUpRight size={13} aria-hidden="true" />
-          </Link>
-        </div>
-        <TabPanels>
-          {charts.map((chart) => {
-            const label = names.get(chart.id) ?? chart.content.name;
-            const isMain = chart.id === main.id;
-            return (
-              <TabPanel key={chart.id} className="song-arrangement-panel">
-                <Link href={`/charts/${chart.id}/edit`} className="arrangement-preview-link">
-                  <span className="sr-only">
-                    Open {song.title} {label} chart.{' '}
-                  </span>
-                  <ArrangementPreview chart={chart} />
-                </Link>
-                <div className="song-preview-foot">
-                  <span>{bpmLabel(chart.content.bpm)}</span>
-                  <div className="song-preview-foot-actions">
-                    {!isMain && (
-                      <button
-                        type="button"
-                        className="song-make-main"
-                        aria-label={`Make main arrangement: ${label}`}
-                        onClick={() => {
-                          mutate((current) => {
-                            setMainChart(current, song.id, chart.id);
-                          });
-                          showToast(`${label} is now the main arrangement`);
-                        }}
-                      >
-                        <Crown size={12} aria-hidden="true" />
-                        <span>Make main</span>
-                      </button>
-                    )}
-                    <Link href={`/charts/${chart.id}/edit`} className="song-open-link">
-                      Open chart <ArrowUpRight size={13} aria-hidden="true" />
-                    </Link>
-                  </div>
-                </div>
-              </TabPanel>
+              </button>
             );
           })}
-        </TabPanels>
-      </TabGroup>
+        </div>
+        <Link className="song-page-link" href={songHubHref(song.id)}>
+          Song page <ArrowUpRight size={13} aria-hidden="true" />
+        </Link>
+      </div>
+      <div
+        id={`${tabBaseId}-panel-${activeChart.id}`}
+        role="tabpanel"
+        aria-labelledby={`${tabBaseId}-tab-${activeChart.id}`}
+        className="song-arrangement-panel"
+      >
+        <Link href={`/charts/${activeChart.id}/edit`} className="arrangement-preview-link">
+          <span className="sr-only">
+            Open {song.title} {activeLabel} chart.{' '}
+          </span>
+          <ArrangementPreview chart={activeChart} />
+        </Link>
+        <div className="song-preview-foot">
+          <span>{bpmLabel(activeChart.content.bpm)}</span>
+          <div className="song-preview-foot-actions">
+            {!activeIsMain && (
+              <button
+                type="button"
+                className="song-make-main"
+                aria-label={`Make main arrangement: ${activeLabel}`}
+                onClick={() => {
+                  mutate((current) => {
+                    setMainChart(current, song.id, activeChart.id);
+                  });
+                  showToast(`${activeLabel} is now the main arrangement`);
+                }}
+              >
+                <Crown size={12} aria-hidden="true" />
+                <span>Make main</span>
+              </button>
+            )}
+            <Link href={`/charts/${activeChart.id}/edit`} className="song-open-link">
+              Open chart <ArrowUpRight size={13} aria-hidden="true" />
+            </Link>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

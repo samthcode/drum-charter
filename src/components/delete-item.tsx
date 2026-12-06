@@ -1,7 +1,7 @@
 'use client';
 
 import { Download, Trash2 } from 'lucide-react';
-import { deleteChart, deleteSetlist, deleteSong } from '@/lib/model';
+import { deleteChart, deleteSetlist, deleteSong } from '@/lib/model-core';
 import { chartDisplayNames } from '@/lib/chart-names';
 import { downloadLibraryBackup, downloadProjectBackup } from '@/lib/backup';
 import { pluralize } from '@/lib/format';

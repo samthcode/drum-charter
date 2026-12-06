@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import { timingHints } from './lyric-timing';
 import {
   hasAutomaticSectionTitle,
@@ -8,19 +7,83 @@ import {
   type LyricSource,
   type Role,
   type Section,
-} from './model';
+} from './model-core';
 
 export const ENGINE_VERSION = 'heuristic-4';
-export const AnalysisOptionsSchema = z.object({
-  repeatSimilarity: z.number().min(0.5).max(1).default(0.72),
-  boundaryAnchorSimilarity: z.number().min(0.7).max(1).default(0.9),
-  boundaryLineSimilarity: z.number().min(0.5).max(1).default(0.8),
-  completeRepeatedEndings: z.boolean().default(true),
-  timingGapSeconds: z.number().min(5).max(120).default(12),
-  timingGapFactor: z.number().min(1.5).max(10).default(2.5),
-});
-export type AnalysisOptions = z.infer<typeof AnalysisOptionsSchema>;
-export const DEFAULT_ANALYSIS_OPTIONS = AnalysisOptionsSchema.parse({});
+export type AnalysisOptions = {
+  repeatSimilarity: number;
+  boundaryAnchorSimilarity: number;
+  boundaryLineSimilarity: number;
+  completeRepeatedEndings: boolean;
+  timingGapSeconds: number;
+  timingGapFactor: number;
+};
+export const DEFAULT_ANALYSIS_OPTIONS: AnalysisOptions = {
+  repeatSimilarity: 0.72,
+  boundaryAnchorSimilarity: 0.9,
+  boundaryLineSimilarity: 0.8,
+  completeRepeatedEndings: true,
+  timingGapSeconds: 12,
+  timingGapFactor: 2.5,
+};
+function clampOption(
+  value: unknown,
+  min: number,
+  max: number,
+  fallback: number,
+  name: string,
+): number {
+  if (value === undefined) return fallback;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
+    throw new Error(`Invalid analysis option "${name}".`);
+  }
+  return value;
+}
+export function parseAnalysisOptions(
+  configuration: Partial<AnalysisOptions> = {},
+): AnalysisOptions {
+  return {
+    repeatSimilarity: clampOption(
+      configuration.repeatSimilarity,
+      0.5,
+      1,
+      DEFAULT_ANALYSIS_OPTIONS.repeatSimilarity,
+      'repeatSimilarity',
+    ),
+    boundaryAnchorSimilarity: clampOption(
+      configuration.boundaryAnchorSimilarity,
+      0.7,
+      1,
+      DEFAULT_ANALYSIS_OPTIONS.boundaryAnchorSimilarity,
+      'boundaryAnchorSimilarity',
+    ),
+    boundaryLineSimilarity: clampOption(
+      configuration.boundaryLineSimilarity,
+      0.5,
+      1,
+      DEFAULT_ANALYSIS_OPTIONS.boundaryLineSimilarity,
+      'boundaryLineSimilarity',
+    ),
+    completeRepeatedEndings:
+      configuration.completeRepeatedEndings === undefined
+        ? DEFAULT_ANALYSIS_OPTIONS.completeRepeatedEndings
+        : Boolean(configuration.completeRepeatedEndings),
+    timingGapSeconds: clampOption(
+      configuration.timingGapSeconds,
+      5,
+      120,
+      DEFAULT_ANALYSIS_OPTIONS.timingGapSeconds,
+      'timingGapSeconds',
+    ),
+    timingGapFactor: clampOption(
+      configuration.timingGapFactor,
+      1.5,
+      10,
+      DEFAULT_ANALYSIS_OPTIONS.timingGapFactor,
+      'timingGapFactor',
+    ),
+  };
+}
 export const MAX_LYRIC_CHARACTERS = 60_000;
 export const MAX_LYRIC_LINES = 800;
 const headingPattern =
@@ -814,7 +877,7 @@ export function analyzeStructure(
   source: LyricSource,
   configuration: Partial<AnalysisOptions> = {},
 ): Section[] {
-  const options = AnalysisOptionsSchema.parse(configuration);
+  const options = parseAnalysisOptions(configuration);
   const hints = timingHints(source, options);
   if (source.lines.length > MAX_LYRIC_LINES || source.raw.length > MAX_LYRIC_CHARACTERS)
     throw new Error('Lyrics exceed the analysis limit. You can still create sections manually.');

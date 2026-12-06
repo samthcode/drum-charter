@@ -6,7 +6,7 @@ import {
   type LyricRange,
   type LyricSource,
   type Section,
-} from './model';
+} from './model-core';
 
 export type BarSnapResult = {
   bars: number;

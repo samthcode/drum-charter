@@ -1,24 +1,25 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useAppRouter as useRouter } from '@/lib/navigation';
+import { Suspense, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { ArrowUpDown, Copy, Download, ListMusic, Pencil, Plus, Trash2 } from 'lucide-react';
-import { now, uid, type Setlist } from '@/lib/model';
+import { now, uid, type Setlist } from '@/lib/model-core';
 import { downloadProjectBackup } from '@/lib/backup';
 import { pluralize } from '@/lib/format';
 import { sortCollection } from '@/lib/collection-sort';
+import { lazyView } from '@/lib/lazy-view';
 import { ActionMenu } from './action-menu';
 import { useCollectionSort } from './collection-sort';
-import { DeleteItemDialog } from './delete-item';
 import { useToast } from './toast';
 import { useWorkspace } from './workspace';
 import { EmptyState, Field, ListBadge, PillSheet, SurfaceItem } from './ui';
 import { PillDock, PillHeroButton, PillIconCell, PillSortStrip, sortLongLabel } from './pill-dock';
 import { PillMenuButton } from './shell';
-import { FIND_SONG } from './new-chart';
+import { FIND_SONG } from '@/lib/new-chart-events';
 import { PillSearchBar, usePillSearch } from './song-search';
-export { SetlistView } from './setlist-detail';
+
+const DeleteItemDialog = lazyView(() => import('./delete-item').then((m) => m.DeleteItemDialog));
 
 export function SetlistsView() {
   const { library, mutate } = useWorkspace();
@@ -206,15 +207,17 @@ export function SetlistsView() {
         ]}
       />
       {deleting && (
-        <DeleteItemDialog
-          target={{ kind: 'setlist', id: deleting }}
-          onClose={() => setDeleting(null)}
-          onDeleted={() => {
-            setDeleting(null);
-            showToast('Setlist deleted');
-            requestAnimationFrame(() => heading.current?.focus());
-          }}
-        />
+        <Suspense fallback={null}>
+          <DeleteItemDialog
+            target={{ kind: 'setlist', id: deleting }}
+            onClose={() => setDeleting(null)}
+            onDeleted={() => {
+              setDeleting(null);
+              showToast('Setlist deleted');
+              requestAnimationFrame(() => heading.current?.focus());
+            }}
+          />
+        </Suspense>
       )}
       {renaming && (
         <PillSheet

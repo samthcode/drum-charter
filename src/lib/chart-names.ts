@@ -5,8 +5,8 @@ import {
   type ExportProfile,
   type LyricSource,
   type Song,
-} from './model';
-export { chartsForSong } from './model';
+} from './model-core';
+export { chartsForSong } from './model-core';
 
 export function songHubHref(songId: string, currentChartId?: string) {
   return `/songs/${encodeURIComponent(songId)}${currentChartId ? `?current=${encodeURIComponent(currentChartId)}` : ''}`;

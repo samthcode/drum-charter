@@ -1,4 +1,4 @@
-import { uid, type Chart, type LyricLine, type LyricSource, type Section } from './model';
+import { uid, type Chart, type LyricLine, type LyricSource, type Section } from './model-core';
 import { MAX_LYRIC_CHARACTERS, MAX_LYRIC_LINES } from './sectioning';
 
 export function cueLyrics(section: Section): LyricLine[] {

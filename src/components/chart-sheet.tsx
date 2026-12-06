@@ -1,11 +1,13 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
-import Link from 'next/link';
+import { AppLink as Link } from './app-link';
+import { preloadRoute, replaceUrl, useAppRouter as useRouter } from '@/lib/navigation';
 import {
+  Suspense,
   useEffect,
   useCallback,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -36,7 +38,7 @@ import {
 import { Fragment } from 'react';
 import { LyricCueBetweenRule, LyricCueEndNote, LyricCueSheet } from './lyric-cue-sheet';
 import { SectionLyricsReader } from './section-lyrics';
-import { SectionLyricEditor } from './section-lyric-editor';
+import { lazyView } from '@/lib/lazy-view';
 import { analyzeInWorker } from '@/lib/analyze-client';
 import {
   contentHash,
@@ -49,7 +51,7 @@ import {
   type LyricCue,
   type LyricSource,
   type Song,
-} from '@/lib/model';
+} from '@/lib/model-core';
 import { plainLyrics } from '@/lib/lyrics';
 import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
 import { captureAnalysis, hasAnalysisBaseline, isUntouchedLyricStart } from '@/lib/slicing-state';
@@ -58,6 +60,7 @@ import { artistLabel, bpmLabel, pluralize } from '@/lib/format';
 import { DUR_MED, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
 import {
   applySectionEditDraft,
+  chartHasLyrics,
   confirmAllUncertainBars,
   isUncertainBars,
   preferredView,
@@ -67,25 +70,22 @@ import {
   type SectionEditDraft,
 } from '@/lib/sheet';
 import { startCountInLoop, type CountInOptions } from '@/lib/count-in';
-import { readLastChartView, writeLastChartView } from '@/lib/preferences';
+import { readLastChartView, writeLastChartView } from '@/lib/preferences-core';
 import { useWakeLock } from '@/lib/wake-lock';
 import { useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
 import { chartDisplayNames, chartsForSong, songHubHref } from '@/lib/chart-names';
-import { ChartActionsSheet } from './chart-actions';
 import { useSheetAudio } from './sheet-audio';
-import { useAudioActions, useAutoBpm } from './audio';
+import { useAudioActions } from './audio';
+import { useAutoBpm } from './use-auto-bpm';
 import { analyzeChartTempoSuggestion, applyAutoTimingToChart } from '@/lib/bar-detection';
-import { LyricSizeControl, LyricSizeSlider } from './lyric-size';
+import { LyricSizeSlider } from './lyric-size-slider';
 import { PillMenuButton } from './shell';
 import { ChartNotFound } from './not-found';
-import { DeleteItemDialog } from './delete-item';
 import { SongArt } from './song-art';
-import { FIND_SONG } from './new-chart';
+import { FIND_SONG } from '@/lib/new-chart-events';
 import { PillSearchBar, usePillSearch } from './song-search';
-import { SourceImport } from './source-import';
-import { EditLyricsSheet } from './edit-lyrics-sheet';
 import { Button, ErrorMessage, IconButton } from './ui';
 import { PillCell, PillChoiceStrip, PillDock, PillHeroButton, PillIconCell } from './pill-dock';
 import {
@@ -97,10 +97,25 @@ import {
   swipeDirection,
 } from '@/lib/setlists';
 import type { GigContext } from './gig';
-import { GigDock } from './gig-dock';
-import { QuickInput } from './quick-input';
-import { CutPage } from './cut-page';
 import { ChartTimeline } from './chart-timeline';
+
+import {
+  CutPageLazy as CutPage,
+  GigDockLazy as GigDock,
+  QuickInputLazy as QuickInput,
+} from './chart-subviews';
+const ChartActionsSheet = lazyView(() =>
+  import('./chart-actions').then((m) => m.ChartActionsSheet),
+);
+const EditLyricsSheet = lazyView(() =>
+  import('./edit-lyrics-sheet').then((m) => m.EditLyricsSheet),
+);
+const SectionLyricEditor = lazyView(() =>
+  import('./section-lyric-editor').then((m) => m.SectionLyricEditor),
+);
+const SourceImport = lazyView(() => import('./source-import').then((m) => m.SourceImport));
+const DeleteItemDialog = lazyView(() => import('./delete-item').then((m) => m.DeleteItemDialog));
+const LyricSizeControl = lazyView(() => import('./lyric-size').then((m) => m.LyricSizeControl));
 import {
   applyRedetectedSections,
   applySectionLyricsCopy,
@@ -152,6 +167,7 @@ export function EditorView({
   const [dockMode, setDockMode] = useState<'idle' | 'search' | 'audio' | 'view'>('idle');
   const [audioDetails, setAudioDetails] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [moreMounted, setMoreMounted] = useState(false);
   const chart = snapshot?.chart ?? library.charts.find((item) => item.id === id);
   const song = snapshot?.song ?? library.songs.find((item) => item.id === chart?.songId);
   const [gigLocalView, setGigLocalView] = useState<'chart' | 'lyrics' | undefined>(
@@ -303,7 +319,11 @@ export function EditorView({
   }, [canDetect, chart, editChart, prefs.autoDetectLyrics, song?.duration, sourceKey]);
 
   const pending = chart ? isUntouchedLyricStart(chart) : false;
-  const lines = chart && !pending ? resolvedSheetLines(chart.content.sections) : [];
+  const chartSections = chart?.content.sections;
+  const lines = useMemo(
+    () => (chartSections && !pending ? resolvedSheetLines(chartSections) : []),
+    [chartSections, pending],
+  );
   const lyricSections = lines.filter((section) => !section.cue);
   const hasLinkedLyrics = lyricSections.some((section) => section.lines.length > 0);
   const paired = !gig && wide && combined && hasLinkedLyrics && view === 'chart';
@@ -569,13 +589,15 @@ export function EditorView({
         current.content.lyricSize = value;
       }, remember);
   }
-  const pairedSizeControl = (
+  const pairedSizeControl = paired ? (
     <div className="reader-size-tools" data-visible={paired} inert={!paired} aria-hidden={!paired}>
       <div>
-        <LyricSizeControl value={lyricSize} onChange={changeLyricSize} />
+        <Suspense fallback={null}>
+          <LyricSizeControl value={lyricSize} onChange={changeLyricSize} />
+        </Suspense>
       </div>
     </div>
-  );
+  ) : null;
   // A whole-song reader remains available for charts whose only lyrics are local copies.
   const wholeSongSource =
     chart.source.lines.length || chart.source.raw.trim()
@@ -765,7 +787,7 @@ export function EditorView({
             gig.chartSize,
           )
         : standaloneGigHref(chart!.id, next, focused, gig.lyricSize, gig.chartSize);
-      window.history.replaceState(null, '', nextUrl);
+      replaceUrl(nextUrl, { scroll: false });
       return;
     }
     if (snapshot) return;
@@ -902,8 +924,18 @@ export function EditorView({
     chooseView(nextView);
   };
 
-  if (cut) return <CutPage chart={chart} song={song} />;
-  if (quick) return <QuickInput chart={chart} song={song} change={change} />;
+  if (cut)
+    return (
+      <Suspense fallback={null}>
+        <CutPage chart={chart} song={song} />
+      </Suspense>
+    );
+  if (quick)
+    return (
+      <Suspense fallback={null}>
+        <QuickInput chart={chart} song={song} change={change} />
+      </Suspense>
+    );
   const cutHref = `/charts/${id}/cut`;
   const standalonePlayHref = standaloneGigHref(id, view, prefs.gigStartFocus);
   const offerCutPrompt =
@@ -1177,70 +1209,77 @@ export function EditorView({
               onEditLyrics={gig || snapshot ? undefined : setLyricEditingId}
               onOpenLyrics={hasLinkedLyrics ? openSectionLyrics : undefined}
               onCue={gig || snapshot ? undefined : pinCue}
-              onAddLyrics={gig || snapshot ? undefined : () => setSourceOpen(true)}
+              onAddLyrics={
+                gig || snapshot || chartHasLyrics(chart) ? undefined : () => setSourceOpen(true)
+              }
             />
           </>
         )}
       </div>
       {gig ? (
-        <GigDock
-          setlist={setlistGig?.setlist}
-          currentEntryId={setlistGig?.entry.id}
-          exitHref={gig.exitHref}
-          focused={focused}
-          onFocus={toggleFocus}
-          sizeControl={dockSizeControl}
-          shelf={
-            <>
-              {!focused &&
-                (wakeLocked || (setlistGig && prefs.gigShowUpNext && nextSong && nextBpm)) && (
-                  <div className="gig-reading-meta">
-                    {wakeLocked && (
-                      <span className="wake-lock-pill" title="Screen kept awake">
-                        Awake
-                      </span>
-                    )}
-                    {setlistGig && prefs.gigShowUpNext && nextSong && nextBpm && (
-                      <span className="gig-up-next-peek" aria-hidden="true">
-                        <span>Next</span>
-                        <strong>{nextBpm} BPM</strong>
-                      </span>
-                    )}
-                  </div>
-                )}
-              <div ref={readingToolsRef} className="sheet-reading-tools sheet-reading-tools-inner">
-                {!focused && (
-                  <CountIn bpm={chart.content.bpm} playing={playing} onToggle={toggleCount} />
-                )}
-                {showDockSize && (
-                  <LyricSizeSlider
-                    value={dockSizeIsChart ? chartSize : lyricSize}
-                    onChange={dockSizeIsChart ? changeChartSize : changeLyricSize}
-                    compact
-                    relative={dockSizeIsChart}
-                  />
-                )}
-              </div>
-            </>
-          }
-          shelfHidden={!readingToolsVisible}
-          view={view}
-          available={availableSongViews(chart)}
-          previous={setlistGig ? setlistGig.index > 0 : false}
-          next={Boolean(nextEntry)}
-          nextTitle={nextSong?.title}
-          showUpNext={prefs.gigShowUpNext}
-          onView={(next) => {
-            if (next === 'lyrics') {
-              setActiveSection('song');
-              window.scrollTo({ top: 0, behavior: 'instant' });
+        <Suspense fallback={null}>
+          <GigDock
+            setlist={setlistGig?.setlist}
+            currentEntryId={setlistGig?.entry.id}
+            exitHref={gig.exitHref}
+            focused={focused}
+            onFocus={toggleFocus}
+            sizeControl={dockSizeControl}
+            shelf={
+              <>
+                {!focused &&
+                  (wakeLocked || (setlistGig && prefs.gigShowUpNext && nextSong && nextBpm)) && (
+                    <div className="gig-reading-meta">
+                      {wakeLocked && (
+                        <span className="wake-lock-pill" title="Screen kept awake">
+                          Awake
+                        </span>
+                      )}
+                      {setlistGig && prefs.gigShowUpNext && nextSong && nextBpm && (
+                        <span className="gig-up-next-peek" aria-hidden="true">
+                          <span>Next</span>
+                          <strong>{nextBpm} BPM</strong>
+                        </span>
+                      )}
+                    </div>
+                  )}
+                <div
+                  ref={readingToolsRef}
+                  className="sheet-reading-tools sheet-reading-tools-inner"
+                >
+                  {!focused && (
+                    <CountIn bpm={chart.content.bpm} playing={playing} onToggle={toggleCount} />
+                  )}
+                  {showDockSize && (
+                    <LyricSizeSlider
+                      value={dockSizeIsChart ? chartSize : lyricSize}
+                      onChange={dockSizeIsChart ? changeChartSize : changeLyricSize}
+                      compact
+                      relative={dockSizeIsChart}
+                    />
+                  )}
+                </div>
+              </>
             }
-            chooseView(next);
-          }}
-          onPrevious={() => navigateGig(-1)}
-          onNext={() => navigateGig(1)}
-          onJump={jumpToGigEntry}
-        />
+            shelfHidden={!readingToolsVisible}
+            view={view}
+            available={availableSongViews(chart)}
+            previous={setlistGig ? setlistGig.index > 0 : false}
+            next={Boolean(nextEntry)}
+            nextTitle={nextSong?.title}
+            showUpNext={prefs.gigShowUpNext}
+            onView={(next) => {
+              if (next === 'lyrics') {
+                setActiveSection('song');
+                window.scrollTo({ top: 0, behavior: 'instant' });
+              }
+              chooseView(next);
+            }}
+            onPrevious={() => navigateGig(-1)}
+            onNext={() => navigateGig(1)}
+            onJump={jumpToGigEntry}
+          />
+        </Suspense>
       ) : (
         <SheetDock
           chart={chart}
@@ -1254,6 +1293,7 @@ export function EditorView({
           }}
           onOpenMore={() => {
             setDockMode('idle');
+            setMoreMounted(true);
             setMoreOpen(true);
           }}
           editingCues={lyricsCueEditActive}
@@ -1325,50 +1365,55 @@ export function EditorView({
           onFocus={toggleFocus}
         />
       )}
-      {!gig && (
-        <ChartActionsSheet
-          open={moreOpen}
-          onClose={() => setMoreOpen(false)}
-          chart={chart}
-          songTitle={song.title}
-          onPreviewOpen={() => {
-            stopCountIn();
-            setAudioDetails(true);
-          }}
-          onLyricSizeChange={changeLyricSize}
-          onMeterChange={(value) =>
-            change((current) => {
-              current.content.meter = value;
-              if (current.content.bpm != null) {
-                applyAutoTimingToChart(current, {
-                  duration: song.duration,
-                  allowTempoAdjustment: false,
-                });
-              }
-            })
-          }
-          onDownload={() => {
-            downloadProjectBackup(library, song.title, { chartId: id });
-            showToast('Project backup downloaded');
-          }}
-          onDelete={() => setDeleting(true)}
-          groups={menuGroups}
-        />
+      {!gig && (moreOpen || moreMounted) && (
+        <Suspense fallback={null}>
+          <ChartActionsSheet
+            open={moreOpen}
+            onClose={() => setMoreOpen(false)}
+            chart={chart}
+            songTitle={song.title}
+            onPreviewOpen={() => {
+              stopCountIn();
+              setAudioDetails(true);
+            }}
+            onLyricSizeChange={changeLyricSize}
+            onMeterChange={(value) =>
+              change((current) => {
+                current.content.meter = value;
+                if (current.content.bpm != null) {
+                  applyAutoTimingToChart(current, {
+                    duration: song.duration,
+                    allowTempoAdjustment: false,
+                  });
+                }
+              })
+            }
+            onDownload={() => {
+              downloadProjectBackup(library, song.title, { chartId: id });
+              showToast('Project backup downloaded');
+            }}
+            onDelete={() => setDeleting(true)}
+            groups={menuGroups}
+          />
+        </Suspense>
       )}
       {lyricsEditOpen && !gig && !snapshot && (
-        <EditLyricsSheet
-          initialRaw={
-            plainLyrics(chart.source.raw) || chart.source.lines.map((line) => line.text).join('\n')
-          }
-          subtitle={
-            lines.length > 0 || chart.content.lyricCues?.length
-              ? 'Cuts, pins, and lyric cues remap automatically'
-              : 'Whole song lyrics · paste or type below'
-          }
-          onSave={saveLyrics}
-          onFind={() => setSourceOpen(true)}
-          onClose={() => setLyricsEditOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <EditLyricsSheet
+            initialRaw={
+              plainLyrics(chart.source.raw) ||
+              chart.source.lines.map((line) => line.text).join('\n')
+            }
+            subtitle={
+              lines.length > 0 || chart.content.lyricCues?.length
+                ? 'Cuts, pins, and lyric cues remap automatically'
+                : 'Whole song lyrics · paste or type below'
+            }
+            onSave={saveLyrics}
+            onFind={() => setSourceOpen(true)}
+            onClose={() => setLyricsEditOpen(false)}
+          />
+        </Suspense>
       )}
       {cueDraftTarget && !gig && !snapshot && chart.source.lines[cueDraftTarget.line] && (
         <LyricCueSheet
@@ -1408,41 +1453,51 @@ export function EditorView({
         />
       )}
       {lyricEditingSection && !gig && !snapshot && (
-        <SectionLyricEditor
-          key={`${chart.id}:${lyricEditingSection.id}`}
-          section={lyricEditingSection}
-          source={chart.source}
-          sizeControl={
-            <LyricSizeControl value={lyricSize} onChange={changeLyricSize} placement="top" />
-          }
-          label={
-            sheetLabel(lyricEditingSection, lines, prefs.sectionNumbering) ??
-            lyricEditingSection.name
-          }
-          onSave={saveSectionLyrics}
-          onClose={() => setLyricEditingId(null)}
-        />
+        <Suspense fallback={null}>
+          <SectionLyricEditor
+            key={`${chart.id}:${lyricEditingSection.id}`}
+            section={lyricEditingSection}
+            source={chart.source}
+            sizeControl={
+              <Suspense fallback={null}>
+                <LyricSizeControl value={lyricSize} onChange={changeLyricSize} placement="top" />
+              </Suspense>
+            }
+            label={
+              sheetLabel(lyricEditingSection, lines, prefs.sectionNumbering) ??
+              lyricEditingSection.name
+            }
+            onSave={saveSectionLyrics}
+            onClose={() => setLyricEditingId(null)}
+          />
+        </Suspense>
       )}
       {sourceOpen && (
-        <SourceImport
-          chart={chart}
-          sizeControl={
-            <LyricSizeControl value={lyricSize} onChange={changeLyricSize} placement="top" />
-          }
-          song={song}
-          onClose={() => setSourceOpen(false)}
-          onImport={imported}
-        />
+        <Suspense fallback={null}>
+          <SourceImport
+            chart={chart}
+            sizeControl={
+              <Suspense fallback={null}>
+                <LyricSizeControl value={lyricSize} onChange={changeLyricSize} placement="top" />
+              </Suspense>
+            }
+            song={song}
+            onClose={() => setSourceOpen(false)}
+            onImport={imported}
+          />
+        </Suspense>
       )}
       {deleting && (
-        <DeleteItemDialog
-          target={{ kind: 'chart', id }}
-          onClose={() => setDeleting(false)}
-          onDeleted={() => {
-            showToast('Chart deleted');
-            router.push(songCharts.length > 1 ? songHubHref(song.id) : '/');
-          }}
-        />
+        <Suspense fallback={null}>
+          <DeleteItemDialog
+            target={{ kind: 'chart', id }}
+            onClose={() => setDeleting(false)}
+            onDeleted={() => {
+              showToast('Chart deleted');
+              router.push(songCharts.length > 1 ? songHubHref(song.id) : '/');
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );
@@ -1609,7 +1664,10 @@ function SheetDock({
     active: !focused && mode === 'search',
     onNavigate: () => onMode('idle'),
   });
-  const tempoSuggestion = analyzeChartTempoSuggestion(chart, song.duration);
+  const tempoSuggestion = useMemo(
+    () => analyzeChartTempoSuggestion(chart, song.duration),
+    [chart, song.duration],
+  );
   const audio = useSheetAudio({
     song,
     bpm: chart.content.bpm,
@@ -1771,6 +1829,9 @@ function SheetDock({
               divided
               tight
               data-prominent={cutProminent ? 'true' : undefined}
+              onPointerEnter={() => preloadRoute(`/charts/${chart.id}/cut`)}
+              onFocus={() => preloadRoute(`/charts/${chart.id}/cut`)}
+              onTouchStart={() => preloadRoute(`/charts/${chart.id}/cut`)}
               onClick={onOpenCut}
             >
               <Pencil size={16} aria-hidden="true" />

@@ -1,6 +1,7 @@
 'use client';
 
-import Link from 'next/link';
+import { AppLink as Link } from './app-link';
+import { replaceUrl } from '@/lib/navigation';
 import { useCallback, useState } from 'react';
 import { resolveSetlistEntry, type SongView, type SetlistEntry } from '@/lib/setlists';
 import type { Setlist } from '@/lib/model';
@@ -39,7 +40,7 @@ function useGigReadingState() {
     setLyricSize(value);
     const url = new URL(window.location.href);
     url.searchParams.set('lyricSize', String(value));
-    window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+    replaceUrl(`${url.pathname}${url.search}`, { scroll: false });
   }, []);
   const [chartSize, setChartSize] = useState<number | null>(() => {
     const value =
@@ -52,7 +53,7 @@ function useGigReadingState() {
     setChartSize(value);
     const url = new URL(window.location.href);
     url.searchParams.set('chartSize', String(value));
-    window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+    replaceUrl(`${url.pathname}${url.search}`, { scroll: false });
   }, []);
   const [explicitFocus, setExplicitFocus] = useState<boolean | null>(() => {
     if (typeof window === 'undefined') return null;
@@ -67,7 +68,7 @@ function useGigReadingState() {
     const url = new URL(window.location.href);
     if (value) url.searchParams.set('focus', '1');
     else url.searchParams.delete('focus');
-    window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+    replaceUrl(`${url.pathname}${url.search}`, { scroll: false });
   }, []);
 
   return {

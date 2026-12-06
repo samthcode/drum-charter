@@ -1,5 +1,11 @@
 import { migrateChartPinnedLines } from './cut';
-import { newSection, type Chart, type ChartVersion, type Library, type Setlist } from './model';
+import {
+  newSection,
+  type Chart,
+  type ChartVersion,
+  type Library,
+  type Setlist,
+} from './model-core';
 import { parseLyrics } from './sectioning';
 import { preferredView } from './sheet';
 import { buildRenderDocument } from './render';

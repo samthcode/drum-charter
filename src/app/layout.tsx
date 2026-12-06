@@ -7,7 +7,6 @@ import { Shell } from '@/components/shell';
 import './globals.css';
 import './workspace.css';
 import './chrome.css';
-import './preferences.css';
 
 export const metadata: Metadata = {
   title: 'DrumCharter — Find your form',

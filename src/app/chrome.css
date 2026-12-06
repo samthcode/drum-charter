@@ -4245,6 +4245,10 @@ html[data-scroll-locked='true'] .sheet-head {
     font-size: 12px;
     color: var(--muted);
   }
+  .lyric-command-timed {
+    color: var(--accent);
+    font-weight: 500;
+  }
   .lyric-command-empty {
     margin: 8px 4px 16px;
     color: var(--muted);
@@ -6208,7 +6212,212 @@ html[data-scroll-locked='true'] .sheet-head {
     display: none;
   }
 
+  /* ── Shared Global Preference Feature Styles ────────────────────── */
+
+  /* 1. Full-viewport silent/visual perimeter beat flash.
+     Keep visibility: hidden while idle so iOS Safari's fixedContainerEdges hit-test
+     passes straight through to .dock-scrim instead of stopping on an opacity: 0 layer. */
+  .beat-flash-edge {
+    position: fixed;
+    inset: 0;
+    z-index: 75;
+    pointer-events: none;
+    visibility: hidden;
+    opacity: 0;
+    box-shadow: inset 0 0 0 3px transparent;
+    transition:
+      opacity 150ms ease,
+      visibility 0s linear 150ms;
+  }
+
+  .beat-flash-edge[data-beat='downbeat'] {
+    visibility: visible;
+    opacity: 1;
+    transition:
+      opacity 150ms ease,
+      visibility 0s;
+    box-shadow:
+      inset 0 0 0 3px rgba(185, 151, 232, 0.85),
+      inset 0 0 32px rgba(185, 151, 232, 0.24);
+  }
+
+  .beat-flash-edge[data-beat='beat'] {
+    visibility: visible;
+    opacity: 1;
+    transition:
+      opacity 150ms ease,
+      visibility 0s;
+    box-shadow:
+      inset 0 0 0 2px rgba(244, 244, 246, 0.44),
+      inset 0 0 18px rgba(244, 244, 246, 0.1);
+  }
+
+  /* 2. Gig mode Up Next peek & Wake Lock telemetry strip above slider row */
+  .sheet-page[data-gig='true'] .sheet-reading-tools {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    column-gap: 16px;
+  }
+
+  .gig-reading-meta {
+    flex: 0 0 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    pointer-events: none;
+  }
+
+  .gig-up-next-peek {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: min(360px, calc(100vw - 32px));
+    padding: 3px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border-control);
+    background: color-mix(in srgb, var(--surface) 84%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: var(--text);
+    font-size: 11.5px;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .gig-up-next-peek strong {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .gig-up-next-peek span {
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+  }
+
+  .sheet-page[data-focused='true'] .gig-up-next-peek,
+  [data-focused='true'] .gig-up-next-peek {
+    display: none;
+  }
+
+  /* 3. Subtle Screen Wake Lock indicator badge */
+  .wake-lock-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid rgba(169, 197, 184, 0.34);
+    background: rgba(169, 197, 184, 0.12);
+    color: #a9c5b8;
+    font-size: 11.5px;
+    line-height: 1.2;
+    font-weight: 560;
+    white-space: nowrap;
+  }
+
+  /* 4. Quiet editorial dismissible backup reminder banner on Home */
+  .backup-nudge-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    padding: 11px 14px;
+    margin-bottom: 16px;
+    border-radius: 12px;
+    border: 1px solid rgba(242, 205, 132, 0.32);
+    background: rgba(242, 205, 132, 0.08);
+    color: var(--text);
+    font-size: 13px;
+  }
+
+  .backup-nudge-banner p {
+    margin: 0;
+    color: var(--text);
+  }
+
+  .backup-nudge-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .backup-nudge-copy strong {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text);
+    line-height: 1.3;
+  }
+
+  .backup-nudge-copy span {
+    font-size: 12.5px;
+    color: var(--muted);
+    line-height: 1.35;
+  }
+
+  .backup-nudge-banner .backup-nudge-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .backup-nudge-banner .icon-button {
+    background: transparent;
+    border-color: var(--border-control);
+  }
+
+  .backup-nudge-banner .icon-button:hover:not(:disabled) {
+    background: var(--selection-fill);
+    border-color: rgba(255, 255, 255, 0.22);
+  }
+
+  /* 5. Featured pinned gig setlist hero card on Home */
+  .home-pinned-setlist {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+    padding: 16px 18px;
+    margin-bottom: 20px;
+    border-radius: 16px;
+    border: 1px solid rgba(185, 151, 232, 0.38);
+    background: linear-gradient(
+      140deg,
+      rgba(185, 151, 232, 0.13),
+      rgba(185, 151, 232, 0.03) 62%,
+      var(--surface)
+    );
+  }
+
+  .home-pinned-setlist h2 {
+    margin: 2px 0 4px;
+    font-size: 18px;
+    font-weight: 640;
+    letter-spacing: -0.02em;
+  }
+
+  .home-pinned-setlist p {
+    margin: 0;
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  .home-pinned-setlist .button-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+  }
+
   @media (prefers-reduced-motion: reduce) {
+    .beat-flash-edge,
     .pill-dock-stage,
     .pill-dock-stage[data-focused='true'] .pill-panel-idle > *,
     .pill-dock-stage[data-returning='true'] .pill-dock > .pill-anchor svg,

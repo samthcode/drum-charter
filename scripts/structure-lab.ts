@@ -12,13 +12,14 @@ import {
   benchmark,
   emptyLab,
   propose,
+  AnalysisOptionsSchema,
   recordReview,
   seedSong,
   tune,
   type EvidenceMode,
   type Lab,
 } from '../src/lib/structure-lab';
-import { AnalysisOptionsSchema, attachLyricTiming, parseLyrics } from '../src/lib/sectioning';
+import { attachLyricTiming, parseLyrics } from '../src/lib/sectioning';
 import { searchLyrics } from '../src/lib/server/music';
 
 const { values: flags, positionals } = parseArgs({

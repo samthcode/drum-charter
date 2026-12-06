@@ -1,12 +1,26 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { ArrowRight, Check, Search } from 'lucide-react';
 import type { Chart, LyricSource, Song } from '@/lib/model';
 import { parseLyrics } from '@/lib/sectioning';
 import { api } from '@/lib/music-api';
-import { plainLyrics, matchSource, type LyricsMatch } from '@/lib/lyrics';
+import {
+  hasTimedLyrics,
+  matchSource,
+  plainLyrics,
+  rankLyrics,
+  type LyricsMatch,
+} from '@/lib/lyrics';
 import { Button, Busy, durationLabel, ErrorMessage, Field, PillSheet } from './ui';
 import { PillHeroButton } from './pill-dock';
 import checkboxStyles from './checkbox.module.css';
@@ -51,7 +65,10 @@ export function SourceImport({
   const queryArtist = artist.trim();
   const queryKey = JSON.stringify([queryTitle, queryArtist, attempt]);
   const currentResult = result?.key === queryKey ? result : null;
-  const matches = currentResult?.matches ?? [];
+  const matches = useMemo(
+    () => rankLyrics(currentResult?.matches ?? [], song.duration),
+    [currentResult, song.duration],
+  );
   const busy = Boolean(queryTitle && !currentResult);
   const listedSelection = matches.find((match) => match.id === selected?.id);
   const optionId = (match: LyricsMatch) => `${id}-edition-${match.id}`;
@@ -237,6 +254,12 @@ export function SourceImport({
                 <small>
                   {match.album ? `${match.album} · ` : ''}
                   {durationLabel(match.duration)}
+                  {hasTimedLyrics(match) && (
+                    <>
+                      {' · '}
+                      <span className="lyric-command-timed">Timed</span>
+                    </>
+                  )}
                   {match.instrumental ? ' · Instrumental' : ''}
                   {song.duration !== null && Math.abs(match.duration - song.duration) > 3
                     ? ' · Different duration'
@@ -276,6 +299,7 @@ export function SourceImport({
           {selected && (
             <p className="lyric-command-version">
               {selected.title} · {selected.artist} · {durationLabel(selected.duration)}
+              {hasTimedLyrics(selected) ? ' · Timed' : ''}
             </p>
           )}
           {editingLyrics ? (

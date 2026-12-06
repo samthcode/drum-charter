@@ -11,24 +11,18 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import { usePathname } from 'next/navigation';
-import { Check, Headphones, RotateCcw, Search } from 'lucide-react';
+import { useAppPathname } from '@/lib/navigation';
 import { type PreviewMatch, type Song } from '@/lib/model';
-import { useWorkspace } from './workspace';
+import { useWorkspaceActions } from './workspace';
 import { usePreferences } from './preferences';
 import {
   canFindPreview,
   createPreviewDiscovery,
   idlePreview,
   previewKey,
-  previewParams,
 } from '@/lib/preview-discovery';
-import { canLookupBpm, createBpmDiscovery, idleBpm } from '@/lib/bpm-discovery';
-import { applyAutoTimingToChart } from '@/lib/bar-detection';
-import type { Chart } from '@/lib/model';
-import { stablePreviewMatch, type PreviewCandidate } from '@/lib/preview-matching';
-import { Button, Busy, durationLabel, ErrorMessage, Field, PillSheet } from './ui';
-import { PillHeroButton } from './pill-dock';
+import { createBpmDiscovery } from '@/lib/bpm-discovery';
+import { stablePreviewMatch } from '@/lib/preview-matching';
 import { api } from '@/lib/music-api';
 
 type Preview = { url: string; title: string; artist: string; link: string };
@@ -79,7 +73,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     mediaUrl = useRef('');
   const [playback, setPlayback] = useState<Playback>(emptyPlayback);
   const current = useRef<Playback>(emptyPlayback());
-  const pathname = usePathname();
+  const pathname = useAppPathname();
   const update = useCallback((patch: Partial<Playback>) => {
     current.current = { ...current.current, ...patch };
     setPlayback(current.current);
@@ -253,17 +247,21 @@ export function useSongPreview(song: Song) {
   const { prefs } = usePreferences();
   const player = useAudioPlayer();
   const discovery = usePreviewDiscovery();
-  const { mutate } = useWorkspace();
+  const { mutate } = useWorkspaceActions();
   const lookup = useSyncExternalStore(
     discovery.subscribe,
     () => discovery.read(song),
     () => idlePreview,
   );
+  const songRef = useRef(song);
+  useEffect(() => {
+    songRef.current = song;
+  }, [song]);
   const key = previewKey(song),
     savedId = song.previewMatch?.id ?? null;
   useEffect(() => {
-    if (savedId === null && prefs.autoFetchPreview) void discovery.ensure(song);
-  }, [discovery, key, prefs.autoFetchPreview, savedId, song]);
+    if (savedId === null && prefs.autoFetchPreview) void discovery.ensure(songRef.current);
+  }, [discovery, key, prefs.autoFetchPreview, savedId]);
   const automatic = lookup.matches.find((match) => match.automatic !== false) ?? null;
   useEffect(() => {
     if (savedId !== null || !automatic) return;
@@ -317,265 +315,3 @@ export function useSongPreview(song: Song) {
   };
 }
 export type SongPreviewController = ReturnType<typeof useSongPreview>;
-
-/**
- * Resolve automatic BPM on open (FreqBlog -> Deezer) via the persistent client cache.
- * Stores BPM on the song and populates auto BPM / bar counts / timing spots on the chart
- * without ever overwriting user-edited BPM or bars.
- */
-export function useAutoBpm(song: Song | undefined, chart: Chart | undefined, enabled = true) {
-  const { prefs } = usePreferences();
-  const bpmDiscovery = useBpmDiscovery();
-  const { mutate } = useWorkspace();
-  const retriedPendingRef = useRef<string | null>(null);
-
-  const active = Boolean(enabled && prefs.autoFetchPreview && song && chart && canLookupBpm(song));
-  const songId = song?.id ?? '';
-  const chartId = chart?.id ?? '';
-  const songTitle = song?.title ?? '';
-  const songArtist = song?.artist ?? '';
-  const songBpm = song?.bpm ?? null;
-  const chartBpm = chart?.content.bpm ?? null;
-  const chartBpmAuto = chart?.content.bpmAuto;
-  const needsLookup = active && songBpm === null;
-
-  const lookup = useSyncExternalStore(
-    bpmDiscovery.subscribe,
-    () => (song ? bpmDiscovery.read(song) : idleBpm),
-    () => idleBpm,
-  );
-
-  // Start async BPM lookup when the song has no stored BPM yet.
-  useEffect(() => {
-    if (!needsLookup || !song) return;
-    void bpmDiscovery.ensure(song);
-  }, [bpmDiscovery, needsLookup, song, songArtist, songTitle]);
-
-  // If FreqBlog returned 202 (backfill in progress), retry once after Retry-After (~15s).
-  useEffect(() => {
-    if (!needsLookup || !song || lookup.status !== 'pending') return;
-    const retryKey = `${songId}:${songTitle}:${songArtist}`;
-    if (retriedPendingRef.current === retryKey) return;
-    const delayMs = Math.max(5_000, Math.min(30_000, (lookup.retryAfter || 15) * 1000));
-    const timer = window.setTimeout(() => {
-      retriedPendingRef.current = retryKey;
-      void bpmDiscovery.ensure(song, true);
-    }, delayMs);
-    return () => window.clearTimeout(timer);
-  }, [
-    bpmDiscovery,
-    lookup.retryAfter,
-    lookup.status,
-    needsLookup,
-    song,
-    songArtist,
-    songId,
-    songTitle,
-  ]);
-
-  // Apply resolved BPM (from cache/network or already on song) to the song and chart.
-  const resolvedBpm = songBpm ?? (lookup.status === 'found' ? lookup.bpm : null);
-  const resolvedSource = song?.bpmSource ?? (lookup.status === 'found' ? lookup.source : null);
-  useEffect(() => {
-    if (!active || !resolvedBpm || !songId || !chartId) return;
-    const shouldSaveSong = songBpm === null;
-    const shouldPopulateChart = chartBpm === null && chartBpmAuto !== false;
-    if (!shouldSaveSong && !shouldPopulateChart) return;
-    mutate((current) => {
-      const storedSong = current.songs.find((item) => item.id === songId);
-      if (storedSong && storedSong.bpm == null) {
-        storedSong.bpm = resolvedBpm;
-        if (resolvedSource) storedSong.bpmSource = resolvedSource;
-      }
-      const storedChart = current.charts.find((item) => item.id === chartId);
-      if (storedChart && storedChart.content.bpm == null && storedChart.content.bpmAuto !== false) {
-        storedChart.content.bpm = resolvedBpm;
-        storedChart.content.bpmAuto = true;
-        applyAutoTimingToChart(storedChart, {
-          duration: storedSong?.duration ?? null,
-          allowTempoAdjustment: true,
-        });
-      }
-    });
-  }, [
-    active,
-    chartBpm,
-    chartBpmAuto,
-    chartId,
-    mutate,
-    resolvedBpm,
-    resolvedSource,
-    songBpm,
-    songId,
-  ]);
-
-  return lookup;
-}
-
-export function PreviewOptions({
-  song,
-  selected,
-  seed,
-  onChoose,
-  onClose,
-}: {
-  song: Song;
-  selected: PreviewMatch | null;
-  seed: PreviewCandidate[] | null;
-  onChoose: (match: PreviewMatch | null) => void;
-  onClose: () => void;
-}) {
-  const [initialSeed] = useState(seed);
-  const [title, setTitle] = useState(song.title),
-    [artist, setArtist] = useState(song.artist);
-  const [matches, setMatches] = useState<PreviewCandidate[]>(seed ?? []),
-    [busy, setBusy] = useState(seed === null),
-    [error, setError] = useState('');
-  const controller = useRef<AbortController | null>(null);
-  const initialParams = JSON.stringify(previewParams(song));
-  useEffect(() => {
-    if (initialSeed !== null) return;
-    const abort = new AbortController();
-    controller.current = abort;
-    api<PreviewCandidate[]>(JSON.parse(initialParams), abort.signal)
-      .then((result) => {
-        if (!abort.signal.aborted) setMatches(result);
-      })
-      .catch((error) => {
-        if (!abort.signal.aborted)
-          setError(error instanceof Error ? error.message : 'Previews unavailable.');
-      })
-      .finally(() => {
-        if (!abort.signal.aborted) setBusy(false);
-      });
-    return () => abort.abort();
-  }, [initialParams, initialSeed]);
-  useEffect(() => () => controller.current?.abort(), []);
-  async function search() {
-    controller.current?.abort();
-    const abort = new AbortController();
-    controller.current = abort;
-    setBusy(true);
-    setError('');
-    try {
-      const result = await api<PreviewCandidate[]>(
-        previewParams(song, title, artist),
-        abort.signal,
-      );
-      if (!abort.signal.aborted) setMatches(result);
-    } catch (error) {
-      if (!abort.signal.aborted)
-        setError(error instanceof Error ? error.message : 'Previews unavailable.');
-    } finally {
-      if (!abort.signal.aborted) setBusy(false);
-    }
-  }
-  const choices: PreviewCandidate[] =
-    selected && !matches.some((m) => m.id === selected.id) ? [selected, ...matches] : matches;
-  return (
-    <PillSheet
-      title="Choose a song preview"
-      subtitle="The best matching original recording is selected automatically. Choose another release if needed."
-      size="tall"
-      onClose={onClose}
-      actions={
-        <>
-          {song.previewMatch && (
-            <button
-              type="button"
-              className="pill-cell pill-vdiv"
-              aria-label="Use automatic match"
-              onClick={() => onChoose(null)}
-            >
-              <small aria-hidden="true">Reset</small>
-              <strong>
-                <RotateCcw size={13} aria-hidden="true" />
-                <span>Auto match</span>
-              </strong>
-            </button>
-          )}
-          <span className="pill-sheet-context">{choices.length} recordings</span>
-          <PillHeroButton
-            type="submit"
-            form="preview-options-search-form"
-            aria-label="Search recordings"
-            disabled={!title.trim()}
-            aria-busy={busy}
-          >
-            <Search size={14} aria-hidden="true" />
-            Search
-          </PillHeroButton>
-        </>
-      }
-    >
-      <form
-        id="preview-options-search-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void search();
-        }}
-        className="preview-search-form"
-      >
-        <div className="field-grid">
-          <Field label="Preview search title">
-            <input
-              required
-              maxLength={300}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </Field>
-          <Field label="Preview search artist">
-            <input maxLength={300} value={artist} onChange={(e) => setArtist(e.target.value)} />
-          </Field>
-        </div>
-      </form>
-      {busy && (
-        <p role="status">
-          <Busy>Finding preview recordings…</Busy>
-        </p>
-      )}
-      {error && (
-        <div className="button-row">
-          <ErrorMessage>{error}</ErrorMessage>
-          <Button kind="ghost" onClick={() => void search()} disabled={!title.trim() || busy}>
-            Retry
-          </Button>
-        </div>
-      )}
-      {!busy && !error && choices.length === 0 && (
-        <p className="callout">
-          No original recording with an available preview was found. Try a shorter title and the
-          primary artist. You can keep editing without audio.
-        </p>
-      )}
-      <div className="preview-choices">
-        {choices.map((match) => (
-          <button
-            key={match.id}
-            type="button"
-            className={`preview-choice ${selected?.id === match.id ? 'selected' : ''}`}
-            aria-pressed={selected?.id === match.id}
-            onClick={() => onChoose(match)}
-          >
-            <span>
-              <strong>
-                {match.title}
-                {match.version && ` · ${match.version}`}
-              </strong>
-              <span>
-                {match.artist} · {match.album} · {durationLabel(match.duration)} recording
-              </span>
-              {'matchReason' in match && match.matchReason && <small>{match.matchReason}</small>}
-            </span>
-            {selected?.id === match.id ? (
-              <Check size={18} aria-hidden="true" />
-            ) : (
-              <Headphones size={18} aria-hidden="true" />
-            )}
-          </button>
-        ))}
-      </div>
-    </PillSheet>
-  );
-}

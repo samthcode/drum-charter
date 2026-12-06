@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { Check, ChevronDown, ChevronUp, Copy, FileText } from 'lucide-react';
 import type { Role, Section } from '@/lib/model';
-import { BAR_SUGGESTION_OPTIONS } from '@/lib/preferences';
+import { BAR_SUGGESTION_OPTIONS } from '@/lib/preferences-core';
 import {
   SHEET_ROLES,
   barText,

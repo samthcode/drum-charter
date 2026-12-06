@@ -1,27 +1,23 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useAppRouter } from '@/lib/navigation';
 import { primaryChart, newChartForSong } from '@/lib/chart-names';
-import { createDemo } from '@/lib/demo';
-import { analyzeInWorker } from '@/lib/analyze-client';
 import {
   contentHash,
   defaultProfile,
   newSection,
   newSong,
-  SongSchema,
+  parseSongsResponse,
   sourceAnalysisKey,
   type Song,
-} from '@/lib/model';
-import { captureAnalysis } from '@/lib/slicing-state';
+} from '@/lib/model-core';
 import { api } from '@/lib/music-api';
-import { bestLyrics, matchSource, type LyricsMatch } from '@/lib/lyrics';
-import { useWorkspace } from './workspace';
+import type { LyricsMatch } from '@/lib/lyrics';
+import { useWorkspaceActions } from './workspace';
 import { usePreferences } from './preferences';
 import { useBpmDiscovery, usePreviewDiscovery } from './audio';
 import { canLookupBpm, readCachedBpm } from '@/lib/bpm-discovery';
-import { applyAutoTimingToChart } from '@/lib/bar-detection';
 
 export const SAMPLE_SONG = {
   title: 'Shut Up and Dance',
@@ -31,25 +27,21 @@ export const SAMPLE_SONG = {
 } as const;
 
 export function useOpenChart() {
-  const { library, mutate } = useWorkspace();
+  const { mutate, getLibrary } = useWorkspaceActions();
   const { prefs } = usePreferences();
   const discovery = usePreviewDiscovery();
   const bpmDiscovery = useBpmDiscovery();
-  const router = useRouter();
-  const libraryRef = useRef(library);
+  const router = useAppRouter();
   const prefsRef = useRef(prefs);
   const openingRef = useRef(false);
   const requestRef = useRef<AbortController | null>(null);
   useEffect(() => () => requestRef.current?.abort(), []);
   const [opening, setOpening] = useState(false);
   useEffect(() => {
-    libraryRef.current = library;
-  }, [library]);
-  useEffect(() => {
     prefsRef.current = prefs;
   }, [prefs]);
 
-  const createChart = useCallback((songId: string, current: typeof library) => {
+  const createChart = useCallback((songId: string, current: ReturnType<typeof getLibrary>) => {
     const currentPrefs = prefsRef.current;
     const profile = current.looks?.defaultProfile ?? {
       ...defaultProfile(),
@@ -65,7 +57,7 @@ export function useOpenChart() {
 
   const blank = useCallback(
     (title = '', replace = false, view?: 'chart' | 'lyrics' | 'quick', artist = '') => {
-      const current = libraryRef.current;
+      const current = getLibrary();
       const song = newSong(title.trim() || 'Untitled song', artist.trim());
       if (prefsRef.current.autoFetchPreview) {
         void discovery.ensure(song);
@@ -93,12 +85,12 @@ export function useOpenChart() {
       if (replace) router.replace(href);
       else router.push(href);
     },
-    [bpmDiscovery, createChart, discovery, mutate, router],
+    [bpmDiscovery, createChart, discovery, getLibrary, mutate, router],
   );
 
   const openSong = useCallback(
     (songId: string) => {
-      const current = libraryRef.current;
+      const current = getLibrary();
       const existing = primaryChart(current.charts, songId);
       if (existing) {
         router.push(`/charts/${existing.id}/edit`);
@@ -115,12 +107,12 @@ export function useOpenChart() {
       });
       router.push(`/charts/${chart.id}/edit`);
     },
-    [createChart, mutate, router],
+    [createChart, getLibrary, mutate, router],
   );
 
   const openRecordingWithSignal = useCallback(
     async (song: Song, signal: AbortSignal) => {
-      const current = libraryRef.current;
+      const current = getLibrary();
       const existing = song.providerId
         ? current.songs.find(
             (item) => item.provider === song.provider && item.providerId === song.providerId,
@@ -155,25 +147,31 @@ export function useOpenChart() {
       }
       if (chart) {
         try {
-          const match = bestLyrics(
-            await api<LyricsMatch[]>(
+          // Load sectioning/timing helpers in parallel with the LRCLIB network request
+          // so initial route bundles stay lean without adding latency.
+          const [rawMatches, lyricsMod, analyzeMod, slicingMod, barMod] = await Promise.all([
+            api<LyricsMatch[]>(
               { action: 'lyrics', title: song.title, artist: song.artist },
               signal,
             ),
-            song.duration,
-          );
+            import('@/lib/lyrics'),
+            import('@/lib/analyze-client'),
+            import('@/lib/slicing-state'),
+            import('@/lib/bar-detection'),
+          ]);
+          const match = lyricsMod.bestLyrics(rawMatches, song.duration);
           if (match) {
-            chart.source = matchSource(match);
+            chart.source = lyricsMod.matchSource(match);
             chart.originalSource = structuredClone(chart.source);
             chart.view = 'chart';
             if (chart.source.lines.length) {
               chart.content.sections = [
                 newSection('Section A', 'unknown', structuredClone(chart.source.lines)),
               ];
-              const sections = (await analyzeInWorker(chart.source, signal)).filter(
+              const sections = (await analyzeMod.analyzeInWorker(chart.source, signal)).filter(
                 (section) => !section.candidate,
               );
-              captureAnalysis(
+              slicingMod.captureAnalysis(
                 chart,
                 sections,
                 sourceAnalysisKey(chart.source),
@@ -190,7 +188,7 @@ export function useOpenChart() {
                 }
               }
               if (chart.content.bpm != null) {
-                applyAutoTimingToChart(chart, {
+                barMod.applyAutoTimingToChart(chart, {
                   duration: song.duration,
                   allowTempoAdjustment: chart.content.bpmAuto === true,
                 });
@@ -219,7 +217,7 @@ export function useOpenChart() {
       });
       router.push(`/charts/${(primary ?? chart)!.id}/edit`);
     },
-    [bpmDiscovery, createChart, discovery, mutate, router],
+    [bpmDiscovery, createChart, discovery, getLibrary, mutate, router],
   );
 
   const openRecording = useCallback(
@@ -260,7 +258,7 @@ export function useOpenChart() {
         },
         controller.signal,
       );
-      const matches = SongSchema.array().parse(data);
+      const matches = parseSongsResponse(data);
       const normalize = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ');
       const wantTitle = normalize(SAMPLE_SONG.title);
       const wantArtist = normalize(SAMPLE_SONG.artist);
@@ -284,16 +282,18 @@ export function useOpenChart() {
     }
   }, [openRecordingWithSignal]);
 
-  const demo = useCallback(() => {
+  const demo = useCallback(async () => {
+    const { createDemo } = await import('@/lib/demo');
     const { song, chart } = createDemo();
-    if (libraryRef.current.looks?.defaultProfile)
-      chart.content.profile = structuredClone(libraryRef.current.looks.defaultProfile);
+    const current = getLibrary();
+    if (current.looks?.defaultProfile)
+      chart.content.profile = structuredClone(current.looks.defaultProfile);
     mutate((lib) => {
       lib.songs.unshift(song);
       lib.charts.unshift(chart);
     });
     router.push(`/charts/${chart.id}/edit`);
-  }, [mutate, router]);
+  }, [getLibrary, mutate, router]);
 
   return { blank, openSong, openRecording, trySampleSong, demo, opening };
 }

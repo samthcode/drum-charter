@@ -2,8 +2,8 @@
 
 import { useSyncExternalStore, type CSSProperties } from 'react';
 import { ChevronDown, ChevronUp, Sparkles, X } from 'lucide-react';
-import { newSection, type Section } from '@/lib/model';
-import { STAGE_PROFILES, type Preferences, type StageProfileId } from '@/lib/preferences';
+import { newSection, type Section } from '@/lib/model-core';
+import { STAGE_PROFILES, type Preferences, type StageProfileId } from '@/lib/preferences-core';
 import { ChartTimeline } from './chart-timeline';
 
 export type PreviewMode = 'chart' | 'lyrics';

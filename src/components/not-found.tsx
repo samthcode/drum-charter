@@ -1,4 +1,6 @@
-import Link from 'next/link';
+'use client';
+
+import { AppLink as Link } from './app-link';
 import type { ReactNode } from 'react';
 import styles from './not-found.module.css';
 

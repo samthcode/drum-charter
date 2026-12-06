@@ -1,6 +1,6 @@
 import type { RenderDocument } from '@/lib/render';
 import type { CSSProperties } from 'react';
-import { chartFonts, defaultAppearance } from '@/lib/appearance';
+import { chartFonts, defaultAppearance } from '@/lib/appearance-core';
 import lookStyles from './document-look.module.css';
 
 export function ChartDocument({

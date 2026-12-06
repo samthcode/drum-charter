@@ -1,4 +1,4 @@
-import { contentHash, sourceAnalysisKey, type Chart, type Section } from './model';
+import { contentHash, sourceAnalysisKey, type Chart, type Section } from './model-core';
 
 /** Legacy/unreviewed does not necessarily mean untouched. Only initialize a raw bootstrap. */
 export function isUntouchedLyricStart(chart: Chart): boolean {

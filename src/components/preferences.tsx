@@ -24,8 +24,8 @@ import {
   type BackupHealth,
   type Preferences,
   type StageProfileId,
-} from '@/lib/preferences';
-import { useWorkspace } from './workspace';
+} from '@/lib/preferences-core';
+import { useWorkspaceHasData } from './workspace';
 
 type PreferencesContextValue = {
   prefs: Preferences;
@@ -37,6 +37,9 @@ type PreferencesContextValue = {
   applyProfile: (id: StageProfileId) => void;
   activeProfile: StageProfileId | 'custom';
   modifiedCount: number;
+};
+
+type BackupHealthContextValue = {
   backupHealth: BackupHealth;
   backupReminder: { due: boolean; reason: string };
   recordLibraryEdit: () => void;
@@ -45,6 +48,7 @@ type PreferencesContextValue = {
 };
 
 const PreferencesContext = createContext<PreferencesContextValue | null>(null);
+const BackupHealthContext = createContext<BackupHealthContextValue | null>(null);
 
 export const BACKUP_EDIT_EVENT = 'drumcharter:library-edit';
 
@@ -68,7 +72,7 @@ function applyDocumentAttributes(prefs: Preferences) {
 }
 
 export function PreferencesProvider({ children }: { children: ReactNode }) {
-  const { library } = useWorkspace();
+  const hasData = useWorkspaceHasData();
   const [prefs, setPrefs] = useState<Preferences>(DEFAULT_PREFERENCES);
   const [backupHealth, setBackupHealth] = useState<BackupHealth>(DEFAULT_BACKUP_HEALTH);
   const [hydrated, setHydrated] = useState(false);
@@ -181,7 +185,6 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const hasData = library.charts.length > 0 || library.setlists.length > 0;
   const activeProfile = useMemo(() => detectStageProfile(prefs), [prefs]);
   const modifiedCount = useMemo(() => countModifiedPreferences(prefs), [prefs]);
   const backupReminder = useMemo(
@@ -201,11 +204,6 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       applyProfile,
       activeProfile,
       modifiedCount,
-      backupHealth,
-      backupReminder,
-      recordLibraryEdit,
-      markBackupDone,
-      dismissBackupNudge,
     }),
     [
       prefs,
@@ -217,19 +215,35 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       applyProfile,
       activeProfile,
       modifiedCount,
+    ],
+  );
+
+  const backupValue = useMemo<BackupHealthContextValue>(
+    () => ({
       backupHealth,
       backupReminder,
       recordLibraryEdit,
       markBackupDone,
       dismissBackupNudge,
-    ],
+    }),
+    [backupHealth, backupReminder, recordLibraryEdit, markBackupDone, dismissBackupNudge],
   );
 
-  return <PreferencesContext value={value}>{children}</PreferencesContext>;
+  return (
+    <PreferencesContext value={value}>
+      <BackupHealthContext value={backupValue}>{children}</BackupHealthContext>
+    </PreferencesContext>
+  );
 }
 
 export function usePreferences(): PreferencesContextValue {
   const ctx = useContext(PreferencesContext);
+  if (!ctx) throw new Error('PreferencesProvider missing');
+  return ctx;
+}
+
+export function useBackupHealth(): BackupHealthContextValue {
+  const ctx = useContext(BackupHealthContext);
   if (!ctx) throw new Error('PreferencesProvider missing');
   return ctx;
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { COLLECTION_SORTS, type CollectionSort } from '@/lib/collection-sort';
-import { syncSortPreference } from '@/lib/preferences';
+import { syncSortPreference } from '@/lib/preferences-core';
 import { usePreferences } from './preferences';
 
 export function useCollectionSort(

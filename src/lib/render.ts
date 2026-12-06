@@ -1,6 +1,6 @@
-import type { ChartContent, ExportProfile, Role, Section, Song } from './model';
-import { resolveSectionTitles, validMeter } from './model';
-import { defaultAppearance } from './appearance';
+import type { ChartContent, ExportProfile, Role, Section, Song } from './model-core';
+import { resolveSectionTitles, validMeter } from './model-core';
+import { defaultAppearance } from './appearance-core';
 
 export interface RenderSection {
   id: string;

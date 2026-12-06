@@ -1,5 +1,4 @@
-import { z } from 'zod';
-import type { Song } from './model';
+import type { Song } from './model-core';
 import { api } from './music-api';
 
 export const BPM_CACHE_STORAGE_KEY = 'drumcharter:bpm-cache:v1';
@@ -23,49 +22,96 @@ export const idleBpm: BpmLookupSnapshot = {
   retryAfter: 0,
 };
 
-const BpmApiResponseSchema = z.discriminatedUnion('status', [
-  z.object({
-    status: z.literal('found'),
-    bpm: z.number().positive().max(999),
-    source: z.enum(['freqblog', 'deezer']),
-  }),
-  z.object({
-    status: z.literal('pending'),
-    bpm: z.null(),
-    source: z.null(),
-    retryAfter: z.number().min(1).max(300).default(15),
-  }),
-  z.object({
-    status: z.literal('miss'),
-    bpm: z.null(),
-    source: z.null(),
-  }),
-  z.object({
-    status: z.literal('rate_limited'),
-    bpm: z.null(),
-    source: z.null(),
-    retryAfter: z.number().min(1).max(86_400).default(60),
-  }),
-]);
+export type BpmCacheEntry =
+  | { status: 'found'; bpm: number; source: BpmSource; cachedAt: number }
+  | { status: 'miss'; bpm: null; source: null; cachedAt: number };
 
-const CacheEntrySchema = z.union([
-  z.object({
-    status: z.literal('found'),
-    bpm: z.number().positive().max(999),
-    source: z.enum(['freqblog', 'deezer']),
-    cachedAt: z.number().finite(),
-  }),
-  z.object({
-    status: z.literal('miss'),
-    bpm: z.null(),
-    source: z.null(),
-    cachedAt: z.number().finite(),
-  }),
-]);
+type BpmApiResponse =
+  | { status: 'found'; bpm: number; source: BpmSource }
+  | { status: 'pending'; bpm: null; source: null; retryAfter: number }
+  | { status: 'miss'; bpm: null; source: null }
+  | { status: 'rate_limited'; bpm: null; source: null; retryAfter: number };
 
-export type BpmCacheEntry = z.infer<typeof CacheEntrySchema>;
+function isBpmSource(value: unknown): value is BpmSource {
+  return value === 'freqblog' || value === 'deezer';
+}
 
-const CacheStoreSchema = z.record(z.string(), CacheEntrySchema);
+function parseBpmApiResponse(raw: unknown): BpmApiResponse | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  if (obj.status === 'found') {
+    if (
+      typeof obj.bpm === 'number' &&
+      Number.isFinite(obj.bpm) &&
+      obj.bpm > 0 &&
+      obj.bpm <= 999 &&
+      isBpmSource(obj.source)
+    ) {
+      return { status: 'found', bpm: obj.bpm, source: obj.source };
+    }
+    return null;
+  }
+  if (obj.status === 'miss' && obj.bpm === null && obj.source === null) {
+    return { status: 'miss', bpm: null, source: null };
+  }
+  if (obj.status === 'pending' && obj.bpm === null && obj.source === null) {
+    const retryAfter =
+      obj.retryAfter === undefined
+        ? 15
+        : typeof obj.retryAfter === 'number' &&
+            Number.isFinite(obj.retryAfter) &&
+            obj.retryAfter >= 1 &&
+            obj.retryAfter <= 300
+          ? obj.retryAfter
+          : NaN;
+    if (Number.isNaN(retryAfter)) return null;
+    return { status: 'pending', bpm: null, source: null, retryAfter };
+  }
+  if (obj.status === 'rate_limited' && obj.bpm === null && obj.source === null) {
+    const retryAfter =
+      obj.retryAfter === undefined
+        ? 60
+        : typeof obj.retryAfter === 'number' &&
+            Number.isFinite(obj.retryAfter) &&
+            obj.retryAfter >= 1 &&
+            obj.retryAfter <= 86_400
+          ? obj.retryAfter
+          : NaN;
+    if (Number.isNaN(retryAfter)) return null;
+    return { status: 'rate_limited', bpm: null, source: null, retryAfter };
+  }
+  return null;
+}
+
+function parseBpmCacheStore(raw: unknown): Record<string, BpmCacheEntry> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, BpmCacheEntry> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!value || typeof value !== 'object') return {};
+    const entry = value as Record<string, unknown>;
+    if (typeof entry.cachedAt !== 'number' || !Number.isFinite(entry.cachedAt)) return {};
+    if (
+      entry.status === 'found' &&
+      typeof entry.bpm === 'number' &&
+      Number.isFinite(entry.bpm) &&
+      entry.bpm > 0 &&
+      entry.bpm <= 999 &&
+      isBpmSource(entry.source)
+    ) {
+      out[key] = {
+        status: 'found',
+        bpm: entry.bpm,
+        source: entry.source,
+        cachedAt: entry.cachedAt,
+      };
+    } else if (entry.status === 'miss' && entry.bpm === null && entry.source === null) {
+      out[key] = { status: 'miss', bpm: null, source: null, cachedAt: entry.cachedAt };
+    } else {
+      return {};
+    }
+  }
+  return out;
+}
 
 export type KeyValueStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
@@ -117,8 +163,7 @@ export function readBpmCacheStore(
   try {
     const raw = storage.getItem(BPM_CACHE_STORAGE_KEY);
     if (!raw) return {};
-    const parsed = CacheStoreSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : {};
+    return parseBpmCacheStore(JSON.parse(raw));
   } catch {
     return {};
   }
@@ -231,8 +276,19 @@ export function createBpmDiscovery(options?: {
       const existingFlight = inFlight.get(key);
       if (existingFlight && !retry) return existingFlight.promise;
 
-      // Reuse persistent cache (separate from the song record) unless forced retry.
+      // Reuse transient in-memory outcomes (pending, error, rate_limited) unless explicitly retried.
       if (!retry) {
+        const existingSnapshot = snapshots.get(key);
+        if (
+          existingSnapshot &&
+          (existingSnapshot.status === 'pending' ||
+            existingSnapshot.status === 'error' ||
+            existingSnapshot.status === 'rate_limited')
+        ) {
+          return Promise.resolve(existingSnapshot);
+        }
+
+        // Reuse persistent cache (separate from the song record) unless forced retry.
         const cached = readCachedBpm(song.title, song.artist, { storage: getStorage(), now });
         if (cached) {
           const snapshot: BpmLookupSnapshot =
@@ -263,11 +319,10 @@ export function createBpmDiscovery(options?: {
 
       entry.promise = request<unknown>(bpmParams(song), controller.signal)
         .then((raw): BpmLookupSnapshot => {
-          const parsed = BpmApiResponseSchema.safeParse(raw);
-          if (!parsed.success) {
+          const data = parseBpmApiResponse(raw);
+          if (!data) {
             return { status: 'error', bpm: null, source: null, retryAfter: 0 };
           }
-          const data = parsed.data;
           if (data.status === 'found') {
             writeCachedBpm(
               song.title,

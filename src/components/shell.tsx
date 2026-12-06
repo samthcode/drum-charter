@@ -1,13 +1,13 @@
 'use client';
 
-import Link from 'next/link';
 import { flushSync } from 'react-dom';
-import { usePathname } from 'next/navigation';
 import {
+  Suspense,
   createContext,
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -16,16 +16,27 @@ import { Download, FilePlus2, Home, Library, ListMusic, Menu, Settings2 } from '
 import { recentSongs } from '@/lib/chart-names';
 import { downloadLibraryBackup } from '@/lib/backup';
 import { artistLabel } from '@/lib/format';
-import { useWorkspace } from './workspace';
-import { usePreferences } from './preferences';
+import { lazyView } from '@/lib/lazy-view';
+import { preloadRoute, useAppPathname, useAppRouter } from '@/lib/navigation';
+import { FIND_SONG, NEW_CHART } from '@/lib/new-chart-events';
+import {
+  useWorkspace,
+  useWorkspaceActions,
+  useWorkspaceReady,
+  useWorkspaceStatus,
+} from './workspace';
+import { useBackupHealth, usePreferences } from './preferences';
 import { ToastViewport, useToast } from './toast';
 import { Button, PillSheet, SurfaceItem } from './ui';
 import { PillAnchorButton, PillHeroButton, PillIconCell } from './pill-dock';
+import { AppLink } from './app-link';
 import { SongArt } from './song-art';
 import { StagePulse } from './stage-pulse';
-import { NEW_CHART, FIND_SONG, NewChartDialog } from './new-chart';
-import { SEARCH_LABEL, SongSearch } from './song-search';
-import { useOpenChart } from './use-open-chart';
+
+const SEARCH_LABEL = 'Search songs, setlists or create';
+
+const NewChartDialog = lazyView(() => import('./new-chart').then((m) => m.NewChartDialog));
+const SongSearch = lazyView(() => import('./song-search').then((m) => m.SongSearch));
 
 function stagePulse(path: string) {
   return (
@@ -84,9 +95,12 @@ export function PillMenuButton({
 }
 
 export function Shell({ children }: { children: ReactNode }) {
-  const path = usePathname();
-  const { library, ready, status, error, reload, retry } = useWorkspace();
-  const { prefs, markBackupDone } = usePreferences();
+  const path = useAppPathname();
+  const ready = useWorkspaceReady();
+  const { status, error } = useWorkspaceStatus();
+  const { reload, retry, getLibrary } = useWorkspaceActions();
+  const { prefs } = usePreferences();
+  const { markBackupDone } = useBackupHealth();
   const { showToast } = useToast();
   const [creating, setCreating] = useState(false);
   const [openedFromDrawer, setOpenedFromDrawer] = useState(false);
@@ -95,6 +109,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const open = () => {
+      void NewChartDialog.preload();
       setOpenedFromDrawer(false);
       setCreating(true);
     };
@@ -109,7 +124,10 @@ export function Shell({ children }: { children: ReactNode }) {
       setCreating(false);
       setOpenedFromDrawer(false);
       window.dispatchEvent(new Event(FIND_SONG));
-      if (!document.querySelector(selector)) setExtraSearch(path);
+      if (!document.querySelector(selector)) {
+        void SongSearch.preload();
+        setExtraSearch(path);
+      }
     });
     document.querySelector<HTMLInputElement>(selector)?.focus({ preventScroll: true });
   }
@@ -128,6 +146,11 @@ export function Shell({ children }: { children: ReactNode }) {
   }, []);
   const openMenu = useCallback((trigger: HTMLButtonElement) => {
     menuRef.current = trigger;
+    void NewChartDialog.preload();
+    preloadRoute('/');
+    preloadRoute('/songs');
+    preloadRoute('/setlists');
+    preloadRoute('/settings');
     setOpen(true);
   }, []);
   const statusLabel =
@@ -148,7 +171,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   function downloadRecovery() {
     downloadLibraryBackup(
-      library,
+      getLibrary(),
       'drumcharter-recovery',
       prefs.includePrefsInBackup ? prefs : undefined,
     );
@@ -156,8 +179,10 @@ export function Shell({ children }: { children: ReactNode }) {
     showToast('Recovery backup downloaded');
   }
 
+  const shellMenuValue = useMemo(() => ({ open, openMenu }), [open, openMenu]);
+
   return (
-    <ShellMenuContext value={{ open, openMenu }}>
+    <ShellMenuContext value={shellMenuValue}>
       <div className="app-shell">
         {showStagePulse && <StagePulse />}
         <div className="dock-scrim no-print" aria-hidden="true" />
@@ -169,17 +194,18 @@ export function Shell({ children }: { children: ReactNode }) {
         <p className="sr-only" role="status">
           {statusLabel}
         </p>
-        <NavigationSheet
-          open={open}
-          ready={ready}
-          statusLabel={statusLabel}
-          onClose={closeDrawer}
-          onNewChart={() => {
-            setOpen(false);
-            setOpenedFromDrawer(true);
-            setCreating(true);
-          }}
-        />
+        {open && (
+          <NavigationSheet
+            ready={ready}
+            statusLabel={statusLabel}
+            onClose={closeDrawer}
+            onNewChart={() => {
+              setOpen(false);
+              setOpenedFromDrawer(true);
+              setCreating(true);
+            }}
+          />
+        )}
         {error && (
           <div className="storage-warning no-print" role="alert">
             <div>
@@ -207,19 +233,23 @@ export function Shell({ children }: { children: ReactNode }) {
         <main id="main-content">{children}</main>
         {extraSearch === path && (
           <div className="revealed-song-search">
-            <SongSearch />
+            <Suspense fallback={null}>
+              <SongSearch />
+            </Suspense>
           </div>
         )}
         {creating && (
-          <NewChartDialog
-            onClose={() => {
-              const returnToMenu = openedFromDrawer;
-              setCreating(false);
-              setOpenedFromDrawer(false);
-              if (returnToMenu) requestAnimationFrame(() => menuRef.current?.focus());
-            }}
-            onSearch={findSong}
-          />
+          <Suspense fallback={null}>
+            <NewChartDialog
+              onClose={() => {
+                const returnToMenu = openedFromDrawer;
+                setCreating(false);
+                setOpenedFromDrawer(false);
+                if (returnToMenu) requestAnimationFrame(() => menuRef.current?.focus());
+              }}
+              onSearch={findSong}
+            />
+          </Suspense>
         )}
         {confirmReload && (
           <PillSheet
@@ -265,21 +295,19 @@ export function Shell({ children }: { children: ReactNode }) {
 }
 
 function NavigationSheet({
-  open,
   ready,
   statusLabel,
   onClose,
   onNewChart,
 }: {
-  open: boolean;
   ready: boolean;
   statusLabel: string;
   onClose: () => void;
   onNewChart: () => void;
 }) {
-  const path = usePathname();
+  const path = useAppPathname();
+  const router = useAppRouter();
   const { library } = useWorkspace();
-  const { openSong } = useOpenChart();
   const active = path.startsWith('/setlists')
     ? '/setlists'
     : path.startsWith('/songs') || path === '/library'
@@ -288,10 +316,9 @@ function NavigationSheet({
         ? '/settings'
         : '/';
   const recent = recentSongs(library.songs, library.charts, 6);
-  if (!open) return null;
   return (
     <PillSheet
-      open={open}
+      open
       title="DrumCharter"
       subtitle={statusLabel}
       ariaLabel="Menu"
@@ -311,7 +338,7 @@ function NavigationSheet({
     >
       <nav className="pill-nav-grid" aria-label="Main">
         {links.map(({ href, label, icon: Icon }) => (
-          <Link
+          <AppLink
             key={href}
             href={href}
             className="pill-nav-tile"
@@ -320,7 +347,7 @@ function NavigationSheet({
           >
             <Icon size={18} aria-hidden="true" />
             <span>{label}</span>
-          </Link>
+          </AppLink>
         ))}
       </nav>
       <section className="drawer-section" aria-labelledby="drawer-recent">
@@ -330,7 +357,7 @@ function NavigationSheet({
         {recent.length === 0 ? (
           <p className="muted small">Songs you chart show up here.</p>
         ) : (
-          recent.map(({ song }) => (
+          recent.map(({ song, chart }) => (
             <SurfaceItem
               key={song.id}
               title={song.title}
@@ -338,7 +365,9 @@ function NavigationSheet({
               icon={<SongArt song={song} />}
               onClick={() => {
                 onClose();
-                openSong(song.id);
+                const href = `/charts/${chart.id}/edit`;
+                preloadRoute(href);
+                router.push(href);
               }}
             />
           ))

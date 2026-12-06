@@ -1,11 +1,22 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import {
+  Suspense,
+  memo,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import { FileText, Plus } from 'lucide-react';
 import type { Chart, LyricCue, LyricSource, Section } from '@/lib/model';
 import type { Preferences } from '@/lib/preferences';
 import { lyricCuesForSection } from '@/lib/cut';
 import { cueLyrics } from '@/lib/lyric-links';
+import { SectionEditSheetLazy as SectionEditSheet } from './chart-subviews';
 import { MOTION_SPRING, prefersReducedMotion } from '@/lib/motion';
 import {
   barText,
@@ -19,7 +30,7 @@ import {
   type SectionEditDraft,
 } from '@/lib/sheet';
 import { SectionLyrics } from './section-lyrics';
-import { SectionEditSheet, type SectionEditField } from './section-edit-sheet';
+import type { SectionEditField } from './section-edit-sheet';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
 import { Button } from './ui';
@@ -136,8 +147,18 @@ export function ChartTimeline({
   } | null>(null);
   const [notice, setNotice] = useState('');
 
+  const labelSignature = useMemo(
+    () =>
+      compact
+        ? ''
+        : sections
+            .map((section) => sheetLabel(section, sections, prefs.sectionNumbering) ?? '')
+            .join('\u0000'),
+    [compact, prefs.sectionNumbering, sections],
+  );
+
   useLayoutEffect(() => {
-    if (compact) return;
+    if (compact || !labelSignature) return;
     const timeline = listRef.current?.closest<HTMLElement>('.timeline');
     const labels = listRef.current?.querySelectorAll<HTMLElement>('.timeline-section');
     const canvas = getMeasureContext();
@@ -150,7 +171,7 @@ export function ChartTimeline({
       ...[...labels].map((label) => canvas.measureText(label.textContent ?? '').width),
     );
     timeline.style.setProperty('--section-width', `${Math.ceil(width) + 2}px`);
-  }, [compact, paired, prefs.defaultChartScale, prefs.sectionNumbering, sections]);
+  }, [compact, labelSignature, paired, prefs.defaultChartScale]);
 
   const activeEdit =
     editable && editingTarget
@@ -178,24 +199,33 @@ export function ChartTimeline({
     }
   }
 
-  function cycleHighlight(section: Section, label: string, markerNode: HTMLSpanElement | null) {
-    if (!editable || !onChange) return;
-    const current = sheetHighlight(section, prefs.defaultHighlights);
-    const next = nextSheetHighlight(current);
-    onChange((chart) => {
-      const target = chart.content.sections.find((item) => item.id === section.id);
-      if (target) target.highlight = next;
-    });
-    setNotice(`${label} highlight: ${HIGHLIGHT_NAME[next]}`);
-    if (!prefersReducedMotion()) {
-      markerNode?.animate([{ scale: '1' }, { scale: '1.18' }, { scale: '1' }], {
-        duration: 220,
-        easing: MOTION_SPRING,
+  const cycleHighlight = useCallback(
+    (section: Section, label: string, markerNode: HTMLSpanElement | null) => {
+      if (!editable || !onChange) return;
+      const current = sheetHighlight(section, prefs.defaultHighlights);
+      const next = nextSheetHighlight(current);
+      onChange((chart) => {
+        const target = chart.content.sections.find((item) => item.id === section.id);
+        if (target) target.highlight = next;
       });
-    }
-  }
+      setNotice(`${label} highlight: ${HIGHLIGHT_NAME[next]}`);
+      if (!prefersReducedMotion()) {
+        markerNode?.animate([{ scale: '1' }, { scale: '1.18' }, { scale: '1' }], {
+          duration: 220,
+          easing: MOTION_SPRING,
+        });
+      }
+    },
+    [editable, onChange, prefs.defaultHighlights],
+  );
+
+  const openEdit = useCallback((sectionId: string, field: SectionEditField) => {
+    void SectionEditSheet.preload();
+    setEditingTarget({ id: sectionId, field });
+  }, []);
 
   const showRowLyricButton = Boolean(editable && !paired && onOpenLyrics);
+  const showAddLyrics = Boolean(onAddLyrics && !source?.raw.trim() && !source?.lines.length);
 
   return (
     <div
@@ -208,7 +238,9 @@ export function ChartTimeline({
           <h2>{editable ? 'Start your chart' : 'No sections in this arrangement'}</h2>
           <p>
             {editable
-              ? 'Add your first section, or bring in lyrics to find the structure.'
+              ? showAddLyrics
+                ? 'Add your first section, or bring in lyrics to find the structure.'
+                : 'Add your first section, or cut your lyrics into sections.'
               : 'This saved chart has no sections yet.'}
           </p>
           {editable && (
@@ -217,7 +249,7 @@ export function ChartTimeline({
                 <Plus size={16} aria-hidden="true" />
                 Add first section
               </Button>
-              {onAddLyrics && <Button onClick={onAddLyrics}>Add lyrics</Button>}
+              {showAddLyrics && <Button onClick={onAddLyrics}>Add lyrics</Button>}
             </div>
           )}
         </div>
@@ -258,7 +290,7 @@ export function ChartTimeline({
                   defaultHighlights={prefs.defaultHighlights}
                   sectionNumbering={prefs.sectionNumbering}
                   onCycleHighlight={cycleHighlight}
-                  onOpenEdit={(field) => setEditingTarget({ id: section.id, field })}
+                  onOpenEdit={openEdit}
                   onOpenLyrics={onOpenLyrics}
                   onCue={onCue}
                 />
@@ -269,30 +301,32 @@ export function ChartTimeline({
       )}
 
       {activeEdit?.section && onSaveSection && (
-        <SectionEditSheet
-          key={`${activeEdit.section.id}:${activeEdit.field}`}
-          section={activeEdit.section}
-          sections={sections}
-          initialField={activeEdit.field}
-          subtitle={
-            activeEdit.section.lines.find((line) => line.text.trim())?.text ??
-            (activeEdit.section.cue ? 'Timeline cue' : undefined)
-          }
-          onSave={(draft) => {
-            onSaveSection(activeEdit.section!.id, draft);
-            setEditingTarget(null);
-          }}
-          onEditLyrics={
-            onEditLyrics && !activeEdit.section.cue
-              ? () => {
-                  const targetId = activeEdit.section!.id;
-                  setEditingTarget(null);
-                  onEditLyrics(targetId);
-                }
-              : undefined
-          }
-          onClose={() => setEditingTarget(null)}
-        />
+        <Suspense fallback={null}>
+          <SectionEditSheet
+            key={`${activeEdit.section.id}:${activeEdit.field}`}
+            section={activeEdit.section}
+            sections={sections}
+            initialField={activeEdit.field}
+            subtitle={
+              activeEdit.section.lines.find((line) => line.text.trim())?.text ??
+              (activeEdit.section.cue ? 'Timeline cue' : undefined)
+            }
+            onSave={(draft) => {
+              onSaveSection(activeEdit.section!.id, draft);
+              setEditingTarget(null);
+            }}
+            onEditLyrics={
+              onEditLyrics && !activeEdit.section.cue
+                ? () => {
+                    const targetId = activeEdit.section!.id;
+                    setEditingTarget(null);
+                    onEditLyrics(targetId);
+                  }
+                : undefined
+            }
+            onClose={() => setEditingTarget(null)}
+          />
+        </Suspense>
       )}
 
       {!compact && (
@@ -304,7 +338,7 @@ export function ChartTimeline({
   );
 }
 
-function TimelineRow({
+const TimelineRow = memo(function TimelineRow({
   section,
   sections,
   source,
@@ -333,7 +367,7 @@ function TimelineRow({
   defaultHighlights: Preferences['defaultHighlights'];
   sectionNumbering: Preferences['sectionNumbering'];
   onCycleHighlight: (section: Section, label: string, marker: HTMLSpanElement | null) => void;
-  onOpenEdit: (field: SectionEditField) => void;
+  onOpenEdit: (sectionId: string, field: SectionEditField) => void;
   onOpenLyrics?: (id: string) => void;
   onCue?: (sectionId: string, lineId: string) => void;
 }) {
@@ -382,7 +416,7 @@ function TimelineRow({
                   className="timeline-cue timeline-edit-cell"
                   data-field="notes"
                   aria-label={`Edit cue: ${notes || 'Cue'}`}
-                  onClick={() => onOpenEdit('notes')}
+                  onClick={() => onOpenEdit(section.id, 'notes')}
                 >
                   {notes || 'Cue'}
                 </button>
@@ -396,7 +430,7 @@ function TimelineRow({
                   className="timeline-section timeline-edit-cell"
                   data-field="type"
                   aria-label={`Edit ${displayLabel} type`}
-                  onClick={() => onOpenEdit('type')}
+                  onClick={() => onOpenEdit(section.id, 'type')}
                 >
                   {displayLabel}
                 </button>
@@ -411,7 +445,7 @@ function TimelineRow({
                     bars ? `Edit ${displayLabel} bars: ${bars}` : `Add bars for ${displayLabel}`
                   }
                   title={showUncertain ? 'Estimated bar count — tap to confirm or edit' : undefined}
-                  onClick={() => onOpenEdit('bars')}
+                  onClick={() => onOpenEdit(section.id, 'bars')}
                 >
                   {bars ? (
                     <>
@@ -439,7 +473,7 @@ function TimelineRow({
                         ? `Edit ${displayLabel} notes: ${notes}`
                         : `Add note for ${displayLabel}`
                     }
-                    onClick={() => onOpenEdit('notes')}
+                    onClick={() => onOpenEdit(section.id, 'notes')}
                   >
                     {notes || (
                       <span className="timeline-empty-hint" aria-hidden="true">
@@ -511,4 +545,4 @@ function TimelineRow({
       )}
     </li>
   );
-}
+});

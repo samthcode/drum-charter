@@ -7,11 +7,7 @@ import { Field, PillSheet } from './ui';
 import { PillHeroButton, PillIconCell } from './pill-dock';
 import { useOpenChart } from './use-open-chart';
 
-export const NEW_CHART = 'drumcharter:new-chart';
-export const FIND_SONG = 'drumcharter:find-song';
-export function requestNewChart() {
-  window.dispatchEvent(new Event(NEW_CHART));
-}
+export { FIND_SONG, NEW_CHART, requestNewChart } from '@/lib/new-chart-events';
 
 export function NewChartDialog({
   onClose,

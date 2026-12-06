@@ -1,6 +1,6 @@
 'use client';
 
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useAppRouter as useRouter, useAppSearchParams as useSearchParams } from '@/lib/navigation';
 import {
   Fragment,
   useCallback,
@@ -51,7 +51,7 @@ import {
   type Role,
   type Section,
   type Song,
-} from '@/lib/model';
+} from '@/lib/model-core';
 import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
 import {
   applySectionEditDraft,
@@ -70,8 +70,8 @@ import { usePreferences } from './preferences';
 import { SongArt } from './song-art';
 import { useToast } from './toast';
 import { Button, ErrorMessage, PillSheet } from './ui';
-import { useAutoBpm } from './audio';
-import { useWorkspace } from './workspace';
+import { useAutoBpm } from './use-auto-bpm';
+import { useWorkspaceActions } from './workspace';
 import { ROLE_TONES, SectionEditSheet, type SectionEditField } from './section-edit-sheet';
 import { EditLyricsSheet } from './edit-lyrics-sheet';
 import styles from './cut-page.module.css';
@@ -99,7 +99,7 @@ function RemoveHeadingIcon({ size = 15 }: { size?: number }) {
 export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { editChart, mutate } = useWorkspace();
+  const { editChart, mutate } = useWorkspaceActions();
   const { prefs } = usePreferences();
   const { showToast, dismissToast } = useToast();
   const recalcToastIdRef = useRef<number | null>(null);

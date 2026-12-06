@@ -1,8 +1,16 @@
 'use client';
 
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { AppLink as Link } from './app-link';
+import { useAppRouter as useRouter } from '@/lib/navigation';
+import {
+  Suspense,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+} from 'react';
 import { flushSync } from 'react-dom';
 import {
   ArrowDown,
@@ -33,25 +41,31 @@ import {
   totalDurationLabel,
 } from '@/lib/format';
 import { DUR_MED, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
-import { now, uid, type Setlist } from '@/lib/model';
+import { now, uid, type Setlist } from '@/lib/model-core';
 import type { Preferences } from '@/lib/preferences';
 import { gigHref, reorderSetlist, resolveSetlistEntry, setlistDocument } from '@/lib/setlists';
 import { buildRenderDocument, serializeSetlist } from '@/lib/render';
-import { downloadFile, fileSlug } from '@/lib/storage';
+import { downloadFile, fileSlug } from '@/lib/library-store';
+import { lazyView } from '@/lib/lazy-view';
 import { useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
-import { DeleteItemDialog } from './delete-item';
 import { Button, EmptyState, ErrorMessage, Field, ListBadge, PillSheet } from './ui';
 import { PillAnchorLink, PillDock, PillHeroButton, PillHeroLink, PillIconCell } from './pill-dock';
-import { SelectField } from './select';
 import { NotFoundPage } from './not-found';
-import { ChartDocument } from './document';
-import { DocumentColorControl } from './document-color-control';
 import { SongArt } from './song-art';
-import { FIND_SONG } from './new-chart';
+import { FIND_SONG } from '@/lib/new-chart-events';
 import { PillSearchBar, usePillSearch } from './song-search';
-import { SetlistSongPicker } from './setlist-song-picker';
+
+const DeleteItemDialog = lazyView(() => import('./delete-item').then((m) => m.DeleteItemDialog));
+const ChartDocument = lazyView(() => import('./document').then((m) => m.ChartDocument));
+const DocumentColorControl = lazyView(() =>
+  import('./document-color-control').then((m) => m.DocumentColorControl),
+);
+const SetlistSongPicker = lazyView(() =>
+  import('./setlist-song-picker').then((m) => m.SetlistSongPicker),
+);
+const SelectField = lazyView(() => import('./select').then((m) => m.SelectField));
 
 function applyPrintPreferences(
   resolved: NonNullable<ReturnType<typeof resolveSetlistEntry>> | undefined,
@@ -512,7 +526,9 @@ export function SetlistView({ id }: { id: string }) {
           ))}
         {previewing && (
           <div className="button-row export-setlist-actions">
-            <DocumentColorControl monochrome={monochrome} onChange={setMonochromeOverride} />
+            <Suspense fallback={null}>
+              <DocumentColorControl monochrome={monochrome} onChange={setMonochromeOverride} />
+            </Suspense>
             <Button
               disabled={missing || !items.length}
               onClick={() => {
@@ -675,20 +691,22 @@ export function SetlistView({ id }: { id: string }) {
               ))}
             </ol>
           </section>
-          {items.map(
-            ({ entry, document }, index) =>
-              document && (
-                <div className="setlist-song" key={entry.id}>
-                  <ChartDocument
-                    document={document}
-                    monochrome={monochrome}
-                    transitionNote={
-                      entry.note ? `Song ${index + 1} · Transition: ${entry.note}` : undefined
-                    }
-                  />
-                </div>
-              ),
-          )}
+          <Suspense fallback={null}>
+            {items.map(
+              ({ entry, document }, index) =>
+                document && (
+                  <div className="setlist-song" key={entry.id}>
+                    <ChartDocument
+                      document={document}
+                      monochrome={monochrome}
+                      transitionNote={
+                        entry.note ? `Song ${index + 1} · Transition: ${entry.note}` : undefined
+                      }
+                    />
+                  </div>
+                ),
+            )}
+          </Suspense>
         </div>
       )}
       <style media="print">{`@page { size: ${prefs.printPaper}; margin: 0; }`}</style>
@@ -760,12 +778,14 @@ export function SetlistView({ id }: { id: string }) {
         </PillSheet>
       )}
       {adding && (
-        <SetlistSongPicker
-          remaining={Math.max(0, 300 - actual.entries.length)}
-          existingChartIds={existingChartIds}
-          onAdd={add}
-          onClose={() => setAdding(false)}
-        />
+        <Suspense fallback={null}>
+          <SetlistSongPicker
+            remaining={Math.max(0, 300 - actual.entries.length)}
+            existingChartIds={existingChartIds}
+            onAdd={add}
+            onClose={() => setAdding(false)}
+          />
+        </Suspense>
       )}
       {options && (
         <PillSheet
@@ -816,15 +836,17 @@ export function SetlistView({ id }: { id: string }) {
         </PillSheet>
       )}
       {deletingSetlist && (
-        <DeleteItemDialog
-          target={{ kind: 'setlist', id }}
-          onClose={() => setDeletingSetlist(false)}
-          onDeleted={() => {
-            setDeletingSetlist(false);
-            showToast('Setlist deleted');
-            router.push('/setlists');
-          }}
-        />
+        <Suspense fallback={null}>
+          <DeleteItemDialog
+            target={{ kind: 'setlist', id }}
+            onClose={() => setDeletingSetlist(false)}
+            onDeleted={() => {
+              setDeletingSetlist(false);
+              showToast('Setlist deleted');
+              router.push('/setlists');
+            }}
+          />
+        </Suspense>
       )}
       {selected && (
         <PillSheet
@@ -890,15 +912,17 @@ export function SetlistView({ id }: { id: string }) {
             }}
           >
             {selectedSongCharts.length > 1 && selectedChart && !selectedChart.archived && (
-              <SelectField
-                label="Arrangement"
-                value={entryChartDraft}
-                options={selectedSongCharts.map((chart) => ({
-                  value: chart.id,
-                  label: chartLabels.get(chart.id) ?? chart.content.name,
-                }))}
-                onChange={setEntryChartDraft}
-              />
+              <Suspense fallback={null}>
+                <SelectField
+                  label="Arrangement"
+                  value={entryChartDraft}
+                  options={selectedSongCharts.map((chart) => ({
+                    value: chart.id,
+                    label: chartLabels.get(chart.id) ?? chart.content.name,
+                  }))}
+                  onChange={setEntryChartDraft}
+                />
+              </Suspense>
             )}
             <Field label="Transition notes">
               <textarea

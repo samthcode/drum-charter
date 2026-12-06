@@ -13,7 +13,7 @@ import {
   type LyricSource,
   type Role,
   type Section,
-} from './model';
+} from './model-core';
 import { normalizeLine, suggestSectionRoles } from './sectioning';
 import { isUntouchedLyricStart } from './slicing-state';
 

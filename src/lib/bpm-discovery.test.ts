@@ -71,7 +71,7 @@ describe('client BPM cache and discovery', () => {
     expect(request).toHaveBeenCalledTimes(2);
   });
 
-  it('treats 202 pending responses as retry later, never caching them as misses', async () => {
+  it('keeps 202 pending in memory until explicitly retried, without caching it as a miss', async () => {
     const storage = memoryStorage();
     const request = vi
       .fn()
@@ -84,10 +84,63 @@ describe('client BPM cache and discovery', () => {
     const pending = await discovery.ensure(song);
     expect(pending).toMatchObject({ status: 'pending', bpm: null, retryAfter: 15 });
 
-    // A later lookup hits the API again (not blocked by a miss cache) and picks up the backfilled BPM.
-    const found = await discovery.ensure(song);
+    // Repeated edits pass cloned song objects with no stored BPM; none should trigger extra requests.
+    expect(await discovery.ensure(structuredClone(song))).toMatchObject({
+      status: 'pending',
+      bpm: null,
+      retryAfter: 15,
+    });
+    expect(await discovery.ensure(structuredClone(song))).toMatchObject({
+      status: 'pending',
+      bpm: null,
+      retryAfter: 15,
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+
+    // Pending was not persisted as a miss in localStorage, so a fresh session still retries.
+    const freshSession = createBpmDiscovery({
+      request: vi.fn().mockResolvedValue({ status: 'found', bpm: 132, source: 'freqblog' }),
+      storage,
+    });
+    expect(await freshSession.ensure(song)).toMatchObject({ status: 'found', bpm: 132 });
+
+    // An explicit/scheduled retry in the current session hits the API again and picks up the BPM.
+    const found = await discovery.ensure(song, true);
     expect(found).toMatchObject({ status: 'found', bpm: 132, source: 'freqblog' });
     expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not re-fetch on repeated edits after error or rate-limited responses until explicit retry', async () => {
+    const storage = memoryStorage();
+    const request = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Network down'))
+      .mockResolvedValueOnce({ status: 'rate_limited', bpm: null, source: null, retryAfter: 60 })
+      .mockResolvedValueOnce({ status: 'found', bpm: 118, source: 'deezer' });
+
+    const discovery = createBpmDiscovery({ request, storage });
+    const song = newSong('Unsteady Network Song', 'Test Band');
+
+    expect((await discovery.ensure(song)).status).toBe('error');
+    expect((await discovery.ensure(structuredClone(song))).status).toBe('error');
+    expect((await discovery.ensure(structuredClone(song))).status).toBe('error');
+    expect(request).toHaveBeenCalledTimes(1);
+
+    // Explicit retry encounters rate_limited; subsequent edits still make no extra requests.
+    expect(await discovery.ensure(song, true)).toMatchObject({
+      status: 'rate_limited',
+      retryAfter: 60,
+    });
+    expect((await discovery.ensure(structuredClone(song))).status).toBe('rate_limited');
+    expect(request).toHaveBeenCalledTimes(2);
+
+    // Explicit retry after cooldown succeeds.
+    expect(await discovery.ensure(song, true)).toMatchObject({
+      status: 'found',
+      bpm: 118,
+      source: 'deezer',
+    });
+    expect(request).toHaveBeenCalledTimes(3);
   });
 
   it('collapses duplicate in-flight lookups for the same artist and title', async () => {

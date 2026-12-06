@@ -1,0 +1,609 @@
+import { uid } from './uid';
+import type { ChartAppearance } from './appearance-core';
+import type { Preferences } from './preferences-core';
+
+export const DEFAULT_SEARCH_PROVIDER = 'itunes' as const;
+
+export const ROLES = [
+  'unknown',
+  'intro',
+  're-intro',
+  'verse',
+  'pre-chorus',
+  'chorus',
+  'post-chorus',
+  'bridge',
+  'breakdown',
+  'instrumental',
+  'solo',
+  'outro',
+  'custom',
+] as const;
+export type Role = (typeof ROLES)[number];
+
+export type LyricLine = {
+  id: string;
+  text: string;
+  stanza: number;
+  time: number | null;
+};
+
+export type LyricMarker = {
+  at: number;
+  name: string;
+  role: Role;
+};
+
+export type LyricSource = {
+  raw: string;
+  lines: LyricLine[];
+  markers: LyricMarker[];
+  provider: 'manual' | 'demo' | 'lrclib';
+  attribution: string;
+  url: string;
+  permitted: boolean;
+  warnings: string[];
+  timing?: {
+    raw: string;
+    duration: number | null;
+    emptyTimes: number[];
+  };
+};
+
+export type SectionChange = {
+  id: string;
+  bar: number;
+  bpm: number | null;
+  meter: string;
+  note: string;
+};
+
+export type LyricRange = {
+  start: number;
+  end: number;
+};
+
+export type Section = {
+  id: string;
+  name: string;
+  titleMode?: 'auto' | 'custom';
+  role: Role;
+  lines: LyricLine[];
+  lyricRange?: LyricRange;
+  bars: number | null;
+  barsAuto?: boolean;
+  barsConfident?: boolean;
+  spotKey?: string;
+  bpm: number | null;
+  meter: string;
+  pickup: string;
+  notes: string;
+  changes: SectionChange[];
+  cueIds: string[];
+  lyricMode: 'inherit' | 'all' | 'opening' | 'selected' | 'none';
+  locked: boolean;
+  boundaryLocked: boolean;
+  candidate: boolean;
+  family: string | null;
+  confidence: 'high' | 'medium' | 'low';
+  boundaryConfidence: 'high' | 'medium' | 'low';
+  evidence: string;
+  provenance: 'manual' | 'source-heading' | 'lyric-repeat' | 'lyric-timing' | 'template';
+  expression?: string;
+  highlight?: 'crimson' | 'amber' | 'purple' | 'none';
+  cue?: boolean;
+  group?: string;
+  scriptLine?: string;
+};
+
+export type ExportProfile = {
+  lyricMode: 'all' | 'opening' | 'selected' | 'none';
+  openingLines: number;
+  showNotes: boolean;
+  showMetadata: boolean;
+  showTitle: boolean;
+  titleStyle: 'plain' | 'rule' | 'solid';
+  sectionStyle: 'rule' | 'solid' | 'plain';
+  paper: 'A4' | 'Letter';
+  fontSize: number;
+  density: 'comfortable' | 'compact';
+  appearance?: ChartAppearance;
+};
+
+export type LookPreset = {
+  id: string;
+  name: string;
+  profile: ExportProfile;
+};
+
+export type PreviewMatch = {
+  id: number;
+  title: string;
+  artist: string;
+  album: string;
+  duration: number;
+  version: string;
+  link: string;
+};
+
+export type Song = {
+  id: string;
+  mainChartId?: string;
+  title: string;
+  artist: string;
+  album: string;
+  duration: number | null;
+  provider: 'manual' | 'musicbrainz' | 'itunes' | 'demo';
+  providerId: string;
+  sourceUrl: string;
+  artworkUrl?: string;
+  version: string;
+  instrumental: boolean;
+  previewMatch: PreviewMatch | null;
+  bpm?: number | null;
+  bpmSource?: 'freqblog' | 'deezer' | 'manual';
+};
+
+export type WorkspaceState = {
+  mode: 'auto' | 'manual';
+  baseHash: string;
+  sections: Section[];
+  undo: Section[][];
+  redo: Section[][];
+};
+
+export type LyricCue = {
+  line: number;
+  placement: 'before' | 'end' | 'after';
+  text: string;
+};
+
+export type ChartContent = {
+  name: string;
+  lyricSize?: number;
+  chartSize?: number;
+  pinnedLines?: number[];
+  cueLines?: number[];
+  lyricCues?: LyricCue[];
+  bpm: number | null;
+  bpmAuto?: boolean;
+  beatUnit: 'quarter' | 'dotted-quarter' | 'eighth' | 'half';
+  meter: string;
+  notes: string;
+  sections: Section[];
+  dismissedSpots?: string[];
+  profile: ExportProfile;
+};
+
+export type Chart = {
+  id: string;
+  songId: string;
+  automaticName?: 'main' | 'arrangement' | 'custom';
+  updatedAt: string;
+  source: LyricSource;
+  originalSource?: LyricSource;
+  content: ChartContent;
+  workspace: WorkspaceState | null;
+  analysisBaseline?: {
+    sourceKey: string;
+    sections: Section[];
+  } | null;
+  reviewed: boolean;
+  view?: 'chart' | 'lyrics';
+};
+
+export type ChartVersion = {
+  id: string;
+  chartId: string;
+  song: Song;
+  number: number;
+  createdAt: string;
+  content: ChartContent;
+  lyricsPermitted: boolean;
+  attribution: string;
+  sourceWarnings: string[];
+  source?: LyricSource;
+};
+
+export type SetlistEntryRecord = {
+  id: string;
+  versionId: string;
+  chartId?: string;
+  note: string;
+};
+
+export type Setlist = {
+  id: string;
+  name: string;
+  notes: string;
+  updatedAt: string;
+  entries: SetlistEntryRecord[];
+};
+
+export type Library = {
+  schemaVersion: 1;
+  revision: number;
+  songs: Song[];
+  charts: Chart[];
+  versions: ChartVersion[];
+  setlists: Setlist[];
+  looks?: {
+    defaultProfile: ExportProfile | null;
+    presets: LookPreset[];
+  };
+};
+
+export type Backup = {
+  format: 'drumcharter-project';
+  schemaVersion: 1;
+  exportedAt: string;
+  library: Library;
+  preferences?: Preferences;
+};
+
+export { uid };
+export const now = () => new Date().toISOString();
+export const emptyLibrary = (): Library => ({
+  schemaVersion: 1,
+  revision: 0,
+  songs: [],
+  charts: [],
+  versions: [],
+  setlists: [],
+});
+export const defaultProfile = (): ExportProfile => ({
+  lyricMode: 'opening',
+  openingLines: 1,
+  showNotes: true,
+  showMetadata: true,
+  showTitle: true,
+  titleStyle: 'plain',
+  sectionStyle: 'rule',
+  paper: 'A4',
+  fontSize: 12,
+  density: 'comfortable',
+});
+export function newSection(
+  name = 'Section A',
+  role: Role = 'unknown',
+  lines: LyricLine[] = [],
+): Section {
+  return {
+    id: uid(),
+    name,
+    titleMode: 'auto',
+    role,
+    lines,
+    bars: null,
+    bpm: null,
+    meter: '',
+    pickup: '',
+    notes: '',
+    changes: [],
+    cueIds: [],
+    lyricMode: 'inherit',
+    locked: false,
+    boundaryLocked: false,
+    candidate: false,
+    family: null,
+    confidence: 'low',
+    boundaryConfidence: 'low',
+    evidence: 'Name this section or request a suggestion.',
+    provenance: 'manual',
+  };
+}
+export function newSong(title = 'Untitled song', artist = ''): Song {
+  return {
+    id: uid(),
+    title,
+    artist,
+    album: '',
+    duration: null,
+    provider: 'manual',
+    providerId: '',
+    sourceUrl: '',
+    version: '',
+    instrumental: false,
+    previewMatch: null,
+  };
+}
+export function newChart(songId: string, source?: LyricSource, profile?: ExportProfile): Chart {
+  const lyricSource = source ?? {
+    raw: '',
+    lines: [],
+    markers: [],
+    provider: 'manual',
+    attribution: '',
+    url: '',
+    permitted: true,
+    warnings: [],
+  };
+  return {
+    id: uid(),
+    songId,
+    updatedAt: now(),
+    source: lyricSource,
+    content: {
+      name: 'Main chart',
+      bpm: null,
+      beatUnit: 'quarter',
+      meter: '4/4',
+      notes: '',
+      sections: lyricSource.lines.length
+        ? [newSection('Section A', 'unknown', structuredClone(lyricSource.lines))]
+        : [],
+      profile: profile ? structuredClone(profile) : defaultProfile(),
+    },
+    workspace: null,
+    reviewed: false,
+  };
+}
+
+/** Charts are inserted at the front of the library; show songs in creation order. */
+export function chartsForSong(charts: readonly Chart[], songId: string): Chart[] {
+  return charts.filter((chart) => chart.songId === songId).reverse();
+}
+
+/** Keep generated names sequential; explicitly renamed charts and frozen versions are independent. */
+export function renumberChartNames(charts: Chart[]): void {
+  const positions = new Map<string, number>();
+  for (let index = charts.length - 1; index >= 0; index--) {
+    const chart = charts[index];
+    const position = (positions.get(chart.songId) ?? 0) + 1;
+    positions.set(chart.songId, position);
+    // Earlier backups stored generated arrangement names without a naming mode.
+    const mode =
+      chart.automaticName ??
+      (/^Arrangement [1-9]\d*$/.test(chart.content.name) ? 'arrangement' : undefined);
+    if (mode === 'arrangement') {
+      chart.automaticName = mode;
+      chart.content.name = `Arrangement ${position}`;
+    }
+  }
+}
+export function roleLabel(role: Role): string {
+  return role === 'unknown'
+    ? 'Unassigned'
+    : role
+        .split('-')
+        .map((s) => s[0].toUpperCase() + s.slice(1))
+        .join('-');
+}
+/** Resolve automatic titles from the current order, without modifying stored snapshots. */
+export function resolveSectionTitles(sections: Section[]): Section[] {
+  const totals = new Map<Role, number>();
+  for (const section of sections) {
+    if (!section.candidate) totals.set(section.role, (totals.get(section.role) ?? 0) + 1);
+  }
+  const counts = new Map<Role, number>();
+  return sections.map((section) => {
+    const count = section.candidate ? 0 : (counts.get(section.role) ?? 0) + 1;
+    if (!section.candidate) counts.set(section.role, count);
+    if (section.titleMode !== 'auto') return section;
+    const label = section.role === 'unknown' ? 'Section' : roleLabel(section.role);
+    if (section.candidate) return { ...section, name: `${label}?` };
+    const alwaysNumbered = [
+      'unknown',
+      'verse',
+      'chorus',
+      'pre-chorus',
+      'post-chorus',
+      'custom',
+    ].includes(section.role);
+    const number = alwaysNumbered || (totals.get(section.role) ?? 0) > 1 ? ` ${count}` : '';
+    return { ...section, name: `${label}${number}` };
+  });
+}
+/** Legacy names matching their type can become automatic when the arrangement changes. */
+export function hasAutomaticSectionTitle(section: Section): boolean {
+  if (section.titleMode !== undefined) return section.titleMode === 'auto';
+  const name = section.name.trim().toLocaleLowerCase().replace(/\?$/, '');
+  const label =
+    section.role === 'unknown' ? 'section' : roleLabel(section.role).toLocaleLowerCase();
+  return (
+    name === label ||
+    new RegExp(`^${label}\\s+\\d+$`).test(name) ||
+    (section.role === 'unknown' && (/^section [a-z]$/.test(name) || name === 'unnamed section'))
+  );
+}
+export function setSectionRole(section: Section, role: Role): void {
+  if (section.titleMode === undefined && hasAutomaticSectionTitle(section))
+    section.titleMode = 'auto';
+  section.role = role;
+  section.locked = true;
+}
+export function setSectionCustomTitle(section: Section, title: string): void {
+  section.name = title;
+  section.titleMode = title.trim() ? 'custom' : 'auto';
+}
+function hashText(input: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i++) hash = Math.imul(hash ^ input.charCodeAt(i), 16777619);
+  return (hash >>> 0).toString(16);
+}
+export const sourceAnalysisKey = (source: LyricSource) =>
+  hashText(
+    JSON.stringify(
+      source.timing
+        ? [source.raw, source.lines, source.markers, source.timing]
+        : [source.raw, source.lines, source.markers],
+    ),
+  );
+export const contentHash = (sections: Section[]) => hashText(JSON.stringify(sections));
+export function validMeter(meter: string): boolean {
+  return !meter || /^(?:[1-9]|[1-5]\d|6[0-4])\/(?:1|2|4|8|16|32|64)$/.test(meter);
+}
+function deleteUnpinnedVersions(
+  library: Library,
+  matches: (version: ChartVersion) => boolean,
+): void {
+  const pinned = new Set(
+    library.setlists.flatMap((setlist) => setlist.entries.map((entry) => entry.versionId)),
+  );
+  library.versions = library.versions.filter(
+    (version) => !matches(version) || pinned.has(version.id),
+  );
+}
+
+/** Remove a working chart and unreferenced versions; prepared setlists keep their snapshots. */
+export function deleteChart(library: Library, chartId: string): void {
+  if (!library.charts.some((chart) => chart.id === chartId)) return;
+  library.charts = library.charts.filter((chart) => chart.id !== chartId);
+  for (const song of library.songs) {
+    if (song.mainChartId === chartId) delete song.mainChartId;
+  }
+  renumberChartNames(library.charts);
+  deleteUnpinnedVersions(library, (version) => version.chartId === chartId);
+}
+
+/** Song snapshots in pinned versions are self-contained and can outlive the library song. */
+export function deleteSong(library: Library, songId: string): void {
+  if (!library.songs.some((song) => song.id === songId)) return;
+  const chartSongs = new Map(library.charts.map((chart) => [chart.id, chart.songId]));
+  library.songs = library.songs.filter((song) => song.id !== songId);
+  library.charts = library.charts.filter((chart) => chart.songId !== songId);
+  deleteUnpinnedVersions(
+    library,
+    (version) =>
+      chartSongs.get(version.chartId) === songId ||
+      (!chartSongs.has(version.chartId) && version.song.id === songId),
+  );
+}
+
+/** Remove a setlist and prune versions whose working chart is already gone and unpinned elsewhere. */
+export function deleteSetlist(library: Library, setlistId: string): void {
+  if (!library.setlists.some((setlist) => setlist.id === setlistId)) return;
+  library.setlists = library.setlists.filter((setlist) => setlist.id !== setlistId);
+  const workingCharts = new Set(library.charts.map((chart) => chart.id));
+  deleteUnpinnedVersions(library, (version) => !workingCharts.has(version.chartId));
+}
+
+export function duplicateChart(chart: Chart, name = `${chart.content.name} (copy)`): Chart {
+  const copy = structuredClone(chart);
+  return {
+    ...copy,
+    id: uid(),
+    updatedAt: now(),
+    automaticName: 'custom',
+    content: { ...copy.content, name },
+  };
+}
+
+/** Persist Song.mainChartId without touching chart timestamps, lyrics, or setlist snapshots. */
+export function setMainChart(library: Library, songId: string, chartId: string): boolean {
+  const song = library.songs.find((item) => item.id === songId);
+  if (!song || !library.charts.some((item) => item.id === chartId && item.songId === songId))
+    return false;
+  song.mainChartId = chartId;
+  return true;
+}
+
+const ID_RE = /^[\w-]{1,120}$/;
+const SONG_PROVIDERS = new Set(['manual', 'musicbrainz', 'itunes', 'demo']);
+const BPM_SOURCES = new Set(['freqblog', 'deezer', 'manual']);
+
+/** Zero-dependency runtime validator for PreviewMatch objects returned by /api/music. */
+export function parsePreviewMatch(input: unknown): PreviewMatch | null {
+  if (!input || typeof input !== 'object') return null;
+  const obj = input as Record<string, unknown>;
+  if (
+    typeof obj.id !== 'number' ||
+    !Number.isInteger(obj.id) ||
+    obj.id <= 0 ||
+    obj.id > Number.MAX_SAFE_INTEGER ||
+    typeof obj.title !== 'string' ||
+    obj.title.length > 300 ||
+    typeof obj.artist !== 'string' ||
+    obj.artist.length > 300 ||
+    typeof obj.album !== 'string' ||
+    obj.album.length > 300 ||
+    typeof obj.duration !== 'number' ||
+    !Number.isFinite(obj.duration) ||
+    obj.duration < 0 ||
+    obj.duration > 86400 ||
+    typeof obj.version !== 'string' ||
+    obj.version.length > 300 ||
+    typeof obj.link !== 'string' ||
+    obj.link.length > 1000
+  ) {
+    return null;
+  }
+  return {
+    id: obj.id,
+    title: obj.title,
+    artist: obj.artist,
+    album: obj.album,
+    duration: obj.duration,
+    version: obj.version,
+    link: obj.link,
+  };
+}
+
+/** Zero-dependency runtime validator for Song arrays returned by /api/music search. */
+export function parseSongsResponse(data: unknown): Song[] {
+  if (!Array.isArray(data)) throw new Error('Invalid search response.');
+  const out: Song[] = [];
+  for (const item of data) {
+    if (!item || typeof item !== 'object') throw new Error('Invalid song in search response.');
+    const obj = item as Record<string, unknown>;
+    if (
+      typeof obj.id !== 'string' ||
+      !ID_RE.test(obj.id) ||
+      typeof obj.title !== 'string' ||
+      obj.title.length > 300 ||
+      typeof obj.artist !== 'string' ||
+      obj.artist.length > 300 ||
+      typeof obj.album !== 'string' ||
+      obj.album.length > 300 ||
+      (obj.duration !== null &&
+        (typeof obj.duration !== 'number' ||
+          !Number.isFinite(obj.duration) ||
+          obj.duration < 0 ||
+          obj.duration > 86400)) ||
+      typeof obj.provider !== 'string' ||
+      !SONG_PROVIDERS.has(obj.provider) ||
+      typeof obj.providerId !== 'string' ||
+      obj.providerId.length > 120 ||
+      typeof obj.sourceUrl !== 'string' ||
+      obj.sourceUrl.length > 1000 ||
+      typeof obj.version !== 'string' ||
+      obj.version.length > 300 ||
+      typeof obj.instrumental !== 'boolean'
+    ) {
+      throw new Error('Invalid song in search response.');
+    }
+    const previewMatch =
+      obj.previewMatch === undefined || obj.previewMatch === null
+        ? null
+        : parsePreviewMatch(obj.previewMatch);
+    if (obj.previewMatch !== undefined && obj.previewMatch !== null && !previewMatch) {
+      throw new Error('Invalid song preview metadata.');
+    }
+    const song: Song = {
+      id: obj.id,
+      title: obj.title,
+      artist: obj.artist,
+      album: obj.album,
+      duration: obj.duration as number | null,
+      provider: obj.provider as Song['provider'],
+      providerId: obj.providerId,
+      sourceUrl: obj.sourceUrl,
+      version: obj.version,
+      instrumental: obj.instrumental,
+      previewMatch,
+    };
+    if (typeof obj.mainChartId === 'string' && ID_RE.test(obj.mainChartId))
+      song.mainChartId = obj.mainChartId;
+    if (typeof obj.artworkUrl === 'string' && obj.artworkUrl.length <= 1000)
+      song.artworkUrl = obj.artworkUrl;
+    if (
+      obj.bpm === null ||
+      (typeof obj.bpm === 'number' && Number.isFinite(obj.bpm) && obj.bpm > 0 && obj.bpm <= 999)
+    )
+      song.bpm = obj.bpm;
+    if (typeof obj.bpmSource === 'string' && BPM_SOURCES.has(obj.bpmSource))
+      song.bpmSource = obj.bpmSource as Song['bpmSource'];
+    out.push(song);
+  }
+  return out;
+}

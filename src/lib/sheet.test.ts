@@ -18,6 +18,7 @@ import {
   applySheetRole,
   barText,
   blankSheetLine,
+  chartHasLyrics,
   confirmAllUncertainBars,
   confirmSectionBars,
   insertSheetLine,
@@ -229,6 +230,30 @@ describe('chart sheet columns', () => {
     detected.analysisBaseline = null;
     detected.content.sections[0].notes = 'Already charted';
     expect(showAutoDetect(detected)).toBe(false);
+  });
+
+  it('detects whether a chart already has lyrics before offering Add lyrics', () => {
+    const empty = newChart('song');
+    expect(chartHasLyrics(empty)).toBe(false);
+
+    empty.source.raw = '   \n  ';
+    expect(chartHasLyrics(empty)).toBe(false);
+
+    const afterStartFresh = newChart('song', parseLyrics('Line one\nLine two'));
+    afterStartFresh.content.sections = [];
+    expect(chartHasLyrics(afterStartFresh)).toBe(true);
+
+    const rawOnly = newChart('song');
+    rawOnly.source.raw = 'Unparsed outline';
+    expect(chartHasLyrics(rawOnly)).toBe(true);
+
+    const sectionCopyOnly = newChart('song');
+    sectionCopyOnly.content.sections = [
+      newSection('Chorus 1', 'chorus', [
+        { id: 'l1', text: 'Hold the groove', stanza: 0, time: null },
+      ]),
+    ];
+    expect(chartHasLyrics(sectionCopyOnly)).toBe(true);
   });
 
   it('exposes Re-intro, Post-chorus, and Breakdown as core section types', () => {

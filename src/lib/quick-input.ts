@@ -1,4 +1,4 @@
-import { ROLES, type Section } from './model';
+import { ROLES, type Section } from './model-core';
 import { applyBarText, applyNoteText, applySheetRole, blankSheetLine } from './sheet';
 
 type ScriptToken = { kind: 'role' | 'bars' | 'notes'; start: number; end: number };

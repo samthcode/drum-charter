@@ -1,8 +1,8 @@
 'use client';
 
-import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
-import { useId, useRef, useState } from 'react';
+import { AppLink as Link } from './app-link';
+import { useAppSearchParams as useSearchParams } from '@/lib/navigation';
+import { Suspense, useId, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Check,
@@ -22,15 +22,15 @@ import {
   newChartForSong,
   primaryChart,
 } from '@/lib/chart-names';
-import { duplicateChart, setMainChart } from '@/lib/model';
+import { duplicateChart, setMainChart } from '@/lib/model-core';
 import { sortCollection } from '@/lib/collection-sort';
 import { downloadProjectBackup } from '@/lib/backup';
 import { artistLabel, bpmLabel } from '@/lib/format';
 import { ActionMenu } from './action-menu';
 import { ChoiceDrawer } from './choice-drawer';
 import { useCollectionSort } from './collection-sort';
+import { lazyView } from '@/lib/lazy-view';
 import { ArrangementPreview } from './arrangement-preview';
-import { DeleteItemDialog } from './delete-item';
 import { NotFoundPage } from './not-found';
 import { useShellMenu } from './shell';
 import { SongArt } from './song-art';
@@ -49,6 +49,8 @@ import {
 import { useWorkspace } from './workspace';
 
 type NameOperation = { kind: 'new' } | { kind: 'rename' | 'copy'; chartId: string };
+
+const DeleteItemDialog = lazyView(() => import('./delete-item').then((m) => m.DeleteItemDialog));
 
 export function SongHub({ id }: { id: string }) {
   const { library, mutate } = useWorkspace();
@@ -316,17 +318,19 @@ export function SongHub({ id }: { id: string }) {
         />
       )}
       {deleting && (
-        <DeleteItemDialog
-          target={{ kind: 'chart', id: deleting }}
-          chartNoun="arrangement"
-          onClose={() => setDeleting(null)}
-          onDeleted={() => {
-            if (deleting === currentId) setCurrentId(null);
-            setDeleting(null);
-            showToast('Arrangement deleted');
-            requestAnimationFrame(() => newButton.current?.focus());
-          }}
-        />
+        <Suspense fallback={null}>
+          <DeleteItemDialog
+            target={{ kind: 'chart', id: deleting }}
+            chartNoun="arrangement"
+            onClose={() => setDeleting(null)}
+            onDeleted={() => {
+              if (deleting === currentId) setCurrentId(null);
+              setDeleting(null);
+              showToast('Arrangement deleted');
+              requestAnimationFrame(() => newButton.current?.focus());
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

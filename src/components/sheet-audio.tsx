@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type CSSProperties, type Ref } from 'react';
+import { Suspense, useEffect, useState, type CSSProperties, type Ref } from 'react';
 import {
   ChevronUp,
   ExternalLink,
@@ -12,8 +12,11 @@ import {
 } from 'lucide-react';
 import type { Song } from '@/lib/model';
 import type { TempoSuggestion } from '@/lib/bar-detection';
-import { safeExternalUrl } from '@/lib/storage';
-import { PreviewOptions, useSongPreview, type SongPreviewController } from './audio';
+import { safeExternalUrl } from '@/lib/library-store';
+import { lazyView } from '@/lib/lazy-view';
+import { useSongPreview, type SongPreviewController } from './audio';
+
+const PreviewOptions = lazyView(() => import('./preview-options').then((m) => m.PreviewOptions));
 import { usePreferences } from './preferences';
 import { TempoTapButton, useTapTempo } from './tap-tempo';
 import { Button, ErrorMessage, Field, PillSheet, durationLabel, numeric } from './ui';
@@ -282,16 +285,18 @@ export function useSheetAudio({
         )}
       </div>
       {options && (
-        <PreviewOptions
-          song={song}
-          selected={preview.selected}
-          seed={preview.lookup.status === 'ready' ? preview.lookup.matches : null}
-          onChoose={(match) => {
-            preview.choose(match);
-            setOptions(false);
-          }}
-          onClose={() => setOptions(false)}
-        />
+        <Suspense fallback={null}>
+          <PreviewOptions
+            song={song}
+            selected={preview.selected}
+            seed={preview.lookup.status === 'ready' ? preview.lookup.matches : null}
+            onChoose={(match) => {
+              preview.choose(match);
+              setOptions(false);
+            }}
+            onClose={() => setOptions(false)}
+          />
+        </Suspense>
       )}
     </PillSheet>
   ) : null;

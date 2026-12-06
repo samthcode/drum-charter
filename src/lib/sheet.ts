@@ -7,7 +7,7 @@ import {
   type Chart,
   type Role,
   type Section,
-} from './model';
+} from './model-core';
 import { recalculateSectionRoles } from './sectioning';
 import { hasAnalysisBaseline, isUntouchedLyricStart } from './slicing-state';
 
@@ -67,6 +67,15 @@ export function preferredView(
   if (pref === 'chart') return 'chart';
   if (pref === 'lyrics' && hasLyrics) return 'lyrics';
   return !hasSections && hasLyrics ? 'lyrics' : 'chart';
+}
+
+/** True when the chart already has source lyrics or any section-level lyric copy. */
+export function chartHasLyrics(chart: Pick<Chart, 'source' | 'content'>): boolean {
+  return Boolean(
+    chart.source.raw.trim() ||
+    chart.source.lines.length > 0 ||
+    chart.content.sections.some((section) => section.lines.length > 0),
+  );
 }
 
 /** The chart chip is only for an empty chart that has never been detected. */

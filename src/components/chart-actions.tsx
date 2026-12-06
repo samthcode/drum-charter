@@ -1,16 +1,16 @@
 'use client';
 
 import { useId, useState, type ReactNode } from 'react';
-import { useRouter } from 'next/navigation';
+import { useAppRouter as useRouter } from '@/lib/navigation';
 import { Crown, Download, Layers, Pencil, Play, Trash2 } from 'lucide-react';
 import { chartDisplayNames, chartsForSong, mainChart, songHubHref } from '@/lib/chart-names';
 import { bpmLabel } from '@/lib/format';
-import { setMainChart, validMeter, type Chart } from '@/lib/model';
+import { setMainChart, validMeter, type Chart } from '@/lib/model-core';
 import { useToast } from './toast';
 import { Field, PillSheet } from './ui';
 import { PillHeroButton } from './pill-dock';
 import { useWorkspace } from './workspace';
-import { LyricSizeSlider } from './lyric-size';
+import { LyricSizeSlider } from './lyric-size-slider';
 
 export type ChartActionGroup = {
   label: string;

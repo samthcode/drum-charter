@@ -10,7 +10,7 @@ import {
   lyricCopyText,
   toggleLyricCue,
 } from '@/lib/lyric-links';
-import { uid, type LyricLine, type LyricSource, type Section } from '@/lib/model';
+import { uid, type LyricLine, type LyricSource, type Section } from '@/lib/model-core';
 import { pluralize } from '@/lib/format';
 import { prefersReducedMotion } from '@/lib/motion';
 import { barText, noteText } from '@/lib/sheet';

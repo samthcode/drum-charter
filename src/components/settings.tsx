@@ -1,5 +1,6 @@
 'use client';
 
+import '../app/preferences.css';
 import {
   useCallback,
   useEffect,
@@ -38,7 +39,7 @@ import {
 } from 'lucide-react';
 import { type Backup, type Section } from '@/lib/model';
 import { toggleLyricCue } from '@/lib/lyric-links';
-import { MAX_BACKUP_BYTES, mergeBackup, parseBackup } from '@/lib/storage';
+import { MAX_BACKUP_BYTES } from '@/lib/library-store';
 import { downloadLibraryBackup } from '@/lib/backup';
 import { pluralize } from '@/lib/format';
 import { COLLECTION_SORTS } from '@/lib/collection-sort';
@@ -50,14 +51,14 @@ import {
   formatKeyCode,
   type Preferences,
   type StageProfileId,
-} from '@/lib/preferences';
-import { useWorkspace } from './workspace';
-import { usePreferences } from './preferences';
+} from '@/lib/preferences-core';
+import { useWorkspace, useWorkspaceStatus } from './workspace';
+import { useBackupHealth, usePreferences } from './preferences';
 import { useToast } from './toast';
 import { Button, Busy, ErrorMessage, Field, PillSheet } from './ui';
 import { PillCell, PillDock, PillHeroButton, PillIconCell } from './pill-dock';
 import { PillMenuButton } from './shell';
-import { FIND_SONG } from './new-chart';
+import { FIND_SONG } from '@/lib/new-chart-events';
 import { PillSearchBar, usePillSearch } from './song-search';
 import {
   CompactPreviewDock,
@@ -694,7 +695,8 @@ function HomeOrderDiagram({ kind }: { kind: Preferences['homeOrder'] }) {
 /* ── Main Settings & Preferences Hub ─────────────────────────────── */
 
 export function SettingsView() {
-  const { library, mutate, status, error, retry } = useWorkspace();
+  const { library, mutate, retry } = useWorkspace();
+  const { status, error } = useWorkspaceStatus();
   const {
     prefs,
     setPref,
@@ -703,9 +705,8 @@ export function SettingsView() {
     applyProfile,
     activeProfile,
     modifiedCount,
-    backupHealth,
-    markBackupDone,
   } = usePreferences();
+  const { backupHealth, markBackupDone } = useBackupHealth();
   const { showToast } = useToast();
 
   const [category, setCategory] = useState<CategoryId>('all');
@@ -1105,7 +1106,8 @@ export function SettingsView() {
     try {
       if (file.size > MAX_BACKUP_BYTES)
         throw new Error('Choose a project/library backup smaller than 20 MB.');
-      const parsed = parseBackup(await file.text());
+      const [{ parseBackup }, text] = await Promise.all([import('@/lib/storage'), file.text()]);
+      const parsed = parseBackup(text);
       setBackup(parsed);
       setRestorePrefs(Boolean(parsed.preferences));
     } catch (e) {
@@ -2382,8 +2384,9 @@ export function SettingsView() {
                           <Button onClick={() => setBackup(null)}>Cancel</Button>
                           <Button
                             kind="primary"
-                            onClick={() => {
+                            onClick={async () => {
                               try {
+                                const { mergeBackup } = await import('@/lib/storage');
                                 const merged = mergeBackup(library, backup);
                                 mutate((lib) => Object.assign(lib, merged));
                                 if (backup.preferences && restorePrefs) {

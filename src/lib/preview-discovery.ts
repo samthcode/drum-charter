@@ -1,4 +1,4 @@
-import { PreviewMatchSchema, type Song } from './model';
+import { parsePreviewMatch, type Song } from './model-core';
 import { api } from './music-api';
 import type { PreviewCandidate } from './preview-matching';
 
@@ -70,18 +70,16 @@ export function createPreviewDiscovery(request: typeof api = api) {
       entry.promise = request<unknown>(previewParams(song), controller.signal)
         .then((data) => {
           const matches = (Array.isArray(data) ? data : []).flatMap((candidate) => {
-            const parsed = PreviewMatchSchema.safeParse(candidate);
-            return parsed.success
-              ? [
-                  {
-                    ...parsed.data,
-                    automatic: candidate.automatic !== false,
-                    ...(typeof candidate.matchReason === 'string'
-                      ? { matchReason: candidate.matchReason }
-                      : {}),
-                  },
-                ]
-              : [];
+            const parsed = parsePreviewMatch(candidate);
+            if (!parsed) return [];
+            const obj = candidate as Record<string, unknown>;
+            return [
+              {
+                ...parsed,
+                automatic: obj.automatic !== false,
+                ...(typeof obj.matchReason === 'string' ? { matchReason: obj.matchReason } : {}),
+              },
+            ];
           });
           if (entries.get(key) === entry && !controller.signal.aborted) {
             entry.snapshot = { status: 'ready', matches, error: '' };

@@ -1,5 +1,5 @@
-import { createBackup, downloadFile, fileSlug } from './storage';
-import type { Backup, Library } from './model';
+import { buildLocalBackup, downloadFile, fileSlug } from './library-store';
+import type { Backup, Library } from './model-core';
 
 function dateStamp(date = new Date()): string {
   return date.toISOString().slice(0, 10);
@@ -14,7 +14,7 @@ export function downloadLibraryBackup(
   const filename = `${prefix}-${dateStamp()}.json`;
   downloadFile(
     filename,
-    JSON.stringify(createBackup(library, undefined, undefined, preferences), null, 2),
+    JSON.stringify(buildLocalBackup(library, undefined, undefined, preferences), null, 2),
     'application/json',
   );
   return filename;
@@ -29,7 +29,7 @@ export function downloadProjectBackup(
   const filename = `${fileSlug(name)}-project-${dateStamp()}.json`;
   downloadFile(
     filename,
-    JSON.stringify(createBackup(library, scope.chartId, scope.setlistId), null, 2),
+    JSON.stringify(buildLocalBackup(library, scope.chartId, scope.setlistId), null, 2),
     'application/json',
   );
   return filename;

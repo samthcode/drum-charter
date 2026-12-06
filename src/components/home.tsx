@@ -2,27 +2,28 @@
 
 import { useEffect, useRef } from 'react';
 import { Download, Play, Plus, Sparkles, X } from 'lucide-react';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { AppLink as Link } from './app-link';
+import { preloadRoute, useAppRouter as useRouter } from '@/lib/navigation';
 import { mainChart, recentSongs } from '@/lib/chart-names';
 import { downloadLibraryBackup } from '@/lib/backup';
 import { artistLabel, bpmLabel, pluralize } from '@/lib/format';
 import { gigHref } from '@/lib/setlists';
 import { useWorkspace } from './workspace';
-import { usePreferences } from './preferences';
+import { useBackupHealth, usePreferences } from './preferences';
 import { useToast } from './toast';
 import { Busy, Button, EmptyState, IconButton, ListBadge, SurfaceItem } from './ui';
 import { PillDock, PillHeroButton } from './pill-dock';
 import { PillMenuButton } from './shell';
 import { SongArt } from './song-art';
-import { FIND_SONG, requestNewChart } from './new-chart';
+import { FIND_SONG, requestNewChart } from '@/lib/new-chart-events';
 import { PillSearchBar, usePillSearch } from './song-search';
 import { SAMPLE_SONG, useOpenChart } from './use-open-chart';
 
 export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: boolean }) {
   const router = useRouter();
   const { library, ready } = useWorkspace();
-  const { prefs, backupReminder, markBackupDone, dismissBackupNudge } = usePreferences();
+  const { prefs } = usePreferences();
+  const { backupReminder, markBackupDone, dismissBackupNudge } = useBackupHealth();
   const { showToast } = useToast();
   const { openSong, trySampleSong, demo, opening } = useOpenChart();
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -89,7 +90,11 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
                 targetChart.source.raw.trim().length > 0 ||
                 targetChart.source.lines.length > 0);
             return (
-              <li key={song.id}>
+              <li
+                key={song.id}
+                onPointerEnter={() => preloadRoute(`/charts/${targetChart.id}/edit`)}
+                onTouchStart={() => preloadRoute(`/charts/${targetChart.id}/edit`)}
+              >
                 <SurfaceItem
                   title={song.title}
                   meta={songLine(song.artist, targetChart.content.bpm, sections.length, lyricsOnly)}

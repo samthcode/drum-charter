@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export * from './appearance-core';
+
 const scale = () => z.number().int().min(60).max(240).default(100);
 const color = () => z.string().regex(/^#[0-9a-f]{6}$/i);
 
@@ -34,10 +36,3 @@ export const AppearanceSchema = z.object({
   showArtist: z.boolean().default(true),
   showFooter: z.boolean().default(true),
 });
-export type ChartAppearance = z.infer<typeof AppearanceSchema>;
-export const defaultAppearance = (): ChartAppearance => AppearanceSchema.parse({});
-export const chartFonts = {
-  sans: 'Arial, Helvetica, sans-serif',
-  serif: 'Georgia, "Times New Roman", serif',
-  mono: '"Courier New", Courier, monospace',
-};

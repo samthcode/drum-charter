@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -17,22 +18,46 @@ import {
   type Chart,
   type ChartVersion,
   type Library,
-} from '@/lib/model';
-import { ConflictError, readLibrary, saveLibrary } from '@/lib/storage';
+} from '@/lib/model-core';
+import {
+  ConflictError,
+  consumePreloadedLibrary,
+  preloadLibrary,
+  readLibrary,
+  saveLibrary,
+} from '@/lib/library-store';
+
+// Overlap IndexedDB open + read with JS execution and React hydration on page load.
+if (typeof window !== 'undefined') {
+  void preloadLibrary().catch(() => {
+    /* Handled in WorkspaceProvider mount effect. */
+  });
+}
 
 type SaveStatus = 'loading' | 'saved' | 'saving' | 'error' | 'conflict';
-type WorkspaceValue = {
-  library: Library;
-  ready: boolean;
-  status: SaveStatus;
-  error: string;
+type WorkspaceActions = {
   mutate: (fn: (library: Library) => void) => void;
   editChart: (id: string, fn: (chart: Chart) => void) => void;
   saveVersion: (id: string) => ChartVersion | undefined;
   reload: () => Promise<void>;
   retry: () => void;
+  getLibrary: () => Library;
 };
+type WorkspaceValue = WorkspaceActions & {
+  library: Library;
+  ready: boolean;
+};
+type WorkspaceStatusValue = {
+  status: SaveStatus;
+  error: string;
+};
+
 const WorkspaceContext = createContext<WorkspaceValue | null>(null);
+const WorkspaceStatusContext = createContext<WorkspaceStatusValue | null>(null);
+const WorkspaceReadyContext = createContext<boolean>(false);
+const WorkspaceHasDataContext = createContext<boolean>(false);
+const WorkspaceActionsContext = createContext<WorkspaceActions | null>(null);
+
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [library, setLibrary] = useState<Library>(emptyLibrary);
   const [status, setStatus] = useState<SaveStatus>('loading');
@@ -44,14 +69,33 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     dirty = useRef(false);
   const paused = useRef(false),
     saving = useRef(false),
+    statusRef = useRef<SaveStatus>('loading'),
     timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const channel = useRef<BroadcastChannel | null>(null);
   const mounted = useRef(false);
   const flush = useRef<() => Promise<void>>(async () => {});
+
+  const updateStatus = useCallback((next: SaveStatus) => {
+    statusRef.current = next;
+    setStatus(next);
+  }, []);
+
   const publish = useCallback((value: Library) => {
     current.current = value;
     setLibrary(value);
   }, []);
+
+  const scheduleSave = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('drumcharter:library-edit'));
+    }
+    if (!paused.current) {
+      updateStatus('saving');
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => void flush.current(), 400);
+    }
+  }, [updateStatus]);
+
   const reload = useCallback(async () => {
     if (saving.current) throw new Error('Wait for the current local save before reloading.');
     const value = await readLibrary();
@@ -62,25 +106,26 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     generation.current++;
     publish(value);
     setError('');
-    setStatus('saved');
-  }, [publish]);
+    updateStatus('saved');
+  }, [publish, updateStatus]);
+
   useEffect(() => {
     let cancelled = false;
     mounted.current = true;
-    readLibrary()
+    consumePreloadedLibrary()
       .then((value) => {
         if (cancelled) return;
         renumberChartNames(value.charts);
         revision.current = value.revision;
         publish(value);
-        setStatus('saved');
+        updateStatus('saved');
         setReady(true);
       })
       .catch(() => {
         if (cancelled) return;
         paused.current = true;
         setReady(true);
-        setStatus('error');
+        updateStatus('error');
         setError(
           'Browser storage could not be opened. You can work in this tab, but download a project before leaving. Existing storage has not been replaced.',
         );
@@ -90,7 +135,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       mounted.current = false;
       if (timer.current) clearTimeout(timer.current);
     };
-  }, [publish]);
+  }, [publish, updateStatus]);
+
   useEffect(() => {
     flush.current = async () => {
       if (paused.current || saving.current || !dirty.current || !mounted.current) return;
@@ -102,16 +148,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         revision.current = nextRevision;
         channel.current?.postMessage({ revision: nextRevision });
         if (!mounted.current) return;
-        publish({ ...current.current, revision: nextRevision });
+        // Keep revision updated on the ref without triggering a full-tree library re-render.
+        current.current = { ...current.current, revision: nextRevision };
         if (generation.current === gen && !paused.current) {
           dirty.current = false;
-          setStatus('saved');
+          updateStatus('saved');
           setError('');
         }
       } catch (e) {
         paused.current = true;
         if (mounted.current) {
-          setStatus(e instanceof ConflictError ? 'conflict' : 'error');
+          updateStatus(e instanceof ConflictError ? 'conflict' : 'error');
           setError(
             e instanceof ConflictError
               ? e.message
@@ -124,7 +171,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           timer.current = setTimeout(() => void flush.current(), 100);
       }
     };
-  }, [publish]);
+  }, [updateStatus]);
+
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
     const bus = new BroadcastChannel('drumcharter-library');
@@ -134,13 +182,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         return;
       if (dirty.current || saving.current) {
         paused.current = true;
-        setStatus('conflict');
+        updateStatus('conflict');
         setError(
           'Another tab saved this library. Download your current project/backup before reloading; this tab will not overwrite it.',
         );
       } else
         void reload().catch(() => {
-          setStatus('error');
+          updateStatus('error');
           setError('Could not load changes from another tab. Download your work before reloading.');
         });
     };
@@ -148,7 +196,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       bus.close();
       channel.current = null;
     };
-  }, [reload]);
+  }, [reload, updateStatus]);
+
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (dirty.current) {
@@ -159,6 +208,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, []);
+
   const mutate = useCallback(
     (fn: (library: Library) => void) => {
       const next = structuredClone(current.current);
@@ -167,28 +217,33 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       generation.current++;
       dirty.current = true;
       publish(next);
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new Event('drumcharter:library-edit'));
-      }
-      if (!paused.current) {
-        setStatus('saving');
-        if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(() => void flush.current(), 400);
-      }
+      scheduleSave();
     },
-    [publish],
+    [publish, scheduleSave],
   );
+
+  // Structural sharing fast-path: clone only the single edited chart, preserving
+  // object identity for songs, versions, setlists, and every other chart.
   const editChart = useCallback(
-    (id: string, fn: (chart: Chart) => void) =>
-      mutate((lib) => {
-        const chart = lib.charts.find((c) => c.id === id);
-        if (chart) {
-          fn(chart);
-          chart.updatedAt = now();
-        }
-      }),
-    [mutate],
+    (id: string, fn: (chart: Chart) => void) => {
+      const prev = current.current;
+      const index = prev.charts.findIndex((c) => c.id === id);
+      if (index === -1) return;
+      const chart = structuredClone(prev.charts[index]);
+      fn(chart);
+      chart.updatedAt = now();
+      const charts = prev.charts.slice();
+      charts[index] = chart;
+      renumberChartNames(charts);
+      const next: Library = { ...prev, charts };
+      generation.current++;
+      dirty.current = true;
+      publish(next);
+      scheduleSave();
+    },
+    [publish, scheduleSave],
   );
+
   const saveVersion = useCallback(
     (id: string) => {
       const chart = current.current.charts.find((c) => c.id === id);
@@ -218,23 +273,65 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     },
     [mutate],
   );
+
   const retry = useCallback(() => {
-    if (status === 'conflict') return;
+    if (statusRef.current === 'conflict') return;
     paused.current = false;
     dirty.current = true;
-    setStatus('saving');
+    updateStatus('saving');
     void flush.current();
-  }, [status]);
+  }, [updateStatus]);
+
+  const getLibrary = useCallback(() => current.current, []);
+
+  const actions = useMemo<WorkspaceActions>(
+    () => ({ mutate, editChart, saveVersion, reload, retry, getLibrary }),
+    [mutate, editChart, saveVersion, reload, retry, getLibrary],
+  );
+
+  const workspaceValue = useMemo<WorkspaceValue>(
+    () => ({ library, ready, ...actions }),
+    [library, ready, actions],
+  );
+
+  const statusValue = useMemo<WorkspaceStatusValue>(() => ({ status, error }), [status, error]);
+  const hasData = library.charts.length > 0 || library.setlists.length > 0;
+
   return (
-    <WorkspaceContext
-      value={{ library, ready, status, error, mutate, editChart, saveVersion, reload, retry }}
-    >
-      {children}
-    </WorkspaceContext>
+    <WorkspaceActionsContext value={actions}>
+      <WorkspaceReadyContext value={ready}>
+        <WorkspaceHasDataContext value={hasData}>
+          <WorkspaceStatusContext value={statusValue}>
+            <WorkspaceContext value={workspaceValue}>{children}</WorkspaceContext>
+          </WorkspaceStatusContext>
+        </WorkspaceHasDataContext>
+      </WorkspaceReadyContext>
+    </WorkspaceActionsContext>
   );
 }
+
 export function useWorkspace() {
   const value = useContext(WorkspaceContext);
+  if (!value) throw new Error('Workspace provider missing');
+  return value;
+}
+
+export function useWorkspaceStatus() {
+  const value = useContext(WorkspaceStatusContext);
+  if (!value) throw new Error('Workspace provider missing');
+  return value;
+}
+
+export function useWorkspaceReady() {
+  return useContext(WorkspaceReadyContext);
+}
+
+export function useWorkspaceHasData() {
+  return useContext(WorkspaceHasDataContext);
+}
+
+export function useWorkspaceActions() {
+  const value = useContext(WorkspaceActionsContext);
   if (!value) throw new Error('Workspace provider missing');
   return value;
 }
