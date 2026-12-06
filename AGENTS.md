@@ -53,6 +53,7 @@ Account-free drum charts in the browser. The song page is one dark chart sheet p
 - **Arrangement targets.** The entire arrangement title bar and its timeline preview open that chart. Keep the three-dot management menu outside those links as a separate touch and keyboard target.
 - **v1 backups stay valid.** IndexedDB and project files are schema version 1. New chart, section, and view fields stay optional. A chart saved before this sheet must open with its sections, counts, notes, and lyrics intact.
 - **Tests check behaviour.** Vitest for line text, cues, grouping, and backup parsing. Playwright smoke tests for creating a line, switching Chart / Lyrics, and lyrics-only creation. Do not assert CSS pixels, colours, or bounding boxes.
+- **Open a PR on completion.** Whenever a task makes repository changes on a feature branch or worktree, run the relevant verification checks, commit all intended changes, push the branch, and open (or update) a pull request against `main` before concluding—unless the user explicitly asks not to open a PR. In T3 Code, use `pull_request_create` so the PR is pushed and linked to the thread automatically; otherwise use `gh pr create`. Skip PR creation for read-only tasks with no repository changes.
 
 ## Where things live
 
