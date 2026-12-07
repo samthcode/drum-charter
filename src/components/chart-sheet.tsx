@@ -87,12 +87,24 @@ import { SongArt } from './song-art';
 import { FIND_SONG } from '@/lib/new-chart-events';
 import { PillSearchBar, usePillSearch } from './song-search';
 import { Button, ErrorMessage, IconButton } from './ui';
-import { PillCell, PillChoiceStrip, PillDock, PillHeroButton, PillIconCell } from './pill-dock';
+import {
+  PillCell,
+  PillChoiceStrip,
+  PillDock,
+  PillHeroButton,
+  PillIconCell,
+  PillViewToggle,
+} from './pill-dock';
 import {
   availableSongViews,
   gigHref,
   gigSongView,
+  isEdgeSwipeStart,
   resolveSetlistEntry,
+  resolveSetlistEntryView,
+  setChartGigPinnedView,
+  setSetlistEntryLastView,
+  setSetlistEntryPinnedView,
   standaloneGigHref,
   swipeDirection,
 } from '@/lib/setlists';
@@ -175,7 +187,12 @@ export function EditorView({
   );
   const view = chart
     ? gig
-      ? gigSongView(chart, gigLocalView ?? gig.requestedView)
+      ? gig.entry
+        ? resolveSetlistEntryView(chart, gig.entry, gigLocalView ?? gig.requestedView)
+        : gigSongView(chart, gigLocalView ?? gig.requestedView, {
+            defaultView: prefs.defaultView,
+            lastView: readLastChartView(chart.id),
+          })
       : preferredView(chart, {
           defaultView: prefs.defaultView,
           lastView: readLastChartView(chart.id),
@@ -184,6 +201,7 @@ export function EditorView({
   const scrollRef = useRef<HTMLDivElement>(null);
   const previousView = useRef<ReaderView>(view);
   const swipe = useRef<{ x: number; y: number } | null>(null);
+  const suppressSwipeClick = useRef(false);
   const wide = useSyncExternalStore(subscribeWidth, wideReader, narrowReader);
   const [manualCombined, setManualCombined] = useState<boolean | null>(null);
   const combined = manualCombined ?? prefs.wideLayout === 'both';
@@ -547,7 +565,7 @@ export function EditorView({
     const target = setlistGig.setlist.entries[setlistGig.index + direction];
     if (target)
       router.replace(
-        gigHref(setlistGig.setlist.id, target.id, view, focused, gig.lyricSize, gig.chartSize),
+        gigHref(setlistGig.setlist.id, target.id, undefined, focused, gig.lyricSize, gig.chartSize),
         {
           scroll: false,
         },
@@ -556,7 +574,7 @@ export function EditorView({
   function jumpToGigEntry(entryId: string) {
     if (!setlistGig || !gig) return;
     router.replace(
-      gigHref(setlistGig.setlist.id, entryId, view, focused, gig.lyricSize, gig.chartSize),
+      gigHref(setlistGig.setlist.id, entryId, undefined, focused, gig.lyricSize, gig.chartSize),
       {
         scroll: false,
       },
@@ -774,9 +792,14 @@ export function EditorView({
     setManualCombined(false);
     setEditingLyricsCues(false);
     setCueDraftTarget(null);
-    // In Gig View (setlist or standalone), keep view switching purely local/URL reading state without mutating chart data.
+    // In Gig View, never mutate chart data; setlist entries record their own lastView.
     if (gig) {
       setGigLocalView(next);
+      if (setlistGig && setlistGig.entry.lastView !== next) {
+        mutate((lib) => {
+          setSetlistEntryLastView(lib, setlistGig.setlist.id, setlistGig.entry.id, next);
+        });
+      }
       const nextUrl = setlistGig
         ? gigHref(
             setlistGig.setlist.id,
@@ -937,7 +960,7 @@ export function EditorView({
       </Suspense>
     );
   const cutHref = `/charts/${id}/cut`;
-  const standalonePlayHref = standaloneGigHref(id, view, prefs.gigStartFocus);
+  const standalonePlayHref = standaloneGigHref(id, undefined, prefs.gigStartFocus);
   const offerCutPrompt =
     !gig && !snapshot && !focused && !cutPromptDismissed && shouldOfferCutPrompt(chart);
   const uncertainBarCount = lines.filter(isUncertainBars).length;
@@ -1006,6 +1029,9 @@ export function EditorView({
   const songCharts = chartsForSong(library.charts, song.id);
   const arrangementName =
     songCharts.length > 1 ? chartDisplayNames(library.charts).get(chart.id) : null;
+  const availableViews = availableSongViews(chart);
+  const singleViewSwipe =
+    !gig && !paired && !lyricsCueEditActive && availableViews.chart && availableViews.lyrics;
 
   return (
     <div
@@ -1016,6 +1042,7 @@ export function EditorView({
       data-focused={focused}
       data-focus-size={focusSizeVisible}
       data-reading-roomy={chartSize > 24}
+      data-view-swipe={singleViewSwipe || undefined}
       style={
         { '--lyric-size': `${lyricSize}px`, '--reading-scale': chartSize / 18 } as CSSProperties
       }
@@ -1100,16 +1127,30 @@ export function EditorView({
       <div
         ref={scrollRef}
         className="sheet-scroll"
+        onClickCapture={(event) => {
+          if (!suppressSwipeClick.current) return;
+          suppressSwipeClick.current = false;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
         onPointerDown={(event) => {
-          const control = (event.target as Element).closest(
-            'button,a,input,textarea,select,[contenteditable]',
-          );
+          suppressSwipeClick.current = false;
+          if (!event.isPrimary || event.pointerType === 'mouse') return;
+          if (document.querySelector('dialog[open]')) return;
+          const target = event.target as Element;
+          if (setlistGig) {
+            if (!prefs.gigSwipeNav) return;
+            if (target.closest('button,a,input,textarea,select,[contenteditable]')) return;
+            swipe.current = { x: event.clientX, y: event.clientY };
+            return;
+          }
+          if (!singleViewSwipe) return;
+          // Ignore screen-edge swipes so iOS Safari's back/forward navigation stays intact.
+          if (isEdgeSwipeStart(event.clientX, window.innerWidth)) return;
           if (
-            !setlistGig ||
-            !prefs.gigSwipeNav ||
-            !event.isPrimary ||
-            event.pointerType === 'mouse' ||
-            control
+            target.closest(
+              'a,input,textarea,select,[contenteditable],[role="slider"],button:not(.timeline-edit-cell)',
+            )
           )
             return;
           swipe.current = { x: event.clientX, y: event.clientY };
@@ -1128,9 +1169,24 @@ export function EditorView({
         onPointerUp={(event) => {
           const start = swipe.current;
           swipe.current = null;
-          if (start && prefs.gigSwipeNav) {
+          if (!start) return;
+          if (setlistGig) {
+            if (!prefs.gigSwipeNav) return;
             const direction = swipeDirection(event.clientX - start.x, event.clientY - start.y);
             if (direction) navigateGig(direction);
+            return;
+          }
+          if (!singleViewSwipe) return;
+          const direction = swipeDirection(event.clientX - start.x, event.clientY - start.y, {
+            startX: start.x,
+            viewportWidth: window.innerWidth,
+          });
+          if (direction === 1 && view === 'chart' && availableViews.lyrics) {
+            suppressSwipeClick.current = true;
+            chooseView('lyrics');
+          } else if (direction === -1 && view === 'lyrics' && availableViews.chart) {
+            suppressSwipeClick.current = true;
+            chooseView('chart');
           }
         }}
       >
@@ -1263,7 +1319,8 @@ export function EditorView({
             }
             shelfHidden={!readingToolsVisible}
             view={view}
-            available={availableSongViews(chart)}
+            pinnedView={setlistGig ? setlistGig.entry.pinnedView : chart.gigPinnedView}
+            available={availableViews}
             previous={setlistGig ? setlistGig.index > 0 : false}
             next={Boolean(nextEntry)}
             nextTitle={nextSong?.title}
@@ -1275,6 +1332,28 @@ export function EditorView({
               }
               chooseView(next);
             }}
+            onPinView={
+              setlistGig
+                ? (nextPin) => {
+                    mutate((lib) => {
+                      setSetlistEntryPinnedView(
+                        lib,
+                        setlistGig.setlist.id,
+                        setlistGig.entry.id,
+                        nextPin,
+                      );
+                    });
+                    showToast(nextPin ? `Pinned ${nextPin} for this setlist` : 'View pin cleared');
+                  }
+                : !snapshot
+                  ? (nextPin) => {
+                      mutate((lib) => {
+                        setChartGigPinnedView(lib, chart.id, nextPin);
+                      });
+                      showToast(nextPin ? `Pinned ${nextPin} for gig mode` : 'View pin cleared');
+                    }
+                  : undefined
+            }
             onPrevious={() => navigateGig(-1)}
             onNext={() => navigateGig(1)}
             onJump={jumpToGigEntry}
@@ -1703,9 +1782,12 @@ function SheetDock({
     return () => window.removeEventListener(FIND_SONG, openSearch);
   }, [openSearch]);
 
+  const available = availableSongViews(chart);
+  const canSwitch = available.chart && available.lyrics;
+  const effectiveMode = !showBoth && mode === 'view' ? 'idle' : mode;
   const viewOptions = [
-    { value: 'chart' as const, label: 'Chart' },
-    { value: 'lyrics' as const, label: 'Lyrics' },
+    { value: 'chart' as const, label: 'Chart', disabled: !available.chart },
+    { value: 'lyrics' as const, label: 'Lyrics', disabled: !available.lyrics },
     ...(showBoth ? [{ value: 'both' as const, label: 'Both' }] : []),
   ];
 
@@ -1718,20 +1800,34 @@ function SheetDock({
     }
   }
 
+  const singleView: 'chart' | 'lyrics' = view === 'lyrics' ? 'lyrics' : 'chart';
+  const nextSingleView: 'chart' | 'lyrics' = singleView === 'chart' ? 'lyrics' : 'chart';
   const viewLabel = view === 'chart' ? 'Chart' : view === 'lyrics' ? 'Lyrics' : 'Both';
   const bpmValue = chart.content.bpm ? String(chart.content.bpm) : '—';
+  const showPageDots = !editingCues && view !== 'both' && canSwitch && effectiveMode === 'idle';
 
   const modeBar = focused ? (
     <>
-      <div className="pill-focus-choices">
-        <PillChoiceStrip
-          ariaLabel="Song view"
-          value={view}
-          options={viewOptions}
-          showCheck={false}
-          onSelect={chooseView}
+      {showBoth ? (
+        <div className="pill-focus-choices">
+          <PillChoiceStrip
+            ariaLabel="Song view"
+            value={view}
+            options={viewOptions}
+            showCheck={false}
+            onSelect={chooseView}
+          />
+        </div>
+      ) : (
+        <PillViewToggle
+          view={singleView}
+          compact
+          flex
+          divided
+          disabled={!available[nextSingleView]}
+          onToggle={() => onView(nextSingleView)}
         />
-      </div>
+      )}
       {sizeControl && <div className="pill-focus-size pill-vdiv">{sizeControl}</div>}
       <PillIconCell
         label="Exit focus view"
@@ -1765,7 +1861,7 @@ function SheetDock({
     </>
   ) : undefined;
 
-  const focusedWidth = (showBoth ? 214 : 156) + (sizeControl ? 42 : 0) + 42;
+  const focusedWidth = (showBoth ? 214 : 104) + (sizeControl ? 42 : 0) + 42;
 
   return (
     <>
@@ -1777,13 +1873,21 @@ function SheetDock({
         above={search.results}
         shelf={shelf}
         shelfHidden={shelfHidden}
+        indicator={
+          showPageDots ? (
+            <div className="sheet-page-dots" data-view={singleView} aria-hidden="true">
+              <span className="sheet-page-dot" data-active={singleView === 'chart' || undefined} />
+              <span className="sheet-page-dot" data-active={singleView === 'lyrics' || undefined} />
+            </div>
+          ) : undefined
+        }
         anchor={<PillMenuButton />}
-        activePanel={mode}
+        activePanel={effectiveMode}
         onClosePanel={() => onMode('idle')}
         backLabel={
-          mode === 'search'
+          effectiveMode === 'search'
             ? 'Close search'
-            : mode === 'audio'
+            : effectiveMode === 'audio'
               ? 'Close preview and tap tempo'
               : 'Close view switcher'
         }
@@ -1799,19 +1903,29 @@ function SheetDock({
               divided
               className="pill-audio-cell"
               srHint={`— Show preview and tap tempo${chart.content.bpm ? `, ${chart.content.bpm} BPM` : ''}`}
-              aria-expanded={mode === 'audio'}
+              aria-expanded={effectiveMode === 'audio'}
               onClick={() => onMode('audio')}
             />
-            <PillCell
-              kicker="View"
-              value={viewLabel}
-              icon={<ArrowLeftRight size={13} aria-hidden="true" />}
-              flex
-              divided
-              srHint="— Change view"
-              aria-expanded={mode === 'view'}
-              onClick={() => onMode('view')}
-            />
+            {showBoth ? (
+              <PillCell
+                kicker="View"
+                value={viewLabel}
+                icon={<ArrowLeftRight size={13} aria-hidden="true" />}
+                flex
+                divided
+                srHint="— Change view"
+                aria-expanded={effectiveMode === 'view'}
+                onClick={() => onMode('view')}
+              />
+            ) : (
+              <PillViewToggle
+                view={singleView}
+                flex
+                divided
+                disabled={!available[nextSingleView]}
+                onToggle={() => onView(nextSingleView)}
+              />
+            )}
             <PillIconCell
               label="Focus view"
               divided
@@ -1862,17 +1976,21 @@ function SheetDock({
             id: 'audio',
             content: audio.ribbon,
           },
-          {
-            id: 'view',
-            content: (
-              <PillChoiceStrip
-                ariaLabel="Song view"
-                value={view}
-                options={viewOptions}
-                onSelect={chooseView}
-              />
-            ),
-          },
+          ...(showBoth
+            ? [
+                {
+                  id: 'view',
+                  content: (
+                    <PillChoiceStrip
+                      ariaLabel="Song view"
+                      value={view}
+                      options={viewOptions}
+                      onSelect={chooseView}
+                    />
+                  ),
+                },
+              ]
+            : []),
         ]}
       />
       {audio.detailsSheet}

@@ -142,6 +142,30 @@ test('standalone gig mode is strictly read-only, reuses GigDock, and never mutat
   const saved = exported.library.charts.find((item) => item.id === originalChart.id);
   expect(saved?.view).toBe(originalChart.view);
   expect(saved?.updatedAt).toBe(originalChart.updatedAt);
+
+  // Pinning a view in standalone gig mode persists across exits without mutating chart.view or updatedAt
+  await page.goto(`/charts/${originalChart.id}/edit`);
+  await page.getByRole('link', { name: 'Gig mode', exact: true }).click();
+  await dock.getByRole('button', { name: /Change view/ }).click();
+  await dock.getByRole('button', { name: 'Lyrics', exact: true }).click();
+  await expect(page.locator('.sheet-page')).toHaveAttribute('data-view', 'lyrics');
+  await dock.getByRole('button', { name: /Change view/ }).click();
+  await dock.getByRole('button', { name: 'Pin lyrics for gig mode', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
+
+  // Exit back to editable Chart view and re-enter standalone gig mode -> opens on pinned Lyrics
+  await dock.getByRole('link', { name: 'Exit gig mode', exact: true }).click();
+  await expect(page.locator('.sheet-page')).toHaveAttribute('data-view', 'chart');
+  await page.getByRole('link', { name: 'Gig mode', exact: true }).click();
+  await expect(page.locator('.sheet-page')).toHaveAttribute('data-view', 'lyrics');
+
+  // Unpin in standalone gig mode -> next open returns to Chart
+  await dock.getByRole('button', { name: /Lyrics pinned — Change view/ }).click();
+  await dock.getByRole('button', { name: 'Unpin lyrics for gig mode', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
+  await dock.getByRole('link', { name: 'Exit gig mode', exact: true }).click();
+  await page.getByRole('link', { name: 'Gig mode', exact: true }).click();
+  await expect(page.locator('.sheet-page')).toHaveAttribute('data-view', 'chart');
 });
 
 test('repurposed pencil button stays prominent when sectioning struggles', async ({ page }) => {

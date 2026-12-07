@@ -5,14 +5,21 @@ import { deleteChart, emptyLibrary, newChart, newSong, now, uid, type ChartVersi
 import { parseLyrics } from './sectioning';
 import { createBackup, mergeBackup, parseBackup, validateLibrary } from './storage';
 import {
+  SWIPE_EDGE_MARGIN,
   availableSongViews,
   gigHref,
   gigSongView,
+  isEdgeSwipeStart,
   reorderSetlist,
   resolveSetlistEntry,
+  resolveSetlistEntryView,
+  setChartGigPinnedView,
+  setSetlistEntryLastView,
+  setSetlistEntryPinnedView,
   setlistDocument,
   standaloneGigHref,
   swipeDirection,
+  type SetlistEntry,
 } from './setlists';
 
 function fixture() {
@@ -30,7 +37,12 @@ function fixture() {
     sourceWarnings: [],
     source: structuredClone(chart.source),
   };
-  const entry = { id: uid(), chartId: chart.id, versionId: version.id, note: 'Straight in' };
+  const entry: SetlistEntry = {
+    id: uid(),
+    chartId: chart.id,
+    versionId: version.id,
+    note: 'Straight in',
+  };
   const setlist = { id: uid(), name: 'Friday', notes: '', updatedAt: now(), entries: [entry] };
   library.songs.push(song);
   library.charts.push(chart);
@@ -197,10 +209,149 @@ describe('gig navigation', () => {
     expect(availableSongViews(chart)).toEqual({ chart: true, lyrics: false });
     expect(gigSongView(chart, 'lyrics')).toBe('chart');
   });
-  it('requires clear horizontal intent and recognises both swipe directions', () => {
+  it('requires clear horizontal intent, recognises both directions, and ignores edge swipes', () => {
     expect(swipeDirection(-120, 10)).toBe(1);
     expect(swipeDirection(120, 10)).toBe(-1);
     expect(swipeDirection(25, 0)).toBe(0);
     expect(swipeDirection(90, 120)).toBe(0);
+    // Edge-ignore rule protects iOS Safari back/forward edge navigation.
+    expect(isEdgeSwipeStart(0, 390)).toBe(true);
+    expect(isEdgeSwipeStart(SWIPE_EDGE_MARGIN, 390)).toBe(true);
+    expect(isEdgeSwipeStart(390 - SWIPE_EDGE_MARGIN, 390)).toBe(true);
+    expect(isEdgeSwipeStart(389, 390)).toBe(true);
+    expect(isEdgeSwipeStart(SWIPE_EDGE_MARGIN + 1, 390)).toBe(false);
+    expect(isEdgeSwipeStart(195, 390)).toBe(false);
+    expect(swipeDirection(-120, 5, { startX: 10, viewportWidth: 390 })).toBe(0);
+    expect(swipeDirection(120, 5, { startX: 380, viewportWidth: 390 })).toBe(0);
+    expect(swipeDirection(-120, 5, { startX: 195, viewportWidth: 390 })).toBe(1);
+    expect(swipeDirection(120, 5, { startX: 195, viewportWidth: 390 })).toBe(-1);
+  });
+});
+
+describe('per-setlist-entry view preferences', () => {
+  it('resolves pinnedView over lastView, falls back when unavailable, and ignores chart.view', () => {
+    const { library, chart, setlist, entry } = fixture();
+    // Standalone chart.view must not dictate a setlist entry's view.
+    chart.view = 'lyrics';
+    expect(resolveSetlistEntryView(chart, entry)).toBe('chart');
+
+    // Recording lastView changes the default for this entry.
+    expect(setSetlistEntryLastView(library, setlist.id, entry.id, 'lyrics')).toBe(true);
+    expect(setSetlistEntryLastView(library, setlist.id, entry.id, 'lyrics')).toBe(false);
+    expect(resolveSetlistEntryView(chart, entry)).toBe('lyrics');
+
+    // A pin overrides lastView until cleared.
+    expect(setSetlistEntryPinnedView(library, setlist.id, entry.id, 'chart')).toBe(true);
+    expect(resolveSetlistEntryView(chart, entry)).toBe('chart');
+    // Explicit URL request overrides temporarily without clearing the pin.
+    expect(resolveSetlistEntryView(chart, entry, 'lyrics')).toBe('lyrics');
+    expect(entry.pinnedView).toBe('chart');
+
+    // Clearing the pin falls back to lastView.
+    expect(setSetlistEntryPinnedView(library, setlist.id, entry.id, undefined)).toBe(true);
+    expect(entry.pinnedView).toBeUndefined();
+    expect(resolveSetlistEntryView(chart, entry)).toBe('lyrics');
+
+    // Falls back cleanly when a pinned or last view becomes unavailable.
+    setSetlistEntryPinnedView(library, setlist.id, entry.id, 'lyrics');
+    chart.source = parseLyrics('', 'manual');
+    chart.content.sections.forEach((section) => {
+      section.lines = [];
+    });
+    expect(availableSongViews(chart)).toEqual({ chart: true, lyrics: false });
+    expect(resolveSetlistEntryView(chart, entry)).toBe('chart');
+
+    // Lyrics-only chart falls back to lyrics even if chart is pinned.
+    chart.source = parseLyrics('Only words here', 'manual');
+    chart.content.sections = [];
+    setSetlistEntryPinnedView(library, setlist.id, entry.id, 'chart');
+    expect(availableSongViews(chart)).toEqual({ chart: false, lyrics: true });
+    expect(resolveSetlistEntryView(chart, entry)).toBe('lyrics');
+  });
+
+  it('keeps the same song independent across different setlists and repeated entries, and round-trips v1 backups', () => {
+    const { library, chart, version, setlist: setlistA, entry: entryA } = fixture();
+    const chartBefore = structuredClone(chart);
+    const versionBefore = structuredClone(version);
+    const repeatInA: SetlistEntry = {
+      id: uid(),
+      chartId: chart.id,
+      versionId: version.id,
+      note: 'Encore',
+    };
+    setlistA.entries.push(repeatInA);
+    const entryB: SetlistEntry = {
+      id: uid(),
+      chartId: chart.id,
+      versionId: version.id,
+      note: '',
+    };
+    const setlistB = {
+      id: uid(),
+      name: 'Saturday',
+      notes: '',
+      updatedAt: now(),
+      entries: [entryB],
+    };
+    library.setlists.push(setlistB);
+
+    setSetlistEntryLastView(library, setlistA.id, entryA.id, 'lyrics');
+    setSetlistEntryPinnedView(library, setlistA.id, repeatInA.id, 'lyrics');
+
+    expect(resolveSetlistEntryView(chart, entryA)).toBe('lyrics');
+    expect(resolveSetlistEntryView(chart, repeatInA)).toBe('lyrics');
+    expect(resolveSetlistEntryView(chart, entryB)).toBe('chart');
+
+    // Changing lastView on repeatInA never overrides its pin; chart and frozen version stay untouched.
+    setSetlistEntryLastView(library, setlistA.id, repeatInA.id, 'chart');
+    expect(resolveSetlistEntryView(chart, repeatInA)).toBe('lyrics');
+    expect(chart).toEqual(chartBefore);
+    expect(version).toEqual(versionBefore);
+
+    // Schema v1 backup preserves pinnedView and lastView cleanly.
+    const backup = parseBackup(JSON.stringify(createBackup(library)));
+    expect(backup.schemaVersion).toBe(1);
+    const restoredA = backup.library.setlists.find((item) => item.id === setlistA.id)!;
+    const restoredB = backup.library.setlists.find((item) => item.id === setlistB.id)!;
+    expect(restoredA.entries[0].lastView).toBe('lyrics');
+    expect(restoredA.entries[0].pinnedView).toBeUndefined();
+    expect(restoredA.entries[1].pinnedView).toBe('lyrics');
+    expect(restoredA.entries[1].lastView).toBe('chart');
+    expect(restoredB.entries[0].lastView).toBeUndefined();
+    expect(restoredB.entries[0].pinnedView).toBeUndefined();
+  });
+
+  it('pins and clears standalone gig-mode view on a chart without affecting setlist entries or timestamps', () => {
+    const { library, chart, entry } = fixture();
+    const updatedBefore = chart.updatedAt;
+    chart.view = 'chart';
+
+    // Pinning lyrics for standalone gig mode overrides chart.view and Settings default.
+    expect(setChartGigPinnedView(library, chart.id, 'lyrics')).toBe(true);
+    expect(setChartGigPinnedView(library, chart.id, 'lyrics')).toBe(false);
+    expect(chart.updatedAt).toBe(updatedBefore);
+    expect(chart.view).toBe('chart');
+    expect(gigSongView(chart, undefined, { defaultView: 'chart' })).toBe('lyrics');
+    // Explicit URL request overrides temporarily without clearing the pin.
+    expect(gigSongView(chart, 'chart')).toBe('chart');
+    expect(chart.gigPinnedView).toBe('lyrics');
+    // Setlist entries remain independent of chart.gigPinnedView.
+    expect(resolveSetlistEntryView(chart, entry)).toBe('chart');
+
+    // Schema v1 backup preserves gigPinnedView cleanly.
+    const backup = parseBackup(JSON.stringify(createBackup(library)));
+    expect(backup.library.charts[0].gigPinnedView).toBe('lyrics');
+
+    // Falls back cleanly when the pinned view becomes unavailable.
+    chart.source = parseLyrics('', 'manual');
+    chart.content.sections.forEach((section) => {
+      section.lines = [];
+    });
+    expect(gigSongView(chart)).toBe('chart');
+
+    // Clearing the pin removes the optional field and restores default resolution.
+    expect(setChartGigPinnedView(library, chart.id, undefined)).toBe(true);
+    expect(chart.gigPinnedView).toBeUndefined();
+    expect(setChartGigPinnedView(library, chart.id, undefined)).toBe(false);
   });
 });

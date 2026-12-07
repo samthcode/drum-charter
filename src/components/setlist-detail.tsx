@@ -25,6 +25,7 @@ import {
   Layers,
   MoreHorizontal,
   Pencil,
+  Pin,
   Play,
   Plus,
   Printer,
@@ -43,7 +44,14 @@ import {
 import { DUR_MED, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
 import { now, uid, type Setlist } from '@/lib/model-core';
 import type { Preferences } from '@/lib/preferences';
-import { gigHref, reorderSetlist, resolveSetlistEntry, setlistDocument } from '@/lib/setlists';
+import {
+  availableSongViews,
+  gigHref,
+  reorderSetlist,
+  resolveSetlistEntry,
+  setlistDocument,
+  type SongView,
+} from '@/lib/setlists';
 import { buildRenderDocument, serializeSetlist } from '@/lib/render';
 import { downloadFile, fileSlug } from '@/lib/library-store';
 import { lazyView } from '@/lib/lazy-view';
@@ -51,7 +59,14 @@ import { useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
 import { Button, EmptyState, ErrorMessage, Field, ListBadge, PillSheet } from './ui';
-import { PillAnchorLink, PillDock, PillHeroButton, PillHeroLink, PillIconCell } from './pill-dock';
+import {
+  PillAnchorLink,
+  PillChoiceStrip,
+  PillDock,
+  PillHeroButton,
+  PillHeroLink,
+  PillIconCell,
+} from './pill-dock';
 import { NotFoundPage } from './not-found';
 import { SongArt } from './song-art';
 import { FIND_SONG } from '@/lib/new-chart-events';
@@ -117,6 +132,7 @@ export function SetlistView({ id }: { id: string }) {
   const [entryOptions, setEntryOptions] = useState<string | null>(null);
   const [entryNoteDraft, setEntryNoteDraft] = useState('');
   const [entryChartDraft, setEntryChartDraft] = useState('');
+  const [entryPinnedDraft, setEntryPinnedDraft] = useState<'last' | SongView>('last');
   const [notice, setNotice] = useState('');
   const [fallback, setFallback] = useState('');
   const [monochromeOverride, setMonochromeOverride] = useState<boolean | null>(null);
@@ -204,6 +220,12 @@ export function SetlistView({ id }: { id: string }) {
   const selectedSongCharts = selectedChart
     ? chartsForSong(library.charts, selectedChart.song.id)
     : [];
+  const draftChart =
+    (entryChartDraft && library.charts.find((chart) => chart.id === entryChartDraft)) ||
+    selectedChart?.chart;
+  const draftAvailable = draftChart
+    ? availableSongViews(draftChart)
+    : { chart: true, lyrics: false };
 
   function captureRowPositions() {
     if (!listRef.current || prefersReducedMotion()) return;
@@ -289,6 +311,7 @@ export function SetlistView({ id }: { id: string }) {
     const resolved = resolveSetlistEntry(library, entry);
     setEntryNoteDraft(entry.note);
     setEntryChartDraft(resolved && !resolved.archived ? resolved.chart.id : '');
+    setEntryPinnedDraft(entry.pinnedView ?? 'last');
     setEntryOptions(entryId);
   }
 
@@ -461,7 +484,19 @@ export function SetlistView({ id }: { id: string }) {
                         <SongArt song={resolved.song} />
                         <span>
                           <strong>{resolved.song.title}</strong>
-                          <small>{metaParts.join(' · ')}</small>
+                          <small>
+                            {metaParts.join(' · ')}
+                            {entry.pinnedView && (
+                              <>
+                                {metaParts.length > 0 ? ' · ' : ''}
+                                <span className="running-view-pin">
+                                  <Pin size={10} aria-hidden="true" />
+                                  <span>{entry.pinnedView === 'lyrics' ? 'Lyrics' : 'Chart'}</span>
+                                  <span className="sr-only"> pinned</span>
+                                </span>
+                              </>
+                            )}
+                          </small>
                           {entry.note && <small className="running-transition">{entry.note}</small>}
                         </span>
                       </Link>
@@ -897,18 +932,33 @@ export function SetlistView({ id }: { id: string }) {
                 selectedChart &&
                 !selectedChart.archived &&
                 entryChartDraft !== selectedChart.chart.id;
+              const nextPinned =
+                entryPinnedDraft === 'last' || !draftAvailable[entryPinnedDraft]
+                  ? undefined
+                  : entryPinnedDraft;
+              const pinChanged = nextPinned !== selected.pinnedView;
               const nextVersion = switched ? saveVersion(entryChartDraft) : null;
               edit((set) => {
                 const entry = set.entries.find((item) => item.id === selected.id);
                 if (!entry) return;
                 entry.note = entryNoteDraft.trim();
+                if (nextPinned) entry.pinnedView = nextPinned;
+                else delete entry.pinnedView;
                 if (switched && nextVersion) {
                   entry.chartId = entryChartDraft;
                   entry.versionId = nextVersion.id;
                 }
               });
               setEntryOptions(null);
-              showToast(switched ? 'Arrangement & notes updated' : 'Transition note saved');
+              showToast(
+                switched
+                  ? 'Arrangement & notes updated'
+                  : pinChanged
+                    ? nextPinned
+                      ? `Pinned ${nextPinned} for this setlist`
+                      : 'View pin cleared'
+                    : 'Transition note saved',
+              );
             }}
           >
             {selectedSongCharts.length > 1 && selectedChart && !selectedChart.archived && (
@@ -924,6 +974,32 @@ export function SetlistView({ id }: { id: string }) {
                 />
               </Suspense>
             )}
+            {draftChart &&
+              ((draftAvailable.chart && draftAvailable.lyrics) || Boolean(selected.pinnedView)) && (
+                <div className="field entry-view-field">
+                  <span className="field-label">Opening view</span>
+                  <div className="entry-view-strip">
+                    <PillChoiceStrip
+                      ariaLabel="Opening view"
+                      value={entryPinnedDraft}
+                      showCheck={false}
+                      options={[
+                        { value: 'last', label: 'Last opened' },
+                        { value: 'chart', label: 'Chart', disabled: !draftAvailable.chart },
+                        { value: 'lyrics', label: 'Lyrics', disabled: !draftAvailable.lyrics },
+                      ]}
+                      onSelect={setEntryPinnedDraft}
+                    />
+                  </div>
+                  <span className="field-hint">
+                    {entryPinnedDraft === 'last'
+                      ? selected.lastView
+                        ? `Currently opens as ${selected.lastView} in this setlist.`
+                        : 'Remembers the view last opened in this setlist.'
+                      : `Always opens as ${entryPinnedDraft} in this setlist.`}
+                  </span>
+                </div>
+              )}
             <Field label="Transition notes">
               <textarea
                 maxLength={5000}

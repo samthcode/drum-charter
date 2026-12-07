@@ -8,6 +8,7 @@ import {
   ListMusic,
   Maximize2,
   Minimize2,
+  Pin,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { prefersReducedMotion } from '@/lib/motion';
@@ -31,12 +32,14 @@ export function GigDock({
   currentEntryId,
   exitHref,
   view,
+  pinnedView,
   available,
   previous = false,
   next = false,
   nextTitle,
   showUpNext = true,
   onView,
+  onPinView,
   onPrevious,
   onNext,
   onJump,
@@ -50,12 +53,14 @@ export function GigDock({
   currentEntryId?: string;
   exitHref: string;
   view: SongView;
+  pinnedView?: SongView;
   available: Record<SongView, boolean>;
   previous?: boolean;
   next?: boolean;
   nextTitle?: string;
   showUpNext?: boolean;
   onView: (view: SongView) => void;
+  onPinView?: (view: SongView | undefined) => void;
   onPrevious?: () => void;
   onNext?: () => void;
   onJump?: (entryId: string) => void;
@@ -163,6 +168,11 @@ export function GigDock({
             )}
             <PillCell
               kicker="View"
+              kickerBadge={
+                pinnedView ? (
+                  <Pin size={10} className="pill-pin-mark" aria-hidden="true" />
+                ) : undefined
+              }
               value={selectedView === 'chart' ? 'Chart' : 'Lyrics'}
               icon={<ArrowLeftRight size={13} aria-hidden="true" />}
               flex={!isSetlist}
@@ -170,7 +180,9 @@ export function GigDock({
               className="pill-gig-view"
               srHint={
                 canSwitch
-                  ? '— Change view'
+                  ? pinnedView
+                    ? `— ${pinnedView === 'lyrics' ? 'Lyrics' : 'Chart'} pinned — Change view`
+                    : '— Change view'
                   : `— ${available.chart ? 'Lyrics' : 'Chart'} unavailable for this song`
               }
               aria-expanded={panel === 'view'}
@@ -206,12 +218,40 @@ export function GigDock({
           {
             id: 'view',
             content: (
-              <PillChoiceStrip
-                ariaLabel="Song view"
-                value={selectedView}
-                options={viewOptions}
-                onSelect={choose}
-              />
+              <div className="pill-gig-view-panel">
+                <PillChoiceStrip
+                  ariaLabel="Song view"
+                  value={selectedView}
+                  options={viewOptions}
+                  onSelect={choose}
+                />
+                {onPinView && (
+                  <PillIconCell
+                    label={
+                      pinnedView === selectedView
+                        ? isSetlist
+                          ? `Unpin ${selectedView} for this setlist`
+                          : `Unpin ${selectedView} for gig mode`
+                        : isSetlist
+                          ? `Pin ${selectedView} for this setlist`
+                          : `Pin ${selectedView} for gig mode`
+                    }
+                    divided={false}
+                    tight
+                    active={pinnedView === selectedView}
+                    aria-pressed={pinnedView === selectedView}
+                    className="pill-gig-pin"
+                    onClick={() => {
+                      cancelTimer();
+                      onPinView(pinnedView === selectedView ? undefined : selectedView);
+                      if (prefersReducedMotion()) setPanel('idle');
+                      else timer.current = setTimeout(() => setPanel('idle'), 150);
+                    }}
+                  >
+                    <Pin size={15} aria-hidden="true" />
+                  </PillIconCell>
+                )}
+              </div>
             ),
           },
         ]}

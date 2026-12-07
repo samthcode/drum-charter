@@ -11,9 +11,9 @@ import {
   type Ref,
   type RefObject,
 } from 'react';
-import { ArrowDown, ArrowUp, Check, ChevronLeft } from 'lucide-react';
+import { ArrowDown, ArrowLeftRight, ArrowUp, Check, ChevronLeft } from 'lucide-react';
 import type { CollectionSort } from '@/lib/collection-sort';
-import { prefersReducedMotion } from '@/lib/motion';
+import { MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
 import { useVisualViewport } from './use-visual-viewport';
 
 export type PillPanelDef = {
@@ -34,6 +34,7 @@ export function PillDock({
   style,
   shelf,
   shelfHidden = false,
+  indicator,
   above,
   anchor,
   activePanel = 'idle',
@@ -52,6 +53,7 @@ export function PillDock({
   style?: CSSProperties;
   shelf?: ReactNode;
   shelfHidden?: boolean;
+  indicator?: ReactNode;
   above?: ReactNode;
   anchor?: ReactNode;
   activePanel?: string;
@@ -249,6 +251,7 @@ export function PillDock({
           {shelf}
         </div>
       )}
+      {indicator}
       <div className="pill-dock" data-compact={compact || undefined} data-mode={Boolean(modeBar)}>
         {modeBar ? (
           <div className="pill-mode-bar">{modeBar}</div>
@@ -358,6 +361,7 @@ export function PillAnchorLink({
 /** Gig-style two-line micro-label + value cell inside PillDock. */
 export function PillCell({
   kicker,
+  kickerBadge,
   value,
   icon,
   srHint,
@@ -368,6 +372,7 @@ export function PillCell({
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   kicker: string;
+  kickerBadge?: ReactNode;
   value: ReactNode;
   icon?: ReactNode;
   srHint?: string;
@@ -382,12 +387,103 @@ export function PillCell({
       className={`pill-cell ${divided ? 'pill-vdiv' : ''} ${flex ? 'pill-flex' : ''} ${className}`}
       {...props}
     >
-      <small>{kicker}</small>
+      <small>
+        <span>{kicker}</span>
+        {kickerBadge}
+      </small>
       <strong>
         <span>{value}</span>
         {icon}
       </strong>
       {srHint && <span className="sr-only"> {srHint}</span>}
+    </button>
+  );
+}
+
+/**
+ * Single-button Chart/Lyrics view toggle for the single-song pill.
+ * Keeps PillCell's clean text rhythm at rest while animating a sliding
+ * selection-plate sweep and directional label/icon morph on view change,
+ * announcing the destination ("Show lyrics" / "Show chart").
+ */
+export function PillViewToggle({
+  view,
+  disabled = false,
+  compact = false,
+  divided = true,
+  flex = false,
+  className = '',
+  onToggle,
+}: {
+  view: 'chart' | 'lyrics';
+  disabled?: boolean;
+  compact?: boolean;
+  divided?: boolean;
+  flex?: boolean;
+  className?: string;
+  onToggle: () => void;
+}) {
+  const prevViewRef = useRef(view);
+  const plateRef = useRef<HTMLSpanElement>(null);
+  const labelRef = useRef<HTMLSpanElement>(null);
+  const iconRef = useRef<HTMLSpanElement>(null);
+
+  useLayoutEffect(() => {
+    const prev = prevViewRef.current;
+    prevViewRef.current = view;
+    if (prev === view || prefersReducedMotion()) return;
+    const dir = view === 'lyrics' ? 1 : -1;
+    const animations = [
+      plateRef.current?.animate(
+        [
+          { opacity: 0.9, transform: `translateX(${dir * -16}%)` },
+          { opacity: 1, transform: 'translateX(0)' },
+          { opacity: 0, transform: `translateX(${dir * 10}%)` },
+        ],
+        { duration: 300, easing: MOTION_EASE },
+      ),
+      labelRef.current?.animate(
+        [
+          { opacity: 0, transform: `translateX(${dir * 8}px)` },
+          { opacity: 1, transform: 'translateX(0)' },
+        ],
+        { duration: 220, easing: MOTION_EASE },
+      ),
+      iconRef.current?.animate(
+        [
+          { transform: `translateX(${dir * -4}px) scale(0.88)` },
+          { transform: 'translateX(0) scale(1)' },
+        ],
+        { duration: 220, easing: MOTION_EASE },
+      ),
+    ];
+    return () => {
+      for (const anim of animations) anim?.cancel();
+    };
+  }, [view]);
+
+  const nextView = view === 'chart' ? 'lyrics' : 'chart';
+  const label = nextView === 'lyrics' ? 'Show lyrics' : 'Show chart';
+  const unavailableLabel = nextView === 'lyrics' ? 'Lyrics unavailable' : 'Chart unavailable';
+  return (
+    <button
+      type="button"
+      className={`pill-cell pill-view-toggle ${divided ? 'pill-vdiv' : ''} ${flex ? 'pill-flex' : ''} ${compact ? 'pill-view-toggle-compact' : ''} ${className}`}
+      data-view={view}
+      title={disabled ? unavailableLabel : label}
+      disabled={disabled}
+      onClick={onToggle}
+    >
+      <span ref={plateRef} className="pill-view-toggle-plate" aria-hidden="true" />
+      {compact ? <span className="sr-only">Show </span> : <small>Show </small>}
+      <strong>
+        <span ref={labelRef} className="pill-view-toggle-label">
+          {nextView}
+        </span>
+        <span ref={iconRef} className="pill-view-toggle-icon" aria-hidden="true">
+          <ArrowLeftRight size={13} />
+        </span>
+      </strong>
     </button>
   );
 }

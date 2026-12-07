@@ -190,6 +190,8 @@ export type Chart = {
   } | null;
   reviewed: boolean;
   view?: 'chart' | 'lyrics';
+  // Optional v1 pinned view for standalone gig mode (independent of setlist entries and chart.view).
+  gigPinnedView?: 'chart' | 'lyrics';
 };
 
 export type ChartVersion = {
@@ -210,6 +212,10 @@ export type SetlistEntryRecord = {
   versionId: string;
   chartId?: string;
   note: string;
+  // Optional v1 per-entry view preference (overrides lastView until cleared).
+  pinnedView?: 'chart' | 'lyrics';
+  // Optional v1 last-opened view for this entry in this setlist.
+  lastView?: 'chart' | 'lyrics';
 };
 
 export type Setlist = {

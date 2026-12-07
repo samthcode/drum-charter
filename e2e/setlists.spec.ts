@@ -362,3 +362,166 @@ for (const mode of ['live arrangement', 'section copies only', 'saved copy']) {
     );
   });
 }
+
+test('setlist entries remember last-opened and pinned views independently across setlists', async ({
+  page,
+}) => {
+  const fixture = setlistFixture();
+  const secondSetlist = {
+    id: 'setlist-b',
+    name: 'Saturday Night',
+    notes: '',
+    updatedAt: new Date().toISOString(),
+    entries: [
+      {
+        id: 'entry-b-1',
+        chartId: fixture.first.chart.id,
+        versionId: fixture.setlist.entries[0].versionId,
+        note: '',
+      },
+    ],
+  };
+  fixture.library.setlists.push(secondSetlist);
+  await importSetlist(page, fixture);
+
+  // Setlist A: open Northbound, switch to Lyrics, leave, and verify it reopens on Lyrics.
+  await page.getByRole('link', { name: 'Start set', exact: true }).click();
+  await expect(page.locator('.sheet-page')).toHaveAttribute('data-view', 'chart');
+  const dock = page.locator('.gig-dock');
+  await dock.getByRole('button', { name: /Change view/ }).click();
+  await dock.getByRole('button', { name: 'Lyrics', exact: true }).click();
+  await expect(page.locator('.sheet-page')).toHaveAttribute('data-view', 'lyrics');
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
+
+  await page.goto(`/setlists/${fixture.setlist.id}`);
+  await page.getByRole('link', { name: 'Start set', exact: true }).click();
+  await expect(page.locator('.sheet-page')).toHaveAttribute('data-view', 'lyrics');
+
+  // Setlist B (same song) still opens on Chart independently.
+  await page.goto(`/setlists/${secondSetlist.id}`);
+  await page.getByRole('link', { name: 'Start set', exact: true }).click();
+  await expect(page.locator('.sheet-page')).toHaveAttribute('data-view', 'chart');
+
+  // Pin Lyrics on Setlist A from Entry options; verify row indicator and axe accessibility.
+  await page.goto(`/setlists/${fixture.setlist.id}`);
+  await page.getByRole('button', { name: 'Options for song 1', exact: true }).click();
+  const entrySheet = page.getByRole('dialog', { name: 'Northbound', exact: true });
+  await entrySheet
+    .getByRole('group', { name: 'Opening view', exact: true })
+    .getByRole('button', { name: 'Lyrics', exact: true })
+    .click();
+  expect((await new AxeBuilder({ page }).include('dialog[open]').analyze()).violations).toEqual([]);
+  await entrySheet.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('.running-view-pin').first()).toContainText('Lyrics');
+
+  // Open in Gig mode: opens on Lyrics, temporarily switch to Chart mid-song, leave and reopen -> still Lyrics (pinned).
+  await page.getByRole('link', { name: 'Start set', exact: true }).click();
+  await expect(page.locator('.sheet-page')).toHaveAttribute('data-view', 'lyrics');
+  await dock.getByRole('button', { name: /Lyrics pinned — Change view/ }).click();
+  await expect(dock.getByRole('button', { name: 'Unpin lyrics for this setlist' })).toBeVisible();
+  await expect
+    .poll(() =>
+      dock.locator('[data-panel-id="view"]').evaluate((el) => Number(getComputedStyle(el).opacity)),
+    )
+    .toBe(1);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await dock.getByRole('button', { name: 'Chart', exact: true }).click();
+  await expect(page.locator('.sheet-page')).toHaveAttribute('data-view', 'chart');
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
+  await page.goto(`/setlists/${fixture.setlist.id}`);
+  await page.getByRole('link', { name: 'Start set', exact: true }).click();
+  await expect(page.locator('.sheet-page')).toHaveAttribute('data-view', 'lyrics');
+
+  // Unpin from inside GigDock's View panel -> reopening falls back to last-opened (Chart).
+  await dock.getByRole('button', { name: /Lyrics pinned — Change view/ }).click();
+  await dock.getByRole('button', { name: 'Unpin lyrics for this setlist', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
+  await page.goto(`/setlists/${fixture.setlist.id}`);
+  await expect(page.locator('.running-view-pin')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Start set', exact: true }).click();
+  await expect(page.locator('.sheet-page')).toHaveAttribute('data-view', 'chart');
+});
+
+test('single-song view uses one animated toggle button, two-dot page indicator, and safe horizontal swipe', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fixture = setlistFixture();
+  await importSetlist(page, fixture);
+  await page.goto(`/charts/${fixture.first.chart.id}/edit`);
+
+  // One toggle button announces the destination ("Show lyrics" -> "Show chart").
+  const showLyrics = page.getByRole('button', { name: 'Show lyrics', exact: true });
+  const showChart = page.getByRole('button', { name: 'Show chart', exact: true });
+  await expect(showLyrics).toBeVisible();
+  await expect(page.locator('.sheet-page-dots .sheet-page-dot')).toHaveCount(2);
+  await expect(page.locator('.sheet-page-dots .sheet-page-dot').nth(0)).toHaveAttribute(
+    'data-active',
+    'true',
+  );
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
+  await showLyrics.click();
+  await expect(page.locator('.sheet-page')).toHaveAttribute('data-view', 'lyrics');
+  await expect(showChart).toBeVisible();
+  await expect(page.locator('.sheet-page-dots .sheet-page-dot').nth(1)).toHaveAttribute(
+    'data-active',
+    'true',
+  );
+
+  // Horizontal swipe right from centre switches back to Chart; edge swipe is ignored.
+  await page.evaluate(() => {
+    const target = document.querySelector('.sheet-scroll')!;
+    // Edge swipe starting at x=10 must be ignored.
+    target.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        bubbles: true,
+        isPrimary: true,
+        pointerType: 'touch',
+        clientX: 10,
+        clientY: 300,
+      }),
+    );
+    target.dispatchEvent(
+      new PointerEvent('pointerup', {
+        bubbles: true,
+        isPrimary: true,
+        pointerType: 'touch',
+        clientX: 180,
+        clientY: 300,
+      }),
+    );
+  });
+  await expect(page.locator('.sheet-page')).toHaveAttribute('data-view', 'lyrics');
+
+  // Central horizontal swipe right returns to Chart.
+  await page.evaluate(() => {
+    const target = document.querySelector('.sheet-scroll')!;
+    target.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        bubbles: true,
+        isPrimary: true,
+        pointerType: 'touch',
+        clientX: 100,
+        clientY: 300,
+      }),
+    );
+    target.dispatchEvent(
+      new PointerEvent('pointerup', {
+        bubbles: true,
+        isPrimary: true,
+        pointerType: 'touch',
+        clientX: 250,
+        clientY: 305,
+      }),
+    );
+  });
+  await expect(page.locator('.sheet-page')).toHaveAttribute('data-view', 'chart');
+  await expect(showLyrics).toBeVisible();
+
+  // Chart-only song disables the toggle button and hides the two-dot indicator.
+  const chartOnlyId = fixture.library.charts[2].id;
+  await page.goto(`/charts/${chartOnlyId}/edit`);
+  await expect(showLyrics).toBeDisabled();
+  await expect(page.locator('.sheet-page-dots')).toHaveCount(0);
+});

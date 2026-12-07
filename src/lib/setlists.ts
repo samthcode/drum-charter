@@ -95,10 +95,87 @@ export function availableSongViews(chart: Chart) {
   return { chart: chartAvailable || !lyricsAvailable, lyrics: lyricsAvailable };
 }
 
-export function gigSongView(chart: Chart, requested?: SongView): SongView {
+export function gigSongView(
+  chart: Chart,
+  requested?: SongView,
+  options?: {
+    defaultView?: 'smart' | 'chart' | 'lyrics' | 'last';
+    lastView?: SongView;
+  },
+): SongView {
   const available = availableSongViews(chart);
-  const view = requested ?? preferredView(chart);
-  return available[view] ? view : available.chart ? 'chart' : 'lyrics';
+  for (const candidate of [requested, chart.gigPinnedView, preferredView(chart, options)]) {
+    if (candidate && available[candidate]) return candidate;
+  }
+  return available.chart ? 'chart' : 'lyrics';
+}
+
+/** Pin or clear the standalone gig-mode opening view on a chart without touching chart.view or timestamps. */
+export function setChartGigPinnedView(
+  library: Library,
+  chartId: string,
+  view: SongView | undefined,
+): boolean {
+  const chart = library.charts.find((item) => item.id === chartId);
+  if (!chart) return false;
+  if (view === undefined) {
+    if (chart.gigPinnedView === undefined) return false;
+    delete chart.gigPinnedView;
+    return true;
+  }
+  if (chart.gigPinnedView === view) return false;
+  chart.gigPinnedView = view;
+  return true;
+}
+
+/**
+ * Resolve the view for a setlist entry, independent of chart.view and per-chart localStorage.
+ * Precedence: explicit URL view -> pinnedView -> lastView -> available content default.
+ */
+export function resolveSetlistEntryView(
+  chart: Chart,
+  entry: Pick<SetlistEntry, 'pinnedView' | 'lastView'>,
+  requested?: SongView,
+): SongView {
+  const available = availableSongViews(chart);
+  for (const candidate of [requested, entry.pinnedView, entry.lastView]) {
+    if (candidate && available[candidate]) return candidate;
+  }
+  return available.chart ? 'chart' : 'lyrics';
+}
+
+/** Record the last-opened view on a setlist entry without touching charts, versions, or timestamps. */
+export function setSetlistEntryLastView(
+  library: Library,
+  setlistId: string,
+  entryId: string,
+  view: SongView,
+): boolean {
+  const setlist = library.setlists.find((item) => item.id === setlistId);
+  const entry = setlist?.entries.find((item) => item.id === entryId);
+  if (!entry || entry.lastView === view) return false;
+  entry.lastView = view;
+  return true;
+}
+
+/** Pin or clear the opening view on a setlist entry without touching charts or versions. */
+export function setSetlistEntryPinnedView(
+  library: Library,
+  setlistId: string,
+  entryId: string,
+  view: SongView | undefined,
+): boolean {
+  const setlist = library.setlists.find((item) => item.id === setlistId);
+  const entry = setlist?.entries.find((item) => item.id === entryId);
+  if (!entry) return false;
+  if (view === undefined) {
+    if (entry.pinnedView === undefined) return false;
+    delete entry.pinnedView;
+    return true;
+  }
+  if (entry.pinnedView === view) return false;
+  entry.pinnedView = view;
+  return true;
 }
 
 function gigQuery(focused = false, lyricSize?: number | null, chartSize?: number | null) {
@@ -140,7 +217,34 @@ export function reorderSetlist(setlist: Setlist, entryId: string, targetId: stri
   setlist.entries.splice(to, 0, entry);
 }
 
-/** A strong horizontal gesture; a vertical scroll cannot turn into a late song swipe. */
-export function swipeDirection(dx: number, dy: number): -1 | 0 | 1 {
+/**
+ * Horizontal inset (px) ignored at both viewport edges so iOS Safari's
+ * back/forward edge-swipe navigation is never hijacked.
+ */
+export const SWIPE_EDGE_MARGIN = 24;
+
+/** True when a horizontal gesture begins within `edgeMargin` px of either viewport edge. */
+export function isEdgeSwipeStart(
+  startX: number,
+  viewportWidth: number,
+  edgeMargin = SWIPE_EDGE_MARGIN,
+): boolean {
+  if (viewportWidth <= 0) return false;
+  return startX <= edgeMargin || startX >= viewportWidth - edgeMargin;
+}
+
+/**
+ * A strong horizontal gesture; a vertical scroll cannot turn into a late swipe.
+ * When `bounds` is passed, swipes starting inside the viewport edge margin are ignored
+ * to avoid conflicting with iOS Safari's back/forward edge navigation.
+ */
+export function swipeDirection(
+  dx: number,
+  dy: number,
+  bounds?: { startX: number; viewportWidth: number; edgeMargin?: number },
+): -1 | 0 | 1 {
+  if (bounds && isEdgeSwipeStart(bounds.startX, bounds.viewportWidth, bounds.edgeMargin)) {
+    return 0;
+  }
   return Math.abs(dx) >= 72 && Math.abs(dx) > Math.abs(dy) * 1.8 ? (dx < 0 ? 1 : -1) : 0;
 }

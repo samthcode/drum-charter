@@ -205,6 +205,8 @@ export const ChartSchema = z.object({
   reviewed: z.boolean(),
   // Optional. Unset charts open on lyrics only when they have lyrics and no sections.
   view: z.enum(['chart', 'lyrics']).optional(),
+  // Optional v1 pinned view for standalone gig mode (overrides chart.view / Settings default on open).
+  gigPinnedView: z.enum(['chart', 'lyrics']).optional(),
 });
 export const VersionSchema = z.object({
   id,
@@ -219,13 +221,24 @@ export const VersionSchema = z.object({
   // New snapshots retain lyrics-only songs; older v1 snapshots derive lyrics from sections.
   source: SourceSchema.optional(),
 });
+export const SetlistEntryViewSchema = z.enum(['chart', 'lyrics']);
 export const SetlistSchema = z.object({
   id,
   name: short,
   notes: z.string().max(10_000),
   updatedAt: z.string().datetime(),
   entries: z
-    .array(z.object({ id, versionId: id, chartId: id.optional(), note: z.string().max(5000) }))
+    .array(
+      z.object({
+        id,
+        versionId: id,
+        chartId: id.optional(),
+        note: z.string().max(5000),
+        // Optional v1 per-entry view preferences; live on the setlist entry, never on ChartVersion.
+        pinnedView: SetlistEntryViewSchema.optional(),
+        lastView: SetlistEntryViewSchema.optional(),
+      }),
+    )
     .max(300),
 });
 export const LibrarySchema = z.object({

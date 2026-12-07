@@ -240,14 +240,14 @@ test('chart pill search opens deliberately on click and closes on Escape', async
     name: 'Search songs, setlists or create',
     exact: true,
   });
-  await page.getByRole('button', { name: /Change view/ }).hover();
+  await page.getByRole('button', { name: /Show preview and tap tempo/ }).hover();
   await expect(search).toHaveCount(0);
   await page.getByRole('button', { name: 'Search songs', exact: true }).click();
   await expect(search).toBeVisible();
   await expect(search).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(search).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /Change view/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Show lyrics', exact: true })).toBeVisible();
 });
 
 test('command picker browses editions by keyboard, previews lyrics and changes artist', async ({

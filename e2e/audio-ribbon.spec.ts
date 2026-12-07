@@ -175,7 +175,7 @@ test('Ribbon plays real media, shares tapping with the drawer, arbitrates count-
   await gate.press('Enter');
   const ribbon = page.locator('.audio-ribbon');
   await expect(ribbon.getByRole('button', { name: /^Play 30-second preview/ })).toBeFocused();
-  await expect(page.getByRole('button', { name: /Change view/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Show lyrics', exact: true })).toHaveCount(0);
   await ribbon.getByRole('button', { name: /^Play 30-second preview/ }).click();
   await expect(
     ribbon.getByRole('button', { name: 'Pause song preview', exact: true }),
@@ -208,7 +208,7 @@ test('Ribbon plays real media, shares tapping with the drawer, arbitrates count-
   await expect(ribbon.getByRole('button', { name: /^Preview and tempo details/ })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(gate).toBeFocused();
-  await expect(page.getByRole('button', { name: /Change view/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Show lyrics', exact: true })).toBeVisible();
   await expect(page.locator('audio')).not.toHaveAttribute('src');
   await moreAction(page, 'Undo');
   const exported = await backup(page);

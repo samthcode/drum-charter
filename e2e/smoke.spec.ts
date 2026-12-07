@@ -188,14 +188,16 @@ test('in-place chart edits and cut page restructuring persist with highlights, b
   await expect(page.locator('.timeline-reading')).not.toContainText(['Ghost notes']);
   await expect(page.getByRole('dialog', { name: 'More chart actions' })).toHaveCount(0);
 
-  // Edit whole-song lyrics via PillSheet
-  await switchSheetView(page, 'Lyrics');
-  await page.getByRole('button', { name: 'Add lyrics', exact: true }).click();
+  // Edit whole-song lyrics via PillSheet (Show lyrics stays disabled until lyrics exist)
+  await expect(page.getByRole('button', { name: 'Show lyrics', exact: true })).toBeDisabled();
+  await moreAction(page, 'Edit lyrics');
   await page
     .getByRole('dialog', { name: 'Edit lyrics' })
     .getByRole('textbox', { name: 'Song lyrics', exact: true })
     .fill('Streetlights count the miles\n\nHands on the wheel');
   await page.getByRole('button', { name: 'Save lyrics', exact: true }).click();
+  await switchSheetView(page, 'Lyrics');
+  await expect(page.locator('.lyric-sheet')).toContainText('Streetlights count the miles');
   await switchSheetView(page, 'Chart');
   await switchSheetView(page, 'Lyrics');
   await expect(page.locator('.lyric-sheet')).toContainText('Streetlights count the miles');
@@ -293,14 +295,12 @@ test('lyrics on a chart are detected once and the chip stays off afterwards', as
   await createBlank(page);
   await expect(page.getByRole('heading', { name: 'Start your chart', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Auto-detect from lyrics' })).toHaveCount(0);
-  await switchSheetView(page, 'Lyrics');
-  await page.getByRole('button', { name: 'Add lyrics', exact: true }).click();
+  await moreAction(page, 'Edit lyrics');
   await page
     .getByRole('dialog', { name: 'Edit lyrics' })
     .getByRole('textbox', { name: 'Song lyrics', exact: true })
     .fill('[Intro]\nCold open\n\n[Chorus]\nSing it back\n');
   await page.getByRole('button', { name: 'Save lyrics', exact: true }).click();
-  await switchSheetView(page, 'Chart');
   await expect(page.locator('.timeline-reading').getByText('Intro', { exact: true })).toBeVisible();
   await expect(page.locator('.timeline-reading').getByText(/Chorus/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Auto-detect from lyrics' })).toHaveCount(0);

@@ -9,16 +9,32 @@ export async function moreAction(page: Page, name: string | RegExp) {
     .click();
 }
 
-/** Switch Chart Sheet view via the Shape-shifter View pill (or Edit mode's direct toggle). */
+/** Switch Chart Sheet view via the single view toggle or the 3-option Shape-shifter View pill. */
 export async function switchSheetView(page: Page, target: 'Chart' | 'Lyrics' | 'Both') {
-  const editToggle = page.getByRole('button', { name: new RegExp(`Switch to ${target}$`) });
+  if (target !== 'Both') {
+    const directToggle = page.getByRole('button', {
+      name: target === 'Lyrics' ? 'Show lyrics' : 'Show chart',
+      exact: true,
+    });
+    const reverseToggle = page.getByRole('button', {
+      name: target === 'Lyrics' ? 'Show chart' : 'Show lyrics',
+      exact: true,
+    });
+    const viewTrigger = page.getByRole('button', { name: /Change view$/ });
+    const group = page.getByRole('group', { name: 'Song view', exact: true });
+    await expect(directToggle.or(reverseToggle).or(viewTrigger).or(group)).toBeVisible();
+    if (await directToggle.isVisible()) {
+      await directToggle.click();
+      return;
+    }
+    if (await reverseToggle.isVisible()) {
+      // Already on the target view.
+      return;
+    }
+  }
   const viewTrigger = page.getByRole('button', { name: /Change view$/ });
   const group = page.getByRole('group', { name: 'Song view', exact: true });
-  await expect(viewTrigger.or(editToggle).or(group)).toBeVisible();
-  if (await editToggle.isVisible()) {
-    await editToggle.click();
-    return;
-  }
+  await expect(viewTrigger.or(group)).toBeVisible();
   if (await viewTrigger.isVisible()) {
     await viewTrigger.click();
   }
@@ -33,8 +49,17 @@ export async function switchSheetView(page: Page, target: 'Chart' | 'Lyrics' | '
 
 /** Assert the Chart Sheet pill currently displays the expected view. */
 export async function expectSheetView(page: Page, expected: 'Chart' | 'Lyrics' | 'Both') {
+  if (expected === 'Both') {
+    await expect(
+      page.getByRole('button', { name: 'View Both — Change view', exact: true }),
+    ).toBeVisible();
+    return;
+  }
+  const toggleName = expected === 'Chart' ? 'Show lyrics' : 'Show chart';
   await expect(
-    page.getByRole('button', { name: `View ${expected} — Change view`, exact: true }),
+    page
+      .getByRole('button', { name: toggleName, exact: true })
+      .or(page.getByRole('button', { name: `View ${expected} — Change view`, exact: true })),
   ).toBeVisible();
 }
 

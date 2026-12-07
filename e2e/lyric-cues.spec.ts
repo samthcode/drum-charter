@@ -104,6 +104,7 @@ test('authors, edits, deletes, renders, and remaps lyric cues while keeping gig 
   await expect(firstRow.locator('.timeline-lyric-cues')).toContainText('2-bar tom build');
 
   // Enter standalone gig mode: read-only, shows cues, and cannot enter cue edit mode.
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.goto(`/charts/${chart.id}/play/lyrics`);
   await expect(page.locator('.lyric-sheet')).toContainText('Cross-stick on 4');
   await expect(page.locator('.lyric-sheet')).toContainText('2-bar tom build');
