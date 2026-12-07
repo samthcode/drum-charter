@@ -14,7 +14,7 @@ import { uid, type LyricLine, type LyricSource, type Section } from '@/lib/model
 import { pluralize } from '@/lib/format';
 import { prefersReducedMotion } from '@/lib/motion';
 import { barText, noteText } from '@/lib/sheet';
-import { Button, ErrorMessage, IconButton, PillSheet } from './ui';
+import { Button, ErrorMessage, IconButton, PillSheet, type PillSheetHandle } from './ui';
 import { PillHeroButton } from './pill-dock';
 import checkboxStyles from './checkbox.module.css';
 
@@ -234,9 +234,11 @@ export function SectionLyricEditor({
   }
 
   const formId = `${id}-form`;
+  const sheetRef = useRef<PillSheetHandle>(null);
 
   return (
     <PillSheet
+      sheetRef={sheetRef}
       title={label}
       subtitle={meta || undefined}
       size="tall"
@@ -273,7 +275,7 @@ export function SectionLyricEditor({
           event.preventDefault();
           try {
             onSave(prepared());
-            onClose();
+            sheetRef.current?.close({ bump: true });
           } catch (reason) {
             setError(reason instanceof Error ? reason.message : 'The section could not be saved.');
           }

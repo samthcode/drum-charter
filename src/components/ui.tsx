@@ -3,10 +3,13 @@
 import { AppLink as Link } from './app-link';
 import {
   cloneElement,
+  createContext,
   isValidElement,
   useCallback,
+  useContext,
   useEffect,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   type ButtonHTMLAttributes,
@@ -18,7 +21,15 @@ import {
 } from 'react';
 import { ListMusic, LoaderCircle, X } from 'lucide-react';
 import { durationLabel } from '@/lib/format';
-import { prefersReducedMotion } from '@/lib/motion';
+import {
+  B2_SPRINGS,
+  DUR_INSTANT,
+  prefersReducedMotion,
+  rubberBandUpward,
+  runSpring,
+  shouldCloseSheetOnSwipe,
+  stepSpring,
+} from '@/lib/motion';
 import { setlistBadgeTone, setlistInitials } from '@/lib/setlist-badge';
 import { useVisualViewport } from './use-visual-viewport';
 
@@ -327,6 +338,31 @@ export function Field({
     </div>
   );
 }
+export type PillSheetCloseOptions = {
+  /** Apply the B2 pill scale bump after the sheet finishes closing. Defaults to true. */
+  bump?: boolean;
+  /** Optional delay (ms) before starting the close morph (e.g. 140 ms "Saved" flash). */
+  flashDelayMs?: number;
+  /** Downward swipe release velocity in px/ms to feed into the close spring. */
+  initialVelocityPxMs?: number;
+  /** Optional callback invoked right after the sheet finishes closing. */
+  onAfterClose?: () => void;
+};
+
+export type PillSheetHandle = {
+  /** Play the animated close morph before invoking onClose (and optional onAfterClose). */
+  close: (options?: PillSheetCloseOptions) => void;
+};
+
+const PillSheetCloseContext = createContext<((options?: PillSheetCloseOptions) => void) | null>(
+  null,
+);
+
+/** Request an animated close on the nearest enclosing PillSheet. */
+export function usePillSheetClose() {
+  return useContext(PillSheetCloseContext);
+}
+
 function measureSearchStackHeight() {
   const results = document.querySelector<HTMLElement>('.pill-dock-stage .pill-results');
   if (!results) return null;
@@ -338,16 +374,47 @@ function measureSearchStackHeight() {
   return height > 62 ? Math.min(height, window.innerHeight - 24) : null;
 }
 
-const pillReturnTimers = new WeakMap<HTMLElement, number>();
-const SHEET_EASE = 'cubic-bezier(0.32, 0.72, 0, 1)';
+function measurePillOrigin() {
+  const searchStackHeight = measureSearchStackHeight();
+  const dock = document.querySelector<HTMLElement>('.pill-dock-stage .pill-dock');
+  const dockRect = dock ? dock.getBoundingClientRect() : null;
+  const width = dockRect && dockRect.width > 40 ? Math.round(dockRect.width) : 0;
+  return {
+    height: searchStackHeight ?? 54,
+    width,
+    fromSearch: searchStackHeight !== null,
+  };
+}
 
-function setPillDockReturning(active: boolean) {
+function liveMaxSheetHeight(dialog: HTMLDialogElement): number {
+  const viewport = window.visualViewport;
+  const zoomed = viewport ? viewport.scale > 1.05 : false;
+  const vpHeight =
+    viewport && !zoomed
+      ? viewport.height
+      : Math.max(window.innerHeight, document.documentElement.clientHeight);
+  const keyboardOpen =
+    dialog.dataset.keyboard === 'true' || dialog.dataset.keyboardMoving === 'true';
+  const bottomMargin = keyboardOpen ? 16 : 32;
+  return Math.max(120, Math.round(vpHeight - bottomMargin));
+}
+
+const pillReturnTimers = new WeakMap<HTMLElement, number>();
+const pillBumpSprings = new WeakMap<HTMLElement, { cancel: () => void }>();
+
+function setPillDockReturning(active: boolean, { bump = true }: { bump?: boolean } = {}) {
   const stages = document.querySelectorAll<HTMLElement>('.pill-dock-stage');
   stages.forEach((stage) => {
     const prev = pillReturnTimers.get(stage);
     if (prev !== undefined) {
       window.clearTimeout(prev);
       pillReturnTimers.delete(stage);
+    }
+    const dock = stage.querySelector<HTMLElement>('.pill-dock');
+    if (dock) {
+      pillBumpSprings.get(dock)?.cancel();
+      pillBumpSprings.delete(dock);
+      dock.style.transform = '';
     }
     if (!active || prefersReducedMotion()) {
       delete stage.dataset.returning;
@@ -356,6 +423,22 @@ function setPillDockReturning(active: boolean) {
     delete stage.dataset.returning;
     void stage.offsetWidth;
     stage.dataset.returning = 'true';
+    if (bump && dock) {
+      const spring = runSpring({
+        from: B2_SPRINGS.pill.from,
+        to: 1,
+        config: B2_SPRINGS.pill,
+        precision: 0.0005,
+        onUpdate: (scale) => {
+          dock.style.transform = `scale(${scale.toFixed(4)})`;
+        },
+        onComplete: () => {
+          pillBumpSprings.delete(dock);
+          dock.style.transform = '';
+        },
+      });
+      pillBumpSprings.set(dock, spring);
+    }
     const id = window.setTimeout(() => {
       pillReturnTimers.delete(stage);
       if (stage.dataset.returning === 'true') delete stage.dataset.returning;
@@ -380,81 +463,183 @@ function useDialogLifecycle({
   const previousFocusRef = useRef<Element | null>(null);
   const closingRef = useRef(false);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closeFrameRef = useRef<number>(0);
   const clearOpenMorphRef = useRef<(() => void) | null>(null);
+  const cancelSnapRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
   useVisualViewport(ref);
 
-  const requestClose = useCallback(() => {
-    if (closingRef.current) return;
-    const d = ref.current;
-    const body = bodyRef.current;
-    if (!d || !d.open || prefersReducedMotion()) {
-      onCloseRef.current();
-      return;
-    }
+  const requestClose = useCallback(
+    (options?: PillSheetCloseOptions) => {
+      if (closingRef.current) return;
+      const d = ref.current;
+      const body = bodyRef.current;
+      const finishImmediate = () => {
+        closingRef.current = false;
+        if (d?.open) d.close();
+        onCloseRef.current();
+        options?.onAfterClose?.();
+      };
 
-    closingRef.current = true;
-    clearOpenMorphRef.current?.();
-    const currentHeight = Math.round(d.getBoundingClientRect().height);
-    const searchStackHeight = measureSearchStackHeight();
-    const targetHeight = searchStackHeight ?? 54;
-    const returningToSearch = searchStackHeight !== null;
-    const heightDelta = Math.abs(currentHeight - targetHeight);
-
-    d.dataset.closing = 'true';
-    d.style.transition = 'none';
-    d.style.height = `${currentHeight}px`;
-    if (body) {
-      body.style.transition = 'none';
-    }
-    void d.offsetHeight;
-
-    const duration = heightDelta > 8 ? 240 : 170;
-    d.style.transition = `height ${duration}ms ${SHEET_EASE}, border-radius ${duration}ms ${SHEET_EASE}, background-color 200ms ease`;
-    d.style.height = `${targetHeight}px`;
-    d.style.borderRadius = returningToSearch ? '22px 22px 27px 27px' : '27px';
-    d.style.backgroundColor = returningToSearch ? 'var(--drawer-surface)' : 'var(--canvas)';
-    if (body) {
-      body.style.transition = `opacity 150ms ease, transform 220ms ${SHEET_EASE}`;
-      body.style.opacity = '0';
-      body.style.transform = 'translateY(6px) scale(0.985)';
-    }
-
-    let finished = false;
-    const finish = () => {
-      if (finished) return;
-      finished = true;
-      d.removeEventListener('transitionend', onEnd);
-      if (closeTimerRef.current) {
-        clearTimeout(closeTimerRef.current);
-        closeTimerRef.current = null;
+      if (!d || !d.open) {
+        finishImmediate();
+        return;
       }
-      closingRef.current = false;
-      // Close the native dialog BEFORE clearing collapsed styles so it never
-      // flashes back to full height at the top before React unmounts it.
-      if (d.open) d.close();
-      setPillDockReturning(true);
-      delete d.dataset.closing;
-      delete d.dataset.morphing;
-      d.style.transition = '';
-      d.style.height = '';
-      d.style.borderRadius = '';
-      d.style.backgroundColor = '';
-      if (body) {
-        body.style.transition = '';
-        body.style.opacity = '';
-        body.style.transform = '';
+
+      closingRef.current = true;
+      cancelSnapRef.current?.();
+      clearOpenMorphRef.current?.();
+
+      const startClose = () => {
+        if (!d.open) {
+          finishImmediate();
+          return;
+        }
+        if (prefersReducedMotion()) {
+          d.dataset.closing = 'reduced';
+          let reducedDone = false;
+          const finishReduced = () => {
+            if (reducedDone) return;
+            reducedDone = true;
+            d.removeEventListener('animationend', onReducedEnd);
+            if (closeTimerRef.current) {
+              clearTimeout(closeTimerRef.current);
+              closeTimerRef.current = null;
+            }
+            delete d.dataset.closing;
+            setPillDockReturning(false);
+            finishImmediate();
+          };
+          const onReducedEnd = (event: AnimationEvent) => {
+            if (event.target === d) finishReduced();
+          };
+          d.addEventListener('animationend', onReducedEnd);
+          closeTimerRef.current = setTimeout(finishReduced, DUR_INSTANT);
+          return;
+        }
+
+        const rect = d.getBoundingClientRect();
+        const startHeight = Math.max(54, rect.height);
+        const startWidth = rect.width;
+        const origin = measurePillOrigin();
+        const targetHeight = origin.height;
+        const targetWidth = origin.width > 0 ? origin.width : startWidth;
+        const animateWidth = Math.abs(targetWidth - startWidth) > 1;
+        const startRadius = 24;
+        const targetRadius = origin.fromSearch ? 22 : 27;
+
+        d.dataset.closing = 'true';
+        d.style.transform = '';
+        d.style.height = `${startHeight}px`;
+        if (animateWidth) d.style.width = `${startWidth}px`;
+        d.style.borderRadius = `${startRadius}px ${startRadius}px var(--pill-radius) var(--pill-radius)`;
+
+        let h = startHeight;
+        // Feed downward swipe velocity (px/ms) into the height-shrinking close spring (px/s).
+        let vh = -Math.min(3200, Math.max(0, (options?.initialVelocityPxMs ?? 0) * 1000));
+        let r = startRadius;
+        let vr = 0;
+        let w = startWidth;
+        let vw = 0;
+        let lastTime = performance.now();
+        let finished = false;
+
+        const finish = () => {
+          if (finished) return;
+          finished = true;
+          d.removeEventListener('animationend', onClockGuardEnd);
+          if (closeFrameRef.current) {
+            cancelAnimationFrame(closeFrameRef.current);
+            closeFrameRef.current = 0;
+          }
+          if (closeTimerRef.current) {
+            clearTimeout(closeTimerRef.current);
+            closeTimerRef.current = null;
+          }
+          closingRef.current = false;
+          // Close the native dialog BEFORE clearing collapsed styles so it never
+          // flashes back to full height at the top before React unmounts it.
+          if (d.open) d.close();
+          setPillDockReturning(true, { bump: options?.bump !== false });
+          delete d.dataset.closing;
+          delete d.dataset.morphing;
+          delete d.dataset.dragging;
+          d.style.transition = '';
+          d.style.height = '';
+          d.style.width = '';
+          d.style.borderRadius = '';
+          d.style.transform = '';
+          if (body) {
+            body.style.transition = '';
+            body.style.opacity = '';
+            body.style.transform = '';
+          }
+          onCloseRef.current();
+          options?.onAfterClose?.();
+        };
+
+        // Compositor-clock safety fallback: fires even when JS timers/RAF are frozen
+        // (e.g. Playwright page.clock.install()) or the tab is backgrounded.
+        const onClockGuardEnd = (event: AnimationEvent) => {
+          if (event.target === d && event.animationName === 'pill-close-clock') {
+            finish();
+          }
+        };
+        d.addEventListener('animationend', onClockGuardEnd);
+
+        const tick = (now: number) => {
+          if (finished) return;
+          const dt = (now - lastTime) / 1000;
+          lastTime = now;
+
+          const nextH = stepSpring(h, targetHeight, vh, B2_SPRINGS.close, dt, 0.35);
+          h = nextH.value;
+          vh = nextH.velocity;
+
+          const nextR = stepSpring(r, targetRadius, vr, B2_SPRINGS.close, dt, 0.08);
+          r = nextR.value;
+          vr = nextR.velocity;
+
+          let widthDone = true;
+          if (animateWidth) {
+            const nextW = stepSpring(w, targetWidth, vw, B2_SPRINGS.close, dt, 0.35);
+            w = nextW.value;
+            vw = nextW.velocity;
+            widthDone = nextW.done;
+          }
+
+          const clampedH = Math.max(targetHeight, h);
+          const clampedR = Math.max(22, Math.min(27, r));
+          d.style.height = `${clampedH.toFixed(2)}px`;
+          if (animateWidth) d.style.width = `${Math.max(54, w).toFixed(2)}px`;
+          d.style.borderRadius = `${clampedR.toFixed(2)}px ${clampedR.toFixed(2)}px var(--pill-radius) var(--pill-radius)`;
+
+          if (nextH.done && nextR.done && widthDone) {
+            finish();
+            return;
+          }
+          closeFrameRef.current = requestAnimationFrame(tick);
+        };
+
+        closeFrameRef.current = requestAnimationFrame(tick);
+        // Safety fallback so a backgrounded tab still completes cleanly.
+        closeTimerRef.current = setTimeout(finish, 460);
+      };
+
+      const flashDelay = prefersReducedMotion() ? 0 : (options?.flashDelayMs ?? 0);
+      if (flashDelay > 0) {
+        closeTimerRef.current = setTimeout(() => {
+          closeTimerRef.current = null;
+          startClose();
+        }, flashDelay);
+      } else {
+        startClose();
       }
-      onCloseRef.current();
-    };
-    const onEnd = (event: TransitionEvent) => {
-      if (event.target === d && event.propertyName === 'height') finish();
-    };
-    if (heightDelta > 8) d.addEventListener('transitionend', onEnd);
-    closeTimerRef.current = setTimeout(finish, duration + 24);
-  }, [bodyRef]);
+    },
+    [bodyRef],
+  );
 
   useEffect(() => {
     ensureInputModalityTracker();
@@ -467,24 +652,39 @@ function useDialogLifecycle({
     closingRef.current = false;
     const d = ref.current;
     const body = bodyRef.current;
-    // Measure any open search results stack before showModal hides the resting dock.
-    const searchStackHeight = measureSearchStackHeight();
+    // Measure the resting pill / search stack before showModal hides the dock.
+    const origin = measurePillOrigin();
     previousFocusRef.current = document.activeElement;
     lockBodyScroll();
     if (d && !d.open) d.showModal();
 
-    let cleanupTimer: ReturnType<typeof setTimeout> | null = null;
+    // Focus initialFocus right away so if it is a text input, iOS Safari begins
+    // raising the keyboard during the open spring rather than after it finishes.
+    if (initialFocus) {
+      if (initialFocus === '.pill-sheet-dismiss' && !lastInputWasKeyboard) {
+        d?.focus({ preventScroll: true });
+      } else {
+        d?.querySelector<HTMLElement>(initialFocus)?.focus({ preventScroll: true });
+      }
+    }
+
+    let openFrame = 0;
+    let openFallbackTimer: ReturnType<typeof setTimeout> | null = null;
     const clearMorph = () => {
-      if (cleanupTimer) {
-        clearTimeout(cleanupTimer);
-        cleanupTimer = null;
+      if (openFrame) {
+        cancelAnimationFrame(openFrame);
+        openFrame = 0;
+      }
+      if (openFallbackTimer) {
+        clearTimeout(openFallbackTimer);
+        openFallbackTimer = null;
       }
       if (d) {
         delete d.dataset.morphing;
         d.style.transition = '';
         d.style.height = '';
+        d.style.width = '';
         d.style.borderRadius = '';
-        d.style.backgroundColor = '';
       }
       if (body) {
         body.style.transition = '';
@@ -494,67 +694,121 @@ function useDialogLifecycle({
     };
     clearOpenMorphRef.current = clearMorph;
 
-    const onEnd = (event: TransitionEvent) => {
-      if (event.target === d && event.propertyName === 'height') clearMorph();
-    };
-
-    if (d && !prefersReducedMotion()) {
-      const fromSearch = searchStackHeight !== null;
-      const startHeight = searchStackHeight ?? 54;
-      const targetHeight = Math.round(d.getBoundingClientRect().height);
-      const heightChanged = Math.abs(targetHeight - startHeight) > 8;
-      if (heightChanged || fromSearch) {
-        d.dataset.morphing = 'true';
-        d.style.transition = 'none';
-        d.style.height = `${startHeight}px`;
-        d.style.borderRadius = fromSearch ? '22px 22px 27px 27px' : '27px';
-        d.style.backgroundColor = fromSearch ? 'var(--drawer-surface)' : 'var(--canvas)';
-        if (body) {
-          body.style.transition = 'none';
-          body.style.opacity = '0';
-          body.style.transform = fromSearch
-            ? 'translateY(8px) scale(0.985)'
-            : 'translateY(6px) scale(0.985)';
-        }
-        // Flush initial geometry before starting the morph.
-        void d.offsetHeight;
-        d.style.transition = `height 340ms ${SHEET_EASE}, border-radius 340ms ${SHEET_EASE}, background-color 240ms ease`;
-        d.style.height = `${targetHeight}px`;
-        d.style.borderRadius = '';
-        d.style.backgroundColor = '';
-        if (body) {
-          body.style.transition = `opacity 220ms ease 55ms, transform 320ms ${SHEET_EASE} 25ms`;
-          body.style.opacity = '1';
-          body.style.transform = 'translateY(0) scale(1)';
-        }
-        if (heightChanged) d.addEventListener('transitionend', onEnd);
-        cleanupTimer = setTimeout(clearMorph, 380);
-      }
-    }
-
-    if (initialFocus) {
-      if (initialFocus === '.pill-sheet-dismiss' && !lastInputWasKeyboard) {
-        d?.focus({ preventScroll: true });
+    if (d) {
+      if (prefersReducedMotion()) {
+        d.dataset.morphing = 'reduced';
+        openFallbackTimer = setTimeout(clearMorph, DUR_INSTANT);
       } else {
-        d?.querySelector<HTMLElement>(initialFocus)?.focus({ preventScroll: true });
+        const targetRect = d.getBoundingClientRect();
+        const naturalHeight = Math.round(targetRect.height);
+        const targetWidth = Math.round(targetRect.width);
+        const startHeight = origin.height;
+        const startWidth = origin.width > 0 ? origin.width : targetWidth;
+        const animateWidth = Math.abs(targetWidth - startWidth) > 1;
+        const heightChanged = Math.abs(naturalHeight - startHeight) > 4;
+
+        if (heightChanged || origin.fromSearch || animateWidth) {
+          const startRadius = origin.fromSearch ? 22 : 27;
+          const targetRadius = 24;
+          d.dataset.morphing = 'true';
+          d.style.height = `${startHeight}px`;
+          if (animateWidth) d.style.width = `${startWidth}px`;
+          d.style.borderRadius = `${startRadius}px ${startRadius}px var(--pill-radius) var(--pill-radius)`;
+          if (body) {
+            body.style.transform = 'translateY(10px) scale(0.984)';
+          }
+
+          let h = startHeight;
+          let vh = 0;
+          let r = startRadius;
+          let vr = 0;
+          let w = startWidth;
+          let vw = 0;
+          let lastTime = performance.now();
+
+          const tickOpen = (now: number) => {
+            const dt = (now - lastTime) / 1000;
+            lastTime = now;
+
+            // Clamp target height dynamically every frame so a rising keyboard
+            // animates together with the B2 open spring instead of jumping after.
+            const liveTargetH = Math.min(naturalHeight, liveMaxSheetHeight(d));
+            const nextH = stepSpring(h, liveTargetH, vh, B2_SPRINGS.open, dt, 0.3);
+            h = nextH.value;
+            vh = nextH.velocity;
+
+            const nextR = stepSpring(r, targetRadius, vr, B2_SPRINGS.openRadius, dt, 0.06);
+            r = nextR.value;
+            vr = nextR.velocity;
+
+            let widthDone = true;
+            if (animateWidth) {
+              const nextW = stepSpring(w, targetWidth, vw, B2_SPRINGS.open, dt, 0.3);
+              w = nextW.value;
+              vw = nextW.velocity;
+              widthDone = nextW.done;
+            }
+
+            d.style.height = `${Math.max(54, h).toFixed(2)}px`;
+            if (animateWidth) d.style.width = `${Math.max(54, w).toFixed(2)}px`;
+            d.style.borderRadius = `${Math.max(20, Math.min(27, r)).toFixed(2)}px ${Math.max(20, Math.min(27, r)).toFixed(2)}px var(--pill-radius) var(--pill-radius)`;
+
+            if (body) {
+              const span = Math.max(1, liveTargetH - startHeight);
+              const progress = Math.max(0, Math.min(1.06, (h - startHeight) / span));
+              const ty = (1 - progress) * 10;
+              const scale = 0.984 + progress * 0.016;
+              body.style.transform = `translateY(${ty.toFixed(2)}px) scale(${scale.toFixed(4)})`;
+            }
+
+            if (nextH.done && nextR.done && widthDone) {
+              clearMorph();
+              return;
+            }
+            openFrame = requestAnimationFrame(tickOpen);
+          };
+
+          openFrame = requestAnimationFrame(tickOpen);
+          openFallbackTimer = setTimeout(clearMorph, 560);
+        }
       }
     }
 
+    // Touch handling: scroll suppression + B2 swipe-down-to-close with flick momentum.
     let startX = 0;
     let startY = 0;
     let lastY = 0;
+    let lastTime = 0;
+    let velocityY = 0;
+    let totalY = 0;
     let onBackdrop = false;
-    let interactiveSlider = false;
+    let interactiveControl = false;
+    let dragState: 'idle' | 'dragging' | 'blocked' = 'idle';
+    let dragStartHeight = 0;
+    let activeSnap: { cancel: () => void } | null = null;
+
+    const cancelSnap = () => {
+      if (activeSnap) {
+        activeSnap.cancel();
+        activeSnap = null;
+      }
+    };
+    cancelSnapRef.current = cancelSnap;
 
     const onTouchStart = (event: TouchEvent) => {
-      if (!d || event.touches.length !== 1) return;
+      if (!d || event.touches.length !== 1 || closingRef.current) return;
       const touch = event.touches[0];
       startX = touch.clientX;
       startY = touch.clientY;
       lastY = startY;
+      lastTime = performance.now();
+      velocityY = 0;
+      totalY = 0;
+      dragState = 'idle';
       const target = event.target;
-      interactiveSlider =
+      interactiveControl =
         (target instanceof HTMLInputElement && target.type === 'range') ||
+        target instanceof HTMLSelectElement ||
         Boolean(target instanceof Element && target.closest('[role="slider"]'));
       if (target === d) {
         const rect = d.getBoundingClientRect();
@@ -566,38 +820,176 @@ function useDialogLifecycle({
     };
 
     const onTouchMove = (event: TouchEvent) => {
-      if (!d || event.touches.length !== 1 || interactiveSlider || !event.cancelable) return;
+      if (!d || event.touches.length !== 1 || interactiveControl || closingRef.current) return;
       const touch = event.touches[0];
+      const now = performance.now();
       const deltaY = touch.clientY - lastY;
+      const dtMs = Math.max(1, now - lastTime);
       lastY = touch.clientY;
+      lastTime = now;
+
       if (onBackdrop) {
-        event.preventDefault();
+        if (event.cancelable) event.preventDefault();
         return;
       }
-      const totalX = Math.abs(touch.clientX - startX);
-      const totalY = Math.abs(touch.clientY - startY);
-      if (totalX > totalY && hasHorizontalScroller(event.target, d)) return;
-      const scrollers = verticalScrollers(event.target, d);
-      if (!scrollers.length) {
-        event.preventDefault();
+
+      const dx = touch.clientX - startX;
+      totalY = touch.clientY - startY;
+      const absX = Math.abs(dx);
+      const absY = Math.abs(totalY);
+
+      if (dragState === 'idle') {
+        if (absX < 6 && absY < 6) return;
+        if (absX > absY) {
+          if (hasHorizontalScroller(event.target, d)) {
+            dragState = 'blocked';
+            return;
+          }
+          dragState = 'blocked';
+          return;
+        }
+        const scrollers = verticalScrollers(event.target, d);
+        if (scrollers.length) {
+          const canScroll = scrollers.some((scroller) =>
+            totalY > 0
+              ? scroller.scrollTop > 0
+              : scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1,
+          );
+          if (canScroll) {
+            dragState = 'blocked';
+            return;
+          }
+        }
+        dragState = 'dragging';
+        cancelSnap();
+        clearMorph();
+        dragStartHeight = Math.round(d.getBoundingClientRect().height);
+        d.dataset.dragging = 'true';
+      }
+
+      if (dragState !== 'dragging') return;
+      if (event.cancelable) event.preventDefault();
+
+      // Exponential moving average for smooth flick velocity (px/ms).
+      const instantVelocity = deltaY / dtMs;
+      velocityY = velocityY * 0.6 + instantVelocity * 0.4;
+
+      if (prefersReducedMotion()) return;
+
+      if (totalY > 0) {
+        const nextHeight = Math.max(54, dragStartHeight - totalY);
+        const span = Math.max(1, dragStartHeight - 54);
+        const progress = Math.min(1, totalY / span);
+        d.style.transform = '';
+        d.style.height = `${nextHeight.toFixed(1)}px`;
+        d.style.borderRadius = `${(24 + progress * 3).toFixed(2)}px ${(24 + progress * 3).toFixed(2)}px var(--pill-radius) var(--pill-radius)`;
+        if (body) {
+          body.style.transition = 'none';
+          body.style.opacity = `${Math.max(0.25, 1 - progress * 0.75).toFixed(3)}`;
+        }
+      } else {
+        const rubberY = rubberBandUpward(totalY);
+        d.style.height = '';
+        d.style.borderRadius = '';
+        d.style.transform = `translateY(${rubberY.toFixed(2)}px)`;
+        if (body) body.style.opacity = '';
+      }
+    };
+
+    const onTouchEnd = (event: TouchEvent) => {
+      if (!d || dragState !== 'dragging') {
+        dragState = 'idle';
         return;
       }
-      if (deltaY === 0) return;
-      const canScroll = scrollers.some((scroller) =>
-        deltaY > 0
-          ? scroller.scrollTop > 0
-          : scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1,
-      );
-      if (!canScroll) event.preventDefault();
+      dragState = 'idle';
+      delete d.dataset.dragging;
+
+      const released = event.type === 'touchend';
+      if (
+        released &&
+        shouldCloseSheetOnSwipe({
+          deltaY: totalY,
+          velocityY,
+          sheetHeight: dragStartHeight,
+        })
+      ) {
+        requestClose({
+          initialVelocityPxMs: Math.max(0, velocityY),
+          bump: true,
+        });
+        return;
+      }
+
+      // Snap back on the B2 snap spring (no rubber-band/fling under reduced motion).
+      if (prefersReducedMotion()) {
+        d.style.height = '';
+        d.style.borderRadius = '';
+        d.style.transform = '';
+        if (body) body.style.opacity = '';
+        return;
+      }
+
+      if (totalY > 0) {
+        const fromHeight = Math.max(54, dragStartHeight - totalY);
+        const span = Math.max(1, dragStartHeight - 54);
+        activeSnap = runSpring({
+          from: fromHeight,
+          to: dragStartHeight,
+          velocity: -velocityY * 1000,
+          config: B2_SPRINGS.snap,
+          precision: 0.3,
+          onUpdate: (value) => {
+            const clamped = Math.max(54, value);
+            const progress = Math.max(0, Math.min(1, (dragStartHeight - clamped) / span));
+            d.style.height = `${clamped.toFixed(2)}px`;
+            d.style.borderRadius = `${(24 + progress * 3).toFixed(2)}px ${(24 + progress * 3).toFixed(2)}px var(--pill-radius) var(--pill-radius)`;
+            if (body) body.style.opacity = `${Math.max(0.25, 1 - progress * 0.75).toFixed(3)}`;
+          },
+          onComplete: () => {
+            activeSnap = null;
+            d.style.transition = '';
+            d.style.height = '';
+            d.style.borderRadius = '';
+            if (body) {
+              body.style.transition = '';
+              body.style.opacity = '';
+            }
+          },
+        });
+      } else if (totalY < 0) {
+        activeSnap = runSpring({
+          from: rubberBandUpward(totalY),
+          to: 0,
+          config: B2_SPRINGS.snap,
+          precision: 0.15,
+          onUpdate: (value) => {
+            d.style.transform = `translateY(${value.toFixed(2)}px)`;
+          },
+          onComplete: () => {
+            activeSnap = null;
+            d.style.transition = '';
+            d.style.transform = '';
+          },
+        });
+      }
     };
 
     d?.addEventListener('touchstart', onTouchStart, { passive: true });
     d?.addEventListener('touchmove', onTouchMove, { passive: false });
+    d?.addEventListener('touchend', onTouchEnd, { passive: true });
+    d?.addEventListener('touchcancel', onTouchEnd, { passive: true });
 
     return () => {
-      d?.removeEventListener('transitionend', onEnd);
       d?.removeEventListener('touchstart', onTouchStart);
       d?.removeEventListener('touchmove', onTouchMove);
+      d?.removeEventListener('touchend', onTouchEnd);
+      d?.removeEventListener('touchcancel', onTouchEnd);
+      cancelSnap();
+      cancelSnapRef.current = null;
+      if (closeFrameRef.current) {
+        cancelAnimationFrame(closeFrameRef.current);
+        closeFrameRef.current = 0;
+      }
       if (closeTimerRef.current) {
         clearTimeout(closeTimerRef.current);
         closeTimerRef.current = null;
@@ -606,7 +998,11 @@ function useDialogLifecycle({
       const active = document.activeElement;
       const shouldRestore = !active || active === document.body || Boolean(d?.contains(active));
       if (d?.open) d.close();
-      if (d) delete d.dataset.closing;
+      if (d) {
+        delete d.dataset.closing;
+        delete d.dataset.dragging;
+        d.style.transform = '';
+      }
       clearMorph();
       clearOpenMorphRef.current = null;
       unlockBodyScroll();
@@ -614,7 +1010,7 @@ function useDialogLifecycle({
       if (shouldRestore && prev instanceof HTMLElement && prev.isConnected)
         prev.focus({ preventScroll: true });
     };
-  }, [open, initialFocus, bodyRef]);
+  }, [open, initialFocus, bodyRef, requestClose]);
 
   const handleBackdropClick = (e: MouseEvent<HTMLDialogElement>) => {
     if (e.target !== e.currentTarget) return;
@@ -665,6 +1061,7 @@ export function PillSheet({
   closeLabel = 'Close dialog',
   ariaLabel,
   hideTitle = false,
+  sheetRef,
 }: {
   title: string;
   subtitle?: ReactNode;
@@ -678,6 +1075,7 @@ export function PillSheet({
   closeLabel?: string;
   ariaLabel?: string;
   hideTitle?: boolean;
+  sheetRef?: Ref<PillSheetHandle>;
 }) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const { ref, requestClose, handleBackdropClick } = useDialogLifecycle({
@@ -686,6 +1084,13 @@ export function PillSheet({
     initialFocus,
     bodyRef,
   });
+  useImperativeHandle(
+    sheetRef,
+    () => ({
+      close: (options) => requestClose(options),
+    }),
+    [requestClose],
+  );
   const titleId = useId();
 
   // Keep focused inputs/textareas visible inside the sheet body when mobile keyboards shrink the viewport.
@@ -719,52 +1124,58 @@ export function PillSheet({
   }, [open]);
 
   return (
-    <dialog
-      ref={ref}
-      tabIndex={-1}
-      className={`modal pill-sheet ${size === 'tall' ? 'pill-sheet-tall' : ''} ${className}`}
-      inert={!open}
-      aria-hidden={!open || undefined}
-      aria-labelledby={ariaLabel ? undefined : titleId}
-      aria-label={ariaLabel}
-      onCancel={(event) => {
-        event.preventDefault();
-        requestClose();
-      }}
-      onClick={handleBackdropClick}
-    >
-      <div ref={bodyRef} className="pill-sheet-body">
-        {hideTitle ? (
-          <h2 id={titleId} className="sr-only">
-            {title}
-          </h2>
-        ) : (
-          <div className="pill-sheet-head">
-            <h2 id={titleId}>{title}</h2>
-            {subtitle && <p className="pill-sheet-subtitle">{subtitle}</p>}
-          </div>
-        )}
-        {children}
-      </div>
-      <div className="pill-sheet-bar">
-        <button
-          type="button"
-          className="pill-anchor pill-vdiv pill-sheet-dismiss"
-          aria-label={closeLabel}
-          title={closeLabel}
-          onClick={requestClose}
-        >
-          <X size={18} aria-hidden="true" />
-        </button>
-        <div className="pill-sheet-actions">
-          {actions ?? (
-            <button type="button" className="pill-sheet-close-label" onClick={requestClose}>
-              Close
-            </button>
+    <PillSheetCloseContext.Provider value={requestClose}>
+      <dialog
+        ref={ref}
+        tabIndex={-1}
+        className={`modal pill-sheet ${size === 'tall' ? 'pill-sheet-tall' : ''} ${className}`}
+        inert={!open}
+        aria-hidden={!open || undefined}
+        aria-labelledby={ariaLabel ? undefined : titleId}
+        aria-label={ariaLabel}
+        onCancel={(event) => {
+          event.preventDefault();
+          requestClose();
+        }}
+        onClick={handleBackdropClick}
+      >
+        <div ref={bodyRef} className="pill-sheet-body">
+          {hideTitle ? (
+            <h2 id={titleId} className="sr-only">
+              {title}
+            </h2>
+          ) : (
+            <div className="pill-sheet-head">
+              <h2 id={titleId}>{title}</h2>
+              {subtitle && <p className="pill-sheet-subtitle">{subtitle}</p>}
+            </div>
           )}
+          {children}
         </div>
-      </div>
-    </dialog>
+        <div className="pill-sheet-bar">
+          <button
+            type="button"
+            className="pill-anchor pill-vdiv pill-sheet-dismiss"
+            aria-label={closeLabel}
+            title={closeLabel}
+            onClick={() => requestClose()}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+          <div className="pill-sheet-actions">
+            {actions ?? (
+              <button
+                type="button"
+                className="pill-sheet-close-label"
+                onClick={() => requestClose()}
+              >
+                Close
+              </button>
+            )}
+          </div>
+        </div>
+      </dialog>
+    </PillSheetCloseContext.Provider>
   );
 }
 export function EmptyState({

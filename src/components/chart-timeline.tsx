@@ -313,7 +313,6 @@ export function ChartTimeline({
             }
             onSave={(draft) => {
               onSaveSection(activeEdit.section!.id, draft);
-              setEditingTarget(null);
             }}
             onEditLyrics={
               onEditLyrics && !activeEdit.section.cue

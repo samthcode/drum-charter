@@ -751,7 +751,6 @@ export function EditorView({
   function saveLyrics(raw: string) {
     if (gig || snapshot) return;
     if (raw === plainLyrics(chart!.source.raw)) {
-      setLyricsEditOpen(false);
       return;
     }
     try {
@@ -766,7 +765,6 @@ export function EditorView({
       change((current) => {
         droppedCues = remapLyricsAndCues(current, parsed).droppedCues;
       });
-      setLyricsEditOpen(false);
       setError('');
       if (droppedCues.length > 0) {
         recalcToastIdRef.current = showToast(
@@ -1777,6 +1775,12 @@ function SheetDock({
     searchInputRef.current?.focus({ preventScroll: true });
   }, [focused, onFocus, onMode]);
 
+  const closeSearch = useCallback(() => {
+    search.clear();
+    searchInputRef.current?.blur();
+    onMode('idle');
+  }, [search, onMode]);
+
   useEffect(() => {
     window.addEventListener(FIND_SONG, openSearch);
     return () => window.removeEventListener(FIND_SONG, openSearch);
@@ -1883,7 +1887,7 @@ function SheetDock({
         }
         anchor={<PillMenuButton />}
         activePanel={effectiveMode}
-        onClosePanel={() => onMode('idle')}
+        onClosePanel={() => (effectiveMode === 'search' ? closeSearch() : onMode('idle'))}
         backLabel={
           effectiveMode === 'search'
             ? 'Close search'
@@ -1965,11 +1969,7 @@ function SheetDock({
           {
             id: 'search',
             content: (
-              <PillSearchBar
-                search={search}
-                inputRef={searchInputRef}
-                onEscape={() => onMode('idle')}
-              />
+              <PillSearchBar search={search} inputRef={searchInputRef} onEscape={closeSearch} />
             ),
           },
           {

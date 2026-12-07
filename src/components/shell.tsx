@@ -28,7 +28,7 @@ import {
 import { useBackupHealth, usePreferences } from './preferences';
 import { ToastViewport, useToast } from './toast';
 import { Button, PillSheet, SurfaceItem } from './ui';
-import { PillAnchorButton, PillHeroButton, PillIconCell } from './pill-dock';
+import { PillAnchorButton, PillHeroButton, PillIconCell, PillPortalContext } from './pill-dock';
 import { AppLink } from './app-link';
 import { SongArt } from './song-art';
 import { StagePulse } from './stage-pulse';
@@ -180,116 +180,123 @@ export function Shell({ children }: { children: ReactNode }) {
   }
 
   const shellMenuValue = useMemo(() => ({ open, openMenu }), [open, openMenu]);
+  const [pillPortal, setPillPortal] = useState<HTMLDivElement | null>(null);
 
   return (
     <ShellMenuContext value={shellMenuValue}>
-      <div className="app-shell">
-        {showStagePulse && <StagePulse />}
-        <div className="dock-scrim no-print" aria-hidden="true" />
-        <nav aria-label="Skip navigation">
-          <a className="skip-link" href="#main-content">
-            Skip to main content
-          </a>
-        </nav>
-        <p className="sr-only" role="status">
-          {statusLabel}
-        </p>
-        {open && (
-          <NavigationSheet
-            ready={ready}
-            statusLabel={statusLabel}
-            onClose={closeDrawer}
-            onNewChart={() => {
-              setOpen(false);
-              setOpenedFromDrawer(true);
-              setCreating(true);
-            }}
-          />
-        )}
-        {error && (
-          <div className="storage-warning no-print" role="alert">
-            <div>
-              <strong>
-                {status === 'conflict'
-                  ? 'Your edits are protected in this tab.'
-                  : 'Protect your work with a download.'}
-              </strong>
-              <p>{error}</p>
-              {reloadError && <p>{reloadError}</p>}
-            </div>
-            <div className="button-row">
-              <Button onClick={downloadRecovery}>
-                <Download size={16} aria-hidden="true" />
-                Download recovery backup
-              </Button>
-              {status === 'conflict' ? (
-                <Button onClick={() => setConfirmReload(true)}>Reload saved library</Button>
-              ) : (
-                <Button onClick={retry}>Retry save</Button>
-              )}
-            </div>
-          </div>
-        )}
-        <main id="main-content">{children}</main>
-        {extraSearch === path && (
-          <div className="revealed-song-search">
-            <Suspense fallback={null}>
-              <SongSearch />
-            </Suspense>
-          </div>
-        )}
-        {creating && (
-          <Suspense fallback={null}>
-            <NewChartDialog
-              onClose={() => {
-                const returnToMenu = openedFromDrawer;
-                setCreating(false);
-                setOpenedFromDrawer(false);
-                if (returnToMenu) requestAnimationFrame(() => menuRef.current?.focus());
+      <PillPortalContext value={pillPortal}>
+        <div className="app-shell">
+          {showStagePulse && <StagePulse />}
+          <div className="dock-scrim no-print" aria-hidden="true" />
+          <nav aria-label="Skip navigation">
+            <a className="skip-link" href="#main-content">
+              Skip to main content
+            </a>
+          </nav>
+          <p className="sr-only" role="status">
+            {statusLabel}
+          </p>
+          {open && (
+            <NavigationSheet
+              ready={ready}
+              statusLabel={statusLabel}
+              onClose={closeDrawer}
+              onNewChart={() => {
+                setOpen(false);
+                setOpenedFromDrawer(true);
+                setCreating(true);
               }}
-              onSearch={findSong}
             />
-          </Suspense>
-        )}
-        {confirmReload && (
-          <PillSheet
-            title="Reload saved library?"
-            onClose={() => setConfirmReload(false)}
-            closeLabel="Cancel"
-            initialFocus=".pill-sheet-dismiss"
-            actions={
-              <>
-                <PillIconCell label="Download recovery backup" divided onClick={downloadRecovery}>
+          )}
+          {error && (
+            <div className="storage-warning no-print" role="alert">
+              <div>
+                <strong>
+                  {status === 'conflict'
+                    ? 'Your edits are protected in this tab.'
+                    : 'Protect your work with a download.'}
+                </strong>
+                <p>{error}</p>
+                {reloadError && <p>{reloadError}</p>}
+              </div>
+              <div className="button-row">
+                <Button onClick={downloadRecovery}>
                   <Download size={16} aria-hidden="true" />
-                </PillIconCell>
-                <span className="pill-sheet-context">Discards unsaved tab edits</span>
-                <PillHeroButton
-                  kind="danger"
-                  onClick={() => {
-                    setConfirmReload(false);
-                    void reload().catch(() =>
-                      setReloadError(
-                        'Reload failed. Keep this tab open and download your recovery backup.',
-                      ),
-                    );
-                  }}
-                >
-                  Reload library
-                </PillHeroButton>
-              </>
-            }
-          >
-            <p>
-              Reloading loads the newer library saved in another tab and discards unsaved edits in
-              this tab.
-            </p>
-            <p className="muted small">
-              Download a recovery backup first if you want to import your edits as copies afterward.
-            </p>
-          </PillSheet>
-        )}
-        <ToastViewport />
-      </div>
+                  Download recovery backup
+                </Button>
+                {status === 'conflict' ? (
+                  <Button onClick={() => setConfirmReload(true)}>Reload saved library</Button>
+                ) : (
+                  <Button onClick={retry}>Retry save</Button>
+                )}
+              </div>
+            </div>
+          )}
+          <main id="main-content">
+            {children}
+            <div ref={setPillPortal} className="pill-dock-portal no-print" />
+          </main>
+          {extraSearch === path && (
+            <div className="revealed-song-search">
+              <Suspense fallback={null}>
+                <SongSearch />
+              </Suspense>
+            </div>
+          )}
+          {creating && (
+            <Suspense fallback={null}>
+              <NewChartDialog
+                onClose={() => {
+                  const returnToMenu = openedFromDrawer;
+                  setCreating(false);
+                  setOpenedFromDrawer(false);
+                  if (returnToMenu) requestAnimationFrame(() => menuRef.current?.focus());
+                }}
+                onSearch={findSong}
+              />
+            </Suspense>
+          )}
+          {confirmReload && (
+            <PillSheet
+              title="Reload saved library?"
+              onClose={() => setConfirmReload(false)}
+              closeLabel="Cancel"
+              initialFocus=".pill-sheet-dismiss"
+              actions={
+                <>
+                  <PillIconCell label="Download recovery backup" divided onClick={downloadRecovery}>
+                    <Download size={16} aria-hidden="true" />
+                  </PillIconCell>
+                  <span className="pill-sheet-context">Discards unsaved tab edits</span>
+                  <PillHeroButton
+                    kind="danger"
+                    onClick={() => {
+                      setConfirmReload(false);
+                      void reload().catch(() =>
+                        setReloadError(
+                          'Reload failed. Keep this tab open and download your recovery backup.',
+                        ),
+                      );
+                    }}
+                  >
+                    Reload library
+                  </PillHeroButton>
+                </>
+              }
+            >
+              <p>
+                Reloading loads the newer library saved in another tab and discards unsaved edits in
+                this tab.
+              </p>
+              <p className="muted small">
+                Download a recovery backup first if you want to import your edits as copies
+                afterward.
+              </p>
+            </PillSheet>
+          )}
+          <ToastViewport />
+        </div>
+      </PillPortalContext>
     </ShellMenuContext>
   );
 }

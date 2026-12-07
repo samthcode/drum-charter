@@ -1,13 +1,13 @@
 'use client';
 
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { useAppRouter as useRouter } from '@/lib/navigation';
 import { Crown, Download, Layers, Pencil, Play, Trash2 } from 'lucide-react';
 import { chartDisplayNames, chartsForSong, mainChart, songHubHref } from '@/lib/chart-names';
 import { bpmLabel } from '@/lib/format';
 import { setMainChart, validMeter, type Chart } from '@/lib/model-core';
 import { useToast } from './toast';
-import { Field, PillSheet } from './ui';
+import { Field, PillSheet, type PillSheetHandle } from './ui';
 import { PillHeroButton } from './pill-dock';
 import { useWorkspace } from './workspace';
 import { LyricSizeSlider } from './lyric-size-slider';
@@ -58,6 +58,7 @@ export function ChartActionsSheet({
   const meterFormId = useId();
   const lyricsFormId = useId();
   const songFormId = useId();
+  const detailSheetRef = useRef<PillSheetHandle>(null);
   const valid = validMeter(draft);
 
   function openDetail(value: 'meter' | 'lyrics' | 'song') {
@@ -212,6 +213,7 @@ export function ChartActionsSheet({
       )}
       {detail === 'lyrics' && (
         <PillSheet
+          sheetRef={detailSheetRef}
           title="Lyric text size"
           onClose={() => setDetail(null)}
           closeLabel="Cancel"
@@ -230,7 +232,7 @@ export function ChartActionsSheet({
             onSubmit={(event) => {
               event.preventDefault();
               onLyricSizeChange(Number(draft));
-              setDetail(null);
+              detailSheetRef.current?.close({ bump: true });
             }}
           >
             <LyricSizeSlider value={Number(draft)} onChange={(value) => setDraft(String(value))} />
@@ -242,6 +244,7 @@ export function ChartActionsSheet({
       )}
       {detail === 'meter' && (
         <PillSheet
+          sheetRef={detailSheetRef}
           title="Time signature"
           onClose={() => setDetail(null)}
           closeLabel="Cancel"
@@ -261,7 +264,7 @@ export function ChartActionsSheet({
               event.preventDefault();
               if (!valid) return;
               onMeterChange(draft);
-              setDetail(null);
+              detailSheetRef.current?.close({ bump: true });
             }}
           >
             <Field label="Time signature" hint="For example, 4/4 or 6/8. Leave empty to clear.">
@@ -278,6 +281,7 @@ export function ChartActionsSheet({
       )}
       {detail === 'song' && (
         <PillSheet
+          sheetRef={detailSheetRef}
           title="Song details"
           onClose={() => setDetail(null)}
           closeLabel="Cancel"
@@ -300,7 +304,7 @@ export function ChartActionsSheet({
                 stored.title = nextTitle;
                 stored.artist = artistDraft.trim();
               });
-              setDetail(null);
+              detailSheetRef.current?.close({ bump: true });
               showToast('Song updated');
             }}
           >

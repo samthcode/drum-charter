@@ -58,7 +58,15 @@ import { lazyView } from '@/lib/lazy-view';
 import { useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
-import { Button, EmptyState, ErrorMessage, Field, ListBadge, PillSheet } from './ui';
+import {
+  Button,
+  EmptyState,
+  ErrorMessage,
+  Field,
+  ListBadge,
+  PillSheet,
+  type PillSheetHandle,
+} from './ui';
 import {
   PillAnchorLink,
   PillChoiceStrip,
@@ -148,6 +156,7 @@ export function SetlistView({ id }: { id: string }) {
   const panelSearchRef = useRef<HTMLInputElement>(null);
   const search = usePillSearch({ prioritizeSetlists: true });
   const detailsFormId = useId();
+  const detailsSheetRef = useRef<PillSheetHandle>(null);
   const hasEntries = (setlist?.entries.length ?? 0) > 0;
 
   useEffect(() => {
@@ -824,6 +833,7 @@ export function SetlistView({ id }: { id: string }) {
       )}
       {options && (
         <PillSheet
+          sheetRef={detailsSheetRef}
           title="Setlist details"
           onClose={() => setOptions(false)}
           closeLabel="Cancel"
@@ -847,7 +857,7 @@ export function SetlistView({ id }: { id: string }) {
                 set.name = nextName;
                 set.notes = notesDraft.trim();
               });
-              setOptions(false);
+              detailsSheetRef.current?.close({ bump: true });
               showToast('Setlist updated');
             }}
           >

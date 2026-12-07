@@ -2,6 +2,8 @@
 
 import { AppLink as Link } from './app-link';
 import {
+  createContext,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -11,10 +13,14 @@ import {
   type Ref,
   type RefObject,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowLeftRight, ArrowUp, Check, ChevronLeft } from 'lucide-react';
 import type { CollectionSort } from '@/lib/collection-sort';
 import { MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
+import { getLastRouteDirection } from '@/lib/route-transition';
 import { useVisualViewport } from './use-visual-viewport';
+
+export const PillPortalContext = createContext<HTMLElement | null>(null);
 
 export type PillPanelDef = {
   id: string;
@@ -103,11 +109,14 @@ export function PillDock({
           stage.style.width = '';
         }, 360);
       }
-      stage.dataset.routeEntering = 'true';
-      routeTimer = window.setTimeout(() => {
-        routeTimer = null;
-        if (stage.dataset.routeEntering === 'true') delete stage.dataset.routeEntering;
-      }, 280);
+      const routeDir = getLastRouteDirection();
+      if (routeDir !== 'none') {
+        stage.dataset.routeEntering = routeDir;
+        routeTimer = window.setTimeout(() => {
+          routeTimer = null;
+          if (stage.dataset.routeEntering === routeDir) delete stage.dataset.routeEntering;
+        }, 280);
+      }
     }
 
     return () => {
@@ -213,8 +222,9 @@ export function PillDock({
   }, [panelOpen, onClosePanel, onOutsideDismiss]);
 
   const hideShelf = shelfHidden || activePanel === 'search';
+  const portalTarget = useContext(PillPortalContext);
 
-  return (
+  const dockTree = (
     <div
       ref={stageRef}
       style={style}
@@ -305,6 +315,8 @@ export function PillDock({
       </div>
     </div>
   );
+
+  return portalTarget ? createPortal(dockTree, portalTarget) : dockTree;
 }
 
 export function PillAnchorButton({

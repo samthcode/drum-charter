@@ -1,10 +1,10 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
 import type { LyricCue } from '@/lib/model';
 import { PillHeroButton } from './pill-dock';
-import { Button, PillSheet } from './ui';
+import { Button, PillSheet, type PillSheetHandle } from './ui';
 
 /** Option C end-of-line cue: tightly coupled amber footnote with subtle └ elbow directly under its line. */
 export function LyricCueEndNote({
@@ -114,6 +114,7 @@ export function LyricCueSheet({
   onClose: () => void;
 }) {
   const [text, setText] = useState(initialText);
+  const sheetRef = useRef<PillSheetHandle>(null);
   const id = useId();
   const inputId = `${id}-input`;
   const formId = `${id}-form`;
@@ -130,6 +131,7 @@ export function LyricCueSheet({
 
   return (
     <PillSheet
+      sheetRef={sheetRef}
       title={editing ? 'Edit lyric cue' : 'Add lyric cue'}
       subtitle={subtitle}
       onClose={onClose}
@@ -144,7 +146,7 @@ export function LyricCueSheet({
               className="lyric-cue-delete-btn"
               onClick={() => {
                 onDelete();
-                onClose();
+                sheetRef.current?.close({ bump: false });
               }}
             >
               <Trash2 size={15} aria-hidden="true" />
@@ -164,7 +166,7 @@ export function LyricCueSheet({
           event.preventDefault();
           if (!trimmed) return;
           onSave(trimmed);
-          onClose();
+          sheetRef.current?.close({ bump: true });
         }}
       >
         <label className="field" htmlFor={inputId}>

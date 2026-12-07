@@ -35,7 +35,7 @@ import { NotFoundPage } from './not-found';
 import { useShellMenu } from './shell';
 import { SongArt } from './song-art';
 import { useToast } from './toast';
-import { EmptyState, ErrorMessage, Field, PillSheet } from './ui';
+import { EmptyState, ErrorMessage, Field, PillSheet, type PillSheetHandle } from './ui';
 import {
   PillAnchorLink,
   PillCell,
@@ -363,6 +363,7 @@ function ArrangementNameDialog({
         : target?.content.name || '',
   );
   const [error, setError] = useState('');
+  const sheetRef = useRef<PillSheetHandle>(null);
   const title =
     operation.kind === 'new'
       ? 'New arrangement'
@@ -371,6 +372,7 @@ function ArrangementNameDialog({
         : 'Rename arrangement';
   return (
     <PillSheet
+      sheetRef={sheetRef}
       title={title}
       onClose={onClose}
       closeLabel="Cancel"
@@ -420,7 +422,7 @@ function ArrangementNameDialog({
                 current.charts.unshift(chart);
               }
             });
-            onSaved(value);
+            sheetRef.current?.close({ bump: true, onAfterClose: () => onSaved(value) });
           } catch (reason) {
             setError(
               reason instanceof Error ? reason.message : 'This arrangement could not be saved.',

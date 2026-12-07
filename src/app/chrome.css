@@ -4877,7 +4877,12 @@ html[data-scroll-locked='true'] .sheet-head {
   width: min(560px, calc(100% - var(--page-inset-left) - var(--page-inset-right)));
   padding: 0;
   margin: 0;
-  transform: translateX(-50%);
+  transform: translateX(-50%) translateY(var(--viewport-land-y, 0px));
+  transition: none;
+}
+.search-dock[data-keyboard-dismissing='true'] {
+  bottom: var(--dock-bottom);
+  transition: bottom 260ms var(--ease-out);
 }
 .sheet-dock[data-open='true'][data-keyboard='true'] {
   bottom: calc(var(--viewport-bottom, 0px) + 8px);
@@ -5155,8 +5160,8 @@ html[data-scroll-locked='true'] .sheet-head {
     position: fixed;
     z-index: 26;
     left: 50%;
-    bottom: var(--dock-bottom);
-    transform: translateX(-50%);
+    bottom: max(var(--dock-bottom), calc(var(--viewport-bottom, 0px) + 8px));
+    transform: translateX(-50%) translateY(var(--viewport-land-y, 0px));
     width: var(--pill-width);
     display: flex;
     flex-direction: column;
@@ -5172,13 +5177,24 @@ html[data-scroll-locked='true'] .sheet-head {
     /* Follow Safari keyboard frames directly without a lagging bottom transition. */
     transition: none;
   }
+  .pill-dock-stage[data-keyboard-moving='true']:not([data-keyboard='true']) {
+    bottom: max(var(--dock-bottom), calc(var(--viewport-bottom, 0px) + 8px));
+    transition: none;
+  }
+  .pill-dock-stage[data-keyboard-dismissing='true'] {
+    bottom: var(--dock-bottom);
+    /* Glide smoothly down in lockstep with iOS Safari's keyboard dismissal curve. */
+    transition:
+      width 340ms var(--pill-ease),
+      bottom 260ms var(--ease-out);
+  }
   .pill-dock-stage[data-keyboard='true'] .pill-results {
     max-height: max(64px, min(420px, calc(var(--viewport-height, 100dvh) - 96px)));
   }
   .pill-dock-stage[data-focused='true'] {
     --pill-height: 44px;
     --pill-radius: 22px;
-    bottom: calc(8px + env(safe-area-inset-bottom));
+    bottom: max(calc(8px + env(safe-area-inset-bottom)), calc(var(--viewport-bottom, 0px) + 8px));
   }
   .pill-dock-stage[data-focused='true'][data-compact='true'] {
     --pill-height: 42px;
@@ -5201,6 +5217,8 @@ html[data-scroll-locked='true'] .sheet-head {
   .pill-dock-stage.gig-pill-dock[data-focused='true'] {
     width: min(340px, calc(100% - var(--page-inset-left) - var(--page-inset-right)));
   }
+  /* Hide resting dock while any modal PillSheet dialog is open in the top layer
+     so background inputs never become visible or focusable mid-close. */
   .app-shell:has(dialog.pill-sheet[open]) .pill-dock-stage .pill-dock,
   .app-shell:has(dialog.pill-sheet[open]) .pill-dock-stage .pill-shelf {
     opacity: 0;
@@ -5229,13 +5247,16 @@ html[data-scroll-locked='true'] .sheet-head {
   .pill-dock-stage[data-mode-returning='true'] .pill-dock > .pill-window {
     animation: pill-content-return 220ms var(--pill-ease) both;
   }
-  .pill-dock-stage[data-route-entering='true'] .pill-dock > .pill-anchor svg {
+  .pill-dock-stage[data-route-entering] .pill-dock > .pill-anchor svg {
     animation: pill-route-anchor 200ms var(--pill-ease) both;
   }
-  .pill-dock-stage[data-route-entering='true'] .pill-dock > .pill-window {
+  .pill-dock-stage[data-route-entering='forward'] .pill-dock > .pill-window {
     animation: pill-route-content 230ms var(--pill-ease) both;
   }
-  .pill-dock-stage[data-route-entering='true'] .pill-shelf:not([data-hidden='true']),
+  .pill-dock-stage[data-route-entering='back'] .pill-dock > .pill-window {
+    animation: pill-route-content-back 230ms var(--pill-ease) both;
+  }
+  .pill-dock-stage[data-route-entering] .pill-shelf:not([data-hidden='true']),
   .pill-dock-stage[data-returning='true'] .pill-shelf:not([data-hidden='true']),
   .pill-dock-stage[data-returning='true'] .pill-results {
     animation: pill-shelf-return 240ms var(--pill-ease) both;
@@ -5274,6 +5295,16 @@ html[data-scroll-locked='true'] .sheet-head {
     from {
       opacity: 0;
       transform: translateX(14px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+  @keyframes pill-route-content-back {
+    from {
+      opacity: 0;
+      transform: translateX(-14px);
     }
     to {
       opacity: 1;
@@ -5802,7 +5833,10 @@ html[data-scroll-locked='true'] .sheet-head {
   .modal.pill-sheet {
     --pill-ease: cubic-bezier(0.32, 0.72, 0, 1);
     position: fixed;
-    inset: auto 0 calc(var(--dock-bottom) + var(--viewport-bottom, 0px));
+    top: auto;
+    right: 0;
+    left: 0;
+    bottom: max(var(--dock-bottom), calc(var(--viewport-bottom, 0px) + 8px));
     margin: 0 auto;
     width: var(--pill-width);
     max-width: calc(100% - var(--page-inset-left) - var(--page-inset-right));
@@ -5814,6 +5848,7 @@ html[data-scroll-locked='true'] .sheet-head {
     color: var(--text);
     overflow: hidden;
     box-sizing: border-box;
+    transform: translateY(var(--viewport-land-y, 0px));
   }
   .modal.pill-sheet:focus {
     outline: none;
@@ -5828,20 +5863,100 @@ html[data-scroll-locked='true'] .sheet-head {
     animation: none;
   }
   .modal.pill-sheet[data-morphing='true'],
-  .modal.pill-sheet[data-closing='true'] {
-    will-change: height, border-radius;
+  .modal.pill-sheet[data-closing='true'],
+  .modal.pill-sheet[data-dragging='true'] {
+    will-change: height, border-radius, transform;
   }
   .modal.pill-sheet[data-morphing='true'] .pill-sheet-body,
   .modal.pill-sheet[data-closing='true'] .pill-sheet-body {
     overflow: hidden;
     will-change: opacity, transform;
   }
-  .modal.pill-sheet[data-closing='true'] {
+  .modal.pill-sheet[data-morphing='true'] .pill-sheet-body {
+    animation: pill-sheet-body-in 160ms var(--ease-out) 50ms both;
+  }
+  .modal.pill-sheet[data-morphing='true'] .pill-sheet-bar {
+    animation: pill-sheet-bar-in 150ms var(--ease-out) 50ms both;
+  }
+  .modal.pill-sheet[data-closing='true'] .pill-sheet-body {
+    opacity: 0;
+    transition: opacity 100ms var(--ease-exit);
+  }
+  .modal.pill-sheet[data-closing='true'],
+  .modal.pill-sheet[data-closing='reduced'] {
     pointer-events: none;
   }
+  .modal.pill-sheet[data-closing='true'] {
+    /* Compositor-clock safety guard so close completes even if JS timers are paused. */
+    animation: pill-close-clock 320ms linear forwards;
+  }
+  @keyframes pill-close-clock {
+    from {
+      --pill-close-tick: 0;
+    }
+    to {
+      --pill-close-tick: 1;
+    }
+  }
+  .modal.pill-sheet[data-morphing='reduced'] {
+    animation: pill-sheet-reduced-in var(--dur-instant) ease both;
+  }
+  .modal.pill-sheet[data-closing='reduced'] {
+    animation: pill-sheet-reduced-out var(--dur-instant) ease both;
+  }
+  @keyframes pill-sheet-body-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes pill-sheet-bar-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes pill-sheet-reduced-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes pill-sheet-reduced-out {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
   .modal.pill-sheet[data-keyboard='true'] {
-    inset: auto 0 calc(8px + var(--viewport-bottom, 0px));
+    top: auto;
+    right: 0;
+    left: 0;
+    bottom: calc(8px + var(--viewport-bottom, 0px));
     max-height: calc(var(--viewport-height, 100dvh) - 16px);
+    transition: none;
+  }
+  .modal.pill-sheet[data-keyboard-moving='true']:not([data-keyboard='true']) {
+    top: auto;
+    right: 0;
+    left: 0;
+    bottom: max(var(--dock-bottom), calc(var(--viewport-bottom, 0px) + 8px));
+    transition: none;
+  }
+  .modal.pill-sheet[data-keyboard-dismissing='true'] {
+    top: auto;
+    right: 0;
+    left: 0;
+    bottom: var(--dock-bottom);
+    transition: bottom 260ms var(--ease-out);
   }
   .modal.pill-sheet.pill-sheet-tall {
     height: min(680px, calc(var(--viewport-height, 100dvh) - var(--dock-bottom) - 16px));
@@ -5857,6 +5972,9 @@ html[data-scroll-locked='true'] .sheet-head {
   }
   .modal.pill-sheet[open][data-closing='true']::backdrop {
     animation: pill-backdrop-exit 220ms ease both;
+  }
+  .modal.pill-sheet[open][data-closing='reduced']::backdrop {
+    animation: pill-backdrop-exit var(--dur-instant) ease both;
   }
   @keyframes pill-backdrop-exit {
     from {
@@ -5910,8 +6028,11 @@ html[data-scroll-locked='true'] .sheet-head {
     animation: pill-dismiss-in 240ms var(--pill-ease) both;
   }
   .modal.pill-sheet[data-closing='true'] .pill-sheet-bar {
+    opacity: 0;
     border-top-color: transparent;
-    transition: border-top-color 180ms ease;
+    transition:
+      opacity 110ms var(--ease-exit) 90ms,
+      border-top-color 110ms ease;
   }
   .modal.pill-sheet[data-closing='true'] .pill-anchor {
     background: transparent;
@@ -6562,17 +6683,46 @@ html[data-scroll-locked='true'] .sheet-head {
     margin: 0;
   }
 
+  /* Directional single-layer page transitions (Web Animations API in app.tsx)
+     and interactive left-edge swipe back. Keeps StagePulse continuously live
+     with zero opaque cover or double-exposure text overlap. */
+  .route-stage {
+    position: relative;
+    min-height: 100%;
+  }
+  .route-stage[data-edge-swiping='true'],
+  .route-stage[data-edge-snapping='true'] {
+    overflow-x: clip;
+  }
+  .route-layer {
+    position: relative;
+    min-height: 100%;
+  }
+  .route-stage[data-edge-swiping='true'] .route-layer-incoming {
+    transform: translate3d(var(--edge-swipe-x, 0%), 0, 0);
+    opacity: var(--edge-swipe-opacity, 1);
+    will-change: transform, opacity;
+  }
+  .route-stage[data-edge-snapping='true'] .route-layer-incoming {
+    transform: translate3d(var(--edge-swipe-x, 0%), 0, 0);
+    opacity: var(--edge-swipe-opacity, 1);
+    transition:
+      transform var(--slide-snap),
+      opacity var(--slide-snap);
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .beat-flash-edge,
+    .route-layer,
     .pill-dock-stage,
     .pill-dock-stage[data-focused='true'] .pill-panel-idle > *,
     .pill-dock-stage[data-returning='true'] .pill-dock > .pill-anchor svg,
     .pill-dock-stage[data-returning='true'] .pill-dock > .pill-window,
     .pill-dock-stage[data-mode-returning='true'] .pill-dock > .pill-anchor,
     .pill-dock-stage[data-mode-returning='true'] .pill-dock > .pill-window,
-    .pill-dock-stage[data-route-entering='true'] .pill-dock > .pill-anchor svg,
-    .pill-dock-stage[data-route-entering='true'] .pill-dock > .pill-window,
-    .pill-dock-stage[data-route-entering='true'] .pill-shelf:not([data-hidden='true']),
+    .pill-dock-stage[data-route-entering] .pill-dock > .pill-anchor svg,
+    .pill-dock-stage[data-route-entering] .pill-dock > .pill-window,
+    .pill-dock-stage[data-route-entering] .pill-shelf:not([data-hidden='true']),
     .pill-dock-stage[data-returning='true'] .pill-shelf:not([data-hidden='true']),
     .pill-dock-stage[data-returning='true'] .pill-results,
     .pill-anchor-back svg,

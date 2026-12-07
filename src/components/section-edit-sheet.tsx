@@ -15,9 +15,10 @@ import {
   type Highlight,
   type SectionEditDraft,
 } from '@/lib/sheet';
+import { SAVE_FLASH_MS } from '@/lib/motion';
 import { usePreferences } from './preferences';
 import { PillHeroButton } from './pill-dock';
-import { PillSheet } from './ui';
+import { PillSheet, type PillSheetHandle } from './ui';
 import styles from './section-edit-sheet.module.css';
 
 export type SectionEditField = 'type' | 'bars' | 'notes';
@@ -72,8 +73,10 @@ export function SectionEditSheet({
 }) {
   const { prefs } = usePreferences();
   const formId = useId();
+  const sheetRef = useRef<PillSheetHandle>(null);
   const railRef = useRef<HTMLDivElement>(null);
   const customInputRef = useRef<HTMLInputElement>(null);
+  const [savedFlash, setSavedFlash] = useState(false);
 
   const [role, setRole] = useState<Role>(section.role);
   const [roleTouched, setRoleTouched] = useState(false);
@@ -134,6 +137,8 @@ export function SectionEditSheet({
   }, [typesExpanded]);
 
   function submitDraft() {
+    if (savedFlash) return;
+    setSavedFlash(true);
     onSave({
       role,
       roleTouched,
@@ -146,6 +151,7 @@ export function SectionEditSheet({
       highlight: highlightOverride,
       highlightTouched,
     });
+    sheetRef.current?.close({ bump: true, flashDelayMs: SAVE_FLASH_MS });
   }
 
   const initialFocusSelector =
@@ -157,6 +163,7 @@ export function SectionEditSheet({
 
   return (
     <PillSheet
+      sheetRef={sheetRef}
       title={liveLabel}
       hideTitle
       onClose={onClose}
@@ -169,7 +176,7 @@ export function SectionEditSheet({
               type="button"
               className={`${styles.sheetBarAction} pill-vdiv`}
               aria-label={`Copy ${liveLabel} metadata`}
-              onClick={onCopy}
+              onClick={() => sheetRef.current?.close({ bump: false, onAfterClose: onCopy })}
             >
               <Copy size={14} aria-hidden="true" />
               <span>Copy</span>
@@ -187,7 +194,14 @@ export function SectionEditSheet({
             </button>
           )}
           <PillHeroButton type="submit" form={formId}>
-            Save
+            {savedFlash ? (
+              <>
+                <Check size={14} aria-hidden="true" />
+                Saved
+              </>
+            ) : (
+              'Save'
+            )}
           </PillHeroButton>
         </>
       }

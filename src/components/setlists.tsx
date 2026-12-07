@@ -13,7 +13,7 @@ import { ActionMenu } from './action-menu';
 import { useCollectionSort } from './collection-sort';
 import { useToast } from './toast';
 import { useWorkspace } from './workspace';
-import { EmptyState, Field, ListBadge, PillSheet, SurfaceItem } from './ui';
+import { EmptyState, Field, ListBadge, PillSheet, SurfaceItem, type PillSheetHandle } from './ui';
 import { PillDock, PillHeroButton, PillIconCell, PillSortStrip, sortLongLabel } from './pill-dock';
 import { PillMenuButton } from './shell';
 import { FIND_SONG } from '@/lib/new-chart-events';
@@ -35,6 +35,7 @@ export function SetlistsView() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const createFormId = useId();
   const renameFormId = useId();
+  const renameSheetRef = useRef<PillSheetHandle>(null);
   const [order, setOrder] = useCollectionSort('setlists', 'edited-desc');
   const sortedSetlists = sortCollection(library.setlists, order, (setlist) => ({
     name: setlist.name,
@@ -221,6 +222,7 @@ export function SetlistsView() {
       )}
       {renaming && (
         <PillSheet
+          sheetRef={renameSheetRef}
           title="Rename setlist"
           onClose={() => setRenaming(null)}
           closeLabel="Cancel"
@@ -247,7 +249,7 @@ export function SetlistsView() {
                   target.updatedAt = now();
                 }
               });
-              setRenaming(null);
+              renameSheetRef.current?.close({ bump: true });
               showToast('Setlist renamed');
             }}
           >

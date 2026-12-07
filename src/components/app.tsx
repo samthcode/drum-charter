@@ -1,8 +1,32 @@
 'use client';
 
-import { Suspense, useEffect, useRef } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef } from 'react';
 import { lazyView } from '@/lib/lazy-view';
-import { registerRoutePreloader, useAppPathname, useAppRouter } from '@/lib/navigation';
+import {
+  DUR_INSTANT,
+  EDGE_SWIPE_ZONE_PX,
+  MOTION_EASE,
+  PAGE_OUTGOING_MIN_OPACITY,
+  PAGE_SLIDE_FROM_RATIO,
+  PAGE_SLIDE_SNAP_MS,
+  edgeSwipeProgress,
+  prefersReducedMotion,
+  shouldFinishEdgeSwipeBack,
+} from '@/lib/motion';
+import {
+  canNavigateBackInApp,
+  getLastNavigationKind,
+  registerRoutePreloader,
+  useAppPathname,
+  useAppRouter,
+} from '@/lib/navigation';
+import {
+  fallbackBackHref,
+  resolvePageTransitionDirection,
+  routeDepth,
+  routeTransitionKey,
+  setLastRouteDirection,
+} from '@/lib/route-transition';
 import { useWorkspaceReady } from './workspace';
 import { Busy } from './ui';
 
@@ -191,7 +215,198 @@ function useIdleRouteWarmup(ready: boolean) {
 export function DrumCharterApp({ hasMusicProviders = false }: { hasMusicProviders?: boolean }) {
   const ready = useWorkspaceReady();
   const path = useAppPathname();
+  const router = useAppRouter();
   useIdleRouteWarmup(ready);
+
+  const stageRef = useRef<HTMLDivElement>(null);
+  const incomingRef = useRef<HTMLDivElement>(null);
+  const prevPathRef = useRef(path);
+  const activeAnimRef = useRef<Animation | null>(null);
+
+  // Single-layer GPU-composited directional glide: keeps StagePulse continuously live,
+  // avoids DOM cloning / double-exposure overlap, and follows PillSheet spatial order.
+  useLayoutEffect(() => {
+    const prevPath = prevPathRef.current;
+    if (prevPath === path) return;
+    prevPathRef.current = path;
+
+    const kind = getLastNavigationKind();
+    const dir = resolvePageTransitionDirection(prevPath, path, kind);
+    setLastRouteDirection(dir);
+
+    const el = incomingRef.current;
+    if (!el || dir === 'none' || typeof el.animate !== 'function') return;
+
+    activeAnimRef.current?.cancel();
+    activeAnimRef.current = null;
+
+    if (prefersReducedMotion()) {
+      const anim = el.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: DUR_INSTANT,
+        easing: 'ease',
+      });
+      activeAnimRef.current = anim;
+      anim.onfinish = () => {
+        if (activeAnimRef.current === anim) activeAnimRef.current = null;
+      };
+      return;
+    }
+
+    const isPop = kind === 'pop-back' || kind === 'pop-forward';
+    const distance = isPop ? 18 : 28;
+    const duration = isPop ? 180 : 250;
+    const sign = dir === 'forward' ? 1 : -1;
+
+    const anim = el.animate(
+      [
+        { opacity: 0, transform: `translate3d(${sign * distance}px, 0, 0)` },
+        { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+      ],
+      { duration, easing: MOTION_EASE },
+    );
+    activeAnimRef.current = anim;
+    anim.onfinish = () => {
+      if (activeAnimRef.current === anim) activeAnimRef.current = null;
+    };
+  }, [path]);
+
+  // Interactive edge-swipe back: follows thumb 1:1 on the left edge, snaps back in 240 ms.
+  useEffect(() => {
+    if (!ready || routeDepth(path) === 0) return;
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    let startX = 0;
+    let startY = 0;
+    let lastX = 0;
+    let lastTime = 0;
+    let velocityX = 0;
+    let deltaX = 0;
+    let swipeState: 'idle' | 'swiping' | 'blocked' = 'idle';
+    let snapTimer: number | null = null;
+
+    const clearEdgeStyles = () => {
+      delete stage.dataset.edgeSwiping;
+      delete stage.dataset.edgeSnapping;
+      stage.style.removeProperty('--edge-swipe-x');
+      stage.style.removeProperty('--edge-swipe-opacity');
+    };
+
+    const onTouchStart = (event: TouchEvent) => {
+      if (event.touches.length !== 1 || prefersReducedMotion()) return;
+      if (document.querySelector('dialog[open]')) return;
+      const touch = event.touches[0];
+      if (touch.clientX > EDGE_SWIPE_ZONE_PX) return;
+      const target = event.target;
+      if (
+        (target instanceof HTMLInputElement && target.type === 'range') ||
+        (target instanceof Element && target.closest('[role="slider"]'))
+      ) {
+        return;
+      }
+      if (snapTimer !== null) {
+        window.clearTimeout(snapTimer);
+        snapTimer = null;
+      }
+      startX = touch.clientX;
+      startY = touch.clientY;
+      lastX = startX;
+      lastTime = performance.now();
+      velocityX = 0;
+      deltaX = 0;
+      swipeState = 'idle';
+    };
+
+    const onTouchMove = (event: TouchEvent) => {
+      if (event.touches.length !== 1 || swipeState === 'blocked') return;
+      if (startX === 0 && startY === 0) return;
+      const touch = event.touches[0];
+      const now = performance.now();
+      const dx = touch.clientX - startX;
+      const dy = touch.clientY - startY;
+      const stepX = touch.clientX - lastX;
+      const dtMs = Math.max(1, now - lastTime);
+      lastX = touch.clientX;
+      lastTime = now;
+
+      if (swipeState === 'idle') {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        if (dx <= 0 || Math.abs(dy) > Math.abs(dx) * 0.85) {
+          swipeState = 'blocked';
+          return;
+        }
+        swipeState = 'swiping';
+        stage.dataset.edgeSwiping = 'true';
+        delete stage.dataset.edgeSnapping;
+      }
+
+      if (swipeState !== 'swiping') return;
+      if (event.cancelable) event.preventDefault();
+
+      deltaX = Math.max(0, dx);
+      velocityX = velocityX * 0.6 + (stepX / dtMs) * 0.4;
+      const progress = edgeSwipeProgress(deltaX, window.innerWidth);
+      const translatePct = progress * PAGE_SLIDE_FROM_RATIO * 100;
+      const opacity = 1 - progress * (1 - PAGE_OUTGOING_MIN_OPACITY);
+
+      stage.style.setProperty('--edge-swipe-x', `${translatePct.toFixed(2)}%`);
+      stage.style.setProperty('--edge-swipe-opacity', opacity.toFixed(3));
+    };
+
+    const onTouchEnd = (event: TouchEvent) => {
+      if (swipeState !== 'swiping') {
+        startX = 0;
+        startY = 0;
+        swipeState = 'idle';
+        return;
+      }
+      swipeState = 'idle';
+      startX = 0;
+      startY = 0;
+
+      const released = event.type === 'touchend';
+      if (
+        released &&
+        shouldFinishEdgeSwipeBack({
+          deltaX,
+          velocityX,
+          viewportWidth: window.innerWidth,
+        })
+      ) {
+        clearEdgeStyles();
+        if (canNavigateBackInApp()) {
+          router.back();
+        } else {
+          const fallback = fallbackBackHref(path);
+          if (fallback) router.push(fallback);
+        }
+        return;
+      }
+
+      // Cancelled edge-swipe: snap back smoothly in 240 ms (--slide-snap).
+      delete stage.dataset.edgeSwiping;
+      stage.dataset.edgeSnapping = 'true';
+      stage.style.setProperty('--edge-swipe-x', '0%');
+      stage.style.setProperty('--edge-swipe-opacity', '1');
+      snapTimer = window.setTimeout(() => {
+        snapTimer = null;
+        clearEdgeStyles();
+      }, PAGE_SLIDE_SNAP_MS + 24);
+    };
+
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: false });
+    window.addEventListener('touchend', onTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    return () => {
+      window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('touchend', onTouchEnd);
+      window.removeEventListener('touchcancel', onTouchEnd);
+      if (snapTimer !== null) window.clearTimeout(snapTimer);
+      clearEdgeStyles();
+    };
+  }, [ready, path, router]);
 
   if (!ready)
     return (
@@ -200,16 +415,22 @@ export function DrumCharterApp({ hasMusicProviders = false }: { hasMusicProvider
       </div>
     );
 
+  const routeKey = routeTransitionKey(path);
+
   return (
-    <Suspense
-      fallback={
-        <div className="page opening-library">
-          <Busy>Opening…</Busy>
-        </div>
-      }
-    >
-      <ActiveRoute path={path} hasMusicProviders={hasMusicProviders} />
-    </Suspense>
+    <div ref={stageRef} className="route-stage">
+      <div ref={incomingRef} key={routeKey} className="route-layer route-layer-incoming">
+        <Suspense
+          fallback={
+            <div className="page opening-library">
+              <Busy>Opening…</Busy>
+            </div>
+          }
+        >
+          <ActiveRoute path={path} hasMusicProviders={hasMusicProviders} />
+        </Suspense>
+      </div>
+    </div>
   );
 }
 

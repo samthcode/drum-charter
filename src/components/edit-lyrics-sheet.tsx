@@ -1,9 +1,9 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
 import { PillHeroButton } from './pill-dock';
-import { PillSheet } from './ui';
+import { PillSheet, type PillSheetHandle } from './ui';
 import styles from './cut-page.module.css';
 
 /** Shared whole-song lyrics editor inside a PillSheet, preserving cuts & cues via fuzzy line remapping. */
@@ -21,10 +21,12 @@ export function EditLyricsSheet({
   onClose: () => void;
 }) {
   const formId = useId();
+  const sheetRef = useRef<PillSheetHandle>(null);
   const [draft, setDraft] = useState(initialRaw);
 
   return (
     <PillSheet
+      sheetRef={sheetRef}
       title="Edit lyrics"
       subtitle={subtitle}
       size="tall"
@@ -60,6 +62,7 @@ export function EditLyricsSheet({
         onSubmit={(event) => {
           event.preventDefault();
           onSave(draft);
+          sheetRef.current?.close({ bump: true });
         }}
       >
         <p className={styles.lyricsHint}>

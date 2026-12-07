@@ -69,7 +69,7 @@ import { PillAnchorButton, PillCell, PillDock, PillHeroButton, PillIconCell } fr
 import { usePreferences } from './preferences';
 import { SongArt } from './song-art';
 import { useToast } from './toast';
-import { Button, ErrorMessage, PillSheet } from './ui';
+import { Button, ErrorMessage, PillSheet, type PillSheetHandle } from './ui';
 import { useAutoBpm } from './use-auto-bpm';
 import { useWorkspaceActions } from './workspace';
 import { ROLE_TONES, SectionEditSheet, type SectionEditField } from './section-edit-sheet';
@@ -116,6 +116,7 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
   const [lyricsSheetOpen, setLyricsSheetOpen] = useState(false);
   const [insertSheetOpen, setInsertSheetOpen] = useState(false);
   const [insertAt, setInsertAt] = useState<'auto' | number>('auto');
+  const insertSheetRef = useRef<PillSheetHandle>(null);
   const [announcement, setAnnouncement] = useState('');
   const [error, setError] = useState('');
 
@@ -388,7 +389,6 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
         setFuture([]);
       }
     });
-    setEditingTarget(null);
     if (updatedCount > 0) {
       const summary = `Updated ${pluralize(updatedCount, 'other section')}`;
       setAnnouncement(`${summary}. Undo available.`);
@@ -416,7 +416,6 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
       change((current) => {
         droppedCues = remapLyricsAndCues(current, parsed).droppedCues;
       });
-      setLyricsSheetOpen(false);
       setError('');
       if (droppedCues.length > 0) {
         recalcToastIdRef.current = showToast(
@@ -448,13 +447,17 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
           ? insertEmptyCutSection(current, { cue: true, atIndex })
           : insertEmptyCutSection(current, { role: choice, atIndex });
     });
-    setInsertSheetOpen(false);
-    setInsertAt('auto');
-    if (choice === 'cue' && createdId) {
-      setEditingTarget({ id: createdId, field: 'notes' });
-    } else {
-      showToast(`Added ${choice === 'cue' ? 'Cue' : roleLabel(choice)}`);
-    }
+    insertSheetRef.current?.close({
+      bump: choice !== 'cue',
+      onAfterClose: () => {
+        setInsertAt('auto');
+        if (choice === 'cue' && createdId) {
+          setEditingTarget({ id: createdId, field: 'notes' });
+        } else {
+          showToast(`Added ${choice === 'cue' ? 'Cue' : roleLabel(choice)}`);
+        }
+      },
+    });
   }
 
   const chartHref = `/charts/${chart.id}/edit`;
@@ -917,6 +920,7 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
 
       {insertSheetOpen && (
         <PillSheet
+          sheetRef={insertSheetRef}
           title="Add section or cue"
           subtitle="Adds a lyric-free section or cue to your timeline"
           onClose={() => setInsertSheetOpen(false)}

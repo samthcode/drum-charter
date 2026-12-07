@@ -1,8 +1,8 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { Check } from 'lucide-react';
-import { PillSheet } from './ui';
+import { PillSheet, type PillSheetHandle } from './ui';
 
 export type DrawerChoice<T extends string> = {
   value: T;
@@ -28,8 +28,15 @@ export function ChoiceDrawer<T extends string>({
   onSelect: (value: T) => void;
   onClose: () => void;
 }) {
+  const sheetRef = useRef<PillSheetHandle>(null);
   return (
-    <PillSheet title={title} subtitle={hint} onClose={onClose} initialFocus="[aria-pressed='true']">
+    <PillSheet
+      sheetRef={sheetRef}
+      title={title}
+      subtitle={hint}
+      onClose={onClose}
+      initialFocus="[aria-pressed='true']"
+    >
       <div className="choice-drawer-list" role="group" aria-label={groupLabel}>
         {options.map((option) => {
           const selected = option.value === value;
@@ -41,7 +48,7 @@ export function ChoiceDrawer<T extends string>({
               aria-pressed={selected}
               onClick={() => {
                 onSelect(option.value);
-                onClose();
+                sheetRef.current?.close({ bump: true });
               }}
             >
               {option.leading !== undefined && (

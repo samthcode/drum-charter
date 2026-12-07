@@ -1,5 +1,6 @@
 'use client';
 
+import { useRef } from 'react';
 import { Download, Trash2 } from 'lucide-react';
 import { deleteChart, deleteSetlist, deleteSong } from '@/lib/model-core';
 import { chartDisplayNames } from '@/lib/chart-names';
@@ -7,7 +8,7 @@ import { downloadLibraryBackup, downloadProjectBackup } from '@/lib/backup';
 import { pluralize } from '@/lib/format';
 import { useWorkspace } from './workspace';
 import { useToast } from './toast';
-import { PillSheet } from './ui';
+import { PillSheet, type PillSheetHandle } from './ui';
 import { PillHeroButton, PillIconCell } from './pill-dock';
 
 export type DeleteTarget = { kind: 'chart' | 'song' | 'setlist'; id: string };
@@ -71,8 +72,11 @@ export function DeleteItemDialog({
       ? 'Remove song'
       : `Delete ${chartNoun}`;
 
+  const sheetRef = useRef<PillSheetHandle>(null);
+
   return (
     <PillSheet
+      sheetRef={sheetRef}
       title={`${action}?`}
       onClose={onClose}
       closeLabel="Cancel"
@@ -97,12 +101,23 @@ export function DeleteItemDialog({
             <PillHeroButton
               kind="danger"
               onClick={() => {
+                const deletingCurrentPage =
+                  typeof window !== 'undefined' &&
+                  ((removingSetlist &&
+                    window.location.pathname.includes(`/setlists/${target.id}`)) ||
+                    (!removingSetlist &&
+                      !removingSong &&
+                      window.location.pathname.includes(`/charts/${target.id}`)));
                 mutate((current) => {
                   if (removingSetlist) deleteSetlist(current, target.id);
                   else if (removingSong) deleteSong(current, target.id);
                   else deleteChart(current, target.id);
                 });
-                onDeleted();
+                if (deletingCurrentPage) {
+                  onDeleted();
+                } else {
+                  sheetRef.current?.close({ bump: false, onAfterClose: onDeleted });
+                }
               }}
             >
               <Trash2 size={15} aria-hidden="true" />

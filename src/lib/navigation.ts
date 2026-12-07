@@ -2,6 +2,7 @@
 
 import { usePathname as useNextPathname } from 'next/navigation';
 import { useMemo, useSyncExternalStore } from 'react';
+import type { NavigationKind } from './route-transition';
 
 type LocationSnapshot = {
   pathname: string;
@@ -17,6 +18,24 @@ const listeners = new Set<() => void>();
 let snapshot: LocationSnapshot | null = null;
 let listening = false;
 let routePreloader: ((href: string) => void) | null = null;
+let lastNavigationKind: NavigationKind = 'push';
+let historyIndex = 0;
+
+function readHistoryIndex(state: unknown): number | null {
+  if (state && typeof state === 'object' && '__dcIdx' in state) {
+    const idx = (state as { __dcIdx?: unknown }).__dcIdx;
+    if (typeof idx === 'number' && Number.isFinite(idx)) return idx;
+  }
+  return null;
+}
+
+export function getLastNavigationKind(): NavigationKind {
+  return lastNavigationKind;
+}
+
+export function canNavigateBackInApp(): boolean {
+  return historyIndex > 0;
+}
 
 function readBrowserLocation(): LocationSnapshot {
   const pathname = window.location.pathname || '/';
@@ -33,10 +52,31 @@ function notify() {
   listeners.forEach((listener) => listener());
 }
 
+function handlePopstate(event: PopStateEvent) {
+  const targetIdx = readHistoryIndex(event.state);
+  if (targetIdx !== null) {
+    lastNavigationKind = targetIdx > historyIndex ? 'pop-forward' : 'pop-back';
+    historyIndex = targetIdx;
+  } else {
+    lastNavigationKind = 'pop-back';
+    historyIndex = Math.max(0, historyIndex - 1);
+  }
+  notify();
+}
+
 function ensurePopstateListener() {
   if (listening || typeof window === 'undefined') return;
   listening = true;
-  window.addEventListener('popstate', notify);
+  const existingIdx = readHistoryIndex(window.history.state);
+  if (existingIdx !== null) {
+    historyIndex = existingIdx;
+  } else {
+    historyIndex = 0;
+    const baseState =
+      window.history.state && typeof window.history.state === 'object' ? window.history.state : {};
+    window.history.replaceState({ ...baseState, __dcIdx: 0 }, '', window.location.href);
+  }
+  window.addEventListener('popstate', handlePopstate);
 }
 
 function subscribe(listener: () => void) {
@@ -86,8 +126,14 @@ export function navigate(href: string, options: NavigateOptions = {}): void {
   const pathnameChanged = target.pathname !== current.pathname;
 
   if (nextUrl !== currentUrl) {
-    if (options.replace) window.history.replaceState(null, '', nextUrl);
-    else window.history.pushState(null, '', nextUrl);
+    if (options.replace) {
+      lastNavigationKind = 'replace';
+      window.history.replaceState({ __dcIdx: historyIndex }, '', nextUrl);
+    } else {
+      lastNavigationKind = 'push';
+      historyIndex++;
+      window.history.pushState({ __dcIdx: historyIndex }, '', nextUrl);
+    }
     notify();
   }
 

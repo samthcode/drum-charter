@@ -1,12 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Crown, Plus, Search } from 'lucide-react';
 import { chartDisplayNames, chartsForSong, mainChart, songMatches } from '@/lib/chart-names';
 import { artistLabel, pluralize } from '@/lib/format';
 import { requestNewChart } from './new-chart';
 import { useWorkspace } from './workspace';
-import { Button, EmptyState, PillSheet } from './ui';
+import { Button, EmptyState, PillSheet, type PillSheetHandle } from './ui';
 import { PillHeroButton } from './pill-dock';
 import { SongArt } from './song-art';
 import checkbox from './checkbox.module.css';
@@ -54,8 +54,11 @@ export function SetlistSongPicker({
         ? `${selected.length} selected · Setlist limit reached`
         : `${selected.length} selected`;
 
+  const sheetRef = useRef<PillSheetHandle>(null);
+
   return (
     <PillSheet
+      sheetRef={sheetRef}
       title="Add songs"
       subtitle="Choose arrangements in the order you want to play them."
       size="tall"
@@ -68,7 +71,12 @@ export function SetlistSongPicker({
           <span className="pill-sheet-context" role="status">
             {statusText}
           </span>
-          <PillHeroButton disabled={selected.length === 0} onClick={() => onAdd(selected)}>
+          <PillHeroButton
+            disabled={selected.length === 0}
+            onClick={() =>
+              sheetRef.current?.close({ bump: true, onAfterClose: () => onAdd(selected) })
+            }
+          >
             <Plus size={15} aria-hidden="true" />
             {selected.length > 0 ? `Add ${pluralize(selected.length, 'song')}` : 'Add songs'}
           </PillHeroButton>
