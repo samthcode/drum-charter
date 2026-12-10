@@ -1401,10 +1401,6 @@
   }
 
   /* ── Council Polish Overrides (Layout, Border Discipline & Touch Targets) ── */
-  .app-shell:has(.settings-page) .toast-pill {
-    bottom: 20px;
-  }
-
   .prefs-modified-text {
     font-size: 12.5px;
     font-weight: 560;
@@ -1652,8 +1648,9 @@
     pointer-events: none;
   }
 
+  /* The mini preview is a little tighter than the sheet but still follows Standard / Compact. */
   .prefs-compact-stage .timeline-row {
-    padding: calc(5px * var(--reading-scale, 1)) 0;
+    padding: calc(var(--row-pad, 7px) * 0.75) 0;
   }
 
   .prefs-compact-stage .timeline-cue-lyric {

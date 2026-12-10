@@ -3,6 +3,7 @@
 import { useSyncExternalStore, type CSSProperties } from 'react';
 import { ChevronDown, ChevronUp, Sparkles, X } from 'lucide-react';
 import { newSection, type Section } from '@/lib/model-core';
+import { chartRowPaddingPx } from '@/lib/sheet';
 import { STAGE_PROFILES, type Preferences, type StageProfileId } from '@/lib/preferences-core';
 import { ChartTimeline } from './chart-timeline';
 
@@ -96,6 +97,7 @@ export function PreferencesPreview({
   const stageStyle = {
     '--reading-scale': scale,
     '--lyric-size': `${prefs.defaultLyricSize}px`,
+    '--row-pad': `${chartRowPaddingPx(prefs.defaultChartScale, prefs.chartDensity)}px`,
   } as CSSProperties;
 
   return (
@@ -168,6 +170,7 @@ export function PreferencesPreview({
         <div
           className="prefs-preview-stage"
           data-reading-roomy={prefs.defaultChartScale > 24}
+          data-density={prefs.chartDensity}
           data-paired={paired}
           style={stageStyle}
         >
@@ -256,6 +259,7 @@ export function CompactPreviewDock({
   const stageStyle = {
     '--reading-scale': scale,
     '--lyric-size': `${prefs.defaultLyricSize}px`,
+    '--row-pad': `${chartRowPaddingPx(prefs.defaultChartScale, prefs.chartDensity)}px`,
   } as CSSProperties;
 
   return (
@@ -314,6 +318,7 @@ export function CompactPreviewDock({
       <div
         className="prefs-compact-stage"
         data-reading-roomy={prefs.defaultChartScale > 24}
+        data-density={prefs.chartDensity}
         style={stageStyle}
       >
         {mode === 'lyrics' ? (

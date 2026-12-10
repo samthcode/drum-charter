@@ -2,6 +2,7 @@
 
 import { AppLink as Link } from './app-link';
 import {
+  useCallback,
   createContext,
   useContext,
   useEffect,
@@ -16,9 +17,11 @@ import {
 import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowLeftRight, ArrowUp, Check, ChevronLeft } from 'lucide-react';
 import type { CollectionSort } from '@/lib/collection-sort';
-import { MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
+import { B2_SPRINGS, MOTION_EASE, prefersReducedMotion, runSpring } from '@/lib/motion';
 import { getLastRouteDirection } from '@/lib/route-transition';
+import { ShelfToastContent, useToastViewport } from './toast';
 import { useVisualViewport } from './use-visual-viewport';
+import { useModalOpen } from '@/lib/modal-open';
 
 export const PillPortalContext = createContext<HTMLElement | null>(null);
 
@@ -77,7 +80,21 @@ export function PillDock({
   const internalRef = useRef<HTMLDivElement>(null);
   const stageRef = dockRef ?? internalRef;
   const windowRef = useRef<HTMLDivElement>(null);
+  const shelfRef = useRef<HTMLDivElement>(null);
+  const shelfSpringRef = useRef<{ cancel: () => void } | null>(null);
+  const shelfVelocityRef = useRef(0);
+  const prevShelfHeightRef = useRef<number | null>(null);
   useVisualViewport(stageRef);
+
+  const {
+    toast,
+    closing: toastClosing,
+    registerShelfHost,
+    dismissToast,
+    pauseTimer,
+    resumeTimer,
+  } = useToastViewport();
+  useEffect(() => registerShelfHost(), [registerShelfHost]);
 
   const keyboard = useRef(false);
   const openerRef = useRef<HTMLElement | null>(null);
@@ -221,8 +238,95 @@ export function PillDock({
     };
   }, [panelOpen, onClosePanel, onOutsideDismiss]);
 
-  const hideShelf = shelfHidden || activePanel === 'search';
+  const hideIdleShelf = !shelf || shelfHidden || activePanel === 'search';
+  // Hold a notification back while a sheet hides the dock, so its spring is seen.
+  const modalOpen = useModalOpen();
+  const showToastInShelf = Boolean(toast && !toastClosing && !modalOpen);
+  // Its timer waits too, so a toast raised from inside a sheet is not spent unseen.
+  const toastId = toast?.id;
+  useEffect(() => {
+    if (toastId === undefined) return;
+    if (modalOpen) pauseTimer();
+    else resumeTimer();
+  }, [modalOpen, toastId, pauseTimer, resumeTimer]);
+  const shelfVisible = !hideIdleShelf || showToastInShelf;
+  const shelfKey = `${showToastInShelf ? `toast:${toast!.id}` : 'quiet'}|${hideIdleShelf ? 'hidden' : 'idle'}`;
   const portalTarget = useContext(PillPortalContext);
+
+  // B2 spring height morph for the inset shelf (hidden <-> idle <-> toast, and any
+  // content change such as a status appearing). The shelf stays mounted so the first
+  // toast on a shelfless page grows from zero.
+  const hasIdleShelf = Boolean(shelf);
+  const shelfVisibleRef = useRef(shelfVisible);
+  const morphShelf = useCallback(() => {
+    const el = shelfRef.current;
+    if (!el) return;
+    const visible = shelfVisibleRef.current;
+
+    // Sample before touching inline styles: mid-spring the inline height and velocity are
+    // the live ones, so a retarget continues smoothly instead of restarting from rest.
+    const liveHeight = shelfSpringRef.current ? el.getBoundingClientRect().height : null;
+    const liveVelocity = shelfSpringRef.current ? shelfVelocityRef.current : 0;
+    shelfSpringRef.current?.cancel();
+    shelfSpringRef.current = null;
+
+    const settle = () => {
+      el.style.height = visible ? '' : '0px';
+      el.style.overflow = visible ? '' : 'hidden';
+    };
+
+    // Natural height of the committed content, including the shelf's top border.
+    el.style.height = '';
+    const targetHeight = visible ? el.getBoundingClientRect().height : 0;
+    const fromHeight = liveHeight ?? prevShelfHeightRef.current;
+    prevShelfHeightRef.current = targetHeight;
+
+    if (fromHeight === null || prefersReducedMotion() || Math.abs(fromHeight - targetHeight) < 1) {
+      settle();
+      return;
+    }
+
+    el.style.overflow = 'hidden';
+    el.style.height = `${fromHeight}px`;
+    shelfSpringRef.current = runSpring({
+      from: fromHeight,
+      to: targetHeight,
+      velocity: liveVelocity,
+      config: targetHeight > fromHeight ? B2_SPRINGS.open : B2_SPRINGS.close,
+      precision: 0.25,
+      onUpdate: (value, velocity) => {
+        shelfVelocityRef.current = velocity;
+        el.style.height = `${Math.max(0, value).toFixed(2)}px`;
+      },
+      onComplete: () => {
+        shelfSpringRef.current = null;
+        settle();
+      },
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    shelfVisibleRef.current = shelfVisible;
+    morphShelf();
+  }, [shelfKey, shelfVisible, morphShelf]);
+
+  // Content resizes without a state change (a status line appearing, a toast wrapping)
+  // spring too. ResizeObserver runs before paint, so the old height is never shown.
+  useEffect(() => {
+    const el = shelfRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => morphShelf());
+    for (const child of el.children) observer.observe(child);
+    return () => observer.disconnect();
+  }, [morphShelf, hasIdleShelf]);
+
+  useEffect(
+    () => () => {
+      shelfSpringRef.current?.cancel();
+      shelfSpringRef.current = null;
+    },
+    [],
+  );
 
   const dockTree = (
     <div
@@ -251,17 +355,42 @@ export function PillDock({
       }}
     >
       {above}
-      {shelf && (
-        <div
-          className="pill-shelf"
-          data-hidden={hideShelf || undefined}
-          inert={hideShelf}
-          aria-hidden={hideShelf}
-        >
-          {shelf}
-        </div>
-      )}
       {indicator}
+      <div
+        ref={shelfRef}
+        className="pill-shelf"
+        data-hidden={!shelfVisible || undefined}
+        data-toast={showToastInShelf ? 'true' : undefined}
+      >
+        {/* Notifications stack above the idle row so its controls stay usable. The
+            live region stays mounted so each new toast is announced. */}
+        <div
+          className="pill-shelf-live"
+          role="status"
+          aria-live="polite"
+          data-closing={toast && toastClosing ? 'true' : undefined}
+        >
+          {toast && (showToastInShelf || toastClosing) && (
+            <ShelfToastContent
+              toast={toast}
+              closing={toastClosing}
+              dismissToast={dismissToast}
+              pauseTimer={pauseTimer}
+              resumeTimer={resumeTimer}
+            />
+          )}
+        </div>
+        {shelf && (
+          <div
+            className="pill-shelf-inner"
+            hidden={hideIdleShelf && showToastInShelf}
+            inert={hideIdleShelf}
+            aria-hidden={hideIdleShelf || undefined}
+          >
+            {shelf}
+          </div>
+        )}
+      </div>
       <div className="pill-dock" data-compact={compact || undefined} data-mode={Boolean(modeBar)}>
         {modeBar ? (
           <div className="pill-mode-bar">{modeBar}</div>

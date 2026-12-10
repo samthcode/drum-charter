@@ -10,7 +10,7 @@ export type LazyViewComponent<P extends object> = ComponentType<P> & {
 
 /**
  * Code-split client component wrapper with synchronous fast-path once preloaded or primed.
- * Uses React 19's `use()` when still loading and always renders `<Component {...props} />`
+ * Always calls React 19's `use()` (it suspends only while loading) and renders `<Component {...props} />`
  * directly, so transitioning from suspended -> resolved never changes the rendered element
  * type or remounts child state on a later parent re-render.
  */
@@ -20,12 +20,18 @@ export function lazyView<P extends object>(
   let Resolved: ComponentType<P> | null = null;
   let pending: Promise<ComponentType<P>> | null = null;
 
+  // A promise React's `use()` already reads as fulfilled, so a loaded view renders
+  // synchronously while still calling `use()` on every render (it must not be conditional).
+  // `status`/`value` follow React's thenable-tracking convention that `use()` checks first.
+  const settled = (component: ComponentType<P>) =>
+    Object.assign(Promise.resolve(component), { status: 'fulfilled', value: component });
+
   const preload = (): Promise<ComponentType<P>> => {
-    if (Resolved) return Promise.resolve(Resolved);
     if (!pending) {
       pending = loader().then(
         (component) => {
           Resolved = component;
+          pending = settled(component);
           return component;
         },
         (error) => {
@@ -39,10 +45,11 @@ export function lazyView<P extends object>(
 
   const prime = (component: ComponentType<P>) => {
     Resolved = component;
+    pending = settled(component);
   };
 
   function LazyView(props: P) {
-    const Component = Resolved ?? use(preload());
+    const Component = use(preload());
     return <Component {...props} />;
   }
 

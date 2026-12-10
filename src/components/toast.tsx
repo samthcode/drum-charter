@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Check, X } from 'lucide-react';
-import { DUR_FAST, prefersReducedMotion } from '@/lib/motion';
+import { DUR_FAST, DUR_INSTANT, prefersReducedMotion } from '@/lib/motion';
 
 export type ToastAction = {
   label: string;
@@ -26,7 +26,7 @@ export type ToastOptions = {
   dismissible?: boolean;
 };
 
-type ToastItem = {
+export type ToastItem = {
   id: number;
   message: string;
   action?: ToastAction;
@@ -41,6 +41,8 @@ type ToastContextValue = {
 type ToastViewportContextValue = {
   toast: ToastItem | null;
   closing: boolean;
+  hasShelfHost: boolean;
+  registerShelfHost: () => () => void;
   dismissToast: (id?: number) => void;
   pauseTimer: () => void;
   resumeTimer: () => void;
@@ -58,6 +60,8 @@ const ToastContext = createContext<ToastContextValue>({
 const ToastViewportContext = createContext<ToastViewportContextValue>({
   toast: null,
   closing: false,
+  hasShelfHost: false,
+  registerShelfHost: () => () => {},
   dismissToast: () => {},
   pauseTimer: () => {},
   resumeTimer: () => {},
@@ -66,6 +70,7 @@ const ToastViewportContext = createContext<ToastViewportContextValue>({
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<ToastItem | null>(null);
   const [closing, setClosing] = useState(false);
+  const [shelfHostCount, setShelfHostCount] = useState(0);
   const nextIdRef = useRef(1);
   const activeIdRef = useRef<number | null>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -73,6 +78,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const startedAtRef = useRef<number>(0);
   const remainingRef = useRef<number>(0);
   const pausedRef = useRef(false);
+
+  const registerShelfHost = useCallback(() => {
+    setShelfHostCount((count) => count + 1);
+    return () => {
+      setShelfHostCount((count) => Math.max(0, count - 1));
+    };
+  }, []);
 
   const clearTimers = useCallback(() => {
     if (hideTimer.current) clearTimeout(hideTimer.current);
@@ -83,18 +95,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const beginDismiss = useCallback(() => {
     clearTimers();
-    if (prefersReducedMotion()) {
-      activeIdRef.current = null;
-      setToast(null);
-      setClosing(false);
-      return;
-    }
+    // Reduced motion still gets a short cross-fade out rather than a hard cut.
     setClosing(true);
-    clearTimer.current = setTimeout(() => {
-      activeIdRef.current = null;
-      setToast(null);
-      setClosing(false);
-    }, DUR_FAST);
+    clearTimer.current = setTimeout(
+      () => {
+        activeIdRef.current = null;
+        setToast(null);
+        setClosing(false);
+      },
+      prefersReducedMotion() ? DUR_INSTANT : DUR_FAST,
+    );
   }, [clearTimers]);
 
   const scheduleHide = useCallback(
@@ -161,7 +171,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={{ showToast, dismissToast }}>
       <ToastViewportContext.Provider
-        value={{ toast, closing, dismissToast, pauseTimer, resumeTimer }}
+        value={{
+          toast,
+          closing,
+          hasShelfHost: shelfHostCount > 0,
+          registerShelfHost,
+          dismissToast,
+          pauseTimer,
+          resumeTimer,
+        }}
       >
         {children}
       </ToastViewportContext.Provider>
@@ -169,11 +187,31 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
-/** Mounted inside `.app-shell` so `.toast-pill` inherits `--dock-bottom` / `--dock-zone` tokens. */
-export function ToastViewport() {
-  const { toast, closing, dismissToast, pauseTimer, resumeTimer } =
-    useContext(ToastViewportContext);
+export function useToastViewport() {
+  return useContext(ToastViewportContext);
+}
 
+type ToastBodyProps = {
+  toast: ToastItem;
+  closing: boolean;
+  dismissToast: (id?: number) => void;
+  pauseTimer: () => void;
+  resumeTimer: () => void;
+};
+
+/**
+ * One toast body for both hosts. `shelf` renders inside PillDock's inset shelf
+ * with borderless, colour-led controls; `floating` is the fallback pill for
+ * pages without a mounted PillDock.
+ */
+function ToastBody({
+  variant,
+  toast,
+  closing,
+  dismissToast,
+  pauseTimer,
+  resumeTimer,
+}: ToastBodyProps & { variant: 'shelf' | 'floating' }) {
   const handleBlur = useCallback(
     (event: FocusEvent<HTMLDivElement>) => {
       if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
@@ -181,14 +219,12 @@ export function ToastViewport() {
     },
     [resumeTimer],
   );
-
-  if (!toast) return null;
+  const cls = variant === 'shelf' ? 'pill-shelf-toast' : 'toast';
+  const iconSize = variant === 'shelf' ? 13 : 14;
 
   return (
     <div
-      className="toast-pill no-print"
-      role="status"
-      aria-live="polite"
+      className={variant === 'shelf' ? cls : 'toast-pill no-print'}
       data-closing={closing ? 'true' : undefined}
       data-has-action={toast.action ? 'true' : undefined}
       onMouseEnter={pauseTimer}
@@ -196,16 +232,16 @@ export function ToastViewport() {
       onFocus={pauseTimer}
       onBlur={handleBlur}
     >
-      <Check size={14} className="toast-icon" aria-hidden="true" />
-      <span className="toast-message">{toast.message}</span>
+      <Check size={iconSize} className={`${cls}-icon`} aria-hidden="true" />
+      <span className={`${cls}-message`}>{toast.message}</span>
       {toast.action && (
         <>
-          <span className="toast-sep" aria-hidden="true">
+          <span className={`${cls}-sep`} aria-hidden="true">
             ·
           </span>
           <button
             type="button"
-            className="toast-action"
+            className={`${cls}-action`}
             onClick={() => {
               const action = toast.action;
               dismissToast(toast.id);
@@ -219,12 +255,42 @@ export function ToastViewport() {
       {toast.dismissible && (
         <button
           type="button"
-          className="toast-dismiss"
+          className={`${cls}-dismiss`}
           aria-label="Dismiss notification"
           onClick={() => dismissToast(toast.id)}
         >
-          <X size={14} aria-hidden="true" />
+          <X size={iconSize} aria-hidden="true" />
         </button>
+      )}
+    </div>
+  );
+}
+
+/** Toast content rendered inside PillDock's inset shelf. */
+export function ShelfToastContent(props: ToastBodyProps) {
+  return <ToastBody variant="shelf" {...props} />;
+}
+
+/**
+ * Fallback floating toast viewport for pages without a mounted PillDock host.
+ * Whenever a PillDock is present, toasts render inside its inset shelf instead.
+ */
+export function ToastViewport() {
+  const { toast, closing, hasShelfHost, dismissToast, pauseTimer, resumeTimer } =
+    useContext(ToastViewportContext);
+  if (hasShelfHost) return null;
+  // The live region stays mounted so each new toast is announced.
+  return (
+    <div className="toast-live" role="status" aria-live="polite">
+      {toast && (
+        <ToastBody
+          variant="floating"
+          toast={toast}
+          closing={closing}
+          dismissToast={dismissToast}
+          pauseTimer={pauseTimer}
+          resumeTimer={resumeTimer}
+        />
       )}
     </div>
   );

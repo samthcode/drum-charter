@@ -9,6 +9,7 @@ import {
   detectStageProfile,
   formatKeyCode,
   isBackupReminderDue,
+  parsePreferences,
   PreferencesSchema,
   STAGE_PROFILES,
   type BackupHealth,
@@ -30,6 +31,7 @@ describe('PreferencesSchema', () => {
     expect(parsed.wideLayout).toBe('both');
     expect(parsed.defaultChartScale).toBe(18);
     expect(parsed.defaultLyricSize).toBe(18);
+    expect(parsed.chartDensity).toBe('standard');
     expect(parsed.defaultHighlights).toBe('chorus-bridge');
     expect(parsed.highlightPalette).toBe('orchid');
     expect(parsed.stagePulse).toBe('all');
@@ -87,6 +89,12 @@ describe('PreferencesSchema', () => {
     expect(PreferencesSchema.safeParse({ barSuggestions: [] }).success).toBe(false);
     expect(PreferencesSchema.safeParse({ barSuggestions: ['99'] }).success).toBe(false);
     expect(PreferencesSchema.safeParse({ searchProvider: 'spotify' }).success).toBe(false);
+    expect(PreferencesSchema.safeParse({ chartDensity: 'dense' }).success).toBe(false);
+    expect(PreferencesSchema.parse({ chartDensity: 'compact' }).chartDensity).toBe('compact');
+    // The localStorage parser keeps a saved choice and falls back to Standard otherwise.
+    expect(parsePreferences({ chartDensity: 'compact' }).chartDensity).toBe('compact');
+    expect(parsePreferences({ chartDensity: 'dense' }).chartDensity).toBe('standard');
+    expect(parsePreferences({}).chartDensity).toBe('standard');
 
     // Boundary valid values
     expect(

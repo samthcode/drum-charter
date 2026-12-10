@@ -114,6 +114,7 @@ export function ChartTimeline({
   compact = false,
   showHead = !compact,
   paired = false,
+  chartSize,
   onChange,
   onSaveSection,
   onOpenLyrics,
@@ -130,6 +131,7 @@ export function ChartTimeline({
   compact?: boolean;
   showHead?: boolean;
   paired?: boolean;
+  chartSize?: number;
   onChange?: Change;
   onSaveSection?: (sectionId: string, draft: SectionEditDraft) => void;
   onOpenLyrics?: (id: string) => void;
@@ -171,7 +173,7 @@ export function ChartTimeline({
       ...[...labels].map((label) => canvas.measureText(label.textContent ?? '').width),
     );
     timeline.style.setProperty('--section-width', `${Math.ceil(width) + 2}px`);
-  }, [compact, labelSignature, paired, prefs.defaultChartScale]);
+  }, [compact, labelSignature, paired, chartSize, prefs.defaultChartScale]);
 
   const activeEdit =
     editable && editingTarget
@@ -232,6 +234,7 @@ export function ChartTimeline({
       className={compact ? 'timeline arrangement-timeline' : 'timeline'}
       data-paired={!compact && paired ? true : undefined}
       data-editable={editable ? 'true' : undefined}
+      data-has-lyrics-btn={showRowLyricButton ? 'true' : undefined}
     >
       {!sections.length && !compact && (
         <div className="sheet-empty chart-empty-state">
@@ -461,37 +464,37 @@ const TimelineRow = memo(function TimelineRow({
                     </span>
                   )}
                 </button>
-                <div className="timeline-notes-wrap">
-                  <button
-                    type="button"
-                    className="timeline-notes timeline-edit-cell"
-                    data-field="notes"
-                    data-empty={!notes ? 'true' : undefined}
-                    aria-label={
-                      notes
-                        ? `Edit ${displayLabel} notes: ${notes}`
-                        : `Add note for ${displayLabel}`
-                    }
-                    onClick={() => onOpenEdit(section.id, 'notes')}
-                  >
-                    {notes || (
-                      <span className="timeline-empty-hint" aria-hidden="true">
-                        Add note
-                      </span>
-                    )}
-                  </button>
-                  {showRowLyricButton && hasLyrics && (
-                    <button
-                      type="button"
-                      className="timeline-row-lyrics"
-                      aria-label={`Read ${displayLabel} lyrics`}
-                      title={`Read ${displayLabel} lyrics`}
-                      onClick={() => onOpenLyrics!(section.id)}
-                    >
-                      <FileText size={13} aria-hidden="true" />
-                    </button>
+                <button
+                  type="button"
+                  className="timeline-notes timeline-edit-cell"
+                  data-field="notes"
+                  data-empty={!notes ? 'true' : undefined}
+                  aria-label={
+                    notes ? `Edit ${displayLabel} notes: ${notes}` : `Add note for ${displayLabel}`
+                  }
+                  onClick={() => onOpenEdit(section.id, 'notes')}
+                >
+                  {notes || (
+                    <span className="timeline-empty-hint" aria-hidden="true">
+                      Add note
+                    </span>
                   )}
-                </div>
+                </button>
+                {showRowLyricButton && (
+                  <span className="timeline-lyric-slot">
+                    {hasLyrics && (
+                      <button
+                        type="button"
+                        className="timeline-row-lyrics"
+                        aria-label={`Read ${displayLabel} lyrics`}
+                        title={`Read ${displayLabel} lyrics`}
+                        onClick={() => onOpenLyrics!(section.id)}
+                      >
+                        <FileText size={13} aria-hidden="true" />
+                      </button>
+                    )}
+                  </span>
+                )}
               </>
             ) : (
               <>

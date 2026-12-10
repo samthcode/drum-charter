@@ -323,7 +323,7 @@ for (const mode of ['live arrangement', 'section copies only', 'saved copy']) {
     await expect(bottomSlider).toBeVisible();
     await bottomSlider.press('End');
     await bottomSlider.press('ArrowLeft');
-    await expect(bottomSlider).toHaveValue('29');
+    await expect(bottomSlider).toHaveAttribute('aria-valuenow', '29');
     await expect(page).toHaveURL(/chartSize=29/);
     await page.getByRole('button', { name: 'Read Chorus 1 lyrics', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Chorus 1 lyrics', exact: true })).toBeVisible();
@@ -333,7 +333,7 @@ for (const mode of ['live arrangement', 'section copies only', 'saved copy']) {
     await expect(page.locator('.lyric-sheet')).toContainText(firstLine);
     await expect(page.locator('.lyric-sheet')).toContainText(chorusLine);
     await expect(page.locator('.section-lyrics-reader')).toHaveCount(0);
-    await expect(bottomSlider).toHaveValue('18');
+    await expect(bottomSlider).toHaveAttribute('aria-valuenow', '18');
     await dock.getByRole('button', { name: 'Focus view', exact: true }).click();
     await expect(page.locator('.sheet-reading-tools').getByRole('slider')).toHaveCount(0);
     await page.getByRole('button', { name: 'Lyric text size', exact: true }).click();
@@ -347,10 +347,10 @@ for (const mode of ['live arrangement', 'section copies only', 'saved copy']) {
       .click();
     await expect(page.locator('.lyric-sheet')).toContainText('Lanterns over empty streets');
     await page.getByRole('button', { name: 'Lyric text size', exact: true }).click();
-    await expect(slider).toHaveValue('29');
+    await expect(slider).toHaveAttribute('aria-valuenow', '29');
     await slider.press('Escape');
     await dock.getByRole('button', { name: 'Exit focus view', exact: true }).click();
-    await expect(bottomSlider).toHaveValue('29');
+    await expect(bottomSlider).toHaveAttribute('aria-valuenow', '29');
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     await page.goto('/settings');
     const downloading = page.waitForEvent('download');

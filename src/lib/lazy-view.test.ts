@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { lazyView } from './lazy-view';
 
 describe('lazyView preloadable wrapper', () => {
@@ -38,20 +40,15 @@ describe('lazyView preloadable wrapper', () => {
     expect(loader).toHaveBeenCalledTimes(2);
   });
 
-  it('renders the resolved component directly with stable element type once loaded', async () => {
+  it('renders a loaded view synchronously, including after prime()', async () => {
     const Dummy = ({ label }: { label: string }) => label;
     const View = lazyView(() => Promise.resolve(Dummy));
-
     await View.preload();
-    const el1 = (View as (props: { label: string }) => { type: unknown; props: { label: string } })(
-      { label: 'a' },
-    );
-    const el2 = (View as (props: { label: string }) => { type: unknown; props: { label: string } })(
-      { label: 'b' },
-    );
-    expect(el1.type).toBe(Dummy);
-    expect(el2.type).toBe(Dummy);
-    expect(el1.props.label).toBe('a');
-    expect(el2.props.label).toBe('b');
+    expect(renderToStaticMarkup(createElement(View, { label: 'a' }))).toBe('a');
+    expect(renderToStaticMarkup(createElement(View, { label: 'b' }))).toBe('b');
+
+    const Primed = lazyView<{ label: string }>(() => new Promise(() => {}));
+    Primed.prime(Dummy);
+    expect(renderToStaticMarkup(createElement(Primed, { label: 'c' }))).toBe('c');
   });
 });

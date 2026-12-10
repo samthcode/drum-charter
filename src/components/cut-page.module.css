@@ -727,10 +727,7 @@
   justify-content: space-between;
   gap: 10px;
   width: 100%;
-  padding: 6px 8px 6px 14px;
-  border: 1px solid rgba(185, 151, 232, 0.36);
-  border-radius: 999px;
-  background: #12101a;
+  padding: 5px 0;
   color: #f4f4f6;
   font-size: 12.5px;
 }

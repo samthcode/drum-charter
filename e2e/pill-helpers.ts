@@ -1,12 +1,28 @@
 import { expect, type Page } from '@playwright/test';
 
-/** Open Chart Sheet's More PillSheet and click an action button inside it. */
+/**
+ * Open Chart Sheet's two-page More PillSheet and click an action button inside it,
+ * following "More options" when the action lives on the second page.
+ */
 export async function moreAction(page: Page, name: string | RegExp) {
   await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'More chart actions', exact: true });
-  await dialog
-    .getByRole('button', typeof name === 'string' ? { name, exact: true } : { name })
-    .click();
+  const action = dialog.getByRole(
+    'button',
+    typeof name === 'string' ? { name, exact: true } : { name },
+  );
+  const moreOptions = dialog.getByRole('button', { name: 'More options', exact: true });
+  await expect(action.or(moreOptions).first()).toBeVisible();
+  if (!(await action.isVisible())) await moreOptions.click();
+  await action.click();
+}
+
+/** Open the More sheet straight to its second page ("More options"). */
+export async function openMoreOptions(page: Page) {
+  await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'More chart actions', exact: true });
+  await dialog.getByRole('button', { name: 'More options', exact: true }).click();
+  return dialog;
 }
 
 /** Switch Chart Sheet view via the single view toggle or the 3-option Shape-shifter View pill. */

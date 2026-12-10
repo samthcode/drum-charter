@@ -5,6 +5,7 @@ export * from './preferences-core';
 
 export const DefaultViewSchema = z.enum(['smart', 'chart', 'lyrics', 'last']);
 export const WideLayoutSchema = z.enum(['both', 'single']);
+export const ChartDensitySchema = z.enum(['standard', 'compact']);
 export const DefaultHighlightsSchema = z.enum(['chorus-bridge', 'chorus-only', 'none']);
 export const HighlightPaletteSchema = z.enum(['orchid', 'highvis', 'minimal']);
 export const StagePulseModeSchema = z.enum(['all', 'home', 'off']);
@@ -42,6 +43,7 @@ export const PreferencesSchema = z.object({
   wideLayout: WideLayoutSchema.default('both'),
   defaultChartScale: z.number().int().min(14).max(30).default(18),
   defaultLyricSize: z.number().int().min(14).max(30).default(18),
+  chartDensity: ChartDensitySchema.default('standard'),
   defaultHighlights: DefaultHighlightsSchema.default('chorus-bridge'),
   highlightPalette: HighlightPaletteSchema.default('orchid'),
   showPinnedCues: z.boolean().default(true),

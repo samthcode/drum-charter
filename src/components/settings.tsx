@@ -129,7 +129,7 @@ const PANEL_META = {
   sheet: {
     category: 'reading' as const,
     keywords:
-      'sheet typography default view smart chart lyrics last wide layout paired both single scale size font pinned cues inline',
+      'sheet typography default view smart chart lyrics last wide layout paired both single scale size font density compact standard padding spacing pinned cues inline',
   },
   atmosphere: {
     category: 'reading' as const,
@@ -1291,6 +1291,7 @@ export function SettingsView() {
                     'wideLayout',
                     'defaultChartScale',
                     'defaultLyricSize',
+                    'chartDensity',
                     'showPinnedCues',
                   ])}
                 />
@@ -1360,6 +1361,17 @@ export function SettingsView() {
                   value={prefs.defaultLyricSize}
                   display={`${prefs.defaultLyricSize}px`}
                   onChange={(val) => setVisualPref('defaultLyricSize', val, 'lyrics')}
+                />
+
+                <SegmentedControl
+                  label="Chart padding"
+                  hint="Compact tightens row spacing with no dividers and uses two columns in mobile gig mode."
+                  value={prefs.chartDensity}
+                  options={[
+                    { value: 'standard', label: 'Standard' },
+                    { value: 'compact', label: 'Compact' },
+                  ]}
+                  onChange={(val) => setVisualPref('chartDensity', val, 'chart')}
                 />
 
                 <SwitchRow

@@ -29,13 +29,15 @@ import {
   Play,
   Plus,
   Redo2,
+  ScanText,
   Scissors,
   Search,
+  Sun,
   Type,
   Undo2,
   X,
 } from 'lucide-react';
-import { Fragment } from 'react';
+import { Fragment, isValidElement } from 'react';
 import { LyricCueBetweenRule, LyricCueEndNote, LyricCueSheet } from './lyric-cue-sheet';
 import { SectionLyricsReader } from './section-lyrics';
 import { lazyView } from '@/lib/lazy-view';
@@ -61,6 +63,7 @@ import { DUR_MED, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
 import {
   applySectionEditDraft,
   chartHasLyrics,
+  chartRowPaddingPx,
   confirmAllUncertainBars,
   isUncertainBars,
   preferredView,
@@ -80,7 +83,7 @@ import { useSheetAudio } from './sheet-audio';
 import { useAudioActions } from './audio';
 import { useAutoBpm } from './use-auto-bpm';
 import { analyzeChartTempoSuggestion, applyAutoTimingToChart } from '@/lib/bar-detection';
-import { LyricSizeSlider } from './lyric-size-slider';
+import { TextSizeScrub } from './text-size-scrub';
 import { PillMenuButton } from './shell';
 import { ChartNotFound } from './not-found';
 import { SongArt } from './song-art';
@@ -434,7 +437,7 @@ export function EditorView({
   useEffect(() => {
     if (!focused || !focusSizeOpen) return;
     readingToolsRef.current
-      ?.querySelector<HTMLInputElement>('input[type="range"]')
+      ?.querySelector<HTMLElement>('[role="slider"], input[type="range"]')
       ?.focus({ preventScroll: true });
     const dismiss = (event: PointerEvent) => {
       if (!(event.target instanceof Element)) return;
@@ -660,8 +663,11 @@ export function EditorView({
     !gig &&
     !snapshot &&
     (lines.length > 0 || wholeSongSource.lines.length > 0 || Boolean(wholeSongSource.raw.trim()));
+  const showAwakeInNormalShelf = !gig && !focused && wakeLocked;
   const readingToolsVisible =
-    (!focused && (Boolean(gig) || showDockSize || canEnterStandaloneGig)) || focusSizeVisible;
+    (!focused &&
+      (Boolean(gig) || showDockSize || canEnterStandaloneGig || showAwakeInNormalShelf)) ||
+    focusSizeVisible;
   const dockSizeLabel = dockSizeIsChart ? 'Chart text size' : 'Lyric text size';
   const dockSizeControl = showDockSize ? (
     <button
@@ -972,6 +978,7 @@ export function EditorView({
                 label: 'Gig mode',
                 icon: <Play size={15} aria-hidden="true" />,
                 value: 'Read-only',
+                placement: 'tile' as const,
                 onClick: () => router.push(standalonePlayHref),
               },
             ]
@@ -980,8 +987,9 @@ export function EditorView({
           ? [
               {
                 label: 'Confirm estimated bars',
-                icon: <Check size={16} aria-hidden="true" />,
+                icon: <Check size={15} aria-hidden="true" />,
                 value: uncertainBarCount,
+                placement: 'primary' as const,
                 onClick: () => {
                   change((current) => {
                     confirmAllUncertainBars(current.content.sections);
@@ -1000,8 +1008,26 @@ export function EditorView({
     {
       label: 'History',
       items: [
-        ...(past.length ? [{ label: 'Undo', onClick: () => undo() }] : []),
-        ...(future.length ? [{ label: 'Redo', onClick: () => undo(true) }] : []),
+        ...(past.length
+          ? [
+              {
+                label: 'Undo',
+                icon: <Undo2 size={15} aria-hidden="true" />,
+                placement: 'primary' as const,
+                onClick: () => undo(),
+              },
+            ]
+          : []),
+        ...(future.length
+          ? [
+              {
+                label: 'Redo',
+                icon: <Redo2 size={15} aria-hidden="true" />,
+                placement: 'primary' as const,
+                onClick: () => undo(true),
+              },
+            ]
+          : []),
       ],
     },
     {
@@ -1010,6 +1036,10 @@ export function EditorView({
         {
           label: 'Edit lyrics',
           icon: <FileText size={15} aria-hidden="true" />,
+          value: chart.source.lines.length
+            ? pluralize(chart.source.lines.length, 'line')
+            : 'Add lyrics',
+          placement: 'tile' as const,
           onClick: () => setLyricsEditOpen(true),
         },
         {
@@ -1018,7 +1048,13 @@ export function EditorView({
           onClick: () => setSourceOpen(true),
         },
         ...(chart.source.lines.length
-          ? [{ label: 'Re-detect from lyrics', onClick: () => void redetect() }]
+          ? [
+              {
+                label: 'Re-detect from lyrics',
+                icon: <ScanText size={15} aria-hidden="true" />,
+                onClick: () => void redetect(),
+              },
+            ]
           : []),
       ],
     },
@@ -1040,9 +1076,17 @@ export function EditorView({
       data-focused={focused}
       data-focus-size={focusSizeVisible}
       data-reading-roomy={chartSize > 24}
+      data-density={prefs.chartDensity}
+      data-gig-columns={
+        (gig && prefs.chartDensity === 'compact' && view === 'chart' && !paired) || undefined
+      }
       data-view-swipe={singleViewSwipe || undefined}
       style={
-        { '--lyric-size': `${lyricSize}px`, '--reading-scale': chartSize / 18 } as CSSProperties
+        {
+          '--lyric-size': `${lyricSize}px`,
+          '--reading-scale': chartSize / 18,
+          '--row-pad': `${chartRowPaddingPx(chartSize, prefs.chartDensity)}px`,
+        } as CSSProperties
       }
     >
       {(prefs.visualBeatFlash || prefs.clickSound === 'silent') && (
@@ -1256,6 +1300,7 @@ export function EditorView({
               lyricCues={chart.content.lyricCues}
               editable={!gig && !snapshot}
               gig={Boolean(gig)}
+              chartSize={chartSize}
               onChange={change}
               onSaveSection={saveSectionEdit}
               paired={paired}
@@ -1280,40 +1325,39 @@ export function EditorView({
             onFocus={toggleFocus}
             sizeControl={dockSizeControl}
             shelf={
-              <>
-                {!focused &&
-                  (wakeLocked || (setlistGig && prefs.gigShowUpNext && nextSong && nextBpm)) && (
-                    <div className="gig-reading-meta">
-                      {wakeLocked && (
-                        <span className="wake-lock-pill" title="Screen kept awake">
-                          Awake
-                        </span>
-                      )}
-                      {setlistGig && prefs.gigShowUpNext && nextSong && nextBpm && (
-                        <span className="gig-up-next-peek" aria-hidden="true">
-                          <span>Next</span>
-                          <strong>{nextBpm} BPM</strong>
-                        </span>
-                      )}
-                    </div>
-                  )}
-                <div
-                  ref={readingToolsRef}
-                  className="sheet-reading-tools sheet-reading-tools-inner"
-                >
-                  {!focused && (
-                    <CountIn bpm={chart.content.bpm} playing={playing} onToggle={toggleCount} />
-                  )}
-                  {showDockSize && (
-                    <LyricSizeSlider
+              <ReadingShelf
+                toolsRef={readingToolsRef}
+                controls={[
+                  !focused && (
+                    <CountIn
+                      key="count"
+                      bpm={chart.content.bpm}
+                      playing={playing}
+                      onToggle={toggleCount}
+                    />
+                  ),
+                  showDockSize && (
+                    <TextSizeScrub
+                      key="size"
                       value={dockSizeIsChart ? chartSize : lyricSize}
                       onChange={dockSizeIsChart ? changeChartSize : changeLyricSize}
-                      compact
                       relative={dockSizeIsChart}
                     />
-                  )}
-                </div>
-              </>
+                  ),
+                ]}
+                statuses={[
+                  !focused && wakeLocked && <ScreenAwakeStatus key="awake" />,
+                  !focused && setlistGig && prefs.gigShowUpNext && nextSong && nextBpm && (
+                    <span key="next" className="shelf-status gig-up-next-peek">
+                      <span>Next</span>
+                      <strong>
+                        {nextBpm}
+                        <span className="shelf-bpm-unit"> BPM</span>
+                      </strong>
+                    </span>
+                  ),
+                ]}
+              />
             }
             shelfHidden={!readingToolsVisible}
             view={view}
@@ -1385,28 +1429,33 @@ export function EditorView({
           }}
           sizeControl={dockSizeControl}
           shelf={
-            showDockSize || canEnterStandaloneGig ? (
-              <div ref={readingToolsRef} className="sheet-reading-tools sheet-reading-tools-inner">
-                {!focused && !lyricsCueEditActive && canEnterStandaloneGig && (
-                  <Link
-                    href={standalonePlayHref}
-                    className="gig-enter-trigger"
-                    aria-label="Gig mode"
-                    title="Open read-only gig mode"
-                  >
-                    <Play size={11} aria-hidden="true" />
-                    <span>Gig</span>
-                  </Link>
-                )}
-                {showDockSize && (
-                  <LyricSizeSlider
-                    value={dockSizeIsChart ? chartSize : lyricSize}
-                    onChange={dockSizeIsChart ? changeChartSize : changeLyricSize}
-                    compact
-                    relative={dockSizeIsChart}
-                  />
-                )}
-              </div>
+            showDockSize || canEnterStandaloneGig || showAwakeInNormalShelf ? (
+              <ReadingShelf
+                toolsRef={readingToolsRef}
+                controls={[
+                  !focused && !lyricsCueEditActive && canEnterStandaloneGig && (
+                    <Link
+                      key="gig"
+                      href={standalonePlayHref}
+                      className="gig-enter-trigger"
+                      aria-label="Gig mode"
+                      title="Open read-only gig mode"
+                    >
+                      <Play size={11} aria-hidden="true" />
+                      <span>Gig</span>
+                    </Link>
+                  ),
+                  showDockSize && (
+                    <TextSizeScrub
+                      key="size"
+                      value={dockSizeIsChart ? chartSize : lyricSize}
+                      onChange={dockSizeIsChart ? changeChartSize : changeLyricSize}
+                      relative={dockSizeIsChart}
+                    />
+                  ),
+                ]}
+                statuses={[showAwakeInNormalShelf && <ScreenAwakeStatus key="awake" />]}
+              />
             ) : undefined
           }
           shelfHidden={!readingToolsVisible}
@@ -2185,5 +2234,80 @@ function LyricCueGapButton({
       </span>
       <span className="lyric-cue-gap-line" aria-hidden="true" />
     </button>
+  );
+}
+
+const SHELF_FIT_LEVELS = ['full', 'short', 'tight', 'icon'] as const;
+
+/**
+ * Inset shelf content: one centred line of secondary controls followed by quieter
+ * status items, separated by hairlines. The shelf never wraps: when the line does
+ * not fit it steps down through `data-fit` levels (shorter status labels, then no
+ * next tempo, then the awake icon alone); see `.sheet-reading-tools[data-fit]`.
+ */
+function ReadingShelf({
+  toolsRef,
+  controls,
+  statuses,
+}: {
+  toolsRef: RefObject<HTMLDivElement | null>;
+  controls: ReactNode[];
+  statuses: ReactNode[];
+}) {
+  const items = [...controls, ...statuses].filter(Boolean);
+
+  // Re-fit only when the shelf's width or rendered content changes (not on every
+  // EditorView render: the count-in re-renders it on each beat).
+  useLayoutEffect(() => {
+    const el = toolsRef.current;
+    if (!el) return;
+    const fit = () => {
+      for (const level of SHELF_FIT_LEVELS) {
+        el.dataset.fit = level;
+        if (el.scrollWidth <= el.clientWidth + 0.5) break;
+      }
+    };
+    fit();
+    let width = el.clientWidth;
+    const resize =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(() => {
+            if (el.clientWidth === width) return;
+            width = el.clientWidth;
+            fit();
+          });
+    resize?.observe(el);
+    // Mutation callbacks run as microtasks before paint, so a refit never flashes.
+    const content = new MutationObserver(fit);
+    content.observe(el, { childList: true, subtree: true, characterData: true });
+    return () => {
+      resize?.disconnect();
+      content.disconnect();
+    };
+  }, [toolsRef]);
+
+  return (
+    <div ref={toolsRef} className="sheet-reading-tools sheet-reading-tools-inner">
+      {items.map((item, index) => (
+        <Fragment key={isValidElement(item) && item.key !== null ? item.key : index}>
+          {index > 0 && <span className="shelf-sep" aria-hidden="true" />}
+          {item}
+        </Fragment>
+      ))}
+    </div>
+  );
+}
+
+/** Finished wake-lock status for the inset shelf: icon plus a plain label. */
+function ScreenAwakeStatus() {
+  return (
+    <span className="shelf-status wake-lock-pill" title="The screen will stay on while you read">
+      <Sun size={12} aria-hidden="true" />
+      <span className="shelf-label-long">Screen awake</span>
+      <span className="shelf-label-short" aria-hidden="true">
+        Awake
+      </span>
+    </span>
   );
 }

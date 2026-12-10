@@ -67,12 +67,8 @@ async function openLinkedChart(
 }
 
 async function projectBackup(page: Page) {
-  await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
   const downloading = page.waitForEvent('download');
-  await page
-    .getByRole('dialog', { name: 'More chart actions', exact: true })
-    .getByRole('button', { name: 'Download project', exact: true })
-    .click();
+  await moreAction(page, 'Download project');
   const download = await downloading;
   return JSON.parse(await readFile((await download.path())!, 'utf8'));
 }
@@ -410,27 +406,27 @@ test('lyric sizing is accessible in whole, section, paired, source and local-cop
   const { chart, library } = await openLinkedChart(page);
   const slider = page.getByRole('slider', { name: 'Text size', exact: true });
   await expect(slider).toBeVisible();
-  const initialSize = await slider.inputValue();
+  const initialSize = (await slider.getAttribute('aria-valuenow'))!;
   const track = (await slider.boundingBox())!;
   await page.mouse.move(track.x + track.width / 4, track.y + track.height / 2);
   await page.mouse.down();
   await page.mouse.move(track.x + (track.width * 3) / 4, track.y + track.height / 2, { steps: 10 });
   await page.mouse.up();
-  expect(Number(await slider.inputValue())).toBeGreaterThan(Number(initialSize));
+  expect(Number(await slider.getAttribute('aria-valuenow'))).toBeGreaterThan(Number(initialSize));
   await moreAction(page, 'Undo');
-  await expect(slider).toHaveValue(initialSize);
+  await expect(slider).toHaveAttribute('aria-valuenow', initialSize);
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await expect(slider).toBeVisible();
   await slider.press('End');
-  await expect(slider).toHaveValue('30');
+  await expect(slider).toHaveAttribute('aria-valuenow', '30');
   await page.getByRole('button', { name: 'Read Chorus 1 lyrics', exact: true }).click();
-  await expect(slider).toHaveValue('18');
+  await expect(slider).toHaveAttribute('aria-valuenow', '18');
   await switchSheetView(page, 'Chart');
-  await expect(slider).toHaveValue('30');
+  await expect(slider).toHaveAttribute('aria-valuenow', '30');
   await switchSheetView(page, 'Lyrics');
   await expect(page.locator('.section-lyrics-reader')).toHaveCount(0);
   await expect(page.locator('.lyric-sheet')).toContainText('Streetlights count the miles');
-  await expect(slider).toHaveValue('18');
+  await expect(slider).toHaveAttribute('aria-valuenow', '18');
   await slider.press('Home');
   await moreAction(page, 'Find lyrics');
   const source = page.getByRole('dialog', { name: 'Choose lyrics', exact: true });
@@ -440,7 +436,7 @@ test('lyric sizing is accessible in whole, section, paired, source and local-cop
   await page.keyboard.press('Escape');
   await expect(source).toBeVisible();
   await source.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(slider).toHaveValue('15');
+  await expect(slider).toHaveAttribute('aria-valuenow', '15');
   await switchSheetView(page, 'Chart');
   await page.getByRole('button', { name: 'Edit Verse 1 type', exact: true }).click();
   await page
@@ -460,7 +456,7 @@ test('lyric sizing is accessible in whole, section, paired, source and local-cop
   await copy.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.setViewportSize({ width: 1440, height: 1000 });
   await switchSheetView(page, 'Both');
-  await expect(slider).toHaveValue('30');
+  await expect(slider).toHaveAttribute('aria-valuenow', '30');
   await page.getByRole('button', { name: 'Focus view', exact: true }).click();
   await expect(page.locator('.sheet-reading-tools').getByRole('slider')).toHaveCount(0);
   await page.getByRole('button', { name: 'Lyric text size', exact: true }).click();
@@ -468,11 +464,11 @@ test('lyric sizing is accessible in whole, section, paired, source and local-cop
   await slider.press('Escape');
   await expect(page.getByRole('button', { name: 'Exit focus view', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Exit focus view', exact: true }).click();
-  await expect(slider).toHaveValue('30');
+  await expect(slider).toHaveAttribute('aria-valuenow', '30');
   await page.reload();
-  await expect(slider).toHaveValue('30');
+  await expect(slider).toHaveAttribute('aria-valuenow', '30');
   await switchSheetView(page, 'Lyrics');
-  await expect(slider).toHaveValue('16');
+  await expect(slider).toHaveAttribute('aria-valuenow', '16');
   const backup = await projectBackup(page);
   const updated = backup.library.charts.find((item: { id: string }) => item.id === chart.id);
   expect(updated.content.lyricSize).toBe(16);

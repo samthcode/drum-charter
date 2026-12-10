@@ -8,6 +8,7 @@ import {
   type Role,
   type Section,
 } from './model-core';
+import type { Preferences } from './preferences-core';
 import { recalculateSectionRoles } from './sectioning';
 import { hasAnalysisBaseline, isUntouchedLyricStart } from './slicing-state';
 
@@ -333,4 +334,23 @@ export function applySectionEditDraft(
 
   const changed = userChanged || updatedIds.length > 0;
   return { changed, updatedIds, snapshots: changed ? snapshots : [] };
+}
+
+/**
+ * Compute vertical row padding (px) for the chart timeline across the 14–30 text-size range.
+ * Standard preserves 7px at 100% (18) while tightening progressively below 18;
+ * Compact halves vertical breathing room for a dense list (and two-column mobile gig mode).
+ */
+export function chartRowPaddingPx(
+  chartSize: number,
+  density: Preferences['chartDensity'] = 'standard',
+): number {
+  const clamped = Math.max(14, Math.min(30, Number.isFinite(chartSize) ? chartSize : 18));
+  let pad: number;
+  if (density === 'compact') {
+    pad = clamped <= 18 ? 1.5 + ((clamped - 14) / 4) * 2 : 3.5 + ((clamped - 18) / 12) * 2;
+  } else {
+    pad = clamped <= 18 ? 3 + ((clamped - 14) / 4) * 4 : 7 + ((clamped - 18) / 12) * 4;
+  }
+  return Math.round(pad * 100) / 100;
 }

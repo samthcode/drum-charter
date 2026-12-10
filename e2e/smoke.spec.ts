@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectSheetView, moreAction, switchSheetView } from './pill-helpers';
+import { expectSheetView, moreAction, openMoreOptions, switchSheetView } from './pill-helpers';
 
 async function createBlank(page: Page) {
   await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
@@ -304,8 +304,7 @@ test('lyrics on a chart are detected once and the chip stays off afterwards', as
   await expect(page.locator('.timeline-reading').getByText('Intro', { exact: true })).toBeVisible();
   await expect(page.locator('.timeline-reading').getByText(/Chorus/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Auto-detect from lyrics' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'More chart actions' }).click();
-  const moreDialog = page.getByRole('dialog', { name: 'More chart actions' });
+  const moreDialog = await openMoreOptions(page);
   await expect(moreDialog.getByRole('button', { name: 'Re-detect from lyrics' })).toBeVisible();
   await expect(
     moreDialog.getByRole('button', { name: 'Revert to detected structure' }),

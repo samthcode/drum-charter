@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { keyboardFixture, showKeyboard } from './keyboard-fixture';
+import { openMoreOptions } from './pill-helpers';
 
 test('quick input is create-only, hands off scripted sections to the cut page, and edits metadata in the unified PillSheet', async ({
   page,
@@ -37,10 +38,16 @@ test('quick input is create-only, hands off scripted sections to the cut page, a
   await expect(page.getByText('Open hats', { exact: true })).toBeVisible();
 
   // Quick input is create-only: absent from More and /quick redirects back to /edit
-  await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
-  const more = page.getByRole('dialog', { name: 'More chart actions', exact: true });
-  await expect(more.getByRole('button', { name: 'Quick input' })).toHaveCount(0);
-  await expect(more.getByRole('button', { name: 'Cut sections' })).toHaveCount(0);
+  const more = await openMoreOptions(page);
+  for (const name of ['Quick input', 'Cut sections']) {
+    // Absent from page 2 and, after going back, page 1.
+    await expect(more.getByRole('button', { name })).toHaveCount(0);
+  }
+  await more.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(more.getByRole('button', { name: 'More options', exact: true })).toBeVisible();
+  for (const name of ['Quick input', 'Cut sections']) {
+    await expect(more.getByRole('button', { name })).toHaveCount(0);
+  }
   await page.keyboard.press('Escape');
 
   const quickUrl = page.url().replace(/\/edit$/, '/quick');

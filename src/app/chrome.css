@@ -101,12 +101,8 @@
     display: block;
   }
   .app-shell:has(.pill-dock-stage .pill-shelf:not([data-hidden='true'])) {
-    --fade-solid: calc(var(--pill-height, 54px) + 52px + var(--dock-bottom));
-    --fade-feather: 34px;
-  }
-  .app-shell:has(.pill-dock-stage .pill-shelf:not([data-hidden='true']) .gig-reading-meta) {
-    --fade-solid: calc(var(--pill-height, 54px) + 78px + var(--dock-bottom));
-    --fade-feather: 34px;
+    --fade-solid: calc(var(--pill-height, 54px) + 38px + var(--dock-bottom));
+    --fade-feather: 32px;
   }
   .app-shell:has(.pill-dock-stage[data-focused='true']):not(
       :has(.pill-shelf:not([data-hidden='true']))
@@ -1676,32 +1672,6 @@ html[data-scroll-locked='true'] .sheet-head {
   outline: 2px solid var(--text);
   outline-offset: 2px;
 }
-.lyric-size-inline {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) 30px;
-  align-items: center;
-  gap: 12px;
-  flex: 1;
-  min-width: 0;
-}
-.lyric-size-inline > div {
-  display: contents;
-}
-.lyric-size-inline label {
-  display: flex;
-  align-items: center;
-  color: var(--muted);
-}
-.lyric-size-inline output {
-  grid-column: 3;
-  grid-row: 1;
-  font-size: 11px;
-  text-align: right;
-}
-.lyric-size-inline input {
-  grid-column: 2;
-  grid-row: 1;
-}
 .sheet-reading-tools .bpm-trigger {
   min-height: 36px;
   font-size: 13px;
@@ -1985,9 +1955,11 @@ html[data-scroll-locked='true'] .sheet-head {
   border-color: transparent;
   background: transparent;
 }
+/* The tap target grows invisibly to 44px so it never inflates row height,
+   keeping lyric-linked rows as dense as plain rows in Compact. */
 .timeline-section-link {
+  position: relative;
   min-width: 0;
-  min-height: 44px;
   padding: 0;
   border: 0;
   border-radius: 4px;
@@ -1996,6 +1968,15 @@ html[data-scroll-locked='true'] .sheet-head {
   text-align: left;
   overflow-wrap: anywhere;
   pointer-events: auto;
+}
+.timeline-section-link::after {
+  content: '';
+  position: absolute;
+  /* Grow towards 44px, but never past the row's own padding into a neighbouring row. */
+  top: max(min(0px, calc(50% - 22px)), calc(-1 * var(--row-pad, 7px)));
+  bottom: max(min(0px, calc(50% - 22px)), calc(-1 * var(--row-pad, 7px)));
+  left: -4px;
+  right: -4px;
 }
 .timeline-cue-lyric {
   grid-column: 2;
@@ -2184,6 +2165,9 @@ html[data-scroll-locked='true'] .sheet-head {
   column-gap: 14px;
   align-items: center;
 }
+.timeline[data-has-lyrics-btn='true'] :is(.timeline-head, .timeline-reading) {
+  grid-template-columns: minmax(0, min(var(--section-width, 80px), 65%)) 64px minmax(0, 1fr) 28px;
+}
 .timeline-head {
   position: relative;
   min-height: 30px;
@@ -2222,11 +2206,33 @@ html[data-scroll-locked='true'] .sheet-head {
   --node-tone: #8d8d96;
   position: relative;
   contain: layout style;
-  padding: calc(7px * var(--reading-scale, 1)) 0;
+  padding: var(--row-pad, calc(7px * var(--reading-scale, 1))) 0;
   font-size: calc(15px * var(--reading-scale, 1));
   font-weight: 520;
   letter-spacing: -0.02em;
   line-height: 1.35;
+}
+[data-density='compact'] .timeline-row {
+  line-height: 1.24;
+}
+[data-density='compact'] .timeline-row::after {
+  display: none;
+}
+[data-density='compact'] .timeline-cue-lyric {
+  padding-bottom: 3px;
+  font-size: calc(12px * var(--reading-scale, 1));
+  line-height: 1.25;
+}
+[data-density='compact'] .timeline-lyric-cues {
+  padding-bottom: 3px;
+  gap: 1px;
+  font-size: calc(11.5px * var(--reading-scale, 1));
+  line-height: 1.25;
+}
+[data-density='compact'] .timeline-edit-cell {
+  min-height: 24px;
+  margin: -2px -6px;
+  padding: 2px 6px;
 }
 .timeline-row[data-role='intro'],
 .timeline-row[data-role='re-intro'],
@@ -2385,6 +2391,7 @@ html[data-scroll-locked='true'] .sheet-head {
   font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace;
   font-variant-numeric: tabular-nums;
   text-align: center;
+  white-space: nowrap;
 }
 .timeline-bars[data-auto='true'] {
   color: var(--muted);
@@ -2465,12 +2472,12 @@ html[data-scroll-locked='true'] .sheet-head {
 .timeline-edit-cell:focus-visible .timeline-empty-hint {
   opacity: 0.42;
 }
-.timeline-notes-wrap {
-  display: flex;
+.timeline-lyric-slot {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-width: 0;
-  width: 100%;
+  justify-content: flex-end;
+  width: 28px;
+  flex: none;
 }
 .timeline-row-lyrics {
   appearance: none;
@@ -2501,32 +2508,44 @@ html[data-scroll-locked='true'] .sheet-head {
   color: var(--text);
 }
 
-/* Standalone Gig trigger pill in the normal sheet shelf (matches .bpm-float aesthetics) */
+/* Borderless Gig trigger in the PillDock inset shelf */
 .gig-enter-trigger {
   appearance: none;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 28px;
-  min-height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--border-control);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.04);
+  height: var(--shelf-control, 26px);
+  min-height: var(--shelf-control, 26px);
+  padding: 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  /* The shelf's one action reads in full white; quieter status sits in muted ink. */
   color: var(--text);
   font: inherit;
   font-size: 12px;
-  font-weight: 560;
+  font-weight: 550;
+  letter-spacing: -0.01em;
   text-decoration: none;
   white-space: nowrap;
   flex: none;
-  transition:
-    background-color var(--dur-instant) ease,
-    border-color var(--dur-instant) ease;
+  transition: color var(--dur-instant) ease;
 }
-.gig-enter-trigger:hover {
-  background: var(--selection-fill);
-  border-color: rgba(255, 255, 255, 0.24);
+.gig-enter-trigger svg {
+  opacity: 0.78;
+  transition: opacity var(--dur-instant) ease;
+}
+.gig-enter-trigger:hover,
+.gig-enter-trigger:focus-visible {
+  color: var(--text);
+}
+.gig-enter-trigger:hover svg,
+.gig-enter-trigger:focus-visible svg {
+  opacity: 1;
+}
+.gig-enter-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 /* Prominent cut-sections pencil state when automatic sectioning struggled */
@@ -2553,31 +2572,166 @@ html[data-scroll-locked='true'] .sheet-head {
   .timeline-head,
   .timeline-reading {
     grid-template-columns:
-      minmax(0, min(var(--section-width, 80px), 65%)) calc(48px * var(--reading-scale, 1))
+      minmax(0, min(var(--section-width, 80px), 58%)) minmax(42px, max-content)
       minmax(0, 1fr);
+    column-gap: 8px;
+  }
+  .timeline[data-has-lyrics-btn='true'] :is(.timeline-head, .timeline-reading) {
+    grid-template-columns:
+      minmax(0, min(var(--section-width, 80px), 54%)) minmax(42px, max-content)
+      minmax(0, 1fr) 28px;
     column-gap: 8px;
   }
 }
 @media (max-width: 760px) {
-  .sheet-page[data-reading-roomy='true'] :is(.timeline-head, .timeline-reading) {
-    grid-template-columns: minmax(0, 1fr) calc(48px * var(--reading-scale, 1));
-    row-gap: 4px;
-  }
-  .sheet-page[data-reading-roomy='true'] .timeline-head > span:nth-child(3) {
-    display: none;
-  }
-  .sheet-page[data-reading-roomy='true'] .timeline-notes,
-  .sheet-page[data-reading-roomy='true'] .timeline-notes-wrap {
-    grid-column: 1 / -1;
-  }
-  .sheet-page[data-reading-roomy='true'] .timeline-notes:empty {
-    display: none;
+  /* Option A: fixed two-slot right-hand rail [bars][icon] across large text sizes (25–30) */
+  .sheet-page[data-reading-roomy='true'] :is(.timeline-head, .timeline-reading),
+  :is(.prefs-preview-stage, .prefs-compact-stage)[data-reading-roomy='true']
+    :is(.timeline-head, .timeline-reading) {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    grid-template-areas:
+      'section bars'
+      'notes notes';
+    column-gap: 8px;
+    row-gap: 2px;
   }
   .sheet-page[data-reading-roomy='true']
-    .timeline-notes-wrap:has(.timeline-edit-cell[data-empty='true']):not(
-      :has(.timeline-row-lyrics)
-    ) {
-    min-height: 24px;
+    .timeline[data-has-lyrics-btn='true']
+    :is(.timeline-head, .timeline-reading) {
+    grid-template-columns: minmax(0, 1fr) max-content 28px;
+    grid-template-areas:
+      'section bars icon'
+      'notes notes notes';
+    column-gap: 6px;
+  }
+  .sheet-page[data-reading-roomy='true'] .timeline-head > span:nth-child(3),
+  :is(.prefs-preview-stage, .prefs-compact-stage)[data-reading-roomy='true']
+    .timeline-head
+    > span:nth-child(3) {
+    display: none;
+  }
+  .sheet-page[data-reading-roomy='true'] .timeline-section,
+  :is(.prefs-preview-stage, .prefs-compact-stage)[data-reading-roomy='true'] .timeline-section {
+    grid-area: section;
+    min-width: 0;
+    overflow-wrap: break-word;
+  }
+  .sheet-page[data-reading-roomy='true'] .timeline-bars,
+  :is(.prefs-preview-stage, .prefs-compact-stage)[data-reading-roomy='true'] .timeline-bars {
+    grid-area: bars;
+    width: auto;
+    justify-self: end;
+    text-align: right;
+    white-space: nowrap;
+  }
+  .sheet-page[data-reading-roomy='true'] .timeline-lyric-slot {
+    grid-area: icon;
+    justify-self: end;
+  }
+  .sheet-page[data-reading-roomy='true'] .timeline-notes,
+  :is(.prefs-preview-stage, .prefs-compact-stage)[data-reading-roomy='true'] .timeline-notes {
+    grid-area: notes;
+  }
+  .sheet-page[data-reading-roomy='true'] .timeline-notes:empty,
+  :is(.prefs-preview-stage, .prefs-compact-stage)[data-reading-roomy='true'] .timeline-notes:empty {
+    display: none;
+  }
+  /* An empty notes cell would hold a blank second line under every row. It stays a
+     tap target behind the row instead, so large text reads as one line per section. */
+  .sheet-page[data-reading-roomy='true'] .timeline-reading {
+    position: relative;
+  }
+  .sheet-page[data-reading-roomy='true'] .timeline-reading > :not(.timeline-notes) {
+    position: relative;
+    z-index: 1;
+  }
+  .sheet-page[data-reading-roomy='true'] .timeline-edit-cell.timeline-notes[data-empty='true'] {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+  }
+  .sheet-page[data-reading-roomy='true']
+    .timeline-edit-cell.timeline-notes[data-empty='true']
+    .timeline-empty-hint {
+    display: none;
+  }
+  /* Two-line rows: the marker sits on the title line, not the middle of the row. */
+  :is(
+      .sheet-page[data-reading-roomy='true'],
+      .sheet-page[data-gig-columns='true'],
+      :is(.prefs-preview-stage, .prefs-compact-stage)[data-reading-roomy='true']
+    )
+    .timeline-marker-slot {
+    align-self: start;
+    height: 1lh;
+  }
+
+  /* Compact two-column newspaper gig mode on phones (Option A, no divider) */
+  .sheet-page[data-gig-columns='true'] .timeline-head-wrap {
+    display: none;
+  }
+  .sheet-page[data-gig-columns='true'] .timeline {
+    --timeline-spine-x: 8px;
+    padding-bottom: 24px;
+  }
+  .sheet-page[data-gig-columns='true'] .timeline-spine {
+    display: none;
+  }
+  .sheet-page[data-gig-columns='true'] .timeline-rows {
+    /* Two columns only while each stays wide enough for a section name at this size. */
+    column-count: 2;
+    column-width: calc(96px * var(--reading-scale, 1));
+    column-gap: 16px;
+    column-rule: none;
+  }
+  .sheet-page[data-gig-columns='true'] .timeline-row {
+    break-inside: avoid;
+    -webkit-column-break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .sheet-page[data-gig-columns='true'] .timeline-row::before {
+    content: '';
+    position: absolute;
+    left: var(--timeline-spine-x);
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    translate: -50% 0;
+    background: var(--timeline-line);
+    pointer-events: none;
+  }
+  .sheet-page[data-gig-columns='true'] .timeline-chart-row {
+    grid-template-columns: calc(2 * var(--timeline-spine-x)) minmax(0, 1fr);
+    column-gap: 6px;
+  }
+  .sheet-page[data-gig-columns='true'] .timeline-reading {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    grid-template-areas:
+      'section bars'
+      'notes notes';
+    column-gap: 6px;
+    row-gap: 1px;
+  }
+  .sheet-page[data-gig-columns='true'] .timeline-section {
+    grid-area: section;
+    min-width: 0;
+    overflow-wrap: break-word;
+  }
+  .sheet-page[data-gig-columns='true'] .timeline-bars {
+    grid-area: bars;
+    width: auto;
+    justify-self: end;
+    text-align: right;
+    white-space: nowrap;
+  }
+  .sheet-page[data-gig-columns='true'] .timeline-notes {
+    grid-area: notes;
+  }
+  .sheet-page[data-gig-columns='true'] .timeline-notes:empty {
+    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -5008,16 +5162,6 @@ html[data-scroll-locked='true'] .sheet-head {
   pointer-events: auto;
   animation: toast-enter var(--dur-fast) var(--ease-out) both;
 }
-.app-shell:has(.pill-dock-stage .pill-shelf:not([data-hidden='true'])) .toast-pill {
-  bottom: calc(var(--dock-zone, 120px) + 16px);
-}
-.app-shell:has(.pill-dock-stage .pill-shelf:not([data-hidden='true']) .gig-reading-meta)
-  .toast-pill {
-  bottom: calc(var(--dock-zone, 120px) + 40px);
-}
-.app-shell:has(.sheet-page[data-focused='true']:not([data-focus-size='true'])) .toast-pill {
-  bottom: calc(var(--dock-zone, 60px) + 12px);
-}
 .toast-pill[data-closing='true'] {
   pointer-events: none;
   animation: toast-exit var(--dur-fast) var(--ease-exit) both;
@@ -5166,7 +5310,7 @@ html[data-scroll-locked='true'] .sheet-head {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 8px;
+    gap: 0;
     pointer-events: none;
     transition:
       width 340ms var(--pill-ease),
@@ -5321,32 +5465,260 @@ html[data-scroll-locked='true'] .sheet-head {
       transform: translateY(0) scale(1);
     }
   }
+  /* Inset shelf tucked behind the top of PillDock (T3 Code-inspired).
+     Shares PillDock's background, horizontally inset to meet the pill's flat top edge
+     with zero gap and zero movement of the pill below. */
   .pill-shelf {
+    /* One cosy row: controls sit at 26px inside a 27px line. */
+    --shelf-row: 27px;
+    --shelf-control: 26px;
     pointer-events: auto;
-    width: 100%;
+    position: relative;
+    /* Tucked behind the pill: the pill's opaque body and top border always paint over the
+       shelf's lower edge, during the slide-in too, and the borders never double up. */
+    z-index: 0;
     display: flex;
     flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    max-height: 84px;
+    /* Content sits on the pill, so growing height reveals new rows from the top. */
+    justify-content: flex-end;
+    width: max(min(220px, calc(100% - 32px)), calc(100% - var(--pill-radius, 27px) * 2));
+    /* On wide pills a few small items should not float in an empty tab. */
+    max-width: 360px;
+    margin-bottom: -1px;
+    /* Room for the outline ::before paints inside the box, so the height spring's
+       overflow clip never hides it. */
+    padding: 1px 1px 0;
+    border-radius: 14px 14px 0 0;
+    background: var(--canvas);
     opacity: 1;
-    transform: translateY(0);
-    transition:
-      opacity 200ms ease,
-      transform 280ms var(--pill-ease),
-      max-height 280ms var(--pill-ease);
+    transition: opacity 140ms ease;
+  }
+  /* A quieter outline than the pill's, fading very slightly towards it, so the shelf
+     reads as sitting just behind the pill. */
+  .pill-shelf::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border: 1px solid rgba(255, 255, 255, 0.085);
+    border-bottom: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    -webkit-mask-image: linear-gradient(to bottom, #000 45%, rgba(0, 0, 0, 0.72));
+    mask-image: linear-gradient(to bottom, #000 45%, rgba(0, 0, 0, 0.72));
   }
   .pill-shelf[data-hidden='true'] {
     opacity: 0;
-    max-height: 0;
-    transform: translateY(8px);
     overflow: hidden;
     pointer-events: none;
+  }
+  .pill-shelf-live {
+    flex: none;
+    min-width: 0;
+  }
+  /* Above the idle row the message sits close to the controls it belongs with. */
+  .pill-shelf-live:has(+ .pill-shelf-inner:not([hidden])) .pill-shelf-toast {
+    padding-bottom: 0;
+  }
+  /* A closing notification leaves the flow so the shelf can spring back to its idle
+     row while the message fades where it was. */
+  .pill-shelf-live[data-closing='true'] {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    pointer-events: none;
+  }
+  .pill-shelf-inner {
+    width: 100%;
+    min-width: 0;
+    min-height: var(--shelf-row);
+    display: flex;
+    align-items: center;
+    justify-content: safe center;
+    padding: 0 12px;
+    overflow-x: clip;
+  }
+  .pill-shelf-inner[hidden] {
+    display: none;
+  }
+  .pill-shelf-toast {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    padding: 7px 14px;
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.35;
+    text-align: center;
+    animation: pill-shelf-toast-in 150ms ease both;
+  }
+  .pill-shelf-toast[data-closing='true'] {
+    animation: pill-shelf-toast-out 140ms ease both;
+  }
+  @keyframes pill-shelf-toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes pill-shelf-toast-out {
+    to {
+      opacity: 0;
+    }
+  }
+  .pill-shelf-toast-icon {
+    flex: none;
+    color: var(--muted);
+  }
+  .pill-shelf-toast-message {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .pill-shelf-toast-sep {
+    flex: none;
+    color: var(--muted);
+    opacity: 0.65;
+  }
+  /* Borderless, colour-distinguished shelf action button */
+  .pill-shelf-toast-action {
+    appearance: none;
+    flex: none;
+    border: 0;
+    background: transparent;
+    padding: 2px 4px;
+    border-radius: 6px;
+    color: var(--role-chorus, #b997e8);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 620;
+    line-height: 1.2;
+    cursor: pointer;
+    transition: color var(--dur-instant) ease;
+  }
+  .pill-shelf-toast-action:hover {
+    color: #d6c0f6;
+  }
+  .pill-shelf-toast-action:focus-visible,
+  .pill-shelf-toast-dismiss:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .pill-shelf-toast-dismiss {
+    appearance: none;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    margin-left: 2px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    transition: color var(--dur-instant) ease;
+  }
+  .pill-shelf-toast-dismiss:hover {
+    color: var(--text);
+  }
+  .shelf-sep {
+    width: 1px;
+    height: 11px;
+    flex: none;
+    margin: 0 6px;
+    background: rgba(255, 255, 255, 0.11);
+  }
+  .shelf-size-scrub {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: var(--shelf-control);
+    padding: 0 4px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    cursor: ew-resize;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+    white-space: nowrap;
+    flex: none;
+  }
+  .shelf-size-scrub::after {
+    content: '';
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    bottom: 2px;
+    height: 1.5px;
+    border-radius: 999px;
+    background: linear-gradient(
+      to right,
+      var(--role-chorus, #b997e8) var(--scrub-progress, 25%),
+      rgba(255, 255, 255, 0.14) var(--scrub-progress, 25%)
+    );
+    opacity: 0;
+    transition: opacity var(--dur-instant) ease;
+    pointer-events: none;
+  }
+  .shelf-size-scrub[data-scrubbing='true']::after,
+  .shelf-size-scrub:focus-visible::after {
+    opacity: 1;
+  }
+  .shelf-size-scrub:focus-visible {
+    /* Inset so the ring never paints over the shelf's or pill's top border. */
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .shelf-size-glyph {
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--muted);
+    transition: color var(--dur-instant) ease;
+  }
+  .shelf-size-value {
+    font-size: 12px;
+    font-weight: 560;
+    font-variant-numeric: tabular-nums;
+    color: #d6d6de;
+    transition: color var(--dur-instant) ease;
+  }
+  .shelf-size-scrub:hover .shelf-size-glyph {
+    color: #c2c2cc;
+  }
+  .shelf-size-scrub:hover .shelf-size-value {
+    color: var(--text);
+  }
+  .shelf-size-scrub[data-scrubbing='true'] .shelf-size-value {
+    color: var(--role-chorus, #b997e8);
+  }
+  .shelf-status {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--muted);
+    font-size: 11.5px;
+    line-height: 1.2;
+    white-space: nowrap;
+    flex: none;
   }
   .pill-dock {
     pointer-events: auto;
     position: relative;
+    z-index: 1;
     width: 100%;
     height: var(--pill-height);
     display: flex;
@@ -5438,8 +5810,12 @@ html[data-scroll-locked='true'] .sheet-head {
       transform: translateX(0) scale(1);
     }
   }
-  .pill-anchor:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.045);
+  /* Hover brightens ink only: a fill would be a hard-edged block inside the round
+     pill, and touch would leave it stuck after a tap. */
+  @media (hover: hover) {
+    .pill-anchor:hover:not(:disabled) {
+      color: var(--text);
+    }
   }
   .pill-vdiv {
     position: relative;
@@ -5537,8 +5913,10 @@ html[data-scroll-locked='true'] .sheet-head {
   .pill-cell.pill-flex {
     flex: 1;
   }
-  .pill-cell:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.045);
+  @media (hover: hover) {
+    .pill-cell:hover:not(:disabled) {
+      color: var(--text);
+    }
   }
   .pill-cell small {
     display: inline-flex;
@@ -5595,8 +5973,13 @@ html[data-scroll-locked='true'] .sheet-head {
     justify-content: center;
     gap: 6px;
     height: 6px;
-    margin: -2px 0;
+    margin: 0 0 7px;
     pointer-events: none;
+    transition: opacity 140ms ease;
+  }
+  /* A notification grows the shelf into the dots' space; they step aside meanwhile. */
+  .pill-dock-stage:has(.pill-shelf[data-toast='true']) .sheet-page-dots {
+    opacity: 0;
   }
   .sheet-page-dot {
     width: 5px;
@@ -5629,6 +6012,18 @@ html[data-scroll-locked='true'] .sheet-head {
   .pill-cell strong svg {
     flex: none;
   }
+  /* On phones the value outranks its swap hint: drop the icon before truncating words
+     (each cell's accessible name already says it changes the view). */
+  @media (max-width: 400px) {
+    .pill-cell strong svg {
+      display: none;
+    }
+  }
+  @media (max-width: 340px) {
+    .pill-cell {
+      padding: 0 8px;
+    }
+  }
   .pill-icon-cell {
     width: 44px;
     flex: 0 0 44px;
@@ -5651,8 +6046,10 @@ html[data-scroll-locked='true'] .sheet-head {
     width: 38px;
     flex: 0 0 38px;
   }
-  .pill-icon-cell:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.05);
+  @media (hover: hover) {
+    .pill-icon-cell:hover:not(:disabled) {
+      color: var(--text);
+    }
   }
   .pill-icon-cell[data-active='true'],
   .pill-icon-cell[aria-pressed='true'] {
@@ -5805,6 +6202,7 @@ html[data-scroll-locked='true'] .sheet-head {
   .pill-results {
     pointer-events: auto;
     width: 100%;
+    margin-bottom: 8px;
     max-height: min(46vh, calc(var(--viewport-height, 100dvh) - 110px));
     overflow-y: auto;
     border: 1px solid var(--border-control);
@@ -6163,6 +6561,11 @@ html[data-scroll-locked='true'] .sheet-head {
     text-align: left;
     transition: background-color var(--dur-instant) ease;
   }
+  /* Keeps labels aligned when a row has no icon. */
+  .pill-sheet-item-icon-gap {
+    flex: none;
+    width: 15px;
+  }
   .pill-sheet-item:hover:not(:disabled) {
     background: var(--selection-fill);
   }
@@ -6177,6 +6580,107 @@ html[data-scroll-locked='true'] .sheet-head {
   }
   .pill-sheet-item.destructive {
     color: var(--danger);
+  }
+  /* Two-sheet ChartActionsSheet (Option X short list + Option Y quick tiles) */
+  .chart-actions-tiles {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .chart-actions-tile {
+    appearance: none;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    min-height: 68px;
+    padding: 11px 12px;
+    border: 1px solid var(--border-control);
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.03);
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition:
+      background-color var(--dur-instant) ease,
+      border-color var(--dur-instant) ease;
+  }
+  .chart-actions-tile:hover {
+    background: var(--selection-fill);
+    border-color: rgba(255, 255, 255, 0.22);
+  }
+  .chart-actions-tile:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .chart-actions-tile-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+  }
+  .chart-actions-tile-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+    width: 100%;
+  }
+  .chart-actions-tile-copy strong {
+    font-size: 13.5px;
+    font-weight: 560;
+    line-height: 1.2;
+    color: var(--text);
+  }
+  .chart-actions-tile-copy small {
+    font-size: 11.5px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .chart-actions-more-row {
+    margin-top: 4px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-subtle);
+    border-radius: 0 0 12px 12px;
+    color: var(--muted);
+  }
+  .chart-actions-more-row:hover {
+    color: var(--text);
+    border-radius: 12px;
+  }
+  .chart-actions-more-chevron {
+    margin-left: auto;
+    color: var(--muted);
+  }
+  .pill-sheet-back-btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 36px;
+    padding: 0 10px 0 6px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 550;
+    cursor: pointer;
+    transition: color var(--dur-instant) ease;
+  }
+  .pill-sheet-back-btn:hover,
+  .pill-sheet-back-btn:focus-visible {
+    color: var(--text);
+  }
+  .pill-sheet-back-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
   .pill-nav-grid {
     display: grid;
@@ -6221,14 +6725,47 @@ html[data-scroll-locked='true'] .sheet-head {
   }
   .sheet-reading-tools-inner {
     display: flex;
+    flex-wrap: nowrap;
     align-items: center;
-    justify-content: center;
-    gap: 10px;
+    justify-content: safe center;
+    gap: 0 2px;
     width: 100%;
-    padding: 4px 12px;
-    border: 1px solid var(--border-subtle);
-    border-radius: 999px;
-    background: rgba(8, 8, 12, 0.9);
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .pill-shelf .bpm-float {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+    flex: none;
+  }
+  .pill-shelf .bpm-trigger {
+    height: var(--shelf-control);
+    min-height: var(--shelf-control);
+    padding: 0 4px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: #d6d6de;
+    font-size: 12px;
+    font-weight: 560;
+    font-variant-numeric: tabular-nums;
+    gap: 4px;
+    transition: color var(--dur-instant) ease;
+  }
+  .pill-shelf .bpm-trigger:hover,
+  .pill-shelf .bpm-trigger:focus-visible {
+    color: var(--text);
+  }
+  .pill-shelf .bpm-float[data-playing='true'] .bpm-trigger {
+    color: var(--role-chorus, #b997e8);
   }
   .pill-chart-dock .pill-audio-cell {
     flex: 0.72;
@@ -6519,72 +7056,58 @@ html[data-scroll-locked='true'] .sheet-head {
       inset 0 0 18px rgba(244, 244, 246, 0.1);
   }
 
-  /* 2. Gig mode Up Next peek & Wake Lock telemetry strip above slider row */
-  .sheet-page[data-gig='true'] .sheet-reading-tools {
-    flex-wrap: wrap;
-    row-gap: 4px;
-    column-gap: 16px;
-  }
-
-  .gig-reading-meta {
-    flex: 0 0 100%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    pointer-events: none;
-  }
-
-  .gig-up-next-peek {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    max-width: min(360px, calc(100vw - 32px));
-    padding: 3px 10px;
-    border-radius: 999px;
-    border: 1px solid var(--border-control);
-    background: color-mix(in srgb, var(--surface) 84%, transparent);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    color: var(--text);
-    font-size: 11.5px;
-    line-height: 1.2;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .gig-up-next-peek strong {
-    font-weight: 600;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .gig-up-next-peek span {
-    color: var(--muted);
-    font-variant-numeric: tabular-nums;
-    flex-shrink: 0;
-  }
-
-  .sheet-page[data-focused='true'] .gig-up-next-peek,
-  [data-focused='true'] .gig-up-next-peek {
+  /* 2. Shelf status items: quieter than the controls they follow. The shelf stays one
+     line, so narrow shelves shorten labels instead of wrapping. */
+  .shelf-label-short {
     display: none;
   }
-
-  /* 3. Subtle Screen Wake Lock indicator badge */
-  .wake-lock-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 3px 9px;
-    border-radius: 999px;
-    border: 1px solid rgba(169, 197, 184, 0.34);
-    background: rgba(169, 197, 184, 0.12);
-    color: #a9c5b8;
-    font-size: 11.5px;
-    line-height: 1.2;
-    font-weight: 560;
+  /* ReadingShelf steps down through data-fit levels until the line fits. */
+  .sheet-reading-tools:is([data-fit='short'], [data-fit='tight'], [data-fit='icon'])
+    .shelf-label-long {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
     white-space: nowrap;
+  }
+  .sheet-reading-tools:is([data-fit='short'], [data-fit='tight']) .shelf-label-short {
+    display: inline;
+  }
+  .sheet-reading-tools:is([data-fit='short'], [data-fit='tight'], [data-fit='icon'])
+    .shelf-bpm-unit {
+    display: none;
+  }
+  /* The pill already names the next song, so its tempo is the first status to go. */
+  .sheet-reading-tools:is([data-fit='tight'], [data-fit='icon'])
+    :is(.gig-up-next-peek, .shelf-sep:has(+ .gig-up-next-peek)) {
+    display: none;
+  }
+  .sheet-reading-tools[data-fit='icon'] .shelf-sep {
+    margin: 0 4px;
+  }
+  .gig-up-next-peek {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .gig-up-next-peek strong {
+    font-weight: 560;
+    color: #d2d2dc;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 3. Finished Screen Wake Lock status: a calm green that reads as "on", not an alert. */
+  .wake-lock-pill {
+    color: #9dc2b1;
+    font-weight: 540;
+  }
+  .wake-lock-pill svg {
+    flex: none;
+    opacity: 0.9;
   }
 
   /* 4. Quiet editorial dismissible backup reminder banner on Home */
@@ -6745,4 +7268,33 @@ html[data-scroll-locked='true'] .sheet-head {
       animation: none !important;
     }
   }
+}
+
+/* Reduced motion: shelf notifications cross-fade in place, with no spring or slide.
+   `!important` and the extra class outrank the global reduced-motion duration reset,
+   which would otherwise turn the fade into a hard cut. */
+@media screen and (prefers-reduced-motion: reduce) {
+  .pill-shelf .pill-shelf-toast {
+    animation: pill-shelf-toast-fade 120ms ease both !important;
+  }
+  .pill-shelf .pill-shelf-toast[data-closing='true'] {
+    animation: pill-shelf-toast-out 120ms ease both !important;
+  }
+}
+html[data-motion='reduced'] .pill-shelf .pill-shelf-toast {
+  animation: pill-shelf-toast-fade 120ms ease both !important;
+}
+html[data-motion='reduced'] .pill-shelf .pill-shelf-toast[data-closing='true'] {
+  animation: pill-shelf-toast-out 120ms ease both !important;
+}
+@keyframes pill-shelf-toast-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* In the inset shelf the count-in pulses its own text; the free-floating stage glow
+   would spill past the shelf and pill edges. */
+.pill-shelf .bpm-float[data-playing='true']::before {
+  display: none;
 }

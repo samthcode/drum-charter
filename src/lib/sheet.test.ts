@@ -19,6 +19,7 @@ import {
   barText,
   blankSheetLine,
   chartHasLyrics,
+  chartRowPaddingPx,
   confirmAllUncertainBars,
   confirmSectionBars,
   insertSheetLine,
@@ -398,5 +399,29 @@ describe('unified in-place section editing and recalculation', () => {
     expect(chart.content.sections.map((section) => section.notes)).toEqual(
       chart.content.sections.map((_, index) => `Keep note ${index}`),
     );
+  });
+});
+
+describe('chartRowPaddingPx', () => {
+  it('preserves 7px at 100% (18) in standard mode and tightens progressively as size drops', () => {
+    expect(chartRowPaddingPx(18, 'standard')).toBe(7);
+    expect(chartRowPaddingPx(16, 'standard')).toBe(5);
+    expect(chartRowPaddingPx(14, 'standard')).toBe(3);
+    expect(chartRowPaddingPx(30, 'standard')).toBe(11);
+  });
+
+  it('reduces vertical row padding in compact mode across the full 14–30 range', () => {
+    for (const size of [14, 16, 18, 24, 30]) {
+      expect(chartRowPaddingPx(size, 'compact')).toBeLessThan(chartRowPaddingPx(size, 'standard'));
+    }
+    expect(chartRowPaddingPx(14, 'compact')).toBe(1.5);
+    expect(chartRowPaddingPx(18, 'compact')).toBe(3.5);
+    expect(chartRowPaddingPx(30, 'compact')).toBe(5.5);
+  });
+
+  it('clamps out-of-range and non-finite inputs safely', () => {
+    expect(chartRowPaddingPx(8, 'standard')).toBe(chartRowPaddingPx(14, 'standard'));
+    expect(chartRowPaddingPx(48, 'compact')).toBe(chartRowPaddingPx(30, 'compact'));
+    expect(chartRowPaddingPx(Number.NaN, 'standard')).toBe(7);
   });
 });

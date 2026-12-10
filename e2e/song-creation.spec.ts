@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { SEARCH_DEBOUNCE_MS } from '../src/lib/music-api';
-import { moreAction, switchSheetView } from './pill-helpers';
+import { moreAction, openMoreOptions, switchSheetView } from './pill-helpers';
 
 const song = {
   id: 'catalog-test',
@@ -81,12 +81,8 @@ test('catalog creation arrives sectioned, hides timecodes, allows another title 
   await page.getByRole('button', { name: /Morning Road/ }).click();
   await expect(page.getByRole('heading', { name: 'Morning Road', exact: true })).toBeVisible();
   await expect(page.locator('.timeline-row')).toHaveCount(2);
-  await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
   const downloadPromise = page.waitForEvent('download');
-  await page
-    .getByRole('dialog', { name: 'More chart actions', exact: true })
-    .getByRole('button', { name: 'Download project', exact: true })
-    .click();
+  await moreAction(page, 'Download project');
   const download = await downloadPromise;
   const backup = JSON.parse(await readFile((await download.path())!, 'utf8'));
   expect(backup.schemaVersion).toBe(1);
@@ -109,8 +105,9 @@ test('catalog creation arrives sectioned, hides timecodes, allows another title 
   const editLyrics = page.getByRole('dialog', { name: 'Edit lyrics', exact: true });
   await editLyrics.getByRole('textbox', { name: 'Song lyrics', exact: true }).fill('Changed words');
   await editLyrics.getByRole('button', { name: 'Save lyrics', exact: true }).click();
-  await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
-  const moreDialog = page.getByRole('dialog', { name: 'More chart actions', exact: true });
+  const moreDialog = await openMoreOptions(page);
+  await expect(moreDialog.getByRole('button', { name: 'Revert to original' })).toHaveCount(0);
+  await moreDialog.getByRole('button', { name: 'Back', exact: true }).click();
   await expect(moreDialog.getByRole('button', { name: 'Revert to original' })).toHaveCount(0);
   await moreDialog.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(page.locator('.lyric-sheet')).toContainText('Morning on the road');

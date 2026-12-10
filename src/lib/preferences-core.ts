@@ -9,6 +9,7 @@ export type Preferences = {
   wideLayout: 'both' | 'single';
   defaultChartScale: number;
   defaultLyricSize: number;
+  chartDensity: 'standard' | 'compact';
   defaultHighlights: 'chorus-bridge' | 'chorus-only' | 'none';
   highlightPalette: 'orchid' | 'highvis' | 'minimal';
   showPinnedCues: boolean;
@@ -69,6 +70,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   wideLayout: 'both',
   defaultChartScale: 18,
   defaultLyricSize: 18,
+  chartDensity: 'standard',
   defaultHighlights: 'chorus-bridge',
   highlightPalette: 'orchid',
   showPinnedCues: true,
@@ -156,6 +158,7 @@ export function parsePreferences(input: unknown): Preferences {
     wideLayout: oneOf(raw.wideLayout, ['both', 'single'] as const, 'both'),
     defaultChartScale: intInRange(raw.defaultChartScale, 14, 30, 18),
     defaultLyricSize: intInRange(raw.defaultLyricSize, 14, 30, 18),
+    chartDensity: oneOf(raw.chartDensity, ['standard', 'compact'] as const, 'standard'),
     defaultHighlights: oneOf(
       raw.defaultHighlights,
       ['chorus-bridge', 'chorus-only', 'none'] as const,
