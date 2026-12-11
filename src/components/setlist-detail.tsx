@@ -20,7 +20,6 @@ import {
   ChevronLeft,
   Copy,
   Download,
-  FileText,
   GripVertical,
   Layers,
   MoreHorizontal,
@@ -43,17 +42,13 @@ import {
 } from '@/lib/format';
 import { DUR_MED, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
 import { now, uid, type Setlist } from '@/lib/model-core';
-import type { Preferences } from '@/lib/preferences';
 import {
   availableSongViews,
   gigHref,
   reorderSetlist,
   resolveSetlistEntry,
-  setlistDocument,
   type SongView,
 } from '@/lib/setlists';
-import { buildRenderDocument, serializeSetlist } from '@/lib/render';
-import { downloadFile, fileSlug } from '@/lib/library-store';
 import { lazyView } from '@/lib/lazy-view';
 import { useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
@@ -81,46 +76,10 @@ import { FIND_SONG } from '@/lib/new-chart-events';
 import { PillSearchBar, usePillSearch } from './song-search';
 
 const DeleteItemDialog = lazyView(() => import('./delete-item').then((m) => m.DeleteItemDialog));
-const ChartDocument = lazyView(() => import('./document').then((m) => m.ChartDocument));
-const DocumentColorControl = lazyView(() =>
-  import('./document-color-control').then((m) => m.DocumentColorControl),
-);
 const SetlistSongPicker = lazyView(() =>
   import('./setlist-song-picker').then((m) => m.SetlistSongPicker),
 );
 const SelectField = lazyView(() => import('./select').then((m) => m.SelectField));
-
-function applyPrintPreferences(
-  resolved: NonNullable<ReturnType<typeof resolveSetlistEntry>> | undefined,
-  baseDoc: ReturnType<typeof setlistDocument>,
-  prefs: Pick<Preferences, 'printPaper' | 'printLyrics' | 'printDensity'>,
-) {
-  if (!resolved || !baseDoc) return baseDoc;
-  const prof = resolved.chart.content.profile;
-  const paper = prof.paper === 'A4' ? prefs.printPaper : prof.paper;
-  const density = prof.density === 'comfortable' ? prefs.printDensity : prof.density;
-  const lyricMode = prof.lyricMode === 'opening' ? prefs.printLyrics : prof.lyricMode;
-  if (paper === prof.paper && density === prof.density && lyricMode === prof.lyricMode) {
-    return baseDoc;
-  }
-  const hasSections = resolved.chart.content.sections.some((section) => !section.candidate);
-  if (!hasSections) {
-    return {
-      ...baseDoc,
-      profile: { ...baseDoc.profile, paper, density },
-    };
-  }
-  return buildRenderDocument(
-    resolved.song,
-    {
-      ...resolved.chart.content,
-      profile: { ...prof, paper, density, lyricMode },
-    },
-    resolved.chart.source.permitted,
-    resolved.chart.source.attribution,
-    resolved.chart.source.warnings,
-  );
-}
 
 export function SetlistView({ id }: { id: string }) {
   const { library, mutate, saveVersion } = useWorkspace();
@@ -135,16 +94,12 @@ export function SetlistView({ id }: { id: string }) {
   const [nameDraft, setNameDraft] = useState('');
   const [notesDraft, setNotesDraft] = useState('');
   const [deletingSetlist, setDeletingSetlist] = useState(false);
-  const [previewing, setPreviewing] = useState(false);
   const [organising, setOrganising] = useState(false);
   const [entryOptions, setEntryOptions] = useState<string | null>(null);
   const [entryNoteDraft, setEntryNoteDraft] = useState('');
   const [entryChartDraft, setEntryChartDraft] = useState('');
   const [entryPinnedDraft, setEntryPinnedDraft] = useState<'last' | SongView>('last');
   const [notice, setNotice] = useState('');
-  const [fallback, setFallback] = useState('');
-  const [monochromeOverride, setMonochromeOverride] = useState<boolean | null>(null);
-  const monochrome = monochromeOverride ?? prefs.printMonochrome;
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const dragging = useRef<{ id: string; target: string; y: number; moved: boolean } | null>(null);
@@ -214,15 +169,11 @@ export function SetlistView({ id }: { id: string }) {
 
   const actual = setlist;
   const chartLabels = chartDisplayNames(library.charts);
-  const items = actual.entries.map((entry) => {
-    const resolved = resolveSetlistEntry(library, entry);
-    return {
-      entry,
-      resolved,
-      document: applyPrintPreferences(resolved, setlistDocument(library, entry), prefs),
-    };
-  });
-  const missing = items.some((item) => !item.document);
+  const items = actual.entries.map((entry) => ({
+    entry,
+    resolved: resolveSetlistEntry(library, entry),
+  }));
+  const missing = items.some((item) => !item.resolved);
   const totalTime = totalDurationLabel(items.map((item) => item.resolved?.song.duration));
   const selected = actual.entries.find((entry) => entry.id === entryOptions);
   const selectedChart = selected && resolveSetlistEntry(library, selected);
@@ -338,26 +289,6 @@ export function SetlistView({ id }: { id: string }) {
     router.push(`/setlists/${copy.id}`);
   }
 
-  const exportText = (markdown: boolean) =>
-    serializeSetlist(
-      actual.name,
-      actual.notes,
-      items.flatMap(({ entry, document }) => (document ? [{ note: entry.note, document }] : [])),
-      markdown,
-    );
-
-  async function copyExport(markdown: boolean) {
-    const text = exportText(markdown);
-    try {
-      await navigator.clipboard.writeText(text);
-      setNotice('Setlist copied.');
-      showToast('Setlist copied');
-    } catch {
-      setFallback(text);
-      setNotice('Select and copy the text below.');
-    }
-  }
-
   const existingChartIds = new Set(
     items
       .map(({ resolved }) => resolved?.chart.id)
@@ -370,26 +301,6 @@ export function SetlistView({ id }: { id: string }) {
       <PillHeroButton onClick={() => setOrganising(false)}>
         <Check size={15} aria-hidden="true" />
         Done
-      </PillHeroButton>
-    </>
-  ) : previewing ? (
-    <>
-      <button
-        type="button"
-        className="pill-anchor pill-vdiv"
-        aria-label="Back to songs"
-        title="Back to songs"
-        onClick={() => {
-          setPreviewing(false);
-          setFallback('');
-        }}
-      >
-        <ChevronLeft size={20} aria-hidden="true" />
-      </button>
-      <span className="pill-mode-hint">Print / Export</span>
-      <PillHeroButton disabled={missing || !items.length} onClick={() => window.print()}>
-        <Printer size={15} aria-hidden="true" />
-        Print / PDF
       </PillHeroButton>
     </>
   ) : undefined;
@@ -413,13 +324,7 @@ export function SetlistView({ id }: { id: string }) {
         </div>
         {actual.notes && <p className="running-notes">{actual.notes}</p>}
         <div className="running-actions">
-          <h2>
-            {previewing
-              ? 'Print / Export'
-              : organising
-                ? 'Reordering running order'
-                : 'Running order'}
-          </h2>
+          <h2>{organising ? 'Reordering running order' : 'Running order'}</h2>
         </div>
         <p className="running-notice" role="status">
           {notice}
@@ -429,188 +334,143 @@ export function SetlistView({ id }: { id: string }) {
             A saved copy is missing. Restore its backup or remove the entry.
           </ErrorMessage>
         )}
-        {!previewing &&
-          (items.length ? (
-            <ol ref={listRef} className="running-entries" aria-label="Running order">
-              {items.map(({ entry, resolved }, index) => {
-                const dur = compactDuration(resolved?.song.duration);
-                const metaParts = resolved
-                  ? [
-                      artistLabel(resolved.song.artist),
-                      resolved.archived ? 'Saved copy' : resolved.chart.content.name,
-                      resolved.chart.content.bpm ? bpmLabel(resolved.chart.content.bpm) : '',
-                      dur ?? '',
-                    ].filter(Boolean)
-                  : [];
-                return (
-                  <li
-                    key={entry.id}
-                    className="running-entry"
-                    data-entry={entry.id}
-                    data-drop={dropTarget === entry.id}
-                    data-dragging={draggingId === entry.id || undefined}
-                  >
-                    <button
-                      type="button"
-                      className="running-grip"
-                      aria-label={`Reorder ${resolved?.song.title ?? 'song'}`}
-                      onClick={() => {
-                        if (suppressClick.current) {
-                          suppressClick.current = false;
-                          return;
-                        }
-                        setOrganising(true);
-                      }}
-                      onPointerDown={(event) => {
-                        if (!event.isPrimary || event.button !== 0) return;
+        {items.length ? (
+          <ol ref={listRef} className="running-entries" aria-label="Running order">
+            {items.map(({ entry, resolved }, index) => {
+              const dur = compactDuration(resolved?.song.duration);
+              const metaParts = resolved
+                ? [
+                    artistLabel(resolved.song.artist),
+                    resolved.archived ? 'Saved copy' : resolved.chart.content.name,
+                    resolved.chart.content.bpm ? bpmLabel(resolved.chart.content.bpm) : '',
+                    dur ?? '',
+                  ].filter(Boolean)
+                : [];
+              return (
+                <li
+                  key={entry.id}
+                  className="running-entry"
+                  data-entry={entry.id}
+                  data-drop={dropTarget === entry.id}
+                  data-dragging={draggingId === entry.id || undefined}
+                >
+                  <button
+                    type="button"
+                    className="running-grip"
+                    aria-label={`Reorder ${resolved?.song.title ?? 'song'}`}
+                    onClick={() => {
+                      if (suppressClick.current) {
                         suppressClick.current = false;
-                        dragging.current = {
-                          id: entry.id,
-                          target: entry.id,
-                          y: event.clientY,
-                          moved: false,
-                        };
-                        event.currentTarget.setPointerCapture(event.pointerId);
-                      }}
-                      onPointerMove={dragMove}
-                      onPointerUp={finishDrag}
-                      onPointerCancel={() => {
-                        dragging.current = null;
-                        setDropTarget(null);
-                        setDraggingId(null);
-                      }}
+                        return;
+                      }
+                      setOrganising(true);
+                    }}
+                    onPointerDown={(event) => {
+                      if (!event.isPrimary || event.button !== 0) return;
+                      suppressClick.current = false;
+                      dragging.current = {
+                        id: entry.id,
+                        target: entry.id,
+                        y: event.clientY,
+                        moved: false,
+                      };
+                      event.currentTarget.setPointerCapture(event.pointerId);
+                    }}
+                    onPointerMove={dragMove}
+                    onPointerUp={finishDrag}
+                    onPointerCancel={() => {
+                      dragging.current = null;
+                      setDropTarget(null);
+                      setDraggingId(null);
+                    }}
+                  >
+                    <span className="running-position" aria-hidden="true">
+                      {String(index + 1).padStart(2, '0')}
+                    </span>
+                    <GripVertical size={12} aria-hidden="true" />
+                  </button>
+                  {resolved ? (
+                    <Link
+                      className="running-song"
+                      href={gigHref(id, entry.id, undefined, prefs.gigStartFocus)}
                     >
-                      <span className="running-position" aria-hidden="true">
-                        {String(index + 1).padStart(2, '0')}
+                      <SongArt song={resolved.song} />
+                      <span>
+                        <strong>{resolved.song.title}</strong>
+                        <small>
+                          {metaParts.join(' · ')}
+                          {entry.pinnedView && (
+                            <>
+                              {metaParts.length > 0 ? ' · ' : ''}
+                              <span className="running-view-pin">
+                                <Pin size={10} aria-hidden="true" />
+                                <span>{entry.pinnedView === 'lyrics' ? 'Lyrics' : 'Chart'}</span>
+                                <span className="sr-only"> pinned</span>
+                              </span>
+                            </>
+                          )}
+                        </small>
+                        {entry.note && <small className="running-transition">{entry.note}</small>}
                       </span>
-                      <GripVertical size={12} aria-hidden="true" />
-                    </button>
-                    {resolved ? (
-                      <Link
-                        className="running-song"
-                        href={gigHref(id, entry.id, undefined, prefs.gigStartFocus)}
-                      >
-                        <SongArt song={resolved.song} />
-                        <span>
-                          <strong>{resolved.song.title}</strong>
-                          <small>
-                            {metaParts.join(' · ')}
-                            {entry.pinnedView && (
-                              <>
-                                {metaParts.length > 0 ? ' · ' : ''}
-                                <span className="running-view-pin">
-                                  <Pin size={10} aria-hidden="true" />
-                                  <span>{entry.pinnedView === 'lyrics' ? 'Lyrics' : 'Chart'}</span>
-                                  <span className="sr-only"> pinned</span>
-                                </span>
-                              </>
-                            )}
-                          </small>
-                          {entry.note && <small className="running-transition">{entry.note}</small>}
-                        </span>
-                      </Link>
-                    ) : (
-                      <span className="running-song">Missing song</span>
-                    )}
-                    {!organising && resolved && !resolved.archived && (
-                      <Link
-                        className="icon-button running-edit"
-                        href={`/charts/${resolved.chart.id}/edit`}
-                        aria-label={`Edit chart for ${resolved.song.title}`}
-                        title="Edit chart"
-                      >
-                        <Pencil size={16} aria-hidden="true" />
-                      </Link>
-                    )}
-                    {organising ? (
-                      <div className="running-moves">
-                        <button
-                          type="button"
-                          aria-label={`Move song ${index + 1} up`}
-                          disabled={index === 0}
-                          onClick={() => move(entry.id, actual.entries[index - 1].id)}
-                        >
-                          <ArrowUp size={16} aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Move song ${index + 1} down`}
-                          disabled={index === items.length - 1}
-                          onClick={() => move(entry.id, actual.entries[index + 1].id)}
-                        >
-                          <ArrowDown size={16} aria-hidden="true" />
-                        </button>
-                      </div>
-                    ) : (
+                    </Link>
+                  ) : (
+                    <span className="running-song">Missing song</span>
+                  )}
+                  {!organising && resolved && !resolved.archived && (
+                    <Link
+                      className="icon-button running-edit"
+                      href={`/charts/${resolved.chart.id}/edit`}
+                      aria-label={`Edit chart for ${resolved.song.title}`}
+                      title="Edit chart"
+                    >
+                      <Pencil size={16} aria-hidden="true" />
+                    </Link>
+                  )}
+                  {organising ? (
+                    <div className="running-moves">
                       <button
                         type="button"
-                        className="running-more"
-                        aria-label={`Options for song ${index + 1}`}
-                        onClick={() => openEntryOptions(entry.id)}
+                        aria-label={`Move song ${index + 1} up`}
+                        disabled={index === 0}
+                        onClick={() => move(entry.id, actual.entries[index - 1].id)}
                       >
-                        <MoreHorizontal size={18} aria-hidden="true" />
+                        <ArrowUp size={16} aria-hidden="true" />
                       </button>
-                    )}
-                  </li>
-                );
-              })}
-            </ol>
-          ) : (
-            <EmptyState
-              title="Choose your opening song"
-              action={
-                <Button kind="primary" onClick={() => setAdding(true)}>
-                  <Plus size={16} aria-hidden="true" />
-                  Add songs
-                </Button>
-              }
-            >
-              Add a song or lyrics-only arrangement from your library.
-            </EmptyState>
-          ))}
-        {previewing && (
-          <div className="button-row export-setlist-actions">
-            <Suspense fallback={null}>
-              <DocumentColorControl monochrome={monochrome} onChange={setMonochromeOverride} />
-            </Suspense>
-            <Button
-              disabled={missing || !items.length}
-              onClick={() => {
-                downloadFile(
-                  `${fileSlug(actual.name)}.md`,
-                  exportText(true),
-                  'text/markdown;charset=utf-8',
-                );
-                showToast('Markdown downloaded');
-              }}
-            >
-              <Download size={16} aria-hidden="true" />
-              Markdown
-            </Button>
-            <Button
-              disabled={missing || !items.length}
-              onClick={() => {
-                downloadFile(`${fileSlug(actual.name)}.txt`, exportText(false));
-                showToast('Plain text downloaded');
-              }}
-            >
-              <FileText size={16} aria-hidden="true" />
-              Plain text
-            </Button>
-            <Button disabled={missing || !items.length} onClick={() => void copyExport(true)}>
-              <Copy size={16} aria-hidden="true" />
-              Copy Markdown
-            </Button>
-            <p className="small muted">
-              Printing follows the latest working arrangements. Saved copies are used if an
-              arrangement is unavailable.
-            </p>
-          </div>
-        )}
-        {fallback && (
-          <Field label="Copy setlist text manually">
-            <textarea readOnly value={fallback} rows={8} />
-          </Field>
+                      <button
+                        type="button"
+                        aria-label={`Move song ${index + 1} down`}
+                        disabled={index === items.length - 1}
+                        onClick={() => move(entry.id, actual.entries[index + 1].id)}
+                      >
+                        <ArrowDown size={16} aria-hidden="true" />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="running-more"
+                      aria-label={`Options for song ${index + 1}`}
+                      onClick={() => openEntryOptions(entry.id)}
+                    >
+                      <MoreHorizontal size={18} aria-hidden="true" />
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        ) : (
+          <EmptyState
+            title="Choose your opening song"
+            action={
+              <Button kind="primary" onClick={() => setAdding(true)}>
+                <Plus size={16} aria-hidden="true" />
+                Add songs
+              </Button>
+            }
+          >
+            Add a song or lyrics-only arrangement from your library.
+          </EmptyState>
         )}
         <PillDock
           className="pill-setlist-dock"
@@ -713,47 +573,6 @@ export function SetlistView({ id }: { id: string }) {
           }
         />
       </div>
-      {previewing && (
-        <div className="setlist-print">
-          <section className={`chart-paper paper-${prefs.printPaper.toLowerCase()} setlist-cover`}>
-            <header className="paper-header">
-              <p className="eyebrow">DRUMCHARTER SETLIST</p>
-              <h1>{actual.name}</h1>
-            </header>
-            <p className="paper-notes">{actual.notes}</p>
-            <ol>
-              {items.map(({ entry, resolved }) => (
-                <li key={entry.id}>
-                  <strong>{resolved?.song.title ?? 'Missing song'}</strong>
-                  <span>
-                    {resolved
-                      ? `${artistLabel(resolved.song.artist)} · ${resolved.chart.content.name}`
-                      : 'Missing song'}
-                  </span>
-                  {entry.note && <p>{entry.note}</p>}
-                </li>
-              ))}
-            </ol>
-          </section>
-          <Suspense fallback={null}>
-            {items.map(
-              ({ entry, document }, index) =>
-                document && (
-                  <div className="setlist-song" key={entry.id}>
-                    <ChartDocument
-                      document={document}
-                      monochrome={monochrome}
-                      transitionNote={
-                        entry.note ? `Song ${index + 1} · Transition: ${entry.note}` : undefined
-                      }
-                    />
-                  </div>
-                ),
-            )}
-          </Suspense>
-        </div>
-      )}
-      <style media="print">{`@page { size: ${prefs.printPaper}; margin: 0; }`}</style>
       {moreOpen && (
         <PillSheet
           title={actual.name}
@@ -781,7 +600,7 @@ export function SetlistView({ id }: { id: string }) {
               className="pill-sheet-item"
               onClick={() => {
                 setMoreOpen(false);
-                setPreviewing(true);
+                router.push(`/setlists/${id}/export`);
               }}
             >
               <Printer size={16} aria-hidden="true" />

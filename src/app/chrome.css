@@ -49,6 +49,7 @@
     --topbar-height: calc(56px + env(safe-area-inset-top, 0px));
     --page-height: calc(100dvh - var(--topbar-height));
     --page-gutter: 20px;
+    --micro-label: #848490;
     --page-inset-left: max(var(--page-gutter), env(safe-area-inset-left, 0px));
     --page-inset-right: max(var(--page-gutter), env(safe-area-inset-right, 0px));
     --page-max-width: calc(1120px + var(--page-inset-left) + var(--page-inset-right));
@@ -6540,7 +6541,7 @@ html[data-scroll-locked='true'] .sheet-head {
     font-weight: 650;
     letter-spacing: 0.05em;
     text-transform: uppercase;
-    color: #848490;
+    color: var(--micro-label);
   }
   .pill-sheet-group-label:first-child {
     margin-top: 0;
@@ -7267,6 +7268,64 @@ html[data-scroll-locked='true'] .sheet-head {
       transition: none !important;
       animation: none !important;
     }
+  }
+}
+
+/* Shared on/off switch (ui.tsx Switch): Preferences and the export page. */
+@media screen {
+  .prefs-switch {
+    flex: 0 0 auto;
+    width: 48px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+  }
+
+  .prefs-switch-track {
+    position: relative;
+    width: 44px;
+    height: 26px;
+    border-radius: 999px;
+    border: 1px solid var(--border-control);
+    background: var(--prefs-well, var(--canvas));
+    transition:
+      background-color var(--dur-fast) ease,
+      border-color var(--dur-fast) ease;
+  }
+
+  .prefs-switch-thumb {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 20px;
+    height: 20px;
+    border-radius: 999px;
+    background: #d4d4dc;
+    transition:
+      transform var(--dur-fast) var(--ease-out),
+      background-color var(--dur-fast) ease;
+  }
+
+  .prefs-switch[aria-checked='true'] .prefs-switch-track {
+    background: rgba(185, 151, 232, 0.34);
+    border-color: rgba(185, 151, 232, 0.72);
+  }
+
+  .prefs-switch[aria-checked='true'] .prefs-switch-thumb {
+    transform: translateX(18px);
+    background: #ffffff;
+  }
+
+  .prefs-switch:disabled {
+    cursor: default;
+  }
+
+  .prefs-switch:disabled .prefs-switch-track {
+    opacity: 0.4;
   }
 }
 

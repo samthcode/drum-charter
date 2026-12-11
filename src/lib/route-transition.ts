@@ -19,9 +19,12 @@ export function routeTransitionKey(path: string): string {
   const standaloneGig = path.match(/^\/charts\/([\w-]+)\/play(?:\/(?:chart|lyrics))?$/);
   if (standaloneGig) return `gig-chart:${standaloneGig[1]}`;
 
-  const chart = path.match(/^\/charts\/([\w-]+)\/(edit|quick|cut|look|export)$/);
+  const exportPage = path.match(/^\/(charts|setlists)\/([\w-]+)\/export$/);
+  if (exportPage) return `export:${exportPage[1]}:${exportPage[2]}`;
+
+  const chart = path.match(/^\/charts\/([\w-]+)\/(edit|quick|cut|look)$/);
   if (chart) {
-    const mode = chart[2] === 'look' || chart[2] === 'export' ? 'edit' : chart[2];
+    const mode = chart[2] === 'look' ? 'edit' : chart[2];
     return `chart:${chart[1]}:${mode}`;
   }
 
@@ -71,12 +74,12 @@ export function routeDepth(path: string): number {
     return 1;
   }
   if (
-    /^\/charts\/[\w-]+\/(edit|quick|look|export)$/.test(path) ||
-    /^\/setlists\/[\w-]+\/play\/[\w-]+/.test(path)
+    /^\/charts\/[\w-]+\/(edit|quick|look)$/.test(path) ||
+    /^\/setlists\/[\w-]+\/(play\/[\w-]+|export$)/.test(path)
   ) {
     return 2;
   }
-  if (/^\/charts\/[\w-]+\/(cut|play)/.test(path)) {
+  if (/^\/charts\/[\w-]+\/(cut|play|export)/.test(path)) {
     return 3;
   }
   return 1;
@@ -89,6 +92,12 @@ export function fallbackBackHref(path: string): string | null {
 
   const standaloneGig = path.match(/^\/charts\/([\w-]+)\/play/);
   if (standaloneGig) return `/charts/${standaloneGig[1]}/edit`;
+
+  const chartExport = path.match(/^\/charts\/([\w-]+)\/export$/);
+  if (chartExport) return `/charts/${chartExport[1]}/edit`;
+
+  const setlistExport = path.match(/^\/setlists\/([\w-]+)\/export$/);
+  if (setlistExport) return `/setlists/${setlistExport[1]}`;
 
   const setlistGig = path.match(/^\/setlists\/([\w-]+)\/play\/[\w-]+/);
   if (setlistGig) return `/setlists/${setlistGig[1]}`;

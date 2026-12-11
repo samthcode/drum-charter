@@ -1300,6 +1300,39 @@ export function PillSheet({
     </PillSheetCloseContext.Provider>
   );
 }
+/** Shared on/off switch. Name it with `aria-labelledby` or `aria-label`. */
+export function Switch({
+  checked,
+  onChange,
+  disabled,
+  ...rest
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  disabled?: boolean;
+  'aria-label'?: string;
+  'aria-labelledby'?: string;
+  'aria-describedby'?: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      className="prefs-switch"
+      aria-checked={checked}
+      disabled={disabled}
+      onClick={() => {
+        if (!disabled) onChange(!checked);
+      }}
+      {...rest}
+    >
+      <span className="prefs-switch-track" aria-hidden="true">
+        <span className="prefs-switch-thumb" />
+      </span>
+    </button>
+  );
+}
+
 export function EmptyState({
   icon,
   title,

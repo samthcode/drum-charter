@@ -1,14 +1,7 @@
 import { migrateChartPinnedLines } from './cut';
-import {
-  newSection,
-  type Chart,
-  type ChartVersion,
-  type Library,
-  type Setlist,
-} from './model-core';
-import { parseLyrics } from './sectioning';
+import { type Chart, type ChartVersion, type Library, type Setlist } from './model-core';
 import { preferredView } from './sheet';
-import { buildRenderDocument } from './render';
+import { chartDocument, type ExportSettings } from './export';
 
 export type SongView = 'chart' | 'lyrics';
 export type SetlistEntry = Setlist['entries'][number];
@@ -55,34 +48,9 @@ function chartFromVersion(version: ChartVersion): Chart {
   return chart;
 }
 
-export function setlistDocument(library: Library, entry: SetlistEntry) {
+export function setlistDocument(library: Library, entry: SetlistEntry, settings?: ExportSettings) {
   const resolved = resolveSetlistEntry(library, entry);
-  if (!resolved) return undefined;
-  const { chart, song } = resolved;
-  // A lyrics-only arrangement still needs readable content in its printed setlist.
-  const lines = chart.source.lines.length
-    ? chart.source.lines
-    : parseLyrics(chart.source.raw, 'manual').lines;
-  const content =
-    !chart.content.sections.some((section) => !section.candidate) && lines.length
-      ? {
-          ...chart.content,
-          sections: [
-            {
-              ...newSection('Lyrics', 'custom', lines),
-              titleMode: 'custom' as const,
-              lyricMode: 'all' as const,
-            },
-          ],
-        }
-      : chart.content;
-  return buildRenderDocument(
-    song,
-    content,
-    chart.source.permitted,
-    chart.source.attribution,
-    chart.source.warnings,
-  );
+  return resolved ? chartDocument(resolved.chart, resolved.song, settings) : undefined;
 }
 
 export function availableSongViews(chart: Chart) {

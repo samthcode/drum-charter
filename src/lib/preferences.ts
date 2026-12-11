@@ -26,6 +26,7 @@ export const KeepAwakeModeSchema = z.enum(['gig', 'sheets', 'off']);
 export const PrintPaperSchema = z.enum(['A4', 'Letter']);
 export const PrintLyricsSchema = z.enum(['opening', 'selected', 'all', 'none']);
 export const PrintDensitySchema = z.enum(['comfortable', 'compact']);
+export const PrintLayoutSchema = z.enum(['stand', 'roadmap', 'columns']);
 export const BackupReminderSchema = z.enum(['edits10', 'monthly', 'quarterly', 'never']);
 
 const CollectionSortValueSchema = z.enum(['name-asc', 'name-desc', 'edited-desc', 'edited-asc']);
@@ -95,6 +96,8 @@ export const PreferencesSchema = z.object({
   printMonochrome: z.boolean().default(false),
   printLyrics: PrintLyricsSchema.default('opening'),
   printDensity: PrintDensitySchema.default('comfortable'),
+  printLayout: PrintLayoutSchema.default('stand'),
+  printCues: z.boolean().default(true),
   backupReminder: BackupReminderSchema.default('quarterly'),
   includePrefsInBackup: z.boolean().default(true),
 });

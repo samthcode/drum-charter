@@ -61,6 +61,8 @@ export type Preferences = {
   printMonochrome: boolean;
   printLyrics: 'opening' | 'selected' | 'all' | 'none';
   printDensity: 'comfortable' | 'compact';
+  printLayout: 'stand' | 'roadmap' | 'columns';
+  printCues: boolean;
   backupReminder: 'edits10' | 'monthly' | 'quarterly' | 'never';
   includePrefsInBackup: boolean;
 };
@@ -117,6 +119,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   printMonochrome: false,
   printLyrics: 'opening',
   printDensity: 'comfortable',
+  printLayout: 'stand',
+  printCues: true,
   backupReminder: 'quarterly',
   includePrefsInBackup: true,
 };
@@ -241,6 +245,8 @@ export function parsePreferences(input: unknown): Preferences {
     printMonochrome: boolVal(raw.printMonochrome, false),
     printLyrics: oneOf(raw.printLyrics, ['opening', 'selected', 'all', 'none'] as const, 'opening'),
     printDensity: oneOf(raw.printDensity, ['comfortable', 'compact'] as const, 'comfortable'),
+    printLayout: oneOf(raw.printLayout, ['stand', 'roadmap', 'columns'] as const, 'stand'),
+    printCues: boolVal(raw.printCues, true),
     backupReminder: oneOf(
       raw.backupReminder,
       ['edits10', 'monthly', 'quarterly', 'never'] as const,

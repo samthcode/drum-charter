@@ -94,3 +94,14 @@ describe('routeDepth and fallbackBackHref', () => {
     expect(fallbackBackHref('/songs/s1')).toBe('/songs');
   });
 });
+
+describe('export routes', () => {
+  it('give each export page its own key, depth and fallback', () => {
+    expect(routeTransitionKey('/charts/c1/export')).toBe('export:charts:c1');
+    expect(routeTransitionKey('/setlists/s1/export')).toBe('export:setlists:s1');
+    expect(routeDepth('/charts/c1/export')).toBeGreaterThan(routeDepth('/charts/c1/edit'));
+    expect(routeDepth('/setlists/s1/export')).toBeGreaterThan(routeDepth('/setlists/s1'));
+    expect(fallbackBackHref('/charts/c1/export')).toBe('/charts/c1/edit');
+    expect(fallbackBackHref('/setlists/s1/export')).toBe('/setlists/s1');
+  });
+});

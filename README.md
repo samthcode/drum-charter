@@ -2,7 +2,7 @@
 
 An account-free drum-chart editor: find a recording, turn lyrics into a song roadmap, add counts and performance notes, and assemble charts into setlists.
 
-The core workflow includes song search, local lyric analysis, one chart sheet, lyrics-only songs, arrangements, live setlists, gig navigation, and setlist print/text exports. Automatic sectioning uses editable heuristics. The structure lab includes a small source-annotated lyric benchmark; recording-verified accuracy across representative repertoire remains unestablished.
+The core workflow includes song search, local lyric analysis, one chart sheet, lyrics-only songs, arrangements, live setlists, gig navigation, and print/PDF and text exports for a setlist or a single song. Automatic sectioning uses editable heuristics. The structure lab includes a small source-annotated lyric benchmark; recording-verified accuracy across representative repertoire remains unestablished.
 
 ## Run locally
 
@@ -31,7 +31,7 @@ Use localhost or HTTPS for browser crypto, clipboard, Workers, and storage. Deve
 3. Use the pencil to edit the single **Section | Bars | Notes** chart sheet. Each row becomes one subtle pill: edit its type, count or note, and tap its timeline marker to cycle the highlight. Select a row with its end-cap control to add a section above or below. Counts suggest 8, 16 and 32, and also accept free-form expressions. **Re-detect**, **Revert to detected** and **Undo / Redo** live in More, alongside arrangements and time signature. Chart, Lyrics and Both switch from the bottom pill. The **Audio** cell shows the tempo and opens the preview and tap-tempo ribbon, which plays the count-in.
 4. Create a setlist and add songs or specific arrangements. Later chart and lyric edits flow through automatically. Drag the handles to reorder, or choose **Reorder** for Move up/down controls. Entry options hold transition notes and an **Edit arrangement** link.
 5. Tap a row or **Start set** for gig mode. Swipe horizontally or use previous/next to move between songs. The **View** control transforms the single dock into Chart / Lyrics; it is disabled when the other view is unavailable. View preference carries across songs when supported.
-6. From the setlist, choose **Print / Export** for A4 print/PDF, Markdown or plain text. Printing uses the latest chosen working arrangements, with saved copies as a fallback for deleted charts. Use no additional browser print margins to retain the document’s 14 mm gutters.
+6. From the setlist options (or a chart's **More** sheet, or an arrangement's menu on the song hub), choose **Print / Export** for print/PDF, Markdown or plain text. Scroll the export page to move from the preview to the layout and settings. Printing uses the latest chosen working arrangements, with saved copies as a fallback for deleted charts. The page sets its own 14 mm margins (Safari, which adds its own, uses those instead), so leave the browser's print margins at their default. Saved PDFs are named after the song and artist, or the setlist.
 
 ## Keep your work
 

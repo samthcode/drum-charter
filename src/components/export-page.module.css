@@ -1,0 +1,458 @@
+/* Export page (#47): preview-first layout A morphs into settings layout B on scroll.
+   export-page.tsx drives transforms and opacity from a scroll timeline on `.scroll`. */
+:global(.page).page {
+  max-width: none;
+  padding: 0;
+}
+
+/* The page scrolls inside its own viewport-tall box, never the document: the scroll range is
+   exactly the morph plus any settings that overflow, and Safari's toolbar never resizes it. */
+.scroll {
+  position: relative;
+  height: 100vh;
+  height: 100dvh;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Full width so a wheel or trackpad anywhere on the page scrolls it. */
+  padding-inline: var(--page-inset-left, 20px) var(--page-inset-right, 20px);
+}
+
+/* The stage stays pinned for exactly the morph distance, then scrolls with the list. */
+.runway {
+  height: var(--morph-distance);
+}
+
+.stage {
+  --stage-top: calc(28px + env(safe-area-inset-top, 0px));
+  --slot-width: 92px;
+  --slot-gap: 16px;
+  position: sticky;
+  top: 0;
+  max-width: 560px;
+  margin-inline: auto;
+  min-height: 100%;
+  padding-top: var(--stage-top);
+  padding-bottom: calc(112px + var(--dock-bottom, 14px));
+}
+
+.stage [data-faded] {
+  pointer-events: none !important;
+}
+
+/* ── Shared header type ─────────────────────────────────────────── */
+.eyebrow {
+  margin: 0 0 4px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--micro-label);
+}
+
+.title {
+  margin: 0;
+  font-size: 26px;
+  line-height: 1.15;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
+/* Short screens keep two title lines so layout A's controls stay clear of the dock. */
+@media (max-height: 600px) {
+  .title {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+}
+
+.ghost {
+  visibility: hidden;
+}
+
+.sub {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* ── Layout B (in flow) ─────────────────────────────────────────── */
+.bHeader {
+  display: grid;
+  grid-template-columns: var(--slot-width) minmax(0, 1fr);
+  column-gap: var(--slot-gap);
+  align-items: center;
+  margin-bottom: var(--export-title-gap);
+}
+
+.slot {
+  width: var(--slot-width);
+}
+
+.bText {
+  min-width: 0;
+}
+
+.layouts {
+  margin-bottom: 16px;
+}
+
+.groupLabel {
+  margin: 0 0 8px 2px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--micro-label);
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 6px 6px 8px;
+  border: 1px solid var(--border-control);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.card[aria-pressed='true'] {
+  background: var(--selection-fill);
+  color: var(--selection-ink);
+  border-color: rgba(244, 244, 246, 0.42);
+}
+
+.card:focus-visible,
+.rowValue:focus-visible,
+.chip:focus-visible,
+.segmentItem:focus-visible,
+.dot:focus-visible,
+.pageStep:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.cardThumb {
+  position: relative;
+  display: block;
+  aspect-ratio: 3 / 2;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.cardSheet {
+  text-align: left;
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  transform: scale(var(--thumb-scale, 0.13));
+  pointer-events: none;
+}
+
+.cardLabel {
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+.settings {
+  position: relative;
+}
+
+.panel {
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 50px;
+  padding: 0 6px 0 16px;
+  font-size: 15px;
+  color: var(--text);
+}
+
+.row + .row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.rowValue {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--selection-radius);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+/* The whole row is the picker's or switch's tap target. */
+.row :global(.prefs-switch)::after,
+.rowValue::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.notice {
+  margin-top: 16px;
+}
+
+/* ── Layout A (overlay, preview first) ──────────────────────────── */
+.a {
+  position: absolute;
+  z-index: 1;
+  top: var(--stage-top);
+  left: 0;
+  right: 0;
+  pointer-events: none;
+}
+
+.a > * {
+  pointer-events: auto;
+}
+
+.a > .title {
+  width: calc(100% - var(--slot-width) - var(--slot-gap));
+  pointer-events: none;
+  will-change: transform;
+}
+
+.segment {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: var(--export-title-gap);
+  padding: 3px;
+  border: 1px solid var(--border-control);
+  border-radius: 999px;
+}
+
+.segmentItem {
+  min-height: 38px;
+  border: 0;
+  border-radius: var(--selection-radius);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.segmentItem[aria-pressed='true'] {
+  background: var(--selection-fill);
+  color: var(--selection-ink);
+}
+
+.preview {
+  position: relative;
+  /* The ceiling; export-page.tsx narrows it to the room left above the dock. */
+  width: min(100% - 64px, 300px);
+  margin: 16px auto 0;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #fff;
+  transform-origin: 0 0;
+  will-change: transform;
+  pointer-events: none !important;
+}
+
+.sheet {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+.sheet :global(.chart-paper),
+.cardSheet :global(.chart-paper) {
+  margin: 0;
+  min-height: 0;
+  border: 0;
+  padding: var(--document-gutter);
+}
+
+.sheet :global(.setlist-cover),
+.sheet :global(.setlist-song) {
+  margin: 0;
+}
+
+.textSheet {
+  margin: 0;
+  padding: var(--document-gutter);
+  color: #17212c;
+  font:
+    11pt/1.5 ui-monospace,
+    'SFMono-Regular',
+    Menlo,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pager {
+  display: flex;
+  justify-content: center;
+  min-height: 30px;
+  margin-top: 6px;
+}
+
+.dots {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.dot {
+  position: relative;
+  width: 24px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.dot::before {
+  content: '';
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: rgba(244, 244, 246, 0.28);
+}
+
+.dot[aria-current='page']::before {
+  background: var(--text);
+}
+
+.pageStep {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 28px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.row[data-disabled] > span:first-child,
+.chip:disabled,
+.rowValue:disabled,
+.card:disabled > * {
+  /* Cards carry the per-frame opacity themselves, so dim their contents instead. */
+  opacity: 0.4;
+  cursor: default;
+}
+
+.pageStep:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.pageCount {
+  min-width: 52px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 0 13px;
+  border: 1px solid var(--border-control);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chip[aria-pressed='true'] {
+  background: var(--selection-fill);
+  color: var(--selection-ink);
+}
+
+/* Fading parts are driven per frame; the browser only needs to composite them. */
+.eyebrow,
+.sub,
+.segment,
+.pager,
+.chips,
+.card,
+.groupLabel,
+.row,
+.panel {
+  will-change: opacity, transform;
+}
+
+/* ── Print copy (hidden on screen) ──────────────────────────────── */
+.print {
+  display: none;
+}
+
+@media print {
+  /* The screen column cap must not squeeze the printed pages. */
+  :global(.page).page {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+  .print {
+    display: block;
+  }
+}

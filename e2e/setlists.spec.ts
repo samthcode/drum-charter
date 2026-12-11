@@ -133,9 +133,15 @@ test('arrangement edits flow into gig view and print, and drag reordering persis
   await page.goto(`/setlists/${setlist.id}`);
   await page.getByRole('button', { name: 'Setlist options', exact: true }).click();
   await page.getByRole('button', { name: 'Print / Export', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/setlists/${setlist.id}/export$`));
   await expect(page.locator('.setlist-print')).toContainText('New live ending');
   await expect(page.locator('.setlist-print')).toContainText('Lanterns over empty streets');
-  await page.getByRole('button', { name: 'Back to songs' }).click();
+  await page.getByRole('link', { name: 'Back to setlist' }).click();
+  await expect(page).toHaveURL(new RegExp(`/setlists/${setlist.id}$`));
+  // Drag coordinates are only reliable once the page transition has settled.
+  await page.waitForFunction(
+    () => document.querySelector('.route-layer')?.getAnimations().length === 0,
+  );
   const handle = page.getByRole('button', { name: 'Reorder Northbound' });
   const target = page.getByRole('button', { name: 'Reorder Afterglow' });
   const start = await handle.boundingBox();

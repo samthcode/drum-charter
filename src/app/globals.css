@@ -552,9 +552,6 @@ fieldset {
   border-radius: 3px;
   margin-top: 18px;
 }
-.export-setlist-actions {
-  margin: 20px 0;
-}
 
 /* Printed setlist document geometry (shared by document.tsx and @media print). */
 .role-unknown,
@@ -757,6 +754,59 @@ fieldset {
   margin-bottom: 10px;
   padding-bottom: 8px;
 }
+/* Export layouts (#47). Stand chart is the plain document; these only regroup sections. */
+.chart-paper[data-export-layout='columns'] .paper-sections {
+  column-count: 2;
+  column-gap: 7mm;
+}
+.chart-paper[data-export-layout='columns'] .paper-section {
+  margin: 0 0 10px;
+  break-inside: avoid;
+  -webkit-column-break-inside: avoid;
+}
+/* Sections already stay whole; a heading's break-after: avoid on top of that stops Chrome
+   balancing the two columns. */
+.chart-paper[data-export-layout='columns'] .section-heading {
+  break-after: auto;
+}
+/* Measured two columns (export page): each block is one printed page's pair of columns, so no
+   browser has to fragment a multi-column box (WebKit prints those as a single column). */
+.chart-paper[data-export-layout='columns'] .paper-sections-paged {
+  column-count: auto;
+}
+.paper-column-page {
+  display: flow-root;
+}
+/* Floats, not a grid: if a browser's printable area is smaller than measured, each column
+   carries on onto the next page instead of the whole pair jumping a page. */
+.paper-column {
+  float: left;
+  width: calc(50% - 3.5mm);
+}
+.paper-column + .paper-column {
+  margin-left: 7mm;
+}
+.paper-column-page + .paper-column-page {
+  break-before: page;
+}
+.chart-paper[data-export-layout='roadmap'] .paper-sections {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 14px;
+}
+.chart-paper[data-export-layout='roadmap'] .paper-section {
+  margin: 0;
+}
+.chart-paper[data-export-layout='roadmap'] .section-heading {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+/* A roadmap keeps one cue line per section; the full lyrics belong to the stand chart. */
+.chart-paper[data-export-layout='roadmap'] .paper-lyrics p:not(:first-child) {
+  display: none;
+}
 .setlist-print {
   max-width: 210mm;
   margin: 30px auto;
@@ -850,8 +900,10 @@ fieldset {
     animation: none !important;
   }
 }
+/* Top and bottom document gutters are page margins (sides are paper padding), so no trailing
+   padding can spill onto an empty page when a browser such as iOS Safari adds its own. */
 @page {
-  margin: 0;
+  margin: 14mm 0;
 }
 @media print {
   :root {
@@ -883,9 +935,9 @@ fieldset {
     min-width: 0;
     min-height: 0;
     margin: 0;
-    /* Keep a real document gutter even when browser print margins are None.
-       Clone the padding on every page fragment, not just the first/last page. */
-    padding: var(--document-gutter);
+    /* Side gutters only: the top and bottom gutters are the export page's @page margins,
+       so no trailing padding can push an empty page when a browser adds its own margins. */
+    padding: 0 var(--document-gutter);
     -webkit-box-decoration-break: clone;
     box-decoration-break: clone;
     border: 0;
@@ -909,6 +961,10 @@ fieldset {
   .paper-footer {
     break-before: avoid;
   }
+  /* Safari adds its own page margins; they are the gutters there (see printsWithOwnMargins). */
+  .setlist-print[data-print-margins='browser'] .chart-paper {
+    padding: 0;
+  }
   .setlist-print {
     max-width: none;
     margin: 0;
@@ -920,6 +976,10 @@ fieldset {
   .setlist-song {
     break-before: page;
     margin: 0;
+  }
+  /* A single song has no cover: never open the document with a blank page. */
+  .setlist-print > .setlist-song:first-child {
+    break-before: auto;
   }
   .setlist-transition {
     min-width: 0;

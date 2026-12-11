@@ -1,5 +1,6 @@
 'use client';
 
+import { EXPORT_LAYOUTS } from '@/lib/export';
 import '../app/preferences.css';
 import {
   useCallback,
@@ -55,7 +56,7 @@ import {
 import { useWorkspace, useWorkspaceStatus } from './workspace';
 import { useBackupHealth, usePreferences } from './preferences';
 import { useToast } from './toast';
-import { Button, Busy, ErrorMessage, Field, PillSheet } from './ui';
+import { Button, Busy, ErrorMessage, Field, PillSheet, Switch } from './ui';
 import { PillCell, PillDock, PillHeroButton, PillIconCell } from './pill-dock';
 import { PillMenuButton } from './shell';
 import { FIND_SONG } from '@/lib/new-chart-events';
@@ -232,22 +233,13 @@ function SwitchRow({
           </span>
         )}
       </div>
-      <button
-        type="button"
-        role="switch"
-        className="prefs-switch"
-        aria-checked={checked}
+      <Switch
+        checked={checked}
         aria-labelledby={labelId}
         aria-describedby={hint ? hintId : undefined}
         disabled={disabled}
-        onClick={() => {
-          if (!disabled) onChange(!checked);
-        }}
-      >
-        <span className="prefs-switch-track" aria-hidden="true">
-          <span className="prefs-switch-thumb" />
-        </span>
-      </button>
+        onChange={onChange}
+      />
     </div>
   );
 }
@@ -2106,18 +2098,20 @@ export function SettingsView() {
               </section>
             )}
 
-            {/* 7. Setlist Print & PDF Defaults */}
+            {/* 7. Print & PDF Defaults */}
             {visiblePanels.print && (
               <section className="prefs-card prefs-card-wide">
                 <PanelHeader
                   icon={<Printer size={16} />}
-                  title="Setlist Print & PDF Defaults"
-                  subtitle="Paper geometry, lyric excerpts, density, and ink-saver monochrome."
+                  title="Print & PDF Defaults"
+                  subtitle="Paper, lyric excerpts, density, layout, cues and ink-saver monochrome for setlists and single songs."
                   modified={countDiffs(prefs, [
                     'printPaper',
                     'printLyrics',
                     'printDensity',
                     'printMonochrome',
+                    'printLayout',
+                    'printCues',
                   ])}
                 />
 
@@ -2195,6 +2189,20 @@ export function SettingsView() {
                         { value: 'compact', label: 'Compact' },
                       ]}
                       onChange={(val) => setPref('printDensity', val)}
+                    />
+
+                    <SegmentedControl
+                      label="Layout"
+                      value={prefs.printLayout}
+                      options={EXPORT_LAYOUTS.map(({ value, label }) => ({ value, label }))}
+                      onChange={(val) => setPref('printLayout', val)}
+                    />
+
+                    <SwitchRow
+                      label="Print cue rows"
+                      hint="Includes standalone cue sections such as stops and hits."
+                      checked={prefs.printCues}
+                      onChange={(val) => setPref('printCues', val)}
                     />
 
                     <SwitchRow

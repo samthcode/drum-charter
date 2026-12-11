@@ -1,7 +1,7 @@
 'use client';
 
 import { AppLink as Link } from './app-link';
-import { useAppSearchParams as useSearchParams } from '@/lib/navigation';
+import { useAppRouter as useRouter, useAppSearchParams as useSearchParams } from '@/lib/navigation';
 import { Suspense, useId, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
@@ -13,6 +13,7 @@ import {
   Menu,
   Pencil,
   Plus,
+  Printer,
   Trash2,
 } from 'lucide-react';
 import {
@@ -56,6 +57,7 @@ export function SongHub({ id }: { id: string }) {
   const { library, mutate } = useWorkspace();
   const { showToast } = useToast();
   const menu = useShellMenu();
+  const router = useRouter();
   const params = useSearchParams();
   const charts = chartsForSong(library.charts, id);
   const song = library.songs.find((item) => item.id === id);
@@ -173,6 +175,14 @@ export function SongHub({ id }: { id: string }) {
                                 label: 'Make a copy',
                                 icon: <Copy size={16} aria-hidden="true" />,
                                 onClick: () => setOperation({ kind: 'copy', chartId: chart.id }),
+                              },
+                              {
+                                label: 'Print / Export',
+                                icon: <Printer size={16} aria-hidden="true" />,
+                                onClick: () =>
+                                  router.push(
+                                    `/charts/${chart.id}/export?hub=${encodeURIComponent(current?.id ?? '')}`,
+                                  ),
                               },
                               {
                                 label: 'Download project',

@@ -11,6 +11,7 @@ import {
   Layers,
   Metronome,
   Pencil,
+  Printer,
   Trash2,
   Type,
 } from 'lucide-react';
@@ -225,6 +226,11 @@ export function ChartActionsSheet({
     {
       label: 'Project',
       items: [
+        {
+          label: 'Print / Export',
+          icon: <Printer size={15} aria-hidden="true" />,
+          onClick: wrapClose(() => router.push(`/charts/${chart.id}/export`)),
+        },
         {
           label: 'Download project',
           icon: <Download size={15} aria-hidden="true" />,

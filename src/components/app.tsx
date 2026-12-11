@@ -43,6 +43,7 @@ export const GigViewLazy = lazyView(() => import('./gig').then((m) => m.GigView)
 export const StandaloneGigViewLazy = lazyView(() =>
   import('./gig').then((m) => m.StandaloneGigView),
 );
+export const ExportPageLazy = lazyView(() => import('./export-page').then((m) => m.ExportPage));
 export const NotFoundPageLazy = lazyView(() => import('./not-found').then((m) => m.NotFoundPage));
 
 import { CutPageLazy, GigDockLazy, QuickInputLazy, SectionEditSheetLazy } from './chart-subviews';
@@ -101,7 +102,11 @@ function preloadRouteForHref(href: string) {
     void QuickInputLazy.preload();
     return;
   }
-  if (/^\/charts\/[\w-]+\/(edit|look|export)$/.test(pathname)) {
+  if (/^\/(charts|setlists)\/[\w-]+\/export$/.test(pathname)) {
+    void ExportPageLazy.preload();
+    return;
+  }
+  if (/^\/charts\/[\w-]+\/(edit|look)$/.test(pathname)) {
     void EditorViewLazy.preload();
   }
 }
@@ -457,8 +462,14 @@ function ActiveRoute({ path, hasMusicProviders }: { path: string; hasMusicProvid
         view={gig[3] as 'chart' | 'lyrics' | undefined}
       />
     );
-  const legacyExport = path.match(/^\/charts\/([\w-]+)\/export$/);
-  if (legacyExport) return <Replace href={`/charts/${legacyExport[1]}/edit`} />;
+  const exportPage = path.match(/^\/(charts|setlists)\/([\w-]+)\/export$/);
+  if (exportPage)
+    return (
+      <ExportPageLazy
+        key={path}
+        target={{ kind: exportPage[1] === 'charts' ? 'chart' : 'setlist', id: exportPage[2] }}
+      />
+    );
   const standaloneGig = path.match(/^\/charts\/([\w-]+)\/play(?:\/(chart|lyrics))?$/);
   if (standaloneGig)
     return (
