@@ -1708,11 +1708,13 @@ export function SettingsView() {
                       ) : (
                         <>
                           <Play size={13} aria-hidden="true" />
-                          {prefs.countInLength === '1bar'
-                            ? 'Test 120 BPM (1 bar)'
-                            : prefs.countInLength === '2bars'
-                              ? 'Test 120 BPM (2 bars)'
-                              : 'Test 120 BPM'}
+                          {prefs.countInLength === 'call'
+                            ? 'Test 120 BPM (call-in)'
+                            : prefs.countInLength === '1bar'
+                              ? 'Test 120 BPM (1 bar)'
+                              : prefs.countInLength === '2bars'
+                                ? 'Test 120 BPM (2 bars)'
+                                : 'Test 120 BPM'}
                         </>
                       )}
                     </Button>
@@ -1792,8 +1794,10 @@ export function SettingsView() {
 
                 <SegmentedControl
                   label="Count-in length"
+                  hint="Call-in counts 1 … 2 … then 1 2 3 4. Play uses it in place of Continuous."
                   value={prefs.countInLength}
                   options={[
+                    { value: 'call', label: 'Call-in' },
                     { value: '1bar', label: '1 bar' },
                     { value: '2bars', label: '2 bars' },
                     { value: 'continuous', label: 'Continuous' },

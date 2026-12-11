@@ -38,7 +38,8 @@ export type Preferences = {
   // Tempo, Audio & Count-in
   clickSound: 'woodblock' | 'rim' | 'beep' | 'silent';
   accentBeatOne: boolean;
-  countInLength: '1bar' | '2bars' | 'continuous';
+  /** `call` is the band's "1 … 2 … 1 2 3 4": half-time calls, then a full bar. */
+  countInLength: 'call' | '1bar' | '2bars' | 'continuous';
   clickVolume: number;
   tapCount: 3 | 4 | 8;
   stopAudioOnCollapse: boolean;
@@ -97,7 +98,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
 
   clickSound: 'woodblock',
   accentBeatOne: true,
-  countInLength: 'continuous',
+  countInLength: 'call',
   clickVolume: 75,
   tapCount: 4,
   stopAudioOnCollapse: true,
@@ -222,7 +223,11 @@ export function parsePreferences(input: unknown): Preferences {
 
     clickSound: oneOf(raw.clickSound, ['woodblock', 'rim', 'beep', 'silent'] as const, 'woodblock'),
     accentBeatOne: boolVal(raw.accentBeatOne, true),
-    countInLength: oneOf(raw.countInLength, ['1bar', '2bars', 'continuous'] as const, 'continuous'),
+    countInLength: oneOf(
+      raw.countInLength,
+      ['call', '1bar', '2bars', 'continuous'] as const,
+      'call',
+    ),
     clickVolume: intInRange(raw.clickVolume, 10, 100, 75),
     tapCount: oneOf(raw.tapCount, [3, 4, 8] as const, 4),
     stopAudioOnCollapse: boolVal(raw.stopAudioOnCollapse, true),

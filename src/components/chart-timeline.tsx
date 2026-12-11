@@ -122,6 +122,7 @@ export function ChartTimeline({
   onEditLyrics,
   onAddLyrics,
   lyricControls,
+  playheadRef,
 }: {
   sections: Section[];
   source?: LyricSource;
@@ -139,6 +140,8 @@ export function ChartTimeline({
   onEditLyrics?: (id: string) => void;
   onAddLyrics?: () => void;
   lyricControls?: ReactNode;
+  /** Play and follow's spine playhead layer, moved by `usePlayFollow`. */
+  playheadRef?: Ref<HTMLSpanElement>;
 }) {
   const { prefs } = usePreferences();
   const { showToast } = useToast();
@@ -277,6 +280,12 @@ export function ChartTimeline({
           )}
           <div className="timeline-body">
             <span className="timeline-spine" aria-hidden="true" />
+            {playheadRef && (
+              // The trail is drawn by the spine itself (see usePlayFollow); this is the dot.
+              <span ref={playheadRef} className="timeline-follow" aria-hidden="true">
+                <span className="timeline-follow-head" />
+              </span>
+            )}
             <ol ref={listRef} className="timeline-rows" aria-label="Chart sections">
               {sections.map((section) => (
                 <TimelineRow

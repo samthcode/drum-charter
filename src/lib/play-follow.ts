@@ -1,0 +1,312 @@
+import { calculateRawBars, computeSectionSpans, hasValidLyricTiming } from './bar-detection';
+import { sectionLineRange } from './cut';
+import type { LyricRange, LyricSource, Section } from './model';
+import { isUncertainBars } from './sheet';
+
+/**
+ * Play and follow: a silent song timer. Elapsed seconds become a position in bars from the
+ * chart's BPM, meter and bar counts (the inverse of `calculateRawBars`), and that position
+ * becomes the section the band is probably playing.
+ */
+
+/** A stretch of the bar count played at one tempo and meter. */
+type TempoPiece = { bars: number; secondsPerBar: number };
+
+export type FollowSegment = {
+  /** Section ID, or `line:<index>` for a lyrics-only song. */
+  id: string;
+  label: string;
+  start: number;
+  duration: number;
+  /** Bar count used for the readout; null when the length came from lyric timestamps. */
+  bars: number | null;
+  /** True when the length is a guess, so the readout and the follow window say so. */
+  estimated: boolean;
+  /** Source lyric lines this segment covers, for following the lyrics view. */
+  lines: LyricRange | null;
+  pieces: TempoPiece[];
+};
+
+export type FollowTimeline = {
+  segments: FollowSegment[];
+  total: number;
+  /** Tempo and meter at the first bar, for the count-in; absent for lyric-timed songs. */
+  startTempo?: Tempo;
+};
+
+export type FollowPosition = {
+  index: number;
+  /** 0–1 through the segment's duration. */
+  progress: number;
+  /** 1-based bar within the segment, when its bar count is known or assumed. */
+  bar: number | null;
+  ended: boolean;
+};
+
+/** Length assumed for a section with no bar count and no lyric timestamps. */
+export const ASSUMED_SECTION_BARS = 8;
+
+function secondsPerBar(bpm: number, meter: string): number {
+  // calculateRawBars(seconds, bpm, meter) is bars per `seconds`; one bar is its inverse.
+  return 1 / (calculateRawBars(1, bpm, meter) ?? 1);
+}
+
+export type Tempo = { bpm: number; meter: string };
+
+function applyChange(tempo: Tempo, change: Section['changes'][number]): Tempo {
+  return { bpm: change.bpm || tempo.bpm, meter: change.meter || tempo.meter };
+}
+
+/**
+ * Split a section's bars at its tempo or meter changes, returning the pieces and the tempo it
+ * hands to the next section. Mirrors the carry-forward in render.ts: changes past a known bar
+ * count are ignored; without a bar count every change applies.
+ */
+function tempoPieces(
+  changes: Section['changes'],
+  bars: number | null,
+  start: Tempo,
+): { pieces: TempoPiece[]; tempo: Tempo } {
+  const sorted = changes
+    .filter((change) => bars === null || change.bar <= bars)
+    .sort((a, b) => a.bar - b.bar);
+  if (bars === null) return { pieces: [], tempo: sorted.reduce(applyChange, start) };
+  const pieces: TempoPiece[] = [];
+  let tempo = start;
+  let from = 1;
+  for (const change of sorted) {
+    // A change at bar 1 applies to the whole section.
+    if (change.bar > from) {
+      pieces.push({
+        bars: change.bar - from,
+        secondsPerBar: secondsPerBar(tempo.bpm, tempo.meter),
+      });
+      from = change.bar;
+    }
+    tempo = applyChange(tempo, change);
+  }
+  pieces.push({ bars: bars - from + 1, secondsPerBar: secondsPerBar(tempo.bpm, tempo.meter) });
+  return { pieces, tempo };
+}
+
+/** Sections the timer plays through: cue rows and undecided candidates take no time. */
+export function isFollowSection(section: Section): boolean {
+  return !section.cue && !section.candidate;
+}
+
+/**
+ * Build the follow timeline for a chart's sections. Returns null without a BPM or without
+ * any structural section. Sections without a bar count use their lyric-timestamp span when
+ * one exists, otherwise `ASSUMED_SECTION_BARS` at the current tempo, marked as estimated, as
+ * are automatic bar counts the app has flagged as uncertain.
+ */
+export function buildSectionTimeline(
+  sections: readonly Section[],
+  options: {
+    bpm: number | null;
+    meter?: string;
+    source?: LyricSource;
+    duration?: number | null;
+    /** The label the reader sees for a section; defaults to its name. */
+    labelOf?: (section: Section) => string;
+  },
+): FollowTimeline | null {
+  if (!options.bpm || !Number.isFinite(options.bpm) || options.bpm <= 0) return null;
+  const structural = sections.filter(isFollowSection);
+  if (!structural.length) return null;
+
+  const spans =
+    options.source && structural.some((section) => !section.bars)
+      ? computeSectionSpans(structural, options.source, {
+          bpm: options.bpm,
+          meter: options.meter,
+          duration: options.duration,
+        })
+      : new Map<string, { start: number; end: number }>();
+
+  let tempo: Tempo = { bpm: options.bpm, meter: options.meter || '4/4' };
+  const segments: FollowSegment[] = [];
+  let start = 0;
+  let startTempo: Tempo | undefined;
+  for (const section of sections) {
+    // Undecided candidates are not part of the chart, as in print.
+    if (section.candidate) continue;
+    // Tempo and meter carry forward through every row, cue rows included, as in print.
+    if (section.bpm) tempo = { ...tempo, bpm: section.bpm };
+    if (section.meter) tempo = { ...tempo, meter: section.meter };
+    const bars = section.bars && section.bars > 0 ? section.bars : null;
+    const sectionTempo = tempo;
+    const split = tempoPieces(section.changes, bars, tempo);
+    tempo = split.tempo;
+    if (!isFollowSection(section)) continue;
+    // The count-in runs at the tempo of the first bar played, bar-1 changes included.
+    startTempo ??= section.changes
+      .filter((change) => change.bar <= 1)
+      .reduce(applyChange, sectionTempo);
+
+    const label = options.labelOf?.(section) ?? section.name;
+    const lines = options.source ? sectionLineRange(section, options.source) : null;
+    let segment: Omit<FollowSegment, 'start'>;
+    if (bars) {
+      segment = {
+        id: section.id,
+        label,
+        duration: split.pieces.reduce((sum, piece) => sum + piece.bars * piece.secondsPerBar, 0),
+        bars,
+        estimated: isUncertainBars(section),
+        lines,
+        pieces: split.pieces,
+      };
+    } else {
+      const span = spans.get(section.id);
+      // A timed section ends where its lyrics say, so any gap before them (the time before
+      // the first line, or after an earlier section counted in bars) belongs to it.
+      const timed =
+        span && span.end > span.start
+          ? span.end > start
+            ? span.end - start
+            : span.end - span.start
+          : null;
+      const perBar = secondsPerBar(sectionTempo.bpm, sectionTempo.meter);
+      segment = {
+        id: section.id,
+        label,
+        duration: timed ?? ASSUMED_SECTION_BARS * perBar,
+        bars: timed ? null : ASSUMED_SECTION_BARS,
+        estimated: true,
+        lines,
+        pieces: timed ? [] : [{ bars: ASSUMED_SECTION_BARS, secondsPerBar: perBar }],
+      };
+    }
+    segments.push({ ...segment, start });
+    start += segment.duration;
+  }
+  return { segments, total: start, startTempo };
+}
+
+/**
+ * Build a timeline for a lyrics-only song from its line timestamps: one segment per timed
+ * line, ending at the song's duration (or a typical line length after the last line).
+ */
+export function buildLyricTimeline(
+  source: LyricSource,
+  duration?: number | null,
+): FollowTimeline | null {
+  if (!hasValidLyricTiming(source)) return null;
+  const timed = source.lines
+    .map((line, index) => ({ index, time: line.time, text: line.text }))
+    .filter((line): line is { index: number; time: number; text: string } => line.time != null);
+  if (!timed.length) return null;
+  const gaps = timed.slice(1).map((line, i) => line.time - timed[i].time);
+  const typical = gaps.length ? gaps.sort((a, b) => a - b)[Math.floor(gaps.length / 2)] : 4;
+  const end = Math.max(
+    timed[timed.length - 1].time + typical,
+    duration ?? source.timing?.duration ?? 0,
+  );
+  const segments = timed.map((line, i): FollowSegment => {
+    // The first line starts at zero so the intro before it counts towards it.
+    const start = i === 0 ? 0 : line.time;
+    const next = timed[i + 1]?.time ?? end;
+    return {
+      id: `line:${line.index}`,
+      // The line itself is marked on the page; the shelf only has room for where it is.
+      label: `Line ${i + 1}`,
+      start,
+      duration: Math.max(0, next - start),
+      bars: null,
+      estimated: false,
+      lines: { start: line.index, end: line.index + 1 },
+      pieces: [],
+    };
+  });
+  return { segments, total: end };
+}
+
+/** Where `seconds` of elapsed time falls in the timeline. Clamps at both ends. */
+export function positionAt(timeline: FollowTimeline, seconds: number): FollowPosition {
+  const { segments, total } = timeline;
+  const ended = seconds >= total;
+  const t = Math.max(0, Math.min(seconds, total));
+  let index = 0;
+  while (index < segments.length - 1 && segments[index + 1].start <= t) index++;
+  const segment = segments[index];
+  const offset = t - segment.start;
+  const progress = ended ? 1 : segment.duration > 0 ? Math.min(1, offset / segment.duration) : 1;
+  return { index, progress, bar: barWithin(segment, offset), ended };
+}
+
+function barWithin(segment: FollowSegment, offset: number): number | null {
+  if (segment.bars === null) return null;
+  let bar = 0;
+  let remaining = offset;
+  for (const piece of segment.pieces) {
+    const length = piece.bars * piece.secondsPerBar;
+    if (remaining < length)
+      return Math.min(segment.bars, bar + Math.floor(remaining / piece.secondsPerBar) + 1);
+    remaining -= length;
+    bar += piece.bars;
+  }
+  return segment.bars;
+}
+
+/** Elapsed seconds at which a segment starts, for restarting from a chosen section. */
+export function segmentStart(timeline: FollowTimeline, index: number): number {
+  return timeline.segments[Math.max(0, Math.min(index, timeline.segments.length - 1))].start;
+}
+
+/**
+ * The count-in beat (1-based) at `t` seconds, which runs negative up to the downbeat at 0. A
+ * moment before the first click (the audio latency allowance) still reads beat 1.
+ */
+export function countInBeat(t: number, beats: number, beatSeconds: number): number {
+  return Math.min(beats, Math.max(1, beats - Math.ceil(-t / beatSeconds) + 1));
+}
+
+/** m:ss for the transport readout. */
+export function formatElapsed(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}
+
+/**
+ * The scroll the follow is heading for. The anchor (the estimated point in the song) sits a
+ * little above the middle of the visible band, then the target is nudged so the previous and
+ * next sections stay in view whenever they fit together. All values are document pixels.
+ */
+export function followScrollTarget({
+  anchor,
+  previousTop,
+  nextBottom,
+  bandTop,
+  bandHeight,
+  maxScroll,
+}: {
+  anchor: number;
+  previousTop: number;
+  nextBottom: number;
+  bandTop: number;
+  bandHeight: number;
+  maxScroll: number;
+}): number {
+  const margin = Math.min(16, bandHeight * 0.05);
+  let target = anchor - bandTop - bandHeight * 0.35;
+  if (nextBottom - previousTop <= bandHeight - margin * 2) {
+    const lowest = nextBottom - bandTop - bandHeight + margin;
+    const highest = previousTop - bandTop - margin;
+    target = Math.min(Math.max(target, lowest), highest);
+  }
+  return Math.max(0, Math.min(target, maxScroll));
+}
+
+/** Slowest-first follow speed: never faster than this many pixels a second. */
+export const FOLLOW_MAX_SPEED = 28;
+
+/**
+ * One frame of the follow: ease towards the target, capped so text never moves faster than
+ * `FOLLOW_MAX_SPEED`. Returns the new scroll position.
+ */
+export function stepFollow(current: number, target: number, dt: number): number {
+  const eased = (target - current) * (1 - Math.exp(-dt * 1.2));
+  const cap = FOLLOW_MAX_SPEED * dt;
+  return current + Math.max(-cap, Math.min(cap, eased));
+}

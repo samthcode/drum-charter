@@ -809,6 +809,16 @@ html[data-scroll-locked='true'] .sheet-head {
 }
 .lyric-line-block {
   display: block;
+  transition: opacity var(--dur-fast) ease;
+}
+/* Play and follow: the lines the timer is in stay bright; the rest of the song steps back. */
+.lyric-sheet[data-follow-lines='true'] .lyric-line-block:not([data-follow-current='true']) {
+  opacity: 0.5;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lyric-line-block {
+    transition: none;
+  }
 }
 .lyric-line-row {
   display: flex;
@@ -2030,6 +2040,103 @@ html[data-scroll-locked='true'] .sheet-head {
   bottom: 0;
   pointer-events: none;
   background: var(--timeline-line);
+}
+/* Play and follow's trail: the spine filled down to the playhead. Drawn by the spine itself so
+   it shares its exact position and stays under the section markers. */
+.timeline-spine::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: var(--follow-y, 0px);
+  /* A colour fade, not opacity: it paints with the spine and never gets a layer of its own. */
+  background-color: rgba(244, 244, 246, 0);
+  transition: background-color 140ms ease-out;
+}
+.timeline-spine:is(
+    [data-follow='playing'],
+    [data-follow='countin'],
+    [data-follow='paused'],
+    [data-follow='ended']
+  )::after {
+  background-color: rgba(244, 244, 246, 0.42);
+  transition-duration: 240ms;
+}
+.sheet-page[data-gig-columns='true'] .timeline-spine::after {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .timeline-spine::after {
+    transition: none;
+  }
+}
+/* Play and follow's playhead: a dot on the spine at the estimated point in the song, moved by
+   usePlayFollow with a transform (the spine fills down to it through --follow-y). */
+.timeline-follow {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--timeline-spine-x);
+  width: 0;
+  pointer-events: none;
+}
+/* Back at the start it fades out where it stands, quickly; it fades in more gently. */
+.timeline-follow > * {
+  opacity: 0;
+  transition: opacity 140ms ease-out;
+}
+.timeline-follow:is(
+    [data-state='playing'],
+    [data-state='countin'],
+    [data-state='paused'],
+    [data-state='ended']
+  )
+  > * {
+  opacity: 1;
+  transition-duration: 240ms;
+}
+.timeline-follow-head {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  left: 0;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 50%;
+  background: var(--text);
+  box-shadow:
+    0 0 0 3px var(--canvas),
+    0 0 0 4px rgba(244, 244, 246, 0.2);
+  transition:
+    background-color var(--dur-instant, 120ms) ease,
+    opacity 140ms ease-out;
+}
+/* Hollow while the reader has scrolled away; dimmed while paused. */
+.timeline-follow[data-following='false'] .timeline-follow-head {
+  background: var(--canvas);
+  box-shadow:
+    0 0 0 3px var(--canvas),
+    inset 0 0 0 1.5px var(--text);
+}
+/* Dimmed by colour, staying opaque so the spine never shows through the dot. */
+.timeline-follow[data-state='paused'] .timeline-follow-head {
+  background: color-mix(in srgb, var(--text) 60%, var(--canvas));
+}
+.timeline-follow[data-state='paused'][data-following='false'] .timeline-follow-head {
+  background: var(--canvas);
+  box-shadow:
+    0 0 0 3px var(--canvas),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--text) 60%, var(--canvas));
+}
+.sheet-page[data-gig-columns='true'] .timeline-follow {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .timeline-follow > * {
+    transition: none;
+  }
 }
 .timeline-rows {
   margin: 0;
@@ -5436,6 +5543,14 @@ html[data-scroll-locked='true'] .sheet-head {
     min-width: 0;
     overflow-wrap: anywhere;
   }
+  .pill-shelf-toast-end,
+  .toast-end {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: inherit;
+    white-space: nowrap;
+  }
   .pill-shelf-toast-sep {
     flex: none;
     color: var(--muted);
@@ -6657,6 +6772,121 @@ html[data-scroll-locked='true'] .sheet-head {
   }
   .pill-shelf .bpm-float[data-playing='true'] .bpm-trigger {
     color: var(--role-chorus, #b997e8);
+  }
+  /* Play transport: one line that shrinks its readout before anything else. */
+  .play-transport {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    color: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .play-transport-primary,
+  .play-transport-secondary {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: var(--shelf-control, 26px);
+    min-height: var(--shelf-control, 26px);
+    padding: 0 6px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 560;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    flex: none;
+    cursor: pointer;
+  }
+  .play-transport-primary:focus-visible,
+  .play-transport-secondary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .play-transport-primary[data-unavailable='true'] {
+    color: var(--muted);
+  }
+  .play-transport-secondary {
+    font-weight: 520;
+  }
+  /* Only From here gives way; the icon buttons keep their size. */
+  .play-transport-from {
+    min-width: 0;
+    flex: 0 1 auto;
+  }
+  .play-transport-bpm {
+    color: var(--muted);
+    font-weight: 520;
+  }
+  .play-transport-dot {
+    margin-right: 4px;
+  }
+  /* A long section name shortens; the bar position beside it never does. */
+  .play-transport-readout {
+    display: inline-flex;
+    align-items: baseline;
+    min-width: 0;
+  }
+  .play-transport-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .play-transport-bar {
+    flex: none;
+  }
+  .play-transport-beat {
+    margin-left: 0.4em;
+  }
+  .play-transport-bar .play-transport-dot {
+    margin: 0 4px;
+  }
+  .play-transport-readout strong {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .play-transport-quiet strong {
+    color: #c2c2cc;
+    font-weight: 520;
+  }
+  .play-transport-time {
+    flex: none;
+    /* A steady width, so the shelf doesn't refit as the clock ticks. */
+    min-width: 4ch;
+    color: var(--muted);
+  }
+  .play-transport-here {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .play-transport[data-status='countin'] .play-transport-readout {
+    color: var(--role-chorus, #b997e8);
+  }
+  /* Narrow shelves step down: "of N" goes first, then the clock and the secondary words
+     ("From", "Start"), then "bar"; only the icon level shortens a section name. The primary
+     button keeps its word, so Follow and Resume never read as Play. */
+  .sheet-reading-tools:is([data-fit='short'], [data-fit='tight'], [data-fit='icon'])
+    .play-transport-of {
+    display: none;
+  }
+  .sheet-reading-tools:is([data-fit='tight'], [data-fit='icon'])
+    :is(.play-transport-time, .play-transport-word) {
+    display: none;
+  }
+  .sheet-reading-tools[data-fit='icon'] .play-transport-barword {
+    display: none;
+  }
+  .sheet-reading-tools[data-fit='icon'] .play-transport {
+    flex: 0 1 auto;
+    min-width: 0;
   }
   .pill-chart-dock .pill-audio-cell {
     flex: 0.72;

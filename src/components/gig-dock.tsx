@@ -197,6 +197,7 @@ export function GigDock({
             )}
             <PillIconCell
               label={focused ? 'Exit focus view' : 'Focus view'}
+              data-focus-toggle
               divided={false}
               tight
               aria-pressed={focused}

@@ -25,8 +25,35 @@ export function beatsPerBar(meter?: string): number {
 export function maxCountInBeats(length: CountInLength, meter?: string): number | null {
   const bar = beatsPerBar(meter);
   if (length === '1bar') return bar;
-  if (length === '2bars') return bar * 2;
+  if (length === '2bars' || length === 'call') return bar * 2;
   return null;
+}
+
+/**
+ * Beats of the first bar that click in a called count-in ("1 … 2 … 1 2 3 4"): beat one and the
+ * middle of an even bar (beat 3 in 4/4, 4 in 6/8), or just beat one in an odd bar.
+ */
+export function callBeats(meter?: string): number[] {
+  const bar = beatsPerBar(meter);
+  return bar >= 4 && bar % 2 === 0 ? [0, bar / 2] : [0];
+}
+
+/** Whether count-in beat `index` (0-based from the first beat) sounds. */
+export function countInBeatSounds(length: CountInLength, index: number, meter?: string): boolean {
+  if (length !== 'call' || index >= beatsPerBar(meter)) return true;
+  return callBeats(meter).includes(index);
+}
+
+/**
+ * The number to show for count-in beat `index` (0-based): the call ("1", "2") during a called
+ * count-in's first bar, then the beat in its bar. Silent beats keep the last call.
+ */
+export function countInBeatLabel(length: CountInLength, index: number, meter?: string): number {
+  const bar = beatsPerBar(meter);
+  if (length === 'call' && index < bar) {
+    return callBeats(meter).filter((beat) => beat <= index).length;
+  }
+  return (index % bar) + 1;
 }
 
 /** Synthesize a single count-in click at exact Web Audio timestamp `time`. */
@@ -153,13 +180,16 @@ export function startCountInLoop({
         }
         const beatInBar = beatCount % barBeats;
         const isDownbeat = beatInBar === 0 && options.accentBeatOne;
-        playCountInClick(audio, nextTime, {
-          sound: options.sound,
-          accent: isDownbeat,
-          volume: options.volume,
-        });
         const final = limit !== null && beatCount + 1 >= limit;
-        scheduleVisual((nextTime - audio.currentTime) * 1000, beatInBar, isDownbeat, final);
+        // A called count-in rests between its calls; the rests still take their time.
+        if (countInBeatSounds(options.length, beatCount, options.meter)) {
+          playCountInClick(audio, nextTime, {
+            sound: options.sound,
+            accent: isDownbeat,
+            volume: options.volume,
+          });
+          scheduleVisual((nextTime - audio.currentTime) * 1000, beatInBar, isDownbeat, final);
+        }
         beatCount++;
         nextTime += intervalSec;
       }
@@ -177,7 +207,8 @@ export function startCountInLoop({
       const beatInBar = beatCount % barBeats;
       const isDownbeat = beatInBar === 0 && options.accentBeatOne;
       const final = limit !== null && beatCount + 1 >= limit;
-      onBeat?.(beatInBar, isDownbeat);
+      if (countInBeatSounds(options.length, beatCount, options.meter))
+        onBeat?.(beatInBar, isDownbeat);
       beatCount++;
       if (final) {
         window.clearInterval(timer);

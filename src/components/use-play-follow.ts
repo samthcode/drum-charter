@@ -1,0 +1,591 @@
+'use client';
+
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from 'react';
+import { prefersReducedMotion } from '@/lib/motion';
+import {
+  countInBeat,
+  followScrollTarget,
+  positionAt,
+  segmentStart,
+  stepFollow,
+  type FollowSegment,
+  type FollowTimeline,
+} from '@/lib/play-follow';
+
+export type PlayStatus = 'idle' | 'countin' | 'playing' | 'paused' | 'ended';
+
+export type PlayFollowState = {
+  status: PlayStatus;
+  /** False once the reader scrolls by hand: the timer runs on, the page stays put. */
+  following: boolean;
+};
+
+/** The ticking readout, kept out of React state so only the shelf re-renders each second. */
+export type PlayReadout = {
+  index: number;
+  bar: number | null;
+  /** Whole elapsed seconds. */
+  seconds: number;
+  /** The section near the top of the screen, offered as "From here" while not following. */
+  hereIndex: number;
+  /** The beat of the count-in bar (1-based), while counting in. */
+  countBeat: number | null;
+};
+
+export type PlayReadoutStore = {
+  get: () => PlayReadout;
+  subscribe: (listener: () => void) => () => void;
+};
+
+const IDLE: PlayFollowState = { status: 'idle', following: true };
+const START: PlayReadout = { index: 0, bar: null, seconds: 0, hereIndex: 0, countBeat: null };
+
+function createReadoutStore() {
+  let value = START;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => value,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    set: (next: PlayReadout) => {
+      if (
+        next.index === value.index &&
+        next.bar === value.bar &&
+        next.seconds === value.seconds &&
+        next.hereIndex === value.hereIndex &&
+        next.countBeat === value.countBeat
+      )
+        return;
+      value = next;
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
+/** Subscribe to the ticking readout of `usePlayFollow`. */
+export function usePlayReadout(store: PlayReadoutStore): PlayReadout {
+  return useSyncExternalStore(store.subscribe, store.get, store.get);
+}
+
+type Rect = { top: number; bottom: number };
+
+/** The count-in run before the timer: its length in beats, and the number shown per beat. */
+export type CountIn = {
+  beats: number;
+  beatSeconds: number;
+  /** The readout number for 0-based beat `index` (a called count-in reads 1 … 2 … 1 2 3 4). */
+  labelOf: (index: number) => number;
+};
+
+/** Allowance for the click's audio start after a tap. */
+const COUNT_IN_LATENCY = 0.05;
+
+/** Keys that scroll the page by hand. Space only counts away from controls. */
+const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', 'Space']);
+
+/**
+ * Play and follow. Runs a silent song timer over `timeline`, and while it runs, slowly scrolls
+ * the window so the estimated section (found in `rootRef` by `data-section-id`, or by its lyric
+ * lines in the lyrics view) and its neighbours stay in view. `playheadRef` is the chart spine's
+ * playhead layer; it is moved with transforms only.
+ */
+export function usePlayFollow({
+  timeline,
+  rootRef,
+  playheadRef,
+  lineAnchors = true,
+}: {
+  timeline: FollowTimeline | null;
+  rootRef: RefObject<HTMLElement | null>;
+  playheadRef: RefObject<HTMLElement | null>;
+  /**
+   * Whether `[data-line-index]` elements are the main source's lines. False when the lyrics
+   * view shows assembled section copies, whose indices don't match the timeline.
+   */
+  lineAnchors?: boolean;
+}) {
+  const [state, setState] = useState<PlayFollowState>(IDLE);
+  const [readout] = useState(createReadoutStore);
+  // Section rows by ID, re-queried only when React replaces or removes one.
+  const rows = useRef(new Map<string, HTMLElement>());
+  const hereAt = useRef(0);
+  const published = useRef(IDLE);
+  const countIn = useRef<CountIn | null>(null);
+  const timelineRef = useRef(timeline);
+  useLayoutEffect(() => {
+    timelineRef.current = timeline;
+  });
+  // Elapsed seconds banked at the last pause, plus the clock it has been running from since.
+  const clock = useRef<{ base: number; startedAt: number | null }>({ base: 0, startedAt: null });
+  const followingRef = useRef(true);
+  const scroll = useRef({ pos: 0, repositionUntil: 0 });
+  // Set by Play, Resume and From here: go straight to the estimated point in one move.
+  const reposition = useRef(false);
+  // Bumped whenever following (re)starts, so a hand-scroll check from before it is ignored.
+  const epoch = useRef(0);
+  // The current segment's lyric lines, marked on the page while the transport shows.
+  const marked = useRef<{ key: string; elements: HTMLElement[]; at: number }>({
+    key: '',
+    elements: [],
+    at: 0,
+  });
+  /** Clear the current-line mark and its sheet's dimming. */
+  const unmark = useCallback(() => {
+    for (const element of marked.current.elements) {
+      delete element.dataset.followCurrent;
+      const sheet = element.closest<HTMLElement>('[data-follow-lines]');
+      if (sheet) delete sheet.dataset.followLines;
+    }
+  }, []);
+  const lineAnchorsRef = useRef(lineAnchors);
+  useLayoutEffect(() => {
+    lineAnchorsRef.current = lineAnchors;
+  });
+
+  const elapsed = useCallback((now: number) => {
+    const { base, startedAt } = clock.current;
+    return startedAt === null ? base : base + (now - startedAt) / 1000;
+  }, []);
+
+  const rowOf = useCallback(
+    (segment: FollowSegment | undefined): HTMLElement | null => {
+      const root = rootRef.current;
+      if (!segment || !root) return null;
+      const cached = rows.current.get(segment.id);
+      if (cached?.isConnected && root.contains(cached)) return cached;
+      const row = root.querySelector<HTMLElement>(`[data-section-id="${CSS.escape(segment.id)}"]`);
+      if (row) rows.current.set(segment.id, row);
+      else rows.current.delete(segment.id);
+      return row;
+    },
+    [rootRef],
+  );
+
+  /** Find a segment's box on screen; sections without lines borrow a neighbour's edge. */
+  /** A segment's own box on screen: its chart row, else its first to last lyric line. */
+  const ownRect = useCallback(
+    (segment: FollowSegment | undefined): Rect | null => {
+      const root = rootRef.current;
+      if (!segment || !root) return null;
+      const row = rowOf(segment);
+      if (row) return row.getBoundingClientRect();
+      if (!lineAnchorsRef.current || !segment.lines || segment.lines.end <= segment.lines.start)
+        return null;
+      const first = root.querySelector<HTMLElement>(`[data-line-index="${segment.lines.start}"]`);
+      const last = root.querySelector<HTMLElement>(`[data-line-index="${segment.lines.end - 1}"]`);
+      if (!first || !last) return null;
+      return {
+        top: first.getBoundingClientRect().top,
+        bottom: last.getBoundingClientRect().bottom,
+      };
+    },
+    [rootRef, rowOf],
+  );
+
+  const anchorAt = useCallback(
+    (segments: FollowSegment[], index: number): Rect | null => {
+      const own = (i: number) => ownRect(segments[i]);
+      const direct = own(index);
+      if (direct) return direct;
+      for (let i = index - 1; i >= 0; i--) {
+        const rect = own(i);
+        if (rect) return { top: rect.bottom, bottom: rect.bottom };
+      }
+      for (let i = index + 1; i < segments.length; i++) {
+        const rect = own(i);
+        if (rect) return { top: rect.top, bottom: rect.top };
+      }
+      return null;
+    },
+    [ownRect],
+  );
+
+  /** The visible reading band between the sticky song header and the dock. */
+  const band = useCallback(() => {
+    const page = rootRef.current?.closest('.sheet-page');
+    const head = page?.querySelector('.sheet-head')?.getBoundingClientRect();
+    const dock = document.querySelector('.pill-dock-stage')?.getBoundingClientRect();
+    const top = Math.max(0, head?.bottom ?? 0);
+    const bottom = Math.min(window.innerHeight, dock && dock.top > top ? dock.top : Infinity);
+    return { top, height: Math.max(80, bottom - top) };
+  }, [rootRef]);
+
+  /** Mark the current segment's lyric lines (`key` empty clears the mark). */
+  const markLines = useCallback(
+    (segment: FollowSegment | undefined, show: boolean, now: number) => {
+      const lines = show && lineAnchorsRef.current ? segment?.lines : null;
+      const key = lines && lines.end > lines.start ? `${lines.start}:${lines.end}` : '';
+      const mark = marked.current;
+      // Views remount their lines: look again a few times a second until they're found.
+      const stale =
+        key !== '' &&
+        (!mark.elements.length || !mark.elements[0].isConnected) &&
+        now - mark.at > 250;
+      if (key === mark.key && !stale) return;
+      unmark();
+      const elements: HTMLElement[] = [];
+      const root = rootRef.current;
+      if (lines && root) {
+        for (let i = lines.start; i < lines.end; i++) {
+          const element = root.querySelector<HTMLElement>(`[data-line-index="${i}"]`);
+          if (!element) continue;
+          element.dataset.followCurrent = 'true';
+          elements.push(element);
+        }
+        const sheet = elements[0]?.closest<HTMLElement>('.lyric-sheet');
+        if (sheet) sheet.dataset.followLines = 'true';
+      }
+      marked.current = { key, elements, at: now };
+    },
+    [rootRef, unmark],
+  );
+
+  /** One frame of playback. Returns whether another frame is needed. */
+  const step = useCallback(
+    (now: number, dt: number): boolean => {
+      const line = timelineRef.current;
+      if (!line) {
+        // The timeline went away (the last section deleted, the BPM cleared): stop.
+        clock.current = { base: 0, startedAt: null };
+        followingRef.current = true;
+        markLines(undefined, false, now);
+        readout.set(START);
+        if (published.current !== IDLE) {
+          published.current = IDLE;
+          setState(IDLE);
+        }
+        return false;
+      }
+
+      let t = elapsed(now);
+      const running = clock.current.startedAt !== null;
+      if (running && t >= line.total) {
+        clock.current = { base: line.total, startedAt: null };
+        t = line.total;
+      }
+      const position = positionAt(line, Math.max(0, t));
+      const status: PlayStatus =
+        t >= line.total
+          ? 'ended'
+          : clock.current.startedAt === null
+            ? clock.current.base > 0
+              ? 'paused'
+              : 'idle'
+            : t < 0
+              ? 'countin'
+              : 'playing';
+
+      const active = status === 'playing' || status === 'countin' || status === 'ended';
+
+      // Read everything first, then write, so a frame forces at most one layout.
+      const anchor = anchorAt(line.segments, position.index);
+      const { top: bandTop, height: bandHeight } = band();
+      const scrollY = window.scrollY;
+
+      // The spine playhead travels down the current section's row, passing its marker midway.
+      const layer = playheadRef.current;
+      let playheadY: number | null = null;
+      if (layer) {
+        const body = layer.parentElement?.getBoundingClientRect();
+        const row = rowOf(line.segments[position.index])?.getBoundingClientRect();
+        if (body && row) playheadY = row.top - body.top + position.progress * row.height;
+      }
+
+      // Nothing to follow (a single section's lyrics are open): stop following, and say so.
+      let following = followingRef.current;
+      if (following && active && !anchor) {
+        following = followingRef.current = false;
+        hereAt.current = 0;
+      }
+
+      // From here: the section whose box holds a point 30% down the reading band. Checked a
+      // few times a second, since it walks every section.
+      let hereIndex = readout.get().hereIndex;
+      if (!following && now - hereAt.current > 250) {
+        hereAt.current = now;
+        const probe = bandTop + bandHeight * 0.3;
+        // With nothing on the page to point at, "here" is where the timer is.
+        // (anchorAt borrows a neighbour's edge, so no anchor means nothing is on the page.)
+        hereIndex = anchor ? 0 : position.index;
+        // One walk: a segment with no box of its own starts where the last box ended.
+        let edge = -Infinity;
+        for (let i = 0; anchor && i < line.segments.length; i++) {
+          const rect = ownRect(line.segments[i]);
+          const top = rect ? rect.top : edge;
+          if (top > probe) break;
+          if (rect) edge = rect.bottom;
+          hereIndex = i;
+        }
+      }
+
+      let target: number | null = null;
+      let anchorPoint: number | null = null;
+      if (anchor && following && active) {
+        anchorPoint = anchor.top + scrollY + position.progress * (anchor.bottom - anchor.top);
+        const prev = anchorAt(line.segments, position.index - 1) ?? anchor;
+        const next = anchorAt(line.segments, position.index + 1) ?? anchor;
+        // Estimated sections keep the one after next in view too, to absorb the guess.
+        const after = line.segments[position.index].estimated
+          ? (anchorAt(line.segments, position.index + 2) ?? next)
+          : next;
+        target = followScrollTarget({
+          anchor: anchorPoint,
+          previousTop: prev.top + scrollY,
+          nextBottom: Math.max(next.bottom, after.bottom) + scrollY,
+          bandTop,
+          bandHeight,
+          maxScroll: document.documentElement.scrollHeight - window.innerHeight,
+        });
+      }
+
+      // Writes.
+      if (layer) {
+        layer.dataset.state = status;
+        layer.dataset.following = String(following);
+        // The spine draws the trail above the dot (a pseudo-element of the spine itself, so it
+        // shares the spine's exact position and sits under the markers just as the spine does).
+        const spine = layer.previousElementSibling;
+        if (spine instanceof HTMLElement) spine.dataset.follow = status;
+        // Back at the start the playhead fades out where it is rather than jumping up first.
+        if (playheadY !== null && status !== 'idle') {
+          if (spine instanceof HTMLElement)
+            spine.style.setProperty('--follow-y', `${Math.max(0, playheadY).toFixed(1)}px`);
+          (layer.firstElementChild as HTMLElement | null)?.style.setProperty(
+            'transform',
+            `translateY(${playheadY.toFixed(1)}px)`,
+          );
+        }
+      }
+      // Marked while the timer runs; a pause (Edit cues among them) hands the page back.
+      markLines(line.segments[position.index], status === 'playing' || status === 'countin', now);
+      const s = scroll.current;
+      if (target !== null && now >= s.repositionUntil) {
+        // Pick up any scroll that wasn't ours (a view switch resetting to the top).
+        if (Math.abs(scrollY - s.pos) > 4) s.pos = scrollY;
+        const point = anchorPoint === null ? null : anchorPoint - scrollY;
+        const offScreen = point !== null && (point < bandTop || point > bandTop + bandHeight);
+        const far = reposition.current || offScreen || Math.abs(target - s.pos) > bandHeight;
+        reposition.current = false;
+        if (far && Math.abs(target - scrollY) > 2) {
+          // After Play, Resume, From here or a view switch, or whenever the estimated point is
+          // off screen: one deliberate move straight there, never a slow catch-up.
+          const reduced = prefersReducedMotion();
+          window.scrollTo({ top: target, behavior: reduced ? 'instant' : 'smooth' });
+          s.pos = target;
+          s.repositionUntil = now + (reduced ? 50 : 900);
+        } else {
+          // Sub-pixel positions keep the glide even on high-density screens.
+          const next = stepFollow(s.pos, target, dt);
+          if (Math.abs(next - s.pos) > 0.01) window.scrollTo({ top: next, behavior: 'instant' });
+          s.pos = next;
+        }
+      }
+
+      const count = countIn.current;
+      readout.set({
+        index: position.index,
+        bar: position.bar,
+        seconds: Math.floor(Math.max(0, t)),
+        hereIndex,
+        countBeat:
+          status === 'countin' && count
+            ? count.labelOf(countInBeat(t, count.beats, count.beatSeconds) - 1)
+            : null,
+      });
+      // Re-render the sheet only when the transport's state changes, never per frame.
+      if (published.current.status !== status || published.current.following !== following) {
+        published.current = { status, following };
+        setState(published.current);
+      }
+
+      // Keep going while the clock runs; a pause or the end paints one last frame.
+      return clock.current.startedAt !== null;
+    },
+    [anchorAt, band, elapsed, markLines, ownRect, playheadRef, readout, rowOf],
+  );
+  const stepRef = useRef(step);
+  useLayoutEffect(() => {
+    stepRef.current = step;
+  });
+
+  // One animation loop at a time: `schedule` starts it when it isn't running, and it runs
+  // while the clock does. A pause or the end paints one last frame.
+  const frame = useRef(0);
+  const schedule = useCallback(() => {
+    if (frame.current) return;
+    let last = 0;
+    const loop = (now: number) => {
+      const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
+      last = now;
+      frame.current = stepRef.current(now, dt) ? requestAnimationFrame(loop) : 0;
+    };
+    frame.current = requestAnimationFrame(loop);
+  }, []);
+  // Paint once whenever the timeline changes (it may have gone away).
+  useEffect(() => {
+    schedule();
+  }, [schedule, timeline]);
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(frame.current);
+      frame.current = 0;
+      unmark();
+    },
+    [unmark],
+  );
+
+  /** Start from `from` seconds after `lead` seconds (the count-in). */
+  const start = useCallback(
+    (from: number, lead = 0) => {
+      clock.current = { base: from, startedAt: performance.now() + lead * 1000 };
+      followingRef.current = true;
+      reposition.current = true;
+      epoch.current++;
+      scroll.current.pos = window.scrollY;
+      schedule();
+    },
+    [schedule],
+  );
+
+  /** Play, or resume when paused. `count` is the count-in bar to run first, from the start. */
+  const play = useCallback(
+    (count?: CountIn) => {
+      const line = timelineRef.current;
+      if (!line) return;
+      // Paused is a stopped clock part-way through; at the end it plays again from the top.
+      const { base, startedAt } = clock.current;
+      const paused = startedAt === null && base > 0 && base < line.total;
+      countIn.current = paused ? null : (count ?? null);
+      if (paused) start(base);
+      else start(0, count ? count.beats * count.beatSeconds + COUNT_IN_LATENCY : 0);
+    },
+    [start],
+  );
+
+  const pause = useCallback(() => {
+    const t = elapsed(performance.now());
+    // Pausing during the count-in goes back to the start.
+    clock.current = { base: Math.max(0, t), startedAt: null };
+    schedule();
+  }, [elapsed, schedule]);
+
+  const stop = useCallback(() => {
+    clock.current = { base: 0, startedAt: null };
+    followingRef.current = true;
+    schedule();
+    window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'instant' : 'smooth' });
+  }, [schedule]);
+
+  const resume = useCallback(() => {
+    followingRef.current = true;
+    reposition.current = true;
+    epoch.current++;
+    scroll.current.pos = window.scrollY;
+    schedule();
+  }, [schedule]);
+
+  const fromHere = useCallback(() => {
+    const line = timelineRef.current;
+    if (!line) return;
+    start(segmentStart(line, readout.get().hereIndex));
+  }, [readout, start]);
+
+  // Scrolling by hand wins: the timer runs on, the page stops following until Resume.
+  const running = state.status === 'playing' || state.status === 'countin';
+  useEffect(() => {
+    if (!running) return;
+    const outsideControls = (target: EventTarget | null) =>
+      !(target instanceof Element && target.closest('.pill-dock-stage, dialog'));
+    const release = () => {
+      if (!followingRef.current) return;
+      followingRef.current = false;
+      hereAt.current = 0;
+      // Hand back a far move still in flight, so the reader's own scroll lands.
+      if (performance.now() < scroll.current.repositionUntil) {
+        scroll.current.repositionUntil = 0;
+        window.scrollTo({ top: window.scrollY, behavior: 'instant' });
+      }
+      schedule();
+    };
+    // The wheel scrolls the page wherever the pointer is, the dock included. It counts only
+    // once the page has actually moved from where following left it, so a chart that fits
+    // the screen, or a wheel past either end, keeps following. (The browser may scroll
+    // before or after the event arrives, so look again shortly after.)
+    let disposed = false;
+    const onWheel = (event: WheelEvent) => {
+      if (event.target instanceof Element && event.target.closest('dialog')) return;
+      const from = scroll.current.pos;
+      const since = epoch.current;
+      const moved = () => {
+        if (!disposed && since === epoch.current && Math.abs(window.scrollY - from) > 1) release();
+      };
+      moved();
+      window.setTimeout(moved, 120);
+    };
+    // A touch counts once it drags vertically, so taps and sideways view swipes don't.
+    let touch: { x: number; y: number } | null = null;
+    const onTouchStart = (event: TouchEvent) => {
+      const point = event.touches[0];
+      touch =
+        point && event.touches.length === 1 && outsideControls(event.target)
+          ? { x: point.clientX, y: point.clientY }
+          : null;
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      const point = event.touches[0];
+      if (!touch || !point) return;
+      const dx = Math.abs(point.clientX - touch.x);
+      const dy = Math.abs(point.clientY - touch.y);
+      if (dy > 10 && dy > dx) release();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      // A handled key (the count-in pedal) scrolled nothing.
+      if (event.defaultPrevented) return;
+      if (!SCROLL_KEYS.has(event.code) || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('input, textarea, select, [contenteditable], dialog, [role="slider"]'))
+        return;
+      if (event.code === 'Space' && target?.closest('button, a')) return;
+      release();
+    };
+    // Dragging the page scrollbar lands on the root element.
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target === document.documentElement) release();
+    };
+    window.addEventListener('wheel', onWheel, { passive: true });
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: true });
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      disposed = true;
+      window.removeEventListener('wheel', onWheel);
+      window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [running, schedule]);
+
+  // Rows move when the page resizes or fonts load; repaint the playhead while it shows.
+  const visible = state.status !== 'idle';
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!visible || !root || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => schedule());
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [rootRef, schedule, visible]);
+
+  return { ...state, readout, play, pause, stop, resume, fromHere };
+}

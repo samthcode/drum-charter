@@ -51,7 +51,7 @@ describe('PreferencesSchema', () => {
     expect(parsed.searchProvider).toBe('itunes');
     expect(parsed.autoFetchPreview).toBe(true);
     expect(parsed.clickSound).toBe('woodblock');
-    expect(parsed.countInLength).toBe('continuous');
+    expect(parsed.countInLength).toBe('call');
     expect(parsed.clickVolume).toBe(75);
     expect(parsed.tapCount).toBe(4);
     expect(parsed.printPaper).toBe('A4');

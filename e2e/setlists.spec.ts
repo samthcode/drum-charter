@@ -34,14 +34,10 @@ test('gig focus stays compact across songs, with BPM restored when focus exits',
   await importSetlist(page, fixture);
   await page.getByRole('link', { name: 'Start set' }).click();
   const dock = page.locator('.gig-dock');
-  await expect(
-    page.getByRole('button', { name: 'Play count-in, 123 BPM', exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Play 123 BPM', exact: true })).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await dock.getByRole('button', { name: 'Focus view', exact: true }).click();
-  await expect(
-    page.getByRole('button', { name: 'Play count-in, 123 BPM', exact: true }),
-  ).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Play 123 BPM', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Open menu', exact: true })).toHaveCount(0);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await dock.getByRole('button', { name: /Change view/ }).click();

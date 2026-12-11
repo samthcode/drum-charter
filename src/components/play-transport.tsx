@@ -1,0 +1,224 @@
+'use client';
+
+import { useRef } from 'react';
+import { LocateFixed, Pause, Play, RotateCcw, X } from 'lucide-react';
+import { formatElapsed, type FollowTimeline } from '@/lib/play-follow';
+import { usePlayReadout, type PlayFollowState, type PlayReadoutStore } from './use-play-follow';
+
+/**
+ * The inset shelf's Play transport. One leading button keeps keyboard focus as it changes
+ * between Play, Pause, Resume and Start again; the readout names the estimated section.
+ * Narrow shelves (ReadingShelf's `data-fit`) drop the clock and "of N" first, then button
+ * words, and only then shorten the section name.
+ */
+export function PlayTransport({
+  follow,
+  timeline,
+  bpm,
+  showBpm,
+  onPlay,
+  onPause,
+  onStop,
+  onResume,
+  onFromHere,
+}: {
+  follow: PlayFollowState & { readout: PlayReadoutStore };
+  timeline: FollowTimeline | null;
+  bpm: number | null;
+  /** Gig mode shows the tempo on the idle button, which replaces the count-in chip. */
+  showBpm: boolean;
+  onPlay: () => void;
+  onPause: () => void;
+  onStop: () => void;
+  onResume: () => void;
+  onFromHere: () => void;
+}) {
+  const { status, following } = follow;
+  const readout = usePlayReadout(follow.readout);
+  const primaryRef = useRef<HTMLButtonElement>(null);
+  const segment = timeline?.segments[readout.index];
+  const here = timeline?.segments[readout.hereIndex]?.label ?? '';
+  const held = status === 'playing' && !following;
+  const time = formatElapsed(readout.seconds);
+
+  /** The secondary buttons remove themselves, so keep focus on the leading one. */
+  function refocusAfter(action: () => void) {
+    action();
+    requestAnimationFrame(() => {
+      if (primaryRef.current?.isConnected) primaryRef.current.focus({ preventScroll: true });
+      // In Focus the idle transport hides with the shelf; the dock's focus toggle is next to it.
+      else
+        document.querySelector<HTMLElement>('[data-focus-toggle]')?.focus({ preventScroll: true });
+    });
+  }
+
+  const phase = held ? 'held' : status;
+  let primary: {
+    label: string;
+    icon: 'play' | 'pause' | 'cancel' | 'restart' | 'follow';
+    word: string;
+  };
+  let onPrimary: () => void;
+  let announcement: string;
+  switch (phase) {
+    case 'idle':
+      primary = {
+        label: `Play${showBpm && bpm ? ` ${bpm} BPM` : ''}${timeline ? '' : ' (needs a tempo)'}`,
+        icon: 'play',
+        word: '',
+      };
+      onPrimary = onPlay;
+      announcement = '';
+      break;
+    case 'countin':
+      primary = { label: 'Cancel count-in', icon: 'cancel', word: '' };
+      onPrimary = onPause;
+      announcement = 'Counting in';
+      break;
+    case 'held':
+      // Its own icon, so it never reads as Play beside the From button.
+      primary = { label: 'Follow the song', icon: 'follow', word: 'Follow' };
+      onPrimary = onResume;
+      announcement = 'Following paused';
+      break;
+    case 'playing':
+      primary = { label: 'Pause', icon: 'pause', word: '' };
+      onPrimary = onPause;
+      announcement = 'Playing';
+      break;
+    case 'paused':
+      primary = { label: 'Resume', icon: 'play', word: 'Resume' };
+      onPrimary = onPlay;
+      announcement = 'Paused';
+      break;
+    case 'ended':
+      primary = { label: 'Play again from the start', icon: 'restart', word: '' };
+      onPrimary = onPlay;
+      announcement = 'End of song';
+      break;
+  }
+  const Icon = {
+    play: Play,
+    pause: Pause,
+    cancel: X,
+    restart: RotateCcw,
+    follow: LocateFixed,
+  }[primary.icon];
+  // A lyric-timed song plays without a BPM, so only a missing tempo shows "— BPM".
+  const idleBpm = showBpm && (bpm || !timeline) ? (bpm ? `${bpm} BPM` : '— BPM') : null;
+
+  return (
+    <span className="play-transport" data-status={phase}>
+      <button
+        ref={primaryRef}
+        type="button"
+        className="play-transport-primary"
+        aria-label={primary.label}
+        data-unavailable={status === 'idle' && !timeline ? true : undefined}
+        onClick={onPrimary}
+      >
+        <Icon size={12} aria-hidden="true" />
+        {status === 'idle' && (
+          <>
+            <span>Play</span>
+            {idleBpm && (
+              <span className="play-transport-bpm">
+                <span className="play-transport-dot" aria-hidden="true">
+                  ·
+                </span>
+                {idleBpm}
+              </span>
+            )}
+          </>
+        )}
+        {primary.word && <span>{primary.word}</span>}
+      </button>
+
+      {status === 'countin' && (
+        <span className="play-transport-readout">
+          <span>Count-in</span>
+          {readout.countBeat ? (
+            <strong className="play-transport-beat">{readout.countBeat}</strong>
+          ) : null}
+        </span>
+      )}
+      {status === 'playing' && !held && segment && (
+        <>
+          <span className="play-transport-readout">
+            <strong className="play-transport-name">{segment.label}</strong>
+            {segment.bars !== null && readout.bar !== null && (
+              <span className="play-transport-bar">
+                <span className="play-transport-dot" aria-hidden="true">
+                  ·
+                </span>
+                {segment.estimated && '~'}
+                <span className="play-transport-barword">bar </span>
+                {readout.bar}
+                <span className="play-transport-of"> of {segment.bars}</span>
+              </span>
+            )}
+          </span>
+          <span className="play-transport-time">{time}</span>
+        </>
+      )}
+      {held && (
+        <>
+          <button
+            type="button"
+            className="play-transport-secondary play-transport-from"
+            aria-label={`Play from ${here}`}
+            onClick={() => refocusAfter(onFromHere)}
+          >
+            <span className="play-transport-here">
+              <span className="play-transport-word">From </span>
+              {here}
+            </span>
+          </button>
+          <button
+            type="button"
+            className="play-transport-secondary"
+            aria-label="Pause"
+            onClick={() => refocusAfter(onPause)}
+          >
+            <Pause size={11} aria-hidden="true" />
+          </button>
+        </>
+      )}
+      {status === 'paused' && segment && (
+        <>
+          <span className="play-transport-readout play-transport-quiet">
+            <strong className="play-transport-name">{segment.label}</strong>
+          </span>
+          <button
+            type="button"
+            className="play-transport-secondary"
+            aria-label="Start again"
+            onClick={() => refocusAfter(onStop)}
+          >
+            <RotateCcw size={11} aria-hidden="true" />
+            <span className="play-transport-word">Start</span>
+          </button>
+        </>
+      )}
+      {status === 'ended' && (
+        <>
+          <span className="play-transport-readout">
+            <strong>End</strong>
+            <span className="play-transport-time"> · {time}</span>
+          </span>
+          <button
+            type="button"
+            className="play-transport-secondary"
+            aria-label="Done, back to the start"
+            onClick={() => refocusAfter(onStop)}
+          >
+            <span>Done</span>
+          </button>
+        </>
+      )}
+      <span className="sr-only" role="status">
+        {announcement}
+      </span>
+    </span>
+  );
+}

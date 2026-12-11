@@ -19,7 +19,7 @@ export const RecentLimitSchema = z.union([z.literal(5), z.literal(8), z.literal(
 export const HomeSongTargetSchema = z.enum(['latest', 'main']);
 export const SearchProviderSchema = z.enum(['itunes', 'musicbrainz']);
 export const ClickSoundSchema = z.enum(['woodblock', 'rim', 'beep', 'silent']);
-export const CountInLengthSchema = z.enum(['1bar', '2bars', 'continuous']);
+export const CountInLengthSchema = z.enum(['call', '1bar', '2bars', 'continuous']);
 export const TapCountSchema = z.union([z.literal(3), z.literal(4), z.literal(8)]);
 export const KeepAwakeModeSchema = z.enum(['gig', 'sheets', 'off']);
 export const PrintPaperSchema = z.enum(['A4', 'Letter']);
@@ -72,7 +72,7 @@ export const PreferencesSchema = z.object({
   // Tempo, Audio & Count-in
   clickSound: ClickSoundSchema.default('woodblock'),
   accentBeatOne: z.boolean().default(true),
-  countInLength: CountInLengthSchema.default('continuous'),
+  countInLength: CountInLengthSchema.default('call'),
   clickVolume: z.number().int().min(10).max(100).default(75),
   tapCount: TapCountSchema.default(4),
   stopAudioOnCollapse: z.boolean().default(true),

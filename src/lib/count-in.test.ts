@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { beatsPerBar, maxCountInBeats } from './count-in';
+import {
+  beatsPerBar,
+  callBeats,
+  countInBeatLabel,
+  countInBeatSounds,
+  maxCountInBeats,
+} from './count-in';
 
 describe('beatsPerBar', () => {
   it('parses standard and compound time signatures', () => {
@@ -54,5 +60,31 @@ describe('maxCountInBeats', () => {
     expect(maxCountInBeats('2bars', undefined)).toBe(8);
     expect(maxCountInBeats('1bar', 'bad')).toBe(4);
     expect(maxCountInBeats('2bars', '99/4')).toBe(8);
+  });
+});
+
+describe('called count-in (1 … 2 … 1 2 3 4)', () => {
+  it('lasts two bars', () => {
+    expect(maxCountInBeats('call', '4/4')).toBe(8);
+    expect(maxCountInBeats('call', '3/4')).toBe(6);
+  });
+
+  it('calls beat one and the middle of an even bar, or only beat one in an odd bar', () => {
+    expect(callBeats('4/4')).toEqual([0, 2]);
+    expect(callBeats('6/8')).toEqual([0, 3]);
+    expect(callBeats('3/4')).toEqual([0]);
+    expect(callBeats('2/4')).toEqual([0]);
+  });
+
+  it('rests between the calls, then sounds every beat of the second bar', () => {
+    const sounds = Array.from({ length: 8 }, (_, i) => countInBeatSounds('call', i, '4/4'));
+    expect(sounds).toEqual([true, false, true, false, true, true, true, true]);
+    expect(countInBeatSounds('1bar', 1, '4/4')).toBe(true);
+  });
+
+  it('reads 1 … 2 … 1 2 3 4', () => {
+    const labels = Array.from({ length: 8 }, (_, i) => countInBeatLabel('call', i, '4/4'));
+    expect(labels).toEqual([1, 1, 2, 2, 1, 2, 3, 4]);
+    expect(countInBeatLabel('2bars', 5, '4/4')).toBe(2);
   });
 });

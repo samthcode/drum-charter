@@ -72,7 +72,16 @@ import {
   showAutoDetect,
   type SectionEditDraft,
 } from '@/lib/sheet';
-import { startCountInLoop, type CountInOptions } from '@/lib/count-in';
+import {
+  countInBeatLabel,
+  maxCountInBeats,
+  startCountInLoop,
+  type CountInLength,
+  type CountInOptions,
+} from '@/lib/count-in';
+import { buildLyricTimeline, buildSectionTimeline, isFollowSection } from '@/lib/play-follow';
+import { usePlayFollow } from './use-play-follow';
+import { PlayTransport } from './play-transport';
 import { readLastChartView, writeLastChartView } from '@/lib/preferences-core';
 import { useWakeLock } from '@/lib/wake-lock';
 import { useWorkspace } from './workspace';
@@ -237,6 +246,12 @@ export function EditorView({
   const [cutPromptDismissed, setCutPromptDismissed] = useState(false);
   const [error, setError] = useState('');
   const [playing, setPlaying] = useState(false);
+  // Play's own count-in: one bar at the tempo and meter of the song's first bar.
+  const [countForPlay, setCountForPlay] = useState<{
+    bpm: number;
+    meter: string;
+    length: CountInLength;
+  } | null>(null);
   const [beatPulse, setBeatPulse] = useState<null | 'downbeat' | 'beat'>(null);
   const beatPulseTimerRef = useRef<number | null>(null);
   const [snapshotLyricSize, setSnapshotLyricSize] = useState<number | null>(null);
@@ -263,6 +278,7 @@ export function EditorView({
   }, []);
   const stopCountIn = useCallback(() => {
     setPlaying(false);
+    setCountForPlay(null);
     clearBeatPulse();
   }, [clearBeatPulse]);
   useEffect(() => clearBeatPulse, [clearBeatPulse]);
@@ -352,15 +368,44 @@ export function EditorView({
   const activeBeatPulse = playing ? beatPulse : null;
 
   useCountIn({
-    bpm: playing ? (chart?.content.bpm ?? null) : null,
+    bpm: playing ? (countForPlay?.bpm ?? chart?.content.bpm ?? null) : null,
     audioRef,
     sound: prefs.clickSound,
     accentBeatOne: prefs.accentBeatOne,
-    length: prefs.countInLength,
+    length: countForPlay?.length ?? prefs.countInLength,
     volume: prefs.clickVolume,
-    meter: chart?.content.meter,
+    meter: countForPlay?.meter ?? chart?.content.meter,
     onBeat: triggerBeatPulse,
     onComplete: stopCountIn,
+  });
+
+  const chartBpm = chart?.content.bpm ?? null;
+  const chartMeter = chart?.content.meter;
+  const chartSource = chart?.source;
+  const songDuration = song?.duration ?? null;
+  const followTimeline = useMemo(() => {
+    if (!chartSource) return null;
+    if (lines.length)
+      return buildSectionTimeline(lines, {
+        bpm: chartBpm,
+        meter: chartMeter,
+        source: chartSource,
+        duration: songDuration,
+        labelOf: (section) => sheetLabel(section, lines, prefs.sectionNumbering) ?? section.name,
+      });
+    return buildLyricTimeline(chartSource, songDuration);
+  }, [chartBpm, chartMeter, chartSource, lines, prefs.sectionNumbering, songDuration]);
+  // Play is offered for any chart with sections (pointing to Tempo when there is no BPM) and
+  // for lyrics-only songs whose lyrics carry timestamps.
+  const playAvailable = lines.some(isFollowSection) || followTimeline !== null;
+  const playheadRef = useRef<HTMLSpanElement>(null);
+  const follow = usePlayFollow({
+    timeline: followTimeline,
+    rootRef: scrollRef,
+    playheadRef,
+    // Without a main source the lyrics view assembles section copies; their lines don't
+    // match the timeline's, so only section rows can be followed.
+    lineAnchors: Boolean(chartSource?.lines.length),
   });
 
   // Entrance directional slide when stepping between songs in setlist Gig View.
@@ -666,8 +711,13 @@ export function EditorView({
   const showAwakeInNormalShelf = !gig && !focused && wakeLocked;
   const readingToolsVisible =
     (!focused &&
-      (Boolean(gig) || showDockSize || canEnterStandaloneGig || showAwakeInNormalShelf)) ||
-    focusSizeVisible;
+      (Boolean(gig) ||
+        showDockSize ||
+        canEnterStandaloneGig ||
+        showAwakeInNormalShelf ||
+        playAvailable)) ||
+    focusSizeVisible ||
+    (follow.status !== 'idle' && !lyricsCueEditActive);
   const dockSizeLabel = dockSizeIsChart ? 'Chart text size' : 'Lyric text size';
   const dockSizeControl = showDockSize ? (
     <button
@@ -915,28 +965,101 @@ export function EditorView({
     }
   }
 
+  /** Create or wake the click's audio context inside the tap that needs it (iOS). */
+  function wakeClickAudio() {
+    if (prefs.clickSound === 'silent') return;
+    const Context =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Context) return;
+    const audio = audioRef.current ?? new Context();
+    audioRef.current = audio;
+    void audio.resume();
+  }
   function toggleCount() {
     if (!chart!.content.bpm) return;
+    // While Play is on, the count-in pedal works the transport instead of clicking over the
+    // song: it pauses (or cancels the count-in), resumes, or follows again when scrolled away.
+    if (follow.status !== 'idle') {
+      if (follow.status === 'paused') startPlay();
+      else if (follow.status === 'playing' && !follow.following) resumeFollow();
+      else if (follow.status !== 'ended') pausePlay();
+      return;
+    }
     audioActions.stop(song!.id);
+    setCountForPlay(null);
     setPlaying((on) => {
       const next = !on;
-      if (next) {
-        if (prefs.clickSound !== 'silent') {
-          const Context =
-            window.AudioContext ||
-            (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-          if (Context) {
-            const audio = audioRef.current ?? new Context();
-            audioRef.current = audio;
-            void audio.resume();
-          }
-        }
-      } else {
-        clearBeatPulse();
-      }
+      if (next) wakeClickAudio();
+      else clearBeatPulse();
       return next;
     });
   }
+  function startPlay() {
+    if (!followTimeline) {
+      if (chart!.content.bpm) return;
+      showToast('No BPM', {
+        tone: 'notice',
+        action:
+          gig || snapshot
+            ? undefined
+            : { label: 'Set tempo', onClick: () => setAudioDetails(true) },
+      });
+      return;
+    }
+    // A single section's lyrics can't be followed; play over the whole song.
+    if (readingSection) setActiveSection('song');
+    const bpm = chart!.content.bpm;
+    if (follow.status === 'paused' || !bpm || prefs.clickSound === 'silent') {
+      follow.play();
+      return;
+    }
+    // The count-in preference at the first bar's tempo, then the timer starts on beat one.
+    // Play needs an end, so a continuous count-in becomes the called one.
+    const tempo = followTimeline.startTempo ?? { bpm, meter: chart!.content.meter || '4/4' };
+    const length: CountInLength =
+      prefs.countInLength === 'continuous' ? 'call' : prefs.countInLength;
+    audioActions.stop(song!.id);
+    wakeClickAudio();
+    setCountForPlay({ ...tempo, length });
+    setPlaying(true);
+    follow.play({
+      beats: maxCountInBeats(length, tempo.meter) ?? 0,
+      beatSeconds: 60 / tempo.bpm,
+      labelOf: (index) => countInBeatLabel(length, index, tempo.meter),
+    });
+  }
+  function resumeFollow() {
+    // Following needs the whole song on the page, not one section's lyrics.
+    if (readingSection) setActiveSection('song');
+    follow.resume();
+  }
+  function pausePlay() {
+    // Any click still sounding stops with the timer.
+    if (playing) stopCountIn();
+    follow.pause();
+  }
+  const transportActive = follow.status !== 'idle';
+  const transport = playAvailable && (
+    <PlayTransport
+      key="play"
+      follow={follow}
+      timeline={followTimeline}
+      bpm={chart.content.bpm}
+      showBpm={Boolean(gig)}
+      onPlay={startPlay}
+      onPause={pausePlay}
+      onStop={() => {
+        if (playing) stopCountIn();
+        follow.stop();
+      }}
+      onResume={resumeFollow}
+      onFromHere={() => {
+        if (readingSection) setActiveSection('song');
+        follow.fromHere();
+      }}
+    />
+  );
   hasBpmRef.current = Boolean(chart.content.bpm);
   toggleCountRef.current = toggleCount;
   toggleGigViewRef.current = () => {
@@ -1261,6 +1384,12 @@ export function EditorView({
             onToggleEdit={() => {
               setDockMode('idle');
               setCueDraftTarget(null);
+              // Editing hides the transport, so the song stops moving under the cue targets.
+              if (
+                !editingLyricsCues &&
+                (follow.status === 'playing' || follow.status === 'countin')
+              )
+                pausePlay();
               setEditingLyricsCues((on) => !on);
             }}
             onEditCue={
@@ -1305,6 +1434,7 @@ export function EditorView({
               onSaveSection={saveSectionEdit}
               paired={paired}
               lyricControls={paired ? pairedSizeControl : undefined}
+              playheadRef={followTimeline ? playheadRef : undefined}
               onEditLyrics={gig || snapshot ? undefined : setLyricEditingId}
               onOpenLyrics={hasLinkedLyrics ? openSectionLyrics : undefined}
               onCue={gig || snapshot ? undefined : pinCue}
@@ -1328,15 +1458,17 @@ export function EditorView({
               <ReadingShelf
                 toolsRef={readingToolsRef}
                 controls={[
-                  !focused && (
-                    <CountIn
-                      key="count"
-                      bpm={chart.content.bpm}
-                      playing={playing}
-                      onToggle={toggleCount}
-                    />
-                  ),
-                  showDockSize && (
+                  playAvailable
+                    ? (!focused || transportActive) && transport
+                    : !focused && (
+                        <CountIn
+                          key="count"
+                          bpm={chart.content.bpm}
+                          playing={playing}
+                          onToggle={toggleCount}
+                        />
+                      ),
+                  showDockSize && !transportActive && (
                     <TextSizeScrub
                       key="size"
                       value={dockSizeIsChart ? chartSize : lyricSize}
@@ -1346,16 +1478,21 @@ export function EditorView({
                   ),
                 ]}
                 statuses={[
-                  !focused && wakeLocked && <ScreenAwakeStatus key="awake" />,
-                  !focused && setlistGig && prefs.gigShowUpNext && nextSong && nextBpm && (
-                    <span key="next" className="shelf-status gig-up-next-peek">
-                      <span>Next</span>
-                      <strong>
-                        {nextBpm}
-                        <span className="shelf-bpm-unit"> BPM</span>
-                      </strong>
-                    </span>
-                  ),
+                  !focused && !transportActive && wakeLocked && <ScreenAwakeStatus key="awake" />,
+                  !focused &&
+                    !transportActive &&
+                    setlistGig &&
+                    prefs.gigShowUpNext &&
+                    nextSong &&
+                    nextBpm && (
+                      <span key="next" className="shelf-status gig-up-next-peek">
+                        <span>Next</span>
+                        <strong>
+                          {nextBpm}
+                          <span className="shelf-bpm-unit"> BPM</span>
+                        </strong>
+                      </span>
+                    ),
                 ]}
               />
             }
@@ -1429,11 +1566,11 @@ export function EditorView({
           }}
           sizeControl={dockSizeControl}
           shelf={
-            showDockSize || canEnterStandaloneGig || showAwakeInNormalShelf ? (
+            showDockSize || canEnterStandaloneGig || showAwakeInNormalShelf || transport ? (
               <ReadingShelf
                 toolsRef={readingToolsRef}
                 controls={[
-                  !focused && !lyricsCueEditActive && canEnterStandaloneGig && (
+                  !focused && !lyricsCueEditActive && !transportActive && canEnterStandaloneGig && (
                     <Link
                       key="gig"
                       href={standalonePlayHref}
@@ -1441,11 +1578,11 @@ export function EditorView({
                       aria-label="Gig mode"
                       title="Open read-only gig mode"
                     >
-                      <Play size={11} aria-hidden="true" />
                       <span>Gig</span>
                     </Link>
                   ),
-                  showDockSize && (
+                  !lyricsCueEditActive && (!focused || transportActive) && transport,
+                  showDockSize && !transportActive && (
                     <TextSizeScrub
                       key="size"
                       value={dockSizeIsChart ? chartSize : lyricSize}
@@ -1454,7 +1591,9 @@ export function EditorView({
                     />
                   ),
                 ]}
-                statuses={[showAwakeInNormalShelf && <ScreenAwakeStatus key="awake" />]}
+                statuses={[
+                  showAwakeInNormalShelf && !transportActive && <ScreenAwakeStatus key="awake" />,
+                ]}
               />
             ) : undefined
           }
@@ -1884,6 +2023,7 @@ function SheetDock({
       {sizeControl && <div className="pill-focus-size pill-vdiv">{sizeControl}</div>}
       <PillIconCell
         label="Exit focus view"
+        data-focus-toggle
         divided={false}
         aria-pressed={true}
         onClick={() => {
@@ -1981,6 +2121,7 @@ function SheetDock({
             )}
             <PillIconCell
               label="Focus view"
+              data-focus-toggle
               divided
               tight
               aria-pressed={false}

@@ -10,7 +10,7 @@ import {
   type FocusEvent,
   type ReactNode,
 } from 'react';
-import { Check, X } from 'lucide-react';
+import { Check, Info, X } from 'lucide-react';
 import { DUR_FAST, DUR_INSTANT, prefersReducedMotion } from '@/lib/motion';
 
 export type ToastAction = {
@@ -24,6 +24,8 @@ export type ToastOptions = {
   duration?: number;
   /** Allow dismissing the toast early. Defaults to true for all toasts. */
   dismissible?: boolean;
+  /** `notice` explains why something didn't happen, with an info mark instead of a tick. */
+  tone?: 'done' | 'notice';
 };
 
 export type ToastItem = {
@@ -31,6 +33,7 @@ export type ToastItem = {
   message: string;
   action?: ToastAction;
   dismissible: boolean;
+  tone: 'done' | 'notice';
 };
 
 type ToastContextValue = {
@@ -142,6 +145,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         message: trimmed,
         action: options?.action,
         dismissible: options?.dismissible ?? true,
+        tone: options?.tone ?? 'done',
       });
       const duration =
         options?.duration ?? (options?.action ? ACTION_TOAST_DURATION : DEFAULT_TOAST_DURATION);
@@ -232,35 +236,44 @@ function ToastBody({
       onFocus={pauseTimer}
       onBlur={handleBlur}
     >
-      <Check size={iconSize} className={`${cls}-icon`} aria-hidden="true" />
-      <span className={`${cls}-message`}>{toast.message}</span>
-      {toast.action && (
-        <>
-          <span className={`${cls}-sep`} aria-hidden="true">
-            ·
-          </span>
-          <button
-            type="button"
-            className={`${cls}-action`}
-            onClick={() => {
-              const action = toast.action;
-              dismissToast(toast.id);
-              action?.onClick();
-            }}
-          >
-            {toast.action.label}
-          </button>
-        </>
+      {toast.tone === 'notice' ? (
+        <Info size={iconSize} className={`${cls}-icon`} aria-hidden="true" />
+      ) : (
+        <Check size={iconSize} className={`${cls}-icon`} aria-hidden="true" />
       )}
-      {toast.dismissible && (
-        <button
-          type="button"
-          className={`${cls}-dismiss`}
-          aria-label="Dismiss notification"
-          onClick={() => dismissToast(toast.id)}
-        >
-          <X size={iconSize} aria-hidden="true" />
-        </button>
+      <span className={`${cls}-message`}>{toast.message}</span>
+      {(toast.action || toast.dismissible) && (
+        // The action and dismiss stay together when a narrow shelf wraps the message.
+        <span className={`${cls}-end`}>
+          {toast.action && (
+            <>
+              <span className={`${cls}-sep`} aria-hidden="true">
+                ·
+              </span>
+              <button
+                type="button"
+                className={`${cls}-action`}
+                onClick={() => {
+                  const action = toast.action;
+                  dismissToast(toast.id);
+                  action?.onClick();
+                }}
+              >
+                {toast.action.label}
+              </button>
+            </>
+          )}
+          {toast.dismissible && (
+            <button
+              type="button"
+              className={`${cls}-dismiss`}
+              aria-label="Dismiss notification"
+              onClick={() => dismissToast(toast.id)}
+            >
+              <X size={iconSize} aria-hidden="true" />
+            </button>
+          )}
+        </span>
       )}
     </div>
   );

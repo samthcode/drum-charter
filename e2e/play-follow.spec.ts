@@ -1,0 +1,355 @@
+import { expect, test, type Page } from '@playwright/test';
+import { emptyLibrary, newChart, newSection, newSong, type Library } from '../src/lib/model';
+import { attachLyricTiming, parseLyrics } from '../src/lib/sectioning';
+import { setlistFixture } from './setlist-fixture';
+
+async function importLibrary(page: Page, library: Library) {
+  await page.goto('/settings');
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'play-follow-v1.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        format: 'drumcharter-project',
+        schemaVersion: 1,
+        exportedAt: new Date().toISOString(),
+        library,
+      }),
+    ),
+  });
+  await page.getByRole('button', { name: 'Import safely', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
+}
+
+/** A 120 BPM 4/4 chart: Intro 4 bars (8s), then 4- and 8-bar sections. */
+function timedLibrary(bpm: number | null = 120, repeat = 1) {
+  const library = emptyLibrary();
+  const song = newSong('Northern Lines', 'The Tempos');
+  const chart = newChart(song.id);
+  chart.content.bpm = bpm;
+  chart.content.meter = '4/4';
+  chart.content.sections = [
+    ['Intro', 'intro', 4],
+    ['Verse 1', 'verse', 8],
+    ['Pre-chorus', 'pre-chorus', 4],
+    ['Chorus 1', 'chorus', 8],
+    ['Verse 2', 'verse', 8],
+    ['Pre-chorus', 'pre-chorus', 4],
+    ['Chorus 2', 'chorus', 8],
+    ['Bridge', 'bridge', 8],
+    ['Chorus 3', 'chorus', 8],
+    ['Outro', 'outro', 4],
+  ]
+    .flatMap((row) => Array.from({ length: repeat }, () => row))
+    .map(([name, role, bars]) => ({
+      ...newSection(name as string, role as never),
+      bars: bars as number,
+      notes: 'Keep it steady',
+    }));
+  chart.reviewed = true;
+  library.songs.push(song);
+  library.charts.push(chart);
+  return { library, chart };
+}
+
+async function silenceClick(page: Page) {
+  // Skip the count-in clicks so the timer starts on the tap.
+  await page.evaluate(() => {
+    const key = 'drumcharter:prefs:v1';
+    const prefs = JSON.parse(localStorage.getItem(key) ?? '{}');
+    localStorage.setItem(key, JSON.stringify({ ...prefs, clickSound: 'silent' }));
+  });
+}
+
+test('Play in gig mode counts time into bars and sections, pauses, and stops', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install();
+  const { library, chart } = timedLibrary();
+  await importLibrary(page, library);
+  await silenceClick(page);
+  await page.goto(`/charts/${chart.id}/play`);
+  const shelf = page.locator('.pill-shelf');
+  const play = shelf.getByRole('button', { name: /^Play 120 BPM$/ });
+  await expect(play).toBeVisible();
+  await play.click();
+
+  await expect(shelf).toContainText('Intro');
+  // At 120 BPM in 4/4 the 4-bar intro lasts 8 seconds.
+  await page.clock.runFor(9_000);
+  await expect(shelf).toContainText('Verse 1');
+  await expect(shelf).toContainText('bar 1');
+  await page.clock.runFor(16_000);
+  await expect(shelf).toContainText('Pre-chorus');
+
+  await shelf.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(shelf.getByRole('button', { name: 'Resume', exact: true })).toBeFocused();
+  await page.clock.runFor(20_000);
+  await expect(shelf).toContainText('Pre-chorus');
+
+  await shelf.getByRole('button', { name: 'Start again' }).click();
+  await expect(shelf.getByRole('button', { name: /^Play 120 BPM$/ })).toBeFocused();
+});
+
+test('the end of the song stops at the end and Done returns to idle', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install();
+  const { library, chart } = timedLibrary();
+  await importLibrary(page, library);
+  await silenceClick(page);
+  await page.goto(`/charts/${chart.id}/play`);
+  const shelf = page.locator('.pill-shelf');
+  await shelf.getByRole('button', { name: /^Play 120 BPM$/ }).click();
+  // 64 bars at 120 BPM in 4/4 last 2:08.
+  // Jump the clock rather than simulate every frame of the song.
+  await page.clock.fastForward(200_000);
+  await page.clock.runFor(100);
+  await expect(shelf).toContainText('End');
+  await expect(shelf).toContainText('2:08');
+  await shelf.getByRole('button', { name: 'Done, back to the start' }).click();
+  await expect(shelf.getByRole('button', { name: /^Play 120 BPM$/ })).toBeFocused();
+});
+
+test('scrolling by hand pauses following and offers Resume and From here', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install();
+  const { library, chart } = timedLibrary(120, 3);
+  await importLibrary(page, library);
+  await silenceClick(page);
+  await page.goto(`/charts/${chart.id}/play`);
+  const shelf = page.locator('.pill-shelf');
+  await shelf.getByRole('button', { name: /^Play/ }).click();
+  await page.clock.runFor(2_000);
+  await page.mouse.move(200, 400);
+  await page.mouse.wheel(0, 600);
+  // Land well away from the Intro, as a long fling would.
+  await page.evaluate(() => window.scrollTo({ top: 1200, behavior: 'instant' }));
+  await expect(shelf.getByRole('button', { name: 'Follow the song' })).toBeVisible();
+  await expect(shelf.getByRole('button', { name: /^Play from / })).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(300);
+  await shelf.getByRole('button', { name: 'Follow the song' }).click();
+  await expect(shelf.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  // Resume goes straight back to the estimated point (the Intro) in one move.
+  for (let i = 0; i < 10; i++) await page.clock.runFor(100);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeLessThan(150);
+});
+
+test('From here restarts at the section scrolled to', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install();
+  const { library, chart } = timedLibrary(120, 3);
+  await importLibrary(page, library);
+  await silenceClick(page);
+  await page.goto(`/charts/${chart.id}/play`);
+  const shelf = page.locator('.pill-shelf');
+  await shelf.getByRole('button', { name: /^Play/ }).click();
+  await page.clock.runFor(1_000);
+  await page.mouse.move(200, 400);
+  await page.mouse.wheel(0, 600);
+  await page.evaluate(() => window.scrollTo({ top: 1200, behavior: 'instant' }));
+  await page.clock.runFor(500);
+  const from = shelf.getByRole('button', { name: /^Play from / });
+  await expect(from).toBeVisible();
+  const name = (await from.getAttribute('aria-label'))!.replace('Play from ', '');
+  expect(name).not.toBe('Intro');
+  await from.click();
+  await expect(shelf.locator('.play-transport-name')).toHaveText(name);
+  await expect(shelf).toContainText('bar 1');
+});
+
+test('the count-in pedal pauses and resumes Play instead of clicking over it', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install();
+  const { library, chart } = timedLibrary();
+  await importLibrary(page, library);
+  await silenceClick(page);
+  await page.goto(`/charts/${chart.id}/play`);
+  const shelf = page.locator('.pill-shelf');
+  await shelf.getByRole('button', { name: /^Play/ }).click();
+  await expect(shelf.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  // The default pedal is Space, pressed with nothing focused.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('Space');
+  await expect(shelf.getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
+  await expect(shelf.getByRole('button', { name: 'Cancel count-in' })).toHaveCount(0);
+  await page.keyboard.press('Space');
+  await expect(shelf.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  // Still following: the pedal is not a hand scroll.
+  await expect(shelf.getByRole('button', { name: 'Follow the song' })).toHaveCount(0);
+});
+
+test('a chart without a BPM does not start and points to the tempo controls', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { library, chart } = timedLibrary(null);
+  await importLibrary(page, library);
+  await page.goto(`/charts/${chart.id}/edit`);
+  const shelf = page.locator('.pill-shelf');
+  await shelf.getByRole('button', { name: 'Play (needs a tempo)' }).click();
+  await expect(shelf).toContainText('No BPM');
+  await shelf.getByRole('button', { name: 'Set tempo', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: /Preview & tempo/ })).toBeVisible();
+});
+
+test('moving to the next song in a gig stops playback', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { library, setlist } = setlistFixture();
+  library.charts[0].content.bpm = 120;
+  await importLibrary(page, library);
+  await silenceClick(page);
+  await page.goto(`/setlists/${setlist.id}/play/${setlist.entries[0].id}`);
+  const shelf = page.locator('.pill-shelf');
+  await shelf.getByRole('button', { name: /^Play/ }).click();
+  await expect(shelf.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /Next song/ }).click();
+  await expect(page.getByRole('heading', { name: 'Paper Satellites' })).toBeVisible();
+  await expect(shelf.getByRole('button', { name: 'Pause', exact: true })).toHaveCount(0);
+});
+
+test('the page follows the song down the chart', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install();
+  const { library, chart } = timedLibrary(120, 3);
+  await importLibrary(page, library);
+  await silenceClick(page);
+  await page.goto(`/charts/${chart.id}/play`);
+  const shelf = page.locator('.pill-shelf');
+  await shelf.getByRole('button', { name: /^Play 120 BPM$/ }).click();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  // Advance in small steps so each animation frame sees steady time.
+  for (let i = 0; i < 90; i++) await page.clock.runFor(1_000);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+});
+
+test('Play counts in 1 … 2 … 1 2 3 4 before the timer starts', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install();
+  const { library, chart } = timedLibrary();
+  await importLibrary(page, library);
+  await page.goto(`/charts/${chart.id}/play`);
+  const shelf = page.locator('.pill-shelf');
+  const beat = shelf.locator('.play-transport-beat');
+  await shelf.getByRole('button', { name: /^Play 120 BPM$/ }).click();
+  await expect(shelf).toContainText('Count-in');
+  await expect(shelf.getByRole('button', { name: 'Cancel count-in' })).toBeVisible();
+  // Beats are half a second at 120 BPM: calls on beats 1 and 3, then a full bar.
+  await expect(beat).toHaveText('1');
+  await page.clock.runFor(1_100);
+  await expect(beat).toHaveText('2');
+  await page.clock.runFor(1_000);
+  await expect(beat).toHaveText('1');
+  await page.clock.runFor(1_500);
+  await expect(beat).toHaveText('4');
+  await page.clock.runFor(800);
+  await expect(shelf).toContainText('Intro');
+  await expect(shelf.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+});
+
+test('the one-bar count-in setting still counts one bar', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install();
+  const { library, chart } = timedLibrary();
+  await importLibrary(page, library);
+  await page.evaluate(() => {
+    const key = 'drumcharter:prefs:v1';
+    const prefs = JSON.parse(localStorage.getItem(key) ?? '{}');
+    localStorage.setItem(key, JSON.stringify({ ...prefs, countInLength: '1bar' }));
+  });
+  await page.goto(`/charts/${chart.id}/play`);
+  const shelf = page.locator('.pill-shelf');
+  await shelf.getByRole('button', { name: /^Play 120 BPM$/ }).click();
+  await expect(shelf).toContainText('Count-in');
+  // One 4/4 bar at 120 BPM is 2 seconds.
+  await page.clock.runFor(2_500);
+  await expect(shelf).toContainText('Intro');
+});
+
+test('a lyrics-only song with timestamps follows its timed lines', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install();
+  const library = emptyLibrary();
+  const song = newSong('Paper Lanterns', 'Mira Vale');
+  const lines = [
+    'Lanterns over empty streets',
+    'Footsteps falling into time',
+    'Paper in the morning',
+  ];
+  const source = attachLyricTiming(
+    parseLyrics(lines.join('\n'), 'lrclib'),
+    '[00:04.00]Lanterns over empty streets\n[00:08.00]Footsteps falling into time\n[00:12.00]Paper in the morning',
+    20,
+  );
+  const chart = newChart(song.id, source);
+  chart.content.sections = [];
+  chart.view = 'lyrics';
+  chart.reviewed = true;
+  library.songs.push(song);
+  library.charts.push(chart);
+  await importLibrary(page, library);
+  await silenceClick(page);
+  await page.goto(`/charts/${chart.id}/play`);
+  const shelf = page.locator('.pill-shelf');
+  await shelf.getByRole('button', { name: /^Play/ }).click();
+  const current = page.locator('[data-follow-current="true"]');
+  await expect(shelf).toContainText('Line 1');
+  await expect(current).toHaveText('Lanterns over empty streets');
+  await page.clock.runFor(9_000);
+  await expect(shelf).toContainText('Line 2');
+  await expect(current).toHaveText('Footsteps falling into time');
+});
+
+/** A 120 BPM chart whose two sections own the lyric lines of a untimed source. */
+function lyricLibrary() {
+  const library = emptyLibrary();
+  const song = newSong('Harbour Lights', 'The Tempos');
+  const source = parseLyrics(
+    'Ropes along the harbour\nLights across the bay\nHold on to the evening\nDo not drift away',
+    'manual',
+  );
+  const chart = newChart(song.id, source);
+  chart.content.bpm = 120;
+  chart.content.meter = '4/4';
+  chart.content.sections = [
+    { ...newSection('Verse', 'verse', structuredClone(source.lines.slice(0, 2))), bars: 8 },
+    { ...newSection('Chorus', 'chorus', structuredClone(source.lines.slice(2))), bars: 8 },
+  ];
+  chart.reviewed = true;
+  library.songs.push(song);
+  library.charts.push(chart);
+  return { library, chart };
+}
+
+test("a section's lyrics stop following, and Resume returns to the whole song", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install();
+  const { library, chart } = lyricLibrary();
+  await importLibrary(page, library);
+  await silenceClick(page);
+  await page.goto(`/charts/${chart.id}/play`);
+  const shelf = page.locator('.pill-shelf');
+  await shelf.getByRole('button', { name: /^Play/ }).click();
+  await page.getByRole('button', { name: /^Read Chorus/ }).click();
+  await expect(shelf.getByRole('button', { name: 'Follow the song' })).toBeVisible();
+  await shelf.getByRole('button', { name: 'Follow the song' }).click();
+  await expect(shelf.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  // The whole song's lyrics are back, with the current section's lines marked.
+  await expect(page.getByText('Ropes along the harbour')).toBeVisible();
+  await expect(page.locator('[data-follow-current="true"]').first()).toHaveText(
+    'Ropes along the harbour',
+  );
+});
+
+test('editing cues pauses playback', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { library, chart } = lyricLibrary();
+  chart.view = 'lyrics';
+  await importLibrary(page, library);
+  await silenceClick(page);
+  await page.goto(`/charts/${chart.id}/edit`);
+  const shelf = page.locator('.pill-shelf');
+  await shelf.getByRole('button', { name: /^Play/ }).click();
+  await expect(shelf.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit cues' }).click();
+  await page.getByRole('button', { name: /^Done/ }).first().click();
+  await expect(shelf.getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
+});
