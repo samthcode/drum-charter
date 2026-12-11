@@ -1,72 +1,75 @@
-# Development and validation
+# Development
 
-See the [README](../README.md#run-locally) for installation and startup. Repository-specific agent guidance is in [AGENTS.md](../AGENTS.md); read the relevant installed Next.js documentation before changing framework code.
+Installation and startup are in the [README](../README.md#quick-start). Product rules are in [AGENTS.md](../AGENTS.md); read the relevant guide in `node_modules/next/dist/docs/` before changing framework code, because this Next.js version differs from older releases.
 
-## Local checks
+## Commands
+
+| Command                 | What it does                                                               |
+| ----------------------- | -------------------------------------------------------------------------- |
+| `npm run dev`           | Development server on port 3000 (listens on all interfaces).               |
+| `npm run typecheck`     | Strict TypeScript.                                                         |
+| `npm run lint`          | ESLint with React and Next rules.                                          |
+| `npm test`              | Vitest unit and integration tests (`src/**/*.test.ts`).                    |
+| `npm run build`         | Production build.                                                          |
+| `npm run check`         | `typecheck`, `lint`, `test` and `build` in turn.                           |
+| `npm run format`        | Prettier on source, tests, scripts and configuration.                      |
+| `npm run format:check`  | The same files, check only.                                                |
+| `npm run validate:push` | `format:check` then `lint` (what the pre-push hook runs).                  |
+| `npm run test:e2e`      | Playwright browser tests; starts and stops the app itself.                 |
+| `npm run structure:lab` | Section-detection research CLI; see the [structure lab](structure-lab.md). |
+
+Markdown is not covered by `npm run format`. Check documentation edits explicitly:
 
 ```sh
-npm run typecheck       # strict TypeScript
-npm run lint           # ESLint / React / Next rules
-npm test               # Vitest: domain, storage, renderers, provider contracts
-npm run build          # production build
-npm run check          # all four above
-npm run format:check   # configured source/configuration formatting
-```
-
-Markdown is outside the package formatting script. Check documentation edits explicitly:
-
-```sh
-npx --no-install prettier --check README.md AGENTS.md 'docs/**/*.md'
+npx --no-install prettier --check README.md AGENTS.md CONTRIBUTING.md 'docs/**/*.md'
 git diff --check
 ```
 
+## Agent sandboxes
+
+`.agents/environment.json` is an optional install script for AI-agent environments (`npm ci`, Chromium for Playwright and shell settings). Normal development never needs it.
+
 ## Before pushing
 
-`npm ci` and `npm install` run the `prepare` script, which sets this checkout's Git hooks directory to the versioned `.githooks` directory. For an existing checkout with dependencies already installed, enable it once with:
+`npm ci` (or `npm install`) runs the `prepare` script, which points this checkout's Git hooks at `.githooks`. In a checkout installed with lifecycle scripts disabled, run `npm run prepare` once.
 
-```sh
-npm run prepare
-```
-
-The `pre-push` hook runs `npm run validate:push`: the full configured source formatting check followed by ESLint. Either failure blocks the push. These checks report problems without editing files. To resolve formatting failures, run `npm run format`, review and commit the resulting changes, then push again. Fix lint errors before retrying as well.
-
-Run `npm run validate:push` at any time for the same checks. Commit all intended changes before pushing: the hook checks the current working tree, so uncommitted fixes do not repair the commit being sent. Typechecking, unit tests, production builds, and browser tests still run in GitHub Actions; run the relevant checks locally for your changes.
-
-Git hooks are local and can be bypassed; they are an early check, while CI remains the backstop. Re-run `npm run prepare` if dependencies were installed with lifecycle scripts disabled. This setup manages hooks only for this repository, not your global Git configuration.
+The `pre-push` hook runs `npm run validate:push`. It reports problems without editing files; run `npm run format` or fix lint errors, commit, and push again. The hook checks the working tree, so uncommitted fixes do not repair the commit being pushed. Hooks can be bypassed; CI is the backstop.
 
 ## Continuous integration
 
-GitHub Actions validates pull requests and pushes to `main`. Feature-branch pushes do not start a second validation run; open a pull request to run CI for that branch. A new commit cancels older in-progress validation for the same pull request or branch. The run after merging validates the actual result on `main`.
+`.github/workflows/ci.yml` runs on pull requests and on pushes to `main`: `npm ci`, `npm run format:check`, `npm run check`, then the Playwright suite on Chromium. Feature-branch pushes without a pull request are not validated, and a new commit cancels the previous run for the same branch.
 
 ## Browser tests
 
 ```sh
-npx playwright install chromium  # unnecessary if /usr/bin/google-chrome is available
-npm run test:e2e                 # starts/stops a development server automatically
+npx playwright install chromium  # not needed if /usr/bin/google-chrome exists
+npm run test:e2e
 ```
 
-To test the optimized build (POSIX shell):
+Test the production build (POSIX shell):
 
 ```sh
 npm run build
 PLAYWRIGHT_PORT=3101 PLAYWRIGHT_PRODUCTION=1 npm run test:e2e
 ```
 
-`PLAYWRIGHT_PORT` defaults to 3000; 3101 permits testing alongside a development server. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` for another installed Chrome/Chromium binary. The shared configuration uses Chromium.
-
-The network-dependent provider smoke test is opt-in:
+| Variable                         | Effect                                                        |
+| -------------------------------- | ------------------------------------------------------------- |
+| `PLAYWRIGHT_PORT`                | Server port (default 3000); 3101 avoids a running dev server. |
+| `PLAYWRIGHT_PRODUCTION=1`        | Serve with `npm run start` instead of `npm run dev`.          |
+| `PLAYWRIGHT_CHROMIUM_EXECUTABLE` | Use another installed Chrome or Chromium.                     |
+| `DRUMCHARTER_LIVE_TESTS=1`       | Enable the network-dependent provider smoke test (below).     |
 
 ```sh
 DRUMCHARTER_LIVE_TESTS=1 npm run test:e2e -- --grep 'live provider'
 ```
 
-It retrieves metadata, lyrics, and preview URLs; it does not play or download audio. Normal provider tests use deterministic fixtures.
+The live test fetches real metadata, lyrics and preview URLs but never plays or downloads audio. All other provider tests use deterministic fixtures, and preview playback uses a local silent WAV.
 
-## Coverage and limits
+## What the tests cover
 
-- Vitest covers schemas, parsing/sectioning, baseline and draft safety, section naming, cue identities, tap tempo, renderers, IndexedDB revision conflicts, backup/import, and provider contracts.
-- Browser smoke covers chart creation, source/section lyric safety, independent pins, explicit Off highlights, custom titles, saved lyric sizing, focus/gig controls, arrangement management, universal search/retries, setlist editing/reordering, route compatibility and backup/restore. Preview playback uses a local silent WAV rather than provider audio. Selected flows include Axe accessibility checks. Layout, visual-regression and print-geometry assertions stay outside the committed suite; temporary visual/animation checks support review without freezing the design.
-- Manual keyboard, screen-reader, and real-device review remains open. Print still uses the document gutter; automated PDF geometry checks are not part of the smoke suite.
-- The [structure lab](structure-lab.md) adds six sourced historical lyric editions, independent reference scoring, tuning/held-out splits, and human/model feedback. Synthetic sectioning fixtures establish invariants and selected heuristic cases. A musician-reviewed real-repertoire benchmark, calibrated confidence, broad browser/device coverage, and representative provider/territory coverage remain open [roadmap work](roadmap.md).
+- **Vitest:** schemas and backup parsing, lyric parsing and sectioning, role recalculation, cut operations and pinned-line migration, lyric/cue remapping, bar-count snapping and gap spotting, BPM cache, tap tempo and count-in, setlist resolution, sorting, export documents and the export morph, IndexedDB revision conflicts, and provider contracts and cancellation.
+- **Playwright** (`e2e/`): song creation and Quick input, in-place edits and gig mode, lyric cues and section lyrics, arrangements and the Songs library, setlists, the audio ribbon, search keyboards and responsiveness, mobile polish and cross-page consistency. Selected flows run Axe accessibility checks.
+- **Not covered:** layout, visual regression and print geometry are deliberately not asserted (see "Tests check behaviour" in `AGENTS.md`). Manual keyboard, screen-reader and real-device review, and native print-dialog testing, remain manual. Detection accuracy on real repertoire is tracked in the [structure lab](structure-lab.md) and [roadmap](roadmap.md).
 
-Run checks appropriate to the change. Record verification against the actual commit/patch in its review or CI results.
+Run the checks that fit your change, and record what you verified in the pull request.

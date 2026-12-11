@@ -1,19 +1,17 @@
 # Roadmap
 
-The core chart, library, export, and setlist workflows are implemented. Current behavior is described in [architecture and workflow](architecture.md).
-
-This is a working collection of known gaps and later ideas. Items are retained for consideration without a fixed order, schedule, or release commitment.
+This file records known technical gaps and longer-term ideas worth keeping, with no order, schedule or commitment. Current behaviour is described in the [README](../README.md) and [architecture](architecture.md); if this page disagrees with them, they win.
 
 ## Known gaps and retained improvements
 
 ### Sectioning and evaluation
 
-The [local structure lab](structure-lab.md) now supplies source-annotated seed songs, heading-masked and unformatted benchmarks, simple baselines, reproducible proposals, human/model review history, and tuning/held-out experiment cycles. The engine combines matching formatted and synchronized lyrics and offers uncertain timing-gap candidates. This is an incremental evaluation foundation; the remaining work below concerns representative, recording-verified evidence and stronger inference.
+The [local structure lab](structure-lab.md) now supplies source-annotated seed songs, heading-masked and unformatted benchmarks, simple baselines, reproducible proposals, human/model review history, and tuning/held-out experiment cycles. The engine combines matching formatted and synchronised lyrics and offers uncertain timing-gap candidates. This is an incremental evaluation foundation; the remaining work below concerns representative, recording-verified evidence and stronger inference.
 
 - Benchmark real, correctly matched recordings/lyrics with musician annotations. Measure boundary/role accuracy, repeat-family grouping, confidence precision and coverage, false instrumental suggestions, correction effort, and Worker latency against simple baselines.
 - Cover repeated verses, short refrains, extended/rewritten final choruses, unusual/through-composed forms, inconsistent stanza breaks, incorrect headings, repeat shorthand, ad-libs, multilingual text, and malformed timing. Keep tuning and held-out songs separate.
 - Consider richer repeated-span detection and joint segmentation/role search if evaluation demonstrates a benefit. The current engine uses simpler heading/stanza/repetition heuristics.
-- Validate the new full-song lyric-timing gap candidates against correctly matched recordings, especially vocal sustains, omitted lines, false instrumentals, and actual passage boundaries. Parsed timestamps alone do not establish musical counts or downbeats.
+- Validate automatic bar counts and Intro / Instrumental / Outro spotting (`bar-detection.ts`) against correctly matched recordings, especially vocal sustains, omitted lines, false instrumentals, tempo changes and real passage boundaries. They rest on lyric timestamps and a looked-up BPM, not on the audio, and are flagged when uncertain.
 - Consider repeat comparison, alternative hypotheses, boundary-preserving naming assistance, and safe reanalysis diffs/rebasing. The old approval UI is historical; any future assistance needs a fresh workflow decision that fits direct editing.
 - Preserve manual edits, original lyric occurrences, annotations, immutable versions, and pinned setlists through any analysis changes. An optional LLM refinement would need evidence of benefit and explicit privacy/content decisions before sending lyrics elsewhere.
 
@@ -21,14 +19,14 @@ The [local structure lab](structure-lab.md) now supplies source-annotated seed s
 
 - Review long-song and mobile editing density, keyboard/touch operation, and large-section patterns.
 - Improve heavy-library performance, backup-size feedback, and migration/legacy-format fixtures. Imports currently accept up to 20 MB per file; the entire library is saved as one revision-checked IndexedDB record.
-- Consider richer version-history UI, trash/deletion undo, archive/recovery flows, library tags/sorting, and clearer variant organization. Existing deletion recovery uses explicit project/library backups.
+- Consider richer version-history UI, trash/deletion undo, archive/recovery flows, library tags, and clearer arrangement organisation. Existing deletion recovery uses explicit project/library backups.
 - Consider clearer backup reminders/history and import summaries. A download timestamp cannot prove a backup was retained or restored successfully.
 
 ### Browser, accessibility, and print
 
-- Broaden real-device Safari/WebKit and Firefox coverage, manual keyboard/screen-reader review, zoom/reflow checks, and native print-dialog/printer testing. Existing automated checks are described in [development](development.md#coverage-and-limits).
-- Exercise longer sections, grayscale output, and pagination across browser/font combinations.
-- Consider Letter setlists, more paper/page-break controls, landscape/two-column layouts, and richer templates if useful. The dedicated look editor was removed; chart profiles and optional appearance settings still render and round-trip in backups. Individual charts currently offer A4/Letter; setlists use A4.
+- Broaden real-device Safari/WebKit and Firefox coverage, manual keyboard/screen-reader review, zoom/reflow checks, and native print-dialog/printer testing. Existing automated checks are described in [development](development.md#what-the-tests-cover).
+- Exercise longer sections, greyscale output, and pagination across browser/font combinations.
+- Consider landscape output, finer page-break controls and richer templates if useful. Setlists and single charts already share A4/Letter and the Stand chart, Roadmap and Two columns layouts; chart profiles and optional appearance settings still round-trip in backups.
 - Retain DOCX and direct PDF as possible export additions. Direct reproducible PDF output would need a pinned renderer/font setup and layout tests; browser printing is the current implementation.
 
 ### Providers and deployment
@@ -44,9 +42,9 @@ The [local structure lab](structure-lab.md) now supplies source-annotated seed s
 
 These remain ideas to revisit rather than an assumed next phase:
 
-- Optional accounts, cloud backup/cross-device sync, and explicit local-to-cloud import while preserving account-free use. Cloud ownership, authorization, conflicts, and migrations would need their own design.
+- Optional accounts, cloud backup/cross-device sync, and explicit local-to-cloud import while preserving account-free use. Cloud ownership, authorisation, conflicts, and migrations would need their own design.
 - Offline startup/PWA support and any stronger local privacy/encryption model. Discovery still needs network access; offline audio storage is outside the current preview design.
 - Explicit linked/shared section content with clear edit scopes and a way to make occurrences independent. Current repeated sections are independent copies.
 - Collaboration and public chart publishing, including rights, access control, moderation, and abuse handling.
 - Better templates, performance packages, setlist presentation overrides, and duration estimates that distinguish recording length from chart-performance estimates.
-- Full notation, MusicXML/MIDI, audio transcription, automatic audio-based BPM/meter/bar detection, and full-song streaming remain outside the present product scope. Revisit only with an explicit change of direction and suitable technical/provider arrangements.
+- Full notation, MusicXML/MIDI, audio transcription, audio-based BPM/meter/bar detection, and full-song streaming remain outside the present product scope. (Today's automatic BPM comes from provider metadata and bar counts from lyric timestamps.) Revisit only with an explicit change of direction and suitable technical/provider arrangements.

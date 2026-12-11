@@ -1,129 +1,162 @@
-# Architecture and workflow
+# Architecture
 
-This describes the chart-sheet and live-setlist implementation. `AGENTS.md` is the product contract.
+How DrumCharter is built: routes, editing surfaces, pipelines, data and code map. [`AGENTS.md`](../AGENTS.md) is the product contract (what each screen must look like and do); this page explains where that behaviour lives. Read both before larger changes.
 
 ## Application boundary
 
-Next.js 16, React 19, strict TypeScript and Zod 4. A client workspace owns the device-local library. The Node backend only mediates bounded music-provider requests through `/api/music`; there are no chart CRUD endpoints, accounts or server chart database.
+- Next.js 16, React 19, strict TypeScript and Zod 4.
+- A client workspace (`WorkspaceProvider`) owns the whole library in the browser. There are no accounts, chart endpoints or server database.
+- The only server route is `/api/music`, which mediates bounded provider requests (search, lyrics, previews, BPM). See [providers and deployment](providers.md).
+- The catch-all page (`src/app/[...route]`) renders `DrumCharterApp` (`src/components/app.tsx`), which picks a lazily loaded client view from the path.
 
-The catch-all page renders `DrumCharterApp`, which selects the client view:
+## Routes
 
-| Route                                        | Behaviour                                                                                                                              |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `/`, `/search`                               | Home: recent songs, setlists and search in the bottom pill.                                                                            |
-| `/songs`, `/library`                         | Songs library: main-chart shortcuts and inline arrangement comparisons.                                                                |
-| `/new`                                       | Create a blank chart, then open it.                                                                                                    |
-| `/songs/:id`                                 | Song hub: full timeline previews and arrangement management; optional `current` chart context.                                         |
-| `/charts/:id/edit`, `/charts/:id/quick`      | Chart sheet and lyrics. `/quick` is Quick input.                                                                                       |
-| `/setlists`, `/setlists/:id`                 | Setlist library and running order.                                                                                                     |
-| `/setlists/:id/play/:entryId/:view?`         | Gig reading view; optional `chart` or `lyrics` preference.                                                                             |
-| `/settings`                                  | Preferences Hub: Stage Profiles, highlight palettes, Stage Pulse scope, OLED canvas, wake lock, beat flash, pedals, backup and import. |
-| `/charts/:id/export`, `/setlists/:id/export` | Shared export page: one arrangement or a whole setlist. Legacy `/look` routes redirect to the chart or settings.                       |
+| Route                                        | View                                                                                   |
+| -------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `/`, `/search`                               | Home: wordmark, recents, setlists and search in the bottom pill.                       |
+| `/songs`, `/library`                         | Songs library with main-chart links and inline arrangement comparison.                 |
+| `/songs/:id`                                 | Song hub: every arrangement's timeline; `?current=:chartId` marks where you came from. |
+| `/new`                                       | Creates a blank chart and opens it.                                                    |
+| `/charts/:id/edit`                           | Chart sheet and lyrics view (in-place editing).                                        |
+| `/charts/:id/cut`                            | Cut page: restructure sections against the lyrics.                                     |
+| `/charts/:id/quick`                          | Quick input for a new, empty chart; redirects to the chart once it has sections.       |
+| `/charts/:id/play/:view?`                    | Standalone read-only gig mode for one song.                                            |
+| `/setlists`, `/setlists/:id`                 | Setlist library and running order.                                                     |
+| `/setlists/:id/play/:entryId/:view?`         | Setlist gig mode for one entry.                                                        |
+| `/charts/:id/export`, `/setlists/:id/export` | Shared print/export page (`?hub=` on a chart returns Back to the song hub).            |
+| `/settings`                                  | Preferences Hub, backup and import.                                                    |
+| `/charts/:id/look`, `/settings/look`         | Legacy bookmarks; redirect to the chart or Settings.                                   |
 
-Home search combines local setlists, saved songs and Apple catalog results. Saved song results require at least one working arrangement; retained song records and immutable setlist snapshots remain available for recovery without resurfacing deleted working charts. Manual charts and permitted pasted lyrics remain available when discovery providers fail. Home retains its direct chart-opening shortcut. The `/library` bookmark opens Songs; `/search`, chart `/look` and settings `/look` bookmarks continue to reach their current destinations, and chart `/export` now opens that arrangement's export page; the unused standalone score-link component has been removed. More → Browse arrangements and the reading song title open the song hub. Generated arrangement names follow creation order; explicit names remain custom. Setlists link to a specific arrangement and do not follow later changes to a song's primary arrangement.
+Unknown paths render the not-found page. `src/lib/route-transition.ts` decides page-transition direction from route depth.
 
-The Songs library uses the same read-only heading and bottom pill as Setlists. It links each song directly to its chosen main chart. Without an explicit preference it uses the most recently edited arrangement. Expanding alternatives selects the first alternative; a slightly separated main tab remains on the left for comparison. Search filters local song and arrangement names first; when no saved match exists, the shared search pill offers catalog discovery and blank-chart creation. Songs with no working arrangements are omitted from the list and count; their metadata and prepared setlist snapshots remain available for recovery. Edit mode deletes songs through the existing confirmation and backup flow. The empty state has a primary New chart action. Single-arrangement songs open directly. The crown chooser in the inline preview or song hub saves optional `Song.mainChartId`, without editing chart timestamps, lyrics or setlist snapshots. The crown is the visual main indicator. Home and navigation Recents continue to open the most recently edited chart. Deleting a preferred chart clears the preference; older backups and projects containing only another arrangement use the recent-chart fallback. Import remaps preferred chart IDs and retains an existing local main choice.
+## Editing surfaces
 
-`PillSortStrip` and `sortCollection` share name and edit-date ordering across Songs, Setlists and the song hub's arrangement list. Arrangements also offer their original creation order. Each collection remembers its own reading preference in versioned local storage; sorting does not rewrite library records. Recents, catalog relevance, inline comparison tabs and gig running order keep their existing order.
+Each surface below is the only place its kind of edit happens.
 
-The song hub lists full compact timelines for every arrangement: sections, bar expressions, notes, musical highlights and pinned cue lyrics. `arrangement-preview.tsx` and `chart-timeline-reading.tsx` share the reading markup, marker shapes and highlight resolution with the inline library and editor, without mounting editing inputs, IDs or popup observers in each preview. Phones use one column; wide screens use two. Empty and lyrics-only arrangements show appropriate text previews. Opening a preview follows the arrangement's own Chart / Lyrics preference. The `current` query parameter preserves the originating chart; browsing and renaming never silently switch it. Direct hub links use the most recently edited arrangement as context and never create a chart automatically. Main and Current remain separate labels.
+| Surface                 | Where                                                         | Edits                                                                                                                                                   |
+| ----------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chart sheet             | `chart-sheet.tsx`, `chart-timeline.tsx`                       | Tap a section's type, bars or notes to open `SectionEditSheet`; tap a spine marker to cycle highlight.                                                  |
+| `SectionEditSheet`      | `section-edit-sheet.tsx`                                      | Type (including Custom title…), bars, notes, highlight. Shared by the chart sheet and the cut page.                                                     |
+| Cut page                | `cut-page.tsx`, `src/lib/cut.ts`                              | Cut between lyric lines, move/remove headings, insert lyric-free sections and cues, copy/paste section details, Quick input stamp queue. Own undo/redo. |
+| Lyrics view "Edit cues" | `chart-sheet.tsx`, `lyric-cue-sheet.tsx`                      | Written lyric cues (`content.lyricCues`).                                                                                                               |
+| `EditLyricsSheet`       | `edit-lyrics-sheet.tsx`                                       | The whole-song lyric source. Opened from More, the empty lyrics view, the cut page and cue edit mode.                                                   |
+| Choose lyrics           | `source-import.tsx`                                           | Replace the lyric source from a provider search (More → Find lyrics).                                                                                   |
+| Section lyric editor    | `section-lyric-editor.tsx`                                    | One section's own lyric copy and pins. Opened from `SectionEditSheet` or the section reader's pencil.                                                   |
+| Quick input             | `quick-input.tsx`, `set-script.tsx`, `src/lib/quick-input.ts` | Create-only script (`intro 8 notes`, one section per line); hands off to `/charts/:id/cut?from=quick`.                                                  |
+| Preview & tempo         | `sheet-audio.tsx`, `audio.tsx`, `tap-tempo.tsx`               | BPM (tap, manual, half/double suggestion), recording choice, count-in.                                                                                  |
+| More sheet              | `chart-actions.tsx`, `src/lib/chart-action-pages.ts`          | Two-page menu: undo/redo, lyrics tools, Re-detect, Confirm estimated bars, Gig mode, meter, title/artist, arrangements, export, download, delete.       |
 
-Each arrangement menu offers Rename, Make a copy and Delete. Creation and copy naming commit only on Save; Cancel/Escape are inert. Copying deep-clones source, original source, section text, cues and chart settings into a new chart ID, leaving saved versions unchanged. Deleting a working arrangement uses the existing deletion flow, retains pinned setlist snapshots and stays in the hub without selecting a replacement. The song survives deletion of its last arrangement. New explicitly creates a blank arrangement.
+`ChartTimeline` is the single timeline renderer: `editable` on the chart sheet, read-only in gig mode, song hub previews (`arrangement-preview.tsx`) and the Settings preview. Gig routes (`gig.tsx`) render the same `EditorView` in reading mode with `GigDock`; taps there never mutate data.
 
-## Chart and lyrics
+Chart edits keep session undo/redo. Focused text edits coalesce into one step; structural, role and highlight changes are separate steps.
 
-`chart-sheet.tsx` owns one editorial Section / Bars / Notes table with a timeline spine, sticky song header and lyrics view. The pencil enables editing. Bar counts are optional; expressions and performance notes are independent. Chorus anchors use orchid ringed nodes and cues use coloured diamonds. Highlighted rows use that colour on the section label and marker. The dual-edge row spotlight was dropped because it clashed with Stage Pulse. Stored roles retain their data even when display labels are shared.
+## Creating a song
 
-Chart, lyrics and gig sheets use one read-only header: song identity and status (`BPM · meter`, or Editing). Gig sheets use that row for the setlist link and position. Artwork stays on desktop and gives way to song text on phones. Single views retain their reading width; the desktop paired view widens for aligned lyrics. New chart is in the bottom pill and the menu sheet; closing the menu or its creation sheet returns focus to the button that opened it.
+`useOpenChart` (`src/components/use-open-chart.ts`) runs creation:
 
-Section names open that occurrence's lyric copy on phones, with previous/next section controls. Each line pin toggles independently, allowing several cues under one chart row. Repeated sections keep separate choices. On wide screens, Both aligns each mounted chart row with its own lyrics in the same scroll container. The selected row's Lyrics action and section reader's pencil open Lyric sheet. It supports two-tap ranges across any source boundaries, individual checkboxes and word search that jumps through matching occurrences without filtering away context. Edit copy changes only a local draft. Save commits that section's lines/cues in one undo step; Cancel and Escape discard it. Native modal focus, keyboard-aware sizing and reduced motion are preserved. Sections can also have their own text when the main source is empty.
+1. The user picks a catalogue recording (Apple by default) or starts a blank, lyrics-only or Quick input chart (`new-chart.tsx`).
+2. For a recording, LRCLIB lyrics are fetched, choosing the edition closest to the recording's duration.
+3. `analyzeInWorker` runs the existing `analyzeStructure` detector (`src/lib/sectioning.ts`, `src/workers/sectioning.worker.ts`) in a cancellable Worker. `captureAnalysis` stores a baseline once per source and refuses late results that would overwrite edits.
+4. BPM lookup and preview discovery start in the background; `applyAutoTimingToChart` fills bar counts and timing gaps when BPM and timestamps are available.
+5. The chart opens. Missing BPM or previews resolve asynchronously on open (`use-auto-bpm.ts`, `src/lib/preview-discovery.ts`) without autoplay and without replacing a saved choice.
 
-The dock reuses the existing pill geometry with a moving selection background, with its focus control inside the pill in both editing and gig views. Focus smoothly collapses the header and dock clearance, hides Search/BPM/the atmosphere and retains a compact view/exit pill. Escape restores normal controls after any open modal or view selector has closed. Gig BPM is shown outside focus, with an unset indication when missing; focus stays active through song navigation using `?focus=1`. Whole song lyrics and source editing remain separate.
+Lyrics-only songs skip detection. The Auto-detect chip appears only on an empty chart that has lyrics but has never been detected; **More → Re-detect from lyrics** reruns it. Do not rewrite the detector heuristic; research happens in the [structure lab](structure-lab.md).
 
-Whole-song lyric editing fills the available sheet height. An optional `content.lyricSize` (14–30px, default 18) follows content through copies and snapshots without changing lyric strings. Existing v1 backups need no migration. The bottom pill's Audio cell slides into an inline preview and tap-BPM ribbon; Back or Escape collapses it, stops audio and count-in, and restores focus. Four steady taps apply the existing smoothed tempo immediately as one undo step. Preview and More → Tempo & preview open the same Preview & tempo sheet: playback, recording correction, tapping, manual tempo and count-in. Temporary media URLs never enter chart or library content.
+## Automatic timing
 
-The bottom pill carries an inset shelf on chart and gig pages: a narrower one-line tab tucked behind the pill, sharing its background with a quieter outline, holding secondary controls and status (Gig link, gig BPM/count-in, the `Aa` text-size scrub chip, Screen awake and the next song's tempo). Toasts appear in the same shelf, which springs taller to show them and collapses afterwards (a short fade under reduced motion). The scrub chip is a `role="slider"` covering 14–30 by horizontal drag or keys; the full range slider remains in More and Settings. The optional `chartDensity` preference (Standard / Compact) sets chart row padding, which also tightens at smaller chart text sizes; compact gig chart view on a phone uses two newspaper columns. Focus hides the bottom row; Type popovers remain beside focused lyric readers and in both lyric dialogs. Normal edits retain one undo step per drag or held key. Gig sizing follows `?lyricSize=14…30` across songs, view changes and reloads, without changing a working chart or fallback snapshot. Choosing Lyrics from the gig dock resets the section selection to the whole song; opening a section directly retains section-specific reading. Without a main lyric source, the whole-song reader assembles confirmed section copies for display only. Lyric picking lives in edit mode; reading pages show neither Choose different lyrics nor an editable empty lyric field.
+| Piece            | Code                                    | Behaviour                                                                                                                               |
+| ---------------- | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| BPM lookup       | `src/lib/server/music.ts` (`lookupBpm`) | FreqBlog first, then Deezer track BPM. FreqBlog `202` means "pending", not a miss.                                                      |
+| BPM cache        | `src/lib/bpm-discovery.ts`              | Client cache in `drumcharter:bpm-cache:v1`: hits 180 days, misses 1 day; pending/rate-limited stay in memory.                           |
+| Apply BPM        | `use-auto-bpm.ts`                       | Saves `song.bpm`/`bpmSource` and `content.bpm` with `bpmAuto: true`; never replaces a user-set BPM.                                     |
+| Bar counts       | `src/lib/bar-detection.ts`              | Seconds × BPM ÷ (60 × beats per bar) from lyric timestamps, snapped towards multiples of 4. Low confidence sets `barsConfident: false`. |
+| Gap spotting     | `spotTimingGapsInSections`              | Adds Intro / Instrumental / Outro sections (`spotKey`) from timing gaps. Deleted spots are kept in `content.dismissedSpots`.            |
+| Tempo suggestion | `analyzeChartTempoSuggestion`           | Offers half or double time in Preview & tempo when that snaps sections more cleanly.                                                    |
 
-An independent optional `chartSize` setting scales chart section/count/note/cue typography and row padding; `lyricSize` affects lyrics only. Chart sizing displays a percentage (100% keeps the original chart design); lyric sizing displays pixels. Larger phone charts place notes beneath the section/count pair instead of breaking section names into fragments. Empty charts hide the unused slider. Both optional fields remain compatible with schema-v1 backups. Gig reading URLs carry `chartSize` and `lyricSize` independently. The bottom row fades without translating during focus changes, while a mounted Type-control row and a header with matching explicit height transitions prevent lyric reflow jumps.
+User-edited bars (`barsAuto: false`) are never overwritten. Uncertain counts are marked on the chart; **More → Confirm estimated bars** accepts them all.
 
-`use-visual-viewport.ts` supplies shared keyboard-aware dimensions to song search, the bottom pill and native dialogs. Home, setlist and revealed searches pin above the visual viewport's bottom inset; expanded chart search follows that inset without a trailing bottom transition. Result lists and lyric/song-picker dialogs fit the remaining visible height, including Safari's viewport panning. Search-pill inputs retain 16px fonts to avoid Safari focus zoom. Request-animation-frame updates avoid redundant work, and pinch zoom is left to the browser.
+## Sections and recalculation
 
-An empty editable chart offers Add first section and Add lyrics; saved-copy/gig sheets remain read-only. The section-type selector includes Custom title…, which changes only the name/naming mode while retaining role, lyrics and explicit highlight. Use automatic title resumes the existing role-based numbering.
+- Relabelling a section calls `recalculateSectionRoles` (`src/lib/sectioning.ts`) via `src/lib/sheet.ts`. The result is a separate undo step, announced by a toast with **Undo**.
+- Highlights: chorus and bridge default to orchid. `highlight: 'none'` is an explicit Off that survives role changes.
+- Custom titles change only the displayed name; role and highlight are kept. Automatic naming can be restored.
 
-The timeline's rail and markers use a shared animated horizontal coordinate. Each marker is anchored to its section's own grid row; cue text occupies a separate row and paired lyrics cannot affect that centre. Marker positioning is independent of node size/rotation, and its vertical transition follows the section pill. The marker slot spans its primary grid row and translates by half its height, avoiding layout rounding at fractional centres. Nodes use physical dimensions and unscaled 1px borders for sharper reading shapes.
+## Lyrics model
 
-Chorus and bridge start purple. The optional v1 highlight field accepts an explicit `none` so Off overrides the role default across saves, reloads and role changes. The existing colour cycle remains available for every section.
+`src/lib/lyric-links.ts` and `src/lib/cut.ts` keep four things separate:
 
-Sectioning already copies lyric lines into sections. `lyric-links.ts` keeps source text, original source, section copies and cue choices separate: section edits never alter main text or other copies, and source edits never silently refresh section copies. Selecting replacement source lines is an explicit copy operation. Line identities survive unambiguous edits so pinned cues stay on the intended occurrence. No new persistence fields or schema migration are required.
+- **Lyric source** (`chart.source`, with `originalSource` for the first import). Edits go through `EditLyricsSheet`, and `remapLyricsAndCues` moves pins and cues to the edited lines, with an undo toast if a cue is dropped.
+- **Section copies**: each section owns its lyric lines. Editing a copy never changes the source or other copies, and source edits never refresh copies silently.
+- **Pinned lines** (`content.pinnedLines`): source-line indices shown beside their section in orchid. Legacy `cueLines` and `section.cueIds` migrate on load (`migrateChartPinnedLines`), including frozen setlist versions.
+- **Written lyric cues** (`content.lyricCues`: `{ line, placement, text }`), authored in the lyrics view's Edit cues mode.
 
-`chart-timeline.tsx` keeps each row mounted between reading and Selection cap editing. The reading text crossfades into a unified pill with inline type, count and note fields and a separate selection radio. Row positions animate across mode changes and insertion; reduced motion skips that movement. Selected sections expose borderless Add above/below tags. Their connectors match the selected spine colour, and the spine remains 1px in both modes. Timeline markers grow into 44px highlight controls without changing the musical section type. Counts offer 8, 16 and 32 in a floating preset pill while retaining free-form input. Focused text edits coalesce into one undo step; insertion, removal, role and highlight changes remain separate steps. The former expanding chip editor is removed.
+Pins and cues survive cuts, merges, boundary moves and relabels, and are cleared only by `clearAllCuts` or a re-detect.
 
-Adding lyrics to an untouched chart runs `analyzeInWorker` and the existing `analyzeStructure` heuristic. `captureAnalysis` guards against late results overwriting edits, captures a baseline once per source and applies only to an untouched lyric start. Auto-detect appears only before first detection. Re-detect and Revert to detected live in More. Lyrics-only songs do not auto-detect. The optional older slicing workspace remains valid data but has no parallel editor surface.
+## Library, song hub and sorting
 
-The detector parses plain/LRC lyrics and source headings, retaining line IDs, stanza boundaries, timing and repeat evidence. It does not infer musical bar counts from text length. Unconfirmed candidates stay out of the performed/exported chart. The Worker is cancellable with a bounded timeout. This engine is independent of setlists.
+- A song has one or more arrangements (charts). `Song.mainChartId` is the optional main arrangement (crown); missing or invalid values fall back to the most recently edited chart. Main (preference) and Current (where you came from) are different.
+- The Songs library hides songs with no working arrangements. Search filters saved songs first, then offers catalogue results.
+- The song hub manages arrangements: Rename, Make a copy (deep clone into a new chart ID), Delete (stays in the hub; setlist snapshots survive) and Print / Export.
+- `sortCollection` (`src/lib/collection-sort.ts`) with `PillSortStrip` sorts Songs, Setlists and the hub by name or edit date (the hub also by creation). Preferences live in `drumcharter:sort:v1:*` and never rewrite records.
 
-Chart editing retains session undo/redo. Quick input is an arrangement script: one section per line, such as `intro 8 notes`, reviewed before it is applied. Edit mode, More and `/charts/:id/quick` open it. Chart / Lyrics preferences are optional in v1 data. Lyrics with no sections default to Lyrics; otherwise the preferred or last chosen view applies. The count-in uses Web Audio from the Audio ribbon and the Preview & tempo sheet; gigs retain their read-only floating count-in above the dock. Time signature and the link to arrangement management remain in More.
+## Setlists and gig mode
 
-`preview-discovery.ts` owns a bounded, session-scoped metadata cache. Creation starts discovery alongside lyric retrieval; opening a chart subscribes without blocking its render. Eligible automatic matches populate the existing `song.previewMatch` only if the same song identity still has no saved choice. Manual selection wins over a late lookup. Invalid/uncertain matches stay out of automatic selection, errors can be retried, and session teardown aborts pending work. One app-wide audio element still requests its temporary URL only after Play. Stable audio actions are separated from playback state so time updates stay inside Ribbon rather than rerendering the chart timeline.
-
-`PillSheet` in `ui.tsx` is the shared native `<dialog>` for audio details, recording selection, lyric import, local-copy editing and navigation. It uses the raised `--drawer-surface`, bottom placement, visual-viewport sizing, focus trapping, backdrop and Escape dismissal, ref-counted scroll lock and reduced motion. The resting pill hides while a sheet is open.
-
-Lyric sheet's Edit copy view uses borderless growing line textareas with a cue pin aligned to the first line of each row. Enter, multiline paste and Backspace preserve identified lyric occurrences while editing only the local copy. Tabs retain focus without automatically invoking the keyboard. On phones, the sheet's top edge stays fixed in the visual viewport while its lower edge follows the keyboard, so keyboard entry contracts only the content area. Its list reveals the focused line as it resizes; modal focus changes use `preventScroll`. Shared dialogs fix the background body in place while open and restore its scroll position on close, preventing Safari's keyboard scroll from moving the page as well.
-
-## Live setlists and performance
-
-Entries retain an ID, a required immutable fallback `versionId`, an optional live `chartId`, transition notes, and optional per-entry `pinnedView` and `lastView` preferences. New entries snapshot the chosen arrangement once when added. Working edits flow into gig view, print and text export. Legacy entries use the chart ID already recorded in their saved version; opening an older backup requires no migration or schema-version change.
-
-If the chosen chart or song is unavailable, resolution uses the saved copy, never another arrangement. Gig mode renders it through the same chart sheet in reading mode and labels it as a saved copy. New snapshots optionally retain the lyric source, including lyrics-only songs. Older snapshots reconstruct lyrics from their sections. Importing a pre-deletion project can restore the working chart and reconnect the live entry.
-
-The running order uses editorial rows with 44px artwork, inset hairlines, transition notes and numbered drag handles. A visible pencil opens the chosen live chart directly; saved-copy entries omit it. Combining position and drag handle leaves room for song titles on small phones. Pointer capture supports mouse and touch dragging. Reorder exposes keyboard-accessible Move up/down controls. Changes persist in the entries array; notes and identities travel with their entries. Repeated songs are independent entries.
-
-Opening a row or Start set uses the gig route without a forced `:view` segment so each entry resolves its own `pinnedView`, `lastView`, or available content default (independent of `chart.view` and standalone localStorage). Previous/next buttons, running-order jumps, and deliberate horizontal swipes move between adjacent entry IDs, each opening in its own resolved view while keeping focus and sizing preferences. Mid-song view changes (including `pedalToggleView`) update `lastView` on that entry without clearing a pin or mutating chart data. A vertical gesture cancels swipe intent, and interactive controls do not begin a song gesture. First/last directions disable at the boundaries. Count-in stops on leaving a song. Entry options provide an Opening view pin control, arrangement switcher, and Song page link; `GigDock`'s two-option View panel also exposes an inline pin toggle in both setlist and standalone gig mode (persisting `pinnedView` on the setlist entry, or optional `Chart.gigPinnedView` for standalone gig mode without mutating `chart.view` or `updatedAt`). Standalone gig mode falls back to chart-level / Settings defaults when unpinned. In the non-gig single-song sheet, Chart/Lyrics uses a single animated toggle button (“Show lyrics” / “Show chart”), two-dot page indicator, and horizontal view swipe (ignoring vertical scrolls and 24px iOS Safari screen edges); wide screens with linked lyrics keep the three-option Chart / Lyrics / Both selector.
-
-The Shape-shifter is the 54px bottom pill on every page, including gigs. Its centred back arrow stays stationary while navigation slides left and the selector enters from the right over 360ms. A brief selection confirmation precedes the reverse transition. Inactive panels remain mounted and inert. View and Up next are left-aligned; the swap icon represents horizontal movement. Switching disables when only one view exists. The selection pill is the only selector background, with no competing hover/pressed fill or sticky tap feedback. Keyboard focus, Escape, arrow keys and reduced motion are supported.
-
-Stage Pulse is currently a centred, softer full-viewport glow on Home, library, setlist, song and chart pages. Preferences can limit it to Home or turn it off; OLED black hides it, and Focus fades it on a sheet. `.dock-scrim` is an opaque canvas fill plus a short feather, flush with the bottom edge, so iOS 26 Safari's toolbar samples `--canvas`. Idle `.beat-flash-edge` stays `visibility: hidden` so that hit-test reaches the scrim. Screen chrome lives in `chrome.css`; printed documents keep their separate geometry.
+- An entry has an `id`, a required immutable fallback `versionId`, an optional live `chartId`, a transition note and optional `pinnedView` / `lastView`. Adding a song snapshots the chosen arrangement once; later edits to that chart flow into gig mode and exports.
+- `resolveSetlistEntry` (`src/lib/setlists.ts`) uses the live chart, else the saved version. It never picks another arrangement. Legacy entries take the chart ID from their version.
+- Entry IDs define position, so a song can appear twice.
+- Gig mode resolves each entry's view from `pinnedView`, then `lastView`, then what the chart has. Switching view updates `lastView` only. Standalone gig mode pins with `Chart.gigPinnedView`, leaving `chart.view` and `updatedAt` alone.
+- Navigation: previous/next, deliberate horizontal swipes, the Running order sheet and foot pedals. Focus (`?focus=1`) and reading sizes (`?lyricSize`, `?chartSize`) carry across songs.
 
 ## Data, saving and backups
 
-| Record       | Stored content                                                                                                 |
-| ------------ | -------------------------------------------------------------------------------------------------------------- |
-| Song         | Recording metadata, provider reference, optional artwork and preview match.                                    |
-| Chart        | Song ID, lyric source and provenance, mutable content/profile, optional workspace, analysis baseline and view. |
-| ChartVersion | Immutable song/content/profile snapshot, permission, attribution, warnings and optional lyric source.          |
-| Setlist      | Name, notes, update time and ordered entries with fallback version and optional chosen-chart link.             |
-| Library      | `schemaVersion: 1`, revision, songs, charts, versions, setlists and optional appearance defaults/presets.      |
+| Record         | Holds                                                                                                                                              |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Song`         | Recording metadata, provider reference, artwork, preview match, optional `bpm`/`bpmSource` and `mainChartId`.                                      |
+| `Chart`        | Song ID, lyric source and `originalSource`, content (sections, BPM, meter, sizes, pins, cues, dismissed spots), analysis baseline, optional views. |
+| `ChartVersion` | Immutable snapshot used by setlists: song, content, permission, attribution, warnings and optional lyric source.                                   |
+| `Setlist`      | Name, notes and ordered entries.                                                                                                                   |
+| `Library`      | `schemaVersion: 1`, revision, the four collections and optional appearance presets.                                                                |
 
-`storage.ts` stores one validated root record in the IndexedDB library store. Saves compare revisions and commit atomically. Existing version IDs cannot be rewritten with different content. `WorkspaceProvider` debounces saves, uses BroadcastChannel and transaction checks for tab conflicts, and preserves unsaved work for recovery on failure.
+- Types and Zod schemas live in `src/lib/model-core.ts` and `src/lib/model.ts`. **Schema version stays 1**: every new field is optional and older backups open without migration.
+- `src/lib/storage.ts` stores one validated root record in IndexedDB. Saves are revision-checked and atomic; existing version IDs cannot be rewritten. `WorkspaceProvider` debounces saves, detects other tabs (BroadcastChannel plus transaction checks) and keeps unsaved work available for download if saving fails.
+- Preferences are in local storage (`drumcharter:prefs:v1`) and can be included in a library backup.
+- Backups (`src/lib/backup.ts`) are unencrypted JSON, at most 20 MB on import. Imports deduplicate matching records and remap conflicting song, chart, version and setlist IDs together. A setlist backup includes its live charts and fallback versions.
+- Deleting a chart or song keeps versions that setlists reference. Deleting a setlist keeps its songs and charts.
 
-Backups are unencrypted JSON, limited to 20 MB on import. Device preferences live in local storage (`drumcharter:prefs:v1`) and may be included; v1 backups without them still open. A setlist backup includes its live charts and fallback versions, including snapshots whose originals were deleted. Imports deduplicate matching records and remap conflicting song, chart, version and setlist IDs together. A missing imported chart cannot bind to an unrelated working chart whose ID happens to collide. Chart and song deletion retain versions referenced by setlists. Deleting a setlist retains its songs, charts and versions.
+## Rendering and export
 
-## Rendering and exports
+- `chartDocument` (`src/lib/export.ts`) and `setlistDocument` (`src/lib/setlists.ts`) feed `buildRenderDocument` (`src/lib/render.ts`), the single source for print/PDF, Markdown and plain text. Do not add a second renderer.
+- Export settings (paper, colour, lyrics, cues, layout) are `print*` reading preferences that shape output only. Lyric permission still hides lyrics where required.
+- Two columns is packed into explicit per-page column pairs (`packColumns`) because WebKit prints CSS multi-column content as one column.
+- Pages use 14 mm gutters; on WebKit, which adds its own margins, the page sets `@page { margin: 0 }` and measures with 16 mm.
+- The export page morphs from preview to settings as a pure function of its own scroll position (`src/lib/export-morph.ts`) using `ScrollTimeline`, with a rAF fallback and a reduced-motion swap.
+- Document geometry lives in `src/app/globals.css` and `src/components/document.tsx`, separate from screen chrome.
 
-`setlistDocument` resolves each entry from its working chart or fallback and hands it to `chartDocument` (`src/lib/export.ts`), which a single-song export also uses directly. `buildRenderDocument` remains the shared source for HTML/print, Markdown and plain text, including warnings and attribution. Lyrics-only arrangements produce a lyric section for print without modifying stored content. Permission and saved profile visibility still govern exported lyrics.
+## Screen chrome
 
-Sets and single songs print on A4 or Letter, with 14 mm gutters (top and bottom as page margins, sides as paper padding, so no trailing padding can push an empty page; Safari and other WebKit browsers add about 15 mm margins of their own, so there the page sets none and the page count and column packing use 16 mm instead); each song starts a new page and sections avoid splitting across pages. The export page's paper, colour, lyrics, cues and layout (Stand chart, Roadmap, Two columns) are output-only reading preferences (Two columns is measured from the preview and packed into explicit per-page column pairs of floated columns, since WebKit prints CSS multi-column content as a single column; floats rather than an unbreakable grid let a pair carry on to the next page if a browser's printable area turns out smaller); a compact profile keeps compact density, and a lyrics-only chart keeps its lyrics even when Lyrics is None. The page itself morphs from a preview-first layout to a settings layout as a pure function of scroll (`src/lib/export-morph.ts`) inside its own scroller. The pose curves are sampled into scroll-timeline keyframes so the browser animates them in step with scrolling, with a JS fallback, an idle snap using native smooth scrolling and a reduced-motion cross-fade. The set cover shows current chosen arrangement names and transition notes. Saved snapshots stay immutable even though live output follows later edits. Browser/font changes can alter pagination; retain downloaded PDFs when a fixed visual archive matters. The export page's title is the export's file name while it is open, so saved PDFs are named after it. Generated documents and audio are not stored in the library.
+The bottom pill (`PillDock`), Shape-shifter panels, inset shelf, `PillSheet` dialogs, Stage Pulse, Focus and keyboard-aware sizing (`use-visual-viewport.ts`) are specified in `AGENTS.md`. Their code is in `src/components/pill-dock.tsx`, `ui.tsx`, `stage-pulse.tsx` and `src/app/chrome.css`.
 
 ## Code map
 
-| Location                                                                                      | Responsibility                                                               |
-| --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `src/components/app.tsx`, `shell.tsx`, `home.tsx`                                             | Routing, shell, search and recent content.                                   |
-| `src/components/chart-sheet.tsx`, `chart-timeline.tsx`, `src/lib/sheet.ts`                    | Shared chart/lyrics reading, Selection cap editing and transitions.          |
-| `src/components/song-hub.tsx`, `chart-timeline-reading.tsx`                                   | Arrangement management and shared compact reading previews.                  |
-| `src/components/setlists.tsx`, `setlist-detail.tsx`                                           | Setlist library, running order, entry controls and exports.                  |
-| `src/components/gig.tsx`, `gig-dock.tsx`, `src/lib/setlists.ts`                               | Live/fallback resolution, gig routes, views, swipe intent and Shape-shifter. |
-| `src/components/pill-dock.tsx`, `ui.tsx`                                                      | Universal bottom pill, Shape-shifter and PillSheet.                          |
-| `src/components/settings.tsx`, `src/lib/preferences.ts`, `src/app/preferences.css`            | Preferences Hub and device preferences.                                      |
-| `src/components/quick-input.tsx`, `set-script.tsx`, `src/lib/quick-input.ts`                  | Quick input arrangement script.                                              |
-| `src/components/workspace.tsx`, `src/lib/storage.ts`, `model.ts`                              | State, schemas, autosave, versions and backup/import.                        |
-| `src/lib/sectioning.ts`, `slicing-state.ts`, `analyze-client.ts`, `src/workers/`              | Existing local detection and baseline safeguards.                            |
-| `src/lib/render.ts`, `src/components/document.tsx`                                            | Canonical document and setlist printing.                                     |
-| `src/app/chrome.css`, `stage-pulse.tsx`                                                       | Screen chrome, Stage Pulse and `.dock-scrim`.                                |
-| `src/app/globals.css`                                                                         | Document and print geometry.                                                 |
-| `src/lib/server/music.ts`, `preview-matching.ts`, `src/components/audio.tsx`, `tap-tempo.tsx` | Provider adapters and preview identity/playback.                             |
-| `src/**/*.test.ts`, `e2e/`                                                                    | Behaviour, backup compatibility, providers and browser smoke checks.         |
-
-See [providers and deployment](providers.md) for network boundaries and [development](development.md) for verification commands. Offline PWA work remains a later phase.
-
-View-pill choices always reset to whole-song lyrics; opening a section is an explicit separate action. Reading columns share the measured width of their longest label, leaving wrapping to notes first.
+| Location                                                                                                                                  | Responsibility                                                   |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `src/components/app.tsx`, `shell.tsx`, `src/lib/navigation.ts`                                                                            | Routing, shell and page transitions.                             |
+| `src/components/home.tsx`, `songs.tsx`, `song-search.tsx`, `new-chart.tsx`                                                                | Home, Songs library, search and creation.                        |
+| `src/components/use-open-chart.ts`, `use-auto-bpm.ts`                                                                                     | Creation pipeline and automatic BPM/timing on open.              |
+| `src/components/chart-sheet.tsx`, `chart-timeline.tsx`, `src/lib/sheet.ts`                                                                | Chart sheet, lyrics view, timeline renderer and sheet behaviour. |
+| `src/components/section-edit-sheet.tsx`, `cut-page.tsx`, `src/lib/cut.ts`                                                                 | Section editing and the cut page.                                |
+| `src/components/edit-lyrics-sheet.tsx`, `section-lyric-editor.tsx`, `section-lyrics.tsx`, `lyric-cue-sheet.tsx`, `src/lib/lyric-links.ts` | Lyric source, section copies, pins and written cues.             |
+| `src/components/quick-input.tsx`, `set-script.tsx`, `src/lib/quick-input.ts`                                                              | Quick input.                                                     |
+| `src/lib/sectioning.ts`, `analyze-client.ts`, `slicing-state.ts`, `src/workers/`                                                          | Section detection, recalculation and baseline safeguards.        |
+| `src/lib/bar-detection.ts`, `bpm-discovery.ts`, `tap-tempo.ts`, `count-in.ts`                                                             | BPM, bar counts, gap spotting, tap tempo and count-in.           |
+| `src/components/audio.tsx`, `sheet-audio.tsx`, `src/lib/preview-discovery.ts`, `preview-matching.ts`                                      | Preview matching and playback.                                   |
+| `src/components/song-hub.tsx`, `arrangement-preview.tsx`, `src/lib/collection-sort.ts`                                                    | Arrangements, previews and sorting.                              |
+| `src/components/setlists.tsx`, `setlist-detail.tsx`, `src/lib/setlists.ts`                                                                | Setlists, running order and entry resolution.                    |
+| `src/components/gig.tsx`, `gig-dock.tsx`                                                                                                  | Setlist and standalone gig mode.                                 |
+| `src/components/pill-dock.tsx`, `ui.tsx`, `toast.tsx`                                                                                     | Bottom pill, Shape-shifter, shelf, `PillSheet` and toasts.       |
+| `src/components/settings.tsx`, `src/lib/preferences.ts`, `src/app/preferences.css`                                                        | Preferences Hub and device preferences.                          |
+| `src/components/workspace.tsx`, `src/lib/storage.ts`, `backup.ts`, `model.ts`, `model-core.ts`                                            | State, schemas, autosave and backup/import.                      |
+| `src/components/export-page.tsx`, `document.tsx`, `src/lib/export.ts`, `render.ts`, `export-morph.ts`                                     | Print and export.                                                |
+| `src/app/api/music/route.ts`, `src/lib/server/music.ts`, `src/lib/music-api.ts`                                                           | Provider API and client.                                         |
+| `src/app/chrome.css`, `globals.css`, `src/components/stage-pulse.tsx`                                                                     | Screen chrome, Stage Pulse and print geometry.                   |
+| `src/**/*.test.ts`, `e2e/`                                                                                                                | Vitest behaviour tests and Playwright browser tests.             |

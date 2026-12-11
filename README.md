@@ -1,63 +1,87 @@
 # DrumCharter
 
-An account-free drum-chart editor: find a recording, turn lyrics into a song roadmap, add counts and performance notes, and assemble charts into setlists.
+Account-free drum charts in the browser. Find a recording, turn its lyrics into a section roadmap with bar counts and notes, then play it from a setlist.
 
-The core workflow includes song search, local lyric analysis, one chart sheet, lyrics-only songs, arrangements, live setlists, gig navigation, and print/PDF and text exports for a setlist or a single song. Automatic sectioning uses editable heuristics. The structure lab includes a small source-annotated lyric benchmark; recording-verified accuracy across representative repertoire remains unestablished.
+- **No account or server library.** Everything stays in this browser on this device.
+- **Automatic first draft.** Lyrics, sections, BPM and bar counts are filled in where the providers allow; every value stays editable.
+- **One chart sheet** (Section · Bars · Notes) plus a lyrics view of the same song.
+- **Setlists and gig mode** for reading on stage, plus print, PDF, Markdown and plain-text export.
 
-## Run locally
+## Quick start
 
-Requires Node.js **22.12+** and npm. Node 24 is recommended.
+Requires Node.js **22.12+** and npm (Node 24 recommended).
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Open **http://localhost:3000**. Choose **Try the demo**, start a blank chart, or search for a recording. No account, database service, or paid API key is needed for local development.
+Open <http://localhost:3000> and choose **Try the demo**, search for a song, or tap **+** for a blank chart. Local development needs no account, database or paid API key.
 
-For an optimized local build:
+| Task                       | Command                      |
+| -------------------------- | ---------------------------- |
+| Production build and serve | `npm run build && npm start` |
+| All checks used by CI      | `npm run check`              |
+| Pre-push checks            | `npm run validate:push`      |
+| Browser tests              | `npm run test:e2e`           |
 
-```sh
-npm run build
-npm start
-```
+Use localhost or HTTPS: browser crypto, clipboard, Workers and storage need a secure context. To reach the dev server from another hostname, add it to `allowedDevOrigins` in `next.config.ts`.
 
-Use localhost or HTTPS for browser crypto, clipboard, Workers, and storage. Development access through another trusted hostname needs an explicit `allowedDevOrigins` entry in `next.config.ts`.
+## Using DrumCharter
 
-## Chart a song
+### Create a song
 
-1. Search from Home, pick a saved song or recording, or start a chart with **New chart** in the bottom pill.
-2. New chart offers song search or a named blank chart with an optional artist. Catalog recordings automatically load the closest-duration lyric edition and run the existing local section detector before opening. Choose different lyrics opens an editable title/artist search. Previews and song pages hide timecodes while source timing stays in backups for detection. More → Revert to original restores the imported lyrics and structure; lyrics-only songs still skip automatic detection.
-3. Use the pencil to edit the single **Section | Bars | Notes** chart sheet. Each row becomes one subtle pill: edit its type, count or note, and tap its timeline marker to cycle the highlight. Select a row with its end-cap control to add a section above or below. Counts suggest 8, 16 and 32, and also accept free-form expressions. **Re-detect**, **Revert to detected** and **Undo / Redo** live in More, alongside arrangements and time signature. Chart, Lyrics and Both switch from the bottom pill. The **Audio** cell shows the tempo and opens the preview and tap-tempo ribbon, which plays the count-in.
-4. Create a setlist and add songs or specific arrangements. Later chart and lyric edits flow through automatically. Drag the handles to reorder, or choose **Reorder** for Move up/down controls. Entry options hold transition notes and an **Edit arrangement** link.
-5. Tap a row or **Start set** for gig mode. Swipe horizontally or use previous/next to move between songs. The **View** control transforms the single dock into Chart / Lyrics; it is disabled when the other view is unavailable. View preference carries across songs when supported.
-6. From the setlist options (or a chart's **More** sheet, or an arrangement's menu on the song hub), choose **Print / Export** for print/PDF, Markdown or plain text. Scroll the export page to move from the preview to the layout and settings. Printing uses the latest chosen working arrangements, with saved copies as a fallback for deleted charts. The page sets its own 14 mm margins (Safari, which adds its own, uses those instead), so leave the browser's print margins at their default. Saved PDFs are named after the song and artist, or the setlist.
+- Search from Home (or the Songs library), pick a recording, and DrumCharter loads matching lyrics, detects sections, looks up the BPM and estimates bar counts before opening the chart.
+- Tap **+** in the bottom pill for a blank chart, a lyrics-only song or **Quick input**. Quick input is for new songs only: type one section per line (for example `intro 8 kick only`), then place them on the lyrics in the cut page.
+- If no lyrics or BPM are found, the chart still opens; add them later from **More**.
+
+### Edit the chart
+
+- **Tap to edit in place.** Tapping a section's name, bar count or notes opens the section sheet on that field. Tapping the dot on the timeline cycles its highlight (Off, Orchid, Amber, Crimson).
+- **Relabelling recalculates.** Renaming a section re-numbers and re-labels the sections that depend on it. A toast says what changed and offers **Undo**.
+- **Cut page.** The pencil (**Cut sections**) in the bottom pill opens `/charts/:id/cut`. Tap between lyric lines to start a new section, move or remove headings, add lyric-free sections or cues, and copy one section's details to another.
+- **Automatic timing.** When the lyrics have timestamps and the song has a BPM, bar counts are estimated and Intro, Instrumental and Outro gaps are added. Uncertain counts are marked; **More → Confirm estimated bars** accepts them. Your own counts and deleted gap sections are never overwritten.
+- **Audio.** The **Audio** cell shows the BPM. Open it to tap a tempo, play a preview, set a count-in or accept a half/double-time suggestion.
+- **More** holds Undo/Redo, Edit lyrics, Find lyrics, Re-detect from lyrics, time signature, title and artist, arrangements, Print / Export, Download project and Delete.
+
+### Lyrics
+
+- **Show lyrics / Show chart** in the pill (or a horizontal swipe) switches views. Wide screens also offer **Both**, which lines each section up with its lyrics.
+- A song can be lyrics only, chart only, or both. Lyrics-only songs skip section detection.
+- **Edit cues** in the lyrics view adds written drum cues between or at the end of lines. Pinned lyric lines appear beside their section in the chart.
+- Tapping a section name opens that section's own copy of the lyrics. Editing a copy never changes the main lyrics or other sections.
+
+### Setlists and gigs
+
+- Add songs or particular arrangements to a setlist. Later chart edits appear in the setlist automatically.
+- Reorder with the numbered drag handles, or **Setlist options → Reorder running order** for Move up/down buttons.
+- **Start set** (or tap a row) opens gig mode: read-only, with previous/next, swipe between songs and a **Running order** jump list. Each entry remembers its own Chart/Lyrics view, and you can pin one.
+- A single song has its own gig mode: **More → Gig mode** (`/charts/:id/play`).
+- If a chart in a setlist is deleted, the setlist falls back to the copy saved when the song was added. It never switches to another arrangement.
+
+### Print and export
+
+**Print / Export** (from Setlist options, a chart's More sheet or an arrangement's menu on the song page) opens a preview. Scroll down for paper (A4/Letter), colour, lyrics, cues and layout (Stand chart, Roadmap, Two columns), then print to PDF or download Markdown or plain text. Leave the browser's print margins at their default; the saved PDF is named after the song or setlist.
 
 ## Keep your work
 
-Charts, setlists and chart content stay in **IndexedDB in this browser profile on this device**. Settings & Preferences stay in local storage on this device and can be included in a library backup. Clearing site data, storage eviction, private browsing, or device loss can remove them. Use **Back up library** or **Download project**, and restore through **Import project or library backup**. Backups are unencrypted JSON containing editable data, potentially including lyrics and personal notes; imports accept up to **20 MB per file**.
-
-Local saving is separate from backup. Other devices and browser profiles do not share the library. Storage failures and conflicting tabs preserve the current tab’s work for recovery download. Deletion has confirmation and a backup option, but no trash or deletion undo. Saved copies referenced by setlists survive deletion of their source song/chart. Setlist entries retain their chosen arrangement; deleting it falls back to its saved copy rather than another arrangement. Older version-only v1 backups still open.
-
-The backend mediates provider lookups; personal chart content stays local. Discovery and previews need network access. Generated PDF/Markdown/text files and audio are not stored in the library.
-
-## Development
-
-`npm ci` enables the repository's pre-push hook. Every normal `git push` checks source formatting and ESLint before sending changes.
-
-```sh
-npm run validate:push  # formatting and lint checks used by the pre-push hook
-npm run check          # typecheck, lint, unit/integration tests, production build
-npm run format:check
-npm run test:e2e       # browser tests; starts the application automatically
-```
-
-See [development and validation](docs/development.md) for browser setup, production-build tests, optional live-provider checks, and coverage limits.
+- Songs, charts and setlists are saved automatically to **IndexedDB in this browser profile**. Preferences are kept in local storage.
+- Nothing syncs between devices or browsers. Clearing site data, private browsing or storage eviction can delete the library.
+- **Back up** regularly:
+  - **Settings → Back up library** saves everything, with preferences optionally included.
+  - **More → Download project** saves one song; **Setlist options → Download setlist backup** saves a setlist with its charts.
+  - **Settings → Import project or library backup** restores any of these. Imports merge with what is there.
+- Backups are unencrypted JSON and may contain lyrics and personal notes. Imports are limited to 20 MB per file. There is no undo or trash for deletion, so you're offered a backup before anything is deleted.
+- Lyrics, BPM and preview lookups go through the app's server to the music providers; your charts and notes are never uploaded.
 
 ## Documentation
 
-- [Architecture and workflow](docs/architecture.md): current behavior, data model, and code map.
-- [Roadmap](docs/roadmap.md): known gaps and retained future ideas.
-- [Providers and deployment](docs/providers.md): configuration, network/privacy boundaries, and deployment constraints. Read before public deployment.
-
-For section-detection research and iterative human/model review, see the [structure lab](docs/structure-lab.md). Start with `npm run structure:lab -- seed` and `npm run structure:lab -- cycle`.
+| Document                                      | Read it for                                                              |
+| --------------------------------------------- | ------------------------------------------------------------------------ |
+| [Contributing](CONTRIBUTING.md)               | How to set up, make a change and open a pull request.                    |
+| [AGENTS.md](AGENTS.md)                        | The product contract and rules for changing the app (humans and agents). |
+| [Architecture](docs/architecture.md)          | Routes, data model, pipelines and code map.                              |
+| [Development](docs/development.md)            | Checks, Git hooks, CI and browser tests.                                 |
+| [Providers and deployment](docs/providers.md) | Environment variables, provider limits, privacy and hosting constraints. |
+| [Structure lab](docs/structure-lab.md)        | Section-detection research CLI and benchmarks.                           |
+| [Roadmap](docs/roadmap.md)                    | Known technical gaps and longer-term ideas.                              |
