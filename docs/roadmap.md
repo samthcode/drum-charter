@@ -43,7 +43,7 @@ The [local structure lab](structure-lab.md) now supplies source-annotated seed s
 These remain ideas to revisit rather than an assumed next phase:
 
 - Optional accounts, cloud backup/cross-device sync, and explicit local-to-cloud import while preserving account-free use. Cloud ownership, authorisation, conflicts, and migrations would need their own design.
-- Offline startup/PWA support and any stronger local privacy/encryption model. Discovery still needs network access; offline audio storage is outside the current preview design.
+- A stronger local privacy/encryption model. Discovery still needs network access; offline audio storage is outside the current preview design.
 - Explicit linked/shared section content with clear edit scopes and a way to make occurrences independent. Current repeated sections are independent copies.
 - Collaboration and public chart publishing, including rights, access control, moderation, and abuse handling.
 - Better templates, performance packages, setlist presentation overrides, and duration estimates that distinguish recording length from chart-performance estimates.

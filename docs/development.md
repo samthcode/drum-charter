@@ -25,6 +25,21 @@ npx --no-install prettier --check README.md AGENTS.md CONTRIBUTING.md 'docs/**/*
 git diff --check
 ```
 
+## Offline checks
+
+Run `npm run build` then `PLAYWRIGHT_PRODUCTION=1 npm run test:e2e -- e2e/pwa.spec.ts`. Deploy the generated `public/sw.js` alongside the same Next build. Development does not register a worker. Use a separate port or browser profile if you have already tested a production worker locally.
+
+To reproduce the Vercel chunk layout locally, build with a temporary Next adapter and repeat the same offline tests. This catches a worker that assumes every deployment uses `/_next/static/chunks/`.
+
+```sh
+adapter_dir=$(mktemp -d)
+echo "module.exports = { name: 'immutable-test', modifyConfig: config => ({ ...config, supportsImmutableAssets: true }) }" > "$adapter_dir/adapter.cjs"
+NEXT_ADAPTER_PATH="$adapter_dir/adapter.cjs" NEXT_DEPLOYMENT_ID=dpl_test npm run build
+PLAYWRIGHT_PRODUCTION=1 npm run test:e2e -- e2e/pwa.spec.ts
+```
+
+On a device, install from HTTPS, open online, then quit and relaunch in aeroplane mode. Check a saved setlist, edit a chart, reload and confirm the edit remains. For updates, keep a gig open during deployment, then close all tabs and reopen to check the new build.
+
 ## Agent sandboxes
 
 `.agents/environment.json` is an optional install script for AI-agent environments (`npm ci`, Chromium for Playwright and shell settings). Normal development never needs it.

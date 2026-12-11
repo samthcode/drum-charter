@@ -285,6 +285,11 @@
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+  /* Even a tiny transition on inherited visibility can block the sheet's
+     synchronous focus return to a dock control. */
+  html[data-motion='reduced'] .pill-dock-stage * {
+    transition: none !important;
+  }
   html[data-pinned-cues='hidden'] .timeline-cue-lyric,
   html[data-pinned-cues='hidden'] .timeline-lyric-cues {
     display: none;

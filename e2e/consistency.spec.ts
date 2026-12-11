@@ -166,6 +166,9 @@ test('Settings Delete library uses a confirmation modal and Setlists menu suppor
 
   // Settings uses flattened editorial sections and gates Delete local library behind a modal.
   await page.goto('/settings');
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Settings & Preferences' }),
+  ).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await page.getByRole('button', { name: 'Delete local library', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Delete local library?', exact: true });

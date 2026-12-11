@@ -1,11 +1,36 @@
+import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { NextConfig } from 'next';
 
 const config: NextConfig = {
   poweredByHeader: false,
+  compiler: {
+    // Generate the worker before deployment adapters package the build.
+    async runAfterProductionCompile({ distDir, projectDir }) {
+      const files = await readdir(join(distDir, 'static'), { recursive: true });
+      const chunks = files
+        .map((file) => file.replaceAll('\\', '/'))
+        .filter((file) => /^(?:immutable\/)?chunks\/.*\.(js|css)$/.test(file))
+        .map((file) => '/_next/static/' + file);
+      if (!chunks.length) throw new Error('No client chunks found for offline startup');
+      const worker = await readFile(join(projectDir, 'scripts/service-worker.js'), 'utf8');
+      // Next may reuse BUILD_ID with deployment IDs enabled.
+      await writeFile(
+        join(projectDir, 'public/sw.js'),
+        `const build = ${JSON.stringify(crypto.randomUUID())};
+const chunks = ${JSON.stringify(chunks)};
+${worker}`,
+      );
+    },
+  },
   allowedDevOrigins: ['127.0.0.1', 'localhost'],
   devIndicators: false,
   async headers() {
     return [
+      {
+        source: '/sw.js',
+        headers: [{ key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' }],
+      },
       {
         source: '/:path*',
         headers: [

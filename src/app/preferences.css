@@ -14,6 +14,17 @@
     padding-bottom: calc(var(--pill-height, 54px) + var(--dock-bottom, 16px) + 28px);
   }
 
+  @media (prefers-reduced-motion: no-preference) {
+    html:not([data-motion='reduced']) .prefs-hub {
+      transition: opacity var(--dur-fast) var(--ease-out);
+    }
+
+    html:not([data-motion='reduced']) .prefs-hub[data-changing-section='true'] {
+      opacity: 0.2;
+      transition: opacity var(--dur-med) ease-in;
+    }
+  }
+
   html[data-oled='true'] .prefs-hub {
     --prefs-panel: #050507;
     --prefs-well: #000000;
@@ -1271,7 +1282,38 @@
     color: var(--danger);
   }
 
+  .prefs-offline-status {
+    /* Keep the guide still as readiness changes on narrow screens. */
+    min-block-size: 1lh;
+    font-weight: 600;
+  }
+
+  @media (max-width: 720px) {
+    .prefs-offline-status {
+      min-block-size: 2lh;
+    }
+  }
+
+  .prefs-storage-result {
+    scroll-margin-bottom: calc(var(--pill-height, 54px) + var(--dock-bottom, 16px) + 28px);
+  }
+
+  .prefs-offline-status[data-ready='true'] {
+    color: var(--prefs-sage);
+  }
+
+  .prefs-offline-status[data-ready='false'] {
+    color: var(--prefs-amber);
+  }
+
+  .prefs-data-card .button {
+    white-space: normal;
+    height: auto;
+    max-width: 100%;
+  }
+
   .prefs-empty {
+    overflow-wrap: anywhere;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1372,6 +1414,12 @@
     border-radius: 0;
     background: transparent;
     padding: 12px 0;
+  }
+
+  @media (max-width: 420px) {
+    .prefs-local-stats {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 
   .prefs-switch-row[data-disabled='true'] {

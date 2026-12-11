@@ -38,7 +38,7 @@ Catalogue searches use a 450ms quiet period so normal pauses between words do no
 
 Song/lyrics/preview queries send relevant recording metadata to providers. Host/provider logs may contain lookup queries. Apple artwork and Deezer media requests go directly to their respective CDNs. Personal chart notes and complete chart projects are not uploaded. Do not add content-bearing telemetry or log chart content, lyric response bodies, or secrets.
 
-The running app can edit loaded local content during network loss, but there is no guaranteed offline startup/PWA support. Provider outages must leave manual chart creation and editing available.
+The [offline app](architecture.md#install-and-offline-startup) caches local tools only. Discovery, remote artwork and audio previews still need network access. Provider outages must leave manual chart creation and editing available.
 
 ## Content and access decisions
 

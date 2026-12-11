@@ -9,6 +9,12 @@ How DrumCharter is built: routes, editing surfaces, pipelines, data and code map
 - The only server route is `/api/music`, which mediates bounded provider requests (search, lyrics, previews, BPM). See [providers and deployment](providers.md).
 - The catch-all page (`src/app/[...route]`) renders `DrumCharterApp` (`src/components/app.tsx`), which picks a lazily loaded client view from the path.
 
+## Install and offline startup
+
+Next serves the manifest and Apple touch icon from `src/app`. After page load, `src/instrumentation-client.ts` registers the production worker. The `runAfterProductionCompile` hook in `next.config.ts` writes `public/sw.js` before deployment packaging. It combines `scripts/service-worker.js`, a unique cache version and the emitted client JS and CSS chunks, including lazy views and the sectioning worker. Both the build and the worker recognise `static/chunks` and the immutable `static/immutable/chunks` layout.
+
+The worker caches the matching Home document, install assets and chunks. Controlled app navigations use the cached Home document so an update cannot mix new HTML with old chunks. Worker responses preserve the requested URL fragment for Turbopack bootstrap data. The client router reads the requested path and query from the browser, including on direct gig links. Every controlled app navigation checks cached response types in the background and restores missing or invalid files when online, including lazy views. The install guide verifies the registration and checks the active cache on entry, focus and connectivity changes. The worker validates response types and repairs missing or invalid files before reporting readiness. Local save errors take precedence over a successful cache check. The service worker leaves provider requests, third-party media and IndexedDB alone. New workers wait for old clients to close before deleting earlier DrumCharter caches.
+
 ## Routes
 
 | Route                                        | View                                                                                   |

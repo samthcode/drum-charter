@@ -1,5 +1,6 @@
 'use client';
 
+import { checkOffline, serviceWorkers } from '@/lib/offline';
 import { EXPORT_LAYOUTS } from '@/lib/export';
 import '../app/preferences.css';
 import {
@@ -56,7 +57,7 @@ import {
 import { useWorkspace, useWorkspaceStatus } from './workspace';
 import { useBackupHealth, usePreferences } from './preferences';
 import { useToast } from './toast';
-import { Button, Busy, ErrorMessage, Field, PillSheet, Switch } from './ui';
+import { Button, Busy, ErrorMessage, Field, PillSheet, type PillSheetHandle, Switch } from './ui';
 import { PillCell, PillDock, PillHeroButton, PillIconCell } from './pill-dock';
 import { PillMenuButton } from './shell';
 import { FIND_SONG } from '@/lib/new-chart-events';
@@ -78,7 +79,7 @@ const CATEGORIES: readonly { id: CategoryId; label: string; shortLabel: string }
   { id: 'gig', label: 'Gig & Pedals', shortLabel: 'Gig' },
   { id: 'library', label: 'Home & Sort', shortLabel: 'Home' },
   { id: 'print', label: 'Print', shortLabel: 'Print' },
-  { id: 'data', label: 'Storage & Backups', shortLabel: 'Storage' },
+  { id: 'data', label: 'Install, Storage & Backups', shortLabel: 'Storage' },
 ];
 
 type PedalPrefKey = 'pedalNext' | 'pedalPrev' | 'pedalCountIn' | 'pedalToggleView';
@@ -165,7 +166,7 @@ const PANEL_META = {
   data: {
     category: 'data' as const,
     keywords:
-      'storage saved device indexeddb persistent browser backup restore download json import export reminder edits monthly preferences privacy music sources lrclib deezer freqblog credit danger zone delete local library clear',
+      'install installed drumcharter app pwa offline ready readiness use setup mode aeroplane airplane add to home screen open as web app safari iphone ipad android chrome desktop mac dock storage saved device indexeddb persistent browser backup restore download json import export reminder edits monthly preferences privacy music sources lrclib deezer freqblog credit danger zone delete local library clear',
   },
 };
 
@@ -686,6 +687,57 @@ function HomeOrderDiagram({ kind }: { kind: Preferences['homeOrder'] }) {
 
 /* ── Main Settings & Preferences Hub ─────────────────────────────── */
 
+function OfflineStatus() {
+  const { status } = useWorkspaceStatus();
+  const storageProblem = status === 'error' || status === 'conflict';
+  const [ready, setReady] = useState<boolean>();
+  const label = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    let version = 0;
+    let pending: number | undefined;
+    const refresh = () => {
+      const current = ++version;
+      clearTimeout(pending);
+      pending = window.setTimeout(() => setReady(undefined), 300);
+      void checkOffline().then((result) => {
+        if (current !== version) return;
+        clearTimeout(pending);
+        setReady(result);
+      });
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting || !version) refresh();
+    });
+    if (label.current) observer.observe(label.current);
+    serviceWorkers?.addEventListener('controllerchange', refresh);
+    const events = ['online', 'offline', 'focus', 'pageshow'];
+    events.forEach((event) => window.addEventListener(event, refresh));
+    return () => {
+      version++;
+      clearTimeout(pending);
+      serviceWorkers?.removeEventListener('controllerchange', refresh);
+      observer.disconnect();
+      events.forEach((event) => window.removeEventListener(event, refresh));
+    };
+  }, []);
+  return (
+    <p
+      ref={label}
+      role="status"
+      className="prefs-offline-status"
+      data-ready={storageProblem ? false : ready}
+    >
+      {storageProblem
+        ? 'Check local storage before going offline. Changes may be unsaved.'
+        : ready === undefined
+          ? 'Preparing for offline use…'
+          : ready
+            ? 'Ready for offline use on this device.'
+            : 'Offline setup unavailable. Reopen online to retry.'}
+    </p>
+  );
+}
+
 export function SettingsView() {
   const { library, mutate, retry } = useWorkspace();
   const { status, error } = useWorkspaceStatus();
@@ -704,6 +756,8 @@ export function SettingsView() {
   const [category, setCategory] = useState<CategoryId>('all');
   const [query, setQuery] = useState('');
   const [dockPanel, setDockPanel] = useState<'idle' | 'search'>('idle');
+  const [changingSection, setChangingSection] = useState(false);
+  const categorySheet = useRef<PillSheetHandle>(null);
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(true);
   const [previewMode, setPreviewMode] = useState<PreviewMode>('chart');
@@ -755,6 +809,12 @@ export function SettingsView() {
   const [restorePrefs, setRestorePrefs] = useState(true);
   const [importError, setImportError] = useState('');
   const [message, setMessage] = useState('');
+  const [storageMessage, setStorageMessage] = useState('');
+  const storageFeedback = useRef<HTMLParagraphElement>(null);
+  function showStorageResult(text: string) {
+    flushSync(() => setStorageMessage(text));
+    storageFeedback.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  }
   const [busy, setBusy] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteText, setDeleteText] = useState('');
@@ -1145,7 +1205,10 @@ export function SettingsView() {
   const activeCategoryLabel = CATEGORIES.find((item) => item.id === category)?.shortLabel ?? 'All';
 
   return (
-    <div className="setlists-page settings-page prefs-hub">
+    <div
+      className="setlists-page settings-page prefs-hub"
+      data-changing-section={categoryOpen && changingSection}
+    >
       <header className="prefs-header">
         <div className="prefs-header-copy">
           <h1>Settings &amp; Preferences</h1>
@@ -2213,6 +2276,28 @@ export function SettingsView() {
                   modified={countDiffs(prefs, ['backupReminder', 'includePrefsInBackup'])}
                 />
 
+                <div className="prefs-data-block">
+                  <h3>Install DrumCharter</h3>
+                  <OfflineStatus />
+                  <p>
+                    <strong>iPhone or iPad</strong> · In Safari, tap Share → Add to Home Screen. If
+                    shown, turn on Open as Web App, then tap Add.
+                  </p>
+                  <p>
+                    <strong>Android or desktop</strong> · Look for Install or Add to Home Screen in
+                    the browser menu. In Safari on Mac, choose File → Add to Dock.
+                  </p>
+                  <p>
+                    Open the installed app online first. If it opens empty, use Backup &amp; restore
+                    in your original browser to download your library, then import the file in the
+                    installed app. Before a gig, try reopening your setlist in aeroplane mode.
+                  </p>
+                  <p className="small muted">
+                    Edit saved charts and play sets offline. Catalogue searches, lyric and tempo
+                    lookups, artwork and audio previews need a connection.
+                  </p>
+                </div>
+
                 <div className="prefs-data-grid">
                   <div className="prefs-data-block">
                     <h3>Local storage</h3>
@@ -2261,19 +2346,19 @@ export function SettingsView() {
                         onClick={async () => {
                           try {
                             if (!navigator.storage?.persist) {
-                              setMessage(
+                              showStorageResult(
                                 'This browser does not support persistent-storage requests. Keep a downloaded backup.',
                               );
                               return;
                             }
                             const granted = await navigator.storage.persist();
-                            setMessage(
+                            showStorageResult(
                               granted
                                 ? 'Persistent storage granted. It can still be deleted by clearing site data—keep backups.'
                                 : 'The browser did not grant persistent storage. Keep downloaded backups.',
                             );
                           } catch {
-                            setMessage(
+                            showStorageResult(
                               'Could not request persistent storage. Download a backup to protect your work.',
                             );
                           }
@@ -2283,6 +2368,11 @@ export function SettingsView() {
                         Request persistent browser storage
                       </Button>
                     </div>
+                    {storageMessage && (
+                      <p ref={storageFeedback} role="status" className="small prefs-storage-result">
+                        {storageMessage}
+                      </p>
+                    )}
                   </div>
 
                   <div className="prefs-data-block">
@@ -2544,13 +2634,17 @@ export function SettingsView() {
 
       {categoryOpen && (
         <PillSheet
+          sheetRef={categorySheet}
           title="Settings section"
           subtitle={
             modifiedCount > 0
               ? `${pluralize(modifiedCount, 'customised setting')}`
               : 'Jump to a group of preferences.'
           }
-          onClose={() => setCategoryOpen(false)}
+          onClose={() => {
+            setChangingSection(false);
+            setCategoryOpen(false);
+          }}
           initialFocus="[aria-pressed='true']"
           actions={
             modifiedCount > 0 ? (
@@ -2578,10 +2672,18 @@ export function SettingsView() {
                   className="pill-sheet-item"
                   aria-pressed={active}
                   onClick={() => {
-                    setCategory(item.id);
-                    if (normalizedQuery) setQuery('');
-                    setCategoryOpen(false);
-                    window.scrollTo({ top: 0, behavior: 'instant' });
+                    if (changingSection) return;
+                    setChangingSection(true);
+                    categorySheet.current?.close({
+                      onAfterClose: () => {
+                        // Commit the sheet cleanup (including scroll restoration) first.
+                        flushSync(() => {
+                          setCategory(item.id);
+                          setQuery('');
+                        });
+                        window.scrollTo({ top: 0, behavior: 'instant' });
+                      },
+                    });
                   }}
                 >
                   <span>{item.label}</span>

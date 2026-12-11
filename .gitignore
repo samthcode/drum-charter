@@ -11,3 +11,4 @@ test-results/
 
 # Local lyrics, review history, and experiment reports
 .structure-lab/
+/public/sw.js

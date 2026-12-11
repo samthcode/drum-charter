@@ -27,6 +27,14 @@ Open <http://localhost:3000> and choose **Try the demo**, search for a song, or 
 
 Use localhost or HTTPS: browser crypto, clipboard, Workers and storage need a secure context. To reach the dev server from another hostname, add it to `allowedDevOrigins` in `next.config.ts`.
 
+## Install and play offline
+
+Open the HTTPS site and go to **Settings → Install, Storage & Backups → Install DrumCharter** for instructions. Use [Add to Home Screen in Safari](https://support.apple.com/en-gb/guide/iphone/iph42ab2f3a7/ios), [Add to Dock on Mac](https://support.apple.com/en-gb/104996) or the [install option in Chrome](https://support.google.com/chrome/answer/9658361).
+
+Open the installed app online and check Settings for “Ready for offline use”. An installed app may have separate storage. If it opens empty, download a library backup from the original browser and import it in the app. **Before a gig, close the app and reopen your setlist in aeroplane mode.** Keep a separate backup as browsers can clear stored data.
+
+Once cached, the local library, manual editing, section detection, export and gig mode work offline, even for songs you have not opened before. Catalogue searches, lyric and BPM lookups, remote artwork and preview audio need a connection. Close all DrumCharter windows and tabs to let a downloaded update take effect.
+
 ## Using DrumCharter
 
 ### Create a song
