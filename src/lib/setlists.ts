@@ -56,6 +56,34 @@ export function setlistCoverSongs(library: Library, setlist: Setlist, max = 3): 
   return songs;
 }
 
+/**
+ * Songs whose covers blend into a page's cover wash: the first distinct albums in the order
+ * given, at most `max`. Real artwork wins; only when nothing has art does the first song's
+ * monogram stand in, as it does on Home.
+ */
+export function coverWashSongs(songs: Iterable<Song>, max = 3): Song[] {
+  const seen = new Set<string>();
+  const picked: Song[] = [];
+  let fallback: Song | undefined;
+  for (const song of songs) {
+    fallback ??= song;
+    if (!song.artworkUrl) continue;
+    const key = albumKey(song);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    picked.push(song);
+    if (picked.length >= max) break;
+  }
+  return picked.length ? picked : fallback ? [fallback] : [];
+}
+
+/** The Setlists page wash: the front covers of the first setlists, then the covers behind them. */
+export function setlistsWashSongs(library: Library, setlists: readonly Setlist[]): Song[] {
+  const stacks = setlists.slice(0, 6).map((setlist) => setlistCoverSongs(library, setlist));
+  const ordered = [0, 1, 2].flatMap((depth) => stacks.flatMap((stack) => stack[depth] ?? []));
+  return coverWashSongs(ordered);
+}
+
 function chartFromVersion(version: ChartVersion): Chart {
   const lines = version.content.sections.flatMap((section) => section.lines);
   const chart: Chart = {

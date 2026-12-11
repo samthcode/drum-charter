@@ -7111,12 +7111,16 @@ html[data-scroll-locked='true'] .sheet-head {
     --stack-size: 56px;
   }
 
-  /* Home R2 · Ambient header: the latest cover, blurred into a wash behind the top of Home. */
-  /* .home stays unpositioned so the wash spans the full-width route layer, not the column. */
-  .home {
+  /* Cover wash (Home R2 · Ambient header): the predominant colours of Home's Latest cover, or
+     of up to three covers from the top of Songs, Setlists or a setlist, blended as soft pools
+     of colour behind the top of the page. The pages stay unpositioned so the
+     wash spans the full-width route layer, not the column. */
+  .home,
+  .setlists-page:not(.settings-page),
+  .running-order-page {
     isolation: isolate;
   }
-  .home-ambient {
+  .cover-wash {
     position: absolute;
     top: 0;
     right: 0;
@@ -7128,23 +7132,27 @@ html[data-scroll-locked='true'] .sheet-head {
     -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 50%, transparent 100%);
     mask-image: linear-gradient(to bottom, #000 0, #000 50%, transparent 100%);
   }
-  .home-ambient .home-ambient-art {
+  .cover-wash-pools {
     position: absolute;
-    top: -25%;
-    left: -20%;
-    width: 140%;
-    height: 150%;
-    border: 0;
-    border-radius: 0;
-    /* Brightness caps pale covers so white text and chips keep their contrast. */
-    filter: blur(46px) saturate(1.35) brightness(0.6);
-    opacity: 0.62;
+    /* Overhangs the box so the blur's soft edges fall outside it. */
+    inset: -16% -14%;
+    width: 128%;
+    height: 132%;
+    filter: blur(50px);
+    opacity: 0.66;
     transform: translateZ(0);
+    animation: cover-wash-in 600ms ease both;
   }
-  .home-ambient .home-ambient-art.monogram span {
-    font-size: 40vw;
+  /* Colours already read this session appear at once; only a first read fades in. */
+  .cover-wash[data-instant] .cover-wash-pools {
+    animation: none;
   }
-  .home-ambient::after {
+  @keyframes cover-wash-in {
+    from {
+      opacity: 0;
+    }
+  }
+  .cover-wash::after {
     content: '';
     position: absolute;
     inset: 0;
@@ -7498,19 +7506,30 @@ html[data-scroll-locked='true'] .sheet-head {
       grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
     }
   }
-  /* Wider washes blur and saturate harder so pale covers read as colour, not a grey band. */
+  /* Wider washes stretch the pools further, so they blur more to stay one soft blend. */
   @media (min-width: 600px) {
-    .home-ambient .home-ambient-art {
-      filter: blur(80px) saturate(1.7) brightness(0.5);
+    .cover-wash-pools {
+      filter: blur(90px);
     }
   }
-  /* Wide screens: keep the wash over the content column, fading out at its sides. */
+  /* Wide screens: keep the wash over the content column, fading out at its sides. Home's
+     column is left-aligned, so its wash leans left behind the Latest header. */
   @media (min-width: 900px) {
-    .home-ambient {
+    .cover-wash {
       left: 50%;
       right: auto;
       width: min(100%, 1180px);
       transform: translateX(-50%);
+      -webkit-mask-image:
+        linear-gradient(to bottom, #000 0, #000 50%, transparent 100%),
+        linear-gradient(to right, transparent 0, #000 24%, #000 76%, transparent 100%);
+      -webkit-mask-composite: source-in;
+      mask-image:
+        linear-gradient(to bottom, #000 0, #000 50%, transparent 100%),
+        linear-gradient(to right, transparent 0, #000 24%, #000 76%, transparent 100%);
+      mask-composite: intersect;
+    }
+    .home .cover-wash {
       -webkit-mask-image:
         linear-gradient(to bottom, #000 0, #000 50%, transparent 100%),
         linear-gradient(
@@ -7536,8 +7555,8 @@ html[data-scroll-locked='true'] .sheet-head {
         );
       mask-composite: intersect;
     }
-    .home-ambient .home-ambient-art {
-      opacity: 0.55;
+    .cover-wash-pools {
+      opacity: 0.58;
     }
     .home-latest .home-latest-art {
       width: 116px;
@@ -7589,6 +7608,9 @@ html[data-scroll-locked='true'] .sheet-head {
     .home-tile-all-box,
     .song-art[data-loaded] img {
       transition: none;
+    }
+    .cover-wash-pools {
+      animation: none;
     }
   }
 

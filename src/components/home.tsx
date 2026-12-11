@@ -16,6 +16,7 @@ import { NewSetlistSheet } from './new-setlist-sheet';
 import { PillDock, PillHeroButton } from './pill-dock';
 import { PillMenuButton } from './shell';
 import { CoverStack, SongArt } from './song-art';
+import { CoverWash } from './cover-wash';
 import { FIND_SONG, requestNewChart } from '@/lib/new-chart-events';
 import { PillSearchBar, usePillSearch } from './song-search';
 import { SAMPLE_SONG, useOpenChart } from './use-open-chart';
@@ -157,11 +158,7 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
 
   return (
     <div className="home">
-      {latest && (
-        <div className="home-ambient" aria-hidden="true">
-          <SongArt song={latest.song} cover eager className="home-ambient-art" />
-        </div>
-      )}
+      {latest && <CoverWash songs={[latest.song]} />}
       <h1 className="home-wordmark">DrumCharter</h1>
       {backupReminder.due && (
         <div className="backup-nudge-banner" role="status">

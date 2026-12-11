@@ -44,6 +44,7 @@ import { DUR_MED, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
 import { now, uid, type Setlist } from '@/lib/model-core';
 import {
   availableSongViews,
+  coverWashSongs,
   gigHref,
   reorderSetlist,
   resolveSetlistEntry,
@@ -65,6 +66,7 @@ import {
 } from './pill-dock';
 import { NotFoundPage } from './not-found';
 import { CoverStack, SongArt } from './song-art';
+import { CoverWash } from './cover-wash';
 import { FIND_SONG } from '@/lib/new-chart-events';
 import { PillSearchBar, usePillSearch } from './song-search';
 
@@ -300,6 +302,7 @@ export function SetlistView({ id }: { id: string }) {
 
   return (
     <div className="page setlist-page running-order-page" data-select-scope>
+      <CoverWash songs={coverWashSongs(setlistCoverSongs(library, actual, Infinity))} />
       <div className="no-print">
         <div className="running-heading">
           <div className="running-identity">

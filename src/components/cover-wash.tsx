@@ -1,0 +1,116 @@
+'use client';
+
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { artworkCandidates } from '@/lib/artwork';
+import {
+  SAMPLE_PX,
+  cssColour,
+  dominantColours,
+  washColours,
+  washSeed,
+  washPools,
+  type Rgb,
+} from '@/lib/cover-colours';
+import type { Song } from '@/lib/model';
+
+/** Songs without usable artwork lend the wash one of the monogram tones, made brighter. */
+const FALLBACK_TONES: readonly Rgb[] = [
+  [138, 58, 92],
+  [138, 106, 42],
+  [90, 58, 138],
+];
+
+/** Colours per sampled cover URL for this session; `null` means the cover could not be read. */
+const palettes = new Map<string, Rgb[] | null>();
+const listeners = new Set<() => void>();
+let version = 0;
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function settle(url: string, colours: Rgb[] | null) {
+  palettes.set(url, colours);
+  version += 1;
+  for (const listener of listeners) listener();
+}
+
+/** Reads a cover's main colours through a small canvas. Apple's artwork CDN allows CORS. */
+function sample(url: string) {
+  const image = new Image();
+  image.crossOrigin = 'anonymous';
+  image.referrerPolicy = 'no-referrer';
+  image.decoding = 'async';
+  image.onload = () => {
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = SAMPLE_PX;
+      canvas.height = SAMPLE_PX;
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      if (!context) return settle(url, null);
+      context.drawImage(image, 0, 0, SAMPLE_PX, SAMPLE_PX);
+      const colours = dominantColours(context.getImageData(0, 0, SAMPLE_PX, SAMPLE_PX).data);
+      settle(url, colours.length ? colours : null);
+    } catch {
+      // A cover served without CORS taints the canvas; fall back to a tone.
+      settle(url, null);
+    }
+  };
+  image.onerror = () => settle(url, null);
+  image.src = url;
+}
+
+/** Covers already asked for, so each is read at most once per session. */
+const requested = new Set<string>();
+
+function sampleUrl(song: Song) {
+  return artworkCandidates(song.artworkUrl, SAMPLE_PX * 2)[0];
+}
+
+function fallbackTone(song: Song): Rgb[] {
+  let hash = 0;
+  for (const char of song.title) hash = (hash + char.charCodeAt(0)) % FALLBACK_TONES.length;
+  return [FALLBACK_TONES[hash]];
+}
+
+/**
+ * A wash behind the top of a page in the predominant colours of up to three covers, blended
+ * as three soft pools of colour. Pass one song (Home's Latest) or the blend from
+ * `coverWashSongs`. It fades in once every cover has been read.
+ */
+export function CoverWash({ songs }: { songs: readonly Song[] }) {
+  useSyncExternalStore(
+    subscribe,
+    () => version,
+    () => 0,
+  );
+  const urls = songs.map(sampleUrl);
+  useEffect(() => {
+    for (const url of urls) {
+      if (url && !requested.has(url)) {
+        requested.add(url);
+        sample(url);
+      }
+    }
+  });
+  const ready = urls.every((url) => !url || palettes.has(url));
+  const [instant] = useState(ready);
+  if (songs.length === 0) return null;
+  const colours = ready
+    ? washColours(songs.map((song, index) => palettes.get(urls[index]) ?? fallbackTone(song)))
+    : [];
+  const pools = washPools(washSeed(songs.map((song) => song.id).join()));
+  return (
+    <div className="cover-wash no-print" data-instant={instant || undefined} aria-hidden="true">
+      {ready && (
+        <svg className="cover-wash-pools" viewBox="0 0 100 100" preserveAspectRatio="none">
+          <rect width="100" height="100" fill={cssColour(colours[0])} opacity="0.55" />
+          {pools.map((pool, index) => (
+            <ellipse key={index} {...pool} fill={cssColour(colours[index])} />
+          ))}
+        </svg>
+      )}
+    </div>
+  );
+}

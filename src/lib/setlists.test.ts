@@ -28,6 +28,8 @@ import {
   setSetlistEntryLastView,
   setSetlistEntryPinnedView,
   setlistCoverSongs,
+  setlistsWashSongs,
+  coverWashSongs,
   setlistDocument,
   setlistEntrySong,
   standaloneGigHref,
@@ -497,5 +499,48 @@ describe('setlist cover stack', () => {
     expect(
       setlistEntrySong(library, { ...entry, chartId: 'gone', versionId: 'gone' }),
     ).toBeUndefined();
+  });
+});
+
+describe('cover wash', () => {
+  const art = (name: string) => `https://is1-ssl.mzstatic.com/image/thumb/${name}/100x100bb.jpg`;
+
+  it('blends the first three distinct albums with artwork, in listed order', () => {
+    const library = emptyLibrary();
+    const a1 = addCoverSong(library, 'A1', 'Album A', art('a1')).song;
+    const a2 = addCoverSong(library, 'A2', 'Album A', art('a2')).song;
+    const plain = addCoverSong(library, 'Plain').song;
+    const b = addCoverSong(library, 'B', 'Album B', art('b')).song;
+    const c = addCoverSong(library, 'C', 'Album C', art('c')).song;
+    const d = addCoverSong(library, 'D', 'Album D', art('d')).song;
+    expect(coverWashSongs([a1, a2, plain, b, c, d]).map((song) => song.title)).toEqual([
+      'A1',
+      'B',
+      'C',
+    ]);
+  });
+
+  it('falls back to the first song when nothing has artwork, and to nothing when empty', () => {
+    const library = emptyLibrary();
+    const first = addCoverSong(library, 'First').song;
+    const second = addCoverSong(library, 'Second').song;
+    expect(coverWashSongs([first, second]).map((song) => song.title)).toEqual(['First']);
+    expect(coverWashSongs([])).toEqual([]);
+  });
+
+  it("leads the Setlists wash with each setlist's front cover", () => {
+    const library = emptyLibrary();
+    const a = addCoverSong(library, 'A', 'Album A', art('a'));
+    const b = addCoverSong(library, 'B', 'Album B', art('b'));
+    const c = addCoverSong(library, 'C', 'Album C', art('c'));
+    const d = addCoverSong(library, 'D', 'Album D', art('d'));
+    const first = coverSetlist(a.chart, b.chart);
+    const second = coverSetlist(c.chart, d.chart);
+    expect(setlistsWashSongs(library, [first, second]).map((song) => song.title)).toEqual([
+      'A',
+      'C',
+      'B',
+    ]);
+    expect(setlistsWashSongs(library, [])).toEqual([]);
   });
 });

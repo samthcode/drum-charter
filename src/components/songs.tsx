@@ -26,6 +26,8 @@ import { artistLabel, bpmLabel, pluralize } from '@/lib/format';
 import { setMainChart, type Chart, type Song } from '@/lib/model-core';
 import { ArrangementPreview } from './arrangement-preview';
 import { SongArt } from './song-art';
+import { CoverWash } from './cover-wash';
+import { coverWashSongs } from '@/lib/setlists';
 import { PillSearchBar, usePillSearch } from './song-search';
 import { FIND_SONG, requestNewChart } from '@/lib/new-chart-events';
 import { lazyView } from '@/lib/lazy-view';
@@ -63,18 +65,15 @@ export function SongsView() {
   }, [library.charts]);
   const trimmed = query.trim().toLowerCase();
   const workingSongs = library.songs.filter((song) => bySong.has(song.id));
-  const songs = sortCollection(
-    workingSongs.filter(
-      (song) =>
-        !trimmed ||
-        songMatches(song, trimmed) ||
-        bySong.get(song.id)?.some((chart) => names.get(chart.id)?.toLowerCase().includes(trimmed)),
-    ),
-    order,
-    (song) => ({
-      name: song.title,
-      updatedAt: primaryChart(bySong.get(song.id)!, song.id)?.updatedAt ?? '',
-    }),
+  const sortedSongs = sortCollection(workingSongs, order, (song) => ({
+    name: song.title,
+    updatedAt: primaryChart(bySong.get(song.id)!, song.id)?.updatedAt ?? '',
+  }));
+  const songs = sortedSongs.filter(
+    (song) =>
+      !trimmed ||
+      songMatches(song, trimmed) ||
+      bySong.get(song.id)?.some((chart) => names.get(chart.id)?.toLowerCase().includes(trimmed)),
   );
 
   const search = usePillSearch({
@@ -100,6 +99,8 @@ export function SongsView() {
 
   return (
     <div className="setlists-page songs-page" data-select-scope>
+      {/* Blends the top of the list as sorted, so it holds still while a search filters rows. */}
+      <CoverWash songs={coverWashSongs(sortedSongs)} />
       <header className="setlists-heading">
         <div>
           <h1 ref={heading} tabIndex={-1}>

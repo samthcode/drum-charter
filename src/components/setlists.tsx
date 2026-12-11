@@ -15,7 +15,8 @@ import { useWorkspace } from './workspace';
 import { EmptyState, Field, PillSheet, SurfaceItem, type PillSheetHandle } from './ui';
 import { NewSetlistSheet } from './new-setlist-sheet';
 import { CoverStack } from './song-art';
-import { setlistCoverSongs } from '@/lib/setlists';
+import { CoverWash } from './cover-wash';
+import { setlistCoverSongs, setlistsWashSongs } from '@/lib/setlists';
 import { PillDock, PillHeroButton, PillIconCell, PillSortStrip, sortLongLabel } from './pill-dock';
 import { PillMenuButton } from './shell';
 import { FIND_SONG } from '@/lib/new-chart-events';
@@ -68,6 +69,7 @@ export function SetlistsView() {
 
   return (
     <div className="setlists-page" data-select-scope>
+      <CoverWash songs={setlistsWashSongs(library, sortedSetlists)} />
       <header className="setlists-heading">
         <div>
           <h1 ref={heading} tabIndex={-1}>
