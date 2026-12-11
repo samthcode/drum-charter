@@ -207,16 +207,20 @@ test('moving to the next song in a gig stops playback', async ({ page }) => {
 test('the page follows the song down the chart', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.clock.install();
-  const { library, chart } = timedLibrary(120, 3);
+  // Thirty two-bar sections at 240 BPM: a new row every two seconds, so the follow starts
+  // within seconds. Every simulated second costs real time on a slow runner.
+  const { library, chart } = timedLibrary(240, 3);
+  for (const section of chart.content.sections) section.bars = 2;
   await importLibrary(page, library);
   await silenceClick(page);
   await page.goto(`/charts/${chart.id}/play`);
   const shelf = page.locator('.pill-shelf');
-  await shelf.getByRole('button', { name: /^Play 120 BPM$/ }).click();
+  await shelf.getByRole('button', { name: /^Play 240 BPM$/ }).click();
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
-  // Advance in small steps so each animation frame sees steady time.
-  for (let i = 0; i < 90; i++) await page.clock.runFor(1_000);
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+  // Advance in small steps so each animation frame sees steady time. The follow scrolls
+  // inside those frames, so the page is already there: no waiting on the wall clock.
+  for (let i = 0; i < 30; i++) await page.clock.runFor(1_000);
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
 });
 
 test('Play counts in 1 … 2 … 1 2 3 4 before the timer starts', async ({ page }) => {
