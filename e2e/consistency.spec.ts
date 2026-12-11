@@ -54,6 +54,30 @@ test('New chart search on /songs focuses the existing search pill without spawni
   await expect(page.locator('.revealed-song-search')).toHaveCount(0);
 });
 
+test('Menu lists Recent Songs before the nav cards, and a card navigates and closes the menu', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open menu', exact: true }).click();
+  const menu = page.getByRole('dialog', { name: 'Menu', exact: true });
+  const recentFirst = await menu.evaluate((dialog) => {
+    const recent = dialog.querySelector('#drawer-recent');
+    const nav = dialog.querySelector('nav[aria-label="Main"]');
+    return Boolean(
+      recent && nav && recent.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+  expect(recentFirst).toBe(true);
+  const nav = menu.getByRole('navigation', { name: 'Main' });
+  await expect(nav.getByRole('link', { name: 'Home', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await nav.getByRole('link', { name: 'Songs', exact: true }).click();
+  await expect(page).toHaveURL(/\/songs$/);
+  await expect(menu).toHaveCount(0);
+});
+
 test('Quick Input renders only its own header without a global topbar', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'New chart', exact: true }).first().click();

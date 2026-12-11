@@ -46,6 +46,89 @@ export function computeKeyboardBottomInset({
   return Math.min(rawBottom, maxSafeBottom);
 }
 
+/**
+ * Read one frame of the visual viewport for bottom-anchored fixed controls.
+ *
+ * Only a focused text field can raise a software keyboard, so without one the bottom inset
+ * is pinned to 0: viewport changes then come from Safari's toolbar collapsing or expanding
+ * during scroll, and fixed controls stay on the bottom edge rather than chasing transient
+ * measurements. (A field focused without a keyboard, such as an iPad hardware keyboard or
+ * programmatic focus, still measures normally, which can let the pill drift slightly.)
+ */
+export function readViewportFrame({
+  layoutHeight,
+  viewportHeight,
+  viewportTop,
+  fixedBottom,
+  zoomed,
+  textFocused,
+}: {
+  layoutHeight: number;
+  viewportHeight: number;
+  viewportTop: number;
+  fixedBottom: number;
+  zoomed: boolean;
+  textFocused: boolean;
+}) {
+  const height = zoomed ? layoutHeight : viewportHeight;
+  const top = zoomed ? 0 : Math.max(0, viewportTop);
+  const keyboardPossible = !zoomed && textFocused;
+  const bottom = keyboardPossible
+    ? computeKeyboardBottomInset({
+        fixedBottom,
+        viewportTop: top,
+        viewportHeight: height,
+        zoomed: false,
+      })
+    : 0;
+  // Raw measurement, kept for the dismiss guard: iOS holds the keyboard-open height after blur.
+  const viewportShrunk = !zoomed && layoutHeight - height > 80;
+  return {
+    height,
+    top,
+    bottom,
+    viewportShrunk,
+    keyboardPossible,
+    keyboardOpen: keyboardPossible && viewportShrunk,
+  };
+}
+
+/**
+ * A frame counts as movement when the bottom inset changes, or when the height changes while
+ * a keyboard can be up. Height alone also changes with Safari's toolbar, which must not move
+ * or land the pill.
+ */
+export function isViewportMove({
+  deltaBottom,
+  deltaHeight,
+  keyboardPossible,
+}: {
+  deltaBottom: number;
+  deltaHeight: number;
+  keyboardPossible: boolean;
+}): boolean {
+  return deltaBottom > 0.5 || (keyboardPossible && deltaHeight > 0.5);
+}
+
+/**
+ * Decide whether a finished viewport move should settle with the B2 land spring.
+ * Only the keyboard opening or closing lands; Safari's toolbar collapsing or expanding
+ * while scrolling also resizes the visual viewport, but the pill must stay still then.
+ */
+export function shouldLandAfterViewportMove({
+  zoomed,
+  maxMoved,
+  keyboardBefore,
+  keyboardAfter,
+}: {
+  zoomed: boolean;
+  maxMoved: number;
+  keyboardBefore: boolean;
+  keyboardAfter: boolean;
+}): boolean {
+  return !zoomed && keyboardBefore !== keyboardAfter && maxMoved > 24;
+}
+
 let fixedBottomProbe: HTMLDivElement | null = null;
 
 /**
@@ -84,6 +167,8 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
     let lastBottom = -1;
     let lastHeight = -1;
     let moveStartBottom = -1;
+    let moveStartKeyboard = false;
+    let lastKeyboard = false;
     let maxMoved = 0;
     let stableFrames = 0;
     let moving = false;
@@ -143,23 +228,36 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
       // Pinch zoom is handled by the browser, rather than treated as a keyboard.
       const zoomed = viewport.scale > 1.05;
       const layoutHeight = Math.max(innerHeight, document.documentElement.clientHeight);
-      const height = zoomed ? layoutHeight : viewport.height;
-      const top = zoomed ? 0 : Math.max(0, viewport.offsetTop);
-      const fixedBottom = zoomed ? layoutHeight : measureFixedBottomCoordinate(layoutHeight);
-      const computedBottom = computeKeyboardBottomInset({
-        fixedBottom,
-        viewportTop: top,
-        viewportHeight: height,
+      // Focus that moves from the field to a search result or a control inside this same
+      // dock/sheet keeps the raised keyboard's inset, matching the focusout handling below.
+      const active = document.activeElement;
+      const keyboardHeld =
+        lastKeyboard &&
+        active !== null &&
+        active !== element &&
+        (Boolean(active.closest('.pill-results')) || element.contains(active));
+      const {
+        height,
+        top,
+        bottom: computedBottom,
+        viewportShrunk,
+        keyboardPossible,
+        keyboardOpen,
+      } = readViewportFrame({
+        layoutHeight,
+        viewportHeight: viewport.height,
+        viewportTop: viewport.offsetTop,
+        fixedBottom: zoomed ? layoutHeight : measureFixedBottomCoordinate(layoutHeight),
         zoomed,
+        textFocused: isTextEntryElement(active) || keyboardHeld,
       });
-
-      const keyboardPhysicallyOpen = !zoomed && layoutHeight - height > 80;
 
       // While dismissing the keyboard after focusout, iOS Safari keeps visualViewport.height
       // frozen at its keyboard-open height for ~300–450 ms. Ignore that stale reading so the
       // pill glides smoothly down with the keyboard instead of hanging in mid-screen.
       if (dismissingUntil > 0) {
-        if (!keyboardPhysicallyOpen || now >= dismissingUntil) {
+        // Use the raw measurement: focus has already left the field, but the stale height has not.
+        if (!viewportShrunk || now >= dismissingUntil) {
           dismissingUntil = 0;
         } else {
           element.style.setProperty('--viewport-height', `${layoutHeight}px`);
@@ -170,6 +268,7 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
           delete element.dataset.keyboardMoving;
           lastBottom = 0;
           lastHeight = layoutHeight;
+          lastKeyboard = false;
           frame = requestAnimationFrame(fit);
           return;
         }
@@ -178,12 +277,11 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
       // Guard against the 1–2 frame iOS Safari spike when opening the keyboard where
       // visualViewport.height shrinks before offsetTop / fixedBottom catches up.
       if (
-        !zoomed &&
+        keyboardPossible &&
         lastBottom <= 0 &&
         computedBottom > 120 &&
         top === 0 &&
-        pendingOpenFrames < 2 &&
-        isTextEntryElement(document.activeElement)
+        pendingOpenFrames < 2
       ) {
         pendingOpenFrames++;
         trackUntil = Math.max(trackUntil, now + 180);
@@ -197,16 +295,21 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
       element.style.setProperty('--viewport-height', `${height}px`);
       element.style.setProperty('--viewport-top', `${top}px`);
       element.style.setProperty('--viewport-bottom', `${bottom}px`);
-      element.dataset.keyboard = String(keyboardPhysicallyOpen);
+      element.dataset.keyboard = String(keyboardOpen);
       element.dataset.shortViewport = String(height < 500);
 
       if (lastBottom >= 0) {
-        const deltaBottom = Math.abs(bottom - lastBottom);
-        const deltaHeight = Math.abs(height - lastHeight);
-        if (deltaBottom > 0.5 || deltaHeight > 0.5) {
+        if (
+          isViewportMove({
+            deltaBottom: Math.abs(bottom - lastBottom),
+            deltaHeight: Math.abs(height - lastHeight),
+            keyboardPossible,
+          })
+        ) {
           if (!moving) {
             moving = true;
             moveStartBottom = lastBottom;
+            moveStartKeyboard = lastKeyboard;
             maxMoved = 0;
             clearLandSpring();
           }
@@ -217,7 +320,12 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
         } else if (moving) {
           stableFrames++;
           if (stableFrames >= 2) {
-            const shouldLand = !zoomed && maxMoved > 24;
+            const shouldLand = shouldLandAfterViewportMove({
+              zoomed,
+              maxMoved,
+              keyboardBefore: moveStartKeyboard,
+              keyboardAfter: keyboardOpen,
+            });
             moving = false;
             maxMoved = 0;
             stableFrames = 0;
@@ -235,6 +343,7 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
 
       lastBottom = bottom;
       lastHeight = height;
+      lastKeyboard = keyboardOpen;
 
       if (now < trackUntil || moving) {
         frame = requestAnimationFrame(fit);
@@ -276,6 +385,7 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
       currentEl.style.setProperty('--viewport-top', '0px');
       lastBottom = 0;
       lastHeight = layoutHeight;
+      lastKeyboard = false;
 
       if (dismissSettleTimer !== null) window.clearTimeout(dismissSettleTimer);
       const settleDelay = prefersReducedMotion() ? 20 : 270;

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { computeKeyboardBottomInset } from './use-visual-viewport';
+import {
+  computeKeyboardBottomInset,
+  isViewportMove,
+  readViewportFrame,
+  shouldLandAfterViewportMove,
+} from './use-visual-viewport';
 
 describe('computeKeyboardBottomInset', () => {
   it('computes the exact distance above the keyboard on classic iOS Safari', () => {
@@ -63,5 +68,135 @@ describe('computeKeyboardBottomInset', () => {
         zoomed: true,
       }),
     ).toBe(0);
+  });
+});
+
+describe('shouldLandAfterViewportMove', () => {
+  it('lands when the keyboard opens or closes', () => {
+    expect(
+      shouldLandAfterViewportMove({
+        zoomed: false,
+        maxMoved: 320,
+        keyboardBefore: false,
+        keyboardAfter: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldLandAfterViewportMove({
+        zoomed: false,
+        maxMoved: 320,
+        keyboardBefore: true,
+        keyboardAfter: false,
+      }),
+    ).toBe(true);
+  });
+
+  it('stays still when Safari only collapses or expands its toolbar', () => {
+    expect(
+      shouldLandAfterViewportMove({
+        zoomed: false,
+        maxMoved: 60,
+        keyboardBefore: false,
+        keyboardAfter: false,
+      }),
+    ).toBe(false);
+  });
+
+  it('does not land when the keyboard stays open while the viewport pans', () => {
+    expect(
+      shouldLandAfterViewportMove({
+        zoomed: false,
+        maxMoved: 80,
+        keyboardBefore: true,
+        keyboardAfter: true,
+      }),
+    ).toBe(false);
+  });
+
+  it('ignores small moves and pinch zoom', () => {
+    expect(
+      shouldLandAfterViewportMove({
+        zoomed: false,
+        maxMoved: 12,
+        keyboardBefore: false,
+        keyboardAfter: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldLandAfterViewportMove({
+        zoomed: true,
+        maxMoved: 320,
+        keyboardBefore: false,
+        keyboardAfter: true,
+      }),
+    ).toBe(false);
+  });
+});
+
+describe('readViewportFrame', () => {
+  const base = { layoutHeight: 844, viewportTop: 0, zoomed: false };
+
+  it('pins the pill to the bottom while Safari collapses its toolbar with no field focused', () => {
+    // Mid-animation, the visual viewport and the fixed probe disagree by a few frames.
+    const frame = readViewportFrame({
+      ...base,
+      viewportHeight: 780,
+      fixedBottom: 844,
+      textFocused: false,
+    });
+    expect(frame.bottom).toBe(0);
+    expect(frame.keyboardOpen).toBe(false);
+    expect(frame.height).toBe(780);
+  });
+
+  it('lifts the pill above the keyboard when a text field is focused', () => {
+    const frame = readViewportFrame({
+      ...base,
+      viewportHeight: 454,
+      fixedBottom: 844,
+      textFocused: true,
+    });
+    expect(frame.bottom).toBe(390);
+    expect(frame.keyboardOpen).toBe(true);
+  });
+
+  it('still reports the stale shrunken height after blur so the dismiss guard can hold', () => {
+    const frame = readViewportFrame({
+      ...base,
+      viewportHeight: 454,
+      fixedBottom: 844,
+      textFocused: false,
+    });
+    expect(frame.bottom).toBe(0);
+    expect(frame.keyboardOpen).toBe(false);
+    expect(frame.viewportShrunk).toBe(true);
+  });
+
+  it('treats pinch zoom as no keyboard', () => {
+    const frame = readViewportFrame({
+      ...base,
+      viewportHeight: 400,
+      viewportTop: 200,
+      fixedBottom: 844,
+      zoomed: true,
+      textFocused: true,
+    });
+    expect(frame).toMatchObject({ bottom: 0, top: 0, height: 844, keyboardOpen: false });
+  });
+});
+
+describe('isViewportMove', () => {
+  it('ignores toolbar-only height changes without a focused field', () => {
+    expect(isViewportMove({ deltaBottom: 0, deltaHeight: 60, keyboardPossible: false })).toBe(
+      false,
+    );
+  });
+
+  it('counts height changes while a keyboard can be up', () => {
+    expect(isViewportMove({ deltaBottom: 0, deltaHeight: 60, keyboardPossible: true })).toBe(true);
+  });
+
+  it('always counts a change in the bottom inset', () => {
+    expect(isViewportMove({ deltaBottom: 12, deltaHeight: 0, keyboardPossible: false })).toBe(true);
   });
 });

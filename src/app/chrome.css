@@ -6384,10 +6384,11 @@ html[data-scroll-locked='true'] .sheet-head {
     }
   }
   .pill-sheet-body {
+    --pill-sheet-pad-end: 14px;
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 18px 18px 14px;
+    padding: 18px 18px var(--pill-sheet-pad-end);
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -6687,6 +6688,42 @@ html[data-scroll-locked='true'] .sheet-head {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 6px;
+  }
+  /* Menu sheet: nav cards sit at the bottom, nearest the thumb, and stay there while Recent
+     Songs scrolls. The sticky edge covers the body's end padding so rows never show beneath,
+     and its top padding is a short feather that only reaches rows scrolled underneath. */
+  .navigation-pill-sheet {
+    --pill-nav-tile-height: 62px;
+    --pill-nav-feather: 14px;
+  }
+  .navigation-pill-sheet .pill-sheet-body {
+    /* Tile + feather + end padding, so focused rows scroll clear of the cards. */
+    scroll-padding-bottom: calc(
+      var(--pill-nav-tile-height) + var(--pill-nav-feather) + var(--pill-sheet-pad-end)
+    );
+  }
+  .navigation-pill-sheet .drawer-section {
+    /* Let the body overflow and scroll instead of squashing rows under the sticky cards. */
+    flex-shrink: 0;
+  }
+  .navigation-pill-sheet .pill-nav-grid {
+    position: sticky;
+    z-index: 1;
+    bottom: calc(-1 * var(--pill-sheet-pad-end));
+    margin: auto 0 calc(-1 * var(--pill-sheet-pad-end));
+    padding: var(--pill-nav-feather) 0 var(--pill-sheet-pad-end);
+    background: linear-gradient(
+      to bottom,
+      transparent,
+      var(--drawer-surface) var(--pill-nav-feather)
+    );
+  }
+  .navigation-pill-sheet .pill-nav-tile {
+    /* A fixed height keeps the sticky reserve above exact. */
+    height: var(--pill-nav-tile-height);
+    /* Narrow side padding so "Settings" fits a quarter of a 320px sheet on one line. */
+    padding-inline: 2px;
+    white-space: nowrap;
   }
   .pill-nav-tile {
     display: flex;

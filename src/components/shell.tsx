@@ -343,20 +343,6 @@ function NavigationSheet({
         </>
       }
     >
-      <nav className="pill-nav-grid" aria-label="Main">
-        {links.map(({ href, label, icon: Icon }) => (
-          <AppLink
-            key={href}
-            href={href}
-            className="pill-nav-tile"
-            aria-current={active === href ? 'page' : undefined}
-            onClick={onClose}
-          >
-            <Icon size={18} aria-hidden="true" />
-            <span>{label}</span>
-          </AppLink>
-        ))}
-      </nav>
       <section className="drawer-section" aria-labelledby="drawer-recent">
         <h3 id="drawer-recent" className="pill-sheet-group-label">
           Recent Songs
@@ -380,6 +366,20 @@ function NavigationSheet({
           ))
         )}
       </section>
+      <nav className="pill-nav-grid" aria-label="Main">
+        {links.map(({ href, label, icon: Icon }) => (
+          <AppLink
+            key={href}
+            href={href}
+            className="pill-nav-tile"
+            aria-current={active === href ? 'page' : undefined}
+            onClick={onClose}
+          >
+            <Icon size={18} aria-hidden="true" />
+            <span>{label}</span>
+          </AppLink>
+        ))}
+      </nav>
     </PillSheet>
   );
 }

@@ -180,3 +180,27 @@ test('empty-state Add songs keeps New chart reachable above the mobile keyboard 
   await expect(longPicker).toHaveCount(0);
   await showKeyboard(page, null);
 });
+
+test('Safari toolbar resizing leaves the pill still unless a text field raises the keyboard', async ({
+  page,
+}) => {
+  await setup(page);
+  await page.goto('/songs');
+  const stage = page.locator('.pill-dock-stage');
+  await expect(stage).toBeVisible();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+
+  // No focused field: a toolbar-sized viewport change is not a keyboard and is not a move.
+  const layoutHeight = await page.evaluate(() => innerHeight);
+  await showKeyboard(page, layoutHeight - 60);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(null))));
+  await expect(stage).not.toHaveAttribute('data-keyboard', 'true');
+  await expect(stage).not.toHaveAttribute('data-keyboard-moving', 'true');
+  await showKeyboard(page, null);
+
+  const input = await openPillSearch(page);
+  await input.click();
+  await showKeyboard(page, 400);
+  await expect(stage).toHaveAttribute('data-keyboard', 'true');
+  await showKeyboard(page, null);
+});
