@@ -1,19 +1,59 @@
 import { migrateChartPinnedLines } from './cut';
-import { type Chart, type ChartVersion, type Library, type Setlist } from './model-core';
+import { type Chart, type ChartVersion, type Library, type Setlist, type Song } from './model-core';
 import { preferredView } from './sheet';
 import { chartDocument, type ExportSettings } from './export';
 
 export type SongView = 'chart' | 'lyrics';
 export type SetlistEntry = Setlist['entries'][number];
 
-/** A saved version is the recovery copy, never a replacement for the chosen arrangement. */
-export function resolveSetlistEntry(library: Library, entry: SetlistEntry) {
+function liveEntry(library: Library, entry: SetlistEntry) {
   const version = library.versions.find((item) => item.id === entry.versionId);
   const chart = library.charts.find((item) => item.id === (entry.chartId ?? version?.chartId));
   const song = library.songs.find((item) => item.id === chart?.songId);
+  return { version, chart, song };
+}
+
+/** A saved version is the recovery copy, never a replacement for the chosen arrangement. */
+export function resolveSetlistEntry(library: Library, entry: SetlistEntry) {
+  const { version, chart, song } = liveEntry(library, entry);
   if (chart && song) return { chart, song, archived: false };
   if (!version) return undefined;
   return { chart: chartFromVersion(version), song: version.song, archived: true };
+}
+
+/** The song an entry plays, without rebuilding a saved copy's chart. */
+export function setlistEntrySong(library: Library, entry: SetlistEntry): Song | undefined {
+  const { version, chart, song } = liveEntry(library, entry);
+  return chart && song ? song : version?.song;
+}
+
+function albumKey(song: Song) {
+  const album = song.album.trim().toLowerCase();
+  if (album) return `album:${song.artist.trim().toLowerCase()}\u0000${album}`;
+  if (song.artworkUrl) return `art:${song.artworkUrl}`;
+  return `song:${song.id}`;
+}
+
+/**
+ * Songs whose covers make a setlist's stack icon: setlist order, one per distinct album
+ * (artist + album; else artwork URL; else the song itself) and one per song, at most `max`. Unresolvable entries are skipped.
+ */
+export function setlistCoverSongs(library: Library, setlist: Setlist, max = 3): Song[] {
+  const seen = new Set<string>();
+  const songs: Song[] = [];
+  for (const entry of setlist.entries) {
+    if (songs.length >= max) break;
+    const song = setlistEntrySong(library, entry);
+    if (!song) continue;
+    // A saved copy can carry older album details than the live song, so check the id too.
+    const key = albumKey(song);
+    const id = `id:${song.id}`;
+    if (seen.has(key) || seen.has(id)) continue;
+    seen.add(key);
+    seen.add(id);
+    songs.push(song);
+  }
+  return songs;
 }
 
 function chartFromVersion(version: ChartVersion): Chart {

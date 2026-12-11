@@ -1,6 +1,5 @@
 'use client';
 
-import { useAppRouter as useRouter } from '@/lib/navigation';
 import { Suspense, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { ArrowUpDown, Copy, Download, ListMusic, Pencil, Plus, Trash2 } from 'lucide-react';
@@ -13,7 +12,10 @@ import { ActionMenu } from './action-menu';
 import { useCollectionSort } from './collection-sort';
 import { useToast } from './toast';
 import { useWorkspace } from './workspace';
-import { EmptyState, Field, ListBadge, PillSheet, SurfaceItem, type PillSheetHandle } from './ui';
+import { EmptyState, Field, PillSheet, SurfaceItem, type PillSheetHandle } from './ui';
+import { NewSetlistSheet } from './new-setlist-sheet';
+import { CoverStack } from './song-art';
+import { setlistCoverSongs } from '@/lib/setlists';
 import { PillDock, PillHeroButton, PillIconCell, PillSortStrip, sortLongLabel } from './pill-dock';
 import { PillMenuButton } from './shell';
 import { FIND_SONG } from '@/lib/new-chart-events';
@@ -24,16 +26,13 @@ const DeleteItemDialog = lazyView(() => import('./delete-item').then((m) => m.De
 export function SetlistsView() {
   const { library, mutate } = useWorkspace();
   const { showToast } = useToast();
-  const router = useRouter();
   const [creating, setCreating] = useState(false);
-  const [name, setName] = useState('');
   const [renaming, setRenaming] = useState<Setlist | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [deleting, setDeleting] = useState<string | null>(null);
   const [panel, setPanel] = useState<'idle' | 'sort'>('idle');
   const heading = useRef<HTMLHeadingElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const createFormId = useId();
   const renameFormId = useId();
   const renameSheetRef = useRef<PillSheetHandle>(null);
   const [order, setOrder] = useCollectionSort('setlists', 'edited-desc');
@@ -54,25 +53,6 @@ export function SetlistsView() {
     window.addEventListener(FIND_SONG, open);
     return () => window.removeEventListener(FIND_SONG, open);
   }, []);
-
-  function closeCreate() {
-    setCreating(false);
-    setName('');
-  }
-
-  function create() {
-    if (!name.trim()) return;
-    const setlist: Setlist = {
-      id: uid(),
-      name: name.trim(),
-      notes: '',
-      updatedAt: now(),
-      entries: [],
-    };
-    mutate((lib) => lib.setlists.unshift(setlist));
-    closeCreate();
-    router.push(`/setlists/${setlist.id}`);
-  }
 
   function duplicateSetlist(source: Setlist) {
     const copy: Setlist = {
@@ -110,14 +90,16 @@ export function SetlistsView() {
               Saved setlists <span>{library.setlists.length}</span>
             </h2>
           </div>
-          <ul className="surface-list">
+          <ul className="surface-list setlist-cover-list">
             {sortedSetlists.map((s) => (
               <li key={s.id} className="surface-row">
                 <SurfaceItem
                   href={`/setlists/${s.id}`}
                   title={s.name}
-                  meta={`${pluralize(s.entries.length, 'song')} · Edited ${new Date(s.updatedAt).toLocaleDateString()}`}
-                  icon={<ListBadge name={s.name} />}
+                  // Non-breaking spaces keep the count and the date whole when the line wraps,
+                  // and carry the separator down with the date.
+                  meta={`${pluralize(s.entries.length, 'song').replace(' ', '\u00a0')} ·\u00a0Edited\u00a0${new Date(s.updatedAt).toLocaleDateString()}`}
+                  icon={<CoverStack songs={setlistCoverSongs(library, s)} />}
                 />
                 <ActionMenu
                   label={`Manage ${s.name}`}
@@ -265,41 +247,7 @@ export function SetlistsView() {
           </form>
         </PillSheet>
       )}
-      {creating && (
-        <PillSheet
-          title="New setlist"
-          subtitle="Give your next gig or rehearsal a running order."
-          onClose={closeCreate}
-          closeLabel="Cancel"
-          initialFocus="input"
-          actions={
-            <>
-              <span className="pill-sheet-context">New setlist</span>
-              <PillHeroButton type="submit" form={createFormId} disabled={!name.trim()}>
-                Create setlist
-              </PillHeroButton>
-            </>
-          }
-        >
-          <form
-            id={createFormId}
-            onSubmit={(e) => {
-              e.preventDefault();
-              create();
-            }}
-          >
-            <Field label="Setlist name">
-              <input
-                required
-                maxLength={300}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Friday night"
-              />
-            </Field>
-          </form>
-        </PillSheet>
-      )}
+      {creating && <NewSetlistSheet onClose={() => setCreating(false)} />}
     </div>
   );
 }

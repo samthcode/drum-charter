@@ -13,7 +13,7 @@ How DrumCharter is built: routes, editing surfaces, pipelines, data and code map
 
 | Route                                        | View                                                                                   |
 | -------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `/`, `/search`                               | Home: wordmark, recents, setlists and search in the bottom pill.                       |
+| `/`, `/search`                               | Home: wordmark, ambient Latest header, setlists, recent covers and pill search.        |
 | `/songs`, `/library`                         | Songs library with main-chart links and inline arrangement comparison.                 |
 | `/songs/:id`                                 | Song hub: every arrangement's timeline; `?current=:chartId` marks where you came from. |
 | `/new`                                       | Creates a blank chart and opens it.                                                    |
@@ -119,7 +119,7 @@ Pins and cues survive cuts, merges, boundary moves and relabels, and are cleared
 
 - Types and Zod schemas live in `src/lib/model-core.ts` and `src/lib/model.ts`. **Schema version stays 1**: every new field is optional and older backups open without migration.
 - `src/lib/storage.ts` stores one validated root record in IndexedDB. Saves are revision-checked and atomic; existing version IDs cannot be rewritten. `WorkspaceProvider` debounces saves, detects other tabs (BroadcastChannel plus transaction checks) and keeps unsaved work available for download if saving fails.
-- Preferences are in local storage (`drumcharter:prefs:v1`) and can be included in a library backup.
+- Preferences are in local storage (`drumcharter:prefs:v1`) and can be included in a library backup. `drumcharter:migrated:home-order:v1` records that the one-off move of a stored `songs-first` Home order to the new `setlists-first` default has run.
 - Backups (`src/lib/backup.ts`) are unencrypted JSON, at most 20 MB on import. Imports deduplicate matching records and remap conflicting song, chart, version and setlist IDs together. A setlist backup includes its live charts and fallback versions.
 - Deleting a chart or song keeps versions that setlists reference. Deleting a setlist keeps its songs and charts.
 
@@ -138,25 +138,26 @@ The bottom pill (`PillDock`), Shape-shifter panels, inset shelf, `PillSheet` dia
 
 ## Code map
 
-| Location                                                                                                                                  | Responsibility                                                   |
-| ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `src/components/app.tsx`, `shell.tsx`, `src/lib/navigation.ts`                                                                            | Routing, shell and page transitions.                             |
-| `src/components/home.tsx`, `songs.tsx`, `song-search.tsx`, `new-chart.tsx`                                                                | Home, Songs library, search and creation.                        |
-| `src/components/use-open-chart.ts`, `use-auto-bpm.ts`                                                                                     | Creation pipeline and automatic BPM/timing on open.              |
-| `src/components/chart-sheet.tsx`, `chart-timeline.tsx`, `src/lib/sheet.ts`                                                                | Chart sheet, lyrics view, timeline renderer and sheet behaviour. |
-| `src/components/section-edit-sheet.tsx`, `cut-page.tsx`, `src/lib/cut.ts`                                                                 | Section editing and the cut page.                                |
-| `src/components/edit-lyrics-sheet.tsx`, `section-lyric-editor.tsx`, `section-lyrics.tsx`, `lyric-cue-sheet.tsx`, `src/lib/lyric-links.ts` | Lyric source, section copies, pins and written cues.             |
-| `src/components/quick-input.tsx`, `set-script.tsx`, `src/lib/quick-input.ts`                                                              | Quick input.                                                     |
-| `src/lib/sectioning.ts`, `analyze-client.ts`, `slicing-state.ts`, `src/workers/`                                                          | Section detection, recalculation and baseline safeguards.        |
-| `src/lib/bar-detection.ts`, `bpm-discovery.ts`, `tap-tempo.ts`, `count-in.ts`                                                             | BPM, bar counts, gap spotting, tap tempo and count-in.           |
-| `src/components/audio.tsx`, `sheet-audio.tsx`, `src/lib/preview-discovery.ts`, `preview-matching.ts`                                      | Preview matching and playback.                                   |
-| `src/components/song-hub.tsx`, `arrangement-preview.tsx`, `src/lib/collection-sort.ts`                                                    | Arrangements, previews and sorting.                              |
-| `src/components/setlists.tsx`, `setlist-detail.tsx`, `src/lib/setlists.ts`                                                                | Setlists, running order and entry resolution.                    |
-| `src/components/gig.tsx`, `gig-dock.tsx`                                                                                                  | Setlist and standalone gig mode.                                 |
-| `src/components/pill-dock.tsx`, `ui.tsx`, `toast.tsx`                                                                                     | Bottom pill, Shape-shifter, shelf, `PillSheet` and toasts.       |
-| `src/components/settings.tsx`, `src/lib/preferences.ts`, `src/app/preferences.css`                                                        | Preferences Hub and device preferences.                          |
-| `src/components/workspace.tsx`, `src/lib/storage.ts`, `backup.ts`, `model.ts`, `model-core.ts`                                            | State, schemas, autosave and backup/import.                      |
-| `src/components/export-page.tsx`, `document.tsx`, `src/lib/export.ts`, `render.ts`, `export-morph.ts`                                     | Print and export.                                                |
-| `src/app/api/music/route.ts`, `src/lib/server/music.ts`, `src/lib/music-api.ts`                                                           | Provider API and client.                                         |
-| `src/app/chrome.css`, `globals.css`, `src/components/stage-pulse.tsx`                                                                     | Screen chrome, Stage Pulse and print geometry.                   |
-| `src/**/*.test.ts`, `e2e/`                                                                                                                | Vitest behaviour tests and Playwright browser tests.             |
+| Location                                                                                                                                  | Responsibility                                                    |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `src/components/app.tsx`, `shell.tsx`, `src/lib/navigation.ts`                                                                            | Routing, shell and page transitions.                              |
+| `src/components/home.tsx`, `src/lib/home.ts`, `songs.tsx`, `song-search.tsx`, `new-chart.tsx`                                             | Home (Latest, setlist covers, recents), Songs, search, creation.  |
+| `src/components/song-art.tsx`, `src/lib/artwork.ts`                                                                                       | Cover art, monogram fallback and setlist cover stacks.            |
+| `src/components/use-open-chart.ts`, `use-auto-bpm.ts`                                                                                     | Creation pipeline and automatic BPM/timing on open.               |
+| `src/components/chart-sheet.tsx`, `chart-timeline.tsx`, `src/lib/sheet.ts`                                                                | Chart sheet, lyrics view, timeline renderer and sheet behaviour.  |
+| `src/components/section-edit-sheet.tsx`, `cut-page.tsx`, `src/lib/cut.ts`                                                                 | Section editing and the cut page.                                 |
+| `src/components/edit-lyrics-sheet.tsx`, `section-lyric-editor.tsx`, `section-lyrics.tsx`, `lyric-cue-sheet.tsx`, `src/lib/lyric-links.ts` | Lyric source, section copies, pins and written cues.              |
+| `src/components/quick-input.tsx`, `set-script.tsx`, `src/lib/quick-input.ts`                                                              | Quick input.                                                      |
+| `src/lib/sectioning.ts`, `analyze-client.ts`, `slicing-state.ts`, `src/workers/`                                                          | Section detection, recalculation and baseline safeguards.         |
+| `src/lib/bar-detection.ts`, `bpm-discovery.ts`, `tap-tempo.ts`, `count-in.ts`                                                             | BPM, bar counts, gap spotting, tap tempo and count-in.            |
+| `src/components/audio.tsx`, `sheet-audio.tsx`, `src/lib/preview-discovery.ts`, `preview-matching.ts`                                      | Preview matching and playback.                                    |
+| `src/components/song-hub.tsx`, `arrangement-preview.tsx`, `src/lib/collection-sort.ts`                                                    | Arrangements, previews and sorting.                               |
+| `src/components/setlists.tsx`, `new-setlist-sheet.tsx`, `setlist-detail.tsx`, `src/lib/setlists.ts`                                       | Setlists, creation, running order, entry resolution, cover songs. |
+| `src/components/gig.tsx`, `gig-dock.tsx`                                                                                                  | Setlist and standalone gig mode.                                  |
+| `src/components/pill-dock.tsx`, `ui.tsx`, `toast.tsx`                                                                                     | Bottom pill, Shape-shifter, shelf, `PillSheet` and toasts.        |
+| `src/components/settings.tsx`, `src/lib/preferences.ts`, `src/app/preferences.css`                                                        | Preferences Hub and device preferences.                           |
+| `src/components/workspace.tsx`, `src/lib/storage.ts`, `backup.ts`, `model.ts`, `model-core.ts`                                            | State, schemas, autosave and backup/import.                       |
+| `src/components/export-page.tsx`, `document.tsx`, `src/lib/export.ts`, `render.ts`, `export-morph.ts`                                     | Print and export.                                                 |
+| `src/app/api/music/route.ts`, `src/lib/server/music.ts`, `src/lib/music-api.ts`                                                           | Provider API and client.                                          |
+| `src/app/chrome.css`, `globals.css`, `src/components/stage-pulse.tsx`                                                                     | Screen chrome, Stage Pulse and print geometry.                    |
+| `src/**/*.test.ts`, `e2e/`                                                                                                                | Vitest behaviour tests and Playwright browser tests.              |

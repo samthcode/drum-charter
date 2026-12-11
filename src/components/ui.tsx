@@ -19,7 +19,7 @@ import {
   type Ref,
   type RefObject,
 } from 'react';
-import { ListMusic, LoaderCircle, X } from 'lucide-react';
+import { LoaderCircle, X } from 'lucide-react';
 import { durationLabel } from '@/lib/format';
 import {
   B2_SPRINGS,
@@ -30,7 +30,6 @@ import {
   shouldCloseSheetOnSwipe,
   stepSpring,
 } from '@/lib/motion';
-import { setlistBadgeTone, setlistInitials } from '@/lib/setlist-badge';
 import { useVisualViewport } from './use-visual-viewport';
 import { setModalOpen } from '@/lib/modal-open';
 
@@ -203,37 +202,6 @@ export function IconButton({
     >
       {children}
     </button>
-  );
-}
-export function ListBadge({
-  name,
-  size = 18,
-  big = false,
-}: {
-  name?: string;
-  size?: number;
-  big?: boolean;
-}) {
-  const initials = name ? setlistInitials(name) : '';
-  if (name && initials) {
-    const tone = setlistBadgeTone(name);
-    return (
-      <span
-        className={`surface-badge setlist-badge setlist-badge-${tone}${big ? ' big' : ''}`}
-        aria-hidden="true"
-      >
-        <span className="setlist-badge-letters">{initials}</span>
-        <span className="setlist-badge-bars">
-          <span />
-          <span />
-        </span>
-      </span>
-    );
-  }
-  return (
-    <span className={`surface-badge${big ? ' big' : ''}`} aria-hidden="true">
-      <ListMusic size={size} aria-hidden="true" />
-    </span>
   );
 }
 export function PageHeader({

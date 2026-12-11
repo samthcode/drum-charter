@@ -60,7 +60,7 @@ test('blank chart opens in the editor and the song hub switches arrangements', a
   await expect(
     page.getByRole('heading', { level: 1, name: 'DrumCharter', exact: true }),
   ).toBeVisible();
-  await page.getByRole('button', { name: /Untitled song/ }).click();
+  await page.getByRole('link', { name: /Untitled song/ }).click();
   await expect(page).toHaveURL(/\/charts\/[\w-]+\/edit$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Untitled song' })).toBeVisible();
 });
@@ -355,7 +355,7 @@ test('a library backup restores into a fresh browser profile', async ({ page, br
   await other.getByRole('button', { name: 'Import safely' }).click();
   await expect(other.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await other.goto(new URL('/', page.url()).href);
-  await other.getByRole('button', { name: /Untitled song/ }).click();
+  await other.getByRole('link', { name: /Untitled song/ }).click();
   await expect(other.getByRole('heading', { level: 1, name: 'Untitled song' })).toBeVisible();
   await fresh.close();
 });

@@ -332,20 +332,6 @@
   .surface-item:active {
     background: rgba(255, 255, 255, 0.07);
   }
-  .home-songs .surface-item {
-    padding-inline: 12px;
-    border-radius: var(--selection-radius);
-  }
-  .home-songs .surface-item:is(:hover, :focus-visible, :active) {
-    background: var(--selection-fill);
-    color: var(--selection-ink);
-  }
-  .home-songs .surface-item strong {
-    color: inherit;
-  }
-  .home-songs .surface-item::after {
-    left: 68px;
-  }
   .surface-copy {
     min-width: 0;
     flex: 1;
@@ -379,7 +365,6 @@
   .surface-aside {
     display: none;
   }
-  .surface-badge,
   .song-art {
     width: 44px;
     height: 44px;
@@ -392,114 +377,6 @@
     background: #141418;
     color: #fff;
     overflow: hidden;
-  }
-  .surface-badge {
-    background: transparent;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    color: #b3b3b3;
-  }
-  .surface-badge.setlist-badge {
-    flex-direction: column;
-    gap: 4px;
-    border-radius: 10px;
-    background: linear-gradient(145deg, var(--badge-bg-top), var(--badge-bg-bottom));
-    border: 1px solid var(--badge-border);
-    color: var(--badge-ink);
-  }
-  .setlist-badge-letters {
-    font-size: 14px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    line-height: 1;
-  }
-  .setlist-badge-bars {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 2px;
-    width: 18px;
-  }
-  .setlist-badge-bars span {
-    display: block;
-    height: 1.5px;
-    border-radius: 999px;
-    background: currentColor;
-  }
-  .setlist-badge-bars span:first-child {
-    width: 16px;
-    opacity: 0.55;
-  }
-  .setlist-badge-bars span:last-child {
-    width: 10px;
-    opacity: 0.35;
-  }
-  .surface-badge.big {
-    width: 52px;
-    height: 52px;
-  }
-  .surface-badge.setlist-badge.big {
-    gap: 5px;
-    border-radius: 12px;
-  }
-  .surface-badge.setlist-badge.big .setlist-badge-letters {
-    font-size: 17px;
-  }
-  .surface-badge.setlist-badge.big .setlist-badge-bars {
-    width: 22px;
-  }
-  .surface-badge.setlist-badge.big .setlist-badge-bars span:first-child {
-    width: 20px;
-  }
-  .surface-badge.setlist-badge.big .setlist-badge-bars span:last-child {
-    width: 12px;
-  }
-  .setlist-badge-orchid {
-    --badge-bg-top: #312048;
-    --badge-bg-bottom: #1d142e;
-    --badge-border: rgba(185, 151, 232, 0.3);
-    --badge-ink: #ebdefd;
-  }
-  .setlist-badge-rose {
-    --badge-bg-top: #431e30;
-    --badge-bg-bottom: #291320;
-    --badge-border: rgba(232, 138, 174, 0.3);
-    --badge-ink: #fce0eb;
-  }
-  .setlist-badge-amber {
-    --badge-bg-top: #3f2b15;
-    --badge-bg-bottom: #26190d;
-    --badge-border: rgba(235, 181, 108, 0.3);
-    --badge-ink: #fae8c8;
-  }
-  .setlist-badge-teal {
-    --badge-bg-top: #153738;
-    --badge-bg-bottom: #0d2226;
-    --badge-border: rgba(116, 212, 206, 0.3);
-    --badge-ink: #d4f5f2;
-  }
-  .setlist-badge-indigo {
-    --badge-bg-top: #20294d;
-    --badge-bg-bottom: #141a33;
-    --badge-border: rgba(143, 168, 240, 0.3);
-    --badge-ink: #dfe8fd;
-  }
-  .setlist-badge-crimson {
-    --badge-bg-top: #441c22;
-    --badge-bg-bottom: #2a1116;
-    --badge-border: rgba(235, 126, 138, 0.3);
-    --badge-ink: #fbdce0;
-  }
-  .setlist-badge-sage {
-    --badge-bg-top: #1c3727;
-    --badge-bg-bottom: #112219;
-    --badge-border: rgba(132, 212, 165, 0.3);
-    --badge-ink: #d8f5e3;
-  }
-  .setlist-badge-cobalt {
-    --badge-bg-top: #173048;
-    --badge-bg-bottom: #0f1f30;
-    --badge-border: rgba(122, 188, 242, 0.3);
-    --badge-ink: #d8edfc;
   }
   .song-art img {
     width: 100%;
@@ -3968,6 +3845,19 @@ html[data-scroll-locked='true'] .sheet-head {
     min-width: 0;
     flex: 1;
   }
+  .running-identity .cover-stack {
+    --stack-size: 52px;
+  }
+  /* Search hits: the stack fits the 44px art column so setlist and song names align; a lone
+     cover (or the empty tile) fills it like song art. */
+  .search-hit .cover-stack {
+    --stack-size: 40px;
+    --stack-peek: 2px;
+  }
+  .search-hit .cover-stack:not(:has(.depth-1)) {
+    --stack-size: 44px;
+    --stack-peek: 0px;
+  }
   .running-identity > div {
     min-width: 0;
   }
@@ -4054,7 +3944,7 @@ html[data-scroll-locked='true'] .sheet-head {
     color: var(--text);
     text-decoration: none;
   }
-  .running-song > span {
+  .running-song > span:not(.song-art) {
     min-width: 0;
     flex: 1;
   }
@@ -5298,6 +5188,12 @@ html[data-scroll-locked='true'] .sheet-head {
     --pill-height: var(--dock-pill-height, 54px);
     --pill-radius: 27px;
     --pill-inset: 6px;
+  }
+  /* Keyboard focus never settles under the fixed bottom pill. Mirrors the pill height plus
+     --dock-bottom (14px + safe area; 12px in iOS Safari, which this slightly over-clears),
+     since those tokens live on .app-shell and html is the scroller. */
+  html:has(.pill-dock-stage) {
+    scroll-padding-bottom: calc(54px + 14px + env(safe-area-inset-bottom) + 24px);
   }
   .pill-dock-stage {
     --pill-duration: var(--dur-gig, 360ms);
@@ -7237,11 +7133,506 @@ html[data-scroll-locked='true'] .sheet-head {
     color: var(--muted);
   }
 
-  .home-pinned-setlist .button-row {
-    display: inline-flex;
+  .home-pinned-actions {
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     margin: 0;
+  }
+
+  .home-pinned-info {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+  }
+  .home-pinned-copy {
+    min-width: 0;
+  }
+  .home-pinned-setlist .cover-stack {
+    --stack-size: 56px;
+  }
+
+  /* Home R2 · Ambient header: the latest cover, blurred into a wash behind the top of Home. */
+  /* .home stays unpositioned so the wash spans the full-width route layer, not the column. */
+  .home {
+    isolation: isolate;
+  }
+  .home-ambient {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    z-index: -1;
+    height: min(620px, 60vh);
+    overflow: hidden;
+    pointer-events: none;
+    -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 50%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 0, #000 50%, transparent 100%);
+  }
+  .home-ambient .home-ambient-art {
+    position: absolute;
+    top: -25%;
+    left: -20%;
+    width: 140%;
+    height: 150%;
+    border: 0;
+    border-radius: 0;
+    /* Brightness caps pale covers so white text and chips keep their contrast. */
+    filter: blur(46px) saturate(1.35) brightness(0.6);
+    opacity: 0.62;
+    transform: translateZ(0);
+  }
+  .home-ambient .home-ambient-art.monogram span {
+    font-size: 40vw;
+  }
+  .home-ambient::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      to bottom,
+      rgba(8, 8, 12, 0.5) 0,
+      rgba(8, 8, 12, 0.14) 30%,
+      rgba(8, 8, 12, 0) 60%
+    );
+  }
+
+  .home-latest {
+    margin: 12px 0 2px;
+  }
+  .home-latest-link {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    /* Hugs its content so empty space beside it is not a target. Padding on every side gives
+       the focus ring room; the negative margin keeps the cover aligned. */
+    width: fit-content;
+    max-width: calc(100% + 16px);
+    margin-inline: -8px;
+    padding: 8px;
+    border-radius: 16px;
+    color: inherit;
+    text-decoration: none;
+  }
+  .home-latest-art,
+  .home-tile-art {
+    position: relative;
+  }
+  .home-latest-art::after,
+  .home-tile-art::after,
+  .cover-stack .cover-stack-item::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+    pointer-events: none;
+  }
+  .home-latest .home-latest-art {
+    width: 94px;
+    height: 94px;
+    border-radius: 11px;
+    font-size: 26px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    transition:
+      transform var(--dur-instant) ease,
+      filter var(--dur-instant) ease;
+  }
+  .home-latest-link:active .home-latest-art,
+  .home-tile:active {
+    transform: scale(0.97);
+  }
+  .home-latest-copy {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .home-kicker {
+    color: #cdb8f0;
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: 0.14em;
+    line-height: 1.3;
+    text-transform: uppercase;
+  }
+  .home-latest-title,
+  .home-latest-artist,
+  .home-tile-title,
+  .home-tile-artist {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .home-latest-title {
+    color: #fff;
+    font-size: 23px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.2;
+  }
+  .home-latest-artist {
+    color: #d4d4da;
+    font-size: 14px;
+    line-height: 1.35;
+  }
+  .home-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 7px;
+    min-width: 0;
+  }
+  .home-chip {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    height: 24px;
+    padding: 0 10px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 999px;
+    background: rgba(8, 8, 12, 0.5);
+    color: #f4f4f6;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: -0.005em;
+    white-space: nowrap;
+  }
+
+  /* Setlists: wide rounded rows led by a stack of covers. */
+  .home-setlist-list {
+    gap: 10px;
+  }
+  .home-setlist-list .surface-item {
+    gap: 14px;
+    padding: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 20px;
+    background: var(--surface);
+  }
+  .home-setlist-list .surface-item:active {
+    background: var(--surface-alt);
+  }
+  @media (hover: hover) {
+    .home-setlist-list .surface-item:hover {
+      background: var(--surface-alt);
+    }
+  }
+  /* The invitation is always alone, so its tile needs no room for peeking covers. */
+  .home-setlist-invite .cover-stack,
+  .home-setlist-list:not(:has(> li:nth-child(2))) .cover-stack:not(:has(.depth-1)) {
+    width: var(--stack-size);
+  }
+  .home-setlist-list > li .surface-item::after {
+    display: none;
+  }
+  .home-setlist-list .surface-copy {
+    gap: 4px;
+  }
+  /* Names wrap to a second line before they truncate, so ordinary names stay whole. */
+  .home-setlist-list .surface-copy strong {
+    display: -webkit-box;
+    font-size: 17px;
+    font-weight: 700;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    hyphens: auto;
+  }
+  .home-setlist-list .surface-copy small {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .home-setlist-list .cover-stack {
+    --stack-size: clamp(50px, calc(37.5vw - 66px), 80px);
+  }
+  /* Several rows shrink so Recent Songs stays in reach on a phone. */
+  @media (max-width: 599px) {
+    .home-setlist-list:has(> li:nth-child(2)) .surface-item {
+      padding-block: 10px;
+    }
+    .home-setlist-list:has(> li:nth-child(2)) .cover-stack {
+      --stack-size: 56px;
+    }
+  }
+  .home-setlist-end {
+    flex: none;
+    color: var(--muted);
+  }
+
+  /* Setlist icon: front cover with up to two covers peeking out behind it to the right. */
+  .cover-stack {
+    --stack-size: 44px;
+    --stack-peek: calc(var(--stack-size) * 0.2);
+    position: relative;
+    flex: none;
+    width: calc(var(--stack-size) + 2 * var(--stack-peek));
+    height: var(--stack-size);
+  }
+  .cover-stack .cover-stack-item,
+  .cover-stack-empty {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: var(--stack-size);
+    height: var(--stack-size);
+    border-radius: calc(var(--stack-size) * 0.14);
+  }
+  .cover-stack .cover-stack-item {
+    transform-origin: right center;
+    font-size: calc(var(--stack-size) * 0.26);
+  }
+  .cover-stack .depth-0 {
+    z-index: 3;
+    box-shadow: 3px 0 10px rgba(0, 0, 0, 0.5);
+  }
+  .cover-stack .depth-1 {
+    z-index: 2;
+    transform: translateX(var(--stack-peek)) scale(0.88);
+    filter: brightness(0.75);
+    box-shadow: 3px 0 8px rgba(0, 0, 0, 0.45);
+  }
+  .cover-stack .depth-2 {
+    z-index: 1;
+    transform: translateX(calc(2 * var(--stack-peek))) scale(0.76);
+    filter: brightness(0.6);
+  }
+  /* Monogram tiles are already dark, so they dim less and keep a brighter edge for depth. */
+  .cover-stack .depth-1.monogram {
+    filter: none;
+  }
+  .cover-stack .depth-2.monogram {
+    filter: brightness(0.88);
+  }
+  .cover-stack .monogram:not(.depth-0)::after {
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+  }
+  .cover-stack-empty {
+    display: grid;
+    place-items: center;
+    background: linear-gradient(145deg, #5d40b4, #8d4ab9);
+    color: #fff;
+  }
+  .cover-stack-empty svg {
+    width: calc(var(--stack-size) * 0.36);
+    height: calc(var(--stack-size) * 0.36);
+  }
+  /* Setlists page rows: the hairline starts where the text does, after the stack. */
+  .setlist-cover-list {
+    --stack-size: 44px;
+    --stack-peek: calc(var(--stack-size) * 0.2);
+  }
+  .setlist-cover-list .cover-stack {
+    --stack-size: inherit;
+    --stack-peek: inherit;
+  }
+  .setlist-cover-list > li:not(:last-child) .surface-item::after {
+    left: calc(16px + var(--stack-size) + 2 * var(--stack-peek));
+  }
+  /* Names and metadata wrap rather than truncate beside the wider stack. */
+  .setlist-cover-list .surface-copy :is(strong, small) {
+    white-space: normal;
+  }
+  .setlist-cover-list .surface-copy strong {
+    overflow-wrap: anywhere;
+    hyphens: auto;
+  }
+  @media (max-width: 359px) {
+    .setlist-cover-list {
+      --stack-peek: calc(var(--stack-size) * 0.12);
+    }
+  }
+
+  /* Recent Songs: a grid of covers ending in the All songs tile. */
+  .home-grid {
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px 12px;
+    margin: 0;
+    padding: 0;
+  }
+  .home-tile {
+    width: 100%;
+    display: grid;
+    text-decoration: none;
+    align-content: start;
+    transition: transform var(--dur-instant) ease;
+    grid-template-columns: minmax(0, 1fr);
+    /* The bottom padding keeps the focus ring off the artist line. */
+    padding: 0 0 4px;
+    border-radius: 10px;
+    color: inherit;
+  }
+  .home-tile .home-tile-art {
+    grid-area: 1 / 1;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+    border-radius: 10px;
+    font-size: 24px;
+    transition: filter var(--dur-instant) ease;
+  }
+  .home-tile-bpm {
+    grid-area: 1 / 1;
+    align-self: end;
+    justify-self: start;
+    z-index: 1;
+    height: 22px;
+    margin: 0 0 7px 7px;
+    padding: 0 8px;
+    background: rgba(8, 8, 12, 0.66);
+    font-size: 11px;
+  }
+  /* Titles take a second line before truncating; the artist stays on one. */
+  .home-tile-title {
+    display: -webkit-box;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    margin-top: 8px;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.3;
+  }
+  .home-tile-artist {
+    margin-top: 1px;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.3;
+  }
+  .home-tile-all-box {
+    aspect-ratio: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border: 1.5px dashed rgba(255, 255, 255, 0.22);
+    border-radius: 10px;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 650;
+    transition: border-color var(--dur-instant) ease;
+  }
+  @media (hover: hover) {
+    .home-tile-all:hover .home-tile-all-box {
+      border-color: rgba(255, 255, 255, 0.4);
+    }
+    .home-tile:hover .home-tile-art,
+    .home-latest-link:hover .home-latest-art {
+      filter: brightness(1.08);
+    }
+  }
+  /* Wider screens add columns rather than stretching covers. */
+  @media (min-width: 480px) {
+    .home-grid {
+      grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+    }
+  }
+  /* Wider washes blur and saturate harder so pale covers read as colour, not a grey band. */
+  @media (min-width: 600px) {
+    .home-ambient .home-ambient-art {
+      filter: blur(80px) saturate(1.7) brightness(0.5);
+    }
+  }
+  /* Wide screens: keep the wash over the content column, fading out at its sides. */
+  @media (min-width: 900px) {
+    .home-ambient {
+      left: 50%;
+      right: auto;
+      width: min(100%, 1180px);
+      transform: translateX(-50%);
+      -webkit-mask-image:
+        linear-gradient(to bottom, #000 0, #000 50%, transparent 100%),
+        linear-gradient(
+          to right,
+          transparent 0,
+          #000 6%,
+          #000 50%,
+          rgba(0, 0, 0, 0.5) 68%,
+          rgba(0, 0, 0, 0.15) 80%,
+          transparent 90%
+        );
+      -webkit-mask-composite: source-in;
+      mask-image:
+        linear-gradient(to bottom, #000 0, #000 50%, transparent 100%),
+        linear-gradient(
+          to right,
+          transparent 0,
+          #000 6%,
+          #000 50%,
+          rgba(0, 0, 0, 0.5) 68%,
+          rgba(0, 0, 0, 0.15) 80%,
+          transparent 90%
+        );
+      mask-composite: intersect;
+    }
+    .home-ambient .home-ambient-art {
+      opacity: 0.55;
+    }
+    .home-latest .home-latest-art {
+      width: 116px;
+      height: 116px;
+      border-radius: 13px;
+    }
+    .home-latest-title {
+      font-size: 26px;
+    }
+    .home-pinned-setlist .cover-stack {
+      --stack-size: 80px;
+    }
+  }
+  .home-latest + .home-pinned-setlist {
+    margin-top: 18px;
+  }
+  /* Narrow phones: tighter peeks give setlist names room for one line. */
+  @media (max-width: 379px) {
+    .home-setlist-list .cover-stack {
+      --stack-peek: calc(var(--stack-size) * 0.12);
+    }
+  }
+  @media (max-width: 359px) {
+    .home-latest .home-latest-art {
+      width: 76px;
+      height: 76px;
+    }
+    .home-latest-title {
+      font-size: 21px;
+    }
+    .home-setlist-list .surface-item {
+      gap: 12px;
+      padding: 12px;
+    }
+    .home-setlist-list .surface-copy strong {
+      font-size: 16px;
+    }
+  }
+  /* Large covers fade in once decoded (data-loaded comes from SongArt). */
+  .song-art[data-loaded] img {
+    transition: opacity 360ms ease;
+  }
+  .song-art[data-loaded='false'] img {
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .home-latest .home-latest-art,
+    .home-tile,
+    .home-tile-all-box,
+    .song-art[data-loaded] img {
+      transition: none;
+    }
   }
 
   /* Directional single-layer page transitions (Web Animations API in app.tsx)

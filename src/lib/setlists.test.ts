@@ -1,7 +1,18 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { createDemo } from './demo';
-import { deleteChart, emptyLibrary, newChart, newSong, now, uid, type ChartVersion } from './model';
+import {
+  deleteChart,
+  emptyLibrary,
+  newChart,
+  newSong,
+  now,
+  uid,
+  type ChartVersion,
+  type Library,
+  type Setlist,
+  type Song,
+} from './model';
 import { parseLyrics } from './sectioning';
 import { createBackup, mergeBackup, parseBackup, validateLibrary } from './storage';
 import {
@@ -16,7 +27,9 @@ import {
   setChartGigPinnedView,
   setSetlistEntryLastView,
   setSetlistEntryPinnedView,
+  setlistCoverSongs,
   setlistDocument,
+  setlistEntrySong,
   standaloneGigHref,
   swipeDirection,
   type SetlistEntry,
@@ -353,5 +366,136 @@ describe('per-setlist-entry view preferences', () => {
     expect(setChartGigPinnedView(library, chart.id, undefined)).toBe(true);
     expect(chart.gigPinnedView).toBeUndefined();
     expect(setChartGigPinnedView(library, chart.id, undefined)).toBe(false);
+  });
+});
+
+function addCoverSong(
+  library: Library,
+  title: string,
+  album = '',
+  artworkUrl?: string,
+  artist = 'Band',
+) {
+  const song: Song = { ...newSong(title, artist), album, ...(artworkUrl ? { artworkUrl } : {}) };
+  const chart = newChart(song.id);
+  library.songs.push(song);
+  library.charts.push(chart);
+  return { song, chart };
+}
+
+function coverSetlist(...charts: { id: string }[]): Setlist {
+  return {
+    id: uid(),
+    name: 'Friday',
+    notes: '',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+    entries: charts.map((chart) => ({ id: uid(), chartId: chart.id, versionId: uid(), note: '' })),
+  };
+}
+
+describe('setlist cover stack', () => {
+  it('has no covers for an empty setlist', () => {
+    expect(setlistCoverSongs(emptyLibrary(), coverSetlist())).toEqual([]);
+  });
+
+  it('takes covers in setlist order, one per album, at most three', () => {
+    const library = emptyLibrary();
+    const a1 = addCoverSong(library, 'A1', 'Album A');
+    const a2 = addCoverSong(library, 'A2', 'album a ');
+    const b = addCoverSong(library, 'B', 'Album B');
+    const c = addCoverSong(library, 'C', 'Album C');
+    const d = addCoverSong(library, 'D', 'Album D');
+    const picked = setlistCoverSongs(
+      library,
+      coverSetlist(a1.chart, a2.chart, b.chart, c.chart, d.chart),
+    );
+    expect(picked.map((song) => song.title)).toEqual(['A1', 'B', 'C']);
+  });
+
+  it('keeps one, two or three covers when that many albums are distinct', () => {
+    const library = emptyLibrary();
+    const a = addCoverSong(library, 'A', 'Album A');
+    const b = addCoverSong(library, 'B', 'Album B');
+    const c = addCoverSong(library, 'C', 'Album C');
+    expect(setlistCoverSongs(library, coverSetlist(a.chart, a.chart))).toHaveLength(1);
+    expect(setlistCoverSongs(library, coverSetlist(a.chart, b.chart))).toHaveLength(2);
+    expect(setlistCoverSongs(library, coverSetlist(a.chart, b.chart, c.chart))).toHaveLength(3);
+  });
+
+  it('treats the same album name by different artists as different albums', () => {
+    const library = emptyLibrary();
+    const a = addCoverSong(library, 'A', 'Greatest Hits', undefined, 'One');
+    const b = addCoverSong(library, 'B', 'Greatest Hits', undefined, 'Two');
+    expect(setlistCoverSongs(library, coverSetlist(a.chart, b.chart))).toHaveLength(2);
+  });
+
+  it('dedupes by artwork when the album is unknown, and keeps songs with neither', () => {
+    const library = emptyLibrary();
+    const art = 'https://is1-ssl.mzstatic.com/image/thumb/x/100x100bb.jpg';
+    const a = addCoverSong(library, 'A', '', art);
+    const b = addCoverSong(library, 'B', '', art);
+    const plain1 = addCoverSong(library, 'Plain 1');
+    const plain2 = addCoverSong(library, 'Plain 2');
+    const picked = setlistCoverSongs(
+      library,
+      coverSetlist(a.chart, b.chart, plain1.chart, plain2.chart),
+    );
+    expect(picked.map((song) => song.title)).toEqual(['A', 'Plain 1', 'Plain 2']);
+  });
+
+  it('uses the saved copy of a deleted arrangement and skips entries that cannot resolve', () => {
+    const library = emptyLibrary();
+    const live = addCoverSong(library, 'Live', 'Album L');
+    const archivedSong = { ...newSong('Archived'), album: 'Album X' };
+    const version: ChartVersion = {
+      id: uid(),
+      chartId: uid(),
+      song: archivedSong,
+      number: 1,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      content: newChart(archivedSong.id).content,
+      lyricsPermitted: true,
+      attribution: '',
+      sourceWarnings: [],
+    };
+    library.versions.push(version);
+    const setlist = coverSetlist(live.chart, { id: 'missing' });
+    setlist.entries.push({ id: uid(), versionId: version.id, note: '' });
+    expect(setlistCoverSongs(library, setlist).map((song) => song.title)).toEqual([
+      'Live',
+      'Archived',
+    ]);
+  });
+
+  it('shows a song once when a saved copy carries its old album details', () => {
+    const library = emptyLibrary();
+    const live = addCoverSong(library, 'Song', 'New album');
+    const oldCopy = { ...live.song, album: 'Old album' };
+    const version: ChartVersion = {
+      id: uid(),
+      chartId: uid(),
+      song: oldCopy,
+      number: 1,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      content: newChart(oldCopy.id).content,
+      lyricsPermitted: true,
+      attribution: '',
+      sourceWarnings: [],
+    };
+    library.versions.push(version);
+    const setlist = coverSetlist(live.chart);
+    setlist.entries.push({ id: uid(), versionId: version.id, note: '' });
+    expect(setlistCoverSongs(library, setlist).map((song) => song.id)).toEqual([live.song.id]);
+  });
+
+  it('reads the live song first and the saved copy only when the arrangement is gone', () => {
+    const { library, entry, song, chart } = fixture();
+    expect(setlistEntrySong(library, entry)).toBe(song);
+    deleteChart(library, chart.id);
+    expect(setlistEntrySong(library, entry)).not.toBe(song);
+    expect(setlistEntrySong(library, entry)?.title).toBe(song.title);
+    expect(
+      setlistEntrySong(library, { ...entry, chartId: 'gone', versionId: 'gone' }),
+    ).toBeUndefined();
   });
 });

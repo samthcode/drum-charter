@@ -61,7 +61,7 @@ export const PreferencesSchema = z.object({
   sectionNumbering: SectionNumberingSchema.default('auto'),
 
   // Home, Library & Discovery
-  homeOrder: HomeOrderSchema.default('songs-first'),
+  homeOrder: HomeOrderSchema.default('setlists-first'),
   pinnedSetlistId: z.string().max(120).nullable().default(null),
   recentLimit: RecentLimitSchema.default(5),
   homeSongTarget: HomeSongTargetSchema.default('latest'),

@@ -7,13 +7,13 @@ import { FilePlus2, ListPlus, Plus, Search, X } from 'lucide-react';
 import { now, parseSongsResponse, uid, type Setlist, type Song } from '@/lib/model-core';
 import { songMatches } from '@/lib/chart-names';
 import { artistLabel, pluralize } from '@/lib/format';
-import { resolveSetlistEntry } from '@/lib/setlists';
+import { resolveSetlistEntry, setlistCoverSongs } from '@/lib/setlists';
 import { api } from '@/lib/music-api';
 import { useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
-import { SongArt } from './song-art';
-import { Busy, ErrorMessage, ListBadge } from './ui';
+import { CoverStack, SongArt } from './song-art';
+import { Busy, ErrorMessage } from './ui';
 import { FIND_SONG, requestNewChart } from '@/lib/new-chart-events';
 import { useOpenChart } from './use-open-chart';
 import { useVisualViewport } from './use-visual-viewport';
@@ -192,7 +192,7 @@ export function usePillSearch({
             router.push(`/setlists/${setlist.id}`);
           }}
         >
-          <ListBadge name={setlist.name} />
+          <CoverStack songs={setlistCoverSongs(library, setlist)} />
           <span className="surface-copy">
             <strong>{setlist.name}</strong>
             <small>{pluralize(setlist.entries.length, 'song')}</small>

@@ -55,7 +55,7 @@ test('phone library opens main charts directly and compares the main tab with th
   const fixture = songsFixture();
   await importLibrary(page, fixture.library);
   await page.goto('/');
-  await page.getByRole('link', { name: 'All songs', exact: true }).click();
+  await page.getByRole('link', { name: 'All songs', exact: true }).first().click();
   await expect(page.getByRole('heading', { name: 'Songs', exact: true })).toBeVisible();
   const song = page.getByRole('article', { name: fixture.first.song.title, exact: true });
   await song.getByRole('link', { name: /^Open main chart/ }).click();
@@ -127,7 +127,10 @@ test('crown preferences persist without changing recents, chart data or prepared
     .click();
   await expect(page).toHaveURL(new RegExp(`/charts/${fixture.acoustic.id}/edit$`));
   await page.goto('/');
-  await page.getByRole('button', { name: new RegExp(fixture.first.song.title) }).click();
+  await page
+    .getByRole('link', { name: new RegExp(fixture.first.song.title) })
+    .first()
+    .click();
   await expect(page).toHaveURL(new RegExp(`/charts/${fixture.live.id}/edit$`));
   await page.goto('/settings');
   const downloading = page.waitForEvent('download');

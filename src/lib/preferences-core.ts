@@ -87,7 +87,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   barSuggestions: ['8', '16', '32'],
   sectionNumbering: 'auto',
 
-  homeOrder: 'songs-first',
+  homeOrder: 'setlists-first',
   pinnedSetlistId: null,
   recentLimit: 5,
   homeSongTarget: 'latest',
@@ -196,7 +196,7 @@ export function parsePreferences(input: unknown): Preferences {
     homeOrder: oneOf(
       raw.homeOrder,
       ['songs-first', 'setlists-first', 'pinned-first'] as const,
-      'songs-first',
+      'setlists-first',
     ),
     pinnedSetlistId:
       raw.pinnedSetlistId === null ||
@@ -354,6 +354,17 @@ export function countModifiedPreferences(prefs: Preferences): number {
 }
 
 export const PREFS_STORAGE_KEY = 'drumcharter:prefs:v1';
+/** Set once the one-off Home order migration below has run on this device. */
+export const HOME_ORDER_MIGRATION_KEY = 'drumcharter:migrated:home-order:v1';
+
+/**
+ * Home's default order became `setlists-first`. Saved preferences are stored whole, so a
+ * stored `songs-first` written before then cannot be told apart from a deliberate choice:
+ * move it over once. Choices made after the migration has run are kept.
+ */
+export function migrateHomeOrder(prefs: Preferences): Preferences {
+  return prefs.homeOrder === 'songs-first' ? { ...prefs, homeOrder: 'setlists-first' } : prefs;
+}
 export const BACKUP_HEALTH_KEY = 'drumcharter:backup-health:v1';
 const LAST_VIEW_PREFIX = 'drumcharter:last-view:v1:';
 
@@ -388,7 +399,14 @@ export function readPreferences(): Preferences {
   if (typeof window === 'undefined') return DEFAULT_PREFERENCES;
   try {
     const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
-    const base = raw ? parsePreferences(JSON.parse(raw)) : { ...DEFAULT_PREFERENCES };
+    let base = raw ? parsePreferences(JSON.parse(raw)) : { ...DEFAULT_PREFERENCES };
+    if (!window.localStorage.getItem(HOME_ORDER_MIGRATION_KEY)) {
+      if (raw) {
+        base = migrateHomeOrder(base);
+        window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(base));
+      }
+      window.localStorage.setItem(HOME_ORDER_MIGRATION_KEY, '1');
+    }
     // Sync legacy collection sort keys so existing per-page sort choices are respected.
     const songsSort = window.localStorage.getItem('drumcharter:sort:v1:songs');
     if (songsSort && COLLECTION_SORTS.some((o) => o.value === songsSort)) {

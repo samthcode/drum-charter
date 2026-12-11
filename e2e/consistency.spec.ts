@@ -145,15 +145,21 @@ test('Settings Delete library uses a confirmation modal and Setlists menu suppor
 
   // Setlists row ActionMenu supports Duplicate setlist without leaving the page.
   await page.goto('/setlists');
-  await expect(page.locator('.setlist-badge-letters').first()).toHaveText('FR');
+  // Each row leads with covers from its songs.
+  await expect(
+    page
+      .getByRole('link', { name: /Friday Night/ })
+      .locator('.cover-stack-item')
+      .first(),
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Manage Friday Night', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Duplicate setlist', exact: true }).click();
   await expect(page.getByRole('link', { name: /Friday Night copy/ })).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
-  // Setlist detail page also displays the setlist badge in its header.
+  // Setlist detail page leads with the setlist's cover stack and name.
   await page.goto(`/setlists/${fixture.setlist.id}`);
-  await expect(page.locator('.running-identity .setlist-badge-letters')).toHaveText('FR');
+  await expect(page.getByRole('heading', { level: 1, name: 'Friday Night' })).toBeVisible();
   expect((await new AxeBuilder({ page }).include('.running-heading').analyze()).violations).toEqual(
     [],
   );
@@ -330,5 +336,33 @@ test('Edit lyrics PillSheet exposes Find lyrics and saves edits cleanly', async 
       (animation) => animation.effect?.getComputedTiming().endTime === Infinity,
     ),
   );
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
+
+test('Home leads with Latest, moves an empty Setlists section below Recent Songs and returns it once one exists', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fixture = setlistFixture();
+  fixture.library.setlists = [];
+  fixture.library.versions = [];
+  await importLibrary(page, fixture.library);
+  await page.goto('/');
+  await expect(page.getByRole('link', { name: /^Latest / })).toBeVisible();
+  const headings = page
+    .getByRole('main')
+    .getByRole('heading', { level: 2, name: /^(Recent Songs|Setlists)$/ });
+  await expect(headings).toHaveText(['Recent Songs', 'Setlists']);
+  await page.getByRole('button', { name: /Make a setlist/ }).click();
+  await page.getByLabel('Setlist name').fill('Friday night');
+  await page.getByRole('button', { name: 'Create setlist' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Friday night' })).toBeVisible();
+  await saved(page);
+  await page.goto('/');
+  await expect(headings).toHaveText(['Setlists', 'Recent Songs']);
+  // A setlist with no songs yet shows the note tile instead of covers.
+  await expect(
+    page.getByRole('link', { name: /Friday night/ }).locator('.cover-stack-empty'),
+  ).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });

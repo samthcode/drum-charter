@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDemo } from './demo';
 import { BackupSchema, emptyLibrary, newChart, newSection, newSong } from './model';
 import {
@@ -9,8 +9,11 @@ import {
   detectStageProfile,
   formatKeyCode,
   isBackupReminderDue,
+  HOME_ORDER_MIGRATION_KEY,
   parsePreferences,
+  PREFS_STORAGE_KEY,
   PreferencesSchema,
+  readPreferences,
   STAGE_PROFILES,
   type BackupHealth,
 } from './preferences';
@@ -42,7 +45,7 @@ describe('PreferencesSchema', () => {
     expect(parsed.defaultBeatUnit).toBe('quarter');
     expect(parsed.barSuggestions).toEqual(['8', '16', '32']);
     expect(parsed.sectionNumbering).toBe('auto');
-    expect(parsed.homeOrder).toBe('songs-first');
+    expect(parsed.homeOrder).toBe('setlists-first');
     expect(parsed.pinnedSetlistId).toBeNull();
     expect(parsed.recentLimit).toBe(5);
     expect(parsed.homeSongTarget).toBe('latest');
@@ -92,6 +95,8 @@ describe('PreferencesSchema', () => {
     expect(PreferencesSchema.safeParse({ chartDensity: 'dense' }).success).toBe(false);
     expect(PreferencesSchema.parse({ chartDensity: 'compact' }).chartDensity).toBe('compact');
     // The localStorage parser keeps a saved choice and falls back to Standard otherwise.
+    expect(parsePreferences({}).homeOrder).toBe('setlists-first');
+    expect(parsePreferences({ homeOrder: 'songs-first' }).homeOrder).toBe('songs-first');
     expect(parsePreferences({ chartDensity: 'compact' }).chartDensity).toBe('compact');
     expect(parsePreferences({ chartDensity: 'dense' }).chartDensity).toBe('standard');
     expect(parsePreferences({}).chartDensity).toBe('standard');
@@ -440,5 +445,53 @@ describe('formatKeyCode', () => {
     expect(formatKeyCode('KeyV')).toBe('V');
     expect(formatKeyCode('Digit4')).toBe('4');
     expect(formatKeyCode('ArrowRight')).toBe('→');
+  });
+});
+
+describe('home order migration', () => {
+  function stubStorage(entries: Record<string, string> = {}) {
+    const store = new Map(Object.entries(entries));
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => void store.set(key, value),
+      },
+    });
+    return store;
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('moves a stored songs-first to setlists-first once, keeping other choices', () => {
+    const store = stubStorage({
+      [PREFS_STORAGE_KEY]: JSON.stringify({
+        ...DEFAULT_PREFERENCES,
+        homeOrder: 'songs-first',
+        recentLimit: 8,
+      }),
+    });
+    const prefs = readPreferences();
+    expect(prefs.homeOrder).toBe('setlists-first');
+    expect(prefs.recentLimit).toBe(8);
+    expect(JSON.parse(store.get(PREFS_STORAGE_KEY)!).homeOrder).toBe('setlists-first');
+    expect(store.get(HOME_ORDER_MIGRATION_KEY)).toBe('1');
+  });
+
+  it('keeps songs-first chosen after the migration has run', () => {
+    stubStorage({
+      [PREFS_STORAGE_KEY]: JSON.stringify({ ...DEFAULT_PREFERENCES, homeOrder: 'songs-first' }),
+      [HOME_ORDER_MIGRATION_KEY]: '1',
+    });
+    expect(readPreferences().homeOrder).toBe('songs-first');
+  });
+
+  it('leaves pinned-first alone and marks fresh installs as migrated', () => {
+    stubStorage({
+      [PREFS_STORAGE_KEY]: JSON.stringify({ ...DEFAULT_PREFERENCES, homeOrder: 'pinned-first' }),
+    });
+    expect(readPreferences().homeOrder).toBe('pinned-first');
+    const fresh = stubStorage();
+    expect(readPreferences().homeOrder).toBe('setlists-first');
+    expect(fresh.get(HOME_ORDER_MIGRATION_KEY)).toBe('1');
+    expect(fresh.has(PREFS_STORAGE_KEY)).toBe(false);
   });
 });

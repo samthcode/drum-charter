@@ -1957,7 +1957,7 @@ export function SettingsView() {
                         {
                           value: 'pinned-first',
                           label: 'Pinned Setlist',
-                          caption: 'Hero card top',
+                          caption: 'Pinned card',
                         },
                       ] as const
                     ).map((item) => {

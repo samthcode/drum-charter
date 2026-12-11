@@ -47,21 +47,14 @@ import {
   gigHref,
   reorderSetlist,
   resolveSetlistEntry,
+  setlistCoverSongs,
   type SongView,
 } from '@/lib/setlists';
 import { lazyView } from '@/lib/lazy-view';
 import { useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
-import {
-  Button,
-  EmptyState,
-  ErrorMessage,
-  Field,
-  ListBadge,
-  PillSheet,
-  type PillSheetHandle,
-} from './ui';
+import { Button, EmptyState, ErrorMessage, Field, PillSheet, type PillSheetHandle } from './ui';
 import {
   PillAnchorLink,
   PillChoiceStrip,
@@ -71,7 +64,7 @@ import {
   PillIconCell,
 } from './pill-dock';
 import { NotFoundPage } from './not-found';
-import { SongArt } from './song-art';
+import { CoverStack, SongArt } from './song-art';
 import { FIND_SONG } from '@/lib/new-chart-events';
 import { PillSearchBar, usePillSearch } from './song-search';
 
@@ -310,7 +303,7 @@ export function SetlistView({ id }: { id: string }) {
       <div className="no-print">
         <div className="running-heading">
           <div className="running-identity">
-            <ListBadge name={actual.name} big />
+            <CoverStack songs={setlistCoverSongs(library, actual)} cover />
             <div>
               <h1 ref={headingRef} tabIndex={-1}>
                 {actual.name}
