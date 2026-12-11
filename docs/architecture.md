@@ -134,7 +134,7 @@ Pins and cues survive cuts, merges, boundary moves and relabels, and are cleared
 
 ## Screen chrome
 
-The bottom pill (`PillDock`), Shape-shifter panels, inset shelf, `PillSheet` dialogs, Stage Pulse, Focus and keyboard-aware sizing (`use-visual-viewport.ts`) are specified in `AGENTS.md`. Their code is in `src/components/pill-dock.tsx`, `ui.tsx`, `stage-pulse.tsx` and `src/app/chrome.css`.
+The bottom pill (`PillDock`), Shape-shifter panels, inset shelf, `PillSheet` dialogs, Focus and keyboard-aware sizing (`use-visual-viewport.ts`) are specified in `AGENTS.md`. Their code is in `src/components/pill-dock.tsx`, `ui.tsx` and `src/app/chrome.css`.
 
 ## Code map
 
@@ -159,5 +159,5 @@ The bottom pill (`PillDock`), Shape-shifter panels, inset shelf, `PillSheet` dia
 | `src/components/workspace.tsx`, `src/lib/storage.ts`, `backup.ts`, `model.ts`, `model-core.ts`                                            | State, schemas, autosave and backup/import.                       |
 | `src/components/export-page.tsx`, `document.tsx`, `src/lib/export.ts`, `render.ts`, `export-morph.ts`                                     | Print and export.                                                 |
 | `src/app/api/music/route.ts`, `src/lib/server/music.ts`, `src/lib/music-api.ts`                                                           | Provider API and client.                                          |
-| `src/app/chrome.css`, `globals.css`, `src/components/stage-pulse.tsx`                                                                     | Screen chrome, Stage Pulse and print geometry.                    |
+| `src/app/chrome.css`, `globals.css`                                                                                                       | Screen chrome and print geometry.                                 |
 | `src/**/*.test.ts`, `e2e/`                                                                                                                | Vitest behaviour tests and Playwright browser tests.              |

@@ -31,27 +31,11 @@ import { Button, PillSheet, SurfaceItem } from './ui';
 import { PillAnchorButton, PillHeroButton, PillIconCell, PillPortalContext } from './pill-dock';
 import { AppLink } from './app-link';
 import { SongArt } from './song-art';
-import { StagePulse } from './stage-pulse';
 
 const SEARCH_LABEL = 'Search songs, setlists or create';
 
 const NewChartDialog = lazyView(() => import('./new-chart').then((m) => m.NewChartDialog));
 const SongSearch = lazyView(() => import('./song-search').then((m) => m.SongSearch));
-
-function stagePulse(path: string) {
-  return (
-    path === '/' ||
-    path === '/library' ||
-    path === '/songs' ||
-    path === '/search' ||
-    path === '/setlists' ||
-    path === '/settings' ||
-    /^\/setlists\/[\w-]+$/.test(path) ||
-    /^\/songs\/[\w-]+$/.test(path) ||
-    /^\/charts\/[\w-]+\/(edit|quick)$/.test(path) ||
-    /^\/setlists\/[\w-]+\/play\/[\w-]+(?:\/(chart|lyrics))?$/.test(path)
-  );
-}
 
 const links = [
   { href: '/', label: 'Home', icon: Home },
@@ -164,11 +148,6 @@ export function Shell({ children }: { children: ReactNode }) {
             ? 'Another tab has changes'
             : 'Local save unavailable';
 
-  const showStagePulse =
-    !prefs.oledBlack &&
-    prefs.stagePulse !== 'off' &&
-    (prefs.stagePulse === 'home' ? path === '/' || path === '/search' : stagePulse(path));
-
   function downloadRecovery() {
     downloadLibraryBackup(
       getLibrary(),
@@ -186,7 +165,6 @@ export function Shell({ children }: { children: ReactNode }) {
     <ShellMenuContext value={shellMenuValue}>
       <PillPortalContext value={pillPortal}>
         <div className="app-shell">
-          {showStagePulse && <StagePulse />}
           <div className="dock-scrim no-print" aria-hidden="true" />
           <nav aria-label="Skip navigation">
             <a className="skip-link" href="#main-content">

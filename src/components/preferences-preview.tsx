@@ -92,7 +92,6 @@ export function PreferencesPreview({
 
   // In side-by-side split pane, keep the preview single-column so rows stay roomy beside the cards.
   const paired = !split && wide && prefs.wideLayout === 'both' && mode === 'chart';
-  const showPulse = prefs.stagePulse === 'all' && !prefs.oledBlack;
 
   const stageStyle = {
     '--reading-scale': scale,
@@ -105,7 +104,6 @@ export function PreferencesPreview({
       className="prefs-preview-shell"
       aria-label="Live interactive sheet preview"
       data-oled={prefs.oledBlack ? 'true' : 'false'}
-      data-stage-pulse={showPulse ? 'on' : 'off'}
       data-split={split ? 'true' : undefined}
     >
       <div className="prefs-preview-bar">
@@ -219,8 +217,6 @@ export function PreferencesPreview({
               onCue={onToggleCue}
             />
           )}
-
-          <div className="prefs-preview-pulse" aria-hidden="true" />
         </div>
       )}
     </section>
@@ -249,7 +245,6 @@ export function CompactPreviewDock({
 }) {
   const scale = prefs.defaultChartScale / 18;
   const scalePct = Math.round(scale * 100);
-  const showPulse = prefs.stagePulse === 'all' && !prefs.oledBlack;
   // Pick the 2 highest-signal rows (Chorus + Cue) so numbering, scale, palette,
   // highlights, pinned lyric cues, and cue diamond are all visible in minimal height.
   const chorus = sections.find((s) => s.id === 'pv-chorus') ?? sections[0];
@@ -268,7 +263,6 @@ export function CompactPreviewDock({
       aria-label="Compact live sheet preview"
       data-visible={visible ? 'true' : 'false'}
       data-oled={prefs.oledBlack ? 'true' : 'false'}
-      data-stage-pulse={showPulse ? 'on' : 'off'}
       inert={!visible}
       aria-hidden={!visible}
     >
@@ -335,7 +329,6 @@ export function CompactPreviewDock({
         ) : (
           <ChartTimeline sections={sliceSections} compact={false} showHead={false} />
         )}
-        <div className="prefs-preview-pulse" aria-hidden="true" />
       </div>
     </aside>
   );

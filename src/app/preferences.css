@@ -457,27 +457,6 @@
     row-gap: 4px;
   }
 
-  .prefs-preview-pulse {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: -18px;
-    height: 62px;
-    z-index: -1;
-    pointer-events: none;
-    background:
-      radial-gradient(ellipse 52% 80% at 50% 100%, rgba(185, 151, 232, 0.28), transparent 72%),
-      radial-gradient(ellipse 34% 70% at 24% 100%, rgba(132, 38, 78, 0.24), transparent 72%),
-      radial-gradient(ellipse 34% 70% at 76% 100%, rgba(48, 40, 130, 0.24), transparent 72%);
-    filter: blur(12px);
-    opacity: 1;
-    transition: opacity var(--dur-med) ease;
-  }
-
-  .prefs-preview-shell[data-stage-pulse='off'] .prefs-preview-pulse {
-    opacity: 0;
-  }
-
   /* ── 2-Column Bento Inspector Grid ──────────────────────────────── */
   .prefs-bento {
     display: grid;
@@ -1618,10 +1597,6 @@
     margin: 0;
   }
 
-  .prefs-compact-dock[data-stage-pulse='off'] .prefs-preview-pulse {
-    opacity: 0;
-  }
-
   @media (max-width: 1023px) {
     .prefs-compact-dock {
       top: 8px;
@@ -1640,7 +1615,6 @@
     .prefs-beat-flash,
     .prefs-beat-dot,
     .prefs-switch-thumb,
-    .prefs-preview-pulse,
     .prefs-compact-dock {
       transition: none;
     }

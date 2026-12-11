@@ -13,7 +13,6 @@ export type Preferences = {
   defaultHighlights: 'chorus-bridge' | 'chorus-only' | 'none';
   highlightPalette: 'orchid' | 'highvis' | 'minimal';
   showPinnedCues: boolean;
-  stagePulse: 'all' | 'home' | 'off';
   oledBlack: boolean;
   reduceMotion: 'system' | 'always';
 
@@ -76,7 +75,6 @@ export const DEFAULT_PREFERENCES: Preferences = {
   defaultHighlights: 'chorus-bridge',
   highlightPalette: 'orchid',
   showPinnedCues: true,
-  stagePulse: 'all',
   oledBlack: false,
   reduceMotion: 'system',
 
@@ -174,7 +172,6 @@ export function parsePreferences(input: unknown): Preferences {
       'orchid',
     ),
     showPinnedCues: boolVal(raw.showPinnedCues, true),
-    stagePulse: oneOf(raw.stagePulse, ['all', 'home', 'off'] as const, 'all'),
     oledBlack: boolVal(raw.oledBlack, false),
     reduceMotion: oneOf(raw.reduceMotion, ['system', 'always'] as const, 'system'),
 
@@ -268,14 +265,13 @@ export const STAGE_PROFILES: readonly {
   {
     id: 'rehearsal',
     name: 'Rehearsal',
-    tagline: '100% scale · Woodblock click · Swipe on · Stage Pulse',
+    tagline: '100% scale · Woodblock click · Swipe on · Visual flash',
     accent: 'orchid',
     patch: {
       defaultView: 'smart',
       wideLayout: 'both',
       defaultChartScale: 18,
       defaultLyricSize: 18,
-      stagePulse: 'all',
       oledBlack: false,
       highlightPalette: 'orchid',
       keepAwake: 'gig',
@@ -295,7 +291,6 @@ export const STAGE_PROFILES: readonly {
       defaultView: 'chart',
       defaultChartScale: 22,
       defaultLyricSize: 22,
-      stagePulse: 'off',
       oledBlack: true,
       highlightPalette: 'highvis',
       keepAwake: 'sheets',
@@ -318,7 +313,6 @@ export const STAGE_PROFILES: readonly {
       wideLayout: 'both',
       defaultChartScale: 18,
       defaultLyricSize: 16,
-      stagePulse: 'all',
       oledBlack: false,
       highlightPalette: 'orchid',
       newChartFlow: 'quick',

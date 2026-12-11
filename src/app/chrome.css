@@ -4,42 +4,6 @@
   body {
     overscroll-behavior-y: none;
   }
-  .stage-pulse {
-    position: fixed;
-    top: 0;
-    right: 0;
-    left: 0;
-    height: 100vh;
-    height: calc(50svh + 50lvh);
-    z-index: -1;
-    pointer-events: none;
-    overflow: hidden;
-    contain: strict;
-  }
-  .stage-aurora,
-  .stage-dots {
-    position: absolute;
-    top: 50%;
-    right: 0;
-    left: 0;
-    transform: translateY(-50%);
-  }
-  .stage-aurora {
-    height: min(440px, 52vh);
-    background:
-      radial-gradient(ellipse 50% 48% at 50% 50%, rgba(132, 38, 78, 0.22), transparent 72%),
-      radial-gradient(ellipse 38% 42% at 28% 48%, rgba(62, 36, 128, 0.2), transparent 70%),
-      radial-gradient(ellipse 40% 42% at 72% 52%, rgba(48, 40, 130, 0.19), transparent 72%),
-      radial-gradient(ellipse 24% 26% at 50% 50%, rgba(170, 55, 90, 0.14), transparent 70%);
-    filter: blur(18px);
-  }
-  .stage-dots {
-    display: block;
-    width: 100%;
-    height: min(380px, 46vh);
-    mix-blend-mode: screen;
-    opacity: 0.72;
-  }
   #main-content {
     position: relative;
     min-height: var(--page-height);
@@ -1655,12 +1619,6 @@ html[data-scroll-locked='true'] .sheet-head {
     max-height: calc(60px + env(safe-area-inset-top, 0px));
   }
 }
-.app-shell:has(.sheet-page) .stage-pulse {
-  transition: opacity 320ms ease;
-}
-.app-shell:has(.sheet-page[data-focused='true']) .stage-pulse {
-  opacity: 0;
-}
 .bpm-float {
   transition:
     opacity 180ms ease,
@@ -2618,7 +2576,6 @@ html[data-scroll-locked='true'] .sheet-head {
   .bpm-float,
   .sheet-reading-tools,
   .reader-size-tools,
-  .app-shell:has(.sheet-page) .stage-pulse,
   .sheet-dock,
   .sheet-dock *,
   .timeline,
@@ -7636,8 +7593,7 @@ html[data-scroll-locked='true'] .sheet-head {
   }
 
   /* Directional single-layer page transitions (Web Animations API in app.tsx)
-     and interactive left-edge swipe back. Keeps StagePulse continuously live
-     with zero opaque cover or double-exposure text overlap. */
+     and interactive left-edge swipe back, with zero opaque cover or double-exposure text overlap. */
   .route-stage {
     position: relative;
     min-height: 100%;

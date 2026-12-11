@@ -37,7 +37,6 @@ describe('PreferencesSchema', () => {
     expect(parsed.chartDensity).toBe('standard');
     expect(parsed.defaultHighlights).toBe('chorus-bridge');
     expect(parsed.highlightPalette).toBe('orchid');
-    expect(parsed.stagePulse).toBe('all');
     expect(parsed.oledBlack).toBe(false);
     expect(parsed.autoDetectLyrics).toBe('auto');
     expect(parsed.newChartFlow).toBe('search');
@@ -125,7 +124,6 @@ describe('stage profiles & modification counting', () => {
 
     const gig = applyStageProfile(DEFAULT_PREFERENCES, 'gig');
     expect(gig.oledBlack).toBe(true);
-    expect(gig.stagePulse).toBe('off');
     expect(gig.defaultChartScale).toBe(22);
     expect(gig.homeOrder).toBe('setlists-first');
 
@@ -152,7 +150,7 @@ describe('stage profiles & modification counting', () => {
 
     const multiChange = PreferencesSchema.parse({
       oledBlack: true,
-      stagePulse: 'home',
+      clickSound: 'rim',
       barSuggestions: ['4', '8', '16', '32'],
       tapCount: 8,
     });

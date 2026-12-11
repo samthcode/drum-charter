@@ -135,7 +135,7 @@ const PANEL_META = {
   atmosphere: {
     category: 'reading' as const,
     keywords:
-      'stage atmosphere colour color tokens highlight palette orchid high-vis minimal mono chorus bridge manual pulse glow oled black canvas reduce motion animation',
+      'stage atmosphere colour color tokens highlight palette orchid high-vis minimal mono chorus bridge manual oled black canvas reduce motion animation',
   },
   authoring: {
     category: 'editing' as const,
@@ -1385,7 +1385,6 @@ export function SettingsView() {
                   modified={countDiffs(prefs, [
                     'highlightPalette',
                     'defaultHighlights',
-                    'stagePulse',
                     'oledBlack',
                     'reduceMotion',
                   ])}
@@ -1456,18 +1455,6 @@ export function SettingsView() {
                     { value: 'none', label: 'Manual' },
                   ]}
                   onChange={(val) => setVisualPref('defaultHighlights', val, 'chart')}
-                />
-
-                <SegmentedControl
-                  label="Stage Pulse atmosphere"
-                  hint="Subtle bottom dock aura on dark canvases"
-                  value={prefs.stagePulse}
-                  options={[
-                    { value: 'all', label: 'Home & Sheets' },
-                    { value: 'home', label: 'Home only' },
-                    { value: 'off', label: 'Off' },
-                  ]}
-                  onChange={(val) => setVisualPref('stagePulse', val)}
                 />
 
                 <SwitchRow

@@ -8,7 +8,6 @@ export const WideLayoutSchema = z.enum(['both', 'single']);
 export const ChartDensitySchema = z.enum(['standard', 'compact']);
 export const DefaultHighlightsSchema = z.enum(['chorus-bridge', 'chorus-only', 'none']);
 export const HighlightPaletteSchema = z.enum(['orchid', 'highvis', 'minimal']);
-export const StagePulseModeSchema = z.enum(['all', 'home', 'off']);
 export const MotionPreferenceSchema = z.enum(['system', 'always']);
 export const NewChartFlowSchema = z.enum(['search', 'blank', 'quick', 'lyrics']);
 export const AutoDetectLyricsSchema = z.enum(['chip', 'auto', 'manual']);
@@ -48,7 +47,6 @@ export const PreferencesSchema = z.object({
   defaultHighlights: DefaultHighlightsSchema.default('chorus-bridge'),
   highlightPalette: HighlightPaletteSchema.default('orchid'),
   showPinnedCues: z.boolean().default(true),
-  stagePulse: StagePulseModeSchema.default('all'),
   oledBlack: z.boolean().default(false),
   reduceMotion: MotionPreferenceSchema.default('system'),
 

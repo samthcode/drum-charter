@@ -228,7 +228,7 @@ export function DrumCharterApp({ hasMusicProviders = false }: { hasMusicProvider
   const prevPathRef = useRef(path);
   const activeAnimRef = useRef<Animation | null>(null);
 
-  // Single-layer GPU-composited directional glide: keeps StagePulse continuously live,
+  // Single-layer GPU-composited directional glide:
   // avoids DOM cloning / double-exposure overlap, and follows PillSheet spatial order.
   useLayoutEffect(() => {
     const prevPath = prevPathRef.current;
