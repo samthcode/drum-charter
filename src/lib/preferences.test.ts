@@ -50,6 +50,7 @@ describe('PreferencesSchema', () => {
     expect(parsed.homeSongTarget).toBe('latest');
     expect(parsed.searchProvider).toBe('itunes');
     expect(parsed.autoFetchPreview).toBe(true);
+    expect(parsed.listenProvider).toBe('apple-music');
     expect(parsed.clickSound).toBe('woodblock');
     expect(parsed.countInLength).toBe('call');
     expect(parsed.clickVolume).toBe(75);
@@ -92,6 +93,10 @@ describe('PreferencesSchema', () => {
     expect(PreferencesSchema.safeParse({ barSuggestions: ['99'] }).success).toBe(false);
     expect(PreferencesSchema.safeParse({ searchProvider: 'spotify' }).success).toBe(false);
     expect(PreferencesSchema.safeParse({ chartDensity: 'dense' }).success).toBe(false);
+    expect(PreferencesSchema.safeParse({ listenProvider: 'napster' }).success).toBe(false);
+    expect(PreferencesSchema.parse({ listenProvider: 'spotify' }).listenProvider).toBe('spotify');
+    expect(parsePreferences({ listenProvider: 'tidal' }).listenProvider).toBe('tidal');
+    expect(parsePreferences({ listenProvider: 'napster' }).listenProvider).toBe('apple-music');
     expect(PreferencesSchema.parse({ chartDensity: 'compact' }).chartDensity).toBe('compact');
     // The localStorage parser keeps a saved choice and falls back to Standard otherwise.
     expect(parsePreferences({}).homeOrder).toBe('setlists-first');

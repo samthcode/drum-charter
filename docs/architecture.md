@@ -150,6 +150,7 @@ The bottom pill (`PillDock`), Shape-shifter panels, inset shelf, `PillSheet` dia
 | `src/components/app.tsx`, `shell.tsx`, `src/lib/navigation.ts`                                                                            | Routing, shell and page transitions.                              |
 | `src/components/home.tsx`, `src/lib/home.ts`, `songs.tsx`, `song-search.tsx`, `new-chart.tsx`                                             | Home (Latest, setlist covers, recents), Songs, search, creation.  |
 | `src/components/song-art.tsx`, `src/lib/artwork.ts`                                                                                       | Cover art, monogram fallback and setlist cover stacks.            |
+| `src/components/listen-on.tsx`, `src/lib/listen.ts`                                                                                       | Listen on: cover-art launcher, service sheet and links.           |
 | `src/components/use-open-chart.ts`, `use-auto-bpm.ts`                                                                                     | Creation pipeline and automatic BPM/timing on open.               |
 | `src/components/chart-sheet.tsx`, `chart-timeline.tsx`, `src/lib/sheet.ts`                                                                | Chart sheet, lyrics view, timeline renderer and sheet behaviour.  |
 | `src/components/section-edit-sheet.tsx`, `cut-page.tsx`, `src/lib/cut.ts`                                                                 | Section editing and the cut page.                                 |

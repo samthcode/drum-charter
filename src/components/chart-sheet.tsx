@@ -96,6 +96,7 @@ import { TextSizeScrub } from './text-size-scrub';
 import { PillMenuButton } from './shell';
 import { ChartNotFound } from './not-found';
 import { SongArt } from './song-art';
+import { ListenCover } from './listen-on';
 import { FIND_SONG } from '@/lib/new-chart-events';
 import { PillSearchBar, usePillSearch } from './song-search';
 import { Button, ErrorMessage, IconButton } from './ui';
@@ -1221,7 +1222,7 @@ export function EditorView({
       )}
       <header className="sheet-head" inert={focused} aria-hidden={focused}>
         <div className="sheet-identity">
-          <SongArt song={song} big />
+          {gig ? <SongArt song={song} big /> : <ListenCover song={song} />}
           <div className="sheet-heading">
             {!gig && !snapshot ? (
               <h1>

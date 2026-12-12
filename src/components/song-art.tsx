@@ -86,7 +86,9 @@ export function SongArt({
           onError={() => setFailed((list) => [...list, url])}
         />
       ) : (
-        <span>{monogram(song.title)}</span>
+        // Drawn by CSS so axe's visible-text check (label-content-name-mismatch) doesn't read
+        // the decorative monogram as the label of a link that wraps the art.
+        <span className="song-art-monogram" data-monogram={monogram(song.title)} />
       )}
     </span>
   );

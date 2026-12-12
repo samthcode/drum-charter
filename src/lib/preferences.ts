@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { BAR_SUGGESTION_OPTIONS } from './preferences-core';
+import { DEFAULT_LISTEN_PROVIDER, LISTEN_PROVIDERS } from './listen';
 
 export * from './preferences-core';
 
@@ -76,6 +77,7 @@ export const PreferencesSchema = z.object({
   clickVolume: z.number().int().min(10).max(100).default(75),
   tapCount: TapCountSchema.default(4),
   stopAudioOnCollapse: z.boolean().default(true),
+  listenProvider: z.enum(LISTEN_PROVIDERS).default(DEFAULT_LISTEN_PROVIDER),
   visualBeatFlash: z.boolean().default(true),
 
   // Gig & Stage

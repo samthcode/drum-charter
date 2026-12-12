@@ -1,5 +1,6 @@
 'use client';
 
+import { LISTEN_PROVIDER_NAMES, LISTEN_PROVIDERS } from '@/lib/listen';
 import { checkOffline, serviceWorkers } from '@/lib/offline';
 import { EXPORT_LAYOUTS } from '@/lib/export';
 import '../app/preferences.css';
@@ -146,7 +147,7 @@ const PANEL_META = {
   audio: {
     category: 'audio' as const,
     keywords:
-      'tempo audio bpm freqblog count-in metronome deck 120 click sound woodblock rim electronic silent visual only accent beat one flash length 1 bar 2 bars continuous volume tap tempo ribbon collapse',
+      'tempo audio bpm freqblog count-in metronome deck 120 click sound woodblock rim electronic silent visual only accent beat one flash length 1 bar 2 bars continuous volume tap tempo ribbon collapse listen on open in apple music spotify youtube deezer tidal amazon soundcloud service provider streaming cover art',
   },
   gig: {
     category: 'gig' as const,
@@ -1667,6 +1668,7 @@ export function SettingsView() {
                     'clickVolume',
                     'tapCount',
                     'stopAudioOnCollapse',
+                    'listenProvider',
                   ])}
                 />
 
@@ -1834,6 +1836,24 @@ export function SettingsView() {
                   checked={prefs.stopAudioOnCollapse}
                   onChange={(val) => setPref('stopAudioOnCollapse', val)}
                 />
+
+                <Field
+                  label="Listen on"
+                  hint="A song's cover art opens it here. Press and hold (or right-click) the cover for other services."
+                >
+                  <select
+                    value={prefs.listenProvider}
+                    onChange={(e) =>
+                      setPref('listenProvider', e.target.value as Preferences['listenProvider'])
+                    }
+                  >
+                    {LISTEN_PROVIDERS.map((provider) => (
+                      <option key={provider} value={provider}>
+                        {LISTEN_PROVIDER_NAMES[provider]}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
               </section>
             )}
 

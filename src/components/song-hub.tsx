@@ -34,7 +34,7 @@ import { lazyView } from '@/lib/lazy-view';
 import { ArrangementPreview } from './arrangement-preview';
 import { NotFoundPage } from './not-found';
 import { useShellMenu } from './shell';
-import { SongArt } from './song-art';
+import { ListenCover } from './listen-on';
 import { useToast } from './toast';
 import { EmptyState, ErrorMessage, Field, PillSheet, type PillSheetHandle } from './ui';
 import {
@@ -99,7 +99,7 @@ export function SongHub({ id }: { id: string }) {
     <div className="sheet-page song-hub">
       <header className="sheet-head">
         <div className="sheet-identity">
-          <SongArt song={song} big />
+          <ListenCover song={song} />
           <div className="sheet-heading">
             <h1 className="sheet-title" title={song.title}>
               {song.title}

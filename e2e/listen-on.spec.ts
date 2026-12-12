@@ -1,0 +1,89 @@
+import { devices, expect, test, type Page } from '@playwright/test';
+import { moreAction } from './pill-helpers';
+
+async function createBlank(page: Page, title: string) {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Start from scratch' }).click();
+  await page.getByLabel('Song name').fill(title);
+  await page.getByRole('button', { name: 'Create chart', exact: true }).click();
+  await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+}
+
+test('the cover opens the song in the default service and the sheet changes it', async ({
+  page,
+  context,
+}) => {
+  // Services open in a new tab; answer them locally so the test never leaves the machine.
+  await context.route(/^https:\/\/(music\.apple\.com|open\.spotify\.com)\//, (route) =>
+    route.fulfill({ status: 200, contentType: 'text/html', body: '<title>service</title>' }),
+  );
+  await createBlank(page, 'Hold On');
+
+  const cover = page.getByRole('link', { name: 'Listen on Apple Music', exact: true });
+  await expect(cover).toHaveAttribute('href', 'https://music.apple.com/us/search?term=Hold%20On');
+
+  // The context menu (right-click, Shift+F10) offers every service; closing it leaves the
+  // cover working from the keyboard.
+  await cover.dispatchEvent('contextmenu');
+  const sheet = page.getByRole('dialog', { name: 'Listen on', exact: true });
+  await expect(sheet.getByRole('link', { name: /^Spotify/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await cover.focus();
+  const [apple] = await Promise.all([page.waitForEvent('popup'), page.keyboard.press('Enter')]);
+  await expect(apple).toHaveURL(/music\.apple\.com\/us\/search\?term=Hold%20On/);
+  await apple.close();
+
+  // Holding the cover opens the sheet instead of the service, and the release neither leaves
+  // the app nor closes the sheet; a plain click afterwards still opens the service.
+  const tabs = context.pages().length;
+  await cover.hover();
+  await page.mouse.down();
+  await expect(sheet).toBeVisible();
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  await expect(sheet).toBeVisible();
+  expect(context.pages()).toHaveLength(tabs);
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  const [clicked] = await Promise.all([page.waitForEvent('popup'), cover.click()]);
+  await clicked.close();
+
+  // More → Listen on… opens the same sheet; ticking the toggle makes the next choice default.
+  await moreAction(page, /^Listen on…/);
+  await sheet.getByRole('button', { name: 'Set as default' }).click();
+  const [spotify] = await Promise.all([
+    page.waitForEvent('popup'),
+    sheet.getByRole('link', { name: /^Spotify/ }).click(),
+  ]);
+  await expect(spotify).toHaveURL('https://open.spotify.com/search/Hold%20On');
+  await spotify.close();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Listen on Spotify', exact: true })).toBeVisible();
+});
+
+test('the song hub cover opens the song too', async ({ page }) => {
+  await createBlank(page, 'Hub Song');
+  await page.getByRole('link', { name: 'Hub Song', exact: true }).click();
+  await expect(page).toHaveURL(/\/songs\//);
+  await expect(
+    page.getByRole('link', { name: 'Listen on Apple Music', exact: true }),
+  ).toHaveAttribute('href', 'https://music.apple.com/us/search?term=Hub%20Song');
+});
+
+test.describe('on a phone', () => {
+  test.use({ userAgent: devices['iPhone 15'].userAgent, viewport: { width: 390, height: 844 } });
+
+  test('Spotify gets the search link its mobile site keeps', async ({ page }) => {
+    await createBlank(page, 'Hold On');
+    await page
+      .getByRole('link', { name: 'Listen on Apple Music', exact: true })
+      .dispatchEvent('contextmenu');
+    await expect(
+      page
+        .getByRole('dialog', { name: 'Listen on', exact: true })
+        .getByRole('link', { name: /^Spotify/ }),
+    ).toHaveAttribute('href', 'https://open.spotify.com/search/results/Hold%20On');
+  });
+});

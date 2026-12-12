@@ -1328,7 +1328,8 @@ html[data-scroll-locked='true'] .sheet-head {
   .sheet-identity {
     gap: 8px;
   }
-  .sheet-identity .song-art {
+  /* Plain header art only: the Listen on cover and its sheet live inside .sheet-identity too. */
+  .sheet-identity > .song-art {
     display: none;
   }
   .sheet-title,
@@ -7992,4 +7993,237 @@ html[data-motion='reduced'] .pill-shelf .pill-shelf-toast[data-closing='true'] {
    would spill past the shelf and pill edges. */
 .pill-shelf .bpm-float[data-playing='true']::before {
   display: none;
+}
+
+/* Listen on: the header cover opens the song in the preferred service; hold for the rest. */
+[data-listen-provider='apple-music'] {
+  --listen-colour: #fa2d48;
+  --listen-letter: '♫';
+}
+[data-listen-provider='spotify'] {
+  --listen-colour: #1db954;
+  --listen-letter: 'S';
+}
+[data-listen-provider='youtube-music'] {
+  --listen-colour: #ff0033;
+  --listen-letter: 'M';
+}
+[data-listen-provider='youtube'] {
+  --listen-colour: #c4302b;
+  --listen-letter: '▶';
+}
+[data-listen-provider='deezer'] {
+  --listen-colour: #a238ff;
+  --listen-letter: 'D';
+}
+[data-listen-provider='tidal'] {
+  --listen-colour: #2a2a30;
+  --listen-letter: 'T';
+}
+[data-listen-provider='amazon-music'] {
+  --listen-colour: #1d8fa8;
+  --listen-letter: 'a';
+}
+[data-listen-provider='soundcloud'] {
+  --listen-colour: #ff5500;
+  --listen-letter: 'S';
+}
+.listen-cover {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  border-radius: 4px;
+  color: inherit;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.listen-cover-face {
+  position: relative;
+  display: inline-flex;
+  transition: transform 160ms var(--ease-out, ease-out);
+}
+/* The press sinks steadily over the hold time, so the sheet arrives as it bottoms out. */
+.listen-cover[data-pressing] .listen-cover-face {
+  transform: scale(0.92);
+  transition: transform 450ms linear;
+}
+.listen-cover:focus-visible {
+  outline: 2px solid var(--text);
+  /* Clears the badge, which reaches 4px past the art. */
+  outline-offset: 6px;
+}
+/* A 44px-plus touch target around the smaller phone cover, without moving the layout. */
+.listen-cover::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+.listen-cover .song-art {
+  pointer-events: none;
+}
+.listen-cover-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border: 2px solid var(--sheet-chrome, var(--canvas));
+  border-radius: 999px;
+  background: var(--listen-colour);
+  color: #fff;
+}
+.listen-cover-badge svg {
+  translate: 0.5px 0;
+}
+@media screen and (max-width: 760px) {
+  /* Phones hide header art, but here the art is the control, so it stays, a little smaller. */
+  .sheet-identity .listen-cover .song-art {
+    width: 40px;
+    height: 40px;
+  }
+}
+@media screen and (max-width: 360px) {
+  .sheet-identity .listen-cover .song-art {
+    width: 36px;
+    height: 36px;
+  }
+  .listen-cover::after {
+    inset: -6px;
+  }
+}
+html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .listen-cover-face,
+  .listen-cover[data-pressing] .listen-cover-face {
+    transform: none;
+    transition: none;
+  }
+}
+/* Nothing here is for copying, and a hold that opened the sheet must not select its text. */
+.listen-sheet {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.listen-sheet-head {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: -18px -18px 4px;
+  padding: 22px 18px 12px;
+  overflow: hidden;
+}
+.listen-sheet-head .cover-wash {
+  height: 100%;
+}
+/* Beats the header's 44px art rule: the sheet's dialog renders inside .sheet-identity. */
+.listen-sheet .listen-sheet-art.song-art {
+  width: 72px;
+  height: 72px;
+  border-radius: 6px;
+  font-size: 18px;
+}
+.listen-sheet-heading {
+  min-width: 0;
+}
+.listen-sheet-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: var(--text);
+}
+.listen-sheet-subtitle {
+  display: -webkit-box;
+  margin: 3px 0 0;
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.listen-sheet-item {
+  color: var(--text);
+  text-decoration: none;
+}
+.listen-sheet-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.listen-sheet-item .pill-sheet-item-value {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.listen-sheet-item[data-default] .pill-sheet-item-value {
+  color: var(--text);
+}
+.listen-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--listen-colour);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 750;
+  line-height: 1;
+}
+.listen-mark::before {
+  content: var(--listen-letter);
+}
+.listen-mark[data-listen-provider='tidal'],
+.listen-cover-badge[data-listen-provider='tidal'] {
+  box-shadow: inset 0 0 0 1px var(--border-control);
+}
+.listen-sheet-remember {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 100%;
+  padding: 0 14px;
+  white-space: nowrap;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 540;
+  text-align: left;
+}
+.listen-sheet-remember[aria-pressed='true'] {
+  color: var(--text);
+}
+.listen-sheet-check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border: 1px solid var(--border-control);
+  border-radius: 5px;
+}
+.listen-sheet-remember[aria-pressed='true'] .listen-sheet-check {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--canvas);
 }

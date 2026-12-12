@@ -1,4 +1,5 @@
 import { COLLECTION_SORTS, type CollectionSort } from './collection-sort';
+import { DEFAULT_LISTEN_PROVIDER, LISTEN_PROVIDERS, type ListenProvider } from './listen';
 
 export const BAR_SUGGESTION_OPTIONS = ['4', '8', '12', '16', '24', '32'] as const;
 export type BarSuggestionOption = (typeof BAR_SUGGESTION_OPTIONS)[number];
@@ -43,6 +44,8 @@ export type Preferences = {
   clickVolume: number;
   tapCount: 3 | 4 | 8;
   stopAudioOnCollapse: boolean;
+  /** The service the song's cover art opens; the Listen on sheet offers the rest. */
+  listenProvider: ListenProvider;
   visualBeatFlash: boolean;
 
   // Gig & Stage
@@ -102,6 +105,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   clickVolume: 75,
   tapCount: 4,
   stopAudioOnCollapse: true,
+  listenProvider: DEFAULT_LISTEN_PROVIDER,
   visualBeatFlash: true,
 
   keepAwake: 'gig',
@@ -231,6 +235,7 @@ export function parsePreferences(input: unknown): Preferences {
     clickVolume: intInRange(raw.clickVolume, 10, 100, 75),
     tapCount: oneOf(raw.tapCount, [3, 4, 8] as const, 4),
     stopAudioOnCollapse: boolVal(raw.stopAudioOnCollapse, true),
+    listenProvider: oneOf(raw.listenProvider, LISTEN_PROVIDERS, DEFAULT_LISTEN_PROVIDER),
     visualBeatFlash: boolVal(raw.visualBeatFlash, true),
 
     keepAwake: oneOf(raw.keepAwake, ['gig', 'sheets', 'off'] as const, 'gig'),

@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Crown,
   Download,
+  Headphones,
   Layers,
   Metronome,
   Pencil,
@@ -28,6 +29,9 @@ import {
 } from '@/lib/chart-action-pages';
 import { useWorkspace } from './workspace';
 import { LyricSizeSlider } from './lyric-size-slider';
+import { ListenSheet } from './listen-on';
+import { usePreferences } from './preferences';
+import { LISTEN_PROVIDER_NAMES } from '@/lib/listen';
 
 export type ChartActionItem = {
   label: string;
@@ -91,6 +95,8 @@ export function ChartActionsSheet({
   const router = useRouter();
   const { library, mutate } = useWorkspace();
   const { showToast } = useToast();
+  const { prefs } = usePreferences();
+  const [listenOpen, setListenOpen] = useState(false);
   const charts = chartsForSong(library.charts, chart.songId);
   const song = library.songs.find((item) => item.id === chart.songId);
   const main = song ? mainChart(library.charts, song) : undefined;
@@ -177,6 +183,16 @@ export function ChartActionsSheet({
       onClick: () => openDetail('lyrics'),
     },
     ...pages.primary.filter((item) => item.placement !== 'tile'),
+    ...(song
+      ? [
+          {
+            label: 'Listen on…',
+            icon: <Headphones size={15} aria-hidden="true" />,
+            value: LISTEN_PROVIDER_NAMES[prefs.listenProvider],
+            onClick: wrapClose(() => setListenOpen(true)),
+          },
+        ]
+      : []),
     {
       label: 'Browse arrangements',
       icon: <Layers size={15} aria-hidden="true" />,
@@ -325,6 +341,7 @@ export function ChartActionsSheet({
           )}
         </PillSheet>
       )}
+      {listenOpen && song && <ListenSheet song={song} onClose={() => setListenOpen(false)} />}
       {detail === 'lyrics' && (
         <PillSheet
           sheetRef={detailSheetRef}

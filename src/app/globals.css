@@ -418,6 +418,9 @@ fieldset {
   height: 100%;
   object-fit: cover;
 }
+.song-art-monogram::before {
+  content: attr(data-monogram);
+}
 .delete-chart-confirm {
   margin-top: 24px;
 }
