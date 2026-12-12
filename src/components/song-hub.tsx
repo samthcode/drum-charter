@@ -26,7 +26,7 @@ import {
 } from '@/lib/chart-names';
 import { duplicateChart, setMainChart } from '@/lib/model-core';
 import { sortCollection } from '@/lib/collection-sort';
-import { downloadProjectBackup } from '@/lib/backup';
+import { BACKUP_TOO_LARGE, downloadProjectBackup } from '@/lib/backup';
 import { artistLabel, bpmLabel } from '@/lib/format';
 import { ActionMenu } from './action-menu';
 import { ChoiceDrawer } from './choice-drawer';
@@ -189,10 +189,16 @@ export function SongHub({ id }: { id: string }) {
                                 label: 'Download project',
                                 icon: <Download size={16} aria-hidden="true" />,
                                 onClick: () => {
-                                  downloadProjectBackup(library, `${song.title}-${name}`, {
-                                    chartId: chart.id,
-                                  });
-                                  showToast('Project backup downloaded');
+                                  const downloaded = downloadProjectBackup(
+                                    library,
+                                    `${song.title}-${name}`,
+                                    {
+                                      chartId: chart.id,
+                                    },
+                                  );
+                                  if (downloaded) showToast('Project backup downloaded');
+                                  else
+                                    showToast(BACKUP_TOO_LARGE, { tone: 'notice', duration: 7000 });
                                 },
                               },
                               {
@@ -208,7 +214,7 @@ export function SongHub({ id }: { id: string }) {
                     </header>
                     <Link href={`/charts/${chart.id}/edit`} className="arrangement-preview-link">
                       <span className="sr-only">Open {name} chart. </span>
-                      <ArrangementPreview chart={chart} />
+                      <ArrangementPreview hideSheetMusic={song.hideSheetMusic} chart={chart} />
                     </Link>
                   </article>
                 );

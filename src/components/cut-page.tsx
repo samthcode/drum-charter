@@ -41,10 +41,12 @@ import {
   syncChartRanges,
   type SectionMetadataClipboard,
 } from '@/lib/cut';
-import { artistLabel, bpmLabel, pluralize } from '@/lib/format';
+import { artistLabel, bpmLabel, pluralize, removedCueMessage } from '@/lib/format';
 import { plainLyrics } from '@/lib/lyrics';
 import {
-  now,
+  restoreChartSnapshot,
+  contentSheetIds,
+  lostSheetIds,
   roleLabel,
   type Chart,
   type LyricCue,
@@ -68,10 +70,11 @@ import { isUntouchedLyricStart } from '@/lib/slicing-state';
 import { PillAnchorButton, PillCell, PillDock, PillHeroButton, PillIconCell } from './pill-dock';
 import { usePreferences } from './preferences';
 import { SongArt } from './song-art';
+import { useMusicWarning } from './sheet-music';
 import { useToast } from './toast';
 import { Button, ErrorMessage, PillSheet, type PillSheetHandle } from './ui';
 import { useAutoBpm } from './use-auto-bpm';
-import { useWorkspaceActions } from './workspace';
+import { useChartHistory, useWorkspaceActions } from './workspace';
 import { ROLE_TONES, SectionEditSheet, type SectionEditField } from './section-edit-sheet';
 import { EditLyricsSheet } from './edit-lyrics-sheet';
 import styles from './cut-page.module.css';
@@ -106,13 +109,12 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
   useAutoBpm(song, chart, true);
 
   const fromQuick = searchParams.get('from') === 'quick';
-  const [past, setPast] = useState<Chart[]>([]);
-  const [future, setFuture] = useState<Chart[]>([]);
   const [clipboard, setClipboard] = useState<SectionMetadataClipboard | null>(null);
   const [editingTarget, setEditingTarget] = useState<{
     id: string;
     field: SectionEditField;
   } | null>(null);
+  const { warn, confirmation } = useMusicWarning();
   const [lyricsSheetOpen, setLyricsSheetOpen] = useState(false);
   const [insertSheetOpen, setInsertSheetOpen] = useState(false);
   const [insertAt, setInsertAt] = useState<'auto' | number>('auto');
@@ -175,21 +177,30 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
   }, [dismissToast]);
 
   useEffect(() => clearRecalcToast, [clearRecalcToast]);
+  const { past, setPast, future, setFuture } = useChartHistory(chart.id, clearRecalcToast);
 
+  const undoRef = useRef<(redo?: boolean) => void>(() => {});
   const change = useCallback(
     (fn: (current: Chart) => void, remember = true) => {
       clearRecalcToast();
+      let removed = 0;
       editChart(chart.id, (current) => {
-        if (remember) {
-          const snapshot = structuredClone(current);
+        const snapshot = remember ? structuredClone(current) : null;
+        if (snapshot) {
           setPast((history) => [...history.slice(-29), snapshot]);
           setFuture([]);
         }
         fn(current);
         current.reviewed = true;
+        if (snapshot) removed = lostSheetIds(snapshot.content, current.content).length;
       });
+      if (removed)
+        recalcToastIdRef.current = showToast(`${pluralize(removed, 'sheet')} removed from chart`, {
+          action: { label: 'Undo', onClick: () => undoRef.current(false) },
+        });
+      return removed;
     },
-    [chart.id, clearRecalcToast, editChart],
+    [chart.id, clearRecalcToast, editChart, showToast, setFuture, setPast],
   );
 
   const undo = useCallback(
@@ -205,17 +216,12 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
         setPast((history) => history.slice(0, -1));
         setFuture((history) => [...history, structuredClone(chart)]);
       }
-      mutate((lib) => {
-        lib.charts = lib.charts.map((item) =>
-          item.id === chart.id ? { ...previous, updatedAt: now() } : item,
-        );
-      });
+      mutate((lib) => restoreChartSnapshot(lib, previous));
       setAnnouncement(redo ? 'Redid change.' : 'Undid last change.');
     },
-    [chart, clearRecalcToast, future, mutate, past],
+    [chart, clearRecalcToast, future, mutate, past, setFuture, setPast],
   );
 
-  const undoRef = useRef(undo);
   useEffect(() => {
     undoRef.current = undo;
   }, [undo]);
@@ -338,13 +344,13 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
   }
 
   function handleRemoveHeading(sectionId: string, label: string, isCue = false) {
-    change((current) => {
+    const removed = change((current) => {
       removeSectionHeading(current, sectionId);
     });
     setAnnouncement(
       isCue ? `Removed cue.` : `Removed ${label}; lyrics merged into neighbouring section.`,
     );
-    showToast(`Removed ${label}`);
+    if (!removed) showToast(`Removed ${label}`);
   }
 
   function handleMoveBoundary(sectionId: string, direction: 'up' | 'down', label: string) {
@@ -361,36 +367,55 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
 
   function handlePaste(sectionId: string, label: string) {
     if (!clipboard) return;
-    change((current) => {
-      const target = current.content.sections.find((item) => item.id === sectionId);
-      if (target) pasteSectionMetadata(target, clipboard);
+    const target = chart.content.sections.find((s) => s.id === sectionId);
+    warn(target?.sheets?.length ?? 0, 'Paste details', () => {
+      const removed = change((current) => {
+        const section = current.content.sections.find((item) => item.id === sectionId);
+        if (section) pasteSectionMetadata(section, clipboard);
+      });
+      if (!removed) showToast(`Pasted metadata into ${label}`);
     });
-    showToast(`Pasted metadata into ${label}`);
   }
 
   function handleStartFresh() {
-    setStampQueueIds([]);
-    change((current) => {
-      clearAllCuts(current);
+    warn(contentSheetIds(chart.content).length, 'Start fresh', () => {
+      setStampQueueIds([]);
+      const removed = change((current) => {
+        clearAllCuts(current);
+      });
+      if (!removed) showToast('Cleared cuts — tap between lines to cut');
     });
-    showToast('Cleared cuts — tap between lines to cut');
   }
 
   function handleSaveSectionMeta(sectionId: string, draft: SectionEditDraft) {
     let updatedCount = 0;
+    let conflicts: string[] = [];
+    let removed = 0;
     clearRecalcToast();
     editChart(chart.id, (current) => {
       const result = applySectionEditDraft(current, sectionId, draft, {
+        original: chart.content.sections.find((s) => s.id === sectionId),
         onBeforeRecalculate: syncChartRanges,
       });
       updatedCount = result.updatedIds.length;
+      conflicts = result.conflicts ?? [];
       if (result.snapshots.length > 0) {
+        removed = lostSheetIds(result.snapshots[0].content, current.content).length;
         setPast((history) => [...history, ...result.snapshots].slice(-30));
         setFuture([]);
       }
     });
-    if (updatedCount > 0) {
-      const summary = `Updated ${pluralize(updatedCount, 'other section')}`;
+    if (conflicts.length) {
+      showToast('Kept changes from another tab · ' + conflicts.join(', '), {
+        tone: 'notice',
+        duration: 6500,
+      });
+      return;
+    }
+    if (updatedCount > 0 || removed) {
+      const summary = updatedCount
+        ? `Updated ${pluralize(updatedCount, 'other section')}`
+        : `${pluralize(removed, 'sheet')} removed from chart`;
       setAnnouncement(`${summary}. Undo available.`);
       recalcToastIdRef.current = showToast(summary, {
         action: {
@@ -413,23 +438,18 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
           : plain;
       parsed.timing ??= chart.source.timing ? structuredClone(chart.source.timing) : undefined;
       let droppedCues: LyricCue[] = [];
-      change((current) => {
+      const removed = change((current) => {
         droppedCues = remapLyricsAndCues(current, parsed).droppedCues;
       });
       setError('');
       if (droppedCues.length > 0) {
-        recalcToastIdRef.current = showToast(
-          droppedCues.length === 1
-            ? '1 lyric cue was removed with its line'
-            : `${droppedCues.length} lyric cues were removed with their lines`,
-          {
-            action: {
-              label: 'Undo',
-              onClick: () => undoRef.current(false),
-            },
+        recalcToastIdRef.current = showToast(removedCueMessage(droppedCues), {
+          action: {
+            label: 'Undo',
+            onClick: () => undoRef.current(false),
           },
-        );
-      } else {
+        });
+      } else if (!removed) {
         showToast('Lyrics updated · cuts, pins, and cues preserved');
       }
     } catch (reason) {
@@ -539,6 +559,7 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
 
   return (
     <div className={`sheet-page ${styles.page}`} data-cut-page>
+      {confirmation}
       <header className="sheet-head">
         <div className="sheet-identity">
           <SongArt song={song} big />
@@ -892,6 +913,7 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
           key={`${editingSection.id}:${editingTarget.field}`}
           section={editingSection}
           sections={displayedRows}
+          meter={chart.content.meter}
           initialField={editingTarget.field}
           subtitle={editingSubtitle}
           allowCue

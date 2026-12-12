@@ -12,9 +12,19 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Download, FilePlus2, Home, Library, ListMusic, Menu, Settings2 } from 'lucide-react';
+import {
+  Download,
+  FilePlus2,
+  Home,
+  Library,
+  ListMusic,
+  Menu,
+  Music,
+  Settings2,
+} from 'lucide-react';
 import { recentSongs } from '@/lib/chart-names';
 import { downloadLibraryBackup } from '@/lib/backup';
+import { useRecoveryFiles } from './recovery-files';
 import { artistLabel } from '@/lib/format';
 import { lazyView } from '@/lib/lazy-view';
 import { preloadRoute, useAppPathname, useAppRouter } from '@/lib/navigation';
@@ -41,6 +51,7 @@ const links = [
   { href: '/', label: 'Home', icon: Home },
   { href: '/songs', label: 'Songs', icon: Library },
   { href: '/setlists', label: 'Setlists', icon: ListMusic },
+  { href: '/sheet-music', label: 'Sheet Music', icon: Music },
   { href: '/settings', label: 'Settings', icon: Settings2 },
 ];
 
@@ -134,6 +145,7 @@ export function Shell({ children }: { children: ReactNode }) {
     preloadRoute('/');
     preloadRoute('/songs');
     preloadRoute('/setlists');
+    preloadRoute('/sheet-music');
     preloadRoute('/settings');
     setOpen(true);
   }, []);
@@ -148,12 +160,17 @@ export function Shell({ children }: { children: ReactNode }) {
             ? 'Another tab has changes'
             : 'Local save unavailable';
 
+  const recovery = useRecoveryFiles();
   function downloadRecovery() {
-    downloadLibraryBackup(
+    const downloaded = downloadLibraryBackup(
       getLibrary(),
       'drumcharter-recovery',
       prefs.includePrefsInBackup ? prefs : undefined,
     );
+    if (!downloaded) {
+      recovery.offer(getLibrary(), prefs.includePrefsInBackup ? prefs : undefined);
+      return;
+    }
     markBackupDone();
     showToast('Recovery backup downloaded');
   }
@@ -234,6 +251,7 @@ export function Shell({ children }: { children: ReactNode }) {
               />
             </Suspense>
           )}
+          {recovery.dialog}
           {confirmReload && (
             <PillSheet
               title="Reload saved library?"
@@ -297,9 +315,11 @@ function NavigationSheet({
     ? '/setlists'
     : path.startsWith('/songs') || path === '/library'
       ? '/songs'
-      : path.startsWith('/settings')
-        ? '/settings'
-        : '/';
+      : path === '/sheet-music'
+        ? '/sheet-music'
+        : path.startsWith('/settings')
+          ? '/settings'
+          : '/';
   const recent = recentSongs(library.songs, library.charts, 6);
   return (
     <PillSheet

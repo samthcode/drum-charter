@@ -7,7 +7,9 @@ import { checkOffline, serviceWorkers } from '@/lib/offline';
 import { type Backup } from '@/lib/model';
 import { MAX_BACKUP_BYTES } from '@/lib/library-store';
 import { downloadLibraryBackup } from '@/lib/backup';
+import { useRecoveryFiles } from './recovery-files';
 import { pluralize } from '@/lib/format';
+import { backupMusic } from '@/lib/drums';
 import { MAX_PRESETS, mergePresets, parsePreferences } from '@/lib/preferences-core';
 import { useWorkspace, useWorkspaceStatus } from './workspace';
 import { useBackupHealth, usePreferences } from './preferences';
@@ -107,13 +109,19 @@ export function BackupPage() {
     [library.songs, library.charts],
   );
   const lastBackup = backupDateLabel(backupHealth.lastBackupAt);
+  const scoreCount = useMemo(() => (backup ? backupMusic(backup.library).length : 0), [backup]);
 
+  const recovery = useRecoveryFiles();
   function backUp() {
-    downloadLibraryBackup(
+    const downloaded = downloadLibraryBackup(
       library,
       'drumcharter-library',
       prefs.includePrefsInBackup ? prefs : undefined,
     );
+    if (!downloaded) {
+      recovery.offer(library, prefs.includePrefsInBackup ? prefs : undefined);
+      return;
+    }
     markBackupDone();
     showToast('Backup downloaded. Keep the file somewhere safe.');
   }
@@ -209,11 +217,12 @@ export function BackupPage() {
 
   return (
     <>
+      {recovery.dialog}
       <PageLayout>
         <SettingsGroup
           id="back-up"
           title="Backup"
-          footer="A backup holds your songs, arrangements, saved versions and setlists. It may include lyrics and notes, and is not encrypted."
+          footer="A backup holds your songs, arrangements, saved versions, sheet music and setlists. It may include lyrics and notes, and is not encrypted."
         >
           <div className="settings-backup">
             <p className="settings-backup-state" data-due={!lastBackup || undefined}>
@@ -260,6 +269,7 @@ export function BackupPage() {
                   {pluralize(backup.library.songs.length, 'song')} ·{' '}
                   {pluralize(backup.library.charts.length, 'arrangement')} ·{' '}
                   {pluralize(backup.library.setlists.length, 'setlist')}
+                  {scoreCount ? ' · ' + pluralize(scoreCount, 'drum sheet') : ''}
                 </p>
                 <p className="settings-import-note">
                   Added beside your library. Nothing here is overwritten; clashes become copies.
@@ -354,6 +364,10 @@ export function BackupPage() {
                 <dd>{library.setlists.length}</dd>
               </div>
               <div>
+                <dt>Sheet Music</dt>
+                <dd>{library.sheetMusic?.length ?? 0}</dd>
+              </div>
+              <div>
                 <dt>Status</dt>
                 <dd>{saveLabel}</dd>
               </div>
@@ -395,8 +409,8 @@ export function BackupPage() {
         <SettingsGroup id="delete" title="Delete library">
           <div className="settings-prose">
             <p>
-              Removes every song, arrangement, version and setlist in this browser. Files you have
-              downloaded stay.
+              Removes all songs, arrangements, versions, sheet music and setlists in this browser.
+              Files you have downloaded stay.
             </p>
             <div className="settings-backup-actions">
               <Button kind="danger" onClick={() => setDeleteOpen(true)}>
@@ -432,8 +446,8 @@ export function BackupPage() {
           }
         >
           <p>
-            This clears all songs, arrangements, saved versions and setlists in this browser. There
-            is no undo. Close other tabs first.
+            This clears all songs, arrangements, saved versions, sheet music and setlists in this
+            browser. There is no undo. Close other tabs first.
           </p>
           <form
             id={deleteFormId}
@@ -446,6 +460,7 @@ export function BackupPage() {
                 lib.charts = [];
                 lib.versions = [];
                 lib.setlists = [];
+                delete lib.sheetMusic;
                 delete lib.looks;
               });
               forgetLibraryEdits();

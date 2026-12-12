@@ -81,6 +81,12 @@ DRUMCHARTER_LIVE_TESTS=1 npm run test:e2e -- --grep 'live provider'
 
 The live test fetches real metadata, lyrics and preview URLs but never plays or downloads audio. All other provider tests use deterministic fixtures, and preview playback uses a local silent WAV.
 
+## Checking sheet music
+
+`src/lib/drum-notation.test.ts` checks every single-beat hit pattern on the supported grids. `src/lib/sheet-music-model.test.ts` covers attachment identity, lyric remapping, Cut and backup round trips. Run `e2e/sheet-music.spec.ts` for the touch editor, reuse, visibility, undo and gig previews. Run `e2e/pwa.spec.ts` against a production build to check a cold offline launch of both an unvisited gig and the Sheet Music page.
+
+For visual review, try eighth-note hats over a kick and snare, a sixteenth-note tom fill, mixed triplets and a 6/8 duplet. Check an enlarged preview, the kit key, a narrow phone, compact gig columns and wide Both. Check that sliding off the entry stave cancels a hit. Keep automated assertions about musical values and interactions independent of pixel positions.
+
 ## What the tests cover
 
 - **Vitest:** schemas and backup parsing, lyric parsing and sectioning, role recalculation, cut operations and pinned-line migration, lyric/cue remapping, bar-count snapping and gap spotting, BPM cache, tap tempo and count-in, setlist resolution, sorting, settings presets and search, export documents and the export morph, IndexedDB revision conflicts, and provider contracts and cancellation.

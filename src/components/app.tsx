@@ -35,6 +35,9 @@ export const HomeViewLazy = lazyView(() => import('./home').then((m) => m.HomeVi
 export const SongsViewLazy = lazyView(() => import('./songs').then((m) => m.SongsView));
 export const SongHubLazy = lazyView(() => import('./song-hub').then((m) => m.SongHub));
 export const EditorViewLazy = lazyView(() => import('./chart-sheet').then((m) => m.EditorView));
+export const SheetMusicViewLazy = lazyView(() =>
+  import('./sheet-music-page').then((m) => m.SheetMusicView),
+);
 export const SettingsViewLazy = lazyView(() => import('./settings').then((m) => m.SettingsView));
 export const SetlistsViewLazy = lazyView(() => import('./setlists').then((m) => m.SetlistsView));
 export const SetlistViewLazy = lazyView(() =>
@@ -62,6 +65,10 @@ function preloadRouteForHref(href: string) {
   }
   if (pathname === '/songs' || pathname === '/library') {
     void SongsViewLazy.preload();
+    return;
+  }
+  if (pathname === '/sheet-music') {
+    void SheetMusicViewLazy.preload();
     return;
   }
   if (pathname === '/settings' || pathname.startsWith('/settings/')) {
@@ -123,6 +130,7 @@ if (typeof window !== 'undefined') {
       (pathname === '/' && HomeViewLazy.isLoaded()) ||
       (pathname === '/songs' && SongsViewLazy.isLoaded()) ||
       (pathname === '/setlists' && SetlistsViewLazy.isLoaded()) ||
+      (pathname === '/sheet-music' && SheetMusicViewLazy.isLoaded()) ||
       ((pathname === '/settings' || pathname.startsWith('/settings/')) &&
         SettingsViewLazy.isLoaded()) ||
       (/^\/setlists\/[\w-]+$/.test(pathname) && SetlistViewLazy.isLoaded()) ||
@@ -151,6 +159,7 @@ const IDLE_PRELOAD_QUEUE: readonly {
   { check: () => SectionEditSheetLazy.isLoaded(), load: () => SectionEditSheetLazy.preload() },
   { check: () => CutPageLazy.isLoaded(), load: () => CutPageLazy.preload() },
   { check: () => HomeViewLazy.isLoaded(), load: () => HomeViewLazy.preload() },
+  { check: () => SheetMusicViewLazy.isLoaded(), load: () => SheetMusicViewLazy.preload() },
   { check: () => SettingsViewLazy.isLoaded(), load: () => SettingsViewLazy.preload() },
 ];
 
@@ -454,6 +463,7 @@ function ActiveRoute({ path, hasMusicProviders }: { path: string; hasMusicProvid
   if (settingsPage && isSettingsPageId(settingsPage[1]))
     return <SettingsViewLazy page={settingsPage[1]} />;
   if (path === '/setlists') return <SetlistsViewLazy />;
+  if (path === '/sheet-music') return <SheetMusicViewLazy />;
   const song = path.match(/^\/songs\/([\w-]+)$/);
   if (song) return <SongHubLazy key={song[1]} id={song[1]} />;
   const setlist = path.match(/^\/setlists\/([\w-]+)$/);

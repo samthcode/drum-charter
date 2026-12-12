@@ -5,6 +5,7 @@ Account-free drum charts in the browser. Find a recording, turn its lyrics into 
 - **No account or server library.** Everything stays in this browser on this device.
 - **Automatic first draft.** Lyrics, sections, BPM and bar counts are filled in where the providers allow; every value stays editable.
 - **One chart sheet** (Section · Bars · Notes) plus a lyrics view of the same song.
+- **Sheet Music** for writing drum grooves and fills, saving them for reuse and adding them to sections or lyric cues.
 - **Setlists and gig mode** for reading on stage, plus print, PDF, Markdown and plain-text export.
 
 ## Quick start
@@ -61,6 +62,18 @@ Once cached, the local library, manual editing, section detection, export and gi
 - **Edit cues** in the lyrics view adds written drum cues between or at the end of lines. Pinned lyric lines appear beside their section in the chart.
 - Tapping a section name opens that section's own copy of the lyrics. Editing a copy never changes the main lyrics or other sections.
 
+### Write a groove or fill
+
+1. Open **Menu → Sheet Music → New** to write a score on its own. Inside a chart, tap a section’s notes or open **Lyrics → Edit cues** and choose **Add sheet music**. **From Sheet Music** inserts a copy of an existing score.
+2. Choose a time signature and subdivision. If the chart uses an unsupported metre, choose one for the example alone. Tap the enlarged stave to place a hit. Slide to adjust before lifting, or slide off to cancel. You can also choose a count and tap the drums and cymbals you want together. Tap again to remove a hit.
+3. For a quick groove in 4/4, start with **Fill bar** for eighth-note hi-hats. Choose beats 1 and 3 and tap **Kick** on each. Put **Snare** on 2 and 4. Duplicate a bar to vary the ending, up to four bars. Use the lock to place the same instrument on several counts.
+4. **Save** keeps a standalone score. **Insert** saves a separate copy in Sheet Music immediately. Save the surrounding section or cue to place it in the song. Cancelling that section or cue leaves the saved score available. Editing a chart copy adds the variation to Sheet Music. Editing a score in Sheet Music changes that entry alone. If another tab has saved a change or deleted it in the meantime, your edit is saved as a separate copy. Closing an unfinished score asks whether to discard it. When a chart changes in another tab, its old Undo and Redo entries are cleared here so they cannot reverse that change.
+5. Tap a score to enlarge it. Tap the music again to close, or choose **Edit**. **Hide this sheet** leaves a small preview button. **More → Hide sheet music** hides all scores across that song’s arrangements, including those buttons. Showing them again restores the individual choices.
+
+Use **Delete** in a library preview to remove an unwanted score. You can undo the deletion. Chart and setlist copies stay intact. If you later remove a chart copy whose music is missing from the collection, DrumCharter saves that version back to Sheet Music.
+
+Written cues can contain music alone. They appear in Lyrics and beside pinned lines on the chart. Gig mode allows previews only. These examples are for reading on screen. They do not play, affect song timing or appear in print, PDF or text exports.
+
 ### Setlists and gigs
 
 - Add songs or particular arrangements to a setlist. Later chart edits appear in the setlist automatically.
@@ -82,13 +95,14 @@ Once cached, the local library, manual editing, section detection, export and gi
 
 ## Keep your work
 
-- Songs, charts and setlists are saved automatically to **IndexedDB in this browser profile**. Settings and presets are kept in local storage.
+- Songs, charts, sheet music and setlists are saved automatically to **IndexedDB in this browser profile**. Settings and presets are kept in local storage.
 - Nothing syncs between devices or browsers. Clearing site data, private browsing or storage eviction can delete the library.
 - **Back up** regularly:
   - **Settings → Backup & storage → Back up library** saves everything, with settings and presets optionally included.
   - **More → Download project** saves one song; **Setlist options → Download setlist backup** saves a setlist with its charts.
   - **Settings → Backup & storage → Restore from a backup** restores any of these. Imports merge with what is there; restored presets join your own.
-- Backups are unencrypted JSON and may contain lyrics and personal notes. Imports are limited to 20 MB per file. There is no undo or trash for deletion, so you're offered a backup before anything is deleted.
+- A library backup includes your whole Sheet Music collection and respects scores you removed before the backup. Project and setlist backups include only the music in those charts and saved versions. Importing a project or setlist also makes those scores available in Sheet Music. Use a current build to restore or re-save backups, as older builds can discard the new fields.
+- Backups are unencrypted JSON and may contain lyrics and personal notes. Backup files are limited to 20 MB on export and import. If a library exceeds the limit, the Home reminder, Settings, the song removal dialog and emergency recovery all offer separate Sheet Music downloads. Keep every part and import each once. If the remaining songs and setlists still exceed the limit, back up those projects individually. Deleting a song, chart or setlist has no undo or trash, so you’re offered a backup first.
 - Lyrics, BPM and preview lookups go through the app's server to the music providers; your charts and notes are never uploaded.
 
 ## Documentation

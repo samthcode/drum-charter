@@ -1,0 +1,182 @@
+.preview:global(.modal.pill-sheet) {
+  --pill-width: 780px;
+  max-width: calc(
+    100% - max(10px, env(safe-area-inset-left)) - max(10px, env(safe-area-inset-right))
+  );
+}
+.preview :global(.pill-sheet-head) {
+  overflow-wrap: anywhere;
+}
+.preview .full,
+.pick,
+.action,
+.score {
+  appearance: none;
+  display: block;
+  background: transparent;
+  color: var(--text);
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  text-align: left;
+  line-height: 1.35;
+  font-size: 13px;
+  border-radius: 10px;
+}
+.full,
+.pick,
+.score {
+  width: 100%;
+  flex: none;
+}
+.full {
+  padding-block: 10px;
+  cursor: zoom-out;
+}
+.inline {
+  grid-column: 2;
+  display: block;
+  min-width: 0;
+  padding: 0 0 7px;
+  width: 100%;
+  container-type: inline-size;
+}
+.score {
+  cursor: zoom-in;
+  padding: 5px 0;
+}
+.score + .score {
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0;
+}
+.collapsed,
+.action,
+.pick > span:first-child,
+.tools,
+.item {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.collapsed {
+  display: inline-flex;
+  max-width: 100%;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  padding: 7px 12px;
+  background: var(--selection-fill);
+  border-radius: var(--selection-radius);
+}
+.collapsed > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.collapsed svg {
+  flex: none;
+}
+.action {
+  min-width: 40px;
+  min-height: 42px;
+  justify-content: center;
+  color: var(--muted);
+  font-weight: 570;
+  padding-inline: 4px;
+}
+.action:hover,
+.action:focus-visible {
+  color: var(--text);
+}
+.pick {
+  padding: 8px 0;
+}
+.pick > span:first-child {
+  justify-content: space-between;
+  margin-bottom: 7px;
+}
+.pick strong {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.pick small {
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+.item {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 3px;
+}
+.item .pick {
+  flex: 1;
+}
+.item .pick > span:first-child {
+  align-items: baseline;
+}
+@media (max-width: 480px) {
+  .item .pick > span:first-child {
+    flex-direction: column;
+    gap: 2px;
+  }
+}
+.tools {
+  justify-content: space-between;
+}
+.tools .action {
+  font-size: 12px;
+  gap: 4px;
+  padding: 0;
+}
+.tools .action:first-child {
+  color: var(--role-chorus);
+}
+@media (max-width: 365px) {
+  .tools {
+    flex-wrap: wrap;
+    gap: 0 8px;
+  }
+  .tools .action {
+    font-size: 11px;
+  }
+}
+
+.collapsed[data-hidden='false'] {
+  display: none;
+}
+@container (max-width: 225px) {
+  .score > [role='img'] {
+    display: none;
+  }
+  .collapsed[data-hidden='false'] {
+    display: inline-flex;
+  }
+}
+
+.summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  grid-column: 2;
+}
+
+.readOnly {
+  color: var(--muted);
+  font-size: 12px;
+  margin-right: 18px;
+}
+.summary,
+:global(.timeline-lyric-cues) .summary {
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 12px;
+}
+.preview :global(.pill-sheet-body) {
+  padding-inline: 14px;
+}

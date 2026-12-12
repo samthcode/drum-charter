@@ -1,10 +1,11 @@
 'use client';
 
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { Download, Trash2 } from 'lucide-react';
 import { deleteChart, deleteSetlist, deleteSong } from '@/lib/model-core';
 import { chartDisplayNames } from '@/lib/chart-names';
-import { downloadLibraryBackup, downloadProjectBackup } from '@/lib/backup';
+import { useRecoveryFiles } from './recovery-files';
+import { BACKUP_TOO_LARGE, downloadLibraryBackup, downloadProjectBackup } from '@/lib/backup';
 import { pluralize } from '@/lib/format';
 import { useWorkspace } from './workspace';
 import { useToast } from './toast';
@@ -25,7 +26,9 @@ export function DeleteItemDialog({
   chartNoun?: 'chart' | 'arrangement';
 }) {
   const { library, mutate } = useWorkspace();
+  const recovery = useRecoveryFiles();
   const { showToast } = useToast();
+  const [tooLarge, setTooLarge] = useState(false);
   const removingSong = target.kind === 'song';
   const removingSetlist = target.kind === 'setlist';
   const setlist = removingSetlist
@@ -88,11 +91,14 @@ export function DeleteItemDialog({
               label={`Download ${removingSong ? 'library' : 'project'} backup`}
               divided
               onClick={() => {
-                if (removingSong) downloadLibraryBackup(library);
-                else if (removingSetlist)
-                  downloadProjectBackup(library, setlist!.name, { setlistId: setlist!.id });
-                else downloadProjectBackup(library, song!.title, { chartId: target.id });
-                showToast('Backup downloaded');
+                const downloaded = removingSong
+                  ? downloadLibraryBackup(library)
+                  : removingSetlist
+                    ? downloadProjectBackup(library, setlist!.name, { setlistId: setlist!.id })
+                    : downloadProjectBackup(library, song!.title, { chartId: target.id });
+                if (!downloaded && removingSong) return recovery.offer(library);
+                setTooLarge(!downloaded);
+                if (downloaded) showToast('Backup downloaded');
               }}
             >
               <Download size={16} aria-hidden="true" />
@@ -157,6 +163,11 @@ export function DeleteItemDialog({
               will use those saved charts after deletion.
             </p>
           )}
+          {tooLarge && (
+            <p role="alert" className="callout">
+              {BACKUP_TOO_LARGE}
+            </p>
+          )}
           <p className="muted small">
             There is no undo for deletion. Download a {removingSong ? 'library' : 'project'} backup
             first if you may want to restore{' '}
@@ -174,6 +185,7 @@ export function DeleteItemDialog({
           library. It may have been deleted in another tab.
         </p>
       )}
+      {recovery.dialog}
     </PillSheet>
   );
 }

@@ -1,0 +1,486 @@
+.editor:global(.modal.pill-sheet) {
+  --pill-width: 510px;
+}
+.fromPreview:global(.modal.pill-sheet[open]:not([data-closing]))::backdrop {
+  animation: none;
+}
+.editor :global(.pill-sheet-body) {
+  padding: 10px 14px 12px;
+}
+.body {
+  --cursor: #d2b4fc;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
+}
+.body button,
+.tool {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  padding: 2px;
+  color: var(--muted);
+  min-width: 0;
+  min-height: 42px;
+  border-radius: var(--selection-radius);
+  font-weight: 550;
+  transition:
+    background var(--dur-instant),
+    color var(--dur-instant);
+}
+.body button:focus-visible,
+.tool:focus-visible {
+  outline: 2px solid var(--cursor, var(--accent));
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .body button:hover:not(:disabled, [aria-pressed='true']),
+  .tool:hover:not(:disabled) {
+    color: var(--text);
+  }
+}
+.body button:active:not(:disabled) {
+  background: var(--accent-soft);
+}
+.body button[aria-pressed='true'] {
+  background: var(--selection-fill);
+  color: var(--selection-ink);
+}
+.top,
+.row,
+.grid,
+.beats,
+.steps,
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.editor .insert {
+  flex-direction: column;
+  padding-inline: 11px;
+  gap: 1px;
+  line-height: 1.1;
+}
+.insert small {
+  font-size: 10px;
+  font-weight: 520;
+  letter-spacing: -0.015em;
+}
+.editor :global(.pill-sheet-actions) .tool {
+  width: 40px;
+  min-width: 30px;
+}
+@media (max-width: 360px) {
+  .editor .insert {
+    padding-inline: 7px;
+  }
+  .editor :global(.pill-sheet-actions) {
+    gap: 1px;
+  }
+}
+.space {
+  flex: 1;
+}
+.top input[type='text'] {
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+  font-size: 17px;
+  letter-spacing: -0.025em;
+  font-weight: 600;
+  border-color: transparent;
+  background: none;
+  padding: 7px 3px;
+}
+.top select {
+  width: auto;
+  padding: 5px 7px;
+  border-radius: 14px;
+  background: var(--drawer-control);
+  font-size: 16px;
+}
+.top input:focus-visible,
+.top select:focus-visible {
+  outline: 2px solid var(--cursor);
+  outline-offset: -2px;
+}
+.tool,
+.body .tool {
+  width: 42px;
+  min-height: 42px;
+  color: var(--text);
+}
+.row strong {
+  font-size: 13px;
+  font-weight: 590;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.preview {
+  height: 102px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 0 3px;
+}
+.preview svg {
+  height: 100%;
+  max-width: 100%;
+  overflow: visible;
+}
+@media (min-width: 600px) and (min-height: 820px) {
+  .preview {
+    height: 135px;
+  }
+}
+.beats button,
+.steps button,
+.actions button,
+.grid button {
+  flex: 1;
+  font-size: 12px;
+  min-height: 40px;
+  letter-spacing: -0.01em;
+}
+.beats button[aria-pressed='true'] {
+  flex: 1.55;
+}
+.beats,
+.grid,
+.actions {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 4px;
+}
+
+.grid button[aria-pressed='true'] {
+  background: var(--selection-ink);
+  color: var(--canvas);
+}
+.hint {
+  font-size: 12px;
+  text-align: center;
+  line-height: 1.35;
+  color: var(--muted);
+  margin: 3px 0;
+}
+.body:has(.loupe) .hint {
+  visibility: hidden;
+}
+.hint[data-alert='true'] {
+  color: var(--warning);
+}
+.pad {
+  /* Leave the crash accent and grace note clear when the hint becomes a count. */
+  --mark-clearance: 18px;
+  height: 126px;
+  margin-top: var(--mark-clearance);
+  position: relative;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: crosshair;
+  isolation: isolate;
+  touch-action: none;
+}
+.pad > * {
+  pointer-events: none;
+  position: absolute;
+}
+.staff {
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.54;
+}
+.guide {
+  height: 86%;
+  top: 7%;
+  border-left: 1px dashed var(--border-control);
+}
+.cursor {
+  top: 0;
+  bottom: 0;
+  background: #b997e81c;
+  border-radius: 12px;
+}
+.head,
+.aim {
+  transform: translate(-50%, -50%);
+}
+.head {
+  overflow: visible;
+  width: 31px;
+  fill: currentColor;
+}
+.aim {
+  width: 38px;
+  fill: var(--cursor);
+  opacity: 0.8;
+}
+.loupe {
+  bottom: calc(100% + var(--mark-clearance));
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: max-content;
+  padding: 1px 12px;
+  line-height: 15px;
+  font-size: 12px;
+  border-radius: 99px;
+  background: var(--cursor);
+  color: #141218;
+  font-weight: 650;
+}
+.steps button {
+  font-size: 14px;
+  min-height: 44px;
+}
+.steps button[aria-pressed='true'] {
+  color: var(--cursor);
+  background: #b997e81c;
+}
+.kit {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px 0;
+}
+.kit button {
+  min-height: 53px;
+  flex-direction: column;
+  font-size: 11.5px;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
+  border: 1px solid var(--border-control);
+  border-radius: 14px;
+}
+.kit button[aria-pressed='true'] {
+  border-color: var(--cursor);
+  color: var(--text);
+}
+.kit button[aria-pressed='true'] svg {
+  color: var(--cursor);
+}
+.actions button:first-child {
+  flex: 1.1;
+}
+@media (max-width: 380px) {
+  .editor :global(.pill-sheet-body) {
+    padding-inline: 10px;
+  }
+  .grid button:nth-child(n + 4) {
+    flex-grow: 1.25;
+  }
+  .kit button {
+    font-size: 10.5px;
+  }
+  .grid button,
+  .beats button,
+  .actions button {
+    font-size: 11.5px;
+  }
+  .body .tool {
+    width: 37px;
+  }
+}
+@media (max-height: 850px) {
+  .body {
+    gap: 2px;
+  }
+  .preview {
+    height: 78px;
+  }
+  .pad {
+    height: 108px;
+  }
+  .kit button {
+    min-height: 48px;
+  }
+}
+@media (max-height: 800px) and (max-width: 639px) {
+  .body {
+    gap: 1px;
+  }
+  .preview {
+    height: 68px;
+  }
+  .hint {
+    margin: 1px 0;
+  }
+  .beats,
+  .grid,
+  .actions {
+    padding-top: 1px;
+  }
+  .kit {
+    padding-block: 2px;
+  }
+  .kit button {
+    min-height: 46px;
+    gap: 2px;
+  }
+  .editor :global(.pill-sheet-body) {
+    padding-block: 5px;
+  }
+}
+@media (max-height: 680px) and (max-width: 639px) {
+  .top input[type='text'],
+  .top select,
+  .body .tool,
+  .body button {
+    min-height: 36px;
+  }
+  .top input[type='text'],
+  .top select {
+    padding-block: 3px;
+  }
+  .kit button {
+    min-height: 44px;
+    font-size: 10.5px;
+  }
+  .pad {
+    height: 90px;
+  }
+  .preview {
+    height: 56px;
+  }
+  .hint {
+    font-size: 11px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .body button,
+  .tool {
+    transition: none;
+  }
+}
+@media (min-width: 560px) and (max-height: 520px) {
+  .editor:global(.modal.pill-sheet) {
+    --pill-width: 860px;
+  }
+  .editor :global(.pill-sheet-body) {
+    padding-block: 3px;
+  }
+  .body {
+    --short-target: clamp(32px, calc(10dvh - 3px), 40px);
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      'name bars'
+      'score beats'
+      'score grid'
+      'hint kit'
+      'pad kit'
+      'pad marks'
+      'counts actions';
+    gap: 0 16px;
+  }
+  .top {
+    grid-area: name;
+  }
+  .top input[type='text'],
+  .top select {
+    height: var(--short-target);
+    padding-block: 4px;
+  }
+  .top input[type='text'],
+  .top select,
+  .body .tool,
+  .body button {
+    min-height: var(--short-target);
+  }
+  .body .tool {
+    width: var(--short-target);
+  }
+  .beats,
+  .grid,
+  .actions {
+    padding-top: 1px;
+  }
+  .row {
+    grid-area: bars;
+  }
+  .preview {
+    grid-area: score;
+    align-self: center;
+    height: calc(2 * var(--short-target));
+  }
+  .beats {
+    grid-area: beats;
+  }
+  .grid {
+    grid-area: grid;
+  }
+  .marks {
+    grid-area: marks;
+  }
+  .hint {
+    grid-area: hint;
+    font-size: 11px;
+    margin: 1px 0;
+  }
+  .pad {
+    grid-area: pad;
+    height: auto;
+    min-height: 86px;
+  }
+  .steps {
+    grid-area: counts;
+  }
+  .kit {
+    grid-area: kit;
+    padding: 1px 0;
+  }
+  .kit button {
+    min-height: calc(var(--short-target) + 7px);
+    gap: 1px;
+    font-size: 10.5px;
+  }
+  .actions {
+    grid-area: actions;
+  }
+  .actions button,
+  .grid button {
+    font-size: 11px;
+  }
+}
+@media (min-width: 560px) and (max-width: 639px) and (max-height: 520px) {
+  .editor :global(.pill-sheet-body) {
+    padding-inline: 7px;
+  }
+  .body {
+    column-gap: 8px;
+  }
+  .body .tool {
+    width: 28px;
+  }
+  .row strong,
+  .beats button,
+  .grid button,
+  .actions button {
+    font-size: 10.5px;
+  }
+  .row {
+    gap: 0;
+  }
+  .kit {
+    gap: 2px;
+  }
+  .kit button {
+    font-size: 10px;
+    min-height: 42px;
+  }
+  .pad {
+    min-height: 80px;
+  }
+  .hint {
+    font-size: 10.5px;
+  }
+}

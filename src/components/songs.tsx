@@ -426,7 +426,7 @@ function InlineArrangements({
           <span className="sr-only">
             Open {song.title} {activeLabel} chart.{' '}
           </span>
-          <ArrangementPreview chart={activeChart} />
+          <ArrangementPreview hideSheetMusic={song.hideSheetMusic} chart={activeChart} />
         </Link>
         <div className="song-preview-foot">
           <span>{bpmLabel(activeChart.content.bpm)}</span>

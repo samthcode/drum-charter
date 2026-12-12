@@ -1,6 +1,9 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createDemo } from './demo';
+import { newDrumSheet } from './drums';
+import { backupJson } from './backup';
+import { MAX_BACKUP_BYTES } from './library-store';
 import {
   deleteChart,
   deleteSong,
@@ -55,6 +58,16 @@ beforeEach(async () => {
   await eraseLibrary();
 });
 describe('local transactional repository', () => {
+  it('exports compact, importable JSON and checks the file size in UTF-8 bytes', () => {
+    const library = fixture();
+    library.versions[0].content.sections[0].sheets = [newDrumSheet('12/8')];
+    const backup = createBackup(library);
+    const json = backupJson(backup)!;
+    expect(json).toBe(JSON.stringify(backup));
+    expect(parseBackup(json).library.versions).toEqual(backup.library.versions);
+    backup.library.versions[0].content.notes = 'é'.repeat(MAX_BACKUP_BYTES / 2);
+    expect(backupJson(backup)).toBeNull();
+  });
   it('saves a preferred main chart without editing charts or prepared setlists', async () => {
     const library = fixture();
     const original = structuredClone(library);
@@ -130,6 +143,19 @@ describe('local transactional repository', () => {
     library.versions[0].content.notes = 'Unexpected version rewrite';
     await expect(saveLibrary(library, 1)).rejects.toThrow('immutable');
     expect((await readLibrary()).versions[0].content.notes).not.toBe('Unexpected version rewrite');
+  });
+  it('can still save after importing beside a frozen version containing named sheet music', async () => {
+    const library = fixture();
+    const sheet = newDrumSheet('4/4');
+    sheet.name = 'Late entry';
+    sheet.bars[0][0].hits.push({ tick: 0, drum: 'kick' });
+    library.versions[0].content.sections[0].sheets = [sheet];
+    const revision = await saveLibrary(library, 0);
+    const merged = mergeBackup(await readLibrary(), createBackup(fixture()));
+    expect(merged.versions).toHaveLength(2);
+    expect(JSON.stringify(merged.versions[0])).toBe(JSON.stringify(library.versions[0]));
+    await expect(saveLibrary(merged, revision)).resolves.toBe(2);
+    expect((await readLibrary()).versions).toEqual(merged.versions);
   });
   it('serializes racing writes so exactly one wins', async () => {
     const results = await Promise.allSettled([

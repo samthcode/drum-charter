@@ -14,6 +14,8 @@ import {
   type Highlight,
   type SectionEditDraft,
 } from '@/lib/sheet';
+import { sectionMeter } from '@/lib/drums';
+import { SheetAttachments } from './sheet-music';
 import { SAVE_FLASH_MS } from '@/lib/motion';
 import { usePreferences } from './preferences';
 import { PillHeroButton } from './pill-dock';
@@ -54,6 +56,7 @@ const HIGHLIGHT_OPTIONS: readonly { value: Highlight; label: string; color: stri
 export function SectionEditSheet({
   section,
   sections,
+  meter = '4/4',
   initialField = 'type',
   subtitle,
   allowCue = true,
@@ -64,6 +67,7 @@ export function SectionEditSheet({
 }: {
   section: Section;
   sections: readonly Section[];
+  meter?: string;
   initialField?: SectionEditField;
   subtitle?: string;
   allowCue?: boolean;
@@ -90,6 +94,7 @@ export function SectionEditSheet({
   );
   const [barsText, setBarsText] = useState(barText(section));
   const [barsConfirmed, setBarsConfirmed] = useState(false);
+  const [sheets, setSheets] = useState(section.sheets ?? []);
   const [notes, setNotes] = useState(noteText(section));
   const [highlightOverride, setHighlightOverride] = useState<Highlight | undefined>(
     section.highlight,
@@ -147,6 +152,7 @@ export function SectionEditSheet({
       barsText,
       barsConfirmed,
       notes,
+      sheets,
       highlight: highlightOverride,
       highlightTouched,
     });
@@ -463,6 +469,11 @@ export function SectionEditSheet({
             }}
           />
         </div>
+        <SheetAttachments
+          sheets={sheets}
+          onChange={setSheets}
+          meter={sectionMeter(meter, sections, section.id)}
+        />
       </form>
     </PillSheet>
   );

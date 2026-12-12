@@ -34,7 +34,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { chartDisplayNames, chartsForSong, songHubHref } from '@/lib/chart-names';
-import { downloadProjectBackup } from '@/lib/backup';
+import { BACKUP_TOO_LARGE, downloadProjectBackup } from '@/lib/backup';
 import {
   artistLabel,
   bpmLabel,
@@ -644,8 +644,9 @@ export function SetlistView({ id }: { id: string }) {
               className="pill-sheet-item"
               onClick={() => {
                 setMoreOpen(false);
-                downloadProjectBackup(library, actual.name, { setlistId: id });
-                showToast('Setlist backup downloaded');
+                const downloaded = downloadProjectBackup(library, actual.name, { setlistId: id });
+                if (downloaded) showToast('Setlist backup downloaded');
+                else showToast(BACKUP_TOO_LARGE, { tone: 'notice', duration: 7000 });
               }}
             >
               <Download size={16} aria-hidden="true" />

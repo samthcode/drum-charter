@@ -4,6 +4,7 @@ import { canonicalCueSlot } from '@/lib/cut';
 import { DUR_MED, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
 import type { LyricCue, LyricSource, Section } from '@/lib/model';
 import { sheetLabel } from '@/lib/sheet';
+import { CueMusic } from './sheet-music';
 import { LyricCueBetweenRule, LyricCueEndNote } from './lyric-cue-sheet';
 
 /** Both reader layouts use the section's own lyric copy. */
@@ -43,6 +44,7 @@ export function SectionLyrics({
         return (
           <Fragment key={line.id}>
             {beforeCue && <LyricCueBetweenRule text={beforeCue.text} />}
+            <CueMusic cue={beforeCue} />
             <div className="section-lyric-item">
               {onCue ? (
                 <button
@@ -62,8 +64,10 @@ export function SectionLyrics({
                 </p>
               )}
               {endCue && <LyricCueEndNote text={endCue.text} />}
+              <CueMusic cue={endCue} />
             </div>
             {afterCue && <LyricCueBetweenRule text={afterCue.text} />}
+            <CueMusic cue={afterCue} />
           </Fragment>
         );
       })}

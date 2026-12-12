@@ -1,5 +1,6 @@
 import { uid } from './uid';
 import type { ChartAppearance } from './appearance-core';
+import { preserveRemovedMusic, type DrumSheet } from './drums';
 import type { Preferences } from './preferences-core';
 
 export const DEFAULT_SEARCH_PROVIDER = 'itunes' as const;
@@ -94,6 +95,8 @@ export type Section = {
   cue?: boolean;
   group?: string;
   scriptLine?: string;
+  // Optional v1 drum notation examples, in reading order. Owned by this section only.
+  sheets?: DrumSheet[];
 };
 
 export type ExportProfile = {
@@ -142,6 +145,8 @@ export type Song = {
   previewMatch: PreviewMatch | null;
   bpm?: number | null;
   bpmSource?: 'freqblog' | 'deezer' | 'manual';
+  // Optional v1 reading preference across every arrangement; never part of song identity.
+  hideSheetMusic?: boolean;
 };
 
 export type WorkspaceState = {
@@ -156,6 +161,8 @@ export type LyricCue = {
   line: number;
   placement: 'before' | 'end' | 'after';
   text: string;
+  // Optional v1 drum notation examples, in reading order. A music-only cue keeps fallback text.
+  sheets?: DrumSheet[];
 };
 
 export type ChartContent = {
@@ -227,6 +234,7 @@ export type Setlist = {
 };
 
 export type Library = {
+  sheetMusic?: DrumSheet[];
   schemaVersion: 1;
   revision: number;
   songs: Song[];
@@ -446,14 +454,26 @@ function deleteUnpinnedVersions(
   const pinned = new Set(
     library.setlists.flatMap((setlist) => setlist.entries.map((entry) => entry.versionId)),
   );
-  library.versions = library.versions.filter(
-    (version) => !matches(version) || pinned.has(version.id),
-  );
+  library.versions = library.versions.filter((version) => {
+    if (!matches(version) || pinned.has(version.id)) return true;
+    preserveRemovedMusic(library, version.content);
+    return false;
+  });
+}
+
+/** Chart and Cut share whole-chart history. Undo can remove music as well as restore it. */
+export function restoreChartSnapshot(library: Library, snapshot: Chart) {
+  const index = library.charts.findIndex((chart) => chart.id === snapshot.id);
+  if (index < 0) return;
+  preserveRemovedMusic(library, library.charts[index].content, snapshot.content);
+  library.charts[index] = { ...snapshot, updatedAt: now() };
 }
 
 /** Remove a working chart and unreferenced versions; prepared setlists keep their snapshots. */
 export function deleteChart(library: Library, chartId: string): void {
-  if (!library.charts.some((chart) => chart.id === chartId)) return;
+  const chart = library.charts.find((item) => item.id === chartId);
+  if (!chart) return;
+  preserveRemovedMusic(library, chart.content);
   library.charts = library.charts.filter((chart) => chart.id !== chartId);
   for (const song of library.songs) {
     if (song.mainChartId === chartId) delete song.mainChartId;
@@ -467,7 +487,11 @@ export function deleteSong(library: Library, songId: string): void {
   if (!library.songs.some((song) => song.id === songId)) return;
   const chartSongs = new Map(library.charts.map((chart) => [chart.id, chart.songId]));
   library.songs = library.songs.filter((song) => song.id !== songId);
-  library.charts = library.charts.filter((chart) => chart.songId !== songId);
+  library.charts = library.charts.filter((chart) => {
+    if (chart.songId !== songId) return true;
+    preserveRemovedMusic(library, chart.content);
+    return false;
+  });
   deleteUnpinnedVersions(
     library,
     (version) =>
@@ -486,6 +510,7 @@ export function deleteSetlist(library: Library, setlistId: string): void {
 
 export function duplicateChart(chart: Chart, name = `${chart.content.name} (copy)`): Chart {
   const copy = structuredClone(chart);
+  renewSheetIds(copy.content);
   return {
     ...copy,
     id: uid(),
@@ -493,6 +518,91 @@ export function duplicateChart(chart: Chart, name = `${chart.content.name} (copy
     automaticName: 'custom',
     content: { ...copy.content, name },
   };
+}
+
+/** Caption a music-only lyric cue, so older readers' required text stays valid. */
+export const MUSIC_CUE_TEXT = 'Drum fill';
+
+type SheetOwner = { sheets?: DrumSheet[] };
+
+/** Every sheet owner in reading order: sections, then written lyric cues. */
+function sheetOwners(content: Pick<ChartContent, 'sections' | 'lyricCues'>): SheetOwner[] {
+  return [...content.sections, ...(content.lyricCues ?? [])];
+}
+
+/** Sheet IDs on a chart's sections and written cues, in order (repeats kept). */
+export function contentSheetIds(content: Pick<ChartContent, 'sections' | 'lyricCues'>): string[] {
+  return sheetOwners(content).flatMap((owner) => owner.sheets?.map((sheet) => sheet.id) ?? []);
+}
+
+/** Sheet IDs present before a change and gone after it: the music the change would remove. */
+export function lostSheetIds(
+  before: Pick<ChartContent, 'sections' | 'lyricCues'>,
+  after: Pick<ChartContent, 'sections' | 'lyricCues'>,
+): string[] {
+  const kept = new Set(contentSheetIds(after));
+  return [...new Set(contentSheetIds(before))].filter((id) => !kept.has(id));
+}
+
+/** Deep copies with fresh IDs, for an independent copy (paste, duplicate). */
+export function copySheets(sheets: readonly DrumSheet[]): DrumSheet[] {
+  return sheets.map((sheet) => ({ ...structuredClone(sheet), id: uid() }));
+}
+
+/** Join two owners' lists in order, keeping the first of any repeated identity. */
+export function mergeSheetLists(
+  first: readonly DrumSheet[] | undefined,
+  second: readonly DrumSheet[] | undefined,
+): DrumSheet[] | undefined {
+  if (!second?.length) return first?.length ? [...first] : undefined;
+  if (!first?.length) return [...second];
+  const seen = new Set(first.map((sheet) => sheet.id));
+  return [...first, ...second.filter((sheet) => !seen.has(sheet.id))];
+}
+
+/**
+ * Keep sheet IDs unique within one chart's content: a later repeat takes a fresh ID, so the
+ * first owner keeps its identity. `taken` IDs (used elsewhere) also count as repeats.
+ * Never call this on a frozen ChartVersion. Returns true when an ID changed.
+ */
+export function ensureUniqueSheetIds(
+  content: Pick<ChartContent, 'sections' | 'lyricCues'>,
+  taken: Iterable<string> = [],
+): boolean {
+  const seen = new Set(taken);
+  let changed = false;
+  for (const owner of sheetOwners(content)) {
+    if (!owner.sheets?.length) continue;
+    const sheets = uniqueSheetList(owner.sheets, seen);
+    if (sheets !== owner.sheets) {
+      owner.sheets = sheets;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/** Repair only later copies of a repeated ID. Leave intact lists untouched. */
+export function uniqueSheetList(sheets: DrumSheet[], seen = new Set<string>()) {
+  let result = sheets;
+  for (const [index, sheet] of sheets.entries()) {
+    let id = sheet.id;
+    if (seen.has(id)) {
+      if (result === sheets) result = sheets.slice();
+      do id = uid();
+      while (seen.has(id));
+      result[index] = { ...sheet, id };
+    }
+    seen.add(id);
+  }
+  return result;
+}
+
+/** Give every sheet in the content a fresh ID, for an independent copy of a chart. */
+export function renewSheetIds(content: Pick<ChartContent, 'sections' | 'lyricCues'>): void {
+  for (const owner of sheetOwners(content)) {
+    if (owner.sheets) owner.sheets = copySheets(owner.sheets);
+  }
 }
 
 /** Persist Song.mainChartId without touching chart timestamps, lyrics, or setlist snapshots. */

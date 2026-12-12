@@ -1,19 +1,28 @@
 import type { Chart } from '@/lib/model';
 import { resolvedSheetLines } from '@/lib/sheet';
 import { isUntouchedLyricStart } from '@/lib/slicing-state';
+import { MusicSummary } from './sheet-music';
 import { ChartTimeline } from './chart-timeline';
 
 /** Shared, non-editable preview for the song hub and inline library. */
-export function ArrangementPreview({ chart }: { chart: Chart }) {
+export function ArrangementPreview({
+  chart,
+  hideSheetMusic,
+}: {
+  chart: Chart;
+  hideSheetMusic?: boolean;
+}) {
   const sections = isUntouchedLyricStart(chart) ? [] : resolvedSheetLines(chart.content.sections);
   if (sections.length)
     return (
-      <ChartTimeline
-        sections={sections}
-        source={chart.source}
-        lyricCues={chart.content.lyricCues}
-        compact
-      />
+      <MusicSummary hidden={hideSheetMusic}>
+        <ChartTimeline
+          sections={sections}
+          source={chart.source}
+          lyricCues={chart.content.lyricCues}
+          compact
+        />
+      </MusicSummary>
     );
   const lines = chart.source.lines.length
     ? chart.source.lines.map((line) => line.text)

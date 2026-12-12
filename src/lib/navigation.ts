@@ -20,6 +20,7 @@ let listening = false;
 let routePreloader: ((href: string) => void) | null = null;
 let lastNavigationKind: NavigationKind = 'push';
 let historyIndex = 0;
+let onDraftDismiss: (() => void) | undefined;
 
 function readHistoryIndex(state: unknown): number | null {
   if (state && typeof state === 'object' && '__dcIdx' in state) {
@@ -35,6 +36,22 @@ export function getLastNavigationKind(): NavigationKind {
 
 export function canNavigateBackInApp(): boolean {
   return historyIndex > 0;
+}
+
+/** Protect a modal draft from a reload and from Back/Forward between app
+ * routes. Return to the existing entry without pushing a duplicate or
+ * discarding the forward stack. Native document navigations use beforeunload. */
+export function guardDraftNavigation(onDismiss: () => void) {
+  onDraftDismiss = onDismiss;
+  const warn = (event: BeforeUnloadEvent) => {
+    event.preventDefault();
+    event.returnValue = '';
+  };
+  window.addEventListener('beforeunload', warn);
+  return () => {
+    window.removeEventListener('beforeunload', warn);
+    if (onDraftDismiss === onDismiss) onDraftDismiss = undefined;
+  };
 }
 
 function readBrowserLocation(): LocationSnapshot {
@@ -54,6 +71,14 @@ function notify() {
 
 function handlePopstate(event: PopStateEvent) {
   const targetIdx = readHistoryIndex(event.state);
+  // Guard here, before notifying subscribers. A separate window listener can
+  // run after React has already unmounted the editor and its draft.
+  if (onDraftDismiss && targetIdx !== null && targetIdx !== historyIndex) {
+    event.stopImmediatePropagation();
+    window.history.go(historyIndex - targetIdx);
+    onDraftDismiss();
+    return;
+  }
   if (targetIdx !== null) {
     lastNavigationKind = targetIdx > historyIndex ? 'pop-forward' : 'pop-back';
     historyIndex = targetIdx;

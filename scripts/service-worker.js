@@ -145,7 +145,9 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(asset(event, url.pathname));
   } else if (
     request.mode === 'navigate' &&
-    /^\/(?:$|(?:search|songs|library|new|charts|setlists|settings)(?:\/|$))/.test(url.pathname)
+    /^\/(?:$|(?:search|songs|library|new|charts|setlists|sheet-music|settings)(?:\/|$))/.test(
+      url.pathname,
+    )
   ) {
     if (url.pathname !== '/' && url.pathname.endsWith('/')) {
       url.pathname = url.pathname.replace(/\/+$/, '');

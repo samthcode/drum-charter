@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AppearanceSchema } from './appearance';
+import { DrumSheetSchema } from './drum-schema';
 import { PreferencesSchema } from './preferences';
 import { ROLES } from './model-core';
 
@@ -21,6 +22,9 @@ const id = z
 const text = z.string().max(60_000);
 const short = z.string().max(300);
 const optionalNumber = z.number().positive().max(999).nullable();
+// Optional v1 drum notation on a section or written cue. Not capped per owner: merging two
+// owners must never truncate music. Each sheet bounds itself, and backups stay under 20 MB.
+const sheets = z.array(DrumSheetSchema).optional();
 export const LineSchema = z.object({
   id,
   text: z.string().max(5000),
@@ -105,6 +109,7 @@ export const SectionSchema = z.object({
   cue: z.boolean().optional(),
   group: z.string().max(40).optional(),
   scriptLine: z.string().max(24_000).optional(),
+  sheets,
 });
 export const ProfileSchema = z.object({
   lyricMode: z.enum(['all', 'opening', 'selected', 'none']),
@@ -151,6 +156,8 @@ export const SongSchema = z.object({
   // Optional v1 cached song tempo and provenance (auto-detected or manual).
   bpm: optionalNumber.optional(),
   bpmSource: z.enum(['freqblog', 'deezer', 'manual']).optional(),
+  // Optional v1 song-wide reading preference. A backup merge keeps the local choice.
+  hideSheetMusic: z.boolean().optional(),
 });
 export const WorkspaceSchema = z.object({
   mode: z.enum(['auto', 'manual']),
@@ -163,6 +170,7 @@ export const LyricCueSchema = z.object({
   line: z.number().int().min(0).max(799),
   placement: z.enum(['before', 'end', 'after']),
   text: z.string().trim().min(1).max(300),
+  sheets,
 });
 export const ChartContentSchema = z.object({
   name: short,
@@ -172,8 +180,11 @@ export const ChartContentSchema = z.object({
   pinnedLines: z.array(z.number().int().min(0).max(799)).max(800).optional(),
   // Legacy v1 alias for pinnedLines; accepted on load/backup import and migrated into pinnedLines.
   cueLines: z.array(z.number().int().min(0).max(799)).max(800).optional(),
-  // Optional v1 written lyric cues attached to source lines (separate from pinnedLines).
-  lyricCues: z.array(LyricCueSchema).max(800).optional(),
+  // Each of up to 800 lines has an end and an after slot, plus one before line one.
+  lyricCues: z
+    .array(LyricCueSchema)
+    .max(2 * 800 + 1)
+    .optional(),
   bpm: optionalNumber,
   // Optional v1 marker: true when BPM was auto-populated, false when explicitly edited/cleared.
   bpmAuto: z.boolean().optional(),
@@ -242,6 +253,7 @@ export const SetlistSchema = z.object({
     .max(300),
 });
 export const LibrarySchema = z.object({
+  sheetMusic: sheets,
   schemaVersion: z.literal(1),
   revision: z.number().int().min(0),
   songs: z.array(SongSchema).max(3000),

@@ -1,3 +1,4 @@
+import { importMusic } from './drums';
 import {
   BackupSchema,
   LibrarySchema,
@@ -89,11 +90,13 @@ export function mergeBackupWithIds(
     else list.push(copy);
     return copy.id;
   }
-  // A local shortcut preference is not a conflicting edit of the song's identity.
-  // Resolve its chart reference after chart IDs have been mapped on import.
+  // Local shortcut and reading preferences are not conflicting edits of the song's identity:
+  // a matching song keeps the local choices. Resolve the chart reference after chart IDs
+  // have been mapped on import.
   const songKey = (song: (typeof incoming.songs)[number]) => {
     const record = { ...song };
     delete record.mainChartId;
+    delete record.hideSheetMusic;
     return JSON.stringify(record);
   };
   for (const song of incoming.songs) {
@@ -157,6 +160,7 @@ export function mergeBackupWithIds(
         })),
       }),
     );
+  importMusic(merged, incoming);
   if (incoming.looks) {
     merged.looks ??= { defaultProfile: null, presets: [] };
     // Restoring into an empty setup recovers the default; an existing preference wins.
@@ -164,5 +168,12 @@ export function mergeBackupWithIds(
     for (const preset of incoming.looks.presets) add(merged.looks.presets, preset);
   }
   renumberChartNames(merged.charts);
-  return { library: validateLibrary(merged), setlistIds };
+  const library = validateLibrary(merged);
+  // Validation can reorder keys, but IndexedDB compares frozen versions byte
+  // for byte. Imports only append versions. Keep every local snapshot intact.
+  library.versions = [
+    ...structuredClone(current.versions),
+    ...library.versions.slice(current.versions.length),
+  ];
+  return { library, setlistIds };
 }

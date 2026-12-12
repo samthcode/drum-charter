@@ -1,0 +1,274 @@
+import type { ChartContent, Library, Section } from './model-core';
+import { pluralize } from './format';
+import { uid } from './uid';
+
+// Positions in staff spaces down from the top line. Variants share a position.
+export const KIT = {
+  kick: { name: 'Kick', y: 3.5, head: 'black' },
+  snare: { name: 'Snare', y: 1.5, head: 'black' },
+  hat: { name: 'Hi-hat', y: -0.5, head: 'cross' },
+  open: { name: 'Open hat', y: -0.5, head: 'open' },
+  pedal: { name: 'Hat pedal', y: 4.5, head: 'cross' },
+  high: { name: 'High tom', y: 0.5, head: 'black' },
+  mid: { name: 'Mid tom', y: 1, head: 'black' },
+  floor: { name: 'Floor tom', y: 2.5, head: 'black' },
+  ride: { name: 'Ride', y: 0, head: 'cross' },
+  crash: { name: 'Crash', y: -1, head: 'cross' },
+} as const;
+
+export type Drum = keyof typeof KIT;
+export const DRUMS = Object.keys(KIT) as Drum[];
+export const METRES = [
+  '2/4',
+  '3/4',
+  '4/4',
+  '5/4',
+  '6/4',
+  '5/8',
+  '6/8',
+  '7/8',
+  '9/8',
+  '12/8',
+] as const;
+export type DrumMeter = (typeof METRES)[number];
+export const MAX_BARS = 4;
+export const MARKS = ['accent', 'ghost', 'flam'] as const;
+export type DrumHit = { tick: number; drum: Drum; mark?: (typeof MARKS)[number] };
+export type DrumBeat = { division: number; hits: DrumHit[] };
+export type DrumSheet = {
+  revision: 1;
+  id: string;
+  name?: string;
+  meter: DrumMeter;
+  bars: DrumBeat[][];
+  hidden?: boolean;
+  /** Only collection recovery parts carry their source identity and order.
+   * Independent placements and new edits never inherit these fields. */
+  recovery?: { batch: string; index: number; sourceId: string };
+};
+
+// Beat-local offsets in ticks. 48 per quarter represents all our grids exactly.
+export function beatLengths(meter: DrumMeter): number[] {
+  if (meter === '5/8') return [48, 72];
+  if (meter === '7/8') return [48, 48, 72];
+  const n = parseInt(meter);
+  return meter.endsWith('/8') ? Array(n / 3).fill(72) : Array(n).fill(48);
+}
+export function divisions(length: number) {
+  return length === 72 ? [3, 6, 2] : [1, 2, 4, 3, 6];
+}
+export const emptyBar = (meter: DrumMeter): DrumBeat[] =>
+  beatLengths(meter).map((length) => ({ division: length / 24, hits: [] }));
+export const supportedMeter = (meter: string) => METRES.find((m) => m === meter);
+export function newDrumSheet(meter: string): DrumSheet {
+  const chosen = supportedMeter(meter) ?? '4/4';
+  return { revision: 1, id: uid(), meter: chosen, bars: [emptyBar(chosen)] };
+}
+export const isFoot = (drum: Drum) => drum === 'kick' || drum === 'pedal';
+export const allSheets = (content: ChartContent) =>
+  [...content.sections, ...(content.lyricCues ?? [])].flatMap((owner) => owner.sheets ?? []);
+
+/** Default to the metre at the section's start, carrying earlier changes as in print. */
+export function sectionMeter(meter: string, sections: readonly Section[], id: string) {
+  for (const section of sections) {
+    if (section.candidate) {
+      if (section.id === id) break;
+      continue;
+    }
+    meter = section.meter || meter;
+    for (const change of [...section.changes].sort((a, b) => a.bar - b.bar)) {
+      if (change.bar > (section.id === id ? 1 : (section.bars ?? Infinity))) break;
+      meter = change.meter || meter;
+    }
+    if (section.id === id) break;
+  }
+  return meter || '4/4';
+}
+
+export function fitsGrid(hits: DrumHit[], length: number, division: number) {
+  return hits.every((hit) => hit.tick % (length / division) === 0);
+}
+
+/** Only mutate a private draft. A second tap removes one head, never the whole chord. */
+export function toggleHit(beat: DrumBeat, hit: DrumHit) {
+  const index = beat.hits.findIndex(
+    (h) => h.tick === hit.tick && KIT[h.drum].y === KIT[hit.drum].y,
+  );
+  if (index >= 0) {
+    const [old] = beat.hits.splice(index, 1);
+    if (old.drum === hit.drum && (!hit.mark || old.mark === hit.mark)) return;
+  }
+  beat.hits.push(hit);
+  beat.hits.sort((a, b) => a.tick - b.tick || KIT[a.drum].y - KIT[b.drum].y);
+}
+
+export function describeBeat(beat: DrumBeat, length: number) {
+  const steps: string[] = [];
+  for (let i = 0; i < beat.division; i++) {
+    const names = beat.hits
+      .filter((h) => h.tick === (i * length) / beat.division)
+      .map((h) => [h.mark, KIT[h.drum].name].filter(Boolean).join(' '));
+    if (names.length) steps.push(`${i + 1} of ${beat.division} ${names.join(' and ')}`);
+  }
+  return steps.join(', ') || 'rest';
+}
+
+/** A chart receives its own editable copy. Visibility belongs to that placement alone. */
+export function musicCopy(sheet: DrumSheet, id = uid()): DrumSheet {
+  const copy = structuredClone(sheet);
+  copy.id = id;
+  delete copy.hidden;
+  delete copy.recovery;
+  return copy;
+}
+
+function musicKey(sheet: DrumSheet) {
+  return JSON.stringify([sheet.name, sheet.meter, sheet.bars]);
+}
+
+export const sameScore = (a: DrumSheet, b: DrumSheet) => musicKey(a) === musicKey(b);
+
+/** Reconcile a section or cue draft with the placements now on disk. A hide
+ * operation changes only visibility. Concurrent musical edits keep both takes.
+ * A removed placement is never resurrected by a stale parent form. */
+export function reconcileSheets(
+  original: DrumSheet[] = [],
+  draft: DrumSheet[] = [],
+  latest: DrumSheet[] = [],
+) {
+  const result: DrumSheet[] = [];
+  for (const current of latest) {
+    const before = original.find((s) => s.id === current.id);
+    const edit = draft.find((s) => s.id === current.id);
+    if (!before) result.push(current);
+    else if (!edit) {
+      if (!sameScore(current, before)) result.push(current);
+    } else {
+      const hidden = !!edit.hidden !== !!before.hidden ? edit.hidden : current.hidden;
+      if (sameScore(edit, before) || sameScore(current, edit)) result.push({ ...current, hidden });
+      else if (sameScore(current, before)) result.push({ ...edit, hidden });
+      else result.push(current, { ...edit, id: uid() });
+    }
+  }
+  return [...result, ...draft.filter((s) => !original.some((old) => old.id === s.id))];
+}
+
+/** New music goes to the front. Only explicit edits on the Sheet Music page replace a score. */
+export function saveMusic(library: Library, sheet: DrumSheet, replaceId?: string) {
+  const saved = (library.sheetMusic ??= []);
+  if (replaceId) {
+    const index = saved.findIndex((item) => item.id === replaceId);
+    if (index >= 0) saved.splice(index, 1);
+  }
+  saved.unshift(musicCopy(sheet, replaceId));
+}
+
+/** A placement can outlive a library edit or deletion. Keep its music when the
+ * placement itself goes away. Don't mutate the previous workspace's shared list. */
+export function preserveRemovedMusic(library: Library, before: ChartContent, after?: ChartContent) {
+  const previous = allSheets(before);
+  if (!previous.length) return;
+  const missing = new Map(previous.map((sheet) => [musicKey(sheet), sheet]));
+  if (after) for (const sheet of allSheets(after)) missing.delete(musicKey(sheet));
+  if (!missing.size) return;
+  const saved = library.sheetMusic ?? [];
+  for (const sheet of saved) missing.delete(musicKey(sheet));
+  if (missing.size)
+    library.sheetMusic = [...Array.from(missing.values(), (s) => musicCopy(s)), ...saved];
+}
+
+/** A full backup honours explicit deletions, including an empty list. Project
+ * backups omit the collection, so extract one copy of each embedded score. */
+export function backupMusic(incoming: Library) {
+  if (incoming.sheetMusic) return incoming.sheetMusic;
+  const embedded = [...incoming.charts, ...incoming.versions].flatMap((c) => allSheets(c.content));
+  return Array.from(new Map(embedded.map((s) => [musicKey(s), s])).values());
+}
+
+/** Import standalone scores or recover embedded music from a scoped project backup. */
+export function importMusic(library: Library, incoming: Library) {
+  const scores = backupMusic(incoming);
+  if (!scores.length) {
+    if (incoming.sheetMusic) library.sheetMusic ??= [];
+    return;
+  }
+  const saved = library.sheetMusic ?? [];
+  // Re-importing a project should not double the collection. Match each saved
+  // score at most once: two intentionally identical scores are still two scores.
+  const unused = new Map<string, number>();
+  for (const item of saved) {
+    const key = musicKey(item);
+    unused.set(key, (unused.get(key) ?? 0) + 1);
+  }
+  const ids = new Set(saved.map((s) => s.id));
+  const batch =
+    !incoming.charts.length &&
+    !incoming.versions.length &&
+    incoming.sheetMusic?.[0]?.recovery?.batch;
+  if (batch && scores.every((s) => s.recovery?.batch === batch)) {
+    // Match identity AND content on the same record. In particular, a local
+    // rename of A and an identical take B must not mask the original A.
+    // Only the current recovery batch may refer to a take by its previous
+    // identity. In a later backup both IDs may represent independent takes.
+    const known = new Set(
+      saved.map((s) => {
+        const id = s.recovery?.batch === batch ? s.recovery.sourceId : s.id;
+        return id + ':' + musicKey(s);
+      }),
+    );
+    const recovered = saved.filter((s) => s.recovery?.batch === batch);
+    const previous = recovered.length;
+    for (const score of scores) {
+      const source = score.recovery!;
+      const key = source.sourceId + ':' + musicKey(score);
+      if (known.has(key)) continue;
+      const copy = musicCopy(score, ids.has(score.id) ? uid() : score.id);
+      copy.recovery = { ...source };
+      recovered.push(copy);
+      known.add(key);
+      ids.add(copy.id);
+    }
+    if (recovered.length !== previous) {
+      recovered.sort((a, b) => a.recovery!.index - b.recovery!.index);
+      library.sheetMusic = [...recovered, ...saved.filter((s) => s.recovery?.batch !== batch)];
+    }
+    return;
+  }
+  const additions: DrumSheet[] = [];
+  for (const sheet of scores) {
+    const key = musicKey(sheet);
+    const left = unused.get(key) ?? 0;
+    if (left) {
+      unused.set(key, left - 1);
+      continue;
+    }
+    const copy = musicCopy(sheet, ids.has(sheet.id) ? uid() : sheet.id);
+    // Full backups contain independent library entries, not new placements.
+    // Keep recovery identities so a later import of the same part is idempotent.
+    if (incoming.sheetMusic && sheet.recovery) copy.recovery = { ...sheet.recovery };
+    additions.push(copy);
+    ids.add(copy.id);
+  }
+  if (additions.length) library.sheetMusic = [...additions, ...saved];
+}
+
+export const scoreName = (sheet: DrumSheet) => sheet.name?.trim() || 'Untitled score';
+export function describeScore(sheet: DrumSheet) {
+  const lengths = beatLengths(sheet.meter);
+  return (
+    sheet.meter +
+    ' · ' +
+    sheet.bars
+      .map(
+        (bar, i) =>
+          `Bar ${i + 1}. ` +
+          bar.map((b, j) => `Beat ${j + 1}, ${describeBeat(b, lengths[j])}.`).join(' '),
+      )
+      .join(' ')
+  );
+}
+export const scoreMeta = (sheet: DrumSheet) =>
+  `${sheet.meter} · ${pluralize(sheet.bars.length, 'bar')}`;
+export function scoreMatches(sheet: DrumSheet, query: string) {
+  return `${scoreName(sheet)} ${sheet.meter}`.toLowerCase().includes(query.trim().toLowerCase());
+}

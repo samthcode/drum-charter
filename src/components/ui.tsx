@@ -338,6 +338,8 @@ export function Field({
   );
 }
 export type PillSheetCloseOptions = {
+  /** Shorten the return to the dock when another sheet opens immediately. */
+  handoff?: boolean;
   /** Apply the B2 pill scale bump after the sheet finishes closing. Defaults to true. */
   bump?: boolean;
   /** Optional delay (ms) before starting the close morph (e.g. 140 ms "Saved" flash). */
@@ -446,19 +448,36 @@ function setPillDockReturning(active: boolean, { bump = true }: { bump?: boolean
   });
 }
 
+function isOnBackdrop(e: MouseEvent<HTMLDialogElement>) {
+  if (e.target !== e.currentTarget) return false;
+  const rect = e.currentTarget.getBoundingClientRect();
+  return (
+    e.clientX < rect.left ||
+    e.clientX > rect.right ||
+    e.clientY < rect.top ||
+    e.clientY > rect.bottom
+  );
+}
+
 function useDialogLifecycle({
   open,
+  onBeforeDismiss,
   onClose,
   initialFocus,
   bodyRef,
 }: {
   open: boolean;
+  onBeforeDismiss?: () => boolean;
   onClose: () => void;
   initialFocus?: string;
   bodyRef: RefObject<HTMLDivElement | null>;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const onCloseRef = useRef(onClose);
+  const dismissGuard = useRef(onBeforeDismiss);
+  useEffect(() => {
+    dismissGuard.current = onBeforeDismiss;
+  }, [onBeforeDismiss]);
   const previousFocusRef = useRef<Element | null>(null);
   const closingRef = useRef(false);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -488,6 +507,8 @@ function useDialogLifecycle({
       }
 
       closingRef.current = true;
+      if (options?.handoff) d.dataset.handoff = 'true';
+      else delete d.dataset.handoff;
       cancelSnapRef.current?.();
       clearOpenMorphRef.current?.();
 
@@ -591,7 +612,7 @@ function useDialogLifecycle({
 
         const tick = (now: number) => {
           if (finished) return;
-          const dt = (now - lastTime) / 1000;
+          const dt = ((now - lastTime) / 1000) * (options?.handoff ? 1.8 : 1);
           lastTime = now;
 
           const nextH = stepSpring(h, targetHeight, vh, B2_SPRINGS.close, dt, 0.35);
@@ -669,8 +690,10 @@ function useDialogLifecycle({
     }
 
     let openFrame = 0;
+    let fitObserver: ResizeObserver | undefined;
     let openFallbackTimer: ReturnType<typeof setTimeout> | null = null;
     const clearMorph = () => {
+      fitObserver?.disconnect();
       if (openFrame) {
         cancelAnimationFrame(openFrame);
         openFrame = 0;
@@ -700,7 +723,7 @@ function useDialogLifecycle({
         openFallbackTimer = setTimeout(clearMorph, DUR_INSTANT);
       } else {
         const targetRect = d.getBoundingClientRect();
-        const naturalHeight = Math.round(targetRect.height);
+        let naturalHeight = Math.round(targetRect.height);
         const targetWidth = Math.round(targetRect.width);
         const startHeight = origin.height;
         const startWidth = origin.width > 0 ? origin.width : targetWidth;
@@ -725,6 +748,26 @@ function useDialogLifecycle({
           let w = startWidth;
           let vw = 0;
           let lastTime = performance.now();
+
+          // Responsive attachments first learn their width after showModal.
+          // Retarget the active spring when they reflow, before we release
+          // the fixed height. Never observe the animating dialog itself.
+          const responsive = d.querySelectorAll('[data-fit-on-open]');
+          if (body && responsive.length) {
+            fitObserver = new ResizeObserver(() => {
+              if (d.dataset.morphing !== 'true') return;
+              const current = d.style.height;
+              // WebKit can reuse the flex body's pre-layout height even
+              // after the score wraps. Measure its intrinsic size instead.
+              const flex = body.style.flex;
+              body.style.flex = 'none';
+              d.style.height = '';
+              naturalHeight = d.offsetHeight;
+              d.style.height = current;
+              body.style.flex = flex;
+            });
+            for (const element of responsive) fitObserver.observe(element);
+          }
 
           const tickOpen = (now: number) => {
             const dt = (now - lastTime) / 1000;
@@ -809,7 +852,9 @@ function useDialogLifecycle({
       interactiveControl =
         (target instanceof HTMLInputElement && target.type === 'range') ||
         target instanceof HTMLSelectElement ||
-        Boolean(target instanceof Element && target.closest('[role="slider"]'));
+        Boolean(
+          target instanceof Element && target.closest('[role="slider"], [data-sheet-gesture]'),
+        );
       if (target === d) {
         const rect = d.getBoundingClientRect();
         onBackdrop =
@@ -911,7 +956,8 @@ function useDialogLifecycle({
           deltaY: totalY,
           velocityY,
           sheetHeight: dragStartHeight,
-        })
+        }) &&
+        dismissGuard.current?.() !== false
       ) {
         requestClose({
           initialVelocityPxMs: Math.max(0, velocityY),
@@ -1012,20 +1058,11 @@ function useDialogLifecycle({
     };
   }, [open, initialFocus, bodyRef, requestClose]);
 
-  const handleBackdropClick = (e: MouseEvent<HTMLDialogElement>) => {
-    if (e.target !== e.currentTarget) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (
-      e.clientX < rect.left ||
-      e.clientX > rect.right ||
-      e.clientY < rect.top ||
-      e.clientY > rect.bottom
-    )
-      requestClose();
-  };
-
+  function dismiss() {
+    if (dismissGuard.current?.() !== false) requestClose();
+  }
   const cancelOpenMorph = useCallback(() => clearOpenMorphRef.current?.(), []);
-  return { ref, requestClose, handleBackdropClick, cancelOpenMorph };
+  return { ref, requestClose, dismiss, cancelOpenMorph };
 }
 
 /**
@@ -1055,6 +1092,7 @@ export function PillSheet({
   children,
   actions,
   onClose,
+  onBeforeDismiss,
   open = true,
   size = 'compact',
   initialFocus,
@@ -1070,6 +1108,8 @@ export function PillSheet({
   children: ReactNode;
   actions?: ReactNode;
   onClose: () => void;
+  /** Return false to intercept ×, Escape, backdrop or swipe. A deliberate sheetRef.close still commits. */
+  onBeforeDismiss?: () => boolean;
   open?: boolean;
   size?: 'compact' | 'tall';
   initialFocus?: string;
@@ -1082,8 +1122,12 @@ export function PillSheet({
   sheetRef?: Ref<PillSheetHandle>;
 }) {
   const bodyRef = useRef<HTMLDivElement>(null);
-  const { ref, requestClose, handleBackdropClick, cancelOpenMorph } = useDialogLifecycle({
+  // Focusing a field can lift the dialog above the pointer before release.
+  // Only a press that also began on the backdrop should dismiss the sheet.
+  const pressedBackdrop = useRef(false);
+  const { ref, requestClose, dismiss, cancelOpenMorph } = useDialogLifecycle({
     open,
+    onBeforeDismiss,
     onClose,
     initialFocus,
     bodyRef,
@@ -1252,10 +1296,21 @@ export function PillSheet({
         aria-labelledby={ariaLabel ? undefined : titleId}
         aria-label={ariaLabel}
         onCancel={(event) => {
+          event.stopPropagation();
           event.preventDefault();
-          requestClose();
+          dismiss();
         }}
-        onClick={handleBackdropClick}
+        onPointerDownCapture={(event) => {
+          pressedBackdrop.current = event.isPrimary && isOnBackdrop(event);
+        }}
+        onPointerCancel={() => {
+          pressedBackdrop.current = false;
+        }}
+        onClick={(event) => {
+          const startedOutside = pressedBackdrop.current;
+          pressedBackdrop.current = false;
+          if (startedOutside && isOnBackdrop(event)) dismiss();
+        }}
       >
         <div ref={bodyRef} className="pill-sheet-body">
           {hideTitle ? (
@@ -1276,17 +1331,13 @@ export function PillSheet({
             className="pill-anchor pill-vdiv pill-sheet-dismiss"
             aria-label={closeLabel}
             title={closeLabel}
-            onClick={() => requestClose()}
+            onClick={dismiss}
           >
             <X size={18} aria-hidden="true" />
           </button>
           <div className="pill-sheet-actions">
             {actions ?? (
-              <button
-                type="button"
-                className="pill-sheet-close-label"
-                onClick={() => requestClose()}
-              >
+              <button type="button" className="pill-sheet-close-label" onClick={dismiss}>
                 Close
               </button>
             )}

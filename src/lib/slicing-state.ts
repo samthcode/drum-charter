@@ -19,6 +19,7 @@ export function isUntouchedLyricStart(chart: Chart): boolean {
     !section.notes &&
     !section.changes.length &&
     !section.cueIds.length &&
+    !section.sheets?.length &&
     !chart.content.pinnedLines?.length &&
     !chart.content.cueLines?.length &&
     !chart.content.lyricCues?.length &&

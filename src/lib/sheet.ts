@@ -1,5 +1,8 @@
+import { reconcileSheets, type DrumSheet } from './drums';
 import {
   contentHash,
+  contentSheetIds,
+  ensureUniqueSheetIds,
   newSection,
   resolveSectionTitles,
   setSectionCustomTitle,
@@ -252,13 +255,62 @@ export type SectionEditDraft = {
   notes: string;
   highlight?: Highlight;
   highlightTouched: boolean;
+  /** The section's drum notation after the edit: omitted keeps it, [] removes it. */
+  sheets?: DrumSheet[];
 };
 
 export type SectionEditResult = {
   changed: boolean;
   updatedIds: string[];
   snapshots: Chart[];
+  conflicts?: string[];
 };
+
+/** Metadata from the open form must not roll back a later edit in another
+ * tab. Keep the newer field if both tabs changed it and report the conflict. */
+function reconcileSectionDraft(
+  original: Section,
+  target: Section,
+  draft: SectionEditDraft,
+  conflicts: string[],
+) {
+  const result = { ...draft };
+  const title = (s: Section) => (s.titleMode === 'custom' ? s.name : '');
+  const kind = (s: Section) => JSON.stringify([!!s.cue, s.role, title(s)]);
+  if (kind(original) !== kind(target)) {
+    const local = JSON.stringify([
+      draft.isCue,
+      draft.role,
+      draft.useCustomTitle ? draft.customTitle.trim() : '',
+    ]);
+    if (local !== kind(original) && local !== kind(target)) conflicts.push('title or type');
+    result.role = target.role;
+    result.isCue = !!target.cue;
+    result.roleTouched = false;
+    result.useCustomTitle = !!title(target);
+    result.customTitle = title(target);
+  }
+  if (noteText(original) !== noteText(target)) {
+    if (![noteText(original), noteText(target)].includes(draft.notes.trim()))
+      conflicts.push('notes');
+    result.notes = noteText(target);
+  }
+  if (barText(original) !== barText(target)) {
+    if (![barText(original), barText(target)].includes(draft.barsText.trim()))
+      conflicts.push('bars');
+    result.barsText = barText(target);
+    result.barsConfirmed = false;
+  }
+  if (
+    draft.highlightTouched &&
+    target.highlight !== original.highlight &&
+    draft.highlight !== target.highlight
+  ) {
+    conflicts.push('highlight');
+    result.highlightTouched = false;
+  }
+  return result;
+}
 
 /**
  * Apply an in-place or cut-page section metadata edit, triggering automatic section role
@@ -269,10 +321,13 @@ export function applySectionEditDraft(
   chart: Chart,
   sectionId: string,
   draft: SectionEditDraft,
-  options?: { onBeforeRecalculate?: (chart: Chart) => void },
+  options?: { onBeforeRecalculate?: (chart: Chart) => void; original?: Section },
 ): SectionEditResult {
   const target = chart.content.sections.find((section) => section.id === sectionId);
-  if (!target) return { changed: false, updatedIds: [], snapshots: [] };
+  if (!target)
+    return { changed: false, updatedIds: [], snapshots: [], conflicts: ['section removed'] };
+  const conflicts: string[] = [];
+  if (options?.original) draft = reconcileSectionDraft(options.original, target, draft, conflicts);
 
   const beforeUserEdit = structuredClone(chart);
   const beforeHash = contentHash(chart.content.sections);
@@ -305,9 +360,29 @@ export function applySectionEditDraft(
     target.highlight = draft.highlight;
   }
 
+  if (draft.sheets) {
+    const sheets = options?.original
+      ? reconcileSheets(options.original.sheets, draft.sheets, target.sheets)
+      : draft.sheets;
+    if (sheets.length) {
+      target.sheets = structuredClone(sheets);
+      // A sheet already owned elsewhere in the chart takes a fresh ID here; the other keeps it.
+      const others = contentSheetIds({
+        sections: chart.content.sections.filter((section) => section !== target),
+        lyricCues: chart.content.lyricCues,
+      });
+      ensureUniqueSheetIds({ sections: [target] }, others);
+    } else delete target.sheets;
+  }
+
   const userChanged = contentHash(chart.content.sections) !== beforeHash;
   if (!userChanged && !shouldRecalculate) {
-    return { changed: false, updatedIds: [], snapshots: [] };
+    return {
+      changed: false,
+      updatedIds: [],
+      snapshots: [],
+      ...(conflicts.length && { conflicts }),
+    };
   }
 
   if (userChanged) chart.reviewed = true;
@@ -327,7 +402,12 @@ export function applySectionEditDraft(
   }
 
   const changed = userChanged || updatedIds.length > 0;
-  return { changed, updatedIds, snapshots: changed ? snapshots : [] };
+  return {
+    changed,
+    updatedIds,
+    snapshots: changed ? snapshots : [],
+    ...(conflicts.length && { conflicts }),
+  };
 }
 
 /**

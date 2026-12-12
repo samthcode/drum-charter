@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  Fragment,
   Suspense,
   memo,
   useCallback,
@@ -29,6 +30,7 @@ import {
   sheetLabel,
   type SectionEditDraft,
 } from '@/lib/sheet';
+import { InlineMusic, CueMusic } from './sheet-music';
 import { SectionLyrics } from './section-lyrics';
 import type { SectionEditField } from './section-edit-sheet';
 import { usePreferences } from './preferences';
@@ -77,25 +79,33 @@ export function TimelineCueLyrics({ section }: { section: Section }) {
 }
 
 /** Written lyric cues belonging to a section, kept visually distinct from orchid pinned lines. */
-export function TimelineLyricCues({ cues }: { cues: readonly LyricCue[] }) {
+export function TimelineLyricCues({
+  cues,
+  paired,
+}: {
+  cues: readonly LyricCue[];
+  paired?: boolean;
+}) {
   if (!cues.length) return null;
   return (
     <div className="timeline-lyric-cues" aria-label="Written lyric cues">
       {cues.map((cue, index) => (
-        <span
-          key={`${cue.line}-${cue.placement}-${index}`}
-          className="timeline-lyric-cue"
-          data-placement={cue.placement === 'end' ? 'end' : 'between'}
-        >
-          {cue.placement === 'end' ? (
-            <span className="lyric-cue-elbow" aria-hidden="true">
-              └
-            </span>
-          ) : (
-            <span className="timeline-lyric-cue-diamond" aria-hidden="true" />
-          )}
-          <span>{cue.text}</span>
-        </span>
+        <Fragment key={`${cue.line}-${cue.placement}-${index}`}>
+          <span
+            className="timeline-lyric-cue"
+            data-placement={cue.placement === 'end' ? 'end' : 'between'}
+          >
+            {cue.placement === 'end' ? (
+              <span className="lyric-cue-elbow" aria-hidden="true">
+                └
+              </span>
+            ) : (
+              <span className="timeline-lyric-cue-diamond" aria-hidden="true" />
+            )}
+            <span>{cue.text}</span>
+          </span>
+          {!paired && <CueMusic cue={cue} />}
+        </Fragment>
       ))}
     </div>
   );
@@ -107,6 +117,7 @@ export function TimelineLyricCues({ cues }: { cues: readonly LyricCue[] }) {
  */
 export function ChartTimeline({
   sections,
+  meter,
   source,
   lyricCues,
   editable = false,
@@ -125,6 +136,7 @@ export function ChartTimeline({
   playheadRef,
 }: {
   sections: Section[];
+  meter?: string;
   source?: LyricSource;
   lyricCues?: readonly LyricCue[];
   editable?: boolean;
@@ -318,6 +330,7 @@ export function ChartTimeline({
             key={`${activeEdit.section.id}:${activeEdit.field}`}
             section={activeEdit.section}
             sections={sections}
+            meter={meter}
             initialField={activeEdit.field}
             subtitle={
               activeEdit.section.lines.find((line) => line.text.trim())?.text ??
@@ -540,8 +553,12 @@ const TimelineRow = memo(function TimelineRow({
           </div>
         </div>
 
+        <InlineMusic
+          sheets={section.sheets}
+          owner={`${displayLabel}, row ${sections.indexOf(section) + 1}`}
+        />
         <TimelineCueLyrics section={section} />
-        <TimelineLyricCues cues={sectionLyricCues} />
+        <TimelineLyricCues cues={sectionLyricCues} paired={paired} />
       </div>
 
       {!compact && paired && !section.cue && (

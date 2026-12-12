@@ -6323,6 +6323,9 @@ html[data-scroll-locked='true'] .sheet-head {
   .modal.pill-sheet[open][data-closing='reduced']::backdrop {
     animation: pill-backdrop-exit var(--dur-instant) ease both;
   }
+  .modal.pill-sheet[open][data-handoff='true']::backdrop {
+    animation: none;
+  }
   @keyframes pill-backdrop-exit {
     from {
       opacity: 1;
@@ -6639,7 +6642,7 @@ html[data-scroll-locked='true'] .sheet-head {
   }
   .pill-nav-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 6px;
   }
   /* Menu sheet: nav cards sit at the bottom, nearest the thumb, and stay there while Recent
@@ -6674,9 +6677,25 @@ html[data-scroll-locked='true'] .sheet-head {
   .navigation-pill-sheet .pill-nav-tile {
     /* A fixed height keeps the sticky reserve above exact. */
     height: var(--pill-nav-tile-height);
-    /* Narrow side padding so "Settings" fits a quarter of a 320px sheet on one line. */
-    padding-inline: 2px;
-    white-space: nowrap;
+    gap: 4px;
+    /* Narrow side padding so "Settings" fits a fifth of a 320px sheet on one line. */
+    padding: 6px 1px;
+  }
+  /* Single words never break; "Sheet Music" folds onto two centred lines when a fifth is
+     too narrow for it, still inside the fixed tile height. */
+  .navigation-pill-sheet .pill-nav-tile span {
+    max-width: 100%;
+    line-height: 1.1;
+    text-align: center;
+    text-wrap: balance;
+  }
+  @media (max-width: 380px) {
+    .navigation-pill-sheet .pill-nav-grid {
+      gap: 4px;
+    }
+    .navigation-pill-sheet .pill-nav-tile {
+      font-size: 11.5px;
+    }
   }
   .pill-nav-tile {
     display: flex;

@@ -20,6 +20,7 @@ describe('routeTransitionKey', () => {
     expect(routeTransitionKey('/songs')).toBe('songs');
     expect(routeTransitionKey('/library')).toBe('songs');
     expect(routeTransitionKey('/setlists')).toBe('setlists');
+    expect(routeTransitionKey('/sheet-music')).toBe('sheet-music');
     expect(routeTransitionKey('/settings')).toBe('settings');
     expect(routeTransitionKey('/songs/song-1')).toBe('song:song-1');
     expect(routeTransitionKey('/charts/c1/edit')).toBe('chart:c1:edit');
@@ -38,21 +39,28 @@ describe('resolvePageTransitionDirection', () => {
     ).toBe('none');
   });
 
-  it('follows PillSheet spatial order between top-level pages (Home → Songs → Setlists → Settings)', () => {
+  it('follows PillSheet spatial order between top-level pages (Home → Songs → Setlists → Sheet Music → Settings)', () => {
     expect(routeSectionOrder('/')).toBe(0);
     expect(routeSectionOrder('/songs')).toBe(1);
     expect(routeSectionOrder('/setlists')).toBe(2);
-    expect(routeSectionOrder('/settings')).toBe(3);
+    expect(routeSectionOrder('/sheet-music')).toBe(3);
+    expect(routeSectionOrder('/settings')).toBe(4);
+    expect(routeDepth('/sheet-music')).toBe(0);
+    expect(fallbackBackHref('/sheet-music')).toBeNull();
 
     expect(resolvePageTransitionDirection('/', '/songs', 'push')).toBe('forward');
     expect(resolvePageTransitionDirection('/songs', '/setlists', 'push')).toBe('forward');
     expect(resolvePageTransitionDirection('/setlists', '/settings', 'push')).toBe('forward');
+    expect(resolvePageTransitionDirection('/setlists', '/sheet-music', 'push')).toBe('forward');
+    expect(resolvePageTransitionDirection('/sheet-music', '/settings', 'push')).toBe('forward');
 
     // Going backwards up the PillSheet order slides left-to-right ('back').
     expect(resolvePageTransitionDirection('/songs', '/', 'push')).toBe('back');
     expect(resolvePageTransitionDirection('/setlists', '/songs', 'push')).toBe('back');
     expect(resolvePageTransitionDirection('/settings', '/', 'push')).toBe('back');
     expect(resolvePageTransitionDirection('/settings', '/setlists', 'push')).toBe('back');
+    expect(resolvePageTransitionDirection('/sheet-music', '/songs', 'push')).toBe('back');
+    expect(resolvePageTransitionDirection('/settings', '/sheet-music', 'push')).toBe('back');
   });
 
   it('infers forward for drill-downs, back for backing out, and respects pop direction on siblings', () => {
@@ -109,7 +117,7 @@ describe('export routes', () => {
 describe('settings pages', () => {
   it('drill down from Settings and back out to it', () => {
     expect(routeTransitionKey('/settings/click')).toBe('settings:click');
-    expect(routeSectionOrder('/settings/click')).toBe(3);
+    expect(routeSectionOrder('/settings/click')).toBe(4);
     expect(routeDepth('/settings/click')).toBe(1);
     expect(fallbackBackHref('/settings/click')).toBe('/settings');
     expect(resolvePageTransitionDirection('/settings', '/settings/gig', 'push')).toBe('forward');

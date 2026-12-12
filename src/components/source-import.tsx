@@ -11,6 +11,8 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { ArrowRight, Check, Search } from 'lucide-react';
+import { contentSheetIds } from '@/lib/model-core';
+import { pluralize } from '@/lib/format';
 import type { Chart, LyricSource, Song } from '@/lib/model';
 import { parseLyrics } from '@/lib/sectioning';
 import { api } from '@/lib/music-api';
@@ -70,6 +72,7 @@ export function SourceImport({
     [currentResult, song.duration],
   );
   const busy = Boolean(queryTitle && !currentResult);
+  const sheetCount = contentSheetIds(chart.content).length;
   const replacesSections = chart.content.sections.length > 0 && !asCopy;
   // Using the same lyrics again would only throw the chart's sections away.
   const unchanged = !asCopy && !selected && raw === plainLyrics(chart.source.raw);
@@ -148,7 +151,10 @@ export function SourceImport({
       subtitle={
         replacesSections ? (
           <span id={`${id}-replaces`}>
-            Replaces this chart’s sections, with their bars, notes and cues. Undo is in More.
+            Replaces this chart’s sections, with their bars, notes and cues.{' '}
+            {sheetCount > 0 &&
+              `Removes ${pluralize(sheetCount, 'sheet')} from the chart. Scores stay in Sheet Music. `}
+            Undo is in More.
           </span>
         ) : undefined
       }

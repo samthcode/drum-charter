@@ -1,6 +1,14 @@
 import { openDB, type IDBPDatabase } from 'idb';
 import { migrateChartPinnedLines } from './cut';
-import { emptyLibrary, now, type Backup, type ChartVersion, type Library } from './model-core';
+import {
+  emptyLibrary,
+  ensureUniqueSheetIds,
+  uniqueSheetList,
+  now,
+  type Backup,
+  type ChartVersion,
+  type Library,
+} from './model-core';
 
 export const MAX_BACKUP_BYTES = 20 * 1024 * 1024;
 
@@ -61,6 +69,10 @@ export function checkLibraryIntegrity(library: Library): Library {
       seenPresets.add(preset.id);
     }
   }
+  if (library.sheetMusic) {
+    const repaired = uniqueSheetList(library.sheetMusic);
+    if (repaired !== library.sheetMusic) library.sheetMusic = repaired;
+  }
   const songs = new Set(library.songs.map((s) => s.id));
   const versions = new Set(library.versions.map((v) => v.id));
   for (const chart of library.charts) {
@@ -73,6 +85,9 @@ export function checkLibraryIntegrity(library: Library): Library {
     // Consolidate legacy cueLines / section.cueIds into chart-level pinnedLines on load.
     // Frozen ChartVersions remain immutable in storage and migrate on read in setlists.ts.
     migrateChartPinnedLines(chart);
+    // Sheet identity is scoped to one arrangement. Repair a repeat rather than refuse the
+    // library; frozen versions keep their saved IDs.
+    ensureUniqueSheetIds(chart.content);
   }
   for (const setlist of library.setlists) {
     const seenEntries = new Set<string>();
@@ -99,6 +114,7 @@ export function canFastPathLibrary(input: unknown): input is Library {
     !Array.isArray(candidate.songs) ||
     !Array.isArray(candidate.charts) ||
     !Array.isArray(candidate.versions) ||
+    (candidate.sheetMusic !== undefined && !Array.isArray(candidate.sheetMusic)) ||
     !Array.isArray(candidate.setlists)
   ) {
     return false;
@@ -235,8 +251,11 @@ export function selectBackupLibrary(
   ]);
   const charts = library.charts.filter((c) => chartIds.has(c.id));
   const songIds = new Set(charts.map((c) => c.songId));
+  // A project includes attached notation, never the person's unrelated music collection.
+  const selected = { ...library };
+  delete selected.sheetMusic;
   return {
-    ...library,
+    ...selected,
     songs: library.songs.filter((s) => songIds.has(s.id)),
     charts,
     versions,

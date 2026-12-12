@@ -97,8 +97,11 @@ test('search pills in song picking, lyric discovery and section copying remain u
     .click();
   const copy = page.getByRole('dialog', { name: 'Verse 1', exact: true });
   await showKeyboard(page, 360, 60);
-  await copy.getByRole('searchbox', { name: 'Find in full song', exact: true }).click();
-  await copy.getByRole('searchbox').fill('streetlights');
+  const search = copy.getByRole('searchbox', { name: 'Find in full song', exact: true });
+  // Hold through the keyboard resize so the release lands outside the raised sheet.
+  await search.click({ delay: 100 });
+  await expect(search).toBeFocused();
+  await search.fill('streetlights');
   await copy.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(copy).toHaveCount(0);
   await showKeyboard(page, null);

@@ -3,9 +3,16 @@ import {
   recordDismissedSpot,
   suggestBarsForSection,
 } from './bar-detection';
+import type { DrumSheet } from './drums';
 import { toggleLyricCue } from './lyric-links';
 import {
+  MUSIC_CUE_TEXT,
+  contentSheetIds,
+  copySheets,
+  ensureUniqueSheetIds,
+  mergeSheetLists,
   newSection,
+  uid,
   type Chart,
   type LyricCue,
   type LyricLine,
@@ -36,6 +43,8 @@ export type SectionMetadataClipboard = {
   barsAuto?: boolean;
   expression?: string;
   notes: string;
+  /** Deep copies; pasting mints fresh IDs and replaces the target's sheets. */
+  sheets?: DrumSheet[];
   fromLabel: string;
 };
 
@@ -531,6 +540,8 @@ export function cutAtLine(
  * creating unassigned lyrics or disturbing the receiving section's metadata or cues.
  * - For index > 0: folds lyrics up into the section above.
  * - For index === 0: folds lyrics into the next section (or deletes if lyric-free).
+ * Drum sheets move with the lyrics; a cue row or a lone lyric-free section has no recipient,
+ * so its sheets go with it (compare `contentSheetIds` to warn and offer Undo).
  */
 export function removeSectionHeading(chart: Chart, sectionId: string): boolean {
   const direct = chart.content.sections.find((section) => section.id === sectionId);
@@ -550,9 +561,11 @@ export function removeSectionHeading(chart: Chart, sectionId: string): boolean {
   const tRange = target.lyricRange!;
   const hasLyrics = tRange.end > tRange.start;
 
+  // The section absorbing the lyrics takes the heading's music too, in reading order.
   if (index > 0) {
     const upper = visible[index - 1];
     const uRange = upper.lyricRange!;
+    if (target.sheets?.length) upper.sheets = mergeSheetLists(upper.sheets, target.sheets);
     if (hasLyrics) {
       upper.lyricRange =
         uRange.start === uRange.end
@@ -566,6 +579,7 @@ export function removeSectionHeading(chart: Chart, sectionId: string): boolean {
   } else if (visible.length > 1) {
     const next = visible[1];
     const nRange = next.lyricRange!;
+    if (target.sheets?.length) next.sheets = mergeSheetLists(target.sheets, next.sheets);
     if (hasLyrics) {
       next.lyricRange =
         nRange.start === nRange.end
@@ -794,7 +808,11 @@ export function canonicalCueSlot(
   return { line, placement };
 }
 
-/** Normalize, deduplicate, and sort written lyric cues against the current source line count. */
+/**
+ * Normalize, deduplicate, and sort written lyric cues against the current source line count.
+ * Cues meeting in one slot join their text and keep both sheet lists in order; a music-only
+ * cue keeps its sheets under the fallback caption.
+ */
 export function normalizeLyricCues(
   cues: readonly LyricCue[] | undefined,
   lineCount: number,
@@ -802,17 +820,25 @@ export function normalizeLyricCues(
   if (!cues?.length || lineCount <= 0) return [];
   const bySlot = new Map<string, LyricCue>();
   for (const raw of cues) {
-    const text = raw.text.trim();
+    const sheets = raw.sheets?.length ? raw.sheets : undefined;
+    const text = raw.text.trim() || (sheets ? MUSIC_CUE_TEXT : '');
     if (!text || raw.line < 0 || raw.line >= lineCount) continue;
     const slot = canonicalCueSlot(raw.line, raw.placement);
     if (slot.line < 0 || slot.line >= lineCount) continue;
     const key = `${slot.line}:${slot.placement}`;
     const existing = bySlot.get(key);
     if (!existing) {
-      bySlot.set(key, { line: slot.line, placement: slot.placement, text: text.slice(0, 300) });
-    } else if (existing.text !== text) {
-      existing.text = `${existing.text} · ${text}`.slice(0, 300);
+      const cue: LyricCue = {
+        line: slot.line,
+        placement: slot.placement,
+        text: text.slice(0, 300),
+      };
+      if (sheets) cue.sheets = [...sheets];
+      bySlot.set(key, cue);
+      continue;
     }
+    if (existing.text !== text) existing.text = `${existing.text} · ${text}`.slice(0, 300);
+    if (sheets) existing.sheets = mergeSheetLists(existing.sheets, sheets);
   }
   return [...bySlot.values()].sort(
     (a, b) =>
@@ -820,25 +846,48 @@ export function normalizeLyricCues(
   );
 }
 
-/** Insert or update a written lyric cue on `chart.content.lyricCues` (empty text deletes that slot). */
+/**
+ * Insert or update a written lyric cue on `chart.content.lyricCues`. Omitted `sheets` keep the
+ * slot's music and `[]` removes it. Empty text deletes the slot only when no music remains;
+ * otherwise the cue keeps the fallback caption.
+ */
 export function upsertLyricCue(chart: Chart, cue: LyricCue): void {
   const lineCount = chart.source.lines.length;
   if (lineCount <= 0 || cue.line < 0 || cue.line >= lineCount) return;
   const slot = canonicalCueSlot(cue.line, cue.placement);
-  const trimmed = cue.text.trim().slice(0, 300);
-  const existing = (chart.content.lyricCues ?? []).filter((item) => {
+  const inSlot = (item: LyricCue) => {
     const itemSlot = canonicalCueSlot(item.line, item.placement);
-    return !(itemSlot.line === slot.line && itemSlot.placement === slot.placement);
-  });
+    return itemSlot.line === slot.line && itemSlot.placement === slot.placement;
+  };
+  const current = chart.content.lyricCues ?? [];
+  const existing = current.filter((item) => !inSlot(item));
+  const sheets =
+    cue.sheets ??
+    current
+      .filter(inSlot)
+      .reduce<DrumSheet[] | undefined>(
+        (list, item) => mergeSheetLists(list, item.sheets),
+        undefined,
+      );
+  const trimmed = cue.text.trim().slice(0, 300) || (sheets?.length ? MUSIC_CUE_TEXT : '');
   if (trimmed) {
-    existing.push({ line: slot.line, placement: slot.placement, text: trimmed });
+    const next: LyricCue = { line: slot.line, placement: slot.placement, text: trimmed };
+    if (sheets?.length) {
+      next.sheets = structuredClone(sheets);
+      // A sheet already owned elsewhere in the chart takes a fresh ID here.
+      ensureUniqueSheetIds(
+        { sections: [], lyricCues: [next] },
+        contentSheetIds({ sections: chart.content.sections, lyricCues: existing }),
+      );
+    }
+    existing.push(next);
   }
   const normalized = normalizeLyricCues(existing, lineCount);
   if (normalized.length) chart.content.lyricCues = normalized;
   else delete chart.content.lyricCues;
 }
 
-/** Remove a written lyric cue at the given line and placement slot. */
+/** Remove a written lyric cue, and any music on it, at the given line and placement slot. */
 export function removeLyricCue(chart: Chart, line: number, placement: LyricCue['placement']): void {
   if (!chart.content.lyricCues?.length) return;
   const slot = canonicalCueSlot(line, placement);
@@ -900,6 +949,33 @@ export function clearAllCuts(chart: Chart): void {
   chart.reviewed = true;
 }
 
+/** Find lyrics replaces existing cuts, but a first detection still remaps
+ * written cues by occurrence. Positional parser IDs can belong to a different
+ * song text in an open editor, so never reuse them on a true replacement. */
+export function applyFoundLyrics(chart: Chart, source: LyricSource, sections: Section[] | null) {
+  const replace = chart.content.sections.length > 0 && sections !== null;
+  const dropped = replace ? [] : remapLyricsAndCues(chart, source).droppedCues;
+  const lines = replace
+    ? source.lines.map((line) => ({ ...line, id: `lyric-${uid()}` }))
+    : chart.source.lines;
+  chart.source = { ...source, lines };
+  if (sections) {
+    const ids = new Map(source.lines.map((line, i) => [line.id, lines[i].id]));
+    chart.content.sections = sections.map((section) => ({
+      ...section,
+      lines: section.lines.map((line) => ({ ...line, id: ids.get(line.id) ?? line.id })),
+      cueIds: section.cueIds.map((id) => ids.get(id) ?? id),
+    }));
+    if (replace) {
+      delete chart.content.pinnedLines;
+      delete chart.content.cueLines;
+      delete chart.content.lyricCues;
+    }
+    migrateChartPinnedLines(chart);
+  }
+  return dropped;
+}
+
 /**
  * Replace chart sections with a fresh structure detection, clearing stale pinned lines and lyric
  * cues. `keepCues` is for a first detection (the Auto-detect chip): written cues made on the
@@ -936,11 +1012,15 @@ export function copySectionMetadata(section: Section, fromLabel: string): Sectio
     barsAuto: section.barsAuto,
     expression: section.expression,
     notes: section.notes,
+    sheets: structuredClone(section.sheets ?? []),
     fromLabel,
   };
 }
 
-/** Paste copied metadata into a target section without modifying its lyric range or cues. */
+/**
+ * Paste copied metadata into a target section without modifying its lyric range or cues.
+ * Copied music replaces the target's sheets as independent copies with fresh IDs.
+ */
 export function pasteSectionMetadata(target: Section, clipboard: SectionMetadataClipboard): void {
   target.role = clipboard.role;
   target.titleMode = clipboard.titleMode ?? 'auto';
@@ -950,6 +1030,8 @@ export function pasteSectionMetadata(target: Section, clipboard: SectionMetadata
   target.barsConfident = undefined;
   target.expression = clipboard.expression;
   target.notes = clipboard.notes;
+  if (clipboard.sheets?.length) target.sheets = copySheets(clipboard.sheets);
+  else if (clipboard.sheets) delete target.sheets;
   target.locked = true;
 }
 
@@ -1018,15 +1100,25 @@ export function stampQuickSection(
   return placed.id;
 }
 
-function diceSimilarity(a: string, b: string): number {
-  const x = normalizeLine(a);
-  const y = normalizeLine(b);
+// Pure symbols such as ♪ still identify a line, even without searchable words.
+const matchText = (line: LyricLine) => normalizeLine(line.text) || line.text.trim();
+
+function diceSimilarity(x: string, y: string): number {
   if (!x || !y) return 0;
   if (x === y) return 1;
   const xWords = x.split(' ').filter(Boolean);
   const yWords = y.split(' ').filter(Boolean);
-  const ySet = new Set(yWords);
-  const commonWords = xWords.filter((word) => ySet.has(word)).length;
+  // Count each word only as often as both lines hold it, so "hey" does not match "hey hey hey".
+  const yCount = new Map<string, number>();
+  for (const word of yWords) yCount.set(word, (yCount.get(word) ?? 0) + 1);
+  let commonWords = 0;
+  for (const word of xWords) {
+    const count = yCount.get(word) ?? 0;
+    if (count > 0) {
+      commonWords++;
+      yCount.set(word, count - 1);
+    }
+  }
   const wordScore = (2 * commonWords) / (xWords.length + yWords.length);
   if (wordScore >= 0.5) return wordScore;
   // Character bigram Dice handles typo fixes on short 1-2 word lines.
@@ -1059,8 +1151,8 @@ export function matchLyricLineIndices(
   before: readonly LyricLine[],
   after: readonly LyricLine[],
 ): (number | null)[] {
-  const beforeNorm = before.map((line) => normalizeLine(line.text));
-  const afterNorm = after.map((line) => normalizeLine(line.text));
+  const beforeNorm = before.map(matchText);
+  const afterNorm = after.map(matchText);
 
   const beforeCount = new Map<string, number>();
   const afterCount = new Map<string, number>();
@@ -1101,28 +1193,42 @@ export function matchLyricLineIndices(
     const [rightOld, rightNew] = anchors[at];
     if (rightOld < before.length) mapping[rightOld] = rightNew;
 
-    // Fuzzy-match modified lines inside the gap (order-preserving greedy best match >= 0.55).
-    const oldStart = leftOld + 1;
-    const oldEnd = rightOld;
-    const newStart = leftNew + 1;
-    const newEnd = rightNew;
-    if (oldStart < oldEnd && newStart < newEnd) {
-      let searchFrom = newStart;
-      for (let oi = oldStart; oi < oldEnd; oi++) {
-        let bestIdx = -1;
-        let bestScore = 0.55;
-        for (let ni = searchFrom; ni < newEnd; ni++) {
-          const score = diceSimilarity(before[oi].text, after[ni].text);
-          if (score >= bestScore) {
-            bestScore = score;
-            bestIdx = ni;
-          }
-        }
-        if (bestIdx >= 0) {
-          mapping[oi] = bestIdx;
-          searchFrom = bestIdx + 1;
-        }
+    // Align the entire gap. A greedy exact match can steal the next
+    // repetition when only the first occurrence was edited. Each accepted
+    // pair is worth more than every possible similarity tie-break combined.
+    const rows = rightOld - leftOld - 1;
+    const columns = rightNew - leftNew - 1;
+    if (!rows || !columns) continue;
+    const bonus = Math.min(rows, columns) + 1;
+    const directions = new Uint8Array(rows * columns);
+    const match = 1,
+      skipNew = 2,
+      skipOld = 3;
+    const scores = new Float64Array(columns + 1);
+    for (let row = rows - 1; row >= 0; row--) {
+      let diagonal = 0;
+      const original = beforeNorm[leftOld + 1 + row];
+      for (let col = columns - 1; col >= 0; col--) {
+        const next = afterNorm[leftNew + 1 + col];
+        const below = scores[col];
+        const across = scores[col + 1];
+        const similarity = diceSimilarity(original, next);
+        const pair =
+          similarity >= 0.55 ? bonus + diagonal + (original === next ? 1 : similarity * 0.99) : -1;
+        const best = Math.max(pair, below, across);
+        directions[row * columns + col] =
+          best === pair ? match : best === across ? skipNew : skipOld;
+        scores[col] = best;
+        diagonal = below;
       }
+    }
+    let row = 0,
+      col = 0;
+    while (row < rows && col < columns) {
+      const action = directions[row * columns + col];
+      if (action === match) mapping[leftOld + 1 + row] = leftNew + 1 + col;
+      if (action !== skipNew) row++;
+      if (action !== skipOld) col++;
     }
   }
 
@@ -1152,16 +1258,13 @@ export function remapLyricsAndCues(chart: Chart, parsed: LyricSource): { dropped
     }
   });
   // Parsed lines number their IDs by position, so an unmatched line (say, one inserted above)
-  // can carry an ID a matched line keeps: it takes a fresh one instead.
-  const taken = new Set(newIdByIndex.values());
-  let fresh = Math.max(oldLines.length, newLines.length);
+  // could take the ID of a line that stays, or of a removed one a section copy still holds:
+  // it takes an ID never used before.
+  const taken = new Set<string>();
   const remappedLines: LyricLine[] = newLines.map((line, index) => {
     let id = newIdByIndex.get(index);
-    if (id === undefined) {
-      id = line.id;
-      while (taken.has(id)) id = `line-${fresh++}`;
-      taken.add(id);
-    }
+    if (id === undefined || taken.has(id)) id = `lyric-${uid()}`;
+    taken.add(id);
     return { ...line, id };
   });
 
@@ -1183,16 +1286,14 @@ export function remapLyricsAndCues(chart: Chart, parsed: LyricSource): { dropped
   const droppedCues: LyricCue[] = [];
   if (chart.content.lyricCues?.length) {
     const surviving: LyricCue[] = [];
-    for (const cue of chart.content.lyricCues) {
+    // Imported after/before pairs share one gap. Move the same combined cue
+    // the reader displays, even if a new line is inserted in that gap.
+    for (const cue of normalizeLyricCues(chart.content.lyricCues, oldLines.length)) {
       const mapped = oldToNew[cue.line];
       if (mapped === null || mapped === undefined) {
         droppedCues.push(structuredClone(cue));
       } else {
-        surviving.push({
-          line: mapped,
-          placement: cue.placement,
-          text: cue.text,
-        });
+        surviving.push({ ...cue, line: mapped });
       }
     }
     const normalized = normalizeLyricCues(surviving, remappedLines.length);

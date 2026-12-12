@@ -10,6 +10,7 @@ export function routeTransitionKey(path: string): string {
   if (path === '/' || path === '/search') return 'home';
   if (path === '/songs' || path === '/library') return 'songs';
   if (path === '/setlists') return 'setlists';
+  if (path === '/sheet-music') return 'sheet-music';
   if (path === '/settings' || path === '/settings/look') return 'settings';
   const settingsPage = path.match(/^\/settings\/([\w-]+)$/);
   if (settingsPage) return `settings:${settingsPage[1]}`;
@@ -41,7 +42,7 @@ export function routeTransitionKey(path: string): string {
 
 /**
  * Spatial section order matching the navigation PillSheet:
- * Home (0) → Songs / Charts (1) → Setlists (2) → Settings (3).
+ * Home (0) → Songs / Charts (1) → Setlists (2) → Sheet Music (3) → Settings (4).
  */
 export function routeSectionOrder(path: string): number {
   if (path === '/' || path === '/search') return 0;
@@ -55,7 +56,8 @@ export function routeSectionOrder(path: string): number {
     return 1;
   }
   if (path === '/setlists' || path.startsWith('/setlists/')) return 2;
-  if (path === '/settings' || path.startsWith('/settings/')) return 3;
+  if (path === '/sheet-music') return 3;
+  if (path === '/settings' || path.startsWith('/settings/')) return 4;
   return 1;
 }
 
@@ -67,6 +69,7 @@ export function routeDepth(path: string): number {
     path === '/songs' ||
     path === '/library' ||
     path === '/setlists' ||
+    path === '/sheet-music' ||
     path === '/settings' ||
     path === '/settings/look'
   ) {
@@ -118,7 +121,8 @@ export function fallbackBackHref(path: string): string | null {
 /**
  * Determine spatially continuous page transition direction between two paths:
  * - Drilling deeper slides right-to-left (`forward`); backing out slides left-to-right (`back`).
- * - Moving across top-level tabs follows the navigation PillSheet order (Home → Songs → Setlists → Settings),
+ * - Moving across top-level tabs follows the navigation PillSheet order
+ *   (Home → Songs → Setlists → Sheet Music → Settings),
  *   so e.g. Songs → Home slides left-to-right (`back`) and Home → Songs slides right-to-left (`forward`).
  * - Sibling routes at the same depth & section follow browser history direction (`pop-back` vs `forward`).
  */

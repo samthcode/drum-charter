@@ -19,6 +19,7 @@ import {
   type ChartVersion,
   type Library,
 } from '@/lib/model-core';
+import { preserveRemovedMusic } from '@/lib/drums';
 import {
   ConflictError,
   consumePreloadedLibrary,
@@ -98,12 +99,28 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const reload = useCallback(async () => {
     if (saving.current) throw new Error('Wait for the current local save before reloading.');
+    const started = generation.current;
     const value = await readLibrary();
+    if (generation.current !== started) {
+      // An edit may have landed during an asynchronous BroadcastChannel refresh.
+      // Never publish the older read over that work.
+      if (dirty.current || saving.current) {
+        paused.current = true;
+        updateStatus('conflict');
+        setError('Another tab saved this library. Download a recovery backup before reloading.');
+      }
+      return;
+    }
     renumberChartNames(value.charts);
     revision.current = value.revision;
     dirty.current = false;
     paused.current = false;
     generation.current++;
+    window.dispatchEvent(
+      new CustomEvent('drumcharter:reload', {
+        detail: { before: current.current, after: value },
+      }),
+    );
     publish(value);
     setError('');
     updateStatus('saved');
@@ -236,6 +253,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       charts[index] = chart;
       renumberChartNames(charts);
       const next: Library = { ...prev, charts };
+      preserveRemovedMusic(next, prev.charts[index].content, chart.content);
       generation.current++;
       dirty.current = true;
       publish(next);
@@ -295,7 +313,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   );
 
   const statusValue = useMemo<WorkspaceStatusValue>(() => ({ status, error }), [status, error]);
-  const hasData = library.charts.length > 0 || library.setlists.length > 0;
+  const hasData =
+    library.charts.length > 0 || library.setlists.length > 0 || Boolean(library.sheetMusic?.length);
 
   return (
     <WorkspaceActionsContext value={actions}>
@@ -334,4 +353,24 @@ export function useWorkspaceActions() {
   const value = useContext(WorkspaceActionsContext);
   if (!value) throw new Error('Workspace provider missing');
   return value;
+}
+
+/** Undo restores a whole chart. Once a different version arrives from another
+ * tab, neither stack nor its Undo toast can safely replay a local snapshot. */
+export function useChartHistory(id: string, clearToast: () => void) {
+  const [past, setPast] = useState<Chart[]>([]);
+  const [future, setFuture] = useState<Chart[]>([]);
+  useEffect(() => {
+    function invalidate(event: Event) {
+      const { before, after } = (event as CustomEvent<{ before: Library; after: Library }>).detail;
+      const record = (lib: Library) => lib.charts.find((c) => c.id === id);
+      if (JSON.stringify(record(before)) === JSON.stringify(record(after))) return;
+      setPast([]);
+      setFuture([]);
+      clearToast();
+    }
+    window.addEventListener('drumcharter:reload', invalidate);
+    return () => window.removeEventListener('drumcharter:reload', invalidate);
+  }, [id, clearToast]);
+  return { past, setPast, future, setFuture };
 }

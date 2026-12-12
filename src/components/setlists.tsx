@@ -14,7 +14,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { now, uid, type Setlist } from '@/lib/model-core';
-import { downloadProjectBackup } from '@/lib/backup';
+import { BACKUP_TOO_LARGE, downloadProjectBackup } from '@/lib/backup';
 import { pluralize } from '@/lib/format';
 import { sortCollection } from '@/lib/collection-sort';
 import { lazyView } from '@/lib/lazy-view';
@@ -152,8 +152,11 @@ export function SetlistsView() {
                           label: 'Download backup',
                           icon: <Download size={16} aria-hidden="true" />,
                           onClick: () => {
-                            downloadProjectBackup(library, s.name, { setlistId: s.id });
-                            showToast('Setlist backup downloaded');
+                            const downloaded = downloadProjectBackup(library, s.name, {
+                              setlistId: s.id,
+                            });
+                            if (downloaded) showToast('Setlist backup downloaded');
+                            else showToast(BACKUP_TOO_LARGE, { tone: 'notice', duration: 7000 });
                           },
                         },
                         {

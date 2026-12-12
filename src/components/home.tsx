@@ -13,6 +13,7 @@ import {
 } from '@/lib/home';
 import type { Chart, Song } from '@/lib/model-core';
 import type { Rgb } from '@/lib/cover-colours';
+import { useRecoveryFiles } from './recovery-files';
 import { downloadLibraryBackup } from '@/lib/backup';
 import { artistLabel, bpmLabel, pluralize } from '@/lib/format';
 import { gigHref, setlistCoverSongs } from '@/lib/setlists';
@@ -51,6 +52,7 @@ function useGridColumns(grid: HTMLElement | null) {
 
 export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: boolean }) {
   const { library, ready } = useWorkspace();
+  const recovery = useRecoveryFiles();
   const { prefs } = usePreferences();
   const { backupReminder, markBackupDone, dismissBackupNudge } = useBackupHealth();
   const { showToast } = useToast();
@@ -189,6 +191,7 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
 
   return (
     <div className="home">
+      {recovery.dialog}
       {latest && <CoverWash songs={[latest.song]} />}
       <h1 className="home-wordmark">DrumCharter</h1>
       {backupReminder.due && (
@@ -201,11 +204,15 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
             <Button
               kind="secondary"
               onClick={() => {
-                downloadLibraryBackup(
+                const downloaded = downloadLibraryBackup(
                   library,
                   'drumcharter-library',
                   prefs.includePrefsInBackup ? prefs : undefined,
                 );
+                if (!downloaded) {
+                  recovery.offer(library, prefs.includePrefsInBackup ? prefs : undefined);
+                  return;
+                }
                 markBackupDone();
                 showToast('Library backup downloaded');
               }}

@@ -2,7 +2,8 @@
 
 import { useId, useRef, useState } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
-import type { LyricCue } from '@/lib/model';
+import { SheetAttachments } from './sheet-music';
+import { MUSIC_CUE_TEXT, type LyricCue } from '@/lib/model';
 import { PillHeroButton } from './pill-dock';
 import { Button, PillSheet, type PillSheetHandle } from './ui';
 
@@ -98,8 +99,8 @@ export function LyricCueSheet({
   placement,
   lineText,
   isLastLine = false,
-  initialText = '',
-  editing = false,
+  initial,
+  meter,
   onSave,
   onDelete,
   onClose,
@@ -107,18 +108,22 @@ export function LyricCueSheet({
   placement: LyricCue['placement'];
   lineText: string;
   isLastLine?: boolean;
-  initialText?: string;
-  editing?: boolean;
-  onSave: (text: string) => void;
+  initial?: LyricCue;
+  meter: string;
+  onSave: (text: string, sheets: LyricCue['sheets']) => void;
   onDelete?: () => void;
   onClose: () => void;
 }) {
-  const [text, setText] = useState(initialText);
+  const editing = Boolean(initial);
+  const [sheets, setSheets] = useState(initial?.sheets ?? []);
+  const [text, setText] = useState(
+    initial?.text === MUSIC_CUE_TEXT && initial.sheets?.length ? '' : (initial?.text ?? ''),
+  );
   const sheetRef = useRef<PillSheetHandle>(null);
   const id = useId();
   const inputId = `${id}-input`;
   const formId = `${id}-form`;
-  const trimmed = text.trim();
+  const trimmed = text.trim() || (sheets.length ? MUSIC_CUE_TEXT : '');
 
   const subtitle =
     placement === 'before'
@@ -165,7 +170,9 @@ export function LyricCueSheet({
         onSubmit={(event) => {
           event.preventDefault();
           if (!trimmed) return;
-          onSave(trimmed);
+          // An untouched music-only caption is distinct from authored words
+          // when a second tab has added a caption to this slot.
+          onSave(text.trim() || (initial ? trimmed : ''), sheets);
           sheetRef.current?.close({ bump: true });
         }}
       >
@@ -178,13 +185,16 @@ export function LyricCueSheet({
             value={text}
             maxLength={300}
             placeholder={
-              placement === 'end'
-                ? 'e.g. Rim click on 4, crash on 1…'
-                : 'e.g. 2-bar tom build, full band stop…'
+              sheets.length
+                ? MUSIC_CUE_TEXT
+                : placement === 'end'
+                  ? 'e.g. Rim click on 4'
+                  : 'e.g. 2-bar tom build'
             }
             onChange={(event) => setText(event.target.value)}
           />
         </label>
+        <SheetAttachments sheets={sheets} onChange={setSheets} meter={meter} />
         <p className="field-hint">
           {placement === 'end'
             ? 'Shown directly beneath this line in lyrics view, and on the chart when this line is pinned.'

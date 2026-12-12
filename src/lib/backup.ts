@@ -1,8 +1,61 @@
-import { buildLocalBackup, downloadFile, fileSlug } from './library-store';
-import type { Backup, Library } from './model-core';
+import { MAX_BACKUP_BYTES, buildLocalBackup, downloadFile, fileSlug } from './library-store';
+import { emptyLibrary, uid, type Backup, type Library } from './model-core';
 
 function dateStamp(date = new Date()): string {
   return date.toISOString().slice(0, 10);
+}
+
+export const BACKUP_TOO_LARGE = 'Backup exceeds 20 MB. Try a smaller project.';
+
+/** On a full-library overflow, expose independently restorable v1 files.
+ * Never divide a score between files. Use real byte counts including the
+ * JSON envelope, separators and multi-byte titles. */
+export function recoveryFiles(
+  library: Library,
+  preferences?: Backup['preferences'],
+  limit = MAX_BACKUP_BYTES,
+) {
+  const encoder = new TextEncoder();
+  const envelope = buildLocalBackup({ ...emptyLibrary(), sheetMusic: [] });
+  const overhead = encoder.encode(JSON.stringify(envelope)).length;
+  const scores: string[] = [];
+  let bytes = overhead;
+  let part: NonNullable<Library['sheetMusic']> = [];
+  function finish() {
+    if (part.length)
+      scores.push(
+        JSON.stringify({ ...envelope, library: { ...envelope.library, sheetMusic: part } }),
+      );
+    part = [];
+    bytes = overhead;
+  }
+  const batch = uid();
+  for (const [index, score] of (library.sheetMusic ?? []).entries()) {
+    const sheet = { ...score, recovery: { batch, index, sourceId: score.id } };
+    const size = encoder.encode(JSON.stringify(sheet)).length;
+    if (bytes + size + (part.length ? 1 : 0) > limit) finish();
+    if (size + overhead > limit) throw new Error('A single score exceeds the backup limit.');
+    bytes += size + (part.length ? 1 : 0);
+    part.push(sheet);
+  }
+  finish();
+  const rest = buildLocalBackup({ ...library, sheetMusic: [] }, undefined, undefined, preferences);
+  const json = JSON.stringify(rest);
+  const songs = encoder.encode(json).length <= limit ? json : null;
+  return { scores, songs, date: dateStamp(new Date()) };
+}
+
+/** The import limit applies to the actual UTF-8 file, not the JS string length. */
+export function backupJson(backup: Backup): string | null {
+  const json = JSON.stringify(backup);
+  return new TextEncoder().encode(json).byteLength <= MAX_BACKUP_BYTES ? json : null;
+}
+
+function saveBackupFile(filename: string, backup: Backup) {
+  const json = backupJson(backup);
+  if (json === null) return null;
+  downloadFile(filename, json, 'application/json');
+  return filename;
 }
 
 /** Download a full library backup with a consistent dated filename. */
@@ -10,14 +63,9 @@ export function downloadLibraryBackup(
   library: Library,
   prefix = 'drumcharter-library',
   preferences?: Backup['preferences'],
-): string {
+): string | null {
   const filename = `${prefix}-${dateStamp()}.json`;
-  downloadFile(
-    filename,
-    JSON.stringify(buildLocalBackup(library, undefined, undefined, preferences), null, 2),
-    'application/json',
-  );
-  return filename;
+  return saveBackupFile(filename, buildLocalBackup(library, undefined, undefined, preferences));
 }
 
 /** Download a single chart or setlist project backup with a consistent dated filename. */
@@ -25,12 +73,7 @@ export function downloadProjectBackup(
   library: Library,
   name: string,
   scope: { chartId?: string; setlistId?: string },
-): string {
+): string | null {
   const filename = `${fileSlug(name)}-project-${dateStamp()}.json`;
-  downloadFile(
-    filename,
-    JSON.stringify(buildLocalBackup(library, scope.chartId, scope.setlistId), null, 2),
-    'application/json',
-  );
-  return filename;
+  return saveBackupFile(filename, buildLocalBackup(library, scope.chartId, scope.setlistId));
 }

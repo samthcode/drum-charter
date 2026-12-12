@@ -14,6 +14,7 @@ import { chartRowPaddingPx, resolvedSheetLines, sheetDisplayRole } from '@/lib/s
 import { isUntouchedLyricStart } from '@/lib/slicing-state';
 import type { SettingsPageId } from '@/lib/settings-catalogue';
 import { prefersReducedMotion } from '@/lib/motion';
+import { MusicSummary } from './sheet-music';
 import { ChartTimeline } from './chart-timeline';
 import { usePreferences } from './preferences';
 import { SongArt } from './song-art';
@@ -351,11 +352,13 @@ export function SettingsSpecimen({
               )}
             </div>
           ) : (
-            <ChartTimeline
-              sections={specimen.sections}
-              source={specimen.source}
-              lyricCues={specimen.lyricCues}
-            />
+            <MusicSummary hidden={song.hideSheetMusic}>
+              <ChartTimeline
+                sections={specimen.sections}
+                source={specimen.source}
+                lyricCues={specimen.lyricCues}
+              />
+            </MusicSummary>
           )}
         </div>
       </div>

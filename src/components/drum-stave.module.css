@@ -1,0 +1,36 @@
+.bar {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.score,
+.large {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: 7px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.large {
+  gap: 12px;
+}
+.key {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.key summary {
+  cursor: pointer;
+  padding-block: 12px;
+}
+.key > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 2px 12px;
+}
+.key span {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  color: var(--text);
+}
