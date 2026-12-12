@@ -52,13 +52,17 @@ function timedLibrary(bpm: number | null = 120, repeat = 1) {
   return { library, chart };
 }
 
-async function silenceClick(page: Page) {
-  // Skip the count-in clicks so the timer starts on the tap.
-  await page.evaluate(() => {
+async function setPrefs(page: Page, values: Record<string, unknown>) {
+  await page.evaluate((values) => {
     const key = 'drumcharter:prefs:v1';
     const prefs = JSON.parse(localStorage.getItem(key) ?? '{}');
-    localStorage.setItem(key, JSON.stringify({ ...prefs, clickSound: 'silent' }));
-  });
+    localStorage.setItem(key, JSON.stringify({ ...prefs, ...values }));
+  }, values);
+}
+
+async function skipCountIn(page: Page) {
+  // No count-in, so the timer starts on the tap.
+  await setPrefs(page, { countInLength: 'none' });
 }
 
 test('Play in gig mode counts time into bars and sections, pauses, and stops', async ({ page }) => {
@@ -66,7 +70,7 @@ test('Play in gig mode counts time into bars and sections, pauses, and stops', a
   await page.clock.install();
   const { library, chart } = timedLibrary();
   await importLibrary(page, library);
-  await silenceClick(page);
+  await skipCountIn(page);
   await page.goto(`/charts/${chart.id}/play`);
   const shelf = page.locator('.pill-shelf');
   const play = shelf.getByRole('button', { name: /^Play 120 BPM$/ });
@@ -95,7 +99,7 @@ test('the end of the song stops at the end and Done returns to idle', async ({ p
   await page.clock.install();
   const { library, chart } = timedLibrary();
   await importLibrary(page, library);
-  await silenceClick(page);
+  await skipCountIn(page);
   await page.goto(`/charts/${chart.id}/play`);
   const shelf = page.locator('.pill-shelf');
   await shelf.getByRole('button', { name: /^Play 120 BPM$/ }).click();
@@ -114,7 +118,7 @@ test('scrolling by hand pauses following and offers Resume and From here', async
   await page.clock.install();
   const { library, chart } = timedLibrary(120, 3);
   await importLibrary(page, library);
-  await silenceClick(page);
+  await skipCountIn(page);
   await page.goto(`/charts/${chart.id}/play`);
   const shelf = page.locator('.pill-shelf');
   await shelf.getByRole('button', { name: /^Play/ }).click();
@@ -138,7 +142,7 @@ test('From here restarts at the section scrolled to', async ({ page }) => {
   await page.clock.install();
   const { library, chart } = timedLibrary(120, 3);
   await importLibrary(page, library);
-  await silenceClick(page);
+  await skipCountIn(page);
   await page.goto(`/charts/${chart.id}/play`);
   const shelf = page.locator('.pill-shelf');
   await shelf.getByRole('button', { name: /^Play/ }).click();
@@ -161,7 +165,7 @@ test('the count-in pedal pauses and resumes Play instead of clicking over it', a
   await page.clock.install();
   const { library, chart } = timedLibrary();
   await importLibrary(page, library);
-  await silenceClick(page);
+  await skipCountIn(page);
   await page.goto(`/charts/${chart.id}/play`);
   const shelf = page.locator('.pill-shelf');
   await shelf.getByRole('button', { name: /^Play/ }).click();
@@ -194,7 +198,7 @@ test('moving to the next song in a gig stops playback', async ({ page }) => {
   const { library, setlist } = setlistFixture();
   library.charts[0].content.bpm = 120;
   await importLibrary(page, library);
-  await silenceClick(page);
+  await skipCountIn(page);
   await page.goto(`/setlists/${setlist.id}/play/${setlist.entries[0].id}`);
   const shelf = page.locator('.pill-shelf');
   await shelf.getByRole('button', { name: /^Play/ }).click();
@@ -212,7 +216,7 @@ test('the page follows the song down the chart', async ({ page }) => {
   const { library, chart } = timedLibrary(240, 3);
   for (const section of chart.content.sections) section.bars = 2;
   await importLibrary(page, library);
-  await silenceClick(page);
+  await skipCountIn(page);
   await page.goto(`/charts/${chart.id}/play`);
   const shelf = page.locator('.pill-shelf');
   await shelf.getByRole('button', { name: /^Play 240 BPM$/ }).click();
@@ -252,11 +256,7 @@ test('the one-bar count-in setting still counts one bar', async ({ page }) => {
   await page.clock.install();
   const { library, chart } = timedLibrary();
   await importLibrary(page, library);
-  await page.evaluate(() => {
-    const key = 'drumcharter:prefs:v1';
-    const prefs = JSON.parse(localStorage.getItem(key) ?? '{}');
-    localStorage.setItem(key, JSON.stringify({ ...prefs, countInLength: '1bar' }));
-  });
+  await setPrefs(page, { countInLength: '1bar' });
   await page.goto(`/charts/${chart.id}/play`);
   const shelf = page.locator('.pill-shelf');
   await shelf.getByRole('button', { name: /^Play 120 BPM$/ }).click();
@@ -264,6 +264,84 @@ test('the one-bar count-in setting still counts one bar', async ({ page }) => {
   // One 4/4 bar at 120 BPM is 2 seconds.
   await page.clock.runFor(2_500);
   await expect(shelf).toContainText('Intro');
+});
+
+test('a Silent click still counts in, with the screen edges keeping time', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install();
+  const { library, chart } = timedLibrary();
+  await importLibrary(page, library);
+  await setPrefs(page, { clickSound: 'silent', countInLength: '1bar' });
+  await page.goto(`/charts/${chart.id}/play`);
+  const shelf = page.locator('.pill-shelf');
+  await shelf.getByRole('button', { name: /^Play 120 BPM$/ }).click();
+  await expect(shelf).toContainText('Count-in');
+  await expect(page.locator('.beat-flash-edge[data-beat]')).toHaveCount(1);
+  await page.clock.runFor(2_500);
+  await expect(shelf).toContainText('Intro');
+});
+
+test('no count-in starts Play at once', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install();
+  const { library, chart } = timedLibrary();
+  await importLibrary(page, library);
+  await setPrefs(page, { countInLength: 'none' });
+  await page.goto(`/charts/${chart.id}/play`);
+  const shelf = page.locator('.pill-shelf');
+  await shelf.getByRole('button', { name: /^Play 120 BPM$/ }).click();
+  await expect(shelf).not.toContainText('Count-in');
+  await expect(shelf).toContainText('Intro');
+  await expect(shelf.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+});
+
+test('Click during Play keeps the beat under the song until it pauses', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install();
+  const { library, chart } = timedLibrary();
+  await importLibrary(page, library);
+  // Silent, so the beat shows as the screen-edge flash.
+  await setPrefs(page, { clickSound: 'silent', countInLength: 'none', playClick: true });
+  await page.goto(`/charts/${chart.id}/play`);
+  const shelf = page.locator('.pill-shelf');
+  const flash = page.locator('.beat-flash-edge[data-beat]');
+  await shelf.getByRole('button', { name: /^Play 120 BPM$/ }).click();
+  // Well past any count-in, every beat still flashes.
+  await page.clock.runFor(10_000);
+  await expect(flash).toHaveCount(1);
+  await page.clock.runFor(500);
+  await expect(flash).toHaveCount(1);
+  await shelf.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.clock.runFor(1_000);
+  await expect(flash).toHaveCount(0);
+});
+
+test('Click in the Audio pill runs until stopped, even after Play has ended', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install();
+  const { library, chart } = timedLibrary();
+  chart.content.sections = chart.content.sections.slice(0, 1);
+  await importLibrary(page, library);
+  await setPrefs(page, { clickSound: 'silent', countInLength: 'none' });
+  await page.goto(`/charts/${chart.id}/edit`);
+  const shelf = page.locator('.pill-shelf');
+  await shelf.getByRole('button', { name: /^Play/ }).click();
+  // The 4-bar intro is 8 seconds.
+  await page.clock.runFor(9_000);
+  await expect(shelf.getByRole('button', { name: 'Play again from the start' })).toBeVisible();
+  await page.getByRole('button', { name: /Show preview and tap tempo/ }).click();
+  const ribbon = page.locator('.audio-ribbon');
+  await ribbon.getByRole('button', { name: 'Start click, 120 BPM', exact: true }).click();
+  const stop = ribbon.getByRole('button', { name: 'Stop click, 120 BPM', exact: true });
+  await expect(stop).toHaveAttribute('aria-pressed', 'true');
+  // Far past any count-in it is still going, counting beats.
+  await page.clock.runFor(6_000);
+  await expect(stop).toHaveAttribute('aria-pressed', 'true');
+  await expect(stop).toHaveText(/Click\s*[1-4]/);
+  await stop.click();
+  await expect(
+    ribbon.getByRole('button', { name: 'Start click, 120 BPM', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('a lyrics-only song with timestamps follows its timed lines', async ({ page }) => {
@@ -288,7 +366,7 @@ test('a lyrics-only song with timestamps follows its timed lines', async ({ page
   library.songs.push(song);
   library.charts.push(chart);
   await importLibrary(page, library);
-  await silenceClick(page);
+  await skipCountIn(page);
   await page.goto(`/charts/${chart.id}/play`);
   const shelf = page.locator('.pill-shelf');
   await shelf.getByRole('button', { name: /^Play/ }).click();
@@ -328,7 +406,7 @@ test("a section's lyrics stop following, and Resume returns to the whole song", 
   await page.clock.install();
   const { library, chart } = lyricLibrary();
   await importLibrary(page, library);
-  await silenceClick(page);
+  await skipCountIn(page);
   await page.goto(`/charts/${chart.id}/play`);
   const shelf = page.locator('.pill-shelf');
   await shelf.getByRole('button', { name: /^Play/ }).click();
@@ -348,7 +426,7 @@ test('editing cues pauses playback', async ({ page }) => {
   const { library, chart } = lyricLibrary();
   chart.view = 'lyrics';
   await importLibrary(page, library);
-  await silenceClick(page);
+  await skipCountIn(page);
   await page.goto(`/charts/${chart.id}/edit`);
   const shelf = page.locator('.pill-shelf');
   await shelf.getByRole('button', { name: /^Play/ }).click();

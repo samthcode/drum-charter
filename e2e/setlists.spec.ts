@@ -54,7 +54,7 @@ test('gig focus stays compact across songs, with BPM restored when focus exits',
   await page.keyboard.press('Escape');
   await expect(dock.getByRole('button', { name: 'Focus view', exact: true })).toBeFocused();
   await expect(
-    page.getByRole('button', { name: 'Play count-in, 116 BPM', exact: true }),
+    page.getByRole('button', { name: 'Start click, 116 BPM', exact: true }),
   ).toBeVisible();
 });
 

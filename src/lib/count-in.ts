@@ -3,10 +3,11 @@ import type { Preferences } from './preferences';
 export type ClickSound = Preferences['clickSound'];
 export type CountInLength = Preferences['countInLength'];
 
-export type CountInOptions = {
+export type ClickOptions = {
   sound: ClickSound;
   accentBeatOne: boolean;
-  length: CountInLength;
+  /** The count-in pattern the click opens with before its steady beat. */
+  countIn: CountInLength;
   volume: number; // 10..100
   meter?: string;
 };
@@ -21,12 +22,11 @@ export function beatsPerBar(meter?: string): number {
   return top;
 }
 
-/** Maximum beats to play for finite count-ins, or null for continuous loop. */
-export function maxCountInBeats(length: CountInLength, meter?: string): number | null {
+/** Beats in a count-in: none, one bar, or two (a called count-in is two bars long). */
+export function countInBeats(length: CountInLength, meter?: string): number {
   const bar = beatsPerBar(meter);
-  if (length === '1bar') return bar;
-  if (length === '2bars' || length === 'call') return bar * 2;
-  return null;
+  if (length === 'none') return 0;
+  return length === '1bar' ? bar : bar * 2;
 }
 
 /**
@@ -56,13 +56,16 @@ export function countInBeatLabel(length: CountInLength, index: number, meter?: s
   return (index % bar) + 1;
 }
 
-/** Synthesize a single count-in click at exact Web Audio timestamp `time`. */
-export function playCountInClick(
+/**
+ * Synthesize a single click at exact Web Audio timestamp `time`. Returns a function that
+ * silences it if it has not sounded yet.
+ */
+export function scheduleClick(
   audio: AudioContext,
   time: number,
   options: { sound: ClickSound; accent: boolean; volume: number },
-): void {
-  if (options.sound === 'silent') return;
+): () => void {
+  if (options.sound === 'silent') return () => {};
   const level = Math.max(0.02, Math.min(1, options.volume / 100));
   const peak = level * (options.accent ? 0.55 : 0.34);
 
@@ -84,7 +87,7 @@ export function playCountInClick(
     gain.connect(audio.destination);
     osc.start(time);
     osc.stop(time + 0.055);
-    return;
+    return () => gain.disconnect();
   }
 
   if (options.sound === 'rim') {
@@ -100,7 +103,7 @@ export function playCountInClick(
     gain.connect(audio.destination);
     osc.start(time);
     osc.stop(time + 0.035);
-    return;
+    return () => gain.disconnect();
   }
 
   // Classic electronic beep (original DrumCharter timbre with accent & volume support)
@@ -113,82 +116,74 @@ export function playCountInClick(
   gain.connect(audio.destination);
   osc.start(time);
   osc.stop(time + 0.04);
+  return () => gain.disconnect();
 }
 
 /**
- * Shared scheduler for both song sheet count-in and Settings 120 BPM live preview.
- * Fires `onBeat(beatInBar, isDownbeat)` tightly synchronized with each scheduled audio beat,
- * and calls `onComplete()` when a finite 1-bar or 2-bar count-in finishes.
+ * The click on its own (the sheet's Click, the gig BPM chip and the Settings tester): the
+ * count-in pattern, then a steady beat until the returned function stops it. Fires
+ * `onBeat(beatInBar, isDownbeat, label)` in step with each sounded beat, where `label` is the
+ * number a reader counts (the call during a called count-in, then the beat in its bar).
  */
-export function startCountInLoop({
+export function startClickLoop({
   audio,
   bpm,
   options,
   onBeat,
-  onComplete,
 }: {
   audio: AudioContext | null;
   bpm: number;
-  options: CountInOptions;
-  onBeat?: (beatIndex: number, isDownbeat: boolean) => void;
-  onComplete?: () => void;
+  options: ClickOptions;
+  onBeat?: (beatInBar: number, isDownbeat: boolean, label: number) => void;
 }): () => void {
   const intervalSec = 60 / bpm;
   const barBeats = beatsPerBar(options.meter);
-  const limit = maxCountInBeats(options.length, options.meter);
 
   let stopped = false;
   let beatCount = 0;
   let timer = 0;
   const beatTimers = new Set<number>();
+  const pending = new Set<() => void>();
 
-  const scheduleVisual = (
-    delayMs: number,
-    beatInBar: number,
-    isDownbeat: boolean,
-    final: boolean,
-  ) => {
-    const id = window.setTimeout(
-      () => {
-        beatTimers.delete(id);
-        if (stopped) return;
-        onBeat?.(beatInBar, isDownbeat);
-        if (final) {
-          const doneId = window.setTimeout(
-            () => {
-              beatTimers.delete(doneId);
-              if (!stopped) onComplete?.();
-            },
-            Math.min(intervalSec * 750, 380),
-          );
-          beatTimers.add(doneId);
-        }
-      },
-      Math.max(0, delayMs),
-    );
-    beatTimers.add(id);
+  const beat = (index: number) => {
+    const beatInBar = index % barBeats;
+    return {
+      beatInBar,
+      isDownbeat: beatInBar === 0 && options.accentBeatOne,
+      label: countInBeatLabel(options.countIn, index, options.meter),
+      // A called count-in rests between its calls; the rests still take their time.
+      sounds: countInBeatSounds(options.countIn, index, options.meter),
+    };
   };
 
   if (audio && options.sound !== 'silent') {
     let nextTime = audio.currentTime + 0.05;
     const pump = () => {
       if (stopped) return;
+      // Catch up after the page was throttled rather than firing a burst of late clicks.
+      if (nextTime < audio.currentTime) {
+        const missed = Math.ceil((audio.currentTime - nextTime) / intervalSec);
+        beatCount += missed;
+        nextTime += missed * intervalSec;
+      }
       while (nextTime < audio.currentTime + 0.14) {
-        if (limit !== null && beatCount >= limit) {
-          window.clearInterval(timer);
-          return;
-        }
-        const beatInBar = beatCount % barBeats;
-        const isDownbeat = beatInBar === 0 && options.accentBeatOne;
-        const final = limit !== null && beatCount + 1 >= limit;
-        // A called count-in rests between its calls; the rests still take their time.
-        if (countInBeatSounds(options.length, beatCount, options.meter)) {
-          playCountInClick(audio, nextTime, {
+        const { beatInBar, isDownbeat, label, sounds } = beat(beatCount);
+        if (sounds) {
+          const cancel = scheduleClick(audio, nextTime, {
             sound: options.sound,
             accent: isDownbeat,
             volume: options.volume,
           });
-          scheduleVisual((nextTime - audio.currentTime) * 1000, beatInBar, isDownbeat, final);
+          pending.add(cancel);
+          const id = window.setTimeout(
+            () => {
+              beatTimers.delete(id);
+              pending.delete(cancel);
+              if (!stopped) onBeat?.(beatInBar, isDownbeat, label);
+            },
+            Math.max(0, (nextTime - audio.currentTime) * 1000),
+          );
+          beatTimers.add(id);
         }
         beatCount++;
         nextTime += intervalSec;
@@ -200,27 +195,9 @@ export function startCountInLoop({
     // Silent visual-only pulse (or fallback when Web Audio isn't available)
     const tick = () => {
       if (stopped) return;
-      if (limit !== null && beatCount >= limit) {
-        window.clearInterval(timer);
-        return;
-      }
-      const beatInBar = beatCount % barBeats;
-      const isDownbeat = beatInBar === 0 && options.accentBeatOne;
-      const final = limit !== null && beatCount + 1 >= limit;
-      if (countInBeatSounds(options.length, beatCount, options.meter))
-        onBeat?.(beatInBar, isDownbeat);
+      const { beatInBar, isDownbeat, label, sounds } = beat(beatCount);
+      if (sounds) onBeat?.(beatInBar, isDownbeat, label);
       beatCount++;
-      if (final) {
-        window.clearInterval(timer);
-        const doneId = window.setTimeout(
-          () => {
-            beatTimers.delete(doneId);
-            if (!stopped) onComplete?.();
-          },
-          Math.min(intervalSec * 750, 380),
-        );
-        beatTimers.add(doneId);
-      }
     };
     tick();
     timer = window.setInterval(tick, intervalSec * 1000);
@@ -231,5 +208,7 @@ export function startCountInLoop({
     window.clearInterval(timer);
     for (const id of beatTimers) window.clearTimeout(id);
     beatTimers.clear();
+    for (const cancel of pending) cancel();
+    pending.clear();
   };
 }

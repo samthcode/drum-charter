@@ -46,8 +46,10 @@ export type Preferences = {
   // Tempo, Audio & Count-in
   clickSound: 'woodblock' | 'rim' | 'beep' | 'silent';
   accentBeatOne: boolean;
-  /** `call` is the band's "1 … 2 … 1 2 3 4": half-time calls, then a full bar. */
-  countInLength: 'call' | '1bar' | '2bars' | 'continuous';
+  /** Before Play. `call` is the band's "1 … 2 … 1 2 3 4": half-time calls, then a full bar. */
+  countInLength: 'none' | 'call' | '1bar' | '2bars';
+  /** Keep clicking under the song while Play runs, after any count-in. */
+  playClick: boolean;
   clickVolume: number;
   tapCount: 3 | 4 | 8;
   stopAudioOnCollapse: boolean;
@@ -117,6 +119,7 @@ export const SETTINGS_GROUP_KEYS: Record<SettingsGroup, readonly PresetKey[]> = 
     'clickSound',
     'clickVolume',
     'countInLength',
+    'playClick',
     'accentBeatOne',
     'visualBeatFlash',
     'tapCount',
@@ -184,6 +187,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   clickSound: 'woodblock',
   accentBeatOne: true,
   countInLength: 'call',
+  playClick: false,
   clickVolume: 75,
   tapCount: 4,
   stopAudioOnCollapse: true,
@@ -296,11 +300,8 @@ export function parsePreferences(input: unknown): Preferences {
 
     clickSound: oneOf(raw.clickSound, ['woodblock', 'rim', 'beep', 'silent'] as const, 'woodblock'),
     accentBeatOne: boolVal(raw.accentBeatOne, true),
-    countInLength: oneOf(
-      raw.countInLength,
-      ['call', '1bar', '2bars', 'continuous'] as const,
-      'call',
-    ),
+    countInLength: oneOf(raw.countInLength, ['none', 'call', '1bar', '2bars'] as const, 'call'),
+    playClick: boolVal(raw.playClick, raw.countInLength === 'continuous'),
     clickVolume: intInRange(raw.clickVolume, 10, 100, 75),
     tapCount: oneOf(raw.tapCount, [3, 4, 8] as const, 4),
     stopAudioOnCollapse: boolVal(raw.stopAudioOnCollapse, true),
@@ -361,9 +362,13 @@ export function parsePresets(input: unknown): SettingsPreset[] {
         // resets a setting to its default. A legacy `last` view reads as Smart.
         const kept =
           JSON.stringify(parsed[key]) === JSON.stringify(stored[key]) ||
-          (key === 'defaultView' && stored[key] === 'last');
+          (key === 'defaultView' && stored[key] === 'last') ||
+          (key === 'countInLength' && stored[key] === 'continuous');
         if (kept) values[key] = parsed[key];
       }
+      // A legacy Continuous count-in was the click that keeps going: Call-in plus Play's click.
+      if (group === 'click' && stored.countInLength === 'continuous' && !('playClick' in stored))
+        values.playClick = true;
     }
     if (!groups.length || !Object.keys(values).length) continue;
     ids.add(id);

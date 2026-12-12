@@ -1,4 +1,5 @@
 import { calculateRawBars, computeSectionSpans, hasValidLyricTiming } from './bar-detection';
+import { beatsPerBar } from './count-in';
 import { sectionLineRange } from './cut';
 import type { LyricRange, LyricSource, Section } from './model';
 import { isUncertainBars } from './sheet';
@@ -10,7 +11,7 @@ import { isUncertainBars } from './sheet';
  */
 
 /** A stretch of the bar count played at one tempo and meter. */
-type TempoPiece = { bars: number; secondsPerBar: number };
+type TempoPiece = { bars: number; secondsPerBar: number; /** Beats in each bar. */ beats: number };
 
 export type FollowSegment = {
   /** Section ID, or `line:<index>` for a lyrics-only song. */
@@ -25,6 +26,8 @@ export type FollowSegment = {
   /** Source lyric lines this segment covers, for following the lyrics view. */
   lines: LyricRange | null;
   pieces: TempoPiece[];
+  /** Tempo and meter in force at the segment's start; absent for a lyric-timed line. */
+  tempo?: Tempo;
 };
 
 export type FollowTimeline = {
@@ -53,6 +56,14 @@ function secondsPerBar(bpm: number, meter: string): number {
 
 export type Tempo = { bpm: number; meter: string };
 
+function piece(bars: number, tempo: Tempo): TempoPiece {
+  return {
+    bars,
+    secondsPerBar: secondsPerBar(tempo.bpm, tempo.meter),
+    beats: beatsPerBar(tempo.meter),
+  };
+}
+
 function applyChange(tempo: Tempo, change: Section['changes'][number]): Tempo {
   return { bpm: change.bpm || tempo.bpm, meter: change.meter || tempo.meter };
 }
@@ -77,15 +88,12 @@ function tempoPieces(
   for (const change of sorted) {
     // A change at bar 1 applies to the whole section.
     if (change.bar > from) {
-      pieces.push({
-        bars: change.bar - from,
-        secondsPerBar: secondsPerBar(tempo.bpm, tempo.meter),
-      });
+      pieces.push(piece(change.bar - from, tempo));
       from = change.bar;
     }
     tempo = applyChange(tempo, change);
   }
-  pieces.push({ bars: bars - from + 1, secondsPerBar: secondsPerBar(tempo.bpm, tempo.meter) });
+  pieces.push(piece(bars - from + 1, tempo));
   return { pieces, tempo };
 }
 
@@ -156,6 +164,7 @@ export function buildSectionTimeline(
         estimated: isUncertainBars(section),
         lines,
         pieces: split.pieces,
+        tempo: sectionTempo,
       };
     } else {
       const span = spans.get(section.id);
@@ -175,7 +184,8 @@ export function buildSectionTimeline(
         bars: timed ? null : ASSUMED_SECTION_BARS,
         estimated: true,
         lines,
-        pieces: timed ? [] : [{ bars: ASSUMED_SECTION_BARS, secondsPerBar: perBar }],
+        pieces: timed ? [] : [piece(ASSUMED_SECTION_BARS, sectionTempo)],
+        tempo: sectionTempo,
       };
     }
     segments.push({ ...segment, start });
@@ -252,6 +262,50 @@ function barWithin(segment: FollowSegment, offset: number): number | null {
 /** Elapsed seconds at which a segment starts, for restarting from a chosen section. */
 export function segmentStart(timeline: FollowTimeline, index: number): number {
   return timeline.segments[Math.max(0, Math.min(index, timeline.segments.length - 1))].start;
+}
+
+export type Click = { time: number; accent: boolean };
+
+/**
+ * The click under the song between `from` (inclusive) and `to` (exclusive) seconds: every
+ * beat of each segment's bars, with beat one of each bar marked. A segment without a bar count
+ * (timed from its lyrics, or a lyric line) keeps the beat of the tempo in force at its start,
+ * else of `fallback`, counting its bars from where it starts.
+ */
+export function songClicks(
+  timeline: FollowTimeline,
+  fallback: Tempo,
+  from: number,
+  to: number,
+): Click[] {
+  const clicks: Click[] = [];
+  const end = Math.min(to, timeline.total);
+  for (const segment of timeline.segments) {
+    if (segment.start >= end) break;
+    if (segment.start + segment.duration <= from) continue;
+    const tempo = segment.tempo ?? fallback;
+    const grid = piece(0, tempo);
+    const pieces = segment.pieces.length
+      ? segment.pieces
+      : [{ ...grid, bars: segment.duration / grid.secondsPerBar }];
+    let at = segment.start;
+    for (const { bars, secondsPerBar: barSeconds, beats } of pieces) {
+      const length = bars * barSeconds;
+      const beat = barSeconds / beats;
+      if (at + length > from && at < end) {
+        // Window edges become beat indices the same way at both ends, so windows that meet
+        // share no beat and drop none. The piece's last beat starts before it ends; the next
+        // piece's first beat is its own.
+        const index = (time: number) => Math.ceil((time - at) / beat - 1e-6);
+        const last = Math.min(Math.ceil(bars * beats - 1e-6), index(end));
+        for (let i = Math.max(0, index(from)); i < last; i++) {
+          clicks.push({ time: at + i * beat, accent: i % beats === 0 });
+        }
+      }
+      at += length;
+    }
+  }
+  return clicks;
 }
 
 /**

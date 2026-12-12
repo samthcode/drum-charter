@@ -10,7 +10,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { ChevronRight, Play, Square, X } from 'lucide-react';
-import { beatsPerBar, startCountInLoop } from '@/lib/count-in';
+import { beatsPerBar, startClickLoop } from '@/lib/count-in';
 import { formatKeyCode, RECENT_ROWS, type Preferences } from '@/lib/preferences-core';
 import { homePinnedSetlist } from '@/lib/home';
 import {
@@ -289,7 +289,10 @@ export function ColoursPage() {
 
 const TEST_BPM = 120;
 
-/** Plays the count-in with the current settings; changes apply while it runs. */
+/**
+ * Plays the count-in with the current settings, then keeps clicking until stopped, as the
+ * click does everywhere outside Play; changes apply while it runs.
+ */
 function ClickTester() {
   const { prefs } = usePreferences();
   const [playing, setPlaying] = useState(false);
@@ -315,13 +318,13 @@ function ClickTester() {
   useEffect(() => {
     if (!playing) return;
     stopLoop.current?.();
-    stopLoop.current = startCountInLoop({
+    stopLoop.current = startClickLoop({
       audio: audio.current,
       bpm: TEST_BPM,
       options: {
         sound: prefs.clickSound,
         accentBeatOne: prefs.accentBeatOne,
-        length: prefs.countInLength,
+        countIn: prefs.countInLength,
         volume: prefs.clickVolume,
         meter,
       },
@@ -331,12 +334,6 @@ function ClickTester() {
         setPulse(downbeat ? 'downbeat' : 'beat');
         if (pulseTimer.current !== null) window.clearTimeout(pulseTimer.current);
         pulseTimer.current = window.setTimeout(() => setPulse(null), 150);
-      },
-      onComplete: () => {
-        stopLoop.current = null;
-        setPlaying(false);
-        setBeat(null);
-        setPulse(null);
       },
     });
     return () => {
@@ -353,7 +350,7 @@ function ClickTester() {
     prefs.countInLength,
   ]);
 
-  // A count-in left running in a background tab stops.
+  // A click left running in a background tab stops.
   useEffect(() => {
     if (!playing) return;
     const onHide = () => {
@@ -407,7 +404,8 @@ function ClickTester() {
             {TEST_BPM} BPM · {meter}
           </strong>
           <span>
-            {SOUND_LABELS[prefs.clickSound]} · {COUNT_IN_LABELS[prefs.countInLength]}
+            {SOUND_LABELS[prefs.clickSound]} ·{' '}
+            {prefs.countInLength === 'none' ? 'No count-in' : COUNT_IN_LABELS[prefs.countInLength]}
           </span>
         </div>
         <button
@@ -476,18 +474,25 @@ export function ClickPage() {
           id="count-in"
           label="Count-in"
           value={prefs.countInLength}
-          options={(['call', '1bar', '2bars', 'continuous'] as const).map((value) => ({
+          options={(['none', 'call', '1bar', '2bars'] as const).map((value) => ({
             value,
             label: COUNT_IN_LABELS[value],
           }))}
           detail={
             prefs.countInLength === 'call'
-              ? '1 … 2 … 1 2 3 4'
-              : prefs.countInLength === 'continuous'
-                ? 'Play counts in with Call-in'
-                : undefined
+              ? '1 … 2 … 1 2 3 4 before Play'
+              : prefs.countInLength === 'none'
+                ? 'Play starts at once'
+                : 'Before Play'
           }
           onChange={(value) => setPref('countInLength', value)}
+        />
+        <SwitchSetting
+          id="play-click"
+          label="Click during Play"
+          detail="Keeps the beat under the song"
+          checked={prefs.playClick}
+          onChange={(value) => setPref('playClick', value)}
         />
         <SwitchSetting
           id="accent"
@@ -520,7 +525,7 @@ export function ClickPage() {
         <SwitchSetting
           id="stop-audio"
           label="Stop when Audio closes"
-          detail="Stops the recording and count-in"
+          detail="Stops the recording and click"
           checked={prefs.stopAudioOnCollapse}
           onChange={(value) => setPref('stopAudioOnCollapse', value)}
         />

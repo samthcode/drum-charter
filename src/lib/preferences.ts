@@ -23,7 +23,7 @@ export const RecentRowsSchema = z.union([z.literal(2), z.literal(3), z.literal(4
 export const HomeSongTargetSchema = z.enum(['latest', 'main']);
 export const SearchProviderSchema = z.enum(['itunes', 'musicbrainz']);
 export const ClickSoundSchema = z.enum(['woodblock', 'rim', 'beep', 'silent']);
-export const CountInLengthSchema = z.enum(['call', '1bar', '2bars', 'continuous']);
+export const CountInLengthSchema = z.enum(['none', 'call', '1bar', '2bars']);
 export const TapCountSchema = z.union([z.literal(3), z.literal(4), z.literal(8)]);
 export const KeepAwakeModeSchema = z.enum(['gig', 'sheets', 'off']);
 export const PrintPaperSchema = z.enum(['A4', 'Letter']);
@@ -75,6 +75,7 @@ const PreferencesFields = z.object({
   clickSound: ClickSoundSchema.default('woodblock'),
   accentBeatOne: z.boolean().default(true),
   countInLength: CountInLengthSchema.default('call'),
+  playClick: z.boolean().default(false),
   clickVolume: z.number().int().min(10).max(100).default(75),
   tapCount: TapCountSchema.default(4),
   stopAudioOnCollapse: z.boolean().default(true),
@@ -106,11 +107,17 @@ const PreferencesFields = z.object({
   presets: z.unknown().default([]).transform(parsePresets),
 });
 
-/** Preferences in a backup. One saved before Recent Songs counted rows has its old count mapped. */
+/**
+ * Preferences in a backup. One saved before Recent Songs counted rows has its old count mapped,
+ * and a Continuous count-in (the click that kept going) becomes Call-in plus Play's click.
+ */
 export const PreferencesSchema = z.preprocess((input) => {
-  if (!input || typeof input !== 'object' || Array.isArray(input) || 'recentRows' in input) {
-    return input;
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return input;
+  let fields = input as Record<string, unknown>;
+  if (fields.countInLength === 'continuous') {
+    fields = { ...fields, countInLength: 'call', playClick: fields.playClick ?? true };
   }
-  const { recentLimit, ...rest } = input as Record<string, unknown>;
+  if ('recentRows' in fields) return fields;
+  const { recentLimit, ...rest } = fields;
   return recentLimit === undefined ? rest : { ...rest, recentRows: legacyRecentRows(recentLimit) };
 }, PreferencesFields);

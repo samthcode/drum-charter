@@ -8,7 +8,6 @@ import {
   Pause,
   Play,
   SlidersHorizontal,
-  Timer,
 } from 'lucide-react';
 import type { Song } from '@/lib/model';
 import type { TempoSuggestion } from '@/lib/bar-detection';
@@ -19,7 +18,15 @@ import { useSongPreview, type SongPreviewController } from './audio';
 const PreviewOptions = lazyView(() => import('./preview-options').then((m) => m.PreviewOptions));
 import { usePreferences } from './preferences';
 import { TempoTapButton, useTapTempo } from './tap-tempo';
-import { Button, ErrorMessage, Field, PillSheet, durationLabel, numeric } from './ui';
+import {
+  Button,
+  ErrorMessage,
+  Field,
+  MetronomeIcon,
+  PillSheet,
+  durationLabel,
+  numeric,
+} from './ui';
 import { PillCell, PillIconCell } from './pill-dock';
 
 function PreviewPlay({
@@ -61,6 +68,40 @@ function PreviewPlay({
   );
 }
 
+/** The click on its own, in the Audio ribbon: it runs until pressed again. */
+function ClickButton({
+  bpm,
+  clicking,
+  beat,
+  onToggle,
+}: {
+  bpm: number | null;
+  clicking: boolean;
+  beat: number | null;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="audio-click"
+      disabled={!bpm}
+      aria-pressed={clicking}
+      aria-label={
+        !bpm
+          ? 'Click (needs a tempo)'
+          : clicking
+            ? `Stop click, ${bpm} BPM`
+            : `Start click, ${bpm} BPM`
+      }
+      onClick={onToggle}
+    >
+      <small>Click</small>
+      {/* The beat it counts, so a Silent click is seen working. */}
+      <strong aria-hidden="true">{clicking ? (beat ?? '·') : <MetronomeIcon size={15} />}</strong>
+    </button>
+  );
+}
+
 /**
  * Shared audio preview + tap-BPM controller for PillDock's inline Audio panel
  * and the upward-morphing Preview & tempo PillSheet.
@@ -71,26 +112,29 @@ export function useSheetAudio({
   tempoSuggestion,
   active,
   detailsOpen,
-  countPlaying,
+  clicking,
+  clickBeat = null,
   onDetails,
   onCloseDetails,
   onBpm,
   onPreviewStart,
-  onCount,
-  onStopCount,
+  onToggleClick,
+  onStopClick,
 }: {
   song: Song;
   bpm: number | null;
   tempoSuggestion?: TempoSuggestion | null;
   active: boolean;
   detailsOpen: boolean;
-  countPlaying: boolean;
+  clicking: boolean;
+  /** The number the running click last counted, shown on its cell. */
+  clickBeat?: number | null;
   onDetails: () => void;
   onCloseDetails: () => void;
   onBpm: (value: number | null, remember?: boolean) => void;
   onPreviewStart: () => void;
-  onCount: () => void;
-  onStopCount: () => void;
+  onToggleClick: () => void;
+  onStopClick: () => void;
 }) {
   const { prefs } = usePreferences();
   const preview = useSongPreview(song);
@@ -105,13 +149,13 @@ export function useSheetAudio({
     setDraft(saved);
   }
 
-  // Leaving the audio panel/drawer stops hidden preview audio and count-in when configured.
+  // Leaving the audio panel/drawer stops hidden preview audio and the click when configured.
   const keepRunning = active || detailsOpen;
   useEffect(() => {
     if (!keepRunning) {
       if (prefs.stopAudioOnCollapse) {
         stop();
-        onStopCount();
+        onStopClick();
       }
       tap.reset();
     }
@@ -153,6 +197,7 @@ export function useSheetAudio({
         </span>
         <ChevronUp size={12} aria-hidden="true" />
       </button>
+      <ClickButton bpm={bpm} clicking={clicking} beat={clickBeat} onToggle={onToggleClick} />
       <TempoTapButton bpm={bpm} measurement={tap.measurement} onTap={tap.tap} />
       {!detailsOpen && (
         <output className="sr-only" aria-live="polite">
@@ -183,27 +228,18 @@ export function useSheetAudio({
             <SlidersHorizontal size={16} aria-hidden="true" />
           </PillIconCell>
           <PillCell
-            kicker="Count in"
-            value={countPlaying ? 'Stop' : bpm ? `${bpm} BPM` : 'Unset'}
-            icon={
-              countPlaying ? (
-                <Pause size={13} aria-hidden="true" />
-              ) : (
-                <Timer size={13} aria-hidden="true" />
-              )
-            }
+            kicker="Click"
+            // The beat it counts shows here, so a Silent click is seen working under the sheet.
+            value={clicking ? String(clickBeat ?? '·') : bpm ? `${bpm} BPM` : 'Unset'}
+            icon={clicking ? <Pause size={13} aria-hidden="true" /> : <MetronomeIcon size={13} />}
             flex
             divided
             disabled={!bpm}
-            aria-pressed={countPlaying}
-            srHint={
-              !bpm
-                ? '— Set a tempo to use count-in'
-                : countPlaying
-                  ? `— Stop count-in, ${bpm} BPM`
-                  : '— Play count-in'
-            }
-            onClick={onCount}
+            aria-pressed={clicking}
+            // While it runs, a steady name rather than the beat it counts.
+            aria-label={clicking ? `Click — Stop click, ${bpm} BPM` : undefined}
+            srHint={!bpm ? '— Set a tempo to use the click' : '— Start click'}
+            onClick={onToggleClick}
           />
           <div className="pill-audio-sheet-tap">
             <TempoTapButton bpm={bpm} measurement={tap.measurement} onTap={tap.tap} />

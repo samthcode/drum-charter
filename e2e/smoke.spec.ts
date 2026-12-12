@@ -203,7 +203,7 @@ test('in-place chart edits and cut page restructuring persist with highlights, b
   await expect(page.locator('.lyric-sheet')).toContainText('Streetlights count the miles');
 });
 
-test('the drawer count-in toggles and search expands from the dock', async ({ page }) => {
+test('the drawer click toggles and search expands from the dock', async ({ page }) => {
   await page.goto('/');
   await createBlank(page);
   async function tempo() {
@@ -214,15 +214,16 @@ test('the drawer count-in toggles and search expands from the dock', async ({ pa
   const field = dialog.getByRole('textbox', { name: 'Tempo', exact: true });
   await field.fill('116');
   await field.press('Enter');
-  await dialog.getByRole('button', { name: /Count in 116 BPM — Play count-in/ }).click();
-  await expect(dialog.getByRole('button', { name: /Stop count-in, 116 BPM/ })).toHaveAttribute(
+  await dialog.getByRole('button', { name: /Click 116 BPM — Start click/ }).click();
+  await expect(dialog.getByRole('button', { name: /Stop click, 116 BPM/ })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
-  await dialog.getByRole('button', { name: /Stop count-in, 116 BPM/ }).click();
-  await expect(
-    dialog.getByRole('button', { name: /Count in 116 BPM — Play count-in/ }),
-  ).toHaveAttribute('aria-pressed', 'false');
+  await dialog.getByRole('button', { name: /Stop click, 116 BPM/ }).click();
+  await expect(dialog.getByRole('button', { name: /Click 116 BPM — Start click/ })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
   await field.fill('128');
   await field.press('Enter');
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();

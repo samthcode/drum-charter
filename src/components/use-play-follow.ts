@@ -587,5 +587,8 @@ export function usePlayFollow({
     return () => observer.disconnect();
   }, [rootRef, schedule, visible]);
 
-  return { ...state, readout, play, pause, stop, resume, fromHere };
+  /** The current run of the clock: a new object whenever it starts, pauses or stops. */
+  const run = useCallback(() => clock.current, []);
+
+  return { ...state, readout, play, pause, stop, resume, fromHere, run, elapsed };
 }

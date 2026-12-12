@@ -122,7 +122,13 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     id: 'count-in',
     page: 'click',
     label: 'Count-in',
-    keywords: 'call-in bars continuous length 1 2 3 4 play',
+    keywords: 'call-in bars none off length 1 2 3 4 play',
+  },
+  {
+    id: 'play-click',
+    page: 'click',
+    label: 'Click during Play',
+    keywords: 'metronome continuous click track follow auto scroll',
   },
   { id: 'accent', page: 'click', label: 'Accent beat 1', keywords: 'downbeat emphasis' },
   {
@@ -312,10 +318,10 @@ export const SOUND_LABELS: Record<Preferences['clickSound'], string> = {
   silent: 'Silent',
 };
 export const COUNT_IN_LABELS: Record<Preferences['countInLength'], string> = {
+  none: 'None',
   call: 'Call-in',
   '1bar': '1 bar',
   '2bars': '2 bars',
-  continuous: 'Continuous',
 };
 export const AWAKE_LABELS: Record<Preferences['keepAwake'], string> = {
   gig: 'In gigs',

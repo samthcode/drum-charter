@@ -11,6 +11,7 @@ import {
   nextPreset,
   HOME_ORDER_MIGRATION_KEY,
   parsePreferences,
+  parsePresets,
   PREFS_STORAGE_KEY,
   PreferencesSchema,
   presetValues,
@@ -278,6 +279,25 @@ describe('settings presets', () => {
     // Presets that are not even a list never block a backup.
     expect(PreferencesSchema.parse({ presets: null }).presets).toEqual([]);
     expect(PreferencesSchema.parse({ presets: { a: 1 } }).presets).toEqual([]);
+  });
+
+  it('reads a Continuous count-in as Call-in with the click kept going during Play', () => {
+    for (const read of [
+      (input: unknown) => PreferencesSchema.parse(input),
+      (input: unknown) => parsePreferences(input),
+    ]) {
+      const legacy = read({ countInLength: 'continuous' });
+      expect(legacy.countInLength).toBe('call');
+      expect(legacy.playClick).toBe(true);
+      // A choice made since wins.
+      expect(read({ countInLength: 'continuous', playClick: false }).playClick).toBe(false);
+      expect(read({ countInLength: 'none' }).countInLength).toBe('none');
+      expect(read({}).playClick).toBe(false);
+    }
+    const [preset] = parsePresets([
+      { id: 'p', name: 'Old', groups: ['click'], values: { countInLength: 'continuous' } },
+    ]);
+    expect(preset.values).toEqual({ countInLength: 'call', playClick: true });
   });
 });
 

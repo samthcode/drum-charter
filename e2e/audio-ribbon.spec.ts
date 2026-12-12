@@ -150,7 +150,7 @@ test('a late automatic match preserves a user-chosen recording and chart edits m
   expect(exported.library.versions).toEqual(fixture.library.versions);
 });
 
-test('Ribbon plays real media, shares tapping with the drawer, arbitrates count-in and restores navigation on X or Escape', async ({
+test('Ribbon plays real media, shares tapping with the drawer, arbitrates the click and restores navigation on X or Escape', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 640 });
@@ -196,12 +196,12 @@ test('Ribbon plays real media, shares tapping with the drawer, arbitrates count-
     drawer.getByRole('slider', { name: 'Preview playback position', exact: true }),
   ).toHaveAttribute('max', '30');
   await drawer
-    .getByRole('button', { name: new RegExp(`Count in ${detected} BPM — Play count-in`) })
+    .getByRole('button', { name: new RegExp(`Click ${detected} BPM — Start click`) })
     .click();
   await expect(drawer.getByRole('button', { name: /^Play 30-second preview/ })).toBeVisible();
   await drawer.getByRole('button', { name: /^Play 30-second preview/ }).click();
   await expect(
-    drawer.getByRole('button', { name: new RegExp(`Count in ${detected} BPM — Play count-in`) }),
+    drawer.getByRole('button', { name: new RegExp(`Click ${detected} BPM — Start click`) }),
   ).toHaveAttribute('aria-pressed', 'false');
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await drawer.getByRole('button', { name: 'Close dialog', exact: true }).click();

@@ -175,6 +175,27 @@ function hasHorizontalScroller(target: EventTarget | null, boundary: HTMLElement
   return false;
 }
 
+/** A metronome in Lucide's style (Lucide has none), for the click. */
+export function MetronomeIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M10 3h4l4.5 18h-13z" />
+      <path d="M7 15h10" />
+      <path d="m12 15 6-10" />
+    </svg>
+  );
+}
+
 export function Button({
   children,
   className = '',

@@ -11,6 +11,7 @@ import {
   formatElapsed,
   positionAt,
   segmentStart,
+  songClicks,
   stepFollow,
 } from './play-follow';
 
@@ -308,6 +309,81 @@ describe('count-in beat', () => {
     expect(countInBeat(-1, 4, 0.5)).toBe(3);
     expect(countInBeat(-0.5, 4, 0.5)).toBe(4);
     expect(countInBeat(-0.01, 4, 0.5)).toBe(4);
+  });
+});
+
+describe('the click under the song', () => {
+  const at = (clicks: { time: number; accent: boolean }[]) =>
+    clicks.map((click) => [Number(click.time.toFixed(3)), click.accent]);
+  const fallback = { bpm: 120, meter: '4/4' };
+
+  it('clicks every beat at the tempo, marking beat one of each bar', () => {
+    const timeline = buildSectionTimeline([section('Intro', 2), section('Verse', 2)], {
+      bpm: 120,
+      meter: '4/4',
+    })!;
+    const clicks = songClicks(timeline, fallback, 0, timeline.total);
+    expect(clicks).toHaveLength(16);
+    expect(at(clicks.slice(0, 5))).toEqual([
+      [0, true],
+      [0.5, false],
+      [1, false],
+      [1.5, false],
+      [2, true],
+    ]);
+    // Stops before the end.
+    expect(clicks[15].time).toBeCloseTo(7.5);
+  });
+
+  it('chains windows without dropping or repeating a beat', () => {
+    const timeline = buildSectionTimeline([section('Verse', 4)], { bpm: 100, meter: '4/4' })!;
+    const whole = songClicks(timeline, fallback, 0, timeline.total);
+    const pieces = [0, 0.14, 0.6, 0.6, 3.3, 3.6, timeline.total];
+    const chained = pieces
+      .slice(1)
+      .flatMap((to, i) => songClicks(timeline, fallback, pieces[i], to));
+    expect(at(chained)).toEqual(at(whole));
+  });
+
+  it('follows tempo and meter changes, by section and mid-section', () => {
+    const timeline = buildSectionTimeline(
+      [
+        section('Verse', 1),
+        section('Bridge', 2, {
+          bpm: 60,
+          meter: '3/4',
+          changes: [{ id: 'c', bar: 2, bpm: 120, meter: '', note: '' }],
+        }),
+      ],
+      { bpm: 120, meter: '4/4' },
+    )!;
+    expect(at(songClicks(timeline, fallback, 0, timeline.total))).toEqual([
+      [0, true],
+      [0.5, false],
+      [1, false],
+      [1.5, false],
+      // A 3/4 bar at 60, then a 3/4 bar at 120.
+      [2, true],
+      [3, false],
+      [4, false],
+      [5, true],
+      [5.5, false],
+      [6, false],
+    ]);
+  });
+
+  it('keeps the beat through a section timed from its lyrics', () => {
+    const plain = parseLyrics('One\nTwo', 'lrclib');
+    const timeline = buildLyricTimeline(
+      attachLyricTiming(plain, '[00:00.00]One\n[00:02.00]Two', 4),
+      4,
+    )!;
+    expect(at(songClicks(timeline, { bpm: 60, meter: '4/4' }, 0, timeline.total))).toEqual([
+      [0, true],
+      [1, false],
+      [2, true],
+      [3, false],
+    ]);
   });
 });
 

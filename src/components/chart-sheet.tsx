@@ -72,15 +72,10 @@ import {
   showAutoDetect,
   type SectionEditDraft,
 } from '@/lib/sheet';
-import {
-  countInBeatLabel,
-  maxCountInBeats,
-  startCountInLoop,
-  type CountInLength,
-  type CountInOptions,
-} from '@/lib/count-in';
+import { countInBeatLabel, countInBeats, startClickLoop, type ClickOptions } from '@/lib/count-in';
 import { buildLyricTimeline, buildSectionTimeline, isFollowSection } from '@/lib/play-follow';
 import { usePlayFollow } from './use-play-follow';
+import { usePlayClick, type PlayCount } from './use-play-click';
 import { PlayTransport } from './play-transport';
 import { useWakeLock } from '@/lib/wake-lock';
 import { useWorkspace } from './workspace';
@@ -98,7 +93,7 @@ import { SongArt } from './song-art';
 import { ListenCover } from './listen-on';
 import { FIND_SONG } from '@/lib/new-chart-events';
 import { PillSearchBar, usePillSearch } from './song-search';
-import { Button, ErrorMessage, IconButton } from './ui';
+import { Button, ErrorMessage, IconButton, MetronomeIcon } from './ui';
 import {
   PillCell,
   PillChoiceStrip,
@@ -241,13 +236,13 @@ export function EditorView({
   const [deleting, setDeleting] = useState(false);
   const [cutPromptDismissed, setCutPromptDismissed] = useState(false);
   const [error, setError] = useState('');
-  const [playing, setPlaying] = useState(false);
-  // Play's own count-in: one bar at the tempo and meter of the song's first bar.
-  const [countForPlay, setCountForPlay] = useState<{
-    bpm: number;
-    meter: string;
-    length: CountInLength;
-  } | null>(null);
+  // The click on its own (Click in the Audio ribbon and Preview & tempo, the gig BPM chip,
+  // the pedal): a steady beat until stopped. `clickBeat` is the beat it last counted.
+  const [clicking, setClicking] = useState(false);
+  const [clickBeat, setClickBeat] = useState<number | null>(null);
+  // Play's count-in as last started, at the tempo and meter of the song's first bar; its
+  // click (and the click under the song) is timed from the follow clock.
+  const [playCount, setPlayCount] = useState<PlayCount | null>(null);
   const [beatPulse, setBeatPulse] = useState<null | 'downbeat' | 'beat'>(null);
   const beatPulseTimerRef = useRef<number | null>(null);
   const [snapshotLyricSize, setSnapshotLyricSize] = useState<number | null>(null);
@@ -272,9 +267,9 @@ export function EditorView({
       setBeatPulse(null);
     }, 150);
   }, []);
-  const stopCountIn = useCallback(() => {
-    setPlaying(false);
-    setCountForPlay(null);
+  const stopClick = useCallback(() => {
+    setClicking(false);
+    setClickBeat(null);
     clearBeatPulse();
   }, [clearBeatPulse]);
   useEffect(() => clearBeatPulse, [clearBeatPulse]);
@@ -367,18 +362,18 @@ export function EditorView({
   const hasLinkedLyrics = lyricSections.some((section) => section.lines.length > 0);
   const paired = !gig && wide && combined && hasLinkedLyrics && view === 'chart';
   const readerView: ReaderView = paired ? 'both' : view;
-  const activeBeatPulse = playing ? beatPulse : null;
 
-  useCountIn({
-    bpm: playing ? (countForPlay?.bpm ?? chart?.content.bpm ?? null) : null,
+  useClick({
+    bpm: clicking ? (chart?.content.bpm ?? null) : null,
     audioRef,
     sound: prefs.clickSound,
     accentBeatOne: prefs.accentBeatOne,
-    length: countForPlay?.length ?? prefs.countInLength,
     volume: prefs.clickVolume,
-    meter: countForPlay?.meter ?? chart?.content.meter,
-    onBeat: triggerBeatPulse,
-    onComplete: stopCountIn,
+    meter: chart?.content.meter,
+    onBeat: (isDownbeat, label) => {
+      triggerBeatPulse(isDownbeat);
+      setClickBeat(label);
+    },
   });
 
   const chartBpm = chart?.content.bpm ?? null;
@@ -408,6 +403,20 @@ export function EditorView({
     // Without a main source the lyrics view assembles section copies; their lines don't
     // match the timeline's, so only section rows can be followed.
     lineAnchors: Boolean(chartSource?.lines.length),
+  });
+  usePlayClick({
+    status: follow.status,
+    run: follow.run,
+    elapsed: follow.elapsed,
+    timeline: followTimeline,
+    // Without a BPM (a lyric-timed song whose tempo was cleared) there is no beat to click.
+    count: chartBpm ? playCount : null,
+    through: prefs.playClick,
+    audioRef,
+    sound: prefs.clickSound,
+    accentBeatOne: prefs.accentBeatOne,
+    volume: prefs.clickVolume,
+    onBeat: triggerBeatPulse,
   });
 
   // Entrance directional slide when stepping between songs in setlist Gig View.
@@ -691,7 +700,7 @@ export function EditorView({
   function toggleFocus() {
     setFocusSizeOpen(false);
     if (!focused) {
-      setPlaying(false);
+      stopClick();
       audioActions.stop(song!.id);
       setDockMode('idle');
       setEditingLyricsCues(false);
@@ -1010,24 +1019,29 @@ export function EditorView({
     audioRef.current = audio;
     void audio.resume();
   }
-  function toggleCount() {
+  /** Start or stop the click on its own; once started it runs until stopped. */
+  function toggleClick() {
     if (!chart!.content.bpm) return;
-    // While Play is on, the count-in pedal works the transport instead of clicking over the
-    // song: it pauses (or cancels the count-in), resumes, or follows again when scrolled away.
-    if (follow.status !== 'idle') {
-      if (follow.status === 'paused') startPlay();
-      else if (follow.status === 'playing' && !follow.following) resumeFollow();
-      else if (follow.status !== 'ended') pausePlay();
+    if (clicking) {
+      stopClick();
       return;
     }
     audioActions.stop(song!.id);
-    setCountForPlay(null);
-    setPlaying((on) => {
-      const next = !on;
-      if (next) wakeClickAudio();
-      else clearBeatPulse();
-      return next;
-    });
+    // Woken here, inside the tap, never in a state update React may run later (iOS).
+    wakeClickAudio();
+    setClicking(true);
+  }
+  function pressCountInPedal() {
+    if (!chart!.content.bpm) return;
+    // While Play is on, the count-in pedal works the transport instead of clicking over the
+    // song: it pauses (or cancels the count-in), resumes, or follows again when scrolled away.
+    if (follow.status !== 'idle' && follow.status !== 'ended') {
+      if (follow.status === 'paused') startPlay();
+      else if (follow.status === 'playing' && !follow.following) resumeFollow();
+      else pausePlay();
+      return;
+    }
+    toggleClick();
   }
   function startPlay() {
     if (!followTimeline) {
@@ -1043,25 +1057,31 @@ export function EditorView({
     }
     // A single section's lyrics can't be followed; play over the whole song.
     if (readingSection) setActiveSection('song');
+    // Play takes over from the click on its own.
+    if (clicking) stopClick();
     const bpm = chart!.content.bpm;
-    if (follow.status === 'paused' || !bpm || prefs.clickSound === 'silent') {
+    const length = prefs.countInLength;
+    // Silent still counts in: the shelf counts and the screen edges flash.
+    if (bpm && (length !== 'none' || prefs.playClick)) {
+      audioActions.stop(song!.id);
+      wakeClickAudio();
+    }
+    if (follow.status === 'paused' || !bpm) {
       follow.play();
       return;
     }
     // The count-in preference at the first bar's tempo, then the timer starts on beat one.
-    // Play needs an end, so a continuous count-in becomes the called one.
     const tempo = followTimeline.startTempo ?? { bpm, meter: chart!.content.meter || '4/4' };
-    const length: CountInLength =
-      prefs.countInLength === 'continuous' ? 'call' : prefs.countInLength;
-    audioActions.stop(song!.id);
-    wakeClickAudio();
-    setCountForPlay({ ...tempo, length });
-    setPlaying(true);
-    follow.play({
-      beats: maxCountInBeats(length, tempo.meter) ?? 0,
-      beatSeconds: 60 / tempo.bpm,
-      labelOf: (index) => countInBeatLabel(length, index, tempo.meter),
-    });
+    setPlayCount({ ...tempo, length });
+    follow.play(
+      length === 'none'
+        ? undefined
+        : {
+            beats: countInBeats(length, tempo.meter),
+            beatSeconds: 60 / tempo.bpm,
+            labelOf: (index) => countInBeatLabel(length, index, tempo.meter),
+          },
+    );
   }
   function resumeFollow() {
     // Following needs the whole song on the page, not one section's lyrics.
@@ -1069,8 +1089,7 @@ export function EditorView({
     follow.resume();
   }
   function pausePlay() {
-    // Any click still sounding stops with the timer.
-    if (playing) stopCountIn();
+    // Play's click stops with the timer.
     follow.pause();
   }
   const transportActive = follow.status !== 'idle';
@@ -1083,10 +1102,7 @@ export function EditorView({
       showBpm={Boolean(gig)}
       onPlay={startPlay}
       onPause={pausePlay}
-      onStop={() => {
-        if (playing) stopCountIn();
-        follow.stop();
-      }}
+      onStop={follow.stop}
       onResume={resumeFollow}
       onFromHere={() => {
         if (readingSection) setActiveSection('song');
@@ -1095,7 +1111,7 @@ export function EditorView({
     />
   );
   hasBpmRef.current = Boolean(chart.content.bpm);
-  toggleCountRef.current = toggleCount;
+  toggleCountRef.current = pressCountInPedal;
   toggleGigViewRef.current = () => {
     if (!gig) return;
     const avail = availableSongViews(chart);
@@ -1247,11 +1263,7 @@ export function EditorView({
       }
     >
       {(prefs.visualBeatFlash || prefs.clickSound === 'silent') && (
-        <div
-          className="beat-flash-edge"
-          data-beat={activeBeatPulse ?? undefined}
-          aria-hidden="true"
-        />
+        <div className="beat-flash-edge" data-beat={beatPulse ?? undefined} aria-hidden="true" />
       )}
       <header className="sheet-head" inert={focused} aria-hidden={focused}>
         <div className="sheet-identity">
@@ -1504,11 +1516,11 @@ export function EditorView({
                   playAvailable
                     ? (!focused || transportActive) && transport
                     : !focused && (
-                        <CountIn
+                        <ClickChip
                           key="count"
                           bpm={chart.content.bpm}
-                          playing={playing}
-                          onToggle={toggleCount}
+                          playing={clicking}
+                          onToggle={toggleClick}
                         />
                       ),
                   showDockSize && !transportActive && (
@@ -1644,7 +1656,8 @@ export function EditorView({
           audioDetails={audioDetails}
           onOpenAudioDetails={() => setAudioDetails(true)}
           onCloseAudioDetails={() => setAudioDetails(false)}
-          countPlaying={playing}
+          clicking={clicking}
+          clickBeat={clickBeat}
           onBpm={(value, remember = true) => {
             change((current) => {
               current.content.bpm = value;
@@ -1656,11 +1669,11 @@ export function EditorView({
                 });
               }
             }, remember);
-            if (!value) stopCountIn();
+            if (!value) stopClick();
           }}
-          onPreviewStart={stopCountIn}
-          onCount={toggleCount}
-          onStopCount={stopCountIn}
+          onPreviewStart={stopClick}
+          onToggleClick={toggleClick}
+          onStopClick={stopClick}
           view={readerView}
           showBoth={wide && hasLinkedLyrics}
           onView={(next) => {
@@ -1680,10 +1693,7 @@ export function EditorView({
             onClose={() => setMoreOpen(false)}
             chart={chart}
             songTitle={song.title}
-            onPreviewOpen={() => {
-              stopCountIn();
-              setAudioDetails(true);
-            }}
+            onPreviewOpen={() => setAudioDetails(true)}
             onLyricSizeChange={changeLyricSize}
             onMeterChange={(value) =>
               change((current) => {
@@ -1811,7 +1821,7 @@ export function EditorView({
   );
 }
 
-function CountIn({
+function ClickChip({
   bpm,
   playing,
   onToggle,
@@ -1832,10 +1842,10 @@ function CountIn({
           type="button"
           className="bpm-trigger"
           aria-pressed={playing}
-          aria-label={playing ? `Stop count-in, ${label}` : `Play count-in, ${label}`}
+          aria-label={playing ? `Stop click, ${label}` : `Start click, ${label}`}
           onClick={onToggle}
         >
-          {playing ? <Pause size={12} aria-hidden="true" /> : <Play size={12} aria-hidden="true" />}
+          {playing ? <Pause size={12} aria-hidden="true" /> : <MetronomeIcon size={13} />}
           <span>{label}</span>
         </button>
       ) : (
@@ -1845,53 +1855,48 @@ function CountIn({
   );
 }
 
-function useCountIn({
+/** The click on its own: a steady beat while `bpm` is set. */
+function useClick({
   bpm,
   audioRef,
   sound,
   accentBeatOne,
-  length,
   volume,
   meter,
   onBeat,
-  onComplete,
 }: {
   bpm: number | null;
   audioRef: RefObject<AudioContext | null>;
-  sound: CountInOptions['sound'];
+  sound: ClickOptions['sound'];
   accentBeatOne: boolean;
-  length: CountInOptions['length'];
   volume: number;
   meter: string | undefined;
-  onBeat: (isDownbeat: boolean) => void;
-  onComplete: () => void;
+  onBeat: (isDownbeat: boolean, label: number) => void;
 }) {
   const onBeatRef = useRef(onBeat);
-  const onCompleteRef = useRef(onComplete);
   useEffect(() => {
     onBeatRef.current = onBeat;
-    onCompleteRef.current = onComplete;
   });
 
   useEffect(() => {
     if (!bpm) return;
     let cancelled = false;
     let stopLoop: (() => void) | null = null;
-    const audio = sound === 'silent' ? null : audioRef.current;
+    const context = sound === 'silent' ? null : audioRef.current;
 
     const start = () => {
       if (cancelled) return;
-      stopLoop = startCountInLoop({
-        audio,
+      stopLoop = startClickLoop({
+        // A context the browser won't start leaves the flash to keep time.
+        audio: context?.state === 'running' ? context : null,
         bpm,
-        options: { sound, accentBeatOne, length, volume, meter },
-        onBeat: (_beatIndex, isDownbeat) => onBeatRef.current(isDownbeat),
-        onComplete: () => onCompleteRef.current(),
+        options: { sound, accentBeatOne, countIn: 'none', volume, meter },
+        onBeat: (_beatInBar, isDownbeat, label) => onBeatRef.current(isDownbeat, label),
       });
     };
 
-    if (audio) {
-      void audio.resume().then(start, start);
+    if (context) {
+      void context.resume().then(start, start);
     } else {
       start();
     }
@@ -1900,7 +1905,7 @@ function useCountIn({
       cancelled = true;
       stopLoop?.();
     };
-  }, [accentBeatOne, audioRef, bpm, length, meter, sound, volume]);
+  }, [accentBeatOne, audioRef, bpm, meter, sound, volume]);
 }
 
 function SheetDock({
@@ -1929,11 +1934,12 @@ function SheetDock({
   audioDetails,
   onOpenAudioDetails,
   onCloseAudioDetails,
-  countPlaying,
+  clicking,
+  clickBeat,
   onBpm,
   onPreviewStart,
-  onCount,
-  onStopCount,
+  onToggleClick,
+  onStopClick,
 }: {
   chart: Chart;
   song: Song;
@@ -1960,11 +1966,12 @@ function SheetDock({
   audioDetails: boolean;
   onOpenAudioDetails: () => void;
   onCloseAudioDetails: () => void;
-  countPlaying: boolean;
+  clicking: boolean;
+  clickBeat: number | null;
   onBpm: (value: number | null, remember?: boolean) => void;
   onPreviewStart: () => void;
-  onCount: () => void;
-  onStopCount: () => void;
+  onToggleClick: () => void;
+  onStopClick: () => void;
 }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -1982,13 +1989,14 @@ function SheetDock({
     tempoSuggestion,
     active: !focused && mode === 'audio',
     detailsOpen: audioDetails,
-    countPlaying,
+    clicking,
+    clickBeat,
     onDetails: onOpenAudioDetails,
     onCloseDetails: onCloseAudioDetails,
     onBpm,
     onPreviewStart,
-    onCount,
-    onStopCount,
+    onToggleClick,
+    onStopClick,
   });
 
   useEffect(

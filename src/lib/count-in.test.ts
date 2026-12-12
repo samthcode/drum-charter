@@ -4,7 +4,7 @@ import {
   callBeats,
   countInBeatLabel,
   countInBeatSounds,
-  maxCountInBeats,
+  countInBeats,
 } from './count-in';
 
 describe('beatsPerBar', () => {
@@ -33,40 +33,38 @@ describe('beatsPerBar', () => {
   });
 });
 
-describe('maxCountInBeats', () => {
+describe('countInBeats', () => {
   it('calculates 1-bar and 2-bar beat limits across meters', () => {
-    expect(maxCountInBeats('1bar', '4/4')).toBe(4);
-    expect(maxCountInBeats('2bars', '4/4')).toBe(8);
+    expect(countInBeats('1bar', '4/4')).toBe(4);
+    expect(countInBeats('2bars', '4/4')).toBe(8);
 
-    expect(maxCountInBeats('1bar', '3/4')).toBe(3);
-    expect(maxCountInBeats('2bars', '3/4')).toBe(6);
+    expect(countInBeats('1bar', '3/4')).toBe(3);
+    expect(countInBeats('2bars', '3/4')).toBe(6);
 
-    expect(maxCountInBeats('1bar', '6/8')).toBe(6);
-    expect(maxCountInBeats('2bars', '6/8')).toBe(12);
+    expect(countInBeats('1bar', '6/8')).toBe(6);
+    expect(countInBeats('2bars', '6/8')).toBe(12);
 
-    expect(maxCountInBeats('1bar', '12/8')).toBe(12);
-    expect(maxCountInBeats('2bars', '12/8')).toBe(24);
+    expect(countInBeats('1bar', '12/8')).toBe(12);
+    expect(countInBeats('2bars', '12/8')).toBe(24);
   });
 
-  it('returns null for continuous count-in regardless of meter', () => {
-    expect(maxCountInBeats('continuous', '4/4')).toBeNull();
-    expect(maxCountInBeats('continuous', '3/4')).toBeNull();
-    expect(maxCountInBeats('continuous', '6/8')).toBeNull();
-    expect(maxCountInBeats('continuous', '')).toBeNull();
+  it('is empty with no count-in, whatever the meter', () => {
+    expect(countInBeats('none', '4/4')).toBe(0);
+    expect(countInBeats('none', '6/8')).toBe(0);
   });
 
   it('uses fallback 4-beat bar when meter is empty or invalid', () => {
-    expect(maxCountInBeats('1bar', '')).toBe(4);
-    expect(maxCountInBeats('2bars', undefined)).toBe(8);
-    expect(maxCountInBeats('1bar', 'bad')).toBe(4);
-    expect(maxCountInBeats('2bars', '99/4')).toBe(8);
+    expect(countInBeats('1bar', '')).toBe(4);
+    expect(countInBeats('2bars', undefined)).toBe(8);
+    expect(countInBeats('1bar', 'bad')).toBe(4);
+    expect(countInBeats('2bars', '99/4')).toBe(8);
   });
 });
 
 describe('called count-in (1 … 2 … 1 2 3 4)', () => {
   it('lasts two bars', () => {
-    expect(maxCountInBeats('call', '4/4')).toBe(8);
-    expect(maxCountInBeats('call', '3/4')).toBe(6);
+    expect(countInBeats('call', '4/4')).toBe(8);
+    expect(countInBeats('call', '3/4')).toBe(6);
   });
 
   it('calls beat one and the middle of an even bar, or only beat one in an odd bar', () => {
