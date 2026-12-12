@@ -4,7 +4,7 @@ import { analyzeStructure, parseLyrics } from '../src/lib/sectioning';
 import { switchSheetView } from './pill-helpers';
 
 async function importLibrary(page: Page, library: Library) {
-  await page.goto('/settings');
+  await page.goto('/settings/backup');
   await page.locator('input[type=file]').setInputFiles({
     name: 'lyric-cues-v1.json',
     mimeType: 'application/json',

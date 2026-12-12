@@ -78,14 +78,28 @@ function fallbackTone(song: Song): Rgb[] {
  * A wash behind the top of a page in the predominant colours of up to three covers, blended
  * as three soft pools of colour. Pass one song (Home's Latest) or the blend from
  * `coverWashSongs`. It fades in once every cover has been read.
+ *
+ * Home's pinned card passes its own `className`, the page wash's songs as `beside` so its
+ * colours suit the page's, and a `fallback` tone for a setlist with no songs. The fallback
+ * gives way to the page's own colour when the two would clash.
  */
-export function CoverWash({ songs }: { songs: readonly Song[] }) {
+export function CoverWash({
+  songs,
+  beside = [],
+  fallback,
+  className = 'cover-wash',
+}: {
+  songs: readonly Song[];
+  beside?: readonly Song[];
+  fallback?: Rgb;
+  className?: string;
+}) {
   useSyncExternalStore(
     subscribe,
     () => version,
     () => 0,
   );
-  const urls = songs.map(sampleUrl);
+  const urls = [...songs, ...beside].map(sampleUrl);
   useEffect(() => {
     for (const url of urls) {
       if (url && !requested.has(url)) {
@@ -96,13 +110,16 @@ export function CoverWash({ songs }: { songs: readonly Song[] }) {
   });
   const ready = urls.every((url) => !url || palettes.has(url));
   const [instant] = useState(ready);
-  if (songs.length === 0) return null;
-  const colours = ready
-    ? washColours(songs.map((song, index) => palettes.get(urls[index]) ?? fallbackTone(song)))
-    : [];
+  if (songs.length === 0 && !fallback) return null;
+  const paletteOf = (song: Song) => palettes.get(sampleUrl(song) ?? '') ?? fallbackTone(song);
+  let colours: Rgb[] = [];
+  if (ready) {
+    const suit = beside.length ? washColours(beside.map(paletteOf))[0] : undefined;
+    colours = washColours(songs.length ? songs.map(paletteOf) : [[fallback!]], suit);
+  }
   const pools = washPools(washSeed(songs.map((song) => song.id).join()));
   return (
-    <div className="cover-wash no-print" data-instant={instant || undefined} aria-hidden="true">
+    <div className={`${className} no-print`} data-instant={instant || undefined} aria-hidden="true">
       {ready && (
         <svg className="cover-wash-pools" viewBox="0 0 100 100" preserveAspectRatio="none">
           <rect width="100" height="100" fill={cssColour(colours[0])} opacity="0.55" />

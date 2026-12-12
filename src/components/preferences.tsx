@@ -10,33 +10,30 @@ import {
   type ReactNode,
 } from 'react';
 import {
-  applyStageProfile,
-  countModifiedPreferences,
   DEFAULT_BACKUP_HEALTH,
   DEFAULT_PREFERENCES,
-  detectStageProfile,
   isBackupReminderDue,
   PREFS_STORAGE_KEY,
   readBackupHealth,
   readPreferences,
+  resetPreferences,
   writeBackupHealth,
   writePreferences,
   type BackupHealth,
   type Preferences,
-  type StageProfileId,
 } from '@/lib/preferences-core';
 import { useWorkspaceHasData } from './workspace';
 
 type PreferencesContextValue = {
   prefs: Preferences;
   setPref: <K extends keyof Preferences>(key: K, value: Preferences[K]) => void;
-  updatePrefs: (patch: Partial<Preferences>) => void;
+  /** A patch, or a function of the current preferences for updates that land later (Undo). */
+  updatePrefs: (
+    patch: Partial<Preferences> | ((current: Preferences) => Partial<Preferences>),
+  ) => void;
   replacePrefs: (next: Preferences) => void;
   resetPref: <K extends keyof Preferences>(key: K) => void;
   resetAllPrefs: () => void;
-  applyProfile: (id: StageProfileId) => void;
-  activeProfile: StageProfileId | 'custom';
-  modifiedCount: number;
 };
 
 type BackupHealthContextValue = {
@@ -44,6 +41,8 @@ type BackupHealthContextValue = {
   backupReminder: { due: boolean; reason: string };
   recordLibraryEdit: () => void;
   markBackupDone: () => void;
+  /** Clears the edit count without claiming a backup, e.g. after the library is deleted. */
+  forgetLibraryEdits: () => void;
   dismissBackupNudge: () => void;
 };
 
@@ -136,8 +135,11 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   );
 
   const updatePrefs = useCallback(
-    (patch: Partial<Preferences>) => {
-      commit((current) => ({ ...current, ...patch }));
+    (patch: Partial<Preferences> | ((current: Preferences) => Partial<Preferences>)) => {
+      commit((current) => ({
+        ...current,
+        ...(typeof patch === 'function' ? patch(current) : patch),
+      }));
     },
     [commit],
   );
@@ -157,15 +159,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   );
 
   const resetAllPrefs = useCallback(() => {
-    commit(() => structuredClone(DEFAULT_PREFERENCES));
+    commit(resetPreferences);
   }, [commit]);
-
-  const applyProfile = useCallback(
-    (id: StageProfileId) => {
-      commit((current) => applyStageProfile(current, id));
-    },
-    [commit],
-  );
 
   const markBackupDone = useCallback(() => {
     const next: BackupHealth = {
@@ -177,6 +172,14 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     writeBackupHealth(next);
   }, []);
 
+  const forgetLibraryEdits = useCallback(() => {
+    setBackupHealth((prev) => {
+      const next: BackupHealth = { ...prev, editsSinceBackup: 0, dismissedAt: null };
+      writeBackupHealth(next);
+      return next;
+    });
+  }, []);
+
   const dismissBackupNudge = useCallback(() => {
     setBackupHealth((prev) => {
       const next: BackupHealth = { ...prev, dismissedAt: new Date().toISOString() };
@@ -185,8 +188,6 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const activeProfile = useMemo(() => detectStageProfile(prefs), [prefs]);
-  const modifiedCount = useMemo(() => countModifiedPreferences(prefs), [prefs]);
   const backupReminder = useMemo(
     () =>
       hydrated ? isBackupReminderDue(prefs, backupHealth, hasData) : { due: false, reason: '' },
@@ -201,21 +202,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       replacePrefs,
       resetPref,
       resetAllPrefs,
-      applyProfile,
-      activeProfile,
-      modifiedCount,
     }),
-    [
-      prefs,
-      setPref,
-      updatePrefs,
-      replacePrefs,
-      resetPref,
-      resetAllPrefs,
-      applyProfile,
-      activeProfile,
-      modifiedCount,
-    ],
+    [prefs, setPref, updatePrefs, replacePrefs, resetPref, resetAllPrefs],
   );
 
   const backupValue = useMemo<BackupHealthContextValue>(
@@ -224,9 +212,17 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       backupReminder,
       recordLibraryEdit,
       markBackupDone,
+      forgetLibraryEdits,
       dismissBackupNudge,
     }),
-    [backupHealth, backupReminder, recordLibraryEdit, markBackupDone, dismissBackupNudge],
+    [
+      backupHealth,
+      backupReminder,
+      recordLibraryEdit,
+      markBackupDone,
+      forgetLibraryEdits,
+      dismissBackupNudge,
+    ],
   );
 
   return (

@@ -14,7 +14,9 @@ export const SNAP_IDLE_MS = 300;
 export const EXPORT_TITLE_GAP = 20;
 /** Number of layout cards and settings rows that fade in during the morph. */
 export const LAYOUT_CARD_COUNT = 3;
-export const SETTINGS_ROW_COUNT = 5;
+export const SETTINGS_ROW_COUNT = 6;
+/** Delay between one settings row and the next fading in. */
+export const ROW_STAGGER = 0.04;
 
 export type Ease = (t: number) => number;
 
@@ -138,7 +140,7 @@ function poseAt(p: number, geo: MorphGeometry, travel: boolean): MorphPose {
       deal: 1 - seg(p, 0.22, 0.9, easeDock),
     })),
     rows: Array.from({ length: SETTINGS_ROW_COUNT }, (_, i) =>
-      fadeIn(p, 0.52 + 0.05 * i, 0.84 + 0.05 * i),
+      fadeIn(p, 0.52 + ROW_STAGGER * i, 0.84 + ROW_STAGGER * i),
     ),
   };
 }

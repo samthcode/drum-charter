@@ -70,6 +70,9 @@ export function SourceImport({
     [currentResult, song.duration],
   );
   const busy = Boolean(queryTitle && !currentResult);
+  const replacesSections = chart.content.sections.length > 0 && !asCopy;
+  // Using the same lyrics again would only throw the chart's sections away.
+  const unchanged = !asCopy && !selected && raw === plainLyrics(chart.source.raw);
   const listedSelection = matches.find((match) => match.id === selected?.id);
   const optionId = (match: LyricsMatch) => `${id}-edition-${match.id}`;
   const request = useRef<AbortController | null>(null);
@@ -142,6 +145,13 @@ export function SourceImport({
   return (
     <PillSheet
       title="Choose lyrics"
+      subtitle={
+        replacesSections ? (
+          <span id={`${id}-replaces`}>
+            Replaces this chart’s sections, with their bars, notes and cues. Undo is in More.
+          </span>
+        ) : undefined
+      }
       size="tall"
       onClose={onClose}
       closeLabel="Cancel"
@@ -150,11 +160,12 @@ export function SourceImport({
       actions={
         <>
           {sizeControl && <div className="pill-sheet-size">{sizeControl}</div>}
-          <span id={`${id}-keyboard`} className="pill-sheet-context">
+          <span id={`${id}-keyboard`} className="pill-sheet-context lyric-command-keys">
             ↑↓ Browse · ↵ Preview
           </span>
           <PillHeroButton
-            disabled={applying || (!raw.trim() && !selected?.instrumental)}
+            disabled={applying || unchanged || (!raw.trim() && !selected?.instrumental)}
+            aria-describedby={replacesSections ? `${id}-replaces` : undefined}
             onClick={() => void apply()}
           >
             {applying ? (
@@ -336,11 +347,6 @@ export function SourceImport({
               />
               Import into a new arrangement
             </label>
-            {!asCopy && (
-              <p className="small muted">
-                Replaces this chart’s lyrics and detected sections. Undo is available in More.
-              </p>
-            )}
           </details>
         )}
         <ErrorMessage>{error}</ErrorMessage>

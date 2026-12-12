@@ -365,10 +365,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.barChipPreferred {
-  border-color: rgba(255, 255, 255, 0.2);
-}
-
 .barsCustomInput {
   width: 96px !important;
   height: 32px !important;

@@ -349,7 +349,7 @@ test('a library backup restores into a fresh browser profile', async ({ page, br
   expect(filePath).toBeTruthy();
   const fresh = await browser.newContext();
   const other = await fresh.newPage();
-  await other.goto(new URL('/settings', page.url()).href);
+  await other.goto(new URL('/settings/backup', page.url()).href);
   await other.locator('input[type=file]').setInputFiles(filePath!);
   await expect(other.getByRole('heading', { name: 'Review import' })).toBeVisible();
   await other.getByRole('button', { name: 'Import safely' }).click();

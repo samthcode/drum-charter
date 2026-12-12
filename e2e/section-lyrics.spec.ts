@@ -46,7 +46,7 @@ async function openLinkedChart(
     attribution: '',
     sourceWarnings: [],
   });
-  await page.goto('/settings');
+  await page.goto('/settings/backup');
   await page.locator('input[type=file]').setInputFiles({
     name: 'linked-lyrics-v1.json',
     mimeType: 'application/json',

@@ -1,6 +1,7 @@
 'use client';
 
 import { AppLink as Link } from './app-link';
+import { settingsHref } from '@/lib/settings-catalogue';
 import type { ReactNode } from 'react';
 import styles from './not-found.module.css';
 
@@ -43,7 +44,7 @@ export function ChartNotFound() {
       title="Chart not found on this device"
       kicker="Chart unavailable"
       action={
-        <Link className="button button-secondary" href="/settings">
+        <Link className="button button-secondary" href={settingsHref('backup', 'restore')}>
           Import project
         </Link>
       }

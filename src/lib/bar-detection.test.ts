@@ -360,6 +360,13 @@ describe('intro, outro, and instrumental spotting with bar counts', () => {
     ]);
   });
 
+  it('adds no spotted sections to a lyrics-only song', () => {
+    const { chart } = buildTimedChart(PLAIN, LRC, 88, 120);
+    chart.content.sections = [];
+    applyAutoTimingToChart(chart, { duration: 88 });
+    expect(chart.content.sections).toEqual([]);
+  });
+
   it('keeps deleted spotted sections deleted when the song is recalculated', () => {
     const { chart } = buildTimedChart(PLAIN, LRC, 88, 120);
     applyAutoTimingToChart(chart, { duration: 88 });

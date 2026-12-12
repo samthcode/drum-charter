@@ -17,6 +17,7 @@ import {
   createBackup,
   eraseLibrary,
   mergeBackup,
+  mergeBackupWithIds,
   parseBackup,
   readLibrary,
   safeExternalUrl,
@@ -363,6 +364,17 @@ describe('editable backups and safe imports', () => {
     expect(result.versions[1].chartId).toBe(importedChart.id);
     expect(result.setlists[1].entries[0].versionId).toBe(result.versions[1].id);
     expect(lib).toHaveProperty('songs.0.title', 'Northbound');
+  });
+  it('reports the ID each imported setlist ended up with', () => {
+    const lib = fixture();
+    const same = mergeBackupWithIds(lib, createBackup(lib));
+    expect(same.setlistIds.get(lib.setlists[0].id)).toBe(lib.setlists[0].id);
+    const incoming = structuredClone(lib);
+    incoming.setlists[0].name = 'Renamed elsewhere';
+    const { library, setlistIds } = mergeBackupWithIds(lib, createBackup(incoming));
+    const id = setlistIds.get(lib.setlists[0].id)!;
+    expect(id).not.toBe(lib.setlists[0].id);
+    expect(library.setlists.find((setlist) => setlist.id === id)?.name).toBe('Renamed elsewhere');
   });
   it('rejects malformed/unknown-format JSON and dangling references', () => {
     expect(() => parseBackup('not json')).toThrow('valid JSON');

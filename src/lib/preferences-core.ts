@@ -1,12 +1,20 @@
 import { COLLECTION_SORTS, type CollectionSort } from './collection-sort';
 import { DEFAULT_LISTEN_PROVIDER, LISTEN_PROVIDERS, type ListenProvider } from './listen';
 
-export const BAR_SUGGESTION_OPTIONS = ['4', '8', '12', '16', '24', '32'] as const;
-export type BarSuggestionOption = (typeof BAR_SUGGESTION_OPTIONS)[number];
+export const RECENT_ROWS = [2, 3, 4] as const;
+export type RecentRows = (typeof RECENT_ROWS)[number];
+
+/**
+ * Rows for a preference saved when Recent Songs held a song count (5, 8 or 12) rather
+ * than whole rows. Anything else gets the default.
+ */
+export function legacyRecentRows(limit: unknown): RecentRows {
+  return limit === 12 ? 4 : limit === 8 ? 3 : 2;
+}
 
 export type Preferences = {
   // Song Sheet & Reading
-  defaultView: 'smart' | 'chart' | 'lyrics' | 'last';
+  defaultView: 'smart' | 'chart' | 'lyrics';
   wideLayout: 'both' | 'single';
   defaultChartScale: number;
   defaultLyricSize: number;
@@ -21,14 +29,13 @@ export type Preferences = {
   newChartFlow: 'search' | 'blank' | 'quick' | 'lyrics';
   autoDetectLyrics: 'chip' | 'auto' | 'manual';
   defaultMeter: '4/4' | '3/4' | '6/8' | '12/8' | '';
-  defaultBeatUnit: 'quarter' | 'dotted-quarter' | 'eighth' | 'half';
-  barSuggestions: BarSuggestionOption[];
   sectionNumbering: 'auto' | 'always' | 'never';
 
   // Home, Library & Discovery
   homeOrder: 'songs-first' | 'setlists-first' | 'pinned-first';
   pinnedSetlistId: string | null;
-  recentLimit: 5 | 8 | 12;
+  /** Rows of covers in Recent Songs; Home fills each row, less one cell for All songs. */
+  recentRows: RecentRows;
   homeSongTarget: 'latest' | 'main';
   songsSort: 'name-asc' | 'name-desc' | 'edited-desc' | 'edited-asc';
   setlistsSort: 'name-asc' | 'name-desc' | 'edited-desc' | 'edited-asc';
@@ -68,7 +75,84 @@ export type Preferences = {
   printCues: boolean;
   backupReminder: 'edits10' | 'monthly' | 'quarterly' | 'never';
   includePrefsInBackup: boolean;
+
+  /** Named setups the user saved from Settings, newest last. */
+  presets: SettingsPreset[];
 };
+
+/** The Settings pages a preset can cover. Backup, sorting and print settings never belong to one. */
+export const SETTINGS_GROUPS = ['sheet', 'colours', 'click', 'gig', 'new-songs', 'home'] as const;
+export type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
+
+type PresetKey = Exclude<
+  keyof Preferences,
+  | 'presets'
+  | 'pinnedSetlistId'
+  | 'listenProvider'
+  | 'songsSort'
+  | 'setlistsSort'
+  | 'arrangementsSort'
+  | 'printPaper'
+  | 'printMonochrome'
+  | 'printLyrics'
+  | 'printDensity'
+  | 'printLayout'
+  | 'printCues'
+  | 'backupReminder'
+  | 'includePrefsInBackup'
+>;
+
+export const SETTINGS_GROUP_KEYS: Record<SettingsGroup, readonly PresetKey[]> = {
+  sheet: [
+    'defaultView',
+    'defaultChartScale',
+    'defaultLyricSize',
+    'chartDensity',
+    'wideLayout',
+    'showPinnedCues',
+    'sectionNumbering',
+  ],
+  colours: ['highlightPalette', 'defaultHighlights', 'oledBlack', 'reduceMotion'],
+  click: [
+    'clickSound',
+    'clickVolume',
+    'countInLength',
+    'accentBeatOne',
+    'visualBeatFlash',
+    'tapCount',
+    'stopAudioOnCollapse',
+  ],
+  gig: [
+    'keepAwake',
+    'gigStartFocus',
+    'gigSwipeNav',
+    'gigUniformScale',
+    'gigShowUpNext',
+    'pedalNext',
+    'pedalPrev',
+    'pedalCountIn',
+    'pedalToggleView',
+  ],
+  'new-songs': [
+    'newChartFlow',
+    'defaultMeter',
+    'autoDetectLyrics',
+    'searchProvider',
+    'autoFetchPreview',
+  ],
+  // The pinned setlist is library data, not a preference to carry between setups.
+  home: ['homeOrder', 'recentRows', 'homeSongTarget'],
+};
+
+export type SettingsPreset = {
+  id: string;
+  name: string;
+  groups: SettingsGroup[];
+  values: Partial<Pick<Preferences, PresetKey>>;
+};
+
+export const MAX_PRESETS = 12;
+export const PRESET_NAME_MAX = 40;
 
 export const DEFAULT_PREFERENCES: Preferences = {
   defaultView: 'smart',
@@ -85,13 +169,11 @@ export const DEFAULT_PREFERENCES: Preferences = {
   newChartFlow: 'search',
   autoDetectLyrics: 'auto',
   defaultMeter: '4/4',
-  defaultBeatUnit: 'quarter',
-  barSuggestions: ['8', '16', '32'],
   sectionNumbering: 'auto',
 
   homeOrder: 'setlists-first',
   pinnedSetlistId: null,
-  recentLimit: 5,
+  recentRows: 2,
   homeSongTarget: 'latest',
   songsSort: 'name-asc',
   setlistsSort: 'edited-desc',
@@ -126,6 +208,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   printCues: true,
   backupReminder: 'quarterly',
   includePrefsInBackup: true,
+
+  presets: [],
 };
 
 function oneOf<T extends string | number>(value: unknown, allowed: readonly T[], fallback: T): T {
@@ -150,18 +234,9 @@ function shortStr(value: unknown, max: number, fallback: string): string {
 export function parsePreferences(input: unknown): Preferences {
   if (!input || typeof input !== 'object') return { ...DEFAULT_PREFERENCES };
   const raw = input as Record<string, unknown>;
-  const barSuggestions =
-    Array.isArray(raw.barSuggestions) &&
-    raw.barSuggestions.length >= 1 &&
-    raw.barSuggestions.length <= 6 &&
-    raw.barSuggestions.every((item) =>
-      (BAR_SUGGESTION_OPTIONS as readonly unknown[]).includes(item),
-    )
-      ? ([...raw.barSuggestions] as BarSuggestionOption[])
-      : [...DEFAULT_PREFERENCES.barSuggestions];
-
   return {
-    defaultView: oneOf(raw.defaultView, ['smart', 'chart', 'lyrics', 'last'] as const, 'smart'),
+    // A stored `last` (removed: switching views already saves on the chart) reads as Smart.
+    defaultView: oneOf(raw.defaultView, ['smart', 'chart', 'lyrics'] as const, 'smart'),
     wideLayout: oneOf(raw.wideLayout, ['both', 'single'] as const, 'both'),
     defaultChartScale: intInRange(raw.defaultChartScale, 14, 30, 18),
     defaultLyricSize: intInRange(raw.defaultLyricSize, 14, 30, 18),
@@ -187,12 +262,6 @@ export function parsePreferences(input: unknown): Preferences {
     ),
     autoDetectLyrics: oneOf(raw.autoDetectLyrics, ['chip', 'auto', 'manual'] as const, 'auto'),
     defaultMeter: oneOf(raw.defaultMeter, ['4/4', '3/4', '6/8', '12/8', ''] as const, '4/4'),
-    defaultBeatUnit: oneOf(
-      raw.defaultBeatUnit,
-      ['quarter', 'dotted-quarter', 'eighth', 'half'] as const,
-      'quarter',
-    ),
-    barSuggestions,
     sectionNumbering: oneOf(raw.sectionNumbering, ['auto', 'always', 'never'] as const, 'auto'),
 
     homeOrder: oneOf(
@@ -205,7 +274,7 @@ export function parsePreferences(input: unknown): Preferences {
       (typeof raw.pinnedSetlistId === 'string' && raw.pinnedSetlistId.length <= 120)
         ? (raw.pinnedSetlistId as string | null)
         : null,
-    recentLimit: oneOf(raw.recentLimit, [5, 8, 12] as const, 5),
+    recentRows: oneOf(raw.recentRows, RECENT_ROWS, legacyRecentRows(raw.recentLimit)),
     homeSongTarget: oneOf(raw.homeSongTarget, ['latest', 'main'] as const, 'latest'),
     songsSort: oneOf(
       raw.songsSort,
@@ -260,101 +329,139 @@ export function parsePreferences(input: unknown): Preferences {
       'quarterly',
     ),
     includePrefsInBackup: boolVal(raw.includePrefsInBackup, true),
+
+    presets: parsePresets(raw.presets),
   };
 }
 
-export type StageProfileId = 'rehearsal' | 'gig' | 'charting';
-
-export const STAGE_PROFILES: readonly {
-  id: StageProfileId;
-  name: string;
-  tagline: string;
-  accent: string;
-  patch: Partial<Preferences>;
-}[] = [
-  {
-    id: 'rehearsal',
-    name: 'Rehearsal',
-    tagline: '100% scale · Woodblock click · Swipe on · Visual flash',
-    accent: 'orchid',
-    patch: {
-      defaultView: 'smart',
-      wideLayout: 'both',
-      defaultChartScale: 18,
-      defaultLyricSize: 18,
-      oledBlack: false,
-      highlightPalette: 'orchid',
-      keepAwake: 'gig',
-      gigStartFocus: false,
-      gigSwipeNav: true,
-      gigUniformScale: false,
-      clickSound: 'woodblock',
-      visualBeatFlash: true,
-    },
-  },
-  {
-    id: 'gig',
-    name: 'Live Gig',
-    tagline: '122% OLED · Wake Lock · Swipe off · Visual flash',
-    accent: 'amber',
-    patch: {
-      defaultView: 'chart',
-      defaultChartScale: 22,
-      defaultLyricSize: 22,
-      oledBlack: true,
-      highlightPalette: 'highvis',
-      keepAwake: 'sheets',
-      gigStartFocus: true,
-      gigSwipeNav: false,
-      gigUniformScale: true,
-      gigShowUpNext: true,
-      clickSound: 'silent',
-      visualBeatFlash: true,
-      homeOrder: 'setlists-first',
-    },
-  },
-  {
-    id: 'charting',
-    name: 'Charting Desk',
-    tagline: 'Quick create · Auto-detect · Paired layout',
-    accent: 'sage',
-    patch: {
-      defaultView: 'chart',
-      wideLayout: 'both',
-      defaultChartScale: 18,
-      defaultLyricSize: 16,
-      oledBlack: false,
-      highlightPalette: 'orchid',
-      newChartFlow: 'quick',
-      autoDetectLyrics: 'auto',
-      homeOrder: 'songs-first',
-      autoFetchPreview: true,
-    },
-  },
-];
-
-export function applyStageProfile(current: Preferences, id: StageProfileId): Preferences {
-  const profile = STAGE_PROFILES.find((p) => p.id === id);
-  if (!profile) return current;
-  return parsePreferences({ ...current, ...profile.patch });
-}
-
-export function detectStageProfile(prefs: Preferences): StageProfileId | 'custom' {
-  for (const profile of STAGE_PROFILES) {
-    const matches = Object.entries(profile.patch).every(
-      ([key, value]) => JSON.stringify(prefs[key as keyof Preferences]) === JSON.stringify(value),
+/** Keeps only well-formed presets, and within each only valid values for the pages it covers. */
+export function parsePresets(input: unknown): SettingsPreset[] {
+  if (!Array.isArray(input)) return [];
+  const presets: SettingsPreset[] = [];
+  const ids = new Set<string>();
+  for (const item of input) {
+    if (presets.length >= MAX_PRESETS) break;
+    if (!item || typeof item !== 'object') continue;
+    const raw = item as Record<string, unknown>;
+    const id = typeof raw.id === 'string' && raw.id && raw.id.length <= 64 ? raw.id : null;
+    const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, PRESET_NAME_MAX) : '';
+    if (!id || ids.has(id) || !name) continue;
+    const groups = SETTINGS_GROUPS.filter(
+      (group) => Array.isArray(raw.groups) && raw.groups.includes(group),
     );
-    if (matches) return profile.id;
+    const stored =
+      raw.values && typeof raw.values === 'object' ? (raw.values as Record<string, unknown>) : {};
+    // Parse through the full parser so every kept value is valid; unset keys stay unset.
+    const parsed = parsePreferences({ ...stored, presets: undefined });
+    const values: Record<string, unknown> = {};
+    for (const group of groups) {
+      for (const key of SETTINGS_GROUP_KEYS[group]) {
+        if (!(key in stored)) continue;
+        // Keep only values that were valid as stored, so applying a preset never quietly
+        // resets a setting to its default. A legacy `last` view reads as Smart.
+        const kept =
+          JSON.stringify(parsed[key]) === JSON.stringify(stored[key]) ||
+          (key === 'defaultView' && stored[key] === 'last');
+        if (kept) values[key] = parsed[key];
+      }
+    }
+    if (!groups.length || !Object.keys(values).length) continue;
+    ids.add(id);
+    presets.push({ id, name, groups, values: values as SettingsPreset['values'] });
   }
-  return 'custom';
+  return presets;
 }
 
-export function countModifiedPreferences(prefs: Preferences): number {
-  let count = 0;
-  for (const key of Object.keys(DEFAULT_PREFERENCES) as (keyof Preferences)[]) {
-    if (JSON.stringify(prefs[key]) !== JSON.stringify(DEFAULT_PREFERENCES[key])) count++;
+/** The current values for the chosen pages, ready to store in a preset. */
+export function presetValues(
+  prefs: Preferences,
+  groups: readonly SettingsGroup[],
+): SettingsPreset['values'] {
+  const values: Record<string, unknown> = {};
+  for (const group of groups) {
+    for (const key of SETTINGS_GROUP_KEYS[group]) values[key] = structuredClone(prefs[key]);
   }
-  return count;
+  return values as SettingsPreset['values'];
+}
+
+/** A preset is in use when every value it holds matches the current settings. */
+export function presetInUse(prefs: Preferences, preset: SettingsPreset): boolean {
+  return Object.entries(preset.values).every(
+    ([key, value]) => JSON.stringify(prefs[key as PresetKey]) === JSON.stringify(value),
+  );
+}
+
+/**
+ * The preset showing now: the one last applied while it is still in use, else the first in use.
+ * Presets covering different pages can be in use together, so the last applied one leads.
+ */
+export function activePreset(
+  prefs: Preferences,
+  lastId: string | null = null,
+): SettingsPreset | null {
+  const last = lastId ? prefs.presets.find((preset) => preset.id === lastId) : undefined;
+  if (last && presetInUse(prefs, last)) return last;
+  return prefs.presets.find((preset) => presetInUse(prefs, preset)) ?? null;
+}
+
+/** The preset a swipe moves to: the next (1) or previous (-1) from the one showing, wrapping. */
+export function nextPreset(
+  prefs: Preferences,
+  lastId: string | null,
+  direction: 1 | -1,
+): SettingsPreset | null {
+  const { presets } = prefs;
+  if (!presets.length) return null;
+  const current = activePreset(prefs, lastId);
+  const index = current ? presets.indexOf(current) : direction > 0 ? -1 : presets.length;
+  return presets[(index + direction + presets.length) % presets.length];
+}
+
+/** Presets from a restored backup join the device's own, skipping known IDs, up to the limit. */
+export function mergePresets(
+  own: readonly SettingsPreset[],
+  incoming: readonly SettingsPreset[],
+): { presets: SettingsPreset[]; dropped: number } {
+  const known = new Set(own.map((preset) => preset.id));
+  const taken = new Set(own.map((preset) => preset.name.toLowerCase()));
+  // A name already on this device gets a number, as the save sheet refuses duplicates.
+  const added = incoming
+    .filter((preset) => !known.has(preset.id))
+    .map((preset) => {
+      let name = preset.name;
+      for (let n = 2; taken.has(name.toLowerCase()); n += 1) {
+        const suffix = ` (${n})`;
+        name = `${preset.name.slice(0, PRESET_NAME_MAX - suffix.length).trimEnd()}${suffix}`;
+      }
+      taken.add(name.toLowerCase());
+      return name === preset.name ? preset : { ...preset, name };
+    });
+  const presets = [...own, ...added].slice(0, Math.max(MAX_PRESETS, own.length));
+  return { presets, dropped: own.length + added.length - presets.length };
+}
+
+/**
+ * Undo for a deleted preset: puts it back at its old place, keeping presets saved since. A
+ * preset already back, or a list now full, is left as it is.
+ */
+export function restorePreset(
+  current: readonly SettingsPreset[],
+  preset: SettingsPreset,
+  index: number,
+): SettingsPreset[] {
+  if (current.some((item) => item.id === preset.id) || current.length >= MAX_PRESETS)
+    return [...current];
+  return [...current.slice(0, index), preset, ...current.slice(index)];
+}
+
+/** Undo for Reset settings: every setting as it was, with presets as they are now. */
+export function undoReset(before: Preferences, current: Preferences): Preferences {
+  return { ...before, presets: current.presets };
+}
+
+/** Resetting settings keeps the user's saved presets. */
+export function resetPreferences(prefs: Preferences): Preferences {
+  return { ...structuredClone(DEFAULT_PREFERENCES), presets: prefs.presets };
 }
 
 export const PREFS_STORAGE_KEY = 'drumcharter:prefs:v1';
@@ -370,7 +477,6 @@ export function migrateHomeOrder(prefs: Preferences): Preferences {
   return prefs.homeOrder === 'songs-first' ? { ...prefs, homeOrder: 'setlists-first' } : prefs;
 }
 export const BACKUP_HEALTH_KEY = 'drumcharter:backup-health:v1';
-const LAST_VIEW_PREFIX = 'drumcharter:last-view:v1:';
 
 export type BackupHealth = {
   lastBackupAt: string | null;
@@ -454,25 +560,6 @@ export function syncSortPreference(
     if (collection === 'setlists' && order !== 'original') current.setlistsSort = order;
     if (collection === 'arrangements') current.arrangementsSort = order;
     window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(current));
-  } catch {
-    /* Ignore storage errors. */
-  }
-}
-
-export function readLastChartView(chartId: string): 'chart' | 'lyrics' | undefined {
-  if (typeof window === 'undefined') return undefined;
-  try {
-    const val = window.localStorage.getItem(`${LAST_VIEW_PREFIX}${chartId}`);
-    return val === 'chart' || val === 'lyrics' ? val : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-export function writeLastChartView(chartId: string, view: 'chart' | 'lyrics'): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(`${LAST_VIEW_PREFIX}${chartId}`, view);
   } catch {
     /* Ignore storage errors. */
   }

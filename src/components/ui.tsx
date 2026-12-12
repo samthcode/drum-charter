@@ -56,6 +56,13 @@ function ensureInputModalityTracker() {
     { capture: true, passive: true },
   );
 }
+// Installed on load, so a key press on any page counts before the first sheet or jump.
+ensureInputModalityTracker();
+
+/** Whether the last input was a key press rather than a tap or click. */
+export function usedKeyboardLast(): boolean {
+  return lastInputWasKeyboard;
+}
 
 // Ref-counted body scroll lock so nested modals/drawers never clobber the saved scroll position.
 let bodyLockCount = 0;

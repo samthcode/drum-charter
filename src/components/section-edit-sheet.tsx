@@ -3,7 +3,6 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { Check, ChevronDown, ChevronUp, Copy, FileText } from 'lucide-react';
 import type { Role, Section } from '@/lib/model';
-import { BAR_SUGGESTION_OPTIONS } from '@/lib/preferences-core';
 import {
   SHEET_ROLES,
   barText,
@@ -20,6 +19,8 @@ import { usePreferences } from './preferences';
 import { PillHeroButton } from './pill-dock';
 import { PillSheet, type PillSheetHandle } from './ui';
 import styles from './section-edit-sheet.module.css';
+
+const BAR_PRESETS = ['4', '8', '12', '16', '24', '32'] as const;
 
 export type SectionEditField = 'type' | 'bars' | 'notes';
 
@@ -127,8 +128,6 @@ export function SectionEditSheet({
   const nodeKind = isCue ? 'cue' : sheetDisplayRole(role) === 'chorus' ? 'chorus' : 'section';
 
   const trimmedBars = barsText.trim();
-  const preferredBarSet = new Set<string>(prefs.barSuggestions);
-
   // Center the active role chip when opened in compact 1-row rail mode.
   useEffect(() => {
     if (typesExpanded) return;
@@ -402,13 +401,11 @@ export function SectionEditSheet({
               )}
             </div>
             <div className={styles.barsRow} role="group" aria-labelledby={`${formId}-bars`}>
-              {BAR_SUGGESTION_OPTIONS.map((preset) => (
+              {BAR_PRESETS.map((preset) => (
                 <button
                   key={preset}
                   type="button"
-                  className={`${styles.choiceChip} ${styles.barChip} ${
-                    preferredBarSet.has(preset) ? styles.barChipPreferred : ''
-                  }`}
+                  className={`${styles.choiceChip} ${styles.barChip}`}
                   aria-pressed={trimmedBars === preset}
                   onClick={() => {
                     setBarsText(preset);

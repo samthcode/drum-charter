@@ -95,11 +95,6 @@
     font-weight: 600;
     gap: 7px;
   }
-  .button-compact {
-    min-height: 36px;
-    padding: 0 13px;
-    font-size: 13px;
-  }
   .button-secondary {
     background: transparent;
     border-color: var(--border-control);
@@ -192,11 +187,6 @@
   .song-art {
     width: 36px;
     height: 36px;
-  }
-  .local-stats {
-    padding: 14px 0;
-    margin: 14px 0;
-    border-color: var(--border-subtle);
   }
   .setlist-print {
     overflow: hidden;

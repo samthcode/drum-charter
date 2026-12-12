@@ -1,0 +1,1253 @@
+/* Settings: a root of live sample, presets, quick tiles and page links; one flat page per group. */
+@media screen {
+  .settings-page {
+    --settings-hairline: rgba(255, 255, 255, 0.07);
+    --settings-amber: #f2cd84;
+    --settings-sage: #a9c5b8;
+    --settings-flash: rgba(185, 151, 232, 0.16);
+    /* Spreads past the row's sides, not over the hairlines above and below. */
+    --settings-flash-sides: -8px 0 0 var(--settings-flash), 8px 0 0 var(--settings-flash);
+    width: min(720px, 100%);
+    min-height: var(--page-height);
+    margin: 0 auto;
+    padding: 24px var(--page-inset-right) calc(96px + var(--dock-bottom)) var(--page-inset-left);
+  }
+  /* From 960px every page shares one container and left edge, so drilling in never moves
+     the title sideways; pages without a picture keep their rows in the left column. */
+  @media (min-width: 960px) {
+    .settings-page {
+      width: min(1080px, 100%);
+    }
+    .settings-page-layout[data-single],
+    .settings-results-section {
+      max-width: calc(100% - 500px);
+    }
+  }
+  .settings-heading {
+    margin-bottom: 20px;
+  }
+  .settings-heading h1:focus {
+    outline: none;
+  }
+
+  /* ── Live sample sheet ─────────────────────────────────────────── */
+  .settings-specimen {
+    display: grid;
+    gap: 10px;
+  }
+  .settings-specimen-toolbar {
+    display: flex;
+  }
+  /* A fixed height: sizes reflow inside the frame, so nothing below moves mid-drag. */
+  .settings-specimen-frame {
+    position: relative;
+    height: 296px;
+    overflow: hidden;
+    border: 1px solid var(--border-subtle);
+    border-radius: 16px;
+    background: var(--canvas);
+    touch-action: pan-y;
+  }
+  .settings-specimen[data-interactive] .settings-specimen-frame {
+    border-color: var(--border-control);
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .settings-specimen-frame::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: 36px;
+    background: linear-gradient(to bottom, transparent, var(--canvas));
+    pointer-events: none;
+  }
+  .settings-specimen-stage {
+    padding: 14px 16px 24px;
+  }
+  .settings-specimen-stage .timeline {
+    max-width: 100%;
+    padding-bottom: 4px;
+  }
+  .settings-specimen-stage :is(button, a) {
+    pointer-events: none;
+  }
+  .settings-specimen-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--settings-hairline);
+  }
+  .settings-specimen-head .song-art {
+    width: 36px;
+    height: 36px;
+  }
+  .settings-specimen-head > div {
+    display: grid;
+    min-width: 0;
+  }
+  .settings-specimen-head > div > strong {
+    overflow: hidden;
+    font-size: 15px;
+    font-weight: 620;
+    letter-spacing: -0.02em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* A long artist shortens on its own; tempo and meter always show in full. */
+  .settings-specimen-meta {
+    display: flex;
+    min-width: 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.35;
+    white-space: nowrap;
+  }
+  .settings-specimen-meta > span:first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .settings-specimen-meta > span + span {
+    flex: none;
+  }
+  .settings-specimen-meta > span + span::before {
+    content: ' · ';
+    white-space: pre;
+  }
+  .settings-specimen-lyrics {
+    padding-bottom: 0;
+  }
+  .settings-hint {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  /* ── Presets ───────────────────────────────────────────────────── */
+  .settings-hero {
+    display: grid;
+    gap: 10px;
+  }
+  .settings-presets {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'current add'
+      'dots dots';
+    align-items: center;
+    column-gap: 12px;
+    min-height: 48px;
+  }
+  .settings-presets-current {
+    display: grid;
+    grid-area: current;
+    row-gap: 6px;
+    min-width: 0;
+  }
+  .settings-presets-kicker {
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .settings-presets-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 28px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 16px;
+    font-weight: 620;
+    letter-spacing: -0.02em;
+    text-align: left;
+  }
+  .settings-presets-name span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* The editable name gets a pill of room for its hover fill, without moving the text. */
+  button.settings-presets-name {
+    max-width: calc(100% + 16px);
+    margin-inline: -8px;
+    padding: 2px 8px;
+    border-radius: var(--selection-radius);
+    cursor: pointer;
+  }
+  .settings-presets-name .settings-presets-edited {
+    flex: none;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .settings-presets-name svg {
+    flex: none;
+    color: var(--muted);
+  }
+  .settings-presets-name[data-muted] {
+    color: var(--muted);
+    font-weight: 560;
+  }
+  .settings-presets-dots {
+    display: flex;
+    flex-wrap: wrap;
+    grid-area: dots;
+    margin-left: -8px;
+  }
+  /* Hidden but still holding its height (see PresetBar). */
+  .settings-presets-dots[hidden] {
+    display: flex;
+    visibility: hidden;
+  }
+  .settings-presets-dots button {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+  /* The ring follows the dot, not the square tap target around it. */
+  .settings-presets-dots button:focus-visible {
+    outline: none;
+  }
+  .settings-presets-dots button:focus-visible span {
+    outline: 2px solid var(--text);
+    outline-offset: 3px;
+  }
+  .settings-presets-dots span {
+    width: 8px;
+    height: 8px;
+    border: 1px solid var(--muted);
+    border-radius: 999px;
+    transition:
+      width var(--dur-fast) var(--ease-out),
+      background-color var(--dur-fast) ease;
+  }
+  .settings-presets-dots [data-in-use] span {
+    border-color: var(--text);
+    background: var(--muted);
+  }
+  .settings-presets-dots [aria-current] span {
+    width: 18px;
+    border-color: var(--text);
+    background: var(--text);
+  }
+  .settings-presets-add {
+    display: inline-flex;
+    grid-area: add;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 1px solid var(--border-control);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .settings-presets-add[data-labelled] {
+    padding: 0 14px 0 11px;
+  }
+  .settings-presets-add[aria-disabled='true'] {
+    color: var(--muted);
+    border-color: var(--border-subtle);
+    cursor: default;
+    opacity: 0.5;
+  }
+  .settings-presets-add:not([aria-disabled='true']):hover,
+  .settings-presets-name:is(button):hover {
+    background: var(--selection-fill);
+  }
+
+  /* ── Quick tiles ───────────────────────────────────────────────── */
+  .settings-tiles {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin: 10px 0 12px;
+  }
+  .settings-tile {
+    position: relative;
+    display: grid;
+    align-content: space-between;
+    gap: 6px;
+    min-height: 72px;
+    padding: 11px 12px;
+    overflow: hidden;
+    border: 1px solid var(--border-control);
+    border-radius: 14px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color var(--dur-fast) ease;
+  }
+  .settings-tile:focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: 2px;
+  }
+  .settings-tile[data-pointer-focus]:focus-visible {
+    outline: none;
+  }
+  .settings-tile-label {
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 560;
+  }
+  .settings-tile-value {
+    overflow: hidden;
+    font-size: 15px;
+    font-weight: 640;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .settings-tile-scrub {
+    cursor: ew-resize;
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .settings-tile-scrub[data-scrubbing] {
+    background: var(--selection-fill);
+  }
+  .settings-tile-track {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: var(--tile-progress);
+    height: 3px;
+    background: rgba(244, 244, 246, 0.55);
+  }
+  /* A small switch beside On / Off, clear of the label: the whole tile toggles it. */
+  .settings-tile-state {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .settings-tile-dot {
+    position: relative;
+    flex: none;
+    width: 26px;
+    height: 16px;
+    border: 1px solid var(--border-control);
+    border-radius: 999px;
+    transition:
+      background-color var(--dur-fast) ease,
+      border-color var(--dur-fast) ease;
+  }
+  .settings-tile-dot::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 10px;
+    height: 10px;
+    border-radius: 999px;
+    background: var(--muted);
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+  .settings-tile-switch[aria-checked='true'] {
+    background: var(--selection-fill);
+  }
+  .settings-tile-switch[aria-checked='true'] .settings-tile-dot {
+    border-color: rgba(185, 151, 232, 0.72);
+    background: rgba(185, 151, 232, 0.34);
+  }
+  .settings-tile-switch[aria-checked='true'] .settings-tile-dot::after {
+    background: #fff;
+    transform: translateX(10px);
+  }
+
+  /* ── Page links and search results ─────────────────────────────── */
+  .settings-index {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .settings-index > li {
+    position: relative;
+  }
+  .settings-index > li:not(:last-child)::after {
+    content: '';
+    position: absolute;
+    right: 4px;
+    bottom: 0;
+    left: 50px;
+    height: 1px;
+    background: var(--settings-hairline);
+    pointer-events: none;
+  }
+  /* Results line up with their heading; the page list keeps its icon gutter. */
+  .settings-results > li:not(:last-child)::after {
+    right: 0;
+    left: 0;
+  }
+  .settings-results .settings-index-row {
+    padding-inline: 0;
+  }
+  .settings-index-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 60px;
+    padding: 9px 4px;
+    border-radius: 10px;
+    color: inherit;
+    text-decoration: none;
+    transition: background-color var(--dur-instant, 80ms) ease;
+  }
+  .settings-index-row:hover {
+    background: rgba(255, 255, 255, 0.03);
+  }
+  .settings-index-row:focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: 2px;
+  }
+  .settings-index-row:active {
+    background: rgba(255, 255, 255, 0.06);
+  }
+  .settings-index-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text);
+  }
+  .settings-index-copy {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+  }
+  .settings-index-copy strong {
+    font-size: 15px;
+    font-weight: 580;
+    letter-spacing: -0.01em;
+  }
+  .settings-index-copy span {
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .settings-index-badge {
+    flex: none;
+    padding: 2px 8px;
+    border: 1px solid rgba(242, 205, 132, 0.45);
+    border-radius: 999px;
+    color: var(--settings-amber);
+    font-size: 11px;
+    font-weight: 650;
+  }
+  .settings-index-chevron {
+    flex: none;
+    color: var(--muted);
+  }
+  .settings-reset {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 44px;
+    margin: 20px auto 0;
+    padding: 0 12px;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 560;
+    cursor: pointer;
+  }
+  .settings-reset:hover {
+    color: var(--text);
+  }
+  .settings-empty {
+    margin: 8px 0;
+    color: var(--muted);
+    font-size: 15px;
+  }
+
+  /* ── Group pages ───────────────────────────────────────────────── */
+  .settings-page-layout {
+    display: grid;
+    gap: 8px;
+  }
+  .settings-showcase {
+    min-width: 0;
+  }
+  .settings-page-rows {
+    min-width: 0;
+  }
+  @media (min-width: 960px) {
+    .settings-page-layout:not([data-single]) {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 460px);
+      gap: 40px;
+      align-items: start;
+    }
+    .settings-page-layout:not([data-single]) .settings-showcase {
+      position: sticky;
+      top: 24px;
+    }
+    .settings-page-layout:not([data-single]) .settings-specimen-frame {
+      height: 320px;
+    }
+    .settings-page-layout:not([data-single])
+      .settings-page-rows
+      > :is(.settings-group, .settings-tiles):first-child {
+      margin-top: 0;
+    }
+  }
+  .settings-group {
+    margin-top: 28px;
+  }
+  .settings-group-title {
+    margin: 0 0 4px;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .settings-group-footer {
+    max-width: 62ch;
+    margin: 6px 0 0;
+    color: var(--muted);
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+  /* Picture cards have no row padding below them, so their footer needs more air. */
+  .settings-pictures + .settings-group-footer {
+    margin-top: 12px;
+  }
+  .settings-rows > * + * {
+    border-top: 1px solid var(--settings-hairline);
+  }
+  .settings-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    min-height: 56px;
+    padding: 8px 0;
+  }
+  .settings-row[data-stacked] {
+    flex-direction: column;
+    align-items: stretch;
+    padding-bottom: 12px;
+  }
+  .settings-row-copy {
+    display: grid;
+    flex: 1 1 96px;
+    gap: 1px;
+    min-width: 0;
+  }
+  .settings-row-label {
+    font-size: 15px;
+    font-weight: 520;
+    letter-spacing: -0.01em;
+  }
+  .settings-row-label label {
+    cursor: inherit;
+  }
+  .settings-row-detail {
+    color: var(--muted);
+    font-size: 12.5px;
+    line-height: 1.4;
+  }
+  .settings-row-warning {
+    color: var(--settings-amber);
+  }
+  .settings-row-control {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+  }
+  .settings-row[data-stacked] .settings-row-copy {
+    flex: none;
+  }
+  .settings-row[data-stacked] .settings-row-control {
+    flex: none;
+  }
+
+  /* Segmented choices share the neutral selection plate. */
+  .settings-segmented {
+    display: inline-flex;
+    max-width: 100%;
+    padding: 3px;
+    gap: 2px;
+    border: 1px solid var(--border-control);
+    border-radius: var(--selection-radius);
+  }
+  .settings-row[data-stacked] .settings-segmented,
+  .settings-segmented[data-wide] {
+    display: flex;
+    width: 100%;
+  }
+  .settings-segmented button {
+    flex: 1 1 auto;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 4px clamp(6px, 2.5vw, 10px);
+    border: 0;
+    border-radius: var(--selection-radius);
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 560;
+    line-height: 1.15;
+    text-align: center;
+    cursor: pointer;
+    transition:
+      background-color var(--dur-fast) ease,
+      color var(--dur-fast) ease;
+  }
+  /* Four short choices keep one line each on the narrowest phones. */
+  @media (max-width: 360px) {
+    .settings-segmented button {
+      padding-inline: 5px;
+      font-size: 12px;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+    }
+  }
+  .settings-segmented button[aria-pressed='true'] {
+    background: var(--selection-fill);
+    color: var(--selection-ink);
+  }
+  .settings-segmented button:focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: -2px;
+  }
+
+  /* Sliders: label and value above a full-width range on the shared skin. */
+  .settings-range {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'label value'
+      'input input';
+    align-items: center;
+    gap: 0 12px;
+    padding: 10px 0 2px;
+  }
+  .settings-range .settings-row-label {
+    grid-area: label;
+  }
+  .settings-range input {
+    grid-area: input;
+  }
+  .settings-range-value {
+    grid-area: value;
+    color: var(--muted);
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Choices drawn as pictures. */
+  .settings-pictures {
+    display: grid;
+    grid-template-columns: repeat(var(--picture-count), minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 8px;
+  }
+  /* Four pictures sit two by two on phones so their names keep room. */
+  @media (max-width: 440px) {
+    .settings-pictures[data-count='4'] {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  .settings-picture {
+    display: grid;
+    justify-items: center;
+    align-content: start;
+    gap: 3px;
+    min-width: 0;
+    padding: 10px 6px 10px;
+    border: 1px solid var(--border-control);
+    border-radius: 14px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    text-align: center;
+    cursor: pointer;
+    transition:
+      background-color var(--dur-fast) ease,
+      border-color var(--dur-fast) ease;
+  }
+  .settings-picture[aria-pressed='true'] {
+    border-color: rgba(244, 244, 246, 0.6);
+    background: var(--selection-fill);
+  }
+  .settings-picture:focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: 2px;
+  }
+  .settings-picture-art {
+    width: 100%;
+    max-width: 96px;
+    margin-bottom: 4px;
+    color: rgba(244, 244, 246, 0.85);
+  }
+  .settings-art-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .settings-picture-label {
+    font-size: 13px;
+    font-weight: 620;
+    overflow-wrap: anywhere;
+  }
+  .settings-picture-caption {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow-wrap: anywhere;
+    color: var(--muted);
+    font-size: 11.5px;
+    line-height: 1.3;
+  }
+
+  /* A row reached from search or the sample flashes once. */
+  [id^='setting-'] {
+    scroll-margin: 96px 0 calc(110px + var(--dock-bottom));
+  }
+  /* A row focused after a tap shows the flash, not a focus ring. */
+  [id^='setting-'][tabindex='-1']:focus {
+    outline: none;
+  }
+  [id^='setting-'][data-flash='true'] {
+    border-radius: 10px;
+    animation: settings-flash 1.6s var(--ease-out) both;
+  }
+  @keyframes settings-flash {
+    0%,
+    30% {
+      background: var(--settings-flash);
+      box-shadow: var(--settings-flash-sides);
+    }
+    100% {
+      background: transparent;
+      box-shadow:
+        -8px 0 0 transparent,
+        8px 0 0 transparent;
+    }
+  }
+
+  /* ── Click tester ──────────────────────────────────────────────── */
+  .settings-tester {
+    position: relative;
+    display: grid;
+    gap: 16px;
+    padding: 16px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 16px;
+    transition: box-shadow 140ms ease;
+  }
+  .settings-tester[data-pulse='downbeat'] {
+    box-shadow: inset 0 0 0 2px rgba(185, 151, 232, 0.9);
+  }
+  .settings-tester[data-pulse='beat'] {
+    box-shadow: inset 0 0 0 2px rgba(244, 244, 246, 0.45);
+  }
+  .settings-tester-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .settings-tester-head div {
+    display: grid;
+    min-width: 0;
+  }
+  .settings-tester-head strong {
+    font-size: 17px;
+    font-weight: 640;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+  }
+  .settings-tester-head span {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .settings-tester-button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-width: 104px;
+    min-height: 44px;
+    padding: 0 18px;
+    border: 1px solid var(--border-control);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 620;
+    cursor: pointer;
+  }
+  .settings-tester-button[data-playing] {
+    border-color: var(--text);
+    background: var(--text);
+    color: var(--canvas);
+  }
+  .settings-tester-beats {
+    display: flex;
+    gap: 8px;
+  }
+  .settings-tester-beats span {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--border-control);
+    border-radius: 999px;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 620;
+    font-variant-numeric: tabular-nums;
+    transition:
+      background-color 90ms ease,
+      color 90ms ease;
+  }
+  .settings-tester-beats span[data-accent] {
+    color: var(--text);
+  }
+  .settings-tester-beats span[data-lit] {
+    border-color: var(--text);
+    background: var(--text);
+    color: var(--canvas);
+  }
+  .settings-tester-beats span[data-lit][data-accent] {
+    border-color: #b997e8;
+    background: #b997e8;
+  }
+
+  /* ── Gig picture and pedal keys ────────────────────────────────── */
+  .settings-gig {
+    display: grid;
+    gap: 8px;
+  }
+  .settings-gig-screen {
+    display: grid;
+    gap: 10px;
+    padding: 16px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 16px;
+  }
+  .settings-gig-head {
+    display: grid;
+    gap: 1px;
+    min-width: 0;
+  }
+  .settings-gig-head span {
+    color: var(--muted);
+    font-size: 11px;
+  }
+  /* A picture of a gig screen: long titles end in an ellipsis, as on stage. */
+  .settings-gig-head strong,
+  .settings-gig-next {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .settings-gig-head strong {
+    font-size: 15px;
+    font-weight: 640;
+  }
+  .settings-gig-rows {
+    display: grid;
+    gap: 7px;
+    padding: 4px 0;
+  }
+  .settings-gig-rows span {
+    height: 7px;
+    border-radius: 999px;
+    background: rgba(244, 244, 246, 0.22);
+  }
+  .settings-gig-rows span:nth-child(1) {
+    width: 62%;
+  }
+  .settings-gig-rows span:nth-child(2) {
+    width: 78%;
+    background: var(--role-chorus, #b997e8);
+    opacity: 0.8;
+  }
+  .settings-gig-rows span:nth-child(3) {
+    width: 55%;
+  }
+  .settings-gig-rows span:nth-child(4) {
+    width: 68%;
+    background: var(--role-bridge, #d6c29b);
+    opacity: 0.7;
+  }
+  .settings-gig-next {
+    justify-self: start;
+    max-width: 100%;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .settings-gig-dock {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: 3px;
+    border: 1px solid var(--border-control);
+    border-radius: 999px;
+  }
+  .settings-gig-dock span {
+    display: grid;
+    place-items: center;
+    min-height: 32px;
+    border-radius: 999px;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    transition:
+      background-color 120ms ease,
+      color 120ms ease;
+  }
+  .settings-gig-dock span[data-lit] {
+    background: var(--text);
+    color: var(--canvas);
+  }
+  .settings-gig-caption {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .settings-keycap {
+    width: 124px;
+    min-height: 38px;
+    padding: 0 12px;
+    border: 1px solid var(--border-control);
+    border-bottom-width: 2px;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .settings-keycap[data-unbound] {
+    color: var(--muted);
+  }
+  .settings-keycap[data-capturing] {
+    border-color: #b997e8;
+    color: #b997e8;
+  }
+  .settings-keycap-clear {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .settings-keycap-clear:hover {
+    background: var(--selection-fill);
+    color: var(--text);
+  }
+  .settings-select {
+    max-width: 210px;
+    min-height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--border-control);
+    border-radius: 10px;
+    background: var(--canvas);
+    color: var(--text);
+    font: inherit;
+    font-size: 16px;
+  }
+  /* A picker that opens a sheet: the whole row, so a long name wraps instead of clipping. */
+  .settings-picker {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 12px;
+    border: 1px solid var(--border-control);
+    border-radius: 10px;
+    background: var(--canvas);
+    color: var(--text);
+    font: inherit;
+    font-size: 15px;
+    text-align: left;
+  }
+  .settings-picker > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .settings-picker > svg {
+    flex: none;
+    color: var(--muted);
+  }
+  .settings-picker:disabled {
+    opacity: 0.5;
+  }
+
+  /* ── Backup & storage ──────────────────────────────────────────── */
+  .settings-backup,
+  .settings-prose {
+    padding: 12px 0 14px;
+  }
+  .settings-backup-state {
+    margin: 0;
+    font-size: 15px;
+  }
+  .settings-backup-state[data-due] {
+    color: var(--settings-amber);
+  }
+  .settings-backup-state span {
+    color: var(--muted);
+  }
+  .settings-backup-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .settings-backup-actions .button {
+    max-width: 100%;
+    white-space: normal;
+  }
+  .settings-import {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--settings-hairline);
+  }
+  .settings-import h3 {
+    margin: 0 0 4px;
+    font-size: 15px;
+    font-weight: 620;
+  }
+  .settings-import p {
+    margin: 0 0 4px;
+  }
+  .settings-import-note {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .settings-check {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .settings-prose p {
+    max-width: 62ch;
+    margin: 0 0 10px;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .settings-prose p:last-child {
+    margin-bottom: 0;
+  }
+  .settings-prose strong {
+    display: block;
+    font-weight: 620;
+  }
+  .settings-status {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .settings-status[data-state='ready'] {
+    color: var(--settings-sage);
+  }
+  .settings-status:is([data-state='unavailable'], [data-state='problem']) {
+    color: var(--settings-amber);
+  }
+  .settings-counts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+    gap: 12px;
+    margin: 0 0 12px;
+  }
+  .settings-counts div {
+    display: grid;
+    gap: 2px;
+  }
+  .settings-counts dt {
+    color: var(--muted);
+    font-size: 11.5px;
+  }
+  .settings-counts dd {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 620;
+    font-variant-numeric: tabular-nums;
+  }
+  .settings-details {
+    margin-top: 28px;
+    border-top: 1px solid var(--settings-hairline);
+    border-bottom: 1px solid var(--settings-hairline);
+  }
+  .settings-details summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 52px;
+    font-size: 15px;
+    font-weight: 520;
+    list-style: none;
+    cursor: pointer;
+  }
+  .settings-details summary:focus-visible {
+    border-radius: 10px;
+    outline: 2px solid var(--text);
+    outline-offset: 2px;
+  }
+  .settings-details summary::-webkit-details-marker {
+    display: none;
+  }
+  .settings-details summary::after {
+    content: '';
+    width: 8px;
+    height: 8px;
+    margin: 0 6px 4px 12px;
+    border-right: 1.5px solid var(--muted);
+    border-bottom: 1.5px solid var(--muted);
+    transform: rotate(45deg);
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+  .settings-details[open] summary::after {
+    margin-bottom: -4px;
+    transform: rotate(-135deg);
+  }
+  .settings-details p {
+    max-width: 62ch;
+    margin: 0 0 12px;
+    color: var(--muted);
+    font-size: 13.5px;
+    line-height: 1.5;
+  }
+  .settings-details strong {
+    display: block;
+    color: var(--text);
+    font-weight: 600;
+  }
+  /* Inside a group: a quieter disclosure under the group's own content. */
+  .settings-details[data-inline] {
+    margin-top: 0;
+    border-bottom: 0;
+  }
+
+  /* ── Preset sheet ──────────────────────────────────────────────── */
+  .settings-preset-form {
+    display: grid;
+    gap: 14px;
+  }
+  .settings-preset-problem {
+    margin: -6px 0 0;
+    color: var(--danger);
+    font-size: 13px;
+  }
+  .settings-preset-groups {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .settings-preset-groups legend {
+    margin-bottom: 4px;
+    padding: 0;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .settings-preset-group {
+    display: grid;
+    grid-template-columns: auto minmax(0, max-content) minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    min-height: 48px;
+    cursor: pointer;
+  }
+  .settings-preset-group + .settings-preset-group {
+    border-top: 1px solid var(--settings-hairline);
+  }
+  .settings-preset-group > span:nth-of-type(1) {
+    font-size: 15px;
+  }
+  .settings-preset-summary {
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 12.5px;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  @media (max-width: 420px) {
+    .settings-tile {
+      padding: 10px;
+    }
+    .settings-tile-value {
+      font-size: 14px;
+    }
+  }
+  @media (max-width: 360px) {
+    .settings-tile {
+      padding-inline: 8px;
+    }
+    /* Room for the action names; "Press a key…" still fits on one line. */
+    .settings-keycap {
+      width: 104px;
+      padding: 0 6px;
+      font-size: 12px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [id^='setting-'][data-flash='true'] {
+      animation: none;
+      background: var(--settings-flash);
+      box-shadow: var(--settings-flash-sides);
+    }
+  }
+  html[data-motion='reduced'] [id^='setting-'][data-flash='true'] {
+    animation: none;
+    background: var(--settings-flash);
+    box-shadow: var(--settings-flash-sides);
+  }
+}

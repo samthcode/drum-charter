@@ -107,7 +107,7 @@ function shade(colour: Rgb, amount: number): Rgb {
 }
 
 /** How well two colours sit together: close neighbours or near-opposites, not a clash. */
-function harmony(a: Rgb, b: Rgb) {
+export function harmony(a: Rgb, b: Rgb) {
   const one = hsl(a);
   const two = hsl(b);
   // Greys go with anything.
@@ -121,14 +121,24 @@ function harmony(a: Rgb, b: Rgb) {
   return 0.35; // A quarter to a third of the wheel apart: the pairs that clash.
 }
 
+/** True for two saturated colours a quarter to a third of the colour wheel apart. */
+export function clashes(a: Rgb, b: Rgb) {
+  return harmony(a, b) < 0.4;
+}
+
 /**
  * At most three colours for a wash, chosen to sit well together. Candidates are each cover's
  * colours in prominence order (every cover's main colour, then every second colour, and so on).
  * The first is always kept; of the sets it can lead, the one that best balances harmony against
  * prominence wins, so a clashing accent loses to a quieter colour that suits the rest. Covers with fewer colours
  * get shades of their own so the wash still has depth. Returned lead colour first.
+ *
+ * `suit` is the lead colour of a wash already behind this one (Home's pinned card sits on the
+ * Latest wash). Then colours that clash with `suit` are left out, nothing is forced to lead and
+ * every colour is also scored against `suit`, so the card's colours sit well with the page's.
+ * When every colour clashes, the wash takes `suit` itself.
  */
-export function washColours(palettes: readonly (readonly Rgb[])[]): Rgb[] {
+export function washColours(palettes: readonly (readonly Rgb[])[], suit?: Rgb): Rgb[] {
   const depth = Math.max(0, ...palettes.map((palette) => palette.length));
   const candidates: Rgb[] = [];
   for (let index = 0; index < depth; index++) {
@@ -139,8 +149,10 @@ export function washColours(palettes: readonly (readonly Rgb[])[]): Rgb[] {
       }
     }
   }
-  const pool = candidates.slice(0, 9);
-  if (pool.length === 0) return [];
+  // Judged as toned, since toning lifts saturation: a muted colour can pass as grey, then clash.
+  const pool = candidates.filter((colour) => !suit || !clashes(washTone(colour), suit)).slice(0, 9);
+  // `suit` is a wash colour already, so it is not toned again.
+  if (pool.length === 0) return suit ? withShades([suit], suit) : [];
   const prominence = (index: number) => 1 / (1 + index * 0.35);
   let best: number[] = [0];
   let bestScore = -Infinity;
@@ -152,6 +164,10 @@ export function washColours(palettes: readonly (readonly Rgb[])[]): Rgb[] {
         fit += harmony(pool[set[a]], pool[set[b]]);
         pairs += 1;
       }
+      if (suit) {
+        fit += harmony(pool[set[a]], suit);
+        pairs += 1;
+      }
     }
     const weight = set.reduce((sum, index) => sum + prominence(index), 0) / set.length;
     // More colours win ties: a single colour only when nothing else suits it.
@@ -161,18 +177,33 @@ export function washColours(palettes: readonly (readonly Rgb[])[]): Rgb[] {
       best = set;
     }
   };
-  // The lead cover's main colour always leads; the others are chosen to suit it.
-  consider([0]);
-  for (let b = 1; b < pool.length; b++) {
-    consider([0, b]);
-    for (let c = b + 1; c < pool.length; c++) consider([0, b, c]);
+  // The lead cover's main colour leads, and the others are chosen to suit it, unless the wash
+  // must suit another: then any colour may lead, though prominence still favours the main one.
+  for (let a = 0; a < (suit ? pool.length : 1); a++) {
+    consider([a]);
+    for (let b = a + 1; b < pool.length; b++) {
+      consider([a, b]);
+      for (let c = b + 1; c < pool.length; c++) consider([a, b, c]);
+    }
   }
-  const toned = best.map((index) => washTone(pool[index]));
-  const base = toned.slice();
-  for (let step = 0; toned.length < 3; step++) {
-    toned.push(shade(base[step % base.length], step % 2 ? -0.1 : 0.08));
+  return withShades(
+    best.map((index) => washTone(pool[index])),
+    suit,
+  );
+}
+
+/**
+ * Pads one or two wash colours to three with shades of their own. Rounding can tip a shade
+ * into a clash with `suit`; that one repeats its accepted base colour instead.
+ */
+function withShades(toned: Rgb[], suit?: Rgb): Rgb[] {
+  const colours = toned.slice();
+  for (let step = 0; colours.length < 3; step++) {
+    const base = toned[step % toned.length];
+    const shaded = shade(base, step % 2 ? -0.1 : 0.08);
+    colours.push(suit && clashes(shaded, suit) ? base : shaded);
   }
-  return toned;
+  return colours;
 }
 
 export interface WashPool {

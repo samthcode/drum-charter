@@ -2,7 +2,17 @@
 
 import { Suspense, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowUpDown, Copy, Download, ListMusic, Pencil, Plus, Trash2 } from 'lucide-react';
+import {
+  ArrowUpDown,
+  Copy,
+  Download,
+  ListMusic,
+  Pencil,
+  Pin,
+  PinOff,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import { now, uid, type Setlist } from '@/lib/model-core';
 import { downloadProjectBackup } from '@/lib/backup';
 import { pluralize } from '@/lib/format';
@@ -11,6 +21,7 @@ import { lazyView } from '@/lib/lazy-view';
 import { ActionMenu } from './action-menu';
 import { useCollectionSort } from './collection-sort';
 import { useToast } from './toast';
+import { usePinToHome } from './use-pin-to-home';
 import { useWorkspace } from './workspace';
 import { EmptyState, Field, PillSheet, SurfaceItem, type PillSheetHandle } from './ui';
 import { NewSetlistSheet } from './new-setlist-sheet';
@@ -27,6 +38,7 @@ const DeleteItemDialog = lazyView(() => import('./delete-item').then((m) => m.De
 export function SetlistsView() {
   const { library, mutate } = useWorkspace();
   const { showToast } = useToast();
+  const { pinnedId, togglePinned } = usePinToHome();
   const [creating, setCreating] = useState(false);
   const [renaming, setRenaming] = useState<Setlist | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -100,8 +112,13 @@ export function SetlistsView() {
                   title={s.name}
                   // Non-breaking spaces keep the count and the date whole when the line wraps,
                   // and carry the separator down with the date.
-                  meta={`${pluralize(s.entries.length, 'song').replace(' ', '\u00a0')} ·\u00a0Edited\u00a0${new Date(s.updatedAt).toLocaleDateString()}`}
+                  meta={`${s.id === pinnedId ? 'Pinned ·\u00a0' : ''}${pluralize(s.entries.length, 'song').replace(' ', '\u00a0')} ·\u00a0Edited\u00a0${new Date(s.updatedAt).toLocaleDateString()}`}
                   icon={<CoverStack songs={setlistCoverSongs(library, s)} />}
+                  chip={
+                    s.id === pinnedId ? (
+                      <Pin className="setlist-pinned-mark" size={15} aria-hidden="true" />
+                    ) : undefined
+                  }
                 />
                 <ActionMenu
                   label={`Manage ${s.name}`}
@@ -115,6 +132,16 @@ export function SetlistsView() {
                             setRenameDraft(s.name);
                             setRenaming(s);
                           },
+                        },
+                        {
+                          label: s.id === pinnedId ? 'Unpin from Home' : 'Pin to Home',
+                          icon:
+                            s.id === pinnedId ? (
+                              <PinOff size={16} aria-hidden="true" />
+                            ) : (
+                              <Pin size={16} aria-hidden="true" />
+                            ),
+                          onClick: () => togglePinned(s.id),
                         },
                         {
                           label: 'Duplicate setlist',
@@ -171,9 +198,13 @@ export function SetlistsView() {
                 <ArrowUpDown size={16} aria-hidden="true" />
               </PillIconCell>
             )}
-            <PillHeroButton onClick={() => setCreating(true)}>
+            <PillHeroButton
+              className="pill-hero-squeeze"
+              aria-label="New setlist"
+              onClick={() => setCreating(true)}
+            >
               <Plus size={15} aria-hidden="true" />
-              New setlist
+              <span className="pill-hero-words">New setlist</span>
             </PillHeroButton>
           </>
         }

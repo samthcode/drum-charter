@@ -105,3 +105,14 @@ describe('export routes', () => {
     expect(fallbackBackHref('/setlists/s1/export')).toBe('/setlists/s1');
   });
 });
+
+describe('settings pages', () => {
+  it('drill down from Settings and back out to it', () => {
+    expect(routeTransitionKey('/settings/click')).toBe('settings:click');
+    expect(routeSectionOrder('/settings/click')).toBe(3);
+    expect(routeDepth('/settings/click')).toBe(1);
+    expect(fallbackBackHref('/settings/click')).toBe('/settings');
+    expect(resolvePageTransitionDirection('/settings', '/settings/gig', 'push')).toBe('forward');
+    expect(resolvePageTransitionDirection('/settings/gig', '/settings', 'push')).toBe('back');
+  });
+});

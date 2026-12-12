@@ -50,21 +50,15 @@ export function sheetLines(sections: readonly Section[]): Section[] {
   return sections.filter((section) => !section.candidate);
 }
 
+/** A chart remembers the view last chosen on it; otherwise the Settings default decides. */
 export function preferredView(
   chart: Chart,
-  options?: {
-    defaultView?: 'smart' | 'chart' | 'lyrics' | 'last';
-    lastView?: 'chart' | 'lyrics';
-  },
+  options?: { defaultView?: Preferences['defaultView'] },
 ): 'chart' | 'lyrics' {
   if (chart.view) return chart.view;
   const hasSections = chart.content.sections.some((section) => !section.candidate);
   const hasLyrics = chart.source.raw.trim().length > 0 || chart.source.lines.length > 0;
   const pref = options?.defaultView ?? 'smart';
-  if (pref === 'last' && options?.lastView) {
-    if (options.lastView === 'lyrics' && hasLyrics) return 'lyrics';
-    if (options.lastView === 'chart' && (hasSections || !hasLyrics)) return 'chart';
-  }
   if (pref === 'chart') return 'chart';
   if (pref === 'lyrics' && hasLyrics) return 'lyrics';
   return !hasSections && hasLyrics ? 'lyrics' : 'chart';

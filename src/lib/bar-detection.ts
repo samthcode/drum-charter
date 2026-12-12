@@ -898,8 +898,10 @@ export function applyAutoTimingToChart(
     chart.content.bpm = effectiveBpm;
   }
 
+  // Gaps are spotted between sections; a lyrics-only song has none and gains no Intro or Outro.
+  const sectioned = chart.content.sections.some((section) => !section.candidate && !section.cue);
   const spotting =
-    options.spotGaps !== false
+    options.spotGaps !== false && sectioned
       ? spotTimingGapsInSections(chart.content.sections, chart.source, {
           bpm: effectiveBpm,
           meter: chart.content.meter,

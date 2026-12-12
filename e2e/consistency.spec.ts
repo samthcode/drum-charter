@@ -10,7 +10,7 @@ async function saved(page: Page) {
 }
 
 async function importLibrary(page: Page, library: Library) {
-  await page.goto('/settings');
+  await page.goto('/settings/backup');
   await page.locator('input[type=file]').setInputFiles({
     name: 'consistency-v1.json',
     mimeType: 'application/json',
@@ -29,7 +29,7 @@ async function importLibrary(page: Page, library: Library) {
 
 async function backup(page: Page) {
   await saved(page);
-  await page.goto('/settings');
+  await page.goto('/settings/backup');
   const downloading = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Back up library', exact: true }).click();
   return JSON.parse(await readFile((await (await downloading).path())!, 'utf8')) as {
@@ -164,11 +164,12 @@ test('Settings Delete library uses a confirmation modal and Setlists menu suppor
     [],
   );
 
-  // Settings uses flattened editorial sections and gates Delete local library behind a modal.
+  // Settings is a list of flat pages; Backup & storage gates Delete local library behind a modal.
   await page.goto('/settings');
-  await expect(
-    page.getByRole('heading', { level: 1, name: 'Settings & Preferences' }),
-  ).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await page.goto('/settings/backup');
+  await expect(page.getByRole('heading', { level: 1, name: 'Backup & storage' })).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await page.getByRole('button', { name: 'Delete local library', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Delete local library?', exact: true });

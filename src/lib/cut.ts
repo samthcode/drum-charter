@@ -900,12 +900,18 @@ export function clearAllCuts(chart: Chart): void {
   chart.reviewed = true;
 }
 
-/** Replace chart sections with a fresh structure detection, clearing stale pinned lines and lyric cues. */
+/**
+ * Replace chart sections with a fresh structure detection, clearing stale pinned lines and lyric
+ * cues. `keepCues` is for a first detection (the Auto-detect chip): written cues made on the
+ * lyrics beforehand still point at the same source lines, so they stay.
+ */
 export function applyRedetectedSections(
   chart: Chart,
   sections: Section[],
   sourceKey: string,
+  { keepCues = false }: { keepCues?: boolean } = {},
 ): void {
+  const lyricCues = keepCues ? chart.content.lyricCues : undefined;
   chart.analysisBaseline = { sourceKey, sections: structuredClone(sections) };
   chart.content.sections = structuredClone(sections).map((section) => ({
     ...section,
@@ -917,6 +923,7 @@ export function applyRedetectedSections(
   chart.content.dismissedSpots = undefined;
   chart.reviewed = true;
   chart.view = 'chart';
+  if (lyricCues?.length) chart.content.lyricCues = lyricCues;
 }
 
 /** Copy a section's metadata (type, bars, notes) for pasting into another section. */
@@ -1144,10 +1151,19 @@ export function remapLyricsAndCues(chart: Chart, parsed: LyricSource): { dropped
       newIdByIndex.set(newIndex, oldLines[oldIndex].id);
     }
   });
-  const remappedLines: LyricLine[] = newLines.map((line, index) => ({
-    ...line,
-    id: newIdByIndex.get(index) ?? line.id,
-  }));
+  // Parsed lines number their IDs by position, so an unmatched line (say, one inserted above)
+  // can carry an ID a matched line keeps: it takes a fresh one instead.
+  const taken = new Set(newIdByIndex.values());
+  let fresh = Math.max(oldLines.length, newLines.length);
+  const remappedLines: LyricLine[] = newLines.map((line, index) => {
+    let id = newIdByIndex.get(index);
+    if (id === undefined) {
+      id = line.id;
+      while (taken.has(id)) id = `line-${fresh++}`;
+      taken.add(id);
+    }
+    return { ...line, id };
+  });
 
   // Always remap pinned line indices.
   const hadPinnedStore =

@@ -43,15 +43,15 @@ export function useOpenChart() {
 
   const createChart = useCallback((songId: string, current: ReturnType<typeof getLibrary>) => {
     const currentPrefs = prefsRef.current;
+    // Print spacing is not copied: it stays a reading preference, so turning Compact off on the
+    // export page reaches charts made while it was on.
     const profile = current.looks?.defaultProfile ?? {
       ...defaultProfile(),
       paper: currentPrefs.printPaper,
       lyricMode: currentPrefs.printLyrics,
-      density: currentPrefs.printDensity,
     };
     const chart = newChartForSong(songId, current.charts, undefined, profile);
     chart.content.meter = currentPrefs.defaultMeter;
-    chart.content.beatUnit = currentPrefs.defaultBeatUnit;
     return chart;
   }, []);
 
@@ -163,8 +163,9 @@ export function useOpenChart() {
           if (match) {
             chart.source = lyricsMod.matchSource(match);
             chart.originalSource = structuredClone(chart.source);
-            chart.view = 'chart';
-            if (chart.source.lines.length) {
+            // Ask leaves detection to the chart's Auto-detect chip and Never to the person; the
+            // Default view setting picks the view.
+            if (chart.source.lines.length && prefsRef.current.autoDetectLyrics === 'auto') {
               chart.content.sections = [
                 newSection('Section A', 'unknown', structuredClone(chart.source.lines)),
               ];

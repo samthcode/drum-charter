@@ -6,7 +6,7 @@ import { setlistFixture } from './setlist-fixture';
 import { openPillSearch } from './pill-helpers';
 
 async function importSetlist(page: Page, fixture = setlistFixture()) {
-  await page.goto('/settings');
+  await page.goto('/settings/backup');
   await page.locator('input[type=file]').setInputFiles({
     name: 'legacy-v1.json',
     mimeType: 'application/json',
@@ -132,6 +132,11 @@ test('arrangement edits flow into gig view and print, and drag reordering persis
   await expect(page).toHaveURL(new RegExp(`/setlists/${setlist.id}/export$`));
   await expect(page.locator('.setlist-print')).toContainText('New live ending');
   await expect(page.locator('.setlist-print')).toContainText('Lanterns over empty streets');
+  const compact = page.getByRole('switch', { name: 'Compact', exact: true });
+  await compact.click();
+  await expect(page.locator('.chart-paper.density-compact').first()).toBeAttached();
+  await page.reload();
+  await expect(compact).toBeChecked();
   await page.getByRole('link', { name: 'Back to setlist' }).click();
   await expect(page).toHaveURL(new RegExp(`/setlists/${setlist.id}$`));
   // Drag coordinates are only reliable once the page transition has settled.
@@ -354,7 +359,7 @@ for (const mode of ['live arrangement', 'section copies only', 'saved copy']) {
     await dock.getByRole('button', { name: 'Exit focus view', exact: true }).click();
     await expect(bottomSlider).toHaveAttribute('aria-valuenow', '29');
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-    await page.goto('/settings');
+    await page.goto('/settings/backup');
     const downloading = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Back up library', exact: true }).click();
     const backup = JSON.parse(await readFile((await (await downloading).path())!, 'utf8'));
@@ -526,4 +531,44 @@ test('single-song view uses one animated toggle button, two-dot page indicator, 
   await page.goto(`/charts/${chartOnlyId}/edit`);
   await expect(showLyrics).toBeDisabled();
   await expect(page.locator('.sheet-page-dots')).toHaveCount(0);
+});
+
+test('Setlist options pin a setlist to Home, named in Settings, and unpin it', async ({ page }) => {
+  const { setlist } = await importSetlist(page);
+  await page.getByRole('button', { name: 'Setlist options', exact: true }).click();
+  await page.getByRole('button', { name: 'Pin to Home', exact: true }).click();
+  await expect(page.getByText('Pinned to Home', { exact: true })).toBeVisible();
+  await page.goto('/');
+  await expect(page.locator('#home-pinned-heading')).toHaveText(setlist.name);
+  await page.goto('/settings/home');
+  await expect(
+    page.getByRole('button', {
+      name: new RegExp(`Pinned setlist.*${setlist.name}`),
+      pressed: true,
+    }),
+  ).toBeVisible();
+  // The picker names the pinned setlist and chooses another from a sheet.
+  const picker = page.locator('#setting-pinned-setlist').getByRole('button');
+  await expect(picker).toHaveText(setlist.name);
+  for (const choice of ['Latest edited', setlist.name]) {
+    await picker.click();
+    const sheet = page.getByRole('dialog', { name: 'Pinned setlist' });
+    await sheet.getByRole('button', { name: choice, exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(picker).toHaveText(choice);
+  }
+
+  await page.goto(`/setlists/${setlist.id}`);
+  await page.getByRole('button', { name: 'Setlist options', exact: true }).click();
+  await page.getByRole('button', { name: 'Unpin from Home', exact: true }).click();
+  await page.goto('/');
+  await expect(page.locator('#home-pinned-heading')).toHaveCount(0);
+
+  // The Setlists page pins from each row's menu too, and marks the pinned row.
+  await page.goto('/setlists');
+  await page.getByRole('button', { name: `Manage ${setlist.name}`, exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Pin to Home', exact: true }).click();
+  await expect(page.locator('.setlist-cover-list')).toContainText('Pinned');
+  await page.goto('/');
+  await expect(page.locator('#home-pinned-heading')).toHaveText(setlist.name);
 });

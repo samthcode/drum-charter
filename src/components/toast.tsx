@@ -223,17 +223,42 @@ function ToastBody({
     },
     [resumeTimer],
   );
+  // Where keyboard focus was before it entered the toast, so closing the toast hands it back.
+  const cameFrom = useRef<HTMLElement | null>(null);
+  const handleFocus = useCallback(
+    (event: FocusEvent<HTMLDivElement>) => {
+      const from = event.relatedTarget;
+      if (from instanceof HTMLElement && !event.currentTarget.contains(from)) {
+        cameFrom.current = from;
+      }
+      pauseTimer();
+    },
+    [pauseTimer],
+  );
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const close = (after?: () => void) => {
+    const toastElement = bodyRef.current;
+    dismissToast(toast.id);
+    after?.();
+    // Unless the action moved focus on purpose, return it instead of dropping it on the page.
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      const lost = !active || active === document.body || toastElement?.contains(active);
+      if (lost && cameFrom.current?.isConnected) cameFrom.current.focus({ preventScroll: true });
+    });
+  };
   const cls = variant === 'shelf' ? 'pill-shelf-toast' : 'toast';
   const iconSize = variant === 'shelf' ? 13 : 14;
 
   return (
     <div
+      ref={bodyRef}
       className={variant === 'shelf' ? cls : 'toast-pill no-print'}
       data-closing={closing ? 'true' : undefined}
       data-has-action={toast.action ? 'true' : undefined}
       onMouseEnter={pauseTimer}
       onMouseLeave={resumeTimer}
-      onFocus={pauseTimer}
+      onFocus={handleFocus}
       onBlur={handleBlur}
     >
       {toast.tone === 'notice' ? (
@@ -253,11 +278,7 @@ function ToastBody({
               <button
                 type="button"
                 className={`${cls}-action`}
-                onClick={() => {
-                  const action = toast.action;
-                  dismissToast(toast.id);
-                  action?.onClick();
-                }}
+                onClick={() => close(toast.action?.onClick)}
               >
                 {toast.action.label}
               </button>
@@ -268,7 +289,7 @@ function ToastBody({
               type="button"
               className={`${cls}-dismiss`}
               aria-label="Dismiss notification"
-              onClick={() => dismissToast(toast.id)}
+              onClick={() => close()}
             >
               <X size={iconSize} aria-hidden="true" />
             </button>

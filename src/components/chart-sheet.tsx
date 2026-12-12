@@ -82,7 +82,6 @@ import {
 import { buildLyricTimeline, buildSectionTimeline, isFollowSection } from '@/lib/play-follow';
 import { usePlayFollow } from './use-play-follow';
 import { PlayTransport } from './play-transport';
-import { readLastChartView, writeLastChartView } from '@/lib/preferences-core';
 import { useWakeLock } from '@/lib/wake-lock';
 import { useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
@@ -204,12 +203,8 @@ export function EditorView({
         ? resolveSetlistEntryView(chart, gig.entry, gigLocalView ?? gig.requestedView)
         : gigSongView(chart, gigLocalView ?? gig.requestedView, {
             defaultView: prefs.defaultView,
-            lastView: readLastChartView(chart.id),
           })
-      : preferredView(chart, {
-          defaultView: prefs.defaultView,
-          lastView: readLastChartView(chart.id),
-        })
+      : preferredView(chart, { defaultView: prefs.defaultView })
     : 'chart';
   const scrollRef = useRef<HTMLDivElement>(null);
   const previousView = useRef<ReaderView>(view);
@@ -292,8 +287,9 @@ export function EditorView({
   useAutoBpm(song, chart, !gig && !snapshot && !cut);
 
   const sourceKey = chart ? sourceAnalysisKey(chart.source) : '';
+  // Only Automatically detects on its own; Ask leaves it to the Auto-detect chip.
   const canDetect = Boolean(
-    prefs.autoDetectLyrics !== 'manual' &&
+    prefs.autoDetectLyrics === 'auto' &&
     !gig &&
     !quick &&
     !cut &&
@@ -302,30 +298,35 @@ export function EditorView({
     !hasAnalysisBaseline(chart) &&
     chart.source.lines.length > 0 &&
     (chart.content.sections.length === 0 || isUntouchedLyricStart(chart)) &&
-    (prefs.autoDetectLyrics === 'auto' ? !chart.workspace : !chart.reviewed && !chart.workspace),
+    !chart.workspace,
   );
 
   useEffect(() => {
     if (!canDetect || !chart) return;
     const key = sourceKey;
-    if (prefs.autoDetectLyrics === 'auto' && autoDetectedKeyRef.current === key) return;
+    if (autoDetectedKeyRef.current === key) return;
     const abort = new AbortController();
-    const autoMode = prefs.autoDetectLyrics === 'auto';
     analyzeInWorker(chart.source, abort.signal)
       .then((detected) => {
         if (abort.signal.aborted) return;
-        if (autoMode) autoDetectedKeyRef.current = key;
+        autoDetectedKeyRef.current = key;
         const sections = detected.filter((section) => !section.candidate);
         editChart(chart.id, (current) => {
           if (current.view === 'lyrics' || sourceAnalysisKey(current.source) !== key) return;
           if (current.workspace || hasAnalysisBaseline(current)) return;
           if (!current.reviewed) {
-            if (current.content.sections.length === 0)
+            const empty = current.content.sections.length === 0;
+            if (empty)
               current.content.sections = [
                 newSection('Section A', 'unknown', structuredClone(current.source.lines)),
               ];
-            if (!isUntouchedLyricStart(current)) return;
-            captureAnalysis(current, sections, key, contentHash(current.content.sections));
+            if (isUntouchedLyricStart(current)) {
+              captureAnalysis(current, sections, key, contentHash(current.content.sections));
+            } else if (empty) {
+              // Cues were written on the lyrics before any sections: detect as the Auto-detect
+              // chip does, keeping them, rather than leave the placeholder behind.
+              applyRedetectedSections(current, sections, key, { keepCues: true });
+            } else return;
             if (current.content.bpm != null) {
               applyAutoTimingToChart(current, {
                 duration: song?.duration ?? null,
@@ -335,7 +336,7 @@ export function EditorView({
             current.view = 'chart';
             return;
           }
-          if (autoMode && showAutoDetect(current)) {
+          if (showAutoDetect(current)) {
             current.analysisBaseline = { sourceKey: key, sections: structuredClone(sections) };
             current.content.sections = structuredClone(sections);
             if (current.content.bpm != null) {
@@ -354,7 +355,7 @@ export function EditorView({
           setError(reason instanceof Error ? reason.message : 'Analysis failed.');
       });
     return () => abort.abort();
-  }, [canDetect, chart, editChart, prefs.autoDetectLyrics, song?.duration, sourceKey]);
+  }, [canDetect, chart, editChart, song?.duration, sourceKey]);
 
   const pending = chart ? isUntouchedLyricStart(chart) : false;
   const chartSections = chart?.content.sections;
@@ -631,6 +632,14 @@ export function EditorView({
   }
   navigateGigRef.current = navigateGig;
   const detectChip = prefs.autoDetectLyrics !== 'manual' && showAutoDetect(chart);
+  // Ask offers Auto-detect in the lyrics too: a song with no sections has no chart view to offer it in.
+  const detectInLyrics =
+    prefs.autoDetectLyrics === 'chip' &&
+    !gig &&
+    !snapshot &&
+    chart.source.lines.length > 0 &&
+    !hasAnalysisBaseline(chart) &&
+    !chart.content.sections.some((section) => !section.candidate);
   const selectedLyricSection =
     activeSection === 'song'
       ? undefined
@@ -823,19 +832,7 @@ export function EditorView({
         droppedCues = remapLyricsAndCues(current, parsed).droppedCues;
       });
       setError('');
-      if (droppedCues.length > 0) {
-        recalcToastIdRef.current = showToast(
-          droppedCues.length === 1
-            ? '1 lyric cue was removed with its line'
-            : `${droppedCues.length} lyric cues were removed with their lines`,
-          {
-            action: {
-              label: 'Undo',
-              onClick: () => undoRef.current(false),
-            },
-          },
-        );
-      }
+      announceDroppedCues(droppedCues);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Those lyrics could not be saved.');
     }
@@ -869,10 +866,19 @@ export function EditorView({
       return;
     }
     if (snapshot) return;
-    writeLastChartView(id, next);
     editChart(id, (current) => {
       current.view = next;
     });
+  }
+
+  function announceDroppedCues(droppedCues: readonly LyricCue[]) {
+    if (droppedCues.length === 0) return;
+    recalcToastIdRef.current = showToast(
+      droppedCues.length === 1
+        ? '1 lyric cue was removed with its line'
+        : `${droppedCues.length} lyric cues were removed with their lines`,
+      { action: { label: 'Undo', onClick: () => undoRef.current(false) } },
+    );
   }
 
   async function imported(
@@ -881,15 +887,21 @@ export function EditorView({
     instrumental: boolean,
     signal?: AbortSignal,
   ) {
-    const sections =
-      chart!.content.sections.length || chart!.view !== 'lyrics'
-        ? (await analyzeInWorker(source, signal)).filter((section) => !section.candidate)
-        : null;
+    // New lyrics replace a sectioned chart's sections, which no longer fit the words (the sheet
+    // warns as much). An unsectioned chart is sectioned only under Find sections: Automatically.
+    const detect =
+      chart!.content.sections.length > 0 ||
+      (chart!.view !== 'lyrics' && prefs.autoDetectLyrics === 'auto');
+    const sections = detect
+      ? (await analyzeInWorker(source, signal)).filter((section) => !section.candidate)
+      : null;
     if (signal?.aborted) return;
     setSourceOpen(false);
     if (asCopy) {
       const copy = duplicateChart(chart!, `${chart!.content.name} · lyrics`);
-      copy.source = source;
+      // With no sections to replace, pins and written cues follow their lines into the new words.
+      if (!sections) remapLyricsAndCues(copy, source);
+      copy.source = sections ? source : { ...source, lines: copy.source.lines };
       copy.originalSource = structuredClone(source);
       if (sections) {
         copy.content.sections = sections;
@@ -909,9 +921,12 @@ export function EditorView({
       router.push(`/charts/${copy.id}/edit`);
       return;
     }
+    let droppedCues: LyricCue[] = [];
     change((current) => {
-      current.source = source;
-      current.originalSource ??= structuredClone(source);
+      const original = current.originalSource;
+      if (!sections) droppedCues = remapLyricsAndCues(current, source).droppedCues;
+      current.source = sections ? source : { ...source, lines: current.source.lines };
+      current.originalSource = original ?? structuredClone(source);
       if (sections) {
         current.content.sections = sections;
         delete current.content.pinnedLines;
@@ -930,9 +945,11 @@ export function EditorView({
             allowTempoAdjustment: current.content.bpmAuto === true,
           });
         }
+        // New sections show in the chart; with none added, the reader stays where it was.
+        if (current.view !== 'lyrics') current.view = 'chart';
       }
-      if (current.view !== 'lyrics') current.view = 'chart';
     });
+    announceDroppedCues(droppedCues);
     if (instrumental)
       mutate((lib) => {
         const stored = lib.songs.find((item) => item.id === song!.id);
@@ -940,7 +957,12 @@ export function EditorView({
       });
   }
 
-  async function redetect() {
+  /**
+   * Detects sections from the lyrics. `first` is the Auto-detect chip's first detection, which
+   * keeps cues written on the lyrics; More → Re-detect starts over. `showChart` then turns to the
+   * new chart.
+   */
+  async function redetect({ first = false, showChart = false } = {}) {
     if (!chart!.source.lines.length) {
       setSourceOpen(true);
       return;
@@ -952,7 +974,8 @@ export function EditorView({
       );
       change((current) => {
         if (sourceAnalysisKey(current.source) !== key) return;
-        applyRedetectedSections(current, sections, key);
+        applyRedetectedSections(current, sections, key, { keepCues: first });
+        if (showChart) current.view = 'chart';
         if (current.content.bpm != null) {
           applyAutoTimingToChart(current, {
             duration: song!.duration,
@@ -961,6 +984,16 @@ export function EditorView({
         }
       });
       setError('');
+      // The lyrics chip goes with the lyrics view, so hand focus to the new chart's first row.
+      if (showChart)
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            if (document.activeElement && document.activeElement !== document.body) return;
+            document
+              .querySelector<HTMLElement>('.timeline-row button')
+              ?.focus({ preventScroll: true });
+          }),
+        );
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Analysis failed.');
     }
@@ -1381,6 +1414,11 @@ export function EditorView({
             lyricCues={chart.source.lines.length ? chart.content.lyricCues : undefined}
             attribution={chart.source.attribution}
             canEdit={canEditLyricsCues && !focused}
+            onDetect={
+              detectInLyrics && !focused
+                ? () => void redetect({ first: true, showChart: true })
+                : undefined
+            }
             editing={lyricsCueEditActive}
             onToggleEdit={() => {
               setDockMode('idle');
@@ -1404,7 +1442,11 @@ export function EditorView({
         ) : (
           <>
             {detectChip && !gig && chart.source.lines.length > 0 && (
-              <button type="button" className="detect-chip" onClick={() => void redetect()}>
+              <button
+                type="button"
+                className="detect-chip"
+                onClick={() => void redetect({ first: true })}
+              >
                 Auto-detect from lyrics
               </button>
             )}
@@ -2195,6 +2237,7 @@ function LyricsSheet({
   lyricCues,
   attribution,
   canEdit = false,
+  onDetect,
   editing = false,
   onToggleEdit,
   onEditCue,
@@ -2206,6 +2249,8 @@ function LyricsSheet({
   lyricCues?: readonly LyricCue[];
   attribution: string;
   canEdit?: boolean;
+  /** Offers Auto-detect from these lyrics (Find sections: Ask). */
+  onDetect?: () => void;
   editing?: boolean;
   onToggleEdit?: () => void;
   onEditCue?: (line: number, placement: LyricCue['placement']) => void;
@@ -2238,17 +2283,27 @@ function LyricsSheet({
     <div className="lyric-sheet" data-editing-cues={editing ? 'true' : undefined}>
       {stanzas.length > 0 ? (
         <>
-          {(canEdit || editing) && (
+          {(canEdit || editing || onDetect) && (
             <div className="lyric-sheet-actions">
               {editing ? (
                 <p className="lyric-sheet-edit-hint">
                   Tap + Cue on a line for an end note, or tap between lines for a beat divider.
                 </p>
               ) : (
-                <button type="button" className="detect-chip" onClick={onToggleEdit}>
-                  <Pencil size={14} aria-hidden="true" />
-                  <span>Edit cues</span>
-                </button>
+                <>
+                  {onDetect && (
+                    <button type="button" className="detect-chip" onClick={onDetect}>
+                      <ScanText size={14} aria-hidden="true" />
+                      <span>Auto-detect sections</span>
+                    </button>
+                  )}
+                  {canEdit && (
+                    <button type="button" className="detect-chip" onClick={onToggleEdit}>
+                      <Pencil size={14} aria-hidden="true" />
+                      <span>Edit cues</span>
+                    </button>
+                  )}
+                </>
               )}
             </div>
           )}

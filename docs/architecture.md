@@ -30,7 +30,8 @@ The worker caches the matching Home document, install assets and chunks. Control
 | `/setlists`, `/setlists/:id`                 | Setlist library and running order.                                                     |
 | `/setlists/:id/play/:entryId/:view?`         | Setlist gig mode for one entry.                                                        |
 | `/charts/:id/export`, `/setlists/:id/export` | Shared print/export page (`?hub=` on a chart returns Back to the song hub).            |
-| `/settings`                                  | Preferences Hub, backup and import.                                                    |
+| `/settings`                                  | Settings: live sample, presets, quick tiles and page list.                             |
+| `/settings/:page`                            | One settings page (`sheet`, `colours`, `click`, `gig`, `new-songs`, `home`, `backup`). |
 | `/charts/:id/look`, `/settings/look`         | Legacy bookmarks; redirect to the chart or Settings.                                   |
 
 Unknown paths render the not-found page. `src/lib/route-transition.ts` decides page-transition direction from route depth.
@@ -52,7 +53,7 @@ Each surface below is the only place its kind of edit happens.
 | Preview & tempo         | `sheet-audio.tsx`, `audio.tsx`, `tap-tempo.tsx`               | BPM (tap, manual, half/double suggestion), recording choice, count-in.                                                                                  |
 | More sheet              | `chart-actions.tsx`, `src/lib/chart-action-pages.ts`          | Two-page menu: undo/redo, lyrics tools, Re-detect, Confirm estimated bars, Gig mode, meter, title/artist, arrangements, export, download, delete.       |
 
-`ChartTimeline` is the single timeline renderer: `editable` on the chart sheet, read-only in gig mode, song hub previews (`arrangement-preview.tsx`) and the Settings preview. Gig routes (`gig.tsx`) render the same `EditorView` in reading mode with `GigDock`; taps there never mutate data.
+`ChartTimeline` is the single timeline renderer: `editable` on the chart sheet, read-only in gig mode, song hub previews (`arrangement-preview.tsx`) and the Settings sample (`settings-specimen.tsx`). Gig routes (`gig.tsx`) render the same `EditorView` in reading mode with `GigDock`; taps there never mutate data.
 
 Chart edits keep session undo/redo. Focused text edits coalesce into one step; structural, role and highlight changes are separate steps.
 
@@ -62,11 +63,11 @@ Chart edits keep session undo/redo. Focused text edits coalesce into one step; s
 
 1. The user picks a catalogue recording (Apple by default) or starts a blank, lyrics-only or Quick input chart (`new-chart.tsx`).
 2. For a recording, LRCLIB lyrics are fetched, choosing the edition closest to the recording's duration.
-3. `analyzeInWorker` runs the existing `analyzeStructure` detector (`src/lib/sectioning.ts`, `src/workers/sectioning.worker.ts`) in a cancellable Worker. `captureAnalysis` stores a baseline once per source and refuses late results that would overwrite edits.
+3. When Settings → New songs → Find sections is Automatically, `analyzeInWorker` runs the existing `analyzeStructure` detector (`src/lib/sectioning.ts`, `src/workers/sectioning.worker.ts`) in a cancellable Worker. `captureAnalysis` stores a baseline once per source and refuses late results that would overwrite edits.
 4. BPM lookup and preview discovery start in the background; `applyAutoTimingToChart` fills bar counts and timing gaps when BPM and timestamps are available.
 5. The chart opens. Missing BPM or previews resolve asynchronously on open (`use-auto-bpm.ts`, `src/lib/preview-discovery.ts`) without autoplay and without replacing a saved choice.
 
-Lyrics-only songs skip detection. The Auto-detect chip appears only on an empty chart that has lyrics but has never been detected; **More → Re-detect from lyrics** reruns it. Do not rewrite the detector heuristic; research happens in the [structure lab](structure-lab.md).
+Lyrics-only songs skip detection. Only Automatically detects on its own: Ask leaves an unsectioned song to the Auto-detect chip, and Never to the person. The Auto-detect chip (Automatically and Ask) appears only on an empty chart that has lyrics but has never been detected; **More → Re-detect from lyrics** reruns it. Do not rewrite the detector heuristic; research happens in the [structure lab](structure-lab.md).
 
 ## Automatic timing
 
@@ -76,7 +77,7 @@ Lyrics-only songs skip detection. The Auto-detect chip appears only on an empty 
 | BPM cache        | `src/lib/bpm-discovery.ts`                                           | Client cache in `drumcharter:bpm-cache:v1`: hits 180 days, misses 1 day; pending/rate-limited stay in memory.                                                                                                                                                                                                                                                                                                    |
 | Apply BPM        | `use-auto-bpm.ts`                                                    | Saves `song.bpm`/`bpmSource` and `content.bpm` with `bpmAuto: true`; never replaces a user-set BPM.                                                                                                                                                                                                                                                                                                              |
 | Bar counts       | `src/lib/bar-detection.ts`                                           | Seconds × BPM ÷ (60 × beats per bar) from lyric timestamps, snapped towards multiples of 4. Low confidence sets `barsConfident: false`.                                                                                                                                                                                                                                                                          |
-| Gap spotting     | `spotTimingGapsInSections`                                           | Adds Intro / Instrumental / Outro sections (`spotKey`) from timing gaps. Deleted spots are kept in `content.dismissedSpots`.                                                                                                                                                                                                                                                                                     |
+| Gap spotting     | `spotTimingGapsInSections`                                           | Adds Intro / Instrumental / Outro sections (`spotKey`) from timing gaps between sections; an unsectioned song gains none. Deleted spots are kept in `content.dismissedSpots`.                                                                                                                                                                                                                                    |
 | Tempo suggestion | `analyzeChartTempoSuggestion`                                        | Offers half or double time in Preview & tempo when that snaps sections more cleanly.                                                                                                                                                                                                                                                                                                                             |
 | Play and follow  | `src/lib/play-follow.ts`, `use-play-follow.ts`, `play-transport.tsx` | Silent timer: elapsed seconds → bars (inverse of `calculateRawBars`, honouring section and in-section tempo/meter changes) → section. A slow, speed-capped window scroll keeps it and its neighbours in view; the spine playhead moves by transform. Missing bar counts use lyric-timestamp spans, else 8 assumed bars. Like count-in and bar detection, BPM counts the meter's beat; `beatUnit` is not applied. |
 
@@ -126,7 +127,7 @@ Pins and cues survive cuts, merges, boundary moves and relabels, and are cleared
 
 - Types and Zod schemas live in `src/lib/model-core.ts` and `src/lib/model.ts`. **Schema version stays 1**: every new field is optional and older backups open without migration.
 - `src/lib/storage.ts` stores one validated root record in IndexedDB. Saves are revision-checked and atomic; existing version IDs cannot be rewritten. `WorkspaceProvider` debounces saves, detects other tabs (BroadcastChannel plus transaction checks) and keeps unsaved work available for download if saving fails.
-- Preferences are in local storage (`drumcharter:prefs:v1`) and can be included in a library backup. `drumcharter:migrated:home-order:v1` records that the one-off move of a stored `songs-first` Home order to the new `setlists-first` default has run.
+- Preferences are in local storage (`drumcharter:prefs:v1`) and can be included in a library backup. Named presets live in `presets` there: each stores the values of the settings pages it covers (`SETTINGS_GROUP_KEYS`), is re-validated on read (`parsePresets`) and survives Reset settings. Restored backups add their presets beside the device's own. `drumcharter:migrated:home-order:v1` records that the one-off move of a stored `songs-first` Home order to the new `setlists-first` default has run.
 - Backups (`src/lib/backup.ts`) are unencrypted JSON, at most 20 MB on import. Imports deduplicate matching records and remap conflicting song, chart, version and setlist IDs together. A setlist backup includes its live charts and fallback versions.
 - Deleting a chart or song keeps versions that setlists reference. Deleting a setlist keeps its songs and charts.
 
@@ -164,7 +165,7 @@ The bottom pill (`PillDock`), Shape-shifter panels, inset shelf, `PillSheet` dia
 | `src/components/setlists.tsx`, `new-setlist-sheet.tsx`, `setlist-detail.tsx`, `src/lib/setlists.ts`                                       | Setlists, creation, running order, entry resolution, cover songs. |
 | `src/components/gig.tsx`, `gig-dock.tsx`                                                                                                  | Setlist and standalone gig mode.                                  |
 | `src/components/pill-dock.tsx`, `ui.tsx`, `toast.tsx`                                                                                     | Bottom pill, Shape-shifter, shelf, `PillSheet` and toasts.        |
-| `src/components/settings.tsx`, `src/lib/preferences.ts`, `src/app/preferences.css`                                                        | Preferences Hub and device preferences.                           |
+| `src/components/settings*.tsx`, `src/lib/settings-catalogue.ts`, `preferences.ts`, `src/app/settings.css`                                 | Settings pages, sample, presets, search index and preferences.    |
 | `src/components/workspace.tsx`, `src/lib/storage.ts`, `backup.ts`, `model.ts`, `model-core.ts`                                            | State, schemas, autosave and backup/import.                       |
 | `src/components/export-page.tsx`, `document.tsx`, `src/lib/export.ts`, `render.ts`, `export-morph.ts`                                     | Print and export.                                                 |
 | `src/app/api/music/route.ts`, `src/lib/server/music.ts`, `src/lib/music-api.ts`                                                           | Provider API and client.                                          |

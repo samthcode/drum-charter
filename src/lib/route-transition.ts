@@ -11,6 +11,8 @@ export function routeTransitionKey(path: string): string {
   if (path === '/songs' || path === '/library') return 'songs';
   if (path === '/setlists') return 'setlists';
   if (path === '/settings' || path === '/settings/look') return 'settings';
+  const settingsPage = path.match(/^\/settings\/([\w-]+)$/);
+  if (settingsPage) return `settings:${settingsPage[1]}`;
   if (path === '/new') return 'new';
 
   const gig = path.match(/^\/setlists\/([\w-]+)\/play\/[\w-]+(?:\/(?:chart|lyrics))?$/);
@@ -53,7 +55,7 @@ export function routeSectionOrder(path: string): number {
     return 1;
   }
   if (path === '/setlists' || path.startsWith('/setlists/')) return 2;
-  if (path === '/settings' || path === '/settings/look') return 3;
+  if (path === '/settings' || path.startsWith('/settings/')) return 3;
   return 1;
 }
 
@@ -70,7 +72,11 @@ export function routeDepth(path: string): number {
   ) {
     return 0;
   }
-  if (/^\/songs\/[\w-]+$/.test(path) || /^\/setlists\/[\w-]+$/.test(path)) {
+  if (
+    /^\/songs\/[\w-]+$/.test(path) ||
+    /^\/setlists\/[\w-]+$/.test(path) ||
+    /^\/settings\/[\w-]+$/.test(path)
+  ) {
     return 1;
   }
   if (
@@ -105,6 +111,7 @@ export function fallbackBackHref(path: string): string | null {
   if (/^\/charts\/[\w-]+\/(edit|quick)$/.test(path)) return '/songs';
   if (/^\/songs\/[\w-]+$/.test(path)) return '/songs';
   if (/^\/setlists\/[\w-]+$/.test(path)) return '/setlists';
+  if (/^\/settings\/[\w-]+$/.test(path)) return '/settings';
   return null;
 }
 

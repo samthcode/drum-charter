@@ -3,6 +3,7 @@ import {
   EXPORT_TITLE_GAP,
   LAYOUT_CARD_COUNT,
   MORPH_DISTANCE,
+  ROW_STAGGER,
   SETTINGS_ROW_COUNT,
   boxGap,
   easeDock,
@@ -161,9 +162,9 @@ describe('scroll-linked morph pose', () => {
       expect(end.y).toBeCloseTo(0, 6);
     }
     for (let i = 0; i < SETTINGS_ROW_COUNT; i++) {
-      expect(morphPose(0.52 + 0.05 * i, geo).rows[i].opacity).toBeCloseTo(0, 6);
-      // Row 4's range ends at p = 1.04, so at rest it is within a rounding error of opaque.
-      const end = Math.min(1, 0.84 + 0.05 * i + 1e-9);
+      expect(morphPose(0.52 + ROW_STAGGER * i, geo).rows[i].opacity).toBeCloseTo(0, 6);
+      // The last row's range ends at p = 1.04, so at rest it is within a rounding error of opaque.
+      const end = Math.min(1, 0.84 + ROW_STAGGER * i + 1e-9);
       expect(morphPose(end, geo).rows[i].opacity).toBeCloseTo(1, 3);
     }
     expect(morphPose(0.5, geo).panel).toBe(0);

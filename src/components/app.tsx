@@ -27,6 +27,7 @@ import {
   routeTransitionKey,
   setLastRouteDirection,
 } from '@/lib/route-transition';
+import { isSettingsPageId } from '@/lib/settings-catalogue';
 import { useWorkspaceReady } from './workspace';
 import { Busy } from './ui';
 
@@ -63,7 +64,7 @@ function preloadRouteForHref(href: string) {
     void SongsViewLazy.preload();
     return;
   }
-  if (pathname === '/settings' || pathname === '/settings/look') {
+  if (pathname === '/settings' || pathname.startsWith('/settings/')) {
     void SettingsViewLazy.preload();
     return;
   }
@@ -122,7 +123,8 @@ if (typeof window !== 'undefined') {
       (pathname === '/' && HomeViewLazy.isLoaded()) ||
       (pathname === '/songs' && SongsViewLazy.isLoaded()) ||
       (pathname === '/setlists' && SetlistsViewLazy.isLoaded()) ||
-      (pathname === '/settings' && SettingsViewLazy.isLoaded()) ||
+      ((pathname === '/settings' || pathname.startsWith('/settings/')) &&
+        SettingsViewLazy.isLoaded()) ||
       (/^\/setlists\/[\w-]+$/.test(pathname) && SetlistViewLazy.isLoaded()) ||
       (/^\/charts\/[\w-]+\/edit$/.test(pathname) && EditorViewLazy.isLoaded())
     ) {
@@ -448,6 +450,9 @@ function ActiveRoute({ path, hasMusicProviders }: { path: string; hasMusicProvid
   const look = path.match(/^\/charts\/([\w-]+)\/look$/);
   if (look) return <Replace href={`/charts/${look[1]}/edit`} />;
   if (path === '/settings') return <SettingsViewLazy />;
+  const settingsPage = path.match(/^\/settings\/([\w-]+)$/);
+  if (settingsPage && isSettingsPageId(settingsPage[1]))
+    return <SettingsViewLazy page={settingsPage[1]} />;
   if (path === '/setlists') return <SetlistsViewLazy />;
   const song = path.match(/^\/songs\/([\w-]+)$/);
   if (song) return <SongHubLazy key={song[1]} id={song[1]} />;

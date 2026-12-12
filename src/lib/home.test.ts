@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { emptyLibrary, newChart, newSection, newSong, uid, type Library } from './model';
 import { parseLyrics } from './sectioning';
-import { chartStats, homeMainChart, homeRecents, homeSetlistsFirst } from './home';
+import {
+  chartStats,
+  homeMainChart,
+  homePinnedSetlist,
+  homeRecentCount,
+  homeRecents,
+  homeSetlistsFirst,
+} from './home';
 
 function addSong(library: Library, title: string) {
   const song = newSong(title, 'Band');
@@ -72,5 +79,42 @@ describe('chart stats', () => {
     const chart = newChart(uid(), parseLyrics('One line\nAnother line'));
     chart.content.sections = [];
     expect(chartStats(chart)).toEqual({ bpm: null, sections: 0, lyricsOnly: true });
+  });
+});
+
+describe('home recent count', () => {
+  it('fills whole rows, leaving one cell of the grid for All songs', () => {
+    // Latest sits above the grid, so the count is Latest plus columns × rows − 1 covers.
+    expect(homeRecentCount(3, 2)).toBe(6);
+    expect(homeRecentCount(3, 4)).toBe(12);
+    expect(homeRecentCount(6, 3)).toBe(18);
+    expect(homeRecentCount(0, 2)).toBe(2);
+  });
+});
+
+describe('home pinned setlist', () => {
+  const setlists = [
+    { id: 'a', updatedAt: '2026-12-01T00:00:00.000Z' },
+    { id: 'b', updatedAt: '2026-12-03T00:00:00.000Z' },
+    { id: 'c', updatedAt: '2026-12-02T00:00:00.000Z' },
+  ];
+
+  it('pins only when Home order asks for it', () => {
+    expect(
+      homePinnedSetlist(setlists, { homeOrder: 'setlists-first', pinnedSetlistId: 'a' }),
+    ).toBeNull();
+  });
+
+  it('pins the chosen setlist, else the latest edited', () => {
+    expect(
+      homePinnedSetlist(setlists, { homeOrder: 'pinned-first', pinnedSetlistId: 'a' })?.id,
+    ).toBe('a');
+    expect(
+      homePinnedSetlist(setlists, { homeOrder: 'pinned-first', pinnedSetlistId: null })?.id,
+    ).toBe('b');
+    expect(
+      homePinnedSetlist(setlists, { homeOrder: 'pinned-first', pinnedSetlistId: 'gone' })?.id,
+    ).toBe('b');
+    expect(homePinnedSetlist([], { homeOrder: 'pinned-first', pinnedSetlistId: null })).toBeNull();
   });
 });

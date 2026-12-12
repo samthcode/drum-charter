@@ -52,7 +52,7 @@ function arrangementFixture() {
 }
 
 async function importLibrary(page: Page, library: Library) {
-  await page.goto('/settings');
+  await page.goto('/settings/backup');
   await page.locator('input[type=file]').setInputFiles({
     name: 'arrangements-v1.json',
     mimeType: 'application/json',
@@ -75,7 +75,7 @@ async function saved(page: Page) {
 
 async function backup(page: Page) {
   await saved(page);
-  await page.goto('/settings');
+  await page.goto('/settings/backup');
   const downloading = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Back up library', exact: true }).click();
   return JSON.parse(await readFile((await (await downloading).path())!, 'utf8')) as {

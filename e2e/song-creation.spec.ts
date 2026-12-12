@@ -116,6 +116,85 @@ test('catalog creation arrives sectioned, hides timecodes, allows another title 
   await expect(page.locator('.lyric-sheet')).toContainText('Morning on the road');
 });
 
+test('catalog creation leaves sections to the chart when Find sections is Never', async ({
+  page,
+}) => {
+  await page.route('**/api/music?**', async (route) => {
+    const lyrics = new URL(route.request().url()).searchParams.get('action') === 'lyrics';
+    await route.fulfill({ json: { data: lyrics ? [edition] : [song] } });
+  });
+  await page.addInitScript(() => {
+    localStorage.setItem('drumcharter:prefs:v1', JSON.stringify({ autoDetectLyrics: 'manual' }));
+  });
+  await page.goto('/');
+  await page
+    .getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true })
+    .fill('Morning');
+  await page.getByRole('button', { name: /Morning Road/ }).click();
+  await expect(page.getByRole('heading', { name: 'Morning Road', exact: true })).toBeVisible();
+  await expect(page.locator('.lyric-sheet')).toContainText('Morning on the road');
+  await expect(page.locator('.timeline-row')).toHaveCount(0);
+});
+
+test('catalog creation waits for Auto-detect when Find sections is Ask', async ({ page }) => {
+  await page.route('**/api/music?**', async (route) => {
+    const lyrics = new URL(route.request().url()).searchParams.get('action') === 'lyrics';
+    await route.fulfill({ json: { data: lyrics ? [edition] : [song] } });
+  });
+  await page.addInitScript(() => {
+    localStorage.setItem('drumcharter:prefs:v1', JSON.stringify({ autoDetectLyrics: 'chip' }));
+  });
+  await page.goto('/');
+  await page
+    .getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true })
+    .fill('Morning');
+  await page.getByRole('button', { name: /Morning Road/ }).click();
+  await expect(page.locator('.lyric-sheet')).toContainText('Morning on the road');
+  await expect(page.locator('.timeline-row')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Auto-detect sections', exact: true }).click();
+  await expect(page.locator('.timeline-row')).toHaveCount(2);
+  await expect(page.locator('.timeline-row button').first()).toBeFocused();
+});
+
+test('a song cued under Ask is sectioned once Find sections is Automatically, keeping its cues', async ({
+  page,
+}) => {
+  await page.route('**/api/music?**', async (route) => {
+    const lyrics = new URL(route.request().url()).searchParams.get('action') === 'lyrics';
+    await route.fulfill({ json: { data: lyrics ? [edition] : [song] } });
+  });
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('prefs-set')) {
+      sessionStorage.setItem('prefs-set', '1');
+      localStorage.setItem('drumcharter:prefs:v1', JSON.stringify({ autoDetectLyrics: 'chip' }));
+    }
+  });
+  await page.goto('/');
+  await page
+    .getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true })
+    .fill('Morning');
+  await page.getByRole('button', { name: /Morning Road/ }).click();
+  await expect(page.locator('.lyric-sheet')).toContainText('Morning on the road');
+  await page.getByRole('button', { name: 'Edit cues', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Add cue to line 1: Morning on the road', exact: true })
+    .click();
+  const cueSheet = page.getByRole('dialog', { name: 'Add lyric cue', exact: true });
+  await cueSheet.getByLabel('Cue note').fill('Rim click on 4');
+  await cueSheet.getByRole('button', { name: 'Add cue', exact: true }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
+
+  await page.evaluate(() =>
+    localStorage.setItem('drumcharter:prefs:v1', JSON.stringify({ autoDetectLyrics: 'auto' })),
+  );
+  await page.reload();
+  // Detected sections, not a leftover placeholder, and the written cue stays.
+  await expect(page.locator('.timeline-row')).toHaveCount(2);
+  await switchSheetView(page, 'Lyrics');
+  await expect(page.locator('.lyric-sheet')).toContainText('Rim click on 4');
+});
+
 test('a provider failure still opens a usable chart with lyric search available', async ({
   page,
 }) => {

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { dominantColours, washColours, washPools, washTone, type Rgb } from './cover-colours';
+import {
+  clashes,
+  dominantColours,
+  washColours,
+  washPools,
+  washTone,
+  type Rgb,
+} from './cover-colours';
 
 function pixels(...runs: [Rgb, number][]) {
   const data: number[] = [];
@@ -39,6 +46,34 @@ describe('cover colours', () => {
     expect(colours[0]).toEqual(washTone(orange));
     expect(colours[1]).toEqual(washTone(teal));
     expect(colours).not.toContainEqual(washTone(purple));
+  });
+
+  it('picks colours that suit the wash behind it, even over the main colour', () => {
+    const orange: Rgb = [220, 120, 30];
+    const purple: Rgb = [130, 40, 200];
+    const amber: Rgb = [200, 150, 40];
+    // Alone, the purple cover leads with purple; over an orange page wash, amber suits better.
+    expect(washColours([[purple, amber]])[0]).toEqual(washTone(purple));
+    const beside = washColours([[purple, amber]], orange);
+    expect(beside[0]).toEqual(washTone(amber));
+    expect(beside).not.toContainEqual(washTone(purple));
+  });
+
+  it('takes the page colour when every colour would clash with it', () => {
+    const red: Rgb = [200, 40, 40];
+    const green: Rgb = [40, 180, 60];
+    const page = washTone(red);
+    expect(washColours([[green]], page)[0]).toEqual(page);
+    expect(washColours([[green]], page)).not.toContainEqual(washTone(green));
+    // A muted green reads as grey until toning lifts its saturation into a clash.
+    const muted: Rgb = [115, 140, 115];
+    for (const colour of washColours([[muted, green]], page)) {
+      expect(clashes(colour, page)).toBe(false);
+    }
+    // A near-black cover's shades are rounded too; none of them may tip into a clash.
+    for (const colour of washColours([[[0, 5, 10]]], page)) {
+      expect(clashes(colour, page)).toBe(false);
+    }
   });
 
   it('keeps three colours for a one-colour cover and never more than three colours', () => {

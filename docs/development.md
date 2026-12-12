@@ -83,8 +83,8 @@ The live test fetches real metadata, lyrics and preview URLs but never plays or 
 
 ## What the tests cover
 
-- **Vitest:** schemas and backup parsing, lyric parsing and sectioning, role recalculation, cut operations and pinned-line migration, lyric/cue remapping, bar-count snapping and gap spotting, BPM cache, tap tempo and count-in, setlist resolution, sorting, export documents and the export morph, IndexedDB revision conflicts, and provider contracts and cancellation.
-- **Playwright** (`e2e/`): song creation and Quick input, in-place edits and gig mode, lyric cues and section lyrics, arrangements and the Songs library, setlists, the audio ribbon, search keyboards and responsiveness, mobile polish and cross-page consistency. Selected flows run Axe accessibility checks.
+- **Vitest:** schemas and backup parsing, lyric parsing and sectioning, role recalculation, cut operations and pinned-line migration, lyric/cue remapping, bar-count snapping and gap spotting, BPM cache, tap tempo and count-in, setlist resolution, sorting, settings presets and search, export documents and the export morph, IndexedDB revision conflicts, and provider contracts and cancellation.
+- **Playwright** (`e2e/`): song creation and Quick input, in-place edits and gig mode, lyric cues and section lyrics, arrangements and the Songs library, setlists, the audio ribbon, search keyboards and responsiveness, mobile polish, Settings pages and presets, and cross-page consistency. Selected flows run Axe accessibility checks.
 - **Not covered:** layout, visual regression and print geometry are deliberately not asserted (see "Tests check behaviour" in `AGENTS.md`). Manual keyboard, screen-reader and real-device review, and native print-dialog testing, remain manual. Detection accuracy on real repertoire is tracked in the [structure lab](structure-lab.md) and [roadmap](roadmap.md).
 
 Run the checks that fit your change, and record what you verified in the pull request.

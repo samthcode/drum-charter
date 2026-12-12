@@ -2,20 +2,26 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDemo } from './demo';
 import { BackupSchema, emptyLibrary, newChart, newSection, newSong } from './model';
 import {
-  applyStageProfile,
-  countModifiedPreferences,
+  activePreset,
   DEFAULT_BACKUP_HEALTH,
   DEFAULT_PREFERENCES,
-  detectStageProfile,
   formatKeyCode,
   isBackupReminderDue,
+  mergePresets,
+  nextPreset,
   HOME_ORDER_MIGRATION_KEY,
   parsePreferences,
   PREFS_STORAGE_KEY,
   PreferencesSchema,
+  presetValues,
   readPreferences,
-  STAGE_PROFILES,
+  resetPreferences,
+  restorePreset,
+  SETTINGS_GROUP_KEYS,
+  undoReset,
+  MAX_PRESETS,
   type BackupHealth,
+  type SettingsPreset,
 } from './preferences';
 import { preferredView, sheetHighlight, sheetLabel } from './sheet';
 import { createBackup, parseBackup } from './storage';
@@ -41,12 +47,11 @@ describe('PreferencesSchema', () => {
     expect(parsed.autoDetectLyrics).toBe('auto');
     expect(parsed.newChartFlow).toBe('search');
     expect(parsed.defaultMeter).toBe('4/4');
-    expect(parsed.defaultBeatUnit).toBe('quarter');
-    expect(parsed.barSuggestions).toEqual(['8', '16', '32']);
+    expect(parsed.presets).toEqual([]);
     expect(parsed.sectionNumbering).toBe('auto');
     expect(parsed.homeOrder).toBe('setlists-first');
     expect(parsed.pinnedSetlistId).toBeNull();
-    expect(parsed.recentLimit).toBe(5);
+    expect(parsed.recentRows).toBe(2);
     expect(parsed.homeSongTarget).toBe('latest');
     expect(parsed.searchProvider).toBe('itunes');
     expect(parsed.autoFetchPreview).toBe(true);
@@ -88,9 +93,14 @@ describe('PreferencesSchema', () => {
     expect(PreferencesSchema.safeParse({ clickVolume: 5 }).success).toBe(false);
     expect(PreferencesSchema.safeParse({ clickVolume: 101 }).success).toBe(false);
     expect(PreferencesSchema.safeParse({ tapCount: 5 }).success).toBe(false);
-    expect(PreferencesSchema.safeParse({ recentLimit: 10 }).success).toBe(false);
-    expect(PreferencesSchema.safeParse({ barSuggestions: [] }).success).toBe(false);
-    expect(PreferencesSchema.safeParse({ barSuggestions: ['99'] }).success).toBe(false);
+    expect(PreferencesSchema.safeParse({ recentRows: 5 }).success).toBe(false);
+    // A song count saved before Recent Songs counted rows becomes rows, in backups and storage.
+    expect(PreferencesSchema.parse({ recentLimit: 12 }).recentRows).toBe(4);
+    expect(PreferencesSchema.parse({ recentLimit: 8 }).recentRows).toBe(3);
+    expect(PreferencesSchema.parse({ recentLimit: 10 }).recentRows).toBe(2);
+    expect(PreferencesSchema.parse({ recentLimit: 12, recentRows: 3 }).recentRows).toBe(3);
+    expect(parsePreferences({ recentLimit: 8 }).recentRows).toBe(3);
+    expect(parsePreferences({ recentLimit: 5 }).recentRows).toBe(2);
     expect(PreferencesSchema.safeParse({ searchProvider: 'spotify' }).success).toBe(false);
     expect(PreferencesSchema.safeParse({ chartDensity: 'dense' }).success).toBe(false);
     expect(PreferencesSchema.safeParse({ listenProvider: 'napster' }).success).toBe(false);
@@ -112,61 +122,162 @@ describe('PreferencesSchema', () => {
         defaultLyricSize: 30,
         clickVolume: 10,
         tapCount: 3,
-        recentLimit: 12,
+        recentRows: 4,
       }).success,
     ).toBe(true);
   });
 });
 
-describe('stage profiles & modification counting', () => {
-  it('round-trips applyStageProfile and detectStageProfile for every built-in profile', () => {
-    expect(detectStageProfile(DEFAULT_PREFERENCES)).toBe('rehearsal');
-
-    for (const profile of STAGE_PROFILES) {
-      const applied = applyStageProfile(DEFAULT_PREFERENCES, profile.id);
-      expect(detectStageProfile(applied)).toBe(profile.id);
-    }
-
-    const gig = applyStageProfile(DEFAULT_PREFERENCES, 'gig');
-    expect(gig.oledBlack).toBe(true);
-    expect(gig.defaultChartScale).toBe(22);
-    expect(gig.homeOrder).toBe('setlists-first');
-
-    const charting = applyStageProfile(gig, 'charting');
-    expect(detectStageProfile(charting)).toBe('charting');
-    expect(charting.newChartFlow).toBe('quick');
-    expect(charting.autoDetectLyrics).toBe('auto');
-
-    // Legacy editInputType from older stored preferences or backups is stripped cleanly.
-    const legacyParsed = PreferencesSchema.parse({ editInputType: 'quick', oledBlack: true });
-    expect(legacyParsed.oledBlack).toBe(true);
-    expect('editInputType' in legacyParsed).toBe(false);
-
-    // Deviating from a profile key turns detection into 'custom'
-    const custom = { ...gig, defaultChartScale: 26 };
-    expect(detectStageProfile(custom)).toBe('custom');
+describe('settings presets', () => {
+  const darkStage = (prefs = DEFAULT_PREFERENCES): SettingsPreset => ({
+    id: 'dark',
+    name: 'Dark stage',
+    groups: ['colours', 'click'],
+    values: presetValues(prefs, ['colours', 'click']),
   });
 
-  it('accurately counts modified preferences compared to defaults', () => {
-    expect(countModifiedPreferences(DEFAULT_PREFERENCES)).toBe(0);
+  it('saves only the chosen pages and knows when it is in use', () => {
+    const tuned = { ...DEFAULT_PREFERENCES, oledBlack: true, clickSound: 'rim' as const };
+    const preset = darkStage(tuned);
+    expect(Object.keys(preset.values).sort()).toEqual(
+      [...SETTINGS_GROUP_KEYS.colours, ...SETTINGS_GROUP_KEYS.click].sort(),
+    );
+    expect(preset.values).not.toHaveProperty('defaultChartScale');
 
-    const oneChange = { ...DEFAULT_PREFERENCES, oledBlack: true };
-    expect(countModifiedPreferences(oneChange)).toBe(1);
+    const withPreset = { ...tuned, presets: [preset] };
+    expect(activePreset(withPreset)?.id).toBe('dark');
+    // Settings outside the preset's pages do not stop it being in use.
+    expect(activePreset({ ...withPreset, defaultChartScale: 26 })?.id).toBe('dark');
+    expect(activePreset({ ...withPreset, oledBlack: false })).toBeNull();
+  });
 
-    const multiChange = PreferencesSchema.parse({
-      oledBlack: true,
-      clickSound: 'rim',
-      barSuggestions: ['4', '8', '16', '32'],
-      tapCount: 8,
+  it('parses stored presets defensively and keeps them through a reset', () => {
+    const presets = [
+      { id: 'a', name: '  Loud room ', groups: ['click', 'nope'], values: { clickVolume: 100 } },
+      { id: 'a', name: 'Duplicate id', groups: ['click'], values: {} },
+      { id: 'b', name: '', groups: ['click'], values: {} },
+      { id: 'c', name: 'No pages', groups: [], values: {} },
+      {
+        id: 'd',
+        name: 'Bad value',
+        groups: ['click'],
+        values: { clickVolume: 400, clickSound: 'rim', oops: 1 },
+      },
+      { id: 'e', name: 'Only bad', groups: ['click'], values: { clickVolume: 400 } },
+    ];
+    // A backup with odd presets still restores; the presets are tidied as they load.
+    expect(PreferencesSchema.safeParse({ presets }).success).toBe(true);
+    const stored = parsePreferences({ presets });
+    expect(stored.presets.map((preset) => preset.name)).toEqual(['Loud room', 'Bad value']);
+    expect(stored.presets[0]).toMatchObject({ groups: ['click'], values: { clickVolume: 100 } });
+    // An invalid value is dropped rather than kept as the default it would parse to.
+    expect(stored.presets[1].values).toEqual({ clickSound: 'rim' });
+
+    const reset = resetPreferences({ ...stored, oledBlack: true });
+    expect(reset.oledBlack).toBe(false);
+    expect(reset.presets).toEqual(stored.presets);
+  });
+
+  it('steps from the preset last applied while several are in use', () => {
+    const sheet = (id: string, size: number): SettingsPreset => ({
+      id,
+      name: id,
+      groups: ['sheet'],
+      values: { ...presetValues(DEFAULT_PREFERENCES, ['sheet']), defaultChartScale: size },
     });
-    expect(countModifiedPreferences(multiChange)).toBe(4);
-
-    // Same array contents as default should not count as modified
-    const clonedDefaults = {
-      ...DEFAULT_PREFERENCES,
-      barSuggestions: [...DEFAULT_PREFERENCES.barSuggestions],
+    const click: SettingsPreset = {
+      id: 'b',
+      name: 'b',
+      groups: ['click'],
+      values: presetValues(DEFAULT_PREFERENCES, ['click']),
     };
-    expect(countModifiedPreferences(clonedDefaults)).toBe(0);
+    // A (sheet) and B (click) are both in use; C (sheet) is not.
+    const prefs = { ...DEFAULT_PREFERENCES, presets: [sheet('a', 18), click, sheet('c', 24)] };
+    expect(activePreset(prefs)?.id).toBe('a');
+    expect(activePreset(prefs, 'b')?.id).toBe('b');
+    expect(nextPreset(prefs, null, 1)?.id).toBe('b');
+    expect(nextPreset(prefs, 'b', 1)?.id).toBe('c');
+    expect(nextPreset(prefs, 'b', -1)?.id).toBe('a');
+    // A preset no longer in use stops leading.
+    expect(nextPreset({ ...prefs, clickVolume: 30 }, 'b', 1)?.id).toBe('b');
+    expect(nextPreset({ ...DEFAULT_PREFERENCES, presets: [] }, null, 1)).toBeNull();
+  });
+
+  it('adds restored presets beside the device’s own, skipping known IDs, up to the limit', () => {
+    const preset = (id: string): SettingsPreset => ({
+      id,
+      name: id,
+      groups: ['click'],
+      values: { clickVolume: 50 },
+    });
+    const own = [preset('a'), preset('b')];
+    expect(mergePresets(own, [preset('b'), preset('c')])).toEqual({
+      presets: [preset('a'), preset('b'), preset('c')],
+      dropped: 0,
+    });
+    const many = Array.from({ length: 12 }, (_, index) => preset(`n${index}`));
+    const merged = mergePresets(own, many);
+    expect(merged.presets).toHaveLength(12);
+    expect(merged.presets.slice(0, 2)).toEqual(own);
+    expect(merged.dropped).toBe(2);
+    // A different preset with a name already used here gets a number.
+    const clash = { ...preset('z'), name: 'A' };
+    expect(mergePresets(own, [clash]).presets[2].name).toBe('A (2)');
+  });
+
+  it('undoes a deleted preset in its old place, keeping presets saved since', () => {
+    const preset = (id: string): SettingsPreset => ({
+      id,
+      name: id,
+      groups: ['click'],
+      values: { clickVolume: 50 },
+    });
+    // b was deleted from [a, b, c], then d was saved.
+    const ids = (list: SettingsPreset[]) => list.map((item) => item.id);
+    expect(ids(restorePreset([preset('a'), preset('c'), preset('d')], preset('b'), 1))).toEqual([
+      'a',
+      'b',
+      'c',
+      'd',
+    ]);
+    // Already back: nothing doubles up.
+    expect(ids(restorePreset([preset('a'), preset('b')], preset('b'), 1))).toEqual(['a', 'b']);
+    // A list filled up since stays at the limit.
+    const full = Array.from({ length: MAX_PRESETS }, (_, index) => preset(`f${index}`));
+    expect(restorePreset(full, preset('b'), 1)).toEqual(full);
+  });
+
+  it('undoes a reset without dropping presets saved since', () => {
+    const before = { ...DEFAULT_PREFERENCES, oledBlack: true, presets: [] };
+    const saved: SettingsPreset = {
+      id: 'new',
+      name: 'New',
+      groups: ['click'],
+      values: { clickVolume: 50 },
+    };
+    const current = { ...resetPreferences(before), presets: [saved] };
+    const undone = undoReset(before, current);
+    expect(undone.oledBlack).toBe(true);
+    expect(undone.presets).toEqual([saved]);
+  });
+
+  it('reads removed settings from older backups without failing', () => {
+    const legacy = PreferencesSchema.parse({
+      defaultView: 'last',
+      defaultBeatUnit: 'eighth',
+      barSuggestions: ['8', '16'],
+      editInputType: 'quick',
+      oledBlack: true,
+    });
+    expect(legacy.defaultView).toBe('smart');
+    expect(legacy.oledBlack).toBe(true);
+    expect(legacy).not.toHaveProperty('defaultBeatUnit');
+    expect(legacy).not.toHaveProperty('barSuggestions');
+    expect(legacy).not.toHaveProperty('editInputType');
+    expect(parsePreferences({ defaultView: 'last' }).defaultView).toBe('smart');
+    // Presets that are not even a list never block a backup.
+    expect(PreferencesSchema.parse({ presets: null }).presets).toEqual([]);
+    expect(PreferencesSchema.parse({ presets: { a: 1 } }).presets).toEqual([]);
   });
 });
 
@@ -298,7 +409,23 @@ describe('backup round-trip with and without preferences', () => {
     lib.songs.push(song);
     lib.charts.push(chart);
 
-    const customPrefs = applyStageProfile(DEFAULT_PREFERENCES, 'gig');
+    const tuned = {
+      ...DEFAULT_PREFERENCES,
+      oledBlack: true,
+      defaultChartScale: 22,
+      keepAwake: 'sheets' as const,
+    };
+    const customPrefs = {
+      ...tuned,
+      presets: [
+        {
+          id: 'gig',
+          name: 'Gig',
+          groups: ['colours' as const, 'gig' as const],
+          values: presetValues(tuned, ['colours', 'gig']),
+        },
+      ],
+    };
     const backup = createBackup(lib, undefined, undefined, customPrefs);
     expect(BackupSchema.safeParse(backup).success).toBe(true);
     expect(backup.preferences).toEqual(customPrefs);
@@ -349,7 +476,7 @@ describe('sheet helpers with preference parameters', () => {
     expect(sheetHighlight(cue, 'none')).toBe('crimson');
   });
 
-  it('respects preferredView defaultView and lastView options', () => {
+  it('respects the preferredView defaultView option', () => {
     const song = newSong('Test');
     const both = newChart(song.id, {
       raw: 'Line one',
@@ -366,8 +493,6 @@ describe('sheet helpers with preference parameters', () => {
     expect(preferredView(both, { defaultView: 'smart' })).toBe('chart');
     expect(preferredView(both, { defaultView: 'lyrics' })).toBe('lyrics');
     expect(preferredView(both, { defaultView: 'chart' })).toBe('chart');
-    expect(preferredView(both, { defaultView: 'last', lastView: 'lyrics' })).toBe('lyrics');
-    expect(preferredView(both, { defaultView: 'last', lastView: 'chart' })).toBe('chart');
 
     // Lyrics-only chart without sections falls back to lyrics in smart mode
     const lyricsOnly = newChart(song.id, {
@@ -469,12 +594,12 @@ describe('home order migration', () => {
       [PREFS_STORAGE_KEY]: JSON.stringify({
         ...DEFAULT_PREFERENCES,
         homeOrder: 'songs-first',
-        recentLimit: 8,
+        recentRows: 3,
       }),
     });
     const prefs = readPreferences();
     expect(prefs.homeOrder).toBe('setlists-first');
-    expect(prefs.recentLimit).toBe(8);
+    expect(prefs.recentRows).toBe(3);
     expect(JSON.parse(store.get(PREFS_STORAGE_KEY)!).homeOrder).toBe('setlists-first');
     expect(store.get(HOME_ORDER_MIGRATION_KEY)).toBe('1');
   });

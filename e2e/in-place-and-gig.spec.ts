@@ -7,7 +7,7 @@ import { analyzeStructure, parseLyrics } from '../src/lib/sectioning';
 import { setlistFixture } from './setlist-fixture';
 
 async function importLibrary(page: Page, library: Library) {
-  await page.goto('/settings');
+  await page.goto('/settings/backup');
   await page.locator('input[type=file]').setInputFiles({
     name: 'issue37-v1.json',
     mimeType: 'application/json',
@@ -26,7 +26,7 @@ async function importLibrary(page: Page, library: Library) {
 
 async function backup(page: Page) {
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
-  await page.goto('/settings');
+  await page.goto('/settings/backup');
   const downloading = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Back up library', exact: true }).click();
   return JSON.parse(await readFile((await (await downloading).path())!, 'utf8')) as {

@@ -1,10 +1,18 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { ChevronRight, Download, Library, Play, Plus, Sparkles, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ChevronRight, Download, Library, Pin, Play, Plus, Sparkles, X } from 'lucide-react';
 import { AppLink as Link } from './app-link';
-import { chartStats, homeMainChart, homeRecents, homeSetlistsFirst } from '@/lib/home';
+import {
+  chartStats,
+  homeMainChart,
+  homePinnedSetlist,
+  homeRecentCount,
+  homeRecents,
+  homeSetlistsFirst,
+} from '@/lib/home';
 import type { Chart, Song } from '@/lib/model-core';
+import type { Rgb } from '@/lib/cover-colours';
 import { downloadLibraryBackup } from '@/lib/backup';
 import { artistLabel, bpmLabel, pluralize } from '@/lib/format';
 import { gigHref, setlistCoverSongs } from '@/lib/setlists';
@@ -21,6 +29,26 @@ import { FIND_SONG, requestNewChart } from '@/lib/new-chart-events';
 import { PillSearchBar, usePillSearch } from './song-search';
 import { SAMPLE_SONG, useOpenChart } from './use-open-chart';
 
+/** The pinned card's wash for a setlist with no covers yet: the orchid of the chart's anchor. */
+const PINNED_FALLBACK: Rgb = [150, 100, 220];
+
+/** How many columns the grid lays out now (three until it is measured), so rows fill up. */
+function useGridColumns(grid: HTMLElement | null) {
+  const [columns, setColumns] = useState(3);
+  useLayoutEffect(() => {
+    if (!grid) return;
+    const measure = () => {
+      const count = getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length;
+      if (count) setColumns(count);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(grid);
+    return () => observer.disconnect();
+  }, [grid]);
+  return columns;
+}
+
 export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: boolean }) {
   const { library, ready } = useWorkspace();
   const { prefs } = usePreferences();
@@ -29,13 +57,16 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
   const { trySampleSong, demo, opening } = useOpenChart();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const search = usePillSearch({ prioritizeSetlists: true });
-  const { latest, rest } = homeRecents(library.songs, library.charts, prefs.recentLimit);
+  const [grid, setGrid] = useState<HTMLUListElement | null>(null);
+  const columns = useGridColumns(grid);
+  const { latest, rest } = homeRecents(
+    library.songs,
+    library.charts,
+    homeRecentCount(columns, prefs.recentRows),
+  );
   const [creatingSetlist, setCreatingSetlist] = useState(false);
   const sortedSetlists = [...library.setlists].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
-  const pinnedSetlist =
-    prefs.homeOrder === 'pinned-first'
-      ? (library.setlists.find((s) => s.id === prefs.pinnedSetlistId) ?? sortedSetlists[0] ?? null)
-      : null;
+  const pinnedSetlist = homePinnedSetlist(library.setlists, prefs);
   // The pinned card already shows its setlist. Three keep Recent Songs in reach on a phone;
   // All setlists has the rest.
   const setlists = sortedSetlists.filter((s) => s !== pinnedSetlist).slice(0, 3);
@@ -89,7 +120,7 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
             Search for a song below, or tap + in the pill to start from scratch.
           </EmptyState>
         ) : (
-          <ul className="home-grid">
+          <ul className="home-grid" ref={setGrid}>
             {rest.map(({ song, chart }) => {
               const target = recentChart(song, chart);
               const { bpm } = chartStats(target);
@@ -191,10 +222,19 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
       {latest && <LatestHeader song={latest.song} chart={recentChart(latest.song, latest.chart)} />}
       {pinnedSetlist && (
         <section className="home-pinned-setlist" aria-labelledby="home-pinned-heading">
+          <CoverWash
+            songs={setlistCoverSongs(library, pinnedSetlist)}
+            beside={latest ? [latest.song] : []}
+            fallback={PINNED_FALLBACK}
+            className="home-pinned-wash"
+          />
           <div className="home-pinned-info">
             <CoverStack songs={setlistCoverSongs(library, pinnedSetlist)} cover />
             <div className="home-pinned-copy">
-              <span className="home-kicker">Pinned setlist</span>
+              <span className="home-kicker">
+                <Pin size={11} aria-hidden="true" />
+                Pinned setlist
+              </span>
               <h2 id="home-pinned-heading">{pinnedSetlist.name}</h2>
               <p className="muted small">{pluralize(pinnedSetlist.entries.length, 'song')}</p>
             </div>

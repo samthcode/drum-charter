@@ -11,7 +11,7 @@ async function setup(page: Page) {
   fixture.first.chart.content.sections[1].lines = structuredClone(
     fixture.first.chart.source.lines.slice(0, 2),
   );
-  await page.goto('/settings');
+  await page.goto('/settings/backup');
   await page.locator('input[type=file]').setInputFiles({
     name: 'keyboard.json',
     mimeType: 'application/json',
@@ -149,7 +149,7 @@ test('empty-state Add songs keeps New chart reachable above the mobile keyboard 
       content: { ...fixture.first.chart.content, name: 'Main' },
     });
   }
-  await page.goto('/settings');
+  await page.goto('/settings/backup');
   await page.locator('input[type=file]').setInputFiles({
     name: 'long-picker.json',
     mimeType: 'application/json',

@@ -1,6 +1,7 @@
 'use client';
 
 import { AppLink as Link } from './app-link';
+import { settingsHref } from '@/lib/settings-catalogue';
 import { useAppRouter as useRouter } from '@/lib/navigation';
 import {
   Suspense,
@@ -25,6 +26,7 @@ import {
   MoreHorizontal,
   Pencil,
   Pin,
+  PinOff,
   Play,
   Plus,
   Printer,
@@ -54,6 +56,7 @@ import {
 import { lazyView } from '@/lib/lazy-view';
 import { useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
+import { usePinToHome } from './use-pin-to-home';
 import { useToast } from './toast';
 import { Button, EmptyState, ErrorMessage, Field, PillSheet, type PillSheetHandle } from './ui';
 import {
@@ -82,6 +85,8 @@ export function SetlistView({ id }: { id: string }) {
   const { showToast } = useToast();
   const router = useRouter();
   const setlist = library.setlists.find((item) => item.id === id);
+  const { pinnedId, togglePinned } = usePinToHome();
+  const pinnedToHome = pinnedId === id;
   const [adding, setAdding] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [dockPanel, setDockPanel] = useState<'idle' | 'search'>('idle');
@@ -153,7 +158,7 @@ export function SetlistView({ id }: { id: string }) {
       <NotFoundPage
         title="Setlist not found on this device"
         action={
-          <Link href="/settings" className="button button-secondary">
+          <Link href={settingsHref('backup', 'restore')} className="button button-secondary">
             Import a backup
           </Link>
         }
@@ -508,9 +513,14 @@ export function SetlistView({ id }: { id: string }) {
                   <MoreHorizontal size={18} aria-hidden="true" />
                 </PillIconCell>
                 <span className="pill-spacer" aria-hidden="true" />
-                <PillHeroButton kind="accent" onClick={() => setAdding(true)}>
+                <PillHeroButton
+                  kind="accent"
+                  className="pill-hero-squeeze"
+                  aria-label="Add songs"
+                  onClick={() => setAdding(true)}
+                >
                   <Plus size={14} aria-hidden="true" />
-                  Add songs
+                  <span className="pill-hero-words">Add songs</span>
                 </PillHeroButton>
                 <PillHeroLink
                   href={gigHref(id, actual.entries[0].id, undefined, prefs.gigStartFocus)}
@@ -540,9 +550,13 @@ export function SetlistView({ id }: { id: string }) {
                 >
                   <MoreHorizontal size={18} aria-hidden="true" />
                 </PillIconCell>
-                <PillHeroButton onClick={() => setAdding(true)}>
+                <PillHeroButton
+                  className="pill-hero-squeeze"
+                  aria-label="Add songs"
+                  onClick={() => setAdding(true)}
+                >
                   <Plus size={15} aria-hidden="true" />
-                  Add songs
+                  <span className="pill-hero-words">Add songs</span>
                 </PillHeroButton>
               </>
             )
@@ -601,6 +615,21 @@ export function SetlistView({ id }: { id: string }) {
             >
               <Printer size={16} aria-hidden="true" />
               <span>Print / Export</span>
+            </button>
+            <button
+              type="button"
+              className="pill-sheet-item"
+              onClick={() => {
+                setMoreOpen(false);
+                togglePinned(id);
+              }}
+            >
+              {pinnedToHome ? (
+                <PinOff size={16} aria-hidden="true" />
+              ) : (
+                <Pin size={16} aria-hidden="true" />
+              )}
+              <span>{pinnedToHome ? 'Unpin from Home' : 'Pin to Home'}</span>
             </button>
             <button type="button" className="pill-sheet-item" onClick={openSetlistOptions}>
               <Pencil size={16} aria-hidden="true" />

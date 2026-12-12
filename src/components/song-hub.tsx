@@ -1,6 +1,7 @@
 'use client';
 
 import { AppLink as Link } from './app-link';
+import { settingsHref } from '@/lib/settings-catalogue';
 import { useAppRouter as useRouter, useAppSearchParams as useSearchParams } from '@/lib/navigation';
 import { Suspense, useId, useRef, useState } from 'react';
 import {
@@ -86,7 +87,7 @@ export function SongHub({ id }: { id: string }) {
       <NotFoundPage
         title="Song not found on this device"
         action={
-          <Link className="button button-secondary" href="/settings">
+          <Link className="button button-secondary" href={settingsHref('backup', 'restore')}>
             Import project
           </Link>
         }

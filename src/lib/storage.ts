@@ -63,6 +63,14 @@ export function parseBackup(raw: string): Backup {
 }
 
 export function mergeBackup(current: Library, backup: Backup): Library {
+  return mergeBackupWithIds(current, backup).library;
+}
+
+/** Merges a backup and reports the ID each of its setlists ended up with. */
+export function mergeBackupWithIds(
+  current: Library,
+  backup: Backup,
+): { library: Library; setlistIds: Map<string, string> } {
   const incoming = validateLibrary(backup.library);
   const merged = validateLibrary(structuredClone(current));
   const songMap = new Map<string, string>(),
@@ -136,15 +144,19 @@ export function mergeBackup(current: Library, backup: Backup): Library {
         song: { ...version.song, id: songMap.get(version.song.id) ?? version.song.id },
       }),
     );
+  const setlistIds = new Map<string, string>();
   for (const setlist of incoming.setlists)
-    add(merged.setlists, {
-      ...setlist,
-      entries: setlist.entries.map((e) => ({
-        ...e,
-        versionId: versionMap.get(e.versionId)!,
-        ...(e.chartId ? { chartId: importedChartId(e.chartId) } : {}),
-      })),
-    });
+    setlistIds.set(
+      setlist.id,
+      add(merged.setlists, {
+        ...setlist,
+        entries: setlist.entries.map((e) => ({
+          ...e,
+          versionId: versionMap.get(e.versionId)!,
+          ...(e.chartId ? { chartId: importedChartId(e.chartId) } : {}),
+        })),
+      }),
+    );
   if (incoming.looks) {
     merged.looks ??= { defaultProfile: null, presets: [] };
     // Restoring into an empty setup recovers the default; an existing preference wins.
@@ -152,5 +164,5 @@ export function mergeBackup(current: Library, backup: Backup): Library {
     for (const preset of incoming.looks.presets) add(merged.looks.presets, preset);
   }
   renumberChartNames(merged.charts);
-  return validateLibrary(merged);
+  return { library: validateLibrary(merged), setlistIds };
 }

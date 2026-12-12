@@ -134,10 +134,7 @@ export function availableSongViews(chart: Chart) {
 export function gigSongView(
   chart: Chart,
   requested?: SongView,
-  options?: {
-    defaultView?: 'smart' | 'chart' | 'lyrics' | 'last';
-    lastView?: SongView;
-  },
+  options?: { defaultView?: 'smart' | 'chart' | 'lyrics' },
 ): SongView {
   const available = availableSongViews(chart);
   for (const candidate of [requested, chart.gigPinnedView, preferredView(chart, options)]) {

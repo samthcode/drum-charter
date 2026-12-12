@@ -713,6 +713,19 @@ describe('cut-to-section range model', () => {
       expect(chart.content.pinnedLines).toEqual([0]);
     });
 
+    it('gives a line inserted above fresh ID, so pins stay on their own line', () => {
+      const { chart } = sampleChart(['First line here', 'Second line here'].join('\n'));
+      chart.content.sections = [];
+      chart.content.pinnedLines = [0];
+      remapLyricsAndCues(
+        chart,
+        parseLyrics(['Count in', 'First line here', 'Second line here'].join('\n'), 'manual'),
+      );
+      const ids = chart.source.lines.map((line) => line.id);
+      expect(new Set(ids).size).toBe(3);
+      expect(chart.content.pinnedLines).toEqual([1]);
+    });
+
     it('remaps lyric cues through remapLyricsAndCues on lyric edits and reports dropped cues', () => {
       const { chart } = sampleChart(
         [
@@ -766,6 +779,16 @@ describe('cut-to-section range model', () => {
       applyRedetectedSections(chart, fresh, sourceAnalysisKey(chart.source));
       expect(chart.content.lyricCues).toBeUndefined();
       expect(chart.content.pinnedLines).toEqual([]);
+    });
+
+    it('keeps written cues through a first detection', () => {
+      const { chart } = sampleChart(DEMO_LYRICS);
+      chart.content.sections = [];
+      upsertLyricCue(chart, { line: 0, placement: 'end', text: 'Light kick' });
+      const fresh = analyzeStructure(chart.source).filter((s) => !s.candidate);
+      applyRedetectedSections(chart, fresh, sourceAnalysisKey(chart.source), { keepCues: true });
+      expect(chart.content.sections.length).toBeGreaterThan(0);
+      expect(chart.content.lyricCues).toEqual([{ line: 0, placement: 'end', text: 'Light kick' }]);
     });
 
     it('round-trips lyricCues inside schema v1 backups without touching pins', () => {

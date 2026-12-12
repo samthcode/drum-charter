@@ -311,6 +311,7 @@ function useExportMorph(ready: boolean, layoutKey: string) {
   const animations = useRef<Animation[]>([]);
   const reduced = useRef(false);
   const snapTo = useRef<(p: 0 | 1) => void>(() => {});
+  const reveal = useRef<(element: HTMLElement) => void>(() => {});
 
   const progress = useCallback(() => morphProgress(scrollerRef.current?.scrollTop ?? 0), []);
 
@@ -346,9 +347,11 @@ function useExportMorph(ready: boolean, layoutKey: string) {
     preview.style.width = '';
     const layoutA = preview.parentElement!;
     const dock = document.querySelector<HTMLElement>('.pill-dock');
+    // Against the stage's resting place (sticky at the scroller's top), not where it sits now:
+    // past layout B the stage has scrolled up, which would leave the preview too tall for A.
     const dockTop =
       (dock ? dock.getBoundingClientRect().top : scroller.clientHeight - 90) -
-      stage.getBoundingClientRect().top;
+      scroller.getBoundingClientRect().top;
     const others = layoutA.offsetHeight - preview.offsetHeight;
     const room = dockTop - EXPORT_DOCK_CLEARANCE - layoutA.offsetTop - others;
     const ratio = preview.offsetWidth / preview.offsetHeight;
@@ -500,6 +503,31 @@ function useExportMorph(ready: boolean, layoutKey: string) {
       scroller.scrollTo({ top, behavior: reduced.current ? 'instant' : 'smooth' });
     };
     snapTo.current = scrollToProgress;
+    // Once any snap has come to rest, scroll a focused setting up out from behind the dock.
+    let revealFrame = 0;
+    reveal.current = (element) => {
+      cancelAnimationFrame(revealFrame);
+      let last = -1;
+      let still = 0;
+      let frames = 0;
+      const check = () => {
+        const y = scroller.scrollTop;
+        still = y === last ? still + 1 : 0;
+        last = y;
+        if (still < 3 && ++frames < 90) {
+          revealFrame = requestAnimationFrame(check);
+          return;
+        }
+        const dock = document.querySelector<HTMLElement>('.pill-dock');
+        const limit =
+          (dock ? dock.getBoundingClientRect().top : scroller.clientHeight) - EXPORT_DOCK_CLEARANCE;
+        const hidden = element.getBoundingClientRect().bottom - limit;
+        if (hidden > 0) {
+          scroller.scrollBy({ top: hidden, behavior: reduced.current ? 'instant' : 'smooth' });
+        }
+      };
+      revealFrame = requestAnimationFrame(check);
+    };
     const settle = () => {
       idle = null;
       if (touching) return;
@@ -549,11 +577,13 @@ function useExportMorph(ready: boolean, layoutKey: string) {
       window.removeEventListener('resize', onResize);
       if (frame) cancelAnimationFrame(frame);
       clearIdle();
+      cancelAnimationFrame(revealFrame);
       snapTo.current = () => {};
+      reveal.current = () => {};
     };
   }, [ready, measure, render]);
 
-  return { scrollerRef, stageRef, snapTo, progress };
+  return { scrollerRef, stageRef, snapTo, reveal, progress };
 }
 
 function Chip({
@@ -684,8 +714,9 @@ export function ExportPage({ target }: { target: ExportTarget }) {
     prefs.printPaper,
     prefs.printLayout,
     prefs.printLyrics,
+    prefs.printDensity,
   ].join('|');
-  const { scrollerRef, stageRef, snapTo, progress } = useExportMorph(
+  const { scrollerRef, stageRef, snapTo, reveal, progress } = useExportMorph(
     ready && Boolean(subject),
     layoutKey,
   );
@@ -826,8 +857,10 @@ export function ExportPage({ target }: { target: ExportTarget }) {
             if (scrollLocked()) return;
             const target = event.target as HTMLElement;
             const p = progress();
-            if (p < 1 && target.closest('[data-morph-layout="b"]')) snapTo.current(1);
-            else if (p > 0 && target.closest('[data-morph="a"]')) snapTo.current(0);
+            if (target.closest('[data-morph-layout="b"]')) {
+              if (p < 1) snapTo.current(1);
+              reveal.current(target.closest<HTMLElement>('[data-morph-row]') ?? target);
+            } else if (p > 0 && target.closest('[data-morph="a"]')) snapTo.current(0);
           }}
         >
           {/* Layout A: preview first. The title and preview travel; the rest fades. */}
@@ -1043,6 +1076,16 @@ export function ExportPage({ target }: { target: ExportTarget }) {
                     aria-labelledby={id}
                     checked={settings.cues}
                     onChange={(next) => setPref('printCues', next)}
+                  />
+                )}
+              </SettingRow>
+              <SettingRow index={5} label="Compact" disabled={!isPdf}>
+                {(id) => (
+                  <Switch
+                    aria-labelledby={id}
+                    disabled={!isPdf}
+                    checked={settings.density === 'compact'}
+                    onChange={(next) => setPref('printDensity', next ? 'compact' : 'comfortable')}
                   />
                 )}
               </SettingRow>

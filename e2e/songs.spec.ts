@@ -1,7 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
-import { duplicateChart, newSong, uid, type Library } from '../src/lib/model';
+import {
+  duplicateChart,
+  emptyLibrary,
+  newChart,
+  newSong,
+  uid,
+  type Library,
+} from '../src/lib/model';
 import { setlistFixture } from './setlist-fixture';
 import { expectSheetView, openPillSearch } from './pill-helpers';
 
@@ -27,7 +34,7 @@ function songsFixture() {
 }
 
 async function importLibrary(page: Page, library: Library) {
-  await page.goto('/settings');
+  await page.goto('/settings/backup');
   await page.locator('input[type=file]').setInputFiles({
     name: 'songs.json',
     mimeType: 'application/json',
@@ -132,7 +139,7 @@ test('crown preferences persist without changing recents, chart data or prepared
     .first()
     .click();
   await expect(page).toHaveURL(new RegExp(`/charts/${fixture.live.id}/edit$`));
-  await page.goto('/settings');
+  await page.goto('/settings/backup');
   const downloading = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Back up library', exact: true }).click();
   const exported = JSON.parse(await readFile((await (await downloading).path())!, 'utf8')) as {
@@ -314,4 +321,38 @@ test('shared sorting applies to Songs, Setlists and arrangements and leaves Rece
   await expect(
     page.getByRole('heading', { name: fixture.first.song.title, exact: true }),
   ).toBeVisible();
+});
+
+test('Recent Songs fills whole rows, leaving one cell for All songs', async ({ page }) => {
+  const library = emptyLibrary();
+  for (let index = 0; index < 30; index++) {
+    const song = newSong(`Song ${index + 1}`, 'Band');
+    const chart = newChart(song.id);
+    chart.updatedAt = new Date(Date.UTC(2026, 0, index + 1)).toISOString();
+    library.songs.push(song);
+    library.charts.push(chart);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await importLibrary(page, library);
+  await page.goto('/');
+  const cells = page.locator('.home-grid > li');
+  // A phone grid has three columns: two rows are five covers and the All songs tile.
+  await expect(cells).toHaveCount(6);
+  await expect(cells.last().getByRole('link', { name: 'All songs', exact: true })).toBeVisible();
+
+  await page.goto('/settings/home');
+  await page.locator('#setting-recent').getByRole('button', { name: '3', exact: true }).click();
+  await page.goto('/');
+  await expect(cells).toHaveCount(9);
+
+  // Wider screens fit more columns, and the rows still come out whole.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect
+    .poll(async () => {
+      const columns = await page
+        .locator('.home-grid')
+        .evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(' ').length);
+      return (await cells.count()) === columns * 3 && columns > 3;
+    })
+    .toBe(true);
 });
