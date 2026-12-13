@@ -229,6 +229,7 @@ function BeatPad({
   locked,
   empty,
   activeDrums,
+  layoutKey,
   onStep,
   onHit,
   rail,
@@ -240,6 +241,7 @@ function BeatPad({
   locked?: Drum;
   empty: boolean;
   activeDrums: ReadonlySet<Drum>;
+  layoutKey: string;
   onStep: (step: number) => void;
   onHit: (p: Position) => void;
   rail: ReactNode;
@@ -251,14 +253,8 @@ function BeatPad({
   useLayoutEffect(() => {
     const el = padRef.current;
     if (!el) return;
-    let frame = 0;
     const measure = () => {
-      cancelAnimationFrame(frame);
       if (el.closest('[data-closing="true"]')) return;
-      if (el.closest('[data-morphing="true"]')) {
-        frame = requestAnimationFrame(measure);
-        return;
-      }
       const width = el.clientWidth;
       const height = el.clientHeight;
       if (width > 0 && height > 0) {
@@ -270,16 +266,11 @@ function BeatPad({
       }
     };
     measure();
-    if (typeof ResizeObserver === 'undefined') {
-      return () => cancelAnimationFrame(frame);
-    }
+    if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
     observer.observe(el);
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-    };
-  }, []);
+    return () => observer.disconnect();
+  }, [layoutKey]);
   function cancelPointer(e: PointerEvent<HTMLDivElement>) {
     if (pointer.current !== e.pointerId) return;
     pointer.current = null;
@@ -1189,6 +1180,7 @@ export function DrumEditor({
               locked={locked ? drum : undefined}
               empty={barEmpty && !statusText}
               activeDrums={activeDrums}
+              layoutKey={`${sideMode ? 'side' : 'bottom'}:${landscape ? 'land' : 'port'}:${notice ? 'alert' : 'ok'}`}
               onStep={(nextStep) => select({ step: nextStep })}
               onHit={hit}
               rail={

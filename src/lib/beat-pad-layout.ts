@@ -21,12 +21,18 @@ export const PAD_SPACES = 7;
 /** Minimum visual breathing room (CSS px) between neighbouring glyphs. */
 export const MIN_V_GAP = 2;
 export const MIN_H_GAP = 1.5;
-export const COL_MARGIN = 1.5;
+export const COL_MARGIN = 2.5;
 
-/** Notehead SVG width bounds (CSS px). */
+/** Notehead SVG width bounds (CSS px). `MIN_HEAD_W` is a readability floor on
+ * ultra-narrow columns (< ~38px with stacked marks) where keeping noteheads
+ * legible takes precedence over strict zero overlap. */
 export const MIN_HEAD_W = 16;
 export const MIN_CENTRE_W = 22;
 export const MAX_HEAD_W = 36;
+/** Minimum width gain (CSS px) required before staggering a cluster. */
+export const MIN_STAGGER_GAIN = 1;
+/** Maximum ratio between the largest and smallest ticks in one beat. */
+export const MAX_BEAT_WIDTH_RATIO = 1.4;
 
 export type AccentPlacement = 'none' | 'above' | 'left' | 'right';
 
@@ -136,13 +142,14 @@ export function layoutBeatPadTick(
   tickHits: readonly DrumHit[],
   padHeight: number,
   colWidth: number,
+  maxWidth = MAX_HEAD_W,
 ): BeatPadHitLayout[] {
   if (!tickHits.length) return [];
 
   const hits = [...tickHits].sort((a, b) => KIT[a.drum].y - KIT[b.drum].y);
   const m = hits.length;
   const spacePx = padHeight / PAD_SPACES;
-  const baseW = idealHeadWidth(spacePx);
+  const baseW = Math.min(maxWidth, idealHeadWidth(spacePx));
 
   const halfColAvail = Math.max(0, colWidth / 2 - COL_MARGIN);
 
@@ -311,8 +318,8 @@ export function layoutBeatPadTick(
     staggerW = Math.min(staggerW, (halfColAvail * PAD_HEAD_VIEWBOX_WIDTH) / halfExt);
   }
 
-  // Only stagger if it actually lets noteheads stay larger than staying centred.
-  if (centreW >= staggerW) {
+  // Only stagger if it gives a meaningful size gain over staying centred.
+  if (staggerW <= centreW + MIN_STAGGER_GAIN) {
     const width = Math.max(MIN_HEAD_W, centreW);
     return hits.map((hit, i) => ({ hit, dx: 0, width, accent: centreAccents[i] }));
   }
@@ -349,7 +356,9 @@ export function beatPadHitKey(tick: number, drum: Drum): string {
   return `${tick}:${drum}`;
 }
 
-/** Compute layout for every hit across a beat, grouped by tick. */
+/** Compute layout for every hit across a beat, grouped by tick, capping
+ * beat-wide size spread so dense steps never look like cue-size notes beside
+ * sparse steps. */
 export function layoutBeatPad(
   hits: readonly DrumHit[],
   division: number,
@@ -366,9 +375,21 @@ export function layoutBeatPad(
     group.push(hit);
   }
   const colWidth = padWidth / Math.max(1, division);
-  const result = new Map<string, BeatPadHitLayout>();
+  const perTick: Array<{ tick: number; group: DrumHit[]; layout: BeatPadHitLayout[] }> = [];
+  let minWidth = Infinity;
   for (const [tick, group] of byTick) {
-    for (const item of layoutBeatPadTick(group, padHeight, colWidth)) {
+    const layout = layoutBeatPadTick(group, padHeight, colWidth);
+    if (layout.length) minWidth = Math.min(minWidth, layout[0].width);
+    perTick.push({ tick, group, layout });
+  }
+  const beatCap = Math.min(MAX_HEAD_W, minWidth * MAX_BEAT_WIDTH_RATIO);
+  const result = new Map<string, BeatPadHitLayout>();
+  for (const { tick, group, layout } of perTick) {
+    const finalLayout =
+      layout.length && layout[0].width > beatCap
+        ? layoutBeatPadTick(group, padHeight, colWidth, beatCap)
+        : layout;
+    for (const item of finalLayout) {
       result.set(beatPadHitKey(tick, item.hit.drum), item);
     }
   }

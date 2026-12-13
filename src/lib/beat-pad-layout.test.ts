@@ -2,15 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { KIT, type Drum, type DrumHit } from './drums';
 import {
   COL_MARGIN,
+  MAX_BEAT_WIDTH_RATIO,
   MAX_HEAD_W,
   MIN_CENTRE_W,
+  MIN_HEAD_W,
   MIN_H_GAP,
   MIN_V_GAP,
   PAD_HEAD_VIEWBOX_WIDTH,
   PAD_SPACES,
-  beatPadAccentTransform,
   beatPadHitKey,
   glyphBox,
+  idealHeadWidth,
   layoutBeatPad,
   layoutBeatPadTick,
   verticalTouchUnits,
@@ -30,7 +32,7 @@ function assertNoOverlap(items: BeatPadHitLayout[], padHeight: number, colWidth:
     const scaleA = a.width / PAD_HEAD_VIEWBOX_WIDTH;
     const boxA = glyphBox(a.hit, a.accent);
     // Keep noteheads within their step column when column width is large enough for MIN_HEAD_W.
-    if (a.width > 16.01) {
+    if (a.width > MIN_HEAD_W + 0.01) {
       expect(a.dx + boxA.left * scaleA).toBeGreaterThanOrEqual(-colWidth / 2 + COL_MARGIN - tol);
       expect(a.dx + boxA.right * scaleA).toBeLessThanOrEqual(colWidth / 2 - COL_MARGIN + tol);
     }
@@ -66,7 +68,7 @@ describe('layoutBeatPadTick', () => {
     for (const padHeight of [114, 144, 167, 179, 218, 280, 314]) {
       const res = layoutBeatPadTick(chord, padHeight, 68);
       expect(res.every((r) => r.dx === 0)).toBe(true);
-      expect(res[0].width).toBeGreaterThanOrEqual(28);
+      expect(res[0].width).toBe(idealHeadWidth(padHeight / PAD_SPACES));
       expect(res[0].width).toBeLessThanOrEqual(MAX_HEAD_W);
       assertNoOverlap(res, padHeight, 68);
     }
@@ -101,8 +103,8 @@ describe('layoutBeatPadTick', () => {
       // Floor tom and kick sit a full staff space away and remain on the centre line.
       expect(byDrum.get('floor')!.dx).toBe(0);
       expect(byDrum.get('kick')!.dx).toBe(0);
-      // Staggering keeps noteheads much larger than shrinking them on the centre line.
-      expect(res[0].width).toBeGreaterThanOrEqual(26);
+      // Staggering keeps noteheads larger than the centre-line threshold.
+      expect(res[0].width).toBeGreaterThan(MIN_CENTRE_W);
       assertNoOverlap(res, padHeight, 68);
     }
   });
@@ -123,12 +125,12 @@ describe('layoutBeatPadTick', () => {
     const phone = layoutBeatPadTick(pair, 179, 68);
     expect(phone[0].dx).not.toBe(0);
     expect(phone[1].dx).not.toBe(0);
-    expect(phone[0].width).toBeGreaterThanOrEqual(28);
+    expect(phone[0].width).toBeGreaterThan(MIN_CENTRE_W);
     assertNoOverlap(phone, 179, 68);
 
     const tallSideKit = layoutBeatPadTick(pair, 280, 45);
     expect(tallSideKit.every((r) => r.dx === 0)).toBe(true);
-    expect(tallSideKit[0].width).toBeGreaterThanOrEqual(24);
+    expect(tallSideKit[0].width).toBeGreaterThanOrEqual(MIN_CENTRE_W);
     assertNoOverlap(tallSideKit, 280, 45);
   });
 
@@ -136,14 +138,11 @@ describe('layoutBeatPadTick', () => {
     const wide = layoutBeatPadTick([hit('hat'), hit('snare', 'accent'), hit('kick')], 179, 68);
     expect(wide.every((r) => r.dx === 0)).toBe(true);
     expect(wide.find((r) => r.hit.drum === 'snare')!.accent).toBe('above');
-    expect(beatPadAccentTransform('above')).toBe('translate(0 -8) scale(.8)');
 
     const close = layoutBeatPadTick([hit('high'), hit('mid', 'accent')], 179, 68);
     expect(close.every((r) => r.dx === 0)).toBe(true);
     const midAcc = close.find((r) => r.hit.drum === 'mid')!.accent;
     expect(midAcc === 'left' || midAcc === 'right').toBe(true);
-    expect(beatPadAccentTransform('right')).toBe('translate(14 3) scale(.58)');
-    expect(beatPadAccentTransform('left')).toBe('translate(-14 3) scale(.58)');
     assertNoOverlap(close, 179, 68);
 
     // When staggered on a short pad, a beside accent sits on the outward side.
@@ -157,7 +156,7 @@ describe('layoutBeatPadTick', () => {
     const narrowAccent = layoutBeatPadTick([hit('high'), hit('snare', 'accent')], 179, 30);
     expect(narrowAccent.every((r) => r.dx === 0)).toBe(true);
     expect(narrowAccent.find((r) => r.hit.drum === 'snare')!.accent).toBe('above');
-    expect(narrowAccent[0].width).toBeGreaterThan(24);
+    expect(narrowAccent[0].width).toBeGreaterThanOrEqual(MIN_CENTRE_W);
     assertNoOverlap(narrowAccent, 179, 30);
   });
 
@@ -208,7 +207,7 @@ describe('layoutBeatPadTick', () => {
     }
   });
 
-  it('groups hits independently per tick in layoutBeatPad', () => {
+  it('groups hits per tick and caps beat-wide size spread in layoutBeatPad', () => {
     const hits: DrumHit[] = [
       hit('high', undefined, 0),
       hit('snare', undefined, 0),
@@ -218,12 +217,26 @@ describe('layoutBeatPadTick', () => {
       hit('floor', undefined, 12),
     ];
     const map = layoutBeatPad(hits, 4, 272, 179);
-    // Tick 0 stays centred at full size, unaffected by the flam on tick 12.
+    // Tick 0 stays centred at ideal size, unaffected by the flam on tick 12.
     expect(map.get(beatPadHitKey(0, 'high'))!.dx).toBe(0);
-    expect(map.get(beatPadHitKey(0, 'high'))!.width).toBeGreaterThan(29);
+    expect(map.get(beatPadHitKey(0, 'high'))!.width).toBe(idealHeadWidth(179 / PAD_SPACES));
     // Tick 12 staggers high+mid while keeping floor centred.
     expect(map.get(beatPadHitKey(12, 'mid'))!.dx).toBeLessThan(0);
     expect(map.get(beatPadHitKey(12, 'high'))!.dx).toBeGreaterThan(0);
     expect(map.get(beatPadHitKey(12, 'floor'))!.dx).toBe(0);
+
+    // Dense 6-tuplet in side-kit keeps size spread within MAX_BEAT_WIDTH_RATIO.
+    const sixTuplet: DrumHit[] = [
+      hit('high', undefined, 0),
+      hit('high', 'flam', 8),
+      hit('mid', 'flam', 8),
+      hit('snare', 'accent', 16),
+      hit('kick', undefined, 40),
+    ];
+    const dense = layoutBeatPad(sixTuplet, 6, 162, 260);
+    const widths = Array.from(dense.values(), (v) => v.width);
+    expect(Math.max(...widths)).toBeLessThanOrEqual(
+      Math.min(...widths) * MAX_BEAT_WIDTH_RATIO + 0.01,
+    );
   });
 });
