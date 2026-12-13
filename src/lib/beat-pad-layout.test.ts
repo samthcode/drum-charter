@@ -1,0 +1,229 @@
+import { describe, expect, it } from 'vitest';
+import { KIT, type Drum, type DrumHit } from './drums';
+import {
+  COL_MARGIN,
+  MAX_HEAD_W,
+  MIN_CENTRE_W,
+  MIN_H_GAP,
+  MIN_V_GAP,
+  PAD_HEAD_VIEWBOX_WIDTH,
+  PAD_SPACES,
+  beatPadAccentTransform,
+  beatPadHitKey,
+  glyphBox,
+  layoutBeatPad,
+  layoutBeatPadTick,
+  verticalTouchUnits,
+  type BeatPadHitLayout,
+} from './beat-pad-layout';
+
+function hit(drum: Drum, mark?: DrumHit['mark'], tick = 0): DrumHit {
+  return mark ? { tick, drum, mark } : { tick, drum };
+}
+
+/** Verify no two hits in a laid-out tick overlap in 2D (shape-exact vertically, box-exact horizontally). */
+function assertNoOverlap(items: BeatPadHitLayout[], padHeight: number, colWidth: number) {
+  const spacePx = padHeight / PAD_SPACES;
+  const tol = 0.05;
+  for (let i = 0; i < items.length; i++) {
+    const a = items[i];
+    const scaleA = a.width / PAD_HEAD_VIEWBOX_WIDTH;
+    const boxA = glyphBox(a.hit, a.accent);
+    // Keep noteheads within their step column when column width is large enough for MIN_HEAD_W.
+    if (a.width > 16.01) {
+      expect(a.dx + boxA.left * scaleA).toBeGreaterThanOrEqual(-colWidth / 2 + COL_MARGIN - tol);
+      expect(a.dx + boxA.right * scaleA).toBeLessThanOrEqual(colWidth / 2 - COL_MARGIN + tol);
+    }
+    for (let j = i + 1; j < items.length; j++) {
+      const b = items[j];
+      const upper = KIT[a.hit.drum].y < KIT[b.hit.drum].y ? a : b;
+      const lower = upper === a ? b : a;
+      const scale = Math.max(upper.width, lower.width) / PAD_HEAD_VIEWBOX_WIDTH;
+      const dyPx = (KIT[lower.hit.drum].y - KIT[upper.hit.drum].y) * spacePx;
+      const minDy =
+        verticalTouchUnits(upper.hit, upper.accent, lower.hit, lower.accent) * scale + MIN_V_GAP;
+      const verticalClear = dyPx >= minDy - tol;
+
+      const leftItem = a.dx <= b.dx ? a : b;
+      const rightItem = leftItem === a ? b : a;
+      const bL = glyphBox(leftItem.hit, leftItem.accent);
+      const bR = glyphBox(rightItem.hit, rightItem.accent);
+      const horizontalClear =
+        leftItem.dx + bL.right * (leftItem.width / PAD_HEAD_VIEWBOX_WIDTH) + MIN_H_GAP - tol <=
+        rightItem.dx + bR.left * (rightItem.width / PAD_HEAD_VIEWBOX_WIDTH);
+
+      expect(
+        verticalClear || horizontalClear,
+        `Overlap between ${a.hit.drum}(${a.hit.mark ?? 'plain'}) and ${b.hit.drum}(${b.hit.mark ?? 'plain'}) at H=${padHeight}, col=${colWidth}`,
+      ).toBe(true);
+    }
+  }
+}
+
+describe('layoutBeatPadTick', () => {
+  it('keeps full-space adjacent drums centred at large size across all viewport heights', () => {
+    const chord = [hit('high'), hit('snare'), hit('floor'), hit('kick'), hit('pedal')];
+    for (const padHeight of [114, 144, 167, 179, 218, 280, 314]) {
+      const res = layoutBeatPadTick(chord, padHeight, 68);
+      expect(res.every((r) => r.dx === 0)).toBe(true);
+      expect(res[0].width).toBeGreaterThanOrEqual(28);
+      expect(res[0].width).toBeLessThanOrEqual(MAX_HEAD_W);
+      assertNoOverlap(res, padHeight, 68);
+    }
+  });
+
+  it('keeps half-space plain chords centred on standard phones, desktop and side-kit', () => {
+    // Matches beat e from a 4/4 sixteenth-note tom fill on iPhone Safari (H=179) and taller pads.
+    const tomFill = [hit('high'), hit('mid'), hit('snare'), hit('floor'), hit('kick')];
+    const cymbals = [hit('crash'), hit('hat'), hit('ride')];
+    const openCrash = [hit('crash'), hit('open')];
+
+    for (const chord of [tomFill, cymbals, openCrash]) {
+      for (const padHeight of [179, 218, 280, 314]) {
+        const res = layoutBeatPadTick(chord, padHeight, 68);
+        expect(res.every((r) => r.dx === 0)).toBe(true);
+        expect(res[0].width).toBeGreaterThanOrEqual(MIN_CENTRE_W);
+        assertNoOverlap(res, padHeight, 68);
+      }
+    }
+  });
+
+  it('staggers only the tight half-space cluster on compact/landscape pads while keeping full-space drums centred', () => {
+    const chord = [hit('high'), hit('mid'), hit('snare'), hit('floor'), hit('kick')];
+    for (const padHeight of [114, 144]) {
+      const res = layoutBeatPadTick(chord, padHeight, 68);
+      const byDrum = new Map(res.map((r) => [r.hit.drum, r]));
+      expect(byDrum.get('high')!.dx).not.toBe(0);
+      expect(byDrum.get('mid')!.dx).not.toBe(0);
+      expect(byDrum.get('snare')!.dx).not.toBe(0);
+      expect(Math.sign(byDrum.get('high')!.dx)).toBe(-Math.sign(byDrum.get('mid')!.dx));
+      expect(Math.sign(byDrum.get('mid')!.dx)).toBe(-Math.sign(byDrum.get('snare')!.dx));
+      // Floor tom and kick sit a full staff space away and remain on the centre line.
+      expect(byDrum.get('floor')!.dx).toBe(0);
+      expect(byDrum.get('kick')!.dx).toBe(0);
+      // Staggering keeps noteheads much larger than shrinking them on the centre line.
+      expect(res[0].width).toBeGreaterThanOrEqual(26);
+      assertNoOverlap(res, padHeight, 68);
+    }
+  });
+
+  it('staggers a lower flam on a half-space pair with the flam on the left so its grace stem clears', () => {
+    const chord = [hit('high'), hit('mid', 'flam'), hit('floor'), hit('kick')];
+    const res = layoutBeatPadTick(chord, 179, 68);
+    const byDrum = new Map(res.map((r) => [r.hit.drum, r]));
+    expect(byDrum.get('mid')!.dx).toBeLessThan(0);
+    expect(byDrum.get('high')!.dx).toBeGreaterThan(0);
+    expect(byDrum.get('floor')!.dx).toBe(0);
+    expect(byDrum.get('kick')!.dx).toBe(0);
+    assertNoOverlap(res, 179, 68);
+  });
+
+  it('staggers half-space ghost pairs on standard phones and centres them when side-kit height permits', () => {
+    const pair = [hit('high', 'ghost'), hit('mid', 'ghost')];
+    const phone = layoutBeatPadTick(pair, 179, 68);
+    expect(phone[0].dx).not.toBe(0);
+    expect(phone[1].dx).not.toBe(0);
+    expect(phone[0].width).toBeGreaterThanOrEqual(28);
+    assertNoOverlap(phone, 179, 68);
+
+    const tallSideKit = layoutBeatPadTick(pair, 280, 45);
+    expect(tallSideKit.every((r) => r.dx === 0)).toBe(true);
+    expect(tallSideKit[0].width).toBeGreaterThanOrEqual(24);
+    assertNoOverlap(tallSideKit, 280, 45);
+  });
+
+  it('places accents above when space permits and beside outward when crowded, avoiding unnecessary stagger', () => {
+    const wide = layoutBeatPadTick([hit('hat'), hit('snare', 'accent'), hit('kick')], 179, 68);
+    expect(wide.every((r) => r.dx === 0)).toBe(true);
+    expect(wide.find((r) => r.hit.drum === 'snare')!.accent).toBe('above');
+    expect(beatPadAccentTransform('above')).toBe('translate(0 -8) scale(.8)');
+
+    const close = layoutBeatPadTick([hit('high'), hit('mid', 'accent')], 179, 68);
+    expect(close.every((r) => r.dx === 0)).toBe(true);
+    const midAcc = close.find((r) => r.hit.drum === 'mid')!.accent;
+    expect(midAcc === 'left' || midAcc === 'right').toBe(true);
+    expect(beatPadAccentTransform('right')).toBe('translate(14 3) scale(.58)');
+    expect(beatPadAccentTransform('left')).toBe('translate(-14 3) scale(.58)');
+    assertNoOverlap(close, 179, 68);
+
+    // When staggered on a short pad, a beside accent sits on the outward side.
+    const shortStagger = layoutBeatPadTick([hit('high'), hit('mid', 'accent')], 144, 68);
+    const midShort = shortStagger.find((r) => r.hit.drum === 'mid')!;
+    expect(midShort.dx).not.toBe(0);
+    expect(midShort.accent).toBe(midShort.dx > 0 ? 'right' : 'left');
+    assertNoOverlap(shortStagger, 144, 68);
+
+    // In a narrow 6-tuplet column, a full-space accent prefers above over beside so heads stay large.
+    const narrowAccent = layoutBeatPadTick([hit('high'), hit('snare', 'accent')], 179, 30);
+    expect(narrowAccent.every((r) => r.dx === 0)).toBe(true);
+    expect(narrowAccent.find((r) => r.hit.drum === 'snare')!.accent).toBe('above');
+    expect(narrowAccent[0].width).toBeGreaterThan(24);
+    assertNoOverlap(narrowAccent, 179, 30);
+  });
+
+  it('stays centred if a narrow column makes staggering no wider than centring', () => {
+    // Tall pad + ultra-narrow 6-tuplet side-kit column with flam: centring yields larger heads.
+    const pair = [hit('high'), hit('mid', 'flam')];
+    const res = layoutBeatPadTick(pair, 280, 26);
+    expect(res.every((r) => r.dx === 0)).toBe(true);
+    assertNoOverlap(res, 280, 26);
+  });
+
+  it('guarantees zero 2D overlap across a matrix of dense chords, marks and viewports', () => {
+    const chords: DrumHit[][] = [
+      [
+        hit('crash'),
+        hit('hat'),
+        hit('ride'),
+        hit('high'),
+        hit('mid'),
+        hit('snare'),
+        hit('floor'),
+        hit('kick'),
+        hit('pedal'),
+      ],
+      [hit('crash'), hit('open'), hit('ride'), hit('high'), hit('mid'), hit('snare')],
+      [hit('high', 'flam'), hit('mid', 'flam'), hit('snare', 'flam')],
+      [hit('high', 'ghost'), hit('mid', 'ghost'), hit('snare', 'ghost'), hit('floor', 'ghost')],
+      [hit('high', 'accent'), hit('mid', 'accent'), hit('snare', 'accent'), hit('floor', 'accent')],
+      [hit('crash', 'accent'), hit('open', 'flam'), hit('ride', 'ghost'), hit('high', 'flam')],
+      [hit('floor', 'ghost'), hit('kick', 'flam'), hit('pedal', 'accent')],
+    ];
+    const viewports: Array<[number, number]> = [
+      [114, 42],
+      [144, 45],
+      [144, 68],
+      [167, 55],
+      [179, 45],
+      [179, 68],
+      [218, 90],
+      [280, 45],
+      [314, 68],
+    ];
+    for (const [padHeight, colWidth] of viewports) {
+      for (const chord of chords) {
+        const res = layoutBeatPadTick(chord, padHeight, colWidth);
+        assertNoOverlap(res, padHeight, colWidth);
+      }
+    }
+  });
+
+  it('groups hits independently per tick in layoutBeatPad', () => {
+    const hits: DrumHit[] = [
+      hit('high', undefined, 0),
+      hit('snare', undefined, 0),
+      hit('floor', undefined, 0),
+      hit('high', undefined, 12),
+      hit('mid', 'flam', 12),
+      hit('floor', undefined, 12),
+    ];
+    const map = layoutBeatPad(hits, 4, 272, 179);
+    // Tick 0 stays centred at full size, unaffected by the flam on tick 12.
+    expect(map.get(beatPadHitKey(0, 'high'))!.dx).toBe(0);
+    expect(map.get(beatPadHitKey(0, 'high'))!.width).toBeGreaterThan(29);
+    // Tick 12 staggers high+mid while keeping floor centred.
+    expect(map.get(beatPadHitKey(12, 'mid'))!.dx).toBeLessThan(0);
+    expect(map.get(beatPadHitKey(12, 'high'))!.dx).toBeGreaterThan(0);
+    expect(map.get(beatPadHitKey(12, 'floor'))!.dx).toBe(0);
+  });
+});
