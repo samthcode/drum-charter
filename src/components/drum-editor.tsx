@@ -476,7 +476,7 @@ function RibbonRow({
   );
 }
 
-/** Side-docked 2×5 pitch-ordered drum kit laid over continuous stave lines aligned with BeatPad. */
+/** Side-docked 2×5 pitch-ordered drum kit beside BeatPad. */
 function SideKit({
   locked,
   selectedDrum,
@@ -490,11 +490,6 @@ function SideKit({
 }) {
   return (
     <div className={styles.sideKit} role="group" aria-label="Drum kit">
-      <span className={styles.sideStaveLines} aria-hidden="true">
-        {[0, 1, 2, 3, 4].map((y) => (
-          <span key={y} style={{ top: ((y + 1.75) / 7) * 100 + '%' }} />
-        ))}
-      </span>
       {SIDE_KIT_DRUMS.map((d) => {
         const pressed = locked ? d === selectedDrum : activeDrums.has(d);
         return (

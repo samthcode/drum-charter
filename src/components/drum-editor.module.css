@@ -609,7 +609,7 @@
   background: var(--hl-fill);
 }
 
-/* Side-docked 2×5 kit maintaining continuous 5-line stave aligned 1:1 with BeatPad */
+/* Side-docked 2×5 pitch-ordered drum kit beside BeatPad */
 .sideCol {
   display: flex;
   flex-direction: column;
@@ -619,30 +619,15 @@
   padding-left: 6px;
 }
 .sideKit {
-  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: 15fr 14fr 15fr 24fr 32fr;
+  grid-template-rows: repeat(5, minmax(0, 1fr));
   gap: 2px;
-}
-.sideStaveLines {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-.sideStaveLines span {
-  position: absolute;
-  left: -6px;
-  right: 0;
-  height: 1px;
-  background: rgba(255, 255, 255, 0.13);
 }
 .sideDrum {
   --fam-tone: var(--kit-shell);
-  position: relative;
-  z-index: 1;
   flex-direction: column;
   justify-content: center;
   min-height: 0;
@@ -659,7 +644,6 @@
 .sideDrum .drumName {
   white-space: nowrap;
   padding: 1.5px 5px;
-  background-color: var(--drawer-surface);
 }
 .sideDrum[aria-pressed='true'] {
   color: var(--hl-ink);
@@ -679,8 +663,7 @@
   color: var(--fam-tone);
 }
 .sideDrum[aria-pressed='true'] .drumName {
-  background-color: var(--drawer-surface);
-  background-image: linear-gradient(var(--hl-fill), var(--hl-fill));
+  background: var(--hl-fill);
 }
 .sideActions {
   flex: none;
@@ -855,9 +838,6 @@
   }
   .sideCol {
     padding-left: 4px;
-  }
-  .sideStaveLines span {
-    left: -4px;
   }
   .sideDrum {
     font-size: 9.5px;
