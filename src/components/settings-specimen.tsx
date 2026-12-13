@@ -18,6 +18,7 @@ import { MusicSummary } from './sheet-music';
 import { ChartTimeline } from './chart-timeline';
 import { usePreferences } from './preferences';
 import { SongArt } from './song-art';
+import { useClaimTouch } from './use-claim-touch';
 import { useWorkspace } from './workspace';
 
 export type SpecimenMode = 'chart' | 'lyrics';
@@ -225,6 +226,8 @@ export function SettingsSpecimen({
   const gesture = useRef<{ id: number; x: number; y: number; horizontal: boolean | null } | null>(
     null,
   );
+  const frameRef = useRef<HTMLDivElement>(null);
+  useClaimTouch(frameRef, () => Boolean(onSwipe && gesture.current?.horizontal));
   const size = prefs.defaultChartScale;
   const interactive = Boolean(onPick || onSwipe);
 
@@ -274,7 +277,8 @@ export function SettingsSpecimen({
     const dx = event.clientX - current.x;
     const dy = event.clientY - current.y;
     if (current.horizontal === null && Math.hypot(dx, dy) > 10) {
-      current.horizontal = Math.abs(dx) > Math.abs(dy) * 1.2;
+      // Mostly sideways is a swipe, as on the scrub tiles below.
+      current.horizontal = Math.abs(dx) > Math.abs(dy);
       if (current.horizontal && onSwipe) event.currentTarget.setPointerCapture(event.pointerId);
     }
     if (current.horizontal && onSwipe) drag(dx);
@@ -307,6 +311,7 @@ export function SettingsSpecimen({
   return (
     <div className="settings-specimen" data-interactive={interactive || undefined}>
       <div
+        ref={frameRef}
         className="settings-specimen-frame"
         role="img"
         aria-label={label}

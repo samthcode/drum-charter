@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Switch } from './ui';
+import { useClaimTouch } from './use-claim-touch';
 
 /** A page's picture (beside the rows on wide screens) and its rows; without one, rows only. */
 export function PageLayout({ picture, children }: { picture?: ReactNode; children: ReactNode }) {
@@ -314,6 +315,8 @@ export function ScrubTile({
     start: number;
     sideways: boolean;
   } | null>(null);
+  const tileRef = useRef<HTMLDivElement>(null);
+  useClaimTouch(tileRef, () => Boolean(drag.current?.sideways));
   const clamp = (next: number) => Math.max(min, Math.min(max, Math.round(next / step) * step));
   const set = (next: number) => {
     const clamped = clamp(next);
@@ -381,6 +384,7 @@ export function ScrubTile({
 
   return (
     <div
+      ref={tileRef}
       role="slider"
       tabIndex={0}
       className="settings-tile settings-tile-scrub"
