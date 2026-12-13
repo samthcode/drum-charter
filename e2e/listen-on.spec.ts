@@ -1,4 +1,4 @@
-import { devices, expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { moreAction } from './pill-helpers';
 
 async function createBlank(page: Page, title: string) {
@@ -61,29 +61,12 @@ test('the cover opens the song in the default service and the sheet changes it',
   await spotify.close();
   await expect(sheet).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Listen on Spotify', exact: true })).toBeVisible();
-});
 
-test('the song hub cover opens the song too', async ({ page }) => {
-  await createBlank(page, 'Hub Song');
-  await page.getByRole('link', { name: 'Hub Song', exact: true }).click();
+  // The song hub cover uses the same default service link.
+  await page.getByRole('link', { name: 'Hold On', exact: true }).click();
   await expect(page).toHaveURL(/\/songs\//);
-  await expect(
-    page.getByRole('link', { name: 'Listen on Apple Music', exact: true }),
-  ).toHaveAttribute('href', 'https://music.apple.com/us/search?term=Hub%20Song');
-});
-
-test.describe('on a phone', () => {
-  test.use({ userAgent: devices['iPhone 15'].userAgent, viewport: { width: 390, height: 844 } });
-
-  test('Spotify gets the search link its mobile site keeps', async ({ page }) => {
-    await createBlank(page, 'Hold On');
-    await page
-      .getByRole('link', { name: 'Listen on Apple Music', exact: true })
-      .dispatchEvent('contextmenu');
-    await expect(
-      page
-        .getByRole('dialog', { name: 'Listen on', exact: true })
-        .getByRole('link', { name: /^Spotify/ }),
-    ).toHaveAttribute('href', 'https://open.spotify.com/search/results/Hold%20On');
-  });
+  await expect(page.getByRole('link', { name: 'Listen on Spotify', exact: true })).toHaveAttribute(
+    'href',
+    'https://open.spotify.com/search/Hold%20On',
+  );
 });

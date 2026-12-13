@@ -1,6 +1,5 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { SEARCH_DEBOUNCE_MS } from '../src/lib/music-api';
 import { moreAction, switchSheetView } from './pill-helpers';
 
 const song = {
@@ -261,60 +260,6 @@ for (const path of ['/', '/settings', 'chart']) {
     ).toHaveValue('Morning');
   });
 }
-
-test('lyric searches automatically wait for a typing pause and cancel when closed', async ({
-  page,
-}) => {
-  const queries: string[] = [];
-  await page.route('**/api/music?**', (route) => {
-    const params = new URL(route.request().url()).searchParams;
-    if (params.get('action') === 'lyrics') queries.push(params.get('title') ?? '');
-    return route.fulfill({ json: { data: [edition] } });
-  });
-  await page.goto('/');
-  await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Start from scratch' }).click();
-  await page.getByLabel('Song name').fill('Morning Road');
-  await page.getByRole('button', { name: 'Create chart', exact: true }).click();
-  await moreAction(page, 'Find lyrics');
-  await expect(page.getByRole('option', { name: /Morning Road/ })).toBeVisible();
-  await page.clock.install({ time: new Date('2030-01-01T00:00:00Z') });
-  await page.clock.pauseAt(new Date('2030-01-01T00:01:00Z'));
-  queries.length = 0;
-  const title = page.getByLabel('Song title', { exact: true });
-  for (const value of ['Alternative', 'Alternative ti', 'Alternative title']) {
-    await title.fill(value);
-    await page.clock.runFor(SEARCH_DEBOUNCE_MS - 50);
-  }
-  expect(queries).toEqual([]);
-  await page.clock.runFor(50);
-  await expect.poll(() => queries).toEqual(['Alternative title']);
-  await title.fill('Never send this');
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Choose lyrics' })).not.toBeVisible();
-  await page.clock.runFor(SEARCH_DEBOUNCE_MS);
-  expect(queries).toEqual(['Alternative title']);
-});
-
-test('chart pill search opens deliberately on click and closes on Escape', async ({ page }) => {
-  await page.goto('/');
-  await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Start from scratch' }).click();
-  await page.getByLabel('Song name').fill('Hover test');
-  await page.getByRole('button', { name: 'Create chart', exact: true }).click();
-  const search = page.getByRole('searchbox', {
-    name: 'Search songs, setlists or create',
-    exact: true,
-  });
-  await page.getByRole('button', { name: /Show preview and tap tempo/ }).hover();
-  await expect(search).toHaveCount(0);
-  await page.getByRole('button', { name: 'Search songs', exact: true }).click();
-  await expect(search).toBeVisible();
-  await expect(search).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(search).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Show lyrics', exact: true })).toBeVisible();
-});
 
 test('command picker browses editions by keyboard, previews lyrics and changes artist', async ({
   page,

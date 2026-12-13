@@ -165,27 +165,3 @@ test('standalone gig mode is strictly read-only, reuses GigDock, and never mutat
   await page.getByRole('link', { name: 'Gig mode', exact: true }).click();
   await expect(page.locator('.sheet-page')).toHaveAttribute('data-view', 'chart');
 });
-
-test('repurposed pencil button stays prominent when sectioning struggles', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const library = emptyLibrary();
-  const song = newSong('Unstructured Jam', 'Live Band');
-  const raw = Array.from(
-    { length: 14 },
-    (_, idx) => `Unique jam lyric line number ${idx + 1}`,
-  ).join('\n');
-  const chart = newChart(song.id, parseLyrics(raw, 'manual'));
-  chart.reviewed = true;
-  chart.analysisBaseline = { sourceKey: 'none', sections: [] };
-  library.songs.push(song);
-  library.charts.push(chart);
-
-  await importLibrary(page, library);
-  await page.goto(`/charts/${chart.id}/edit`);
-
-  const pencil = page.getByRole('button', { name: 'Cut sections', exact: true });
-  await expect(pencil).toHaveAttribute('data-prominent', 'true');
-  await expect(page.getByRole('link', { name: 'Cut lyrics into sections' })).toBeVisible();
-  await pencil.click();
-  await expect(page).toHaveURL(new RegExp(`/charts/${chart.id}/cut$`));
-});

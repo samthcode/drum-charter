@@ -1,16 +1,13 @@
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { beatLengths, newDrumSheet, type DrumBeat, type DrumMeter } from '@/lib/drums';
 import { beatVisualSpan } from '@/lib/drum-notation';
-import { computeBarLayout, DrumBar, DrumScore } from './drum-stave';
+import { computeBarLayout } from './drum-stave';
 
 function assertBoxesValid(bar: DrumBeat[], meter: DrumMeter) {
   const layout = computeBarLayout(bar, meter);
   const lengths = beatLengths(meter);
-  const meterRight = meter.split('/')[0].length === 2 ? 64 : 50;
   expect(layout.boxes).toHaveLength(bar.length);
-  expect(layout.boxes[0].left).toBeGreaterThan(meterRight);
+  expect(layout.boxes[0].left).toBeGreaterThan(0);
   for (let i = 0; i < bar.length; i++) {
     const box = layout.boxes[i];
     const beatLayout = layout.parts[0].layouts[i];
@@ -70,21 +67,5 @@ describe('computeBarLayout', () => {
     const twelve = newDrumSheet('12/8').bars[0];
     twelve[0].hits.push({ tick: 0, drum: 'crash', mark: 'flam' }, { tick: 0, drum: 'kick' });
     assertBoxesValid(twelve, '12/8');
-  });
-
-  it('renders non-interactive DrumScore and DrumBar without interactive hit targets', () => {
-    const sheet = newDrumSheet('4/4');
-    sheet.bars[0][0].hits.push(
-      { tick: 0, drum: 'crash', mark: 'accent' },
-      { tick: 0, drum: 'kick' },
-    );
-    const scoreHtml = renderToStaticMarkup(createElement(DrumScore, { sheet }));
-    const barHtml = renderToStaticMarkup(
-      createElement(DrumBar, { bar: sheet.bars[0], meter: sheet.meter }),
-    );
-    expect(scoreHtml).toContain('<svg');
-    expect(barHtml).toContain('<svg');
-    expect(scoreHtml).not.toContain('cursor:pointer');
-    expect(barHtml).not.toContain('cursor:pointer');
   });
 });

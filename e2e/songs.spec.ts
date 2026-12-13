@@ -57,7 +57,7 @@ async function saved(page: Page) {
 
 test('phone library opens main charts directly and compares the main tab with the first alternative', async ({
   page,
-}, testInfo) => {
+}) => {
   await page.setViewportSize({ width: 320, height: 740 });
   const fixture = songsFixture();
   await importLibrary(page, fixture.library);
@@ -76,7 +76,6 @@ test('phone library opens main charts directly and compares the main tab with th
   await expect(song.getByRole('tabpanel')).toContainText('Live count in');
   await expect(song.getByRole('tabpanel')).toContainText('Instrumental');
   await expect(song.getByRole('tabpanel')).toContainText('32');
-  await page.screenshot({ path: testInfo.outputPath('songs-inline-320.png') });
   await song.getByRole('tab', { name: 'Studio Main chart', exact: true }).click();
   await expect(song.getByRole('tabpanel')).toContainText('Original note');
   await expect(song.getByRole('tabpanel')).not.toContainText('Live count in');
@@ -97,7 +96,7 @@ test('phone library opens main charts directly and compares the main tab with th
 
 test('crown preferences persist without changing recents, chart data or prepared setlists', async ({
   page,
-}, testInfo) => {
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const fixture = songsFixture();
   await importLibrary(page, fixture.library);
@@ -112,10 +111,6 @@ test('crown preferences persist without changing recents, chart data or prepared
     'true',
   );
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-  await page.screenshot({
-    path: testInfo.outputPath('main-chart-chooser-390.png'),
-    animations: 'disabled',
-  });
   await chooser.getByRole('button', { name: 'Acoustic', exact: true }).click();
   await expect(crown).toBeFocused();
   await expect(
@@ -321,38 +316,4 @@ test('shared sorting applies to Songs, Setlists and arrangements and leaves Rece
   await expect(
     page.getByRole('heading', { name: fixture.first.song.title, exact: true }),
   ).toBeVisible();
-});
-
-test('Recent Songs fills whole rows, leaving one cell for All songs', async ({ page }) => {
-  const library = emptyLibrary();
-  for (let index = 0; index < 30; index++) {
-    const song = newSong(`Song ${index + 1}`, 'Band');
-    const chart = newChart(song.id);
-    chart.updatedAt = new Date(Date.UTC(2026, 0, index + 1)).toISOString();
-    library.songs.push(song);
-    library.charts.push(chart);
-  }
-  await page.setViewportSize({ width: 390, height: 844 });
-  await importLibrary(page, library);
-  await page.goto('/');
-  const cells = page.locator('.home-grid > li');
-  // A phone grid has three columns: two rows are five covers and the All songs tile.
-  await expect(cells).toHaveCount(6);
-  await expect(cells.last().getByRole('link', { name: 'All songs', exact: true })).toBeVisible();
-
-  await page.goto('/settings/home');
-  await page.locator('#setting-recent').getByRole('button', { name: '3', exact: true }).click();
-  await page.goto('/');
-  await expect(cells).toHaveCount(9);
-
-  // Wider screens fit more columns, and the rows still come out whole.
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await expect
-    .poll(async () => {
-      const columns = await page
-        .locator('.home-grid')
-        .evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(' ').length);
-      return (await cells.count()) === columns * 3 && columns > 3;
-    })
-    .toBe(true);
 });

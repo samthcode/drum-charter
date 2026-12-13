@@ -77,7 +77,7 @@ function chartWithLyrics(raw = LYRICS): Chart {
 function cutChart() {
   const chart = chartWithLyrics();
   ensureCutRanges(chart);
-  cutAtLine(chart, 4, { barSuggester: () => 8 });
+  cutAtLine(chart, 4);
   const [verse, chorus] = cutSections(chart.content.sections);
   verse.sheets = [groove()];
   chorus.sheets = [groove(), groove()];
@@ -307,7 +307,7 @@ describe('cuts and headings', () => {
   it('keeps music on the original heading exactly once when splitting it', () => {
     const { chart, verse } = cutChart();
     const ids = contentSheetIds(chart.content);
-    cutAtLine(chart, 2, { barSuggester: () => 8 });
+    cutAtLine(chart, 2);
     expect(cutSections(chart.content.sections)).toHaveLength(3);
     expect(contentSheetIds(chart.content)).toEqual(ids);
     expect(cutSections(chart.content.sections)[0].id).toBe(verse.id);

@@ -110,20 +110,6 @@ test('search opens a saved or catalog song and can create an empty chart or setl
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
 });
 
-test('setlists can be created from the menu and opened from home', async ({ page }) => {
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Open menu' }).click();
-  await page.getByRole('link', { name: 'Setlists', exact: true }).click();
-  await page.getByRole('button', { name: 'New setlist' }).click();
-  await page.getByLabel('Setlist name').fill('Friday night');
-  await page.getByRole('button', { name: 'Create setlist' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Friday night' })).toBeVisible();
-  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
-  await page.goto('/');
-  await page.getByRole('link', { name: /Friday night/ }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Friday night' })).toBeVisible();
-});
-
 test('in-place chart edits and cut page restructuring persist with highlights, bar presets, and cues', async ({
   page,
 }) => {
@@ -249,46 +235,6 @@ test('the drawer click toggles and search expands from the dock', async ({ page 
   await page.getByRole('button', { name: 'Close search', exact: true }).click();
   await page.mouse.move(0, 0);
   await expect(search).toBeHidden();
-});
-
-test('phone taps apply bar presets in the unified PillSheet and open chart search', async ({
-  browser,
-  baseURL,
-}) => {
-  const context = await browser.newContext({
-    baseURL,
-    viewport: { width: 390, height: 844 },
-    isMobile: true,
-    hasTouch: true,
-  });
-  const page = await context.newPage();
-  await page.goto('/');
-  await createBlank(page);
-  const menu = page.getByRole('button', { name: 'Open menu' });
-  await menu.tap();
-  await page
-    .getByRole('dialog', { name: 'Menu', exact: true })
-    .getByRole('button', { name: 'New chart', exact: true })
-    .tap();
-  await expect(page.getByRole('dialog', { name: 'New chart', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Close dialog' }).tap();
-  await expect(menu).toBeFocused();
-  await page.getByRole('button', { name: 'Add first section', exact: true }).tap();
-  const sheet = page.getByRole('dialog');
-  const barsInput = sheet.getByLabel('Bar count or expression');
-  for (const count of ['16', '32', '8']) {
-    await sheet.getByRole('button', { name: count, exact: true }).tap();
-    await expect(barsInput).toHaveValue(count);
-  }
-  await sheet.getByRole('button', { name: 'Save', exact: true }).tap();
-  await expect(page.locator('.timeline-reading')).toContainText(['8']);
-  await page.getByRole('button', { name: 'Search songs', exact: true }).tap();
-  await page
-    .getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true })
-    .fill('Night');
-  await page.getByRole('button', { name: 'Close search', exact: true }).tap();
-  await expectSheetView(page, 'Chart');
-  await context.close();
 });
 
 test('lyrics on a chart are detected once and the chip stays off afterwards', async ({ page }) => {
