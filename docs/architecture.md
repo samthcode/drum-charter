@@ -94,9 +94,9 @@ User-edited bars (`barsAuto: false`) are never overwritten. Uncertain counts are
 
 `src/lib/lyric-links.ts` and `src/lib/cut.ts` keep four things separate:
 
-- **Lyric source** (`chart.source`, with `originalSource` for the first import). Edits go through `EditLyricsSheet`, and `remapLyricsAndCues` moves pins and cues to the edited lines, with an undo toast if a cue is dropped.
+- **Lyric source** (`chart.source`, with `originalSource` for the first import). Edits go through `EditLyricsSheet`, and `remapLyricsAndCues` moves pins, cues and range-backed sections to the edited lines (section copies keep their own words), with an undo toast if a cue is dropped.
 - **Section copies**: each section owns its lyric lines. Editing a copy never changes the source or other copies, and source edits never refresh copies silently.
-- **Pinned lines** (`content.pinnedLines`): source-line indices shown beside their section in orchid. Legacy `cueLines` and `section.cueIds` migrate on load (`migrateChartPinnedLines`), including frozen setlist versions.
+- **Pinned lines** (`content.pinnedLines`): source-line indices shown beside their section in orchid. Legacy `cueLines` and `section.cueIds` migrate on load (`migrateChartPinnedLines`), including frozen setlist versions. The range-backed section holding a line decides its pin; a copy's pin on that line stays in its own `cueIds`.
 - **Written lyric cues** (`content.lyricCues`: `{ line, placement, text }`), authored in the lyrics view's Edit cues mode.
 
 Pins and cues survive cuts, merges, boundary moves and relabels, and are cleared only by `clearAllCuts` or a re-detect.

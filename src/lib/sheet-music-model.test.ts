@@ -524,7 +524,7 @@ it('keeps remapped music when Find lyrics detects the first sections', () => {
   upsertLyricCue(chart, { line: 1, placement: 'end', text: 'Now', sheets: [sheet] });
   const source = parseLyrics('Ready and waiting\n' + LYRICS, 'manual');
   const sections = [newSection('Intro', 'intro', source.lines)];
-  expect(applyFoundLyrics(chart, source, sections)).toEqual([]);
+  expect(applyFoundLyrics(chart, source, sections)).toEqual({ droppedCues: [] });
   expect(chart.content.lyricCues?.[0]).toMatchObject({ line: 2, sheets: [sheet] });
   expect(chart.content.sections[0].lines[2].id).toBe(chart.source.lines[2].id);
 });

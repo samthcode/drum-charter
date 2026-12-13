@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_CUT_BARS,
+  applyDetectionOnOpen,
+  applyFoundLyrics,
   applyRedetectedSections,
   applySectionLyricsCopy,
   buildCutSegments,
@@ -31,15 +33,18 @@ import {
 import { cueLyrics } from './lyric-links';
 import {
   BackupSchema,
+  duplicateChart,
   emptyLibrary,
   newChart,
   newSection,
   newSong,
   now,
   sourceAnalysisKey,
+  type Section,
 } from './model';
 import { analyzeStructure, parseLyrics, recalculateSectionRoles } from './sectioning';
 import { applySheetRole } from './sheet';
+import { hasAnalysisBaseline } from './slicing-state';
 import { DEMO_LYRICS } from './demo';
 
 function sampleChart(rawLyrics: string) {
@@ -816,6 +821,328 @@ describe('cut-to-section range model', () => {
         { line: 0, placement: 'before', text: 'Rubato intro' },
         { line: 2, placement: 'end', text: 'Snare roll' },
       ]);
+    });
+  });
+});
+
+describe('lyrics, cues and sections across a change of words', () => {
+  const VERSE = ['Alpha morning light', 'Bravo open road', 'Charlie steady rain'];
+  const CHORUS = ['Delta sing it loud', 'Echo all night long'];
+  const words = (lines: string[][]) => lines.map((stanza) => stanza.join('\n')).join('\n\n');
+
+  it('never gives a new line the ID of a removed line that a section copy still holds', () => {
+    const { chart } = sampleChart(words([VERSE]));
+    const copy = newSection('Verse', 'verse', structuredClone(chart.source.lines));
+    chart.content.sections = [copy];
+    remapLyricsAndCues(
+      chart,
+      parseLyrics(words([['Alpha morning light', 'Zulu quiet thunder', 'Charlie steady rain']])),
+    );
+    expect(new Set(chart.source.lines.map((line) => line.id)).size).toBe(3);
+    // A cue on the new line belongs to the new words, not to the copy that kept the old line.
+    upsertLyricCue(chart, { line: 1, placement: 'end', text: 'Fill' });
+    expect(lyricCuesForSection(chart.content.lyricCues, copy, chart.source)).toEqual([]);
+    expect(copy.lines.map((line) => line.text)).toEqual(VERSE);
+  });
+
+  it('leaves an independent section copy alone while range-backed sections follow an edit', () => {
+    const { chart } = sampleChart(words([VERSE, CHORUS]));
+    ensureCutRanges(chart);
+    cutAtLine(chart, 3);
+    const [verse, chorus] = cutSections(chart.content.sections);
+    const local = [{ ...structuredClone(chart.source.lines[3]), text: 'Delta whisper it' }];
+    applySectionLyricsCopy(chart, chorus.id, { lines: local, cueIds: [] });
+    expect(chorus.lyricRange).toBeUndefined();
+
+    remapLyricsAndCues(
+      chart,
+      parseLyrics(
+        words([
+          ['Count in', ...VERSE],
+          ['Delta sing it louder', 'Echo all night long'],
+        ]),
+      ),
+    );
+    expect(chorus.lines).toEqual(local);
+    expect(chorus.lyricRange).toBeUndefined();
+    expect(resolveSectionLines(verse, chart.source).map((line) => line.text)).toEqual(VERSE);
+  });
+
+  it('never moves a local-only pin onto a source line that only appears after an edit', () => {
+    const { chart } = sampleChart(words([VERSE, CHORUS]));
+    ensureCutRanges(chart);
+    cutAtLine(chart, 3);
+    const chorus = cutSections(chart.content.sections)[1];
+    delete chorus.lyricRange;
+    chorus.lines = [
+      ...structuredClone(chart.source.lines.slice(3)),
+      { id: 'local-ad-lib', text: 'Ad lib', stanza: 1, time: null },
+    ];
+    chorus.cueIds = ['local-ad-lib'];
+    delete chart.content.pinnedLines;
+
+    remapLyricsAndCues(chart, parseLyrics(words([VERSE, [...CHORUS, 'Ad lib']])));
+    const adLib = chart.source.lines.findIndex((line) => line.text === 'Ad lib');
+    expect(adLib).toBe(5);
+    expect(extractPinnedLines(chart)).not.toContain(adLib);
+    // Reloading migrates pins again: it must not find the new line by its text either.
+    const reloaded = structuredClone(chart);
+    migrateChartPinnedLines(reloaded);
+    expect(extractPinnedLines(reloaded)).not.toContain(adLib);
+    expect(reloaded.content.sections[1].cueIds).toEqual(['local-ad-lib']);
+  });
+
+  it('keeps both sections’ words and pins when a section’s lyrics run into another’s', () => {
+    for (const saved of [false, true]) {
+      const { chart } = sampleChart(words([VERSE, ['Delta sing it loud']]));
+      ensureCutRanges(chart);
+      cutAtLine(chart, 2);
+      const [first, second] = cutSections(chart.content.sections);
+      toggleChartPinnedLine(chart, first.id, chart.source.lines[1].id);
+      const overlap = structuredClone(chart.source.lines.slice(1, 4));
+      // Chosen in the section lyric editor, or saved like that before overlaps were refused.
+      if (saved) {
+        second.lyricRange = { start: 1, end: 4 };
+        syncChartRanges(chart);
+      } else {
+        applySectionLyricsCopy(chart, second.id, { lines: overlap, cueIds: [overlap[0].id] });
+      }
+      remapLyricsAndCues(chart, parseLyrics(words([VERSE, ['Delta sing it loud', 'Outro hum']])));
+
+      const text = (section: Section) =>
+        resolveSectionLines(section, chart.source).map((line) => line.text);
+      expect(text(first)).toEqual(VERSE.slice(0, 2));
+      expect(text(second)).toEqual([...VERSE.slice(1), 'Delta sing it loud']);
+      expect(cueLyrics(first).map((line) => line.text)).toEqual([VERSE[1]]);
+      expect(extractPinnedLines(chart)).toEqual([1]);
+    }
+  });
+
+  it('keeps each repeated line’s cue on its own occurrence when another is added', () => {
+    const { chart } = sampleChart(['Hey hey hey', 'Hey hey hey', 'Go'].join('\n'));
+    upsertLyricCue(chart, { line: 0, placement: 'end', text: 'One' });
+    upsertLyricCue(chart, { line: 1, placement: 'end', text: 'Two' });
+    const { droppedCues } = remapLyricsAndCues(
+      chart,
+      parseLyrics(['Hey hey hey', 'Hey hey hey', 'Hey hey hey', 'Go'].join('\n')),
+    );
+    expect(droppedCues).toEqual([]);
+    expect(chart.content.lyricCues).toEqual([
+      { line: 0, placement: 'end', text: 'One' },
+      { line: 1, placement: 'end', text: 'Two' },
+    ]);
+  });
+
+  it('does not count a repeated word more often than the other line holds it', () => {
+    const { chart } = sampleChart(['Hey hey hey', 'Hey hey hey', 'Go'].join('\n'));
+    upsertLyricCue(chart, { line: 0, placement: 'end', text: 'One' });
+    remapLyricsAndCues(chart, parseLyrics(['Hey hey hey', 'Hey', 'Go'].join('\n')));
+    expect(chart.content.lyricCues).toEqual([{ line: 0, placement: 'end', text: 'One' }]);
+  });
+
+  it('lets the section whose range holds a line decide its pin, whatever a copy of it says', () => {
+    const { chart } = sampleChart(words([VERSE, ['Delta sing it loud']]));
+    ensureCutRanges(chart);
+    cutAtLine(chart, 2);
+    const [first, second] = cutSections(chart.content.sections);
+    const shared = chart.source.lines[1].id;
+    const overlap = structuredClone(chart.source.lines.slice(1, 4));
+    applySectionLyricsCopy(chart, second.id, { lines: overlap, cueIds: [shared] });
+    expect(second.lyricRange).toBeUndefined();
+    // The copy's pin stays its own: it does not appear in, or stick to, the range that holds it.
+    expect(first.cueIds).toEqual([]);
+    expect(second.cueIds).toEqual([shared]);
+    toggleChartPinnedLine(chart, first.id, shared);
+    expect(first.cueIds).toEqual([shared]);
+    toggleChartPinnedLine(chart, first.id, shared);
+    expect(first.cueIds).toEqual([]);
+    expect(extractPinnedLines(chart)).toEqual([]);
+    // Unpinning the copy leaves the range's own pin.
+    toggleChartPinnedLine(chart, first.id, shared);
+    toggleChartPinnedLine(chart, second.id, shared);
+    expect(second.cueIds).toEqual([]);
+    expect(first.cueIds).toEqual([shared]);
+    expect(extractPinnedLines(chart)).toEqual([1]);
+  });
+
+  it('gives a reworded line a new ID, so a copy of the old words never shows its cue', () => {
+    const { chart } = sampleChart(words([VERSE]));
+    const copy = newSection('Verse', 'verse', structuredClone(chart.source.lines));
+    chart.content.sections = [copy];
+    const before = chart.source.lines.map((line) => line.id);
+    upsertLyricCue(chart, { line: 1, placement: 'end', text: 'Fill' });
+    expect(lyricCuesForSection(chart.content.lyricCues, copy, chart.source)).toHaveLength(1);
+
+    remapLyricsAndCues(
+      chart,
+      parseLyrics(words([['Alpha morning light', 'Bravo open roads', 'Charlie steady rain']])),
+    );
+    const after = chart.source.lines.map((line) => line.id);
+    expect([after[0], after[2]]).toEqual([before[0], before[2]]);
+    expect(after[1]).not.toBe(before[1]);
+    // The cue follows its reworded line, which the copy's old words no longer are.
+    expect(chart.content.lyricCues).toEqual([{ line: 1, placement: 'end', text: 'Fill' }]);
+    expect(lyricCuesForSection(chart.content.lyricCues, copy, chart.source)).toEqual([]);
+
+    // Punctuation or case alone is a rewording too.
+    const reworded = chart.source.lines[0].id;
+    remapLyricsAndCues(
+      chart,
+      parseLyrics(words([['Alpha, morning light!', 'Bravo open roads', 'Charlie steady rain']])),
+    );
+    expect(chart.source.lines[0].id).not.toBe(reworded);
+    expect(chart.source.lines[2].id).toBe(before[2]);
+  });
+
+  it('lets a range that grows over a line a copy pinned make its own choice', () => {
+    const { chart } = sampleChart(words([VERSE, CHORUS]));
+    ensureCutRanges(chart);
+    cutAtLine(chart, 3);
+    const [verse, chorus] = cutSections(chart.content.sections);
+    const shared = chart.source.lines[3];
+    const local = [
+      structuredClone(shared),
+      { ...structuredClone(chart.source.lines[4]), text: 'Echo' },
+    ];
+    applySectionLyricsCopy(chart, chorus.id, { lines: local, cueIds: [shared.id] });
+    expect(chorus.lyricRange).toBeUndefined();
+    expect(extractPinnedLines(chart)).toEqual([3]);
+
+    applySectionLyricsCopy(chart, verse.id, {
+      lines: structuredClone(chart.source.lines.slice(0, 4)),
+      cueIds: [],
+    });
+    expect(verse.lyricRange).toEqual({ start: 0, end: 4 });
+    expect(verse.cueIds).toEqual([]);
+    expect(extractPinnedLines(chart)).toEqual([]);
+    expect(chorus.cueIds).toEqual([shared.id]);
+  });
+
+  describe('the first detection on open', () => {
+    it('detects a chart with no sections, keeping written cues but not older pins or dismissed spots', () => {
+      const { chart } = sampleChart(DEMO_LYRICS);
+      chart.reviewed = true;
+      chart.content.sections = [];
+      chart.content.pinnedLines = [2, 6];
+      chart.content.dismissedSpots = ['intro'];
+      upsertLyricCue(chart, { line: 1, placement: 'end', text: 'Light kick' });
+      const fresh = analyzeStructure(chart.source).filter((s) => !s.candidate);
+
+      expect(applyDetectionOnOpen(chart, fresh, sourceAnalysisKey(chart.source))).toBe(true);
+      expect(chart.content.sections).toHaveLength(fresh.length);
+      expect(chart.content.lyricCues).toEqual([{ line: 1, placement: 'end', text: 'Light kick' }]);
+      expect(extractPinnedLines(chart)).toEqual([]);
+      ensureCutRanges(chart);
+      expect(chart.content.sections.every((section) => section.cueIds.length === 0)).toBe(true);
+      expect(chart.content.dismissedSpots).toBeUndefined();
+      expect(hasAnalysisBaseline(chart)).toBe(true);
+      expect(chart.view).toBe('chart');
+    });
+
+    it('takes an untouched start as its baseline, and leaves no placeholder when cues block that', () => {
+      const untouched = sampleChart(DEMO_LYRICS).chart;
+      const fresh = analyzeStructure(untouched.source).filter((s) => !s.candidate);
+      expect(applyDetectionOnOpen(untouched, fresh, sourceAnalysisKey(untouched.source))).toBe(
+        true,
+      );
+      expect(untouched.content.sections.map((s) => s.name)).toEqual(fresh.map((s) => s.name));
+      expect(untouched.reviewed).toBe(true);
+
+      const cued = sampleChart(DEMO_LYRICS).chart;
+      cued.content.sections = [];
+      upsertLyricCue(cued, { line: 0, placement: 'end', text: 'Rim' });
+      expect(applyDetectionOnOpen(cued, fresh, sourceAnalysisKey(cued.source))).toBe(true);
+      expect(cued.content.sections.map((s) => s.name)).toEqual(fresh.map((s) => s.name));
+      expect(cued.content.lyricCues).toHaveLength(1);
+    });
+
+    it('changes nothing for a sectioned chart, the lyrics view, or lyrics that have changed', () => {
+      const { chart } = sampleChart(DEMO_LYRICS);
+      const fresh = analyzeStructure(chart.source).filter((s) => !s.candidate);
+      const key = sourceAnalysisKey(chart.source);
+      chart.reviewed = true;
+      chart.content.sections = [newSection('Groove', 'verse')];
+      const sectioned = structuredClone(chart);
+      expect(applyDetectionOnOpen(chart, fresh, key)).toBe(false);
+      expect(chart).toEqual(sectioned);
+
+      chart.content.sections = [];
+      chart.view = 'lyrics';
+      expect(applyDetectionOnOpen(chart, fresh, key)).toBe(false);
+      chart.view = 'chart';
+      expect(applyDetectionOnOpen(chart, fresh, 'other words')).toBe(false);
+      expect(chart.content.sections).toEqual([]);
+    });
+  });
+
+  describe('Find lyrics', () => {
+    it('replaces a sectioned chart’s sections, pins and cues, and treats the result as reviewed', () => {
+      const { chart } = sampleChart(words([VERSE, CHORUS]));
+      const before = structuredClone(chart.source);
+      chart.originalSource = structuredClone(before);
+      chart.reviewed = false;
+      chart.content.sections = [newSection('Old', 'verse', structuredClone(chart.source.lines))];
+      chart.content.pinnedLines = [0];
+      chart.content.dismissedSpots = ['outro'];
+      upsertLyricCue(chart, { line: 0, placement: 'end', text: 'Stale' });
+      const source = parseLyrics(DEMO_LYRICS);
+      const fresh = analyzeStructure(source).filter((s) => !s.candidate);
+
+      expect(applyFoundLyrics(chart, source, fresh)).toEqual({
+        droppedCues: [{ line: 0, placement: 'end', text: 'Stale' }],
+      });
+      expect(chart.content.sections.map((s) => s.name)).toEqual(fresh.map((s) => s.name));
+      expect(chart.content.lyricCues).toBeUndefined();
+      expect(chart.content.dismissedSpots).toBeUndefined();
+      expect(hasAnalysisBaseline(chart)).toBe(true);
+      expect(chart.reviewed).toBe(true);
+      expect(chart.view).toBe('chart');
+      expect(chart.originalSource).toEqual(before);
+    });
+
+    it('carries cues into new words on an unsectioned chart and reports the ones it cannot', () => {
+      const { chart } = sampleChart(words([VERSE]));
+      chart.content.sections = [];
+      chart.view = 'lyrics';
+      upsertLyricCue(chart, { line: 1, placement: 'end', text: 'Toms' });
+      upsertLyricCue(chart, { line: 2, placement: 'end', text: 'Crash' });
+      const copy = duplicateChart(chart);
+
+      for (const target of [chart, copy]) {
+        const { droppedCues } = applyFoundLyrics(
+          target,
+          parseLyrics(words([['Intro hum', 'Alpha morning light', 'Bravo open road']])),
+          null,
+        );
+        expect(droppedCues).toEqual([{ line: 2, placement: 'end', text: 'Crash' }]);
+        expect(target.content.lyricCues).toEqual([{ line: 2, placement: 'end', text: 'Toms' }]);
+        expect(target.content.sections).toEqual([]);
+        expect(target.view).toBe('lyrics');
+      }
+    });
+
+    it('leaves every section its own words and pins when an instrumental takes the lyrics away', () => {
+      const { chart } = sampleChart(words([VERSE, CHORUS]));
+      ensureCutRanges(chart);
+      cutAtLine(chart, 3);
+      const [verse, chorus] = cutSections(chart.content.sections);
+      toggleChartPinnedLine(chart, verse.id, chart.source.lines[1].id);
+      upsertLyricCue(chart, { line: 3, placement: 'end', text: 'Crash' });
+      const copy = duplicateChart(chart);
+      const instrumental = parseLyrics('');
+
+      for (const target of [chart, copy]) {
+        const { droppedCues } = applyFoundLyrics(target, instrumental, null);
+        const [v, c] = cutSections(target.content.sections);
+        expect(droppedCues).toEqual([{ line: 3, placement: 'end', text: 'Crash' }]);
+        expect(target.source.lines).toEqual([]);
+        expect(v.lyricRange).toBeUndefined();
+        expect(v.lines.map((line) => line.text)).toEqual(VERSE);
+        expect(c.lines.map((line) => line.text)).toEqual(CHORUS);
+        expect(cueLyrics(v).map((line) => line.text)).toEqual([VERSE[1]]);
+        expect(target.content.lyricCues ?? []).toEqual([]);
+      }
+      expect(chorus.lines.map((line) => line.text)).toEqual(CHORUS);
     });
   });
 });

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { emptyLibrary, newChart, newSong, type Library } from '../src/lib/model';
 import { analyzeStructure, parseLyrics } from '../src/lib/sectioning';
-import { switchSheetView } from './pill-helpers';
+import { moreAction, switchSheetView } from './pill-helpers';
 
 async function importLibrary(page: Page, library: Library) {
   await page.goto('/settings/backup');
@@ -139,4 +139,131 @@ test('authors, edits, deletes, renders, and remaps lyric cues while keeping gig 
   await deleteSheet.getByRole('button', { name: 'Delete', exact: true }).click();
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page.locator('.lyric-sheet')).not.toContainText('Cross-stick on 4');
+});
+
+test('Find lyrics: a new arrangement opens on its own chart, and an instrumental keeps the chart', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const library = emptyLibrary();
+  const song = newSong('Stage Ballad', 'The Drummers');
+  const words =
+    '[Verse]\nOpening line in the quiet room\n\n[Chorus]\nFinal hook hits with the crash';
+  const source = parseLyrics(words, 'manual');
+  const chart = newChart(song.id, source);
+  chart.content.sections = analyzeStructure(source).filter((section) => !section.candidate);
+  chart.content.lyricCues = [{ line: 0, placement: 'end', text: 'Rim click' }];
+  chart.reviewed = true;
+  chart.view = 'chart';
+  library.songs.push(song);
+  library.charts.push(chart);
+  let editions: object[] = [];
+  await page.route('**/api/music?**', (route) => {
+    const action = new URL(route.request().url()).searchParams.get('action');
+    return route.fulfill({ json: { data: action === 'lyrics' ? editions : [] } });
+  });
+  await importLibrary(page, library);
+  const sectionRows = page.getByRole('button', { name: /^Edit .+ type$/ });
+
+  // Into a new arrangement: it is sectioned from its new words and opens on its chart, even
+  // when the import starts from the lyrics.
+  await page.goto(`/charts/${chart.id}/edit`);
+  await expect(sectionRows).toHaveCount(2);
+  await switchSheetView(page, 'Lyrics');
+  await moreAction(page, 'Find lyrics');
+  const picker = page.getByRole('dialog', { name: 'Choose lyrics', exact: true });
+  await picker.getByRole('button', { name: 'Edit lyrics', exact: true }).click();
+  const use = picker.getByRole('button', { name: 'Use these lyrics', exact: true });
+  // A bare instruction is neither lyrics nor a heading: nothing to use.
+  await picker.getByLabel('Lyrics / outline', { exact: true }).fill('[Repeat chorus]');
+  await expect(picker.getByRole('alert')).toHaveText(/Add lyrics or a section heading/);
+  await expect(use).toBeDisabled();
+  await picker
+    .getByLabel('Lyrics / outline', { exact: true })
+    .fill('[Intro]\nHum along\n\n[Verse]\nBrand new words\n\n[Chorus]\nA brand new hook');
+  await picker.getByText('Import options', { exact: true }).click();
+  await picker.getByRole('checkbox', { name: 'Import into a new arrangement' }).check();
+  await picker.getByRole('button', { name: 'Use these lyrics', exact: true }).click();
+  await expect(page).not.toHaveURL(new RegExp(chart.id));
+  await expect(sectionRows).toHaveCount(3);
+  await expect(page.getByRole('button', { name: 'Show lyrics', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Auto-detect/ })).toHaveCount(0);
+
+  // An instrumental edition has no words to section from, so a chart keeps its sections, and a
+  // new arrangement opens on its chart, saying which cues had nowhere to go.
+  editions = [
+    {
+      id: 6,
+      title: 'Stage Ballad',
+      artist: 'The Drummers',
+      album: 'Same words',
+      duration: 120,
+      instrumental: false,
+      lyrics: words,
+      timedLyrics: '',
+    },
+    {
+      id: 7,
+      title: 'Stage Ballad',
+      artist: 'The Drummers',
+      album: 'Instrumental',
+      duration: 120,
+      instrumental: true,
+      lyrics: '',
+      timedLyrics: '',
+    },
+  ];
+  for (const asCopy of [true, false]) {
+    await page.goto(`/charts/${chart.id}/edit`);
+    await switchSheetView(page, 'Chart');
+    await expect(sectionRows).toHaveCount(2);
+    await moreAction(page, 'Find lyrics');
+    // The edition already in use would only throw the sections away.
+    const inUse = picker.getByText(/^These lyrics and timing are already in use/);
+    await picker.getByRole('option', { name: /Same words/ }).click();
+    await expect(use).toBeDisabled();
+    await expect(inUse).toBeVisible();
+    const lyricsField = picker.getByLabel('Lyrics / outline', { exact: true });
+    await picker.getByRole('button', { name: 'Edit lyrics', exact: true }).click();
+    await lyricsField.fill(`${words}\n\n`);
+    await expect(use).toBeDisabled();
+    // An instrumental may go without words, but not with the same words or a bare instruction
+    // (timed or not) in their place; the reason shows beside the field being typed in.
+    await picker.getByRole('option', { name: /Instrumental/ }).click();
+    await picker.getByRole('button', { name: 'Edit lyrics', exact: true }).click();
+    await lyricsField.fill(words);
+    await expect(use).toBeDisabled();
+    await expect(inUse).toBeVisible();
+    for (const instruction of ['[Repeat chorus]', '[00:01.00][Repeat chorus]']) {
+      await lyricsField.fill(instruction);
+      await expect(picker.getByRole('alert')).toBeInViewport();
+      await expect(use).toBeDisabled();
+    }
+    await lyricsField.fill('');
+    await expect(picker.getByRole('alert')).toHaveCount(0);
+    await expect(picker.getByText(/^Keeps this chart’s sections/)).toBeVisible();
+    if (asCopy) {
+      await picker.getByText('Import options', { exact: true }).click();
+      await picker.getByRole('checkbox', { name: 'Import into a new arrangement' }).check();
+      await expect(
+        picker.getByText(/^Makes a new arrangement that keeps these sections/),
+      ).toBeVisible();
+    }
+    await picker.getByRole('button', { name: 'Use these lyrics', exact: true }).click();
+    await expect(picker).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/charts/${asCopy ? '(?!' : '('}${chart.id})`));
+    await expect(sectionRows).toHaveCount(2);
+    await expect(
+      page.getByText(
+        asCopy
+          ? '1 lyric cue wasn’t carried into this arrangement'
+          : '1 lyric cue was removed with its line',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    // Undo on a new arrangement's page would act on the original chart.
+    await expect(page.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(
+      asCopy ? 0 : 1,
+    );
+  }
 });

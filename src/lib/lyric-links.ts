@@ -1,4 +1,4 @@
-import { uid, type Chart, type LyricLine, type LyricSource, type Section } from './model-core';
+import { uid, type LyricLine, type LyricSource, type Section } from './model-core';
 import { MAX_LYRIC_CHARACTERS, MAX_LYRIC_LINES } from './sectioning';
 
 export function cueLyrics(section: Section): LyricLine[] {
@@ -120,17 +120,4 @@ export function editLyricCopyLine(section: Section, lineId: string, text: string
   if (lyricCopyText(lines).length > MAX_LYRIC_CHARACTERS)
     throw new Error('Please use section lyrics shorter than 60,000 characters.');
   return { ...section, lines };
-}
-
-/** Source editing does not silently refresh arrangement-specific section copies. */
-export function replaceSongLyrics(chart: Chart, parsed: LyricSource): void {
-  const old = chart.source;
-  chart.originalSource ??= structuredClone(old);
-  chart.source = {
-    ...parsed,
-    lines: editedLines(old.lines, parsed.lines),
-    permitted: old.permitted || parsed.permitted,
-    attribution: old.attribution || parsed.attribution,
-    url: old.url || parsed.url,
-  };
 }

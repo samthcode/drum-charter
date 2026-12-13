@@ -46,10 +46,23 @@ export function totalDurationLabel(
 }
 
 /** Keep the lyric and music counts together when one edit removes both. */
-export function removedCueMessage(cues: readonly { sheets?: readonly unknown[] }[]) {
+/**
+ * Says which written cues went: with their `lines` (an edit), with the old `sections` (Find
+ * lyrics replacing them), or left behind by a new arrangement (`copy`).
+ */
+export function removedCueMessage(
+  cues: readonly { sheets?: readonly unknown[] }[],
+  reason: 'lines' | 'sections' | 'copy' = 'lines',
+) {
   const withMusic = cues.filter((cue) => cue.sheets?.length).length;
-  if (withMusic) return `${pluralize(cues.length, 'lyric cue')} removed, ${withMusic} with music`;
-  return cues.length === 1
+  const music = withMusic ? `, ${withMusic} with music` : '';
+  const one = cues.length === 1;
+  if (reason === 'copy')
+    return `${one ? '1 lyric cue wasn’t' : `${cues.length} lyric cues weren’t`} carried into this arrangement${music}`;
+  if (reason === 'sections')
+    return `${one ? '1 lyric cue was' : `${cues.length} lyric cues were`} removed with the old sections${music}`;
+  if (withMusic) return `${pluralize(cues.length, 'lyric cue')} removed${music}`;
+  return one
     ? '1 lyric cue was removed with its line'
     : `${cues.length} lyric cues were removed with their lines`;
 }

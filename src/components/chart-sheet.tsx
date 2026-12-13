@@ -50,7 +50,6 @@ import {
   contentSheetIds,
   lostSheetIds,
   duplicateChart,
-  newSection,
   restoreChartSnapshot,
   sourceAnalysisKey,
   type Section,
@@ -62,7 +61,7 @@ import {
 } from '@/lib/model-core';
 import { plainLyrics } from '@/lib/lyrics';
 import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
-import { captureAnalysis, hasAnalysisBaseline, isUntouchedLyricStart } from '@/lib/slicing-state';
+import { hasAnalysisBaseline, isUntouchedLyricStart } from '@/lib/slicing-state';
 import { BACKUP_TOO_LARGE, downloadProjectBackup } from '@/lib/backup';
 import { artistLabel, bpmLabel, pluralize, removedCueMessage } from '@/lib/format';
 import { DUR_MED, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
@@ -142,11 +141,12 @@ const SourceImport = lazyView(() => import('./source-import').then((m) => m.Sour
 const DeleteItemDialog = lazyView(() => import('./delete-item').then((m) => m.DeleteItemDialog));
 const LyricSizeControl = lazyView(() => import('./lyric-size').then((m) => m.LyricSizeControl));
 import {
+  applyDetectionOnOpen,
+  applyFoundLyrics,
   applyRedetectedSections,
   applySectionLyricsCopy,
   canonicalCueSlot,
   normalizeLyricCues,
-  applyFoundLyrics,
   remapLyricsAndCues,
   removeLyricCue,
   shouldOfferCutPrompt,
@@ -327,41 +327,12 @@ function ChartReader({
         autoDetectedKeyRef.current = key;
         const sections = detected.filter((section) => !section.candidate);
         editChart(chart.id, (current) => {
-          if (current.view === 'lyrics' || sourceAnalysisKey(current.source) !== key) return;
-          if (current.workspace || hasAnalysisBaseline(current)) return;
-          if (!current.reviewed) {
-            const empty = current.content.sections.length === 0;
-            if (empty)
-              current.content.sections = [
-                newSection('Section A', 'unknown', structuredClone(current.source.lines)),
-              ];
-            if (isUntouchedLyricStart(current)) {
-              captureAnalysis(current, sections, key, contentHash(current.content.sections));
-            } else if (empty) {
-              // Cues were written on the lyrics before any sections: detect as the Auto-detect
-              // chip does, keeping them, rather than leave the placeholder behind.
-              applyRedetectedSections(current, sections, key, { keepCues: true });
-            } else return;
-            if (current.content.bpm != null) {
-              applyAutoTimingToChart(current, {
-                duration: song?.duration ?? null,
-                allowTempoAdjustment: current.content.bpmAuto === true,
-              });
-            }
-            current.view = 'chart';
-            return;
-          }
-          if (showAutoDetect(current)) {
-            current.analysisBaseline = { sourceKey: key, sections: structuredClone(sections) };
-            current.content.sections = structuredClone(sections);
-            if (current.content.bpm != null) {
-              applyAutoTimingToChart(current, {
-                duration: song?.duration ?? null,
-                allowTempoAdjustment: current.content.bpmAuto === true,
-              });
-            }
-            current.reviewed = true;
-            current.view = 'chart';
+          if (!applyDetectionOnOpen(current, sections, key)) return;
+          if (current.content.bpm != null) {
+            applyAutoTimingToChart(current, {
+              duration: song?.duration ?? null,
+              allowTempoAdjustment: current.content.bpmAuto === true,
+            });
           }
         });
       })
@@ -921,9 +892,21 @@ function ChartReader({
     });
   }
 
-  function announceDroppedCues(droppedCues: readonly LyricCue[]) {
+  /**
+   * Says which written cues went (`removedCueMessage`). A new arrangement's notice has no Undo:
+   * the original is untouched, and the notice outlives this editor.
+   */
+  function announceDroppedCues(
+    droppedCues: readonly LyricCue[],
+    reason: 'lines' | 'sections' | 'copy' = 'lines',
+  ) {
     if (!droppedCues.length) return;
-    recalcToastIdRef.current = showToast(removedCueMessage(droppedCues), {
+    const message = removedCueMessage(droppedCues, reason);
+    if (reason === 'copy') {
+      showToast(message);
+      return;
+    }
+    recalcToastIdRef.current = showToast(message, {
       action: { label: 'Undo', onClick: () => undoRef.current(false) },
     });
   }
@@ -936,19 +919,33 @@ function ChartReader({
   ) {
     // New lyrics replace a sectioned chart's sections, which no longer fit the words (the sheet
     // warns as much). An unsectioned chart is sectioned only under Find sections: Automatically.
+    // An instrumental with no words or headings has nothing to detect, so it never empties a chart.
     const detect =
-      chart!.content.sections.length > 0 ||
-      (chart!.view !== 'lyrics' && prefs.autoDetectLyrics === 'auto');
+      (source.lines.length > 0 || source.markers.length > 0) &&
+      (chart!.content.sections.length > 0 ||
+        (chart!.view !== 'lyrics' && prefs.autoDetectLyrics === 'auto'));
     const sections = detect
       ? (await analyzeInWorker(source, signal)).filter((section) => !section.candidate)
       : null;
     if (signal?.aborted) return;
+    const replaces = Boolean(sections) && chart!.content.sections.length > 0;
     setSourceOpen(false);
+    const found = (target: Chart) => {
+      const { droppedCues } = applyFoundLyrics(target, source, sections);
+      if (sections && target.content.bpm != null) {
+        applyAutoTimingToChart(target, {
+          duration: song!.duration,
+          allowTempoAdjustment: target.content.bpmAuto === true,
+        });
+      }
+      return droppedCues;
+    };
     if (asCopy) {
       const copy = duplicateChart(chart!, `${chart!.content.name} · lyrics`);
-      applyFoundLyrics(copy, source, sections);
+      const droppedCues = found(copy);
       copy.originalSource = structuredClone(copy.source);
-      copy.view = 'lyrics';
+      // A new arrangement opens on its chart when it has sections, otherwise on its words.
+      copy.view = availableSongViews(copy).chart ? 'chart' : 'lyrics';
       mutate((lib) => {
         lib.charts.unshift(copy);
         if (instrumental) {
@@ -956,32 +953,17 @@ function ChartReader({
           if (stored) stored.instrumental = true;
         }
       });
+      // The original is untouched, so there is nothing here to undo.
+      announceDroppedCues(droppedCues, 'copy');
       router.push(`/charts/${copy.id}/edit`);
       return;
     }
     let droppedCues: LyricCue[] = [];
     change((current) => {
-      const original = current.originalSource;
-      droppedCues = applyFoundLyrics(current, source, sections);
-      current.originalSource = original ?? structuredClone(current.source);
-      if (sections) {
-        current.content.dismissedSpots = undefined;
-        current.analysisBaseline = {
-          sourceKey: sourceAnalysisKey(current.source),
-          sections: structuredClone(current.content.sections),
-        };
-        current.workspace = null;
-        if (current.content.bpm != null) {
-          applyAutoTimingToChart(current, {
-            duration: song!.duration,
-            allowTempoAdjustment: current.content.bpmAuto === true,
-          });
-        }
-        // New sections show in the chart; with none added, the reader stays where it was.
-        if (current.view !== 'lyrics') current.view = 'chart';
-      }
+      droppedCues = found(current);
     });
-    announceDroppedCues(droppedCues);
+    // Only a sectioned chart's cues go with its sections; a first detection moves them as an edit.
+    announceDroppedCues(droppedCues, replaces ? 'sections' : 'lines');
     if (instrumental)
       mutate((lib) => {
         const stored = lib.songs.find((item) => item.id === song!.id);

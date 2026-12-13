@@ -7,11 +7,13 @@ import type { DrumSheet } from './drums';
 import { toggleLyricCue } from './lyric-links';
 import {
   MUSIC_CUE_TEXT,
+  contentHash,
   contentSheetIds,
   copySheets,
   ensureUniqueSheetIds,
   mergeSheetLists,
   newSection,
+  sourceAnalysisKey,
   uid,
   type Chart,
   type LyricCue,
@@ -22,7 +24,7 @@ import {
   type Section,
 } from './model-core';
 import { normalizeLine, suggestSectionRoles } from './sectioning';
-import { isUntouchedLyricStart } from './slicing-state';
+import { captureAnalysis, hasAnalysisBaseline, isUntouchedLyricStart } from './slicing-state';
 
 export const DEFAULT_CUT_BARS = 8;
 
@@ -246,24 +248,37 @@ export function toggleChartPinnedLine(chart: Chart, sectionId: string, lineId: s
 
   const lineIndex = chart.source.lines.findIndex((line) => line.id === lineId);
   if (lineIndex < 0) return;
+  settlePinnedLines(chart, [lineIndex]);
+  if (section.lyricRange) syncChartRanges(chart);
+}
 
-  const pinnedNow = section.cueIds.includes(lineId);
+/**
+ * Store whether each source line is pinned. The range-backed section holding a line decides
+ * (ranges never overlap); a line no range holds is pinned while any section copy pins it. A copy
+ * therefore never pins a line inside another section's range, where that section could not
+ * unpin it.
+ */
+function settlePinnedLines(chart: Chart, indices: Iterable<number>): void {
+  const lines = chart.source.lines;
+  const max = lines.length;
+  const sections = cutSections(chart.content.sections);
   const next = new Set(extractPinnedLines(chart));
-  if (pinnedNow) {
-    next.add(lineIndex);
-  } else {
-    const pinnedElsewhere = chart.content.sections.some(
-      (other) =>
-        other.id !== section.id &&
-        isCutSection(other) &&
-        !other.lyricRange &&
-        other.cueIds.includes(lineId),
-    );
-    if (!pinnedElsewhere) next.delete(lineIndex);
+  for (const index of indices) {
+    const id = lines[index]?.id;
+    if (id === undefined) continue;
+    const owner = sections.find((section) => {
+      if (!section.lyricRange) return false;
+      const start = clamp(section.lyricRange.start, 0, max);
+      return start <= index && index < clamp(section.lyricRange.end, start, max);
+    });
+    const pinned = owner
+      ? owner.cueIds.includes(id)
+      : sections.some((section) => !section.lyricRange && section.cueIds.includes(id));
+    if (pinned) next.add(index);
+    else next.delete(index);
   }
   chart.content.pinnedLines = [...next].sort((a, b) => a - b);
   delete chart.content.cueLines;
-  if (section.lyricRange) syncChartRanges(chart);
 }
 
 /**
@@ -298,33 +313,38 @@ export function applySectionLyricsCopy(
   section.cueIds = [...copy.cueIds];
   section.boundaryLocked = true;
 
-  // Keep lyricRange only when the copy still matches a contiguous slice of chart.source.lines verbatim.
+  // Keep lyricRange only when the copy still matches a contiguous slice of chart.source.lines
+  // verbatim, in order between its neighbours' ranges: lines another section follows too make an
+  // independent copy, so an edit to the song never trims either.
   if (section.lyricRange) {
     const exactMatch = exactSourceSlice(copy.lines, sourceLines);
-    if (exactMatch) section.lyricRange = exactMatch;
+    if (exactMatch && fitsBetweenRanges(chart, section, exactMatch))
+      section.lyricRange = exactMatch;
     else delete section.lyricRange;
   }
 
-  const next = new Set(extractPinnedLines(chart));
-  const copiedPinIds = new Set(copy.cueIds);
-
-  for (const prevIdx of previousIndices) {
-    const lineId = sourceLines[prevIdx]?.id;
-    if (!lineId || copiedPinIds.has(lineId)) continue;
-    const pinnedElsewhere = chart.content.sections.some(
-      (other) => other.id !== section.id && isCutSection(other) && other.cueIds.includes(lineId),
-    );
-    if (!pinnedElsewhere) next.delete(prevIdx);
+  // Every line the section now holds, as well as those it held, is settled: a range that grows
+  // over a line a copy pinned takes the range's own choice.
+  const touched = new Set(previousIndices);
+  if (section.lyricRange) {
+    for (let i = section.lyricRange.start; i < section.lyricRange.end; i++) touched.add(i);
   }
-
   for (const id of copy.cueIds) {
     const idx = byId.get(id);
-    if (idx !== undefined) next.add(idx);
+    if (idx !== undefined) touched.add(idx);
   }
-
-  chart.content.pinnedLines = [...next].sort((a, b) => a - b);
-  delete chart.content.cueLines;
+  settlePinnedLines(chart, touched);
   if (section.lyricRange) syncChartRanges(chart);
+}
+
+function fitsBetweenRanges(chart: Chart, section: Section, range: LyricRange): boolean {
+  const ranged = cutSections(chart.content.sections).filter(
+    (item) => item === section || item.lyricRange,
+  );
+  const at = ranged.indexOf(section);
+  const before = ranged[at - 1]?.lyricRange;
+  const after = ranged[at + 1]?.lyricRange;
+  return (!before || before.end <= range.start) && (!after || range.end <= after.start);
 }
 
 function exactSourceSlice(
@@ -949,33 +969,6 @@ export function clearAllCuts(chart: Chart): void {
   chart.reviewed = true;
 }
 
-/** Find lyrics replaces existing cuts, but a first detection still remaps
- * written cues by occurrence. Positional parser IDs can belong to a different
- * song text in an open editor, so never reuse them on a true replacement. */
-export function applyFoundLyrics(chart: Chart, source: LyricSource, sections: Section[] | null) {
-  const replace = chart.content.sections.length > 0 && sections !== null;
-  const dropped = replace ? [] : remapLyricsAndCues(chart, source).droppedCues;
-  const lines = replace
-    ? source.lines.map((line) => ({ ...line, id: `lyric-${uid()}` }))
-    : chart.source.lines;
-  chart.source = { ...source, lines };
-  if (sections) {
-    const ids = new Map(source.lines.map((line, i) => [line.id, lines[i].id]));
-    chart.content.sections = sections.map((section) => ({
-      ...section,
-      lines: section.lines.map((line) => ({ ...line, id: ids.get(line.id) ?? line.id })),
-      cueIds: section.cueIds.map((id) => ids.get(id) ?? id),
-    }));
-    if (replace) {
-      delete chart.content.pinnedLines;
-      delete chart.content.cueLines;
-      delete chart.content.lyricCues;
-    }
-    migrateChartPinnedLines(chart);
-  }
-  return dropped;
-}
-
 /**
  * Replace chart sections with a fresh structure detection, clearing stale pinned lines and lyric
  * cues. `keepCues` is for a first detection (the Auto-detect chip): written cues made on the
@@ -1000,6 +993,99 @@ export function applyRedetectedSections(
   chart.reviewed = true;
   chart.view = 'chart';
   if (lyricCues?.length) chart.content.lyricCues = lyricCues;
+}
+
+/**
+ * The first detection on opening a chart under Find sections: Automatically. An untouched
+ * bootstrap takes the analysis as its baseline; a chart with no sections is detected as the
+ * Auto-detect chip does, keeping written cues but no older pins. Returns false, changing
+ * nothing, when the chart no longer waits for a detection of `sourceKey`.
+ */
+export function applyDetectionOnOpen(
+  chart: Chart,
+  sections: Section[],
+  sourceKey: string,
+): boolean {
+  if (
+    chart.view === 'lyrics' ||
+    chart.workspace ||
+    sourceAnalysisKey(chart.source) !== sourceKey ||
+    hasAnalysisBaseline(chart)
+  )
+    return false;
+  if (!chart.reviewed) {
+    const empty = chart.content.sections.length === 0;
+    if (empty)
+      chart.content.sections = [
+        newSection('Section A', 'unknown', structuredClone(chart.source.lines)),
+      ];
+    if (isUntouchedLyricStart(chart)) {
+      captureAnalysis(chart, sections, sourceKey, contentHash(chart.content.sections));
+      chart.view = 'chart';
+      return true;
+    }
+    if (empty) chart.content.sections = [];
+  }
+  if (
+    !chart.content.sections.every((section) => section.candidate) &&
+    !isUntouchedLyricStart(chart)
+  )
+    return false;
+  applyRedetectedSections(chart, sections, sourceKey, { keepCues: true });
+  return true;
+}
+
+/**
+ * Find lyrics. With `sections` (a detection of the new words) on a sectioned chart, they replace
+ * its sections, which no longer fit, with their pins and written cues; the new lines take fresh
+ * IDs, as positional parser IDs could belong to other words in an open editor. Otherwise pins and
+ * written cues follow their lines into the new words, and `sections` are the chart's first
+ * detection. Either way the written cues that are gone are returned so the UI can say so.
+ */
+export function applyFoundLyrics(
+  chart: Chart,
+  source: LyricSource,
+  sections: Section[] | null,
+): { droppedCues: LyricCue[] } {
+  const original = chart.originalSource;
+  const replace = sections !== null && chart.content.sections.length > 0;
+  let droppedCues: LyricCue[];
+  let lines: LyricLine[];
+  if (replace) {
+    droppedCues = structuredClone(chart.content.lyricCues ?? []);
+    lines = source.lines.map((line) => ({ ...line, id: `lyric-${uid()}` }));
+  } else {
+    // An edition with no words (an instrumental) leaves every section holding its own words.
+    if (!source.lines.length) {
+      for (const section of chart.content.sections) delete section.lyricRange;
+    }
+    droppedCues = remapLyricsAndCues(chart, source).droppedCues;
+    lines = chart.source.lines;
+  }
+  chart.source = { ...source, lines };
+  if (sections) {
+    const ids = new Map(source.lines.map((line, i) => [line.id, lines[i].id]));
+    chart.content.sections = structuredClone(sections).map((section) => ({
+      ...section,
+      lines: section.lines.map((line) => ({ ...line, id: ids.get(line.id) ?? line.id })),
+      cueIds: section.cueIds.map((id) => ids.get(id) ?? id),
+    }));
+    delete chart.content.pinnedLines;
+    delete chart.content.cueLines;
+    if (replace) delete chart.content.lyricCues;
+    migrateChartPinnedLines(chart);
+    chart.content.dismissedSpots = undefined;
+    chart.analysisBaseline = {
+      sourceKey: sourceAnalysisKey(chart.source),
+      sections: structuredClone(chart.content.sections),
+    };
+    chart.workspace = null;
+    chart.reviewed = true;
+    // New sections show in the chart; with none added, the reader stays where it was.
+    if (chart.view !== 'lyrics') chart.view = 'chart';
+  }
+  chart.originalSource = original ?? structuredClone(chart.source);
+  return { droppedCues };
 }
 
 /** Copy a section's metadata (type, bars, notes) for pasting into another section. */
@@ -1237,23 +1323,42 @@ export function matchLyricLineIndices(
 
 /**
  * Update chart.source with edited lyrics while remapping pinned lines, written lyric cues,
- * and (when range-backed) every section's lyricRange. A pin or cue is dropped only when its
+ * and every range-backed section's lyricRange. Any other section keeps its own copy of the
+ * words: editing the whole song never refreshes it. A pin or cue is dropped only when its
  * line is removed with no close match. Returns any dropped written lyric cues so the UI can notify.
  */
 export function remapLyricsAndCues(chart: Chart, parsed: LyricSource): { droppedCues: LyricCue[] } {
-  const hasRanges = chart.content.sections.some((section) => Boolean(section.lyricRange));
-  if (hasRanges) ensureCutRanges(chart);
-  else migrateChartPinnedLines(chart);
+  migrateChartPinnedLines(chart);
+  // Ranges are remapped in order, so a range that runs back into an earlier one (saved before
+  // overlaps were refused) becomes an independent copy of the words it holds, rather than be
+  // trimmed.
+  const ranged: Section[] = [];
+  for (const section of cutSections(chart.content.sections)) {
+    if (!section.lyricRange) continue;
+    const range = sectionLineRange(section, chart.source)!;
+    const previous = ranged.at(-1);
+    if (previous && range.start < sectionLineRange(previous, chart.source)!.end) {
+      delete section.lyricRange;
+      continue;
+    }
+    ranged.push(section);
+  }
+  const hasRanges = ranged.length > 0;
 
   const oldSource = chart.source;
   const oldLines = oldSource.lines;
   const newLines = parsed.lines;
   const oldToNew = matchLyricLineIndices(oldLines, newLines);
 
-  // Preserve line IDs on matched lines for continuity.
+  // An unchanged line keeps its ID. A reworded one is matched for its pins and cues but takes a
+  // new ID, so a section copy still holding the old words never picks up a cue on the new ones.
   const newIdByIndex = new Map<number, string>();
   oldToNew.forEach((newIndex, oldIndex) => {
-    if (newIndex !== null && !newIdByIndex.has(newIndex)) {
+    if (
+      newIndex !== null &&
+      !newIdByIndex.has(newIndex) &&
+      oldLines[oldIndex].text === newLines[newIndex].text
+    ) {
       newIdByIndex.set(newIndex, oldLines[oldIndex].id);
     }
   });
@@ -1268,18 +1373,15 @@ export function remapLyricsAndCues(chart: Chart, parsed: LyricSource): { dropped
     return { ...line, id };
   });
 
-  // Always remap pinned line indices.
-  const hadPinnedStore =
-    chart.content.pinnedLines !== undefined || chart.content.cueLines !== undefined;
+  // The remapped pins are always stored, even none: with no store, a local-only pin on a
+  // section copy would be matched by its text to a line that only now appears in the source.
   const oldPins = extractPinnedLines(chart);
   const nextPins = new Set<number>();
   for (const oldIdx of oldPins) {
     const mapped = oldToNew[oldIdx];
     if (mapped !== null && mapped !== undefined) nextPins.add(mapped);
   }
-  if (hadPinnedStore || nextPins.size > 0) {
-    chart.content.pinnedLines = [...nextPins].sort((a, b) => a - b);
-  }
+  chart.content.pinnedLines = [...nextPins].sort((a, b) => a - b);
   delete chart.content.cueLines;
 
   // Remap written lyric cues and collect any whose line was removed with no close match.
@@ -1302,14 +1404,14 @@ export function remapLyricsAndCues(chart: Chart, parsed: LyricSource): { dropped
   }
 
   if (hasRanges) {
-    // Remap every section's lyricRange monotonically.
-    const visible = cutSections(chart.content.sections);
+    // Remap every range-backed section's lyricRange monotonically.
+    const visible = ranged;
     const maxNew = remappedLines.length;
     let cursor = 0;
 
     for (let sIdx = 0; sIdx < visible.length; sIdx++) {
       const section = visible[sIdx];
-      const oldRange = section.lyricRange!;
+      const oldRange = sectionLineRange(section, oldSource)!;
       if (oldRange.start === oldRange.end) {
         // Anchor empty section near its previous old index.
         let mappedPos = cursor;

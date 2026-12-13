@@ -72,8 +72,17 @@ test('catalog creation arrives sectioned, hides timecodes, allows another title 
     const query = new URL(route.request().url()).searchParams;
     const lyrics = query.get('action') === 'lyrics';
     if (lyrics) lyricQueries.push(query.get('title') ?? '');
-    await route.fulfill({ json: { data: lyrics ? [edition] : [song] } });
+    // Another title finds another edition: the one already in use would change nothing.
+    const found = query.get('title') === 'Alternate title' ? alternate : edition;
+    await route.fulfill({ json: { data: lyrics ? [found] : [song] } });
   });
+  const alternate = {
+    ...edition,
+    id: 3,
+    album: 'Alternate',
+    lyrics: `${edition.lyrics}\nOne more morning`,
+    timedLyrics: `${edition.timedLyrics}\n[00:18.00]One more morning`,
+  };
   await page.goto('/');
   await page
     .getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true })

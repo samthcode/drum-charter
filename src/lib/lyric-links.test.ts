@@ -7,9 +7,9 @@ import {
   editLyricCopy,
   editLyricCopyLine,
   lyricCopyText,
-  replaceSongLyrics,
   toggleLyricCue,
 } from './lyric-links';
+import { remapLyricsAndCues } from './cut';
 
 function copyIntoSection(chart: Chart, section: Section, ids: readonly string[]) {
   const selected = new Set(ids);
@@ -163,7 +163,7 @@ describe('independent section lyric copies', () => {
     const local = structuredClone(first),
       other = structuredClone(second),
       oldSource = structuredClone(chart.source);
-    replaceSongLyrics(chart, parseLyrics('A different source edition'));
+    remapLyricsAndCues(chart, parseLyrics('A different source edition'));
     expect(first).toEqual(local);
     expect(second).toEqual(other);
     expect(chart.originalSource).toEqual(oldSource);

@@ -27,6 +27,35 @@ import { Button, Busy, durationLabel, ErrorMessage, Field, PillSheet } from './u
 import { PillHeroButton } from './pill-dock';
 import checkboxStyles from './checkbox.module.css';
 
+const SECTIONS_NOTES = {
+  replace:
+    'Replaces this chart’s sections, with their bars, notes and cues. {sheets}Undo is in More.',
+  keep: 'Keeps this chart’s sections and their lyrics; clears the song’s lyrics and written cues. Undo is in More.',
+  copy: 'Makes a new arrangement from these lyrics. This chart stays as it is.',
+  copyKeep:
+    'Makes a new arrangement that keeps these sections and their lyrics, without written cues. This chart stays as it is.',
+  unchanged: 'These lyrics and timing are already in use, so there is nothing to replace.',
+};
+const INSTRUCTION_ONLY = 'Add lyrics or a section heading, such as [Verse].';
+
+/** The source Use these lyrics imports, from the edited text and the chosen edition. */
+function prepareSource(raw: string, selected: LyricsMatch | null): LyricSource {
+  const parsed = parseLyrics(raw, selected ? 'lrclib' : 'manual');
+  parsed.raw = plainLyrics(raw);
+  return selected ? matchSource(selected, raw) : parsed;
+}
+
+/** Text compared regardless of line endings and trailing spaces. */
+function sameText(a: string, b: string) {
+  const tidy = (text: string) =>
+    text
+      .split(/\r\n?|\n/)
+      .map((line) => line.trimEnd())
+      .join('\n')
+      .trim();
+  return tidy(a) === tidy(b);
+}
+
 export function SourceImport({
   chart,
   song,
@@ -72,10 +101,43 @@ export function SourceImport({
     [currentResult, song.duration],
   );
   const busy = Boolean(queryTitle && !currentResult);
+  const sectioned = chart.content.sections.length > 0;
   const sheetCount = contentSheetIds(chart.content).length;
-  const replacesSections = chart.content.sections.length > 0 && !asCopy;
-  // Using the same lyrics again would only throw the chart's sections away.
-  const unchanged = !asCopy && !selected && raw === plainLyrics(chart.source.raw);
+  // Validation and import read the same source, so what passes is what is used.
+  const prepared = useMemo(() => {
+    try {
+      return prepareSource(raw, selected);
+    } catch {
+      return null; // Too long: Use these lyrics explains why.
+    }
+  }, [raw, selected]);
+  // Lines or headings are something to use (and to section from); a bare instruction such as
+  // [Repeat chorus] is not. An instrumental recording may be used with no words at all.
+  const usable = !prepared || prepared.lines.length > 0 || prepared.markers.length > 0;
+  const keepsSections = Boolean(selected?.instrumental) && !raw.trim();
+  // Using the same lyrics (and timing) again would only throw the chart's sections, or the
+  // timing a plain copy of the words lacks, away.
+  const unchanged =
+    !asCopy &&
+    !keepsSections &&
+    sameText(plainLyrics(raw), plainLyrics(chart.source.raw)) &&
+    (!selected || sameText(selected.timedLyrics, chart.source.timing?.raw ?? ''));
+  // Any words or headings replace the sections; an instrumental with none keeps them; a new
+  // arrangement leaves them alone. Every note shares one place, sized to the longest, so choosing
+  // an edition or the import option never moves the list.
+  const sectionsNote: keyof typeof SECTIONS_NOTES = asCopy
+    ? keepsSections
+      ? 'copyKeep'
+      : 'copy'
+    : unchanged
+      ? 'unchanged'
+      : keepsSections
+        ? 'keep'
+        : 'replace';
+  const sheetsGo = sheetCount
+    ? `Removes ${pluralize(sheetCount, 'sheet')} from the chart. Scores stay in Sheet Music. `
+    : '';
+  const problem = error || (raw.trim() && !usable ? INSTRUCTION_ONLY : '');
   const listedSelection = matches.find((match) => match.id === selected?.id);
   const optionId = (match: LyricsMatch) => `${id}-edition-${match.id}`;
   const request = useRef<AbortController | null>(null);
@@ -133,10 +195,12 @@ export function SourceImport({
     request.current = controller;
     setApplying(true);
     try {
-      const parsed = parseLyrics(raw, selected ? 'lrclib' : 'manual');
-      parsed.raw = plainLyrics(raw);
-      const source = selected ? matchSource(selected, raw) : parsed;
-      await onImport(source, asCopy, !!selected?.instrumental, controller.signal);
+      await onImport(
+        prepareSource(raw, selected),
+        asCopy,
+        !!selected?.instrumental,
+        controller.signal,
+      );
     } catch (reason) {
       if (!controller.signal.aborted)
         setError(reason instanceof Error ? reason.message : 'Please check the lyrics.');
@@ -149,12 +213,17 @@ export function SourceImport({
     <PillSheet
       title="Choose lyrics"
       subtitle={
-        replacesSections ? (
-          <span id={`${id}-replaces`}>
-            Replaces this chart’s sections, with their bars, notes and cues.{' '}
-            {sheetCount > 0 &&
-              `Removes ${pluralize(sheetCount, 'sheet')} from the chart. Scores stay in Sheet Music. `}
-            Undo is in More.
+        sectioned ? (
+          <span className="lyric-command-note">
+            {(Object.keys(SECTIONS_NOTES) as (keyof typeof SECTIONS_NOTES)[]).map((key) => (
+              <span
+                key={key}
+                id={key === sectionsNote ? `${id}-replaces` : undefined}
+                aria-hidden={key === sectionsNote ? undefined : true}
+              >
+                {SECTIONS_NOTES[key].replace('{sheets}', sheetsGo)}
+              </span>
+            ))}
           </span>
         ) : undefined
       }
@@ -170,8 +239,8 @@ export function SourceImport({
             ↑↓ Browse · ↵ Preview
           </span>
           <PillHeroButton
-            disabled={applying || unchanged || (!raw.trim() && !selected?.instrumental)}
-            aria-describedby={replacesSections ? `${id}-replaces` : undefined}
+            disabled={applying || unchanged || (!usable && !keepsSections)}
+            aria-describedby={sectioned ? `${id}-replaces` : undefined}
             onClick={() => void apply()}
           >
             {applying ? (
@@ -319,13 +388,25 @@ export function SourceImport({
               {hasTimedLyrics(selected) ? ' · Timed' : ''}
             </p>
           )}
+          {/* While editing, the message's room is kept, so it never pushes the line being typed. */}
+          <div className="lyric-command-problem">
+            {editingLyrics && (
+              <span className="error-text" aria-hidden="true">
+                {INSTRUCTION_ONLY}
+              </span>
+            )}
+            <ErrorMessage>{problem}</ErrorMessage>
+          </div>
           {editingLyrics ? (
             <Field label="Lyrics / outline">
               <textarea
                 maxLength={60_000}
                 rows={6}
                 value={raw}
-                onChange={(event) => setRaw(event.target.value)}
+                onChange={(event) => {
+                  setRaw(event.target.value);
+                  setError('');
+                }}
                 placeholder="Paste lyrics here…"
               />
             </Field>
@@ -355,7 +436,6 @@ export function SourceImport({
             </label>
           </details>
         )}
-        <ErrorMessage>{error}</ErrorMessage>
         <p className="lyric-command-notice">Lyrics from LRCLIB. Use material you have rights to.</p>
       </div>
     </PillSheet>

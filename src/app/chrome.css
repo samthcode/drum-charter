@@ -4248,6 +4248,16 @@ html[data-scroll-locked='true'] .sheet-head {
     max-height: min(800px, calc(100dvh - 32px));
     overflow: hidden;
   }
+  /* Every sections note sits in one cell, so the subtitle keeps the longest one's height. */
+  .lyric-command-note {
+    display: grid;
+  }
+  .lyric-command-note > span {
+    grid-area: 1 / 1;
+  }
+  .lyric-command-note > [aria-hidden] {
+    visibility: hidden;
+  }
   .lyric-command-body {
     min-height: 0;
     overflow-y: auto;
@@ -4419,6 +4429,16 @@ html[data-scroll-locked='true'] .sheet-head {
     font-size: 12px;
     font-weight: 500;
     color: var(--muted);
+  }
+  .lyric-command-problem {
+    display: grid;
+  }
+  .lyric-command-problem > * {
+    grid-area: 1 / 1;
+    margin: 0 0 8px;
+  }
+  .lyric-command-problem > [aria-hidden] {
+    visibility: hidden;
   }
   .lyric-command-version {
     margin: 0 0 12px;
