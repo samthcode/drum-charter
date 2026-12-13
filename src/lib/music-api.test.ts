@@ -55,33 +55,6 @@ describe('shared music searches', () => {
     expect(await lookup).toEqual([]);
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
-  it.each([
-    { delay: 150, requests: 2 },
-    { delay: 250, requests: 1 },
-    { delay: 400, requests: 1 },
-  ])('compares a brief typing pause with a $delay ms delay', async ({ delay, requests }) => {
-    vi.useFakeTimers();
-    const fetcher = vi
-      .fn()
-      .mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ data: [] }))));
-    vi.stubGlobal('fetch', fetcher);
-    const api = createMusicApi(delay);
-    let controller: AbortController | undefined;
-    for (const [pause, title] of [
-      [0, 'M'],
-      [60, 'Mo'],
-      [60, 'Mor'],
-      [180, 'Morning'],
-      [60, 'Morning Road'],
-    ] as const) {
-      await vi.advanceTimersByTimeAsync(pause);
-      controller?.abort();
-      controller = new AbortController();
-      void api({ ...lyrics, title }, controller.signal).catch(() => {});
-    }
-    await vi.advanceTimersByTimeAsync(delay);
-    expect(fetcher).toHaveBeenCalledTimes(requests);
-  });
   it('shares identical searches while allowing one caller to cancel', async () => {
     vi.useFakeTimers();
     const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [1] })));

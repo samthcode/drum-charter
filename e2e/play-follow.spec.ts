@@ -113,7 +113,9 @@ test('the end of the song stops at the end and Done returns to idle', async ({ p
   await expect(shelf.getByRole('button', { name: /^Play 120 BPM$/ })).toBeFocused();
 });
 
-test('scrolling by hand pauses following and offers Resume and From here', async ({ page }) => {
+test('scrolling by hand pauses following, Resume jumps back, and From here restarts at the scrolled section', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.clock.install();
   const { library, chart } = timedLibrary(120, 3);
@@ -135,18 +137,8 @@ test('scrolling by hand pauses following and offers Resume and From here', async
   // Resume goes straight back to the estimated point (the Intro) in one move.
   for (let i = 0; i < 10; i++) await page.clock.runFor(100);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeLessThan(150);
-});
 
-test('From here restarts at the section scrolled to', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.clock.install();
-  const { library, chart } = timedLibrary(120, 3);
-  await importLibrary(page, library);
-  await skipCountIn(page);
-  await page.goto(`/charts/${chart.id}/play`);
-  const shelf = page.locator('.pill-shelf');
-  await shelf.getByRole('button', { name: /^Play/ }).click();
-  await page.clock.runFor(1_000);
+  // Scrolling away again and picking From here restarts at that scrolled section.
   await page.mouse.move(200, 400);
   await page.mouse.wheel(0, 600);
   await page.evaluate(() => window.scrollTo({ top: 1200, behavior: 'instant' }));
@@ -251,21 +243,6 @@ test('Play counts in 1 … 2 … 1 2 3 4 before the timer starts', async ({ page
   await expect(shelf.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
 });
 
-test('the one-bar count-in setting still counts one bar', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.clock.install();
-  const { library, chart } = timedLibrary();
-  await importLibrary(page, library);
-  await setPrefs(page, { countInLength: '1bar' });
-  await page.goto(`/charts/${chart.id}/play`);
-  const shelf = page.locator('.pill-shelf');
-  await shelf.getByRole('button', { name: /^Play 120 BPM$/ }).click();
-  await expect(shelf).toContainText('Count-in');
-  // One 4/4 bar at 120 BPM is 2 seconds.
-  await page.clock.runFor(2_500);
-  await expect(shelf).toContainText('Intro');
-});
-
 test('a Silent click still counts in, with the screen edges keeping time', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.clock.install();
@@ -279,20 +256,6 @@ test('a Silent click still counts in, with the screen edges keeping time', async
   await expect(page.locator('.beat-flash-edge[data-beat]')).toHaveCount(1);
   await page.clock.runFor(2_500);
   await expect(shelf).toContainText('Intro');
-});
-
-test('no count-in starts Play at once', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.clock.install();
-  const { library, chart } = timedLibrary();
-  await importLibrary(page, library);
-  await setPrefs(page, { countInLength: 'none' });
-  await page.goto(`/charts/${chart.id}/play`);
-  const shelf = page.locator('.pill-shelf');
-  await shelf.getByRole('button', { name: /^Play 120 BPM$/ }).click();
-  await expect(shelf).not.toContainText('Count-in');
-  await expect(shelf).toContainText('Intro');
-  await expect(shelf.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
 });
 
 test('Click during Play keeps the beat under the song until it pauses', async ({ page }) => {

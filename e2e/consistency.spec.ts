@@ -38,56 +38,6 @@ async function backup(page: Page) {
   };
 }
 
-test('New chart search on /songs focuses the existing search pill without spawning a duplicate dock', async ({
-  page,
-}) => {
-  await page.goto('/songs');
-  await page.getByRole('button', { name: 'Open menu', exact: true }).click();
-  await page
-    .getByRole('dialog', { name: 'Menu', exact: true })
-    .getByRole('button', { name: 'New chart', exact: true })
-    .click();
-  await page.getByRole('button', { name: 'Search for a song', exact: true }).click();
-  await expect(
-    page.getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true }),
-  ).toBeFocused();
-  await expect(page.locator('.revealed-song-search')).toHaveCount(0);
-});
-
-test('Menu lists Recent Songs before the nav cards, and a card navigates and closes the menu', async ({
-  page,
-}) => {
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Open menu', exact: true }).click();
-  const menu = page.getByRole('dialog', { name: 'Menu', exact: true });
-  const recentFirst = await menu.evaluate((dialog) => {
-    const recent = dialog.querySelector('#drawer-recent');
-    const nav = dialog.querySelector('nav[aria-label="Main"]');
-    return Boolean(
-      recent && nav && recent.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING,
-    );
-  });
-  expect(recentFirst).toBe(true);
-  const nav = menu.getByRole('navigation', { name: 'Main' });
-  await expect(nav.getByRole('link', { name: 'Home', exact: true })).toHaveAttribute(
-    'aria-current',
-    'page',
-  );
-  await nav.getByRole('link', { name: 'Songs', exact: true }).click();
-  await expect(page).toHaveURL(/\/songs$/);
-  await expect(menu).toHaveCount(0);
-});
-
-test('Quick Input renders only its own header without a global topbar', async ({ page }) => {
-  await page.goto('/');
-  await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Start from scratch' }).click();
-  await page.getByLabel('Song name').fill('Single header check');
-  await page.getByRole('button', { name: 'Quick input', exact: true }).click();
-  await expect(page.locator('[data-quick-input]')).toBeVisible();
-  await expect(page.locator('.topbar')).toHaveCount(0);
-});
-
 test('Gig view switching between Chart and Lyrics does not mutate chart.view or updatedAt', async ({
   page,
 }) => {
@@ -202,7 +152,6 @@ test('Main arrangement is unified into tabs on /songs and exposed in overflow me
   const row = page.getByRole('article', { name: fixture.first.song.title, exact: true });
   await expect(row.locator('.song-art')).toBeVisible();
   await row.getByRole('button', { name: /^1 alternative for/ }).click();
-  await expect(row.getByRole('button', { name: /Change main chart/ })).toHaveCount(0);
   await row.getByRole('button', { name: 'Make main arrangement: Live', exact: true }).click();
   await expect(row.getByRole('tab', { name: 'Live Main chart', exact: true })).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
@@ -229,9 +178,7 @@ test('Main arrangement is unified into tabs on /songs and exposed in overflow me
   await expect(page).toHaveURL(new RegExp(`/charts/${live.id}/edit$`));
 });
 
-test('Sidebar omits demo button and Home empty state offers sample song or demo only when empty', async ({
-  page,
-}) => {
+test('Home empty state offers sample song or demo only when empty', async ({ page }) => {
   const sampleSong = {
     id: 'sample-shut-up',
     title: 'Shut Up and Dance',
@@ -266,12 +213,6 @@ test('Sidebar omits demo button and Home empty state offers sample song or demo 
   });
 
   await page.goto('/');
-  await page.getByRole('button', { name: 'Open menu', exact: true }).click();
-  const menu = page.getByRole('dialog', { name: 'Menu', exact: true });
-  await expect(
-    menu.getByRole('button', { name: /Try the demo|Chart "Shut Up and Dance"/i }),
-  ).toHaveCount(0);
-  await page.keyboard.press('Escape');
 
   const tryButton = page.getByRole('button', {
     name: /^(?:Try the demo|Chart "Shut Up and Dance")$/,

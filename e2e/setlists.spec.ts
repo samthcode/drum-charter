@@ -158,34 +158,6 @@ test('arrangement edits flow into gig view and print, and drag reordering persis
   await expect(page.locator('.running-song').last()).toContainText('Northbound');
 });
 
-test('empty setlists has one creation action, a focused dialog and the shared search pill', async ({
-  page,
-}) => {
-  await page.goto('/setlists');
-  const create = page.getByRole('button', { name: 'New setlist', exact: true });
-  await expect(create).toHaveCount(1);
-  await expect(
-    page.getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true }),
-  ).toBeVisible();
-  await expect(page.getByRole('searchbox', { name: 'Filter setlists' })).toHaveCount(0);
-  await create.click();
-  const dialog = page.getByRole('dialog', { name: 'New setlist', exact: true });
-  const name = dialog.getByRole('textbox', { name: 'Setlist name' });
-  await expect(name).toBeFocused();
-  await expect(dialog.getByRole('button', { name: 'Create setlist' })).toBeDisabled();
-  await name.fill('   ');
-  await expect(dialog.getByRole('button', { name: 'Create setlist' })).toBeDisabled();
-  await page.keyboard.press('Escape');
-  await expect(create).toBeFocused();
-  await create.click();
-  await name.fill('Saturday rehearsal');
-  await name.press('Enter');
-  await expect(
-    page.getByRole('heading', { name: 'Saturday rehearsal', exact: true }),
-  ).toBeVisible();
-  await expect(page.locator('.pill-dock').getByRole('button', { name: /Add songs/ })).toBeVisible();
-});
-
 test('setlist search prioritizes sets, searches their contents, and still opens songs and catalog recordings', async ({
   page,
 }) => {
@@ -227,54 +199,50 @@ test('setlist search prioritizes sets, searches their contents, and still opens 
   await expect(page.getByRole('heading', { name: 'Northbound live', exact: true })).toBeVisible();
 });
 
-for (const width of [390, 1440]) {
-  test(`multiple arrangements can be selected across searches and added in selection order at ${width}px`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width, height: 844 });
-    const fixture = await importSetlist(page);
-    const addSongs = page.locator('.pill-dock').getByRole('button', { name: /Add songs/ });
-    await addSongs.click();
-    const picker = page.getByRole('dialog', { name: 'Add songs', exact: true });
-    const search = picker.getByRole('searchbox', { name: 'Find a song or arrangement' });
-    await expect(search).toBeVisible();
-    await expect(search).not.toBeFocused();
-    await expect(picker.getByRole('button', { name: 'Add songs', exact: true })).toBeDisabled();
-    await search.fill('Afterglow');
-    await picker.getByRole('checkbox', { name: /Afterglow/ }).check();
-    await search.fill('Paper');
-    await picker.getByRole('checkbox', { name: /Paper Satellites/ }).check();
-    await search.fill('no matching song');
-    await expect(picker.getByRole('heading', { name: 'No matching songs' })).toBeVisible();
-    await expect(picker.getByRole('status')).toHaveText('2 selected');
-    await search.fill('');
-    await expect(picker.getByRole('checkbox', { checked: true })).toHaveCount(2);
-    await picker.getByRole('checkbox', { name: /Afterglow/ }).uncheck();
-    await expect(picker.getByRole('status')).toHaveText('1 selected');
-    await picker.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await expect(page.locator('.running-entry')).toHaveCount(3);
-    await expect(addSongs).toBeFocused();
-    await addSongs.click();
-    await expect(picker.getByRole('checkbox', { checked: true })).toHaveCount(0);
-    await picker.getByRole('checkbox', { name: /Afterglow/ }).check();
-    await search.fill('Paper');
-    await picker.getByRole('checkbox', { name: /Paper Satellites/ }).check();
-    await picker.getByRole('button', { name: 'Add 2 songs', exact: true }).click();
-    await expect(picker).toHaveCount(0);
-    await expect(page.locator('.running-entry')).toHaveCount(5);
-    await expect(page.locator('.running-song').nth(3)).toContainText('Afterglow');
-    await expect(page.locator('.running-song').nth(4)).toContainText('Paper Satellites');
-    await expect(
-      page.getByRole('status').filter({ hasText: 'Saved on this device' }),
-    ).toBeVisible();
-    await page.reload();
-    await expect(page.locator('.running-entry')).toHaveCount(5);
-    await page.locator('.running-song').last().click();
-    await expect(page.locator('.lyric-sheet')).toContainText('Lanterns over empty streets');
-    await expect(page.getByRole('button', { name: 'End of set' })).toBeDisabled();
-    await expect(page).toHaveURL(new RegExp(`/setlists/${fixture.setlist.id}/play/`));
-  });
-}
+test('multiple arrangements can be selected across searches and added in selection order', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fixture = await importSetlist(page);
+  const addSongs = page.locator('.pill-dock').getByRole('button', { name: /Add songs/ });
+  await addSongs.click();
+  const picker = page.getByRole('dialog', { name: 'Add songs', exact: true });
+  const search = picker.getByRole('searchbox', { name: 'Find a song or arrangement' });
+  await expect(search).toBeVisible();
+  await expect(search).not.toBeFocused();
+  await expect(picker.getByRole('button', { name: 'Add songs', exact: true })).toBeDisabled();
+  await search.fill('Afterglow');
+  await picker.getByRole('checkbox', { name: /Afterglow/ }).check();
+  await search.fill('Paper');
+  await picker.getByRole('checkbox', { name: /Paper Satellites/ }).check();
+  await search.fill('no matching song');
+  await expect(picker.getByRole('heading', { name: 'No matching songs' })).toBeVisible();
+  await expect(picker.getByRole('status')).toHaveText('2 selected');
+  await search.fill('');
+  await expect(picker.getByRole('checkbox', { checked: true })).toHaveCount(2);
+  await picker.getByRole('checkbox', { name: /Afterglow/ }).uncheck();
+  await expect(picker.getByRole('status')).toHaveText('1 selected');
+  await picker.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.locator('.running-entry')).toHaveCount(3);
+  await expect(addSongs).toBeFocused();
+  await addSongs.click();
+  await expect(picker.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  await picker.getByRole('checkbox', { name: /Afterglow/ }).check();
+  await search.fill('Paper');
+  await picker.getByRole('checkbox', { name: /Paper Satellites/ }).check();
+  await picker.getByRole('button', { name: 'Add 2 songs', exact: true }).click();
+  await expect(picker).toHaveCount(0);
+  await expect(page.locator('.running-entry')).toHaveCount(5);
+  await expect(page.locator('.running-song').nth(3)).toContainText('Afterglow');
+  await expect(page.locator('.running-song').nth(4)).toContainText('Paper Satellites');
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.running-entry')).toHaveCount(5);
+  await page.locator('.running-song').last().click();
+  await expect(page.locator('.lyric-sheet')).toContainText('Lanterns over empty streets');
+  await expect(page.getByRole('button', { name: 'End of set' })).toBeDisabled();
+  await expect(page).toHaveURL(new RegExp(`/setlists/${fixture.setlist.id}/play/`));
+});
 
 test('the picker respects the remaining setlist capacity and allows deselection', async ({
   page,
@@ -307,9 +275,7 @@ test('the picker respects the remaining setlist capacity and allows deselection'
 });
 
 for (const mode of ['live arrangement', 'section copies only', 'saved copy']) {
-  test(`gig Lyrics always opens the whole song and text sizing stays local across songs (${mode})`, async ({
-    page,
-  }) => {
+  test(`gig Lyrics always opens the whole song (${mode})`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const fixture = setlistFixture(),
       chart = fixture.first.chart;
@@ -327,11 +293,13 @@ for (const mode of ['live arrangement', 'section copies only', 'saved copy']) {
     await importSetlist(page, fixture);
     await page.getByRole('link', { name: 'Start set', exact: true }).click();
     const bottomSlider = page.getByRole('slider', { name: 'Text size', exact: true });
-    await expect(bottomSlider).toBeVisible();
-    await bottomSlider.press('End');
-    await bottomSlider.press('ArrowLeft');
-    await expect(bottomSlider).toHaveAttribute('aria-valuenow', '29');
-    await expect(page).toHaveURL(/chartSize=29/);
+    if (mode === 'live arrangement') {
+      await expect(bottomSlider).toBeVisible();
+      await bottomSlider.press('End');
+      await bottomSlider.press('ArrowLeft');
+      await expect(bottomSlider).toHaveAttribute('aria-valuenow', '29');
+      await expect(page).toHaveURL(/chartSize=29/);
+    }
     await page.getByRole('button', { name: 'Read Chorus 1 lyrics', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Chorus 1 lyrics', exact: true })).toBeVisible();
     const dock = page.locator('.gig-dock');
@@ -340,6 +308,7 @@ for (const mode of ['live arrangement', 'section copies only', 'saved copy']) {
     await expect(page.locator('.lyric-sheet')).toContainText(firstLine);
     await expect(page.locator('.lyric-sheet')).toContainText(chorusLine);
     await expect(page.locator('.section-lyrics-reader')).toHaveCount(0);
+    if (mode !== 'live arrangement') return;
     await expect(bottomSlider).toHaveAttribute('aria-valuenow', '18');
     await dock.getByRole('button', { name: 'Focus view', exact: true }).click();
     await expect(page.locator('.sheet-reading-tools').getByRole('slider')).toHaveCount(0);

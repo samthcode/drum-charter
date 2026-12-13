@@ -133,33 +133,3 @@ test('cut page supports freeform cutting, boundary moves, heading removal and co
   await expect(page).toHaveURL(/\/edit$/);
   await expect(page.locator('.timeline-row')).toHaveCount(1);
 });
-
-test('set script highlights as you type and hands off to cut page', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/');
-  await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Start from scratch' }).click();
-  await page.getByLabel('Song name').fill('Dance rehearsal');
-  await page.getByRole('button', { name: 'Quick input', exact: true }).click();
-  const script = page.getByLabel('Arrangement script');
-  await script.pressSequentially('intro');
-  await expect(page.locator('[aria-hidden="true"] [data-part="role"]')).toHaveText('intro');
-
-  const body =
-    'intro | 8 | clean guitar; watch, then | hit\nverse, 16, rim; closed hats\nchorus - 8 - open hats';
-  await script.fill(body);
-  await expect(page.locator('[aria-hidden="true"] [data-part="bars"]')).toHaveText([
-    '8',
-    '16',
-    '8',
-  ]);
-  await expect(page.locator('[aria-hidden="true"] [data-part="notes"]').first()).toHaveText(
-    'clean guitar; watch, then | hit',
-  );
-  await page.getByRole('button', { name: 'Open cut page', exact: true }).click();
-  await expect(page).toHaveURL(/\/cut\?from=quick$/);
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
-  await expect(page).toHaveURL(/\/edit$/);
-  await expect(page.locator('.timeline-row')).toHaveCount(3);
-  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
-});

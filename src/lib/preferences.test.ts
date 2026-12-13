@@ -35,37 +35,7 @@ const tapsAt = (intervalMs: number, count: number, start = 1000) =>
 
 describe('PreferencesSchema', () => {
   it('parses an empty object into the expected defaults', () => {
-    const parsed = PreferencesSchema.parse({});
-    expect(parsed).toEqual(DEFAULT_PREFERENCES);
-    expect(parsed.defaultView).toBe('smart');
-    expect(parsed.wideLayout).toBe('both');
-    expect(parsed.defaultChartScale).toBe(18);
-    expect(parsed.defaultLyricSize).toBe(18);
-    expect(parsed.chartDensity).toBe('standard');
-    expect(parsed.defaultHighlights).toBe('chorus-bridge');
-    expect(parsed.highlightPalette).toBe('orchid');
-    expect(parsed.oledBlack).toBe(false);
-    expect(parsed.autoDetectLyrics).toBe('auto');
-    expect(parsed.newChartFlow).toBe('search');
-    expect(parsed.defaultMeter).toBe('4/4');
-    expect(parsed.presets).toEqual([]);
-    expect(parsed.sectionNumbering).toBe('auto');
-    expect(parsed.homeOrder).toBe('setlists-first');
-    expect(parsed.pinnedSetlistId).toBeNull();
-    expect(parsed.recentRows).toBe(2);
-    expect(parsed.homeSongTarget).toBe('latest');
-    expect(parsed.searchProvider).toBe('itunes');
-    expect(parsed.autoFetchPreview).toBe(true);
-    expect(parsed.listenProvider).toBe('apple-music');
-    expect(parsed.clickSound).toBe('woodblock');
-    expect(parsed.countInLength).toBe('call');
-    expect(parsed.clickVolume).toBe(75);
-    expect(parsed.tapCount).toBe(4);
-    expect(parsed.printPaper).toBe('A4');
-    expect(parsed.printLyrics).toBe('opening');
-    expect(parsed.printDensity).toBe('comfortable');
-    expect(parsed.backupReminder).toBe('quarterly');
-    expect(parsed.includePrefsInBackup).toBe(true);
+    expect(PreferencesSchema.parse({})).toEqual(DEFAULT_PREFERENCES);
   });
 
   it('supports partial parsing while filling missing fields with defaults', () => {

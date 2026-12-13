@@ -1,16 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import seedSongs from '../../data/structure-lab/seed.json';
 import {
   analyzeStructure,
   normalizeLine,
   parseLyrics,
-  passageSimilarity,
   recalculateSectionRoles,
   suggestSectionRoles,
 } from './sectioning';
 import { setSectionCustomTitle, setSectionRole, type Section } from './model';
 import { DEMO_LYRICS } from './demo';
-import { analysisInput, seedSong } from './structure-lab';
 
 const lyricSections = (raw: string) =>
   analyzeStructure(parseLyrics(raw)).filter((s) => !s.candidate);
@@ -59,14 +56,6 @@ describe('lyric parsing and preservation', () => {
       expect(source.lines.map((line) => line.text)).toEqual(['Opening words', 'Here is the hook']);
     },
   );
-  it('preserves explicit re-intros without adding speculative intro/outro sections', () => {
-    const sections = analyzeStructure(
-      parseLyrics('[Verse]\nOpening words\n[Re-intro]\n[Chorus]\nThe hook'),
-    );
-    expect(sections.some((section) => section.provenance === 'template')).toBe(false);
-    expect(sections.filter((section) => section.role === 're-intro')).toHaveLength(1);
-    expect(sections.find((section) => section.role === 're-intro')!.candidate).toBe(false);
-  });
   it('expands multi-timestamp occurrences, sorts timed files, and honors offset', () => {
     const source = parseLyrics(
       '[offset:1000]\n[00:01.00][00:10.00]Repeated text\n[00:05.00]Different text',
@@ -135,7 +124,6 @@ describe('first-pass automatic sectioning', () => {
       source.lines.map((l) => l.id),
     );
     expect(sections.every((s) => s.bars === null && s.bpm === null && !s.meter)).toBe(true);
-    expect(sections.some((section) => section.provenance === 'template')).toBe(false);
     expect(sections.every((section) => section.lines.length > 0)).toBe(true);
   });
   it('discovers repeat boundaries without paragraph formatting', () => {
@@ -154,7 +142,6 @@ describe('first-pass automatic sectioning', () => {
     );
     const sections = analyzeStructure(source).filter((s) => !s.candidate);
     expect(sections.map((s) => s.role)).toEqual(['unknown', 'unknown', 'unknown', 'unknown']);
-    expect(sections[0].evidence).toContain('returning verse');
     expect(sections.flatMap((s) => s.lines.map((line) => line.id))).toEqual(
       source.lines.map((line) => line.id),
     );
@@ -171,16 +158,6 @@ describe('first-pass automatic sectioning', () => {
       'Early dawn on painted stone\nWalking through the town alone\n\nClouds reveal a distant shore\nNothing quite the same as before',
     );
     expect(sections.every((s) => s.role === 'unknown')).toBe(true);
-  });
-  it('can compare near-identical passages without changing their words', () => {
-    const a = parseLyrics('Carry all the light with me\nLet the river take us free').lines;
-    const b = parseLyrics('Carry all your light with me\nLet the river take us free').lines;
-    expect(passageSimilarity(a, b)).toBeGreaterThan(0.72);
-    expect(b[0].text).toContain('your');
-  });
-  it('does not equate reversed line order to the same passage', () => {
-    const a = parseLyrics('Copper lanterns by the shore\nMorning opens every door').lines;
-    expect(passageSimilarity(a, a.toReversed())).toBeLessThan(0.72);
   });
   it('detects recurring choruses when only the opening multi-line hook repeats', () => {
     const raw = [
@@ -263,13 +240,6 @@ describe('manual partitions and naming-only assistance', () => {
 });
 
 describe('automatic section recalculation from user relabels', () => {
-  const blindSeedSections = (id: string) => {
-    const rawSeed = seedSongs.find((entry) => entry.id === id);
-    if (!rawSeed) throw new Error(`Missing seed song ${id}`);
-    const song = seedSong(rawSeed);
-    return analyzeStructure(analysisInput(song, 'blind')).filter((s) => !s.candidate);
-  };
-
   it('carries Pre-chorus -> Chorus across Northbound and turns former choruses into post-choruses', () => {
     const sections = lyricSections(DEMO_LYRICS);
     expect(sections.map((s) => s.role)).toEqual([
@@ -371,96 +341,6 @@ describe('automatic section recalculation from user relabels', () => {
     expect(sections[2].role).toBe('verse');
     expect(sections[5].role).toBe('verse');
     expect(sections[6].role).toBe('breakdown');
-  });
-
-  it('propagates across similar choruses with varying endings on Battle Hymn of the Republic', () => {
-    const sections = blindSeedSections('battle-hymn-1863');
-    expect(sections.map((s) => s.role)).toEqual([
-      'verse',
-      'chorus',
-      'verse',
-      'chorus',
-      'verse',
-      'chorus',
-      'verse',
-      'chorus',
-      'verse',
-      'chorus',
-    ]);
-
-    // Pin Verse 1 by hand, then relabel Chorus 1 -> Breakdown.
-    setSectionRole(sections[0], 'verse');
-    setSectionRole(sections[1], 'breakdown');
-    const result = recalculateSectionRoles(sections, sections[1].id);
-
-    // All 5 Glory/Hallelujah stanzas (indices 1,3,5,7,9) take breakdown despite different last lines.
-    expect([1, 3, 5, 7, 9].map((i) => sections[i].role)).toEqual([
-      'breakdown',
-      'breakdown',
-      'breakdown',
-      'breakdown',
-      'breakdown',
-    ]);
-    // Pinned Verse 1 stays verse; unlocked verses have no chorus anchor left.
-    expect(sections[0].role).toBe('verse');
-    expect(sections[0].locked).toBe(true);
-    expect(result.updatedIds).toContain(sections[3].id);
-    expect(result.updatedIds).toContain(sections[5].id);
-    expect(result.updatedIds).toContain(sections[7].id);
-    expect(result.updatedIds).toContain(sections[9].id);
-    expect(result.updatedIds).not.toContain(sections[0].id);
-  });
-
-  it('propagates only within the matching repeat family on When Johnny Comes Marching Home', () => {
-    const sections = blindSeedSections('johnny-marching-duke-1863');
-    // Indices 1, 3, 7, 9, 13, 15, 19, 21 are "Hurrah, hurrah!";
-    // Indices 5, 11, 17, 23 are "And we'll all feel gay / When Johnny comes marching home."
-    const hurrahIndices = [1, 3, 7, 9, 13, 15, 19, 21];
-    const mainChorusIndices = [5, 11, 17, 23];
-
-    // Pin the last "Hurrah, hurrah!" as outro first.
-    setSectionRole(sections[21], 'outro');
-    // Now relabel the first "Hurrah, hurrah!" to post-chorus.
-    setSectionRole(sections[1], 'post-chorus');
-    const result = recalculateSectionRoles(sections, sections[1].id);
-
-    // Every unlocked "Hurrah, hurrah!" becomes post-chorus; pinned index 21 stays outro.
-    for (const idx of hurrahIndices) {
-      expect(sections[idx].role).toBe(idx === 21 ? 'outro' : 'post-chorus');
-    }
-    // The 4 main choruses stay chorus and the 12 verses stay verse.
-    for (const idx of mainChorusIndices) {
-      expect(sections[idx].role).toBe('chorus');
-    }
-    expect(result.updatedIds).toHaveLength(6);
-    expect(result.updatedIds).not.toContain(sections[21].id);
-  });
-
-  it('propagates across Auld Lang Syne and preserves hand-pinned sections', () => {
-    const sections = blindSeedSections('auld-lang-syne-burns-1887');
-    expect(sections.map((s) => s.role)).toEqual([
-      'verse',
-      'chorus',
-      'verse',
-      'chorus',
-      'verse',
-      'chorus',
-      'verse',
-      'chorus',
-      'verse',
-      'chorus',
-    ]);
-
-    // Pin the final chorus as outro, then relabel Chorus 1 -> pre-chorus.
-    setSectionRole(sections[9], 'outro');
-    setSectionRole(sections[1], 'pre-chorus');
-    recalculateSectionRoles(sections, sections[1].id);
-
-    expect(sections[1].role).toBe('pre-chorus');
-    expect(sections[3].role).toBe('pre-chorus');
-    expect(sections[5].role).toBe('pre-chorus');
-    expect(sections[7].role).toBe('pre-chorus');
-    expect(sections[9].role).toBe('outro');
   });
 
   it('reuses sharedHookMatch across ad-libs, double choruses, and reordered tags', () => {

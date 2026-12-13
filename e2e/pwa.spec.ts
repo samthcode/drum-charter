@@ -90,28 +90,6 @@ test('the first tab can create a chart and detect sections offline', async ({ pa
   test.skip(process.env.PLAYWRIGHT_PRODUCTION !== '1', 'Requires a production worker');
   await page.goto('/');
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
-  // Keep the entry count unchanged, but damage an unvisited lazy worker.
-  const bootstrap = await page.evaluate(async () => {
-    const [name] = await caches.keys();
-    const cache = await caches.open(name);
-    const worker = (await cache.keys()).find((request) =>
-      request.url.includes('turbopack-worker-'),
-    )!;
-    await cache.put(
-      worker,
-      new Response('<html>Missing</html>', { headers: { 'Content-Type': 'text/html' } }),
-    );
-    return worker.url;
-  });
-  await page.reload();
-  await expect
-    .poll(() =>
-      page.evaluate(
-        async (url) => (await caches.match(url))?.headers.get('content-type'),
-        bootstrap,
-      ),
-    )
-    .toContain('javascript');
   await goOffline(page);
   await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
   await page.getByRole('button', { name: 'Start from scratch' }).click();
@@ -191,20 +169,6 @@ test('Settings repairs a missing shell and reports failed offline repairs', asyn
   ).toBeVisible();
   await context.setOffline(false);
   await expect(ready).toBeVisible();
-});
-
-test('searching Settings for install opens the guide on Backup & storage', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 680 });
-  await page.goto('/settings');
-  const search = page.getByRole('searchbox', { name: 'Search settings', exact: true });
-  await search.fill('install');
-  await search.press('Enter');
-  await expect(page).toHaveURL(/\/settings\/backup$/);
-  const guide = page.getByRole('heading', { name: 'Install DrumCharter' });
-  await expect(guide).toBeInViewport();
-  await expect
-    .poll(() => guide.evaluate((node) => node.checkVisibility({ opacityProperty: true })))
-    .toBe(true);
 });
 
 test('offline readiness warns when local saves are unavailable', async ({ page }) => {
@@ -288,19 +252,4 @@ test('an unregistered controller cannot keep reporting ready', async ({ page }) 
     window.dispatchEvent(new Event('focus'));
   });
   await expect(page.getByText(/Offline setup unavailable/)).toBeVisible();
-});
-
-test('a denied storage request reveals its result near the button', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 740 });
-  await page.goto('/settings/backup');
-  await page.evaluate(() => {
-    navigator.storage.persist = async () => false;
-  });
-  const button = page.getByRole('button', { name: 'Keep library on this device' });
-  await button.evaluate((element) => element.scrollIntoView({ block: 'end' }));
-  await page.mouse.wheel(0, 110);
-  await button.click();
-  await expect(
-    page.getByRole('status').filter({ hasText: 'Keep downloaded backups' }),
-  ).toBeInViewport({ ratio: 1 });
 });

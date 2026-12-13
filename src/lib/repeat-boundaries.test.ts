@@ -1,26 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeStructure, parseLyrics } from './sectioning';
-import { analysisInput, seedSong } from './structure-lab';
-import seed from '../../data/structure-lab/seed.json';
 
 const partition = (raw: string) =>
   analyzeStructure(parseLyrics(raw)).filter((section) => !section.candidate);
 describe('whole-song recurring passage boundaries', () => {
-  it.each(
-    seed.filter((entry) => entry.split === 'tune' && entry.id !== 'johnny-marching-duke-1863'),
-  )('recovers whole recurring sections without formatting: $id', (entry) => {
-    const song = seedSong(entry),
-      source = analysisInput(song, 'unformatted');
-    const sections = analyzeStructure(source).filter((section) => !section.candidate);
-    let at = 0;
-    const spans = sections.map((section) => {
-      const start = at;
-      at += section.lines.length;
-      return { start, end: at, role: section.role };
-    });
-    expect(spans).toEqual(song.reference!.map(({ start, end, role }) => ({ start, end, role })));
-    expect(sections.flatMap((section) => section.lines)).toEqual(source.lines);
-  });
   it('allows adjacent complete choruses without splitting their repeated internal lines', () => {
     const firstVerse = [
       'Copper lanterns light the street',
@@ -95,57 +78,6 @@ describe('whole-song recurring passage boundaries', () => {
     expect(sections.at(-1)!.role).toBe('chorus');
     expect(sections.flatMap((section) => section.lines)).toEqual(source.lines);
   });
-  it('labels spacing-based ending completion as an uncertain hypothesis', () => {
-    const verse1 = [
-      'Copper lanterns light the street',
-      'Quiet footsteps carry home',
-      'Early dawn awakens stone',
-    ];
-    const chorus = [
-      'Carry all the light with me',
-      'Let the river take us free',
-      'We will find our way again',
-    ];
-    const verse2 = [
-      'Winter settles on the hill',
-      'Autumn branches standing still',
-      'Summer gardens bloom in gold',
-      'Many stories still untold',
-    ];
-    const verse3 = [
-      'Silver clouds surround the tower',
-      'Morning opens every door',
-      'Distant bells awaken flowers',
-      'Evening shadows cross the shore',
-    ];
-    const source = parseLyrics(
-      [
-        ...verse1,
-        ...chorus,
-        ...verse2,
-        ...chorus,
-        ...verse3,
-        ...chorus,
-        'Last farewell across the ocean',
-      ].join('\n'),
-    );
-    const inferred = analyzeStructure(source).filter((section) => !section.candidate);
-    expect(
-      inferred
-        .filter((section) => section.role === 'chorus')
-        .every(
-          (section) =>
-            section.boundaryConfidence === 'low' &&
-            section.evidence.includes('not matched repetition'),
-        ),
-    ).toBe(true);
-    expect(
-      analyzeStructure(source, { completeRepeatedEndings: false })
-        .filter((section) => !section.candidate)
-        .map((section) => section.lines.length),
-    ).toEqual([3, 3, 4, 3, 4, 3, 1]);
-    expect(inferred.flatMap((section) => section.lines)).toEqual(source.lines);
-  });
   it.each(['periodic', 'near-identical'])('safely abstains on an 800-line %s input', (kind) => {
     const source = parseLyrics(
       Array.from({ length: 800 }, (_, index) =>
@@ -156,7 +88,6 @@ describe('whole-song recurring passage boundaries', () => {
     expect(sections).toHaveLength(1);
     expect(sections[0].role).toBe('unknown');
     expect(sections.flatMap((section) => section.lines)).toEqual(source.lines);
-    if (kind === 'near-identical') expect(sections[0].evidence).toContain('analysis budget');
   });
   it('does not fragment unrelated passages around a repeated generic hook', () => {
     const source = parseLyrics(

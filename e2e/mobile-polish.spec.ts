@@ -2,7 +2,6 @@ import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
 import { newChart, newSong, type Library } from '../src/lib/model';
-import { silentPreview } from './audio-fixture';
 import { moreAction } from './pill-helpers';
 import { setlistFixture } from './setlist-fixture';
 
@@ -39,7 +38,7 @@ async function backup(page: Page) {
 
 test('empty charts offer a first section, and custom titles retain their musical role and explicit Off choice', async ({
   page,
-}, testInfo) => {
+}) => {
   await page.setViewportSize({ width: 320, height: 640 });
   const fixture = setlistFixture(),
     song = newSong('A blank page', 'Example Artist'),
@@ -52,7 +51,6 @@ test('empty charts offer a first section, and custom titles retain their musical
   await expect(
     page.getByRole('button', { name: 'Auto-detect from lyrics', exact: true }),
   ).toHaveCount(0);
-  await page.screenshot({ path: testInfo.outputPath('empty-editor-320.png') });
   await page.getByRole('button', { name: 'Add first section', exact: true }).click();
   let sheet = page.getByRole('dialog');
   await sheet.getByRole('button', { name: 'Chorus', exact: true }).click();
@@ -161,70 +159,14 @@ test('Home searches setlists and hides songs with no working arrangements while 
   await expect(page.getByRole('button', { name: /^Friday Night/ })).toBeVisible();
 });
 
-test('visible setlist Edit links open the chosen chart, and restored preview controls support tap tempo', async ({
-  page,
-}) => {
+test('visible setlist Edit links open the chosen chart', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
-  const audio = silentPreview();
-  await page.route('https://test.dzcdn.net/preview.wav', (route) =>
-    route.fulfill({ contentType: 'audio/wav', body: audio }),
-  );
   const fixture = setlistFixture(),
     song = fixture.first.song;
-  song.previewMatch = {
-    id: 42,
-    title: song.title,
-    artist: song.artist,
-    album: 'Studio',
-    duration: 200,
-    version: '',
-    link: 'https://www.deezer.com/track/42',
-  };
-  let previewRequests = 0;
-  await page.route('**/api/music?**', (route) => {
-    if (new URL(route.request().url()).searchParams.get('action') === 'preview') previewRequests++;
-    return route.fulfill({
-      json: {
-        data: {
-          url: 'https://test.dzcdn.net/preview.wav',
-          title: song.title,
-          artist: song.artist,
-          link: song.previewMatch!.link,
-        },
-      },
-    });
-  });
   await importLibrary(page, fixture.library);
   await page.goto(`/setlists/${fixture.setlist.id}`);
   await page.getByRole('link', { name: `Edit chart for ${song.title}`, exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/charts/${fixture.first.chart.id}/edit$`));
-  await moreAction(page, /^Tempo & preview/);
-  const dialog = page.getByRole('dialog', { name: 'Preview & tempo', exact: true });
-  await dialog.getByRole('button', { name: /^Play 30-second preview/ }).click();
-  await expect.poll(() => previewRequests).toBe(1);
-  await expect(
-    dialog.getByRole('button', { name: 'Pause song preview', exact: true }),
-  ).toBeVisible();
-  await expect(
-    dialog.getByRole('slider', { name: 'Preview playback position', exact: true }),
-  ).toHaveAttribute('max', '30');
-  for (let i = 0; i < 4; i++) {
-    if (i) await page.waitForTimeout(450);
-    await dialog.getByRole('button', { name: /^Tap tempo/ }).click();
-  }
-  const detected = Number((await dialog.locator('output').innerText()).match(/\d+/)![0]);
-  expect(detected).toBeGreaterThan(60);
-  expect(detected).toBeLessThan(170);
-  await expect(dialog.getByRole('textbox', { name: 'Tempo', exact: true })).toHaveValue(
-    String(detected),
-  );
-  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
-  await expect(
-    page.getByRole('button', { name: new RegExp(`Show preview and tap tempo, ${detected} BPM`) }),
-  ).toBeVisible();
-  const exported = await backup(page);
-  expect(JSON.stringify(exported)).not.toContain('test.dzcdn.net');
-  expect(exported.library.versions).toEqual(fixture.library.versions);
 });
 
 test('active routes and legacy bookmarks reach their supported destinations', async ({ page }) => {

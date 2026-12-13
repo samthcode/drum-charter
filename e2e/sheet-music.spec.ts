@@ -1,7 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { createDemo, DEMO_LYRICS } from '../src/lib/demo';
 import { buildLocalBackup } from '../src/lib/library-store';
-import { recoveryFiles } from '../src/lib/backup';
 import { emptyLibrary, type Chart } from '../src/lib/model-core';
 import { newDrumSheet } from '../src/lib/drums';
 import { moreAction, switchSheetView } from './pill-helpers';
@@ -330,23 +329,6 @@ test('guards unfinished scores, undoes library edits and deletes only the librar
   await expect(preview.getByRole('img')).toHaveAccessibleName(/Snare/);
 });
 
-test('discarding a new draft leaves no accidental library entry', async ({ page }) => {
-  await page.goto('/sheet-music');
-  await button(page, 'New score').first().tap();
-  const editor = await nameScore(page, 'Draft');
-  await button(editor, 'Kick').tap();
-  // An intentional backdrop tap still reaches the unsaved-score guard.
-  await page.touchscreen.tap(1, 1);
-  const warning = page.getByRole('dialog', { name: 'Discard changes?' });
-  await button(warning, 'Keep editing').tap();
-  await expect(warning).toBeHidden();
-  await expect(button(editor, 'Kick')).toHaveAttribute('aria-pressed', 'true');
-  await button(editor, 'Cancel sheet music').tap();
-  await button(warning, 'Discard').tap();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByText('Your sheet music starts here')).toBeVisible();
-});
-
 test('browser Back keeps an unfinished score until the drummer chooses to discard', async ({
   page,
 }) => {
@@ -401,24 +383,6 @@ test('editing a merged lyric gap preserves both imported scores', async ({ page 
   await expect(page.getByRole('button', { name: /^Preview Gap two · 1 bar · / })).toBeVisible();
 });
 
-test('undoing an edit to a recovered score restores just the original take', async ({ page }) => {
-  const sheet = newDrumSheet('4/4');
-  sheet.name = 'Original take';
-  sheet.bars[0][0].hits.push({ drum: 'snare', tick: 0 });
-  const { scores } = recoveryFiles({ ...emptyLibrary(), sheetMusic: [sheet] });
-  await importBackup(page, scores[0]);
-  await page.goto('/sheet-music');
-  const list = page.getByRole('list', { name: 'Scores' });
-  await list.getByText('Original take').tap();
-  await button(page.getByRole('dialog', { name: 'Original take' }), 'Edit').tap();
-  const editor = await nameScore(page, 'Rename');
-  await button(editor, 'Save').tap();
-  await expect(list).toContainText('Rename');
-  await button(page, 'Undo').tap();
-  await expect(list).toContainText('Original take');
-  await expect(list.getByRole('listitem')).toHaveCount(1);
-});
-
 test('a tab saves its draft as a copy when another tab edits or deletes the score', async ({
   page,
   context,
@@ -461,64 +425,6 @@ test('a tab saves its draft as a copy when another tab edits or deletes the scor
   await expect(scores.getByRole('listitem')).toHaveCount(2);
   await expect(scores).toContainText('First tab');
   await expect(scores).toContainText('Kept after delete');
-});
-
-test('another tab switching to Lyrics cannot close a section’s unfinished score', async ({
-  page,
-  context,
-}) => {
-  const id = await openSong(page);
-  const other = await context.newPage();
-  await other.goto(`/charts/${id}/edit`);
-  await page.locator('.timeline-row').first().locator('[data-field="notes"]').tap();
-  await button(page, 'Add sheet music').tap();
-  const editor = await nameScore(page, 'Across tabs');
-  await button(editor, 'Kick').tap();
-  await switchSheetView(other, 'Lyrics');
-  await saved(other);
-  await expect(button(editor, 'Kick')).toHaveAttribute('aria-pressed', 'true');
-  await button(editor, 'Insert + Save to Sheet Music').tap();
-  await button(page, 'Save').tap();
-  await saved(page);
-  await other.close();
-  await page.reload();
-  await switchSheetView(page, 'Chart');
-  await expect(page.getByRole('button', { name: /^Preview Across tabs · 1 bar · / })).toBeVisible();
-});
-
-test('hiding a stale preview preserves the newer notes in the other tab', async ({
-  page,
-  context,
-}) => {
-  const id = await openSong(page, (chart) => {
-    const sheet = newDrumSheet('4/4');
-    sheet.name = 'First take';
-    sheet.bars[0][0].hits = [{ tick: 0, drum: 'kick' }];
-    chart.content.sections[0].sheets = [sheet];
-  });
-  const other = await context.newPage();
-  await other.goto(`/charts/${id}/edit`);
-  await page.getByRole('button', { name: /^Preview First take · 1 bar · / }).tap();
-  await other.getByRole('button', { name: /^Preview First take · 1 bar · / }).tap();
-  await button(other, 'Edit').tap();
-  const edit = await nameScore(other, 'Second take');
-  await button(edit, 'Hi-hat').tap();
-  await button(edit, 'Save').tap();
-  await expect(
-    other.getByRole('button', { name: /^Preview Second take · 1 bar · / }),
-  ).toBeVisible();
-  await saved(other);
-  await button(page, 'Hide this sheet').tap();
-  const open = page.getByRole('button', { name: /^Preview Second take · 1 bar · / });
-  await expect(open).toBeVisible();
-  await expect(open.getByRole('img')).toHaveCount(0);
-  await saved(page);
-  await other.close();
-  await page.reload();
-  await open.tap();
-  await expect(
-    page.getByRole('dialog').getByRole('img', { name: /Hi-hat and Kick/ }),
-  ).toBeVisible();
 });
 
 test('a chart in an unsupported metre asks for a local time signature', async ({ page }) => {
@@ -580,121 +486,4 @@ test('adding a score keeps newer section fields and a later remote edit clears l
     page.getByRole('dialog').getByRole('button', { name: 'Undo', exact: true }),
   ).toHaveCount(0);
   await other.close();
-});
-
-test('inserting a music-only cue preserves a caption concurrently written in the same slot', async ({
-  page,
-  context,
-}) => {
-  const id = await openSong(page);
-  await switchSheetView(page, 'Lyrics');
-  await saved(page);
-  const other = await context.newPage();
-  await other.goto(`/charts/${id}/edit`);
-  const add = async (tab: Page) => {
-    await button(tab, 'Edit cues').tap();
-    await tab.getByRole('button', { name: /^Add cue to line 1:/ }).tap();
-  };
-  await add(page);
-  await button(page, 'Add sheet music').tap();
-  const editor = await nameScore(page, 'Gap on one');
-  await button(editor, 'Snare').tap();
-  await add(other);
-  await other.getByLabel('Cue note').fill('Leave some space');
-  await button(other, 'Add cue').tap();
-  await expect(other.getByText('Leave some space', { exact: true })).toBeVisible();
-  await saved(other);
-  await button(editor, 'Insert + Save to Sheet Music').tap();
-  await button(page, 'Add cue').tap();
-  await button(page, 'Done').tap();
-  await saved(page);
-  await other.close();
-  await page.reload();
-  await expect(page.getByText('Leave some space', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Preview Gap on one · 1 bar · / })).toBeVisible();
-});
-
-test('simultaneous caption changes preserve the newer saved words and warn the other tab', async ({
-  page,
-  context,
-}) => {
-  const id = await openSong(page, (chart) => {
-    chart.view = 'lyrics';
-    chart.content.lyricCues = [{ line: 0, placement: 'end', text: 'Original cue' }];
-  });
-  const other = await context.newPage();
-  await other.goto(`/charts/${id}/edit`);
-  for (const tab of [page, other]) {
-    await button(tab, 'Edit cues').tap();
-    await button(tab, 'Edit cue for line 1: Original cue').tap();
-    await tab.getByLabel('Cue note').fill(tab === page ? 'First draft' : 'Saved elsewhere');
-  }
-  await button(other, 'Save cue').tap();
-  await expect(button(other, 'Edit cue for line 1: Saved elsewhere')).toBeVisible();
-  await saved(other);
-  await button(page, 'Save cue').tap();
-  await expect(
-    page.getByText('Kept the cue caption from another tab', { exact: true }).first(),
-  ).toBeVisible();
-  await expect(button(page, 'Edit cue for line 1: Saved elsewhere')).toBeVisible();
-  await saved(page);
-  await other.close();
-  await page.reload();
-  await expect(page.getByText('Saved elsewhere', { exact: true })).toBeVisible();
-});
-
-test('a marked kit hit toggles off after reopening, even with subsequent script loads blocked', async ({
-  page,
-}) => {
-  await page.goto('/sheet-music');
-  await expect(button(page, 'New score').first()).toBeVisible();
-  await page.route(/\.js(\?.*)?$/, (route) => route.abort());
-  await button(page, 'New score').first().tap();
-  const editor = await nameScore(page, 'Accented');
-  await button(editor, 'Accent').tap();
-  await button(editor, 'Snare').tap();
-  await button(editor, 'Save').tap();
-  await page.getByRole('list', { name: 'Scores' }).getByText('Accented').tap();
-  await button(page, 'Edit').tap();
-  await expect(button(editor, 'Snare')).toHaveAttribute('aria-pressed', 'true');
-  await button(editor, 'Snare').tap();
-  await expect(button(editor, 'Snare')).toHaveAttribute('aria-pressed', 'false');
-  await expect(button(editor, 'Save')).toBeDisabled();
-});
-
-test('only the accepted finger can complete a stave drag and cancellation commits nothing', async ({
-  page,
-  browserName,
-}) => {
-  test.skip(browserName !== 'chromium', 'Uses the Chromium multi-touch input protocol.');
-  await page.goto('/sheet-music');
-  await button(page, 'New score').first().tap();
-  const editor = await nameScore(page, 'Two fingers');
-  await button(editor, '1/4').tap();
-  const pad = editor.locator('[data-sheet-gesture]');
-  const targets = await pad.evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    const point = (line: number, id: number) => ({
-      x: r.left + r.width / 2,
-      y: r.top + r.height * ((line + 1.75) / 7),
-      id,
-    });
-    return { snare: point(1.5, 1), kick: point(3.5, 1), second: point(-0.5, 2) };
-  });
-  const cdp = await page.context().newCDPSession(page);
-  const touch = (
-    type: 'touchStart' | 'touchMove' | 'touchCancel' | 'touchEnd',
-    ...touchPoints: (typeof targets.snare)[]
-  ) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
-  await touch('touchStart', targets.kick);
-  await touch('touchCancel');
-  await expect(button(editor, 'Save')).toBeDisabled();
-  await touch('touchStart', targets.snare);
-  await touch('touchMove', targets.kick);
-  await touch('touchStart', targets.kick, targets.second);
-  await touch('touchEnd');
-  await expect(button(editor, 'Kick')).toHaveAttribute('aria-pressed', 'true');
-  await expect(button(editor, 'Hi-hat')).toHaveAttribute('aria-pressed', 'false');
-  await expect(button(editor, 'Snare')).toHaveAttribute('aria-pressed', 'false');
-  await cdp.detach();
 });

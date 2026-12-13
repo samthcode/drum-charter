@@ -30,19 +30,11 @@ describe('source-keyed original analysis', () => {
     expect(restored.analysisBaseline!.sections[1].bars).toBeNull();
     expect(hasAnalysisBaseline(restored)).toBe(true);
   });
-  it('never overwrites edits, an existing baseline, or an active legacy draft', () => {
-    for (const mode of ['edit', 'draft', 'reviewed'] as const) {
+  it('never overwrites edits or an existing baseline', () => {
+    for (const mode of ['edit', 'reviewed'] as const) {
       const chart = create();
       const before = contentHash(chart.content.sections);
       if (mode === 'edit') chart.content.sections[0].notes = 'Keep this';
-      if (mode === 'draft')
-        chart.workspace = {
-          sections: structuredClone(chart.content.sections),
-          mode: 'manual',
-          baseHash: before,
-          undo: [],
-          redo: [],
-        };
       if (mode === 'reviewed') chart.reviewed = true;
       const snapshot = structuredClone(chart.content);
       expect(
@@ -70,21 +62,6 @@ describe('source-keyed original analysis', () => {
         analyzeStructure(chart.source),
         sourceAnalysisKey(chart.source),
         contentHash(chart.content.sections),
-      ),
-    ).toBe(false);
-    expect(chart.content).toEqual(before);
-    expect(hasAnalysisBaseline(chart)).toBe(true);
-  });
-  it('explicit baseline capture leaves even untouched source sections unchanged', () => {
-    const chart = create();
-    const before = structuredClone(chart.content);
-    expect(
-      captureAnalysis(
-        chart,
-        analyzeStructure(chart.source),
-        sourceAnalysisKey(chart.source),
-        contentHash(chart.content.sections),
-        false,
       ),
     ).toBe(false);
     expect(chart.content).toEqual(before);

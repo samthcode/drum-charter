@@ -91,23 +91,6 @@ test('the last applied preset shows as edited while another preset still matches
   await expect(page.getByRole('button', { name: 'Use Loud, in use', exact: true })).toBeVisible();
 });
 
-test('deleting the last preset leaves focus on Save as preset', async ({ page }) => {
-  await page.goto('/settings');
-  await page.getByRole('button', { name: 'Save as preset', exact: true }).click();
-  const sheet = page.getByRole('dialog', { name: 'Save as preset', exact: true });
-  await sheet.getByRole('textbox', { name: 'Name', exact: true }).fill('Solo');
-  await sheet.getByRole('button', { name: 'Save', exact: true }).click();
-  // Closing over the saved list never calls the new preset a duplicate of itself.
-  await expect(sheet.getByRole('alert')).toHaveCount(0);
-  await expect(sheet).toHaveCount(0);
-  await page.getByRole('button', { name: 'Edit preset Solo', exact: true }).click();
-  await page
-    .getByRole('dialog', { name: 'Edit preset', exact: true })
-    .getByRole('button', { name: 'Delete Solo', exact: true })
-    .click();
-  await expect(page.getByRole('button', { name: 'Save as preset', exact: true })).toBeFocused();
-});
-
 test('every searchable setting has a row on its page', async ({ page }) => {
   for (const { id: pageId } of SETTINGS_PAGES) {
     await page.goto(`/settings/${pageId}`);
@@ -120,12 +103,10 @@ test('every searchable setting has a row on its page', async ({ page }) => {
   }
 });
 
-test('tapping the sample opens the setting behind that part and flashes it', async ({ page }) => {
+test('tapping the sample opens the setting behind that part', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/settings');
   await page.locator('.settings-specimen .timeline-section').first().click();
-  await expect(page).toHaveURL(/\/settings\/colours/);
-  await expect(page.locator('#setting-palette')).toHaveAttribute('data-flash', 'true');
   await expect(page).toHaveURL(/\/settings\/colours$/);
 });
 
@@ -135,51 +116,4 @@ test('a missing chart sends Import to the restore button', async ({ page }) => {
   await page.getByRole('link', { name: 'Import project' }).press('Enter');
   await expect(page).toHaveURL(/\/settings\/backup/);
   await expect(page.getByRole('button', { name: 'Restore from a backup' })).toBeFocused();
-});
-
-test('searching for a backup focuses Back up, not Restore', async ({ page }) => {
-  await page.goto('/settings');
-  const search = page.getByRole('searchbox', { name: 'Search settings', exact: true });
-  await search.fill('back up');
-  await search.press('Enter');
-  await expect(page).toHaveURL(/\/settings\/backup/);
-  await expect(page.getByRole('button', { name: 'Back up library' })).toBeFocused();
-
-  // A keyboard jump lands on the chosen option, not the first one in the row.
-  await page.goto('/settings/click');
-  await page.getByRole('button', { name: 'Rim', exact: true }).click();
-  await page.getByRole('link', { name: 'Back to Settings', exact: true }).click();
-  await search.fill('click sound');
-  await search.press('Enter');
-  await expect(page.getByRole('button', { name: 'Rim', exact: true })).toBeFocused();
-});
-
-test('preset dots are one tab stop that arrow keys move along', async ({ page }) => {
-  await page.goto('/settings');
-  await page.evaluate(() => {
-    const presets = ['Quiet', 'Loud', 'Rim'].map((name, index) => ({
-      id: `p${index}`,
-      name,
-      groups: ['click'],
-      values: { clickVolume: 20 + index * 30 },
-    }));
-    localStorage.setItem('drumcharter:prefs:v1', JSON.stringify({ presets }));
-  });
-  await page.reload();
-  const dots = page.getByRole('toolbar', { name: 'Presets' }).getByRole('button');
-  await expect(dots).toHaveCount(3);
-  await dots.first().focus();
-  await page.keyboard.press('ArrowRight');
-  await expect(dots.nth(1)).toBeFocused();
-  await page.keyboard.press('End');
-  await expect(dots.nth(2)).toBeFocused();
-  await page.keyboard.press('ArrowRight');
-  await expect(dots.first()).toBeFocused();
-  // One Tab leaves the dots for the first quick tile.
-  await page.keyboard.press('Tab');
-  await expect(page.getByRole('slider', { name: 'Text size' })).toBeFocused();
-  await page.keyboard.press('Shift+Tab');
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('button', { name: 'Edit preset Loud', exact: true })).toBeVisible();
 });

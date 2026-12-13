@@ -37,11 +37,9 @@ describe('automatic section titles', () => {
     ]);
     expect(second.name).toBe('Chorus');
   });
-  it('updates with type changes, duplicate types, and confirmed candidates', () => {
+  it('updates with type changes and duplicate types', () => {
     const first = newSection('Intro', 'intro');
-    const second = { ...newSection('Intro?', 'intro'), candidate: true };
-    expect(resolveSectionTitles([first, second]).map((s) => s.name)).toEqual(['Intro', 'Intro?']);
-    second.candidate = false;
+    const second = newSection('Intro', 'intro');
     expect(resolveSectionTitles([first, second]).map((s) => s.name)).toEqual([
       'Intro 1',
       'Intro 2',

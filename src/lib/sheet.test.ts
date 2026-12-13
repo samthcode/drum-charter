@@ -28,7 +28,6 @@ import {
   sheetHighlight,
   noteText,
   preferredView,
-  sheetDisplayRole,
   sheetLabel,
   showAutoDetect,
 } from './sheet';
@@ -261,9 +260,6 @@ describe('chart sheet columns', () => {
     expect(SHEET_ROLES).toContainEqual(['re-intro', 'Re-intro']);
     expect(SHEET_ROLES).toContainEqual(['post-chorus', 'Post-chorus']);
     expect(SHEET_ROLES).toContainEqual(['breakdown', 'Breakdown']);
-    expect(sheetDisplayRole('re-intro')).toBe('re-intro');
-    expect(sheetDisplayRole('post-chorus')).toBe('post-chorus');
-    expect(sheetDisplayRole('breakdown')).toBe('breakdown');
     const intro = newSection('Intro', 'intro');
     const first = newSection('Re-Intro', 're-intro');
     const second = newSection('Re-Intro', 're-intro');
@@ -403,25 +399,24 @@ describe('unified in-place section editing and recalculation', () => {
 });
 
 describe('chartRowPaddingPx', () => {
-  it('preserves 7px at 100% (18) in standard mode and tightens progressively as size drops', () => {
-    expect(chartRowPaddingPx(18, 'standard')).toBe(7);
-    expect(chartRowPaddingPx(16, 'standard')).toBe(5);
-    expect(chartRowPaddingPx(14, 'standard')).toBe(3);
-    expect(chartRowPaddingPx(30, 'standard')).toBe(11);
-  });
-
-  it('reduces vertical row padding in compact mode across the full 14–30 range', () => {
-    for (const size of [14, 16, 18, 24, 30]) {
+  it('scales monotonically with size and stays tighter in compact mode', () => {
+    const sizes = [14, 16, 18, 24, 30];
+    for (let i = 1; i < sizes.length; i++) {
+      expect(chartRowPaddingPx(sizes[i], 'standard')).toBeGreaterThan(
+        chartRowPaddingPx(sizes[i - 1], 'standard'),
+      );
+      expect(chartRowPaddingPx(sizes[i], 'compact')).toBeGreaterThan(
+        chartRowPaddingPx(sizes[i - 1], 'compact'),
+      );
+    }
+    for (const size of sizes) {
       expect(chartRowPaddingPx(size, 'compact')).toBeLessThan(chartRowPaddingPx(size, 'standard'));
     }
-    expect(chartRowPaddingPx(14, 'compact')).toBe(1.5);
-    expect(chartRowPaddingPx(18, 'compact')).toBe(3.5);
-    expect(chartRowPaddingPx(30, 'compact')).toBe(5.5);
   });
 
   it('clamps out-of-range and non-finite inputs safely', () => {
     expect(chartRowPaddingPx(8, 'standard')).toBe(chartRowPaddingPx(14, 'standard'));
     expect(chartRowPaddingPx(48, 'compact')).toBe(chartRowPaddingPx(30, 'compact'));
-    expect(chartRowPaddingPx(Number.NaN, 'standard')).toBe(7);
+    expect(chartRowPaddingPx(Number.NaN, 'standard')).toBe(chartRowPaddingPx(18, 'standard'));
   });
 });

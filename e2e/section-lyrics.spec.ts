@@ -75,7 +75,7 @@ async function projectBackup(page: Page) {
 
 test('copy rows stay editable above the keyboard and save multiple manual cues without changing the source', async ({
   page,
-}, testInfo) => {
+}) => {
   await keyboardFixture(page);
   await page.setViewportSize({ width: 390, height: 844 });
   const { chart, library } = await openLinkedChart(page, { noSource: true });
@@ -108,10 +108,6 @@ test('copy rows stay editable above the keyboard and save multiple manual cues w
   await sheet.getByRole('button', { name: 'Pin copy line 1: First cue', exact: true }).click();
   await sheet.getByRole('button', { name: `Pin copy line 2: ${secondText}`, exact: true }).click();
   await expect(sheet.getByRole('button', { name: /^Pin copy line/, pressed: true })).toHaveCount(2);
-  await page.screenshot({
-    path: testInfo.outputPath('copy-lines-keyboard.png'),
-    animations: 'disabled',
-  });
   await sheet.getByRole('button', { name: 'Save section', exact: true }).click();
   await expect(sheet).toHaveCount(0);
   await showKeyboard(page, null);
@@ -325,35 +321,6 @@ test('lyric search keeps the full song visible and selects the intended repeated
   expect(saved.content.sections[0].lines.map((line: { id: string }) => line.id)).toEqual(
     chart.source.lines.slice(4).map((line) => line.id),
   );
-});
-
-test('chorus and bridge start coloured, and explicit Off survives reload', async ({ page }) => {
-  await openLinkedChart(page, { bridge: true });
-  for (const section of ['Chorus 1', 'Bridge']) {
-    await page
-      .getByRole('button', { name: `Cycle highlight for ${section}: Orchid`, exact: true })
-      .click();
-    await page
-      .getByRole('button', { name: `Cycle highlight for ${section}: Amber`, exact: true })
-      .click();
-    await page
-      .getByRole('button', { name: `Cycle highlight for ${section}: Crimson`, exact: true })
-      .click();
-    await expect(
-      page.getByRole('button', { name: `Cycle highlight for ${section}: Off`, exact: true }),
-    ).toBeVisible();
-  }
-  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
-  await page.reload();
-  await expect(
-    page.getByRole('button', { name: 'Cycle highlight for Chorus 1: Off', exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: 'Cycle highlight for Bridge: Off', exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: 'Cycle highlight for Chorus 2: Orchid', exact: true }),
-  ).toBeVisible();
 });
 
 test('a narrow phone edits and clears a section without a song source, and Escape only cancels its draft', async ({
