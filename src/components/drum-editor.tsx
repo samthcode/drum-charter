@@ -1,6 +1,14 @@
 'use client';
 
-import { useEffect, useEffectEvent, useRef, useState, type PointerEvent } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent,
+} from 'react';
 import {
   ChevronDown,
   Copy,
@@ -34,7 +42,7 @@ import {
 import { guardDraftNavigation } from '@/lib/navigation';
 import { PillHeroButton } from './pill-dock';
 import { PillSheet, type PillSheetHandle } from './ui';
-import { DrumBar } from './drum-stave';
+import { computeBarLayout, DrumBar } from './drum-stave';
 import { symbols } from './music-symbols';
 import styles from './drum-editor.module.css';
 
@@ -55,17 +63,19 @@ const COUNTS: Record<number, string[]> = {
 const ROW_CYMBALS: readonly Drum[] = ['crash', 'hat', 'open', 'ride', 'pedal'];
 const ROW_SHELLS: readonly Drum[] = ['high', 'mid', 'snare', 'floor', 'kick'];
 const LANE_ANCHORS: readonly { label: string; y: number; drums: readonly Drum[] }[] = [
-  { label: 'HH', y: -0.5, drums: ['crash', 'hat', 'open'] },
-  { label: 'HT', y: 0.5, drums: ['ride', 'high', 'mid'] },
+  { label: 'HH', y: -0.5, drums: ['hat', 'open'] },
+  { label: 'HT', y: 0.5, drums: ['high'] },
   { label: 'SN', y: 1.5, drums: ['snare'] },
   { label: 'FT', y: 2.5, drums: ['floor'] },
   { label: 'KK', y: 3.5, drums: ['kick'] },
   { label: 'HP', y: 4.5, drums: ['pedal'] },
 ];
 
+const FUNDAMENTAL: ReadonlySet<Drum> = new Set(['hat', 'snare', 'kick']);
 const RIBBON_VIEWBOX_HEIGHT = 44;
 
-function drumFamily(drum: Drum): 'cymbal' | 'shell' | 'foot' {
+function drumFamily(drum: Drum): 'cymbal' | 'snare' | 'shell' | 'foot' {
+  if (drum === 'snare') return 'snare';
   if (isFoot(drum)) return 'foot';
   return KIT[drum].head === 'black' ? 'shell' : 'cymbal';
 }
@@ -386,14 +396,11 @@ function RibbonRow({
               key={d}
               className={styles.kitDrum}
               data-fam={drumFamily(d)}
+              data-fundamental={FUNDAMENTAL.has(d) || undefined}
               aria-pressed={pressed}
               onClick={() => onPick(d)}
             >
               <span className={styles.noteStage} aria-hidden="true">
-                <span
-                  className={styles.halo}
-                  style={{ top: (py / RIBBON_VIEWBOX_HEIGHT) * 100 + '%' }}
-                />
                 <svg className={styles.ribbonNote} viewBox={`-18 0 36 ${RIBBON_VIEWBOX_HEIGHT}`}>
                   {d === 'crash' && (
                     <line
@@ -488,6 +495,7 @@ export function DrumEditor({
   const unit = length / beat.division;
   const active = beat.hits.filter((h) => h.tick === step * unit);
   const activeDrums = new Set(active.map((h) => h.drum));
+  const barLayout = useMemo(() => computeBarLayout(bar, sheet.meter), [bar, sheet.meter]);
   const group = sheet.meter === '5/8' ? '2+3' : sheet.meter === '7/8' ? '2+2+3' : '';
   const gridName = (n: number) =>
     length === 72 ? (n === 2 ? 'Duplet' : n === 3 ? '1/8' : '1/16') : GRIDS[n];
@@ -644,7 +652,7 @@ export function DrumEditor({
         : mark
           ? `${mark[0].toUpperCase() + mark.slice(1)} active`
           : group
-            ? `Grouped ${group} · tap stave or kit`
+            ? `Grouped ${group}`
             : 'Tap stave or kit');
 
   return (
@@ -827,35 +835,48 @@ export function DrumEditor({
             <span className="sr-only" aria-live="polite">
               Bar {barIndex + 1}, beat {beatIndex + 1}, {describeBeat(beat, length)}
             </span>
-            <DrumBar
-              bar={bar}
-              meter={sheet.meter}
-              active={beatIndex}
-              selectBeat={(i) => select({ beat: i, step: 0 })}
-            />
-          </div>
-
-          <div
-            className={styles.beats}
-            data-many={bar.length > 4 || undefined}
-            role="group"
-            aria-label="Select beat"
-          >
-            {bar.map((item, i) => (
-              <button
-                ref={(el) => {
-                  beatBtns.current[i] = el;
-                }}
-                type="button"
-                key={i}
-                aria-label={`Beat ${i + 1}`}
-                aria-pressed={beatIndex === i}
-                onClick={() => select({ beat: i, step: 0 })}
-              >
-                <span>{bar.length <= 4 || beatIndex === i ? `Beat ${i + 1}` : i + 1}</span>
-                {item.hits.length > 0 && <span className={styles.beatDot} aria-hidden="true" />}
-              </button>
-            ))}
+            <div
+              className={styles.scoreStage}
+              style={
+                {
+                  '--stave-ar': barLayout.viewBoxWidth / barLayout.viewBoxHeight,
+                } as CSSProperties
+              }
+            >
+              <DrumBar
+                bar={bar}
+                meter={sheet.meter}
+                layout={barLayout}
+                active={beatIndex}
+                selectBeat={(i) => select({ beat: i, step: 0 })}
+              />
+              <div className={styles.beats} role="group" aria-label="Select beat">
+                {bar.map((item, i) => {
+                  const box = barLayout.boxes[i];
+                  return (
+                    <button
+                      ref={(el) => {
+                        beatBtns.current[i] = el;
+                      }}
+                      type="button"
+                      key={i}
+                      style={{
+                        left: `${(box.left / barLayout.viewBoxWidth) * 100}%`,
+                        width: `${(box.width / barLayout.viewBoxWidth) * 100}%`,
+                      }}
+                      aria-label={`Beat ${i + 1}`}
+                      aria-pressed={beatIndex === i}
+                      onClick={() => select({ beat: i, step: 0 })}
+                    >
+                      <span>{i + 1}</span>
+                      {item.hits.length > 0 && (
+                        <span className={styles.beatDot} aria-hidden="true" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
           <div className={styles.toolbar}>

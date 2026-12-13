@@ -9,11 +9,13 @@
 }
 
 .body {
-  --cursor: var(--role-chorus, #b997e8);
-  --cursor-ink: color-mix(in srgb, var(--cursor) 74%, #ffffff);
+  --hl-fill: var(--selection-fill);
+  --hl-ink: var(--selection-ink);
   --kit-shell: var(--role-chorus, #b997e8);
+  --kit-snare: var(--role-verse, #a9c5b8);
   --kit-cymbal: var(--cue-end-ink, #ecc880);
   --kit-foot: var(--cue-between-ink, #f2a7bc);
+  --stave-h: 112px;
   --ribbon-stage-h: 44px;
   display: flex;
   flex: none;
@@ -44,14 +46,14 @@
     color var(--dur-instant);
 }
 .body :where(button):focus-visible {
-  outline: 2px solid var(--cursor-ink, var(--accent));
+  outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 @media (hover: hover) {
   .body :where(button):hover:not(:disabled, [aria-pressed='true']),
   .tool:hover:not(:disabled) {
     color: var(--text);
-    background: rgba(255, 255, 255, 0.04);
+    background: rgba(255, 255, 255, 0.025);
   }
 }
 .body :where(button):active:not(:disabled) {
@@ -108,7 +110,8 @@
 }
 .top select {
   width: auto;
-  padding: 4px 10px;
+  min-height: 34px;
+  padding: 3px 10px;
   border-radius: 999px;
   border: 1px solid var(--border-subtle);
   background: var(--drawer-control);
@@ -119,7 +122,7 @@
 }
 .top input:focus-visible,
 .top select:focus-visible {
-  outline: 2px solid var(--cursor-ink);
+  outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 
@@ -173,68 +176,58 @@
   color: var(--micro-label, var(--muted));
 }
 
-/* Bar preview & borderless beat rail */
+/* Bar preview & compact beat tabs aligned 1:1 with each beat's stave span */
 .preview {
-  height: 92px;
   display: flex;
   justify-content: center;
   align-items: center;
-  padding: 2px 2px 0;
+  padding: 4px 2px 6px;
 }
-.preview svg {
-  height: 100%;
-  max-width: 100%;
+.scoreStage {
+  width: min(100%, calc(var(--stave-h) * var(--stave-ar)));
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.scoreStage svg {
+  display: block;
+  width: 100%;
+  height: auto;
   overflow: visible;
-}
-@media (min-width: 600px) and (min-height: 820px) {
-  .preview {
-    height: 112px;
-  }
 }
 
 .beats {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px 0 5px;
+  position: relative;
+  width: 100%;
+  height: 24px;
 }
 .beats button {
-  flex: 1;
-  min-height: 34px;
-  font-size: 12px;
-  font-weight: 580;
-  letter-spacing: -0.01em;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-height: 24px;
+  gap: 3px;
+  padding: 0 2px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: var(--micro-label, var(--muted));
-  position: relative;
-  padding: 4px 4px 6px;
   white-space: nowrap;
 }
-.beats[data-many='true'] button[aria-pressed='true'] {
-  flex: 1.45;
-}
 .beats button[aria-pressed='true'] {
-  color: var(--cursor-ink);
-  font-weight: 650;
-}
-.beats button[aria-pressed='true']::after {
-  content: '';
-  position: absolute;
-  left: 22%;
-  right: 22%;
-  bottom: 1px;
-  height: 2px;
-  border-radius: 99px;
-  background: var(--cursor);
+  background: var(--hl-fill);
+  color: var(--hl-ink);
+  font-weight: 680;
 }
 .beatDot {
-  width: 4px;
-  height: 4px;
+  width: 3.5px;
+  height: 3.5px;
   border-radius: 99px;
   background: rgba(255, 255, 255, 0.44);
   flex: none;
 }
 .beats button[aria-pressed='true'] .beatDot {
-  background: var(--cursor-ink);
+  background: var(--hl-ink);
 }
 
 /* Unified SMuFL rhythm & articulation toolbar */
@@ -255,12 +248,13 @@
 }
 .rhythm button {
   flex: 1;
+  max-width: 44px;
   min-height: 36px;
   color: var(--micro-label, var(--muted));
 }
 .rhythm button[aria-pressed='true'] {
-  background: var(--selection-fill);
-  color: var(--cursor-ink);
+  background: var(--hl-fill);
+  color: var(--hl-ink);
 }
 .marks {
   display: flex;
@@ -294,7 +288,7 @@
 /* BeatPad workbench: meta status + lane anchors + enlarged stave + fused counts */
 .padZone {
   /* Shared top clearance above BeatPad for crash accents, grace notes and the floating loupe. */
-  --mark-clearance: 14px;
+  --mark-clearance: 16px;
   display: flex;
   flex-direction: column;
   padding: 5px 0 4px;
@@ -330,8 +324,8 @@
 .hint[data-tone='locked'] {
   padding: 1px 8px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--cursor) 15%, transparent);
-  color: var(--cursor-ink);
+  background: var(--hl-fill);
+  color: var(--hl-ink);
 }
 .hint[data-tone='mark'] {
   padding: 1px 8px;
@@ -371,7 +365,7 @@
   transition: color var(--dur-instant);
 }
 .laneTag[data-lit='true'] {
-  color: var(--cursor-ink);
+  color: var(--hl-ink);
 }
 
 .pad {
@@ -401,13 +395,9 @@
   border-left: 1px dashed rgba(255, 255, 255, 0.13);
 }
 .cursor {
-  top: 0;
+  top: calc(-1 * var(--mark-clearance));
   bottom: 0;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--cursor) 18%, transparent) 0%,
-    color-mix(in srgb, var(--cursor) 5%, transparent) 100%
-  );
+  background: var(--hl-fill);
   border-radius: 12px;
 }
 .head,
@@ -421,8 +411,8 @@
 }
 .aim {
   width: 36px;
-  fill: var(--cursor-ink);
-  opacity: 0.84;
+  fill: var(--hl-ink);
+  opacity: 0.72;
 }
 .loupe {
   bottom: calc(100% + var(--mark-clearance));
@@ -433,8 +423,8 @@
   line-height: 15px;
   font-size: 11.5px;
   border-radius: 99px;
-  background: var(--cursor-ink);
-  color: #141218;
+  background: var(--accent);
+  color: var(--accent-ink);
   font-weight: 660;
 }
 
@@ -457,8 +447,8 @@
   color: var(--micro-label, var(--muted));
 }
 .steps button[aria-pressed='true'] {
-  color: var(--cursor-ink);
-  background: color-mix(in srgb, var(--cursor) 15%, transparent);
+  color: var(--hl-ink);
+  background: var(--hl-fill);
 }
 .stepPip {
   width: 3.5px;
@@ -470,7 +460,7 @@
   background: rgba(255, 255, 255, 0.44);
 }
 .steps button[aria-pressed='true'] .stepPip[data-has='true'] {
-  background: var(--cursor-ink);
+  background: var(--hl-ink);
 }
 
 /* Shared-Stave Ribbon Kit: borderless spacious drums on continuous 5-line staves */
@@ -479,7 +469,6 @@
   flex-direction: column;
   gap: 4px;
   padding: 7px 0 4px;
-  margin: 0 -8px;
   border-top: 1px solid var(--border-subtle);
 }
 .ribbonGroup {
@@ -492,14 +481,15 @@
   font-weight: 700;
   letter-spacing: 0.09em;
   text-transform: uppercase;
-  color: var(--micro-label, #848490);
-  padding: 0 10px;
+  color: var(--micro-label, var(--muted));
+  padding: 0 2px;
   line-height: 1.3;
 }
 .ribbon {
   position: relative;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin-inline: -8px;
   padding: 0 4px;
 }
 .ribbonLines {
@@ -525,7 +515,7 @@
   gap: 2px;
   padding: 0 2px 6px;
   border-radius: 14px;
-  color: #a8a8b4;
+  color: var(--muted);
   font-size: 11px;
   font-weight: 560;
   letter-spacing: -0.02em;
@@ -533,6 +523,9 @@
 }
 .kitDrum[data-fam='cymbal'] {
   --fam-tone: var(--kit-cymbal);
+}
+.kitDrum[data-fam='snare'] {
+  --fam-tone: var(--kit-snare);
 }
 .kitDrum[data-fam='foot'] {
   --fam-tone: var(--kit-foot);
@@ -550,43 +543,33 @@
   justify-content: center;
   pointer-events: none;
 }
-.halo {
-  position: absolute;
-  width: 34px;
-  height: 34px;
-  transform: translateY(-50%);
-  border-radius: 999px;
-  background: transparent;
-  transition: background var(--dur-instant);
-}
-.kitDrum[aria-pressed='true'] .halo {
-  background: radial-gradient(
-    circle,
-    color-mix(in srgb, var(--fam-tone) 34%, transparent) 0%,
-    color-mix(in srgb, var(--fam-tone) 8%, transparent) 64%,
-    transparent 100%
-  );
-}
 .ribbonNote {
   position: relative;
   width: 36px;
   height: var(--ribbon-stage-h);
   overflow: visible;
 }
+.ribbonNotePath {
+  transition: fill var(--dur-instant);
+}
+.kitDrum[data-fundamental='true'] .ribbonNotePath {
+  fill: color-mix(in srgb, var(--fam-tone) 54%, var(--muted));
+}
 .kitDrum[aria-pressed='true'] .ribbonNotePath {
   fill: var(--fam-tone);
 }
 .drumName {
-  padding: 1.5px 6px;
+  padding: 1.5px 5px;
   border-radius: 999px;
-  white-space: nowrap;
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  transition: background var(--dur-instant);
+  text-align: center;
+  text-wrap: balance;
+  transition:
+    background var(--dur-instant),
+    color var(--dur-instant);
 }
 .kitDrum[aria-pressed='true'] .drumName {
-  background: var(--selection-fill);
+  background: var(--hl-fill);
 }
 
 /* Borderless utility footer */
@@ -604,18 +587,33 @@
   font-size: 12px;
   font-weight: 560;
   letter-spacing: -0.01em;
-  color: #a6a6b2;
+  color: var(--muted);
   white-space: nowrap;
 }
 .actions button:first-child {
   flex: 1.1;
 }
 .actions button[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--cursor) 15%, transparent);
-  color: var(--cursor-ink);
+  background: var(--hl-fill);
+  color: var(--hl-ink);
 }
 
 /* Narrow phone adjustments */
+@media (max-width: 430px) {
+  .ribbon {
+    margin-inline: -10px;
+    padding-inline: 2px;
+  }
+  .kitDrum {
+    font-size: 10.5px;
+    letter-spacing: -0.03em;
+    padding-inline: 1px;
+  }
+  .drumName {
+    padding-inline: 5px;
+  }
+}
+
 @media (max-width: 410px) {
   .barStrip[data-count='4'] .barTab {
     padding-inline: 6px;
@@ -630,13 +628,15 @@
   .editor :global(.pill-sheet-body) {
     padding-inline: 10px;
   }
-  .kit {
-    margin-inline: -4px;
+  .ribbon {
+    margin-inline: -8px;
+    padding-inline: 0;
   }
   .kitDrum {
-    font-size: 10px;
+    font-size: 9.5px;
   }
   .drumName {
+    white-space: nowrap;
     padding-inline: 4px;
   }
   .toolbar {
@@ -654,10 +654,17 @@
   }
 }
 
+/* Tall desktop viewport */
+@media (min-width: 600px) and (min-height: 851px) {
+  .body {
+    --stave-h: 130px;
+  }
+}
+
 /* Medium-short portrait viewports */
 @media (max-height: 850px) {
-  .preview {
-    height: 80px;
+  .body {
+    --stave-h: 98px;
   }
   .lanes,
   .pad {
@@ -670,19 +677,14 @@
     padding-block: 6px;
   }
   .body {
+    --stave-h: 86px;
     --ribbon-stage-h: 40px;
   }
   .top {
     padding-bottom: 3px;
   }
   .preview {
-    height: 70px;
-  }
-  .beats {
-    padding-block: 1px 3px;
-  }
-  .beats button {
-    min-height: 30px;
+    padding-block: 2px 4px;
   }
   .toolbar {
     padding-block: 3px;
@@ -692,7 +694,7 @@
     min-height: 32px;
   }
   .padZone {
-    --mark-clearance: 10px;
+    --mark-clearance: 14px;
     padding-block: 3px 2px;
   }
   .lanes,
@@ -718,7 +720,7 @@
   .body :where(button),
   .tool,
   .laneTag,
-  .halo,
+  .ribbonNotePath,
   .drumName {
     transition: none;
   }
@@ -730,22 +732,24 @@
     --pill-width: 860px;
   }
   .editor :global(.pill-sheet-body) {
-    padding-block: 4px;
+    padding-block: 8px 4px;
   }
   .body {
-    --short-target: clamp(30px, calc(9dvh - 2px), 34px);
-    --ribbon-stage-h: 38px;
+    --short-target: clamp(28px, calc(8.2dvh - 2px), 34px);
+    --stave-h: 58px;
+    --ribbon-stage-h: 30px;
     display: grid;
-    grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+    grid-template-columns: minmax(0, 0.96fr) minmax(0, 1.04fr);
     grid-template-areas:
-      'top barStrip'
-      'preview toolbar'
+      'top toolbar'
+      'barStrip kit'
       'preview kit'
-      'beats kit'
-      'padZone kit'
       'padZone actions';
     gap: 0 14px;
     align-items: start;
+  }
+  .body button {
+    min-height: var(--short-target);
   }
   .top {
     grid-area: top;
@@ -755,57 +759,81 @@
   .top select {
     min-height: var(--short-target);
     height: var(--short-target);
-    padding-block: 3px;
+    padding-block: 2px;
   }
   .barStrip {
     grid-area: barStrip;
-    border-top: 0;
-    padding-block: 0 2px;
+    padding-block: 2px;
   }
   .barTab,
   .barStrip[data-count='4'] .barTab {
     padding-inline: 6px;
   }
   .barIcon {
-    width: 30px;
+    width: 28px;
   }
   .preview {
     grid-area: preview;
-    height: 68px;
+    padding-block: 2px;
+  }
+  .scoreStage {
+    gap: 2px;
   }
   .beats {
-    grid-area: beats;
-    padding-block: 0 2px;
+    height: 24px;
+  }
+  .beats button {
+    min-height: 24px;
   }
   .toolbar {
     grid-area: toolbar;
-    padding-block: 2px;
+    border-top: 0;
+    padding-block: 0 2px;
     gap: 2px;
   }
   .marks button {
-    width: 30px;
+    width: 28px;
   }
   .padZone {
-    --mark-clearance: 10px;
+    --mark-clearance: 16px;
     grid-area: padZone;
     padding-block: 2px 0;
   }
+  .padMeta {
+    min-height: 16px;
+  }
   .lanes,
   .pad {
-    height: 82px;
+    height: 56px;
+  }
+  .steps {
+    padding: 2px 0 0;
+  }
+  .steps button {
+    min-height: 26px;
   }
   .kit {
     grid-area: kit;
     border-top: 0;
-    margin-inline: -4px;
     padding-block: 3px 2px;
     gap: 2px;
   }
+  .ribbon {
+    margin-inline: -4px;
+    padding-inline: 2px;
+  }
+  .kitDrum {
+    font-size: 10px;
+    letter-spacing: -0.03em;
+    padding: 0 1px 2px;
+  }
+  .drumName {
+    white-space: nowrap;
+    padding: 1px 4px;
+  }
   .actions {
     grid-area: actions;
-    padding-top: 2px;
-  }
-  .body button {
-    min-height: var(--short-target);
+    padding-top: 3px;
+    margin-top: 0;
   }
 }
