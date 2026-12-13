@@ -339,16 +339,18 @@ function BeatPad({
       <div className={styles.steps} role="group" aria-label="Count">
         {Array.from({ length: n }, (_, i) => {
           const hasHits = beat.hits.some((h) => h.tick === i * unit);
+          const lit = (hover?.step ?? step) === i;
           return (
             <button
               type="button"
               key={i}
               aria-label={`Beat ${index + 1} step ${i + 1} · ${count(index, i, n, length === 72)}`}
               aria-pressed={step === i}
+              data-lit={lit || undefined}
               onClick={() => (locked ? onHit({ step: i, drum: locked }) : onStep(i))}
             >
               <span>{count(index, i, n, length === 72)}</span>
-              <span className={styles.stepPip} data-has={hasHits || undefined} aria-hidden="true" />
+              {hasHits && <span className={styles.stepPip} aria-hidden="true" />}
             </button>
           );
         })}

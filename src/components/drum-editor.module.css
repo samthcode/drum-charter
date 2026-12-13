@@ -285,21 +285,23 @@
   flex: none;
 }
 
-/* BeatPad workbench: meta status + lane anchors + enlarged stave + fused counts */
+/* BeatPad workbench: meta status + lane anchors + enlarged stave + fused counts inside cursor */
 .padZone {
-  /* Shared top clearance above BeatPad for crash accents, grace notes and the floating loupe. */
-  --mark-clearance: 16px;
+  /* Top clearance above BeatPad for crash accents, grace notes and the floating loupe. */
+  --mark-clearance: 12px;
+  --step-h: 28px;
   display: flex;
   flex-direction: column;
-  padding: 5px 0 4px;
+  isolation: isolate;
+  padding: 2px 0 3px;
 }
 .padMeta {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 20px;
-  padding: 0 2px;
+  min-height: 17px;
+  padding: 0 2px 1px;
 }
 .padMeta[data-alert='true'] {
   justify-content: center;
@@ -347,7 +349,7 @@
 }
 .lanes {
   position: relative;
-  height: 156px;
+  height: 160px;
   margin-top: var(--mark-clearance);
   pointer-events: none;
 }
@@ -369,13 +371,12 @@
 }
 
 .pad {
-  height: 156px;
+  height: 160px;
   margin-top: var(--mark-clearance);
   position: relative;
   user-select: none;
   -webkit-user-select: none;
   cursor: crosshair;
-  isolation: isolate;
   touch-action: none;
 }
 .pad > * {
@@ -396,7 +397,7 @@
 }
 .cursor {
   top: calc(-1 * var(--mark-clearance));
-  bottom: 0;
+  bottom: calc(-1 * var(--step-h));
   background: var(--hl-fill);
   border-radius: 12px;
 }
@@ -428,38 +429,44 @@
   font-weight: 660;
 }
 
-/* Fused count strip aligned directly beneath BeatPad columns */
+/* Count strip fused directly inside the bottom of the BeatPad highlight column */
 .steps {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 0;
+  height: var(--step-h);
   margin-left: 28px;
-  padding: 4px 0 3px;
+  padding: 0;
 }
 .steps button {
   flex: 1;
-  min-height: 36px;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 13.5px;
-  font-weight: 600;
+  min-height: var(--step-h);
+  height: 100%;
+  flex-direction: row;
+  gap: 4px;
+  padding: 0 2px;
+  border-radius: 0 0 12px 12px;
+  font-size: 12.5px;
+  font-weight: 620;
   font-variant-numeric: tabular-nums;
   color: var(--micro-label, var(--muted));
 }
 .steps button[aria-pressed='true'] {
+  background: transparent;
+}
+.steps button[data-lit='true'] {
   color: var(--hl-ink);
-  background: var(--hl-fill);
 }
 .stepPip {
   width: 3.5px;
   height: 3.5px;
   border-radius: 99px;
-  background: transparent;
-}
-.stepPip[data-has='true'] {
   background: rgba(255, 255, 255, 0.44);
+  flex: none;
 }
-.steps button[aria-pressed='true'] .stepPip[data-has='true'] {
+.steps button[data-lit='true'] .stepPip {
   background: var(--hl-ink);
 }
 
@@ -669,62 +676,98 @@
 /* Tall desktop viewport */
 @media (min-width: 600px) and (min-height: 851px) {
   .body {
-    --stave-h: 130px;
+    --stave-h: 126px;
   }
 }
 
 /* Medium-short portrait viewports */
 @media (max-height: 850px) {
   .body {
-    --stave-h: 98px;
+    --stave-h: 96px;
   }
   .lanes,
   .pad {
-    height: 148px;
+    height: 152px;
   }
 }
 
-@media (max-height: 760px) and (min-height: 521px) and (max-width: 639px) {
+@media (max-height: 780px) and (min-height: 521px) and (max-width: 639px) {
   .editor :global(.pill-sheet-body) {
-    padding-block: 6px;
+    padding-block: 4px;
   }
   .body {
-    --stave-h: 82px;
-    --ribbon-stage-h: 38px;
+    --stave-h: 76px;
+    --ribbon-stage-h: 34px;
   }
   .top {
-    padding-bottom: 3px;
+    padding-bottom: 2px;
+  }
+  .top input[type='text'] {
+    padding-block: 3px;
+  }
+  .top select {
+    min-height: 32px;
+    padding-block: 2px;
+  }
+  .barStrip {
+    padding-block: 2px 1px;
+  }
+  .barTab {
+    min-height: 28px;
+  }
+  .barIcon {
+    min-height: 30px;
   }
   .preview {
-    padding-block: 2px 4px;
+    padding-block: 2px 3px;
+  }
+  .scoreStage {
+    gap: 2px;
   }
   .toolbar {
-    padding-block: 3px;
+    padding-block: 2px;
   }
   .rhythm button,
   .marks button {
-    min-height: 32px;
+    min-height: 30px;
   }
   .padZone {
-    --mark-clearance: 14px;
-    padding-block: 3px 2px;
+    --mark-clearance: 12px;
+    --step-h: 26px;
+    padding-block: 2px;
+  }
+  .padMeta {
+    min-height: 16px;
   }
   .lanes,
   .pad {
     height: 130px;
   }
-  .steps button {
-    min-height: 32px;
-  }
   .kit {
     padding-block: 4px 2px;
     gap: 2px;
   }
+  .kitDrum {
+    gap: 1px;
+    padding-bottom: 3px;
+  }
   .actions {
-    padding-top: 3px;
+    padding-top: 2px;
+    margin-top: 1px;
   }
   .actions button {
-    min-height: 32px;
+    min-height: 30px;
+  }
+}
+
+@media (max-height: 690px) and (min-height: 521px) and (max-width: 639px) {
+  .body {
+    --stave-h: 68px;
+    --ribbon-stage-h: 32px;
+  }
+  .lanes,
+  .pad {
+    height: 124px;
   }
 }
 
@@ -808,7 +851,8 @@
     width: 28px;
   }
   .padZone {
-    --mark-clearance: 14px;
+    --mark-clearance: 12px;
+    --step-h: 24px;
     grid-area: padZone;
     padding-block: 2px 0;
   }
@@ -817,13 +861,10 @@
   }
   .lanes,
   .pad {
-    height: 124px;
-  }
-  .steps {
-    padding: 2px 0 0;
+    height: 128px;
   }
   .steps button {
-    min-height: 26px;
+    min-height: var(--step-h);
   }
   .kit {
     grid-area: kit;
@@ -831,7 +872,7 @@
     gap: 2px;
   }
   .ribbon {
-    margin-inline: -4px;
+    margin-inline: -2px;
     padding-inline: 2px;
   }
   .kitDrum {
