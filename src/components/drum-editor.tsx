@@ -3,6 +3,7 @@
 import {
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -42,6 +43,7 @@ import {
   type DrumHit,
   type DrumSheet,
 } from '@/lib/drums';
+import { beatPadAccentTransform, beatPadHitKey, layoutBeatPad } from '@/lib/beat-pad-layout';
 import { guardDraftNavigation } from '@/lib/navigation';
 import { PillHeroButton } from './pill-dock';
 import { PillSheet, type PillSheetHandle } from './ui';
@@ -227,6 +229,7 @@ function BeatPad({
   locked,
   empty,
   activeDrums,
+  layoutKey,
   onStep,
   onHit,
   rail,
@@ -238,12 +241,36 @@ function BeatPad({
   locked?: Drum;
   empty: boolean;
   activeDrums: ReadonlySet<Drum>;
+  layoutKey: string;
   onStep: (step: number) => void;
   onHit: (p: Position) => void;
   rail: ReactNode;
 }) {
   const [hover, setHover] = useState<Position | null>(null);
   const pointer = useRef<number | null>(null);
+  const padRef = useRef<HTMLDivElement>(null);
+  const [padSize, setPadSize] = useState({ width: 280, height: 185 });
+  useLayoutEffect(() => {
+    const el = padRef.current;
+    if (!el) return;
+    const measure = () => {
+      if (el.closest('[data-closing="true"]')) return;
+      const width = el.clientWidth;
+      const height = el.clientHeight;
+      if (width > 0 && height > 0) {
+        setPadSize((prev) =>
+          Math.abs(prev.width - width) < 0.5 && Math.abs(prev.height - height) < 0.5
+            ? prev
+            : { width, height },
+        );
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [layoutKey]);
   function cancelPointer(e: PointerEvent<HTMLDivElement>) {
     if (pointer.current !== e.pointerId) return;
     pointer.current = null;
@@ -262,34 +289,22 @@ function BeatPad({
   }
   const cx = (i: number) => ((i + 0.5) / n) * 100 + '%';
   const cy = (d: Drum) => ((KIT[d].y + 1.75) / 7) * 100 + '%';
-  function headPosition({ tick, drum, mark }: DrumHit) {
+  const hitLayouts = useMemo(
+    () => layoutBeatPad(beat.hits, n, padSize.width, padSize.height),
+    [beat.hits, n, padSize.width, padSize.height],
+  );
+  function headPosition({ tick, drum }: DrumHit) {
     const centre = cx((tick * n) / length);
-    const adjacent = beat.hits.some(
-      (h) => h.tick === tick && h.drum !== drum && Math.abs(KIT[h.drum].y - KIT[drum].y) <= 1,
-    );
-    const column = beat.hits.filter((h) => h.tick === tick && KIT[h.drum].y < KIT[drum].y).length;
-    const beside = mark === 'accent' && column > 0;
-    const accent = beside
-      ? `translate(${column % 2 ? 14 : -14} 3) scale(.58)`
-      : 'translate(0 -8) scale(.8)';
-    if (!adjacent)
-      return {
-        accent,
-        style: {
-          left: centre,
-          top: cy(drum),
-          width: beside ? `clamp(20px, ${50 / n}%, 27px)` : undefined,
-        },
-      };
-    const tight = beat.hits.some(
-      (h) => h.tick === tick && (h.mark === 'accent' || h.mark === 'flam'),
-    );
+    const layout = hitLayouts.get(beatPadHitKey(tick, drum));
+    const dx = layout?.dx ?? 0;
+    const left =
+      dx === 0 ? centre : `calc(${centre} ${dx > 0 ? '+' : '-'} ${Math.abs(dx).toFixed(2)}px)`;
     return {
-      accent,
+      accent: beatPadAccentTransform(layout?.accent ?? 'above'),
       style: {
-        left: `calc(${centre} ${column % 2 ? '+' : '-'} clamp(7px, ${(tight ? 18 : 24) / n}%, 12px))`,
+        left,
         top: cy(drum),
-        width: `clamp(20px, ${(tight ? 38 : 46) / n}%, 21px)`,
+        width: layout ? `${layout.width.toFixed(2)}px` : undefined,
       },
     };
   }
@@ -314,6 +329,7 @@ function BeatPad({
       </div>
       <div className={styles.padCol}>
         <div
+          ref={padRef}
           className={styles.pad}
           data-sheet-gesture=""
           aria-hidden="true"
@@ -1164,6 +1180,7 @@ export function DrumEditor({
               locked={locked ? drum : undefined}
               empty={barEmpty && !statusText}
               activeDrums={activeDrums}
+              layoutKey={`${sideMode ? 'side' : 'bottom'}:${landscape ? 'land' : 'port'}:${notice ? 'alert' : 'ok'}`}
               onStep={(nextStep) => select({ step: nextStep })}
               onHit={hit}
               rail={

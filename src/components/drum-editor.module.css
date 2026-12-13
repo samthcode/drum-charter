@@ -519,8 +519,12 @@
 }
 .head {
   overflow: visible;
-  width: 30px;
   fill: currentColor;
+}
+.editor[data-morphing='true'] .head {
+  transition:
+    left 140ms var(--ease-out),
+    width 140ms var(--ease-out);
 }
 .aim {
   width: 36px;
@@ -858,7 +862,8 @@
   .laneTag,
   .ribbonNotePath,
   .sideHead,
-  .drumName {
+  .drumName,
+  .editor[data-morphing='true'] .head {
     transition: none;
   }
 }
