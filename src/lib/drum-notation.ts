@@ -151,6 +151,35 @@ function onsetEdges(hits: DrumHit[]) {
   return { left, right, empty: hits.length === 0, flagRight: 0 };
 }
 
+/** Visual horizontal bounds of a beat's drawn notation (noteheads, flams, accents, dots, flags). */
+export function beatVisualSpan(beat: DrumBeat, length: number, start: number, width: number) {
+  if (!beat.hits.length) return { left: start - 10, right: start + width - 20 };
+  let left = start - 8;
+  let right = start + 8;
+  for (const feet of [false, true]) {
+    const { events } = spellBeat(beat, length, feet);
+    const runs = beamRuns(events);
+    for (const run of runs) {
+      const isolatedFlag =
+        !feet && run.length === 1 && run[0].hits.length > 0 && run[0].value !== 4;
+      for (const event of run) {
+        const x = start + (width * event.tick) / length;
+        if (!event.hits.length) {
+          left = Math.min(left, x - 7);
+          right = Math.max(right, x + (event.dotted ? 12 : 7));
+          continue;
+        }
+        const edge = onsetEdges(event.hits);
+        const dotExtra = event.dotted ? 8 : 0;
+        const flagRight = isolatedFlag ? (event.value === 16 ? 17 : 19) : 0;
+        left = Math.min(left, x - Math.max(edge.left, 8));
+        right = Math.max(right, x + Math.max(edge.right + dotExtra, flagRight, 8));
+      }
+    }
+  }
+  return { left, right };
+}
+
 /** Keep equal steps within a beat. Size them for the tightest neighbouring
  * pair, including the first count of the next beat. */
 export function measureWidths({ beats, lengths }: Measure) {

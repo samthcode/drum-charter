@@ -13,6 +13,7 @@ import {
 } from '@/lib/drums';
 import {
   beamRuns,
+  beatVisualSpan,
   chordLayout,
   graceChord,
   GRACE_SPACE,
@@ -212,29 +213,21 @@ function Voice({ layout, feet, both }: { layout: BeatLayout; feet: boolean; both
   );
 }
 
-type Selection = { active?: number; selectBeat?: (index: number) => void };
-export function DrumBar({
-  bar,
-  meter,
-  ...select
-}: { bar: DrumBeat[]; meter: DrumMeter } & Selection) {
-  const stave = { ranges: [{ bar: 0, from: 0, to: bar.length }], showMeter: true, width: 0 };
-  return <DrumSystem bars={[bar]} meter={meter} stave={stave} {...select} />;
-}
+type BeatBox = { left: number; width: number };
+export type BarLayout = ReturnType<typeof computeSystem> & {
+  viewBoxWidth: number;
+  viewBoxHeight: number;
+  boxes: BeatBox[];
+};
 
-function DrumSystem({
-  bars,
-  meter,
-  stave,
-  active,
-  selectBeat,
-}: {
-  bars: DrumBeat[][];
-  meter: DrumMeter;
-  stave: StaveLine;
-} & Selection) {
+function computeSystem(
+  bars: DrumBeat[][],
+  meter: DrumMeter,
+  stave: StaveLine,
+  interactive: boolean,
+) {
   const lengths = beatLengths(meter);
-  const [top, bottom] = meter.split('/');
+  const [top] = meter.split('/');
   const parts = stave.ranges.map(({ bar, from, to }, index) => {
     const beats = bars[bar];
     const lead = staveLead(beats[from], index ? 'barline' : stave.showMeter ? meter : 'clef');
@@ -249,7 +242,7 @@ function DrumSystem({
     const layouts: BeatLayout[] = beats.slice(from, to).map((beat, j) => {
       const i = from + j;
       const minWidth = widths[i];
-      const width = selectBeat ? Math.max(lengths[i] * 1.55, minWidth) : minWidth;
+      const width = interactive ? Math.max(lengths[i] * 1.62, minWidth + 10) : minWidth;
       return { beat, length: lengths[i], width, start: 0 };
     });
     return { hands, feet, spans, layouts, from, lead, complete: to === beats.length };
@@ -269,9 +262,10 @@ function DrumSystem({
     }
   }
   const hits = layouts.flatMap((l) => l.beat.hits);
+  const cushion = interactive ? 6 : 0;
   const pad = (foot: boolean) => {
     const part = hits.filter((h) => isFoot(h.drum) === foot);
-    if (!part.length) return parts.some((p) => (foot ? p.feet : p.hands)) ? 26 : 12;
+    if (!part.length) return (parts.some((p) => (foot ? p.feet : p.hands)) ? 26 : 12) + cushion;
     const outside = Math.max(...part.map((h) => (foot ? KIT[h.drum].y - 4 : -KIT[h.drum].y) * 10));
     const voices = layouts.map((l) => spellBeat(l.beat, l.length, foot));
     const acrossRest = voices.some(({ events }) => events.slice(1, -1).some((e) => !e.hits.length));
@@ -283,11 +277,71 @@ function DrumSystem({
     return (
       Math.max(12, outside + longest + 6, tuplets ? 15 : 0, acrossRest ? 42 : 0) +
       (part.some((h) => h.mark === 'accent') ? 16 : 0) +
-      (tuplets ? 19 : 0)
+      (tuplets ? 19 : 0) +
+      cushion
     );
   };
   const above = pad(false);
   const height = above + 40 + pad(true);
+  const meterRight = top.length === 2 ? 64 : 50;
+  const partBoxes = interactive
+    ? parts.map(({ layouts: partLayouts }) => {
+        const spans = partLayouts.map((l) => beatVisualSpan(l.beat, l.length, l.start, l.width));
+        const last = partLayouts.at(-1)!;
+        const end = last.start + last.width;
+        return partLayouts.map((l, i) => {
+          const left =
+            i === 0
+              ? Math.max(meterRight + 3, Math.min(spans[0].left - 6, l.start - 14))
+              : (spans[i - 1].right + spans[i].left) / 2 + 1.5;
+          const right =
+            i === partLayouts.length - 1
+              ? Math.min(end - 2, Math.max(spans[i].right + 6, end - 8))
+              : (spans[i].right + spans[i + 1].left) / 2 - 1.5;
+          return { left, width: Math.max(14, right - left) };
+        });
+      })
+    : [];
+  return { parts, width, above, height, partBoxes };
+}
+
+/** Exact beat highlight spans for an interactive DrumBar so external beat tabs align 1:1. */
+export function computeBarLayout(bar: DrumBeat[], meter: DrumMeter): BarLayout {
+  const stave = { ranges: [{ bar: 0, from: 0, to: bar.length }], showMeter: true, width: 0 };
+  const computed = computeSystem([bar], meter, stave, true);
+  return {
+    ...computed,
+    viewBoxWidth: computed.width + 2,
+    viewBoxHeight: computed.height,
+    boxes: computed.partBoxes[0],
+  };
+}
+
+type Selection = { active?: number; selectBeat?: (index: number) => void; layout?: BarLayout };
+export function DrumBar({
+  bar,
+  meter,
+  ...select
+}: { bar: DrumBeat[]; meter: DrumMeter } & Selection) {
+  const stave = { ranges: [{ bar: 0, from: 0, to: bar.length }], showMeter: true, width: 0 };
+  return <DrumSystem bars={[bar]} meter={meter} stave={stave} {...select} />;
+}
+
+function DrumSystem({
+  bars,
+  meter,
+  stave,
+  active,
+  selectBeat,
+  layout,
+}: {
+  bars: DrumBeat[][];
+  meter: DrumMeter;
+  stave: StaveLine;
+} & Selection) {
+  const [top, bottom] = meter.split('/');
+  const { parts, width, above, height, partBoxes } =
+    layout ?? computeSystem(bars, meter, stave, !!selectBeat);
   return (
     <svg
       className={styles.bar}
@@ -295,6 +349,22 @@ function DrumSystem({
       aria-hidden="true"
       fill="currentColor"
     >
+      {selectBeat &&
+        partBoxes.map((boxes, part) =>
+          boxes.map((box, i) =>
+            active === i ? (
+              <rect
+                key={`${part}-${i}`}
+                x={box.left}
+                y={-above + 1}
+                width={box.width}
+                height={height - 2}
+                rx={9}
+                fill="var(--hl-fill, var(--selection-fill, #1b1b20))"
+              />
+            ) : null,
+          ),
+        )}
       <g opacity=".65">
         {[0, 10, 20, 30, 40].map((y) => (
           <Fragment key={y}>{line(1, y, width + 1, y, 1.1)}</Fragment>
@@ -321,25 +391,27 @@ function DrumSystem({
           <g key={part}>
             {complete && line(end, 0, end, 40, 1.8)}
             {!hands && !feet && glyph('rest1', (layouts[0].start + end) / 2 - 12, 10)}
-            {layouts.map((layout, i) => (
-              <g key={i}>
-                {hands && voice(layout, i, false)}
-                {feet && voice(layout, i, true)}
-                {selectBeat && (
-                  <rect
-                    x={layout.start - 17}
-                    y={-above}
-                    width={layout.width}
-                    height={height}
-                    rx={8}
-                    fill={active === i ? 'var(--accent)' : 'transparent'}
-                    opacity=".18"
-                    onClick={() => selectBeat(i)}
-                    style={{ cursor: 'pointer' }}
-                  />
-                )}
-              </g>
-            ))}
+            {layouts.map((layout, i) => {
+              const box = selectBeat ? partBoxes[part]?.[i] : undefined;
+              return (
+                <g key={i}>
+                  {hands && voice(layout, i, false)}
+                  {feet && voice(layout, i, true)}
+                  {selectBeat && box && (
+                    <rect
+                      x={box.left}
+                      y={-above + 1}
+                      width={box.width}
+                      height={height - 2}
+                      rx={9}
+                      fill="transparent"
+                      onClick={() => selectBeat(i)}
+                      style={{ cursor: 'pointer' }}
+                    />
+                  )}
+                </g>
+              );
+            })}
           </g>
         );
       })}
