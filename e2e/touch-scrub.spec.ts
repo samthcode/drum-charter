@@ -19,10 +19,10 @@ const DIAGONAL_START: Path = [
 const STRAIGHT_UP: Path = Array.from({ length: 12 }, (_, i): [number, number] => [1, -(i + 1) * 8]);
 
 /** Real touch input through the browser, so touch-action and scroll gestures apply. */
-async function touchDrag(page: Page, target: Locator, path: Path) {
-  const box = await target.boundingBox();
+async function touchDrag(page: Page, target: Locator, path: Path, from?: Locator) {
+  const box = await (from ?? target).boundingBox();
   if (!box) throw new Error('Nothing to drag');
-  const x = box.x + 20;
+  const x = box.x + Math.min(20, box.width / 2);
   const y = box.y + box.height / 2;
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
@@ -55,6 +55,29 @@ test('Settings scrub tiles keep a sideways drag that sets off diagonally, and le
     await tile.scrollIntoViewIfNeeded();
     await touchDrag(page, tile, DIAGONAL_START);
     // 132px sideways: many steps (or the top of the range), where a lost gesture managed one.
+    const max = Number(await tile.getAttribute('aria-valuemax'));
+    const minIncrease = name === 'Text size' ? 4 : 15;
+    await expect
+      .poll(() => valueOf(tile))
+      .toBeGreaterThanOrEqual(Math.min(max, before + minIncrease));
+  }
+});
+
+test('Settings scrub tiles keep a touch drag started on their label or value text', async ({
+  page,
+}) => {
+  await page.goto('/settings');
+  const trueBlack = page.getByRole('switch', { name: 'True black', exact: true });
+  for (const [name, childSelector] of [
+    ['Text size', '.settings-tile-label'],
+    ['Click volume', '.settings-tile-value'],
+  ] as const) {
+    // Focus another control first so focus moves onto the tile mid-drag.
+    await trueBlack.focus();
+    const tile = page.getByRole('slider', { name, exact: true });
+    await tile.scrollIntoViewIfNeeded();
+    const before = await valueOf(tile);
+    await touchDrag(page, tile, DIAGONAL_START, tile.locator(childSelector));
     const max = Number(await tile.getAttribute('aria-valuemax'));
     const minIncrease = name === 'Text size' ? 4 : 15;
     await expect

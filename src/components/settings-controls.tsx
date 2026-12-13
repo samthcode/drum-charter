@@ -326,6 +326,7 @@ export function ScrubTile({
   // Nothing changes until the press moves mostly sideways, so a scroll that starts on a tile
   // scrolls the page instead.
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (!event.isPrimary) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     drag.current = {
       id: event.pointerId,
@@ -365,6 +366,11 @@ export function ScrubTile({
   const end = (event: PointerEvent<HTMLDivElement>) => {
     if (drag.current?.id === event.pointerId) stop();
   };
+  // A touch that starts on a child label/value span receives implicit capture on that span;
+  // transferring capture to the tile fires a bubbling `lostpointercapture` from the span.
+  const onLostPointerCapture = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.target === event.currentTarget) end(event);
+  };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     delete event.currentTarget.dataset.pointerFocus;
     const moves: Record<string, number> = {
@@ -400,7 +406,7 @@ export function ScrubTile({
       onPointerMove={onPointerMove}
       onPointerUp={end}
       onPointerCancel={end}
-      onLostPointerCapture={end}
+      onLostPointerCapture={onLostPointerCapture}
       onBlur={(event) => delete event.currentTarget.dataset.pointerFocus}
       onKeyDown={onKeyDown}
     >

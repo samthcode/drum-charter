@@ -58,6 +58,7 @@ export function TextSizeScrub({
   );
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (!event.isPrimary) return;
     if (event.button !== 0 && event.pointerType === 'mouse') return;
     event.currentTarget.setPointerCapture(event.pointerId);
     event.currentTarget.focus({ preventScroll: true });
@@ -141,7 +142,9 @@ export function TextSizeScrub({
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
-      onLostPointerCapture={endDrag}
+      onLostPointerCapture={(event) => {
+        if (event.target === event.currentTarget) endDrag(event);
+      }}
       onKeyDown={onKeyDown}
     >
       <span className="shelf-size-glyph" aria-hidden="true">
