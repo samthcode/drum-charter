@@ -459,6 +459,23 @@ function isOnBackdrop(e: MouseEvent<HTMLDialogElement>) {
   );
 }
 
+function lockMorphSections(body: HTMLElement | null) {
+  if (!body) return;
+  for (const el of body.querySelectorAll<HTMLElement>('[data-morph-lock]')) {
+    const h = el.getBoundingClientRect().height;
+    el.style.flex = '0 0 auto';
+    el.style.height = `${h.toFixed(2)}px`;
+  }
+}
+
+function unlockMorphSections(body: HTMLElement | null) {
+  if (!body) return;
+  for (const el of body.querySelectorAll<HTMLElement>('[data-morph-lock]')) {
+    el.style.flex = '';
+    el.style.height = '';
+  }
+}
+
 function useDialogLifecycle({
   open,
   onBeforeDismiss,
@@ -550,6 +567,7 @@ function useDialogLifecycle({
         const startRadius = 24;
         const targetRadius = origin.fromSearch ? 22 : 27;
 
+        lockMorphSections(body);
         d.dataset.closing = 'true';
         d.style.transform = '';
         d.style.height = `${startHeight}px`;
@@ -593,6 +611,7 @@ function useDialogLifecycle({
           d.style.borderRadius = '';
           d.style.transform = '';
           if (body) {
+            unlockMorphSections(body);
             body.style.transition = '';
             body.style.opacity = '';
             body.style.transform = '';
@@ -710,6 +729,7 @@ function useDialogLifecycle({
         d.style.borderRadius = '';
       }
       if (body) {
+        unlockMorphSections(body);
         body.style.transition = '';
         body.style.opacity = '';
         body.style.transform = '';
@@ -733,6 +753,7 @@ function useDialogLifecycle({
         if (heightChanged || origin.fromSearch || animateWidth) {
           const startRadius = origin.fromSearch ? 22 : 27;
           const targetRadius = 24;
+          lockMorphSections(body);
           d.dataset.morphing = 'true';
           d.style.height = `${startHeight}px`;
           if (animateWidth) d.style.width = `${startWidth}px`;
@@ -760,9 +781,11 @@ function useDialogLifecycle({
               // WebKit can reuse the flex body's pre-layout height even
               // after the score wraps. Measure its intrinsic size instead.
               const flex = body.style.flex;
+              unlockMorphSections(body);
               body.style.flex = 'none';
               d.style.height = '';
               naturalHeight = d.offsetHeight;
+              lockMorphSections(body);
               d.style.height = current;
               body.style.flex = flex;
             });
@@ -908,6 +931,7 @@ function useDialogLifecycle({
         dragState = 'dragging';
         cancelSnap();
         clearMorph();
+        lockMorphSections(body);
         dragStartHeight = Math.round(d.getBoundingClientRect().height);
         d.dataset.dragging = 'true';
       }
@@ -968,6 +992,7 @@ function useDialogLifecycle({
 
       // Snap back on the B2 snap spring (no rubber-band/fling under reduced motion).
       if (prefersReducedMotion()) {
+        unlockMorphSections(body);
         d.style.height = '';
         d.style.borderRadius = '';
         d.style.transform = '';
@@ -993,6 +1018,7 @@ function useDialogLifecycle({
           },
           onComplete: () => {
             activeSnap = null;
+            unlockMorphSections(body);
             d.style.transition = '';
             d.style.height = '';
             d.style.borderRadius = '';
@@ -1013,10 +1039,13 @@ function useDialogLifecycle({
           },
           onComplete: () => {
             activeSnap = null;
+            unlockMorphSections(body);
             d.style.transition = '';
             d.style.transform = '';
           },
         });
+      } else {
+        unlockMorphSections(body);
       }
     };
 

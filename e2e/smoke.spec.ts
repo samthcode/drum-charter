@@ -33,7 +33,19 @@ test('blank chart opens in the editor and the song hub switches arrangements', a
   await expect(page.getByRole('heading', { level: 1, name: 'Untitled song' })).toBeVisible();
   const menu = page.getByRole('button', { name: 'Open menu' });
   await menu.click();
-  await expect(page.getByRole('dialog', { name: 'Menu', exact: true })).toBeVisible();
+  const menuDialog = page.getByRole('dialog', { name: 'Menu', exact: true });
+  await expect(menuDialog).toBeVisible();
+  await expect(menuDialog.getByRole('link', { name: 'Home', exact: true })).toBeVisible();
+  await expect(
+    menuDialog.getByRole('link', { name: 'Setlists', exact: true }),
+  ).toHaveAccessibleDescription('None yet');
+  await expect(
+    menuDialog.getByRole('link', { name: 'Songs', exact: true }),
+  ).toHaveAccessibleDescription('1 song');
+  await expect(
+    menuDialog.getByRole('link', { name: 'Sheet Music', exact: true }),
+  ).toHaveAccessibleDescription('None yet');
+  await expect(menuDialog.getByRole('link', { name: 'Settings', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(menu).toBeFocused();
   const mainChartUrl = page.url();

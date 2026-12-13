@@ -25,7 +25,7 @@ import {
 import { recentSongs } from '@/lib/chart-names';
 import { downloadLibraryBackup } from '@/lib/backup';
 import { useRecoveryFiles } from './recovery-files';
-import { artistLabel } from '@/lib/format';
+import { artistLabel, pluralize } from '@/lib/format';
 import { lazyView } from '@/lib/lazy-view';
 import { preloadRoute, useAppPathname, useAppRouter } from '@/lib/navigation';
 import { FIND_SONG, NEW_CHART } from '@/lib/new-chart-events';
@@ -47,12 +47,11 @@ const SEARCH_LABEL = 'Search songs, setlists or create';
 const NewChartDialog = lazyView(() => import('./new-chart').then((m) => m.NewChartDialog));
 const SongSearch = lazyView(() => import('./song-search').then((m) => m.SongSearch));
 
-const links = [
-  { href: '/', label: 'Home', icon: Home },
-  { href: '/songs', label: 'Songs', icon: Library },
-  { href: '/setlists', label: 'Setlists', icon: ListMusic },
-  { href: '/sheet-music', label: 'Sheet Music', icon: Music },
-  { href: '/settings', label: 'Settings', icon: Settings2 },
+const navLinks = [
+  { href: '/', label: 'Home', icon: Home, kind: 'home' as const },
+  { href: '/setlists', label: 'Setlists', icon: ListMusic, kind: 'setlists' as const },
+  { href: '/songs', label: 'Songs', icon: Library, kind: 'songs' as const },
+  { href: '/sheet-music', label: 'Sheet Music', icon: Music, kind: 'sheetMusic' as const },
 ];
 
 const ShellMenuContext = createContext<{
@@ -321,6 +320,16 @@ function NavigationSheet({
           ? '/settings'
           : '/';
   const recent = recentSongs(library.songs, library.charts, 6);
+  const chartSongIds = new Set(library.charts.map((chart) => chart.songId));
+  const songCount = library.songs.filter((song) => chartSongIds.has(song.id)).length;
+  const sheetCount = library.sheetMusic?.length ?? 0;
+  function countLabel(kind: (typeof navLinks)[number]['kind']): string | undefined {
+    if (!ready || kind === 'home') return undefined;
+    if (kind === 'setlists')
+      return library.setlists.length ? pluralize(library.setlists.length, 'setlist') : 'None yet';
+    if (kind === 'songs') return songCount ? pluralize(songCount, 'song') : 'None yet';
+    return sheetCount ? pluralize(sheetCount, 'score') : 'None yet';
+  }
   return (
     <PillSheet
       open
@@ -333,7 +342,15 @@ function NavigationSheet({
       initialFocus=".pill-sheet-dismiss"
       actions={
         <>
-          <span className="pill-sheet-context">Navigation</span>
+          <AppLink
+            href="/settings"
+            className="pill-nav-bar-link"
+            aria-current={active === '/settings' ? 'page' : undefined}
+            onClick={onClose}
+          >
+            <Settings2 size={16} aria-hidden="true" />
+            <span>Settings</span>
+          </AppLink>
           <PillHeroButton disabled={!ready} onClick={onNewChart}>
             <FilePlus2 size={15} aria-hidden="true" />
             New chart
@@ -341,7 +358,7 @@ function NavigationSheet({
         </>
       }
     >
-      <section className="drawer-section" aria-labelledby="drawer-recent">
+      <section className="drawer-section" aria-labelledby="drawer-recent" data-morph-lock="">
         <h3 id="drawer-recent" className="pill-sheet-group-label">
           Recent Songs
         </h3>
@@ -365,18 +382,36 @@ function NavigationSheet({
         )}
       </section>
       <nav className="pill-nav-grid" aria-label="Main">
-        {links.map(({ href, label, icon: Icon }) => (
-          <AppLink
-            key={href}
-            href={href}
-            className="pill-nav-tile"
-            aria-current={active === href ? 'page' : undefined}
-            onClick={onClose}
-          >
-            <Icon size={18} aria-hidden="true" />
-            <span>{label}</span>
-          </AppLink>
-        ))}
+        {navLinks.map(({ href, label, icon: Icon, kind }) => {
+          const meta = countLabel(kind);
+          const labelId = `pill-nav-label-${kind}`;
+          const metaId = `pill-nav-meta-${kind}`;
+          return (
+            <AppLink
+              key={href}
+              href={href}
+              className="pill-nav-tile"
+              aria-labelledby={labelId}
+              aria-describedby={meta ? metaId : undefined}
+              aria-current={active === href ? 'page' : undefined}
+              onClick={onClose}
+            >
+              <span className="pill-nav-icon" aria-hidden="true">
+                <Icon size={17} />
+              </span>
+              <span className="pill-nav-copy">
+                <span id={labelId} className="pill-nav-name">
+                  {label}
+                </span>
+                {meta && (
+                  <span id={metaId} className="pill-nav-meta">
+                    {meta}
+                  </span>
+                )}
+              </span>
+            </AppLink>
+          );
+        })}
       </nav>
     </PillSheet>
   );

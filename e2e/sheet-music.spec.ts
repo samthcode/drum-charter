@@ -128,6 +128,9 @@ test('a music-only cue follows its words and its score survives deleting the son
   await expect(page).toHaveURL(/\/$/);
   await saved(page);
   await button(page, 'Open menu').tap();
+  await expect(page.getByRole('link', { name: 'Songs', exact: true })).toHaveAccessibleDescription(
+    'None yet',
+  );
   await page.getByRole('link', { name: 'Sheet Music', exact: true }).tap();
   await expect(page).toHaveURL(/\/sheet-music$/);
   await page.reload();
@@ -334,6 +337,9 @@ test('browser Back keeps an unfinished score until the drummer chooses to discar
 }) => {
   await page.goto('/');
   await button(page, 'Open menu').tap();
+  await expect(page.getByRole('link', { name: 'Songs', exact: true })).toHaveAccessibleDescription(
+    'None yet',
+  );
   await page.getByRole('link', { name: 'Sheet Music', exact: true }).tap();
   await button(page, 'New score').first().tap();
   const editor = await nameScore(page, 'Work in progress');

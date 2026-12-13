@@ -6662,31 +6662,40 @@ html[data-scroll-locked='true'] .sheet-head {
   }
   .pill-nav-grid {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 6px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 6px;
   }
-  /* Menu sheet: nav cards sit at the bottom, nearest the thumb, and stay there while Recent
-     Songs scrolls. The sticky edge covers the body's end padding so rows never show beneath,
-     and its top padding is a short feather that only reaches rows scrolled underneath. */
+  /* Menu sheet: Recent Songs scrolls independently between the header and the borderless 2×2
+     nav grid so the grid rides smoothly with the open/close morph instead of popping in when
+     overflow toggles at the end of the spring. */
   .navigation-pill-sheet {
-    --pill-nav-tile-height: 62px;
-    --pill-nav-feather: 14px;
+    --pill-nav-feather: 16px;
   }
   .navigation-pill-sheet .pill-sheet-body {
-    /* Tile + feather + end padding, so focused rows scroll clear of the cards. */
-    scroll-padding-bottom: calc(
-      var(--pill-nav-tile-height) + var(--pill-nav-feather) + var(--pill-sheet-pad-end)
-    );
+    overflow: hidden;
+    padding-bottom: 0;
+  }
+  .navigation-pill-sheet .pill-sheet-head {
+    flex: none;
   }
   .navigation-pill-sheet .drawer-section {
-    /* Let the body overflow and scroll instead of squashing rows under the sticky cards. */
-    flex-shrink: 0;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin-inline: -18px;
+    padding: 0 18px var(--pill-nav-feather);
+    scroll-padding-bottom: calc(var(--pill-nav-feather) + 4px);
+  }
+  .navigation-pill-sheet[data-morphing='true'] .drawer-section,
+  .navigation-pill-sheet[data-closing='true'] .drawer-section {
+    scrollbar-width: none;
   }
   .navigation-pill-sheet .pill-nav-grid {
-    position: sticky;
+    position: relative;
     z-index: 1;
-    bottom: calc(-1 * var(--pill-sheet-pad-end));
-    margin: auto 0 calc(-1 * var(--pill-sheet-pad-end));
+    flex: none;
+    margin: calc(-1 * var(--pill-nav-feather) - 10px) -6px 0;
     padding: var(--pill-nav-feather) 0 var(--pill-sheet-pad-end);
     background: linear-gradient(
       to bottom,
@@ -6694,51 +6703,100 @@ html[data-scroll-locked='true'] .sheet-head {
       var(--drawer-surface) var(--pill-nav-feather)
     );
   }
-  .navigation-pill-sheet .pill-nav-tile {
-    /* A fixed height keeps the sticky reserve above exact. */
-    height: var(--pill-nav-tile-height);
-    gap: 4px;
-    /* Narrow side padding so "Settings" fits a fifth of a 320px sheet on one line. */
-    padding: 6px 1px;
-  }
-  /* Single words never break; "Sheet Music" folds onto two centred lines when a fifth is
-     too narrow for it, still inside the fixed tile height. */
-  .navigation-pill-sheet .pill-nav-tile span {
-    max-width: 100%;
-    line-height: 1.1;
-    text-align: center;
-    text-wrap: balance;
-  }
-  @media (max-width: 380px) {
-    .navigation-pill-sheet .pill-nav-grid {
-      gap: 4px;
-    }
-    .navigation-pill-sheet .pill-nav-tile {
-      font-size: 11.5px;
-    }
-  }
   .pill-nav-tile {
     display: flex;
-    flex-direction: column;
     align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-height: 62px;
-    padding: 10px 6px;
-    border: 1px solid var(--border-subtle);
+    gap: 9px;
+    min-height: 46px;
+    padding: 6px 10px;
+    border: 0;
     border-radius: 14px;
     background: transparent;
     color: var(--text);
-    font-size: 12.5px;
-    font-weight: 560;
-    transition:
-      background-color var(--dur-instant) ease,
-      border-color var(--dur-instant) ease;
+    text-align: left;
+    text-decoration: none;
+    transition: background-color var(--dur-instant) ease;
   }
-  .pill-nav-tile:hover,
+  .pill-nav-tile:hover {
+    background: rgba(255, 255, 255, 0.04);
+  }
   .pill-nav-tile[aria-current='page'] {
     background: var(--selection-fill);
-    border-color: var(--border-control);
+  }
+  .pill-nav-tile:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .pill-nav-icon {
+    width: 18px;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    transition: color var(--dur-instant) ease;
+  }
+  .pill-nav-tile:hover .pill-nav-icon,
+  .pill-nav-tile[aria-current='page'] .pill-nav-icon {
+    color: var(--text);
+  }
+  .pill-nav-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+  .pill-nav-name {
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.15;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pill-nav-meta {
+    font-size: 11.5px;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: color var(--dur-instant) ease;
+  }
+  .pill-nav-tile[aria-current='page'] .pill-nav-meta {
+    color: var(--text);
+    opacity: 0.82;
+  }
+  .pill-sheet-bar a.pill-nav-bar-link {
+    margin: 0 auto 0 6px;
+    height: calc(var(--pill-height) - var(--pill-inset) * 2);
+    min-height: 0;
+    padding: 0 12px;
+    border-radius: var(--selection-radius);
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--muted);
+    font-size: 13.5px;
+    font-weight: 560;
+    text-decoration: none;
+    white-space: nowrap;
+    transition:
+      background-color var(--dur-instant) ease,
+      color var(--dur-instant) ease;
+  }
+  .pill-sheet-bar a.pill-nav-bar-link:hover {
+    color: var(--text);
+  }
+  .pill-sheet-bar a.pill-nav-bar-link[aria-current='page'] {
+    background: var(--selection-fill);
+    color: var(--text);
+  }
+  .pill-sheet-bar a.pill-nav-bar-link:focus-visible {
+    border-radius: var(--selection-radius);
   }
 
   /* Chart & Gig specialized PillDock slots */
