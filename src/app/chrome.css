@@ -807,13 +807,22 @@ html[data-scroll-locked='true'] .sheet-head {
 .lyric-stanza:last-of-type {
   margin-bottom: 0;
 }
+/* Play and follow: the lines the timer is in stay bright; the rest of the song steps back.
+   The fade runs on a registered number, not on opacity itself: an opacity transition lifts
+   each line onto its own compositing layer, which browsers snap to a whole pixel, so lines
+   jiggled against the follow's sub-pixel glide whenever the current section changed. */
+@property --follow-dim {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 1;
+}
 .lyric-line-block {
   display: block;
-  transition: opacity var(--dur-fast) ease;
+  opacity: var(--follow-dim);
+  transition: --follow-dim var(--dur-fast) ease;
 }
-/* Play and follow: the lines the timer is in stay bright; the rest of the song steps back. */
 .lyric-sheet[data-follow-lines='true'] .lyric-line-block:not([data-follow-current='true']) {
-  opacity: 0.5;
+  --follow-dim: 0.5;
 }
 @media (prefers-reduced-motion: reduce) {
   .lyric-line-block {

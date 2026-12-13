@@ -323,9 +323,10 @@ export function formatElapsed(seconds: number): string {
 }
 
 /**
- * The scroll the follow is heading for. The anchor (the estimated point in the song) sits a
- * little above the middle of the visible band, then the target is nudged so the previous and
- * next sections stay in view whenever they fit together. All values are document pixels.
+ * The scroll that suits one point of the song: the anchor sits a little above the middle of
+ * the visible band, then the scroll is nudged so the previous and next sections stay in view
+ * whenever they fit together. All values are document pixels. The follow glides between the
+ * scrolls that suit the start of each segment, so its target never jumps.
  */
 export function followScrollTarget({
   anchor,
@@ -352,15 +353,32 @@ export function followScrollTarget({
   return Math.max(0, Math.min(target, maxScroll));
 }
 
-/** Slowest-first follow speed: never faster than this many pixels a second. */
+/** The follow's catch-up speed: it never closes a gap faster than this many pixels a second. */
 export const FOLLOW_MAX_SPEED = 28;
+/** How quickly the follow closes a gap to its target, per second. */
+const FOLLOW_RATE = 1.2;
+/** Seconds over which the scroll's speed eases into a new one (critically damped with the rate). */
+const FOLLOW_EASE = 1 / (4 * FOLLOW_RATE);
+
+export type FollowMotion = { pos: number; velocity: number };
 
 /**
- * One frame of the follow: ease towards the target, capped so text never moves faster than
- * `FOLLOW_MAX_SPEED`. Returns the new scroll position.
+ * One frame of the follow. The scroll travels at the song's own pace (`pace`, how fast the
+ * target is moving, in pixels a second) plus a gentle correction towards `target`, capped at
+ * `FOLLOW_MAX_SPEED`. Its speed eases into each new pace rather than switching, so a section
+ * change or a layout shift never jolts the text.
  */
-export function stepFollow(current: number, target: number, dt: number): number {
-  const eased = (target - current) * (1 - Math.exp(-dt * 1.2));
-  const cap = FOLLOW_MAX_SPEED * dt;
-  return current + Math.max(-cap, Math.min(cap, eased));
+export function stepFollow(
+  motion: FollowMotion,
+  target: number,
+  pace: number,
+  dt: number,
+): FollowMotion {
+  const correction = Math.max(
+    -FOLLOW_MAX_SPEED,
+    Math.min(FOLLOW_MAX_SPEED, (target - motion.pos) * FOLLOW_RATE),
+  );
+  const velocity =
+    motion.velocity + (pace + correction - motion.velocity) * (1 - Math.exp(-dt / FOLLOW_EASE));
+  return { pos: motion.pos + velocity * dt, velocity };
 }

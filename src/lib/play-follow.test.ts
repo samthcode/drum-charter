@@ -287,12 +287,40 @@ describe('follow scroll', () => {
     );
   });
 
-  it('moves slowly: never faster than the speed cap', () => {
+  const run = (frames: number, target: (t: number) => number, pace: number, start = 0) => {
     const dt = 1 / 60;
-    const next = stepFollow(0, 2000, dt);
-    expect(next).toBeCloseTo(FOLLOW_MAX_SPEED * dt, 6);
-    expect(stepFollow(500, 500, dt)).toBe(500);
-    expect(stepFollow(100, 99, dt)).toBeLessThan(100);
+    let motion = { pos: start, velocity: 0 };
+    const steps: number[] = [];
+    for (let i = 1; i <= frames; i++) {
+      const next = stepFollow(motion, target(i * dt), pace, dt);
+      steps.push(next.pos - motion.pos);
+      motion = next;
+    }
+    return { motion, steps };
+  };
+
+  it('catches up slowly: never faster than the speed cap', () => {
+    const { motion, steps } = run(600, () => 2000, 0);
+    for (const step of steps) expect(step).toBeLessThanOrEqual(FOLLOW_MAX_SPEED / 60 + 1e-9);
+    expect(motion.velocity).toBeCloseTo(FOLLOW_MAX_SPEED, 3);
+    expect(run(60, () => 500, 0, 500).motion.pos).toBe(500);
+  });
+
+  it('moves with the song continuously, without lagging behind it', () => {
+    // A target gliding at 20px a second: the scroll matches it and keeps every step even.
+    const { motion, steps } = run(600, (t) => 100 + 20 * t, 20, 100);
+    expect(motion.pos).toBeCloseTo(100 + 20 * 10, 0);
+    const settled = steps.slice(240);
+    expect(Math.max(...settled) - Math.min(...settled)).toBeLessThan(0.01);
+  });
+
+  it('eases into a new pace rather than jumping to it', () => {
+    const { steps } = run(240, (t) => 40 * t, 40);
+    expect(steps[0]).toBeLessThan(steps[30] / 2);
+    for (let i = 1; i < 30; i++) expect(steps[i]).toBeGreaterThan(steps[i - 1]);
+    // It makes up the start's small lag gently, then settles at the song's pace.
+    for (const step of steps) expect(step).toBeLessThan((40 * 1.15) / 60);
+    expect(steps[steps.length - 1]).toBeCloseTo(40 / 60, 2);
   });
 });
 

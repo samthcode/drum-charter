@@ -128,7 +128,10 @@ export function usePlayFollow({
   // Elapsed seconds banked at the last pause, plus the clock it has been running from since.
   const clock = useRef<{ base: number; startedAt: number | null }>({ base: 0, startedAt: null });
   const followingRef = useRef(true);
-  const scroll = useRef({ pos: 0, repositionUntil: 0 });
+  // The follow's own scroll: where it has the page (fractional), how fast it is moving, the
+  // part of a pixel it shows by shifting the sheet (the window only scrolls by whole steps),
+  // and the total distance it has scrolled the window itself, to tell a reader's scroll apart.
+  const scroll = useRef({ pos: 0, velocity: 0, shift: 0, own: 0, repositionUntil: 0 });
   // Set by Play, Resume and From here: go straight to the estimated point in one move.
   const reposition = useRef(false);
   // Bumped whenever following (re)starts, so a hand-scroll check from before it is ignored.
@@ -219,6 +222,22 @@ export function usePlayFollow({
     const bottom = Math.min(window.innerHeight, dock && dock.top > top ? dock.top : Infinity);
     return { top, height: Math.max(80, bottom - top) };
   }, [rootRef]);
+
+  /**
+   * Show the follow's part-pixel by moving the sheet up that much. Browsers scroll by whole
+   * pixels (Safari) or device pixels, so a slow glide by scrolling alone steps a pixel at a
+   * time; a composited transform carries the rest smoothly. 0 hands the sheet back.
+   */
+  const setShift = useCallback(
+    (shift: number) => {
+      const s = scroll.current;
+      const root = rootRef.current;
+      const value = shift ? `translate3d(0, ${(-shift).toFixed(3)}px, 0)` : '';
+      if (root && root.style.transform !== value) root.style.transform = value;
+      s.shift = root ? shift : 0;
+    },
+    [rootRef],
+  );
 
   /** Mark the current segment's lyric lines (`key` empty clears the mark). */
   const markLines = useCallback(
@@ -328,27 +347,98 @@ export function usePlayFollow({
         }
       }
 
+      // The follow glides from the scroll that suits this segment's start to the one that suits
+      // the next, through the segment's time, so it moves continuously at the song's pace.
       let target: number | null = null;
+      let pace = 0;
       let anchorPoint: number | null = null;
+      const s = scroll.current;
       if (anchor && following && active) {
-        anchorPoint = anchor.top + scrollY + position.progress * (anchor.bottom - anchor.top);
-        const prev = anchorAt(line.segments, position.index - 1) ?? anchor;
-        const next = anchorAt(line.segments, position.index + 1) ?? anchor;
-        // Estimated sections keep the one after next in view too, to absorb the guess.
-        const after = line.segments[position.index].estimated
-          ? (anchorAt(line.segments, position.index + 2) ?? next)
-          : next;
-        target = followScrollTarget({
-          anchor: anchorPoint,
-          previousTop: prev.top + scrollY,
-          nextBottom: Math.max(next.bottom, after.bottom) + scrollY,
-          bandTop,
-          bandHeight,
-          maxScroll: document.documentElement.scrollHeight - window.innerHeight,
-        });
+        // Rows inside the sheet sit `shift` higher on screen than in the document.
+        const offset = scrollY + s.shift;
+        const n = line.segments.length;
+        const rects = new Map<number, Rect | null>();
+        const at = (i: number) => {
+          if (i < 0 || i >= n) return null;
+          if (!rects.has(i)) rects.set(i, anchorAt(line.segments, i));
+          return rects.get(i) ?? null;
+        };
+        const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+        // The scroll for the start of segment `i` (`n`: the end of the song).
+        const keyAt = (i: number) => {
+          const own = at(Math.min(i, n - 1)) ?? anchor;
+          if (i >= n) {
+            return followScrollTarget({
+              anchor: own.bottom + offset,
+              previousTop: own.top + offset,
+              nextBottom: own.bottom + offset,
+              bandTop,
+              bandHeight,
+              maxScroll,
+            });
+          }
+          const prev = at(i - 1) ?? own;
+          const next = at(i + 1) ?? own;
+          // Estimated sections keep the one after next in view too, to absorb the guess.
+          const after = line.segments[i].estimated ? (at(i + 2) ?? next) : next;
+          return followScrollTarget({
+            anchor: own.top + offset,
+            previousTop: prev.top + offset,
+            nextBottom: Math.max(next.bottom, after.bottom) + offset,
+            bandTop,
+            bandHeight,
+            maxScroll,
+          });
+        };
+        rects.set(position.index, anchor);
+        const from = keyAt(position.index);
+        const to = keyAt(position.index + 1);
+        target = from + position.progress * (to - from);
+        const duration = line.segments[position.index].duration;
+        if (status === 'playing' && duration > 0) pace = (to - from) / duration;
+        anchorPoint = anchor.top + offset + position.progress * (anchor.bottom - anchor.top);
       }
 
       // Writes.
+      if (target !== null && now >= s.repositionUntil) {
+        // Pick up any scroll that wasn't ours (a view switch resetting to the top).
+        if (Math.abs(scrollY + s.shift - s.pos) > 4) {
+          s.pos = scrollY;
+          s.velocity = 0;
+          setShift(0);
+        }
+        const point = anchorPoint === null ? null : anchorPoint - scrollY - s.shift;
+        const offScreen = point !== null && (point < bandTop || point > bandTop + bandHeight);
+        const far = reposition.current || offScreen || Math.abs(target - s.pos) > bandHeight;
+        reposition.current = false;
+        if (far && Math.abs(target - scrollY) > 2) {
+          // After Play, Resume, From here or a view switch, or whenever the estimated point is
+          // off screen: one deliberate move straight there, never a slow catch-up.
+          const reduced = prefersReducedMotion();
+          setShift(0);
+          window.scrollTo({ top: target, behavior: reduced ? 'instant' : 'smooth' });
+          s.pos = target;
+          s.velocity = 0;
+          s.repositionUntil = now + (reduced ? 50 : 900);
+        } else {
+          const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+          const next = stepFollow(s, target, pace, dt);
+          s.pos = Math.max(0, Math.min(next.pos, maxScroll));
+          s.velocity = next.velocity;
+          // Scroll the whole pixels, then shift the sheet by whatever part of one is left.
+          let placed = scrollY;
+          if (s.pos < scrollY || s.pos >= scrollY + 1) {
+            window.scrollTo({ top: Math.floor(s.pos), behavior: 'instant' });
+            placed = window.scrollY;
+            s.own += placed - scrollY;
+          }
+          setShift(Math.max(0, Math.min(1, s.pos - placed)));
+        }
+      } else if (target === null) {
+        s.velocity = 0;
+        setShift(0);
+      }
+
       if (layer) {
         layer.dataset.state = status;
         layer.dataset.following = String(following);
@@ -368,29 +458,6 @@ export function usePlayFollow({
       }
       // Marked while the timer runs; a pause (Edit cues among them) hands the page back.
       markLines(line.segments[position.index], status === 'playing' || status === 'countin', now);
-      const s = scroll.current;
-      if (target !== null && now >= s.repositionUntil) {
-        // Pick up any scroll that wasn't ours (a view switch resetting to the top).
-        if (Math.abs(scrollY - s.pos) > 4) s.pos = scrollY;
-        const point = anchorPoint === null ? null : anchorPoint - scrollY;
-        const offScreen = point !== null && (point < bandTop || point > bandTop + bandHeight);
-        const far = reposition.current || offScreen || Math.abs(target - s.pos) > bandHeight;
-        reposition.current = false;
-        if (far && Math.abs(target - scrollY) > 2) {
-          // After Play, Resume, From here or a view switch, or whenever the estimated point is
-          // off screen: one deliberate move straight there, never a slow catch-up.
-          const reduced = prefersReducedMotion();
-          window.scrollTo({ top: target, behavior: reduced ? 'instant' : 'smooth' });
-          s.pos = target;
-          s.repositionUntil = now + (reduced ? 50 : 900);
-        } else {
-          // Sub-pixel positions keep the glide even on high-density screens.
-          const next = stepFollow(s.pos, target, dt);
-          if (Math.abs(next - s.pos) > 0.01) window.scrollTo({ top: next, behavior: 'instant' });
-          s.pos = next;
-        }
-      }
-
       const count = countIn.current;
       readout.set({
         index: position.index,
@@ -411,7 +478,7 @@ export function usePlayFollow({
       // Keep going while the clock runs; a pause or the end paints one last frame.
       return clock.current.startedAt !== null;
     },
-    [anchorAt, band, elapsed, markLines, ownRect, playheadRef, readout, rowOf],
+    [anchorAt, band, elapsed, markLines, ownRect, playheadRef, readout, rowOf, setShift],
   );
   const stepRef = useRef(step);
   useLayoutEffect(() => {
@@ -440,8 +507,9 @@ export function usePlayFollow({
       cancelAnimationFrame(frame.current);
       frame.current = 0;
       unmark();
+      setShift(0);
     },
-    [unmark],
+    [setShift, unmark],
   );
 
   /** Start from `from` seconds after `lead` seconds (the count-in). */
@@ -451,7 +519,7 @@ export function usePlayFollow({
       followingRef.current = true;
       reposition.current = true;
       epoch.current++;
-      scroll.current.pos = window.scrollY;
+      scroll.current.pos = window.scrollY + scroll.current.shift;
       schedule();
     },
     [schedule],
@@ -490,7 +558,7 @@ export function usePlayFollow({
     followingRef.current = true;
     reposition.current = true;
     epoch.current++;
-    scroll.current.pos = window.scrollY;
+    scroll.current.pos = window.scrollY + scroll.current.shift;
     schedule();
   }, [schedule]);
 
@@ -524,10 +592,14 @@ export function usePlayFollow({
     let disposed = false;
     const onWheel = (event: WheelEvent) => {
       if (event.target instanceof Element && event.target.closest('dialog')) return;
-      const from = scroll.current.pos;
+      // Measured from the whole-pixel scroll following left, less its own scrolling since, as
+      // it keeps gliding meanwhile: only movement it didn't make counts.
+      const s = scroll.current;
+      const from = s.pos - s.shift - s.own;
       const since = epoch.current;
       const moved = () => {
-        if (!disposed && since === epoch.current && Math.abs(window.scrollY - from) > 1) release();
+        const reader = window.scrollY - scroll.current.own - from;
+        if (!disposed && since === epoch.current && Math.abs(reader) > 1) release();
       };
       moved();
       window.setTimeout(moved, 120);
