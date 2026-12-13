@@ -255,6 +255,17 @@ test('local history stays in the music editor after repeating into the last beat
   await expect(button(editor, 'Kick')).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.press('Control+Shift+z');
   await expect(button(editor, 'Kick')).toHaveAttribute('aria-pressed', 'true');
+  const kitToggle = button(editor, 'Kit beside stave');
+  await expect(kitToggle).toHaveAttribute('aria-pressed', 'false');
+  await kitToggle.tap();
+  await expect(kitToggle).toHaveAttribute('aria-pressed', 'true');
+  await button(editor.getByRole('group', { name: 'Drum kit' }), 'Snare').tap();
+  await expect(button(editor, 'Snare')).toHaveAttribute('aria-pressed', 'true');
+  await button(editor, 'Save').tap();
+  await expect(editor).toBeHidden();
+  await button(page, 'New score').first().tap();
+  const reopened = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
+  await expect(button(reopened, 'Kit beside stave')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('guards unfinished scores, undoes library edits and deletes only the library entry', async ({

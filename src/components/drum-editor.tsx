@@ -68,9 +68,9 @@ const ROW_SHELLS: readonly Drum[] = ['high', 'mid', 'snare', 'floor', 'kick'];
 /** Pitch-ordered 2×5 legend for side-kit mode, paired top-to-bottom along the stave lines. */
 const SIDE_KIT_DRUMS: readonly Drum[] = [
   'crash',
-  'ride',
   'hat',
   'open',
+  'ride',
   'high',
   'mid',
   'snare',
@@ -275,7 +275,11 @@ function BeatPad({
     if (!adjacent)
       return {
         accent,
-        style: { left: centre, top: cy(drum), width: beside ? `min(27px, ${50 / n}%)` : undefined },
+        style: {
+          left: centre,
+          top: cy(drum),
+          width: beside ? `clamp(20px, ${50 / n}%, 27px)` : undefined,
+        },
       };
     const tight = beat.hits.some(
       (h) => h.tick === tick && (h.mark === 'accent' || h.mark === 'flam'),
@@ -283,9 +287,9 @@ function BeatPad({
     return {
       accent,
       style: {
-        left: `calc(${centre} ${column % 2 ? '+' : '-'} min(12px, ${(tight ? 17 : 24) / n}%))`,
+        left: `calc(${centre} ${column % 2 ? '+' : '-'} clamp(7px, ${(tight ? 18 : 24) / n}%, 12px))`,
         top: cy(drum),
-        width: `min(21px, ${(tight ? 31 : 42) / n}%)`,
+        width: `clamp(20px, ${(tight ? 38 : 46) / n}%, 21px)`,
       },
     };
   }
@@ -541,6 +545,7 @@ export function DrumEditor({
   const [locked, setLocked] = useState(false);
   const [mark, setMark] = useState<DrumHit['mark']>();
   const [notice, setNotice] = useState('');
+  // DrumEditor only mounts client-side inside an opened dialog, so lazy browser reads are hydration-safe.
   const [kitSide, setKitSide] = useState(() => {
     try {
       return typeof window !== 'undefined' && window.localStorage.getItem(KIT_MODE_KEY) === 'side';
@@ -551,9 +556,53 @@ export function DrumEditor({
   const [landscape, setLandscape] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia(LANDSCAPE_QUERY).matches : false,
   );
+  const selectedGrid = useRef<HTMLButtonElement>(null);
+  const undoBtn = useRef<HTMLButtonElement>(null);
+  const redoBtn = useRef<HTMLButtonElement>(null);
+  const lockBtn = useRef<HTMLButtonElement>(null);
+  const clearBtn = useRef<HTMLButtonElement>(null);
+  const kitToggleBtn = useRef<HTMLButtonElement>(null);
+  const barTabs = useRef<(HTMLButtonElement | null)[]>([]);
+  const beatBtns = useRef<(HTMLButtonElement | null)[]>([]);
+  const focusFrame = useRef<number | null>(null);
+  const controls = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const mq = window.matchMedia(LANDSCAPE_QUERY);
-    const update = () => setLandscape(mq.matches);
+    const update = () => {
+      const root = controls.current;
+      const activeEl =
+        document.activeElement instanceof HTMLElement && root?.contains(document.activeElement)
+          ? document.activeElement
+          : null;
+      const prevLabel = activeEl?.getAttribute('aria-label') ?? null;
+      const prevText = activeEl?.textContent?.trim() ?? '';
+      setLandscape(mq.matches);
+      if (activeEl) {
+        if (focusFrame.current !== null) cancelAnimationFrame(focusFrame.current);
+        focusFrame.current = requestAnimationFrame(() => {
+          focusFrame.current = null;
+          if (activeEl.isConnected) return;
+          const buttons = [
+            ...(controls.current?.querySelectorAll<HTMLButtonElement>('button') ?? []),
+          ];
+          const match = buttons.find(
+            (b) =>
+              !b.disabled &&
+              (prevLabel
+                ? b.getAttribute('aria-label') === prevLabel
+                : Boolean(prevText) && b.textContent?.trim() === prevText),
+          );
+          const fallbackTarget =
+            clearBtn.current && !clearBtn.current.disabled
+              ? clearBtn.current
+              : selectedGrid.current;
+          const target = match ?? fallbackTarget;
+          if (target?.isConnected && !target.closest('[data-closing]')) {
+            target.focus({ preventScroll: true });
+          }
+        });
+      }
+    };
     update();
     mq.addEventListener('change', update);
     return () => mq.removeEventListener('change', update);
@@ -568,15 +617,6 @@ export function DrumEditor({
       // Ignore storage failures in private browsing.
     }
   }
-  const selectedGrid = useRef<HTMLButtonElement>(null);
-  const undoBtn = useRef<HTMLButtonElement>(null);
-  const redoBtn = useRef<HTMLButtonElement>(null);
-  const lockBtn = useRef<HTMLButtonElement>(null);
-  const kitToggleBtn = useRef<HTMLButtonElement>(null);
-  const barTabs = useRef<(HTMLButtonElement | null)[]>([]);
-  const beatBtns = useRef<(HTMLButtonElement | null)[]>([]);
-  const focusFrame = useRef<number | null>(null);
-  const controls = useRef<HTMLDivElement>(null);
   const [moreBelow, setMoreBelow] = useState(false);
   useEffect(() => {
     const body = controls.current;
@@ -767,6 +807,7 @@ export function DrumEditor({
   const barEmpty = bar.every((b) => !b.hits.length);
   const clearBeatBtn = (
     <button
+      ref={clearBtn}
       type="button"
       className={styles.railBtn}
       aria-label="Clear beat"
@@ -787,7 +828,7 @@ export function DrumEditor({
       ref={kitToggleBtn}
       type="button"
       className={`${styles.railBtn} ${styles.dockToggle}`}
-      aria-label={sideMode ? 'Move kit below stave' : 'Move kit beside stave'}
+      aria-label="Kit beside stave"
       title={sideMode ? 'Move kit below stave' : 'Move kit beside stave'}
       aria-pressed={sideMode}
       onClick={() => {
@@ -857,7 +898,11 @@ export function DrumEditor({
                 onClick={() => {
                   const scroller = controls.current?.closest<HTMLElement>('.pill-sheet-body');
                   scroller?.scrollTo({ top: scroller.scrollHeight });
-                  focusSoon(() => lockBtn.current);
+                  focusSoon(() =>
+                    controls.current?.querySelector<HTMLElement>(
+                      '[role="group"][aria-label="Drum kit"] button',
+                    ),
+                  );
                 }}
               >
                 <ChevronDown size={17} />
@@ -1111,7 +1156,6 @@ export function DrumEditor({
             <div
               role="status"
               className={styles.statusChip}
-              data-alert={!!notice || undefined}
               data-tone={statusTone}
               data-empty={!statusText || undefined}
             >
@@ -1145,7 +1189,7 @@ export function DrumEditor({
                 ) : (
                   <div className={styles.padRail}>
                     {clearBeatBtn}
-                    {kitDockToggleBtn}
+                    {!landscape && kitDockToggleBtn}
                     {repeatBeatBtn}
                   </div>
                 )

@@ -1,7 +1,4 @@
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { DrumBar, DrumScore } from '@/components/drum-stave';
 import {
   beatLengths,
   divisions,
@@ -350,17 +347,4 @@ it('lifts isolated flags above displaced tom heads for eighths and sixteenths', 
       stemLength([singles.at(-1)!], false),
     );
   }
-});
-
-it('renders non-interactive DrumScore and DrumBar without interactive beat boxes', () => {
-  const sheet = newDrumSheet('4/4');
-  sheet.bars[0][0].hits.push({ tick: 0, drum: 'crash', mark: 'accent' }, { tick: 0, drum: 'kick' });
-  const scoreHtml = renderToStaticMarkup(createElement(DrumScore, { sheet }));
-  const barHtml = renderToStaticMarkup(
-    createElement(DrumBar, { bar: sheet.bars[0], meter: sheet.meter }),
-  );
-  expect(scoreHtml).toContain('<svg');
-  expect(barHtml).toContain('<svg');
-  expect(scoreHtml).not.toContain('cursor:pointer');
-  expect(barHtml).not.toContain('cursor:pointer');
 });

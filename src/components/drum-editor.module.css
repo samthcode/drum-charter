@@ -27,7 +27,7 @@
   font-size: 13px;
 }
 .body[data-kit-side='true'] {
-  --pad-ideal: clamp(206px, 38dvh, 298px);
+  --pad-ideal: clamp(228px, 36.5dvh, 314px);
 }
 
 /* Use :where() so single-class component selectors cleanly override defaults. */
@@ -59,6 +59,10 @@
   .tool:hover:not(:disabled) {
     color: var(--text);
     background: rgba(255, 255, 255, 0.025);
+  }
+  .body :where(.railBtn, .fillChip, .lockTool):hover:not(:disabled, [aria-pressed='true']) {
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.085);
   }
 }
 .body :where(button):active:not(:disabled) {
@@ -223,7 +227,7 @@
 /* Fixed-height bar preview band so adding tall stems/accents never shifts the sheet top edge */
 .preview {
   flex: none;
-  height: calc(var(--stave-h) + 30px);
+  height: calc(var(--stave-h) + 32px);
   display: flex;
   justify-content: center;
   align-items: center;
@@ -358,7 +362,7 @@
 
 /* Flexible BeatPad workbench: absorbs available height so the sheet never scrolls */
 .padZone {
-  --mark-clearance: 14px;
+  --mark-clearance: 8px;
   --step-h: 26px;
   position: relative;
   flex: 1 1 auto;
@@ -366,41 +370,57 @@
   display: flex;
   flex-direction: column;
   isolation: isolate;
-  padding: calc(var(--mark-clearance) + 2px) 0 4px;
+  padding: 30px 0 4px;
+}
+.padZone:has([data-tone='alert']) {
+  padding-top: 4px;
+}
+.padZone:has([data-tone='alert']) .padGrid {
+  flex-basis: calc(var(--pad-ideal) + var(--step-h) - 16px);
 }
 
-/* Floating status chip shares the top clearance with the drag loupe; hidden when empty or dragging */
+/* Floating status chip shares the top band with the drag loupe; alerts expand in flow while trimming pad flex-basis so sheet height stays steady */
 .statusChip {
   position: absolute;
   top: 2px;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
+  margin-inline: auto;
   z-index: 4;
-  max-width: calc(100% - 8px);
+  width: max-content;
+  max-width: calc(100% - 4px);
   padding: 2px 10px;
   border-radius: 999px;
   background: var(--drawer-control);
-  border: 1px solid var(--border-subtle);
   font-size: 11px;
   font-weight: 580;
   line-height: 1.25;
   color: var(--muted);
   text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   pointer-events: none;
 }
 .statusChip[data-empty='true'] {
   padding: 0;
-  border: 0;
   background: transparent;
 }
 .statusChip[data-tone='locked'] {
-  background: var(--hl-fill);
-  border-color: transparent;
+  background: var(--drawer-control);
   color: var(--hl-ink);
 }
-.statusChip[data-alert='true'] {
+.statusChip[data-tone='alert'] {
+  position: static;
+  margin: 0 auto 10px;
+  width: auto;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  white-space: normal;
+  overflow: visible;
   background: color-mix(in srgb, var(--warning) 16%, var(--drawer-surface));
-  border-color: color-mix(in srgb, var(--warning) 40%, transparent);
   color: var(--warning);
 }
 .padZone:has(.loupe) .statusChip {
@@ -416,6 +436,7 @@
   align-items: stretch;
 }
 .body[data-kit-side='true'] .padGrid {
+  min-height: calc(172px + var(--step-h));
   grid-template-columns: 20px minmax(0, 1fr) clamp(128px, 36%, 168px);
   gap: 6px;
 }
@@ -456,6 +477,9 @@
   -webkit-user-select: none;
   cursor: crosshair;
   touch-action: none;
+}
+.body[data-kit-side='true'] .pad {
+  min-height: 172px;
 }
 .pad > * {
   pointer-events: none;
@@ -504,7 +528,7 @@
   opacity: 0.72;
 }
 .loupe {
-  bottom: calc(100% + 2px);
+  bottom: calc(100% + 7px);
   left: 50%;
   transform: translateX(-50%);
   min-width: max-content;
@@ -600,7 +624,7 @@
   min-height: 0;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: repeat(5, minmax(0, 1fr));
+  grid-template-rows: 15fr 14fr 15fr 24fr 32fr;
   gap: 2px;
 }
 .sideStaveLines {
@@ -635,6 +659,7 @@
 .sideDrum .drumName {
   white-space: nowrap;
   padding: 1.5px 5px;
+  background-color: var(--drawer-surface);
 }
 .sideDrum[aria-pressed='true'] {
   color: var(--hl-ink);
@@ -654,7 +679,8 @@
   color: var(--fam-tone);
 }
 .sideDrum[aria-pressed='true'] .drumName {
-  background: var(--hl-fill);
+  background-color: var(--drawer-surface);
+  background-image: linear-gradient(var(--hl-fill), var(--hl-fill));
 }
 .sideActions {
   flex: none;
@@ -883,9 +909,6 @@
   .body button {
     min-height: var(--short-target);
   }
-  .dockToggle {
-    display: none;
-  }
   .top {
     grid-area: top;
     padding-bottom: 2px;
@@ -913,7 +936,7 @@
   }
   .preview {
     grid-area: preview;
-    height: calc(var(--stave-h) + 28px);
+    height: calc(var(--stave-h) + 30px);
     padding-block: 2px;
   }
   .scoreStage {
@@ -938,18 +961,21 @@
     padding-inline: 6px;
   }
   .padZone {
-    --mark-clearance: 12px;
+    --mark-clearance: 8px;
     --step-h: 24px;
     grid-area: padZone;
     align-self: stretch;
-    padding-block: calc(var(--mark-clearance) + 2px) 2px;
+    padding-block: 24px 2px;
+  }
+  .padZone:has([data-tone='alert']) {
+    padding-top: 2px;
   }
   .padGrid {
     flex: 1 1 auto;
-    min-height: calc(152px + var(--step-h));
+    min-height: calc(144px + var(--step-h));
   }
   .pad {
-    min-height: 152px;
+    min-height: 144px;
   }
   .steps button {
     min-height: var(--step-h);
