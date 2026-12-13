@@ -5,7 +5,7 @@
   animation: none;
 }
 .editor :global(.pill-sheet-body) {
-  padding: 10px 14px 10px;
+  padding: 6px 14px 8px;
 }
 
 .body {
@@ -15,17 +15,22 @@
   --kit-snare: var(--role-verse, #a9c5b8);
   --kit-cymbal: var(--cue-end-ink, #ecc880);
   --kit-foot: var(--cue-between-ink, #f2a7bc);
-  --stave-h: 112px;
-  --ribbon-stage-h: 44px;
+  --stave-h: clamp(64px, 11.2dvh, 108px);
+  --ribbon-stage-h: clamp(28px, 4.2dvh, 38px);
+  --pad-ideal: clamp(148px, 25dvh, 218px);
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
   flex-direction: column;
   gap: 0;
   min-width: 0;
+  min-height: 0;
   font-size: 13px;
 }
+.body[data-kit-side='true'] {
+  --pad-ideal: clamp(206px, 38dvh, 298px);
+}
 
-/* Use :where() so single-class component selectors (.barTab, .barIcon, .kitDrum) cleanly override defaults. */
+/* Use :where() so single-class component selectors cleanly override defaults. */
 .body :where(button),
 .tool {
   appearance: none;
@@ -38,7 +43,7 @@
   padding: 2px;
   color: var(--muted);
   min-width: 0;
-  min-height: 36px;
+  min-height: 34px;
   border-radius: var(--selection-radius);
   font-weight: 560;
   transition:
@@ -92,10 +97,11 @@
 
 /* Header: borderless title + pill metre selector */
 .top {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding-bottom: 6px;
+  padding-bottom: 4px;
 }
 .top input[type='text'] {
   flex: 1;
@@ -106,12 +112,12 @@
   font-weight: 620;
   border-color: transparent;
   background: none;
-  padding: 5px 2px;
+  padding: 4px 2px;
 }
 .top select {
   width: auto;
-  min-height: 34px;
-  padding: 3px 10px;
+  min-height: 32px;
+  padding: 2px 10px;
   border-radius: 999px;
   border: 1px solid var(--border-subtle);
   background: var(--drawer-control);
@@ -126,8 +132,9 @@
   outline-offset: -2px;
 }
 
-/* Inline bar switcher */
+/* Inline bar switcher + bar-scoped Fill / Copy / Delete actions */
 .barStrip {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -154,8 +161,8 @@
 }
 .barTab {
   flex: none;
-  min-height: 32px;
-  padding: 0 10px;
+  min-height: 30px;
+  padding: 0 9px;
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -163,7 +170,7 @@
   white-space: nowrap;
 }
 .barStrip[data-count='4'] .barTab {
-  padding-inline: 8px;
+  padding-inline: 7px;
 }
 .barTab[aria-pressed='true'] {
   background: var(--selection-fill);
@@ -171,23 +178,62 @@
 }
 .barIcon {
   flex: none;
-  width: 34px;
-  min-height: 34px;
+  width: 32px;
+  min-height: 32px;
   color: var(--micro-label, var(--muted));
 }
+.fillChip {
+  --fam-tone: var(--kit-shell);
+  flex: none;
+  min-height: 30px;
+  padding: 0 9px;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.04);
+  white-space: nowrap;
+}
+.fillChip[data-fam='cymbal'],
+.marks .lockTool[data-fam='cymbal'],
+.kitDrum[data-fam='cymbal'],
+.sideDrum[data-fam='cymbal'] {
+  --fam-tone: var(--kit-cymbal);
+}
+.fillChip[data-fam='snare'],
+.marks .lockTool[data-fam='snare'],
+.kitDrum[data-fam='snare'],
+.sideDrum[data-fam='snare'] {
+  --fam-tone: var(--kit-snare);
+}
+.fillChip[data-fam='foot'],
+.marks .lockTool[data-fam='foot'],
+.kitDrum[data-fam='foot'],
+.sideDrum[data-fam='foot'] {
+  --fam-tone: var(--kit-foot);
+}
+.famDot {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 99px;
+  background: var(--fam-tone);
+  flex: none;
+}
 
-/* Bar preview & compact beat tabs aligned 1:1 with each beat's stave span */
+/* Fixed-height bar preview band so adding tall stems/accents never shifts the sheet top edge */
 .preview {
+  flex: none;
+  height: calc(var(--stave-h) + 30px);
   display: flex;
   justify-content: center;
   align-items: center;
-  padding: 4px 2px 6px;
+  padding: 2px 2px 4px;
 }
 .scoreStage {
   width: min(100%, calc(var(--stave-h) * var(--stave-ar)));
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 .scoreStage svg {
   display: block;
@@ -230,12 +276,13 @@
   background: var(--hl-ink);
 }
 
-/* Unified SMuFL rhythm & articulation toolbar */
+/* Unified SMuFL rhythm, articulation & Lock mode toolbar */
 .toolbar {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 5px 0;
+  padding: 4px 0;
   border-top: 1px solid var(--border-subtle);
   border-bottom: 1px solid var(--border-subtle);
 }
@@ -249,7 +296,7 @@
 .rhythm button {
   flex: 1;
   max-width: 44px;
-  min-height: 36px;
+  min-height: 34px;
   color: var(--micro-label, var(--muted));
 }
 .rhythm button[aria-pressed='true'] {
@@ -263,13 +310,36 @@
   flex: none;
 }
 .marks button {
-  width: 36px;
-  min-height: 36px;
+  width: 34px;
+  min-height: 34px;
   color: var(--micro-label, var(--muted));
 }
 .marks button[aria-pressed='true'] {
   background: color-mix(in srgb, var(--kit-cymbal) 18%, transparent);
   color: var(--kit-cymbal);
+}
+.marks .lockTool {
+  width: auto;
+  padding: 0 8px;
+  gap: 4px;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.035);
+}
+.lockTool {
+  --fam-tone: var(--kit-shell);
+}
+.marks .lockTool[aria-pressed='true'] {
+  background: var(--hl-fill);
+  color: var(--hl-ink);
+}
+.lockHead {
+  display: inline-flex;
+  align-items: center;
+  color: var(--fam-tone);
+}
+.miniHead {
+  display: block;
+  overflow: visible;
 }
 
 .vdiv {
@@ -283,74 +353,76 @@
   height: 16px;
   background: var(--border-subtle);
   flex: none;
+  margin-inline: 2px;
 }
 
-/* BeatPad workbench: meta status + lane anchors + enlarged stave + fused counts inside cursor */
+/* Flexible BeatPad workbench: absorbs available height so the sheet never scrolls */
 .padZone {
-  /* Top clearance above BeatPad for crash accents, grace notes and the floating loupe. */
-  --mark-clearance: 12px;
-  --step-h: 28px;
+  --mark-clearance: 14px;
+  --step-h: 26px;
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   isolation: isolate;
-  padding: 2px 0 3px;
+  padding: calc(var(--mark-clearance) + 2px) 0 4px;
 }
-.padMeta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 17px;
-  padding: 0 2px 1px;
-}
-.padMeta[data-alert='true'] {
-  justify-content: center;
-}
-.padZone:has(.loupe) .padMeta {
-  visibility: hidden;
-}
-.padPos {
-  font-size: 11px;
-  font-weight: 560;
-  color: var(--micro-label, var(--muted));
-  white-space: nowrap;
-}
-.hint {
-  font-size: 11px;
-  font-weight: 560;
-  line-height: 1.3;
-  color: var(--micro-label, var(--muted));
-  text-align: right;
-  min-width: 0;
-}
-.hint[data-tone='locked'] {
-  padding: 1px 8px;
+
+/* Floating status chip shares the top clearance with the drag loupe; hidden when empty or dragging */
+.statusChip {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  max-width: calc(100% - 8px);
+  padding: 2px 10px;
   border-radius: 999px;
+  background: var(--drawer-control);
+  border: 1px solid var(--border-subtle);
+  font-size: 11px;
+  font-weight: 580;
+  line-height: 1.25;
+  color: var(--muted);
+  text-align: center;
+  pointer-events: none;
+}
+.statusChip[data-empty='true'] {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.statusChip[data-tone='locked'] {
   background: var(--hl-fill);
+  border-color: transparent;
   color: var(--hl-ink);
 }
-.hint[data-tone='mark'] {
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--kit-cymbal) 15%, transparent);
-  color: var(--kit-cymbal);
-}
-.hint[data-alert='true'] {
+.statusChip[data-alert='true'] {
+  background: color-mix(in srgb, var(--warning) 16%, var(--drawer-surface));
+  border-color: color-mix(in srgb, var(--warning) 40%, transparent);
   color: var(--warning);
-  text-align: center;
-  font-size: 11.5px;
+}
+.padZone:has(.loupe) .statusChip {
+  visibility: hidden;
 }
 
 .padGrid {
+  flex: 1 1 calc(var(--pad-ideal) + var(--step-h));
+  min-height: calc(114px + var(--step-h));
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr);
-  gap: 4px;
+  grid-template-columns: 22px minmax(0, 1fr) 34px;
+  gap: 5px;
   align-items: stretch;
 }
+.body[data-kit-side='true'] .padGrid {
+  grid-template-columns: 20px minmax(0, 1fr) clamp(128px, 36%, 168px);
+  gap: 6px;
+}
+
 .lanes {
   position: relative;
-  height: 160px;
-  margin-top: var(--mark-clearance);
+  margin-bottom: var(--step-h);
   pointer-events: none;
 }
 .laneTag {
@@ -363,16 +435,22 @@
   letter-spacing: 0.03em;
   color: rgba(255, 255, 255, 0.5);
   text-align: right;
-  padding-right: 3px;
+  padding-right: 2px;
   transition: color var(--dur-instant);
 }
 .laneTag[data-lit='true'] {
   color: var(--hl-ink);
 }
 
+.padCol {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
 .pad {
-  height: 160px;
-  margin-top: var(--mark-clearance);
+  flex: 1 1 auto;
+  min-height: 114px;
   position: relative;
   user-select: none;
   -webkit-user-select: none;
@@ -395,6 +473,16 @@
   top: 7%;
   border-left: 1px dashed rgba(255, 255, 255, 0.13);
 }
+.padPlaceholder {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 11.5px;
+  font-weight: 560;
+  color: var(--muted);
+  opacity: 0.55;
+  white-space: nowrap;
+}
 .cursor {
   top: calc(-1 * var(--mark-clearance));
   bottom: calc(-1 * var(--step-h));
@@ -416,7 +504,7 @@
   opacity: 0.72;
 }
 .loupe {
-  bottom: calc(100% + var(--mark-clearance));
+  bottom: calc(100% + 2px);
   left: 50%;
   transform: translateX(-50%);
   min-width: max-content;
@@ -427,6 +515,7 @@
   background: var(--accent);
   color: var(--accent-ink);
   font-weight: 660;
+  z-index: 5;
 }
 
 /* Count strip fused directly inside the bottom of the BeatPad highlight column */
@@ -437,7 +526,7 @@
   align-items: center;
   gap: 0;
   height: var(--step-h);
-  margin-left: 28px;
+  flex: none;
   padding: 0;
 }
 .steps button {
@@ -470,27 +559,126 @@
   background: var(--hl-ink);
 }
 
-/* Shared-Stave Ribbon Kit: borderless spacious drums on continuous 5-line staves */
-.kit {
+/* BeatPad right rail (Option A default mode: Clear top, Kit dock toggle middle, Repeat bottom-right) */
+.padRail {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 7px 0 4px;
-  border-top: 1px solid var(--border-subtle);
+  justify-content: space-between;
+  align-items: center;
 }
-.ribbonGroup {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
-.ribbonLabel {
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
+.railBtn {
+  width: 34px;
+  min-height: 34px;
+  border-radius: 10px;
   color: var(--micro-label, var(--muted));
+  background: rgba(255, 255, 255, 0.035);
+}
+.railBtn:disabled {
+  opacity: 0.35;
+}
+.repeatBtn {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+}
+.dockToggle[aria-pressed='true'] {
+  color: var(--hl-ink);
+  background: var(--hl-fill);
+}
+
+/* Side-docked 2×5 kit maintaining continuous 5-line stave aligned 1:1 with BeatPad */
+.sideCol {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--border-subtle);
+  padding-left: 6px;
+}
+.sideKit {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(5, minmax(0, 1fr));
+  gap: 2px;
+}
+.sideStaveLines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.sideStaveLines span {
+  position: absolute;
+  left: -6px;
+  right: 0;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.13);
+}
+.sideDrum {
+  --fam-tone: var(--kit-shell);
+  position: relative;
+  z-index: 1;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 0;
+  gap: 2px;
   padding: 0 2px;
-  line-height: 1.3;
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 560;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.sideDrum .drumName {
+  white-space: nowrap;
+  padding: 1.5px 5px;
+}
+.sideDrum[aria-pressed='true'] {
+  color: var(--hl-ink);
+  font-weight: 660;
+}
+.sideHead {
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+  flex: none;
+  transition: color var(--dur-instant);
+}
+.sideDrum[data-fundamental='true'] .sideHead {
+  color: color-mix(in srgb, var(--fam-tone) 60%, var(--muted));
+}
+.sideDrum[aria-pressed='true'] .sideHead {
+  color: var(--fam-tone);
+}
+.sideDrum[aria-pressed='true'] .drumName {
+  background: var(--hl-fill);
+}
+.sideActions {
+  flex: none;
+  height: var(--step-h);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  padding-top: 2px;
+}
+.sideActions .railBtn {
+  width: 100%;
+  min-height: 24px;
+  height: 100%;
+  border-radius: 8px;
+}
+
+/* Unlabelled Shared-Stave Ribbon Kit (Option A bottom mode) */
+.kit {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 0 2px;
+  border-top: 1px solid var(--border-subtle);
 }
 .ribbon {
   position: relative;
@@ -519,23 +707,15 @@
   position: relative;
   z-index: 1;
   flex-direction: column;
-  gap: 2px;
-  padding: 0 2px 6px;
+  gap: 1px;
+  min-height: 0;
+  padding: 0 2px 3px;
   border-radius: 14px;
   color: var(--muted);
   font-size: 11px;
   font-weight: 560;
   letter-spacing: -0.02em;
   line-height: 1.15;
-}
-.kitDrum[data-fam='cymbal'] {
-  --fam-tone: var(--kit-cymbal);
-}
-.kitDrum[data-fam='snare'] {
-  --fam-tone: var(--kit-snare);
-}
-.kitDrum[data-fam='foot'] {
-  --fam-tone: var(--kit-foot);
 }
 .kitDrum[aria-pressed='true'] {
   color: var(--hl-ink);
@@ -552,7 +732,7 @@
 }
 .ribbonNote {
   position: relative;
-  width: 36px;
+  width: 34px;
   height: var(--ribbon-stage-h);
   overflow: visible;
 }
@@ -579,39 +759,7 @@
   background: var(--hl-fill);
 }
 
-/* Borderless utility footer */
-.actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding-top: 5px;
-  margin-top: 2px;
-  border-top: 1px solid var(--border-subtle);
-}
-.actions button {
-  flex: 1;
-  min-height: 36px;
-  font-size: 12px;
-  font-weight: 560;
-  letter-spacing: -0.01em;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.actions button svg {
-  flex-shrink: 0;
-}
-.actions button:first-child {
-  flex: 1.05;
-}
-.actions button:last-child {
-  flex: 1.15;
-}
-.actions button[aria-pressed='true'] {
-  background: var(--hl-fill);
-  color: var(--hl-ink);
-}
-
-/* Narrow phone adjustments */
+/* Narrow phone width adjustments */
 @media (max-width: 430px) {
   .ribbon {
     margin-inline: -10px;
@@ -623,7 +771,14 @@
     padding-inline: 1px;
   }
   .drumName {
-    padding-inline: 5px;
+    padding-inline: 4px;
+  }
+  .sideDrum {
+    font-size: 9.5px;
+    gap: 2px;
+  }
+  .sideDrum .drumName {
+    padding: 1px 3px;
   }
 }
 
@@ -634,6 +789,9 @@
   }
   .barIcon {
     width: 30px;
+  }
+  .fillChip {
+    padding-inline: 7px;
   }
 }
 
@@ -660,114 +818,31 @@
     gap: 2px;
   }
   .marks button {
-    width: 31px;
+    width: 30px;
   }
-  .actions button {
-    font-size: 11px;
-    gap: 3px;
-    padding-inline: 2px;
+  .marks .lockTool {
+    padding-inline: 6px;
+  }
+  .body[data-kit-side='true'] .padGrid {
+    grid-template-columns: 18px minmax(0, 1fr) 122px;
+    gap: 4px;
+  }
+  .sideCol {
+    padding-left: 4px;
+  }
+  .sideStaveLines span {
+    left: -4px;
+  }
+  .sideDrum {
+    font-size: 9.5px;
+    letter-spacing: -0.03em;
+  }
+  .sideDrum .drumName {
+    padding: 1px 4px;
   }
   .barTab {
     padding-inline: 7px;
     font-size: 11.5px;
-  }
-}
-
-/* Tall desktop viewport */
-@media (min-width: 600px) and (min-height: 851px) {
-  .body {
-    --stave-h: 126px;
-  }
-}
-
-/* Medium-short portrait viewports */
-@media (max-height: 850px) {
-  .body {
-    --stave-h: 96px;
-  }
-  .lanes,
-  .pad {
-    height: 152px;
-  }
-}
-
-@media (max-height: 780px) and (min-height: 521px) and (max-width: 639px) {
-  .editor :global(.pill-sheet-body) {
-    padding-block: 4px;
-  }
-  .body {
-    --stave-h: 76px;
-    --ribbon-stage-h: 34px;
-  }
-  .top {
-    padding-bottom: 2px;
-  }
-  .top input[type='text'] {
-    padding-block: 3px;
-  }
-  .top select {
-    min-height: 32px;
-    padding-block: 2px;
-  }
-  .barStrip {
-    padding-block: 2px 1px;
-  }
-  .barTab {
-    min-height: 28px;
-  }
-  .barIcon {
-    min-height: 30px;
-  }
-  .preview {
-    padding-block: 2px 3px;
-  }
-  .scoreStage {
-    gap: 2px;
-  }
-  .toolbar {
-    padding-block: 2px;
-  }
-  .rhythm button,
-  .marks button {
-    min-height: 30px;
-  }
-  .padZone {
-    --mark-clearance: 12px;
-    --step-h: 26px;
-    padding-block: 2px;
-  }
-  .padMeta {
-    min-height: 16px;
-  }
-  .lanes,
-  .pad {
-    height: 130px;
-  }
-  .kit {
-    padding-block: 4px 2px;
-    gap: 2px;
-  }
-  .kitDrum {
-    gap: 1px;
-    padding-bottom: 3px;
-  }
-  .actions {
-    padding-top: 2px;
-    margin-top: 1px;
-  }
-  .actions button {
-    min-height: 30px;
-  }
-}
-
-@media (max-height: 690px) and (min-height: 521px) and (max-width: 639px) {
-  .body {
-    --stave-h: 68px;
-    --ribbon-stage-h: 32px;
-  }
-  .lanes,
-  .pad {
-    height: 124px;
   }
 }
 
@@ -776,36 +851,40 @@
   .tool,
   .laneTag,
   .ribbonNotePath,
+  .sideHead,
   .drumName {
     transition: none;
   }
 }
 
-/* Landscape / short wide viewports */
+/* Landscape / short wide viewports: always pair score+kit on left with BeatPad+rail on right */
 @media (min-width: 600px) and (max-height: 520px) {
   .editor:global(.modal.pill-sheet) {
     --pill-width: 860px;
   }
   .editor :global(.pill-sheet-body) {
-    padding-block: 8px 4px;
+    padding-block: 6px 4px;
   }
   .body {
-    --short-target: clamp(28px, calc(8.2dvh - 2px), 34px);
-    --stave-h: 56px;
-    --ribbon-stage-h: 30px;
+    --short-target: clamp(28px, calc(8.2dvh - 2px), 32px);
+    --stave-h: 62px;
+    --ribbon-stage-h: 32px;
+    --pad-ideal: 168px;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-areas:
       'top toolbar'
       'barStrip padZone'
       'preview padZone'
-      'kit padZone'
-      'kit actions';
+      'kit padZone';
     gap: 0 14px;
     align-items: start;
   }
   .body button {
     min-height: var(--short-target);
+  }
+  .dockToggle {
+    display: none;
   }
   .top {
     grid-area: top;
@@ -828,8 +907,13 @@
   .barIcon {
     width: 28px;
   }
+  .fillChip {
+    min-height: var(--short-target);
+    padding-inline: 7px;
+  }
   .preview {
     grid-area: preview;
+    height: calc(var(--stave-h) + 28px);
     padding-block: 2px;
   }
   .scoreStage {
@@ -850,18 +934,22 @@
   .marks button {
     width: 28px;
   }
+  .marks .lockTool {
+    padding-inline: 6px;
+  }
   .padZone {
     --mark-clearance: 12px;
     --step-h: 24px;
     grid-area: padZone;
-    padding-block: 2px 0;
+    align-self: stretch;
+    padding-block: calc(var(--mark-clearance) + 2px) 2px;
   }
-  .padMeta {
-    min-height: 16px;
+  .padGrid {
+    flex: 1 1 auto;
+    min-height: calc(152px + var(--step-h));
   }
-  .lanes,
   .pad {
-    height: 128px;
+    min-height: 152px;
   }
   .steps button {
     min-height: var(--step-h);
@@ -876,6 +964,7 @@
     padding-inline: 2px;
   }
   .kitDrum {
+    min-height: 0;
     font-size: 10px;
     letter-spacing: -0.03em;
     padding: 0 1px 2px;
@@ -883,15 +972,5 @@
   .drumName {
     white-space: nowrap;
     padding: 1px 4px;
-  }
-  .actions {
-    grid-area: actions;
-    padding-top: 3px;
-    margin-top: 0;
-  }
-  .actions button {
-    font-size: 11.5px;
-    gap: 3px;
-    padding-inline: 2px;
   }
 }
