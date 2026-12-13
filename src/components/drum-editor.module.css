@@ -347,7 +347,7 @@
 }
 .lanes {
   position: relative;
-  height: 112px;
+  height: 156px;
   margin-top: var(--mark-clearance);
   pointer-events: none;
 }
@@ -356,7 +356,7 @@
   left: 0;
   right: 0;
   transform: translateY(-50%);
-  font-size: 8.5px;
+  font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.03em;
   color: rgba(255, 255, 255, 0.5);
@@ -369,7 +369,7 @@
 }
 
 .pad {
-  height: 112px;
+  height: 156px;
   margin-top: var(--mark-clearance);
   position: relative;
   user-select: none;
@@ -680,7 +680,7 @@
   }
   .lanes,
   .pad {
-    height: 98px;
+    height: 148px;
   }
 }
 
@@ -689,8 +689,8 @@
     padding-block: 6px;
   }
   .body {
-    --stave-h: 86px;
-    --ribbon-stage-h: 40px;
+    --stave-h: 82px;
+    --ribbon-stage-h: 38px;
   }
   .top {
     padding-bottom: 3px;
@@ -711,7 +711,7 @@
   }
   .lanes,
   .pad {
-    height: 90px;
+    height: 130px;
   }
   .steps button {
     min-height: 32px;
@@ -748,15 +748,16 @@
   }
   .body {
     --short-target: clamp(28px, calc(8.2dvh - 2px), 34px);
-    --stave-h: 58px;
+    --stave-h: 56px;
     --ribbon-stage-h: 30px;
     display: grid;
-    grid-template-columns: minmax(0, 0.96fr) minmax(0, 1.04fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-areas:
       'top toolbar'
-      'barStrip kit'
-      'preview kit'
-      'padZone actions';
+      'barStrip padZone'
+      'preview padZone'
+      'kit padZone'
+      'kit actions';
     gap: 0 14px;
     align-items: start;
   }
@@ -807,7 +808,7 @@
     width: 28px;
   }
   .padZone {
-    --mark-clearance: 18px;
+    --mark-clearance: 14px;
     grid-area: padZone;
     padding-block: 2px 0;
   }
@@ -816,7 +817,7 @@
   }
   .lanes,
   .pad {
-    height: 54px;
+    height: 124px;
   }
   .steps {
     padding: 2px 0 0;
@@ -826,8 +827,7 @@
   }
   .kit {
     grid-area: kit;
-    border-top: 0;
-    padding-block: 3px 2px;
+    padding-block: 4px 2px;
     gap: 2px;
   }
   .ribbon {
