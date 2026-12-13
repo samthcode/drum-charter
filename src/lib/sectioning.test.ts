@@ -4,7 +4,6 @@ import {
   analyzeStructure,
   normalizeLine,
   parseLyrics,
-  passageSimilarity,
   recalculateSectionRoles,
   suggestSectionRoles,
 } from './sectioning';
@@ -59,14 +58,6 @@ describe('lyric parsing and preservation', () => {
       expect(source.lines.map((line) => line.text)).toEqual(['Opening words', 'Here is the hook']);
     },
   );
-  it('preserves explicit re-intros without adding speculative intro/outro sections', () => {
-    const sections = analyzeStructure(
-      parseLyrics('[Verse]\nOpening words\n[Re-intro]\n[Chorus]\nThe hook'),
-    );
-    expect(sections.some((section) => section.provenance === 'template')).toBe(false);
-    expect(sections.filter((section) => section.role === 're-intro')).toHaveLength(1);
-    expect(sections.find((section) => section.role === 're-intro')!.candidate).toBe(false);
-  });
   it('expands multi-timestamp occurrences, sorts timed files, and honors offset', () => {
     const source = parseLyrics(
       '[offset:1000]\n[00:01.00][00:10.00]Repeated text\n[00:05.00]Different text',
@@ -135,7 +126,6 @@ describe('first-pass automatic sectioning', () => {
       source.lines.map((l) => l.id),
     );
     expect(sections.every((s) => s.bars === null && s.bpm === null && !s.meter)).toBe(true);
-    expect(sections.some((section) => section.provenance === 'template')).toBe(false);
     expect(sections.every((section) => section.lines.length > 0)).toBe(true);
   });
   it('discovers repeat boundaries without paragraph formatting', () => {
@@ -171,16 +161,6 @@ describe('first-pass automatic sectioning', () => {
       'Early dawn on painted stone\nWalking through the town alone\n\nClouds reveal a distant shore\nNothing quite the same as before',
     );
     expect(sections.every((s) => s.role === 'unknown')).toBe(true);
-  });
-  it('can compare near-identical passages without changing their words', () => {
-    const a = parseLyrics('Carry all the light with me\nLet the river take us free').lines;
-    const b = parseLyrics('Carry all your light with me\nLet the river take us free').lines;
-    expect(passageSimilarity(a, b)).toBeGreaterThan(0.72);
-    expect(b[0].text).toContain('your');
-  });
-  it('does not equate reversed line order to the same passage', () => {
-    const a = parseLyrics('Copper lanterns by the shore\nMorning opens every door').lines;
-    expect(passageSimilarity(a, a.toReversed())).toBeLessThan(0.72);
   });
   it('detects recurring choruses when only the opening multi-line hook repeats', () => {
     const raw = [

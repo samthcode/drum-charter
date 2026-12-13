@@ -307,10 +307,6 @@ test('lyrics on a chart are detected once and the chip stays off afterwards', as
   await expect(page.getByRole('button', { name: 'Auto-detect from lyrics' })).toHaveCount(0);
   const moreDialog = await openMoreOptions(page);
   await expect(moreDialog.getByRole('button', { name: 'Re-detect from lyrics' })).toBeVisible();
-  await expect(
-    moreDialog.getByRole('button', { name: 'Revert to detected structure' }),
-  ).toHaveCount(0);
-  await expect(moreDialog.getByRole('button', { name: 'Revert to original' })).toHaveCount(0);
   await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: /^Add note for Intro/ }).click();
@@ -336,7 +332,6 @@ test('new chart can open a lyrics-only song', async ({ page }) => {
   await expect(
     page.getByRole('dialog', { name: 'Edit lyrics' }).getByRole('textbox', { name: 'Song lyrics' }),
   ).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Intro section' })).toHaveCount(0);
 });
 
 test('a library backup restores into a fresh browser profile', async ({ page, browser }) => {

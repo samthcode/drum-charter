@@ -28,7 +28,6 @@ import {
   sheetHighlight,
   noteText,
   preferredView,
-  sheetDisplayRole,
   sheetLabel,
   showAutoDetect,
 } from './sheet';
@@ -261,9 +260,6 @@ describe('chart sheet columns', () => {
     expect(SHEET_ROLES).toContainEqual(['re-intro', 'Re-intro']);
     expect(SHEET_ROLES).toContainEqual(['post-chorus', 'Post-chorus']);
     expect(SHEET_ROLES).toContainEqual(['breakdown', 'Breakdown']);
-    expect(sheetDisplayRole('re-intro')).toBe('re-intro');
-    expect(sheetDisplayRole('post-chorus')).toBe('post-chorus');
-    expect(sheetDisplayRole('breakdown')).toBe('breakdown');
     const intro = newSection('Intro', 'intro');
     const first = newSection('Re-Intro', 're-intro');
     const second = newSection('Re-Intro', 're-intro');

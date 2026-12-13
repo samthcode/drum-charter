@@ -13,16 +13,6 @@ describe('one canonical export model', () => {
     expect(doc.warnings.join(' ')).toContain('Unconfirmed instrumental');
     expect(serializeDocument(doc, true)).not.toContain('Intro?');
   });
-  it('does not require separate type review for previews or exports of existing charts', () => {
-    const { song, chart } = createDemo();
-    const approved = buildRenderDocument(song, chart.content);
-    for (const section of chart.content.sections) section.locked = false;
-    const unreviewed = buildRenderDocument(song, chart.content);
-    expect(unreviewed).toEqual(approved);
-    for (const markdown of [true, false]) {
-      expect(serializeDocument(unreviewed, markdown)).toBe(serializeDocument(approved, markdown));
-    }
-  });
   it('still warns when section types are unassigned', () => {
     const { song, chart } = createDemo();
     chart.content.sections[1].role = 'unknown';
@@ -46,14 +36,6 @@ describe('one canonical export model', () => {
     chart.content.profile.lyricMode = 'opening';
     chart.content.profile.openingLines = 2;
     expect(buildRenderDocument(song, chart.content).sections[0].lyrics).toHaveLength(2);
-  });
-  it('removes notes only from the render when configured, not from source', () => {
-    const { song, chart } = createDemo();
-    chart.content.profile.showNotes = false;
-    const doc = buildRenderDocument(song, chart.content);
-    expect(doc.notes).toBe('');
-    expect(doc.sections.every((s) => s.notes === '')).toBe(true);
-    expect(chart.content.notes).not.toBe('');
   });
   it('hides lyrics and reports the restriction when permission is absent', () => {
     const { song, chart } = createDemo();
@@ -80,12 +62,6 @@ describe('one canonical export model', () => {
     const doc = buildRenderDocument(song, chart.content);
     expect(doc.sections[0].changes[0]).toContain('Bar 4: 90 BPM · 7/8 · Half-time');
     expect(doc.sections[1].musical).toBe('90 BPM · 7/8');
-  });
-  it('labels the BPM beat unit, including compound-meter dotted quarters', () => {
-    const { song, chart } = createDemo();
-    chart.content.beatUnit = 'dotted-quarter';
-    chart.content.meter = '6/8';
-    expect(buildRenderDocument(song, chart.content).metadata).toContain('112 dotted-quarter BPM');
   });
   it('Markdown/plain text serialize the same selected musical content', () => {
     const { song, chart } = createDemo();

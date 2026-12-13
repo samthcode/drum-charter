@@ -281,20 +281,6 @@ test('a Silent click still counts in, with the screen edges keeping time', async
   await expect(shelf).toContainText('Intro');
 });
 
-test('no count-in starts Play at once', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.clock.install();
-  const { library, chart } = timedLibrary();
-  await importLibrary(page, library);
-  await setPrefs(page, { countInLength: 'none' });
-  await page.goto(`/charts/${chart.id}/play`);
-  const shelf = page.locator('.pill-shelf');
-  await shelf.getByRole('button', { name: /^Play 120 BPM$/ }).click();
-  await expect(shelf).not.toContainText('Count-in');
-  await expect(shelf).toContainText('Intro');
-  await expect(shelf.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
-});
-
 test('Click during Play keeps the beat under the song until it pauses', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.clock.install();

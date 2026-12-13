@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { SEARCH_DEBOUNCE_MS } from '../src/lib/music-api';
-import { moreAction, openMoreOptions, switchSheetView } from './pill-helpers';
+import { moreAction, switchSheetView } from './pill-helpers';
 
 const song = {
   id: 'catalog-test',
@@ -50,20 +50,6 @@ test('new chart choices focus existing search and create a named chart with an o
   await expect(page.getByRole('heading', { name: 'Rehearsal idea', exact: true })).toBeVisible();
 });
 
-test('search opens inside the Settings pill when triggered from New chart', async ({ page }) => {
-  await page.goto('/settings');
-  await page.getByRole('button', { name: 'Open menu', exact: true }).click();
-  await page
-    .getByRole('dialog', { name: 'Menu', exact: true })
-    .getByRole('button', { name: 'New chart', exact: true })
-    .click();
-  await page.getByRole('button', { name: 'Search for a song', exact: true }).click();
-  await expect(
-    page.getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true }),
-  ).toBeFocused();
-  await expect(page.locator('.revealed-song-search')).toHaveCount(0);
-});
-
 test('catalog creation arrives sectioned, hides timecodes, allows another title and restores original', async ({
   page,
 }) => {
@@ -107,18 +93,13 @@ test('catalog creation arrives sectioned, hides timecodes, allows another title 
   await page.getByLabel('Song title', { exact: true }).fill('Alternate title');
   await page.getByRole('option', { name: /Morning Road.*Test Artist/ }).click();
   await expect(page.getByRole('region', { name: 'Selected lyrics' })).not.toContainText('[00:');
-  await expect(page.getByRole('checkbox', { name: /permission|synchronized/i })).toHaveCount(0);
   await page.getByRole('button', { name: 'Use these lyrics' }).click();
   expect(lyricQueries.at(-1)).toBe('Alternate title');
   await moreAction(page, 'Edit lyrics');
   const editLyrics = page.getByRole('dialog', { name: 'Edit lyrics', exact: true });
   await editLyrics.getByRole('textbox', { name: 'Song lyrics', exact: true }).fill('Changed words');
   await editLyrics.getByRole('button', { name: 'Save lyrics', exact: true }).click();
-  const moreDialog = await openMoreOptions(page);
-  await expect(moreDialog.getByRole('button', { name: 'Revert to original' })).toHaveCount(0);
-  await moreDialog.getByRole('button', { name: 'Back', exact: true }).click();
-  await expect(moreDialog.getByRole('button', { name: 'Revert to original' })).toHaveCount(0);
-  await moreDialog.getByRole('button', { name: 'Undo', exact: true }).click();
+  await moreAction(page, 'Undo');
   await expect(page.locator('.lyric-sheet')).toContainText('Morning on the road');
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.reload();

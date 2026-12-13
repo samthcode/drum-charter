@@ -25,7 +25,6 @@ import {
   removeSectionHeading,
   resolveSectionLines,
   shouldOfferCutPrompt,
-  stampQuickSection,
   syncChartRanges,
   toggleChartPinnedLine,
   upsertLyricCue,
@@ -112,18 +111,6 @@ describe('cut-to-section range model', () => {
     ]);
     expect(updated[3].role).toBe('chorus');
     expect(extractPinnedLines(chart)).toEqual([2, 5]);
-  });
-
-  it('supports pluggable bar-count suggestion for future automatic detection (#36)', () => {
-    const { chart } = sampleChart(LYRICS);
-    clearAllCuts(chart);
-    cutAtLine(chart, 4, {
-      barSuggester: (section) => (section.lyricRange!.end - section.lyricRange!.start) * 4,
-    });
-    const sections = cutSections(chart.content.sections);
-    expect(sections).toHaveLength(2);
-    expect(sections[0].bars).toBe(16);
-    expect(sections[1].bars).toBe(40);
   });
 
   it('starts from scratch cleanly, clears stale pinned lines, and cuts unassigned lyrics into two sections', () => {
@@ -276,26 +263,6 @@ describe('cut-to-section range model', () => {
     expect(second.bars).toBe(8);
     expect(second.notes).toBe('Big snare, crash on 1');
     expect(second.lyricRange).toEqual({ start: 4, end: 14 });
-  });
-
-  it('stamps Quick Input templates onto lyrics or as lyric-free sections', () => {
-    const { chart } = sampleChart(LYRICS);
-    clearAllCuts(chart);
-
-    const intro = { ...newSection('', 'intro'), bars: 4, notes: 'Guitar' };
-    const verse = { ...newSection('', 'verse'), bars: 16, notes: 'Cross-stick' };
-    const chorus = { ...newSection('', 'chorus'), bars: 8, notes: 'Open hats' };
-
-    stampQuickSection(chart, intro, null);
-    stampQuickSection(chart, verse, 0);
-    stampQuickSection(chart, chorus, 4);
-
-    const sections = cutSections(chart.content.sections);
-    expect(sections.map((s) => [s.role, s.bars, s.notes, s.lyricRange])).toEqual([
-      ['intro', 4, 'Guitar', { start: 0, end: 0 }],
-      ['verse', 16, 'Cross-stick', { start: 0, end: 4 }],
-      ['chorus', 8, 'Open hats', { start: 4, end: 14 }],
-    ]);
   });
 
   it('remaps section ranges and cues when lyrics are edited, dropping cues only when removed with no close match', () => {

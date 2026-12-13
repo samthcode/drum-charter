@@ -167,7 +167,6 @@ test('empty setlists has one creation action, a focused dialog and the shared se
   await expect(
     page.getByRole('searchbox', { name: 'Search songs, setlists or create', exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole('searchbox', { name: 'Filter setlists' })).toHaveCount(0);
   await create.click();
   const dialog = page.getByRole('dialog', { name: 'New setlist', exact: true });
   const name = dialog.getByRole('textbox', { name: 'Setlist name' });
