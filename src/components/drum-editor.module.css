@@ -167,7 +167,7 @@
 }
 .barTab[aria-pressed='true'] {
   background: var(--selection-fill);
-  color: var(--text);
+  color: var(--hl-ink);
 }
 .barIcon {
   flex: none;
@@ -531,7 +531,7 @@
   --fam-tone: var(--kit-foot);
 }
 .kitDrum[aria-pressed='true'] {
-  color: var(--text);
+  color: var(--hl-ink);
   font-weight: 660;
 }
 .noteStage {
@@ -590,8 +590,14 @@
   color: var(--muted);
   white-space: nowrap;
 }
+.actions button svg {
+  flex-shrink: 0;
+}
 .actions button:first-child {
-  flex: 1.1;
+  flex: 1.05;
+}
+.actions button:last-child {
+  flex: 1.15;
 }
 .actions button[aria-pressed='true'] {
   background: var(--hl-fill);
@@ -630,7 +636,11 @@
   }
   .ribbon {
     margin-inline: -8px;
-    padding-inline: 0;
+    padding-inline: 3px;
+  }
+  .ribbonLines {
+    left: 6px;
+    right: 6px;
   }
   .kitDrum {
     font-size: 9.5px;
@@ -647,6 +657,8 @@
   }
   .actions button {
     font-size: 11px;
+    gap: 3px;
+    padding-inline: 2px;
   }
   .barTab {
     padding-inline: 7px;
@@ -795,7 +807,7 @@
     width: 28px;
   }
   .padZone {
-    --mark-clearance: 16px;
+    --mark-clearance: 18px;
     grid-area: padZone;
     padding-block: 2px 0;
   }
@@ -804,7 +816,7 @@
   }
   .lanes,
   .pad {
-    height: 56px;
+    height: 54px;
   }
   .steps {
     padding: 2px 0 0;
@@ -835,5 +847,10 @@
     grid-area: actions;
     padding-top: 3px;
     margin-top: 0;
+  }
+  .actions button {
+    font-size: 11.5px;
+    gap: 3px;
+    padding-inline: 2px;
   }
 }

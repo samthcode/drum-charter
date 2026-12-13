@@ -361,4 +361,6 @@ it('renders non-interactive DrumScore and DrumBar without interactive beat boxes
   );
   expect(scoreHtml).toContain('<svg');
   expect(barHtml).toContain('<svg');
+  expect(scoreHtml).not.toContain('cursor:pointer');
+  expect(barHtml).not.toContain('cursor:pointer');
 });
