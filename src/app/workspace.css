@@ -56,15 +56,6 @@
     --dur-slow: 320ms;
     --dur-gig: 360ms;
 
-    /* A2 · Soft peek page transition tokens. */
-    --slide-in: 340ms var(--ease-out);
-    --slide-out: 300ms var(--ease-out);
-    --slide-snap: 240ms var(--ease-out);
-    --slide-from: 48%;
-    --slide-parallax: -12%;
-    --slide-dim: 0.18;
-    --slide-scale: 1;
-
     color-scheme: dark;
   }
   html {

@@ -8125,31 +8125,15 @@ html[data-scroll-locked='true'] .sheet-head {
     }
   }
 
-  /* Directional single-layer page transitions (Web Animations API in app.tsx)
-     and interactive left-edge swipe back, with zero opaque cover or double-exposure text overlap. */
+  /* Directional single-layer page transitions (Web Animations API in app.tsx),
+     with zero opaque cover or double-exposure text overlap. */
   .route-stage {
     position: relative;
     min-height: 100%;
   }
-  .route-stage[data-edge-swiping='true'],
-  .route-stage[data-edge-snapping='true'] {
-    overflow-x: clip;
-  }
   .route-layer {
     position: relative;
     min-height: 100%;
-  }
-  .route-stage[data-edge-swiping='true'] .route-layer-incoming {
-    transform: translate3d(var(--edge-swipe-x, 0%), 0, 0);
-    opacity: var(--edge-swipe-opacity, 1);
-    will-change: transform, opacity;
-  }
-  .route-stage[data-edge-snapping='true'] .route-layer-incoming {
-    transform: translate3d(var(--edge-swipe-x, 0%), 0, 0);
-    opacity: var(--edge-swipe-opacity, 1);
-    transition:
-      transform var(--slide-snap),
-      opacity var(--slide-snap);
   }
 
   @media (prefers-reduced-motion: reduce) {

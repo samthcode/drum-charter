@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  B2_SPRINGS,
-  edgeSwipeProgress,
-  rubberBandUpward,
-  shouldCloseSheetOnSwipe,
-  shouldFinishEdgeSwipeBack,
-  stepSpring,
-} from './motion';
+import { B2_SPRINGS, rubberBandUpward, shouldCloseSheetOnSwipe, stepSpring } from './motion';
 
 function simulateSpring(
   from: number,
@@ -73,14 +66,5 @@ describe('gesture guards', () => {
     expect(rubberBandUpward(0)).toBe(0);
     expect(rubberBandUpward(-50)).toBeLessThan(0);
     expect(rubberBandUpward(-400)).toBeGreaterThanOrEqual(rubberBandUpward(-4000));
-  });
-
-  it('clamps edge-swipe progress to [0, 1] and ignores leftward drags', () => {
-    expect(edgeSwipeProgress(0, 400)).toBe(0);
-    expect(edgeSwipeProgress(-20, 400)).toBe(0);
-    expect(edgeSwipeProgress(300, 400)).toBe(1);
-    expect(shouldFinishEdgeSwipeBack({ deltaX: -20, velocityX: 0.9, viewportWidth: 400 })).toBe(
-      false,
-    );
   });
 });

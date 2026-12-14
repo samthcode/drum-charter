@@ -34,10 +34,6 @@ export function getLastNavigationKind(): NavigationKind {
   return lastNavigationKind;
 }
 
-export function canNavigateBackInApp(): boolean {
-  return historyIndex > 0;
-}
-
 /** Protect a modal draft from a reload and from Back/Forward between app
  * routes. Return to the existing entry without pushing a duplicate or
  * discarding the forward stack. Native document navigations use beforeunload. */
