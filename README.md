@@ -1,14 +1,20 @@
 # DrumCharter
 
-Account-free drum charts in the browser. Find a recording, turn its lyrics into a section roadmap with bar counts and notes, then play it from a setlist.
+> Disclaimer: This project is being built with the heavy use of AI through Claude Code, Codex, and Antigravity (using T3 Code). I know some people have doubts about this kind of thing; as do I to be honest, but I hope the results can speak for themselves. Please take a minute to [try it out](https://drumcharter.com) - search for a song you’d like to chart (or try the demo) and see how it does! Hopefully it’ll do a decent job at giving you a starting point from which you can build out a chart to your liking.
+
+DrumCharter is a free browser-based charting app for drummers. I’m a drummer myself, so this app represents something that I have wanted to see for a good while now.
+
+Previously, I would write my charts in a notes app and simply deal with the impracticality. While I could have sourced entire sheet music for songs, they’re often hard to find, too cumbersome, or simply overkill for a gig where all I need is a few pointers. DrumCharter is designed to give you those pointers, letting you simply search for a song and automatically generate a deterministic map of its sections based on lyrics found through LRCLIB. From there, you can view and edit those sections, or see a standalone view of the lyrics which you can fill with cues if you wish. You can also write your own sheet music for a bar or short section to make sure you remember a certain fill or groove.
+
+When you’re done, you can add the song to a setlist and start gigging or rehearsing with the Play feature, which automatically scrolls through your chart or lyrics based on the song’s BPM and the length of each section.
 
 - **No account or server library.** Everything stays in this browser on this device.
-- **Automatic first draft.** Lyrics, sections, BPM and bar counts are filled in where the providers allow; every value stays editable.
+- **Automatic first draft.** Lyrics, sections, BPM and bar counts are filled in as best as possible; every value stays editable.
 - **One chart sheet** (Section · Bars · Notes) plus a lyrics view of the same song.
 - **Sheet Music** for writing drum grooves and fills, saving them for reuse and adding them to sections or lyric cues.
 - **Setlists and gig mode** for reading on stage, plus print, PDF, Markdown and plain-text export.
 
-## Quick start
+## Run It Yourself
 
 Requires Node.js **22.12+** and npm (Node 24 recommended).
 
