@@ -1,4 +1,4 @@
-name: Validate MVP
+name: CI
 
 on:
   push:
