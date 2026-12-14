@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { lookupBpm, searchPreviews, searchSongs } from '@/lib/server/music';
+import { DEFAULT_RATE_LIMIT_CONFIG, resetMusicApiRateLimit } from '@/lib/server/rate-limit';
 import { GET } from './route';
 
 vi.mock('@/lib/server/music', () => ({
@@ -9,12 +10,12 @@ vi.mock('@/lib/server/music', () => ({
   searchPreviews: vi.fn(),
   getPreview: vi.fn(),
   lookupBpm: vi.fn(),
-  guardRequest: vi.fn(),
   ProviderError: class extends Error {},
 }));
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetMusicApiRateLimit();
   vi.mocked(searchSongs).mockResolvedValue([]);
   vi.mocked(searchPreviews).mockResolvedValue([]);
   vi.mocked(lookupBpm).mockResolvedValue({ status: 'miss', bpm: null, source: null });
@@ -128,5 +129,41 @@ describe('automatic BPM route', () => {
         .status,
     ).toBe(400);
     expect(lookupBpm).not.toHaveBeenCalled();
+  });
+});
+
+describe('API rate limiting', () => {
+  it('attaches rate-limit headers and stops excessive requests before query validation', async () => {
+    const headers = { 'x-forwarded-for': '203.0.113.42' };
+    const first = await GET(
+      new NextRequest('http://localhost/api/music?action=search&q=Original+song', { headers }),
+    );
+    expect(first.status).toBe(200);
+    expect(first.headers.get('X-RateLimit-Limit')).toBe(
+      String(DEFAULT_RATE_LIMIT_CONFIG.burst.limit),
+    );
+    expect(first.headers.get('X-RateLimit-Remaining')).toBe(
+      String(DEFAULT_RATE_LIMIT_CONFIG.burst.limit - 1),
+    );
+    expect(Number(first.headers.get('X-RateLimit-Reset'))).toBeGreaterThan(0);
+
+    // Exhaust the rest of the burst budget, including invalid requests so floods are bounded.
+    for (let i = 1; i < DEFAULT_RATE_LIMIT_CONFIG.burst.limit; i++) {
+      const res = await GET(
+        new NextRequest('http://localhost/api/music?action=invalid', { headers }),
+      );
+      expect(res.status).toBe(400);
+    }
+
+    vi.mocked(searchSongs).mockClear();
+    const blocked = await GET(
+      new NextRequest('http://localhost/api/music?action=search&q=Original+song', { headers }),
+    );
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get('Cache-Control')).toBe('no-store');
+    expect(blocked.headers.get('X-RateLimit-Remaining')).toBe('0');
+    expect(Number(blocked.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
+    expect(await blocked.json()).toEqual({ error: 'Too many requests. Please slow down.' });
+    expect(searchSongs).not.toHaveBeenCalled();
   });
 });

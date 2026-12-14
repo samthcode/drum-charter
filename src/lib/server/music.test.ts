@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getPreview,
-  guardRequest,
   lookupBpm,
   musicProvidersConfigured,
   searchLyrics,
@@ -247,11 +246,6 @@ describe('bounded provider adapters', () => {
       status: 503,
     });
     expect(fetchMock).not.toHaveBeenCalled();
-  });
-  it('bounds public requests even without user accounts', () => {
-    const client = crypto.randomUUID();
-    for (let i = 0; i < 40; i++) guardRequest(client);
-    expect(() => guardRequest(client)).toThrow('Too many requests');
   });
 });
 

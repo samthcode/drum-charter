@@ -3,13 +3,13 @@ import { z } from 'zod';
 import { DEFAULT_SEARCH_PROVIDER } from '@/lib/model';
 import {
   getPreview,
-  guardRequest,
   lookupBpm,
   ProviderError,
   searchLyrics,
   searchPreviews,
   searchSongs,
 } from '@/lib/server/music';
+import { checkMusicApiRateLimit, rateLimitResponseHeaders } from '@/lib/server/rate-limit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -48,15 +48,29 @@ const QuerySchema = z.discriminatedUnion('action', [
   }),
 ]);
 export async function GET(request: NextRequest) {
+  // Run rate limiting before query validation so invalid-request floods are bounded too.
+  // Deploy behind a trusted proxy/edge (e.g. Vercel) that sets forwarding headers; see docs/providers.md.
+  const rateLimit = checkMusicApiRateLimit(request.headers);
+  const rateHeaders = rateLimitResponseHeaders(rateLimit);
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: rateLimit.message },
+      {
+        status: 429,
+        headers: {
+          'Cache-Control': 'no-store',
+          ...rateHeaders,
+        },
+      },
+    );
+  }
   const query = QuerySchema.safeParse(Object.fromEntries(request.nextUrl.searchParams));
   if (!query.success)
-    return NextResponse.json({ error: 'Enter a valid song search or recording.' }, { status: 400 });
-  try {
-    // Deploy behind a trusted proxy that overwrites forwarding headers; provider-wide quotas
-    // additionally bound upstream load regardless of caller identity. See README deployment notes.
-    guardRequest(
-      (request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local').slice(0, 100),
+    return NextResponse.json(
+      { error: 'Enter a valid song search or recording.' },
+      { status: 400, headers: { 'Cache-Control': 'no-store', ...rateHeaders } },
     );
+  try {
     const q = query.data;
     const data =
       q.action === 'search'
@@ -87,7 +101,10 @@ export async function GET(request: NextRequest) {
                   request.signal,
                 )
               : await getPreview(q.id);
-    return NextResponse.json({ data }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json(
+      { data },
+      { headers: { 'Cache-Control': 'no-store', ...rateHeaders } },
+    );
   } catch (error) {
     if (request.signal.aborted) return new NextResponse(null, { status: 499 });
     const known = error instanceof ProviderError;
@@ -101,6 +118,7 @@ export async function GET(request: NextRequest) {
         status: known ? error.status : 502,
         headers: {
           'Cache-Control': 'no-store',
+          ...rateHeaders,
           ...(known && error.retryAfter ? { 'Retry-After': String(error.retryAfter) } : {}),
         },
       },
