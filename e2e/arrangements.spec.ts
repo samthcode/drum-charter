@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { duplicateChart, newSection, newSong, type Library } from '../src/lib/model';
 import { parseLyrics } from '../src/lib/sectioning';
 import { setlistFixture } from './setlist-fixture';
-import { expectSheetView, moreAction } from './pill-helpers';
+import { expectSheetView, moreAction, pillAtRest } from './pill-helpers';
 
 function arrangementFixture() {
   const fixture = setlistFixture();
@@ -107,6 +107,7 @@ test('phone hub shows complete timelines and switches the current arrangement wi
   }
   await expect(studio).not.toContainText('Hidden candidate');
   await expect(page.locator('.song-hub input, .song-hub .timeline-marker button')).toHaveCount(0);
+  await pillAtRest(page);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await studio.getByText('112 BPM · 4/4', { exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/charts/${fixture.studio.id}/edit$`));

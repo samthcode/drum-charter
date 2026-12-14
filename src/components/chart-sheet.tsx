@@ -163,6 +163,8 @@ function subscribeWidth(notify: () => void) {
 }
 const wideReader = () => window.matchMedia(WIDE_READER).matches;
 const narrowReader = () => false;
+/** The longest Play waits for the click's audio to start before counting in without it. */
+const CLICK_WAKE_LIMIT_MS = 600;
 type ReaderView = 'chart' | 'lyrics' | 'both';
 
 type EditorProps = {
@@ -269,6 +271,14 @@ function ChartReader({
   const [snapshotLyricSize, setSnapshotLyricSize] = useState<number | null>(null);
   const [snapshotChartSize, setSnapshotChartSize] = useState<number | null>(null);
   const audioRef = useRef<AudioContext | null>(null);
+  // Set while Play waits for the click's audio to start; cleared to drop that wait.
+  const playWaitingRef = useRef(false);
+  useEffect(
+    () => () => {
+      playWaitingRef.current = false;
+    },
+    [],
+  );
   const autoDetectedKeyRef = useRef<string | null>(null);
 
   const clearBeatPulse = useCallback(() => {
@@ -1014,16 +1024,21 @@ function ChartReader({
     }
   }
 
-  /** Create or wake the click's audio context inside the tap that needs it (iOS). */
-  function wakeClickAudio() {
-    if (prefs.clickSound === 'silent') return;
+  /**
+   * Create or wake the click's audio context inside the tap that needs it (iOS). Returns
+   * a promise while the context is still starting, which a fresh one on a phone can take
+   * a moment to do.
+   */
+  function wakeClickAudio(): Promise<unknown> | null {
+    if (prefs.clickSound === 'silent') return null;
     const Context =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Context) return;
+    if (!Context) return null;
     const audio = audioRef.current ?? new Context();
     audioRef.current = audio;
-    void audio.resume();
+    if (audio.state === 'running') return null;
+    return audio.resume().catch(() => undefined);
   }
   /** Start or stop the click on its own; once started it runs until stopped. */
   function toggleClick() {
@@ -1067,27 +1082,45 @@ function ChartReader({
     if (clicking) stopClick();
     const bpm = chart!.content.bpm;
     const length = prefs.countInLength;
+    const paused = follow.status === 'paused';
+    const begin = () => {
+      if (paused || !bpm) {
+        follow.play();
+        return;
+      }
+      // The count-in preference at the first bar's tempo, then the timer starts on beat one.
+      const tempo = followTimeline.startTempo ?? { bpm, meter: chart!.content.meter || '4/4' };
+      setPlayCount({ ...tempo, length });
+      follow.play(
+        length === 'none'
+          ? undefined
+          : {
+              beats: countInBeats(length, tempo.meter),
+              beatSeconds: 60 / tempo.bpm,
+              labelOf: (index) => countInBeatLabel(length, index, tempo.meter),
+            },
+      );
+    };
     // Silent still counts in: the shelf counts and the screen edges flash.
     if (bpm && (length !== 'none' || prefs.playClick)) {
       audioActions.stop(song!.id);
-      wakeClickAudio();
+      const waking = wakeClickAudio();
+      if (waking) {
+        // The clock starts once the click can sound, so the first beat is never lost to the
+        // audio waking up. A context that never starts leaves the flash to keep time.
+        if (playWaitingRef.current) return;
+        playWaitingRef.current = true;
+        const go = () => {
+          if (!playWaitingRef.current) return;
+          playWaitingRef.current = false;
+          begin();
+        };
+        void waking.then(go);
+        window.setTimeout(go, CLICK_WAKE_LIMIT_MS);
+        return;
+      }
     }
-    if (follow.status === 'paused' || !bpm) {
-      follow.play();
-      return;
-    }
-    // The count-in preference at the first bar's tempo, then the timer starts on beat one.
-    const tempo = followTimeline.startTempo ?? { bpm, meter: chart!.content.meter || '4/4' };
-    setPlayCount({ ...tempo, length });
-    follow.play(
-      length === 'none'
-        ? undefined
-        : {
-            beats: countInBeats(length, tempo.meter),
-            beatSeconds: 60 / tempo.bpm,
-            labelOf: (index) => countInBeatLabel(length, index, tempo.meter),
-          },
-    );
+    begin();
   }
   function resumeFollow() {
     // Following needs the whole song on the page, not one section's lyrics.

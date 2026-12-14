@@ -227,8 +227,16 @@ test('Play counts in 1 … 2 … 1 2 3 4 before the timer starts', async ({ page
   await page.goto(`/charts/${chart.id}/play`);
   const shelf = page.locator('.pill-shelf');
   const beat = shelf.locator('.play-transport-beat');
+  // Hold the page's time still, so a slow runner can't carry the count-in past a beat
+  // between steps. Play starts once its click can sound: step on until it is counting.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
   await shelf.getByRole('button', { name: /^Play 120 BPM$/ }).click();
-  await expect(shelf).toContainText('Count-in');
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(16);
+      return shelf.textContent();
+    })
+    .toContain('Count-in');
   await expect(shelf.getByRole('button', { name: 'Cancel count-in' })).toBeVisible();
   // Beats are half a second at 120 BPM: calls on beats 1 and 3, then a full bar.
   await expect(beat).toHaveText('1');
@@ -241,6 +249,45 @@ test('Play counts in 1 … 2 … 1 2 3 4 before the timer starts', async ({ page
   await page.clock.runFor(800);
   await expect(shelf).toContainText('Intro');
   await expect(shelf.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+});
+
+test('every count-in beat sounds when the click audio is slow to wake', async ({ page }) => {
+  // A fresh audio context on a phone can take a moment to start after the tap. Mimic that,
+  // and record each click's start time against the audio clock when it was scheduled.
+  await page.addInitScript(() => {
+    const clicks: { when: number; now: number }[] = [];
+    (window as unknown as { clicks: typeof clicks }).clicks = clicks;
+    const Base = window.AudioContext;
+    const resume = Base.prototype.resume;
+    window.AudioContext = class extends Base {
+      constructor(options?: AudioContextOptions) {
+        super(options);
+        void super.suspend();
+      }
+      resume() {
+        return new Promise<void>((done) => setTimeout(done, 250)).then(() => resume.call(this));
+      }
+    };
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (when = 0) {
+      clicks.push({ when, now: this.context.currentTime });
+      return start.call(this, when);
+    };
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { library, chart } = timedLibrary();
+  await importLibrary(page, library);
+  await page.goto(`/charts/${chart.id}/play`);
+  const shelf = page.locator('.pill-shelf');
+  await shelf.getByRole('button', { name: /^Play 120 BPM$/ }).click();
+  await expect(shelf).toContainText('Count-in');
+  await expect(shelf.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  // A called count-in in 4/4 clicks 1 … 2 … then 1 2 3 4: six clicks, none already past.
+  const clicks = await page.evaluate(() => (window as unknown as { clicks: [] }).clicks);
+  expect(clicks).toHaveLength(6);
+  for (const { when, now } of clicks as { when: number; now: number }[]) {
+    expect(when).toBeGreaterThanOrEqual(now);
+  }
 });
 
 test('a Silent click still counts in, with the screen edges keeping time', async ({ page }) => {

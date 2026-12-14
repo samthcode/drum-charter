@@ -17,6 +17,13 @@ const LOOKAHEAD = 0.14;
 const PUMP_MS = 35;
 /** Re-align audio time to the song clock when they drift further apart than this. */
 const RESYNC = 0.02;
+/**
+ * How late a run's first click may be found (the tap's render, a slow device) and still
+ * sound, a moment late, rather than be skipped.
+ */
+const LATE_START = 0.15;
+/** Lead given to a click that is due now or already past, so its whole envelope plays. */
+const MIN_AHEAD = 0.01;
 
 /** Play's count-in, as started: its tempo and meter, and the pattern it uses. */
 export type PlayCount = Tempo & { length: CountInLength };
@@ -88,12 +95,13 @@ export function usePlayClick({
       const t = elapsed(now);
       const clock = run();
       if (clock !== current) {
-        // A run that has just begun (Play, Resume, From here) clicks from where its clock
-        // starts, so the downbeat From here lands on is heard even a moment late. Picked up
-        // part-way (the chart changed while playing), it carries on from now.
+        // A run that has just begun (Play, Resume, From here) clicks from its first beat (the
+        // count-in's first, or where its clock starts), so that beat is heard even a moment
+        // late. Picked up part-way (the chart changed while playing), it carries on from now.
         current = clock;
         const { base } = clock as { base: number };
-        scheduledTo = t - base < 0.03 ? Math.min(t, base) : t;
+        const first = t < 0 ? -leadBeats * beatSeconds : base;
+        scheduledTo = t - first < LATE_START ? Math.min(t, first) : t;
         offset = null;
       }
       if (audio) {
@@ -111,8 +119,16 @@ export function usePlayClick({
       for (const click of clicks) {
         const accent = click.accent && accentBeatOne;
         let cancel: (() => void) | null = null;
-        if (audio && offset !== null) {
-          cancel = scheduleClick(audio, click.time + offset, { sound, accent, volume });
+        const at = offset === null ? null : click.time + offset;
+        // A click due now or just past starts a moment from now: scheduled in the past, its
+        // short envelope would already have ended and it would make no sound. One long past
+        // (the page was throttled) stays silent rather than join a burst.
+        if (audio && at !== null && at > audio.currentTime - LATE_START) {
+          cancel = scheduleClick(audio, Math.max(at, audio.currentTime + MIN_AHEAD), {
+            sound,
+            accent,
+            volume,
+          });
           pending.add(cancel);
         }
         const id = window.setTimeout(

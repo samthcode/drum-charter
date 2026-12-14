@@ -17,6 +17,36 @@ export async function moreAction(page: Page, name: string | RegExp) {
   await action.click();
 }
 
+/**
+ * Wait until a sheet closed by a page change has finished its close morph and the
+ * returning pill has faded back in, so checks such as Axe colour contrast see the
+ * page at rest rather than a half-faded control. One fade can start as another ends,
+ * so this waits for a short spell with nothing (finite) animating.
+ */
+export async function pillAtRest(page: Page) {
+  await expect(page.locator('.pill-sheet-ghost')).toHaveCount(0);
+  await page.evaluate(async () => {
+    const running = () =>
+      document
+        .getAnimations()
+        .filter(
+          (animation) =>
+            animation.playState === 'running' &&
+            animation.effect?.getComputedTiming().endTime !== Infinity,
+        );
+    const quietFor = 150;
+    let quietSince = performance.now();
+    while (performance.now() - quietSince < quietFor) {
+      const busy = running();
+      if (busy.length) {
+        await Promise.all(busy.map((animation) => animation.finished.catch(() => undefined)));
+        quietSince = performance.now();
+      }
+      await new Promise(requestAnimationFrame);
+    }
+  });
+}
+
 /** Open the More sheet straight to its second page ("More options"). */
 export async function openMoreOptions(page: Page) {
   await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
