@@ -38,18 +38,6 @@ export const SAVE_FLASH_MS = 140;
 export const SHEET_CLOSE_DISTANCE_RATIO = 0.3;
 export const SHEET_CLOSE_VELOCITY_PX_MS = 0.5;
 
-/** A2 · Soft peek page transition constants. */
-export const PAGE_SLIDE_IN_MS = 340;
-export const PAGE_SLIDE_OUT_MS = 300;
-export const PAGE_SLIDE_SNAP_MS = 240;
-export const PAGE_SLIDE_FROM_RATIO = 0.48;
-export const PAGE_PARALLAX_RATIO = -0.12;
-export const PAGE_DIM_OPACITY = 0.18;
-export const PAGE_OUTGOING_MIN_OPACITY = 0.78;
-export const EDGE_SWIPE_ZONE_PX = 28;
-export const EDGE_SWIPE_COMPLETE_RATIO = 0.35;
-export const EDGE_SWIPE_VELOCITY_PX_MS = 0.4;
-
 export function prefersReducedMotion(): boolean {
   if (typeof document !== 'undefined' && document.documentElement.dataset.motion === 'reduced') {
     return true;
@@ -193,32 +181,4 @@ export function rubberBandUpward(deltaY: number): number {
   if (deltaY >= 0) return 0;
   const distance = Math.abs(deltaY);
   return -Math.min(18, distance * 0.18);
-}
-
-/**
- * Map an edge-swipe horizontal distance to normalized progress [0, 1] across the A2 48% travel.
- */
-export function edgeSwipeProgress(deltaX: number, viewportWidth: number): number {
-  if (deltaX <= 0 || viewportWidth <= 0) return 0;
-  const maxTravel = viewportWidth * PAGE_SLIDE_FROM_RATIO;
-  if (maxTravel <= 0) return 0;
-  return Math.min(1, deltaX / maxTravel);
-}
-
-/**
- * Decide whether releasing an interactive edge-swipe back should complete the pop.
- * Finishes past 35% of the 48% travel or faster than 0.4 px/ms.
- */
-export function shouldFinishEdgeSwipeBack({
-  deltaX,
-  velocityX,
-  viewportWidth,
-}: {
-  deltaX: number;
-  velocityX: number;
-  viewportWidth: number;
-}): boolean {
-  if (deltaX <= 0 || viewportWidth <= 0) return false;
-  const progress = edgeSwipeProgress(deltaX, viewportWidth);
-  return progress > EDGE_SWIPE_COMPLETE_RATIO || velocityX > EDGE_SWIPE_VELOCITY_PX_MS;
 }

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  fallbackBackHref,
   resolvePageTransitionDirection,
   routeDepth,
   routeSectionOrder,
@@ -46,7 +45,6 @@ describe('resolvePageTransitionDirection', () => {
     expect(routeSectionOrder('/sheet-music')).toBe(3);
     expect(routeSectionOrder('/settings')).toBe(4);
     expect(routeDepth('/sheet-music')).toBe(0);
-    expect(fallbackBackHref('/sheet-music')).toBeNull();
 
     expect(resolvePageTransitionDirection('/', '/songs', 'push')).toBe('forward');
     expect(resolvePageTransitionDirection('/songs', '/setlists', 'push')).toBe('forward');
@@ -87,30 +85,22 @@ describe('resolvePageTransitionDirection', () => {
   });
 });
 
-describe('routeDepth and fallbackBackHref', () => {
-  it('computes hierarchy depth and parent fallback routes', () => {
+describe('routeDepth', () => {
+  it('computes hierarchy depth', () => {
     expect(routeDepth('/')).toBe(0);
     expect(routeDepth('/songs')).toBe(0);
     expect(routeDepth('/songs/s1')).toBe(1);
     expect(routeDepth('/charts/c1/edit')).toBe(2);
     expect(routeDepth('/charts/c1/cut')).toBe(3);
-
-    expect(fallbackBackHref('/')).toBeNull();
-    expect(fallbackBackHref('/charts/c1/cut')).toBe('/charts/c1/edit');
-    expect(fallbackBackHref('/charts/c1/play/lyrics')).toBe('/charts/c1/edit');
-    expect(fallbackBackHref('/setlists/s1/play/e1')).toBe('/setlists/s1');
-    expect(fallbackBackHref('/songs/s1')).toBe('/songs');
   });
 });
 
 describe('export routes', () => {
-  it('give each export page its own key, depth and fallback', () => {
+  it('give each export page its own key and depth', () => {
     expect(routeTransitionKey('/charts/c1/export')).toBe('export:charts:c1');
     expect(routeTransitionKey('/setlists/s1/export')).toBe('export:setlists:s1');
     expect(routeDepth('/charts/c1/export')).toBeGreaterThan(routeDepth('/charts/c1/edit'));
     expect(routeDepth('/setlists/s1/export')).toBeGreaterThan(routeDepth('/setlists/s1'));
-    expect(fallbackBackHref('/charts/c1/export')).toBe('/charts/c1/edit');
-    expect(fallbackBackHref('/setlists/s1/export')).toBe('/setlists/s1');
   });
 });
 
@@ -119,7 +109,6 @@ describe('settings pages', () => {
     expect(routeTransitionKey('/settings/click')).toBe('settings:click');
     expect(routeSectionOrder('/settings/click')).toBe(4);
     expect(routeDepth('/settings/click')).toBe(1);
-    expect(fallbackBackHref('/settings/click')).toBe('/settings');
     expect(resolvePageTransitionDirection('/settings', '/settings/gig', 'push')).toBe('forward');
     expect(resolvePageTransitionDirection('/settings/gig', '/settings', 'push')).toBe('back');
   });

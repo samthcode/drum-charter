@@ -94,30 +94,6 @@ export function routeDepth(path: string): number {
   return 1;
 }
 
-/** Fallback parent route when edge-swiping back with no browser history. */
-export function fallbackBackHref(path: string): string | null {
-  const cut = path.match(/^\/charts\/([\w-]+)\/cut$/);
-  if (cut) return `/charts/${cut[1]}/edit`;
-
-  const standaloneGig = path.match(/^\/charts\/([\w-]+)\/play/);
-  if (standaloneGig) return `/charts/${standaloneGig[1]}/edit`;
-
-  const chartExport = path.match(/^\/charts\/([\w-]+)\/export$/);
-  if (chartExport) return `/charts/${chartExport[1]}/edit`;
-
-  const setlistExport = path.match(/^\/setlists\/([\w-]+)\/export$/);
-  if (setlistExport) return `/setlists/${setlistExport[1]}`;
-
-  const setlistGig = path.match(/^\/setlists\/([\w-]+)\/play\/[\w-]+/);
-  if (setlistGig) return `/setlists/${setlistGig[1]}`;
-
-  if (/^\/charts\/[\w-]+\/(edit|quick)$/.test(path)) return '/songs';
-  if (/^\/songs\/[\w-]+$/.test(path)) return '/songs';
-  if (/^\/setlists\/[\w-]+$/.test(path)) return '/setlists';
-  if (/^\/settings\/[\w-]+$/.test(path)) return '/settings';
-  return null;
-}
-
 /**
  * Determine spatially continuous page transition direction between two paths:
  * - Drilling deeper slides right-to-left (`forward`); backing out slides left-to-right (`back`).

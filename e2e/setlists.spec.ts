@@ -545,3 +545,106 @@ test('Setlist options pin a setlist to Home, named in Settings, and unpin it', a
   await page.goto('/');
   await expect(page.locator('#home-pinned-heading')).toHaveText(setlist.name);
 });
+
+test('left-edge swipes are left to the browser while gig song swipes work from the centre', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fixture = setlistFixture();
+  await importSetlist(page, fixture);
+
+  // Open a recent song from Home, then swipe right from the left edge:
+  // the app must not intercept or navigate (browser owns edge-swipe history).
+  await page.goto('/');
+  await page.locator('.home-latest-link').click();
+  await expect(page).toHaveURL(/\/charts\/[\w-]+\/edit$/);
+  const songUrl = page.url();
+
+  await page.evaluate(() => {
+    const target = document.querySelector('.sheet-scroll')!;
+    const makeTouch = (clientX: number, clientY: number) =>
+      new Touch({ identifier: 1, target, clientX, clientY, pageX: clientX, pageY: clientY });
+    const start = makeTouch(8, 320);
+    const mid = makeTouch(110, 322);
+    const end = makeTouch(240, 324);
+    target.dispatchEvent(
+      new TouchEvent('touchstart', {
+        bubbles: true,
+        cancelable: true,
+        touches: [start],
+        changedTouches: [start],
+      }),
+    );
+    target.dispatchEvent(
+      new TouchEvent('touchmove', {
+        bubbles: true,
+        cancelable: true,
+        touches: [mid],
+        changedTouches: [mid],
+      }),
+    );
+    target.dispatchEvent(
+      new TouchEvent('touchend', {
+        bubbles: true,
+        cancelable: true,
+        touches: [],
+        changedTouches: [end],
+      }),
+    );
+  });
+  await expect(page).toHaveURL(songUrl);
+
+  // Browser back returns cleanly to Home without jumping to /songs.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/$/);
+
+  // In setlist gig mode, edge swipes are ignored while central swipes change songs.
+  await page.goto(`/setlists/${fixture.setlist.id}/play/${fixture.setlist.entries[1].id}`);
+  await expect(page).toHaveURL(new RegExp(`/play/${fixture.setlist.entries[1].id}$`));
+
+  await page.evaluate(() => {
+    const target = document.querySelector('.sheet-scroll')!;
+    target.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        bubbles: true,
+        isPrimary: true,
+        pointerType: 'touch',
+        clientX: 10,
+        clientY: 300,
+      }),
+    );
+    target.dispatchEvent(
+      new PointerEvent('pointerup', {
+        bubbles: true,
+        isPrimary: true,
+        pointerType: 'touch',
+        clientX: 200,
+        clientY: 302,
+      }),
+    );
+  });
+  await expect(page).toHaveURL(new RegExp(`/play/${fixture.setlist.entries[1].id}$`));
+
+  await page.evaluate(() => {
+    const target = document.querySelector('.sheet-scroll')!;
+    target.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        bubbles: true,
+        isPrimary: true,
+        pointerType: 'touch',
+        clientX: 120,
+        clientY: 300,
+      }),
+    );
+    target.dispatchEvent(
+      new PointerEvent('pointerup', {
+        bubbles: true,
+        isPrimary: true,
+        pointerType: 'touch',
+        clientX: 280,
+        clientY: 302,
+      }),
+    );
+  });
+  await expect(page).toHaveURL(new RegExp(`/play/${fixture.setlist.entries[0].id}`));
+});

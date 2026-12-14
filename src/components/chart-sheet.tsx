@@ -1513,6 +1513,8 @@ function ChartReader({
             if (!event.isPrimary || event.pointerType === 'mouse') return;
             if (document.querySelector('dialog[open]')) return;
             const target = event.target as Element;
+            // Ignore screen-edge swipes so the browser's back/forward navigation stays intact.
+            if (isEdgeSwipeStart(event.clientX, window.innerWidth)) return;
             if (setlistGig) {
               if (!prefs.gigSwipeNav) return;
               if (target.closest('button,a,input,textarea,select,[contenteditable]')) return;
@@ -1520,8 +1522,6 @@ function ChartReader({
               return;
             }
             if (!singleViewSwipe) return;
-            // Ignore screen-edge swipes so iOS Safari's back/forward navigation stays intact.
-            if (isEdgeSwipeStart(event.clientX, window.innerWidth)) return;
             if (
               target.closest(
                 'a,input,textarea,select,[contenteditable],[role="slider"],button:not(.timeline-edit-cell)',
@@ -1547,7 +1547,10 @@ function ChartReader({
             if (!start) return;
             if (setlistGig) {
               if (!prefs.gigSwipeNav) return;
-              const direction = swipeDirection(event.clientX - start.x, event.clientY - start.y);
+              const direction = swipeDirection(event.clientX - start.x, event.clientY - start.y, {
+                startX: start.x,
+                viewportWidth: window.innerWidth,
+              });
               if (direction) navigateGig(direction);
               return;
             }
