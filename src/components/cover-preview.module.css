@@ -1,0 +1,512 @@
+.dialog {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  overflow: hidden;
+  outline: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.dialog::backdrop {
+  background: transparent;
+}
+
+.shell {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  padding: env(safe-area-inset-top, 0px) max(20px, env(safe-area-inset-right, 0px))
+    calc(18px + env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px));
+}
+
+.backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background: var(--canvas);
+  pointer-events: none;
+  will-change: opacity;
+}
+
+.washWrap {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  will-change: opacity;
+}
+
+.wash {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0.92;
+}
+
+.wash::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 42%, transparent 24%, rgba(8, 8, 12, 0.78) 100%);
+}
+
+.stage {
+  position: relative;
+  z-index: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 44px;
+  padding: 20px 0 12px;
+}
+
+.scene {
+  position: relative;
+  isolation: isolate;
+  width: min(312px, 78vw, 44dvh);
+  aspect-ratio: 1;
+  perspective: 1050px;
+  touch-action: none;
+  cursor: grab;
+  outline: none;
+  will-change: transform;
+}
+
+.scene:active {
+  cursor: grabbing;
+}
+
+.scene img {
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+.card {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.face {
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  clip-path: inset(0 round 14px);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.landingShadow {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: 14px;
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity, transform;
+}
+
+.front {
+  background: var(--surface-alt);
+}
+
+.front .artBase,
+.front .art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  font-size: 64px;
+}
+
+/* Keep the 800px overlay transparent while decoding so the cached 400px base shows on frame 0. */
+.front .artBase + .art {
+  background: transparent;
+  border: 0;
+}
+
+.front .artBase img,
+.front .art img {
+  border-radius: inherit;
+}
+
+.foil {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  mix-blend-mode: color-dodge;
+  opacity: var(--foil-o, 0.14);
+  background: linear-gradient(
+    var(--foil-a, 118deg),
+    transparent 10%,
+    rgba(185, 151, 232, 0.52) 30%,
+    rgba(236, 200, 128, 0.44) 48%,
+    rgba(126, 214, 223, 0.46) 66%,
+    transparent 86%
+  );
+  background-size: 220% 220%;
+  background-position: var(--gx, 50%) var(--gy, 50%);
+  transition: opacity 180ms ease-out;
+}
+
+.glare {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  opacity: 0.72;
+  background: radial-gradient(
+    circle at var(--gx, 32%) var(--gy, 26%),
+    rgba(255, 255, 255, 0.48) 0%,
+    rgba(255, 255, 255, 0.12) 26%,
+    transparent 60%
+  );
+  transition: opacity 180ms ease-out;
+}
+
+/* Keep blend-mode glare/foil out of WebKit's 3D compositing pass while morphing. */
+.dialog[data-morphing='true'] .foil,
+.dialog[data-morphing='true'] .glare {
+  opacity: 0;
+}
+
+/* Colour-washed editorial liner card back (R2·1) */
+.back {
+  transform: rotateY(180deg);
+  background: linear-gradient(160deg, #17141e 0%, #0d0d13 100%);
+  padding: 14px;
+  display: flex;
+  isolation: isolate;
+}
+
+.backWash {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0.58;
+}
+
+.backWash::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(165deg, rgba(16, 15, 22, 0.25) 0%, rgba(10, 10, 15, 0.78) 100%);
+}
+
+.linerFrame {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-width: 0;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  padding: 18px 18px 15px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: left;
+  gap: 12px;
+}
+
+.linerKicker {
+  margin: 0;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(244, 244, 246, 0.54);
+}
+
+.linerBody {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.linerTitle {
+  margin: 0;
+  font-size: clamp(19px, 5vw, 24px);
+  font-weight: 740;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  color: var(--text);
+  overflow: hidden;
+  overflow-wrap: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.linerArtist {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 560;
+  color: rgba(244, 244, 246, 0.84);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.linerAlbum {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.linerFoot {
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: rgba(244, 244, 246, 0.76);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Song identity below cover */
+.meta {
+  position: relative;
+  z-index: 1;
+  max-width: min(440px, 100%);
+  text-align: center;
+  pointer-events: none;
+  will-change: opacity, transform;
+}
+
+.title {
+  margin: 0;
+  font-size: clamp(24px, 6vw, 32px);
+  font-weight: 720;
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  color: var(--text);
+  overflow: hidden;
+  overflow-wrap: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.artist {
+  margin: 7px 0 0;
+  font-size: 17px;
+  font-weight: 520;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  opacity: 0.86;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.album {
+  margin: 3px 0 0;
+  font-size: 14px;
+  color: var(--muted);
+  overflow: hidden;
+  overflow-wrap: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+/* Bottom floating pill bar */
+.bar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding-top: 8px;
+  will-change: opacity, transform;
+}
+
+.closeBtn,
+.flipBtn {
+  height: 44px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(12, 12, 18, 0.36);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: rgba(244, 244, 246, 0.58);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    transform var(--dur-instant, 120ms) ease,
+    background-color var(--dur-instant, 120ms) ease,
+    border-color var(--dur-instant, 120ms) ease,
+    color var(--dur-instant, 120ms) ease;
+}
+
+.closeBtn {
+  width: 44px;
+  padding: 0;
+}
+
+.flipBtn {
+  padding: 0 16px;
+  font-size: 13px;
+  font-weight: 520;
+}
+
+.closeBtn:focus-visible,
+.flipBtn:focus-visible {
+  background: rgba(27, 27, 32, 0.72);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: var(--text);
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .closeBtn:hover,
+  .flipBtn:hover {
+    background: rgba(27, 27, 32, 0.72);
+    border-color: rgba(255, 255, 255, 0.18);
+    color: var(--text);
+  }
+}
+
+.closeBtn:active,
+.flipBtn:active {
+  transform: scale(0.95);
+}
+
+/* Short landscape phones: side-by-side cover and metadata */
+@media (max-height: 520px) {
+  .stage {
+    flex-direction: row;
+    gap: 28px;
+    padding: 8px 12px;
+  }
+
+  .scene {
+    width: min(210px, 44dvh, 42vw);
+    flex: none;
+  }
+
+  .meta {
+    text-align: left;
+    max-width: min(320px, 48vw);
+  }
+
+  .title {
+    font-size: 22px;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  .artist {
+    font-size: 15px;
+    margin-top: 4px;
+  }
+
+  .album {
+    font-size: 13px;
+  }
+
+  .back {
+    padding: 10px;
+  }
+
+  .linerFrame {
+    padding: 10px 12px;
+    gap: 6px;
+  }
+
+  .linerTitle {
+    font-size: 15px;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  .linerArtist {
+    font-size: 12px;
+  }
+
+  .linerAlbum {
+    display: none;
+  }
+
+  .linerFoot {
+    padding-top: 6px;
+    font-size: 10.5px;
+  }
+}
+
+/* Reduced motion: clean instant flip with no 3D spin or FLIP morph */
+.dialog[data-reduced='true'] .card {
+  transform: none !important;
+}
+
+.dialog[data-reduced='true'] .back {
+  transform: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.dialog[data-reduced='true'] .card[data-flipped='true'] .front {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.dialog[data-reduced='true'] .card[data-flipped='true'] .back {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.dialog[data-reduced='true'] .foil,
+.dialog[data-reduced='true'] .glare {
+  display: none;
+}

@@ -1386,7 +1386,11 @@ function ChartReader({
       )}
       <header className="sheet-head" inert={focused} aria-hidden={focused}>
         <div className="sheet-identity">
-          {gig ? <SongArt song={song} big /> : <ListenCover song={song} />}
+          {gig ? (
+            <SongArt song={song} big />
+          ) : (
+            <ListenCover song={song} bpm={chart.content.bpm} meter={chart.content.meter} />
+          )}
           <div className="sheet-heading">
             {!gig && !snapshot ? (
               <h1>

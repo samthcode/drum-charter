@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 import { Check, Drum, Play, Video } from 'lucide-react';
 import {
   LISTEN_EXTRA_NAMES,
@@ -14,6 +15,7 @@ import {
   type ListenProvider,
 } from '@/lib/listen';
 import type { Song } from '@/lib/model';
+import { CoverPreviewModal } from './cover-preview';
 import { CoverWash } from './cover-wash';
 import { usePreferences } from './preferences';
 import { SongArt } from './song-art';
@@ -45,7 +47,15 @@ export function ProviderMark({ provider }: { provider: ListenProvider }) {
  * pressing and holding (or right-click / the context-menu key) opens the Listen on sheet with
  * every service. A small badge in the default service's colour marks the cover as playable.
  */
-export function ListenCover({ song }: { song: Song }) {
+export function ListenCover({
+  song,
+  bpm,
+  meter,
+}: {
+  song: Song;
+  bpm?: number | null;
+  meter?: string;
+}) {
   const { prefs } = usePreferences();
   const [sheetOpen, setSheetOpen] = useState(false);
   const hintId = useId();
@@ -169,7 +179,9 @@ export function ListenCover({ song }: { song: Song }) {
       <span id={hintId} className="sr-only">
         Opens in a new tab. Press and hold, or open the context menu, for other services.
       </span>
-      {sheetOpen && <ListenSheet song={song} onClose={() => setSheetOpen(false)} />}
+      {sheetOpen && (
+        <ListenSheet song={song} bpm={bpm} meter={meter} onClose={() => setSheetOpen(false)} />
+      )}
     </>
   );
 }
@@ -185,10 +197,22 @@ export const LISTEN_EXTRA_ICONS: Record<ListenExtra, typeof Drum> = {
  * quieter secondary links. With "Set as default" on, the service tapped becomes the cover's new
  * default as it opens.
  */
-export function ListenSheet({ song, onClose }: { song: Song; onClose: () => void }) {
+export function ListenSheet({
+  song,
+  bpm,
+  meter,
+  onClose,
+}: {
+  song: Song;
+  bpm?: number | null;
+  meter?: string;
+  onClose: () => void;
+}) {
   const { prefs, updatePrefs } = usePreferences();
   const [remember, setRemember] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const sheetRef = useRef<PillSheetHandle>(null);
+  const artButtonRef = useRef<HTMLButtonElement>(null);
   const mobile = useMobileBrowser();
   const artist = song.artist.trim();
   const album = song.album.trim();
@@ -198,91 +222,116 @@ export function ListenSheet({ song, onClose }: { song: Song; onClose: () => void
   ];
 
   return (
-    <PillSheet
-      sheetRef={sheetRef}
-      title="Listen on"
-      hideTitle
-      className="listen-sheet"
-      onClose={onClose}
-      initialFocus=".listen-sheet-item[data-default]"
-      actions={
-        <button
-          type="button"
-          className="listen-sheet-remember"
-          aria-pressed={remember}
-          onClick={() => setRemember((value) => !value)}
-        >
-          <span className="listen-sheet-check" aria-hidden="true">
-            {remember && <Check size={12} strokeWidth={3} />}
-          </span>
-          <span>Set as default</span>
-        </button>
-      }
-    >
-      <div className="listen-sheet-head">
-        <CoverWash songs={[song]} />
-        <SongArt song={song} cover eager className="listen-sheet-art" />
-        <p className="listen-sheet-eyebrow" aria-hidden="true">
-          Listen on
-        </p>
-        <p className="listen-sheet-title">{song.title}</p>
-        {artist && <p className="listen-sheet-artist">{artist}</p>}
-        {album && <p className="listen-sheet-album">{album}</p>}
-      </div>
-      <div className="pill-sheet-list">
-        {listenOrder(prefs).map((provider) => {
-          const link = listenLink(song, provider, { mobile });
-          const isDefault = provider === prefs.listenProvider;
-          return (
-            <a
-              key={provider}
-              className="pill-sheet-item listen-sheet-item"
-              href={link.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-default={isDefault || undefined}
-              onClick={() => {
-                if (remember) updatePrefs((current) => withListenDefault(current, provider));
-                sheetRef.current?.close();
-              }}
-            >
-              <ProviderMark provider={provider} />
-              <span className="listen-sheet-name">{LISTEN_PROVIDER_NAMES[provider]}</span>
-              <span className="pill-sheet-item-value">
-                {isDefault ? (
-                  <>
-                    <Check size={13} aria-hidden="true" /> Default
-                  </>
-                ) : link.exact ? (
-                  'Track'
-                ) : (
-                  'Search'
-                )}
-              </span>
-            </a>
-          );
-        })}
-      </div>
-      {extras.length > 0 && (
-        <div className="listen-sheet-extras">
-          {extras.map((extra) => {
-            const Icon = LISTEN_EXTRA_ICONS[extra];
+    <>
+      <PillSheet
+        sheetRef={sheetRef}
+        title="Listen on"
+        hideTitle
+        className="listen-sheet"
+        onClose={onClose}
+        initialFocus=".listen-sheet-item[data-default]"
+        actions={
+          <button
+            type="button"
+            className="listen-sheet-remember"
+            aria-pressed={remember}
+            onClick={() => setRemember((value) => !value)}
+          >
+            <span className="listen-sheet-check" aria-hidden="true">
+              {remember && <Check size={12} strokeWidth={3} />}
+            </span>
+            <span>Set as default</span>
+          </button>
+        }
+      >
+        <div className="listen-sheet-head">
+          <CoverWash songs={[song]} />
+          <button
+            ref={artButtonRef}
+            type="button"
+            tabIndex={-1}
+            className="listen-sheet-art-button"
+            data-preview-open={previewOpen || undefined}
+            aria-label={`View ${song.title} cover art`}
+            onClick={() => setPreviewOpen(true)}
+          >
+            <SongArt song={song} cover eager className="listen-sheet-art" />
+          </button>
+          <p className="listen-sheet-eyebrow" aria-hidden="true">
+            Listen on
+          </p>
+          <p className="listen-sheet-title">{song.title}</p>
+          {artist && <p className="listen-sheet-artist">{artist}</p>}
+          {album && <p className="listen-sheet-album">{album}</p>}
+        </div>
+        <div className="pill-sheet-list">
+          {listenOrder(prefs).map((provider) => {
+            const link = listenLink(song, provider, { mobile });
+            const isDefault = provider === prefs.listenProvider;
             return (
               <a
-                key={extra}
-                className="listen-sheet-extra"
-                href={listenExtraLink(song, extra)}
+                key={provider}
+                className="pill-sheet-item listen-sheet-item"
+                href={link.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                onClick={() => sheetRef.current?.close()}
+                data-default={isDefault || undefined}
+                onClick={() => {
+                  if (remember) updatePrefs((current) => withListenDefault(current, provider));
+                  sheetRef.current?.close();
+                }}
               >
-                <Icon size={16} aria-hidden="true" />
-                <span>{LISTEN_EXTRA_NAMES[extra]}</span>
+                <ProviderMark provider={provider} />
+                <span className="listen-sheet-name">{LISTEN_PROVIDER_NAMES[provider]}</span>
+                <span className="pill-sheet-item-value">
+                  {isDefault ? (
+                    <>
+                      <Check size={13} aria-hidden="true" /> Default
+                    </>
+                  ) : link.exact ? (
+                    'Track'
+                  ) : (
+                    'Search'
+                  )}
+                </span>
               </a>
             );
           })}
         </div>
+        {extras.length > 0 && (
+          <div className="listen-sheet-extras">
+            {extras.map((extra) => {
+              const Icon = LISTEN_EXTRA_ICONS[extra];
+              return (
+                <a
+                  key={extra}
+                  className="listen-sheet-extra"
+                  href={listenExtraLink(song, extra)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => sheetRef.current?.close()}
+                >
+                  <Icon size={16} aria-hidden="true" />
+                  <span>{LISTEN_EXTRA_NAMES[extra]}</span>
+                </a>
+              );
+            })}
+          </div>
+        )}
+      </PillSheet>
+      {previewOpen && (
+        <CoverPreviewModal
+          song={song}
+          bpm={bpm}
+          meter={meter}
+          getOriginRect={() => artButtonRef.current?.getBoundingClientRect() ?? null}
+          onClose={() => {
+            flushSync(() => setPreviewOpen(false));
+            // Keep keyboard focus inside the Listen on sheet without showing a ring on the cover.
+            artButtonRef.current?.focus({ preventScroll: true });
+          }}
+        />
       )}
-    </PillSheet>
+    </>
   );
 }

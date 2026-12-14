@@ -341,7 +341,14 @@ export function ChartActionsSheet({
           )}
         </PillSheet>
       )}
-      {listenOpen && song && <ListenSheet song={song} onClose={() => setListenOpen(false)} />}
+      {listenOpen && song && (
+        <ListenSheet
+          song={song}
+          bpm={chart.content.bpm}
+          meter={chart.content.meter}
+          onClose={() => setListenOpen(false)}
+        />
+      )}
       {detail === 'lyrics' && (
         <PillSheet
           sheetRef={detailSheetRef}

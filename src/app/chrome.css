@@ -8408,12 +8408,29 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
 .listen-sheet-head .cover-wash {
   height: 100%;
 }
+.listen-sheet-art-button {
+  position: relative;
+  display: flex;
+  padding: 0;
+  margin-bottom: 18px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+  outline: none;
+}
+.listen-sheet-art-button:focus,
+.listen-sheet-art-button:focus-visible {
+  outline: none;
+}
+.listen-sheet-art-button[data-preview-open] {
+  opacity: 0;
+}
 /* Beats the header's 44px art rule: the sheet's dialog renders inside .sheet-identity. */
 .listen-sheet .listen-sheet-art.song-art {
   width: min(188px, 48vw, 22dvh);
   height: auto;
   aspect-ratio: 1;
-  margin-bottom: 18px;
   border-radius: 10px;
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
   font-size: 40px;
@@ -8471,10 +8488,13 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
     padding: 18px 18px 10px;
     text-align: left;
   }
-  .listen-sheet .listen-sheet-art.song-art {
+  .listen-sheet-art-button {
     grid-row: 1 / span 4;
-    width: 72px;
     margin: 0;
+    border-radius: 7px;
+  }
+  .listen-sheet .listen-sheet-art.song-art {
+    width: 72px;
     border-radius: 7px;
     font-size: 20px;
   }

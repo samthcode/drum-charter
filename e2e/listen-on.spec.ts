@@ -107,3 +107,40 @@ test('Settings chooses and orders the services the sheet lists, and its drum vid
   );
   await expect(sheet.getByRole('link', { name: 'Drum cams' })).toHaveCount(0);
 });
+
+test('tapping the cover art in the Listen on sheet opens the full-screen interactive preview', async ({
+  page,
+}) => {
+  await createBlank(page, 'Rosanna');
+
+  await page
+    .getByRole('link', { name: 'Listen on Apple Music', exact: true })
+    .dispatchEvent('contextmenu');
+  const sheet = page.getByRole('dialog', { name: 'Listen on', exact: true });
+  await expect(sheet).toBeVisible();
+
+  const coverButton = sheet.getByRole('button', { name: 'View Rosanna cover art', exact: true });
+  await coverButton.click();
+
+  const preview = page.getByRole('dialog', { name: 'Rosanna', exact: true });
+  await expect(preview).toBeVisible();
+
+  // Flip toggles between cover art and the liner-note back face.
+  const flipBtn = preview.getByRole('button', { name: 'Flip', exact: true });
+  await expect(flipBtn).toHaveAttribute('aria-pressed', 'false');
+  await flipBtn.click();
+  await expect(flipBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(preview.getByText('Side A')).toBeVisible();
+
+  // Escape closes only the full-screen preview, leaving Listen on open underneath.
+  await page.keyboard.press('Escape');
+  await expect(preview).toHaveCount(0);
+  await expect(sheet).toBeVisible();
+
+  // Re-open and dismiss via the close button.
+  await coverButton.click();
+  await expect(preview).toBeVisible();
+  await preview.getByRole('button', { name: 'Close cover preview', exact: true }).click();
+  await expect(preview).toHaveCount(0);
+  await expect(sheet).toBeVisible();
+});
