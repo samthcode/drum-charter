@@ -37,6 +37,10 @@ describe('B2 spring solver', () => {
     const open = simulateSpring(54, 340, B2_SPRINGS.open);
     expect(open.done).toBe(true);
     expect(open.value).toBe(340);
+    // A small, visible overshoot that settles without a long sub-pixel tail.
+    expect(open.peak - 340).toBeGreaterThan(2);
+    expect(open.peak - 340).toBeLessThan(8);
+    expect(open.elapsedMs).toBeLessThan(400);
 
     const gentle = simulateSpring(340, 54, B2_SPRINGS.close, 0);
     const flicked = simulateSpring(340, 54, B2_SPRINGS.close, -1800);

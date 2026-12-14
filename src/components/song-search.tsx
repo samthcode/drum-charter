@@ -16,7 +16,7 @@ import { CoverStack, SongArt } from './song-art';
 import { Busy, ErrorMessage } from './ui';
 import { FIND_SONG, requestNewChart } from '@/lib/new-chart-events';
 import { useOpenChart } from './use-open-chart';
-import { useVisualViewport } from './use-visual-viewport';
+import { focusInPlace, focusInPlaceOnTap, useVisualViewport } from './use-visual-viewport';
 
 export const SEARCH_LABEL = 'Search songs, setlists or create';
 export const SEARCH_PLACEHOLDER = `${SEARCH_LABEL}…`;
@@ -314,6 +314,7 @@ export function PillSearchBar({
         maxLength={160}
         placeholder={placeholder}
         aria-label={SEARCH_LABEL}
+        {...focusInPlaceOnTap}
         onChange={(event) => search.setQuery(event.target.value)}
         onFocus={onFocus}
         onKeyDown={(event) => {
@@ -330,7 +331,7 @@ export function PillSearchBar({
           aria-label="Clear search"
           onClick={() => {
             search.clear();
-            resolvedRef.current?.focus();
+            focusInPlace(resolvedRef.current);
           }}
         >
           <X size={15} aria-hidden="true" />
@@ -360,7 +361,7 @@ export function SongSearch({
   const dockRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
-  useVisualViewport(dockRef);
+  useVisualViewport(dockRef, { glide: true });
 
   const search = usePillSearch({
     prioritizeSetlists,
@@ -381,7 +382,7 @@ export function SongSearch({
     flushSync(() => {
       dock?.onOpen();
     });
-    inputRef.current?.focus();
+    focusInPlace(inputRef.current);
   }
 
   function closeDockSearch(restoreFocus = false) {
@@ -421,6 +422,7 @@ export function SongSearch({
             ref={inputRef}
             type="search"
             aria-label={SEARCH_LABEL}
+            {...focusInPlaceOnTap}
             placeholder={SEARCH_PLACEHOLDER}
             value={search.query}
             maxLength={160}
@@ -468,6 +470,7 @@ export function SongSearch({
             maxLength={160}
             placeholder={SEARCH_PLACEHOLDER}
             aria-label={SEARCH_LABEL}
+            {...focusInPlaceOnTap}
             onChange={(event) => search.setQuery(event.target.value)}
           />
           <button

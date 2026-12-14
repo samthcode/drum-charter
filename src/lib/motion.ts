@@ -19,11 +19,13 @@ export type SpringConfig = {
 
 /**
  * Approved B2 · Balanced spring parameters (mass = 1).
- * ζ = c / (2 * Math.sqrt(k)): ≈ 0.81 (open), ≈ 0.85 (close), ≈ 0.96 (pill settle).
+ * ζ = c / (2 * Math.sqrt(k)): ≈ 0.75 (open), ≈ 0.85 (close), ≈ 0.96 (pill settle).
+ * The open spring is stiff and a little under-damped: it overshoots by a few
+ * pixels and comes straight back, instead of creeping the last pixel in.
  */
 export const B2_SPRINGS = {
-  open: { k: 340, c: 30 },
-  openRadius: { k: 340, c: 32 },
+  open: { k: 520, c: 34 },
+  openRadius: { k: 520, c: 37 },
   close: { k: 400, c: 34 },
   snap: { k: 360, c: 30 },
   land: { k: 520, c: 42, v: -90 },
@@ -68,6 +70,9 @@ export type SpringState = {
 /**
  * Advance a mass = 1 damped spring (`force = -k * (x - target) - c * velocity`) by `dtSeconds`.
  * Uses fixed sub-stepping (≤ 1/120 s) for unconditional stability on frame drops.
+ * Settles once within `precision` of the target and slower than `30 × precision` per
+ * second, so the tail never crawls through sub-pixel steps that phones draw as blocky
+ * one-device-pixel jumps.
  */
 export function stepSpring(
   value: number,
@@ -91,7 +96,7 @@ export function stepSpring(
     remaining -= step;
   }
 
-  const velocityPrecision = precision * 10;
+  const velocityPrecision = precision * 30;
   if (Math.abs(x - target) <= precision && Math.abs(v) <= velocityPrecision) {
     return { value: target, velocity: 0, done: true };
   }

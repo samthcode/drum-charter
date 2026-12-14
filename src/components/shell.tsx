@@ -37,10 +37,11 @@ import {
 } from './workspace';
 import { useBackupHealth, usePreferences } from './preferences';
 import { ToastViewport, useToast } from './toast';
-import { Button, PillSheet, SurfaceItem } from './ui';
+import { Button, PillSheet, SurfaceItem, type PillSheetHandle } from './ui';
 import { PillAnchorButton, PillHeroButton, PillIconCell, PillPortalContext } from './pill-dock';
 import { AppLink } from './app-link';
 import { SongArt } from './song-art';
+import { focusInPlace } from './use-visual-viewport';
 
 const SEARCH_LABEL = 'Search songs, setlists or create';
 
@@ -123,7 +124,7 @@ export function Shell({ children }: { children: ReactNode }) {
         setExtraSearch(path);
       }
     });
-    document.querySelector<HTMLInputElement>(selector)?.focus({ preventScroll: true });
+    focusInPlace(document.querySelector<HTMLInputElement>(selector));
   }
 
   const [open, setOpen] = useState(false);
@@ -310,6 +311,16 @@ function NavigationSheet({
   const path = useAppPathname();
   const router = useAppRouter();
   const { library } = useWorkspace();
+  const sheetRef = useRef<PillSheetHandle>(null);
+  // A link to the page already showing keeps that page, so the sheet plays its own close.
+  // Another page replaces it at once, and the sheet's detached copy closes over it.
+  function closeFor(href: string) {
+    if (new URL(href, window.location.href).pathname === window.location.pathname) {
+      sheetRef.current?.close();
+    } else {
+      onClose();
+    }
+  }
   const active = path.startsWith('/setlists')
     ? '/setlists'
     : path.startsWith('/songs') || path === '/library'
@@ -339,6 +350,7 @@ function NavigationSheet({
       closeLabel="Close menu"
       className="navigation-pill-sheet no-print"
       onClose={onClose}
+      sheetRef={sheetRef}
       initialFocus=".pill-sheet-dismiss"
       actions={
         <>
@@ -346,7 +358,7 @@ function NavigationSheet({
             href="/settings"
             className="pill-nav-bar-link"
             aria-current={active === '/settings' ? 'page' : undefined}
-            onClick={onClose}
+            onClick={() => closeFor('/settings')}
           >
             <Settings2 size={16} aria-hidden="true" />
             <span>Settings</span>
@@ -372,8 +384,8 @@ function NavigationSheet({
               meta={artistLabel(song.artist)}
               icon={<SongArt song={song} />}
               onClick={() => {
-                onClose();
                 const href = `/charts/${chart.id}/edit`;
+                closeFor(href);
                 preloadRoute(href);
                 router.push(href);
               }}
@@ -394,7 +406,7 @@ function NavigationSheet({
               aria-labelledby={labelId}
               aria-describedby={meta ? metaId : undefined}
               aria-current={active === href ? 'page' : undefined}
-              onClick={onClose}
+              onClick={() => closeFor(href)}
             >
               <span className="pill-nav-icon" aria-hidden="true">
                 <Icon size={17} />

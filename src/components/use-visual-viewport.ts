@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, type RefObject } from 'react';
-import { B2_SPRINGS, prefersReducedMotion, runSpring } from '@/lib/motion';
+import { useEffect, type RefObject, type TouchEvent } from 'react';
+import { B2_SPRINGS, prefersReducedMotion, stepSpring } from '@/lib/motion';
 
 const TEXT_INPUT_TYPES = new Set([
   '',
@@ -129,6 +129,78 @@ export function shouldLandAfterViewportMove({
   return !zoomed && keyboardBefore !== keyboardAfter && maxMoved > 24;
 }
 
+/** Longest a keyboard opening may hold the pill at rest while Safari's readings catch up. */
+export const KEYBOARD_CATCH_UP_MS = 200;
+
+/**
+ * iOS Safari raises its keyboard in two steps: `visualViewport.height` shrinks first, and the
+ * pan (`offsetTop`) or iOS 26's own shift of fixed elements (the probe) lands up to ~100 ms
+ * later. In between, the inset counts that offset twice and flings the pill towards the
+ * middle of the screen. Hold the pill at rest until either reading moves from where it was
+ * when the jump began, or for at most `KEYBOARD_CATCH_UP_MS`.
+ */
+export function shouldHoldForKeyboardCatchUp({
+  keyboardPossible,
+  restingBefore,
+  bottom,
+  top,
+  fixedBottom,
+  hold,
+  now,
+}: {
+  keyboardPossible: boolean;
+  /** The pill was at rest (no inset) on the last applied frame. */
+  restingBefore: boolean;
+  bottom: number;
+  top: number;
+  fixedBottom: number;
+  /** Readings when the jump began, or null before it. */
+  hold: { since: number; top: number; fixedBottom: number } | null;
+  now: number;
+}): boolean {
+  if (!keyboardPossible || !restingBefore || bottom <= 120) return false;
+  if (!hold) return true;
+  const caughtUp = Math.abs(top - hold.top) > 24 || Math.abs(fixedBottom - hold.fixedBottom) > 24;
+  return !caughtUp && now - hold.since < KEYBOARD_CATCH_UP_MS;
+}
+
+/** The field last focused by `focusInPlace`, until it loses focus. */
+let inPlaceFocus: Element | null = null;
+
+/**
+ * Focus a bottom-docked field without Safari panning the page up to it. Without the pan
+ * there is no late reading to wait for, so the pill rises with the keyboard straight away.
+ */
+export function focusInPlace(el: HTMLElement | null | undefined) {
+  if (!el) return;
+  inPlaceFocus = el;
+  el.focus({ preventScroll: true });
+}
+
+let tapStart: { x: number; y: number } | null = null;
+
+/**
+ * Touch handlers for a bottom-docked field: a tap on it while unfocused focuses it in place
+ * (`focusInPlace`) instead of letting Safari scroll the page to reveal it, so a tap opens
+ * search exactly as the Search button does. Once focused, taps keep native caret placement.
+ */
+export const focusInPlaceOnTap = {
+  onTouchStart(event: TouchEvent<HTMLElement>) {
+    const touch = event.touches[0];
+    tapStart = event.touches.length === 1 && touch ? { x: touch.clientX, y: touch.clientY } : null;
+  },
+  onTouchEnd(event: TouchEvent<HTMLElement>) {
+    const start = tapStart;
+    tapStart = null;
+    const el = event.currentTarget;
+    const touch = event.changedTouches[0];
+    if (!start || !touch || !event.cancelable || document.activeElement === el) return;
+    if (Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > 10) return;
+    event.preventDefault();
+    focusInPlace(el);
+  },
+};
+
 let fixedBottomProbe: HTMLDivElement | null = null;
 
 /**
@@ -154,8 +226,14 @@ function measureFixedBottomCoordinate(fallbackHeight: number): number {
  * Fixed controls follow the visible viewport frame-by-frame when Safari pans or
  * animates its keyboard, glide down immediately on `focusout` instead of hanging
  * behind iOS Safari's delayed `visualViewport.resize`, and settle with the B2 land spring.
+ *
+ * With `glide`, a control that the keyboard lifts rides up from where it was on the land
+ * spring (as the keyboard itself does) rather than jumping to its raised place in one frame.
  */
-export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
+export function useVisualViewport(
+  ref: RefObject<HTMLElement | null>,
+  { glide = false }: { glide?: boolean } = {},
+) {
   useEffect(() => {
     const viewport = window.visualViewport;
     if (!viewport) return;
@@ -172,18 +250,45 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
     let maxMoved = 0;
     let stableFrames = 0;
     let moving = false;
-    let pendingOpenFrames = 0;
-    let landSpring: { cancel: () => void } | null = null;
+    let openHold: { since: number; top: number; fixedBottom: number } | null = null;
+    // One spring on `--viewport-land-y` (px, down is positive) carries both the land bump and
+    // the keyboard glide, so a new push adds to the motion already under way.
+    const land = { y: 0, v: 0, frame: 0, last: 0 };
     let boundElement: HTMLElement | null = null;
 
     const getElement = () => ref.current;
 
     const clearLandSpring = () => {
-      if (landSpring) {
-        landSpring.cancel();
-        landSpring = null;
-      }
+      if (land.frame) cancelAnimationFrame(land.frame);
+      land.frame = 0;
+      land.y = 0;
+      land.v = 0;
       getElement()?.style.removeProperty('--viewport-land-y');
+    };
+
+    const stepLand = (now: number) => {
+      const state = stepSpring(land.y, 0, land.v, B2_SPRINGS.land, (now - land.last) / 1000, 0.08);
+      land.last = now;
+      land.y = state.value;
+      land.v = state.velocity;
+      const target = getElement();
+      if (state.done) {
+        land.frame = 0;
+        target?.style.removeProperty('--viewport-land-y');
+        return;
+      }
+      target?.style.setProperty('--viewport-land-y', `${land.y.toFixed(2)}px`);
+      land.frame = requestAnimationFrame(stepLand);
+    };
+
+    const pushLand = ({ offset = 0, velocity = 0 }: { offset?: number; velocity?: number }) => {
+      land.y += offset;
+      land.v += velocity;
+      getElement()?.style.setProperty('--viewport-land-y', `${land.y.toFixed(2)}px`);
+      if (!land.frame) {
+        land.last = performance.now();
+        land.frame = requestAnimationFrame(stepLand);
+      }
     };
 
     const clearDismissState = () => {
@@ -201,23 +306,7 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
       const el = getElement();
       if (!el || prefersReducedMotion()) return;
       if (el.offsetParent === null && getComputedStyle(el).position !== 'fixed') return;
-      landSpring = runSpring({
-        from: 0,
-        to: 0,
-        velocity: B2_SPRINGS.land.v,
-        config: B2_SPRINGS.land,
-        precision: 0.08,
-        onUpdate: (value) => {
-          const target = getElement();
-          if (target) {
-            target.style.setProperty('--viewport-land-y', `${(-value).toFixed(2)}px`);
-          }
-        },
-        onComplete: () => {
-          landSpring = null;
-          getElement()?.style.removeProperty('--viewport-land-y');
-        },
-      });
+      pushLand({ velocity: -B2_SPRINGS.land.v });
     };
 
     const fit = (now: number) => {
@@ -231,6 +320,7 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
       // Focus that moves from the field to a search result or a control inside this same
       // dock/sheet keeps the raised keyboard's inset, matching the focusout handling below.
       const active = document.activeElement;
+      const fixedBottom = zoomed ? layoutHeight : measureFixedBottomCoordinate(layoutHeight);
       const keyboardHeld =
         lastKeyboard &&
         active !== null &&
@@ -247,7 +337,7 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
         layoutHeight,
         viewportHeight: viewport.height,
         viewportTop: viewport.offsetTop,
-        fixedBottom: zoomed ? layoutHeight : measureFixedBottomCoordinate(layoutHeight),
+        fixedBottom,
         zoomed,
         textFocused: isTextEntryElement(active) || keyboardHeld,
       });
@@ -274,29 +364,46 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
         }
       }
 
-      // Guard against the 1–2 frame iOS Safari spike when opening the keyboard where
-      // visualViewport.height shrinks before offsetTop / fixedBottom catches up.
+      // While the keyboard opens, wait for Safari's pan or fixed-element shift to land. A field
+      // focused in place brings no pan, so it has nothing to wait for.
       if (
-        keyboardPossible &&
-        lastBottom <= 0 &&
-        computedBottom > 120 &&
-        top === 0 &&
-        pendingOpenFrames < 2
+        active !== inPlaceFocus &&
+        shouldHoldForKeyboardCatchUp({
+          keyboardPossible,
+          restingBefore: lastBottom <= 0,
+          bottom: computedBottom,
+          top,
+          fixedBottom,
+          hold: openHold,
+          now,
+        })
       ) {
-        pendingOpenFrames++;
+        openHold ??= { since: now, top, fixedBottom };
         trackUntil = Math.max(trackUntil, now + 180);
         frame = requestAnimationFrame(fit);
         return;
       }
-      pendingOpenFrames = 0;
+      openHold = null;
 
       const bottom = computedBottom;
+      // Ride up with the keyboard: keep the control where it was, then spring it into place.
+      const gliding =
+        glide &&
+        keyboardPossible &&
+        lastBottom >= 0 &&
+        (bottom > lastBottom + 0.5 || land.frame !== 0) &&
+        !prefersReducedMotion();
+      const glideFrom = gliding ? element.getBoundingClientRect().bottom : 0;
 
       element.style.setProperty('--viewport-height', `${height}px`);
       element.style.setProperty('--viewport-top', `${top}px`);
       element.style.setProperty('--viewport-bottom', `${bottom}px`);
       element.dataset.keyboard = String(keyboardOpen);
       element.dataset.shortViewport = String(height < 500);
+      if (gliding) {
+        const offset = glideFrom - element.getBoundingClientRect().bottom;
+        if (Math.abs(offset) > 0.5) pushLand({ offset });
+      }
 
       if (lastBottom >= 0) {
         if (
@@ -311,7 +418,7 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
             moveStartBottom = lastBottom;
             moveStartKeyboard = lastKeyboard;
             maxMoved = 0;
-            clearLandSpring();
+            if (!glide) clearLandSpring();
           }
           maxMoved = Math.max(maxMoved, Math.abs(bottom - moveStartBottom));
           stableFrames = 0;
@@ -320,12 +427,15 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
         } else if (moving) {
           stableFrames++;
           if (stableFrames >= 2) {
-            const shouldLand = shouldLandAfterViewportMove({
-              zoomed,
-              maxMoved,
-              keyboardBefore: moveStartKeyboard,
-              keyboardAfter: keyboardOpen,
-            });
+            // A glide is already this landing; only a keyboard closing gets the bump.
+            const shouldLand =
+              !(glide && keyboardOpen) &&
+              shouldLandAfterViewportMove({
+                zoomed,
+                maxMoved,
+                keyboardBefore: moveStartKeyboard,
+                keyboardAfter: keyboardOpen,
+              });
             moving = false;
             maxMoved = 0;
             stableFrames = 0;
@@ -374,7 +484,7 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
       moving = false;
       maxMoved = 0;
       stableFrames = 0;
-      pendingOpenFrames = 0;
+      openHold = null;
       dismissingUntil = performance.now() + 480;
       delete currentEl.dataset.keyboardMoving;
       currentEl.dataset.keyboardDismissing = 'true';
@@ -401,12 +511,13 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
     const onFocusIn = (event: FocusEvent) => {
       if (isTextEntryElement(event.target instanceof Element ? event.target : null)) {
         clearDismissState();
-        pendingOpenFrames = 0;
+        openHold = null;
       }
       track(420);
     };
 
     const onFocusOut = (event: FocusEvent) => {
+      if (event.target === inPlaceFocus) inPlaceFocus = null;
       const currentEl = getElement();
       const related = event.relatedTarget instanceof Element ? event.relatedTarget : null;
       // Keep the dock/sheet steady when focus moves to another text input, a search result,
@@ -458,5 +569,5 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
       document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('focusout', onFocusOut);
     };
-  }, [ref]);
+  }, [ref, glide]);
 }

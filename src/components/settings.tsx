@@ -55,6 +55,7 @@ import {
   SheetPage,
 } from './settings-pages';
 import { BackupPage, backupDateLabel } from './settings-backup';
+import { focusInPlace } from './use-visual-viewport';
 
 const PAGE_ICONS: Record<SettingsPageId, ReactNode> = {
   sheet: <Rows3 size={18} aria-hidden="true" />,
@@ -329,7 +330,7 @@ export function SettingsView({ page }: { page?: SettingsPageId }) {
 
   const openSongSearch = useCallback(() => {
     flushSync(() => setDockPanel('search'));
-    searchInputRef.current?.focus({ preventScroll: true });
+    focusInPlace(searchInputRef.current);
   }, []);
 
   const closeSongSearch = useCallback(() => {

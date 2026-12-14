@@ -72,6 +72,7 @@ import { CoverStack, SongArt } from './song-art';
 import { CoverWash } from './cover-wash';
 import { FIND_SONG } from '@/lib/new-chart-events';
 import { PillSearchBar, usePillSearch } from './song-search';
+import { focusInPlace } from './use-visual-viewport';
 
 const DeleteItemDialog = lazyView(() => import('./delete-item').then((m) => m.DeleteItemDialog));
 const SetlistSongPicker = lazyView(() =>
@@ -118,9 +119,9 @@ export function SetlistView({ id }: { id: string }) {
     const focusSearch = () => {
       if (hasEntries) {
         flushSync(() => setDockPanel('search'));
-        panelSearchRef.current?.focus({ preventScroll: true });
+        focusInPlace(panelSearchRef.current);
       } else {
-        inlineSearchRef.current?.focus({ preventScroll: true });
+        focusInPlace(inlineSearchRef.current);
       }
     };
     window.addEventListener(FIND_SONG, focusSearch);
@@ -497,7 +498,7 @@ export function SetlistView({ id }: { id: string }) {
                   tight
                   onClick={() => {
                     flushSync(() => setDockPanel('search'));
-                    panelSearchRef.current?.focus({ preventScroll: true });
+                    focusInPlace(panelSearchRef.current);
                   }}
                 >
                   <Search size={16} aria-hidden="true" />

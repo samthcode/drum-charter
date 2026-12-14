@@ -36,6 +36,7 @@ import { setModalOpen } from '@/lib/modal-open';
 export { durationLabel };
 
 let lastInputWasKeyboard = false;
+let lastPointerTarget: EventTarget | null = null;
 let inputTrackerInstalled = false;
 
 function ensureInputModalityTracker() {
@@ -50,8 +51,9 @@ function ensureInputModalityTracker() {
   );
   window.addEventListener(
     'pointerdown',
-    () => {
+    (event) => {
       lastInputWasKeyboard = false;
+      lastPointerTarget = event.target;
     },
     { capture: true, passive: true },
   );
@@ -87,7 +89,13 @@ function lockBodyScroll() {
     const stickyTopBefore = stickyHeader ? stickyHeader.getBoundingClientRect().top : null;
     const stickyNodes = [...document.querySelectorAll<HTMLElement>('[data-sticky-lock]')];
     const stickyTopsBefore = stickyNodes.map((node) => node.getBoundingClientRect().top);
-    savedScroll = { x: window.scrollX, y: window.scrollY };
+    // With a keyboard up, iOS Safari scrolls past the page's end to keep the focused field
+    // in view. The sheet takes focus and the keyboard leaves, so pinning that overscroll
+    // would hold the page above the screen: lock where the page will settle instead.
+    savedScroll = {
+      x: Math.min(window.scrollX, Math.max(0, html.scrollWidth - html.clientWidth)),
+      y: Math.min(window.scrollY, Math.max(0, html.scrollHeight - html.clientHeight)),
+    };
     savedHtmlOverflow = html.style.overflow;
     savedBodyStyle = {
       overflow: style.overflow,
@@ -375,8 +383,27 @@ function measureSearchStackHeight() {
   return height > 62 ? Math.min(height, window.innerHeight - 24) : null;
 }
 
-function measurePillOrigin() {
-  const searchStackHeight = measureSearchStackHeight();
+/**
+ * Whether a sheet opening now comes from the search stack: a tap on a search result,
+ * or a key press from a result or the search field. Other controls (Menu, New chart)
+ * open from the resting pill even while results are showing.
+ */
+function openingFromSearchStack(): boolean {
+  const results = document.querySelector('.pill-dock-stage .pill-results');
+  if (!results) return false;
+  const source = lastInputWasKeyboard ? document.activeElement : lastPointerTarget;
+  if (!(source instanceof Element) || !source.isConnected) return false;
+  if (results.contains(source)) return true;
+  // Enter in the search field acts on the results too.
+  return (
+    lastInputWasKeyboard &&
+    source instanceof HTMLInputElement &&
+    Boolean(results.closest('.pill-dock-stage')?.contains(source))
+  );
+}
+
+function measurePillOrigin(fromSearch: boolean) {
+  const searchStackHeight = fromSearch ? measureSearchStackHeight() : null;
   const dock = document.querySelector<HTMLElement>('.pill-dock-stage .pill-dock');
   const dockRect = dock ? dock.getBoundingClientRect() : null;
   const width = dockRect && dockRect.width > 40 ? Math.round(dockRect.width) : 0;
@@ -476,6 +503,203 @@ function unlockMorphSections(body: HTMLElement | null) {
   }
 }
 
+/**
+ * Spring a pill sheet's surface (height, width and top corners) back down into the
+ * resting pill on the B2 close spring, then call `onFinish` once.
+ * `trackDock` re-measures the pill every frame, for a dock that is still arriving.
+ */
+function runPillCloseMorph(
+  el: HTMLElement,
+  body: HTMLElement | null,
+  {
+    velocity = 0,
+    speed = 1,
+    trackDock = false,
+    fromSearch = false,
+    onFinish,
+  }: {
+    /** Initial height velocity in px/s (negative shrinks). */
+    velocity?: number;
+    /** Time multiplier, for a quicker hand-off to another sheet. */
+    speed?: number;
+    trackDock?: boolean;
+    /** Land on the search stack the sheet opened from instead of the resting pill. */
+    fromSearch?: boolean;
+    onFinish: () => void;
+  },
+): { cancel: () => void } {
+  const rect = el.getBoundingClientRect();
+  const startHeight = Math.max(54, rect.height);
+  const startWidth = rect.width;
+  let origin = measurePillOrigin(fromSearch);
+  const targetWidthOf = () => (origin.width > 0 ? origin.width : startWidth);
+  const animateWidth = trackDock || Math.abs(targetWidthOf() - startWidth) > 1;
+  const startRadius = 24;
+
+  lockMorphSections(body);
+  el.dataset.closing = 'true';
+  el.style.transform = '';
+  el.style.height = `${startHeight}px`;
+  if (animateWidth) el.style.width = `${startWidth}px`;
+  el.style.borderRadius = `${startRadius}px ${startRadius}px var(--pill-radius) var(--pill-radius)`;
+
+  let h = startHeight;
+  let vh = velocity;
+  let r = startRadius;
+  let vr = 0;
+  let w = startWidth;
+  let vw = 0;
+  let lastTime = performance.now();
+  let frame = 0;
+  let finished = false;
+
+  const stop = () => {
+    finished = true;
+    el.removeEventListener('animationend', onClockGuardEnd);
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+    clearTimeout(fallback);
+  };
+  const finish = () => {
+    if (finished) return;
+    stop();
+    onFinish();
+  };
+
+  // Compositor-clock safety fallback: fires even when JS timers/RAF are frozen
+  // (e.g. Playwright page.clock.install()) or the tab is backgrounded.
+  const onClockGuardEnd = (event: AnimationEvent) => {
+    if (event.target === el && event.animationName === 'pill-close-clock') finish();
+  };
+  el.addEventListener('animationend', onClockGuardEnd);
+
+  const tick = (now: number) => {
+    if (finished) return;
+    const dt = ((now - lastTime) / 1000) * speed;
+    lastTime = now;
+    if (trackDock) origin = measurePillOrigin(fromSearch);
+    const targetHeight = origin.height;
+    const targetRadius = origin.fromSearch ? 22 : 27;
+
+    const nextH = stepSpring(h, targetHeight, vh, B2_SPRINGS.close, dt, 0.35);
+    h = nextH.value;
+    vh = nextH.velocity;
+
+    const nextR = stepSpring(r, targetRadius, vr, B2_SPRINGS.close, dt, 0.08);
+    r = nextR.value;
+    vr = nextR.velocity;
+
+    let widthDone = true;
+    if (animateWidth) {
+      const nextW = stepSpring(w, targetWidthOf(), vw, B2_SPRINGS.close, dt, 0.35);
+      w = nextW.value;
+      vw = nextW.velocity;
+      widthDone = nextW.done;
+    }
+
+    const clampedH = Math.max(targetHeight, h);
+    const clampedR = Math.max(22, Math.min(27, r));
+    el.style.height = `${clampedH.toFixed(2)}px`;
+    if (animateWidth) el.style.width = `${Math.max(54, w).toFixed(2)}px`;
+    el.style.borderRadius = `${clampedR.toFixed(2)}px ${clampedR.toFixed(2)}px var(--pill-radius) var(--pill-radius)`;
+
+    if (nextH.done && nextR.done && widthDone) {
+      finish();
+      return;
+    }
+    frame = requestAnimationFrame(tick);
+  };
+
+  frame = requestAnimationFrame(tick);
+  // Safety fallback so a backgrounded tab still completes cleanly.
+  const fallback = setTimeout(finish, 460);
+  return { cancel: stop };
+}
+
+/**
+ * Finish closing a sheet whose page is being replaced. A static, inert copy of the
+ * dialog takes its place above the incoming page (with its own fading backdrop) and
+ * plays the same close morph into the new page's pill, then bumps that pill.
+ */
+function closeDetachedPillSheet(dialog: HTMLDialogElement, body: HTMLElement | null) {
+  const rect = dialog.getBoundingClientRect();
+  if (rect.height < 1 || rect.width < 1) return;
+  const reduced = prefersReducedMotion();
+  const wasClosing = Boolean(dialog.dataset.closing);
+  const handoff = dialog.dataset.handoff === 'true';
+
+  const ghost = document.createElement('div');
+  for (const { name, value } of [...dialog.attributes]) {
+    if (name === 'id' || name === 'tabindex' || name.startsWith('aria-')) continue;
+    if (name === 'data-morphing' || name === 'data-dragging') continue;
+    if (name === 'data-closing' && !wasClosing) continue;
+    ghost.setAttribute(name, value);
+  }
+  ghost.setAttribute('open', '');
+  ghost.setAttribute('aria-hidden', 'true');
+  ghost.inert = true;
+  ghost.classList.add('pill-sheet-ghost');
+  // Pin the copy where the sheet was drawn; the dialog's own rules position it by its
+  // bottom edge, which a top-layer dialog and a fixed div share.
+  ghost.style.height = `${rect.height}px`;
+  for (const child of dialog.children) {
+    const copy = child.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'));
+    ghost.append(copy);
+  }
+  const ghostBody = ghost.querySelector<HTMLElement>('.pill-sheet-body');
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'pill-sheet-ghost-backdrop';
+  backdrop.setAttribute('aria-hidden', 'true');
+  if (handoff || wasClosing) backdrop.style.opacity = '0';
+
+  // The pill tokens (width, radius, bottom inset) live on the persistent app shell.
+  (document.querySelector('.app-shell') ?? document.body).append(backdrop, ghost);
+  if (ghostBody && body) ghostBody.scrollTop = body.scrollTop;
+  // Fresh elements replay their entrance animations (the bar's actions sliding in, and
+  // so on). Skip each to its end so the copy starts exactly as the sheet looked.
+  for (const animation of ghost.getAnimations({ subtree: true })) {
+    if (animation instanceof CSSAnimation && animation.animationName === 'pill-close-clock') {
+      continue;
+    }
+    try {
+      animation.finish();
+    } catch {
+      animation.cancel(); // An endless animation (a spinner) has no end to skip to.
+    }
+  }
+
+  let removed = false;
+  const remove = (bump: boolean) => {
+    if (removed) return;
+    removed = true;
+    ghost.remove();
+    backdrop.remove();
+    setPillDockReturning(true, { bump });
+  };
+
+  backdrop.animate([{ opacity: backdrop.style.opacity || 1 }, { opacity: 0 }], {
+    duration: reduced ? DUR_INSTANT : 220,
+    easing: 'ease',
+    fill: 'forwards',
+  });
+
+  if (reduced) {
+    ghost.animate([{ opacity: 1 }, { opacity: 0 }], {
+      duration: DUR_INSTANT,
+      easing: 'ease',
+      fill: 'forwards',
+    }).onfinish = () => remove(false);
+    setTimeout(() => remove(false), DUR_INSTANT + 80);
+    return;
+  }
+
+  // Reflow first so the body and bar fade out from where they were, as in a normal close.
+  void ghost.offsetWidth;
+  runPillCloseMorph(ghost, ghostBody, { trackDock: true, onFinish: () => remove(!handoff) });
+}
+
 function useDialogLifecycle({
   open,
   onBeforeDismiss,
@@ -498,7 +722,8 @@ function useDialogLifecycle({
   const previousFocusRef = useRef<Element | null>(null);
   const closingRef = useRef(false);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const closeFrameRef = useRef<number>(0);
+  const closeMorphRef = useRef<{ cancel: () => void } | null>(null);
+  const fromSearchRef = useRef(false);
   const clearOpenMorphRef = useRef<(() => void) | null>(null);
   const cancelSnapRef = useRef<(() => void) | null>(null);
   useEffect(() => {
@@ -557,115 +782,38 @@ function useDialogLifecycle({
           return;
         }
 
-        const rect = d.getBoundingClientRect();
-        const startHeight = Math.max(54, rect.height);
-        const startWidth = rect.width;
-        const origin = measurePillOrigin();
-        const targetHeight = origin.height;
-        const targetWidth = origin.width > 0 ? origin.width : startWidth;
-        const animateWidth = Math.abs(targetWidth - startWidth) > 1;
-        const startRadius = 24;
-        const targetRadius = origin.fromSearch ? 22 : 27;
-
-        lockMorphSections(body);
-        d.dataset.closing = 'true';
-        d.style.transform = '';
-        d.style.height = `${startHeight}px`;
-        if (animateWidth) d.style.width = `${startWidth}px`;
-        d.style.borderRadius = `${startRadius}px ${startRadius}px var(--pill-radius) var(--pill-radius)`;
-
-        let h = startHeight;
         // Feed downward swipe velocity (px/ms) into the height-shrinking close spring (px/s).
-        let vh = -Math.min(3200, Math.max(0, (options?.initialVelocityPxMs ?? 0) * 1000));
-        let r = startRadius;
-        let vr = 0;
-        let w = startWidth;
-        let vw = 0;
-        let lastTime = performance.now();
-        let finished = false;
-
-        const finish = () => {
-          if (finished) return;
-          finished = true;
-          d.removeEventListener('animationend', onClockGuardEnd);
-          if (closeFrameRef.current) {
-            cancelAnimationFrame(closeFrameRef.current);
-            closeFrameRef.current = 0;
-          }
-          if (closeTimerRef.current) {
-            clearTimeout(closeTimerRef.current);
-            closeTimerRef.current = null;
-          }
-          closingRef.current = false;
-          // Close the native dialog BEFORE clearing collapsed styles so it never
-          // flashes back to full height at the top before React unmounts it.
-          if (d.open) d.close();
-          setPillDockReturning(true, { bump: options?.bump !== false });
-          delete d.dataset.closing;
-          delete d.dataset.morphing;
-          delete d.dataset.dragging;
-          d.style.transition = '';
-          d.style.height = '';
-          d.style.width = '';
-          d.style.overflow = '';
-          d.style.borderRadius = '';
-          d.style.transform = '';
-          if (body) {
-            unlockMorphSections(body);
-            body.style.transition = '';
-            body.style.opacity = '';
-            body.style.transform = '';
-          }
-          onCloseRef.current();
-          options?.onAfterClose?.();
-        };
-
-        // Compositor-clock safety fallback: fires even when JS timers/RAF are frozen
-        // (e.g. Playwright page.clock.install()) or the tab is backgrounded.
-        const onClockGuardEnd = (event: AnimationEvent) => {
-          if (event.target === d && event.animationName === 'pill-close-clock') {
-            finish();
-          }
-        };
-        d.addEventListener('animationend', onClockGuardEnd);
-
-        const tick = (now: number) => {
-          if (finished) return;
-          const dt = ((now - lastTime) / 1000) * (options?.handoff ? 1.8 : 1);
-          lastTime = now;
-
-          const nextH = stepSpring(h, targetHeight, vh, B2_SPRINGS.close, dt, 0.35);
-          h = nextH.value;
-          vh = nextH.velocity;
-
-          const nextR = stepSpring(r, targetRadius, vr, B2_SPRINGS.close, dt, 0.08);
-          r = nextR.value;
-          vr = nextR.velocity;
-
-          let widthDone = true;
-          if (animateWidth) {
-            const nextW = stepSpring(w, targetWidth, vw, B2_SPRINGS.close, dt, 0.35);
-            w = nextW.value;
-            vw = nextW.velocity;
-            widthDone = nextW.done;
-          }
-
-          const clampedH = Math.max(targetHeight, h);
-          const clampedR = Math.max(22, Math.min(27, r));
-          d.style.height = `${clampedH.toFixed(2)}px`;
-          if (animateWidth) d.style.width = `${Math.max(54, w).toFixed(2)}px`;
-          d.style.borderRadius = `${clampedR.toFixed(2)}px ${clampedR.toFixed(2)}px var(--pill-radius) var(--pill-radius)`;
-
-          if (nextH.done && nextR.done && widthDone) {
-            finish();
-            return;
-          }
-          closeFrameRef.current = requestAnimationFrame(tick);
-        };
-
-        closeFrameRef.current = requestAnimationFrame(tick);
-        // Safety fallback so a backgrounded tab still completes cleanly.
-        closeTimerRef.current = setTimeout(finish, 460);
+        const velocity = -Math.min(3200, Math.max(0, (options?.initialVelocityPxMs ?? 0) * 1000));
+        closeMorphRef.current = runPillCloseMorph(d, body, {
+          velocity,
+          speed: options?.handoff ? 1.8 : 1,
+          fromSearch: fromSearchRef.current,
+          onFinish: () => {
+            closeMorphRef.current = null;
+            closingRef.current = false;
+            // Close the native dialog BEFORE clearing collapsed styles so it never
+            // flashes back to full height at the top before React unmounts it.
+            if (d.open) d.close();
+            setPillDockReturning(true, { bump: options?.bump !== false });
+            delete d.dataset.closing;
+            delete d.dataset.morphing;
+            delete d.dataset.dragging;
+            d.style.transition = '';
+            d.style.height = '';
+            d.style.width = '';
+            d.style.overflow = '';
+            d.style.borderRadius = '';
+            d.style.transform = '';
+            if (body) {
+              unlockMorphSections(body);
+              body.style.transition = '';
+              body.style.opacity = '';
+              body.style.transform = '';
+            }
+            onCloseRef.current();
+            options?.onAfterClose?.();
+          },
+        });
       };
 
       const flashDelay = prefersReducedMotion() ? 0 : (options?.flashDelayMs ?? 0);
@@ -693,8 +841,10 @@ function useDialogLifecycle({
     const d = ref.current;
     const body = bodyRef.current;
     // Measure the resting pill / search stack before showModal hides the dock.
-    const origin = measurePillOrigin();
+    fromSearchRef.current = openingFromSearchStack();
+    const origin = measurePillOrigin(fromSearchRef.current);
     previousFocusRef.current = document.activeElement;
+    const openedPath = window.location.pathname;
     lockBodyScroll();
     if (d && !d.open) d.showModal();
 
@@ -1061,10 +1211,8 @@ function useDialogLifecycle({
       d?.removeEventListener('touchcancel', onTouchEnd);
       cancelSnap();
       cancelSnapRef.current = null;
-      if (closeFrameRef.current) {
-        cancelAnimationFrame(closeFrameRef.current);
-        closeFrameRef.current = 0;
-      }
+      closeMorphRef.current?.cancel();
+      closeMorphRef.current = null;
       if (closeTimerRef.current) {
         clearTimeout(closeTimerRef.current);
         closeTimerRef.current = null;
@@ -1072,6 +1220,9 @@ function useDialogLifecycle({
       closingRef.current = false;
       const active = document.activeElement;
       const shouldRestore = !active || active === document.body || Boolean(d?.contains(active));
+      // A route change took the sheet away while it was showing: let a detached copy
+      // finish the close morph over the incoming page instead of vanishing.
+      if (d?.open && window.location.pathname !== openedPath) closeDetachedPillSheet(d, body);
       if (d?.open) d.close();
       if (d) {
         delete d.dataset.closing;

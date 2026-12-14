@@ -37,6 +37,7 @@ import { Button, EmptyState, IconButton } from './ui';
 import { PillDock, PillHeroButton, PillIconCell, PillSortStrip, sortLongLabel } from './pill-dock';
 import { PillMenuButton } from './shell';
 import { useWorkspace, useWorkspaceActions } from './workspace';
+import { focusInPlace } from './use-visual-viewport';
 
 const DeleteItemDialog = lazyView(() => import('./delete-item').then((m) => m.DeleteItemDialog));
 
@@ -91,7 +92,7 @@ export function SongsView() {
         setEditing(false);
         setPanel('idle');
       });
-      searchInputRef.current?.focus({ preventScroll: true });
+      focusInPlace(searchInputRef.current);
     };
     window.addEventListener(FIND_SONG, open);
     return () => window.removeEventListener(FIND_SONG, open);

@@ -79,6 +79,8 @@
     --fade-solid: calc(48px + var(--dock-bottom));
     --fade-feather: 32px;
   }
+  /* With the keyboard up the fixed scrim would sit behind it, so the raised pill carries its
+     own (.pill-dock-stage[data-keyboard='true']::before) down to the same fixed bottom edge. */
   .app-shell:has([data-keyboard='true']) .dock-scrim {
     display: none;
   }
@@ -5263,6 +5265,25 @@ html[data-scroll-locked='true'] .sheet-head {
     /* Follow Safari keyboard frames directly without a lagging bottom transition. */
     transition: none;
   }
+  /* The dock scrim, lifted with the pill: canvas from the fixed bottom edge (behind the
+     keyboard and its accessory bar) up to the pill or shelf, with the usual feather above.
+     It rides the stage's own transform, so it never parts from the pill as it glides. */
+  .pill-dock-stage[data-keyboard='true']::before {
+    --scrim-solid: calc(
+      var(--fade-solid, calc(var(--pill-height, 54px) + var(--dock-bottom) + 6px)) -
+        var(--dock-bottom) + var(--viewport-bottom, 0px) + 8px
+    );
+    content: '';
+    position: absolute;
+    z-index: -1;
+    left: 50%;
+    bottom: calc(-8px - var(--viewport-bottom, 0px));
+    width: 100vw;
+    height: calc(var(--scrim-solid) + var(--fade-feather, 30px));
+    transform: translateX(-50%);
+    pointer-events: none;
+    background: linear-gradient(to top, var(--canvas) var(--scrim-solid), transparent);
+  }
   .pill-dock-stage[data-keyboard-moving='true']:not([data-keyboard='true']) {
     bottom: max(var(--dock-bottom), calc(var(--viewport-bottom, 0px) + 8px));
     transition: none;
@@ -5306,13 +5327,19 @@ html[data-scroll-locked='true'] .sheet-head {
   /* Hide resting dock while any modal PillSheet dialog is open in the top layer
      so background inputs never become visible or focusable mid-close. */
   .app-shell:has(dialog.pill-sheet[open]) .pill-dock-stage .pill-dock,
-  .app-shell:has(dialog.pill-sheet[open]) .pill-dock-stage .pill-shelf {
+  .app-shell:has(dialog.pill-sheet[open]) .pill-dock-stage .pill-shelf,
+  .app-shell:has(> .pill-sheet-ghost) .pill-dock-stage .pill-dock,
+  .app-shell:has(> .pill-sheet-ghost) .pill-dock-stage .pill-shelf {
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
     transition: none;
   }
   .app-shell:has(dialog.pill-sheet[open]) .pill-dock-stage .pill-results {
+    /* The entrance animation's fill would otherwise hold the results visible. Dropping it
+       also means the results replay that entrance once when the sheet closes; a separate
+       return animation would restart it again when the pill stops returning (a blink). */
+    animation: none;
     opacity: 0;
     transform: translateY(6px) scale(0.985);
     pointer-events: none;
@@ -5320,7 +5347,8 @@ html[data-scroll-locked='true'] .sheet-head {
       opacity 150ms ease,
       transform 200ms var(--pill-ease);
   }
-  .app-shell:has(dialog.pill-sheet[open]) .pill-dock-stage * {
+  .app-shell:has(dialog.pill-sheet[open]) .pill-dock-stage *,
+  .app-shell:has(> .pill-sheet-ghost) .pill-dock-stage * {
     pointer-events: none;
   }
   .pill-dock-stage[data-returning='true'] .pill-dock > .pill-anchor svg {
@@ -5343,8 +5371,7 @@ html[data-scroll-locked='true'] .sheet-head {
     animation: pill-route-content-back 230ms var(--pill-ease) both;
   }
   .pill-dock-stage[data-route-entering] .pill-shelf:not([data-hidden='true']),
-  .pill-dock-stage[data-returning='true'] .pill-shelf:not([data-hidden='true']),
-  .pill-dock-stage[data-returning='true'] .pill-results {
+  .pill-dock-stage[data-returning='true'] .pill-shelf:not([data-hidden='true']) {
     animation: pill-shelf-return 240ms var(--pill-ease) both;
   }
   @keyframes pill-anchor-return {
@@ -6345,6 +6372,18 @@ html[data-scroll-locked='true'] .sheet-head {
   }
   .modal.pill-sheet[open]::backdrop {
     animation: backdrop-enter 240ms ease both;
+  }
+  /* A sheet whose page was replaced finishes closing as an inert copy over the new page. */
+  .pill-sheet-ghost {
+    z-index: 2147483001;
+    pointer-events: none;
+  }
+  .pill-sheet-ghost-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483000;
+    background: rgba(4, 4, 8, 0.72);
+    pointer-events: none;
   }
   .modal.pill-sheet[open][data-closing='true']::backdrop {
     animation: pill-backdrop-exit 220ms ease both;
@@ -8085,7 +8124,6 @@ html[data-scroll-locked='true'] .sheet-head {
     .pill-dock-stage[data-route-entering] .pill-dock > .pill-window,
     .pill-dock-stage[data-route-entering] .pill-shelf:not([data-hidden='true']),
     .pill-dock-stage[data-returning='true'] .pill-shelf:not([data-hidden='true']),
-    .pill-dock-stage[data-returning='true'] .pill-results,
     .pill-anchor-back svg,
     .pill-shelf,
     .pill-results,

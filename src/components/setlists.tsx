@@ -32,6 +32,7 @@ import { PillDock, PillHeroButton, PillIconCell, PillSortStrip, sortLongLabel } 
 import { PillMenuButton } from './shell';
 import { FIND_SONG } from '@/lib/new-chart-events';
 import { PillSearchBar, usePillSearch } from './song-search';
+import { focusInPlace } from './use-visual-viewport';
 
 const DeleteItemDialog = lazyView(() => import('./delete-item').then((m) => m.DeleteItemDialog));
 
@@ -61,7 +62,7 @@ export function SetlistsView() {
   useEffect(() => {
     const open = () => {
       flushSync(() => setPanel('idle'));
-      searchInputRef.current?.focus({ preventScroll: true });
+      focusInPlace(searchInputRef.current);
     };
     window.addEventListener(FIND_SONG, open);
     return () => window.removeEventListener(FIND_SONG, open);

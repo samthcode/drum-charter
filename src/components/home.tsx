@@ -29,6 +29,7 @@ import { CoverWash } from './cover-wash';
 import { FIND_SONG, requestNewChart } from '@/lib/new-chart-events';
 import { PillSearchBar, usePillSearch } from './song-search';
 import { SAMPLE_SONG, useOpenChart } from './use-open-chart';
+import { focusInPlace } from './use-visual-viewport';
 
 /** The pinned card's wash for a setlist with no covers yet: the orchid of the chart's anchor. */
 const PINNED_FALLBACK: Rgb = [150, 100, 220];
@@ -74,7 +75,7 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
   const setlists = sortedSetlists.filter((s) => s !== pinnedSetlist).slice(0, 3);
 
   useEffect(() => {
-    const focus = () => searchInputRef.current?.focus({ preventScroll: true });
+    const focus = () => focusInPlace(searchInputRef.current);
     window.addEventListener(FIND_SONG, focus);
     return () => window.removeEventListener(FIND_SONG, focus);
   }, []);

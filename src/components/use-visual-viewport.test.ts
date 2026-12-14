@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  KEYBOARD_CATCH_UP_MS,
   computeKeyboardBottomInset,
   isViewportMove,
   readViewportFrame,
+  shouldHoldForKeyboardCatchUp,
   shouldLandAfterViewportMove,
 } from './use-visual-viewport';
 
@@ -198,5 +200,50 @@ describe('isViewportMove', () => {
 
   it('always counts a change in the bottom inset', () => {
     expect(isViewportMove({ deltaBottom: 12, deltaHeight: 0, keyboardPossible: false })).toBe(true);
+  });
+});
+
+describe('shouldHoldForKeyboardCatchUp', () => {
+  const opening = {
+    keyboardPossible: true,
+    restingBefore: true,
+    bottom: 560,
+    top: 0,
+    fixedBottom: 844,
+  };
+
+  it('holds the pill at rest while the keyboard height lands before the pan or shift', () => {
+    expect(shouldHoldForKeyboardCatchUp({ ...opening, hold: null, now: 0 })).toBe(true);
+    const hold = { since: 0, top: 0, fixedBottom: 844 };
+    expect(shouldHoldForKeyboardCatchUp({ ...opening, hold, now: 90 })).toBe(true);
+  });
+
+  it('releases once iOS 26 shifts fixed elements or Safari pans the viewport', () => {
+    const hold = { since: 0, top: 0, fixedBottom: 844 };
+    expect(
+      shouldHoldForKeyboardCatchUp({ ...opening, fixedBottom: 622, bottom: 338, hold, now: 100 }),
+    ).toBe(false);
+    expect(
+      shouldHoldForKeyboardCatchUp({ ...opening, top: 220, bottom: 340, hold, now: 100 }),
+    ).toBe(false);
+  });
+
+  it('never holds longer than the catch-up limit', () => {
+    const hold = { since: 0, top: 0, fixedBottom: 844 };
+    expect(shouldHoldForKeyboardCatchUp({ ...opening, hold, now: KEYBOARD_CATCH_UP_MS })).toBe(
+      false,
+    );
+  });
+
+  it('leaves small moves, a raised pill and unfocused viewports alone', () => {
+    expect(shouldHoldForKeyboardCatchUp({ ...opening, bottom: 80, hold: null, now: 0 })).toBe(
+      false,
+    );
+    expect(
+      shouldHoldForKeyboardCatchUp({ ...opening, restingBefore: false, hold: null, now: 0 }),
+    ).toBe(false);
+    expect(
+      shouldHoldForKeyboardCatchUp({ ...opening, keyboardPossible: false, hold: null, now: 0 }),
+    ).toBe(false);
   });
 });

@@ -84,7 +84,7 @@ export function PillDock({
   const shelfSpringRef = useRef<{ cancel: () => void } | null>(null);
   const shelfVelocityRef = useRef(0);
   const prevShelfHeightRef = useRef<number | null>(null);
-  useVisualViewport(stageRef);
+  useVisualViewport(stageRef, { glide: true });
 
   const {
     toast,

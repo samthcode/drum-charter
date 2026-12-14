@@ -153,6 +153,7 @@ import {
   toggleChartPinnedLine,
   upsertLyricCue,
 } from '@/lib/cut';
+import { focusInPlace } from './use-visual-viewport';
 
 const WIDE_READER = '(min-width: 1100px)';
 function subscribeWidth(notify: () => void) {
@@ -2119,7 +2120,7 @@ function SheetDock({
       if (focused) onFocus();
       onMode('search');
     });
-    searchInputRef.current?.focus({ preventScroll: true });
+    focusInPlace(searchInputRef.current);
   }, [focused, onFocus, onMode]);
 
   const closeSearch = useCallback(() => {
