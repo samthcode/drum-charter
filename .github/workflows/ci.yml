@@ -28,6 +28,9 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm run format:check
+      # Route types (.next/types) let tsc check page and route exports as `next build` would;
+      # the shards' builds skip that pass.
+      - run: npx next typegen
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
@@ -53,9 +56,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .next/cache
-          key: next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('src/**', 'public/**', 'next.config.ts', 'tsconfig.json') }}
+          key: next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('src/**', '!src/**/*.test.ts', 'public/**', 'next.config.ts', 'tsconfig.json') }}
           restore-keys: next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
-      # The static job type-checks; skip Next's duplicate pass here.
+      # The static job type-checks, route types included; skip Next's duplicate pass here.
       - run: npm run build
         env:
           NEXT_SKIP_TYPECHECK: '1'
@@ -76,6 +79,7 @@ jobs:
           retention-days: 7
 
   # The main ruleset requires a status check named "check"; it passes only when every job above does.
+  # Keep `always()`: with `!cancelled()` a skipped "check" would count as passing.
   check:
     if: always()
     needs: [static, e2e]

@@ -32,7 +32,7 @@ No account or API key is needed. Copy `.env.example` to `.env.local` only if you
 | Before a pull request | `npm run check`, plus `npm run test:e2e` for UI changes                                |
 | Docs changed          | `npx --no-install prettier --check README.md AGENTS.md CONTRIBUTING.md 'docs/**/*.md'` |
 
-CI runs formatting, the `npm run check` steps and the Playwright suite (in four parallel shards) on every pull request. More detail is in [development](docs/development.md#continuous-integration).
+CI runs formatting, the `npm run check` steps and the Playwright suite (in parallel shards) on every pull request. More detail is in [development](docs/development.md#continuous-integration).
 
 ## Using AI coding agents
 
