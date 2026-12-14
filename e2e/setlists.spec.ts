@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
 import { parseLyrics } from '../src/lib/sectioning';
 import { setlistFixture } from './setlist-fixture';
-import { openPillSearch } from './pill-helpers';
+import { openPillSearch, pillAtRest } from './pill-helpers';
 
 async function importSetlist(page: Page, fixture = setlistFixture()) {
   await page.goto('/settings/backup');
@@ -35,10 +35,12 @@ test('gig focus stays compact across songs, with BPM restored when focus exits',
   await page.getByRole('link', { name: 'Start set' }).click();
   const dock = page.locator('.gig-dock');
   await expect(page.getByRole('button', { name: 'Play 123 BPM', exact: true })).toBeVisible();
+  await pillAtRest(page);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await dock.getByRole('button', { name: 'Focus view', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Play 123 BPM', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Open menu', exact: true })).toHaveCount(0);
+  await pillAtRest(page);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await dock.getByRole('button', { name: /Change view/ }).click();
   await dock.getByRole('button', { name: 'Lyrics', exact: true }).click();
