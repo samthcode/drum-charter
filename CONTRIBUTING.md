@@ -36,7 +36,7 @@ CI runs formatting, `npm run check` and the Playwright suite on every pull reque
 
 ## Using AI coding agents
 
-Agents are welcome. `AGENTS.md` is written for them as well as for people, and `.agents/environment.json` is an optional setup script for agent sandboxes; you never need to run it. Review agent output as you would your own, and make sure the pull request description says what was verified.
+Agents are welcome. `AGENTS.md` is written for them as well as for people. Review agent output as you would your own, and make sure the pull request description says what was verified.
 
 ## Privacy and content
 

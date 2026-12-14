@@ -40,10 +40,6 @@ PLAYWRIGHT_PRODUCTION=1 npm run test:e2e -- e2e/pwa.spec.ts
 
 On a device, install from HTTPS, open online, then quit and relaunch in aeroplane mode. Check a saved setlist, edit a chart, reload and confirm the edit remains. For updates, keep a gig open during deployment, then close all tabs and reopen to check the new build.
 
-## Agent sandboxes
-
-`.agents/environment.json` is an optional install script for AI-agent environments (`npm ci`, Chromium for Playwright and shell settings). Normal development never needs it.
-
 ## Before pushing
 
 `npm ci` (or `npm install`) runs the `prepare` script, which points this checkout's Git hooks at `.githooks`. In a checkout installed with lifecycle scripts disabled, run `npm run prepare` once.
