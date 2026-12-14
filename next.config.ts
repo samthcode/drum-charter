@@ -4,6 +4,9 @@ import type { NextConfig } from 'next';
 
 const config: NextConfig = {
   poweredByHeader: false,
+  // CI type-checks in its own job (`npm run typecheck`), so its browser-test builds skip Next's
+  // duplicate pass. Every other build, Vercel's included, still fails on type errors.
+  typescript: { ignoreBuildErrors: process.env.NEXT_SKIP_TYPECHECK === '1' },
   compiler: {
     // Generate the worker before deployment adapters package the build.
     async runAfterProductionCompile({ distDir, projectDir }) {

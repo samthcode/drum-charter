@@ -48,7 +48,13 @@ The `pre-push` hook runs `npm run validate:push`. It reports problems without ed
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on pull requests and on pushes to `main`: `npm ci`, `npm run format:check`, `npm run check`, then the Playwright suite on Chromium. Feature-branch pushes without a pull request are not validated, and a new commit cancels the previous run for the same branch.
+`.github/workflows/ci.yml` runs on pull requests and on pushes to `main`, as parallel jobs:
+
+- **Static:** `format:check`, `typecheck`, `lint` and `npm test`.
+- **Browser tests:** four shards (`playwright test --shard=n/4`), each making its own production build and running a quarter of the suite. They restore Turbopack's build cache (`.next/cache`), skip Next's own type-check (`NEXT_SKIP_TYPECHECK=1`, since the static job runs `tsc`) and use the runner image's Google Chrome instead of downloading a browser.
+- **`check`:** passes only when every job above passes. The `main` ruleset requires this check by name, so keep it when changing the jobs.
+
+Feature-branch pushes without a pull request are not validated, and a new commit cancels the previous run for the same branch. Failed shards upload their traces and screenshots as `browser-test-diagnostics-<n>`.
 
 ## Browser tests
 

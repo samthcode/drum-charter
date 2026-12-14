@@ -12,28 +12,75 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  NEXT_TELEMETRY_DISABLED: '1'
+
 jobs:
-  check:
+  static:
+    name: Format, types, lint and unit tests
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      NEXT_TELEMETRY_DISABLED: '1'
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
       - run: npm run format:check
-      - run: npm run check
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+
+  e2e:
+    name: Browser tests (${{ matrix.shard }}/${{ strategy.job-total }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      # Turbopack keeps its build cache in .next/cache; a warm cache skips most compilation.
+      # Every shard restores it, and shard 1 alone saves it so the shards do not race.
+      - id: next-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .next/cache
+          key: next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('src/**', 'public/**', 'next.config.ts', 'tsconfig.json') }}
+          restore-keys: next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+      # The static job type-checks; skip Next's duplicate pass here.
+      - run: npm run build
+        env:
+          NEXT_SKIP_TYPECHECK: '1'
+      - if: matrix.shard == 1 && steps.next-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .next/cache
+          key: ${{ steps.next-cache.outputs.cache-primary-key }}
+      # Uses the runner image's Google Chrome (see playwright.config.ts), so no browser download.
+      - run: npx playwright test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
         env:
           PLAYWRIGHT_PRODUCTION: '1'
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: browser-test-diagnostics
+          name: browser-test-diagnostics-${{ matrix.shard }}
           path: test-results/
           retention-days: 7
+
+  # The main ruleset requires a status check named "check"; it passes only when every job above does.
+  check:
+    if: always()
+    needs: [static, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1
