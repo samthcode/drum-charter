@@ -116,3 +116,9 @@ Written cues can contain music alone. They appear in Lyrics and beside pinned li
 | [Providers and deployment](docs/providers.md) | Environment variables, provider limits, privacy and hosting constraints. |
 | [Structure lab](docs/structure-lab.md)        | Section-detection research CLI and benchmarks.                           |
 | [Roadmap](docs/roadmap.md)                    | Known technical gaps and longer-term ideas.                              |
+
+## Licence
+
+DrumCharter is licensed under the [Apache License 2.0](LICENSE).
+
+The drum notation outlines in [`src/components/music-symbols.ts`](src/components/music-symbols.ts) are derived from Leland 0.77 (MuseScore BVBA) and remain under the [SIL Open Font License 1.1](public/music-OFL.txt).
