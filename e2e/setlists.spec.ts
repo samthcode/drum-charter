@@ -558,6 +558,7 @@ test('left-edge swipes are left to the browser while gig song swipes work from t
   await page.goto('/');
   await page.locator('.home-latest-link').click();
   await expect(page).toHaveURL(/\/charts\/[\w-]+\/edit$/);
+  await expect(page.locator('.sheet-scroll')).toBeVisible();
   const songUrl = page.url();
 
   await page.evaluate(() => {
@@ -601,6 +602,7 @@ test('left-edge swipes are left to the browser while gig song swipes work from t
   // In setlist gig mode, edge swipes are ignored while central swipes change songs.
   await page.goto(`/setlists/${fixture.setlist.id}/play/${fixture.setlist.entries[1].id}`);
   await expect(page).toHaveURL(new RegExp(`/play/${fixture.setlist.entries[1].id}$`));
+  await expect(page.locator('.sheet-scroll')).toBeVisible();
 
   await page.evaluate(() => {
     const target = document.querySelector('.sheet-scroll')!;
