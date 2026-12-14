@@ -132,7 +132,70 @@ export function listenLink(
   }
 }
 
-/** Every service's link, in sheet order. */
-export function listenLinks(song: ListenSong, options?: ListenOptions): ListenLink[] {
-  return LISTEN_PROVIDERS.map((provider) => listenLink(song, provider, options));
+/**
+ * A stored list of services, tidied: known services only, each once, in the order given. Anything
+ * that is not a list (a preference saved before services could be chosen) means every service.
+ */
+export function parseListenProviders(input: unknown): ListenProvider[] {
+  if (!Array.isArray(input)) return [...LISTEN_PROVIDERS];
+  return LISTEN_PROVIDERS.filter((provider) => input.includes(provider)).sort(
+    (a, b) => input.indexOf(a) - input.indexOf(b),
+  );
+}
+
+type ListenChoice = { listenProvider: ListenProvider; listenProviders: readonly ListenProvider[] };
+
+/** The services the Listen on sheet shows, in order: the default always first, then the rest. */
+export function listenOrder({ listenProvider, listenProviders }: ListenChoice): ListenProvider[] {
+  return [listenProvider, ...listenProviders.filter((provider) => provider !== listenProvider)];
+}
+
+/**
+ * Makes `provider` the default: it moves to the top and the old default stays shown, just below
+ * it. A service that was switched off is switched on.
+ */
+export function withListenDefault(
+  choice: ListenChoice,
+  provider: ListenProvider,
+): { listenProvider: ListenProvider; listenProviders: ListenProvider[] } {
+  const order = listenOrder(choice).filter((item) => item !== provider);
+  return { listenProvider: provider, listenProviders: [provider, ...order] };
+}
+
+/**
+ * Moves `from` to where `to` stands in the sheet order. The default keeps the top, so neither
+ * can move it or take its place.
+ */
+export function moveListenProvider(
+  choice: ListenChoice,
+  from: ListenProvider,
+  to: ListenProvider,
+): ListenProvider[] {
+  const order = listenOrder(choice);
+  const fromIndex = order.indexOf(from);
+  const toIndex = Math.max(1, order.indexOf(to));
+  if (fromIndex < 1 || order.indexOf(to) < 0 || fromIndex === toIndex) return order;
+  order.splice(fromIndex, 1);
+  order.splice(toIndex, 0, from);
+  return order;
+}
+
+/** Drum videos the Listen on sheet can search for, beside the services. */
+export const LISTEN_EXTRAS = ['drum-covers', 'drum-cams'] as const;
+export type ListenExtra = (typeof LISTEN_EXTRAS)[number];
+
+export const LISTEN_EXTRA_NAMES: Record<ListenExtra, string> = {
+  'drum-covers': 'Drum covers',
+  'drum-cams': 'Drum cams',
+};
+
+const LISTEN_EXTRA_TERMS: Record<ListenExtra, string> = {
+  'drum-covers': 'drum cover',
+  'drum-cams': 'drum cam',
+};
+
+/** A YouTube search for "title artist drum cover" (or "drum cam"). */
+export function listenExtraLink(song: Pick<Song, 'title' | 'artist'>, extra: ListenExtra): string {
+  const q = encodeURIComponent([listenQuery(song), LISTEN_EXTRA_TERMS[extra]].join(' ').trim());
+  return `https://www.youtube.com/results?search_query=${q}`;
 }

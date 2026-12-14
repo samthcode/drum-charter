@@ -83,9 +83,22 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   {
     id: 'listen',
     page: 'sheet',
-    label: 'Listen on',
+    label: 'Tap to listen on',
     keywords:
-      'open in play cover art apple music spotify youtube deezer tidal amazon soundcloud service streaming',
+      'listen on open in play cover art default apple music spotify youtube deezer tidal amazon soundcloud service streaming',
+  },
+  {
+    id: 'listen-services',
+    page: 'sheet',
+    label: 'Listen on services',
+    keywords:
+      'hold for cover art sheet show hide choose order reorder apple music spotify youtube deezer tidal amazon soundcloud streaming',
+  },
+  {
+    id: 'drum-videos',
+    page: 'sheet',
+    label: 'Drum videos',
+    keywords: 'drum covers drum cams drummer youtube videos playthrough listen on',
   },
   {
     id: 'palette',

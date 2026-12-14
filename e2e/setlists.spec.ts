@@ -150,7 +150,9 @@ test('arrangement edits flow into gig view and print, and drag reordering persis
   if (!start || !end) throw new Error('Drag controls are unavailable');
   await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
   await page.mouse.down();
-  await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 10 });
+  // A drag slots the row into a gap: past the middle of the last row is the gap below it.
+  await page.mouse.move(end.x + end.width / 2, end.y + end.height * 0.75, { steps: 10 });
+  await expect(page.locator('.running-entry[data-drop="after"]')).toHaveCount(1);
   await page.mouse.up();
   await expect(page.locator('.running-song').last()).toContainText('Northbound');
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();

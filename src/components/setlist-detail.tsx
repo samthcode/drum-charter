@@ -3,15 +3,7 @@
 import { AppLink as Link } from './app-link';
 import { settingsHref } from '@/lib/settings-catalogue';
 import { useAppRouter as useRouter } from '@/lib/navigation';
-import {
-  Suspense,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type PointerEvent,
-} from 'react';
+import { Suspense, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
   ArrowDown,
@@ -42,7 +34,6 @@ import {
   pluralize,
   totalDurationLabel,
 } from '@/lib/format';
-import { DUR_MED, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
 import { now, uid, type Setlist } from '@/lib/model-core';
 import {
   availableSongViews,
@@ -56,6 +47,7 @@ import {
 import { lazyView } from '@/lib/lazy-view';
 import { useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
+import { useDragReorder } from './use-drag-reorder';
 import { usePinToHome } from './use-pin-to-home';
 import { useToast } from './toast';
 import { Button, EmptyState, ErrorMessage, Field, PillSheet, type PillSheetHandle } from './ui';
@@ -101,13 +93,8 @@ export function SetlistView({ id }: { id: string }) {
   const [entryChartDraft, setEntryChartDraft] = useState('');
   const [entryPinnedDraft, setEntryPinnedDraft] = useState<'last' | SongView>('last');
   const [notice, setNotice] = useState('');
-  const [dropTarget, setDropTarget] = useState<string | null>(null);
-  const [draggingId, setDraggingId] = useState<string | null>(null);
-  const dragging = useRef<{ id: string; target: string; y: number; moved: boolean } | null>(null);
-  const suppressClick = useRef(false);
   const listRef = useRef<HTMLOListElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const previousTops = useRef<Map<string, number> | null>(null);
   const inlineSearchRef = useRef<HTMLInputElement>(null);
   const panelSearchRef = useRef<HTMLInputElement>(null);
   const search = usePillSearch({ prioritizeSetlists: true });
@@ -129,30 +116,17 @@ export function SetlistView({ id }: { id: string }) {
   }, [hasEntries]);
   const entryFormId = useId();
 
-  const entryOrderKey = setlist?.entries.map((entry) => entry.id).join(',') ?? '';
-
-  // Smooth FLIP reorder transition whenever running order changes.
-  useLayoutEffect(() => {
-    const before = previousTops.current;
-    previousTops.current = null;
-    if (!before || !listRef.current || prefersReducedMotion()) return;
-    const rows = Array.from(listRef.current.querySelectorAll<HTMLElement>('[data-entry]'));
-    const deltas = rows
-      .map((row) => {
-        const key = row.dataset.entry;
-        const oldTop = key ? before.get(key) : undefined;
-        if (oldTop === undefined) return null;
-        const dy = oldTop - row.getBoundingClientRect().top;
-        return Math.abs(dy) >= 1 ? { row, dy } : null;
-      })
-      .filter((item): item is { row: HTMLElement; dy: number } => item !== null);
-    for (const { row, dy } of deltas) {
-      row.animate([{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' }], {
-        duration: DUR_MED,
-        easing: MOTION_EASE,
-      });
-    }
-  }, [entryOrderKey]);
+  const reorder = useDragReorder({
+    listRef,
+    attr: 'entry',
+    order: setlist?.entries.map((entry) => entry.id) ?? [],
+    onMove: (from, to) => {
+      edit((set) => reorderSetlist(set, from, to));
+      const entry = setlist?.entries.find((item) => item.id === from);
+      const title = (entry && resolveSetlistEntry(library, entry)?.song.title) ?? 'Song';
+      setNotice(`${title} moved in the running order.`);
+    },
+  });
 
   if (!setlist)
     return (
@@ -188,15 +162,6 @@ export function SetlistView({ id }: { id: string }) {
     ? availableSongViews(draftChart)
     : { chart: true, lyrics: false };
 
-  function captureRowPositions() {
-    if (!listRef.current || prefersReducedMotion()) return;
-    const tops = new Map<string, number>();
-    listRef.current.querySelectorAll<HTMLElement>('[data-entry]').forEach((row) => {
-      if (row.dataset.entry) tops.set(row.dataset.entry, row.getBoundingClientRect().top);
-    });
-    previousTops.current = tops;
-  }
-
   function edit(fn: (target: Setlist) => void) {
     mutate((lib) => {
       const target = lib.setlists.find((item) => item.id === id);
@@ -205,40 +170,6 @@ export function SetlistView({ id }: { id: string }) {
         target.updatedAt = now();
       }
     });
-  }
-
-  function move(from: string, to: string) {
-    captureRowPositions();
-    edit((set) => reorderSetlist(set, from, to));
-    const title = items.find((item) => item.entry.id === from)?.resolved?.song.title ?? 'Song';
-    setNotice(`${title} moved in the running order.`);
-  }
-
-  function dragMove(event: PointerEvent<HTMLButtonElement>) {
-    const current = dragging.current;
-    if (!current) return;
-    if (Math.abs(event.clientY - current.y) > 6) {
-      current.moved = true;
-      setDraggingId(current.id);
-    }
-    if (!current.moved) return;
-    const row = document
-      .elementFromPoint(event.clientX, event.clientY)
-      ?.closest<HTMLElement>('[data-entry]');
-    if (row?.dataset.entry) {
-      current.target = row.dataset.entry;
-      setDropTarget(current.target);
-    }
-  }
-
-  function finishDrag() {
-    const current = dragging.current;
-    dragging.current = null;
-    setDropTarget(null);
-    setDraggingId(null);
-    if (!current) return;
-    suppressClick.current = current.moved;
-    if (current.moved && current.id !== current.target) move(current.id, current.target);
   }
 
   function add(chartIds: string[]) {
@@ -353,38 +284,14 @@ export function SetlistView({ id }: { id: string }) {
                   key={entry.id}
                   className="running-entry"
                   data-entry={entry.id}
-                  data-drop={dropTarget === entry.id}
-                  data-dragging={draggingId === entry.id || undefined}
+                  data-drop={reorder.dropEdge(entry.id)}
+                  data-dragging={reorder.draggingId === entry.id || undefined}
                 >
                   <button
                     type="button"
                     className="running-grip"
                     aria-label={`Reorder ${resolved?.song.title ?? 'song'}`}
-                    onClick={() => {
-                      if (suppressClick.current) {
-                        suppressClick.current = false;
-                        return;
-                      }
-                      setOrganising(true);
-                    }}
-                    onPointerDown={(event) => {
-                      if (!event.isPrimary || event.button !== 0) return;
-                      suppressClick.current = false;
-                      dragging.current = {
-                        id: entry.id,
-                        target: entry.id,
-                        y: event.clientY,
-                        moved: false,
-                      };
-                      event.currentTarget.setPointerCapture(event.pointerId);
-                    }}
-                    onPointerMove={dragMove}
-                    onPointerUp={finishDrag}
-                    onPointerCancel={() => {
-                      dragging.current = null;
-                      setDropTarget(null);
-                      setDraggingId(null);
-                    }}
+                    {...reorder.handleProps(entry.id, () => setOrganising(true))}
                   >
                     <span className="running-position" aria-hidden="true">
                       {String(index + 1).padStart(2, '0')}
@@ -434,7 +341,7 @@ export function SetlistView({ id }: { id: string }) {
                         type="button"
                         aria-label={`Move song ${index + 1} up`}
                         disabled={index === 0}
-                        onClick={() => move(entry.id, actual.entries[index - 1].id)}
+                        onClick={() => reorder.move(entry.id, actual.entries[index - 1].id)}
                       >
                         <ArrowUp size={16} aria-hidden="true" />
                       </button>
@@ -442,7 +349,7 @@ export function SetlistView({ id }: { id: string }) {
                         type="button"
                         aria-label={`Move song ${index + 1} down`}
                         disabled={index === items.length - 1}
-                        onClick={() => move(entry.id, actual.entries[index + 1].id)}
+                        onClick={() => reorder.move(entry.id, actual.entries[index + 1].id)}
                       >
                         <ArrowDown size={16} aria-hidden="true" />
                       </button>

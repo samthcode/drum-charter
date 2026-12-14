@@ -1,5 +1,10 @@
 import { COLLECTION_SORTS, type CollectionSort } from './collection-sort';
-import { DEFAULT_LISTEN_PROVIDER, LISTEN_PROVIDERS, type ListenProvider } from './listen';
+import {
+  DEFAULT_LISTEN_PROVIDER,
+  LISTEN_PROVIDERS,
+  parseListenProviders,
+  type ListenProvider,
+} from './listen';
 
 export const RECENT_ROWS = [2, 3, 4] as const;
 export type RecentRows = (typeof RECENT_ROWS)[number];
@@ -55,6 +60,11 @@ export type Preferences = {
   stopAudioOnCollapse: boolean;
   /** The service the song's cover art opens; the Listen on sheet offers the rest. */
   listenProvider: ListenProvider;
+  /** Services the Listen on sheet shows, in order; the default always shows first, listed or not. */
+  listenProviders: ListenProvider[];
+  /** Drum cover and drum cam searches in the Listen on sheet. */
+  listenDrumCovers: boolean;
+  listenDrumCams: boolean;
   visualBeatFlash: boolean;
 
   // Gig & Stage
@@ -91,6 +101,9 @@ type PresetKey = Exclude<
   | 'presets'
   | 'pinnedSetlistId'
   | 'listenProvider'
+  | 'listenProviders'
+  | 'listenDrumCovers'
+  | 'listenDrumCams'
   | 'songsSort'
   | 'setlistsSort'
   | 'arrangementsSort'
@@ -192,6 +205,9 @@ export const DEFAULT_PREFERENCES: Preferences = {
   tapCount: 4,
   stopAudioOnCollapse: true,
   listenProvider: DEFAULT_LISTEN_PROVIDER,
+  listenProviders: [...LISTEN_PROVIDERS],
+  listenDrumCovers: true,
+  listenDrumCams: true,
   visualBeatFlash: true,
 
   keepAwake: 'gig',
@@ -306,6 +322,9 @@ export function parsePreferences(input: unknown): Preferences {
     tapCount: oneOf(raw.tapCount, [3, 4, 8] as const, 4),
     stopAudioOnCollapse: boolVal(raw.stopAudioOnCollapse, true),
     listenProvider: oneOf(raw.listenProvider, LISTEN_PROVIDERS, DEFAULT_LISTEN_PROVIDER),
+    listenProviders: parseListenProviders(raw.listenProviders),
+    listenDrumCovers: boolVal(raw.listenDrumCovers, true),
+    listenDrumCams: boolVal(raw.listenDrumCams, true),
     visualBeatFlash: boolVal(raw.visualBeatFlash, true),
 
     keepAwake: oneOf(raw.keepAwake, ['gig', 'sheets', 'off'] as const, 'gig'),

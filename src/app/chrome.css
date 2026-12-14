@@ -3981,10 +3981,6 @@ html[data-scroll-locked='true'] .sheet-head {
     border-radius: 10px;
     transition: background-color var(--dur-instant) ease;
   }
-  .running-entry[data-dragging='true'] {
-    background: var(--surface);
-    opacity: 0.92;
-  }
   .running-entry::after {
     content: '';
     position: absolute;
@@ -3995,7 +3991,52 @@ html[data-scroll-locked='true'] .sheet-head {
     background: rgba(255, 255, 255, 0.07);
     pointer-events: none;
   }
-  .running-entry[data-drop='true']::after {
+  /* Reordering (a setlist's running order, Settings → Sheet's Listen on services): the row
+     in hand takes the standard selection plate, a little wider than the row so its handle
+     clears the curve, and the drop line marks the gap it will slot into, above every row's
+     fill. */
+  :is(.running-entry, .listen-order-row)[data-dragging='true'] {
+    isolation: isolate;
+  }
+  :is(.running-entry, .listen-order-row)[data-dragging='true']::before {
+    content: '';
+    position: absolute;
+    inset: 0 -8px;
+    z-index: -1;
+    border-radius: var(--selection-radius);
+    background: var(--selection-fill);
+    pointer-events: none;
+  }
+  .running-entry[data-dragging='true']::after,
+  .running-entry:has(+ .running-entry[data-dragging='true'])::after {
+    opacity: 0;
+  }
+  :is(.running-entry, .listen-order-row)[data-drop]::before,
+  :is(.running-entry, .listen-order-row)[data-drop]::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    left: var(--drop-inset, 0);
+    z-index: 1;
+    height: 1px;
+    pointer-events: none;
+  }
+  .running-entry[data-drop] {
+    --drop-inset: 96px;
+  }
+  .listen-order-row[data-drop] {
+    --drop-inset: 40px;
+  }
+  :is(.running-entry, .listen-order-row)[data-drop='before']::before {
+    top: -1px;
+    background: var(--accent);
+  }
+  /* The gap above the first row sits inside the list, clear of the heading over it. */
+  :is(.running-entry, .listen-order-row):first-child[data-drop='before']::before {
+    top: 0;
+  }
+  :is(.running-entry, .listen-order-row)[data-drop='after']::after {
+    bottom: -1px;
     background: var(--accent);
   }
   .running-position {
@@ -8350,46 +8391,147 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
   -webkit-user-select: none;
   user-select: none;
 }
+/* The sheet's body scrolls as a whole when every service is on; nothing in it is squeezed. */
+.listen-sheet .pill-sheet-body > * {
+  flex: none;
+}
 .listen-sheet-head {
   position: relative;
   isolation: isolate;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin: -18px -18px 4px;
-  padding: 22px 18px 12px;
+  display: grid;
+  justify-items: center;
+  margin: -18px -18px 6px;
+  padding: 26px 22px 14px;
   overflow: hidden;
+  text-align: center;
 }
 .listen-sheet-head .cover-wash {
   height: 100%;
 }
 /* Beats the header's 44px art rule: the sheet's dialog renders inside .sheet-identity. */
 .listen-sheet .listen-sheet-art.song-art {
-  width: 72px;
-  height: 72px;
-  border-radius: 6px;
-  font-size: 18px;
+  width: min(188px, 48vw, 22dvh);
+  height: auto;
+  aspect-ratio: 1;
+  margin-bottom: 18px;
+  border-radius: 10px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
+  font-size: 40px;
 }
-.listen-sheet-heading {
-  min-width: 0;
-}
-.listen-sheet-title {
+.listen-sheet-head p {
+  max-width: 100%;
   margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: -0.025em;
-  color: var(--text);
-}
-.listen-sheet-subtitle {
-  display: -webkit-box;
-  margin: 3px 0 0;
   overflow: hidden;
-  font-size: 13px;
-  color: var(--muted);
   overflow-wrap: anywhere;
+  display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
+}
+.listen-sheet-eyebrow {
+  margin-bottom: 6px;
+  color: var(--micro-label);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.listen-sheet-head .listen-sheet-title {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  color: var(--text);
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+.listen-sheet-head .listen-sheet-artist {
+  margin-top: 6px;
+  font-size: 17px;
+  font-weight: 520;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  opacity: 0.86;
+}
+.listen-sheet-head .listen-sheet-album {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--muted);
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+/* A short landscape phone keeps the services in view: cover beside the words. */
+@media (max-height: 500px) {
+  .listen-sheet-head {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 14px;
+    align-items: center;
+    justify-items: start;
+    padding: 18px 18px 10px;
+    text-align: left;
+  }
+  .listen-sheet .listen-sheet-art.song-art {
+    grid-row: 1 / span 4;
+    width: 72px;
+    margin: 0;
+    border-radius: 7px;
+    font-size: 20px;
+  }
+  .listen-sheet-eyebrow {
+    margin-bottom: 2px;
+  }
+  .listen-sheet-head .listen-sheet-title {
+    font-size: 20px;
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+  .listen-sheet-head .listen-sheet-artist {
+    margin-top: 2px;
+    font-size: 15px;
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+}
+.listen-sheet-extras {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 -6px;
+  padding: 12px 6px 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+.listen-sheet-extra {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 10px;
+  border: 1px solid var(--border-control);
+  border-radius: 999px;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 560;
+  text-decoration: none;
+  transition: background-color var(--dur-instant) ease;
+}
+.listen-sheet-extra:only-child {
+  grid-column: 1 / -1;
+  justify-self: center;
+  width: calc(50% - 4px);
+}
+.listen-sheet-extra svg {
+  flex: none;
+  color: var(--muted);
+}
+.listen-sheet-extra:active {
+  background: var(--selection-fill);
+}
+.listen-sheet-extra:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
 }
 .listen-sheet-item {
   color: var(--text);

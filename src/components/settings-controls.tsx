@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  createContext,
   useId,
   useRef,
   useState,
@@ -11,6 +12,9 @@ import {
 } from 'react';
 import { Switch } from './ui';
 import { useClaimTouch } from './use-claim-touch';
+
+/** Lets a Settings page swap the dock for a mode bar (Reorder), as setlists do. */
+export const SettingsModeBarContext = createContext<(bar: ReactNode) => void>(() => {});
 
 /** A page's picture (beside the rows on wide screens) and its rows; without one, rows only. */
 export function PageLayout({ picture, children }: { picture?: ReactNode; children: ReactNode }) {

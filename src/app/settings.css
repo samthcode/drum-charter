@@ -1251,3 +1251,53 @@
     box-shadow: var(--settings-flash-sides);
   }
 }
+/* Cover art: the Listen on services in sheet order, numbered and reordered as in a setlist. */
+@media screen {
+  .listen-order {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .listen-order > * + * {
+    border-top: 1px solid var(--settings-hairline);
+  }
+  .listen-order-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 56px;
+    padding: 6px 0;
+  }
+  /* The handle's number lines up with the page edge, like the rows around it. */
+  .listen-order-row .running-grip {
+    margin-left: -10px;
+    margin-right: -4px;
+  }
+  .listen-order-row .settings-row-copy {
+    flex: 1 1 auto;
+  }
+  /* The selection plate replaces the hairlines either side of the row in hand. */
+  .listen-order-row[data-dragging='true'],
+  .listen-order-row[data-dragging='true'] + .listen-order-row {
+    border-top-color: transparent;
+  }
+  .listen-order-fixed {
+    cursor: default;
+  }
+  .listen-row-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .listen-extra-mark {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border: 1px solid var(--border-control);
+    border-radius: 6px;
+    color: var(--muted);
+  }
+}

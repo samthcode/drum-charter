@@ -70,3 +70,40 @@ test('the cover opens the song in the default service and the sheet changes it',
     'https://open.spotify.com/search/Hold%20On',
   );
 });
+
+test('Settings chooses and orders the services the sheet lists, and its drum videos', async ({
+  page,
+}) => {
+  await createBlank(page, 'Hold On');
+  const chartUrl = page.url();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
+
+  await page.goto('/settings/sheet');
+  const services = page.locator('#setting-listen-services');
+  for (const name of ['Spotify', 'YouTube', 'Deezer', 'Amazon Music', 'SoundCloud']) {
+    await services.getByRole('switch', { name, exact: true }).click();
+  }
+  // Like a setlist: a numbered handle enters Reorder, whose arrows move a service below the
+  // default, which keeps the top.
+  await services.getByRole('button', { name: 'Reorder Tidal' }).click();
+  await services.getByRole('button', { name: 'Move Tidal up' }).click();
+  await expect(services.getByRole('button', { name: 'Move Tidal up' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.locator('#setting-drum-cams').getByRole('switch').click();
+
+  await page.goto(chartUrl);
+  await page
+    .getByRole('link', { name: 'Listen on Apple Music', exact: true })
+    .dispatchEvent('contextmenu');
+  const sheet = page.getByRole('dialog', { name: 'Listen on', exact: true });
+  await expect(sheet.locator('.listen-sheet-name')).toHaveText([
+    'Apple Music',
+    'Tidal',
+    'YouTube Music',
+  ]);
+  await expect(sheet.getByRole('link', { name: 'Drum covers' })).toHaveAttribute(
+    'href',
+    'https://www.youtube.com/results?search_query=Hold%20On%20drum%20cover',
+  );
+  await expect(sheet.getByRole('link', { name: 'Drum cams' })).toHaveCount(0);
+});

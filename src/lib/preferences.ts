@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DEFAULT_LISTEN_PROVIDER, LISTEN_PROVIDERS } from './listen';
+import { DEFAULT_LISTEN_PROVIDER, LISTEN_PROVIDERS, parseListenProviders } from './listen';
 import { legacyRecentRows, parsePresets } from './preferences-core';
 
 export * from './preferences-core';
@@ -80,6 +80,10 @@ const PreferencesFields = z.object({
   tapCount: TapCountSchema.default(4),
   stopAudioOnCollapse: z.boolean().default(true),
   listenProvider: z.enum(LISTEN_PROVIDERS).default(DEFAULT_LISTEN_PROVIDER),
+  // Tidied as it parses: unknown services drop out, and a missing list means every service.
+  listenProviders: z.unknown().default(null).transform(parseListenProviders),
+  listenDrumCovers: z.boolean().default(true),
+  listenDrumCams: z.boolean().default(true),
   visualBeatFlash: z.boolean().default(true),
 
   // Gig & Stage

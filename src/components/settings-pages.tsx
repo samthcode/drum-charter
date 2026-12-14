@@ -1,14 +1,6 @@
 'use client';
 
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ChevronRight, Play, Square, X } from 'lucide-react';
 import { beatsPerBar, startClickLoop } from '@/lib/count-in';
 import { formatKeyCode, RECENT_ROWS, type Preferences } from '@/lib/preferences-core';
@@ -43,13 +35,13 @@ import {
   PaletteSwatch,
   ViewWireframe,
 } from './settings-pictures';
+import { ListenSettings } from './settings-listen';
 import { SettingsSpecimen, useSpecimen, type SpecimenMode } from './settings-specimen';
 import { ChoiceDrawer } from './choice-drawer';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
 import { useWorkspace } from './workspace';
 import { recentSongs } from '@/lib/chart-names';
-import { LISTEN_PROVIDER_NAMES, LISTEN_PROVIDERS } from '@/lib/listen';
 
 /** What the sample shows, for assistive technology, since the picture itself is an image. */
 function specimenLabel(prefs: Preferences, mode: SpecimenMode, demo: boolean): string {
@@ -69,7 +61,6 @@ const VIEW_CAPTIONS: Record<Preferences['defaultView'], string> = {
 
 export function SheetPage() {
   const { prefs, setPref } = usePreferences();
-  const listenId = useId();
   const samples = useSpecimen();
   const [mode, setMode] = useState<SpecimenMode>('chart');
   const specimen = samples[mode];
@@ -187,27 +178,7 @@ export function SheetPage() {
           onChange={(value) => setPref('wideLayout', value ? 'both' : 'single')}
         />
       </SettingsGroup>
-      <SettingsGroup
-        title="Cover art"
-        footer="Tap a song's cover to play it there. Hold the cover for other services."
-      >
-        <SettingRow id="listen" label={<label htmlFor={listenId}>Listen on</label>}>
-          <select
-            id={listenId}
-            className="settings-select"
-            value={prefs.listenProvider}
-            onChange={(event) =>
-              setPref('listenProvider', event.target.value as Preferences['listenProvider'])
-            }
-          >
-            {LISTEN_PROVIDERS.map((provider) => (
-              <option key={provider} value={provider}>
-                {LISTEN_PROVIDER_NAMES[provider]}
-              </option>
-            ))}
-          </select>
-        </SettingRow>
-      </SettingsGroup>
+      <ListenSettings />
     </PageLayout>
   );
 }

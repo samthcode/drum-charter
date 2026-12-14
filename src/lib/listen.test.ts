@@ -2,9 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   LISTEN_PROVIDERS,
   isMobileUserAgent,
+  listenExtraLink,
   listenLink,
-  listenLinks,
+  listenOrder,
   listenQuery,
+  moveListenProvider,
+  parseListenProviders,
+  withListenDefault,
 } from './listen';
 
 const base = {
@@ -91,8 +95,8 @@ describe('listenLink', () => {
   });
 
   it('builds an https search link for every service', () => {
-    const links = listenLinks({ ...base, title: 'Rock & Roll', artist: 'Led Zeppelin' });
-    expect(links.map((link) => link.provider)).toEqual([...LISTEN_PROVIDERS]);
+    const song = { ...base, title: 'Rock & Roll', artist: 'Led Zeppelin' };
+    const links = LISTEN_PROVIDERS.map((provider) => listenLink(song, provider));
     for (const link of links) {
       expect(new URL(link.url).protocol).toBe('https:');
       expect(link.url).toContain('Rock%20%26%20Roll%20Led%20Zeppelin');
@@ -142,5 +146,71 @@ describe('Spotify search links', () => {
 describe('listenQuery', () => {
   it('leaves out a missing artist', () => {
     expect(listenQuery({ title: ' Hey Jude ', artist: '  ' })).toBe('Hey Jude');
+  });
+});
+
+describe('chosen services', () => {
+  it('reads every service from a preference saved before they could be chosen', () => {
+    expect(parseListenProviders(undefined)).toEqual([...LISTEN_PROVIDERS]);
+    expect(parseListenProviders(['tidal', 'napster', 'spotify', 'tidal'])).toEqual([
+      'tidal',
+      'spotify',
+    ]);
+    expect(parseListenProviders([])).toEqual([]);
+  });
+
+  it('always lists the default first, even when it was switched off', () => {
+    expect(
+      listenOrder({ listenProvider: 'deezer', listenProviders: ['spotify', 'deezer', 'tidal'] }),
+    ).toEqual(['deezer', 'spotify', 'tidal']);
+    expect(listenOrder({ listenProvider: 'deezer', listenProviders: ['spotify'] })).toEqual([
+      'deezer',
+      'spotify',
+    ]);
+  });
+
+  it('keeps the old default just below a new one', () => {
+    expect(
+      withListenDefault({ listenProvider: 'apple-music', listenProviders: ['spotify'] }, 'tidal'),
+    ).toEqual({ listenProvider: 'tidal', listenProviders: ['tidal', 'apple-music', 'spotify'] });
+  });
+
+  it('reorders below the default and never moves the default', () => {
+    const choice = {
+      listenProvider: 'apple-music' as const,
+      listenProviders: ['apple-music', 'spotify', 'youtube', 'deezer'] as const,
+    };
+    expect(moveListenProvider(choice, 'deezer', 'spotify')).toEqual([
+      'apple-music',
+      'deezer',
+      'spotify',
+      'youtube',
+    ]);
+    expect(moveListenProvider(choice, 'spotify', 'deezer')).toEqual([
+      'apple-music',
+      'youtube',
+      'deezer',
+      'spotify',
+    ]);
+    // Dropping on the default lands just below it; the default itself stays put.
+    expect(moveListenProvider(choice, 'youtube', 'apple-music')).toEqual([
+      'apple-music',
+      'youtube',
+      'spotify',
+      'deezer',
+    ]);
+    expect(moveListenProvider(choice, 'apple-music', 'deezer')[0]).toBe('apple-music');
+  });
+});
+
+describe('listenExtraLink', () => {
+  it('searches YouTube for drum covers and drum cams of the song', () => {
+    const song = { title: 'Dakota', artist: 'Stereophonics' };
+    expect(listenExtraLink(song, 'drum-covers')).toBe(
+      'https://www.youtube.com/results?search_query=Dakota%20Stereophonics%20drum%20cover',
+    );
+    expect(listenExtraLink(song, 'drum-cams')).toBe(
+      'https://www.youtube.com/results?search_query=Dakota%20Stereophonics%20drum%20cam',
+    );
   });
 });

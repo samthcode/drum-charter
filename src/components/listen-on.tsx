@@ -1,12 +1,16 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
-import { Check, Play } from 'lucide-react';
+import { Check, Drum, Play, Video } from 'lucide-react';
 import {
+  LISTEN_EXTRA_NAMES,
   LISTEN_PROVIDER_NAMES,
   isMobileUserAgent,
+  listenExtraLink,
   listenLink,
-  listenLinks,
+  listenOrder,
+  withListenDefault,
+  type ListenExtra,
   type ListenProvider,
 } from '@/lib/listen';
 import type { Song } from '@/lib/model';
@@ -32,7 +36,7 @@ function useMobileBrowser() {
 }
 
 /** A service's coloured mark; colours live in chrome.css by `data-listen-provider`. */
-function ProviderMark({ provider }: { provider: ListenProvider }) {
+export function ProviderMark({ provider }: { provider: ListenProvider }) {
   return <span className="listen-mark" data-listen-provider={provider} aria-hidden="true" />;
 }
 
@@ -170,16 +174,28 @@ export function ListenCover({ song }: { song: Song }) {
   );
 }
 
+/** Each drum video search's icon, in the sheet and in Settings. */
+export const LISTEN_EXTRA_ICONS: Record<ListenExtra, typeof Drum> = {
+  'drum-covers': Drum,
+  'drum-cams': Video,
+};
+
 /**
- * Every service the song can be opened in, with the default marked. With "Set as default" on,
- * the service tapped becomes the cover's new default as it opens.
+ * The services chosen in Settings (the default first, marked), then any drum video searches as
+ * quieter secondary links. With "Set as default" on, the service tapped becomes the cover's new
+ * default as it opens.
  */
 export function ListenSheet({ song, onClose }: { song: Song; onClose: () => void }) {
-  const { prefs, setPref } = usePreferences();
+  const { prefs, updatePrefs } = usePreferences();
   const [remember, setRemember] = useState(false);
   const sheetRef = useRef<PillSheetHandle>(null);
   const mobile = useMobileBrowser();
-  const subtitle = [song.title, song.artist.trim()].filter(Boolean).join(' · ');
+  const artist = song.artist.trim();
+  const album = song.album.trim();
+  const extras: ListenExtra[] = [
+    ...(prefs.listenDrumCovers ? (['drum-covers'] as const) : []),
+    ...(prefs.listenDrumCams ? (['drum-cams'] as const) : []),
+  ];
 
   return (
     <PillSheet
@@ -205,32 +221,33 @@ export function ListenSheet({ song, onClose }: { song: Song; onClose: () => void
     >
       <div className="listen-sheet-head">
         <CoverWash songs={[song]} />
-        <SongArt song={song} cover className="listen-sheet-art" />
-        <div className="listen-sheet-heading">
-          <p className="listen-sheet-title" aria-hidden="true">
-            Listen on
-          </p>
-          <p className="listen-sheet-subtitle">{subtitle}</p>
-        </div>
+        <SongArt song={song} cover eager className="listen-sheet-art" />
+        <p className="listen-sheet-eyebrow" aria-hidden="true">
+          Listen on
+        </p>
+        <p className="listen-sheet-title">{song.title}</p>
+        {artist && <p className="listen-sheet-artist">{artist}</p>}
+        {album && <p className="listen-sheet-album">{album}</p>}
       </div>
       <div className="pill-sheet-list">
-        {listenLinks(song, { mobile }).map((link) => {
-          const isDefault = link.provider === prefs.listenProvider;
+        {listenOrder(prefs).map((provider) => {
+          const link = listenLink(song, provider, { mobile });
+          const isDefault = provider === prefs.listenProvider;
           return (
             <a
-              key={link.provider}
+              key={provider}
               className="pill-sheet-item listen-sheet-item"
               href={link.url}
               target="_blank"
               rel="noopener noreferrer"
               data-default={isDefault || undefined}
               onClick={() => {
-                if (remember) setPref('listenProvider', link.provider);
+                if (remember) updatePrefs((current) => withListenDefault(current, provider));
                 sheetRef.current?.close();
               }}
             >
-              <ProviderMark provider={link.provider} />
-              <span className="listen-sheet-name">{LISTEN_PROVIDER_NAMES[link.provider]}</span>
+              <ProviderMark provider={provider} />
+              <span className="listen-sheet-name">{LISTEN_PROVIDER_NAMES[provider]}</span>
               <span className="pill-sheet-item-value">
                 {isDefault ? (
                   <>
@@ -246,6 +263,26 @@ export function ListenSheet({ song, onClose }: { song: Song; onClose: () => void
           );
         })}
       </div>
+      {extras.length > 0 && (
+        <div className="listen-sheet-extras">
+          {extras.map((extra) => {
+            const Icon = LISTEN_EXTRA_ICONS[extra];
+            return (
+              <a
+                key={extra}
+                className="listen-sheet-extra"
+                href={listenExtraLink(song, extra)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => sheetRef.current?.close()}
+              >
+                <Icon size={16} aria-hidden="true" />
+                <span>{LISTEN_EXTRA_NAMES[extra]}</span>
+              </a>
+            );
+          })}
+        </div>
+      )}
     </PillSheet>
   );
 }

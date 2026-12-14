@@ -78,6 +78,14 @@ describe('PreferencesSchema', () => {
     expect(PreferencesSchema.parse({ listenProvider: 'spotify' }).listenProvider).toBe('spotify');
     expect(parsePreferences({ listenProvider: 'tidal' }).listenProvider).toBe('tidal');
     expect(parsePreferences({ listenProvider: 'napster' }).listenProvider).toBe('apple-music');
+    // Chosen services survive a backup in order; one saved before they existed shows them all.
+    for (const read of [PreferencesSchema.parse, parsePreferences]) {
+      expect(read({ listenProviders: ['tidal', 'napster', 'spotify'] }).listenProviders).toEqual([
+        'tidal',
+        'spotify',
+      ]);
+      expect(read({}).listenProviders).toHaveLength(8);
+    }
     expect(PreferencesSchema.parse({ chartDensity: 'compact' }).chartDensity).toBe('compact');
     // The localStorage parser keeps a saved choice and falls back to Standard otherwise.
     expect(parsePreferences({}).homeOrder).toBe('setlists-first');

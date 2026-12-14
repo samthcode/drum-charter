@@ -43,7 +43,7 @@ import { PillSheet, usedKeyboardLast } from './ui';
 import { PillAnchorLink, PillDock, PillHeroButton, PillIconCell } from './pill-dock';
 import { PillMenuButton } from './shell';
 import { PillSearchBar, usePillSearch } from './song-search';
-import { PageLayout, ScrubTile, SwitchTile } from './settings-controls';
+import { PageLayout, ScrubTile, SettingsModeBarContext, SwitchTile } from './settings-controls';
 import { PresetBar, PresetSheet, usePresets } from './settings-presets';
 import { SettingsSpecimen, useSpecimen, type SpecimenTarget } from './settings-specimen';
 import {
@@ -288,6 +288,7 @@ export function SettingsView({ page }: { page?: SettingsPageId }) {
   const { showToast } = useToast();
   const [query, setQuery] = useState('');
   const [dockPanel, setDockPanel] = useState<'idle' | 'search'>('idle');
+  const [modeBar, setModeBar] = useState<ReactNode>(null);
   const [resetOpen, setResetOpen] = useState(false);
   const settingsSearchRef = useRef<HTMLInputElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -378,12 +379,15 @@ export function SettingsView({ page }: { page?: SettingsPageId }) {
       {trimmed ? (
         <SearchResults query={query} results={results} onOpen={openResult} />
       ) : Body ? (
-        <Body />
+        <SettingsModeBarContext.Provider value={setModeBar}>
+          <Body />
+        </SettingsModeBarContext.Provider>
       ) : (
         <SettingsHome onReset={() => setResetOpen(true)} />
       )}
 
       <PillDock
+        modeBar={modeBar ?? undefined}
         activePanel={dockPanel}
         onClosePanel={closeSongSearch}
         above={dockPanel === 'search' ? search.results : undefined}
