@@ -18,33 +18,15 @@ export class ProviderError extends Error {
 type State = {
   next: Map<string, number>;
   cache: Map<string, { until: number; value: unknown }>;
-  clients: Map<string, { until: number; count: number }>;
   pending: Map<string, { controller: AbortController; users: Set<symbol>; work: Promise<unknown> }>;
 };
 const globalMusic = globalThis as typeof globalThis & { drumcharterMusic?: State };
 const state: State = (globalMusic.drumcharterMusic ??= {
   next: new Map(),
   cache: new Map(),
-  clients: new Map(),
   pending: new Map(),
 });
 state.pending ??= new Map();
-export function guardRequest(client: string) {
-  const time = Date.now();
-  if (state.clients.size > 2000)
-    for (const [key, entry] of state.clients) if (entry.until < time) state.clients.delete(key);
-  if (state.clients.size > 3000 && !state.clients.has(client))
-    throw new ProviderError('Search is busy. Try again shortly.', 429, 60);
-  const entry = state.clients.get(client);
-  if (entry && entry.until > time) {
-    if (++entry.count > 40)
-      throw new ProviderError(
-        'Too many requests. Please wait a minute.',
-        429,
-        Math.ceil((entry.until - time) / 1000),
-      );
-  } else state.clients.set(client, { until: time + 60_000, count: 1 });
-}
 function configuredContact(): string {
   const contact =
     process.env.DRUMCHARTER_CONTACT?.trim() ||
