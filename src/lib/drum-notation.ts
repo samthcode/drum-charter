@@ -1,6 +1,7 @@
 import {
   beatLengths,
   type DrumSheet,
+  PART_LENGTH,
   fitsGrid,
   gridTick,
   isFoot,
@@ -285,7 +286,8 @@ export function graceChord(hits: DrumHit[]) {
   return chordLayout(grace, false).map(({ y, offset }) => ({ y, x: (offset - 6) * 0.6 }));
 }
 
-export const GRACE_SPACE = 19;
+const GRACE_SPACE = 19;
+const CELL_ROOM = 50;
 
 type Range = {
   bar: number;
@@ -299,129 +301,166 @@ export type StaveLine = {
 };
 type Measure = { beats: DrumBeat[]; lengths: number[] };
 
-/** Measure both voices on one count. Include the outer parentheses, displaced
- * heads, accents and grace notes. A rest still needs room between two chords. */
+/** Measure both voices together. A whole voice takes one accent outside
+ * its stems. For part of a chord, tuck a smaller mark against its own head,
+ * checking the other voice too (e.g. snare over kick). */
 function onsetEdges(hits: DrumHit[]) {
   let left = 7;
   let right = 7;
+  const accents: { x: number; y: number }[] = [];
   for (const feet of [false, true]) {
     const voice = hits
       .filter((h) => isFoot(h.drum) === feet)
       .sort((a, b) => KIT[a.drum].y - KIT[b.drum].y);
     if (!voice.length) continue;
     const chord = chordLayout(voice, feet);
-    const partial =
-      voice.some((h) => h.mark === 'accent') && voice.some((h) => h.mark !== 'accent');
-    const extra = (voice.some((h) => h.mark === 'flam') ? GRACE_SPACE : 0) + (partial ? 14 : 0);
-    left = Math.max(left, ...chord.map((h) => extra - h.left));
+    const grace = voice.some((h) => h.mark === 'flam') ? GRACE_SPACE : 0;
+    const leading = Math.min(...chord.map((h) => h.left)) - grace;
+    left = Math.max(left, -leading);
     right = Math.max(right, ...chord.map((h) => h.right));
-  }
-  return { left, right, empty: hits.length === 0, flagRight: 0 };
-}
-
-/** Visual horizontal bounds of a beat's drawn notation (noteheads, flams, accents, dots, flags). */
-export function beatVisualSpan(beat: DrumBeat, length: number, start: number, width: number) {
-  if (!beat.hits.length) return { left: start - 10, right: start + width - 20 };
-  const place = beatSpacing(beat, length);
-  let left = start - 8;
-  let right = start + 8;
-  for (const feet of [false, true]) {
-    const { events } = spellBeat(beat, length, feet);
-    const runs = beamRuns(events);
-    for (const run of runs) {
-      const isolatedFlag =
-        !feet && run.length === 1 && run[0].hits.length > 0 && run[0].value !== 4;
-      for (const event of run) {
-        const x = start + width * place(event.at);
-        if (!event.hits.length) {
-          left = Math.min(left, x - 7);
-          right = Math.max(right, x + (event.dotted ? 12 : 7));
-          continue;
-        }
-        const edge = onsetEdges(event.hits);
-        const dotExtra = event.dotted ? 8 : 0;
-        const flagRight = isolatedFlag ? (event.value === 8 ? 19 : 17) : 0;
-        left = Math.min(left, x - Math.max(edge.left, 8));
-        right = Math.max(right, x + Math.max(edge.right + dotExtra, flagRight, 8));
+    if (voice.every((h) => h.mark === 'accent')) continue;
+    for (const { hit, y, offset } of chord) {
+      if (hit.mark !== 'accent') continue;
+      // Centre the accent in a space. Outside the stave the head and
+      // stem have room for a little more clearance.
+      const distance = y < 0 || y > 40 ? 13 : y % 10 === 0 ? 15 : 10;
+      const stem = feet ? -6 : 6;
+      const outside = hit === voice.at(-1) ? distance : -distance;
+      const centre = [y + outside, y - outside].find(
+        (c) =>
+          // A mark halfway between snare and kick could belong to either.
+          hits.every((h) => h === hit || Math.abs(KIT[h.drum].y * 10 - c) > distance) &&
+          accents.every((m) => Math.abs(m.y - c) >= 9),
+      );
+      // Only a trapped note needs space at the side.
+      if (centre !== undefined) {
+        const besideStem = feet ? centre > chord[0].y : centre < chord[0].y;
+        const x = besideStem ? offset + Math.sign(offset - stem) * 3 : offset;
+        accents.push({ x, y: centre });
+      } else {
+        let side = leading - 7;
+        while (accents.some((m) => Math.abs(m.y - y) < 8 && Math.abs(m.x - side) < 12)) side -= 12;
+        accents.push({ x: side, y });
       }
     }
   }
-  return { left, right };
+  for (const { x } of accents) {
+    left = Math.max(left, 5 - x);
+    right = Math.max(right, 5 + x);
+  }
+  return { left, right, accents, empty: hits.length === 0, flagRight: 0 };
 }
 
-/** Positions to space: the equal steps of the simplest original grid, else
- * every note and rest either voice spells (such as a triplet half beside 16ths). */
-function spacingSteps(beat: DrumBeat, length: number) {
+/** The original grids space every slot equally. Else measure only the instants
+ * actually written, including rests, using exact (unrounded) tuplet positions. */
+function beatSteps(beat: DrumBeat, length: number) {
   const slots = rhythmicSlots(beat.hits, length);
-  if (slots)
-    return Array.from({ length: slots }, (_, j) => (j * length) / slots).map((at) => [at, at]);
-  const steps = new Map<number, number>();
-  for (const feet of [false, true])
-    for (const { at, tick } of spellBeat(beat, length, feet).events) steps.set(at, tick);
-  return [...steps].sort((a, b) => a[0] - b[0]);
-}
-
-// Longer gaps get less than their share of the width, as in engraved music.
-const weight = (ticks: number) => ticks ** 0.62;
-
-/** Where a moment of a beat sits, as a fraction of its width. Beats on an
- * original grid keep equal steps. A mixed beat (32nds then an eighth) spaces its
- * notes by duration, so the dense part stays readable without stretching the rest. */
-export function beatSpacing(beat: DrumBeat, length: number): (at: number) => number {
-  if (!beat.hits.length || rhythmicSlots(beat.hits, length)) return (at) => at / length;
-  const points = [...spacingSteps(beat, length).map(([at]) => at), length];
-  const edges = [0];
-  for (let i = 1; i < points.length; i++)
-    edges.push(edges[i - 1] + weight(points[i] - points[i - 1]));
-  const total = edges.at(-1)!;
-  return (at) => {
-    let i = 0;
-    while (i < points.length - 2 && at >= points[i + 1]) i++;
-    const share = (at - points[i]) / (points[i + 1] - points[i]);
-    return (edges[i] + share * (edges[i + 1] - edges[i])) / total;
-  };
-}
-
-/** Size each beat for the tightest neighbouring pair of steps, including the
- * first count of the next beat. Equal steps on a grid; weighted steps otherwise. */
-export function measureWidths({ beats, lengths }: Measure) {
-  if (beats.every((b) => !b.hits.length)) return beats.map(() => 120 / beats.length);
-  const edges = beats.map((beat, i) => {
-    const steps = spacingSteps(beat, lengths[i]).map(([at, tick]) => ({
-      at,
-      ...onsetEdges(beat.hits.filter((h) => h.tick === tick)),
-    }));
-    // An isolated flag projects to the right of the stem, even if its
-    // head is narrow. Reserve room for it up to the next head or barline.
-    for (const run of beamRuns(spellBeat(beat, lengths[i], false).events)) {
-      const event = run[0];
-      if (run.length !== 1 || !event.hits.length || event.value === 4) continue;
-      const step = steps.find((s) => s.at === event.at);
-      // The right edge of an up-stem Leland sixteenth is 11 units
-      // beyond its stem. Down-stem flags sit inside the normal head width.
-      if (step) step.flagRight = event.value === 8 ? 19 : 17;
+  const voices = [false, true].map((feet) => spellBeat(beat, length, feet));
+  const points = new Map<number, number>();
+  if (slots) {
+    for (let i = 0; i < slots; i++) {
+      const at = (i * length) / slots;
+      points.set(at, at);
     }
-    return steps;
-  });
-  return edges.map((steps, i) => {
+  } else {
+    for (const { events } of voices) for (const { at, tick } of events) points.set(at, tick);
+  }
+  const steps = [...points]
+    .sort(([a], [b]) => a - b)
+    .map(([at, tick]) => {
+      const edge = onsetEdges(beat.hits.filter((h) => h.tick === tick));
+      const headRight = edge.right;
+      const rests = [false, false];
+      const tupletRests = [false, false];
+      for (const [i, { events }] of voices.entries()) {
+        const event = events.find((e) => e.at === at);
+        if (!event) continue;
+        if (!event.hits.length) {
+          rests[i] = true;
+          tupletRests[i] = event.group !== undefined;
+          if (event.value === 32) {
+            edge.left = Math.max(edge.left, 8);
+            edge.right = Math.max(edge.right, 8);
+          }
+        }
+        if (event.dotted)
+          edge.right = Math.max(
+            edge.right,
+            event.hits.length
+              ? Math.max(...chordLayout(event.hits, i === 1).map((h) => h.dotX)) + 2
+              : 12,
+          );
+      }
+      return { at, ...edge, headRight, rests, tupletRests };
+    });
+  for (const run of beamRuns(voices[0].events)) {
+    const event = run[0];
+    if (run.length === 1 && event.hits.length && event.value !== 4)
+      steps.find((s) => s.at === event.at)!.flagRight = event.value === 8 ? 19 : 17;
+  }
+  return { steps, slots, voices };
+}
+
+/** A single map drives the music, selection and split tabs. Each interval
+ * pays for its own notation. Longer values get a modest rhythmic allowance
+ * (three units per doubling), never a multiple of a neighbouring wide gap. */
+export function measureBeats({ beats, lengths }: Measure, interactive = false) {
+  const silent = beats.every((b) => !b.hits.length);
+  const measured = beats.map((b, i) => beatSteps(b, lengths[i]));
+  return measured.map(({ steps, slots, voices }, i) => {
     const length = lengths[i];
-    const place = beatSpacing(beats[i], length);
-    // Off the original grids, a beat keeps a little air before the next one, and a sparse
-    // tuplet still gets room for each of its notes and rests under the numeral.
-    const mixed = beats[i].hits.length > 0 && !rhythmicSlots(beats[i].hits, length);
-    const width = Math.max(
-      ...steps.map(({ at, right, flagRight }, j) => {
-        const next = steps[j + 1] ?? edges[i + 1]?.[0];
-        // A rest needs only its own clearance beside the tip of a flag.
-        // Don't expand every slot of a sparse tuplet as if it held a chord.
-        const clearance = next?.empty ? 6 : (next?.left ?? 7) + 4;
-        const air = mixed && !steps[j + 1] ? 10 : 0;
-        const gap = Math.max(right + (next?.left ?? 7) + 6, flagRight + clearance) + air;
-        return gap / (place(steps[j + 1]?.at ?? length) - place(at));
-      }),
+    const cells = interactive ? beats[i].split?.length : undefined;
+    const gaps = steps.map((step, j) => {
+      const following = steps[j + 1];
+      const next = following ?? measured[i + 1]?.steps[0];
+      const left = next?.left ?? 7;
+      const clearance = next?.empty ? 6 : left + 4;
+      // Keep the original grids' head and flag clearances and equal slots.
+      if (slots) {
+        const original = Math.max(step.headRight + left + 6, step.flagRight + clearance);
+        const seam =
+          !following ||
+          (cells && Math.floor(step.at / PART_LENGTH) !== Math.floor(following.at / PART_LENGTH));
+        return interactive && seam
+          ? Math.max(original, Math.max(step.flagRight, step.right) + left + 3)
+          : original;
+      }
+      // Separate consecutive rests and the ends of adjacent dense groups.
+      const restPair = step.rests.some((rest, v) => rest && next?.rests[v]);
+      const boundary = !following && next && !measured[i + 1].slots;
+      const gap = boundary ? 7 : restPair ? 6 : 4;
+      const minimum = Math.max(step.right + left + gap, step.flagRight + left + 3);
+      const ticks = (following?.at ?? length) - step.at;
+      const air = !following && step.tupletRests.some((rest, v) => rest && next?.rests[v]) ? 10 : 0;
+      return Math.max(minimum, 18 + 3 * Math.log2(ticks / 6)) + air;
+    });
+    const offsets = [0];
+    for (const gap of gaps) offsets.push(offsets.at(-1)! + gap);
+    const natural = slots ? Math.max(...gaps) * slots : offsets.at(-1)!;
+    function position(at: number) {
+      if (slots) return (at / length) * natural;
+      let j = 0;
+      while (steps[j + 1] && steps[j + 1].at <= at) j++;
+      const share = (at - steps[j].at) / ((steps[j + 1]?.at ?? length) - steps[j].at);
+      return offsets[j] + share * gaps[j];
+    }
+    // Top up only the short eighth, even when a held note straddles it.
+    const extra = Array.from({ length: cells ?? 0 }, (_, c) =>
+      Math.max(0, CELL_ROOM - (position((c + 1) * PART_LENGTH) - position(c * PART_LENGTH))),
     );
-    return Math.max(length * 1.14, width, mixed ? steps.length * 16 : 0);
+    const total = natural + extra.reduce((sum, n) => sum + n, 0);
+    const place = (at: number) =>
+      (position(at) +
+        extra.reduce((sum, n, c) => sum + n * Math.max(0, Math.min(1, at / PART_LENGTH - c)), 0)) /
+      total;
+    const reading = silent ? 120 / beats.length : Math.max(length * 1.14, natural);
+    const width = interactive ? Math.max(length * 1.62, reading + 10, total) : reading;
+    return { beat: beats[i], length, steps, place, width, voices, start: 0 };
   });
+}
+
+export function measureWidths(measure: Measure) {
+  return measureBeats(measure).map((b) => b.width);
 }
 
 /** The first hit has no preceding step to make room for a grace note or

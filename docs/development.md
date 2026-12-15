@@ -87,7 +87,7 @@ The live test fetches real metadata, lyrics and preview URLs but never plays or 
 
 `src/lib/drum-notation.test.ts` checks every single-beat hit pattern on the supported grids and samples every combination of split-beat eighths, then covers tuplet numbering, 32nd beams and split/join. `src/lib/sheet-music-model.test.ts` covers attachment identity, lyric remapping, Cut and backup round trips. Run `e2e/sheet-music.spec.ts` for the touch editor, reuse, visibility, undo and gig previews. Run `e2e/pwa.spec.ts` against a production build to check a cold offline launch of both an unvisited gig and the Sheet Music page.
 
-For visual review, try eighth-note hats over a kick and snare, a sixteenth-note tom fill, mixed triplets and a 6/8 duplet. Check an enlarged preview, the kit key, a narrow phone, compact gig columns and wide Both. Check that sliding off the entry stave cancels a hit. Keep automated assertions about musical values and interactions independent of pixel positions.
+For visual review, compare the [360px spacing examples](score-spacing.png) for mixed beats, accents, tuplets, flams and ghost notes. Try eighth-note hats over a kick and snare, a sixteenth-note tom fill, mixed triplets and a 6/8 duplet. Check an enlarged preview, the kit key, a narrow phone, compact gig columns and wide Both. Check that sliding off the entry stave cancels a hit. Keep automated assertions about musical values and interactions independent of pixel positions.
 
 ## What the tests cover
 

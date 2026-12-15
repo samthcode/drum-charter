@@ -7,6 +7,7 @@ import {
   fitsGrid,
   gridTick,
   joinBeat,
+  KIT,
   splitBeat,
   PART_DIVISIONS,
   PART_LENGTH,
@@ -19,7 +20,7 @@ import {
 } from './drums';
 import {
   beamRuns,
-  beatSpacing,
+  measureBeats,
   chordLayout,
   secondaryBeams,
   graceChord,
@@ -159,12 +160,57 @@ describe('drum notation', () => {
   });
   it('gives the dense part of a mixed beat more room than its share of time', () => {
     const beat: DrumBeat = { division: 8, hits: snares(0, 6, 12, 18, 24) };
-    const place = beatSpacing(beat, 48);
+    const [{ place }] = measureBeats({ beats: [beat], lengths: [48] });
     expect(place(0)).toBe(0);
     expect(place(48)).toBe(1);
     expect(place(24)).toBeGreaterThan(0.5);
     // Beats on an original grid keep equal steps.
-    expect(beatSpacing({ division: 4, hits: snares(0, 12) }, 48)(12)).toBe(0.25);
+    expect(
+      measureBeats({ beats: [{ division: 4, hits: snares(0, 12) }], lengths: [48] })[0].place(12),
+    ).toBe(0.25);
+  });
+  it('keeps an eighth followed by two close 32nds in proportion to ordinary eighths', () => {
+    const groove: DrumBeat = {
+      division: 2,
+      hits: [
+        { tick: 0, drum: 'hat' },
+        { tick: 0, drum: 'kick' },
+        { tick: 24, drum: 'hat' },
+      ],
+    };
+    const fill: DrumBeat = {
+      division: 2,
+      split: [{ division: 1 }, { division: 4 }],
+      hits: [
+        { tick: 0, drum: 'hat' },
+        { tick: 0, drum: 'snare' },
+        { tick: 24, drum: 'hat' },
+        ...snares(36, 42),
+      ],
+    };
+    for (const editing of [false, true]) {
+      const [plain, mixed] = measureBeats({ beats: [groove, fill], lengths: [48, 48] }, editing);
+      expect(mixed.width).toBeLessThanOrEqual(1.5 * plain.width);
+      expect(mixed.place(24)).toBeLessThan(0.5);
+    }
+  });
+  it('keeps a snare accent below the hat chord without stretching the preceding kick run', () => {
+    const run: DrumBeat = {
+      division: 8,
+      hits: Array.from({ length: 8 }, (_, i) => ({ tick: i * 6, drum: 'kick' })),
+    };
+    const chord: DrumBeat = { division: 2, hits: [{ tick: 0, drum: 'hat' }, ...snares(0)] };
+    const measure = { beats: [run, chord], lengths: [48, 48] };
+    const plain = measureWidths(measure);
+    chord.hits[1].mark = 'accent';
+    expect(measureWidths(measure)).toEqual(plain);
+    const [accent] = measureBeats(measure)[1].steps[0].accents;
+    expect(accent.y).toBeGreaterThan(KIT.snare.y * 10);
+
+    // With a kick too, the same position would give the two drums equal claim.
+    chord.hits.push({ tick: 0, drum: 'kick' });
+    const [trapped] = measureBeats(measure)[1].steps[0].accents;
+    expect(trapped.y).toBe(KIT.snare.y * 10);
   });
   it('splits a beat into eighths that keep their hits, and joins it on a grid that fits', () => {
     const sixteenths: DrumBeat = { division: 4, hits: snares(0, 12, 36) };
