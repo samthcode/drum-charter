@@ -34,7 +34,11 @@ export type DrumMeter = (typeof METRES)[number];
 export const MAX_BARS = 4;
 export const MARKS = ['accent', 'ghost', 'flam'] as const;
 export type DrumHit = { tick: number; drum: Drum; mark?: (typeof MARKS)[number] };
-export type DrumBeat = { division: number; hits: DrumHit[] };
+/** One eighth of a split beat, with its own grid. */
+export type DrumCell = { division: number };
+/** `division` is the whole-beat grid. A split beat keeps it to restore on Join,
+ * while each eighth in `split` carries its own grid. */
+export type DrumBeat = { division: number; hits: DrumHit[]; split?: DrumCell[] };
 export type DrumSheet = {
   revision: 1;
   id: string;
@@ -54,8 +58,77 @@ export function beatLengths(meter: DrumMeter): number[] {
   const n = parseInt(meter);
   return meter.endsWith('/8') ? Array(n / 3).fill(72) : Array(n).fill(48);
 }
+/** Whole-beat grids. The first five sit on the toolbar; the rest open from More. */
 export function divisions(length: number) {
-  return length === 72 ? [3, 6, 2] : [1, 2, 4, 3, 6];
+  return length === 72 ? [3, 6, 12, 2, 4] : [1, 2, 4, 3, 6, 8, 5, 7];
+}
+/** A split beat holds eighths: two in a simple beat, three in a compound beat. */
+export const PART_LENGTH = 24;
+/** Grids for one eighth: 1/8, 1/16, 1/32, 16th triplets and 32nd sextuplets. */
+export const PART_DIVISIONS = [1, 2, 4, 3, 6] as const;
+export const PART_NAMES = ['first', 'second', 'third'] as const;
+
+/** Step i of an n-step grid. Quintuplet and septuplet steps round to the
+ * nearest of the 48 ticks per quarter, which keeps every other grid exact. */
+export const gridTick = (i: number, length: number, n: number) => Math.round((i * length) / n);
+export const gridStep = (tick: number, length: number, n: number) =>
+  Math.round((tick * n) / length);
+
+export type BeatCell = { start: number; length: number; division: number; part?: number };
+/** The whole beat, or each eighth of a split beat. */
+export function beatCells(beat: DrumBeat, length: number): BeatCell[] {
+  if (!beat.split) return [{ start: 0, length, division: beat.division }];
+  const size = length / beat.split.length;
+  return beat.split.map(({ division }, part) => ({
+    start: part * size,
+    length: size,
+    division,
+    part,
+  }));
+}
+export const cellHits = (beat: DrumBeat, cell: Pick<BeatCell, 'start' | 'length'>) =>
+  beat.hits.filter((h) => h.tick >= cell.start && h.tick < cell.start + cell.length);
+/** Every grid position of a beat, across its eighths when split. */
+export const gridTicks = (beat: DrumBeat, length: number) =>
+  beatCells(beat, length).flatMap((cell) =>
+    Array.from(
+      { length: cell.division },
+      (_, i) => cell.start + gridTick(i, cell.length, cell.division),
+    ),
+  );
+export function fitsBeat(beat: DrumBeat, length: number) {
+  return beatCells(beat, length).every((cell) =>
+    fitsGrid(cellHits(beat, cell), cell.length, cell.division, cell.start),
+  );
+}
+
+/** Split a beat into eighths, keeping the grid's step size (or feel) where an eighth
+ * can hold it. Returns nothing when a hit cannot sit on any eighth's grid. */
+export function splitBeat(beat: DrumBeat, length: number): DrumBeat | undefined {
+  if (beat.split) return;
+  // Triplets keep their lilt as 16th triplets, the nearest an eighth can hold.
+  const preferred =
+    length === 48 && beat.division === 3 ? 3 : (PART_LENGTH * beat.division) / length;
+  const split: DrumCell[] = [];
+  for (let start = 0; start < length; start += PART_LENGTH) {
+    const hits = beat.hits.filter((h) => h.tick >= start && h.tick < start + PART_LENGTH);
+    const division = [preferred, 2, 1, 4, 3, 6].find(
+      (n) =>
+        (PART_DIVISIONS as readonly number[]).includes(n) && fitsGrid(hits, PART_LENGTH, n, start),
+    );
+    if (!division) return;
+    split.push({ division });
+  }
+  return { ...beat, split };
+}
+
+/** Join a split beat on its earlier grid, else the coarsest grid that fits. */
+export function joinBeat(beat: DrumBeat, length: number): DrumBeat | undefined {
+  if (!beat.split) return beat;
+  const division = [beat.division, ...[...divisions(length)].sort((a, b) => a - b)].find((n) =>
+    fitsGrid(beat.hits, length, n),
+  );
+  return division ? { division, hits: beat.hits } : undefined;
 }
 export const emptyBar = (meter: DrumMeter): DrumBeat[] =>
   beatLengths(meter).map((length) => ({ division: length / 24, hits: [] }));
@@ -85,8 +158,12 @@ export function sectionMeter(meter: string, sections: readonly Section[], id: st
   return meter || '4/4';
 }
 
-export function fitsGrid(hits: DrumHit[], length: number, division: number) {
-  return hits.every((hit) => hit.tick % (length / division) === 0);
+/** Whether every hit sits on an n-step grid spanning `length` ticks from `start`. */
+export function fitsGrid(hits: DrumHit[], length: number, division: number, start = 0) {
+  return hits.every((hit) => {
+    const tick = hit.tick - start;
+    return tick === gridTick(gridStep(tick, length, division), length, division);
+  });
 }
 
 /** Only mutate a private draft. A second tap removes one head, never the whole chord. */
@@ -103,14 +180,19 @@ export function toggleHit(beat: DrumBeat, hit: DrumHit) {
 }
 
 export function describeBeat(beat: DrumBeat, length: number) {
-  const steps: string[] = [];
-  for (let i = 0; i < beat.division; i++) {
-    const names = beat.hits
-      .filter((h) => h.tick === (i * length) / beat.division)
-      .map((h) => [h.mark, KIT[h.drum].name].filter(Boolean).join(' '));
-    if (names.length) steps.push(`${i + 1} of ${beat.division} ${names.join(' and ')}`);
-  }
-  return steps.join(', ') || 'rest';
+  const parts = beatCells(beat, length).map((cell) => {
+    const steps: string[] = [];
+    for (let i = 0; i < cell.division; i++) {
+      const tick = cell.start + gridTick(i, cell.length, cell.division);
+      const names = beat.hits
+        .filter((h) => h.tick === tick)
+        .map((h) => [h.mark, KIT[h.drum].name].filter(Boolean).join(' '));
+      if (names.length) steps.push(`${i + 1} of ${cell.division} ${names.join(' and ')}`);
+    }
+    return steps.join(', ') || 'rest';
+  });
+  if (!beat.split) return parts[0];
+  return parts.map((text, i) => `${PART_NAMES[i]} eighth ${text}`).join('; ');
 }
 
 /** A chart receives its own editable copy. Visibility belongs to that placement alone. */

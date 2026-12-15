@@ -270,6 +270,63 @@ test('local history stays in the music editor after repeating into the last beat
   await expect(button(reopened, 'Kit beside stave')).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('a split beat holds a 16th triplet beside 16ths, and quintuplets fill a whole beat', async ({
+  page,
+}) => {
+  await page.goto('/sheet-music');
+  await button(page, 'New score').first().tap();
+  const editor = await nameScore(page, 'Triplet fill');
+  const split = button(editor, 'Split beat');
+  await split.tap();
+  await expect(split).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(editor, 'Beat 1, first eighth')).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    editor.getByRole('status').filter({ hasText: 'Beat 1 · first eighth' }),
+  ).toBeVisible();
+  await button(editor, '16th triplets').tap();
+  for (const step of [1, 2, 3]) {
+    await editor
+      .getByRole('button', { name: new RegExp(`^Beat 1, first eighth, step ${step} `) })
+      .tap();
+    await button(editor, 'Snare').tap();
+  }
+  await button(editor, 'Beat 1, second eighth').tap();
+  await button(editor, '1/16').tap();
+  await editor.getByRole('button', { name: 'Beat 1, second eighth, step 2 · a' }).tap();
+  await button(editor, 'Snare').tap();
+  // Different rhythms in each eighth cannot share one grid.
+  await split.tap();
+  await expect(editor.getByText(/Eighths differ. Clear one to join/)).toBeVisible();
+  await expect(split).toHaveAttribute('aria-pressed', 'true');
+
+  await button(editor, 'Beat 2').tap();
+  await button(editor, 'More rhythms').tap();
+  await page.getByRole('menuitem', { name: /Quintuplets/ }).tap();
+  await expect(button(editor, 'More rhythms · Quintuplets')).toBeVisible();
+  await editor.getByRole('button', { name: 'Beat 2 step 3 · ta' }).tap();
+  await button(editor, 'Floor tom').tap();
+  await expect(split).toHaveAttribute('aria-pressed', 'false');
+  await split.tap();
+  await expect(editor.getByText(/Quintuplets fill the beat/)).toBeVisible();
+  await button(editor, 'Undo hit or change').tap();
+  await button(editor, 'Redo hit or change').tap();
+  await button(editor, 'Save').tap();
+  await expect(editor).toBeHidden();
+
+  const score = page
+    .getByRole('list', { name: 'Scores' })
+    .getByRole('button', { name: /Triplet fill/ });
+  await expect(score.getByRole('img')).toHaveAccessibleName(
+    /Beat 1, first eighth 1 of 3 Snare, 2 of 3 Snare, 3 of 3 Snare; second eighth 2 of 2 Snare\. Beat 2, 3 of 5 Floor tom/,
+  );
+  await score.tap();
+  await button(page.getByRole('dialog', { name: 'Triplet fill', exact: true }), 'Edit').tap();
+  const reopened = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
+  await expect(button(reopened, 'Beat 1, second eighth')).toBeVisible();
+  await button(reopened, 'Beat 1, second eighth').tap();
+  await expect(button(reopened, '1/16')).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('guards unfinished scores, undoes library edits and deletes only the library entry', async ({
   page,
 }) => {

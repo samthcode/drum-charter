@@ -13,8 +13,10 @@ import {
 } from '@/lib/drums';
 import {
   beamRuns,
+  beatSpacing,
   beatVisualSpan,
   chordLayout,
+  secondaryBeams,
   graceChord,
   GRACE_SPACE,
   spellBeat,
@@ -111,20 +113,24 @@ function heads(hits: DrumHit[], x: number, feet: boolean, dotted: boolean, beat?
 }
 
 type BeatLayout = { beat: DrumBeat; start: number; width: number; length: number };
+// Beams are 5 units thick, 2.5 apart, stacked from the stem tip towards the heads.
+const beamOffset = (level: number) => 2.5 + 7.5 * (level - 1);
 function Voice({ layout, feet, both }: { layout: BeatLayout; feet: boolean; both: boolean }) {
   const { beat, start, width, length } = layout;
-  const { events, tuplet } = spellBeat(beat, length, feet);
+  const { events, tuplets } = spellBeat(beat, length, feet);
   const dir = feet ? 1 : -1;
-  const xAt = (tick: number) => start + (width * tick) / length;
+  const place = beatSpacing(beat, length);
+  const xAt = (at: number) => start + width * place(at);
   const outer = feet ? Math.max : Math.min;
   let edge = feet ? 48 : -8;
   const music = [];
-  for (const [index, run] of beamRuns(events).entries()) {
+  const runs = beamRuns(events);
+  for (const [index, run] of runs.entries()) {
     if (!run[0].hits.length) {
-      const { tick, value, dotted } = run[0];
+      const { at, tick, value, dotted } = run[0];
       const lowTom = beat.hits.some((h) => h.tick === tick && h.drum === 'floor');
       const y = both ? (feet ? (lowTom ? 51 : 41) : 0) : 20;
-      const x = xAt(tick);
+      const x = xAt(at);
       music.push(
         <g key={index}>
           {glyph(`rest${value}`, x, y)}
@@ -135,7 +141,7 @@ function Voice({ layout, feet, both }: { layout: BeatLayout; feet: boolean; both
     }
     const beamed = run.length > 1;
     const overRest = events.some(
-      (e) => !e.hits.length && e.tick > run[0].tick && e.tick < run.at(-1)!.tick,
+      (e) => !e.hits.length && e.at > run[0].at && e.at < run.at(-1)!.at,
     );
     const extreme = outer(...run.flatMap((e) => e.hits.map((h) => KIT[h.drum].y * 10)));
     const beamY = outer(
@@ -143,7 +149,7 @@ function Voice({ layout, feet, both }: { layout: BeatLayout; feet: boolean; both
       overRest ? (feet ? 77 : -27) : extreme,
     );
 
-    const stemX = (i: number) => xAt(run[i].tick) - dir * 6;
+    const stemX = (i: number) => xAt(run[i].at) - dir * 6;
     const accentY = outer(beamY, feet ? 40 : 0) + dir * 6;
     edge = outer(
       edge,
@@ -151,37 +157,40 @@ function Voice({ layout, feet, both }: { layout: BeatLayout; feet: boolean; both
     );
     music.push(
       <g key={index}>
-        {beamed &&
-          line(
-            stemX(0) - 0.6,
-            beamY - dir * 2.5,
-            stemX(run.length - 1) + 0.6,
-            beamY - dir * 2.5,
-            5,
-          )}
+        {beamed && (
+          <>
+            {line(
+              stemX(0) - 0.6,
+              beamY - dir * beamOffset(1),
+              stemX(run.length - 1) + 0.6,
+              beamY - dir * beamOffset(1),
+              5,
+            )}
+            {secondaryBeams(run, events).map(({ level, from, to, side }) => {
+              const y = beamY - dir * beamOffset(level);
+              const x = stemX(from);
+              return (
+                <Fragment key={`${level}-${from}`}>
+                  {line(x, y, to === undefined ? x + side! * 10 : stemX(to), y, 5)}
+                </Fragment>
+              );
+            })}
+          </>
+        )}
         {run.map((event, i) => {
-          const { hits, value, dotted, tick } = event;
-          const x = xAt(tick);
+          const { hits, value, dotted, at } = event;
+          const x = xAt(at);
           const stem = stemX(i);
           const inner = hits[feet ? 0 : hits.length - 1];
           const head = KIT[inner.drum];
           const stemBase =
             head.y * 10 + dir * (head.head === 'cross' ? 4 : head.head === 'open' ? 0 : 1.6);
-          const duration = tuplet === 6 ? 8 : 12;
-          const nextSixteenth = run[i + 1]?.value === 16 && run[i + 1].tick === tick + duration;
-          const previousSixteenth = run[i - 1]?.value === 16 && run[i - 1].tick === tick - duration;
-          const isolated = !previousSixteenth && !nextSixteenth;
-          const partialEnd = nextSixteenth ? stemX(i + 1) : stem + (i === 0 ? 10 : -10);
           return (
-            <g key={tick}>
+            <g key={at}>
               {line(stem, stemBase, stem, beamY)}
               {!beamed &&
                 value !== 4 &&
                 glyph(`${feet ? 'down' : 'up'}${value}`, stem - 0.55, beamY)}
-              {beamed &&
-                value === 16 &&
-                (nextSixteenth || isolated) &&
-                line(stem, beamY - dir * 10, partialEnd, beamY - dir * 10, 5)}
               {heads(hits, x, feet, dotted, beat)}
               {hits.every((h) => h.mark === 'accent') &&
                 glyph('accent', x, accentY + (feet ? 9 : 0))}
@@ -191,34 +200,56 @@ function Voice({ layout, feet, both }: { layout: BeatLayout; feet: boolean; both
       </g>,
     );
   }
-  const middle = (start + xAt(events.at(-1)!.tick)) / 2;
-  const bracket = events.some((e) => !e.hits.length || e.value === 4);
   const y = edge + dir * 11;
   return (
     <g>
       {music}
-      {tuplet !== 0 && (
-        <>
-          {bracket && (
-            <path
-              d={`M${start - 6} ${y - dir * 5}v${dir * 5}H${middle - 10}M${middle + 10} ${y}H${xAt(events.at(-1)!.tick) + 6}v${-dir * 5}`}
-              stroke="currentColor"
-              fill="none"
-            />
-          )}
-          {glyph(`t${tuplet}`, middle, y + 6, 0.87)}
-        </>
-      )}
+      {tuplets.map(({ n, first, last }) => {
+        const group = events.slice(first, last + 1);
+        const left = xAt(group[0].at);
+        const right = xAt(group.at(-1)!.at);
+        const middle = (left + right) / 2;
+        // A bracket shows which notes belong when rests, quarters or a longer
+        // beam would otherwise leave the numeral ambiguous.
+        const run = runs.find((r) => r.includes(group[0]));
+        const bracket =
+          group.some((e) => !e.hits.length || e.value === 4) ||
+          !!run?.some((e) => !group.includes(e)) ||
+          (!!run && group.some((e) => e.hits.length && !run.includes(e)));
+        return (
+          <Fragment key={first}>
+            {bracket && (
+              <path
+                d={`M${left - 6} ${y - dir * 5}v${dir * 5}H${middle - 10}M${middle + 10} ${y}H${right + 6}v${-dir * 5}`}
+                stroke="currentColor"
+                fill="none"
+              />
+            )}
+            {glyph(`t${n}` as `t${2 | 3 | 4 | 5 | 6 | 7}`, middle, y + 6, 0.87)}
+          </Fragment>
+        );
+      })}
     </g>
   );
 }
 
-type BeatBox = { left: number; width: number };
+type BeatBox = { left: number; width: number; cells?: { left: number; width: number }[] };
 export type BarLayout = ReturnType<typeof computeSystem> & {
   viewBoxWidth: number;
   viewBoxHeight: number;
   boxes: BeatBox[];
 };
+
+/** While editing, a split beat is wide enough that each eighth's tab holds its count. */
+const CELL_ROOM = 50;
+function splitRoom(beat: DrumBeat, length: number) {
+  if (!beat.split) return 0;
+  const place = beatSpacing(beat, length);
+  const size = length / beat.split.length;
+  return Math.max(
+    ...beat.split.map((_, c) => CELL_ROOM / (place((c + 1) * size) - place(c * size))),
+  );
+}
 
 function computeSystem(
   bars: DrumBeat[][],
@@ -242,7 +273,9 @@ function computeSystem(
     const layouts: BeatLayout[] = beats.slice(from, to).map((beat, j) => {
       const i = from + j;
       const minWidth = widths[i];
-      const width = interactive ? Math.max(lengths[i] * 1.62, minWidth + 10) : minWidth;
+      const width = interactive
+        ? Math.max(lengths[i] * 1.62, minWidth + 10, splitRoom(beat, lengths[i]))
+        : minWidth;
       return { beat, length: lengths[i], width, start: 0 };
     });
     return { hands, feet, spans, layouts, from, lead, complete: to === beats.length };
@@ -269,7 +302,7 @@ function computeSystem(
     const outside = Math.max(...part.map((h) => (foot ? KIT[h.drum].y - 4 : -KIT[h.drum].y) * 10));
     const voices = layouts.map((l) => spellBeat(l.beat, l.length, foot));
     const acrossRest = voices.some(({ events }) => events.slice(1, -1).some((e) => !e.hits.length));
-    const tuplets = voices.some((v) => v.tuplet !== 0);
+    const tuplets = voices.some((v) => v.tuplets.length > 0);
     const longest = Math.max(
       34,
       ...voices.flatMap((v) => beamRuns(v.events).map((run) => stemLength(run, foot))),
@@ -287,18 +320,43 @@ function computeSystem(
   const partBoxes = interactive
     ? parts.map(({ layouts: partLayouts }) => {
         const spans = partLayouts.map((l) => beatVisualSpan(l.beat, l.length, l.start, l.width));
+        // Beats meet halfway between their notes. A split beat keeps the room up to the next
+        // beat's first note, so an eighth with nothing written still gets its share.
+        const seam = (i: number) => {
+          const middle = (spans[i].right + spans[i + 1].left) / 2;
+          return partLayouts[i].beat.split ? Math.max(middle, spans[i + 1].left - 6) : middle;
+        };
         const last = partLayouts.at(-1)!;
         const end = last.start + last.width;
         return partLayouts.map((l, i) => {
           const left =
             i === 0
               ? Math.max(meterRight + 3, Math.min(spans[0].left - 6, l.start - 14))
-              : (spans[i - 1].right + spans[i].left) / 2 + 1.5;
+              : seam(i - 1) + 1.5;
           const right =
             i === partLayouts.length - 1
               ? Math.min(end - 2, Math.max(spans[i].right + 6, end - 8))
-              : (spans[i].right + spans[i + 1].left) / 2 - 1.5;
-          return { left, width: Math.max(14, right - left) };
+              : seam(i) - 1.5;
+          // A split beat divides its box in proportion to time, so its eighths share the room
+          // fairly, while each boundary stays clear of the notes on either side of it.
+          const place = beatSpacing(l.beat, l.length);
+          const x = (tick: number) => l.start + l.width * place(tick);
+          const moments = l.beat.split
+            ? [false, true].flatMap((feet) => spellBeat(l.beat, l.length, feet).events)
+            : [];
+          const size = l.beat.split ? l.length / l.beat.split.length : l.length;
+          const edge = (c: number) => {
+            const tick = c * size;
+            const before = moments.filter((e) => e.at < tick).map((e) => e.at);
+            const clear = before.length ? x(Math.max(...before)) + 9 : -Infinity;
+            return Math.min(x(tick) - 9, Math.max(clear, left + (right - left) * place(tick)));
+          };
+          const cells = l.beat.split?.map((_, c, all) => {
+            const from = c ? edge(c) + 1 : left;
+            const to = c === all.length - 1 ? right : edge(c + 1) - 1;
+            return { left: from, width: Math.max(8, to - from) };
+          });
+          return { left, width: Math.max(14, right - left), cells };
         });
       })
     : [];
@@ -317,7 +375,13 @@ export function computeBarLayout(bar: DrumBeat[], meter: DrumMeter): BarLayout {
   };
 }
 
-type Selection = { active?: number; selectBeat?: (index: number) => void; layout?: BarLayout };
+type Selection = {
+  active?: number;
+  /** The selected eighth of a split beat. */
+  activeCell?: number;
+  selectBeat?: (index: number, cell?: number) => void;
+  layout?: BarLayout;
+};
 export function DrumBar({
   bar,
   meter,
@@ -332,6 +396,7 @@ function DrumSystem({
   meter,
   stave,
   active,
+  activeCell,
   selectBeat,
   layout,
 }: {
@@ -351,19 +416,35 @@ function DrumSystem({
     >
       {selectBeat &&
         partBoxes.map((boxes, part) =>
-          boxes.map((box, i) =>
-            active === i ? (
-              <rect
-                key={`${part}-${i}`}
-                x={box.left}
-                y={-above + 1}
-                width={box.width}
-                height={height - 2}
-                rx={9}
-                fill="var(--hl-fill, var(--selection-fill, #1b1b20))"
-              />
-            ) : null,
-          ),
+          boxes.map((box, i) => {
+            if (active !== i) return null;
+            const cell = box.cells?.[activeCell ?? 0];
+            const fill = 'var(--hl-fill, var(--selection-fill, #1b1b20))';
+            // The chosen eighth takes the selection; the rest of its beat a quieter tint.
+            return (
+              <g key={`${part}-${i}`}>
+                <rect
+                  x={box.left}
+                  y={-above + 1}
+                  width={box.width}
+                  height={height - 2}
+                  rx={9}
+                  fill={fill}
+                  fillOpacity={cell ? 0.4 : 1}
+                />
+                {cell && (
+                  <rect
+                    x={cell.left}
+                    y={-above + 1}
+                    width={cell.width}
+                    height={height - 2}
+                    rx={9}
+                    fill={fill}
+                  />
+                )}
+              </g>
+            );
+          }),
         )}
       <g opacity=".65">
         {[0, 10, 20, 30, 40].map((y) => (
@@ -397,18 +478,21 @@ function DrumSystem({
                 <g key={i}>
                   {hands && voice(layout, i, false)}
                   {feet && voice(layout, i, true)}
-                  {selectBeat && box && (
-                    <rect
-                      x={box.left}
-                      y={-above + 1}
-                      width={box.width}
-                      height={height - 2}
-                      rx={9}
-                      fill="transparent"
-                      onClick={() => selectBeat(i)}
-                      style={{ cursor: 'pointer' }}
-                    />
-                  )}
+                  {selectBeat &&
+                    box &&
+                    (box.cells ?? [box]).map((target, cell) => (
+                      <rect
+                        key={cell}
+                        x={target.left}
+                        y={-above + 1}
+                        width={target.width}
+                        height={height - 2}
+                        rx={9}
+                        fill="transparent"
+                        onClick={() => selectBeat(i, box.cells ? cell : undefined)}
+                        style={{ cursor: 'pointer' }}
+                      />
+                    ))}
                 </g>
               );
             })}
