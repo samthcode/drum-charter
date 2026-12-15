@@ -5,6 +5,7 @@ import {
   DRUMS,
   isFoot,
   KIT,
+  PART_LENGTH,
   type Drum,
   type DrumBeat,
   type DrumHit,
@@ -13,14 +14,10 @@ import {
 } from '@/lib/drums';
 import {
   beamRuns,
-  beatSpacing,
-  beatVisualSpan,
+  measureBeats,
   chordLayout,
   secondaryBeams,
   graceChord,
-  GRACE_SPACE,
-  spellBeat,
-  measureWidths,
   restSpans,
   scoreLines,
   staveLead,
@@ -47,9 +44,6 @@ function metre(value: string, y: number, start = 39) {
 function heads(hits: DrumHit[], x: number, feet: boolean, dotted: boolean, beat?: DrumBeat) {
   const chord = chordLayout(hits, feet);
   const left = x + Math.min(...chord.map((head) => head.left));
-  // An accent above the stem would imply the whole chord. A partial accent
-  // sits beside the specific instrument, clear of displaced heads.
-  const partial = hits.some((h) => h.mark !== 'accent');
   const grace = graceChord(hits);
   const top = Math.min(...chord.map((h) => h.y));
   const bottom = Math.max(...chord.map((h) => h.y));
@@ -90,9 +84,6 @@ function heads(hits: DrumHit[], x: number, feet: boolean, dotted: boolean, beat?
         return (
           <g key={hit.drum}>
             {space === -1 && line(centre - 10, y, centre + 10, y, 1.5)}
-            {partial &&
-              hit.mark === 'accent' &&
-              glyph('accent', left - 7 - (grace.length ? GRACE_SPACE : 0), y + 3.4, 0.68)}
             {glyph(head, centre, y)}
             {hit.mark === 'ghost' && !groupedGhost && (
               <path
@@ -112,24 +103,69 @@ function heads(hits: DrumHit[], x: number, feet: boolean, dotted: boolean, beat?
   );
 }
 
-type BeatLayout = { beat: DrumBeat; start: number; width: number; length: number };
+type BeatLayout = ReturnType<typeof measureBeats>[number];
 // Beams are 5 units thick, 2.5 apart, stacked from the stem tip towards the heads.
 const beamOffset = (level: number) => 2.5 + 7.5 * (level - 1);
-function Voice({ layout, feet, both }: { layout: BeatLayout; feet: boolean; both: boolean }) {
-  const { beat, start, width, length } = layout;
-  const { events, tuplets } = spellBeat(beat, length, feet);
+// Distance above and below the centre of each Leland rest.
+const restBounds = { 4: [17, 14], 8: [9, 11], 16: [9, 21], 32: [19, 21] };
+
+/** Place rests before beams, then accents and tuplet numbers. Measure exactly
+ * those runs for the system margins so a flag on one beat and an accent on
+ * another don't add their heights to one another. */
+function voiceGeometry(layout: BeatLayout, feet: boolean, both: boolean) {
+  const { events, tuplets } = layout.voices[feet ? 1 : 0];
   const dir = feet ? 1 : -1;
-  const place = beatSpacing(beat, length);
-  const xAt = (at: number) => start + width * place(at);
   const outer = feet ? Math.max : Math.min;
-  let edge = feet ? 48 : -8;
-  const music = [];
   const runs = beamRuns(events);
+  const rests = new Map<number, number>();
+  let edge = feet ? 48 : -8;
+  for (const { at, tick, hits, value } of events) {
+    if (hits.length) continue;
+    const [above, below] = restBounds[value];
+    let y = both ? (feet ? 41 : 0) : 20;
+    if (both && feet) {
+      const lowTom = layout.beat.hits.some((h) => h.tick === tick && h.drum === 'floor');
+      const lowAccent = layout.steps.find((s) => s.at === at)?.accents.some((a) => a.y >= 25);
+      if (lowTom || lowAccent) y = 51;
+      if (lowAccent && lowTom) y = 61;
+    }
+    rests.set(at, y);
+    edge = outer(edge, feet ? y + below : y - above);
+  }
+  const positions = runs.map((run) => {
+    if (!run[0].hits.length) return { y: rests.get(run[0].at)!, accentY: 0 };
+    const extreme = outer(...run.flatMap((e) => e.hits.map((h) => KIT[h.drum].y * 10)));
+    let y = extreme + dir * stemLength(run, feet);
+    for (const [at, centre] of rests) {
+      if (at <= run[0].at || at >= run.at(-1)!.at) continue;
+      // Leave room for hooks either side of an internal rest.
+      const depth = run.some((e) => e.value === 32) ? 20 : 13;
+      y = outer(y, centre + dir * (depth + 23));
+    }
+    // An isolated 32nd flag extends beyond the end of its stem.
+    const tip = run.length === 1 && run[0].value === 32 ? y + dir * 9 : y;
+    const accentY = outer(tip, feet ? 40 : 0) + dir * 6;
+    const accented = run.some((e) => e.hits.every((h) => h.mark === 'accent'));
+    edge = outer(edge, accented ? accentY + dir * 10 : tip);
+    return { y, accentY };
+  });
+  const padding = dir * (edge - (feet ? 40 : 0)) + (tuplets.length ? 25 : 6);
+  return { runs, positions, padding, numberY: edge + dir * 11 };
+}
+
+type SystemBeat = BeatLayout & { geometry: ReturnType<typeof voiceGeometry>[] };
+
+function Voice({ layout, feet }: { layout: SystemBeat; feet: boolean }) {
+  const { beat, start, width, place } = layout;
+  const { events, tuplets } = layout.voices[feet ? 1 : 0];
+  const { runs, positions, numberY } = layout.geometry[feet ? 1 : 0];
+  const dir = feet ? 1 : -1;
+  const xAt = (at: number) => start + width * place(at);
+  const music = [];
   for (const [index, run] of runs.entries()) {
+    const { y, accentY } = positions[index];
     if (!run[0].hits.length) {
-      const { at, tick, value, dotted } = run[0];
-      const lowTom = beat.hits.some((h) => h.tick === tick && h.drum === 'floor');
-      const y = both ? (feet ? (lowTom ? 51 : 41) : 0) : 20;
+      const { at, value, dotted } = run[0];
       const x = xAt(at);
       music.push(
         <g key={index}>
@@ -140,21 +176,8 @@ function Voice({ layout, feet, both }: { layout: BeatLayout; feet: boolean; both
       continue;
     }
     const beamed = run.length > 1;
-    const overRest = events.some(
-      (e) => !e.hits.length && e.at > run[0].at && e.at < run.at(-1)!.at,
-    );
-    const extreme = outer(...run.flatMap((e) => e.hits.map((h) => KIT[h.drum].y * 10)));
-    const beamY = outer(
-      extreme + dir * stemLength(run, feet),
-      overRest ? (feet ? 77 : -27) : extreme,
-    );
-
+    const beamY = y;
     const stemX = (i: number) => xAt(run[i].at) - dir * 6;
-    const accentY = outer(beamY, feet ? 40 : 0) + dir * 6;
-    edge = outer(
-      edge,
-      run.some((e) => e.hits.some((h) => h.mark === 'accent')) ? accentY + dir * 10 : beamY,
-    );
     music.push(
       <g key={index}>
         {beamed && (
@@ -169,11 +192,12 @@ function Voice({ layout, feet, both }: { layout: BeatLayout; feet: boolean; both
             {secondaryBeams(run, events).map(({ level, from, to, side }) => {
               const y = beamY - dir * beamOffset(level);
               const x = stemX(from);
-              return (
-                <Fragment key={`${level}-${from}`}>
-                  {line(x, y, to === undefined ? x + side! * 10 : stemX(to), y, 5)}
-                </Fragment>
-              );
+              // Opposing hooks must not join across an eighth or a tuplet boundary.
+              const end =
+                to !== undefined
+                  ? stemX(to)
+                  : x + side! * Math.min(10, Math.abs(stemX(from + side!) - x) * 0.4);
+              return <Fragment key={`${level}-${from}`}>{line(x, y, end, y, 5)}</Fragment>;
             })}
           </>
         )}
@@ -200,7 +224,7 @@ function Voice({ layout, feet, both }: { layout: BeatLayout; feet: boolean; both
       </g>,
     );
   }
-  const y = edge + dir * 11;
+  const y = numberY;
   return (
     <g>
       {music}
@@ -240,15 +264,18 @@ export type BarLayout = ReturnType<typeof computeSystem> & {
   boxes: BeatBox[];
 };
 
-/** While editing, a split beat is wide enough that each eighth's tab holds its count. */
-const CELL_ROOM = 50;
-function splitRoom(beat: DrumBeat, length: number) {
-  if (!beat.split) return 0;
-  const place = beatSpacing(beat, length);
-  const size = length / beat.split.length;
-  return Math.max(
-    ...beat.split.map((_, c) => CELL_ROOM / (place((c + 1) * size) - place(c * size))),
-  );
+/** Ink either side of a selection boundary, including flags and grace notes. */
+export function beatVisualSpan(layout: BeatLayout, from = 0, to = layout.length) {
+  const { start, width, place, steps } = layout;
+  let left = Infinity;
+  let right = -Infinity;
+  for (const step of steps) {
+    if (step.at < from || step.at >= to || (step.empty && !step.rests.some(Boolean))) continue;
+    const x = start + width * place(step.at);
+    left = Math.min(left, x - step.left);
+    right = Math.max(right, x + Math.max(step.right, step.flagRight));
+  }
+  return { left, right };
 }
 
 function computeSystem(
@@ -269,15 +296,12 @@ function computeSystem(
       restSpans(beats, false, from, to, meter),
       restSpans(beats, true, from, to, meter),
     ];
-    const widths = measureWidths({ beats, lengths });
-    const layouts: BeatLayout[] = beats.slice(from, to).map((beat, j) => {
-      const i = from + j;
-      const minWidth = widths[i];
-      const width = interactive
-        ? Math.max(lengths[i] * 1.62, minWidth + 10, splitRoom(beat, lengths[i]))
-        : minWidth;
-      return { beat, length: lengths[i], width, start: 0 };
-    });
+    const layouts = measureBeats({ beats, lengths }, interactive)
+      .slice(from, to)
+      .map((l) => ({
+        ...l,
+        geometry: [false, true].map((foot) => voiceGeometry(l, foot, hands && feet)),
+      }));
     return { hands, feet, spans, layouts, from, lead, complete: to === beats.length };
   });
   const layouts = parts.flatMap((p) => p.layouts);
@@ -294,37 +318,29 @@ function computeSystem(
       x += layout.width;
     }
   }
-  const hits = layouts.flatMap((l) => l.beat.hits);
   const cushion = interactive ? 6 : 0;
-  const pad = (foot: boolean) => {
-    const part = hits.filter((h) => isFoot(h.drum) === foot);
-    if (!part.length) return (parts.some((p) => (foot ? p.feet : p.hands)) ? 26 : 12) + cushion;
-    const outside = Math.max(...part.map((h) => (foot ? KIT[h.drum].y - 4 : -KIT[h.drum].y) * 10));
-    const voices = layouts.map((l) => spellBeat(l.beat, l.length, foot));
-    const acrossRest = voices.some(({ events }) => events.slice(1, -1).some((e) => !e.hits.length));
-    const tuplets = voices.some((v) => v.tuplets.length > 0);
-    const longest = Math.max(
-      34,
-      ...voices.flatMap((v) => beamRuns(v.events).map((run) => stemLength(run, foot))),
-    );
-    return (
-      Math.max(12, outside + longest + 6, tuplets ? 15 : 0, acrossRest ? 42 : 0) +
-      (part.some((h) => h.mark === 'accent') ? 16 : 0) +
-      (tuplets ? 19 : 0) +
-      cushion
-    );
-  };
-  const above = pad(false);
-  const height = above + 40 + pad(true);
+  const above =
+    Math.max(
+      12,
+      ...parts.flatMap((p) => (p.hands ? p.layouts.map((l) => l.geometry[0].padding) : [])),
+    ) + cushion;
+  const below =
+    Math.max(
+      12,
+      ...parts.flatMap((p) => (p.feet ? p.layouts.map((l) => l.geometry[1].padding) : [])),
+    ) + cushion;
+  const height = above + 40 + below;
   const meterRight = top.length === 2 ? 64 : 50;
   const partBoxes = interactive
     ? parts.map(({ layouts: partLayouts }) => {
-        const spans = partLayouts.map((l) => beatVisualSpan(l.beat, l.length, l.start, l.width));
+        const spans = partLayouts.map((l) => beatVisualSpan(l));
         // Beats meet halfway between their notes. A split beat keeps the room up to the next
         // beat's first note, so an eighth with nothing written still gets its share.
         const seam = (i: number) => {
           const middle = (spans[i].right + spans[i + 1].left) / 2;
-          return partLayouts[i].beat.split ? Math.max(middle, spans[i + 1].left - 6) : middle;
+          return partLayouts[i].beat.split || !partLayouts[i].beat.hits.length
+            ? Math.max(middle, spans[i + 1].left - 6)
+            : middle;
         };
         const last = partLayouts.at(-1)!;
         const end = last.start + last.width;
@@ -337,19 +353,15 @@ function computeSystem(
             i === partLayouts.length - 1
               ? Math.min(end - 2, Math.max(spans[i].right + 6, end - 8))
               : seam(i) - 1.5;
-          // A split beat divides its box in proportion to time, so its eighths share the room
-          // fairly, while each boundary stays clear of the notes on either side of it.
-          const place = beatSpacing(l.beat, l.length);
-          const x = (tick: number) => l.start + l.width * place(tick);
-          const moments = l.beat.split
-            ? [false, true].flatMap((feet) => spellBeat(l.beat, l.length, feet).events)
-            : [];
-          const size = l.beat.split ? l.length / l.beat.split.length : l.length;
+          // Keep each selection clear of the actual ink, including a
+          // leading flam or a flag that reaches into the next eighth.
           const edge = (c: number) => {
-            const tick = c * size;
-            const before = moments.filter((e) => e.at < tick).map((e) => e.at);
-            const clear = before.length ? x(Math.max(...before)) + 9 : -Infinity;
-            return Math.min(x(tick) - 9, Math.max(clear, left + (right - left) * place(tick)));
+            const tick = c * PART_LENGTH;
+            const before = beatVisualSpan(l, 0, tick).right;
+            const after = beatVisualSpan(l, tick).left;
+            const target = left + (right - left) * l.place(tick);
+            const margin = Math.min(2, (after - before) / 2);
+            return Math.min(after - margin, Math.max(before + margin, target));
           };
           const cells = l.beat.split?.map((_, c, all) => {
             const from = c ? edge(c) + 1 : left;
@@ -462,11 +474,14 @@ function DrumSystem({
       {parts.map(({ hands, feet, spans, layouts, from, complete }, part) => {
         const last = layouts.at(-1)!;
         const end = last.start + last.width;
-        function voice(layout: BeatLayout, i: number, foot: boolean) {
+        function voice(layout: SystemBeat, i: number, foot: boolean) {
           const span = spans[foot ? 1 : 0][from + i];
           if (!span) return null;
-          if (span === 2) return glyph('rest2', layout.start, hands && feet ? (foot ? 40 : 0) : 20);
-          return <Voice layout={layout} feet={foot} both={hands && feet} />;
+          if (span === 2) {
+            const lowAccent = layout.steps[0].accents.some((a) => a.y > 25);
+            return glyph('rest2', layout.start, foot ? (lowAccent ? 50 : 40) : 0);
+          }
+          return <Voice layout={layout} feet={foot} />;
         }
         return (
           <g key={part}>
@@ -476,6 +491,18 @@ function DrumSystem({
               const box = selectBeat ? partBoxes[part]?.[i] : undefined;
               return (
                 <g key={i}>
+                  {layout.steps.map(({ at, accents }) =>
+                    accents.map(({ x, y }, j) => (
+                      <Fragment key={`${at}-${j}`}>
+                        {glyph(
+                          'accent',
+                          layout.start + layout.width * layout.place(at) + x,
+                          y + 3.2,
+                          0.68,
+                        )}
+                      </Fragment>
+                    )),
+                  )}
                   {hands && voice(layout, i, false)}
                   {feet && voice(layout, i, true)}
                   {selectBeat &&
