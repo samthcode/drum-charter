@@ -1473,7 +1473,7 @@ html[data-scroll-locked='true'] .sheet-head {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-:is(.lyric-size-slider, .settings-range) input[type='range'] {
+:is(.lyric-size-slider, .settings-range, .sheet-scale-slider) input[type='range'] {
   appearance: none;
   -webkit-appearance: none;
   display: block;
@@ -1488,7 +1488,8 @@ html[data-scroll-locked='true'] .sheet-head {
   box-shadow: none;
   cursor: pointer;
 }
-:is(.lyric-size-slider, .settings-range) input[type='range']::-webkit-slider-runnable-track {
+:is(.lyric-size-slider, .settings-range, .sheet-scale-slider)
+  input[type='range']::-webkit-slider-runnable-track {
   height: 3px;
   border: 0;
   border-radius: 999px;
@@ -1498,7 +1499,8 @@ html[data-scroll-locked='true'] .sheet-head {
     var(--border) var(--range-fill)
   );
 }
-:is(.lyric-size-slider, .settings-range) input[type='range']::-webkit-slider-thumb {
+:is(.lyric-size-slider, .settings-range, .sheet-scale-slider)
+  input[type='range']::-webkit-slider-thumb {
   appearance: none;
   -webkit-appearance: none;
   width: 15px;
@@ -1509,7 +1511,8 @@ html[data-scroll-locked='true'] .sheet-head {
   background: var(--text);
   box-shadow: none;
 }
-:is(.lyric-size-slider, .settings-range) input[type='range']::-moz-range-track {
+:is(.lyric-size-slider, .settings-range, .sheet-scale-slider)
+  input[type='range']::-moz-range-track {
   height: 3px;
   border: 0;
   border-radius: 999px;
@@ -1519,12 +1522,14 @@ html[data-scroll-locked='true'] .sheet-head {
     var(--border) var(--range-fill)
   );
 }
-:is(.lyric-size-slider, .settings-range) input[type='range']::-moz-range-progress {
+:is(.lyric-size-slider, .settings-range, .sheet-scale-slider)
+  input[type='range']::-moz-range-progress {
   height: 3px;
   border-radius: 999px;
   background: transparent;
 }
-:is(.lyric-size-slider, .settings-range) input[type='range']::-moz-range-thumb {
+:is(.lyric-size-slider, .settings-range, .sheet-scale-slider)
+  input[type='range']::-moz-range-thumb {
   width: 15px;
   height: 15px;
   border: 0;
@@ -1532,7 +1537,7 @@ html[data-scroll-locked='true'] .sheet-head {
   background: var(--text);
   box-shadow: none;
 }
-:is(.lyric-size-slider, .settings-range) input[type='range']:focus-visible {
+:is(.lyric-size-slider, .settings-range, .sheet-scale-slider) input[type='range']:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: 2px;
 }

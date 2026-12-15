@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { useId, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { Check, Drum, Play, Video } from 'lucide-react';
 import {
@@ -20,11 +20,7 @@ import { CoverWash } from './cover-wash';
 import { usePreferences } from './preferences';
 import { SongArt } from './song-art';
 import { PillSheet, type PillSheetHandle } from './ui';
-
-/** How long a press on the cover lasts before it opens the Listen on sheet instead. */
-const HOLD_MS = 450;
-/** A press that travels further than this is a scroll, not a hold. */
-const HOLD_SLOP_PX = 10;
+import { useHoldPress } from './use-hold-press';
 
 const subscribeNever = () => () => {};
 
@@ -59,74 +55,12 @@ export function ListenCover({
   const { prefs } = usePreferences();
   const [sheetOpen, setSheetOpen] = useState(false);
   const hintId = useId();
-  const hold = useRef<{ timer: number; x: number; y: number } | null>(null);
-  const releaseGuard = useRef<(() => void) | null>(null);
-  const [pressing, setPressing] = useState(false);
   const mobile = useMobileBrowser();
   const preferred = listenLink(song, prefs.listenProvider, { mobile });
   const name = LISTEN_PROVIDER_NAMES[prefs.listenProvider];
-
-  function cancelHold() {
-    if (hold.current) window.clearTimeout(hold.current.timer);
-    hold.current = null;
-    setPressing(false);
-  }
-  useEffect(
-    () => () => {
-      cancelHold();
-      releaseGuard.current?.();
-    },
-    [],
-  );
-
-  /**
-   * The sheet opens while the finger is still down, so the release can still click: on the
-   * link (leaving the app) or, once the modal is up, on its backdrop (closing it again; iOS
-   * Safari does this after a long press). Swallow that one click wherever it lands. The same
-   * finger, held a moment longer, starts iOS text selection on whatever is now under it, the
-   * sheet, so selection is blocked until the release and any that started is cleared. A
-   * context-menu open is never followed by a click, so it needs no guard.
-   */
-  function guardRelease() {
-    releaseGuard.current?.();
-    let timer = 0;
-    const swallow = (event: MouseEvent) => {
-      event.preventDefault();
-      event.stopPropagation();
-      remove();
-    };
-    const noSelect = (event: Event) => event.preventDefault();
-    // The click follows the release within a few hundred ms; a later click is the user's own.
-    const afterRelease = () => {
-      window.getSelection()?.removeAllRanges();
-      window.clearTimeout(timer);
-      timer = window.setTimeout(remove, 400);
-    };
-    // Should a release never reach the page, the guard still lifts.
-    const cap = window.setTimeout(() => remove(), 5000);
-    function remove() {
-      window.clearTimeout(timer);
-      window.clearTimeout(cap);
-      window.removeEventListener('touchend', afterRelease, true);
-      document.removeEventListener('selectstart', noSelect, true);
-      window.removeEventListener('click', swallow, true);
-      window.removeEventListener('pointerup', afterRelease, true);
-      window.removeEventListener('pointercancel', afterRelease, true);
-      if (releaseGuard.current === remove) releaseGuard.current = null;
-    }
-    document.addEventListener('selectstart', noSelect, true);
-    window.addEventListener('click', swallow, true);
-    window.addEventListener('pointerup', afterRelease, true);
-    window.addEventListener('pointercancel', afterRelease, true);
-    window.addEventListener('touchend', afterRelease, true);
-    releaseGuard.current = remove;
-  }
-
-  function openSheet({ fromHold = false } = {}) {
-    cancelHold();
-    if (fromHold) guardRelease();
-    setSheetOpen(true);
-  }
+  const { pressing, handlers } = useHoldPress({
+    onTrigger: () => setSheetOpen(true),
+  });
 
   return (
     <>
@@ -140,28 +74,7 @@ export function ListenCover({
         aria-describedby={hintId}
         title={`Listen on ${name} · hold for other services`}
         data-pressing={pressing || undefined}
-        onPointerDown={(event) => {
-          if (event.button !== 0) return;
-          cancelHold();
-          setPressing(true);
-          hold.current = {
-            timer: window.setTimeout(() => openSheet({ fromHold: true }), HOLD_MS),
-            x: event.clientX,
-            y: event.clientY,
-          };
-        }}
-        onPointerMove={(event) => {
-          const start = hold.current;
-          if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > HOLD_SLOP_PX)
-            cancelHold();
-        }}
-        onPointerUp={cancelHold}
-        onPointerCancel={cancelHold}
-        onPointerLeave={cancelHold}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          openSheet();
-        }}
+        {...handlers}
       >
         {/* The face sinks during a hold while the link keeps its full hit area. */}
         <span className="listen-cover-face">

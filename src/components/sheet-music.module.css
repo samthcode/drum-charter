@@ -42,8 +42,13 @@
   container-type: inline-size;
 }
 .score {
+  position: relative;
   cursor: zoom-in;
   padding: 5px 0;
+}
+.score:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
 }
 .score + .score {
   margin-top: 6px;
@@ -179,4 +184,169 @@
 }
 .preview :global(.pill-sheet-body) {
   padding-inline: 14px;
+}
+.preview .action {
+  white-space: nowrap;
+}
+@media (max-width: 400px) {
+  .preview :global(.pill-sheet-actions) {
+    gap: 2px;
+  }
+  .preview .action {
+    font-size: 12px;
+    gap: 4px;
+    padding-inline: 2px;
+    min-width: 34px;
+  }
+}
+
+.actionMeta {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.specimenScore {
+  display: block;
+  width: 100%;
+  padding: 4px 0;
+}
+.specimenScore + .specimenScore {
+  margin-top: 4px;
+}
+
+.score[data-scaling-mode='true'] {
+  cursor: pointer;
+}
+.score[data-scaling-active='true']::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 0;
+  bottom: 4px;
+  border-right: 1px dashed rgba(255, 255, 255, 0.18);
+  pointer-events: none;
+}
+/* Draw the selection frame flush on the right so .sheet-scroll never clips it at 100% width,
+   and outside top/bottom/left so selecting a sheet never shrinks it or shifts rows. */
+.scalingFrame::before {
+  content: '';
+  position: absolute;
+  inset: -4px 0 -4px -4px;
+  border: 1px solid rgba(185, 151, 232, 0.55);
+  background: rgba(185, 151, 232, 0.06);
+  border-radius: 8px;
+  pointer-events: none;
+}
+.resizeHandle {
+  position: absolute;
+  top: -4px;
+  right: 0;
+  bottom: -4px;
+  width: 28px;
+  display: grid;
+  align-items: center;
+  justify-items: end;
+  padding-right: 4px;
+  cursor: ew-resize;
+  touch-action: none;
+  z-index: 2;
+}
+.resizeHandle::after {
+  content: '';
+  width: 3px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--role-chorus);
+}
+
+.dockSlider {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 5px 6px 0;
+  border-radius: 10px;
+}
+.dockSlider:has(input:focus-visible) {
+  outline: 2px solid var(--text);
+  outline-offset: 0;
+}
+.dockSliderMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  line-height: 1.1;
+  color: var(--muted);
+  margin-bottom: -6px;
+}
+.dockSliderMeta label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dockSliderMeta output {
+  flex: none;
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.dockSlider input[type='range'] {
+  min-height: 34px;
+  height: 34px;
+}
+.dockSlider:global(.sheet-scale-slider) input[type='range']:focus-visible {
+  outline: none;
+}
+
+.scaleShelf {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 0 2px;
+}
+.scaleShelfHint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.defaultTag {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.resetChip {
+  flex: none;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  height: var(--shelf-control, 26px);
+  min-height: var(--shelf-control, 26px);
+  padding: 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.resetChip:hover,
+.resetChip:focus-visible {
+  background: var(--selection-fill);
+}
+.resetChip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }

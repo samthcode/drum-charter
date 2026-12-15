@@ -550,3 +550,83 @@ test('adding a score keeps newer section fields and a later remote edit clears l
   ).toHaveCount(0);
   await other.close();
 });
+
+test('sheet music scaling uses the Settings default and live per-sheet PillDock controls', async ({
+  page,
+}) => {
+  // Set a global default in Settings -> Sheet and verify the live specimen renders staves.
+  await page.goto('/settings/sheet');
+  const globalSlider = page.getByRole('slider', { name: 'Sheet music', exact: true });
+  await expect(globalSlider).toHaveValue('100');
+  await expect(page.locator('.settings-specimen [data-specimen-music]')).toBeVisible();
+  await globalSlider.fill('75');
+  await expect(globalSlider).toHaveValue('75');
+  await page.getByRole('button', { name: 'Lyrics', exact: true }).click();
+  await expect(page.locator('.settings-specimen [data-specimen-music]')).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('slider', { name: 'Sheet music', exact: true })).toHaveValue('75');
+
+  // Open a chart with two attached grooves (one on Verse 1, one on Chorus 1).
+  const first = newDrumSheet('4/4');
+  first.name = 'Verse pocket';
+  first.bars[0][0].hits.push({ tick: 0, drum: 'kick' });
+  const second = newDrumSheet('4/4');
+  second.name = 'Chorus drive';
+  second.bars[0][1].hits.push({ tick: 0, drum: 'snare' });
+  const id = await openSong(page, (chart) => {
+    chart.content.sections[0].sheets = [first];
+    chart.content.sections[1].sheets = [second];
+  });
+
+  // Open preview for Verse pocket and enter live in-place Scale mode.
+  const verseBtn = page.getByRole('button', { name: /^Preview Verse pocket · 1 bar · / });
+  await verseBtn.tap();
+  const preview = page.getByRole('dialog', { name: 'Verse pocket', exact: true });
+  await preview.getByRole('button', { name: 'Size — scale inline sheet', exact: true }).tap();
+  await expect(preview).toBeHidden();
+
+  const dockSlider = page.getByRole('slider', { name: 'Scale Verse pocket', exact: true });
+  await expect(dockSlider).toHaveValue('75');
+  await dockSlider.fill('60');
+  await expect(dockSlider).toHaveValue('60');
+  await expect(button(page, 'Default (75%)')).toBeVisible();
+
+  // Switch directly to the second sheet without leaving Scale mode.
+  await page.getByRole('button', { name: 'Select Chorus drive to scale', exact: true }).tap();
+  const chorusSlider = page.getByRole('slider', { name: 'Scale Chorus drive', exact: true });
+  await expect(chorusSlider).toHaveValue('75');
+  await chorusSlider.fill('90');
+  await button(page, 'Done').tap();
+  await expect(chorusSlider).toHaveCount(0);
+
+  // Saved scales persist across reload.
+  await saved(page);
+  await page.reload();
+  await page.getByRole('button', { name: /^Preview Verse pocket · 1 bar · / }).tap();
+  await expect(
+    page
+      .getByRole('dialog', { name: 'Verse pocket', exact: true })
+      .getByRole('button', { name: 'Size 60% — scale inline sheet', exact: true }),
+  ).toBeVisible();
+
+  // Cancel and Escape revert uncommitted edits; Default resets back to the Settings default.
+  await page.getByRole('button', { name: 'Size 60% — scale inline sheet', exact: true }).tap();
+  const retrySlider = page.getByRole('slider', { name: 'Scale Verse pocket', exact: true });
+  await retrySlider.fill('50');
+  await page.keyboard.press('Escape');
+  await expect(retrySlider).toHaveCount(0);
+  await page.getByRole('button', { name: /^Preview Verse pocket · 1 bar · / }).tap();
+  await page.getByRole('button', { name: 'Size 60% — scale inline sheet', exact: true }).tap();
+  await button(page, 'Default (75%)').tap();
+  await expect(page.getByRole('slider', { name: 'Scale Verse pocket', exact: true })).toHaveValue(
+    '75',
+  );
+  await button(page, 'Done').tap();
+
+  // Gig mode stays read-only with no Size button.
+  await saved(page);
+  await page.goto(`/charts/${id}/play/chart`);
+  await page.getByRole('button', { name: /^Preview Chorus drive · 1 bar · / }).tap();
+  const gigPreview = page.getByRole('dialog', { name: 'Chorus drive', exact: true });
+  await expect(gigPreview.getByRole('button', { name: /^Size/ })).toHaveCount(0);
+});

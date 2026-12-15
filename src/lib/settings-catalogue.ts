@@ -57,6 +57,12 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     keywords: 'font words zoom bigger smaller pixels',
   },
   {
+    id: 'sheet-music-size',
+    page: 'sheet',
+    label: 'Sheet music size',
+    keywords: 'scale score stave notation drum width bigger smaller percent',
+  },
+  {
     id: 'row-spacing',
     page: 'sheet',
     label: 'Row spacing',
@@ -380,6 +386,7 @@ export function groupSummary(group: SettingsGroup, prefs: Preferences): string {
       return [
         VIEW_LABELS[prefs.defaultView],
         `${chartScalePercent(prefs.defaultChartScale)}%`,
+        prefs.defaultSheetMusicScale !== 100 ? `Music ${prefs.defaultSheetMusicScale}%` : '',
         prefs.chartDensity === 'compact' ? 'Compact' : '',
       ]
         .filter(Boolean)

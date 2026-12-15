@@ -32,6 +32,14 @@ export const METRES = [
 ] as const;
 export type DrumMeter = (typeof METRES)[number];
 export const MAX_BARS = 4;
+export const SHEET_MUSIC_SCALE_MIN = 40;
+export const SHEET_MUSIC_SCALE_MAX = 120;
+export const SHEET_MUSIC_SCALE_STEP = 5;
+export const DEFAULT_SHEET_MUSIC_SCALE = 100;
+export function clampSheetMusicScale(value: number): number {
+  const stepped = Math.round(value / SHEET_MUSIC_SCALE_STEP) * SHEET_MUSIC_SCALE_STEP;
+  return Math.max(SHEET_MUSIC_SCALE_MIN, Math.min(SHEET_MUSIC_SCALE_MAX, stepped));
+}
 export const MARKS = ['accent', 'ghost', 'flam'] as const;
 export type DrumHit = { tick: number; drum: Drum; mark?: (typeof MARKS)[number] };
 /** One eighth of a split beat, with its own grid. */
@@ -46,6 +54,8 @@ export type DrumSheet = {
   meter: DrumMeter;
   bars: DrumBeat[][];
   hidden?: boolean;
+  /** Per-placement scale percentage (40–120). Omitted to inherit the Settings default. */
+  scale?: number;
   /** Only collection recovery parts carry their source identity and order.
    * Independent placements and new edits never inherit these fields. */
   recovery?: { batch: string; index: number; sourceId: string };
@@ -141,6 +151,61 @@ export const isFoot = (drum: Drum) => drum === 'kick' || drum === 'pedal';
 export const allSheets = (content: ChartContent) =>
   [...content.sections, ...(content.lyricCues ?? [])].flatMap((owner) => owner.sheets ?? []);
 
+/** Non-hidden sheet placements currently rendered in the active chart/lyrics view. */
+export function visibleChartSheets({
+  content,
+  sourceLines,
+  sections,
+  cues,
+  readingSectionId,
+  view,
+  paired,
+  showPinnedCues,
+  hideSheetMusic,
+}: {
+  content: ChartContent;
+  sourceLines: readonly { id: string }[];
+  sections: readonly Section[];
+  cues: readonly { line: number; sheets?: DrumSheet[] }[];
+  readingSectionId: string | null;
+  view: 'chart' | 'lyrics' | 'both';
+  paired: boolean;
+  showPinnedCues: boolean;
+  hideSheetMusic?: boolean;
+}): DrumSheet[] {
+  if (hideSheetMusic) return [];
+  const visible = (list: readonly { sheets?: DrumSheet[] }[]) =>
+    list.flatMap((item) => item.sheets ?? []).filter((sheet) => !sheet.hidden);
+  if (readingSectionId && view === 'lyrics' && !paired) {
+    const reading = sections.find((section) => section.id === readingSectionId);
+    if (reading) {
+      const lineIds = new Set(reading.lines.map((line) => line.id));
+      const lines = new Set(
+        sourceLines
+          .map((line, index) => (lineIds.has(line.id) ? index : -1))
+          .filter((index) => index >= 0),
+      );
+      return visible(cues.filter((cue) => lines.has(cue.line)));
+    }
+  }
+  if (view === 'lyrics' && !paired) return visible(cues);
+  const sectionSheets = visible(sections);
+  if (paired) {
+    const sectionLineIds = new Set(
+      sections.filter((sec) => !sec.cue).flatMap((sec) => sec.lines.map((line) => line.id)),
+    );
+    const linkedLines = new Set(
+      sourceLines
+        .map((line, index) => (sectionLineIds.has(line.id) ? index : -1))
+        .filter((index) => index >= 0),
+    );
+    return [...sectionSheets, ...visible(cues.filter((cue) => linkedLines.has(cue.line)))];
+  }
+  if (!showPinnedCues) return sectionSheets;
+  const pinned = new Set(content.pinnedLines ?? []);
+  return [...sectionSheets, ...visible(cues.filter((cue) => pinned.has(cue.line)))];
+}
+
 /** Default to the metre at the section's start, carrying earlier changes as in print. */
 export function sectionMeter(meter: string, sections: readonly Section[], id: string) {
   for (const section of sections) {
@@ -200,6 +265,7 @@ export function musicCopy(sheet: DrumSheet, id = uid()): DrumSheet {
   const copy = structuredClone(sheet);
   copy.id = id;
   delete copy.hidden;
+  delete copy.scale;
   delete copy.recovery;
   return copy;
 }
@@ -210,8 +276,21 @@ function musicKey(sheet: DrumSheet) {
 
 export const sameScore = (a: DrumSheet, b: DrumSheet) => musicKey(a) === musicKey(b);
 
-/** Reconcile a section or cue draft with the placements now on disk. A hide
- * operation changes only visibility. Concurrent musical edits keep both takes.
+function withPlacementMeta(
+  sheet: DrumSheet,
+  hidden: boolean | undefined,
+  scale: number | undefined,
+): DrumSheet {
+  const next: DrumSheet = { ...sheet };
+  if (hidden !== undefined) next.hidden = hidden;
+  else delete next.hidden;
+  if (scale !== undefined) next.scale = scale;
+  else delete next.scale;
+  return next;
+}
+
+/** Reconcile a section or cue draft with the placements now on disk. A hide or scale
+ * operation changes only placement presentation. Concurrent musical edits keep both takes.
  * A removed placement is never resurrected by a stale parent form. */
 export function reconcileSheets(
   original: DrumSheet[] = [],
@@ -227,8 +306,10 @@ export function reconcileSheets(
       if (!sameScore(current, before)) result.push(current);
     } else {
       const hidden = !!edit.hidden !== !!before.hidden ? edit.hidden : current.hidden;
-      if (sameScore(edit, before) || sameScore(current, edit)) result.push({ ...current, hidden });
-      else if (sameScore(current, before)) result.push({ ...edit, hidden });
+      const scale = edit.scale !== before.scale ? edit.scale : current.scale;
+      if (sameScore(edit, before) || sameScore(current, edit))
+        result.push(withPlacementMeta(current, hidden, scale));
+      else if (sameScore(current, before)) result.push(withPlacementMeta(edit, hidden, scale));
       else result.push(current, { ...edit, id: uid() });
     }
   }

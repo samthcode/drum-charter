@@ -1,4 +1,5 @@
 import { COLLECTION_SORTS, type CollectionSort } from './collection-sort';
+import { DEFAULT_SHEET_MUSIC_SCALE, SHEET_MUSIC_SCALE_MAX, SHEET_MUSIC_SCALE_MIN } from './drums';
 import {
   DEFAULT_LISTEN_PROVIDER,
   LISTEN_PROVIDERS,
@@ -23,6 +24,8 @@ export type Preferences = {
   wideLayout: 'both' | 'single';
   defaultChartScale: number;
   defaultLyricSize: number;
+  /** Default overall scale percentage (40–120) for inline sheet music in charts and lyrics. */
+  defaultSheetMusicScale: number;
   chartDensity: 'standard' | 'compact';
   defaultHighlights: 'chorus-bridge' | 'chorus-only' | 'none';
   highlightPalette: 'orchid' | 'highvis' | 'minimal';
@@ -122,6 +125,7 @@ export const SETTINGS_GROUP_KEYS: Record<SettingsGroup, readonly PresetKey[]> = 
     'defaultView',
     'defaultChartScale',
     'defaultLyricSize',
+    'defaultSheetMusicScale',
     'chartDensity',
     'wideLayout',
     'showPinnedCues',
@@ -175,6 +179,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   wideLayout: 'both',
   defaultChartScale: 18,
   defaultLyricSize: 18,
+  defaultSheetMusicScale: DEFAULT_SHEET_MUSIC_SCALE,
   chartDensity: 'standard',
   defaultHighlights: 'chorus-bridge',
   highlightPalette: 'orchid',
@@ -260,6 +265,12 @@ export function parsePreferences(input: unknown): Preferences {
     wideLayout: oneOf(raw.wideLayout, ['both', 'single'] as const, 'both'),
     defaultChartScale: intInRange(raw.defaultChartScale, 14, 30, 18),
     defaultLyricSize: intInRange(raw.defaultLyricSize, 14, 30, 18),
+    defaultSheetMusicScale: intInRange(
+      raw.defaultSheetMusicScale,
+      SHEET_MUSIC_SCALE_MIN,
+      SHEET_MUSIC_SCALE_MAX,
+      DEFAULT_SHEET_MUSIC_SCALE,
+    ),
     chartDensity: oneOf(raw.chartDensity, ['standard', 'compact'] as const, 'standard'),
     defaultHighlights: oneOf(
       raw.defaultHighlights,

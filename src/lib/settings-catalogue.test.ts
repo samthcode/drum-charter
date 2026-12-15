@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { SETTINGS_GROUPS } from './preferences-core';
+import { DEFAULT_PREFERENCES, SETTINGS_GROUPS } from './preferences-core';
 import {
   SETTINGS_INDEX,
   SETTINGS_PAGES,
+  groupSummary,
   isSettingsPageId,
   resizeTogether,
   searchSettings,
@@ -34,7 +35,13 @@ describe('settings catalogue', () => {
     expect(ids('count')[0]).toBe('count-in');
     expect(ids('volume')[0]).toBe('volume');
     expect(ids('aeroplane')).toContain('offline');
+    expect(ids('sheet music')).toContain('sheet-music-size');
+    expect(ids('stave')).toContain('sheet-music-size');
     expect(ids('zzz')).toEqual([]);
+    expect(groupSummary('sheet', DEFAULT_PREFERENCES)).not.toContain('Music');
+    expect(groupSummary('sheet', { ...DEFAULT_PREFERENCES, defaultSheetMusicScale: 75 })).toContain(
+      'Music 75%',
+    );
   });
 
   it('keeps the gap between chart and lyric size through a clamp', () => {

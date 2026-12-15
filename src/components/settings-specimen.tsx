@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { recentSongs } from '@/lib/chart-names';
+import type { DrumSheet } from '@/lib/drums';
 import {
   newSection,
   newSong,
@@ -14,7 +15,7 @@ import { chartRowPaddingPx, resolvedSheetLines, sheetDisplayRole } from '@/lib/s
 import { isUntouchedLyricStart } from '@/lib/slicing-state';
 import type { SettingsPageId } from '@/lib/settings-catalogue';
 import { prefersReducedMotion } from '@/lib/motion';
-import { MusicSummary } from './sheet-music';
+import { InlineMusic, MusicSpecimen, MusicSummary } from './sheet-music';
 import { ChartTimeline } from './chart-timeline';
 import { usePreferences } from './preferences';
 import { SongArt } from './song-art';
@@ -37,6 +38,51 @@ type Specimen = {
 
 const SPECIMEN_SECTIONS = 6;
 const SPECIMEN_LINES = 12;
+
+/** Classic 1-bar groove shown in the Settings specimen when the sample song has no attached sheet. */
+const SPECIMEN_GROOVE: DrumSheet = {
+  revision: 1,
+  id: 'specimen-groove',
+  name: 'Chorus groove',
+  meter: '4/4',
+  bars: [
+    [
+      {
+        division: 2,
+        hits: [
+          { tick: 0, drum: 'hat' },
+          { tick: 0, drum: 'kick' },
+          { tick: 24, drum: 'hat' },
+        ],
+      },
+      {
+        division: 2,
+        hits: [
+          { tick: 0, drum: 'hat' },
+          { tick: 0, drum: 'snare' },
+          { tick: 24, drum: 'hat' },
+        ],
+      },
+      {
+        division: 2,
+        hits: [
+          { tick: 0, drum: 'hat' },
+          { tick: 0, drum: 'kick' },
+          { tick: 24, drum: 'hat' },
+          { tick: 24, drum: 'kick' },
+        ],
+      },
+      {
+        division: 2,
+        hits: [
+          { tick: 0, drum: 'hat' },
+          { tick: 0, drum: 'snare' },
+          { tick: 24, drum: 'open' },
+        ],
+      },
+    ],
+  ],
+};
 
 function demoSections(): Section[] {
   return [
@@ -192,6 +238,7 @@ export type SpecimenTarget = { page: SettingsPageId; row?: string };
 function targetOf(element: Element | null): SpecimenTarget {
   if (element?.closest('.settings-specimen-head .song-art'))
     return { page: 'sheet', row: 'listen' };
+  if (element?.closest('[data-specimen-music]')) return { page: 'sheet', row: 'sheet-music-size' };
   if (element?.closest('.timeline-cue-lyric, .timeline-lyric-cues'))
     return { page: 'sheet', row: 'cues' };
   if (element?.closest('.timeline-section, .timeline-cue, .timeline-marker-slot, .timeline-node'))
@@ -209,6 +256,7 @@ const SWIPE_PX = 48;
 export function SettingsSpecimen({
   specimen,
   mode = 'chart',
+  showSheetMusic = false,
   label,
   onPick,
   onSwipe,
@@ -216,6 +264,8 @@ export function SettingsSpecimen({
 }: {
   specimen: Specimen;
   mode?: SpecimenMode;
+  /** Always render an inline stave in the specimen so Sheet music scaling has live feedback. */
+  showSheetMusic?: boolean;
   label: string;
   onPick?: (target: SpecimenTarget) => void;
   onSwipe?: (direction: 1 | -1) => void;
@@ -307,6 +357,36 @@ export function SettingsSpecimen({
   const meta = [specimen.bpm ? `${specimen.bpm} BPM` : '', specimen.meter]
     .filter(Boolean)
     .join(' · ');
+  const chartSections = useMemo(() => {
+    if (!showSheetMusic || !specimen.sections.length) return specimen.sections;
+    // Lead with the Chorus row carrying one compact 1-bar groove so the full stave stays clear
+    // of the fixed-height frame fade at 360px–1280px up to 120%, without misrepresenting
+    // user sheets that already carry a per-placement scale.
+    const ownOneBar = specimen.sections
+      .flatMap((section) => section.sheets ?? [])
+      .find((sheet) => !sheet.hidden && sheet.scale === undefined && sheet.bars.length === 1);
+    const sampleSheet = ownOneBar ?? SPECIMEN_GROOVE;
+    const chorusIndex = specimen.sections.findIndex(
+      (section) => !section.cue && sheetDisplayRole(section.role) === 'chorus',
+    );
+    const start = chorusIndex >= 0 ? chorusIndex : 0;
+    return specimen.sections.slice(start).map((section, i) => ({
+      ...section,
+      sheets: i === 0 ? [sampleSheet] : undefined,
+    }));
+  }, [showSheetMusic, specimen.sections]);
+  const chartLyricCues = useMemo(() => {
+    if (!showSheetMusic || !specimen.lyricCues?.length) return specimen.lyricCues;
+    return specimen.lyricCues.map((cue) => (cue.sheets ? { ...cue, sheets: undefined } : cue));
+  }, [showSheetMusic, specimen.lyricCues]);
+  const lyricSampleSheet = useMemo(() => {
+    if (!showSheetMusic) return null;
+    const existing = specimen.lyricCues
+      ?.flatMap((cue) => cue.sheets ?? [])
+      .find((sheet) => !sheet.hidden && sheet.scale === undefined && sheet.bars.length === 1);
+    return existing ?? SPECIMEN_GROOVE;
+  }, [showSheetMusic, specimen.lyricCues]);
+  const musicScale = prefs.defaultSheetMusicScale / 100;
 
   return (
     <div className="settings-specimen" data-interactive={interactive || undefined}>
@@ -340,22 +420,34 @@ export function SettingsSpecimen({
             </div>
           </div>
           {mode === 'lyrics' ? (
-            <div className="lyric-sheet settings-specimen-lyrics">
-              {specimen.stanzas.length ? (
-                specimen.stanzas.map((lines, index) => (
-                  <p key={index}>
-                    {lines.map((line, lineIndex) => (
-                      <span key={lineIndex}>
-                        {line}
-                        <br />
-                      </span>
-                    ))}
-                  </p>
-                ))
-              ) : (
-                <p className="muted">This song has no lyrics yet.</p>
-              )}
-            </div>
+            <MusicSpecimen scale={prefs.defaultLyricSize / 18} musicScale={musicScale}>
+              <div className="lyric-sheet settings-specimen-lyrics">
+                {specimen.stanzas.length ? (
+                  specimen.stanzas.map((lines, index) => (
+                    <div key={index} className="lyric-stanza">
+                      {lines.map((line, lineIndex) => (
+                        <div key={lineIndex} className="lyric-line-block">
+                          <span className="lyric-line-text">{line}</span>
+                          {index === 0 && lineIndex === 0 && lyricSampleSheet && (
+                            <InlineMusic sheets={[lyricSampleSheet]} owner="Sample lyric cue" />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ))
+                ) : (
+                  <p className="muted">This song has no lyrics yet.</p>
+                )}
+              </div>
+            </MusicSpecimen>
+          ) : showSheetMusic ? (
+            <MusicSpecimen scale={size / 18} musicScale={musicScale}>
+              <ChartTimeline
+                sections={chartSections}
+                source={specimen.source}
+                lyricCues={chartLyricCues}
+              />
+            </MusicSpecimen>
           ) : (
             <MusicSummary hidden={song.hideSheetMusic}>
               <ChartTimeline

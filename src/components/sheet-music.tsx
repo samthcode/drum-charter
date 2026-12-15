@@ -3,23 +3,41 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { Eye, EyeOff, Library as LibraryIcon, Music2, Pencil, Plus, Trash2 } from 'lucide-react';
+import {
+  Eye,
+  EyeOff,
+  Library as LibraryIcon,
+  Music2,
+  Pencil,
+  Plus,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { DrumEditor } from './drum-editor';
 import {
+  clampSheetMusicScale,
+  DEFAULT_SHEET_MUSIC_SCALE,
   describeScore,
-  scoreName,
-  scoreMeta,
   METRES,
   musicCopy,
   newDrumSheet,
   saveMusic,
+  scoreMeta,
+  scoreName,
+  SHEET_MUSIC_SCALE_MAX,
+  SHEET_MUSIC_SCALE_MIN,
+  SHEET_MUSIC_SCALE_STEP,
   supportedMeter,
   type DrumSheet,
 } from '@/lib/drums';
@@ -27,12 +45,26 @@ import { pluralize } from '@/lib/format';
 import type { Library, LyricCue } from '@/lib/model-core';
 import { useScoreLabels, useScoreList } from './score-list';
 import { DrumKey, DrumScore } from './drum-stave';
-import { PillHeroButton } from './pill-dock';
+import { PillHeroButton, PillIconCell } from './pill-dock';
 import { PillSheet, type PillSheetHandle } from './ui';
+import { useHoldPress } from './use-hold-press';
 import { useWorkspace, useWorkspaceActions } from './workspace';
 import styles from './sheet-music.module.css';
 
 const MusicScale = createContext(1);
+const DefaultMusicScale = createContext(DEFAULT_SHEET_MUSIC_SCALE);
+
+type SpecimenConfig = { scale: number; musicScale: number; hidden?: boolean };
+const SpecimenMusic = createContext<SpecimenConfig | null>(null);
+
+type ScalingController = {
+  activeId: string | null;
+  start?: (sheet: DrumSheet) => void;
+  select?: (sheet: DrumSheet) => void;
+  setScale?: (sheet: DrumSheet, next: number | undefined) => void;
+};
+const MusicScaling = createContext<ScalingController>({ activeId: null });
+
 // Keep the host chart mounted through an external view change or deletion.
 // Only the reader is held. All saves still target the latest workspace.
 export const HoldChart = createContext<((library: Library | null) => void) | null>(null);
@@ -46,12 +78,14 @@ function useHoldChart() {
   }, [hold, getLibrary]);
 }
 const OpenMusic = createContext<((sheet: DrumSheet) => void) | null | undefined>(undefined);
+
 export function DrumPreview({
   sheet,
   sourceMeter,
   onClose,
   onEdit,
   onVisibility,
+  onScale,
   onDelete,
 }: {
   sheet: DrumSheet;
@@ -59,6 +93,7 @@ export function DrumPreview({
   onClose: () => void;
   onEdit?: (sheet: DrumSheet) => void;
   onVisibility?: () => void;
+  onScale?: () => void;
   onDelete?: () => void;
 }) {
   const description = useId();
@@ -97,6 +132,24 @@ export function DrumPreview({
                 onClick={() => modal.current?.close({ onAfterClose: onDelete })}
               >
                 <Trash2 size={15} /> Delete
+              </button>
+            )}
+            {onScale && !sheet.hidden && (
+              <button
+                type="button"
+                className={styles.action}
+                aria-label={
+                  sheet.scale !== undefined
+                    ? `Size ${sheet.scale}% — scale inline sheet`
+                    : 'Size — scale inline sheet'
+                }
+                onClick={() => modal.current?.close({ bump: false, onAfterClose: onScale })}
+              >
+                <SlidersHorizontal size={15} aria-hidden="true" />
+                <span>Size</span>
+                {sheet.scale !== undefined && (
+                  <span className={styles.actionMeta}>{sheet.scale}%</span>
+                )}
               </button>
             )}
             {onVisibility && (
@@ -143,30 +196,69 @@ export function MusicSummary({ hidden, children }: { hidden?: boolean; children:
   return <OpenMusic value={hidden ? null : undefined}>{children}</OpenMusic>;
 }
 
+/** Static stave preview for SettingsSpecimen: renders scaled staves without interactive buttons. */
+export function MusicSpecimen({
+  scale,
+  musicScale,
+  hidden,
+  children,
+}: {
+  scale: number;
+  musicScale: number;
+  hidden?: boolean;
+  children: ReactNode;
+}) {
+  return <SpecimenMusic value={{ scale, musicScale, hidden }}>{children}</SpecimenMusic>;
+}
+
 /** One preview shared across chart rows, the section reader and lyric cues. */
 export function MusicReader({
   scale,
+  defaultMusicScale = DEFAULT_SHEET_MUSIC_SCALE,
   hidden,
   meterForSheet,
   onUpdate,
+  scalingId = null,
+  onStartScaling,
+  onSelectScaling,
+  onScaleSheet,
   children,
 }: {
   hidden?: boolean;
   scale: number;
+  defaultMusicScale?: number;
   meterForSheet: (id: string) => string;
   onUpdate?: (sheet: DrumSheet, original: DrumSheet) => void;
+  scalingId?: string | null;
+  onStartScaling?: (sheet: DrumSheet) => void;
+  onSelectScaling?: (sheet: DrumSheet) => void;
+  onScaleSheet?: (sheet: DrumSheet, nextScale: number | undefined) => void;
   children: ReactNode;
 }) {
   const [sheet, open] = useState<DrumSheet | null>(null);
   const { mutate } = useWorkspace();
   return (
     <OpenMusic value={hidden ? null : open}>
-      <MusicScale value={scale}>{children}</MusicScale>
+      <MusicScale value={scale}>
+        <DefaultMusicScale value={defaultMusicScale}>
+          <MusicScaling
+            value={{
+              activeId: scalingId,
+              start: onStartScaling,
+              select: onSelectScaling,
+              setScale: onScaleSheet,
+            }}
+          >
+            {children}
+          </MusicScaling>
+        </DefaultMusicScale>
+      </MusicScale>
       {sheet && (
         <DrumPreview
           sheet={sheet}
           sourceMeter={meterForSheet(sheet.id)}
           onClose={() => open(null)}
+          onScale={onStartScaling ? () => onStartScaling(sheet) : undefined}
           onVisibility={
             onUpdate ? () => onUpdate({ ...sheet, hidden: !sheet.hidden }, sheet) : undefined
           }
@@ -192,14 +284,164 @@ export function CueMusic({ cue }: { cue?: LyricCue }) {
   return <InlineMusic sheets={cue.sheets} owner={`${position} lyric line ${cue.line + 1}`} />;
 }
 
+function InlineScoreButton({
+  sheet,
+  ariaLabel,
+  descriptionId,
+  scale,
+  defaultMusicScale,
+  onOpen,
+  scaling,
+}: {
+  sheet: DrumSheet;
+  ariaLabel: string;
+  descriptionId: string;
+  scale: number;
+  defaultMusicScale: number;
+  onOpen: (sheet: DrumSheet) => void;
+  scaling: ScalingController;
+}) {
+  const swallowClickRef = useRef(false);
+
+  const isScalingMode = Boolean(scaling.activeId);
+  const isActive = scaling.activeId === sheet.id && !sheet.hidden;
+  const effectiveScale = sheet.scale ?? defaultMusicScale;
+  const canScale = Boolean(scaling.start) && !sheet.hidden;
+
+  const { handlers: holdHandlers } = useHoldPress({
+    enabled: canScale && !isScalingMode,
+    onTrigger: () => scaling.start?.(sheet),
+    onContextTrigger: canScale
+      ? () => (isScalingMode ? scaling.select?.(sheet) : scaling.start?.(sheet))
+      : undefined,
+  });
+
+  function onHandlePointerDown(event: ReactPointerEvent<HTMLSpanElement>) {
+    if (!isActive || !scaling.setScale || !event.isPrimary) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const handle = event.currentTarget;
+    const container = handle.closest<HTMLElement>('[role="img"]');
+    if (!container) return;
+    handle.setPointerCapture(event.pointerId);
+    const rect = container.getBoundingClientRect();
+    const startX = event.clientX;
+    const startScale = effectiveScale;
+    let lastValue = effectiveScale;
+
+    const move = (ev: PointerEvent) => {
+      if (!rect.width) return;
+      const deltaPct = ((ev.clientX - startX) / rect.width) * 100;
+      const clamped = clampSheetMusicScale(startScale + deltaPct);
+      if (clamped !== lastValue) {
+        lastValue = clamped;
+        scaling.setScale?.(sheet, clamped === defaultMusicScale ? undefined : clamped);
+      }
+    };
+    const stop = () => {
+      swallowClickRef.current = true;
+      window.setTimeout(() => {
+        swallowClickRef.current = false;
+      }, 250);
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', stop);
+      handle.removeEventListener('pointercancel', stop);
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', stop);
+    handle.addEventListener('pointercancel', stop);
+  }
+
+  return (
+    <button
+      type="button"
+      className={styles.score}
+      data-sheet-id={sheet.id}
+      data-scaling-mode={isScalingMode && !sheet.hidden ? 'true' : undefined}
+      data-scaling-active={isActive ? 'true' : undefined}
+      aria-label={
+        isScalingMode && !sheet.hidden ? `Select ${scoreName(sheet)} to scale` : ariaLabel
+      }
+      aria-pressed={isScalingMode && !sheet.hidden ? isActive : undefined}
+      aria-describedby={descriptionId}
+      {...holdHandlers}
+      onClick={() => {
+        if (swallowClickRef.current) {
+          swallowClickRef.current = false;
+          return;
+        }
+        if (isScalingMode && !sheet.hidden) {
+          scaling.select?.(sheet);
+          return;
+        }
+        onOpen(sheet);
+      }}
+    >
+      <span className={styles.collapsed} data-hidden={!!sheet.hidden}>
+        <Music2 size={14} />
+        <span>
+          {scoreName(sheet)} · {pluralize(sheet.bars.length, 'bar')}
+        </span>
+      </span>
+      {sheet.hidden ? (
+        <span hidden id={descriptionId}>
+          {describeScore(sheet)}
+        </span>
+      ) : (
+        <DrumScore
+          sheet={sheet}
+          scale={scale}
+          musicScale={effectiveScale / 100}
+          id={descriptionId}
+          frameClassName={isActive ? styles.scalingFrame : undefined}
+          frameOverlay={
+            isActive ? (
+              <span
+                className={styles.resizeHandle}
+                data-scale-handle="true"
+                aria-hidden="true"
+                onPointerDown={onHandlePointerDown}
+              />
+            ) : undefined
+          }
+        />
+      )}
+    </button>
+  );
+}
+
 export function InlineMusic({ sheets, owner }: { sheets?: DrumSheet[]; owner: string }) {
+  const specimen = useContext(SpecimenMusic);
   const open = useContext(OpenMusic);
   const scale = useContext(MusicScale);
+  const defaultMusicScale = useContext(DefaultMusicScale);
+  const scaling = useContext(MusicScaling);
   const labels = useScoreLabels(sheets ?? []);
-  if (!sheets?.length || open === null) return null;
+  if (!sheets?.length) return null;
+  if (specimen) {
+    if (specimen.hidden) return null;
+    const visible = sheets.filter((sheet) => !sheet.hidden);
+    if (!visible.length) return null;
+    return (
+      <span className={styles.inline} data-specimen-music="">
+        {visible.map((sheet, index) => (
+          <span key={sheet.id} className={styles.specimenScore}>
+            <DrumScore
+              sheet={sheet}
+              scale={specimen.scale}
+              musicScale={specimen.musicScale}
+              id={labels.description(index)}
+            />
+          </span>
+        ))}
+      </span>
+    );
+  }
+  if (open === null) return null;
   if (!open)
     return (
-      <span className={styles.summary}>
+      <span className={styles.summary} data-specimen-music="">
         <Music2 size={13} aria-hidden="true" />
         {pluralize(sheets.length, 'sheet')}
       </span>
@@ -207,35 +449,129 @@ export function InlineMusic({ sheets, owner }: { sheets?: DrumSheet[]; owner: st
   return (
     <span className={styles.inline}>
       {sheets.map((sheet, index) => (
-        <button
+        <InlineScoreButton
           key={sheet.id}
-          type="button"
-          className={styles.score}
-          aria-label={
+          sheet={sheet}
+          ariaLabel={
             'Preview ' +
             labels.label(sheet, index, '· ' + pluralize(sheet.bars.length, 'bar')) +
             ' · ' +
             owner
           }
-          aria-describedby={labels.description(index)}
-          onClick={() => open(sheet)}
-        >
-          <span className={styles.collapsed} data-hidden={!!sheet.hidden}>
-            <Music2 size={14} />
-            <span>
-              {scoreName(sheet)} · {pluralize(sheet.bars.length, 'bar')}
-            </span>
-          </span>
-          {sheet.hidden ? (
-            <span hidden id={labels.description(index)}>
-              {describeScore(sheet)}
-            </span>
-          ) : (
-            <DrumScore sheet={sheet} scale={scale} id={labels.description(index)} />
-          )}
-        </button>
+          descriptionId={labels.description(index)}
+          scale={scale}
+          defaultMusicScale={defaultMusicScale}
+          onOpen={open}
+          scaling={scaling}
+        />
       ))}
     </span>
+  );
+}
+
+/** Active PillDock mode bar for live in-place sheet music scaling (R1·P2). */
+export function SheetScaleBar({
+  sheet,
+  defaultScale,
+  onScale,
+  onCancel,
+  onDone,
+}: {
+  sheet: DrumSheet;
+  defaultScale: number;
+  onScale: (next: number | undefined) => void;
+  onCancel: () => void;
+  onDone: () => void;
+}) {
+  const sliderId = useId();
+  const sliderRef = useRef<HTMLInputElement>(null);
+  const cancelRef = useRef(onCancel);
+  const effective = sheet.scale ?? defaultScale;
+  const fill =
+    ((effective - SHEET_MUSIC_SCALE_MIN) / (SHEET_MUSIC_SCALE_MAX - SHEET_MUSIC_SCALE_MIN)) * 100;
+  const name = scoreName(sheet);
+
+  useEffect(() => {
+    cancelRef.current = onCancel;
+  }, [onCancel]);
+
+  useEffect(() => {
+    sliderRef.current?.focus({ preventScroll: true });
+  }, [sheet.id]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (document.querySelector('dialog[open]')) return;
+      event.preventDefault();
+      cancelRef.current();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  return (
+    <>
+      <PillIconCell label="Cancel sheet scaling" divided={false} tight onClick={onCancel}>
+        <X size={18} aria-hidden="true" />
+      </PillIconCell>
+      <div
+        className={`${styles.dockSlider} sheet-scale-slider`}
+        style={{ '--range-fill': `${fill}%` } as CSSProperties}
+      >
+        <div className={styles.dockSliderMeta}>
+          <label htmlFor={sliderId}>{name}</label>
+          <output htmlFor={sliderId}>{effective}%</output>
+        </div>
+        <input
+          ref={sliderRef}
+          id={sliderId}
+          type="range"
+          min={SHEET_MUSIC_SCALE_MIN}
+          max={SHEET_MUSIC_SCALE_MAX}
+          step={SHEET_MUSIC_SCALE_STEP}
+          value={effective}
+          aria-label={`Scale ${name}`}
+          aria-valuetext={
+            sheet.scale === undefined ? `${effective} percent, default` : `${effective} percent`
+          }
+          onChange={(event) => {
+            const next = Number(event.target.value);
+            onScale(next === defaultScale ? undefined : next);
+          }}
+        />
+      </div>
+      <PillHeroButton onClick={onDone}>Done</PillHeroButton>
+    </>
+  );
+}
+
+/** Inset shelf strip above PillDock while scaling inline sheet music. */
+export function SheetScaleShelf({
+  sheet,
+  defaultScale,
+  multipleSheets,
+  onReset,
+}: {
+  sheet: DrumSheet;
+  defaultScale: number;
+  multipleSheets: boolean;
+  onReset: () => void;
+}) {
+  const customised = sheet.scale !== undefined;
+  return (
+    <div className={styles.scaleShelf}>
+      <span className={styles.scaleShelfHint}>
+        {multipleSheets ? 'Tap another sheet' : 'Drag edge or slide'}
+      </span>
+      {customised ? (
+        <button type="button" className={styles.resetChip} onClick={onReset}>
+          Default ({defaultScale}%)
+        </button>
+      ) : (
+        <span className={styles.defaultTag}>Default</span>
+      )}
+    </div>
   );
 }
 
