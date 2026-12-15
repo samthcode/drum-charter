@@ -46,6 +46,10 @@
   cursor: zoom-in;
   padding: 5px 0;
 }
+.score:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
 .score + .score {
   margin-top: 6px;
   padding-top: 10px;
@@ -253,7 +257,6 @@
   height: 22px;
   border-radius: 999px;
   background: var(--role-chorus);
-  box-shadow: 0 0 0 2px var(--canvas);
 }
 
 .dockSlider {
@@ -262,7 +265,12 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding: 5px 4px 0;
+  padding: 5px 6px 0;
+  border-radius: 10px;
+}
+.dockSlider:has(input:focus-visible) {
+  outline: 2px solid var(--text);
+  outline-offset: 0;
 }
 .dockSliderMeta {
   display: flex;
@@ -289,6 +297,9 @@
 .dockSlider input[type='range'] {
   min-height: 34px;
   height: 34px;
+}
+.dockSlider:global(.sheet-scale-slider) input[type='range']:focus-visible {
+  outline: none;
 }
 
 .scaleShelf {
