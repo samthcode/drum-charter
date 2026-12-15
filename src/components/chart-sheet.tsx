@@ -40,8 +40,22 @@ import {
 } from 'lucide-react';
 import { Fragment, isValidElement } from 'react';
 import { LyricCueBetweenRule, LyricCueEndNote, LyricCueSheet } from './lyric-cue-sheet';
-import { HoldChart, MusicReader, CueMusic, useMusicWarning } from './sheet-music';
-import { allSheets, reconcileSheets, sameScore, sectionMeter } from '@/lib/drums';
+import {
+  CueMusic,
+  HoldChart,
+  MusicReader,
+  SheetScaleBar,
+  SheetScaleShelf,
+  useMusicWarning,
+} from './sheet-music';
+import {
+  allSheets,
+  reconcileSheets,
+  sameScore,
+  sectionMeter,
+  visibleChartSheets,
+  type DrumSheet,
+} from '@/lib/drums';
 import { SectionLyricsReader } from './section-lyrics';
 import { lazyView } from '@/lib/lazy-view';
 import { analyzeInWorker } from '@/lib/analyze-client';
@@ -251,6 +265,11 @@ function ChartReader({
   const [sourceOpen, setSourceOpen] = useState(false);
   const [lyricsEditOpen, setLyricsEditOpen] = useState(false);
   const [editingLyricsCues, setEditingLyricsCues] = useState(false);
+  const [scalingSheetId, setScalingSheetId] = useState<string | null>(null);
+  const scaleSessionRef = useRef<{
+    initial: Map<string, number | undefined>;
+    pushedHistory: boolean;
+  } | null>(null);
   const [cueDraftTarget, setCueDraftTarget] = useState<{
     line: number;
     placement: LyricCue['placement'];
@@ -527,6 +546,25 @@ function ChartReader({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [editingLyricsCues]);
 
+  useEffect(() => {
+    if (!scalingSheetId) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (document.querySelector('dialog[open]')) return;
+      event.preventDefault();
+      const lastId = scalingSheetId;
+      scaleSessionRef.current = null;
+      setScalingSheetId(null);
+      requestAnimationFrame(() => {
+        document
+          .querySelector<HTMLElement>(`[data-sheet-id="${CSS.escape(lastId)}"]`)
+          ?.focus({ preventScroll: true });
+      });
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [scalingSheetId]);
+
   const undoRef = useRef<(redo?: boolean) => void>(() => {});
   const navigateGigRef = useRef<(direction: -1 | 1) => void>(() => {});
   const toggleCountRef = useRef<() => void>(() => {});
@@ -785,6 +823,91 @@ function ChartReader({
       if (before !== contentHash(current.content.sections)) current.reviewed = true;
       if (previous) announceRemovedMusic(previous, current);
     });
+  }
+
+  function startScaling(target: DrumSheet) {
+    if (gig || snapshot || !chart) return;
+    setFocused(false);
+    setEditingLyricsCues(false);
+    setCueDraftTarget(null);
+    setDockMode('idle');
+    scaleSessionRef.current = {
+      initial: new Map(allSheets(chart.content).map((s) => [s.id, s.scale])),
+      pushedHistory: false,
+    };
+    setScalingSheetId(target.id);
+    requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLElement>(`[data-sheet-id="${CSS.escape(target.id)}"]`)
+        ?.scrollIntoView({
+          block: 'nearest',
+          behavior: prefersReducedMotion() ? 'instant' : 'smooth',
+        });
+    });
+  }
+
+  function selectScaling(target: DrumSheet) {
+    if (gig || snapshot) return;
+    setScalingSheetId(target.id);
+    requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLElement>(`[data-sheet-id="${CSS.escape(target.id)}"]`)
+        ?.scrollIntoView({
+          block: 'nearest',
+          behavior: prefersReducedMotion() ? 'instant' : 'smooth',
+        });
+    });
+  }
+
+  function scaleSheet(target: DrumSheet, nextScale: number | undefined) {
+    if (gig || snapshot) return;
+    const session = scaleSessionRef.current;
+    const remember = session ? !session.pushedHistory : true;
+    change((current) => {
+      const sheet = allSheets(current.content).find((s) => s.id === target.id);
+      if (!sheet) return;
+      if (nextScale === undefined) delete sheet.scale;
+      else sheet.scale = nextScale;
+    }, remember);
+    if (session && remember) session.pushedHistory = true;
+  }
+
+  function finishScaling(restoreFocus = false) {
+    const lastId = scalingSheetId;
+    scaleSessionRef.current = null;
+    setScalingSheetId(null);
+    if (restoreFocus && lastId) {
+      requestAnimationFrame(() => {
+        document
+          .querySelector<HTMLElement>(`[data-sheet-id="${CSS.escape(lastId)}"]`)
+          ?.focus({ preventScroll: true });
+      });
+    }
+  }
+
+  function cancelScaling() {
+    const session = scaleSessionRef.current;
+    const lastId = scalingSheetId;
+    scaleSessionRef.current = null;
+    setScalingSheetId(null);
+    if (session?.pushedHistory) {
+      editChart(id, (current) => {
+        for (const sheet of allSheets(current.content)) {
+          if (!session.initial.has(sheet.id)) continue;
+          const prev = session.initial.get(sheet.id);
+          if (prev === undefined) delete sheet.scale;
+          else sheet.scale = prev;
+        }
+      });
+      setPast((history) => history.slice(0, -1));
+    }
+    if (lastId) {
+      requestAnimationFrame(() => {
+        document
+          .querySelector<HTMLElement>(`[data-sheet-id="${CSS.escape(lastId)}"]`)
+          ?.focus({ preventScroll: true });
+      });
+    }
   }
 
   function announceRemovedMusic(before: Chart, after: Chart) {
@@ -1358,6 +1481,21 @@ function ChartReader({
   const availableViews = availableSongViews(chart);
   const singleViewSwipe =
     !gig && !paired && !lyricsCueEditActive && availableViews.chart && availableViews.lyrics;
+  const visibleSheets = visibleChartSheets({
+    content: chart.content,
+    sourceLines: chart.source.lines,
+    sections: lines,
+    cues: writtenCues,
+    readingSectionId: activeSection && activeSection !== 'song' ? activeSection : null,
+    view,
+    paired,
+    showPinnedCues: prefs.showPinnedCues,
+    hideSheetMusic: song.hideSheetMusic,
+  });
+  const scalingSheet =
+    !gig && !snapshot && scalingSheetId
+      ? (visibleSheets.find((s) => s.id === scalingSheetId) ?? null)
+      : null;
 
   return (
     <div
@@ -1460,7 +1598,12 @@ function ChartReader({
       )}
       <MusicReader
         scale={(view === 'lyrics' ? lyricSize : chartSize) / 18}
+        defaultMusicScale={prefs.defaultSheetMusicScale}
         hidden={song.hideSheetMusic}
+        scalingId={scalingSheet?.id ?? null}
+        onStartScaling={gig || snapshot ? undefined : startScaling}
+        onSelectScaling={gig || snapshot ? undefined : selectScaling}
+        onScaleSheet={gig || snapshot ? undefined : scaleSheet}
         meterForSheet={(id) => {
           const owner = lines.find((section) => section.sheets?.some((s) => s.id === id));
           if (owner) return sectionMeter(chart.content.meter, lines, owner.id);
@@ -1489,7 +1632,7 @@ function ChartReader({
                   const sheet = allSheets(current.content).find((s) => s.id === next.id);
                   if (!sheet) return;
                   if (visibilityChanged) sheet.hidden = next.hidden;
-                  else Object.assign(sheet, next, { hidden: sheet.hidden });
+                  else Object.assign(sheet, next, { hidden: sheet.hidden, scale: sheet.scale });
                 });
                 if (visibilityChanged)
                   recalcToastIdRef.current = showToast(
@@ -1521,7 +1664,7 @@ function ChartReader({
               swipe.current = { x: event.clientX, y: event.clientY };
               return;
             }
-            if (!singleViewSwipe) return;
+            if (!singleViewSwipe || scalingSheetId) return;
             if (
               target.closest(
                 'a,input,textarea,select,[contenteditable],[role="slider"],button:not(.timeline-edit-cell)',
@@ -1554,7 +1697,7 @@ function ChartReader({
               if (direction) navigateGig(direction);
               return;
             }
-            if (!singleViewSwipe) return;
+            if (!singleViewSwipe || scalingSheetId) return;
             const direction = swipeDirection(event.clientX - start.x, event.clientY - start.y, {
               startX: start.x,
               viewportWidth: window.innerWidth,
@@ -1781,6 +1924,17 @@ function ChartReader({
             setMoreOpen(true);
           }}
           editingCues={lyricsCueEditActive}
+          scalingBar={
+            scalingSheet ? (
+              <SheetScaleBar
+                sheet={scalingSheet}
+                defaultScale={prefs.defaultSheetMusicScale}
+                onScale={(next) => scaleSheet(scalingSheet, next)}
+                onCancel={cancelScaling}
+                onDone={() => finishScaling(true)}
+              />
+            ) : undefined
+          }
           canUndo={past.length > 0}
           canRedo={future.length > 0}
           onUndo={() => undo(false)}
@@ -1792,7 +1946,14 @@ function ChartReader({
           }}
           sizeControl={dockSizeControl}
           shelf={
-            showDockSize || canEnterStandaloneGig || showAwakeInNormalShelf || transport ? (
+            scalingSheet ? (
+              <SheetScaleShelf
+                sheet={scalingSheet}
+                defaultScale={prefs.defaultSheetMusicScale}
+                multipleSheets={visibleSheets.length > 1}
+                onReset={() => scaleSheet(scalingSheet, undefined)}
+              />
+            ) : showDockSize || canEnterStandaloneGig || showAwakeInNormalShelf || transport ? (
               <ReadingShelf
                 toolsRef={readingToolsRef}
                 controls={[
@@ -1823,7 +1984,7 @@ function ChartReader({
               />
             ) : undefined
           }
-          shelfHidden={!readingToolsVisible}
+          shelfHidden={scalingSheet ? false : !readingToolsVisible}
           audioDetails={audioDetails}
           onOpenAudioDetails={() => setAudioDetails(true)}
           onCloseAudioDetails={() => setAudioDetails(false)}
@@ -2089,6 +2250,7 @@ function SheetDock({
   onPreviewStart,
   onToggleClick,
   onStopClick,
+  scalingBar,
 }: {
   chart: Chart;
   song: Song;
@@ -2121,6 +2283,7 @@ function SheetDock({
   onPreviewStart: () => void;
   onToggleClick: () => void;
   onStopClick: () => void;
+  scalingBar?: ReactNode;
 }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -2196,9 +2359,12 @@ function SheetDock({
   const nextSingleView: 'chart' | 'lyrics' = singleView === 'chart' ? 'lyrics' : 'chart';
   const viewLabel = view === 'chart' ? 'Chart' : view === 'lyrics' ? 'Lyrics' : 'Both';
   const bpmValue = chart.content.bpm ? String(chart.content.bpm) : '—';
-  const showPageDots = !editingCues && view !== 'both' && canSwitch && effectiveMode === 'idle';
+  const showPageDots =
+    !editingCues && !scalingBar && view !== 'both' && canSwitch && effectiveMode === 'idle';
 
-  const modeBar = focused ? (
+  const modeBar = scalingBar ? (
+    scalingBar
+  ) : focused ? (
     <>
       {showBoth ? (
         <div className="pill-focus-choices">

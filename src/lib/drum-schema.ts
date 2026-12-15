@@ -10,6 +10,8 @@ import {
   METRES,
   PART_DIVISIONS,
   PART_LENGTH,
+  SHEET_MUSIC_SCALE_MAX,
+  SHEET_MUSIC_SCALE_MIN,
 } from './drums';
 
 const hit = z.object({
@@ -53,6 +55,7 @@ export const DrumSheetSchema = z
       .optional(),
     meter: z.enum(METRES),
     hidden: z.boolean().optional(),
+    scale: z.int().min(SHEET_MUSIC_SCALE_MIN).max(SHEET_MUSIC_SCALE_MAX).optional(),
     bars: z.array(z.array(beat).min(1).max(6)).min(1).max(MAX_BARS),
   })
   .refine((sheet) => {

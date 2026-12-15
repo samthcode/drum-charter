@@ -11,6 +11,14 @@
   gap: 7px;
   grid-template-columns: minmax(0, 1fr);
 }
+.scaled {
+  position: relative;
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: inherit;
+  grid-template-columns: minmax(0, 1fr);
+}
 .large {
   gap: 12px;
 }

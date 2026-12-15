@@ -1,4 +1,4 @@
-import { Fragment, memo, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   beatLengths,
   describeScore,
@@ -508,11 +508,19 @@ export const DrumScore = memo(function DrumScore({
   large = false,
   id,
   scale = 1,
+  musicScale = 1,
+  frameClassName,
+  frameOverlay,
 }: {
   sheet: DrumSheet;
   large?: boolean;
   id?: string;
+  /** Text-size multiplier from the chart or lyrics sheet. */
   scale?: number;
+  /** Overall sheet-music scale factor (0.4–1.2). <= 1 scales width proportionally; > 1 enlarges notation within 100% width. */
+  musicScale?: number;
+  frameClassName?: string;
+  frameOverlay?: ReactNode;
 }) {
   const container = useRef<HTMLSpanElement>(null);
   // PillSheet measures its natural height immediately on showModal, before
@@ -536,7 +544,13 @@ export const DrumScore = memo(function DrumScore({
     observer.observe(element);
     return () => observer.disconnect();
   }, [large]);
-  const lines = scoreLines(sheet, width, large, scale);
+  const clamped = Math.max(0.4, Math.min(1.2, musicScale));
+  const widthFraction = large ? 1 : Math.min(1, clamped);
+  const notationScale = large ? scale : scale * Math.max(1, clamped);
+  const lines = scoreLines(sheet, width, large, notationScale);
+  const systems = lines.map((stave, i) => (
+    <DrumSystem key={i} bars={sheet.bars} meter={sheet.meter} stave={stave} />
+  ));
   return (
     <span
       ref={container}
@@ -546,9 +560,17 @@ export const DrumScore = memo(function DrumScore({
       role="img"
       aria-label={describeScore(sheet)}
     >
-      {lines.map((stave, i) => (
-        <DrumSystem key={i} bars={sheet.bars} meter={sheet.meter} stave={stave} />
-      ))}
+      {large ? (
+        systems
+      ) : (
+        <span
+          className={frameClassName ? `${styles.scaled} ${frameClassName}` : styles.scaled}
+          style={widthFraction < 1 ? { width: `${widthFraction * 100}%` } : undefined}
+        >
+          {systems}
+          {frameOverlay}
+        </span>
+      )}
     </span>
   );
 });
