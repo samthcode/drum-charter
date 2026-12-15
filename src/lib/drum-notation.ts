@@ -415,7 +415,7 @@ export function measureWidths({ beats, lengths }: Measure) {
         // A rest needs only its own clearance beside the tip of a flag.
         // Don't expand every slot of a sparse tuplet as if it held a chord.
         const clearance = next?.empty ? 6 : (next?.left ?? 7) + 4;
-        const air = mixed && !steps[j + 1] ? 6 : 0;
+        const air = mixed && !steps[j + 1] ? 10 : 0;
         const gap = Math.max(right + (next?.left ?? 7) + 6, flagRight + clearance) + air;
         return gap / (place(steps[j + 1]?.at ?? length) - place(at));
       }),

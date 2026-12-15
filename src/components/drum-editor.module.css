@@ -397,10 +397,6 @@
   border-radius: 9px;
   background: rgba(255, 255, 255, 0.05);
 }
-.rhythmMenu [role^='menuitem'] > span:last-of-type > span {
-  font-size: 14px;
-  font-weight: 600;
-}
 .marks {
   display: flex;
   align-items: center;

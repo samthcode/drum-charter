@@ -103,7 +103,8 @@ export function ActionMenu({
                             close();
                             if (item.restoreFocus !== false) {
                               const trigger = refs.reference.current;
-                              if (trigger instanceof HTMLElement) trigger.focus();
+                              if (trigger instanceof HTMLElement)
+                                trigger.focus({ preventScroll: true });
                             }
                             item.onClick();
                           }}
@@ -111,7 +112,7 @@ export function ActionMenu({
                           {item.icon}
                           {item.description ? (
                             <span className={styles.stack}>
-                              <span>{item.label}</span>
+                              <span className={styles.label}>{item.label}</span>
                               <small>{item.description}</small>
                             </span>
                           ) : (

@@ -944,7 +944,7 @@ export function DrumEditor({
     if (beat.split) {
       const joined = joinBeat(beat, length);
       if (!joined) {
-        setNotice('These eighths hold different rhythms. Clear one to join.');
+        setNotice('Eighths differ. Clear one to join.');
         return;
       }
       edit((next) => {
@@ -957,7 +957,7 @@ export function DrumEditor({
     }
     const split = splitBeat(beat, length);
     if (!split?.split) {
-      setNotice(`${gridName(beat.division)} fill the whole beat. Clear it to split.`);
+      setNotice(`${gridName(beat.division)} fill the beat. Clear to split.`);
       return;
     }
     const to = Math.floor(stepTick / PART_LENGTH);

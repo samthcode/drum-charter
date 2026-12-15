@@ -61,6 +61,10 @@
   min-width: 0;
   line-height: 1.2;
 }
+.label {
+  font-size: 14px;
+  font-weight: 600;
+}
 .stack small {
   color: var(--muted);
   font-size: 11.5px;
@@ -68,7 +72,11 @@
   letter-spacing: 0.01em;
   white-space: nowrap;
 }
-[aria-current='true'] .stack small {
+[aria-current='true'] .label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.stack small {
   color: inherit;
   opacity: 0.72;
 }
