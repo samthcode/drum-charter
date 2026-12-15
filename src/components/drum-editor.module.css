@@ -279,6 +279,35 @@
 .beats button[aria-pressed='true'] .beatDot {
   background: var(--hl-ink);
 }
+/* A split beat's eighths read as one joined segment: rounded outer ends, square seams. */
+.beats .cellTab {
+  border-radius: 0;
+  font-weight: 620;
+}
+.beats .cellTab[data-edge='start'] {
+  border-radius: var(--selection-radius) 0 0 var(--selection-radius);
+}
+.beats .cellTab[data-edge='end'] {
+  border-radius: 0 var(--selection-radius) var(--selection-radius) 0;
+}
+.beats .cellTab::after {
+  content: '';
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  bottom: 1px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.32;
+}
+.beats .cellTab[data-current='true']:not([aria-pressed='true']) {
+  background: color-mix(in srgb, var(--hl-fill) 45%, transparent);
+  color: var(--text);
+}
+.beats .cellTab[aria-pressed='true']::after {
+  opacity: 0.6;
+}
 
 /* Unified SMuFL rhythm, articulation & Lock mode toolbar */
 .toolbar {
@@ -303,9 +332,73 @@
   min-height: 34px;
   color: var(--micro-label, var(--muted));
 }
-.rhythm button[aria-pressed='true'] {
+.rhythm button[aria-pressed='true'],
+.rhythm .moreRhythms[data-active='true'] {
   background: var(--hl-fill);
   color: var(--hl-ink);
+}
+.moreDots {
+  display: inline-flex;
+  gap: 2.5px;
+}
+.moreDots i {
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 99px;
+  background: currentColor;
+}
+.rhythm .moreRhythms[data-headlessui-state~='open'] {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+}
+
+/* More rhythms: glyph, name and spoken count on each row. */
+.rhythmMenu {
+  min-width: 212px;
+  background: var(--drawer-surface, var(--surface));
+}
+.rhythmMenu .rhythmItem {
+  gap: 10px;
+  padding: 6px 12px 6px 6px;
+  border-radius: 12px;
+}
+.rhythmMenu .rhythmItem[aria-current='true'] {
+  background: var(--selection-fill);
+  color: var(--selection-ink);
+}
+.rhythmItem > svg {
+  margin-left: auto;
+  flex: none;
+}
+.rhythmItemGlyph {
+  flex: none;
+  width: 32px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.rhythmItemText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+.rhythmItemText span {
+  font-size: 14px;
+  font-weight: 600;
+}
+.rhythmItemText small {
+  font-size: 11.5px;
+  font-weight: 540;
+  letter-spacing: 0.01em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.rhythmItem[aria-current='true'] .rhythmItemText small {
+  color: inherit;
+  opacity: 0.72;
 }
 .marks {
   display: flex;
@@ -481,9 +574,42 @@
 .body[data-kit-side='true'] .pad {
   min-height: 172px;
 }
-.pad > * {
+.pad > *,
+.padLayer > * {
   pointer-events: none;
   position: absolute;
+}
+.padLayer {
+  inset: 0;
+  transform-origin: var(--zoom-origin, 50%) 50%;
+}
+/* Notes slide in from the side the selection moved to, or zoom as a beat splits or joins. */
+.padLayer[data-motion='forward'],
+.padLayer[data-motion='back'] {
+  animation: padSlide 220ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+.padLayer[data-motion='back'] {
+  --slide-from: -18px;
+}
+.padLayer[data-motion='split'] {
+  animation: padZoom 280ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
+  --zoom-from: 0.86;
+}
+.padLayer[data-motion='join'] {
+  animation: padZoom 280ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
+  --zoom-from: 1.12;
+}
+@keyframes padSlide {
+  from {
+    opacity: 0;
+    transform: translateX(var(--slide-from, 18px));
+  }
+}
+@keyframes padZoom {
+  from {
+    opacity: 0;
+    transform: scale(var(--zoom-from));
+  }
 }
 .staff {
   left: 0;
@@ -608,9 +734,13 @@
   color: var(--text);
   background: rgba(255, 255, 255, 0.06);
 }
-.dockToggle[aria-pressed='true'] {
+.dockToggle[aria-pressed='true'],
+.splitBtn[aria-pressed='true'] {
   color: var(--hl-ink);
   background: var(--hl-fill);
+}
+.splitBtn {
+  color: var(--text);
 }
 
 /* Side-docked 2×5 pitch-ordered drum kit beside BeatPad */
@@ -673,7 +803,7 @@
   flex: none;
   height: var(--step-h);
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 3px;
   padding-top: 2px;
 }
@@ -865,6 +995,9 @@
   .drumName,
   .editor[data-morphing='true'] .head {
     transition: none;
+  }
+  .padLayer {
+    animation: none !important;
   }
 }
 

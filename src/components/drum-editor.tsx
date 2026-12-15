@@ -11,7 +11,10 @@ import {
   type PointerEvent,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
+import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
 import {
+  Check,
   ChevronDown,
   Copy,
   Eraser,
@@ -31,13 +34,23 @@ import {
   MARKS,
   MAX_BARS,
   METRES,
+  PART_LENGTH,
+  PART_NAMES,
+  beatCells,
   beatLengths,
+  cellHits,
   divisions,
   describeBeat,
   emptyBar,
   fitsGrid,
+  gridStep,
+  gridTick,
+  gridTicks,
   isFoot,
+  joinBeat,
+  splitBeat,
   toggleHit,
+  type BeatCell,
   type Drum,
   type DrumBeat,
   type DrumHit,
@@ -49,22 +62,42 @@ import { PillHeroButton } from './pill-dock';
 import { PillSheet, type PillSheetHandle } from './ui';
 import { computeBarLayout, DrumBar } from './drum-stave';
 import { symbols } from './music-symbols';
+import { usePopup } from './use-popup';
+import selector from './select.module.css';
+import menu from './chart-actions.module.css';
 import styles from './drum-editor.module.css';
 
-const GRIDS: Record<number, string> = {
-  1: '1/4',
-  2: '1/8',
-  4: '1/16',
-  3: 'Triplets',
-  6: '6-tuplet',
+/** Names for each grid, by the span it divides: a simple beat, a compound beat or an eighth. */
+const GRIDS: Record<number, Record<number, string>> = {
+  48: {
+    1: '1/4',
+    2: '1/8',
+    4: '1/16',
+    3: 'Triplets',
+    6: 'Sextuplets',
+    8: '1/32',
+    5: 'Quintuplets',
+    7: 'Septuplets',
+  },
+  72: { 3: '1/8', 6: '1/16', 12: '1/32', 2: 'Duplet', 4: 'Quadruplet' },
+  24: { 1: '1/8', 2: '1/16', 4: '1/32', 3: '16th triplets', 6: '32nd sextuplets' },
 };
-const COUNTS: Record<number, string[]> = {
-  1: [],
-  2: ['&'],
-  3: ['trip', 'let'],
-  4: ['e', '&', 'a'],
-  6: ['la', 'li', '&', 'la', 'li'],
+/** Spoken counts for a beat's steps after its number. */
+const HINTS: Record<number, Record<number, string>> = {
+  48: {
+    1: '',
+    2: '&',
+    4: 'e & a',
+    3: 'trip let',
+    6: 'la li & la li',
+    8: 'ta e ta & ta a ta',
+    5: 'ka ta ki ta',
+    7: 'ka di mi ta ki ta',
+  },
+  72: { 3: '& a', 6: 'ta & ta a ta', 12: '· ta · & · ta · a · ta ·', 2: '&', 4: 'e & a' },
 };
+const isTuplet = (n: number, span: number) =>
+  span === 72 ? n === 2 || n === 4 : n === 3 || n === 5 || n === 6 || n === 7;
 const ROW_CYMBALS: readonly Drum[] = ['crash', 'hat', 'open', 'ride', 'pedal'];
 const ROW_SHELLS: readonly Drum[] = ['high', 'mid', 'snare', 'floor', 'kick'];
 /** Pitch-ordered 2×5 legend for side-kit mode, paired top-to-bottom along the stave lines. */
@@ -100,63 +133,168 @@ function drumFamily(drum: Drum): 'cymbal' | 'snare' | 'shell' | 'foot' {
   return KIT[drum].head === 'black' ? 'shell' : 'cymbal';
 }
 
-function count(beat: number, i: number, n: number, compound: boolean) {
-  return !i ? String(beat + 1) : compound && n === 3 ? ['&', 'a'][i - 1] : COUNTS[n][i - 1];
+/** The spoken count at a tick: `1 e & a`, `1 ta e ta` for 32nds, `1 trip let`,
+ * `1 la li & la li`, `1 ta & ta a ta` in compound time, `ka ta ki ta` for fives.
+ * Rarer steps read `·`. */
+function count(beat: number, tick: number, length: number, cell: BeatCell) {
+  if (!tick) return String(beat + 1);
+  const { start, length: span, division: n } = cell;
+  if (span === length && (n === 5 || n === 7 || (length === 72 && (n === 2 || n === 4))))
+    return HINTS[length][n].split(' ')[gridStep(tick - start, span, n) - 1];
+  if (length === 72) return tick % 24 ? (tick % 12 ? '·' : 'ta') : ['&', 'a'][tick / 24 - 1];
+  if (span === 48 && n === 3) return ['trip', 'let'][tick / 16 - 1];
+  if ((span === 48 && n === 6) || (span === 24 && n === 3))
+    return { 8: 'la', 16: 'li', 24: '&', 32: 'la', 40: 'li' }[tick] ?? '·';
+  return { 12: 'e', 24: '&', 36: 'a' }[tick] ?? (tick % 6 ? '·' : 'ta');
+}
+/** Name an eighth by its place in the beat. */
+const partName = (part: number) => `${PART_NAMES[part]} eighth`;
+
+/** A beamed pair with one beam per flag, or a numeral for a tuplet. */
+function BeamedPair({ beams }: { beams: number }) {
+  const scale = beams > 1 ? 0.72 : 0.76;
+  return (
+    <svg width="21" height="18" viewBox="-8 -24 30 32" fill="currentColor" aria-hidden="true">
+      <line x1="4.2" y1="0" x2="4.2" y2="-20" stroke="currentColor" strokeWidth="1.5" />
+      <line x1="15.2" y1="0" x2="15.2" y2="-20" stroke="currentColor" strokeWidth="1.5" />
+      {Array.from({ length: beams }, (_, i) => (
+        <line
+          key={i}
+          x1="3.45"
+          y1={-19.6 + i * 4.4}
+          x2="15.95"
+          y2={-19.6 + i * 4.4}
+          stroke="currentColor"
+          strokeWidth={beams > 2 ? 2.4 : 2.8}
+        />
+      ))}
+      <path d={symbols.black} transform={`scale(${scale})`} />
+      <path d={symbols.black} transform={`translate(11 0) scale(${scale})`} />
+    </svg>
+  );
 }
 
-function RhythmGlyph({ division, compound }: { division: number; compound: boolean }) {
-  // Compound beats (72 ticks): 3 = 1/8, 6 = 1/16, 2 = Duplet.
-  const kind = compound
-    ? division === 3
-      ? 'eighth'
-      : division === 6
-        ? 'sixteenth'
-        : 't2'
-    : division === 1
-      ? 'quarter'
-      : division === 2
-        ? 'eighth'
-        : division === 4
-          ? 'sixteenth'
-          : division === 3
-            ? 't3'
-            : 't6';
-
-  if (kind === 'quarter') {
+/** Toolbar glyph for an n-step grid over `span` ticks. */
+function RhythmGlyph({ division, span }: { division: number; span: number }) {
+  if (isTuplet(division, span)) {
     return (
-      <svg width="14" height="18" viewBox="-8 -24 18 32" fill="currentColor" aria-hidden="true">
+      <svg width="14" height="16" viewBox="-8 -17 16 19" fill="currentColor" aria-hidden="true">
+        <path d={symbols[`t${division}` as 't3']} />
+      </svg>
+    );
+  }
+  const step = span / division;
+  if (division === 1) {
+    return (
+      <svg width="16" height="18" viewBox="-8 -24 20 32" fill="currentColor" aria-hidden="true">
         <line x1="4.8" y1="0" x2="4.8" y2="-20" stroke="currentColor" strokeWidth="1.6" />
+        {step === 24 && <path d={symbols.up8} transform="translate(4.25 -20) scale(.7)" />}
         <path d={symbols.black} transform="scale(.82)" />
       </svg>
     );
   }
-  if (kind === 'eighth') {
-    return (
-      <svg width="19" height="18" viewBox="-8 -24 28 32" fill="currentColor" aria-hidden="true">
-        <line x1="4.5" y1="0" x2="4.5" y2="-19" stroke="currentColor" strokeWidth="1.5" />
-        <line x1="15.5" y1="0" x2="15.5" y2="-19" stroke="currentColor" strokeWidth="1.5" />
-        <line x1="3.75" y1="-19" x2="16.25" y2="-19" stroke="currentColor" strokeWidth="3.2" />
-        <path d={symbols.black} transform="scale(.76)" />
-        <path d={symbols.black} transform="translate(11 0) scale(.76)" />
-      </svg>
-    );
-  }
-  if (kind === 'sixteenth') {
-    return (
-      <svg width="21" height="18" viewBox="-8 -24 30 32" fill="currentColor" aria-hidden="true">
-        <line x1="4.2" y1="0" x2="4.2" y2="-19" stroke="currentColor" strokeWidth="1.5" />
-        <line x1="15.2" y1="0" x2="15.2" y2="-19" stroke="currentColor" strokeWidth="1.5" />
-        <line x1="3.45" y1="-19" x2="15.95" y2="-19" stroke="currentColor" strokeWidth="2.8" />
-        <line x1="3.45" y1="-14.5" x2="15.95" y2="-14.5" stroke="currentColor" strokeWidth="2.8" />
-        <path d={symbols.black} transform="scale(.72)" />
-        <path d={symbols.black} transform="translate(11 0) scale(.72)" />
-      </svg>
-    );
-  }
+  return <BeamedPair beams={step === 24 ? 1 : step === 12 ? 2 : 3} />;
+}
+
+/** Shows whether the beat is split into eighths: one box, or two apart. */
+function SplitGlyph({ split }: { split: boolean }) {
+  const box = { stroke: 'currentColor', strokeWidth: 1.5, y: 2.5, height: 10, rx: 1.6 };
   return (
-    <svg width="14" height="16" viewBox="-8 -17 16 19" fill="currentColor" aria-hidden="true">
-      <path d={symbols[kind]} />
+    <svg width="17" height="15" viewBox="0 0 17 15" fill="none" aria-hidden="true">
+      {split ? (
+        <>
+          <rect {...box} x="0.75" width="6.6" />
+          <rect {...box} x="9.65" width="6.6" />
+          <path d="M8.5 0.4v1.4M8.5 13.2v1.4" stroke="currentColor" strokeWidth="1.3" />
+        </>
+      ) : (
+        <>
+          <rect {...box} x="0.75" width="15.5" rx="2.2" />
+          <path d="M8.5 0.5v14" stroke="currentColor" strokeWidth="1.3" strokeDasharray="1.8 1.6" />
+        </>
+      )}
     </svg>
+  );
+}
+
+/** Less common whole-beat grids. The trigger shows the chosen one in place of the ellipsis. */
+function MoreRhythms({
+  options,
+  active,
+  span,
+  onPick,
+}: {
+  options: number[];
+  active: number;
+  span: number;
+  onPick: (n: number) => void;
+}) {
+  const { container, attachTrigger, refs, floatingStyles } = usePopup(212, 'bottom-end');
+  const chosen = options.includes(active);
+  const label = chosen ? `More rhythms · ${GRIDS[span][active]}` : 'More rhythms';
+  return (
+    <Menu>
+      {({ close, open }) => (
+        <>
+          <MenuButton
+            ref={attachTrigger}
+            className={styles.moreRhythms}
+            data-active={chosen || undefined}
+            aria-label={label}
+            title={label}
+          >
+            {chosen ? (
+              <RhythmGlyph division={active} span={span} />
+            ) : (
+              <span className={styles.moreDots} aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+            )}
+          </MenuButton>
+          {container &&
+            createPortal(
+              <MenuItems
+                transition
+                inert={!open}
+                aria-hidden={!open}
+                ref={refs.setFloating}
+                style={floatingStyles}
+                modal={false}
+                className={`${selector.content} ${menu.panel} ${styles.rhythmMenu}`}
+                aria-label="More rhythms"
+              >
+                {options.map((n) => (
+                  <MenuItem
+                    key={n}
+                    as="button"
+                    type="button"
+                    className={`${selector.item} ${menu.item} ${styles.rhythmItem}`}
+                    aria-current={n === active || undefined}
+                    onClick={() => {
+                      close();
+                      const trigger = refs.reference.current;
+                      if (trigger instanceof HTMLElement) trigger.focus({ preventScroll: true });
+                      onPick(n);
+                    }}
+                  >
+                    <span className={styles.rhythmItemGlyph}>
+                      <RhythmGlyph division={n} span={span} />
+                    </span>
+                    <span className={styles.rhythmItemText}>
+                      <span>{GRIDS[span][n]}</span>
+                      <small>1 {HINTS[span][n]}</small>
+                    </span>
+                    {n === active && <Check size={15} aria-hidden="true" />}
+                  </MenuItem>
+                ))}
+              </MenuItems>,
+              container,
+            )}
+        </>
+      )}
+    </Menu>
   );
 }
 
@@ -220,9 +358,15 @@ function MiniNotehead({ drum }: { drum: Drum }) {
 }
 
 type Position = { step: number; drum: Drum };
-/** Enlarged beat for direct touch entry, paired with stave-lane anchors, fused counts and side controls. */
+/** How the pad's notes arrive: sliding between beats or eighths, or zooming as a beat splits or joins. */
+type Motion = 'forward' | 'back' | 'split' | 'join';
+/** Enlarged beat (or one eighth of a split beat) for direct touch entry, paired with
+ * stave-lane anchors, fused counts and side controls. */
 function BeatPad({
   beat,
+  cell,
+  scopeKey,
+  motion,
   index,
   length,
   step,
@@ -235,6 +379,9 @@ function BeatPad({
   rail,
 }: {
   beat: DrumBeat;
+  cell: BeatCell;
+  scopeKey: string;
+  motion?: Motion;
   index: number;
   length: number;
   step: number;
@@ -276,8 +423,10 @@ function BeatPad({
     pointer.current = null;
     setHover(null);
   }
-  const n = beat.division;
-  const unit = length / n;
+  const n = cell.division;
+  const hits = useMemo(() => cellHits(beat, cell), [beat, cell]);
+  const tickAt = (i: number) => cell.start + gridTick(i, cell.length, n);
+  const where = cell.part === undefined ? '' : `, ${partName(cell.part)},`;
   function position(e: PointerEvent<HTMLDivElement>) {
     const r = e.currentTarget.getBoundingClientRect();
     const x = (e.clientX - r.left) / r.width;
@@ -290,11 +439,11 @@ function BeatPad({
   const cx = (i: number) => ((i + 0.5) / n) * 100 + '%';
   const cy = (d: Drum) => ((KIT[d].y + 1.75) / 7) * 100 + '%';
   const hitLayouts = useMemo(
-    () => layoutBeatPad(beat.hits, n, padSize.width, padSize.height),
-    [beat.hits, n, padSize.width, padSize.height],
+    () => layoutBeatPad(hits, n, padSize.width, padSize.height),
+    [hits, n, padSize.width, padSize.height],
   );
   function headPosition({ tick, drum }: DrumHit) {
-    const centre = cx((tick * n) / length);
+    const centre = cx(gridStep(tick - cell.start, cell.length, n));
     const layout = hitLayouts.get(beatPadHitKey(tick, drum));
     const dx = layout?.dx ?? 0;
     const left =
@@ -358,36 +507,39 @@ function BeatPad({
           {[0, 1, 2, 3, 4].map((y) => (
             <span key={y} className={styles.staff} style={{ top: ((y + 1.75) / 7) * 100 + '%' }} />
           ))}
-          {Array.from({ length: n }, (_, i) => (
-            <span key={i} className={styles.guide} style={{ left: cx(i) }} />
-          ))}
-          {empty && !hover && <span className={styles.padPlaceholder}>Tap stave or kit</span>}
-          {beat.hits.map((hit) => {
-            const { tick, drum, mark } = hit;
-            const { style, accent } = headPosition(hit);
-            return (
-              <svg key={tick + drum} className={styles.head} style={style} viewBox="-11 -8 22 16">
-                {drum === 'crash' && <path d="M-10 0h20" stroke="currentColor" />}
-                {mark === 'ghost' && (
-                  <path
-                    d="M-8 -7Q-13 0 -8 7M8 -7Q13 0 8 7"
-                    stroke="currentColor"
-                    strokeWidth="1.35"
-                    fill="none"
-                  />
-                )}
-                {mark === 'accent' && <path d={symbols.accent} transform={accent} />}
-                {mark === 'flam' && (
-                  <g transform="translate(-10 0) scale(.48)">
-                    <path d={symbols.black} />
-                    <path d="M6 0V-27M-2 -8L12 -20" stroke="currentColor" strokeWidth="2" />
-                    <path d={symbols.up8} transform="translate(5 -27)" />
-                  </g>
-                )}
-                <path d={symbols[KIT[drum].head]} />
-              </svg>
-            );
-          })}
+          {/* Remount on each new beat or eighth so its notes slide or zoom in. */}
+          <div key={scopeKey} className={styles.padLayer} data-motion={motion}>
+            {Array.from({ length: n }, (_, i) => (
+              <span key={i} className={styles.guide} style={{ left: cx(i) }} />
+            ))}
+            {empty && !hover && <span className={styles.padPlaceholder}>Tap stave or kit</span>}
+            {hits.map((hit) => {
+              const { tick, drum, mark } = hit;
+              const { style, accent } = headPosition(hit);
+              return (
+                <svg key={tick + drum} className={styles.head} style={style} viewBox="-11 -8 22 16">
+                  {drum === 'crash' && <path d="M-10 0h20" stroke="currentColor" />}
+                  {mark === 'ghost' && (
+                    <path
+                      d="M-8 -7Q-13 0 -8 7M8 -7Q13 0 8 7"
+                      stroke="currentColor"
+                      strokeWidth="1.35"
+                      fill="none"
+                    />
+                  )}
+                  {mark === 'accent' && <path d={symbols.accent} transform={accent} />}
+                  {mark === 'flam' && (
+                    <g transform="translate(-10 0) scale(.48)">
+                      <path d={symbols.black} />
+                      <path d="M6 0V-27M-2 -8L12 -20" stroke="currentColor" strokeWidth="2" />
+                      <path d={symbols.up8} transform="translate(5 -27)" />
+                    </g>
+                  )}
+                  <path d={symbols[KIT[drum].head]} />
+                </svg>
+              );
+            })}
+          </div>
           {hover && (
             <>
               <svg
@@ -399,25 +551,26 @@ function BeatPad({
               </svg>
               <span className={styles.loupe}>
                 {KIT[hover.drum].name} · {index + 1}
-                {hover.step ? ' ' + count(index, hover.step, n, length === 72) : ''}
+                {tickAt(hover.step) ? ' ' + count(index, tickAt(hover.step), length, cell) : ''}
               </span>
             </>
           )}
         </div>
         <div className={styles.steps} role="group" aria-label="Count">
           {Array.from({ length: n }, (_, i) => {
-            const hasHits = beat.hits.some((h) => h.tick === i * unit);
+            const hasHits = hits.some((h) => h.tick === tickAt(i));
             const lit = (hover?.step ?? step) === i;
+            const said = count(index, tickAt(i), length, cell);
             return (
               <button
                 type="button"
                 key={i}
-                aria-label={`Beat ${index + 1} step ${i + 1} · ${count(index, i, n, length === 72)}`}
+                aria-label={`Beat ${index + 1}${where} step ${i + 1} · ${said}`}
                 aria-pressed={step === i}
                 data-lit={lit || undefined}
                 onClick={() => (locked ? onHit({ step: i, drum: locked }) : onStep(i))}
               >
-                <span>{count(index, i, n, length === 72)}</span>
+                <span>{said}</span>
                 {hasHits && <span className={styles.stepPip} aria-hidden="true" />}
               </button>
             );
@@ -529,7 +682,8 @@ function SideKit({
   );
 }
 
-type Draft = { sheet: DrumSheet; bar: number; beat: number; step: number };
+/** `part` is the selected eighth when the beat is split. `step` counts within it. */
+type Draft = { sheet: DrumSheet; bar: number; beat: number; part: number; step: number };
 export function DrumEditor({
   initial,
   onSave,
@@ -548,7 +702,14 @@ export function DrumEditor({
   const modal = useRef<PillSheetHandle>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const warning = useRef<PillSheetHandle>(null);
-  const [draft, setDraft] = useState<Draft>({ sheet: initial, bar: 0, beat: 0, step: 0 });
+  const [draft, setDraft] = useState<Draft>({
+    sheet: initial,
+    bar: 0,
+    beat: 0,
+    part: 0,
+    step: 0,
+  });
+  const [motion, setMotion] = useState<Motion>();
   const [past, setPast] = useState<Draft[]>([]);
   const [future, setFuture] = useState<Draft[]>([]);
   const [name, setName] = useState(initial.name ?? '');
@@ -572,6 +733,7 @@ export function DrumEditor({
   const redoBtn = useRef<HTMLButtonElement>(null);
   const lockBtn = useRef<HTMLButtonElement>(null);
   const clearBtn = useRef<HTMLButtonElement>(null);
+  const splitBtnRef = useRef<HTMLButtonElement>(null);
   const kitToggleBtn = useRef<HTMLButtonElement>(null);
   const barTabs = useRef<(HTMLButtonElement | null)[]>([]);
   const beatBtns = useRef<(HTMLButtonElement | null)[]>([]);
@@ -649,19 +811,25 @@ export function DrumEditor({
   const length = lengths[beatIndex];
   const bar = sheet.bars[barIndex];
   const beat = bar[beatIndex];
+  const cells = beatCells(beat, length);
+  const part = beat.split ? Math.min(draft.part, cells.length - 1) : 0;
+  const cell = cells[part];
+  const span = cell.part === undefined ? length : PART_LENGTH;
+  const stepTick = cell.start + gridTick(step, cell.length, cell.division);
   const hasNotes = sheet.bars.some((b) => b.some((t) => t.hits.length));
   const dirty =
     name.trim() !== (initial.name ?? '') || JSON.stringify(initial) !== JSON.stringify(sheet);
   useEffect(() => {
     if (dirty) return guardDraftNavigation(() => setConfirmDiscard(true));
   }, [dirty]);
-  const unit = length / beat.division;
-  const active = beat.hits.filter((h) => h.tick === step * unit);
+  const active = beat.hits.filter((h) => h.tick === stepTick);
   const activeDrums = new Set(active.map((h) => h.drum));
   const barLayout = useMemo(() => computeBarLayout(bar, sheet.meter), [bar, sheet.meter]);
   const group = sheet.meter === '5/8' ? '2+3' : sheet.meter === '7/8' ? '2+2+3' : '';
-  const gridName = (n: number) =>
-    length === 72 ? (n === 2 ? 'Duplet' : n === 3 ? '1/8' : '1/16') : GRIDS[n];
+  const gridName = (n: number) => GRIDS[span][n];
+  const grids = cell.part === undefined ? divisions(length) : [1, 2, 4, 3, 6];
+  const inlineGrids = grids.slice(0, 5);
+  const moreGrids = grids.slice(5);
 
   useEffect(() => {
     if (confirmDiscard && focusFrame.current !== null) {
@@ -684,18 +852,28 @@ export function DrumEditor({
       if (el?.isConnected && !el.closest('[data-closing]')) el.focus({ preventScroll: true });
     });
   }
-  function select(part: Partial<Draft>) {
+  function select(change: Partial<Draft>, move?: Motion) {
     setNotice('');
-    setDraft({ ...draft, ...part });
+    setMotion(move);
+    setDraft({ ...draft, ...change });
   }
-  function edit(fn: (next: Draft, current: DrumBeat) => void) {
+  /** Choose a beat, or one eighth of a split beat, sliding the pad in from that side. */
+  function choose(beatTo: number, partTo = 0) {
+    const order = (b: number, p: number) => b * 4 + p;
+    const delta = order(beatTo, partTo) - order(beatIndex, part);
+    select(
+      { beat: beatTo, part: partTo, step: 0 },
+      delta > 0 ? 'forward' : delta < 0 ? 'back' : undefined,
+    );
+  }
+  function edit(fn: (next: Draft, current: DrumBeat) => void, move?: Motion) {
     const next = structuredClone(draft);
     fn(next, next.sheet.bars[barIndex][beatIndex]);
     if (JSON.stringify(next.sheet) !== JSON.stringify(draft.sheet)) {
       setPast([...past.slice(-79), draft]);
       setFuture([]);
     }
-    select(next);
+    select(next, move);
   }
   function undo(redo = false, moveFocus = false) {
     const source = redo ? future : past;
@@ -739,28 +917,66 @@ export function DrumEditor({
     setDrum(p.drum);
     edit((next, current) => {
       next.step = p.step;
-      toggleHit(current, { tick: p.step * unit, drum: p.drum, mark });
+      const tick = cell.start + gridTick(p.step, cell.length, cell.division);
+      toggleHit(current, { tick, drum: p.drum, mark });
     });
   }
   function grid(n: number) {
-    if (!fitsGrid(beat.hits, length, n)) {
-      setNotice('Some hits fall between those steps. Move them or clear this beat first.');
+    if (!fitsGrid(cellHits(beat, cell), cell.length, n, cell.start)) {
+      setNotice(
+        `Some hits fall between those steps. Move them or clear this ${beat.split ? 'eighth' : 'beat'} first.`,
+      );
       selectedGrid.current?.focus({ preventScroll: true });
       return;
     }
     edit((next, current) => {
+      if (current.split) current.split[part].division = n;
       // Choose the starting grid for empty beats as well. Occupied neighbours never change.
-      next.sheet.bars[barIndex].forEach((item, i) => {
-        if (item === current || (!item.hits.length && lengths[i] === length)) item.division = n;
-      });
+      else
+        next.sheet.bars[barIndex].forEach((item, i) => {
+          if (item === current || (!item.hits.length && !item.split && lengths[i] === length))
+            item.division = n;
+        });
       next.step = 0;
     });
+  }
+  /** Split the beat into eighths, keeping the selected step, or join it back up. */
+  function toggleSplit() {
+    if (beat.split) {
+      const joined = joinBeat(beat, length);
+      if (!joined) {
+        setNotice('These eighths mix rhythms one beat can’t hold. Clear an eighth to join them.');
+        return;
+      }
+      edit((next) => {
+        next.sheet.bars[barIndex][beatIndex] = joined;
+        next.part = 0;
+        const fits = fitsGrid([{ tick: stepTick, drum }], length, joined.division);
+        next.step = fits ? gridStep(stepTick, length, joined.division) : 0;
+      }, 'join');
+      return;
+    }
+    const split = splitBeat(beat, length);
+    if (!split?.split) {
+      setNotice(
+        `${gridName(beat.division)} span the whole beat. Clear it to split it into eighths.`,
+      );
+      return;
+    }
+    const to = Math.floor(stepTick / PART_LENGTH);
+    const { division } = split.split[to];
+    const local = stepTick - to * PART_LENGTH;
+    edit((next) => {
+      next.sheet.bars[barIndex][beatIndex] = split;
+      next.part = to;
+      const fits = fitsGrid([{ tick: local, drum }], PART_LENGTH, division);
+      next.step = fits ? gridStep(local, PART_LENGTH, division) : 0;
+    }, 'split');
   }
   function fill() {
     edit((next) => {
       for (const [i, b] of next.sheet.bars[barIndex].entries()) {
-        for (let j = 0; j < b.division; j++) {
-          const tick = (j * lengths[i]) / b.division;
+        for (const tick of gridTicks(b, lengths[i])) {
           if (!b.hits.some((h) => h.tick === tick && KIT[h.drum].y === KIT[drum].y))
             toggleHit(b, { tick, drum, mark });
         }
@@ -772,7 +988,7 @@ export function DrumEditor({
     const willMax = sheet.bars.length + 1 === MAX_BARS;
     edit((next) => {
       next.sheet.bars.splice(++next.bar, 0, copy ? structuredClone(bar) : emptyBar(sheet.meter));
-      next.beat = next.step = 0;
+      next.beat = next.part = next.step = 0;
     });
     if (willMax) focusSoon(() => barTabs.current[targetBar]);
   }
@@ -782,7 +998,7 @@ export function DrumEditor({
     edit((next) => {
       next.sheet.bars.splice(barIndex, 1);
       next.bar = Math.min(next.bar, next.sheet.bars.length - 1);
-      next.beat = next.step = 0;
+      next.beat = next.part = next.step = 0;
     });
     if (willSingle) focusSoon(() => barTabs.current[targetBar]);
   }
@@ -793,8 +1009,8 @@ export function DrumEditor({
     edit((next) => {
       next.sheet.bars[barIndex][to] = structuredClone(beat);
       next.beat = to;
-      next.step = 0;
-    });
+      next.part = next.step = 0;
+    }, 'forward');
     if (willDisable) focusSoon(() => beatBtns.current[to]);
   }
   function pickKitDrum(d: Drum) {
@@ -810,28 +1026,51 @@ export function DrumEditor({
     notice ||
     (locked
       ? `${KIT[drum].name} locked · tap counts`
-      : sourceMeter && sheet.meter !== sourceMeter
-        ? `Chart in ${sourceMeter} · example in ${sheet.meter}`
-        : group
-          ? `Grouped ${group}`
-          : '');
+      : cell.part !== undefined
+        ? `Beat ${beatIndex + 1} · ${partName(cell.part)}`
+        : sourceMeter && sheet.meter !== sourceMeter
+          ? `Chart in ${sourceMeter} · example in ${sheet.meter}`
+          : group
+            ? `Grouped ${group}`
+            : '');
   const barEmpty = bar.every((b) => !b.hits.length);
+  const scopeHits = cellHits(beat, cell);
+  const clearLabel = beat.split ? 'Clear eighth' : 'Clear beat';
   const clearBeatBtn = (
     <button
       ref={clearBtn}
       type="button"
       className={styles.railBtn}
-      aria-label="Clear beat"
-      title="Clear beat"
-      disabled={!beat.hits.length}
+      aria-label={clearLabel}
+      title={clearLabel}
+      disabled={!scopeHits.length}
       onClick={() => {
         edit((_, b) => {
-          b.hits = [];
+          b.hits = b.hits.filter((h) => !scopeHits.some((s) => s.tick === h.tick));
         });
         focusSoon(() => selectedGrid.current);
       }}
     >
       <Eraser size={15} />
+    </button>
+  );
+  const splitTitle = beat.split
+    ? 'Join this beat back together'
+    : `Split beat into ${length === 72 ? 'three' : 'two'} eighths`;
+  const splitBtn = (
+    <button
+      ref={splitBtnRef}
+      type="button"
+      className={`${styles.railBtn} ${styles.splitBtn}`}
+      aria-label="Split beat"
+      title={splitTitle}
+      aria-pressed={!!beat.split}
+      onClick={() => {
+        toggleSplit();
+        focusSoon(() => splitBtnRef.current);
+      }}
+    >
+      <SplitGlyph split={!!beat.split} />
     </button>
   );
   const kitDockToggleBtn = (
@@ -982,7 +1221,7 @@ export function DrumEditor({
                   next.sheet.bars = next.sheet.bars.map((b) =>
                     emptyBar(meter).map((blank, i) => (sizes[i] === lengths[i] ? b[i] : blank)),
                   );
-                  next.beat = next.step = 0;
+                  next.beat = next.part = next.step = 0;
                 });
               }}
             >
@@ -1003,7 +1242,7 @@ export function DrumEditor({
                   key={i}
                   className={styles.barTab}
                   aria-pressed={barIndex === i}
-                  onClick={() => select({ bar: i, beat: 0, step: 0 })}
+                  onClick={() => select({ bar: i, beat: 0, part: 0, step: 0 })}
                 >
                   Bar {i + 1}
                 </button>
@@ -1056,7 +1295,9 @@ export function DrumEditor({
 
           <div className={styles.preview}>
             <span className="sr-only" aria-live="polite">
-              Bar {barIndex + 1}, beat {beatIndex + 1}, {describeBeat(beat, length)}
+              Bar {barIndex + 1}, beat {beatIndex + 1}
+              {cell.part !== undefined && `, ${partName(cell.part)} selected`},{' '}
+              {describeBeat(beat, length)}
             </span>
             <div
               className={styles.scoreStage}
@@ -1071,11 +1312,44 @@ export function DrumEditor({
                 meter={sheet.meter}
                 layout={barLayout}
                 active={beatIndex}
-                selectBeat={(i) => select({ beat: i, step: 0 })}
+                activeCell={part}
+                selectBeat={(i, cellIndex) => choose(i, cellIndex)}
               />
               <div className={styles.beats} role="group" aria-label="Select beat">
                 {bar.map((item, i) => {
                   const box = barLayout.boxes[i];
+                  const at = (left: number, width: number) => ({
+                    left: `${(left / barLayout.viewBoxWidth) * 100}%`,
+                    width: `${(width / barLayout.viewBoxWidth) * 100}%`,
+                  });
+                  if (item.split && box.cells) {
+                    // A split beat offers each eighth as a joined segment under the stave.
+                    return beatCells(item, lengths[i]).map((c, j, all) => {
+                      const target = box.cells![j];
+                      const selected = beatIndex === i && part === j;
+                      return (
+                        <button
+                          ref={(el) => {
+                            if (!j) beatBtns.current[i] = el;
+                          }}
+                          type="button"
+                          key={`${i}-${j}`}
+                          className={styles.cellTab}
+                          data-edge={!j ? 'start' : j === all.length - 1 ? 'end' : 'middle'}
+                          data-current={beatIndex === i || undefined}
+                          style={at(target.left, target.width)}
+                          aria-label={`Beat ${i + 1}, ${partName(j)}`}
+                          aria-pressed={selected}
+                          onClick={() => choose(i, j)}
+                        >
+                          <span>{count(i, c.start, lengths[i], c)}</span>
+                          {cellHits(item, c).length > 0 && (
+                            <span className={styles.beatDot} aria-hidden="true" />
+                          )}
+                        </button>
+                      );
+                    });
+                  }
                   return (
                     <button
                       ref={(el) => {
@@ -1083,13 +1357,10 @@ export function DrumEditor({
                       }}
                       type="button"
                       key={i}
-                      style={{
-                        left: `${(box.left / barLayout.viewBoxWidth) * 100}%`,
-                        width: `${(box.width / barLayout.viewBoxWidth) * 100}%`,
-                      }}
+                      style={at(box.left, box.width)}
                       aria-label={`Beat ${i + 1}`}
                       aria-pressed={beatIndex === i}
-                      onClick={() => select({ beat: i, step: 0 })}
+                      onClick={() => choose(i)}
                     >
                       <span>{i + 1}</span>
                       {item.hits.length > 0 && (
@@ -1103,23 +1374,33 @@ export function DrumEditor({
           </div>
 
           <div className={styles.toolbar}>
-            <div className={styles.rhythm} role="group" aria-label="Subdivision">
-              {divisions(length).map((n) => {
+            <div
+              className={styles.rhythm}
+              role="group"
+              aria-label={
+                cell.part === undefined ? 'Subdivision' : `Subdivision of ${partName(cell.part)}`
+              }
+              data-scope={cell.part === undefined ? 'beat' : 'eighth'}
+            >
+              {inlineGrids.map((n) => {
                 const label = gridName(n);
                 return (
                   <button
-                    key={n}
+                    key={`${span}-${n}`}
                     type="button"
                     aria-label={label}
                     title={label}
-                    aria-pressed={beat.division === n}
-                    ref={beat.division === n ? selectedGrid : undefined}
+                    aria-pressed={cell.division === n}
+                    ref={cell.division === n ? selectedGrid : undefined}
                     onClick={() => grid(n)}
                   >
-                    <RhythmGlyph division={n} compound={length === 72} />
+                    <RhythmGlyph division={n} span={span} />
                   </button>
                 );
               })}
+              {moreGrids.length > 0 && (
+                <MoreRhythms options={moreGrids} active={cell.division} span={span} onPick={grid} />
+              )}
             </div>
             <span className={styles.vdiv} aria-hidden="true" />
             <div className={styles.marks} role="group" aria-label="Articulation for new hits">
@@ -1174,6 +1455,9 @@ export function DrumEditor({
             </div>
             <BeatPad
               beat={beat}
+              cell={cell}
+              scopeKey={`${barIndex}:${beatIndex}:${beat.split ? part : 'beat'}`}
+              motion={motion}
               index={beatIndex}
               length={length}
               step={step}
@@ -1194,6 +1478,7 @@ export function DrumEditor({
                     />
                     <div className={styles.sideActions}>
                       {clearBeatBtn}
+                      {splitBtn}
                       {kitDockToggleBtn}
                       {repeatBeatBtn}
                     </div>
@@ -1201,6 +1486,7 @@ export function DrumEditor({
                 ) : (
                   <div className={styles.padRail}>
                     {clearBeatBtn}
+                    {splitBtn}
                     {!landscape && kitDockToggleBtn}
                     {repeatBeatBtn}
                   </div>
