@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
 import { duplicateChart, type Library } from '../src/lib/model';
-import { moreAction, switchSheetView } from './pill-helpers';
+import { moreAction, pillAtRest, switchSheetView } from './pill-helpers';
 import { setlistFixture } from './setlist-fixture';
 
 async function saved(page: Page) {
@@ -154,6 +154,11 @@ test('Main arrangement is unified into tabs on /songs and exposed in overflow me
   await row.getByRole('button', { name: /^1 alternative for/ }).click();
   await row.getByRole('button', { name: 'Make main arrangement: Live', exact: true }).click();
   await expect(row.getByRole('tab', { name: 'Live Main chart', exact: true })).toBeVisible();
+  // The confirmation toast fades into the shelf; check contrast once it has settled.
+  await expect(page.locator('.pill-shelf-toast-message')).toHaveText(
+    'Live is now the main arrangement',
+  );
+  await pillAtRest(page);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await saved(page);
 
