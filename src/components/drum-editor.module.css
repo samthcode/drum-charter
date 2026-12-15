@@ -285,9 +285,9 @@
   font-weight: 620;
   container-type: inline-size;
 }
-/* In a crowded bar (every beat of 12/8 split on a phone), an eighth keeps its count and drops
-   the hit dot rather than spill past its segment. */
-@container (max-width: 17px) {
+/* A count and its hit dot need about 14px inside the tab's 2px padding. A tab narrower than
+   that (18px across) keeps its count and drops the dot rather than spill past its segment. */
+@container (max-width: 13.9px) {
   .cellTab .beatDot {
     display: none;
   }
@@ -297,6 +297,11 @@
 }
 .beats .cellTab[data-edge='end'] {
   border-radius: 0 var(--selection-radius) var(--selection-radius) 0;
+}
+/* The other eighths of the chosen beat keep a quieter tint, as the stave does above them. */
+.beats .cellTab[data-current='true']:not([aria-pressed='true']) {
+  background: color-mix(in srgb, var(--hl-fill) 45%, transparent);
+  color: var(--text);
 }
 /* Eighths can be narrow on a phone, so their touch target reaches past the visible segment. */
 .beats .cellTab::before {
