@@ -240,6 +240,17 @@ export type BarLayout = ReturnType<typeof computeSystem> & {
   boxes: BeatBox[];
 };
 
+/** While editing, a split beat is wide enough that each eighth's tab holds its count. */
+const CELL_ROOM = 50;
+function splitRoom(beat: DrumBeat, length: number) {
+  if (!beat.split) return 0;
+  const place = beatSpacing(beat, length);
+  const size = length / beat.split.length;
+  return Math.max(
+    ...beat.split.map((_, c) => CELL_ROOM / (place((c + 1) * size) - place(c * size))),
+  );
+}
+
 function computeSystem(
   bars: DrumBeat[][],
   meter: DrumMeter,
@@ -262,7 +273,9 @@ function computeSystem(
     const layouts: BeatLayout[] = beats.slice(from, to).map((beat, j) => {
       const i = from + j;
       const minWidth = widths[i];
-      const width = interactive ? Math.max(lengths[i] * 1.62, minWidth + 10) : minWidth;
+      const width = interactive
+        ? Math.max(lengths[i] * 1.62, minWidth + 10, splitRoom(beat, lengths[i]))
+        : minWidth;
       return { beat, length: lengths[i], width, start: 0 };
     });
     return { hands, feet, spans, layouts, from, lead, complete: to === beats.length };
@@ -307,24 +320,40 @@ function computeSystem(
   const partBoxes = interactive
     ? parts.map(({ layouts: partLayouts }) => {
         const spans = partLayouts.map((l) => beatVisualSpan(l.beat, l.length, l.start, l.width));
+        // Beats meet halfway between their notes. A split beat keeps the room up to the next
+        // beat's first note, so an eighth with nothing written still gets its share.
+        const seam = (i: number) => {
+          const middle = (spans[i].right + spans[i + 1].left) / 2;
+          return partLayouts[i].beat.split ? Math.max(middle, spans[i + 1].left - 6) : middle;
+        };
         const last = partLayouts.at(-1)!;
         const end = last.start + last.width;
         return partLayouts.map((l, i) => {
           const left =
             i === 0
               ? Math.max(meterRight + 3, Math.min(spans[0].left - 6, l.start - 14))
-              : (spans[i - 1].right + spans[i].left) / 2 + 1.5;
+              : seam(i - 1) + 1.5;
           const right =
             i === partLayouts.length - 1
               ? Math.min(end - 2, Math.max(spans[i].right + 6, end - 8))
-              : (spans[i].right + spans[i + 1].left) / 2 - 1.5;
-          // A split beat divides its box where each eighth's first note sits.
+              : seam(i) - 1.5;
+          // A split beat divides its box in proportion to time, so its eighths share the room
+          // fairly, while each boundary stays clear of the notes on either side of it.
           const place = beatSpacing(l.beat, l.length);
-          const at = (tick: number) => l.start + l.width * place(tick) - 9;
+          const x = (tick: number) => l.start + l.width * place(tick);
+          const moments = l.beat.split
+            ? [false, true].flatMap((feet) => spellBeat(l.beat, l.length, feet).events)
+            : [];
+          const size = l.beat.split ? l.length / l.beat.split.length : l.length;
+          const edge = (c: number) => {
+            const tick = c * size;
+            const before = moments.filter((e) => e.at < tick).map((e) => e.at);
+            const clear = before.length ? x(Math.max(...before)) + 9 : -Infinity;
+            return Math.min(x(tick) - 9, Math.max(clear, left + (right - left) * place(tick)));
+          };
           const cells = l.beat.split?.map((_, c, all) => {
-            const size = l.length / all.length;
-            const from = c ? at(c * size) + 1 : left;
-            const to = c === all.length - 1 ? right : at((c + 1) * size) - 1;
+            const from = c ? edge(c) + 1 : left;
+            const to = c === all.length - 1 ? right : edge(c + 1) - 1;
             return { left: from, width: Math.max(8, to - from) };
           });
           return { left, width: Math.max(14, right - left), cells };

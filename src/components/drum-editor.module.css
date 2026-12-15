@@ -283,6 +283,14 @@
 .beats .cellTab {
   border-radius: 0;
   font-weight: 620;
+  container-type: inline-size;
+}
+/* In a crowded bar (every beat of 12/8 split on a phone), an eighth keeps its count and drops
+   the hit dot rather than spill past its segment. */
+@container (max-width: 17px) {
+  .cellTab .beatDot {
+    display: none;
+  }
 }
 .beats .cellTab[data-edge='start'] {
   border-radius: var(--selection-radius) 0 0 var(--selection-radius);
@@ -296,25 +304,6 @@
   position: absolute;
   inset: -5px 0;
 }
-.beats .cellTab::after {
-  content: '';
-  position: absolute;
-  left: 10%;
-  right: 10%;
-  bottom: 1px;
-  height: 1.5px;
-  border-radius: 1px;
-  background: currentColor;
-  opacity: 0.32;
-}
-.beats .cellTab[data-current='true']:not([aria-pressed='true']) {
-  background: color-mix(in srgb, var(--hl-fill) 45%, transparent);
-  color: var(--text);
-}
-.beats .cellTab[aria-pressed='true']::after {
-  opacity: 0.6;
-}
-
 /* Unified SMuFL rhythm, articulation & Lock mode toolbar */
 .toolbar {
   flex: none;

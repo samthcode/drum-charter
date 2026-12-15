@@ -19,6 +19,9 @@ export function usePopup(
   const { refs, floatingStyles } = useFloating({
     placement,
     strategy: 'fixed',
+    // Place with top/left, not a transform, so the open and close scale shrinks towards the
+    // popup's own corner rather than a point far above it, which made it lurch upwards.
+    transform: false,
     whileElementsMounted: trackAnimation ? trackPopup : autoUpdate,
     middleware: [
       offset(offsetPx),
