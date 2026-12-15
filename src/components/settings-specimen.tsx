@@ -15,7 +15,7 @@ import { chartRowPaddingPx, resolvedSheetLines, sheetDisplayRole } from '@/lib/s
 import { isUntouchedLyricStart } from '@/lib/slicing-state';
 import type { SettingsPageId } from '@/lib/settings-catalogue';
 import { prefersReducedMotion } from '@/lib/motion';
-import { InlineMusic, MusicSpecimen } from './sheet-music';
+import { InlineMusic, MusicSpecimen, MusicSummary } from './sheet-music';
 import { ChartTimeline } from './chart-timeline';
 import { usePreferences } from './preferences';
 import { SongArt } from './song-art';
@@ -104,7 +104,6 @@ function demoSections(): Section[] {
       bars: 16,
       notes: 'Open hats, crash on 1',
       cueIds: ['pv-c1-1'],
-      sheets: [SPECIMEN_GROOVE],
     },
     {
       ...newSection('Cue', 'unknown', []),
@@ -360,23 +359,32 @@ export function SettingsSpecimen({
     .join(' · ');
   const chartSections = useMemo(() => {
     if (!showSheetMusic) return specimen.sections;
-    const hasVisible = specimen.sections.some((section) =>
-      section.sheets?.some((sheet) => !sheet.hidden),
-    );
-    if (hasVisible || !specimen.sections.length) return specimen.sections;
+    if (!specimen.sections.length) return specimen.sections;
+    // Show at most one compact 1-bar groove on the Chorus row so surrounding rows and highlights stay visible
+    // and the slider never misrepresents a sheet with its own per-placement scale.
+    const ownOneBar = specimen.sections
+      .flatMap((section) => section.sheets ?? [])
+      .find((sheet) => !sheet.hidden && sheet.scale === undefined && sheet.bars.length === 1);
+    const sampleSheet = ownOneBar ?? SPECIMEN_GROOVE;
     const targetIndex = specimen.sections.findIndex(
       (section) => !section.cue && sheetDisplayRole(section.role) === 'chorus',
     );
     const index = targetIndex >= 0 ? targetIndex : 0;
-    return specimen.sections.map((section, i) =>
-      i === index ? { ...section, sheets: [SPECIMEN_GROOVE] } : section,
-    );
+    return specimen.sections.map((section, i) => ({
+      ...section,
+      sheets: i === index ? [sampleSheet] : undefined,
+    }));
   }, [showSheetMusic, specimen.sections]);
+  const chartLyricCues = useMemo(() => {
+    if (!showSheetMusic || !specimen.lyricCues?.length) return specimen.lyricCues;
+    return specimen.lyricCues.map((cue) => (cue.sheets ? { ...cue, sheets: undefined } : cue));
+  }, [showSheetMusic, specimen.lyricCues]);
   const lyricSampleSheet = useMemo(() => {
+    if (!showSheetMusic) return null;
     const existing = specimen.lyricCues
       ?.flatMap((cue) => cue.sheets ?? [])
-      .find((sheet) => !sheet.hidden);
-    return existing ?? (showSheetMusic ? SPECIMEN_GROOVE : null);
+      .find((sheet) => !sheet.hidden && sheet.scale === undefined && sheet.bars.length === 1);
+    return existing ?? SPECIMEN_GROOVE;
   }, [showSheetMusic, specimen.lyricCues]);
   const musicScale = prefs.defaultSheetMusicScale / 100;
 
@@ -432,18 +440,22 @@ export function SettingsSpecimen({
                 )}
               </div>
             </MusicSpecimen>
-          ) : (
-            <MusicSpecimen
-              scale={size / 18}
-              musicScale={musicScale}
-              hidden={!showSheetMusic && song.hideSheetMusic}
-            >
+          ) : showSheetMusic ? (
+            <MusicSpecimen scale={size / 18} musicScale={musicScale}>
               <ChartTimeline
                 sections={chartSections}
                 source={specimen.source}
-                lyricCues={specimen.lyricCues}
+                lyricCues={chartLyricCues}
               />
             </MusicSpecimen>
+          ) : (
+            <MusicSummary hidden={song.hideSheetMusic}>
+              <ChartTimeline
+                sections={specimen.sections}
+                source={specimen.source}
+                lyricCues={specimen.lyricCues}
+              />
+            </MusicSummary>
           )}
         </div>
       </div>

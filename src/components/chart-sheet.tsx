@@ -268,7 +268,8 @@ function ChartReader({
   const [scalingSheetId, setScalingSheetId] = useState<string | null>(null);
   const scaleSessionRef = useRef<{
     initial: Map<string, number | undefined>;
-    pushedHistory: boolean;
+    changedIds: Set<string>;
+    snapshot: Chart | null;
   } | null>(null);
   const [cueDraftTarget, setCueDraftTarget] = useState<{
     line: number;
@@ -546,25 +547,6 @@ function ChartReader({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [editingLyricsCues]);
 
-  useEffect(() => {
-    if (!scalingSheetId) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      if (document.querySelector('dialog[open]')) return;
-      event.preventDefault();
-      const lastId = scalingSheetId;
-      scaleSessionRef.current = null;
-      setScalingSheetId(null);
-      requestAnimationFrame(() => {
-        document
-          .querySelector<HTMLElement>(`[data-sheet-id="${CSS.escape(lastId)}"]`)
-          ?.focus({ preventScroll: true });
-      });
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [scalingSheetId]);
-
   const undoRef = useRef<(redo?: boolean) => void>(() => {});
   const navigateGigRef = useRef<(direction: -1 | 1) => void>(() => {});
   const toggleCountRef = useRef<() => void>(() => {});
@@ -811,29 +793,44 @@ function ChartReader({
     chooseView('lyrics', sectionId);
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
-  function change(fn: (chart: Chart) => void, remember = true) {
-    if (gig || snapshot) return;
+  function change(
+    fn: (chart: Chart) => void,
+    remember = true,
+    options?: { fromScaling?: boolean },
+  ): Chart | null {
+    if (gig || snapshot) return null;
+    if (!options?.fromScaling && scalingSheetId) {
+      scaleSessionRef.current = null;
+      setScalingSheetId(null);
+    }
     clearRecalcToast();
+    let captured: Chart | null = null;
     editChart(id, (current) => {
       const previous = remember ? structuredClone(current) : null;
-      if (previous) setPast((history) => [...history.slice(-29), previous]);
+      if (previous) {
+        captured = previous;
+        setPast((history) => [...history.slice(-29), previous]);
+      }
       setFuture([]);
       const before = contentHash(current.content.sections);
       fn(current);
       if (before !== contentHash(current.content.sections)) current.reviewed = true;
       if (previous) announceRemovedMusic(previous, current);
     });
+    return captured;
   }
 
   function startScaling(target: DrumSheet) {
     if (gig || snapshot || !chart) return;
+    if (follow.status !== 'idle') follow.pause();
     setFocused(false);
     setEditingLyricsCues(false);
     setCueDraftTarget(null);
     setDockMode('idle');
     scaleSessionRef.current = {
       initial: new Map(allSheets(chart.content).map((s) => [s.id, s.scale])),
-      pushedHistory: false,
+      changedIds: new Set(),
+      snapshot: null,
     };
     setScalingSheetId(target.id);
     requestAnimationFrame(() => {
@@ -862,14 +859,21 @@ function ChartReader({
   function scaleSheet(target: DrumSheet, nextScale: number | undefined) {
     if (gig || snapshot) return;
     const session = scaleSessionRef.current;
-    const remember = session ? !session.pushedHistory : true;
-    change((current) => {
-      const sheet = allSheets(current.content).find((s) => s.id === target.id);
-      if (!sheet) return;
-      if (nextScale === undefined) delete sheet.scale;
-      else sheet.scale = nextScale;
-    }, remember);
-    if (session && remember) session.pushedHistory = true;
+    const remember = session ? session.snapshot === null : true;
+    const captured = change(
+      (current) => {
+        const sheet = allSheets(current.content).find((s) => s.id === target.id);
+        if (!sheet) return;
+        if (nextScale === undefined) delete sheet.scale;
+        else sheet.scale = nextScale;
+      },
+      remember,
+      { fromScaling: true },
+    );
+    if (session) {
+      session.changedIds.add(target.id);
+      if (remember && captured) session.snapshot = captured;
+    }
   }
 
   function finishScaling(restoreFocus = false) {
@@ -890,16 +894,19 @@ function ChartReader({
     const lastId = scalingSheetId;
     scaleSessionRef.current = null;
     setScalingSheetId(null);
-    if (session?.pushedHistory) {
+    if (session && session.changedIds.size > 0) {
       editChart(id, (current) => {
         for (const sheet of allSheets(current.content)) {
-          if (!session.initial.has(sheet.id)) continue;
+          if (!session.changedIds.has(sheet.id)) continue;
           const prev = session.initial.get(sheet.id);
           if (prev === undefined) delete sheet.scale;
           else sheet.scale = prev;
         }
       });
-      setPast((history) => history.slice(0, -1));
+      if (session.snapshot) {
+        const targetSnapshot = session.snapshot;
+        setPast((history) => (history.at(-1) === targetSnapshot ? history.slice(0, -1) : history));
+      }
     }
     if (lastId) {
       requestAnimationFrame(() => {
@@ -920,6 +927,8 @@ function ChartReader({
 
   function saveSectionEdit(sectionId: string, draft: SectionEditDraft) {
     if (gig || snapshot) return;
+    scaleSessionRef.current = null;
+    setScalingSheetId(null);
     let updatedCount = 0;
     let conflicts: string[] = [];
     clearRecalcToast();
@@ -999,6 +1008,8 @@ function ChartReader({
     setManualCombined(false);
     setEditingLyricsCues(false);
     setCueDraftTarget(null);
+    scaleSessionRef.current = null;
+    setScalingSheetId(null);
     // In Gig View, never mutate chart data; setlist entries record their own lastView.
     if (gig) {
       setGigLocalView(next);
@@ -1664,7 +1675,7 @@ function ChartReader({
               swipe.current = { x: event.clientX, y: event.clientY };
               return;
             }
-            if (!singleViewSwipe || scalingSheetId) return;
+            if (!singleViewSwipe || scalingSheet) return;
             if (
               target.closest(
                 'a,input,textarea,select,[contenteditable],[role="slider"],button:not(.timeline-edit-cell)',
@@ -1697,7 +1708,7 @@ function ChartReader({
               if (direction) navigateGig(direction);
               return;
             }
-            if (!singleViewSwipe || scalingSheetId) return;
+            if (!singleViewSwipe || scalingSheet) return;
             const direction = swipeDirection(event.clientX - start.x, event.clientY - start.y, {
               startX: start.x,
               viewportWidth: window.innerWidth,

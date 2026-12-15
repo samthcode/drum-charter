@@ -97,14 +97,6 @@ export function SheetPage() {
         />
       }
     >
-      <PictureChoice
-        id="opens-in"
-        title="Songs open in"
-        value={prefs.defaultView}
-        options={viewOptions}
-        onChange={(value) => setPref('defaultView', value)}
-        footer="Each song then remembers the view you last used."
-      />
       <SettingsGroup
         title="Size"
         footer="New songs start here. Aa changes one song’s text; hold a sheet to scale it."
@@ -146,6 +138,14 @@ export function SheetPage() {
           onChange={(value) => setPref('defaultSheetMusicScale', value)}
         />
       </SettingsGroup>
+      <PictureChoice
+        id="opens-in"
+        title="Songs open in"
+        value={prefs.defaultView}
+        options={viewOptions}
+        onChange={(value) => setPref('defaultView', value)}
+        footer="Each song then remembers the view you last used."
+      />
       <SettingsGroup title="Layout">
         <ChoiceSetting
           id="row-spacing"

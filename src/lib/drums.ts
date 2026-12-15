@@ -190,7 +190,17 @@ export function visibleChartSheets({
   }
   if (view === 'lyrics' && !paired) return visible(cues);
   const sectionSheets = visible(sections);
-  if (paired) return [...sectionSheets, ...visible(cues)];
+  if (paired) {
+    const sectionLineIds = new Set(
+      sections.filter((sec) => !sec.cue).flatMap((sec) => sec.lines.map((line) => line.id)),
+    );
+    const linkedLines = new Set(
+      sourceLines
+        .map((line, index) => (sectionLineIds.has(line.id) ? index : -1))
+        .filter((index) => index >= 0),
+    );
+    return [...sectionSheets, ...visible(cues.filter((cue) => linkedLines.has(cue.line)))];
+  }
   if (!showPinnedCues) return sectionSheets;
   const pinned = new Set(content.pinnedLines ?? []);
   return [...sectionSheets, ...visible(cues.filter((cue) => pinned.has(cue.line)))];
