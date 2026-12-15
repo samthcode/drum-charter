@@ -478,6 +478,7 @@ function DrumSystem({
           const span = spans[foot ? 1 : 0][from + i];
           if (!span) return null;
           if (span === 2) {
+            if (!hands || !feet) return glyph('rest2', layout.start, 20);
             const lowAccent = layout.steps[0].accents.some((a) => a.y > 25);
             return glyph('rest2', layout.start, foot ? (lowAccent ? 50 : 40) : 0);
           }

@@ -192,7 +192,6 @@ describe('drum notation', () => {
       const [plain, mixed] = measureBeats({ beats: [groove, fill], lengths: [48, 48] }, editing);
       expect(mixed.width).toBeLessThanOrEqual(1.5 * plain.width);
       expect(mixed.place(24)).toBeLessThan(0.5);
-      expect(mixed.place(42) - mixed.place(36)).toBeCloseTo(1 - mixed.place(42));
     }
   });
   it('keeps a snare accent below the hat chord without stretching the preceding kick run', () => {
@@ -207,6 +206,11 @@ describe('drum notation', () => {
     expect(measureWidths(measure)).toEqual(plain);
     const [accent] = measureBeats(measure)[1].steps[0].accents;
     expect(accent.y).toBeGreaterThan(KIT.snare.y * 10);
+
+    // With a kick too, the same position would give the two drums equal claim.
+    chord.hits.push({ tick: 0, drum: 'kick' });
+    const [trapped] = measureBeats(measure)[1].steps[0].accents;
+    expect(trapped.y).toBe(KIT.snare.y * 10);
   });
   it('splits a beat into eighths that keep their hits, and joins it on a grid that fits', () => {
     const sixteenths: DrumBeat = { division: 4, hits: snares(0, 12, 36) };

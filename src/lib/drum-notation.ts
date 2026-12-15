@@ -321,19 +321,23 @@ function onsetEdges(hits: DrumHit[]) {
     if (voice.every((h) => h.mark === 'accent')) continue;
     for (const { hit, y, offset } of chord) {
       if (hit.mark !== 'accent') continue;
-      // A line note skips the next line. Nudge the mark off the stem.
-      const distance = y % 10 === 0 && y >= 0 ? 15 : 10;
-      const x = offset + Math.sign(offset - (feet ? -6 : 6)) * 1.5;
+      // Centre the accent in a space. Outside the stave the head and
+      // stem have room for a little more clearance.
+      const distance = y < 0 || y > 40 ? 13 : y % 10 === 0 ? 15 : 10;
+      const stem = feet ? -6 : 6;
       const outside = hit === voice.at(-1) ? distance : -distance;
       const centre = [y + outside, y - outside].find(
         (c) =>
-          hits.every(
-            (h) => h === hit || Math.abs(KIT[h.drum].y * 10 - c) >= (h.mark === 'ghost' ? 13 : 10),
-          ) && accents.every((m) => Math.abs(m.y - c) >= 9),
+          // A mark halfway between snare and kick could belong to either.
+          hits.every((h) => h === hit || Math.abs(KIT[h.drum].y * 10 - c) > distance) &&
+          accents.every((m) => Math.abs(m.y - c) >= 9),
       );
       // Only a trapped note needs space at the side.
-      if (centre !== undefined) accents.push({ x, y: centre });
-      else {
+      if (centre !== undefined) {
+        const besideStem = feet ? centre > chord[0].y : centre < chord[0].y;
+        const x = besideStem ? offset + Math.sign(offset - stem) * 3 : offset;
+        accents.push({ x, y: centre });
+      } else {
         let side = leading - 7;
         while (accents.some((m) => Math.abs(m.y - y) < 8 && Math.abs(m.x - side) < 12)) side -= 12;
         accents.push({ x: side, y });
@@ -352,35 +356,43 @@ function onsetEdges(hits: DrumHit[]) {
 function beatSteps(beat: DrumBeat, length: number) {
   const slots = rhythmicSlots(beat.hits, length);
   const voices = [false, true].map((feet) => spellBeat(beat, length, feet));
-  const points = slots
-    ? Array.from({ length: slots }, (_, i) => (i * length) / slots)
-    : [...new Set(voices.flatMap((v) => v.events).map((e) => e.at))].sort((a, b) => a - b);
-  const steps = points.map((at) => {
-    const edge = onsetEdges(beat.hits.filter((h) => h.tick === Math.round(at)));
-    const headRight = edge.right;
-    const rests = [false, false];
-    const tupletRests = [false, false];
-    for (const [i, { events }] of voices.entries()) {
-      const event = events.find((e) => e.at === at);
-      if (!event) continue;
-      if (!event.hits.length) {
-        rests[i] = true;
-        tupletRests[i] = event.group !== undefined;
-        if (event.value === 32) {
-          edge.left = Math.max(edge.left, 8);
-          edge.right = Math.max(edge.right, 8);
-        }
-      }
-      if (event.dotted)
-        edge.right = Math.max(
-          edge.right,
-          event.hits.length
-            ? Math.max(...chordLayout(event.hits, i === 1).map((h) => h.dotX)) + 2
-            : 12,
-        );
+  const points = new Map<number, number>();
+  if (slots) {
+    for (let i = 0; i < slots; i++) {
+      const at = (i * length) / slots;
+      points.set(at, at);
     }
-    return { at, ...edge, headRight, rests, tupletRests };
-  });
+  } else {
+    for (const { events } of voices) for (const { at, tick } of events) points.set(at, tick);
+  }
+  const steps = [...points]
+    .sort(([a], [b]) => a - b)
+    .map(([at, tick]) => {
+      const edge = onsetEdges(beat.hits.filter((h) => h.tick === tick));
+      const headRight = edge.right;
+      const rests = [false, false];
+      const tupletRests = [false, false];
+      for (const [i, { events }] of voices.entries()) {
+        const event = events.find((e) => e.at === at);
+        if (!event) continue;
+        if (!event.hits.length) {
+          rests[i] = true;
+          tupletRests[i] = event.group !== undefined;
+          if (event.value === 32) {
+            edge.left = Math.max(edge.left, 8);
+            edge.right = Math.max(edge.right, 8);
+          }
+        }
+        if (event.dotted)
+          edge.right = Math.max(
+            edge.right,
+            event.hits.length
+              ? Math.max(...chordLayout(event.hits, i === 1).map((h) => h.dotX)) + 2
+              : 12,
+          );
+      }
+      return { at, ...edge, headRight, rests, tupletRests };
+    });
   for (const run of beamRuns(voices[0].events)) {
     const event = run[0];
     if (run.length === 1 && event.hits.length && event.value !== 4)
@@ -413,7 +425,11 @@ export function measureBeats({ beats, lengths }: Measure, interactive = false) {
           ? Math.max(original, Math.max(step.flagRight, step.right) + left + 3)
           : original;
       }
-      const minimum = Math.max(step.right + left + 4, step.flagRight + left + 3);
+      // Separate consecutive rests and the ends of adjacent dense groups.
+      const restPair = step.rests.some((rest, v) => rest && next?.rests[v]);
+      const boundary = !following && next && !measured[i + 1].slots;
+      const gap = boundary ? 7 : restPair ? 6 : 4;
+      const minimum = Math.max(step.right + left + gap, step.flagRight + left + 3);
       const ticks = (following?.at ?? length) - step.at;
       const air = !following && step.tupletRests.some((rest, v) => rest && next?.rests[v]) ? 10 : 0;
       return Math.max(minimum, 18 + 3 * Math.log2(ticks / 6)) + air;
