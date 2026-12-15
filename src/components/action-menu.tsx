@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
-import { MoreHorizontal } from 'lucide-react';
+import { Check, MoreHorizontal } from 'lucide-react';
 import { usePopup } from './use-popup';
 import selector from './select.module.css';
 import styles from './chart-actions.module.css';
@@ -12,6 +12,10 @@ export type ActionMenuItem = {
   label: string;
   icon?: ReactNode;
   value?: ReactNode;
+  /** A second line under the label. */
+  description?: string;
+  /** Marks the current choice in a set with a tick. */
+  checked?: boolean;
   destructive?: boolean;
   restoreFocus?: boolean;
   onClick: () => void;
@@ -33,6 +37,7 @@ export function ActionMenu({
   placement = 'bottom-end',
   iconSize = 18,
   triggerRef,
+  trigger,
 }: {
   label: string;
   groups: ActionMenuGroup[];
@@ -43,6 +48,8 @@ export function ActionMenu({
   placement?: 'bottom-start' | 'bottom-end';
   iconSize?: number;
   triggerRef?: (node: HTMLButtonElement | null) => void;
+  /** Trigger content in place of the ellipsis icon. */
+  trigger?: ReactNode;
 }) {
   const { container, attachTrigger, refs, floatingStyles } = usePopup(minWidth, placement);
   const itemClass = `${selector.item} ${styles.item}`;
@@ -63,7 +70,7 @@ export function ActionMenu({
               aria-label={label}
               title={label}
             >
-              <MoreHorizontal size={iconSize} aria-hidden="true" />
+              {trigger ?? <MoreHorizontal size={iconSize} aria-hidden="true" />}
             </MenuButton>
             {container &&
               createPortal(
@@ -91,6 +98,7 @@ export function ActionMenu({
                           as="button"
                           type="button"
                           className={`${itemClass} ${item.destructive ? styles.destructive : ''}`}
+                          aria-current={item.checked || undefined}
                           onClick={() => {
                             close();
                             if (item.restoreFocus !== false) {
@@ -101,9 +109,19 @@ export function ActionMenu({
                           }}
                         >
                           {item.icon}
-                          <span>{item.label}</span>
+                          {item.description ? (
+                            <span className={styles.stack}>
+                              <span>{item.label}</span>
+                              <small>{item.description}</small>
+                            </span>
+                          ) : (
+                            <span>{item.label}</span>
+                          )}
                           {item.value !== undefined && (
                             <span className={styles.value}>{item.value}</span>
+                          )}
+                          {item.checked && (
+                            <Check size={15} className={styles.check} aria-hidden="true" />
                           )}
                         </MenuItem>
                       ))}

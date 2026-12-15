@@ -18,8 +18,15 @@
   min-height: 36px;
   background: transparent;
 }
+.panel.panel:focus-visible {
+  outline: none;
+}
 .item.item[data-focus] {
   background: var(--selection-fill);
+}
+.item.item[aria-current='true'] {
+  background: var(--selection-fill);
+  color: var(--selection-ink);
 }
 @media (hover: hover) and (pointer: fine) {
   .item.item:hover {
@@ -47,6 +54,26 @@
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+.stack small {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 540;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+[aria-current='true'] .stack small {
+  color: inherit;
+  opacity: 0.72;
+}
+.check.check {
+  margin-left: auto;
 }
 .value {
   margin-left: auto;

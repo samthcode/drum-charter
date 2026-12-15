@@ -296,7 +296,7 @@ test('a split beat holds a 16th triplet beside 16ths, and quintuplets fill a who
   await button(editor, 'Snare').tap();
   // Different rhythms in each eighth cannot share one grid.
   await split.tap();
-  await expect(editor.getByText(/mix rhythms one beat can’t hold/)).toBeVisible();
+  await expect(editor.getByText(/hold different rhythms. Clear one to join/)).toBeVisible();
   await expect(split).toHaveAttribute('aria-pressed', 'true');
 
   await button(editor, 'Beat 2').tap();
@@ -307,7 +307,7 @@ test('a split beat holds a 16th triplet beside 16ths, and quintuplets fill a who
   await button(editor, 'Floor tom').tap();
   await expect(split).toHaveAttribute('aria-pressed', 'false');
   await split.tap();
-  await expect(editor.getByText(/Quintuplets span the whole beat/)).toBeVisible();
+  await expect(editor.getByText(/Quintuplets fill the whole beat/)).toBeVisible();
   await button(editor, 'Undo hit or change').tap();
   await button(editor, 'Redo hit or change').tap();
   await button(editor, 'Save').tap();

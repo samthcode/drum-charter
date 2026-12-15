@@ -213,6 +213,23 @@ describe('drum notation', () => {
       'first eighth 2 of 3 Snare; second eighth 2 of 4 Snare',
     );
   });
+  it('writes a chosen compound quadruplet with a 4, not as 32nds', () => {
+    const quad = (ticks: number[]) =>
+      spellBeat(
+        { division: 4, hits: ticks.map((tick) => ({ tick, drum: 'snare' as const })) },
+        72,
+        false,
+      );
+    for (const ticks of [
+      [0, 18, 36, 54],
+      [0, 18],
+    ]) {
+      const { events, tuplets } = quad(ticks);
+      expect(tuplets.map((t) => t.n)).toEqual([4]);
+      expect(events.filter((e) => e.hits.length).map((e) => e.value)).toEqual(ticks.map(() => 8));
+    }
+  });
+
   it('writes a compound duplet as two beamed eighths with a 2', () => {
     const { events, tuplets } = spellBeat(
       {

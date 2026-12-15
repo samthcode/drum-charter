@@ -86,7 +86,7 @@ export function beatCells(beat: DrumBeat, length: number): BeatCell[] {
     part,
   }));
 }
-export const cellHits = (beat: DrumBeat, cell: BeatCell) =>
+export const cellHits = (beat: DrumBeat, cell: Pick<BeatCell, 'start' | 'length'>) =>
   beat.hits.filter((h) => h.tick >= cell.start && h.tick < cell.start + cell.length);
 /** Every grid position of a beat, across its eighths when split. */
 export const gridTicks = (beat: DrumBeat, length: number) =>
@@ -102,11 +102,13 @@ export function fitsBeat(beat: DrumBeat, length: number) {
   );
 }
 
-/** Split a beat into eighths, keeping the grid's step size where an eighth
+/** Split a beat into eighths, keeping the grid's step size (or feel) where an eighth
  * can hold it. Returns nothing when a hit cannot sit on any eighth's grid. */
 export function splitBeat(beat: DrumBeat, length: number): DrumBeat | undefined {
   if (beat.split) return;
-  const preferred = (PART_LENGTH * beat.division) / length;
+  // Triplets keep their lilt as 16th triplets, the nearest an eighth can hold.
+  const preferred =
+    length === 48 && beat.division === 3 ? 3 : (PART_LENGTH * beat.division) / length;
   const split: DrumCell[] = [];
   for (let start = 0; start < length; start += PART_LENGTH) {
     const hits = beat.hits.filter((h) => h.tick >= start && h.tick < start + PART_LENGTH);

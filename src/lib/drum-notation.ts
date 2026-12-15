@@ -10,8 +10,8 @@ import {
   type DrumMeter,
 } from './drums';
 
-export type NoteValue = 4 | 8 | 16 | 32;
-export type Event = {
+type NoteValue = 4 | 8 | 16 | 32;
+type Event = {
   /** The hits' own tick, used to find them. */
   tick: number;
   /** Exact position in ticks, which differs from `tick` only inside quintuplets and septuplets. */
@@ -23,7 +23,7 @@ export type Event = {
   group?: number;
 };
 /** A tuplet over events `first`–`last`. `ratio` scales written to sounding length. */
-export type Tuplet = { n: number; first: number; last: number; ratio: number };
+type Tuplet = { n: number; first: number; last: number; ratio: number };
 
 // Ignore unused editor slots in both spelling and horizontal layout.
 function rhythmicSlots(hits: DrumHit[], length: number) {
@@ -43,7 +43,7 @@ export function spellBeat(beat: DrumBeat, length: number, feet: boolean) {
   const slots = rhythmicSlots(hits, length);
   if (!slots) {
     const spelt = { events: [] as Event[], tuplets: [] as Tuplet[] };
-    spellCell(hits, 0, length, spelt);
+    spellCell(hits, 0, length, spelt, beat.split ? undefined : beat.division);
     return spelt;
   }
   const tuplet = length === 72 ? (slots === 2 ? 2 : 0) : slots === 3 || slots === 6 ? slots : 0;
@@ -112,7 +112,7 @@ function cellGrids(length: number): Grid[] {
 
 /** Choose how long each step of a grid lasts. A note lasts until the next hit
  * when one plain or dotted value can say so; rests only fill aligned spans. */
-export function stepSpans(filled: boolean[], binary: boolean) {
+function stepSpans(filled: boolean[], binary: boolean) {
   const n = filled.length;
   const spans: { i: number; span: number; dotted: boolean }[] = [];
   for (let i = 0; i < n;) {
@@ -154,10 +154,16 @@ function spellCell(
   start: number,
   length: number,
   spelt: { events: Event[]; tuplets: Tuplet[] },
+  /** The tuplet the drummer chose wins over a plain grid that also holds the notes. */
+  chosen?: number,
 ) {
   const local = hits.filter((h) => h.tick >= start && h.tick < start + length);
   const grids = cellGrids(length);
-  let grid = grids.find((g) => fitsGrid(local, length, g.n, start));
+  const picked = grids.find((g) => g.tuplet && g.n === chosen);
+  let grid =
+    picked && local.length && fitsGrid(local, length, picked.n, start)
+      ? picked
+      : grids.find((g) => fitsGrid(local, length, g.n, start));
   if (!grid) {
     const parts = length === 72 ? 3 : 2;
     if (length / parts >= 6) {
@@ -199,7 +205,7 @@ export function beamRuns(events: Event[]) {
 }
 
 const BEAMS: Record<NoteValue, number> = { 4: 0, 8: 1, 16: 2, 32: 3 };
-export type BeamSegment = { level: number; from: number; to?: number; side?: 1 | -1 };
+type BeamSegment = { level: number; from: number; to?: number; side?: 1 | -1 };
 /** Secondary (16th) and tertiary (32nd) beams of a beamed run. They join
  * neighbouring notes with no rest between them, break between tuplets, and
  * 32nd beams break at each eighth. A lone short note gets a stub. */
@@ -400,17 +406,21 @@ export function measureWidths({ beats, lengths }: Measure) {
   return edges.map((steps, i) => {
     const length = lengths[i];
     const place = beatSpacing(beats[i], length);
+    // Off the original grids, a beat keeps a little air before the next one, and a sparse
+    // tuplet still gets room for each of its notes and rests under the numeral.
+    const mixed = beats[i].hits.length > 0 && !rhythmicSlots(beats[i].hits, length);
     const width = Math.max(
       ...steps.map(({ at, right, flagRight }, j) => {
         const next = steps[j + 1] ?? edges[i + 1]?.[0];
         // A rest needs only its own clearance beside the tip of a flag.
         // Don't expand every slot of a sparse tuplet as if it held a chord.
         const clearance = next?.empty ? 6 : (next?.left ?? 7) + 4;
-        const gap = Math.max(right + (next?.left ?? 7) + 6, flagRight + clearance);
+        const air = mixed && !steps[j + 1] ? 6 : 0;
+        const gap = Math.max(right + (next?.left ?? 7) + 6, flagRight + clearance) + air;
         return gap / (place(steps[j + 1]?.at ?? length) - place(at));
       }),
     );
-    return Math.max(length * 1.14, width);
+    return Math.max(length * 1.14, width, mixed ? steps.length * 16 : 0);
   });
 }
 

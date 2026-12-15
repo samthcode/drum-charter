@@ -11,10 +11,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from 'react';
-import { createPortal } from 'react-dom';
-import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
 import {
-  Check,
   ChevronDown,
   Copy,
   Eraser,
@@ -34,6 +31,7 @@ import {
   MARKS,
   MAX_BARS,
   METRES,
+  PART_DIVISIONS,
   PART_LENGTH,
   PART_NAMES,
   beatCells,
@@ -62,9 +60,7 @@ import { PillHeroButton } from './pill-dock';
 import { PillSheet, type PillSheetHandle } from './ui';
 import { computeBarLayout, DrumBar } from './drum-stave';
 import { symbols } from './music-symbols';
-import { usePopup } from './use-popup';
-import selector from './select.module.css';
-import menu from './chart-actions.module.css';
+import { ActionMenu } from './action-menu';
 import styles from './drum-editor.module.css';
 
 /** Names for each grid, by the span it divides: a simple beat, a compound beat or an eighth. */
@@ -223,78 +219,50 @@ function MoreRhythms({
   active,
   span,
   onPick,
+  triggerRef,
 }: {
   options: number[];
   active: number;
   span: number;
   onPick: (n: number) => void;
+  triggerRef: (node: HTMLButtonElement | null) => void;
 }) {
-  const { container, attachTrigger, refs, floatingStyles } = usePopup(212, 'bottom-end');
   const chosen = options.includes(active);
-  const label = chosen ? `More rhythms · ${GRIDS[span][active]}` : 'More rhythms';
   return (
-    <Menu>
-      {({ close, open }) => (
-        <>
-          <MenuButton
-            ref={attachTrigger}
-            className={styles.moreRhythms}
-            data-active={chosen || undefined}
-            aria-label={label}
-            title={label}
-          >
-            {chosen ? (
-              <RhythmGlyph division={active} span={span} />
-            ) : (
-              <span className={styles.moreDots} aria-hidden="true">
-                <i />
-                <i />
-                <i />
+    <ActionMenu
+      label={chosen ? `More rhythms · ${GRIDS[span][active]}` : 'More rhythms'}
+      className={styles.moreRhythmsSlot}
+      triggerClassName={`${styles.moreRhythms} ${chosen ? styles.moreChosen : ''}`}
+      panelClassName={styles.rhythmMenu}
+      minWidth={212}
+      triggerRef={chosen ? triggerRef : undefined}
+      trigger={
+        chosen ? (
+          <RhythmGlyph division={active} span={span} />
+        ) : (
+          <span className={styles.moreDots} aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </span>
+        )
+      }
+      groups={[
+        {
+          items: options.map((n) => ({
+            label: GRIDS[span][n],
+            description: `1 ${HINTS[span][n]}`,
+            checked: n === active,
+            icon: (
+              <span className={styles.rhythmItemGlyph}>
+                <RhythmGlyph division={n} span={span} />
               </span>
-            )}
-          </MenuButton>
-          {container &&
-            createPortal(
-              <MenuItems
-                transition
-                inert={!open}
-                aria-hidden={!open}
-                ref={refs.setFloating}
-                style={floatingStyles}
-                modal={false}
-                className={`${selector.content} ${menu.panel} ${styles.rhythmMenu}`}
-                aria-label="More rhythms"
-              >
-                {options.map((n) => (
-                  <MenuItem
-                    key={n}
-                    as="button"
-                    type="button"
-                    className={`${selector.item} ${menu.item} ${styles.rhythmItem}`}
-                    aria-current={n === active || undefined}
-                    onClick={() => {
-                      close();
-                      const trigger = refs.reference.current;
-                      if (trigger instanceof HTMLElement) trigger.focus({ preventScroll: true });
-                      onPick(n);
-                    }}
-                  >
-                    <span className={styles.rhythmItemGlyph}>
-                      <RhythmGlyph division={n} span={span} />
-                    </span>
-                    <span className={styles.rhythmItemText}>
-                      <span>{GRIDS[span][n]}</span>
-                      <small>1 {HINTS[span][n]}</small>
-                    </span>
-                    {n === active && <Check size={15} aria-hidden="true" />}
-                  </MenuItem>
-                ))}
-              </MenuItems>,
-              container,
-            )}
-        </>
-      )}
-    </Menu>
+            ),
+            onClick: () => onPick(n),
+          })),
+        },
+      ]}
+    />
   );
 }
 
@@ -424,7 +392,38 @@ function BeatPad({
     setHover(null);
   }
   const n = cell.division;
-  const hits = useMemo(() => cellHits(beat, cell), [beat, cell]);
+  const hits = useMemo(
+    () => cellHits(beat, { start: cell.start, length: cell.length }),
+    [beat, cell.start, cell.length],
+  );
+  // On a new beat or eighth, the notes, selection plate and counts slide in from the side the
+  // selection moved to, or zoom towards or away from the eighth as a beat splits or joins.
+  const layerRef = useRef<HTMLDivElement>(null);
+  const cursorRef = useRef<HTMLSpanElement>(null);
+  const stepsRef = useRef<HTMLDivElement>(null);
+  const lastScope = useRef({ key: scopeKey, part: cell.part });
+  useLayoutEffect(() => {
+    const last = lastScope.current;
+    lastScope.current = { key: scopeKey, part: cell.part };
+    if (last.key === scopeKey || !motion) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const zoom = motion === 'split' || motion === 'join';
+    const part = motion === 'join' ? last.part : cell.part;
+    const origin = `${(((part ?? 0) + 0.5) * PART_LENGTH * 100) / length}% 50%`;
+    const from = zoom
+      ? `scale(${motion === 'split' ? 0.86 : 1.12})`
+      : `translateX(${motion === 'back' ? -18 : 18}px)`;
+    for (const el of [layerRef.current, cursorRef.current, stepsRef.current]) {
+      const transformOrigin = el === cursorRef.current ? '50% 50%' : origin;
+      el?.animate(
+        [
+          { opacity: 0, transform: from, transformOrigin },
+          { opacity: 1, transform: 'none', transformOrigin },
+        ],
+        { duration: zoom ? 280 : 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+      );
+    }
+  }, [scopeKey, motion, cell.part, length]);
   const tickAt = (i: number) => cell.start + gridTick(i, cell.length, n);
   const where = cell.part === undefined ? '' : `, ${partName(cell.part)},`;
   function position(e: PointerEvent<HTMLDivElement>) {
@@ -501,14 +500,14 @@ function BeatPad({
           }}
         >
           <span
+            ref={cursorRef}
             className={styles.cursor}
             style={{ width: 100 / n + '%', left: ((hover?.step ?? step) * 100) / n + '%' }}
           />
           {[0, 1, 2, 3, 4].map((y) => (
             <span key={y} className={styles.staff} style={{ top: ((y + 1.75) / 7) * 100 + '%' }} />
           ))}
-          {/* Remount on each new beat or eighth so its notes slide or zoom in. */}
-          <div key={scopeKey} className={styles.padLayer} data-motion={motion}>
+          <div ref={layerRef} className={styles.padLayer}>
             {Array.from({ length: n }, (_, i) => (
               <span key={i} className={styles.guide} style={{ left: cx(i) }} />
             ))}
@@ -556,7 +555,7 @@ function BeatPad({
             </>
           )}
         </div>
-        <div className={styles.steps} role="group" aria-label="Count">
+        <div ref={stepsRef} className={styles.steps} role="group" aria-label="Count">
           {Array.from({ length: n }, (_, i) => {
             const hasHits = hits.some((h) => h.tick === tickAt(i));
             const lit = (hover?.step ?? step) === i;
@@ -827,7 +826,7 @@ export function DrumEditor({
   const barLayout = useMemo(() => computeBarLayout(bar, sheet.meter), [bar, sheet.meter]);
   const group = sheet.meter === '5/8' ? '2+3' : sheet.meter === '7/8' ? '2+2+3' : '';
   const gridName = (n: number) => GRIDS[span][n];
-  const grids = cell.part === undefined ? divisions(length) : [1, 2, 4, 3, 6];
+  const grids = cell.part === undefined ? divisions(length) : [...PART_DIVISIONS];
   const inlineGrids = grids.slice(0, 5);
   const moreGrids = grids.slice(5);
 
@@ -945,7 +944,7 @@ export function DrumEditor({
     if (beat.split) {
       const joined = joinBeat(beat, length);
       if (!joined) {
-        setNotice('These eighths mix rhythms one beat can’t hold. Clear an eighth to join them.');
+        setNotice('These eighths hold different rhythms. Clear one to join.');
         return;
       }
       edit((next) => {
@@ -958,9 +957,7 @@ export function DrumEditor({
     }
     const split = splitBeat(beat, length);
     if (!split?.split) {
-      setNotice(
-        `${gridName(beat.division)} span the whole beat. Clear it to split it into eighths.`,
-      );
+      setNotice(`${gridName(beat.division)} fill the whole beat. Clear it to split.`);
       return;
     }
     const to = Math.floor(stepTick / PART_LENGTH);
@@ -1399,7 +1396,15 @@ export function DrumEditor({
                 );
               })}
               {moreGrids.length > 0 && (
-                <MoreRhythms options={moreGrids} active={cell.division} span={span} onPick={grid} />
+                <MoreRhythms
+                  options={moreGrids}
+                  active={cell.division}
+                  span={span}
+                  onPick={grid}
+                  triggerRef={(node) => {
+                    selectedGrid.current = node;
+                  }}
+                />
               )}
             </div>
             <span className={styles.vdiv} aria-hidden="true" />

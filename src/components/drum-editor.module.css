@@ -290,6 +290,12 @@
 .beats .cellTab[data-edge='end'] {
   border-radius: 0 var(--selection-radius) var(--selection-radius) 0;
 }
+/* Eighths can be narrow on a phone, so their touch target reaches past the visible segment. */
+.beats .cellTab::before {
+  content: '';
+  position: absolute;
+  inset: -5px 0;
+}
 .beats .cellTab::after {
   content: '';
   position: absolute;
@@ -333,7 +339,7 @@
   color: var(--micro-label, var(--muted));
 }
 .rhythm button[aria-pressed='true'],
-.rhythm .moreRhythms[data-active='true'] {
+.rhythm .moreChosen {
   background: var(--hl-fill);
   color: var(--hl-ink);
 }
@@ -352,23 +358,35 @@
   color: var(--text);
 }
 
+/* The menu sits in the row like the inline grids. Once it holds the chosen grid, a corner
+   tick says it still opens more. */
+.moreRhythmsSlot {
+  display: contents;
+}
+.rhythm .moreChosen {
+  position: relative;
+}
+.rhythm .moreChosen::after {
+  content: '';
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  border: 3px solid transparent;
+  border-right-color: currentColor;
+  border-bottom-color: currentColor;
+  border-radius: 0 0 1.5px 0;
+  opacity: 0.7;
+}
+
 /* More rhythms: glyph, name and spoken count on each row. */
 .rhythmMenu {
   min-width: 212px;
   background: var(--drawer-surface, var(--surface));
 }
-.rhythmMenu .rhythmItem {
+.rhythmMenu [role^='menuitem'] {
   gap: 10px;
   padding: 6px 12px 6px 6px;
   border-radius: 12px;
-}
-.rhythmMenu .rhythmItem[aria-current='true'] {
-  background: var(--selection-fill);
-  color: var(--selection-ink);
-}
-.rhythmItem > svg {
-  margin-left: auto;
-  flex: none;
 }
 .rhythmItemGlyph {
   flex: none;
@@ -379,26 +397,9 @@
   border-radius: 9px;
   background: rgba(255, 255, 255, 0.05);
 }
-.rhythmItemText {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  line-height: 1.2;
-}
-.rhythmItemText span {
+.rhythmMenu [role^='menuitem'] > span:last-of-type > span {
   font-size: 14px;
   font-weight: 600;
-}
-.rhythmItemText small {
-  font-size: 11.5px;
-  font-weight: 540;
-  letter-spacing: 0.01em;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.rhythmItem[aria-current='true'] .rhythmItemText small {
-  color: inherit;
-  opacity: 0.72;
 }
 .marks {
   display: flex;
@@ -581,35 +582,6 @@
 }
 .padLayer {
   inset: 0;
-  transform-origin: var(--zoom-origin, 50%) 50%;
-}
-/* Notes slide in from the side the selection moved to, or zoom as a beat splits or joins. */
-.padLayer[data-motion='forward'],
-.padLayer[data-motion='back'] {
-  animation: padSlide 220ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
-}
-.padLayer[data-motion='back'] {
-  --slide-from: -18px;
-}
-.padLayer[data-motion='split'] {
-  animation: padZoom 280ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
-  --zoom-from: 0.86;
-}
-.padLayer[data-motion='join'] {
-  animation: padZoom 280ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
-  --zoom-from: 1.12;
-}
-@keyframes padSlide {
-  from {
-    opacity: 0;
-    transform: translateX(var(--slide-from, 18px));
-  }
-}
-@keyframes padZoom {
-  from {
-    opacity: 0;
-    transform: scale(var(--zoom-from));
-  }
 }
 .staff {
   left: 0;
@@ -995,9 +967,6 @@
   .drumName,
   .editor[data-morphing='true'] .head {
     transition: none;
-  }
-  .padLayer {
-    animation: none !important;
   }
 }
 
