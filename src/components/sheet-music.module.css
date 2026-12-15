@@ -42,6 +42,7 @@
   container-type: inline-size;
 }
 .score {
+  position: relative;
   cursor: zoom-in;
   padding: 5px 0;
 }
@@ -180,6 +181,20 @@
 .preview :global(.pill-sheet-body) {
   padding-inline: 14px;
 }
+.preview .action {
+  white-space: nowrap;
+}
+@media (max-width: 400px) {
+  .preview :global(.pill-sheet-actions) {
+    gap: 2px;
+  }
+  .preview .action {
+    font-size: 12px;
+    gap: 4px;
+    padding-inline: 2px;
+    min-width: 34px;
+  }
+}
 
 .actionMeta {
   color: var(--text);
@@ -198,15 +213,21 @@
 .score[data-scaling-mode='true'] {
   cursor: pointer;
 }
-.score[data-scaling-active='true'] {
+.score[data-scaling-active='true']::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 0;
+  bottom: 4px;
   border-right: 1px dashed rgba(255, 255, 255, 0.18);
-  border-radius: 0;
+  pointer-events: none;
 }
-/* Draw the selection frame outside the scaled stave so selecting a sheet never shrinks it or shifts rows. */
+/* Draw the selection frame flush on the right so .sheet-scroll never clips it at 100% width,
+   and outside top/bottom/left so selecting a sheet never shrinks it or shifts rows. */
 .scalingFrame::before {
   content: '';
   position: absolute;
-  inset: -4px -6px;
+  inset: -4px 0 -4px -4px;
   border: 1px solid rgba(185, 151, 232, 0.55);
   background: rgba(185, 151, 232, 0.06);
   border-radius: 8px;
@@ -215,11 +236,13 @@
 .resizeHandle {
   position: absolute;
   top: -4px;
-  right: -20px;
+  right: 0;
   bottom: -4px;
   width: 28px;
   display: grid;
-  place-items: center;
+  align-items: center;
+  justify-items: end;
+  padding-right: 4px;
   cursor: ew-resize;
   touch-action: none;
   z-index: 2;
@@ -230,6 +253,7 @@
   height: 22px;
   border-radius: 999px;
   background: var(--role-chorus);
+  box-shadow: 0 0 0 2px var(--canvas);
 }
 
 .dockSlider {

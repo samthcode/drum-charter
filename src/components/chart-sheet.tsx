@@ -963,6 +963,8 @@ function ChartReader({
 
   function undo(redo = false) {
     if (gig || snapshot) return;
+    scaleSessionRef.current = null;
+    setScalingSheetId(null);
     const source = redo ? future : past;
     const previous = source.at(-1);
     if (!previous) return;

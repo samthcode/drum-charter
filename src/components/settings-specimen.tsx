@@ -358,21 +358,21 @@ export function SettingsSpecimen({
     .filter(Boolean)
     .join(' · ');
   const chartSections = useMemo(() => {
-    if (!showSheetMusic) return specimen.sections;
-    if (!specimen.sections.length) return specimen.sections;
-    // Show at most one compact 1-bar groove on the Chorus row so surrounding rows and highlights stay visible
-    // and the slider never misrepresents a sheet with its own per-placement scale.
+    if (!showSheetMusic || !specimen.sections.length) return specimen.sections;
+    // Lead with the Chorus row carrying one compact 1-bar groove so the full stave stays clear
+    // of the fixed-height frame fade at 360px–1280px up to 120%, without misrepresenting
+    // user sheets that already carry a per-placement scale.
     const ownOneBar = specimen.sections
       .flatMap((section) => section.sheets ?? [])
       .find((sheet) => !sheet.hidden && sheet.scale === undefined && sheet.bars.length === 1);
     const sampleSheet = ownOneBar ?? SPECIMEN_GROOVE;
-    const targetIndex = specimen.sections.findIndex(
+    const chorusIndex = specimen.sections.findIndex(
       (section) => !section.cue && sheetDisplayRole(section.role) === 'chorus',
     );
-    const index = targetIndex >= 0 ? targetIndex : 0;
-    return specimen.sections.map((section, i) => ({
+    const start = chorusIndex >= 0 ? chorusIndex : 0;
+    return specimen.sections.slice(start).map((section, i) => ({
       ...section,
-      sheets: i === index ? [sampleSheet] : undefined,
+      sheets: i === 0 ? [sampleSheet] : undefined,
     }));
   }, [showSheetMusic, specimen.sections]);
   const chartLyricCues = useMemo(() => {
