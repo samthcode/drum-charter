@@ -148,6 +148,8 @@
   font-size: 13px;
 }
 .folders button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   flex: none;
   border-radius: var(--selection-radius);
   padding: 0 10px;
@@ -180,7 +182,19 @@
 .settings .folders {
   flex-wrap: wrap;
 }
-.settings .folders button {
-  max-width: 100%;
-  overflow-wrap: anywhere;
+.sample {
+  max-height: 24svh;
+  overflow-y: auto;
+}
+.previewRange {
+  display: flex;
+  align-items: center;
+}
+.previewRange input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--text);
+}
+.previewRange button:disabled {
+  opacity: 0.4;
 }

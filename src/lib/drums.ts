@@ -338,6 +338,14 @@ export function reconcileSheets(
   return [...result, ...draft.filter((s) => !original.some((old) => old.id === s.id))];
 }
 
+/** Older libraries only record names on the scores. Keep them before a move or
+ * deletion can take the last score out of a folder. */
+export function scoreFolders(library: Library) {
+  const names = new Set(library.scoreFolders);
+  for (const score of library.sheetMusic ?? []) if (score.folder) names.add(score.folder);
+  return [...names].sort((a, b) => a.localeCompare(b));
+}
+
 /** New music goes to the front. Only explicit edits on the Sheet Music page replace a score. */
 export function saveMusic(library: Library, sheet: DrumSheet, replaceId?: string) {
   const saved = (library.sheetMusic ??= []);
@@ -375,6 +383,10 @@ export function backupMusic(incoming: Library) {
 
 /** Import standalone scores or recover embedded music from a scoped project backup. */
 export function importMusic(library: Library, incoming: Library) {
+  if (incoming.scoreFolders?.length)
+    library.scoreFolders = [
+      ...new Set([...(library.scoreFolders ?? []), ...incoming.scoreFolders]),
+    ];
   const scores = backupMusic(incoming);
   if (!scores.length) {
     if (incoming.sheetMusic) library.sheetMusic ??= [];

@@ -6,6 +6,7 @@ import { scoreMeta, scoreName } from '@/lib/drums';
 import { pluralize } from '@/lib/format';
 import { type DeletedItem } from '@/lib/model-core';
 import { forgetDeleted, restoreDeleted } from '@/lib/recently-deleted';
+import { focusInPlaceOnTap } from './use-visual-viewport';
 import { useWorkspace } from './workspace';
 import { useToast } from './toast';
 import { EmptyState, PillSheet, type PillSheetHandle } from './ui';
@@ -19,6 +20,8 @@ function description(item: DeletedItem) {
       return [item.song.title, 'Chart · ' + item.charts[0].content.name];
     case 'song':
       return [item.song.title, 'Song · ' + pluralize(item.charts.length, 'chart')];
+    case 'folder':
+      return [item.name, 'Folder · ' + pluralize(item.scores.length, 'score')];
     case 'score':
       return [scoreName(item.score), 'Score · ' + scoreMeta(item.score)];
     case 'setlist':
@@ -94,7 +97,7 @@ export function RecentlyDeleted() {
         <EmptyState title={all.length ? 'No matching items' : 'Nothing recently deleted'}>
           {all.length
             ? 'Try a different name or type.'
-            : 'Deleted songs, charts, scores and setlists will appear here.'}
+            : 'Deleted songs, charts, scores, folders and setlists will appear here.'}
         </EmptyState>
       )}
       <PillDock
@@ -105,6 +108,7 @@ export function RecentlyDeleted() {
               <Search size={17} />
               <input
                 type="search"
+                {...focusInPlaceOnTap}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search deleted items…"

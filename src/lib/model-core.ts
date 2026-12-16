@@ -234,6 +234,7 @@ export type Setlist = {
 };
 
 export type DeletedItem = { id: string; deletedAt: string } & (
+  | { kind: 'folder'; name: string; scores: { index: number; score: DrumSheet }[] }
   | { kind: 'score'; score: DrumSheet; index: number }
   | { kind: 'song' | 'chart'; song: Song; charts: Chart[]; versions: ChartVersion[]; index: number }
   | { kind: 'setlist'; setlist: Setlist; versions: ChartVersion[] }
@@ -241,6 +242,7 @@ export type DeletedItem = { id: string; deletedAt: string } & (
 export type Library = {
   deleted?: DeletedItem[];
   sheetMusic?: DrumSheet[];
+  scoreFolders?: string[];
   schemaVersion: 1;
   revision: number;
   songs: Song[];

@@ -3,6 +3,7 @@ import { createDemo, DEMO_LYRICS } from '../src/lib/demo';
 import { buildLocalBackup } from '../src/lib/library-store';
 import { emptyLibrary, type Chart } from '../src/lib/model-core';
 import { newDrumSheet } from '../src/lib/drums';
+import { keyboardFixture, showKeyboard } from './keyboard-fixture';
 import { moreAction, switchSheetView } from './pill-helpers';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
@@ -241,9 +242,7 @@ test('direct stave entry survives cancelling a reset and undoing a confirmed res
   await expect(preview).toBeVisible();
 });
 
-test('local history stays in the music editor after repeating into the last beat', async ({
-  page,
-}) => {
+test('repeat crosses new and existing bars in a single undo step', async ({ page }) => {
   await page.goto('/sheet-music');
   await button(page, 'New score').first().tap();
   const editor = await nameScore(page, 'Duplet');
@@ -251,12 +250,29 @@ test('local history stays in the music editor after repeating into the last beat
   await button(editor, 'Duplet').tap();
   await button(editor, 'Kick').tap();
   await button(editor, 'Repeat beat').tap();
-  await expect(button(editor, 'Repeat beat')).toBeDisabled();
   await page.keyboard.press('Control+z');
   await button(editor, 'Beat 2').tap();
   await expect(button(editor, 'Kick')).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.press('Control+Shift+z');
   await expect(button(editor, 'Kick')).toHaveAttribute('aria-pressed', 'true');
+  await button(editor, 'Repeat beat').tap();
+  await expect(button(editor, 'Bar 2')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(editor, 'Beat 1')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(editor, 'Kick')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Control+z');
+  await expect(button(editor, 'Bar 2')).toHaveCount(0);
+  await page.keyboard.press('Control+Shift+z');
+  await button(editor, 'Snare').tap();
+  await button(editor, 'Bar 1').tap();
+  await button(editor, 'Beat 2').tap();
+  await button(editor, 'Repeat beat').tap();
+  await expect(button(editor, 'Bar 2')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(editor, 'Bar 3')).toHaveCount(0);
+  await expect(button(editor, 'Snare')).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('Control+z');
+  await button(editor, 'Bar 2').tap();
+  await expect(button(editor, 'Snare')).toHaveAttribute('aria-pressed', 'true');
+  await button(editor, 'Snare').tap();
   const kitToggle = button(editor, 'Kit beside stave');
   await expect(kitToggle).toHaveAttribute('aria-pressed', 'false');
   await kitToggle.tap();
@@ -690,7 +706,7 @@ test('folder and preview choices survive a reload and multiple deleted scores ca
   await button(page, 'Move').tap();
   await expect(button(page, 'Rehearsal')).toHaveAttribute('aria-pressed', 'true');
   await button(page, 'Filters and previews').tap();
-  await page.getByRole('combobox', { name: 'Previews', exact: true }).selectOption('Off');
+  await page.getByRole('slider', { name: 'Previews', exact: true }).press('Home');
   await button(page, 'Done').tap();
   await saved(page);
   await page.reload();
@@ -713,4 +729,78 @@ test('folder and preview choices survive a reload and multiple deleted scores ca
   await page.goto('/sheet-music');
   await expect(list.getByRole('listitem')).toHaveCount(2);
   await expect(button(page, 'Rehearsal')).toBeVisible();
+});
+
+test('empty folders persist, and deleting a renamed folder includes scores hidden by search', async ({
+  page,
+}) => {
+  await keyboardFixture(page);
+  const sheetMusic = ['Triplet', 'Shuffle'].map((name, i) => ({
+    ...newDrumSheet('6/8'),
+    name,
+    folder: i ? 'Takes' : 'Old',
+  }));
+  await importBackup(page, JSON.stringify(buildLocalBackup({ ...emptyLibrary(), sheetMusic })));
+  await page.goto('/sheet-music');
+  await page.getByRole('button', { name: /^Options for Triplet/ }).tap();
+  await page.getByRole('menuitem', { name: 'Move to folder' }).tap();
+  await button(page.getByRole('dialog'), 'Takes').tap();
+  await button(page, 'Move').tap();
+  await expect(button(page.getByRole('group', { name: 'Score folders' }), 'Takes')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await saved(page);
+  await page.reload();
+  await button(page, 'Old').tap();
+  await expect(page.getByText('This folder is empty')).toBeVisible();
+  await button(page, 'Takes').tap();
+  await button(page, 'Folder options for Takes').tap();
+  await page.getByRole('menuitem', { name: 'Rename folder' }).tap();
+  await page.getByLabel('Folder name').fill('Practice');
+  await button(page, 'Rename').tap();
+  await expect(button(page, 'Practice')).toHaveAttribute('aria-pressed', 'true');
+  const search = page.getByRole('searchbox', { name: 'Search sheet music' });
+  await search.tap();
+  await showKeyboard(page, 400);
+  await search.fill('Shuffle');
+  await button(page, 'Clear search').tap();
+  await expect(search).toBeFocused();
+  await search.fill('Shuffle');
+  await showKeyboard(page, null);
+  await button(page, 'Folder options for Practice').tap();
+  await page.getByRole('menuitem', { name: 'Delete folder' }).tap();
+  await expect(page.getByRole('dialog')).toContainText('2 scores');
+  await button(page, 'Delete folder').tap();
+  await expect(button(page, 'Practice')).toHaveCount(0);
+  await expect(button(page, 'Old')).toBeVisible();
+  await button(page, 'Undo').tap();
+  await expect(button(page, 'Practice')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('list', { name: 'Scores' }).getByRole('listitem')).toHaveCount(2);
+});
+
+test('the preview slider limits each score without trimming the original', async ({ page }) => {
+  const sheet = newDrumSheet('4/4');
+  sheet.name = 'Break';
+  sheet.bars.push(structuredClone(sheet.bars[0]), structuredClone(sheet.bars[0]));
+  await importBackup(
+    page,
+    JSON.stringify(buildLocalBackup({ ...emptyLibrary(), sheetMusic: [sheet] })),
+  );
+  await page.goto('/sheet-music');
+  await button(page, 'Filters and previews').tap();
+  const slider = page.getByRole('slider', { name: 'Previews' });
+  await slider.press('End');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'All');
+  await slider.press('Home');
+  await button(page, 'More preview bars').tap();
+  await slider.press('ArrowRight');
+  await expect(slider).toHaveAttribute('aria-valuetext', '2 bars');
+  await button(page, 'Done').tap();
+  await page.reload();
+  const score = page.getByRole('list', { name: 'Scores' }).getByRole('button', { name: /^Break/ });
+  await expect(score.getByRole('img')).toHaveAccessibleName(/Bar 2/);
+  await expect(score.getByRole('img')).not.toHaveAccessibleName(/Bar 3/);
+  await score.tap();
+  await expect(button(page, 'Edit bar 3')).toBeVisible();
 });

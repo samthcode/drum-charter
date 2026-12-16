@@ -317,6 +317,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     library.charts.length > 0 ||
     library.setlists.length > 0 ||
     Boolean(library.sheetMusic?.length) ||
+    Boolean(library.scoreFolders?.length) ||
     Boolean(library.deleted?.length);
 
   return (

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { AppearanceSchema } from './appearance';
-import { DrumSheetSchema } from './drum-schema';
+import { DrumSheetSchema, ScoreFolderSchema } from './drum-schema';
 import { PreferencesSchema } from './preferences';
 import { ROLES } from './model-core';
 
@@ -255,8 +255,15 @@ export const SetlistSchema = z.object({
 const deletedMeta = { id, deletedAt: z.string().datetime() };
 const index = z.int().nonnegative();
 const versions = z.array(VersionSchema).max(10000);
+const indexedScore = { score: DrumSheetSchema, index };
 const deletedItem = z.discriminatedUnion('kind', [
-  z.object({ ...deletedMeta, kind: z.literal('score'), score: DrumSheetSchema, index }),
+  z.object({ ...deletedMeta, kind: z.literal('score'), ...indexedScore }),
+  z.object({
+    ...deletedMeta,
+    kind: z.literal('folder'),
+    name: ScoreFolderSchema,
+    scores: z.array(z.object(indexedScore)),
+  }),
   z.object({
     ...deletedMeta,
     kind: z.literal('song'),
@@ -278,6 +285,7 @@ const deletedItem = z.discriminatedUnion('kind', [
 export const LibrarySchema = z.object({
   deleted: z.array(deletedItem).optional(),
   sheetMusic: sheets,
+  scoreFolders: z.array(ScoreFolderSchema).optional(),
   schemaVersion: z.literal(1),
   revision: z.number().int().min(0),
   songs: z.array(SongSchema).max(3000),
