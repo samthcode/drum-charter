@@ -233,7 +233,7 @@ export function SetlistsView() {
             onClose={() => setDeleting(null)}
             onDeleted={() => {
               setDeleting(null);
-              showToast('Setlist deleted');
+              showToast('Moved to Recently deleted');
               requestAnimationFrame(() => heading.current?.focus());
             }}
           />

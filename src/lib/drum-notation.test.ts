@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   beatLengths,
+  describeBeat,
   divisions,
+  fitsBeat,
   fitsGrid,
+  gridTick,
+  joinBeat,
+  KIT,
+  splitBeat,
+  PART_DIVISIONS,
+  PART_LENGTH,
   METRES,
   newDrumSheet,
   saveMusic,
@@ -12,7 +20,9 @@ import {
 } from './drums';
 import {
   beamRuns,
+  measureBeats,
   chordLayout,
+  secondaryBeams,
   graceChord,
   measureWidths,
   spellBeat,
@@ -27,28 +37,247 @@ import { createDemo } from './demo';
 import { createBackup, mergeBackup, parseBackup } from './storage';
 
 describe('drum notation', () => {
+  // Walk the spelt events, checking each starts where the previous one ends.
+  function spelledLength(beat: DrumBeat, length: number) {
+    const { events, tuplets } = spellBeat(beat, length, false);
+    let tick = 0;
+    for (const event of events) {
+      expect(event.at).toBeCloseTo(tick, 6);
+      const ratio = event.group === undefined ? 1 : tuplets[event.group].ratio;
+      tick += (192 / event.value) * (event.dotted ? 1.5 : 1) * ratio;
+    }
+    expect(events.flatMap((event) => event.hits)).toEqual(beat.hits);
+    for (const group of tuplets)
+      expect(
+        events
+          .slice(group.first, group.last + 1)
+          .every((e) => e.group === events[group.first].group),
+      ).toBe(true);
+    return tick;
+  }
   it('spells every possible single-beat rhythm exactly, including sparse tuplets', () => {
     for (const length of [48, 72]) {
       for (const division of divisions(length)) {
         for (let mask = 0; mask < 2 ** division; mask++) {
           const beat: DrumBeat = { division, hits: [] };
           for (let i = 0; i < division; i++)
-            if (mask & (1 << i)) beat.hits.push({ drum: 'snare', tick: (i * length) / division });
-          const { events, tuplet } = spellBeat(beat, length, false);
-          const scale = tuplet === 2 ? 1.5 : tuplet ? 2 / 3 : 1;
-          let tick = 0;
-          for (const event of events) {
-            expect(event.tick).toBe(tick);
-            tick += (192 / event.value) * (event.dotted ? 1.5 : 1) * scale;
-          }
-          expect(tick).toBe(length);
-          expect(events.flatMap((event) => event.hits)).toEqual(beat.hits);
+            if (mask & (1 << i))
+              beat.hits.push({ drum: 'snare', tick: gridTick(i, length, division) });
+          expect(spelledLength(beat, length)).toBeCloseTo(length, 6);
         }
       }
     }
   });
+  it('spells every rhythm of a beat split into eighths with different grids', () => {
+    for (const length of [48, 72]) {
+      const parts = length / PART_LENGTH;
+      const combos: number[][] = [[]];
+      for (let p = 0; p < parts; p++)
+        combos.splice(
+          0,
+          combos.length,
+          ...combos.flatMap((c) => PART_DIVISIONS.map((n) => [...c, n])),
+        );
+      for (const split of combos) {
+        // Sample the masks of dense beats to keep the test quick.
+        const steps = split.reduce((sum, n) => sum + n, 0);
+        const stride = Math.max(1, Math.floor(2 ** steps / 256)) | 1;
+        for (let mask = 0; mask < 2 ** steps; mask += stride) {
+          const beat: DrumBeat = {
+            division: length / 24,
+            hits: [],
+            split: split.map((division) => ({ division })),
+          };
+          let bit = 0;
+          split.forEach((n, p) => {
+            for (let i = 0; i < n; i++, bit++)
+              if (mask & (1 << bit))
+                beat.hits.push({
+                  drum: 'snare',
+                  tick: p * PART_LENGTH + gridTick(i, PART_LENGTH, n),
+                });
+          });
+          expect(fitsBeat(beat, length)).toBe(true);
+          expect(spelledLength(beat, length)).toBeCloseTo(length, 6);
+        }
+      }
+    }
+  });
+  const snares = (...ticks: number[]) => ticks.map((tick) => ({ tick, drum: 'snare' as const }));
+  it('writes a 16th triplet beside two 16ths under one beam, numbering only the triplet', () => {
+    const beat: DrumBeat = {
+      division: 2,
+      split: [{ division: 3 }, { division: 2 }],
+      hits: snares(0, 8, 16, 24, 36),
+    };
+    const { events, tuplets } = spellBeat(beat, 48, false);
+    expect(events.map((e) => e.value)).toEqual([16, 16, 16, 16, 16]);
+    expect(tuplets).toEqual([{ n: 3, first: 0, last: 2, ratio: 2 / 3 }]);
+    const runs = beamRuns(events);
+    expect(runs).toHaveLength(1);
+    // The 16th beam breaks between the triplet and the plain 16ths.
+    expect(secondaryBeams(runs[0], events)).toEqual([
+      { level: 2, from: 0, to: 1 },
+      { level: 2, from: 1, to: 2 },
+      { level: 2, from: 3, to: 4 },
+    ]);
+  });
+  it('writes 32nds with a third beam that breaks at the half beat', () => {
+    const { events } = spellBeat({ division: 8, hits: snares(0, 6, 12, 18, 24, 30) }, 48, false);
+    expect(events.map((e) => e.value)).toEqual([32, 32, 32, 32, 32, 32, 16]);
+    const [run] = beamRuns(events).filter((r) => r[0].hits.length);
+    const third = secondaryBeams(run, events).filter((b) => b.level === 3);
+    expect(third.map((b) => [b.from, b.to])).toEqual([
+      [0, 1],
+      [1, 2],
+      [2, 3],
+      [4, 5],
+    ]);
+  });
+  it('keeps a dotted 16th and 32nd but never lets a 32nd hide the half beat', () => {
+    const { events } = spellBeat({ division: 8, hits: snares(0, 18, 30) }, 48, false);
+    expect(events.map((e) => [e.value, e.dotted, e.hits.length > 0])).toEqual([
+      [16, true, true],
+      [32, false, true],
+      [32, false, false],
+      [32, false, true],
+      [16, false, false],
+    ]);
+  });
+  it('spaces quintuplets and septuplets evenly though their ticks round', () => {
+    for (const n of [5, 7]) {
+      const hits = Array.from({ length: n }, (_, i) => ({
+        tick: gridTick(i, 48, n),
+        drum: 'snare' as const,
+      }));
+      expect(fitsGrid(hits, 48, n)).toBe(true);
+      expect(fitsGrid(hits, 48, 8)).toBe(false);
+      const { events, tuplets } = spellBeat({ division: n, hits }, 48, false);
+      expect(tuplets.map((t) => t.n)).toEqual([n]);
+      expect(events.map((e) => e.at)).toEqual(Array.from({ length: n }, (_, i) => (i * 48) / n));
+      expect(events.every((e) => e.value === 16)).toBe(true);
+    }
+  });
+  it('gives the dense part of a mixed beat more room than its share of time', () => {
+    const beat: DrumBeat = { division: 8, hits: snares(0, 6, 12, 18, 24) };
+    const [{ place }] = measureBeats({ beats: [beat], lengths: [48] });
+    expect(place(0)).toBe(0);
+    expect(place(48)).toBe(1);
+    expect(place(24)).toBeGreaterThan(0.5);
+    // Beats on an original grid keep equal steps.
+    expect(
+      measureBeats({ beats: [{ division: 4, hits: snares(0, 12) }], lengths: [48] })[0].place(12),
+    ).toBe(0.25);
+  });
+  it('keeps an eighth followed by two close 32nds in proportion to ordinary eighths', () => {
+    const groove: DrumBeat = {
+      division: 2,
+      hits: [
+        { tick: 0, drum: 'hat' },
+        { tick: 0, drum: 'kick' },
+        { tick: 24, drum: 'hat' },
+      ],
+    };
+    const fill: DrumBeat = {
+      division: 2,
+      split: [{ division: 1 }, { division: 4 }],
+      hits: [
+        { tick: 0, drum: 'hat' },
+        { tick: 0, drum: 'snare' },
+        { tick: 24, drum: 'hat' },
+        ...snares(36, 42),
+      ],
+    };
+    for (const editing of [false, true]) {
+      const [plain, mixed] = measureBeats({ beats: [groove, fill], lengths: [48, 48] }, editing);
+      expect(mixed.width).toBeLessThanOrEqual(1.5 * plain.width);
+      expect(mixed.place(24)).toBeLessThan(0.5);
+    }
+  });
+  it('keeps a snare accent below the hat chord without stretching the preceding kick run', () => {
+    const run: DrumBeat = {
+      division: 8,
+      hits: Array.from({ length: 8 }, (_, i) => ({ tick: i * 6, drum: 'kick' })),
+    };
+    const chord: DrumBeat = { division: 2, hits: [{ tick: 0, drum: 'hat' }, ...snares(0)] };
+    const measure = { beats: [run, chord], lengths: [48, 48] };
+    const plain = measureWidths(measure);
+    chord.hits[1].mark = 'accent';
+    expect(measureWidths(measure)).toEqual(plain);
+    const [accent] = measureBeats(measure)[1].steps[0].accents;
+    expect(accent.y).toBeGreaterThan(KIT.snare.y * 10);
+
+    // With a kick too, the same position would give the two drums equal claim.
+    chord.hits.push({ tick: 0, drum: 'kick' });
+    const [trapped] = measureBeats(measure)[1].steps[0].accents;
+    expect(trapped.y).toBe(KIT.snare.y * 10);
+  });
+  it('splits a beat into eighths that keep their hits, and joins it on a grid that fits', () => {
+    const sixteenths: DrumBeat = { division: 4, hits: snares(0, 12, 36) };
+    const split = splitBeat(sixteenths, 48)!;
+    expect(split.split).toEqual([{ division: 2 }, { division: 2 }]);
+    expect(fitsBeat(split, 48)).toBe(true);
+    expect(joinBeat(split, 48)).toEqual({ division: 4, hits: sixteenths.hits });
+    const sextuplets = splitBeat({ division: 6, hits: snares(0, 8, 32) }, 48)!;
+    expect(sextuplets.split).toEqual([{ division: 3 }, { division: 3 }]);
+    expect(splitBeat({ division: 3, hits: [] }, 72)?.split).toHaveLength(3);
+    // Quintuplets span the beat, so their hits cannot land on an eighth's grid.
+    expect(splitBeat({ division: 5, hits: snares(0, 10) }, 48)).toBeUndefined();
+    // A triplet half beside 16ths has no single grid; a 32nd half joins as 1/32.
+    const mixed: DrumBeat = {
+      division: 2,
+      split: [{ division: 3 }, { division: 2 }],
+      hits: snares(8, 36),
+    };
+    expect(joinBeat(mixed, 48)).toBeUndefined();
+    const fast: DrumBeat = {
+      division: 2,
+      split: [{ division: 4 }, { division: 1 }],
+      hits: snares(6, 24),
+    };
+    expect(joinBeat(fast, 48)).toEqual({ division: 8, hits: fast.hits });
+  });
+  it('validates split beats and the new grids in saved music', () => {
+    const sheet = newDrumSheet('4/4');
+    sheet.bars[0][0] = {
+      division: 2,
+      split: [{ division: 3 }, { division: 4 }],
+      hits: snares(8, 30),
+    };
+    sheet.bars[0][1] = { division: 7, hits: snares(0, 14, 41) };
+    expect(DrumSheetSchema.parse(sheet)).toEqual(sheet);
+    const offGrid = structuredClone(sheet);
+    offGrid.bars[0][0].hits = snares(12);
+    expect(DrumSheetSchema.safeParse(offGrid).success).toBe(false);
+    const thirds = structuredClone(sheet);
+    thirds.bars[0][0].split = [{ division: 3 }, { division: 4 }, { division: 1 }];
+    expect(DrumSheetSchema.safeParse(thirds).success).toBe(false);
+    const wholeGrid = structuredClone(sheet);
+    wholeGrid.bars[0][0].split = [{ division: 5 }, { division: 4 }];
+    expect(DrumSheetSchema.safeParse(wholeGrid).success).toBe(false);
+    expect(describeBeat(sheet.bars[0][0], 48)).toBe(
+      'first eighth 2 of 3 Snare; second eighth 2 of 4 Snare',
+    );
+  });
+  it('writes a chosen compound quadruplet with a 4, not as 32nds', () => {
+    const quad = (ticks: number[]) =>
+      spellBeat(
+        { division: 4, hits: ticks.map((tick) => ({ tick, drum: 'snare' as const })) },
+        72,
+        false,
+      );
+    for (const ticks of [
+      [0, 18, 36, 54],
+      [0, 18],
+    ]) {
+      const { events, tuplets } = quad(ticks);
+      expect(tuplets.map((t) => t.n)).toEqual([4]);
+      expect(events.filter((e) => e.hits.length).map((e) => e.value)).toEqual(ticks.map(() => 8));
+    }
+  });
+
   it('writes a compound duplet as two beamed eighths with a 2', () => {
-    const { events, tuplet } = spellBeat(
+    const { events, tuplets } = spellBeat(
       {
         division: 6,
         hits: [
@@ -59,7 +288,7 @@ describe('drum notation', () => {
       72,
       false,
     );
-    expect(tuplet).toBe(2);
+    expect(tuplets.map((t) => t.n)).toEqual([2]);
     expect(events.map((e) => e.value)).toEqual([8, 8]);
     expect(beamRuns(events)).toHaveLength(1);
   });

@@ -11,6 +11,7 @@ import { useRecoveryFiles } from './recovery-files';
 import { pluralize } from '@/lib/format';
 import { backupMusic } from '@/lib/drums';
 import { MAX_PRESETS, mergePresets, parsePreferences } from '@/lib/preferences-core';
+import { AppLink } from './app-link';
 import { useWorkspace, useWorkspaceStatus } from './workspace';
 import { useBackupHealth, usePreferences } from './preferences';
 import { useToast } from './toast';
@@ -222,7 +223,7 @@ export function BackupPage() {
         <SettingsGroup
           id="back-up"
           title="Backup"
-          footer="A backup holds your songs, arrangements, saved versions, sheet music and setlists. It may include lyrics and notes, and is not encrypted."
+          footer="A backup holds your songs, arrangements, saved versions, sheet music, setlists and Recently deleted. It may include lyrics and notes, and is not encrypted."
         >
           <div className="settings-backup">
             <p className="settings-backup-state" data-due={!lastBackup || undefined}>
@@ -269,6 +270,9 @@ export function BackupPage() {
                   {pluralize(backup.library.songs.length, 'song')} ·{' '}
                   {pluralize(backup.library.charts.length, 'arrangement')} ·{' '}
                   {pluralize(backup.library.setlists.length, 'setlist')}
+                  {backup.library.deleted?.length
+                    ? ' · ' + backup.library.deleted.length + ' recently deleted'
+                    : ''}
                   {scoreCount ? ' · ' + pluralize(scoreCount, 'drum sheet') : ''}
                 </p>
                 <p className="settings-import-note">
@@ -406,11 +410,17 @@ export function BackupPage() {
           </p>
         </details>
 
+        <SettingsGroup id="deleted" title="Recently deleted">
+          <AppLink className="pill-nav-tile" href="/recently-deleted">
+            <Trash2 size={16} />
+            Recently deleted · {library.deleted?.length ?? 0}
+          </AppLink>
+        </SettingsGroup>
         <SettingsGroup id="delete" title="Delete library">
           <div className="settings-prose">
             <p>
-              Removes all songs, arrangements, versions, sheet music and setlists in this browser.
-              Files you have downloaded stay.
+              Permanently clears this browser’s library, including Recently deleted. Files you have
+              downloaded stay.
             </p>
             <div className="settings-backup-actions">
               <Button kind="danger" onClick={() => setDeleteOpen(true)}>
@@ -447,7 +457,7 @@ export function BackupPage() {
         >
           <p>
             This clears all songs, arrangements, saved versions, sheet music and setlists in this
-            browser. There is no undo. Close other tabs first.
+            browser, including Recently deleted. This is permanent. Close other tabs first.
           </p>
           <form
             id={deleteFormId}
@@ -461,6 +471,8 @@ export function BackupPage() {
                 lib.versions = [];
                 lib.setlists = [];
                 delete lib.sheetMusic;
+                delete lib.scoreFolders;
+                delete lib.deleted;
                 delete lib.looks;
               });
               forgetLibraryEdits();

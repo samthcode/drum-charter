@@ -15,10 +15,13 @@ import {
 } from './cut';
 import { createDemo } from './demo';
 import {
+  clampSheetMusicScale,
+  musicCopy,
   newDrumSheet,
   reconcileSheets,
   preserveRemovedMusic,
   saveMusic,
+  scoreCopyName,
   type DrumSheet,
 } from './drums';
 import { checkLibraryIntegrity } from './library-store';
@@ -114,6 +117,33 @@ describe('drum sheets in the v1 schema', () => {
     const parsed = ChartSchema.parse(structuredClone(chart));
     expect(parsed).toEqual(chart);
     expect(contentSheetIds(parsed.content)).toEqual([]);
+  });
+
+  it('validates, round-trips and reconciles per-placement scale without leaking into library copies', () => {
+    const { chart, verse } = cutChart();
+    verse.sheets![0].scale = 70;
+    const restored = parseBackup(JSON.stringify(createBackup(libraryWith(chart)))).library;
+    expect(restored.charts[0].content.sections[0].sheets?.[0].scale).toBe(70);
+
+    const copy = musicCopy(verse.sheets![0]);
+    expect(copy.scale).toBeUndefined();
+
+    expect(clampSheetMusicScale(25)).toBe(40);
+    expect(clampSheetMusicScale(68)).toBe(70);
+    expect(clampSheetMusicScale(150)).toBe(120);
+
+    const invalidLow = structuredClone(chart);
+    invalidLow.content.sections[0].sheets![0].scale = 35;
+    expect(ChartSchema.safeParse(invalidLow).success).toBe(false);
+
+    const invalidHigh = structuredClone(chart);
+    invalidHigh.content.sections[0].sheets![0].scale = 125;
+    expect(ChartSchema.safeParse(invalidHigh).success).toBe(false);
+
+    const original = [groove()];
+    const draft = [{ ...original[0] }];
+    const latest = [{ ...original[0], scale: 65 }];
+    expect(reconcileSheets(original, draft, latest)[0].scale).toBe(65);
   });
 
   it('round-trips section and cue music, hidden sheets and the song switch through a backup', () => {
@@ -567,6 +597,14 @@ it('keeps newer section fields and flags a concurrent note conflict while attach
   );
   expect(conflict.conflicts).toEqual(['notes']);
   expect(verse.notes).toBe('Written on the tablet');
+});
+
+it('keeps copy names distinct at the score name limit without splitting an emoji', () => {
+  const stem = 'A'.repeat(74);
+  const score = { ...groove(), name: stem + '🥁take' };
+  const copy = { ...score, name: scoreCopyName(score, [score]) };
+  expect(copy.name).toBe(stem + ' copy');
+  expect(scoreCopyName(copy, [score, copy])).toBe(stem.slice(0, 73) + ' copy 2');
 });
 
 it('splits independent score recovery by actual bytes, preserving duplicate takes and names', () => {

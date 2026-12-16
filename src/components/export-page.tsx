@@ -839,6 +839,7 @@ export function ExportPage({ target }: { target: ExportTarget }) {
   return (
     <div
       className={`page ${styles.page}`}
+      data-paper-preview=""
       style={
         {
           '--export-title-gap': `${EXPORT_TITLE_GAP}px`,

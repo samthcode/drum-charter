@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { DEFAULT_LISTEN_PROVIDER, LISTEN_PROVIDERS, parseListenProviders } from './listen';
+import { DEFAULT_SHEET_MUSIC_SCALE, SHEET_MUSIC_SCALE_MAX, SHEET_MUSIC_SCALE_MIN } from './drums';
 import { legacyRecentRows, parsePresets } from './preferences-core';
 
 export * from './preferences-core';
@@ -47,6 +48,12 @@ const PreferencesFields = z.object({
   wideLayout: WideLayoutSchema.default('both'),
   defaultChartScale: z.number().int().min(14).max(30).default(18),
   defaultLyricSize: z.number().int().min(14).max(30).default(18),
+  defaultSheetMusicScale: z
+    .number()
+    .int()
+    .min(SHEET_MUSIC_SCALE_MIN)
+    .max(SHEET_MUSIC_SCALE_MAX)
+    .default(DEFAULT_SHEET_MUSIC_SCALE),
   chartDensity: ChartDensitySchema.default('standard'),
   defaultHighlights: DefaultHighlightsSchema.default('chorus-bridge'),
   highlightPalette: HighlightPaletteSchema.default('orchid'),
@@ -98,6 +105,12 @@ const PreferencesFields = z.object({
   pedalToggleView: z.string().max(32).default('KeyV'),
 
   // Print & Backups
+  scorePreview: z.preprocess(
+    (value) => (value === 'One bar' ? 1 : value === 'Off' ? 0 : value),
+    z.union([z.literal('Full'), z.int().nonnegative()]).default(1),
+  ),
+  scoreScale: z.int().min(40).max(120).default(75),
+  scoreSort: z.enum(['Latest first', 'Name', 'Most bars']).default('Latest first'),
   printPaper: PrintPaperSchema.default('A4'),
   printMonochrome: z.boolean().default(false),
   printLyrics: PrintLyricsSchema.default('opening'),

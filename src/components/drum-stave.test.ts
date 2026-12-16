@@ -1,17 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { beatLengths, newDrumSheet, type DrumBeat, type DrumMeter } from '@/lib/drums';
-import { beatVisualSpan } from '@/lib/drum-notation';
-import { computeBarLayout } from './drum-stave';
+import { newDrumSheet, type DrumBeat, type DrumMeter } from '@/lib/drums';
+import { beatVisualSpan, computeBarLayout } from './drum-stave';
 
 function assertBoxesValid(bar: DrumBeat[], meter: DrumMeter) {
   const layout = computeBarLayout(bar, meter);
-  const lengths = beatLengths(meter);
   expect(layout.boxes).toHaveLength(bar.length);
   expect(layout.boxes[0].left).toBeGreaterThan(0);
   for (let i = 0; i < bar.length; i++) {
     const box = layout.boxes[i];
     const beatLayout = layout.parts[0].layouts[i];
-    const span = beatVisualSpan(bar[i], lengths[i], beatLayout.start, beatLayout.width);
+    const span = beatVisualSpan(beatLayout);
     expect(box.width).toBeGreaterThan(0);
     expect(box.left).toBeLessThanOrEqual(span.left + 0.01);
     expect(box.left + box.width).toBeGreaterThanOrEqual(span.right - 0.01);

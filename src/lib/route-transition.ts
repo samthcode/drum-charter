@@ -56,7 +56,8 @@ export function routeSectionOrder(path: string): number {
     return 1;
   }
   if (path === '/setlists' || path.startsWith('/setlists/')) return 2;
-  if (path === '/sheet-music') return 3;
+  if (path.startsWith('/sheet-music')) return 3;
+  if (path === '/recently-deleted') return 4;
   if (path === '/settings' || path.startsWith('/settings/')) return 4;
   return 1;
 }
@@ -92,30 +93,6 @@ export function routeDepth(path: string): number {
     return 3;
   }
   return 1;
-}
-
-/** Fallback parent route when edge-swiping back with no browser history. */
-export function fallbackBackHref(path: string): string | null {
-  const cut = path.match(/^\/charts\/([\w-]+)\/cut$/);
-  if (cut) return `/charts/${cut[1]}/edit`;
-
-  const standaloneGig = path.match(/^\/charts\/([\w-]+)\/play/);
-  if (standaloneGig) return `/charts/${standaloneGig[1]}/edit`;
-
-  const chartExport = path.match(/^\/charts\/([\w-]+)\/export$/);
-  if (chartExport) return `/charts/${chartExport[1]}/edit`;
-
-  const setlistExport = path.match(/^\/setlists\/([\w-]+)\/export$/);
-  if (setlistExport) return `/setlists/${setlistExport[1]}`;
-
-  const setlistGig = path.match(/^\/setlists\/([\w-]+)\/play\/[\w-]+/);
-  if (setlistGig) return `/setlists/${setlistGig[1]}`;
-
-  if (/^\/charts\/[\w-]+\/(edit|quick)$/.test(path)) return '/songs';
-  if (/^\/songs\/[\w-]+$/.test(path)) return '/songs';
-  if (/^\/setlists\/[\w-]+$/.test(path)) return '/setlists';
-  if (/^\/settings\/[\w-]+$/.test(path)) return '/settings';
-  return null;
 }
 
 /**

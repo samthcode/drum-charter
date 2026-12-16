@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ChevronRight, Play, Square, X } from 'lucide-react';
 import { beatsPerBar, startClickLoop } from '@/lib/count-in';
+import { SHEET_MUSIC_SCALE_MAX, SHEET_MUSIC_SCALE_MIN, SHEET_MUSIC_SCALE_STEP } from '@/lib/drums';
 import { formatKeyCode, RECENT_ROWS, type Preferences } from '@/lib/preferences-core';
 import { homePinnedSetlist } from '@/lib/home';
 import {
@@ -47,8 +48,8 @@ import { recentSongs } from '@/lib/chart-names';
 function specimenLabel(prefs: Preferences, mode: SpecimenMode, demo: boolean): string {
   const sample = demo ? 'Sample song' : 'Your latest song';
   return mode === 'lyrics'
-    ? `${sample} as lyrics at ${prefs.defaultLyricSize}px`
-    : `${sample} as a chart at ${chartScalePercent(prefs.defaultChartScale)}%, ${PALETTE_LABELS[prefs.highlightPalette]} colours`;
+    ? `${sample} as lyrics at ${prefs.defaultLyricSize}px, sheet music at ${prefs.defaultSheetMusicScale}%`
+    : `${sample} as a chart at ${chartScalePercent(prefs.defaultChartScale)}%, sheet music at ${prefs.defaultSheetMusicScale}%, ${PALETTE_LABELS[prefs.highlightPalette]} colours`;
 }
 
 /* ── Sheet ─────────────────────────────────────────────────────────── */
@@ -80,6 +81,7 @@ export function SheetPage() {
         <SettingsSpecimen
           specimen={specimen}
           mode={mode}
+          showSheetMusic
           label={specimenLabel(prefs, mode, specimen.demo)}
           toolbar={
             <Segmented
@@ -95,21 +97,13 @@ export function SheetPage() {
         />
       }
     >
-      <PictureChoice
-        id="opens-in"
-        title="Songs open in"
-        value={prefs.defaultView}
-        options={viewOptions}
-        onChange={(value) => setPref('defaultView', value)}
-        footer="Each song then remembers the view you last used."
-      />
       <SettingsGroup
-        title="Text size"
-        footer="New songs start here. Aa on a sheet changes one song."
+        title="Size"
+        footer="New songs start here. Aa changes one song’s text; hold a sheet to scale it."
       >
         <RangeSetting
           id="chart-size"
-          label="Chart"
+          label="Chart text"
           min={TEXT_SIZE_MIN}
           max={TEXT_SIZE_MAX}
           value={prefs.defaultChartScale}
@@ -121,7 +115,7 @@ export function SheetPage() {
         />
         <RangeSetting
           id="lyric-size"
-          label="Lyrics"
+          label="Lyrics text"
           min={TEXT_SIZE_MIN}
           max={TEXT_SIZE_MAX}
           value={prefs.defaultLyricSize}
@@ -132,7 +126,26 @@ export function SheetPage() {
             setPref('defaultLyricSize', value);
           }}
         />
+        <RangeSetting
+          id="sheet-music-size"
+          label="Sheet music"
+          min={SHEET_MUSIC_SCALE_MIN}
+          max={SHEET_MUSIC_SCALE_MAX}
+          step={SHEET_MUSIC_SCALE_STEP}
+          value={prefs.defaultSheetMusicScale}
+          display={`${prefs.defaultSheetMusicScale}%`}
+          valueText={`${prefs.defaultSheetMusicScale} percent`}
+          onChange={(value) => setPref('defaultSheetMusicScale', value)}
+        />
       </SettingsGroup>
+      <PictureChoice
+        id="opens-in"
+        title="Songs open in"
+        value={prefs.defaultView}
+        options={viewOptions}
+        onChange={(value) => setPref('defaultView', value)}
+        footer="Each song then remembers the view you last used."
+      />
       <SettingsGroup title="Layout">
         <ChoiceSetting
           id="row-spacing"

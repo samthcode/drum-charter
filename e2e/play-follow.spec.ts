@@ -215,8 +215,10 @@ test('the page follows the song down the chart', async ({ page }) => {
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   // Advance in small steps so each animation frame sees steady time. The follow scrolls
   // inside those frames, so the page is already there: no waiting on the wall clock.
-  for (let i = 0; i < 30; i++) await page.clock.runFor(1_000);
-  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+  // Stop once it has followed far enough, within the same 30-second budget.
+  const scrollY = () => page.evaluate(() => window.scrollY);
+  for (let i = 0; i < 30 && (await scrollY()) <= 100; i++) await page.clock.runFor(1_000);
+  expect(await scrollY()).toBeGreaterThan(100);
 });
 
 test('Play counts in 1 … 2 … 1 2 3 4 before the timer starts', async ({ page }) => {

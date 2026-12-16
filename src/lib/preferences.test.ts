@@ -61,6 +61,13 @@ describe('PreferencesSchema', () => {
     expect(PreferencesSchema.safeParse({ defaultChartScale: 18.5 }).success).toBe(false);
     expect(PreferencesSchema.safeParse({ defaultLyricSize: 12 }).success).toBe(false);
     expect(PreferencesSchema.safeParse({ defaultLyricSize: 32 }).success).toBe(false);
+    expect(PreferencesSchema.safeParse({ defaultSheetMusicScale: 39 }).success).toBe(false);
+    expect(PreferencesSchema.safeParse({ defaultSheetMusicScale: 121 }).success).toBe(false);
+    expect(PreferencesSchema.safeParse({ defaultSheetMusicScale: 75.5 }).success).toBe(false);
+    expect(PreferencesSchema.parse({ defaultSheetMusicScale: 70 }).defaultSheetMusicScale).toBe(70);
+    expect(parsePreferences({ defaultSheetMusicScale: 65 }).defaultSheetMusicScale).toBe(65);
+    expect(parsePreferences({ defaultSheetMusicScale: 20 }).defaultSheetMusicScale).toBe(100);
+    expect(SETTINGS_GROUP_KEYS.sheet).toContain('defaultSheetMusicScale');
     expect(PreferencesSchema.safeParse({ clickVolume: 5 }).success).toBe(false);
     expect(PreferencesSchema.safeParse({ clickVolume: 101 }).success).toBe(false);
     expect(PreferencesSchema.safeParse({ tapCount: 5 }).success).toBe(false);

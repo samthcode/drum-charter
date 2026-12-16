@@ -20,7 +20,7 @@ import { gigHref, setlistCoverSongs } from '@/lib/setlists';
 import { useWorkspace } from './workspace';
 import { useBackupHealth, usePreferences } from './preferences';
 import { useToast } from './toast';
-import { Busy, Button, EmptyState, IconButton, SurfaceItem } from './ui';
+import { Busy, Button, EmptyState, SurfaceItem } from './ui';
 import { NewSetlistSheet } from './new-setlist-sheet';
 import { PillDock, PillHeroButton } from './pill-dock';
 import { PillMenuButton } from './shell';
@@ -195,39 +195,40 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
       {recovery.dialog}
       {latest && <CoverWash songs={[latest.song]} />}
       <h1 className="home-wordmark">DrumCharter</h1>
+      {latest && <LatestHeader song={latest.song} chart={recentChart(latest.song, latest.chart)} />}
       {backupReminder.due && (
-        <div className="backup-nudge-banner" role="status">
-          <div className="backup-nudge-copy">
-            <strong>Back up your library</strong>
-            <span>{backupReminder.reason}</span>
-          </div>
-          <div className="backup-nudge-actions">
-            <Button
-              kind="secondary"
-              onClick={() => {
-                const downloaded = downloadLibraryBackup(
-                  library,
-                  'drumcharter-library',
-                  prefs.includePrefsInBackup ? prefs : undefined,
-                );
-                if (!downloaded) {
-                  recovery.offer(library, prefs.includePrefsInBackup ? prefs : undefined);
-                  return;
-                }
-                markBackupDone();
-                showToast('Library backup downloaded');
-              }}
-            >
-              <Download size={14} aria-hidden="true" />
-              Back up now
-            </Button>
-            <IconButton label="Dismiss backup reminder" onClick={dismissBackupNudge}>
-              <X size={16} aria-hidden="true" />
-            </IconButton>
-          </div>
+        <div className="backup-line" role="status">
+          <Download className="backup-line-icon" size={16} aria-hidden="true" />
+          <span className="backup-line-reason">{backupReminder.reason}</span>
+          <button
+            type="button"
+            className="backup-line-action"
+            onClick={() => {
+              const downloaded = downloadLibraryBackup(
+                library,
+                'drumcharter-library',
+                prefs.includePrefsInBackup ? prefs : undefined,
+              );
+              if (!downloaded) {
+                recovery.offer(library, prefs.includePrefsInBackup ? prefs : undefined);
+                return;
+              }
+              markBackupDone();
+              showToast('Library backup downloaded');
+            }}
+          >
+            Back up
+          </button>
+          <button
+            type="button"
+            className="backup-line-dismiss"
+            aria-label="Dismiss backup reminder"
+            onClick={dismissBackupNudge}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
         </div>
       )}
-      {latest && <LatestHeader song={latest.song} chart={recentChart(latest.song, latest.chart)} />}
       {pinnedSetlist && (
         <section className="home-pinned-setlist" aria-labelledby="home-pinned-heading">
           <CoverWash

@@ -112,7 +112,13 @@ export function PillDock({
     let routeTimer: number | null = null;
     let widthTimer: number | null = null;
 
-    if (isRouteTransition && !prefersReducedMotion() && !document.querySelector('dialog[open]')) {
+    // A detached sheet still morphs into this dock and reveals its controls on landing.
+    // A late route entrance would mask that return, then restart it when its timer ends.
+    if (
+      isRouteTransition &&
+      !prefersReducedMotion() &&
+      !document.querySelector('dialog[open], .pill-sheet-ghost')
+    ) {
       const targetWidth = Math.round(stage.getBoundingClientRect().width);
       if (lastPillWidth !== null && Math.abs(targetWidth - lastPillWidth) > 8) {
         const startWidth = lastPillWidth;
@@ -356,6 +362,7 @@ export function PillDock({
     >
       {above}
       {indicator}
+      <div className="pill-backdrop" aria-hidden="true" />
       <div
         ref={shelfRef}
         className="pill-shelf"

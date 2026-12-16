@@ -6,7 +6,7 @@ import {
   renumberChartNames,
   uid,
   type Backup,
-  type Chart,
+  chartImportKey,
   type Library,
 } from './model';
 import { MAX_BACKUP_BYTES, checkLibraryIntegrity, selectBackupLibrary } from './library-store';
@@ -104,21 +104,10 @@ export function mergeBackupWithIds(
     delete record.mainChartId;
     songMap.set(song.id, add(merged.songs, record, songKey));
   }
-  // An automatic number is positional, so renumbering alone is not a conflicting edit.
-  const chartKey = (chart: Chart) => {
-    const { automaticName, ...record } = chart;
-    const generated =
-      automaticName === 'arrangement' ||
-      (!automaticName && /^Arrangement [1-9]\d*$/.test(chart.content.name));
-    return JSON.stringify({
-      ...record,
-      content: { ...chart.content, name: generated ? '' : chart.content.name },
-    });
-  };
   for (const chart of [...incoming.charts].reverse())
     chartMap.set(
       chart.id,
-      add(merged.charts, { ...chart, songId: songMap.get(chart.songId)! }, chartKey, true),
+      add(merged.charts, { ...chart, songId: songMap.get(chart.songId)! }, chartImportKey, true),
     );
   for (const song of incoming.songs) {
     const stored = merged.songs.find((item) => item.id === songMap.get(song.id))!;
@@ -129,6 +118,26 @@ export function mergeBackupWithIds(
       merged.charts.some((chart) => chart.id === preferredId && chart.songId === stored.id)
     )
       stored.mainChartId = preferredId;
+  }
+  // A deleted song may be absent from the live part of a full backup.
+  // Reserve one new identity for its arrangements and all frozen references
+  // if another recording already occupies the old ID here.
+  for (const item of incoming.deleted ?? []) {
+    if (item.kind !== 'song' && item.kind !== 'chart') continue;
+    const id = item.song.id;
+    const live = merged.songs.find((s) => s.id === id);
+    if (!songMap.has(id) && live && songKey(live) !== songKey(item.song)) songMap.set(id, uid());
+    // The other device may still have the very same chart. Its frozen
+    // versions and setlists must keep matching the local ones on import.
+    for (const chart of item.charts) {
+      const current = merged.charts.find((c) => c.id === chart.id);
+      if (
+        current &&
+        !chartMap.has(chart.id) &&
+        chartImportKey(current) === chartImportKey({ ...chart, songId: songMap.get(id) ?? id })
+      )
+        chartMap.set(chart.id, current.id);
+    }
   }
   const orphanCharts = new Map<string, string>();
   const importedChartId = (id: string) => {
@@ -161,6 +170,29 @@ export function mergeBackupWithIds(
       }),
     );
   importMusic(merged, incoming);
+  for (const item of incoming.deleted ?? []) {
+    if (merged.deleted?.some((d) => d.id === item.id)) continue;
+    if (item.kind !== 'score' && item.kind !== 'folder') {
+      // Keep references to live records aligned with the rest of this import.
+      for (const version of item.versions) {
+        version.song.id = songMap.get(version.song.id) ?? version.song.id;
+        version.chartId = importedChartId(version.chartId);
+      }
+      if (item.kind === 'setlist') {
+        for (const entry of item.setlist.entries)
+          if (entry.chartId) entry.chartId = importedChartId(entry.chartId);
+      } else {
+        item.song.id = songMap.get(item.song.id) ?? item.song.id;
+        if (item.song.mainChartId) item.song.mainChartId = importedChartId(item.song.mainChartId);
+        for (const chart of item.charts) {
+          chart.songId = item.song.id;
+          chart.id = importedChartId(chart.id);
+        }
+      }
+    }
+    (merged.deleted ??= []).push(item);
+  }
+  merged.deleted?.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
   if (incoming.looks) {
     merged.looks ??= { defaultProfile: null, presets: [] };
     // Restoring into an empty setup recovers the default; an existing preference wins.

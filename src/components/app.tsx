@@ -2,28 +2,15 @@
 
 import { Suspense, useEffect, useLayoutEffect, useRef } from 'react';
 import { lazyView } from '@/lib/lazy-view';
+import { DUR_INSTANT, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
 import {
-  DUR_INSTANT,
-  EDGE_SWIPE_ZONE_PX,
-  MOTION_EASE,
-  PAGE_OUTGOING_MIN_OPACITY,
-  PAGE_SLIDE_FROM_RATIO,
-  PAGE_SLIDE_SNAP_MS,
-  edgeSwipeProgress,
-  prefersReducedMotion,
-  shouldFinishEdgeSwipeBack,
-} from '@/lib/motion';
-import {
-  canNavigateBackInApp,
   getLastNavigationKind,
   registerRoutePreloader,
   useAppPathname,
   useAppRouter,
 } from '@/lib/navigation';
 import {
-  fallbackBackHref,
   resolvePageTransitionDirection,
-  routeDepth,
   routeTransitionKey,
   setLastRouteDirection,
 } from '@/lib/route-transition';
@@ -35,6 +22,10 @@ export const HomeViewLazy = lazyView(() => import('./home').then((m) => m.HomeVi
 export const SongsViewLazy = lazyView(() => import('./songs').then((m) => m.SongsView));
 export const SongHubLazy = lazyView(() => import('./song-hub').then((m) => m.SongHub));
 export const EditorViewLazy = lazyView(() => import('./chart-sheet').then((m) => m.EditorView));
+const RecentlyDeletedLazy = lazyView(() =>
+  import('./recently-deleted').then((m) => m.RecentlyDeleted),
+);
+const ScoreExportLazy = lazyView(() => import('./score-export').then((m) => m.ScoreExport));
 export const SheetMusicViewLazy = lazyView(() =>
   import('./sheet-music-page').then((m) => m.SheetMusicView),
 );
@@ -65,6 +56,14 @@ function preloadRouteForHref(href: string) {
   }
   if (pathname === '/songs' || pathname === '/library') {
     void SongsViewLazy.preload();
+    return;
+  }
+  if (pathname === '/recently-deleted') {
+    void RecentlyDeletedLazy.preload();
+    return;
+  }
+  if (pathname.startsWith('/sheet-music/')) {
+    void ScoreExportLazy.preload();
     return;
   }
   if (pathname === '/sheet-music') {
@@ -231,10 +230,8 @@ function useIdleRouteWarmup(ready: boolean) {
 export function DrumCharterApp({ hasMusicProviders = false }: { hasMusicProviders?: boolean }) {
   const ready = useWorkspaceReady();
   const path = useAppPathname();
-  const router = useAppRouter();
   useIdleRouteWarmup(ready);
 
-  const stageRef = useRef<HTMLDivElement>(null);
   const incomingRef = useRef<HTMLDivElement>(null);
   const prevPathRef = useRef(path);
   const activeAnimRef = useRef<Animation | null>(null);
@@ -286,144 +283,6 @@ export function DrumCharterApp({ hasMusicProviders = false }: { hasMusicProvider
     };
   }, [path]);
 
-  // Interactive edge-swipe back: follows thumb 1:1 on the left edge, snaps back in 240 ms.
-  useEffect(() => {
-    if (!ready || routeDepth(path) === 0) return;
-    const stage = stageRef.current;
-    if (!stage) return;
-
-    let startX = 0;
-    let startY = 0;
-    let lastX = 0;
-    let lastTime = 0;
-    let velocityX = 0;
-    let deltaX = 0;
-    let swipeState: 'idle' | 'swiping' | 'blocked' = 'idle';
-    let snapTimer: number | null = null;
-
-    const clearEdgeStyles = () => {
-      delete stage.dataset.edgeSwiping;
-      delete stage.dataset.edgeSnapping;
-      stage.style.removeProperty('--edge-swipe-x');
-      stage.style.removeProperty('--edge-swipe-opacity');
-    };
-
-    const onTouchStart = (event: TouchEvent) => {
-      if (event.touches.length !== 1 || prefersReducedMotion()) return;
-      if (document.querySelector('dialog[open]')) return;
-      const touch = event.touches[0];
-      if (touch.clientX > EDGE_SWIPE_ZONE_PX) return;
-      const target = event.target;
-      if (
-        (target instanceof HTMLInputElement && target.type === 'range') ||
-        (target instanceof Element && target.closest('[role="slider"]'))
-      ) {
-        return;
-      }
-      if (snapTimer !== null) {
-        window.clearTimeout(snapTimer);
-        snapTimer = null;
-      }
-      startX = touch.clientX;
-      startY = touch.clientY;
-      lastX = startX;
-      lastTime = performance.now();
-      velocityX = 0;
-      deltaX = 0;
-      swipeState = 'idle';
-    };
-
-    const onTouchMove = (event: TouchEvent) => {
-      if (event.touches.length !== 1 || swipeState === 'blocked') return;
-      if (startX === 0 && startY === 0) return;
-      const touch = event.touches[0];
-      const now = performance.now();
-      const dx = touch.clientX - startX;
-      const dy = touch.clientY - startY;
-      const stepX = touch.clientX - lastX;
-      const dtMs = Math.max(1, now - lastTime);
-      lastX = touch.clientX;
-      lastTime = now;
-
-      if (swipeState === 'idle') {
-        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-        if (dx <= 0 || Math.abs(dy) > Math.abs(dx) * 0.85) {
-          swipeState = 'blocked';
-          return;
-        }
-        swipeState = 'swiping';
-        stage.dataset.edgeSwiping = 'true';
-        delete stage.dataset.edgeSnapping;
-      }
-
-      if (swipeState !== 'swiping') return;
-      if (event.cancelable) event.preventDefault();
-
-      deltaX = Math.max(0, dx);
-      velocityX = velocityX * 0.6 + (stepX / dtMs) * 0.4;
-      const progress = edgeSwipeProgress(deltaX, window.innerWidth);
-      const translatePct = progress * PAGE_SLIDE_FROM_RATIO * 100;
-      const opacity = 1 - progress * (1 - PAGE_OUTGOING_MIN_OPACITY);
-
-      stage.style.setProperty('--edge-swipe-x', `${translatePct.toFixed(2)}%`);
-      stage.style.setProperty('--edge-swipe-opacity', opacity.toFixed(3));
-    };
-
-    const onTouchEnd = (event: TouchEvent) => {
-      if (swipeState !== 'swiping') {
-        startX = 0;
-        startY = 0;
-        swipeState = 'idle';
-        return;
-      }
-      swipeState = 'idle';
-      startX = 0;
-      startY = 0;
-
-      const released = event.type === 'touchend';
-      if (
-        released &&
-        shouldFinishEdgeSwipeBack({
-          deltaX,
-          velocityX,
-          viewportWidth: window.innerWidth,
-        })
-      ) {
-        clearEdgeStyles();
-        if (canNavigateBackInApp()) {
-          router.back();
-        } else {
-          const fallback = fallbackBackHref(path);
-          if (fallback) router.push(fallback);
-        }
-        return;
-      }
-
-      // Cancelled edge-swipe: snap back smoothly in 240 ms (--slide-snap).
-      delete stage.dataset.edgeSwiping;
-      stage.dataset.edgeSnapping = 'true';
-      stage.style.setProperty('--edge-swipe-x', '0%');
-      stage.style.setProperty('--edge-swipe-opacity', '1');
-      snapTimer = window.setTimeout(() => {
-        snapTimer = null;
-        clearEdgeStyles();
-      }, PAGE_SLIDE_SNAP_MS + 24);
-    };
-
-    window.addEventListener('touchstart', onTouchStart, { passive: true });
-    window.addEventListener('touchmove', onTouchMove, { passive: false });
-    window.addEventListener('touchend', onTouchEnd, { passive: true });
-    window.addEventListener('touchcancel', onTouchEnd, { passive: true });
-    return () => {
-      window.removeEventListener('touchstart', onTouchStart);
-      window.removeEventListener('touchmove', onTouchMove);
-      window.removeEventListener('touchend', onTouchEnd);
-      window.removeEventListener('touchcancel', onTouchEnd);
-      if (snapTimer !== null) window.clearTimeout(snapTimer);
-      clearEdgeStyles();
-    };
-  }, [ready, path, router]);
-
   if (!ready)
     return (
       <div className="page opening-library">
@@ -434,7 +293,7 @@ export function DrumCharterApp({ hasMusicProviders = false }: { hasMusicProvider
   const routeKey = routeTransitionKey(path);
 
   return (
-    <div ref={stageRef} className="route-stage">
+    <div className="route-stage">
       <div ref={incomingRef} key={routeKey} className="route-layer route-layer-incoming">
         <Suspense
           fallback={
@@ -463,6 +322,9 @@ function ActiveRoute({ path, hasMusicProviders }: { path: string; hasMusicProvid
   if (settingsPage && isSettingsPageId(settingsPage[1]))
     return <SettingsViewLazy page={settingsPage[1]} />;
   if (path === '/setlists') return <SetlistsViewLazy />;
+  if (path === '/recently-deleted') return <RecentlyDeletedLazy />;
+  const scoreExport = path.match(/^\/sheet-music\/([\w-]+)\/export$/);
+  if (scoreExport) return <ScoreExportLazy id={scoreExport[1]} />;
   if (path === '/sheet-music') return <SheetMusicViewLazy />;
   const song = path.match(/^\/songs\/([\w-]+)$/);
   if (song) return <SongHubLazy key={song[1]} id={song[1]} />;

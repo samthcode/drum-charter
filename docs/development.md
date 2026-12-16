@@ -48,7 +48,13 @@ The `pre-push` hook runs `npm run validate:push`. It reports problems without ed
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on pull requests and on pushes to `main`: `npm ci`, `npm run format:check`, `npm run check`, then the Playwright suite on Chromium. Feature-branch pushes without a pull request are not validated, and a new commit cancels the previous run for the same branch.
+`.github/workflows/ci.yml` runs on pull requests and on pushes to `main`, as parallel jobs:
+
+- **Static:** `format:check`, `next typegen` then `typecheck` (so `tsc` also checks page and route exports against Next's generated route types), `lint` and `npm test`.
+- **Browser tests:** six shards (`playwright test --shard=n/6`), each making its own production build and running a sixth of the suite. They restore Turbopack's build cache (`.next/cache`), skip Next's own type-check (`NEXT_SKIP_TYPECHECK=1`, since the static job runs `tsc`) and use the runner image's Google Chrome instead of downloading a browser.
+- **`check`:** passes only when every job above passes. The `main` ruleset requires this check by name, so keep it when changing the jobs.
+
+Feature-branch pushes without a pull request are not validated, and a new commit cancels the previous run for the same branch. Failed shards upload their traces and screenshots as `browser-test-diagnostics-<n>`.
 
 ## Browser tests
 
@@ -79,14 +85,14 @@ The live test fetches real metadata, lyrics and preview URLs but never plays or 
 
 ## Checking sheet music
 
-`src/lib/drum-notation.test.ts` checks every single-beat hit pattern on the supported grids. `src/lib/sheet-music-model.test.ts` covers attachment identity, lyric remapping, Cut and backup round trips. Run `e2e/sheet-music.spec.ts` for the touch editor, reuse, visibility, undo and gig previews. Run `e2e/pwa.spec.ts` against a production build to check a cold offline launch of both an unvisited gig and the Sheet Music page.
+`src/lib/drum-notation.test.ts` checks every single-beat hit pattern on the supported grids and samples every combination of split-beat eighths, then covers tuplet numbering, 32nd beams and split/join. `src/lib/sheet-music-model.test.ts` covers attachment identity, lyric remapping, Cut and backup round trips. Run `e2e/sheet-music.spec.ts` for the touch editor, reuse, visibility, undo, gig previews, mixed-metre score editing, repeating across bars, excerpt insertion, preview limits, duplicating scores from the menu and preview, moving a copy independently, folder management and batch restore. The storage tests cover recovery after backup import and restoration in different orders. Check an exported PDF against the numbered preview with A4 and Letter, including a time change and a long title. Run `e2e/pwa.spec.ts` against a production build to check a cold offline launch of both an unvisited gig and the Sheet Music page.
 
-For visual review, try eighth-note hats over a kick and snare, a sixteenth-note tom fill, mixed triplets and a 6/8 duplet. Check an enlarged preview, the kit key, a narrow phone, compact gig columns and wide Both. Check that sliding off the entry stave cancels a hit. Keep automated assertions about musical values and interactions independent of pixel positions.
+For visual review, compare the [360px spacing examples](score-spacing.png) for mixed beats, accents, tuplets, flams and ghost notes. Try eighth-note hats over a kick and snare, a sixteenth-note tom fill, mixed triplets and a 6/8 duplet. Open a one-bar groove and then a score that wraps across several lines. The preview should settle in one motion, with no second shift when the spring releases. Check the kit key, a narrow phone, compact gig columns and wide Both. Check that sliding off the entry stave cancels a hit. Keep automated assertions about musical values and interactions independent of pixel positions.
 
 ## What the tests cover
 
 - **Vitest:** schemas and backup parsing, lyric parsing and sectioning, role recalculation, cut operations and pinned-line migration, lyric/cue remapping, bar-count snapping and gap spotting, BPM cache, tap tempo and count-in, setlist resolution, sorting, settings presets and search, export documents and the export morph, IndexedDB revision conflicts, and provider contracts, cancellation and rate limiting.
-- **Playwright** (`e2e/`): song creation and Quick input, in-place edits and gig mode, lyric cues and section lyrics, arrangements and the Songs library, setlists, the audio ribbon, search keyboards and responsiveness, mobile polish, Settings pages and presets, and cross-page consistency. Selected flows run Axe accessibility checks.
+- **Playwright** (`e2e/`): song creation and Quick input, in-place edits and gig mode, lyric cues and section lyrics, arrangements and the Songs library, setlists, the audio ribbon, dock and sheet keyboard behaviour, responsiveness, mobile polish, Settings pages and presets, and cross-page consistency. Selected flows run Axe accessibility checks.
 - **Not covered:** layout, visual regression and print geometry are deliberately not asserted (see "Tests check behaviour" in `AGENTS.md`). Manual keyboard, screen-reader and real-device review, and native print-dialog testing, remain manual. Detection accuracy on real repertoire is tracked in the [structure lab](structure-lab.md) and [roadmap](roadmap.md).
 
 Run the checks that fit your change, and record what you verified in the pull request.

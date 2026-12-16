@@ -36,12 +36,16 @@
     bottom: 0;
     left: 0;
     z-index: 10;
-    height: var(--fade-solid, calc(var(--pill-height, 54px) + var(--dock-bottom) + 6px));
+    height: var(
+      --fixed-scrim-height,
+      var(--fade-solid, calc(var(--pill-height, 54px) + var(--dock-bottom) + 6px))
+    );
     pointer-events: none;
     background-color: var(--canvas);
     transition: height 340ms var(--dock-ease);
   }
   .dock-scrim::before {
+    display: var(--dock-feather-display, block);
     content: '';
     position: absolute;
     right: 0;
@@ -1473,7 +1477,7 @@ html[data-scroll-locked='true'] .sheet-head {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-:is(.lyric-size-slider, .settings-range) input[type='range'] {
+:is(.lyric-size-slider, .settings-range, .sheet-scale-slider) input[type='range'] {
   appearance: none;
   -webkit-appearance: none;
   display: block;
@@ -1488,7 +1492,8 @@ html[data-scroll-locked='true'] .sheet-head {
   box-shadow: none;
   cursor: pointer;
 }
-:is(.lyric-size-slider, .settings-range) input[type='range']::-webkit-slider-runnable-track {
+:is(.lyric-size-slider, .settings-range, .sheet-scale-slider)
+  input[type='range']::-webkit-slider-runnable-track {
   height: 3px;
   border: 0;
   border-radius: 999px;
@@ -1498,7 +1503,8 @@ html[data-scroll-locked='true'] .sheet-head {
     var(--border) var(--range-fill)
   );
 }
-:is(.lyric-size-slider, .settings-range) input[type='range']::-webkit-slider-thumb {
+:is(.lyric-size-slider, .settings-range, .sheet-scale-slider)
+  input[type='range']::-webkit-slider-thumb {
   appearance: none;
   -webkit-appearance: none;
   width: 15px;
@@ -1509,7 +1515,8 @@ html[data-scroll-locked='true'] .sheet-head {
   background: var(--text);
   box-shadow: none;
 }
-:is(.lyric-size-slider, .settings-range) input[type='range']::-moz-range-track {
+:is(.lyric-size-slider, .settings-range, .sheet-scale-slider)
+  input[type='range']::-moz-range-track {
   height: 3px;
   border: 0;
   border-radius: 999px;
@@ -1519,12 +1526,14 @@ html[data-scroll-locked='true'] .sheet-head {
     var(--border) var(--range-fill)
   );
 }
-:is(.lyric-size-slider, .settings-range) input[type='range']::-moz-range-progress {
+:is(.lyric-size-slider, .settings-range, .sheet-scale-slider)
+  input[type='range']::-moz-range-progress {
   height: 3px;
   border-radius: 999px;
   background: transparent;
 }
-:is(.lyric-size-slider, .settings-range) input[type='range']::-moz-range-thumb {
+:is(.lyric-size-slider, .settings-range, .sheet-scale-slider)
+  input[type='range']::-moz-range-thumb {
   width: 15px;
   height: 15px;
   border: 0;
@@ -1532,7 +1541,7 @@ html[data-scroll-locked='true'] .sheet-head {
   background: var(--text);
   box-shadow: none;
 }
-:is(.lyric-size-slider, .settings-range) input[type='range']:focus-visible {
+:is(.lyric-size-slider, .settings-range, .sheet-scale-slider) input[type='range']:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: 2px;
 }
@@ -5310,6 +5319,7 @@ html[data-scroll-locked='true'] .sheet-head {
      keyboard and its accessory bar) up to the pill or shelf, with the usual feather above.
      It rides the stage's own transform, so it never parts from the pill as it glides. */
   .pill-dock-stage[data-keyboard='true']::before {
+    display: var(--dock-feather-display, block);
     --scrim-solid: calc(
       var(--fade-solid, calc(var(--pill-height, 54px) + var(--dock-bottom) + 6px)) -
         var(--dock-bottom) + var(--viewport-bottom, 0px) + 8px
@@ -5324,6 +5334,37 @@ html[data-scroll-locked='true'] .sheet-head {
     transform: translateX(-50%);
     pointer-events: none;
     background: linear-gradient(to top, var(--canvas) var(--scrim-solid), transparent);
+  }
+  /* This zero-height anchor sits immediately before the shelf, below search
+     results and page dots. The edge follows every frame of the toast spring. */
+  .pill-backdrop {
+    display: var(--dock-backdrop-display, none);
+    position: relative;
+    z-index: -1;
+    flex: none;
+    width: 100vw;
+    pointer-events: none;
+  }
+  .pill-backdrop::before {
+    content: '';
+    position: absolute;
+    inset: -20px 0 auto;
+    height: 100dvh;
+    background: var(--canvas);
+  }
+  .app-shell:has([data-paper-preview]) {
+    --fixed-scrim-height: var(--dock-bottom);
+    --shelf-return-transform: none;
+    --dock-backdrop-display: block;
+    --dock-feather-display: none;
+  }
+  @media (prefers-color-scheme: light) {
+    .app-shell {
+      --fixed-scrim-height: var(--dock-bottom);
+      --shelf-return-transform: none;
+      --dock-backdrop-display: block;
+      --dock-feather-display: none;
+    }
   }
   .pill-dock-stage[data-keyboard-moving='true']:not([data-keyboard='true']) {
     bottom: max(var(--dock-bottom), calc(var(--viewport-bottom, 0px) + 8px));
@@ -5468,7 +5509,7 @@ html[data-scroll-locked='true'] .sheet-head {
   @keyframes pill-shelf-return {
     from {
       opacity: 0;
-      transform: translateY(8px) scale(0.99);
+      transform: var(--shelf-return-transform, translateY(8px) scale(0.99));
     }
     to {
       opacity: 1;
@@ -5576,6 +5617,9 @@ html[data-scroll-locked='true'] .sheet-head {
     .pill-shelf-toast {
       gap: 4px;
       padding-inline: 10px;
+    }
+    .pill-shelf-toast-sep {
+      display: none;
     }
     .pill-shelf-toast-action {
       padding-inline: 2px;
@@ -6284,7 +6328,7 @@ html[data-scroll-locked='true'] .sheet-head {
     margin: 0 auto;
     width: var(--pill-width);
     max-width: calc(100% - var(--page-inset-left) - var(--page-inset-right));
-    max-height: calc(var(--viewport-height, 100dvh) - var(--dock-bottom) - 16px);
+    max-height: calc(var(--viewport-height, 100dvh) - var(--dock-bottom) - 20px);
     padding: 0;
     border: 1px solid var(--border-control);
     border-radius: 24px 24px var(--pill-radius) var(--pill-radius);
@@ -6332,7 +6376,7 @@ html[data-scroll-locked='true'] .sheet-head {
   }
   .modal.pill-sheet[data-closing='true'] {
     /* Compositor-clock safety guard so close completes even if JS timers are paused. */
-    animation: pill-close-clock 320ms linear forwards;
+    animation: pill-close-clock 420ms linear forwards;
   }
   @keyframes pill-close-clock {
     from {
@@ -6385,7 +6429,12 @@ html[data-scroll-locked='true'] .sheet-head {
     right: 0;
     left: 0;
     bottom: calc(8px + var(--viewport-bottom, 0px));
-    max-height: calc(var(--viewport-height, 100dvh) - 16px);
+    /* As the bottom glides up, let tall sheets use the distance still to travel.
+       Shrinking to the final height immediately would drag the top down first. */
+    --sheet-keyboard-height: calc(
+      var(--viewport-height, 100dvh) - 16px + var(--viewport-land-y, 0px)
+    );
+    max-height: var(--sheet-keyboard-height);
     transition: none;
   }
   .modal.pill-sheet[data-keyboard-moving='true']:not([data-keyboard='true']) {
@@ -6403,13 +6452,13 @@ html[data-scroll-locked='true'] .sheet-head {
     transition: bottom 260ms var(--ease-out);
   }
   .modal.pill-sheet.pill-sheet-tall {
-    height: min(680px, calc(var(--viewport-height, 100dvh) - var(--dock-bottom) - 16px));
+    height: min(680px, calc(var(--viewport-height, 100dvh) - var(--dock-bottom) - 20px));
   }
   .modal.pill-sheet.pill-sheet-tall[data-keyboard='true'] {
-    height: min(680px, calc(var(--viewport-height, 100dvh) - 16px));
+    height: min(680px, var(--sheet-keyboard-height));
   }
   .modal.pill-sheet::backdrop {
-    background: rgba(4, 4, 8, 0.72);
+    background: rgba(4, 4, 8, calc(0.72 * var(--sheet-backdrop, 1)));
   }
   .modal.pill-sheet[open]::backdrop {
     animation: backdrop-enter 240ms ease both;
@@ -7481,61 +7530,59 @@ html[data-scroll-locked='true'] .sheet-head {
     opacity: 0.9;
   }
 
-  /* 4. Quiet editorial dismissible backup reminder banner on Home */
-  .backup-nudge-banner {
+  /* 4. Backup reminder on Home (R1·1 Quiet line): one hairline row below Latest. */
+  .backup-line {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 10px 14px;
-    padding: 11px 14px;
-    margin-bottom: 16px;
-    border-radius: 12px;
-    border: 1px solid rgba(242, 205, 132, 0.32);
-    background: rgba(242, 205, 132, 0.08);
-    color: var(--text);
-    font-size: 13px;
+    gap: 10px;
+    min-height: 44px;
+    margin: 18px 0 0;
+    border-block: 1px solid var(--border);
   }
-
-  .backup-nudge-banner p {
-    margin: 0;
-    color: var(--text);
+  .backup-line-icon {
+    flex: none;
+    color: #e2bb75;
   }
-
-  .backup-nudge-copy {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
+  .backup-line-reason {
+    flex: 1;
     min-width: 0;
-  }
-
-  .backup-nudge-copy strong {
-    font-size: 13.5px;
-    font-weight: 600;
-    color: var(--text);
-    line-height: 1.3;
-  }
-
-  .backup-nudge-copy span {
-    font-size: 12.5px;
     color: var(--muted);
+    font-size: 13px;
     line-height: 1.35;
   }
-
-  .backup-nudge-banner .backup-nudge-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
+  .backup-line-action,
+  .backup-line-dismiss {
+    flex: none;
+    min-height: 44px;
+    border: 0;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
   }
-
-  .backup-nudge-banner .icon-button {
-    background: transparent;
-    border-color: var(--border-control);
+  .backup-line-action {
+    padding: 0 6px;
+    font-size: 13px;
+    font-weight: 650;
+    white-space: nowrap;
   }
-
-  .backup-nudge-banner .icon-button:hover:not(:disabled) {
-    background: var(--selection-fill);
-    border-color: rgba(255, 255, 255, 0.22);
+  .backup-line-dismiss {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    margin-right: -10px;
+    color: var(--micro-label);
+  }
+  .backup-line-action:focus-visible,
+  .backup-line-dismiss:focus-visible {
+    outline-offset: -4px;
+    border-radius: 8px;
+  }
+  @media (hover: hover) {
+    .backup-line-action:hover,
+    .backup-line-dismiss:hover {
+      color: #fff;
+    }
   }
 
   /* 5. Featured pinned gig setlist hero card on Home */
@@ -8125,31 +8172,15 @@ html[data-scroll-locked='true'] .sheet-head {
     }
   }
 
-  /* Directional single-layer page transitions (Web Animations API in app.tsx)
-     and interactive left-edge swipe back, with zero opaque cover or double-exposure text overlap. */
+  /* Directional single-layer page transitions (Web Animations API in app.tsx),
+     with zero opaque cover or double-exposure text overlap. */
   .route-stage {
     position: relative;
     min-height: 100%;
   }
-  .route-stage[data-edge-swiping='true'],
-  .route-stage[data-edge-snapping='true'] {
-    overflow-x: clip;
-  }
   .route-layer {
     position: relative;
     min-height: 100%;
-  }
-  .route-stage[data-edge-swiping='true'] .route-layer-incoming {
-    transform: translate3d(var(--edge-swipe-x, 0%), 0, 0);
-    opacity: var(--edge-swipe-opacity, 1);
-    will-change: transform, opacity;
-  }
-  .route-stage[data-edge-snapping='true'] .route-layer-incoming {
-    transform: translate3d(var(--edge-swipe-x, 0%), 0, 0);
-    opacity: var(--edge-swipe-opacity, 1);
-    transition:
-      transform var(--slide-snap),
-      opacity var(--slide-snap);
   }
 
   @media (prefers-reduced-motion: reduce) {

@@ -1,7 +1,10 @@
 import {
   beatLengths,
+  barMeter,
   type DrumSheet,
+  PART_LENGTH,
   fitsGrid,
+  gridTick,
   isFoot,
   KIT,
   type DrumBeat,
@@ -9,27 +12,42 @@ import {
   type DrumMeter,
 } from './drums';
 
+type NoteValue = 4 | 8 | 16 | 32;
 type Event = {
+  /** The hits' own tick, used to find them. */
   tick: number;
+  /** Exact position in ticks, which differs from `tick` only inside quintuplets and septuplets. */
+  at: number;
   hits: DrumHit[];
-  value: 4 | 8 | 16;
+  value: NoteValue;
   dotted: boolean;
+  /** Index of the tuplet this event belongs to. */
+  group?: number;
 };
+/** A tuplet over events `first`–`last`. `ratio` scales written to sounding length. */
+type Tuplet = { n: number; first: number; last: number; ratio: number };
 
 // Ignore unused editor slots in both spelling and horizontal layout.
 function rhythmicSlots(hits: DrumHit[], length: number) {
   const candidates = length === 72 ? [1, 2, 3, 6] : [1, 2, 3, 4, 6];
-  return candidates.find((n) => fitsGrid(hits, length, n))!;
+  return candidates.find((n) => fitsGrid(hits, length, n));
 }
 
 /** Spell each voice independently. Four hi-hats over one kick still give a quarter-note kick.
  * A triplet is written in the time of two eighths, a sextuplet in four sixteenths, and a
  * compound duplet in three eighths. Only the editor's hit times determine the rhythm.
+ * Rhythms the original grids cannot hold, such as 32nds, quintuplets or a beat whose
+ * halves differ, go through `spellCell`.
  */
 export function spellBeat(beat: DrumBeat, length: number, feet: boolean) {
   const hits = beat.hits.filter((hit) => isFoot(hit.drum) === feet);
   // Prefer a duplet to six semiquavers when the second hit divides a compound beat in half.
   const slots = rhythmicSlots(hits, length);
+  if (!slots) {
+    const spelt = { events: [] as Event[], tuplets: [] as Tuplet[] };
+    spellCell(hits, 0, length, spelt, beat.split ? undefined : beat.division);
+    return spelt;
+  }
   const tuplet = length === 72 ? (slots === 2 ? 2 : 0) : slots === 3 || slots === 6 ? slots : 0;
   const events: Event[] = [];
   for (let i = 0; i < slots;) {
@@ -47,10 +65,131 @@ export function spellBeat(beat: DrumBeat, length: number, feet: boolean) {
     const pair = gap >= 2 && (i % 2 === 0 || (slots === 4 && heads.length > 0 && gap === 2));
     const span = dotted && slots === 4 ? 3 : pair ? 2 : 1;
     const value = slots === 1 ? 4 : slots <= 3 ? (span === 2 ? 4 : 8) : span === 1 ? 16 : 8;
-    events.push({ tick, hits: heads, value, dotted });
+    events.push({ tick, at: tick, hits: heads, value, dotted, group: tuplet ? 0 : undefined });
     i += span;
   }
-  return { events, tuplet } as const;
+  const ratio = tuplet === 2 ? 1.5 : 2 / 3;
+  const tuplets = tuplet ? [{ n: tuplet, first: 0, last: events.length - 1, ratio }] : [];
+  return { events, tuplets };
+}
+
+type Grid = { n: number; unit: NoteValue; tuplet?: number; ratio?: number };
+/** Grids for a span of ticks, simplest first. `unit` is the written value of one step. */
+function cellGrids(length: number): Grid[] {
+  if (length === 72)
+    return [
+      { n: 3, unit: 8 },
+      { n: 6, unit: 16 },
+      { n: 12, unit: 32 },
+      { n: 2, unit: 8, tuplet: 2, ratio: 1.5 },
+      { n: 4, unit: 8, tuplet: 4, ratio: 0.75 },
+    ];
+  if (length === 48)
+    return [
+      { n: 1, unit: 4 },
+      { n: 2, unit: 8 },
+      { n: 4, unit: 16 },
+      { n: 8, unit: 32 },
+      { n: 3, unit: 8, tuplet: 3, ratio: 2 / 3 },
+      { n: 6, unit: 16, tuplet: 6, ratio: 2 / 3 },
+      { n: 5, unit: 16, tuplet: 5, ratio: 4 / 5 },
+      { n: 7, unit: 16, tuplet: 7, ratio: 4 / 7 },
+    ];
+  if (length === 24)
+    return [
+      { n: 1, unit: 8 },
+      { n: 2, unit: 16 },
+      { n: 4, unit: 32 },
+      { n: 3, unit: 16, tuplet: 3, ratio: 2 / 3 },
+      { n: 6, unit: 32, tuplet: 6, ratio: 2 / 3 },
+    ];
+  if (length === 12)
+    return [
+      { n: 1, unit: 16 },
+      { n: 2, unit: 32 },
+      { n: 3, unit: 32, tuplet: 3, ratio: 2 / 3 },
+    ];
+  return [{ n: 1, unit: 32 }];
+}
+
+/** Choose how long each step of a grid lasts. A note lasts until the next hit
+ * when one plain or dotted value can say so; rests only fill aligned spans. */
+function stepSpans(filled: boolean[], binary: boolean) {
+  const n = filled.length;
+  const spans: { i: number; span: number; dotted: boolean }[] = [];
+  for (let i = 0; i < n;) {
+    let next = i + 1;
+    while (next < n && !filled[next]) next++;
+    const gap = next - i;
+    let span = 1;
+    let dotted = false;
+    for (let p = 1; p <= gap; p *= 2) if (i % p === 0) span = p;
+    if (filled[i]) {
+      for (let p = 2; p * 1.5 <= gap; p *= 2)
+        if (i % (2 * p) === 0 && p * 1.5 > span) {
+          span = p * 1.5;
+          dotted = true;
+        }
+      // As in 1 e – a, an off-beat note may last until a hit two or four steps on,
+      // but only within the beat's next level up: a 32nd never hides the half beat.
+      const block = 2 * gap;
+      if (
+        binary &&
+        !dotted &&
+        gap > span &&
+        !(gap & (gap - 1)) &&
+        i % (gap / 2) === 0 &&
+        Math.floor(i / block) === Math.floor((i + gap - 1) / block)
+      )
+        span = gap;
+    }
+    spans.push({ i, span, dotted });
+    i += span;
+  }
+  return spans;
+}
+
+/** Spell a span on the simplest grid that holds its hits, else split it into
+ * eighths (or sixteenths) and spell each one. */
+function spellCell(
+  hits: DrumHit[],
+  start: number,
+  length: number,
+  spelt: { events: Event[]; tuplets: Tuplet[] },
+  /** The tuplet the drummer chose wins over a plain grid that also holds the notes. */
+  chosen?: number,
+) {
+  const local = hits.filter((h) => h.tick >= start && h.tick < start + length);
+  const grids = cellGrids(length);
+  const picked = grids.find((g) => g.tuplet && g.n === chosen);
+  let grid =
+    picked && local.length && fitsGrid(local, length, picked.n, start)
+      ? picked
+      : grids.find((g) => fitsGrid(local, length, g.n, start));
+  if (!grid) {
+    const parts = length === 72 ? 3 : 2;
+    if (length / parts >= 6) {
+      for (let part = 0; part < parts; part++)
+        spellCell(hits, start + (part * length) / parts, length / parts, spelt);
+      return;
+    }
+    grid = grids.at(-1)!;
+  }
+  const { n, unit, tuplet, ratio = 1 } = grid;
+  const filled = Array.from({ length: n }, (_, i) =>
+    local.some((h) => h.tick === start + gridTick(i, length, n)),
+  );
+  const group = tuplet ? spelt.tuplets.length : undefined;
+  const first = spelt.events.length;
+  for (const { i, span, dotted } of stepSpans(filled, !tuplet && !(n & (n - 1)))) {
+    const tick = start + gridTick(i, length, n);
+    const heads = local
+      .filter((h) => h.tick === tick)
+      .sort((a, b) => KIT[a.drum].y - KIT[b.drum].y);
+    const value = (unit / (dotted ? span / 1.5 : span)) as NoteValue;
+    spelt.events.push({ tick, at: start + (i * length) / n, hits: heads, value, dotted, group });
+  }
+  if (tuplet) spelt.tuplets.push({ n: tuplet, first, last: spelt.events.length - 1, ratio });
 }
 
 /** Keep a common beam through short internal rests. Rests get no stem. */
@@ -65,6 +204,35 @@ export function beamRuns(events: Event[]) {
     } else runs.push([event]);
   }
   return runs;
+}
+
+const BEAMS: Record<NoteValue, number> = { 4: 0, 8: 1, 16: 2, 32: 3 };
+type BeamSegment = { level: number; from: number; to?: number; side?: 1 | -1 };
+/** Secondary (16th) and tertiary (32nd) beams of a beamed run. They join
+ * neighbouring notes with no rest between them, break between tuplets, and
+ * 32nd beams break at each eighth. A lone short note gets a stub. */
+export function secondaryBeams(run: Event[], events: Event[]) {
+  const segments: BeamSegment[] = [];
+  for (const level of [2, 3]) {
+    const joined = (i: number) => {
+      const a = run[i];
+      const b = run[i + 1];
+      return (
+        !!b &&
+        BEAMS[a.value] >= level &&
+        BEAMS[b.value] >= level &&
+        events.indexOf(b) === events.indexOf(a) + 1 &&
+        a.group === b.group &&
+        (level < 3 || Math.floor(a.at / 24) === Math.floor(b.at / 24))
+      );
+    };
+    for (let i = 0; i < run.length; i++) {
+      if (BEAMS[run[i].value] < level) continue;
+      if (joined(i)) segments.push({ level, from: i, to: i + 1 });
+      else if (!(i > 0 && joined(i - 1))) segments.push({ level, from: i, side: i ? -1 : 1 });
+    }
+  }
+  return segments;
 }
 
 /** Lay out one stem before adding its dots. The hand voice works upwards,
@@ -102,12 +270,14 @@ export function chordLayout(hits: DrumHit[], feet: boolean) {
 
 // The flag curls towards the right of an up-stem. Extend the stem by one
 // staff space if a displaced head would sit under that curve.
+// A third beam or a 32nd flag needs a longer stem.
 export function stemLength(run: Event[], feet: boolean) {
   const event = run[0];
-  if (feet || run.length !== 1 || event.value === 4 || event.hits.length < 2) return 34;
+  const extra = run.some((e) => e.value === 32) ? 8 : 0;
+  if (feet || run.length !== 1 || event.value === 4 || event.hits.length < 2) return 34 + extra;
   const chord = chordLayout(event.hits, false);
   const top = chord.at(-1)!.y;
-  return chord.some((h) => h.y <= top + 5 && h.offset > 6) ? 44 : 34;
+  return (chord.some((h) => h.y <= top + 5 && h.offset > 6) ? 44 : 34) + extra;
 }
 
 /** Simultaneous flams share a single slashed grace stem. Displace seconds
@@ -117,9 +287,11 @@ export function graceChord(hits: DrumHit[]) {
   return chordLayout(grace, false).map(({ y, offset }) => ({ y, x: (offset - 6) * 0.6 }));
 }
 
-export const GRACE_SPACE = 19;
+const GRACE_SPACE = 19;
+const CELL_ROOM = 50;
 
 type Range = {
+  change?: DrumMeter;
   bar: number;
   from: number;
   to: number;
@@ -131,88 +303,166 @@ export type StaveLine = {
 };
 type Measure = { beats: DrumBeat[]; lengths: number[] };
 
-/** Measure both voices on one count. Include the outer parentheses, displaced
- * heads, accents and grace notes. A rest still needs room between two chords. */
+/** Measure both voices together. A whole voice takes one accent outside
+ * its stems. For part of a chord, tuck a smaller mark against its own head,
+ * checking the other voice too (e.g. snare over kick). */
 function onsetEdges(hits: DrumHit[]) {
   let left = 7;
   let right = 7;
+  const accents: { x: number; y: number }[] = [];
   for (const feet of [false, true]) {
     const voice = hits
       .filter((h) => isFoot(h.drum) === feet)
       .sort((a, b) => KIT[a.drum].y - KIT[b.drum].y);
     if (!voice.length) continue;
     const chord = chordLayout(voice, feet);
-    const partial =
-      voice.some((h) => h.mark === 'accent') && voice.some((h) => h.mark !== 'accent');
-    const extra = (voice.some((h) => h.mark === 'flam') ? GRACE_SPACE : 0) + (partial ? 14 : 0);
-    left = Math.max(left, ...chord.map((h) => extra - h.left));
+    const grace = voice.some((h) => h.mark === 'flam') ? GRACE_SPACE : 0;
+    const leading = Math.min(...chord.map((h) => h.left)) - grace;
+    left = Math.max(left, -leading);
     right = Math.max(right, ...chord.map((h) => h.right));
-  }
-  return { left, right, empty: hits.length === 0, flagRight: 0 };
-}
-
-/** Visual horizontal bounds of a beat's drawn notation (noteheads, flams, accents, dots, flags). */
-export function beatVisualSpan(beat: DrumBeat, length: number, start: number, width: number) {
-  if (!beat.hits.length) return { left: start - 10, right: start + width - 20 };
-  let left = start - 8;
-  let right = start + 8;
-  for (const feet of [false, true]) {
-    const { events } = spellBeat(beat, length, feet);
-    const runs = beamRuns(events);
-    for (const run of runs) {
-      const isolatedFlag =
-        !feet && run.length === 1 && run[0].hits.length > 0 && run[0].value !== 4;
-      for (const event of run) {
-        const x = start + (width * event.tick) / length;
-        if (!event.hits.length) {
-          left = Math.min(left, x - 7);
-          right = Math.max(right, x + (event.dotted ? 12 : 7));
-          continue;
-        }
-        const edge = onsetEdges(event.hits);
-        const dotExtra = event.dotted ? 8 : 0;
-        const flagRight = isolatedFlag ? (event.value === 16 ? 17 : 19) : 0;
-        left = Math.min(left, x - Math.max(edge.left, 8));
-        right = Math.max(right, x + Math.max(edge.right + dotExtra, flagRight, 8));
+    if (voice.every((h) => h.mark === 'accent')) continue;
+    for (const { hit, y, offset } of chord) {
+      if (hit.mark !== 'accent') continue;
+      // Centre the accent in a space. Outside the stave the head and
+      // stem have room for a little more clearance.
+      const distance = y < 0 || y > 40 ? 13 : y % 10 === 0 ? 15 : 10;
+      const stem = feet ? -6 : 6;
+      const outside = hit === voice.at(-1) ? distance : -distance;
+      const centre = [y + outside, y - outside].find(
+        (c) =>
+          // A mark halfway between snare and kick could belong to either.
+          hits.every((h) => h === hit || Math.abs(KIT[h.drum].y * 10 - c) > distance) &&
+          accents.every((m) => Math.abs(m.y - c) >= 9),
+      );
+      // Only a trapped note needs space at the side.
+      if (centre !== undefined) {
+        const besideStem = feet ? centre > chord[0].y : centre < chord[0].y;
+        const x = besideStem ? offset + Math.sign(offset - stem) * 3 : offset;
+        accents.push({ x, y: centre });
+      } else {
+        let side = leading - 7;
+        while (accents.some((m) => Math.abs(m.y - y) < 8 && Math.abs(m.x - side) < 12)) side -= 12;
+        accents.push({ x: side, y });
       }
     }
   }
-  return { left, right };
+  for (const { x } of accents) {
+    left = Math.max(left, 5 - x);
+    right = Math.max(right, 5 + x);
+  }
+  return { left, right, accents, empty: hits.length === 0, flagRight: 0 };
 }
 
-/** Keep equal steps within a beat. Size them for the tightest neighbouring
- * pair, including the first count of the next beat. */
-export function measureWidths({ beats, lengths }: Measure) {
-  if (beats.every((b) => !b.hits.length)) return beats.map(() => 120 / beats.length);
-  const edges = beats.map((beat, i) => {
-    const slots = rhythmicSlots(beat.hits, lengths[i]);
-    const steps = Array.from({ length: slots }, (_, j) =>
-      onsetEdges(beat.hits.filter((h) => h.tick === (j * lengths[i]) / slots)),
-    );
-    // An isolated flag projects to the right of the stem, even if its
-    // head is narrow. Reserve room for it up to the next head or barline.
-    for (const run of beamRuns(spellBeat(beat, lengths[i], false).events)) {
-      const event = run[0];
-      if (run.length !== 1 || !event.hits.length || event.value === 4) continue;
-      const step = steps[(event.tick * slots) / lengths[i]];
-      // The right edge of an up-stem Leland sixteenth is 11 units
-      // beyond its stem. Down-stem flags sit inside the normal head width.
-      step.flagRight = event.value === 16 ? 17 : 19;
+/** The original grids space every slot equally. Else measure only the instants
+ * actually written, including rests, using exact (unrounded) tuplet positions. */
+function beatSteps(beat: DrumBeat, length: number) {
+  const slots = rhythmicSlots(beat.hits, length);
+  const voices = [false, true].map((feet) => spellBeat(beat, length, feet));
+  const points = new Map<number, number>();
+  if (slots) {
+    for (let i = 0; i < slots; i++) {
+      const at = (i * length) / slots;
+      points.set(at, at);
     }
-    return steps;
-  });
-  return edges.map((steps, i) => {
-    const spacing = Math.max(
-      ...steps.map(({ right, flagRight }, j) => {
-        const next = steps[j + 1] ?? edges[i + 1]?.[0];
-        // A rest needs only its own clearance beside the tip of a flag.
-        // Don't expand every slot of a sparse tuplet as if it held a chord.
-        const clearance = next?.empty ? 6 : (next?.left ?? 7) + 4;
-        return Math.max(right + (next?.left ?? 7) + 6, flagRight + clearance);
-      }),
+  } else {
+    for (const { events } of voices) for (const { at, tick } of events) points.set(at, tick);
+  }
+  const steps = [...points]
+    .sort(([a], [b]) => a - b)
+    .map(([at, tick]) => {
+      const edge = onsetEdges(beat.hits.filter((h) => h.tick === tick));
+      const headRight = edge.right;
+      const rests = [false, false];
+      const tupletRests = [false, false];
+      for (const [i, { events }] of voices.entries()) {
+        const event = events.find((e) => e.at === at);
+        if (!event) continue;
+        if (!event.hits.length) {
+          rests[i] = true;
+          tupletRests[i] = event.group !== undefined;
+          if (event.value === 32) {
+            edge.left = Math.max(edge.left, 8);
+            edge.right = Math.max(edge.right, 8);
+          }
+        }
+        if (event.dotted)
+          edge.right = Math.max(
+            edge.right,
+            event.hits.length
+              ? Math.max(...chordLayout(event.hits, i === 1).map((h) => h.dotX)) + 2
+              : 12,
+          );
+      }
+      return { at, ...edge, headRight, rests, tupletRests };
+    });
+  for (const run of beamRuns(voices[0].events)) {
+    const event = run[0];
+    if (run.length === 1 && event.hits.length && event.value !== 4)
+      steps.find((s) => s.at === event.at)!.flagRight = event.value === 8 ? 19 : 17;
+  }
+  return { steps, slots, voices };
+}
+
+/** A single map drives the music, selection and split tabs. Each interval
+ * pays for its own notation. Longer values get a modest rhythmic allowance
+ * (three units per doubling), never a multiple of a neighbouring wide gap. */
+export function measureBeats({ beats, lengths }: Measure, interactive = false) {
+  const silent = beats.every((b) => !b.hits.length);
+  const measured = beats.map((b, i) => beatSteps(b, lengths[i]));
+  return measured.map(({ steps, slots, voices }, i) => {
+    const length = lengths[i];
+    const cells = interactive ? beats[i].split?.length : undefined;
+    const gaps = steps.map((step, j) => {
+      const following = steps[j + 1];
+      const next = following ?? measured[i + 1]?.steps[0];
+      const left = next?.left ?? 7;
+      const clearance = next?.empty ? 6 : left + 4;
+      // Keep the original grids' head and flag clearances and equal slots.
+      if (slots) {
+        const original = Math.max(step.headRight + left + 6, step.flagRight + clearance);
+        const seam =
+          !following ||
+          (cells && Math.floor(step.at / PART_LENGTH) !== Math.floor(following.at / PART_LENGTH));
+        return interactive && seam
+          ? Math.max(original, Math.max(step.flagRight, step.right) + left + 3)
+          : original;
+      }
+      // Separate consecutive rests and the ends of adjacent dense groups.
+      const restPair = step.rests.some((rest, v) => rest && next?.rests[v]);
+      const boundary = !following && next && !measured[i + 1].slots;
+      const gap = boundary ? 7 : restPair ? 6 : 4;
+      const minimum = Math.max(step.right + left + gap, step.flagRight + left + 3);
+      const ticks = (following?.at ?? length) - step.at;
+      const air = !following && step.tupletRests.some((rest, v) => rest && next?.rests[v]) ? 10 : 0;
+      return Math.max(minimum, 18 + 3 * Math.log2(ticks / 6)) + air;
+    });
+    const offsets = [0];
+    for (const gap of gaps) offsets.push(offsets.at(-1)! + gap);
+    const natural = slots ? Math.max(...gaps) * slots : offsets.at(-1)!;
+    function position(at: number) {
+      if (slots) return (at / length) * natural;
+      let j = 0;
+      while (steps[j + 1] && steps[j + 1].at <= at) j++;
+      const share = (at - steps[j].at) / ((steps[j + 1]?.at ?? length) - steps[j].at);
+      return offsets[j] + share * gaps[j];
+    }
+    // Top up only the short eighth, even when a held note straddles it.
+    const extra = Array.from({ length: cells ?? 0 }, (_, c) =>
+      Math.max(0, CELL_ROOM - (position((c + 1) * PART_LENGTH) - position(c * PART_LENGTH))),
     );
-    return Math.max(lengths[i] * 1.14, steps.length * spacing);
+    const total = natural + extra.reduce((sum, n) => sum + n, 0);
+    const place = (at: number) =>
+      (position(at) +
+        extra.reduce((sum, n, c) => sum + n * Math.max(0, Math.min(1, at / PART_LENGTH - c)), 0)) /
+      total;
+    const reading = silent ? 120 / beats.length : Math.max(length * 1.14, natural);
+    const width = interactive ? Math.max(length * 1.62, reading + 10, total) : reading;
+    return { beat: beats[i], length, steps, place, width, voices, start: 0 };
   });
+}
+
+export function measureWidths(measure: Measure) {
+  return measureBeats(measure).map((b) => b.width);
 }
 
 /** The first hit has no preceding step to make room for a grace note or
@@ -230,33 +480,44 @@ export function scoreLines(
   large = false,
   scale = 1,
 ): StaveLine[] {
-  const lengths = beatLengths(sheet.meter);
   const minScale = large ? Math.min(1.26, Math.max(0.81, available / 450)) : 0.6;
   const desired = large ? 1.55 : Math.min(1.12, Math.max(0.74, available / 500)) * scale;
   const target = available / Math.max(minScale, desired);
   const limit = available / minScale;
   const lines: StaveLine[] = [];
   for (const [bar, beats] of sheet.bars.entries()) {
+    const meter = barMeter(sheet, bar);
+    const lengths = beatLengths(meter);
+    const change = bar === 0 || meter !== barMeter(sheet, bar - 1);
     const widths = measureWidths({ beats, lengths });
     const span = widths.reduce((sum, n) => sum + n, 0);
     const previous = lines.at(-1);
-    const continuation = span + staveLead(beats[0], 'barline');
-    // Keep two short measures together on a wide screen.
+    const continuation = span + staveLead(beats[0], change ? meter : 'barline');
+    // Use complete bars across the line, including changes of metre. On a
+    // phone a pair of ordinary bars can share a system even in the reader.
+    const capacity = large
+      ? Math.max(available / 1.25, Math.min(560, available / 0.5))
+      : available / (0.55 * scale);
     if (
-      available >= 550 &&
-      previous?.ranges.length === 1 &&
+      previous &&
+      previous.ranges.length < 4 &&
       previous.ranges[0].from === 0 &&
-      previous.width + continuation <= available / (large ? 1.25 : 0.7)
+      previous.width + continuation <= capacity
     ) {
-      previous.ranges.push({ bar, from: 0, to: beats.length });
+      previous.ranges.push({
+        bar,
+        from: 0,
+        to: beats.length,
+        ...(change ? { change: meter } : {}),
+      });
       previous.width += continuation;
       continue;
     }
     // Balance overflowing systems, then keep splitting either half as needed.
     // Even a bar full of sextuplets can break between any two beats.
     function place(from: number, to: number, span: number) {
-      const showMeter = bar === 0 && from === 0;
-      const lead = staveLead(beats[from], showMeter ? sheet.meter : 'clef');
+      const showMeter = change && from === 0;
+      const lead = staveLead(beats[from], showMeter ? meter : 'clef');
       if (lead + span <= limit || to - from === 1 || !beats.some((b) => b.hits.length)) {
         lines.push({ ranges: [{ bar, from, to }], showMeter, width: lead + span });
         return;
@@ -277,8 +538,11 @@ export function scoreLines(
     }
     place(0, beats.length, span);
   }
-  const width = Math.max(target, ...lines.map((l) => l.width));
-  for (const line of lines) line.width = width;
+  // Hold the staff size steady through short final lines without letting
+  // a single dense beat shrink a whole score.
+  const widest = lines.reduce((max, l) => Math.max(max, l.width), target);
+  for (const line of lines)
+    line.width = Math.max(line.width, Math.min(widest, Math.max(target, available / 0.55)));
   return lines;
 }
 

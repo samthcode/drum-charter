@@ -21,6 +21,7 @@ import {
   Menu,
   Music,
   Settings2,
+  Trash2,
 } from 'lucide-react';
 import { recentSongs } from '@/lib/chart-names';
 import { downloadLibraryBackup } from '@/lib/backup';
@@ -325,11 +326,13 @@ function NavigationSheet({
     ? '/setlists'
     : path.startsWith('/songs') || path === '/library'
       ? '/songs'
-      : path === '/sheet-music'
-        ? '/sheet-music'
-        : path.startsWith('/settings')
-          ? '/settings'
-          : '/';
+      : path === '/recently-deleted'
+        ? path
+        : path.startsWith('/sheet-music')
+          ? '/sheet-music'
+          : path.startsWith('/settings')
+            ? '/settings'
+            : '/';
   const recent = recentSongs(library.songs, library.charts, 6);
   const chartSongIds = new Set(library.charts.map((chart) => chart.songId));
   const songCount = library.songs.filter((song) => chartSongIds.has(song.id)).length;
@@ -392,6 +395,16 @@ function NavigationSheet({
             />
           ))
         )}
+        <AppLink
+          className="pill-nav-tile"
+          href="/recently-deleted"
+          aria-current={active === '/recently-deleted' ? 'page' : undefined}
+          aria-label="Recently deleted"
+          onClick={() => closeFor('/recently-deleted')}
+        >
+          <Trash2 size={16} aria-hidden="true" />
+          Recently deleted <small className="muted">{library.deleted?.length || ''}</small>
+        </AppLink>
       </section>
       <nav className="pill-nav-grid" aria-label="Main">
         {navLinks.map(({ href, label, icon: Icon, kind }) => {

@@ -31,17 +31,36 @@ export const METRES = [
   '12/8',
 ] as const;
 export type DrumMeter = (typeof METRES)[number];
-export const MAX_BARS = 4;
+
+export const SCORE_NAME_MAX = 80;
+export const SHEET_MUSIC_SCALE_MIN = 40;
+export const SHEET_MUSIC_SCALE_MAX = 120;
+export const SHEET_MUSIC_SCALE_STEP = 5;
+export const DEFAULT_SHEET_MUSIC_SCALE = 100;
+export function clampSheetMusicScale(value: number): number {
+  const stepped = Math.round(value / SHEET_MUSIC_SCALE_STEP) * SHEET_MUSIC_SCALE_STEP;
+  return Math.max(SHEET_MUSIC_SCALE_MIN, Math.min(SHEET_MUSIC_SCALE_MAX, stepped));
+}
 export const MARKS = ['accent', 'ghost', 'flam'] as const;
 export type DrumHit = { tick: number; drum: Drum; mark?: (typeof MARKS)[number] };
-export type DrumBeat = { division: number; hits: DrumHit[] };
+/** One eighth of a split beat, with its own grid. */
+export type DrumCell = { division: number };
+/** `division` is the whole-beat grid. A split beat keeps it to restore on Join,
+ * while each eighth in `split` carries its own grid. */
+export type DrumBeat = { division: number; hits: DrumHit[]; split?: DrumCell[] };
 export type DrumSheet = {
   revision: 1;
   id: string;
   name?: string;
   meter: DrumMeter;
   bars: DrumBeat[][];
+  /** Present for mixed metre only. The first entry always matches meter. */
+  meters?: DrumMeter[];
+  /** Collection only, stripped from independent chart copies. */
+  folder?: string;
   hidden?: boolean;
+  /** Per-placement scale percentage (40–120). Omitted to inherit the Settings default. */
+  scale?: number;
   /** Only collection recovery parts carry their source identity and order.
    * Independent placements and new edits never inherit these fields. */
   recovery?: { batch: string; index: number; sourceId: string };
@@ -54,8 +73,77 @@ export function beatLengths(meter: DrumMeter): number[] {
   const n = parseInt(meter);
   return meter.endsWith('/8') ? Array(n / 3).fill(72) : Array(n).fill(48);
 }
+/** Whole-beat grids. The first five sit on the toolbar; the rest open from More. */
 export function divisions(length: number) {
-  return length === 72 ? [3, 6, 2] : [1, 2, 4, 3, 6];
+  return length === 72 ? [3, 6, 12, 2, 4] : [1, 2, 4, 3, 6, 8, 5, 7];
+}
+/** A split beat holds eighths: two in a simple beat, three in a compound beat. */
+export const PART_LENGTH = 24;
+/** Grids for one eighth: 1/8, 1/16, 1/32, 16th triplets and 32nd sextuplets. */
+export const PART_DIVISIONS = [1, 2, 4, 3, 6] as const;
+export const PART_NAMES = ['first', 'second', 'third'] as const;
+
+/** Step i of an n-step grid. Quintuplet and septuplet steps round to the
+ * nearest of the 48 ticks per quarter, which keeps every other grid exact. */
+export const gridTick = (i: number, length: number, n: number) => Math.round((i * length) / n);
+export const gridStep = (tick: number, length: number, n: number) =>
+  Math.round((tick * n) / length);
+
+export type BeatCell = { start: number; length: number; division: number; part?: number };
+/** The whole beat, or each eighth of a split beat. */
+export function beatCells(beat: DrumBeat, length: number): BeatCell[] {
+  if (!beat.split) return [{ start: 0, length, division: beat.division }];
+  const size = length / beat.split.length;
+  return beat.split.map(({ division }, part) => ({
+    start: part * size,
+    length: size,
+    division,
+    part,
+  }));
+}
+export const cellHits = (beat: DrumBeat, cell: Pick<BeatCell, 'start' | 'length'>) =>
+  beat.hits.filter((h) => h.tick >= cell.start && h.tick < cell.start + cell.length);
+/** Every grid position of a beat, across its eighths when split. */
+export const gridTicks = (beat: DrumBeat, length: number) =>
+  beatCells(beat, length).flatMap((cell) =>
+    Array.from(
+      { length: cell.division },
+      (_, i) => cell.start + gridTick(i, cell.length, cell.division),
+    ),
+  );
+export function fitsBeat(beat: DrumBeat, length: number) {
+  return beatCells(beat, length).every((cell) =>
+    fitsGrid(cellHits(beat, cell), cell.length, cell.division, cell.start),
+  );
+}
+
+/** Split a beat into eighths, keeping the grid's step size (or feel) where an eighth
+ * can hold it. Returns nothing when a hit cannot sit on any eighth's grid. */
+export function splitBeat(beat: DrumBeat, length: number): DrumBeat | undefined {
+  if (beat.split) return;
+  // Triplets keep their lilt as 16th triplets, the nearest an eighth can hold.
+  const preferred =
+    length === 48 && beat.division === 3 ? 3 : (PART_LENGTH * beat.division) / length;
+  const split: DrumCell[] = [];
+  for (let start = 0; start < length; start += PART_LENGTH) {
+    const hits = beat.hits.filter((h) => h.tick >= start && h.tick < start + PART_LENGTH);
+    const division = [preferred, 2, 1, 4, 3, 6].find(
+      (n) =>
+        (PART_DIVISIONS as readonly number[]).includes(n) && fitsGrid(hits, PART_LENGTH, n, start),
+    );
+    if (!division) return;
+    split.push({ division });
+  }
+  return { ...beat, split };
+}
+
+/** Join a split beat on its earlier grid, else the coarsest grid that fits. */
+export function joinBeat(beat: DrumBeat, length: number): DrumBeat | undefined {
+  if (!beat.split) return beat;
+  const division = [beat.division, ...[...divisions(length)].sort((a, b) => a - b)].find((n) =>
+    fitsGrid(beat.hits, length, n),
+  );
+  return division ? { division, hits: beat.hits } : undefined;
 }
 export const emptyBar = (meter: DrumMeter): DrumBeat[] =>
   beatLengths(meter).map((length) => ({ division: length / 24, hits: [] }));
@@ -67,6 +155,61 @@ export function newDrumSheet(meter: string): DrumSheet {
 export const isFoot = (drum: Drum) => drum === 'kick' || drum === 'pedal';
 export const allSheets = (content: ChartContent) =>
   [...content.sections, ...(content.lyricCues ?? [])].flatMap((owner) => owner.sheets ?? []);
+
+/** Non-hidden sheet placements currently rendered in the active chart/lyrics view. */
+export function visibleChartSheets({
+  content,
+  sourceLines,
+  sections,
+  cues,
+  readingSectionId,
+  view,
+  paired,
+  showPinnedCues,
+  hideSheetMusic,
+}: {
+  content: ChartContent;
+  sourceLines: readonly { id: string }[];
+  sections: readonly Section[];
+  cues: readonly { line: number; sheets?: DrumSheet[] }[];
+  readingSectionId: string | null;
+  view: 'chart' | 'lyrics' | 'both';
+  paired: boolean;
+  showPinnedCues: boolean;
+  hideSheetMusic?: boolean;
+}): DrumSheet[] {
+  if (hideSheetMusic) return [];
+  const visible = (list: readonly { sheets?: DrumSheet[] }[]) =>
+    list.flatMap((item) => item.sheets ?? []).filter((sheet) => !sheet.hidden);
+  if (readingSectionId && view === 'lyrics' && !paired) {
+    const reading = sections.find((section) => section.id === readingSectionId);
+    if (reading) {
+      const lineIds = new Set(reading.lines.map((line) => line.id));
+      const lines = new Set(
+        sourceLines
+          .map((line, index) => (lineIds.has(line.id) ? index : -1))
+          .filter((index) => index >= 0),
+      );
+      return visible(cues.filter((cue) => lines.has(cue.line)));
+    }
+  }
+  if (view === 'lyrics' && !paired) return visible(cues);
+  const sectionSheets = visible(sections);
+  if (paired) {
+    const sectionLineIds = new Set(
+      sections.filter((sec) => !sec.cue).flatMap((sec) => sec.lines.map((line) => line.id)),
+    );
+    const linkedLines = new Set(
+      sourceLines
+        .map((line, index) => (sectionLineIds.has(line.id) ? index : -1))
+        .filter((index) => index >= 0),
+    );
+    return [...sectionSheets, ...visible(cues.filter((cue) => linkedLines.has(cue.line)))];
+  }
+  if (!showPinnedCues) return sectionSheets;
+  const pinned = new Set(content.pinnedLines ?? []);
+  return [...sectionSheets, ...visible(cues.filter((cue) => pinned.has(cue.line)))];
+}
 
 /** Default to the metre at the section's start, carrying earlier changes as in print. */
 export function sectionMeter(meter: string, sections: readonly Section[], id: string) {
@@ -85,8 +228,12 @@ export function sectionMeter(meter: string, sections: readonly Section[], id: st
   return meter || '4/4';
 }
 
-export function fitsGrid(hits: DrumHit[], length: number, division: number) {
-  return hits.every((hit) => hit.tick % (length / division) === 0);
+/** Whether every hit sits on an n-step grid spanning `length` ticks from `start`. */
+export function fitsGrid(hits: DrumHit[], length: number, division: number, start = 0) {
+  return hits.every((hit) => {
+    const tick = hit.tick - start;
+    return tick === gridTick(gridStep(tick, length, division), length, division);
+  });
 }
 
 /** Only mutate a private draft. A second tap removes one head, never the whole chord. */
@@ -103,33 +250,70 @@ export function toggleHit(beat: DrumBeat, hit: DrumHit) {
 }
 
 export function describeBeat(beat: DrumBeat, length: number) {
-  const steps: string[] = [];
-  for (let i = 0; i < beat.division; i++) {
-    const names = beat.hits
-      .filter((h) => h.tick === (i * length) / beat.division)
-      .map((h) => [h.mark, KIT[h.drum].name].filter(Boolean).join(' '));
-    if (names.length) steps.push(`${i + 1} of ${beat.division} ${names.join(' and ')}`);
-  }
-  return steps.join(', ') || 'rest';
+  const parts = beatCells(beat, length).map((cell) => {
+    const steps: string[] = [];
+    for (let i = 0; i < cell.division; i++) {
+      const tick = cell.start + gridTick(i, cell.length, cell.division);
+      const names = beat.hits
+        .filter((h) => h.tick === tick)
+        .map((h) => [h.mark, KIT[h.drum].name].filter(Boolean).join(' '));
+      if (names.length) steps.push(`${i + 1} of ${cell.division} ${names.join(' and ')}`);
+    }
+    return steps.join(', ') || 'rest';
+  });
+  if (!beat.split) return parts[0];
+  return parts.map((text, i) => `${PART_NAMES[i]} eighth ${text}`).join('; ');
+}
+
+export function barMeter(sheet: DrumSheet, index: number) {
+  return sheet.meters?.[index] ?? sheet.meter;
+}
+
+export function setMeters(sheet: DrumSheet, meters: DrumMeter[]) {
+  sheet.meter = meters[0];
+  if (meters.every((m) => m === sheet.meter)) delete sheet.meters;
+  else sheet.meters = meters;
+}
+
+/** Zero-based, half-open range. Rebase the time signature at the new first bar. */
+export function scoreRange(sheet: DrumSheet, start: number, end: number) {
+  const range = { ...sheet, bars: sheet.bars.slice(start, end) };
+  if (sheet.meters) setMeters(range, sheet.meters.slice(start, end));
+  return range;
 }
 
 /** A chart receives its own editable copy. Visibility belongs to that placement alone. */
 export function musicCopy(sheet: DrumSheet, id = uid()): DrumSheet {
   const copy = structuredClone(sheet);
   copy.id = id;
+  delete copy.folder;
   delete copy.hidden;
+  delete copy.scale;
   delete copy.recovery;
   return copy;
 }
 
 function musicKey(sheet: DrumSheet) {
-  return JSON.stringify([sheet.name, sheet.meter, sheet.bars]);
+  return JSON.stringify([sheet.name, sheet.meters ?? sheet.meter, sheet.bars]);
 }
 
 export const sameScore = (a: DrumSheet, b: DrumSheet) => musicKey(a) === musicKey(b);
 
-/** Reconcile a section or cue draft with the placements now on disk. A hide
- * operation changes only visibility. Concurrent musical edits keep both takes.
+function withPlacementMeta(
+  sheet: DrumSheet,
+  hidden: boolean | undefined,
+  scale: number | undefined,
+): DrumSheet {
+  const next: DrumSheet = { ...sheet };
+  if (hidden !== undefined) next.hidden = hidden;
+  else delete next.hidden;
+  if (scale !== undefined) next.scale = scale;
+  else delete next.scale;
+  return next;
+}
+
+/** Reconcile a section or cue draft with the placements now on disk. A hide or scale
+ * operation changes only placement presentation. Concurrent musical edits keep both takes.
  * A removed placement is never resurrected by a stale parent form. */
 export function reconcileSheets(
   original: DrumSheet[] = [],
@@ -145,22 +329,35 @@ export function reconcileSheets(
       if (!sameScore(current, before)) result.push(current);
     } else {
       const hidden = !!edit.hidden !== !!before.hidden ? edit.hidden : current.hidden;
-      if (sameScore(edit, before) || sameScore(current, edit)) result.push({ ...current, hidden });
-      else if (sameScore(current, before)) result.push({ ...edit, hidden });
+      const scale = edit.scale !== before.scale ? edit.scale : current.scale;
+      if (sameScore(edit, before) || sameScore(current, edit))
+        result.push(withPlacementMeta(current, hidden, scale));
+      else if (sameScore(current, before)) result.push(withPlacementMeta(edit, hidden, scale));
       else result.push(current, { ...edit, id: uid() });
     }
   }
   return [...result, ...draft.filter((s) => !original.some((old) => old.id === s.id))];
 }
 
+/** Older libraries only record names on the scores. Keep them before a move or
+ * deletion can take the last score out of a folder. */
+export function scoreFolders(library: Library) {
+  const names = new Set(library.scoreFolders);
+  for (const score of library.sheetMusic ?? []) if (score.folder) names.add(score.folder);
+  return [...names].sort((a, b) => a.localeCompare(b));
+}
+
 /** New music goes to the front. Only explicit edits on the Sheet Music page replace a score. */
 export function saveMusic(library: Library, sheet: DrumSheet, replaceId?: string) {
   const saved = (library.sheetMusic ??= []);
+  let folder = sheet.folder;
   if (replaceId) {
     const index = saved.findIndex((item) => item.id === replaceId);
-    if (index >= 0) saved.splice(index, 1);
+    if (index >= 0) folder = saved.splice(index, 1)[0].folder;
   }
-  saved.unshift(musicCopy(sheet, replaceId));
+  const copy = musicCopy(sheet, replaceId);
+  if (folder) copy.folder = folder;
+  saved.unshift(copy);
 }
 
 /** A placement can outlive a library edit or deletion. Keep its music when the
@@ -187,6 +384,11 @@ export function backupMusic(incoming: Library) {
 
 /** Import standalone scores or recover embedded music from a scoped project backup. */
 export function importMusic(library: Library, incoming: Library) {
+  // An identical local score may already be filed elsewhere. Retain the incoming
+  // folder even when its only score is skipped, including in older v1 backups.
+  const folders = scoreFolders(incoming);
+  if (folders.length)
+    library.scoreFolders = [...new Set([...(library.scoreFolders ?? []), ...folders])];
   const scores = backupMusic(incoming);
   if (!scores.length) {
     if (incoming.sheetMusic) library.sheetMusic ??= [];
@@ -223,6 +425,7 @@ export function importMusic(library: Library, incoming: Library) {
       const key = source.sourceId + ':' + musicKey(score);
       if (known.has(key)) continue;
       const copy = musicCopy(score, ids.has(score.id) ? uid() : score.id);
+      if (score.folder) copy.folder = score.folder;
       copy.recovery = { ...source };
       recovered.push(copy);
       known.add(key);
@@ -246,6 +449,7 @@ export function importMusic(library: Library, incoming: Library) {
     // Full backups contain independent library entries, not new placements.
     // Keep recovery identities so a later import of the same part is idempotent.
     if (incoming.sheetMusic && sheet.recovery) copy.recovery = { ...sheet.recovery };
+    if (sheet.folder && incoming.sheetMusic) copy.folder = sheet.folder;
     additions.push(copy);
     ids.add(copy.id);
   }
@@ -253,22 +457,37 @@ export function importMusic(library: Library, incoming: Library) {
 }
 
 export const scoreName = (sheet: DrumSheet) => sheet.name?.trim() || 'Untitled score';
-export function describeScore(sheet: DrumSheet) {
-  const lengths = beatLengths(sheet.meter);
+
+/** Keep the distinguishing suffix even when the original fills the name field. */
+export function scoreCopyName(sheet: DrumSheet, scores: DrumSheet[]) {
+  const names = new Set(scores.map(scoreName));
+  const base = scoreName(sheet).replace(/ copy(?: \d+)?$/, '');
+  for (let n = 1; ; n++) {
+    const suffix = n === 1 ? ' copy' : ' copy ' + n;
+    // Avoid splitting a surrogate pair at the input's UTF-16 length limit.
+    const stem = base.slice(0, SCORE_NAME_MAX - suffix.length).replace(/[\uD800-\uDBFF]$/, '');
+    const name = stem.trimEnd() + suffix;
+    if (!names.has(name)) return name;
+  }
+}
+
+export function describeBar(sheet: DrumSheet, i: number) {
+  const meter = barMeter(sheet, i);
+  const lengths = beatLengths(meter);
   return (
-    sheet.meter +
-    ' · ' +
-    sheet.bars
-      .map(
-        (bar, i) =>
-          `Bar ${i + 1}. ` +
-          bar.map((b, j) => `Beat ${j + 1}, ${describeBeat(b, lengths[j])}.`).join(' '),
-      )
-      .join(' ')
+    `Bar ${i + 1}. ` +
+    (sheet.meters ? meter + ' · ' : '') +
+    sheet.bars[i].map((b, j) => `Beat ${j + 1}, ${describeBeat(b, lengths[j])}.`).join(' ')
   );
 }
+export function describeScore(sheet: DrumSheet) {
+  return sheet.meter + ' · ' + sheet.bars.map((_, i) => describeBar(sheet, i)).join(' ');
+}
 export const scoreMeta = (sheet: DrumSheet) =>
-  `${sheet.meter} · ${pluralize(sheet.bars.length, 'bar')}`;
+  `${sheet.meters ? 'Mixed' : sheet.meter} · ${pluralize(sheet.bars.length, 'bar')}`;
 export function scoreMatches(sheet: DrumSheet, query: string) {
-  return `${scoreName(sheet)} ${sheet.meter}`.toLowerCase().includes(query.trim().toLowerCase());
+  return [scoreName(sheet), ...(sheet.meters ?? [sheet.meter]), sheet.folder]
+    .join(' ')
+    .toLowerCase()
+    .includes(query.trim().toLowerCase());
 }

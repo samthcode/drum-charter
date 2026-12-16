@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   B2_SPRINGS,
-  edgeSwipeProgress,
   rubberBandUpward,
+  sheetOvershootCeiling,
   shouldCloseSheetOnSwipe,
-  shouldFinishEdgeSwipeBack,
   stepSpring,
 } from './motion';
 
@@ -75,12 +74,28 @@ describe('gesture guards', () => {
     expect(rubberBandUpward(-400)).toBeGreaterThanOrEqual(rubberBandUpward(-4000));
   });
 
-  it('clamps edge-swipe progress to [0, 1] and ignores leftward drags', () => {
-    expect(edgeSwipeProgress(0, 400)).toBe(0);
-    expect(edgeSwipeProgress(-20, 400)).toBe(0);
-    expect(edgeSwipeProgress(300, 400)).toBe(1);
-    expect(shouldFinishEdgeSwipeBack({ deltaX: -20, velocityX: 0.9, viewportWidth: 400 })).toBe(
-      false,
-    );
+  it('computes on-screen overshoot headroom without letting max-height sheets clip offscreen', () => {
+    // 844px viewport, 14px bottom inset, 20px resting top gap -> 810px resting max, 16px headroom.
+    const ceiling = sheetOvershootCeiling({
+      restingMax: 810,
+      rectBottom: 830,
+      viewportTop: 0,
+      minTopGap: 4,
+    });
+    expect(ceiling).toBe(826);
+    expect(830 - ceiling).toBeGreaterThanOrEqual(4);
+
+    // Panned visual viewport (e.g. keyboard open) respects viewportTop and minTopGap.
+    const kbCeiling = sheetOvershootCeiling({
+      restingMax: 384,
+      rectBottom: 472,
+      viewportTop: 80,
+      minTopGap: 2,
+    });
+    expect(kbCeiling).toBe(390);
+    expect(472 - kbCeiling).toBe(82);
+
+    // Degenerate/unlaid-out dialog falls back to restingMax.
+    expect(sheetOvershootCeiling({ restingMax: 600, rectBottom: 0 })).toBe(600);
   });
 });

@@ -1,4 +1,6 @@
 import 'fake-indexeddb/auto';
+import { moveToDeleted, restoreDeleted } from './recently-deleted';
+import { resolveSetlistEntry } from './setlists';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createDemo } from './demo';
 import { newDrumSheet } from './drums';
@@ -443,5 +445,78 @@ describe('editable backups and safe imports', () => {
     expect(safeExternalUrl('javascript:alert(1)')).toBeUndefined();
     expect(safeExternalUrl('data:text/html,hello')).toBeUndefined();
     expect(safeExternalUrl('https://musicbrainz.org')).toBe('https://musicbrainz.org/');
+  });
+});
+
+describe('Recently deleted', () => {
+  it('backs up empty folders and restores a deleted folder in score order', () => {
+    const library = fixture();
+    const folder = 'Practice';
+    const original = [
+      { ...newDrumSheet('4/4'), folder },
+      newDrumSheet('3/4'),
+      { ...newDrumSheet('6/8'), folder },
+    ];
+    library.sheetMusic = [...original];
+    library.scoreFolders = ['Empty'];
+    const id = moveToDeleted(library, 'folder', folder)!;
+    expect(library.sheetMusic).toEqual([original[1]]);
+    expect(createBackup(library, library.charts[0].id).library.scoreFolders).toBeUndefined();
+    const imported = mergeBackup(
+      emptyLibrary(),
+      parseBackup(JSON.stringify(createBackup(library))),
+    );
+    expect(imported.scoreFolders).toEqual(['Empty']);
+    restoreDeleted(imported, id);
+    expect(imported.sheetMusic).toEqual(original);
+    const empty = moveToDeleted(imported, 'folder', 'Empty')!;
+    expect(imported.scoreFolders).not.toContain('Empty');
+    restoreDeleted(imported, empty);
+    expect(imported.scoreFolders).toContain('Empty');
+  });
+  it('keeps a shared setlist when importing a song deleted only on another device', () => {
+    const library = fixture();
+    const other = structuredClone(library);
+    const id = moveToDeleted(other, 'song', other.songs[0].id)!;
+    const merged = mergeBackup(library, createBackup(other));
+    expect(merged.setlists).toEqual(library.setlists);
+    expect(merged.versions).toEqual(library.versions);
+    restoreDeleted(merged, id);
+    expect(merged.songs).toEqual(library.songs);
+    expect(merged.charts).toEqual(library.charts);
+  });
+  it('restores a deleted set after its song goes, then reconnects the original chart', async () => {
+    const library = fixture();
+    const { id } = library.charts[0];
+    library.songs[0].mainChartId = id;
+    const set = moveToDeleted(library, 'setlist', library.setlists[0].id)!;
+    const song = moveToDeleted(library, 'song', library.songs[0].id)!;
+    expect(library.versions).toHaveLength(0);
+    const backup = parseBackup(JSON.stringify(createBackup(library)));
+    const imported = mergeBackup(mergeBackup(emptyLibrary(), backup), backup);
+    expect(imported.deleted).toHaveLength(2);
+    restoreDeleted(imported, set);
+    const entry = imported.setlists[0].entries[0];
+    expect(resolveSetlistEntry(imported, entry)?.archived).toBe(true);
+    await saveLibrary(imported, 0);
+    restoreDeleted(imported, song);
+    expect(imported.songs[0].mainChartId).toBe(id);
+    expect(resolveSetlistEntry(imported, entry)?.archived).toBe(false);
+    expect(imported.versions).toHaveLength(1);
+    await saveLibrary(imported, 1);
+    expect((await readLibrary()).deleted).toBeUndefined();
+  });
+  it('keeps a deleted arrangement private in scoped backups and preserves newer work on restore', () => {
+    const library = fixture();
+    const chart = structuredClone(library.charts[0]);
+    const deletion = moveToDeleted(library, 'chart', chart.id)!;
+    expect(
+      createBackup(library, undefined, library.setlists[0].id).library.deleted,
+    ).toBeUndefined();
+    library.charts.push({ ...chart, content: { ...chart.content, notes: 'A later edit' } });
+    restoreDeleted(library, deletion);
+    expect(library.charts).toHaveLength(2);
+    expect(library.charts.find((c) => c.id === chart.id)?.content.notes).toBe('A later edit');
+    expect(library.charts.find((c) => c.id !== chart.id)?.content.notes).toBe(chart.content.notes);
   });
 });

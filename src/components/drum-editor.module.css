@@ -139,20 +139,18 @@
 /* Inline bar switcher + bar-scoped Fill / Copy / Delete actions */
 .barStrip {
   flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  min-width: 0;
   padding: 3px 0 2px;
   border-top: 1px solid var(--border-subtle);
 }
 .barTabs {
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
   overflow-x: auto;
+  overscroll-behavior-inline: contain;
   scrollbar-width: none;
+  min-width: 0;
+  padding-block: 2px;
 }
 .barTabs::-webkit-scrollbar {
   display: none;
@@ -161,20 +159,44 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  flex: none;
 }
-.barTab {
-  flex: none;
-  min-height: 30px;
-  padding: 0 9px;
-  font-size: 12px;
-  font-weight: 600;
+.position {
+  margin-right: auto;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
-  color: var(--micro-label, var(--muted));
-  white-space: nowrap;
 }
-.barStrip[data-count='4'] .barTab {
-  padding-inline: 7px;
+.position span {
+  color: var(--muted);
+  font-weight: 500;
+}
+.body .barTab {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 4px 0 0;
+  border-radius: 10px;
+  min-height: 44px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
+}
+.barTab svg {
+  width: auto;
+  height: 52px;
+}
+@media (max-height: 760px) {
+  .body:where(:has(.barTabs)) {
+    --stave-h: clamp(58px, 100dvh - 590px, 11.2dvh);
+    --ribbon-stage-h: clamp(22px, 100dvh - 620px, 4.2dvh);
+    --pad-ideal: clamp(114px, 100dvh - 550px, 25dvh);
+  }
+  .barTab svg {
+    height: 39px;
+  }
 }
 .barTab[aria-pressed='true'] {
   background: var(--selection-fill);
@@ -279,7 +301,36 @@
 .beats button[aria-pressed='true'] .beatDot {
   background: var(--hl-ink);
 }
-
+/* A split beat's eighths read as one joined segment: rounded outer ends, square seams. */
+.beats .cellTab {
+  border-radius: 0;
+  font-weight: 620;
+  container-type: inline-size;
+}
+/* A count and its hit dot need about 14px inside the tab's 2px padding. A tab narrower than
+   that (18px across) keeps its count and drops the dot rather than spill past its segment. */
+@container (max-width: 13.9px) {
+  .cellTab .beatDot {
+    display: none;
+  }
+}
+.beats .cellTab[data-edge='start'] {
+  border-radius: var(--selection-radius) 0 0 var(--selection-radius);
+}
+.beats .cellTab[data-edge='end'] {
+  border-radius: 0 var(--selection-radius) var(--selection-radius) 0;
+}
+/* The other eighths of the chosen beat keep a quieter tint, as the stave does above them. */
+.beats .cellTab[data-current='true']:not([aria-pressed='true']) {
+  background: color-mix(in srgb, var(--hl-fill) 45%, transparent);
+  color: var(--text);
+}
+/* Eighths can be narrow on a phone, so their touch target reaches past the visible segment. */
+.beats .cellTab::before {
+  content: '';
+  position: absolute;
+  inset: -5px 0;
+}
 /* Unified SMuFL rhythm, articulation & Lock mode toolbar */
 .toolbar {
   flex: none;
@@ -303,9 +354,64 @@
   min-height: 34px;
   color: var(--micro-label, var(--muted));
 }
-.rhythm button[aria-pressed='true'] {
+.rhythm button[aria-pressed='true'],
+.rhythm .moreChosen {
   background: var(--hl-fill);
   color: var(--hl-ink);
+}
+.moreDots {
+  display: inline-flex;
+  gap: 2.5px;
+}
+.moreDots i {
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 99px;
+  background: currentColor;
+}
+.rhythm .moreRhythms[data-headlessui-state~='open'] {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+}
+
+/* The menu sits in the row like the inline grids. Once it holds the chosen grid, a corner
+   tick says it still opens more. */
+.moreRhythmsSlot {
+  display: contents;
+}
+.rhythm .moreChosen {
+  position: relative;
+}
+.rhythm .moreChosen::after {
+  content: '';
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  border: 3px solid transparent;
+  border-right-color: currentColor;
+  border-bottom-color: currentColor;
+  border-radius: 0 0 1.5px 0;
+  opacity: 0.7;
+}
+
+/* More rhythms: glyph, name and spoken count on each row. */
+.rhythmMenu {
+  min-width: 212px;
+  background: var(--drawer-surface, var(--surface));
+}
+.rhythmMenu [role^='menuitem'] {
+  gap: 10px;
+  padding: 6px 12px 6px 6px;
+  border-radius: 12px;
+}
+.rhythmItemGlyph {
+  flex: none;
+  width: 32px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.05);
 }
 .marks {
   display: flex;
@@ -360,13 +466,13 @@
   margin-inline: 2px;
 }
 
-/* Flexible BeatPad workbench: absorbs available height so the sheet never scrolls */
+/* Keep the kit below the pad. The sheet can scroll when both no longer fit. */
 .padZone {
   --mark-clearance: 8px;
   --step-h: 26px;
   position: relative;
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: min-content;
   display: flex;
   flex-direction: column;
   isolation: isolate;
@@ -481,9 +587,13 @@
 .body[data-kit-side='true'] .pad {
   min-height: 172px;
 }
-.pad > * {
+.pad > *,
+.padLayer > * {
   pointer-events: none;
   position: absolute;
+}
+.padLayer {
+  inset: 0;
 }
 .staff {
   left: 0;
@@ -608,9 +718,13 @@
   color: var(--text);
   background: rgba(255, 255, 255, 0.06);
 }
-.dockToggle[aria-pressed='true'] {
+.dockToggle[aria-pressed='true'],
+.splitBtn[aria-pressed='true'] {
   color: var(--hl-ink);
   background: var(--hl-fill);
+}
+.splitBtn {
+  color: var(--text);
 }
 
 /* Side-docked 2×5 pitch-ordered drum kit beside BeatPad */
@@ -673,7 +787,7 @@
   flex: none;
   height: var(--step-h);
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 3px;
   padding-top: 2px;
 }
@@ -796,10 +910,6 @@
 }
 
 @media (max-width: 410px) {
-  .barStrip[data-count='4'] .barTab {
-    padding-inline: 6px;
-    font-size: 11.5px;
-  }
   .barIcon {
     width: 30px;
   }
@@ -850,10 +960,6 @@
   .sideDrum .drumName {
     padding: 1px 4px;
   }
-  .barTab {
-    padding-inline: 7px;
-    font-size: 11.5px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -878,8 +984,8 @@
   }
   .body {
     --short-target: clamp(28px, calc(8.2dvh - 2px), 32px);
-    --stave-h: 62px;
-    --ribbon-stage-h: 32px;
+    --stave-h: clamp(56px, 100dvh - 304px, 62px);
+    --ribbon-stage-h: clamp(25px, 100dvh - 335px, 32px);
     --pad-ideal: 168px;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -905,12 +1011,27 @@
     padding-block: 2px;
   }
   .barStrip {
+    display: flex;
+    align-items: center;
+    gap: 4px;
     grid-area: barStrip;
     padding-block: 2px;
   }
-  .barTab,
-  .barStrip[data-count='4'] .barTab {
-    padding-inline: 6px;
+  .barTabs {
+    flex: 1;
+  }
+  .barStrip:has(.barTabs) .position {
+    display: none;
+  }
+  .barStrip:not(:has(.barTabs)) .barOps {
+    flex: 1;
+  }
+  .barTabs .barTab {
+    font-size: 10px;
+    padding-top: 1px;
+  }
+  .barTab svg {
+    height: 32px;
   }
   .barIcon {
     width: 28px;

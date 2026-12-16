@@ -1,4 +1,5 @@
 import { COLLECTION_SORTS, type CollectionSort } from './collection-sort';
+import { DEFAULT_SHEET_MUSIC_SCALE, SHEET_MUSIC_SCALE_MAX, SHEET_MUSIC_SCALE_MIN } from './drums';
 import {
   DEFAULT_LISTEN_PROVIDER,
   LISTEN_PROVIDERS,
@@ -23,6 +24,8 @@ export type Preferences = {
   wideLayout: 'both' | 'single';
   defaultChartScale: number;
   defaultLyricSize: number;
+  /** Default overall scale percentage (40–120) for inline sheet music in charts and lyrics. */
+  defaultSheetMusicScale: number;
   chartDensity: 'standard' | 'compact';
   defaultHighlights: 'chorus-bridge' | 'chorus-only' | 'none';
   highlightPalette: 'orchid' | 'highvis' | 'minimal';
@@ -79,6 +82,9 @@ export type Preferences = {
   pedalToggleView: string;
 
   // Print & Backups
+  scorePreview: 'Full' | number;
+  scoreScale: number;
+  scoreSort: 'Latest first' | 'Name' | 'Most bars';
   printPaper: 'A4' | 'Letter';
   printMonochrome: boolean;
   printLyrics: 'opening' | 'selected' | 'all' | 'none';
@@ -107,6 +113,9 @@ type PresetKey = Exclude<
   | 'songsSort'
   | 'setlistsSort'
   | 'arrangementsSort'
+  | 'scorePreview'
+  | 'scoreScale'
+  | 'scoreSort'
   | 'printPaper'
   | 'printMonochrome'
   | 'printLyrics'
@@ -122,6 +131,7 @@ export const SETTINGS_GROUP_KEYS: Record<SettingsGroup, readonly PresetKey[]> = 
     'defaultView',
     'defaultChartScale',
     'defaultLyricSize',
+    'defaultSheetMusicScale',
     'chartDensity',
     'wideLayout',
     'showPinnedCues',
@@ -175,6 +185,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   wideLayout: 'both',
   defaultChartScale: 18,
   defaultLyricSize: 18,
+  defaultSheetMusicScale: DEFAULT_SHEET_MUSIC_SCALE,
   chartDensity: 'standard',
   defaultHighlights: 'chorus-bridge',
   highlightPalette: 'orchid',
@@ -220,6 +231,9 @@ export const DEFAULT_PREFERENCES: Preferences = {
   pedalCountIn: 'Space',
   pedalToggleView: 'KeyV',
 
+  scorePreview: 1,
+  scoreScale: 75,
+  scoreSort: 'Latest first',
   printPaper: 'A4',
   printMonochrome: false,
   printLyrics: 'opening',
@@ -260,6 +274,12 @@ export function parsePreferences(input: unknown): Preferences {
     wideLayout: oneOf(raw.wideLayout, ['both', 'single'] as const, 'both'),
     defaultChartScale: intInRange(raw.defaultChartScale, 14, 30, 18),
     defaultLyricSize: intInRange(raw.defaultLyricSize, 14, 30, 18),
+    defaultSheetMusicScale: intInRange(
+      raw.defaultSheetMusicScale,
+      SHEET_MUSIC_SCALE_MIN,
+      SHEET_MUSIC_SCALE_MAX,
+      DEFAULT_SHEET_MUSIC_SCALE,
+    ),
     chartDensity: oneOf(raw.chartDensity, ['standard', 'compact'] as const, 'standard'),
     defaultHighlights: oneOf(
       raw.defaultHighlights,
@@ -337,6 +357,14 @@ export function parsePreferences(input: unknown): Preferences {
     pedalCountIn: shortStr(raw.pedalCountIn, 32, 'Space'),
     pedalToggleView: shortStr(raw.pedalToggleView, 32, 'KeyV'),
 
+    scorePreview:
+      raw.scorePreview === 'Full'
+        ? 'Full'
+        : raw.scorePreview === 'Off'
+          ? 0
+          : intInRange(raw.scorePreview, 0, Number.MAX_SAFE_INTEGER, 1),
+    scoreScale: intInRange(raw.scoreScale, 40, 120, 75),
+    scoreSort: oneOf(raw.scoreSort, ['Latest first', 'Name', 'Most bars'] as const, 'Latest first'),
     printPaper: oneOf(raw.printPaper, ['A4', 'Letter'] as const, 'A4'),
     printMonochrome: boolVal(raw.printMonochrome, false),
     printLyrics: oneOf(raw.printLyrics, ['opening', 'selected', 'all', 'none'] as const, 'opening'),
@@ -630,7 +658,7 @@ export function isBackupReminderDue(
     if (health.editsSinceBackup >= 10) {
       return {
         due: true,
-        reason: `${health.editsSinceBackup} local edits since your last backup`,
+        reason: `${health.editsSinceBackup} edits since your last backup`,
       };
     }
     return { due: false, reason: '' };
@@ -642,7 +670,7 @@ export function isBackupReminderDue(
     if (health.editsSinceBackup >= initialEdits) {
       return {
         due: true,
-        reason: 'No backup downloaded yet on this device',
+        reason: 'No backup on this device yet',
       };
     }
     return { due: false, reason: '' };
@@ -652,8 +680,8 @@ export function isBackupReminderDue(
     return {
       due: true,
       reason: quarterly
-        ? 'Over 3 months since your last local backup'
-        : 'Over 30 days since your last local backup',
+        ? 'Over 3 months since your last backup'
+        : 'Over 30 days since your last backup',
     };
   }
   return { due: false, reason: '' };

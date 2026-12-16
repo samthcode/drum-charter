@@ -61,6 +61,20 @@ export function checkLibraryIntegrity(library: Library): Library {
       seen.add(item.id);
     }
   }
+  const deletedIds = new Set<string>();
+  for (const item of library.deleted ?? []) {
+    if (deletedIds.has(item.id)) throw new Error('Duplicate Recently deleted IDs.');
+    deletedIds.add(item.id);
+    if (item.kind === 'score' || item.kind === 'folder') continue;
+    // Validate dependencies inside the snapshot, independent of live records.
+    checkLibraryIntegrity({
+      ...emptyLibrary(),
+      versions: item.versions,
+      ...(item.kind === 'setlist'
+        ? { setlists: [item.setlist] }
+        : { songs: [item.song], charts: item.charts }),
+    });
+  }
   const presets = library.looks?.presets;
   if (presets) {
     const seenPresets = new Set<string>();
@@ -115,6 +129,9 @@ export function canFastPathLibrary(input: unknown): input is Library {
     !Array.isArray(candidate.charts) ||
     !Array.isArray(candidate.versions) ||
     (candidate.sheetMusic !== undefined && !Array.isArray(candidate.sheetMusic)) ||
+    (candidate.scoreFolders !== undefined &&
+      (!Array.isArray(candidate.scoreFolders) ||
+        candidate.scoreFolders.some((name) => typeof name !== 'string'))) ||
     !Array.isArray(candidate.setlists)
   ) {
     return false;
@@ -254,6 +271,8 @@ export function selectBackupLibrary(
   // A project includes attached notation, never the person's unrelated music collection.
   const selected = { ...library };
   delete selected.sheetMusic;
+  delete selected.scoreFolders;
+  delete selected.deleted;
   return {
     ...selected,
     songs: library.songs.filter((s) => songIds.has(s.id)),
