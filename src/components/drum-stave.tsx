@@ -634,7 +634,11 @@ export const DrumScore = memo(function DrumScore({
     if (!onBar) return <DrumSystem key={i} bars={sheet.bars} meter={meter} stave={stave} />;
     const layout = computeSystem(sheet.bars, meter, stave, false);
     return (
-      <span key={i} className={styles.system}>
+      <span
+        key={i}
+        className={styles.system}
+        style={{ aspectRatio: `${layout.width + 2} / ${layout.height}` }}
+      >
         <DrumSystem bars={sheet.bars} meter={meter} stave={stave} layout={layout} />
         {layout.parts.map(({ layouts, lead }, part) => {
           const { bar, from } = stave.ranges[part];

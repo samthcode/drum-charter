@@ -3,8 +3,7 @@
   width: 100%;
   height: auto;
 }
-.score,
-.large {
+.score {
   display: grid;
   width: 100%;
   min-width: 0;
@@ -20,6 +19,12 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .large {
+  /* WebKit can retain grid row heights from a narrower frame of the morph. */
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: 100%;
+  min-width: 0;
   gap: 12px;
 }
 .key {
@@ -45,10 +50,14 @@
 .system {
   position: relative;
   display: block;
+  flex: none;
+  /* Reserve the SVG's exact height before the opening spring measures the
+     sheet, even for skipped systems. Bar numbers sit outside that ratio. */
+  box-sizing: content-box;
+  width: 100%;
   padding-top: 22px;
-  min-height: 54px;
+  min-height: 32px;
   content-visibility: auto;
-  contain-intrinsic-size: auto 135px;
 }
 .target {
   position: absolute;
