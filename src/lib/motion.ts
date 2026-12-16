@@ -182,3 +182,23 @@ export function rubberBandUpward(deltaY: number): number {
   const distance = Math.abs(deltaY);
   return -Math.min(18, distance * 0.18);
 }
+
+/**
+ * Tallest temporary height a PillSheet may reach during a spring overshoot while keeping
+ * its top edge inside the visible viewport by at least `minTopGap`.
+ */
+export function sheetOvershootCeiling({
+  restingMax,
+  rectBottom,
+  viewportTop = 0,
+  minTopGap = 4,
+}: {
+  restingMax: number;
+  rectBottom: number;
+  viewportTop?: number;
+  minTopGap?: number;
+}): number {
+  if (rectBottom <= 0) return restingMax;
+  const headroom = Math.max(0, rectBottom - restingMax - viewportTop - minTopGap);
+  return restingMax + headroom;
+}
