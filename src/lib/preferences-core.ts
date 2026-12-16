@@ -82,7 +82,7 @@ export type Preferences = {
   pedalToggleView: string;
 
   // Print & Backups
-  scorePreview: 'Full' | 'One bar' | 'Off';
+  scorePreview: 'Full' | number;
   scoreScale: number;
   scoreSort: 'Latest first' | 'Name' | 'Most bars';
   printPaper: 'A4' | 'Letter';
@@ -231,7 +231,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   pedalCountIn: 'Space',
   pedalToggleView: 'KeyV',
 
-  scorePreview: 'One bar',
+  scorePreview: 1,
   scoreScale: 75,
   scoreSort: 'Latest first',
   printPaper: 'A4',
@@ -357,7 +357,12 @@ export function parsePreferences(input: unknown): Preferences {
     pedalCountIn: shortStr(raw.pedalCountIn, 32, 'Space'),
     pedalToggleView: shortStr(raw.pedalToggleView, 32, 'KeyV'),
 
-    scorePreview: oneOf(raw.scorePreview, ['Full', 'One bar', 'Off'] as const, 'One bar'),
+    scorePreview:
+      raw.scorePreview === 'Full'
+        ? 'Full'
+        : raw.scorePreview === 'Off'
+          ? 0
+          : intInRange(raw.scorePreview, 0, Number.MAX_SAFE_INTEGER, 1),
     scoreScale: intInRange(raw.scoreScale, 40, 120, 75),
     scoreSort: oneOf(raw.scoreSort, ['Latest first', 'Name', 'Most bars'] as const, 'Latest first'),
     printPaper: oneOf(raw.printPaper, ['A4', 'Letter'] as const, 'A4'),

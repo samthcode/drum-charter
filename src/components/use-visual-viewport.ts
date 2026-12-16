@@ -168,7 +168,7 @@ export function shouldHoldForKeyboardCatchUp({
 let inPlaceFocus: Element | null = null;
 
 /**
- * Focus a bottom-docked field without Safari panning the page up to it. Without the pan
+ * Focus a dock or sheet field without Safari panning the page up to it. Without the pan
  * there is no late reading to wait for, so the pill rises with the keyboard straight away.
  */
 export function focusInPlace(el: HTMLElement | null | undefined) {
@@ -180,21 +180,36 @@ export function focusInPlace(el: HTMLElement | null | undefined) {
 let tapStart: { x: number; y: number } | null = null;
 
 /**
- * Touch handlers for a bottom-docked field: a tap on it while unfocused focuses it in place
- * (`focusInPlace`) instead of letting Safari scroll the page to reveal it, so a tap opens
- * search exactly as the Search button does. Once focused, taps keep native caret placement.
+ * Attach directly to a dock field or delegate from a sheet. A tap on an unfocused field uses
+ * `focusInPlace` so Safari does not pan the page. Once focused, taps keep native caret placement.
  */
 export const focusInPlaceOnTap = {
   onTouchStart(event: TouchEvent<HTMLElement>) {
     const touch = event.touches[0];
-    tapStart = event.touches.length === 1 && touch ? { x: touch.clientX, y: touch.clientY } : null;
+    const el = event.target;
+    tapStart =
+      event.touches.length === 1 &&
+      touch &&
+      el instanceof HTMLElement &&
+      event.currentTarget.contains(el) &&
+      isTextEntryElement(el)
+        ? { x: touch.clientX, y: touch.clientY }
+        : null;
   },
   onTouchEnd(event: TouchEvent<HTMLElement>) {
     const start = tapStart;
     tapStart = null;
-    const el = event.currentTarget;
+    const el = event.target;
     const touch = event.changedTouches[0];
-    if (!start || !touch || !event.cancelable || document.activeElement === el) return;
+    if (
+      !start ||
+      !touch ||
+      !event.cancelable ||
+      event.defaultPrevented ||
+      !(el instanceof HTMLElement) ||
+      document.activeElement === el
+    )
+      return;
     if (Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > 10) return;
     event.preventDefault();
     focusInPlace(el);

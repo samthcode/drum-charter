@@ -32,6 +32,7 @@ export const METRES = [
 ] as const;
 export type DrumMeter = (typeof METRES)[number];
 
+export const SCORE_NAME_MAX = 80;
 export const SHEET_MUSIC_SCALE_MIN = 40;
 export const SHEET_MUSIC_SCALE_MAX = 120;
 export const SHEET_MUSIC_SCALE_STEP = 5;
@@ -338,6 +339,14 @@ export function reconcileSheets(
   return [...result, ...draft.filter((s) => !original.some((old) => old.id === s.id))];
 }
 
+/** Older libraries only record names on the scores. Keep them before a move or
+ * deletion can take the last score out of a folder. */
+export function scoreFolders(library: Library) {
+  const names = new Set(library.scoreFolders);
+  for (const score of library.sheetMusic ?? []) if (score.folder) names.add(score.folder);
+  return [...names].sort((a, b) => a.localeCompare(b));
+}
+
 /** New music goes to the front. Only explicit edits on the Sheet Music page replace a score. */
 export function saveMusic(library: Library, sheet: DrumSheet, replaceId?: string) {
   const saved = (library.sheetMusic ??= []);
@@ -375,6 +384,11 @@ export function backupMusic(incoming: Library) {
 
 /** Import standalone scores or recover embedded music from a scoped project backup. */
 export function importMusic(library: Library, incoming: Library) {
+  // An identical local score may already be filed elsewhere. Retain the incoming
+  // folder even when its only score is skipped, including in older v1 backups.
+  const folders = scoreFolders(incoming);
+  if (folders.length)
+    library.scoreFolders = [...new Set([...(library.scoreFolders ?? []), ...folders])];
   const scores = backupMusic(incoming);
   if (!scores.length) {
     if (incoming.sheetMusic) library.sheetMusic ??= [];
@@ -443,6 +457,20 @@ export function importMusic(library: Library, incoming: Library) {
 }
 
 export const scoreName = (sheet: DrumSheet) => sheet.name?.trim() || 'Untitled score';
+
+/** Keep the distinguishing suffix even when the original fills the name field. */
+export function scoreCopyName(sheet: DrumSheet, scores: DrumSheet[]) {
+  const names = new Set(scores.map(scoreName));
+  const base = scoreName(sheet).replace(/ copy(?: \d+)?$/, '');
+  for (let n = 1; ; n++) {
+    const suffix = n === 1 ? ' copy' : ' copy ' + n;
+    // Avoid splitting a surrogate pair at the input's UTF-16 length limit.
+    const stem = base.slice(0, SCORE_NAME_MAX - suffix.length).replace(/[\uD800-\uDBFF]$/, '');
+    const name = stem.trimEnd() + suffix;
+    if (!names.has(name)) return name;
+  }
+}
+
 export function describeBar(sheet: DrumSheet, i: number) {
   const meter = barMeter(sheet, i);
   const lengths = beatLengths(meter);

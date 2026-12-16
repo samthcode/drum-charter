@@ -147,6 +147,13 @@
   padding: 0 5px;
   font-size: 13px;
 }
+.tools .folders button {
+  display: block;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .folders button {
   flex: none;
   border-radius: var(--selection-radius);
@@ -168,14 +175,16 @@
   gap: 8px;
   min-height: 44px;
 }
-.settings label :is(select, input) {
+.settings label select {
   min-width: 0;
   width: 52%;
   font-size: 16px;
-  accent-color: var(--text);
 }
 .settings input {
   font-size: 16px;
+}
+.settings label input[type='range'] {
+  flex: 0 1 52%;
 }
 .settings .folders {
   flex-wrap: wrap;
@@ -183,4 +192,24 @@
 .settings .folders button {
   max-width: 100%;
   overflow-wrap: anywhere;
+  padding: 8px 14px;
+  border-radius: 18px;
+}
+.sample {
+  max-height: 24svh;
+  overflow-y: auto;
+}
+.sample[data-more] {
+  mask-image: linear-gradient(black calc(100% - 24px), transparent);
+}
+.previewRange {
+  display: flex;
+  align-items: center;
+}
+.previewRange input {
+  flex: 1;
+  min-width: 0;
+}
+.previewRange button:disabled {
+  opacity: 0.4;
 }

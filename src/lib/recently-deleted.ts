@@ -1,3 +1,4 @@
+import { scoreFolders } from './drums';
 import {
   chartImportKey,
   deleteChart,
@@ -15,10 +16,22 @@ import {
 export function moveToDeleted(lib: Library, kind: DeletedItem['kind'], id: string) {
   const meta = { id: uid(), deletedAt: now() };
   let item: DeletedItem;
-  if (kind === 'score') {
+  if (kind === 'folder') {
+    const folders = scoreFolders(lib);
+    if (!folders.includes(id)) return;
+    lib.scoreFolders = folders.filter((name) => name !== id);
+    const scores: Extract<DeletedItem, { kind: 'folder' }>['scores'] = [];
+    lib.sheetMusic = (lib.sheetMusic ?? []).filter((score, index) => {
+      if (score.folder !== id) return true;
+      scores.push({ index, score });
+      return false;
+    });
+    item = { ...meta, kind, name: id, scores };
+  } else if (kind === 'score') {
     const scores = lib.sheetMusic;
     const index = scores?.findIndex((s) => s.id === id) ?? -1;
     if (!scores || index < 0) return;
+    if (scores[index].folder) lib.scoreFolders = scoreFolders(lib);
     item = { ...meta, kind, index, score: scores.splice(index, 1)[0] };
   } else if (kind === 'setlist') {
     const setlist = lib.setlists.find((s) => s.id === id);
@@ -59,10 +72,18 @@ export function forgetDeleted(lib: Library, id: string) {
 export function restoreDeleted(lib: Library, id: string) {
   const item = lib.deleted?.find((i) => i.id === id);
   if (!item) return;
-  if (item.kind === 'score') {
+  if (item.kind === 'score' || item.kind === 'folder') {
     const scores = (lib.sheetMusic ??= []);
-    if (scores.some((s) => s.id === item.score.id)) item.score.id = uid();
-    scores.splice(item.index, 0, item.score);
+    const ids = new Set(scores.map((s) => s.id));
+    if (item.kind === 'folder') {
+      lib.scoreFolders = [...new Set([...scoreFolders(lib), item.name])];
+    }
+    for (const { index, score } of item.kind === 'folder' ? item.scores : [item]) {
+      if (ids.has(score.id)) score.id = uid();
+      ids.add(score.id);
+      if (item.kind === 'folder') score.folder = item.name;
+      scores.splice(index, 0, score);
+    }
   } else {
     const chartIds = new Map<string, string>();
     if (item.kind !== 'setlist') {

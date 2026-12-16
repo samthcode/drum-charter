@@ -1,11 +1,24 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState } from 'react';
-import { Music, Plus, Search, X, SlidersHorizontal, FolderInput, ChevronDown } from 'lucide-react';
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import {
+  Music,
+  Minus,
+  Plus,
+  Search,
+  X,
+  SlidersHorizontal,
+  FolderInput,
+  Copy,
+  Trash2,
+  ChevronDown,
+} from 'lucide-react';
 import { pluralize } from '@/lib/format';
 import { DrumEditor } from './drum-editor';
 import { DrumPreview } from './sheet-music';
 import {
+  scoreFolders,
+  scoreCopyName,
   scoreName,
   scoreRange,
   METRES,
@@ -26,10 +39,26 @@ import { PillDock, PillHeroButton, PillIconCell } from './pill-dock';
 import { PillMenuButton } from './shell';
 import { useToast } from './toast';
 import { Button, EmptyState, PillSheet, type PillSheetHandle } from './ui';
+import { focusInPlace, focusInPlaceOnTap } from './use-visual-viewport';
 import { useWorkspace } from './workspace';
 import styles from './sheet-music-page.module.css';
 
 const SEARCH_LABEL = 'Search sheet music';
+
+// Only fade unfinished systems while there is more music below the visible sample.
+function observeSample(node: HTMLDivElement | null) {
+  if (!node) return;
+  const update = () =>
+    node.toggleAttribute('data-more', node.scrollHeight - node.scrollTop > node.clientHeight + 1);
+  const observer = new ResizeObserver(update);
+  observer.observe(node);
+  if (node.firstElementChild) observer.observe(node.firstElementChild);
+  node.addEventListener('scroll', update);
+  return () => {
+    observer.disconnect();
+    node.removeEventListener('scroll', update);
+  };
+}
 
 /**
  * Sheet Music: every drum score kept on this device, newest first, including the ones written
@@ -54,13 +83,45 @@ export function SheetMusicView() {
   const [length, setLength] = useState('');
   const [meter, setMeter] = useState('');
   const [view, setView] = useState(false);
-  const [moving, setMoving] = useState<DrumSheet | null>(null);
+  const [folderEdit, setFolderEdit] = useState<{ score: DrumSheet } | { name: string } | null>(
+    null,
+  );
+  const [deletingFolder, setDeletingFolder] = useState<string | null>(null);
   const [destination, setDestination] = useState('');
   const dialog = useRef<PillSheetHandle>(null);
-  const folders = [...new Set(all.flatMap((s) => (s.folder ? [s.folder] : [])))].sort((a, b) =>
-    a.localeCompare(b),
-  );
+  const folders = scoreFolders(library);
   const currentFolder = folder && !folders.includes(folder) ? null : folder;
+  const moving = folderEdit && 'score' in folderEdit ? folderEdit.score : null;
+  const renaming = folderEdit && 'name' in folderEdit ? folderEdit.name : null;
+  const duplicate =
+    !!renaming && destination.trim() !== renaming && folders.includes(destination.trim());
+  const invalidName =
+    !!renaming && (!destination.trim() || destination.trim() === renaming || duplicate);
+  const deletingCount = deletingFolder ? all.filter((s) => s.folder === deletingFolder).length : 0;
+  const folderRail = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const rail = folderRail.current;
+    const active = rail?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!rail || !active) return;
+    const gap = active.getBoundingClientRect().left - rail.getBoundingClientRect().left;
+    if (gap < 0 || gap + active.offsetWidth > rail.clientWidth)
+      rail.scrollLeft += gap - (rail.clientWidth - active.offsetWidth) / 2;
+  }, [currentFolder]);
+  const longest = all.reduce((max, s) => Math.max(max, s.bars.length), 1);
+  const previewMax = Math.max(longest, scorePreview === 'Full' ? 0 : scorePreview) + 1;
+  const previewValue = scorePreview === 'Full' ? previewMax : scorePreview;
+  const previewLabel =
+    scorePreview === 'Full' ? 'All' : scorePreview ? pluralize(scorePreview, 'bar') : 'Off';
+  const previewSlider = useRef<HTMLInputElement>(null);
+  function setPreviewBars(value: number) {
+    if (value === 0 || value === previewMax) previewSlider.current?.focus({ preventScroll: true });
+    setPref('scorePreview', value === previewMax ? 'Full' : value);
+  }
+  function preview(sheet: DrumSheet) {
+    return scorePreview === 'Full' || scorePreview >= sheet.bars.length
+      ? sheet
+      : scoreRange(sheet, 0, scorePreview);
+  }
   const filtered = all.filter(
     (s) =>
       (currentFolder === null || (s.folder ?? '') === currentFolder) &&
@@ -79,22 +140,61 @@ export function SheetMusicView() {
     setQuery('');
     setFolder(null);
   }
-  function move(sheet: DrumSheet) {
-    setMoving(sheet);
-    setDestination(sheet.folder ?? '');
-  }
   function saveFolder() {
-    if (!moving) return;
+    if (!folderEdit || invalidName) return;
     const name = destination.trim();
-    mutate((lib) => {
-      const item = lib.sheetMusic?.find((s) => s.id === moving.id);
-      if (!item) return;
-      if (name) item.folder = name;
-      else delete item.folder;
-    });
+    const latest = getLibrary();
+    if ('score' in folderEdit) {
+      const id = folderEdit.score.id;
+      const index = latest.sheetMusic?.findIndex((s) => s.id === id) ?? -1;
+      if (index < 0) {
+        showToast('Score no longer available', { tone: 'notice' });
+        return;
+      }
+      mutate((lib) => {
+        const item = lib.sheetMusic![index];
+        lib.scoreFolders = scoreFolders(lib);
+        if (name) item.folder = name;
+        else delete item.folder;
+      });
+      showToast(name ? 'Score moved to ' + name : 'Score removed from folder');
+    } else {
+      const names = scoreFolders(latest);
+      if (!names.includes(folderEdit.name) || names.includes(name)) {
+        showToast('Folders changed elsewhere. Try again.', { tone: 'notice' });
+        return;
+      }
+      mutate((lib) => {
+        lib.scoreFolders = names.map((f) => (f === folderEdit.name ? name : f));
+        for (const score of lib.sheetMusic ?? [])
+          if (score.folder === folderEdit.name) score.folder = name;
+      });
+      showToast('Folder renamed');
+    }
     setFolder(name || null);
     setQuery('');
-    showToast(name ? 'Score moved to ' + name : 'Score removed from folder');
+  }
+  function deleteFolder(name: string) {
+    if (!scoreFolders(getLibrary()).includes(name)) {
+      showToast('Folders changed elsewhere. Try again.', { tone: 'notice' });
+      return;
+    }
+    let id: string | undefined;
+    mutate((lib) => {
+      id = moveToDeleted(lib, 'folder', name);
+    });
+    if (!id) return;
+    const deletedId = id;
+    resetFilters();
+    showToast('Folder moved to Recently deleted', {
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          mutate((lib) => restoreDeleted(lib, deletedId));
+          setFolder(name);
+        },
+      },
+    });
   }
   const labels = useScoreLabels(all);
   const list = useRef<HTMLUListElement>(null);
@@ -118,6 +218,45 @@ export function SheetMusicView() {
     setMeter('');
     setQuery('');
     showToast('Score saved');
+  }
+
+  function scoreActions(sheet: DrumSheet) {
+    function duplicateScore() {
+      const scores = getLibrary().sheetMusic ?? [];
+      const source = scores.find((item) => item.id === sheet.id);
+      if (!source || !sameScore(source, sheet)) {
+        showToast('Score changed elsewhere. Try again.', { tone: 'notice' });
+        return;
+      }
+      const copy = { ...source, name: scoreCopyName(source, scores) };
+      revealSaved.current = true;
+      mutate((lib) => saveMusic(lib, copy));
+      if (currentFolder !== null) setFolder(copy.folder ?? '');
+      if (!scoreMatches(copy, query)) setQuery('');
+      showToast('Score duplicated');
+    }
+
+    return [
+      {
+        label: 'Move to folder',
+        icon: <FolderInput size={17} aria-hidden="true" />,
+        onClick: () => {
+          setFolderEdit({ score: sheet });
+          setDestination(sheet.folder ?? '');
+        },
+      },
+      {
+        label: 'Duplicate score',
+        icon: <Copy size={17} aria-hidden="true" />,
+        onClick: duplicateScore,
+      },
+      {
+        label: 'Delete score',
+        icon: <Trash2 size={17} aria-hidden="true" />,
+        destructive: true,
+        onClick: () => setDeleting(sheet),
+      },
+    ];
   }
 
   // Only an explicit library edit or deletion changes this entry. Neither touches chart copies.
@@ -191,22 +330,49 @@ export function SheetMusicView() {
           </p>
         </div>
       </header>
+      {folders.length > 0 && (
+        <div className={styles.tools}>
+          <div ref={folderRail} className={styles.folders} role="group" aria-label="Score folders">
+            {[null, ...folders, ''].map((f) => (
+              <button
+                key={f === null ? 'all' : 'folder-' + f}
+                type="button"
+                title={f || undefined}
+                aria-pressed={currentFolder === f}
+                onClick={() => setFolder(f)}
+              >
+                {f === null ? 'All' : f || 'Unfiled'}
+              </button>
+            ))}
+          </div>
+          {currentFolder && (
+            <ActionMenu
+              label={`Folder options for ${currentFolder}`}
+              triggerClassName={styles.tool}
+              groups={[
+                {
+                  items: [
+                    {
+                      label: 'Rename folder',
+                      onClick: () => {
+                        setFolderEdit({ name: currentFolder });
+                        setDestination(currentFolder);
+                      },
+                    },
+                    {
+                      label: 'Delete folder',
+                      destructive: true,
+                      onClick: () => setDeletingFolder(currentFolder),
+                    },
+                  ],
+                },
+              ]}
+            />
+          )}
+        </div>
+      )}
       {all.length > 0 && (
         <>
-          {folders.length > 0 && (
-            <div className={styles.folders} role="group" aria-label="Score folders">
-              {[null, ...folders, ''].map((f) => (
-                <button
-                  key={f === null ? 'all' : 'folder-' + f}
-                  type="button"
-                  aria-pressed={currentFolder === f}
-                  onClick={() => setFolder(f)}
-                >
-                  {f === null ? 'All' : f || 'Unfiled'}
-                </button>
-              ))}
-            </div>
-          )}
           <div className={styles.tools}>
             <ActionMenu
               label="Sort scores"
@@ -229,7 +395,7 @@ export function SheetMusicView() {
               ]}
             />
             <button className={styles.tool} onClick={() => setView(true)}>
-              {scorePreview === 'Off' ? 'Previews off' : scorePreview + ' · ' + scoreScale + '%'}{' '}
+              {scorePreview === 0 ? 'Previews off' : previewLabel + ' · ' + scoreScale + '%'}{' '}
               <ChevronDown size={14} />
             </button>
           </div>
@@ -258,7 +424,7 @@ export function SheetMusicView() {
                 data-latest={sheet.id === all[0]?.id || undefined}
                 className={styles.row}
                 aria-label={labels.label(sheet, index)}
-                aria-describedby={scorePreview === 'Off' ? undefined : labels.description(index)}
+                aria-describedby={scorePreview === 0 ? undefined : labels.description(index)}
                 onClick={() => setPreviewing(sheet)}
               >
                 <span className={styles.head}>
@@ -268,10 +434,10 @@ export function SheetMusicView() {
                 {sheet.folder && !currentFolder && (
                   <small className={styles.folder}>{sheet.folder}</small>
                 )}
-                {scorePreview !== 'Off' && (
+                {scorePreview !== 0 && (
                   <span className={styles.score}>
                     <DrumScore
-                      sheet={scorePreview === 'One bar' ? scoreRange(sheet, 0, 1) : sheet}
+                      sheet={preview(sheet)}
                       musicScale={scoreScale / 100}
                       id={labels.description(index)}
                     />
@@ -282,26 +448,15 @@ export function SheetMusicView() {
                 label={`Options for ${labels.label(sheet, index)}`}
                 className={styles.options}
                 triggerClassName={styles.tool}
-                groups={[
-                  {
-                    items: [
-                      {
-                        label: 'Move to folder',
-                        icon: <FolderInput size={16} />,
-                        onClick: () => move(sheet),
-                      },
-                      {
-                        label: 'Delete score',
-                        destructive: true,
-                        onClick: () => setDeleting(sheet),
-                      },
-                    ],
-                  },
-                ]}
+                groups={[{ items: scoreActions(sheet) }]}
               />
             </li>
           ))}
         </ul>
+      ) : currentFolder && !all.some((s) => s.folder === currentFolder) ? (
+        <EmptyState title="This folder is empty">
+          Choose New to write a score here{all.length ? ', or move one from All' : ''}.
+        </EmptyState>
       ) : trimmed || all.length ? (
         <EmptyState
           title="No matching scores"
@@ -346,6 +501,7 @@ export function SheetMusicView() {
                 maxLength={160}
                 placeholder="Search scores…"
                 aria-label={SEARCH_LABEL}
+                {...focusInPlaceOnTap}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key !== 'Escape') return;
@@ -361,7 +517,7 @@ export function SheetMusicView() {
                   aria-label="Clear search"
                   onClick={() => {
                     setQuery('');
-                    searchInputRef.current?.focus();
+                    focusInPlace(searchInputRef.current);
                   }}
                 >
                   <X size={15} aria-hidden="true" />
@@ -397,7 +553,7 @@ export function SheetMusicView() {
             </>
           }
         >
-          <div className={styles.settings}>
+          <div className={`${styles.settings} sheet-scale-slider`}>
             <label>
               Time signature
               <select value={meter} onChange={(e) => setMeter(e.target.value)}>
@@ -415,18 +571,12 @@ export function SheetMusicView() {
                 <option value="long">5+ bars</option>
               </select>
             </label>
-            <label>
-              Previews
-              <select
-                value={scorePreview}
-                onChange={(e) => setPref('scorePreview', e.target.value as typeof scorePreview)}
-              >
-                {['Full', 'One bar', 'Off'].map((m) => (
-                  <option key={m}>{m}</option>
-                ))}
-              </select>
-            </label>
-            {scorePreview !== 'Off' && (
+            {scorePreview !== 0 && scores[0] && (
+              <div ref={observeSample} className={styles.sample}>
+                <DrumScore sheet={preview(scores[0])} musicScale={scoreScale / 100} />
+              </div>
+            )}
+            {scorePreview !== 0 && (
               <label>
                 Size · {scoreScale}%
                 <input
@@ -435,57 +585,130 @@ export function SheetMusicView() {
                   max={120}
                   step={5}
                   value={scoreScale}
+                  style={{ '--range-fill': `${((scoreScale - 40) / 80) * 100}%` } as CSSProperties}
                   onChange={(e) => setPref('scoreScale', e.target.valueAsNumber)}
                 />
               </label>
             )}
-            {scorePreview !== 'Off' && scores[0] && (
-              <DrumScore sheet={scoreRange(scores[0], 0, 1)} musicScale={scoreScale / 100} />
-            )}
+            <div>
+              <div className={styles.tools}>
+                <label htmlFor="preview-bars">Previews</label>
+                <strong>{previewLabel}</strong>
+              </div>
+              <div className={styles.previewRange}>
+                <button
+                  className={styles.tool}
+                  type="button"
+                  aria-label="Fewer preview bars"
+                  disabled={!previewValue}
+                  onClick={() => setPreviewBars(previewValue - 1)}
+                >
+                  <Minus size={16} aria-hidden="true" />
+                </button>
+                <input
+                  ref={previewSlider}
+                  id="preview-bars"
+                  style={
+                    { '--range-fill': `${(previewValue / previewMax) * 100}%` } as CSSProperties
+                  }
+                  type="range"
+                  min={0}
+                  max={previewMax}
+                  step={1}
+                  value={previewValue}
+                  aria-valuetext={previewLabel}
+                  onChange={(e) => setPreviewBars(e.target.valueAsNumber)}
+                />
+                <button
+                  className={styles.tool}
+                  type="button"
+                  aria-label="More preview bars"
+                  disabled={previewValue === previewMax}
+                  onClick={() => setPreviewBars(previewValue + 1)}
+                >
+                  <Plus size={16} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
           </div>
         </PillSheet>
       )}
-      {moving && (
+      {folderEdit && (
         <PillSheet
-          title="Move to folder"
-          subtitle={scoreName(moving)}
+          title={moving ? 'Move to folder' : 'Rename folder'}
+          subtitle={moving ? scoreName(moving) : undefined}
           sheetRef={dialog}
-          onClose={() => setMoving(null)}
+          onClose={() => setFolderEdit(null)}
           initialFocus="input"
           actions={
-            <PillHeroButton form="move-score" type="submit">
-              Move
+            <PillHeroButton form="score-folder" type="submit" disabled={invalidName}>
+              {moving ? 'Move' : 'Rename'}
             </PillHeroButton>
           }
         >
           <form
-            id="move-score"
+            id="score-folder"
             className={styles.settings}
             onSubmit={(e) => {
               e.preventDefault();
-              dialog.current?.close({ onAfterClose: saveFolder });
+              if (!invalidName) dialog.current?.close({ onAfterClose: saveFolder });
             }}
           >
             <input
               aria-label="Folder name"
+              aria-invalid={duplicate || undefined}
+              aria-describedby={duplicate ? 'folder-error' : undefined}
               maxLength={80}
               value={destination}
               placeholder="New folder name"
               onChange={(e) => setDestination(e.target.value)}
             />
-            <div className={styles.folders}>
-              {['', ...folders].map((f) => (
-                <button
-                  type="button"
-                  key={f}
-                  aria-pressed={destination === f}
-                  onClick={() => setDestination(f)}
-                >
-                  {f || 'Unfiled'}
-                </button>
-              ))}
-            </div>
+            {duplicate && (
+              <small role="alert" className="error-text" id="folder-error">
+                That folder name is already in use.
+              </small>
+            )}
+            {moving && (
+              <div className={styles.folders}>
+                {['', ...folders].map((f) => (
+                  <button
+                    type="button"
+                    key={f}
+                    aria-pressed={destination === f}
+                    onClick={() => setDestination(f)}
+                  >
+                    {f || 'Unfiled'}
+                  </button>
+                ))}
+              </div>
+            )}
           </form>
+        </PillSheet>
+      )}
+      {deletingFolder && (
+        <PillSheet
+          title="Delete folder?"
+          closeLabel="Cancel"
+          initialFocus=".pill-sheet-dismiss"
+          sheetRef={confirmation}
+          onClose={() => setDeletingFolder(null)}
+          actions={
+            <PillHeroButton
+              kind="danger"
+              onClick={() =>
+                confirmation.current?.close({ onAfterClose: () => deleteFolder(deletingFolder) })
+              }
+            >
+              Delete folder
+            </PillHeroButton>
+          }
+        >
+          <p className={styles.warning}>
+            Move “{deletingFolder}”
+            {deletingCount ? ' and its ' + pluralize(deletingCount, 'score') : ''} to Recently
+            deleted? You can restore the folder{deletingCount ? ' and its contents' : ''} at any
+            time. Chart and setlist copies stay in place.
+          </p>
         </PillSheet>
       )}
       {creating && (
@@ -500,6 +723,7 @@ export function SheetMusicView() {
           onClose={() => setDeleting(null)}
           actions={
             <PillHeroButton
+              kind="danger"
               onClick={() =>
                 confirmation.current?.close({ onAfterClose: () => changeScore(deleting) })
               }
@@ -519,7 +743,7 @@ export function SheetMusicView() {
           sheet={previewing}
           onClose={() => setPreviewing(null)}
           onEdit={(sheet) => changeScore(previewing, sheet)}
-          onDelete={() => setDeleting(previewing)}
+          libraryActions={scoreActions(previewing)}
         />
       )}
     </div>

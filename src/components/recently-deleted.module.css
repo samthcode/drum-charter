@@ -47,6 +47,9 @@
 }
 .list span {
   flex: 1;
+}
+.confirmation,
+.list span {
   min-width: 0;
   overflow-wrap: anywhere;
 }

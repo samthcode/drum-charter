@@ -25,6 +25,7 @@ import {
 } from '@/lib/lyrics';
 import { Button, Busy, durationLabel, ErrorMessage, Field, PillSheet } from './ui';
 import { PillHeroButton } from './pill-dock';
+import { focusInPlace } from './use-visual-viewport';
 import checkboxStyles from './checkbox.module.css';
 
 const SECTIONS_NOTES = {
@@ -183,11 +184,11 @@ export function SourceImport({
   }
   function changeArtist() {
     flushSync(() => setArtistOpen(true));
-    artistInput.current?.focus();
+    focusInPlace(artistInput.current);
   }
   function finishArtist() {
     flushSync(() => setArtistOpen(false));
-    titleInput.current?.focus();
+    focusInPlace(titleInput.current);
   }
   async function apply() {
     request.current?.abort();

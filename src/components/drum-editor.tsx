@@ -36,6 +36,7 @@ import {
   PART_DIVISIONS,
   PART_LENGTH,
   PART_NAMES,
+  SCORE_NAME_MAX,
   beatCells,
   beatLengths,
   cellHits,
@@ -685,6 +686,17 @@ function SideKit({
 
 /** `part` is the selected eighth when the beat is split. `step` counts within it. */
 type Draft = { sheet: DrumSheet; bar: number; beat: number; part: number; step: number };
+
+/** The next beat may start a different metre, or a new bar in the current one. */
+function repeatTarget({ sheet, bar, beat }: Draft) {
+  const meter = barMeter(sheet, bar);
+  const lengths = beatLengths(meter);
+  if (beat + 1 < lengths.length)
+    return lengths[beat + 1] === lengths[beat] ? { bar, beat: beat + 1 } : null;
+  const nextMeter = sheet.bars[bar + 1] ? barMeter(sheet, bar + 1) : meter;
+  return beatLengths(nextMeter)[0] === lengths[beat] ? { bar: bar + 1, beat: 0 } : null;
+}
+
 export function DrumEditor({
   initial,
   initialBar = 0,
@@ -1010,16 +1022,17 @@ export function DrumEditor({
       }
     });
   }
+  function insertBar(next: Draft, copy: boolean) {
+    next.sheet.bars.splice(++next.bar, 0, copy ? structuredClone(bar) : emptyBar(activeMeter));
+    if (sheet.meters) {
+      const meters = sheet.meters.slice();
+      meters.splice(next.bar, 0, activeMeter);
+      setMeters(next.sheet, meters);
+    }
+    next.beat = next.part = next.step = 0;
+  }
   function addBar(copy: boolean) {
-    edit((next) => {
-      next.sheet.bars.splice(++next.bar, 0, copy ? structuredClone(bar) : emptyBar(activeMeter));
-      if (sheet.meters) {
-        const meters = sheet.meters.slice();
-        meters.splice(next.bar, 0, activeMeter);
-        setMeters(next.sheet, meters);
-      }
-      next.beat = next.part = next.step = 0;
-    });
+    edit((next) => insertBar(next, copy));
   }
   function removeBar() {
     const willSingle = sheet.bars.length - 1 === 1;
@@ -1036,16 +1049,21 @@ export function DrumEditor({
     if (willSingle)
       focusSoon(() => controls.current?.querySelector<HTMLButtonElement>('[aria-label="Add bar"]'));
   }
+  const target = repeatTarget(draft);
   function repeat() {
-    const to = beatIndex + 1;
-    if (lengths[to] !== length) return;
-    const willDisable = lengths[to + 1] !== length;
+    if (!target) return;
     edit((next) => {
-      next.sheet.bars[barIndex][to] = structuredClone(beat);
-      next.beat = to;
+      if (target.bar === sheet.bars.length) insertBar(next, false);
+      else if (target.bar !== barIndex) {
+        // Only the current bar was cloned by edit. Keep the undo snapshot intact.
+        next.sheet.bars[target.bar] = sheet.bars[target.bar].slice();
+      }
+      next.bar = target.bar;
+      next.beat = target.beat;
       next.part = next.step = 0;
+      next.sheet.bars[next.bar][next.beat] = structuredClone(beat);
+      if (!repeatTarget(next)) focusSoon(() => beatBtns.current[target.beat]);
     }, 'forward');
-    if (willDisable) focusSoon(() => beatBtns.current[to]);
   }
   function pickKitDrum(d: Drum) {
     if (locked) {
@@ -1129,7 +1147,7 @@ export function DrumEditor({
       className={`${styles.railBtn} ${styles.repeatBtn}`}
       aria-label="Repeat beat"
       title="Repeat beat"
-      disabled={!beat.hits.length || lengths[beatIndex + 1] !== length}
+      disabled={!beat.hits.length || !target}
       onClick={repeat}
     >
       <Repeat2 size={15} />
@@ -1226,7 +1244,7 @@ export function DrumEditor({
                   e.currentTarget.blur();
                 }
               }}
-              maxLength={80}
+              maxLength={SCORE_NAME_MAX}
               placeholder="Name this score"
               value={name}
               onChange={(e) => setName(e.target.value)}

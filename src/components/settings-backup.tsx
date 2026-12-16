@@ -471,6 +471,7 @@ export function BackupPage() {
                 lib.versions = [];
                 lib.setlists = [];
                 delete lib.sheetMusic;
+                delete lib.scoreFolders;
                 delete lib.deleted;
                 delete lib.looks;
               });

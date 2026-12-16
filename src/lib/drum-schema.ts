@@ -10,6 +10,7 @@ import {
   METRES,
   PART_DIVISIONS,
   PART_LENGTH,
+  SCORE_NAME_MAX,
   SHEET_MUSIC_SCALE_MAX,
   SHEET_MUSIC_SCALE_MIN,
 } from './drums';
@@ -29,6 +30,8 @@ const beat = z.object({
     .optional(),
 });
 
+export const ScoreFolderSchema = z.string().trim().min(1).max(80);
+
 export const DrumSheetSchema = z
   .object({
     revision: z.literal(1),
@@ -37,7 +40,7 @@ export const DrumSheetSchema = z
       .min(1)
       .max(120)
       .regex(/^[\w-]+$/),
-    name: z.string().trim().max(80).optional(),
+    name: z.string().trim().max(SCORE_NAME_MAX).optional(),
     recovery: z
       .object({
         batch: z
@@ -55,7 +58,7 @@ export const DrumSheetSchema = z
       .optional(),
     meter: z.enum(METRES),
     meters: z.array(z.enum(METRES)).optional(),
-    folder: z.string().trim().min(1).max(80).optional(),
+    folder: ScoreFolderSchema.optional(),
     hidden: z.boolean().optional(),
     scale: z.int().min(SHEET_MUSIC_SCALE_MIN).max(SHEET_MUSIC_SCALE_MAX).optional(),
     bars: z.array(z.array(beat).min(1).max(6)).min(1),

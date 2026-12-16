@@ -449,6 +449,31 @@ describe('editable backups and safe imports', () => {
 });
 
 describe('Recently deleted', () => {
+  it('backs up empty folders and restores a deleted folder in score order', () => {
+    const library = fixture();
+    const folder = 'Practice';
+    const original = [
+      { ...newDrumSheet('4/4'), folder },
+      newDrumSheet('3/4'),
+      { ...newDrumSheet('6/8'), folder },
+    ];
+    library.sheetMusic = [...original];
+    library.scoreFolders = ['Empty'];
+    const id = moveToDeleted(library, 'folder', folder)!;
+    expect(library.sheetMusic).toEqual([original[1]]);
+    expect(createBackup(library, library.charts[0].id).library.scoreFolders).toBeUndefined();
+    const imported = mergeBackup(
+      emptyLibrary(),
+      parseBackup(JSON.stringify(createBackup(library))),
+    );
+    expect(imported.scoreFolders).toEqual(['Empty']);
+    restoreDeleted(imported, id);
+    expect(imported.sheetMusic).toEqual(original);
+    const empty = moveToDeleted(imported, 'folder', 'Empty')!;
+    expect(imported.scoreFolders).not.toContain('Empty');
+    restoreDeleted(imported, empty);
+    expect(imported.scoreFolders).toContain('Empty');
+  });
   it('keeps a shared setlist when importing a song deleted only on another device', () => {
     const library = fixture();
     const other = structuredClone(library);

@@ -172,7 +172,7 @@ export function mergeBackupWithIds(
   importMusic(merged, incoming);
   for (const item of incoming.deleted ?? []) {
     if (merged.deleted?.some((d) => d.id === item.id)) continue;
-    if (item.kind !== 'score') {
+    if (item.kind !== 'score' && item.kind !== 'folder') {
       // Keep references to live records aligned with the rest of this import.
       for (const version of item.versions) {
         version.song.id = songMap.get(version.song.id) ?? version.song.id;

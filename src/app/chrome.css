@@ -6429,7 +6429,12 @@ html[data-scroll-locked='true'] .sheet-head {
     right: 0;
     left: 0;
     bottom: calc(8px + var(--viewport-bottom, 0px));
-    max-height: calc(var(--viewport-height, 100dvh) - 16px);
+    /* As the bottom glides up, let tall sheets use the distance still to travel.
+       Shrinking to the final height immediately would drag the top down first. */
+    --sheet-keyboard-height: calc(
+      var(--viewport-height, 100dvh) - 16px + var(--viewport-land-y, 0px)
+    );
+    max-height: var(--sheet-keyboard-height);
     transition: none;
   }
   .modal.pill-sheet[data-keyboard-moving='true']:not([data-keyboard='true']) {
@@ -6450,7 +6455,7 @@ html[data-scroll-locked='true'] .sheet-head {
     height: min(680px, calc(var(--viewport-height, 100dvh) - var(--dock-bottom) - 20px));
   }
   .modal.pill-sheet.pill-sheet-tall[data-keyboard='true'] {
-    height: min(680px, calc(var(--viewport-height, 100dvh) - 16px));
+    height: min(680px, var(--sheet-keyboard-height));
   }
   .modal.pill-sheet::backdrop {
     background: rgba(4, 4, 8, calc(0.72 * var(--sheet-backdrop, 1)));
