@@ -1,0 +1,161 @@
+'use client';
+
+import { useRef, useState } from 'react';
+import { Circle, CircleCheck, Search, Trash2 } from 'lucide-react';
+import { scoreMeta, scoreName } from '@/lib/drums';
+import { pluralize } from '@/lib/format';
+import { type DeletedItem } from '@/lib/model-core';
+import { forgetDeleted, restoreDeleted } from '@/lib/recently-deleted';
+import { useWorkspace } from './workspace';
+import { useToast } from './toast';
+import { EmptyState, PillSheet, type PillSheetHandle } from './ui';
+import { PillDock, PillHeroButton, PillIconCell } from './pill-dock';
+import { PillMenuButton } from './shell';
+import styles from './recently-deleted.module.css';
+
+function description(item: DeletedItem) {
+  switch (item.kind) {
+    case 'chart':
+      return [item.song.title, 'Chart · ' + item.charts[0].content.name];
+    case 'song':
+      return [item.song.title, 'Song · ' + pluralize(item.charts.length, 'chart')];
+    case 'score':
+      return [scoreName(item.score), 'Score · ' + scoreMeta(item.score)];
+    case 'setlist':
+      return [item.setlist.name, 'Setlist · ' + pluralize(item.setlist.entries.length, 'song')];
+  }
+}
+export function RecentlyDeleted() {
+  const { library, mutate } = useWorkspace();
+  const { showToast } = useToast();
+  const [query, setQuery] = useState('');
+  const [chosen, choose] = useState<string[]>([]);
+  const [deleting, setDeleting] = useState(false);
+  const modal = useRef<PillSheetHandle>(null);
+  const all = library.deleted ?? [];
+  const visible = all.filter((item) =>
+    description(item).join(' ').toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  const selected = visible.filter((item) => chosen.includes(item.id));
+  const count = selected.length;
+  function apply(permanent: boolean) {
+    mutate((lib) => {
+      for (const item of selected) {
+        if (permanent) forgetDeleted(lib, item.id);
+        else restoreDeleted(lib, item.id);
+      }
+    });
+    choose([]);
+    showToast(pluralize(count, 'item') + (permanent ? ' permanently deleted' : ' restored'));
+  }
+  return (
+    <div className="setlists-page">
+      <header className="setlists-heading">
+        <div>
+          <h1>Recently deleted</h1>
+          <p className="muted">
+            {pluralize(all.length, 'item')} · kept on this device until you delete them forever
+          </p>
+        </div>
+      </header>
+      {visible.length > 0 ? (
+        <ul className={styles.list}>
+          {visible.map((item) => {
+            const [title, detail] = description(item);
+            const active = chosen.includes(item.id);
+            const Icon = active ? CircleCheck : Circle;
+            return (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() =>
+                    choose(active ? chosen.filter((id) => id !== item.id) : [...chosen, item.id])
+                  }
+                >
+                  <Icon aria-hidden="true" size={20} />
+                  <span>
+                    <strong>{title}</strong>
+                    <small>{detail}</small>
+                  </span>
+                  <time dateTime={item.deletedAt}>
+                    {new Date(item.deletedAt).toLocaleDateString('en-GB', {
+                      day: 'numeric',
+                      month: 'short',
+                      year: 'numeric',
+                    })}
+                  </time>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <EmptyState title={all.length ? 'No matching items' : 'Nothing recently deleted'}>
+          {all.length
+            ? 'Try a different name or type.'
+            : 'Deleted songs, charts, scores and setlists will appear here.'}
+        </EmptyState>
+      )}
+      <PillDock
+        anchor={<PillMenuButton />}
+        idle={
+          <>
+            <div className="pill-search-form pill-vdiv">
+              <Search size={17} />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search deleted items…"
+                aria-label="Search deleted items"
+              />
+            </div>
+          </>
+        }
+        modeBar={
+          count > 0 ? (
+            <>
+              <PillIconCell label="Clear selection" divided={false} onClick={() => choose([])}>
+                ×
+              </PillIconCell>
+              <PillIconCell label="Delete forever" onClick={() => setDeleting(true)}>
+                <Trash2 size={17} />
+              </PillIconCell>
+              <span className={styles.selection}>{count} selected</span>
+              <PillHeroButton onClick={() => apply(false)}>Restore {count}</PillHeroButton>
+            </>
+          ) : undefined
+        }
+      />
+      {deleting && (
+        <PillSheet
+          sheetRef={modal}
+          title="Delete forever?"
+          initialFocus=".pill-sheet-dismiss"
+          closeLabel="Cancel"
+          onClose={() => setDeleting(false)}
+          actions={
+            <PillHeroButton
+              disabled={!count}
+              kind="danger"
+              onClick={() => modal.current?.close({ onAfterClose: () => apply(true) })}
+            >
+              Delete forever
+            </PillHeroButton>
+          }
+        >
+          <p>
+            This permanently removes {pluralize(count, 'item')} from this device. You won’t be able
+            to restore the selection from Recently deleted.
+          </p>
+          <ul>
+            {selected.map((item) => (
+              <li key={item.id}>{description(item).join(' · ')}</li>
+            ))}
+          </ul>
+        </PillSheet>
+      )}
+    </div>
+  );
+}

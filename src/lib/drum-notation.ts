@@ -1,5 +1,6 @@
 import {
   beatLengths,
+  barMeter,
   type DrumSheet,
   PART_LENGTH,
   fitsGrid,
@@ -290,6 +291,7 @@ const GRACE_SPACE = 19;
 const CELL_ROOM = 50;
 
 type Range = {
+  change?: DrumMeter;
   bar: number;
   from: number;
   to: number;
@@ -478,33 +480,44 @@ export function scoreLines(
   large = false,
   scale = 1,
 ): StaveLine[] {
-  const lengths = beatLengths(sheet.meter);
   const minScale = large ? Math.min(1.26, Math.max(0.81, available / 450)) : 0.6;
   const desired = large ? 1.55 : Math.min(1.12, Math.max(0.74, available / 500)) * scale;
   const target = available / Math.max(minScale, desired);
   const limit = available / minScale;
   const lines: StaveLine[] = [];
   for (const [bar, beats] of sheet.bars.entries()) {
+    const meter = barMeter(sheet, bar);
+    const lengths = beatLengths(meter);
+    const change = bar === 0 || meter !== barMeter(sheet, bar - 1);
     const widths = measureWidths({ beats, lengths });
     const span = widths.reduce((sum, n) => sum + n, 0);
     const previous = lines.at(-1);
-    const continuation = span + staveLead(beats[0], 'barline');
-    // Keep two short measures together on a wide screen.
+    const continuation = span + staveLead(beats[0], change ? meter : 'barline');
+    // Use complete bars across the line, including changes of metre. On a
+    // phone a pair of ordinary bars can share a system even in the reader.
+    const capacity = large
+      ? Math.max(available / 1.25, Math.min(560, available / 0.5))
+      : available / (0.55 * scale);
     if (
-      available >= 550 &&
-      previous?.ranges.length === 1 &&
+      previous &&
+      previous.ranges.length < 4 &&
       previous.ranges[0].from === 0 &&
-      previous.width + continuation <= available / (large ? 1.25 : 0.7)
+      previous.width + continuation <= capacity
     ) {
-      previous.ranges.push({ bar, from: 0, to: beats.length });
+      previous.ranges.push({
+        bar,
+        from: 0,
+        to: beats.length,
+        ...(change ? { change: meter } : {}),
+      });
       previous.width += continuation;
       continue;
     }
     // Balance overflowing systems, then keep splitting either half as needed.
     // Even a bar full of sextuplets can break between any two beats.
     function place(from: number, to: number, span: number) {
-      const showMeter = bar === 0 && from === 0;
-      const lead = staveLead(beats[from], showMeter ? sheet.meter : 'clef');
+      const showMeter = change && from === 0;
+      const lead = staveLead(beats[from], showMeter ? meter : 'clef');
       if (lead + span <= limit || to - from === 1 || !beats.some((b) => b.hits.length)) {
         lines.push({ ranges: [{ bar, from, to }], showMeter, width: lead + span });
         return;
@@ -525,8 +538,11 @@ export function scoreLines(
     }
     place(0, beats.length, span);
   }
-  const width = Math.max(target, ...lines.map((l) => l.width));
-  for (const line of lines) line.width = width;
+  // Hold the staff size steady through short final lines without letting
+  // a single dense beat shrink a whole score.
+  const widest = lines.reduce((max, l) => Math.max(max, l.width), target);
+  for (const line of lines)
+    line.width = Math.max(line.width, Math.min(widest, Math.max(target, available / 0.55)));
   return lines;
 }
 

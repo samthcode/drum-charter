@@ -314,7 +314,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const statusValue = useMemo<WorkspaceStatusValue>(() => ({ status, error }), [status, error]);
   const hasData =
-    library.charts.length > 0 || library.setlists.length > 0 || Boolean(library.sheetMusic?.length);
+    library.charts.length > 0 ||
+    library.setlists.length > 0 ||
+    Boolean(library.sheetMusic?.length) ||
+    Boolean(library.deleted?.length);
 
   return (
     <WorkspaceActionsContext value={actions}>

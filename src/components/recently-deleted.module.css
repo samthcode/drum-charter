@@ -1,0 +1,62 @@
+.selection {
+  flex: 1;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.list li + li {
+  border-top: 1px solid var(--border-subtle);
+}
+.list button {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 12px;
+  padding: 16px 6px;
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--text);
+}
+.list button[aria-pressed='true'] {
+  background: var(--selection-fill);
+  border-radius: 12px;
+}
+.list li:has([aria-pressed='true']):has(+ li [aria-pressed='true']) button {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.list li:has([aria-pressed='true']) + li:has([aria-pressed='true']) {
+  border-color: var(--selection-fill);
+}
+.list li:has([aria-pressed='true']) + li button[aria-pressed='true'] {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+.list button svg {
+  flex: none;
+  color: var(--muted);
+}
+.list button[aria-pressed='true'] svg {
+  color: var(--selection-ink);
+}
+.list span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.list strong {
+  font-size: 16px;
+  letter-spacing: -0.025em;
+}
+.list small,
+.list time {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+}

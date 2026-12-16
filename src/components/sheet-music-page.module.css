@@ -71,14 +71,12 @@
 .name {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
+  overflow-wrap: anywhere;
   color: #fff;
   font-size: 16px;
   font-weight: 600;
   letter-spacing: -0.025em;
   line-height: 1.2;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .meta {
@@ -99,5 +97,90 @@
 }
 
 .warning {
+  overflow-wrap: anywhere;
+}
+.wash {
+  opacity: 0.44;
+}
+.list li {
+  position: relative;
+  min-width: 0;
+}
+.head {
+  width: 100%;
+  padding-right: 48px;
+}
+.options {
+  position: absolute;
+  right: 0;
+  top: 2px;
+}
+.folder {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  margin-top: -6px;
+}
+.tools,
+.folders,
+.settings label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.folders {
+  gap: 4px;
+  justify-content: flex-start;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tool,
+.folders button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  min-height: 44px;
+  min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 5px;
+  font-size: 13px;
+}
+.folders button {
+  flex: none;
+  border-radius: var(--selection-radius);
+  padding: 0 10px;
+  font-weight: 600;
+}
+.folders button[aria-pressed='true'] {
+  background: var(--selection-fill);
+  color: var(--selection-ink);
+}
+.settings {
+  display: grid;
+  gap: 12px;
+  padding-block: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.settings label {
+  white-space: nowrap;
+  gap: 8px;
+  min-height: 44px;
+}
+.settings label :is(select, input) {
+  min-width: 0;
+  width: 52%;
+  font-size: 16px;
+  accent-color: var(--text);
+}
+.settings input {
+  font-size: 16px;
+}
+.settings .folders {
+  flex-wrap: wrap;
+}
+.settings .folders button {
+  max-width: 100%;
   overflow-wrap: anywhere;
 }

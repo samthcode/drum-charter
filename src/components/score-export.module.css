@@ -1,0 +1,58 @@
+.export {
+  margin: auto;
+  max-width: 820px;
+  padding: 24px var(--page-inset-right) var(--dock-zone) var(--page-inset-left);
+  overflow-wrap: anywhere;
+}
+.paper {
+  container-type: inline-size;
+  color: #111;
+  background: white;
+  width: 100%;
+  padding: 6.9%;
+  margin: 0 auto 20px;
+  overflow: hidden;
+}
+.paper header {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  font-size: 1.85cqw;
+  height: 13cqw;
+  align-content: start;
+  gap: 1cqw;
+}
+.paper strong {
+  grid-column: 1/-1;
+  font-size: 3cqw;
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+  text-align: center;
+}
+.line {
+  position: relative;
+  padding-top: 3.8cqw;
+}
+.line span {
+  position: absolute;
+  top: 0.8cqw;
+  font-size: 1.72cqw;
+  font-variant-numeric: tabular-nums;
+}
+@media print {
+  .export {
+    max-width: none;
+    padding: 0;
+  }
+  .paper {
+    margin: 0;
+    break-inside: avoid;
+    break-after: page;
+  }
+  .export[data-print-margins='browser'] .paper {
+    padding: 0;
+    aspect-ratio: auto !important;
+  }
+  .paper:last-of-type {
+    break-after: auto;
+  }
+}

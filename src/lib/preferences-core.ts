@@ -82,6 +82,9 @@ export type Preferences = {
   pedalToggleView: string;
 
   // Print & Backups
+  scorePreview: 'Full' | 'One bar' | 'Off';
+  scoreScale: number;
+  scoreSort: 'Latest first' | 'Name' | 'Most bars';
   printPaper: 'A4' | 'Letter';
   printMonochrome: boolean;
   printLyrics: 'opening' | 'selected' | 'all' | 'none';
@@ -110,6 +113,9 @@ type PresetKey = Exclude<
   | 'songsSort'
   | 'setlistsSort'
   | 'arrangementsSort'
+  | 'scorePreview'
+  | 'scoreScale'
+  | 'scoreSort'
   | 'printPaper'
   | 'printMonochrome'
   | 'printLyrics'
@@ -225,6 +231,9 @@ export const DEFAULT_PREFERENCES: Preferences = {
   pedalCountIn: 'Space',
   pedalToggleView: 'KeyV',
 
+  scorePreview: 'One bar',
+  scoreScale: 75,
+  scoreSort: 'Latest first',
   printPaper: 'A4',
   printMonochrome: false,
   printLyrics: 'opening',
@@ -348,6 +357,9 @@ export function parsePreferences(input: unknown): Preferences {
     pedalCountIn: shortStr(raw.pedalCountIn, 32, 'Space'),
     pedalToggleView: shortStr(raw.pedalToggleView, 32, 'KeyV'),
 
+    scorePreview: oneOf(raw.scorePreview, ['Full', 'One bar', 'Off'] as const, 'One bar'),
+    scoreScale: intInRange(raw.scoreScale, 40, 120, 75),
+    scoreSort: oneOf(raw.scoreSort, ['Latest first', 'Name', 'Most bars'] as const, 'Latest first'),
     printPaper: oneOf(raw.printPaper, ['A4', 'Letter'] as const, 'A4'),
     printMonochrome: boolVal(raw.printMonochrome, false),
     printLyrics: oneOf(raw.printLyrics, ['opening', 'selected', 'all', 'none'] as const, 'opening'),

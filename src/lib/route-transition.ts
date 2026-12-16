@@ -56,7 +56,8 @@ export function routeSectionOrder(path: string): number {
     return 1;
   }
   if (path === '/setlists' || path.startsWith('/setlists/')) return 2;
-  if (path === '/sheet-music') return 3;
+  if (path.startsWith('/sheet-music')) return 3;
+  if (path === '/recently-deleted') return 4;
   if (path === '/settings' || path.startsWith('/settings/')) return 4;
   return 1;
 }

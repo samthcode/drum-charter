@@ -105,6 +105,8 @@ test('Settings Delete library uses a confirmation modal and Setlists menu suppor
   await page.getByRole('button', { name: 'Manage Friday Night', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Duplicate setlist', exact: true }).click();
   await expect(page.getByRole('link', { name: /Friday Night copy/ })).toBeVisible();
+  await expect(page.locator('.pill-shelf-toast-message')).toHaveText('Copied "Friday Night"');
+  await pillAtRest(page);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
   // Setlist detail page leads with the setlist's cover stack and name.

@@ -105,6 +105,9 @@ const PreferencesFields = z.object({
   pedalToggleView: z.string().max(32).default('KeyV'),
 
   // Print & Backups
+  scorePreview: z.enum(['Full', 'One bar', 'Off']).default('One bar'),
+  scoreScale: z.int().min(40).max(120).default(75),
+  scoreSort: z.enum(['Latest first', 'Name', 'Most bars']).default('Latest first'),
   printPaper: PrintPaperSchema.default('A4'),
   printMonochrome: z.boolean().default(false),
   printLyrics: PrintLyricsSchema.default('opening'),

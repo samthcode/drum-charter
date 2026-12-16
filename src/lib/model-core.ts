@@ -233,7 +233,13 @@ export type Setlist = {
   entries: SetlistEntryRecord[];
 };
 
+export type DeletedItem = { id: string; deletedAt: string } & (
+  | { kind: 'score'; score: DrumSheet; index: number }
+  | { kind: 'song' | 'chart'; song: Song; charts: Chart[]; versions: ChartVersion[]; index: number }
+  | { kind: 'setlist'; setlist: Setlist; versions: ChartVersion[] }
+);
 export type Library = {
+  deleted?: DeletedItem[];
   sheetMusic?: DrumSheet[];
   schemaVersion: 1;
   revision: number;
@@ -467,6 +473,18 @@ export function restoreChartSnapshot(library: Library, snapshot: Chart) {
   if (index < 0) return;
   preserveRemovedMusic(library, library.charts[index].content, snapshot.content);
   library.charts[index] = { ...snapshot, updatedAt: now() };
+}
+
+// An automatic number is positional, so renumbering alone is not a conflicting edit.
+export function chartImportKey(chart: Chart) {
+  const { automaticName, ...record } = chart;
+  const generated =
+    automaticName === 'arrangement' ||
+    (!automaticName && /^Arrangement [1-9]\d*$/.test(chart.content.name));
+  return JSON.stringify({
+    ...record,
+    content: { ...chart.content, name: generated ? '' : chart.content.name },
+  });
 }
 
 /** Remove a working chart and unreferenced versions; prepared setlists keep their snapshots. */

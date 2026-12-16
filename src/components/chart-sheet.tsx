@@ -2134,7 +2134,7 @@ function ChartReader({
             target={{ kind: 'chart', id }}
             onClose={() => setDeleting(false)}
             onDeleted={() => {
-              showToast('Chart deleted');
+              showToast('Moved to Recently deleted');
               router.push(songCharts.length > 1 ? songHubHref(song.id) : '/');
             }}
           />

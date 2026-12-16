@@ -356,6 +356,7 @@ export function PillDock({
     >
       {above}
       {indicator}
+      <div className="pill-backdrop" aria-hidden="true" />
       <div
         ref={shelfRef}
         className="pill-shelf"

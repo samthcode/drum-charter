@@ -19,11 +19,13 @@ import {
   Library as LibraryIcon,
   Music2,
   Pencil,
+  Printer,
   Plus,
   SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react';
+import { AppLink } from './app-link';
 import { DrumEditor } from './drum-editor';
 import {
   clampSheetMusicScale,
@@ -34,6 +36,7 @@ import {
   newDrumSheet,
   saveMusic,
   scoreMeta,
+  scoreRange,
   scoreName,
   SHEET_MUSIC_SCALE_MAX,
   SHEET_MUSIC_SCALE_MIN,
@@ -98,13 +101,20 @@ export function DrumPreview({
 }) {
   const description = useId();
   useHoldChart();
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<number | null>(null);
   const transitioning = useRef(false);
+  const firstBar = useRef(0);
+  function editBar(index: number) {
+    firstBar.current = index;
+    transitioning.current = true;
+    modal.current?.close({ bump: false, handoff: true });
+  }
   const modal = useRef<PillSheetHandle>(null);
-  if (editing && onEdit)
+  if (editing !== null && onEdit)
     return (
       <DrumEditor
         initial={sheet}
+        initialBar={editing}
         sourceMeter={sourceMeter}
         onSave={onEdit}
         onClose={onClose}
@@ -119,12 +129,17 @@ export function DrumPreview({
       subtitle={scoreMeta(sheet)}
       initialFocus=".pill-sheet-dismiss"
       onClose={() => {
-        if (transitioning.current) flushSync(() => setEditing(true));
+        if (transitioning.current) flushSync(() => setEditing(firstBar.current));
         else onClose();
       }}
       actions={
         onEdit ? (
           <>
+            {onDelete && (
+              <AppLink href={`/sheet-music/${sheet.id}/export`} className={styles.action}>
+                <Printer size={16} /> Print / Export
+              </AppLink>
+            )}
             {onDelete && (
               <button
                 type="button"
@@ -162,12 +177,7 @@ export function DrumPreview({
                 {sheet.hidden ? 'Show inline' : 'Hide this sheet'}
               </button>
             )}
-            <PillHeroButton
-              onClick={() => {
-                transitioning.current = true;
-                modal.current?.close({ bump: false, handoff: true });
-              }}
-            >
+            <PillHeroButton onClick={() => editBar(0)}>
               <Pencil size={15} />
               Edit
             </PillHeroButton>
@@ -177,15 +187,19 @@ export function DrumPreview({
         )
       }
     >
-      <button
-        type="button"
-        aria-label="Close preview"
-        aria-describedby={description}
-        className={styles.full}
-        onClick={() => modal.current?.close()}
-      >
-        <DrumScore sheet={sheet} large id={description} />
-      </button>
+      {onEdit ? (
+        <DrumScore sheet={sheet} large onBar={editBar} />
+      ) : (
+        <button
+          type="button"
+          aria-label="Close preview"
+          aria-describedby={description}
+          className={styles.full}
+          onClick={() => modal.current?.close()}
+        >
+          <DrumScore sheet={sheet} large id={description} />
+        </button>
+      )}
       <DrumKey />
     </PillSheet>
   );
@@ -608,6 +622,114 @@ function ExampleMeter({
   );
 }
 
+function RangePicker({
+  sheet,
+  onPick,
+  onBack,
+}: {
+  sheet: DrumSheet;
+  onPick: (sheet: DrumSheet) => void;
+  onBack: () => void;
+}) {
+  const modal = useRef<PillSheetHandle>(null);
+  const total = sheet.bars.length;
+  const [from, setFrom] = useState('1');
+  const [to, setTo] = useState(String(total));
+  const [anchor, setAnchor] = useState<number | null>(null);
+  const start = Number(from),
+    end = Number(to);
+  const valid =
+    Number.isInteger(start) && Number.isInteger(end) && start >= 1 && end >= start && end <= total;
+  function select(index: number) {
+    const n = index + 1;
+    setFrom(String(Math.min(anchor ?? n, n)));
+    setTo(String(Math.max(anchor ?? n, n)));
+    setAnchor(anchor === null ? n : null);
+  }
+  return (
+    <PillSheet
+      title={scoreName(sheet)}
+      subtitle={scoreMeta(sheet)}
+      className={styles.preview}
+      sheetRef={modal}
+      closeLabel="Back to scores"
+      initialFocus=".pill-sheet-dismiss"
+      onClose={onBack}
+      actions={
+        <PillHeroButton
+          disabled={!valid}
+          onClick={() =>
+            modal.current?.close({
+              onAfterClose: () => onPick(musicCopy(scoreRange(sheet, start - 1, end))),
+            })
+          }
+        >
+          {!valid
+            ? 'Insert range'
+            : start === end
+              ? `Insert bar ${start}`
+              : `Insert bars ${start}–${end}`}
+        </PillHeroButton>
+      }
+    >
+      <div className={styles.range}>
+        <label>
+          From
+          <input
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={total}
+            value={from}
+            onChange={(e) => {
+              setFrom(e.target.value);
+              setAnchor(null);
+            }}
+          />
+        </label>
+        <label>
+          To
+          <input
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={total}
+            value={to}
+            onChange={(e) => {
+              setTo(e.target.value);
+              setAnchor(null);
+            }}
+          />
+        </label>
+        <button
+          type="button"
+          className={styles.action}
+          onClick={() => {
+            setAnchor(null);
+            setFrom('1');
+            setTo(String(total));
+          }}
+        >
+          All bars
+        </button>
+      </div>
+      <p className="muted small" role="status">
+        {!valid
+          ? `Choose an ordered range from 1 to ${total}.`
+          : anchor === null
+            ? 'Tap the first and last bars, or enter their numbers.'
+            : 'Tap the other end of the range or insert this bar.'}
+      </p>
+      <DrumScore
+        sheet={sheet}
+        large
+        onBar={select}
+        selection={valid ? [start - 1, end - 1] : [-1, -1]}
+      />
+    </PillSheet>
+  );
+}
+
 function MusicPicker({
   sheets,
   onPick,
@@ -621,10 +743,12 @@ function MusicPicker({
   const [query, setQuery] = useState('');
   const { visible: matches, more } = useScoreList(sheets, query);
   const labels = useScoreLabels(sheets);
+  const [range, setRange] = useState<DrumSheet | null>(null);
+  if (range) return <RangePicker sheet={range} onPick={onPick} onBack={() => setRange(null)} />;
   return (
     <PillSheet
       title="From Sheet Music"
-      actions={<span className={styles.readOnly}>Tap a score to insert a copy</span>}
+      actions={<span className={styles.readOnly}>Choose a score or bar range</span>}
       subtitle="The original stays in Sheet Music."
       sheetRef={modal}
       initialFocus=".pill-sheet-dismiss"
@@ -638,19 +762,36 @@ function MusicPicker({
         placeholder="Search by name or metre"
       />
       {matches.map((s, index) => (
-        <button
-          type="button"
-          className={styles.pick}
-          key={s.id}
-          aria-label={'Insert ' + labels.label(s, index)}
-          aria-describedby={labels.description(index)}
-          onClick={() => modal.current?.close({ onAfterClose: () => onPick(musicCopy(s)) })}
-        >
-          <span>
-            <strong>{scoreName(s)}</strong> <small>{scoreMeta(s)}</small>
-          </span>
-          <DrumScore sheet={s} id={labels.description(index)} />
-        </button>
+        <div key={s.id} className={styles.item}>
+          <button
+            type="button"
+            className={styles.pick}
+            aria-label={
+              (s.bars.length > 4 ? 'Choose bars from ' : 'Insert ') + labels.label(s, index)
+            }
+            aria-describedby={labels.description(index)}
+            onClick={() =>
+              s.bars.length > 4
+                ? setRange(s)
+                : modal.current?.close({ onAfterClose: () => onPick(musicCopy(s)) })
+            }
+          >
+            <span>
+              <strong>{scoreName(s)}</strong> <small>{scoreMeta(s)}</small>
+            </span>
+            <DrumScore sheet={scoreRange(s, 0, 1)} id={labels.description(index)} />
+          </button>
+          {s.bars.length > 1 && s.bars.length <= 4 && (
+            <button
+              type="button"
+              className={styles.action}
+              onClick={() => setRange(s)}
+              aria-label={'Choose bars from ' + labels.label(s, index)}
+            >
+              Choose bars
+            </button>
+          )}
+        </div>
       ))}
       {more}
       {!matches.length && <p className="muted">No matching scores</p>}
@@ -699,6 +840,7 @@ export function SheetAttachments({
     return () => cancelAnimationFrame(frame);
   }, [draft, picking, sheets]);
   function insert(sheet: DrumSheet) {
+    setPicking(false);
     reveal.current = sheet.id;
     onChange([...sheets, sheet]);
   }

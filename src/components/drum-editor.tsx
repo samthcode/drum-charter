@@ -25,11 +25,13 @@ import {
   Undo2,
   Unlock,
 } from 'lucide-react';
+import { prefersReducedMotion } from '@/lib/motion';
 import {
   DRUMS,
   KIT,
   MARKS,
-  MAX_BARS,
+  barMeter,
+  setMeters,
   METRES,
   PART_DIVISIONS,
   PART_LENGTH,
@@ -58,7 +60,7 @@ import { beatPadAccentTransform, beatPadHitKey, layoutBeatPad } from '@/lib/beat
 import { guardDraftNavigation } from '@/lib/navigation';
 import { PillHeroButton } from './pill-dock';
 import { PillSheet, type PillSheetHandle } from './ui';
-import { computeBarLayout, DrumBar } from './drum-stave';
+import { computeBarLayout, DrumBar, StripBar } from './drum-stave';
 import { symbols } from './music-symbols';
 import { ActionMenu } from './action-menu';
 import styles from './drum-editor.module.css';
@@ -685,6 +687,7 @@ function SideKit({
 type Draft = { sheet: DrumSheet; bar: number; beat: number; part: number; step: number };
 export function DrumEditor({
   initial,
+  initialBar = 0,
   onSave,
   onClose,
   insert = false,
@@ -692,6 +695,7 @@ export function DrumEditor({
   sourceMeter,
 }: {
   initial: DrumSheet;
+  initialBar?: number;
   onSave: (sheet: DrumSheet) => void;
   onClose: () => void;
   insert?: boolean;
@@ -703,7 +707,7 @@ export function DrumEditor({
   const warning = useRef<PillSheetHandle>(null);
   const [draft, setDraft] = useState<Draft>({
     sheet: initial,
-    bar: 0,
+    bar: initialBar,
     beat: 0,
     part: 0,
     step: 0,
@@ -734,6 +738,7 @@ export function DrumEditor({
   const clearBtn = useRef<HTMLButtonElement>(null);
   const splitBtnRef = useRef<HTMLButtonElement>(null);
   const kitToggleBtn = useRef<HTMLButtonElement>(null);
+  const lastRail = useRef<HTMLElement | null>(null);
   const barTabs = useRef<(HTMLButtonElement | null)[]>([]);
   const beatBtns = useRef<(HTMLButtonElement | null)[]>([]);
   const focusFrame = useRef<number | null>(null);
@@ -806,7 +811,29 @@ export function DrumEditor({
     };
   }, []);
   const { sheet, bar: barIndex, beat: beatIndex, step } = draft;
-  const lengths = beatLengths(sheet.meter);
+  const activeMeter = barMeter(sheet, barIndex);
+  const lengths = beatLengths(activeMeter);
+  useLayoutEffect(() => {
+    const tab = barTabs.current[barIndex];
+    const rail = tab?.parentElement;
+    const mounted = rail === lastRail.current;
+    lastRail.current = rail ?? null;
+    if (!tab || !rail) return;
+    const centre = () => tab.offsetLeft + (tab.offsetWidth - rail.clientWidth) / 2;
+    let left = centre();
+    rail.scrollTo({ left, behavior: mounted && !prefersReducedMotion() ? 'smooth' : 'instant' });
+    // The observer also fires on registration. Only a real resize should
+    // interrupt the animated move to the newly selected bar.
+    const observer = new ResizeObserver(() => {
+      const next = centre();
+      if (left === next) return;
+      left = next;
+      rail.scrollLeft = left;
+    });
+    observer.observe(rail);
+    observer.observe(tab);
+    return () => observer.disconnect();
+  }, [barIndex, sheet.bars.length]);
   const length = lengths[beatIndex];
   const bar = sheet.bars[barIndex];
   const beat = bar[beatIndex];
@@ -823,8 +850,8 @@ export function DrumEditor({
   }, [dirty]);
   const active = beat.hits.filter((h) => h.tick === stepTick);
   const activeDrums = new Set(active.map((h) => h.drum));
-  const barLayout = useMemo(() => computeBarLayout(bar, sheet.meter), [bar, sheet.meter]);
-  const group = sheet.meter === '5/8' ? '2+3' : sheet.meter === '7/8' ? '2+2+3' : '';
+  const barLayout = computeBarLayout(bar, activeMeter);
+  const group = activeMeter === '5/8' ? '2+3' : activeMeter === '7/8' ? '2+2+3' : '';
   const gridName = (n: number) => GRIDS[span][n];
   const grids = cell.part === undefined ? divisions(length) : [...PART_DIVISIONS];
   const inlineGrids = grids.slice(0, 5);
@@ -866,7 +893,10 @@ export function DrumEditor({
     );
   }
   function edit(fn: (next: Draft, current: DrumBeat) => void, move?: Motion) {
-    const next = structuredClone(draft);
+    // History shares untouched measures, even on a long score.
+    const bars = sheet.bars.slice();
+    bars[barIndex] = structuredClone(bar);
+    const next = { ...draft, sheet: { ...sheet, bars } };
     fn(next, next.sheet.bars[barIndex][beatIndex]);
     if (JSON.stringify(next.sheet) !== JSON.stringify(draft.sheet)) {
       setPast([...past.slice(-79), draft]);
@@ -981,23 +1011,30 @@ export function DrumEditor({
     });
   }
   function addBar(copy: boolean) {
-    const targetBar = barIndex + 1;
-    const willMax = sheet.bars.length + 1 === MAX_BARS;
     edit((next) => {
-      next.sheet.bars.splice(++next.bar, 0, copy ? structuredClone(bar) : emptyBar(sheet.meter));
+      next.sheet.bars.splice(++next.bar, 0, copy ? structuredClone(bar) : emptyBar(activeMeter));
+      if (sheet.meters) {
+        const meters = sheet.meters.slice();
+        meters.splice(next.bar, 0, activeMeter);
+        setMeters(next.sheet, meters);
+      }
       next.beat = next.part = next.step = 0;
     });
-    if (willMax) focusSoon(() => barTabs.current[targetBar]);
   }
   function removeBar() {
-    const targetBar = Math.min(barIndex, sheet.bars.length - 2);
     const willSingle = sheet.bars.length - 1 === 1;
     edit((next) => {
       next.sheet.bars.splice(barIndex, 1);
+      if (sheet.meters)
+        setMeters(
+          next.sheet,
+          sheet.meters.filter((_, i) => i !== barIndex),
+        );
       next.bar = Math.min(next.bar, next.sheet.bars.length - 1);
       next.beat = next.part = next.step = 0;
     });
-    if (willSingle) focusSoon(() => barTabs.current[targetBar]);
+    if (willSingle)
+      focusSoon(() => controls.current?.querySelector<HTMLButtonElement>('[aria-label="Add bar"]'));
   }
   function repeat() {
     const to = beatIndex + 1;
@@ -1017,7 +1054,7 @@ export function DrumEditor({
     } else hit({ step, drum: d });
   }
 
-  const fallback = `${sheet.bars.length}-bar ${sheet.meter} groove`;
+  const fallback = `${sheet.bars.length}-bar ${sheet.meters ? 'mixed-metre' : sheet.meter} groove`;
   const statusTone = notice ? 'alert' : locked ? 'locked' : undefined;
   const statusText =
     notice ||
@@ -1025,8 +1062,8 @@ export function DrumEditor({
       ? `${KIT[drum].name} locked · tap counts`
       : cell.part !== undefined
         ? `Beat ${beatIndex + 1} · ${partName(cell.part)}`
-        : sourceMeter && sheet.meter !== sourceMeter
-          ? `Chart in ${sourceMeter} · example in ${sheet.meter}`
+        : sourceMeter && activeMeter !== sourceMeter
+          ? `Chart in ${sourceMeter} · example in ${activeMeter}`
           : group
             ? `Grouped ${group}`
             : '');
@@ -1195,8 +1232,10 @@ export function DrumEditor({
               onChange={(e) => setName(e.target.value)}
             />
             <select
-              value={sheet.meter}
-              aria-label="Sheet time signature"
+              value={activeMeter}
+              title={`Time signature for bar ${barIndex + 1}`}
+              aria-label="Time signature for this bar"
+              aria-describedby="bar-signature"
               onChange={(e) => {
                 const meter = METRES.find((m) => m === e.target.value);
                 if (!meter) return;
@@ -1204,19 +1243,19 @@ export function DrumEditor({
                 // After the first changed group, even an equally long beat can
                 // start later (e.g. the second group of 5/8 versus 6/8).
                 const changed = lengths.findIndex((len, i) => len !== sizes[i]);
-                if (
-                  changed >= 0 &&
-                  sheet.bars.some((b) => b.slice(changed).some((v) => v.hits.length))
-                ) {
+                if (changed >= 0 && bar.slice(changed).some((v) => v.hits.length)) {
                   setNotice(
                     'That metre would move or remove hits. Clear the affected beats first.',
                   );
                   return;
                 }
                 edit((next) => {
-                  next.sheet.meter = meter;
-                  next.sheet.bars = next.sheet.bars.map((b) =>
-                    emptyBar(meter).map((blank, i) => (sizes[i] === lengths[i] ? b[i] : blank)),
+                  setMeters(
+                    next.sheet,
+                    sheet.bars.map((_, i) => (i === barIndex ? meter : barMeter(sheet, i))),
+                  );
+                  next.sheet.bars[barIndex] = emptyBar(meter).map((blank, i) =>
+                    sizes[i] === lengths[i] ? bar[i] : blank,
                   );
                   next.beat = next.part = next.step = 0;
                 });
@@ -1228,34 +1267,58 @@ export function DrumEditor({
             </select>
           </div>
 
-          <div className={styles.barStrip} data-count={sheet.bars.length}>
-            <div className={styles.barTabs} role="group" aria-label="Bars">
-              {sheet.bars.map((_, i) => (
-                <button
-                  ref={(el) => {
-                    barTabs.current[i] = el;
-                  }}
-                  type="button"
-                  key={i}
-                  className={styles.barTab}
-                  aria-pressed={barIndex === i}
-                  onClick={() => select({ bar: i, beat: 0, part: 0, step: 0 })}
-                >
-                  Bar {i + 1}
-                </button>
-              ))}
+          <div className={styles.barStrip}>
+            {sheet.bars.length > 1 && (
+              <div className={styles.barTabs} role="group" aria-label="Bars">
+                {sheet.bars.map((measure, i) => (
+                  <button
+                    ref={(el) => {
+                      barTabs.current[i] = el;
+                    }}
+                    type="button"
+                    key={i}
+                    className={styles.barTab}
+                    aria-label={`Bar ${i + 1}`}
+                    tabIndex={barIndex === i ? 0 : -1}
+                    aria-pressed={barIndex === i}
+                    onClick={() => select({ bar: i, beat: 0, part: 0, step: 0 })}
+                    onKeyDown={(e) => {
+                      const to = {
+                        ArrowLeft: i - 1,
+                        ArrowRight: i + 1,
+                        Home: 0,
+                        End: sheet.bars.length - 1,
+                      }[e.key];
+                      if (to === undefined) return;
+                      e.preventDefault();
+                      barTabs.current[to]?.focus({ preventScroll: true });
+                      barTabs.current[to]?.click();
+                    }}
+                  >
+                    {i + 1}
+                    <StripBar
+                      bar={measure}
+                      meter={barMeter(sheet, i)}
+                      first={i === 0}
+                      change={i > 0 && barMeter(sheet, i) !== barMeter(sheet, i - 1)}
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className={styles.barOps}>
+              <strong id="bar-signature" className={styles.position}>
+                Bar {barIndex + 1} <span>of {sheet.bars.length}</span>
+              </strong>
               <button
                 type="button"
                 className={styles.barIcon}
                 aria-label="Add bar"
                 title="Add bar"
-                disabled={sheet.bars.length === MAX_BARS}
                 onClick={() => addBar(false)}
               >
                 <Plus size={16} />
               </button>
-            </div>
-            <div className={styles.barOps}>
               <button
                 type="button"
                 className={styles.fillChip}
@@ -1272,7 +1335,6 @@ export function DrumEditor({
                 className={styles.barIcon}
                 aria-label="Duplicate bar"
                 title="Duplicate bar"
-                disabled={sheet.bars.length === MAX_BARS}
                 onClick={() => addBar(true)}
               >
                 <Copy size={15} />
@@ -1306,7 +1368,7 @@ export function DrumEditor({
             >
               <DrumBar
                 bar={bar}
-                meter={sheet.meter}
+                meter={activeMeter}
                 layout={barLayout}
                 active={beatIndex}
                 activeCell={part}

@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { Download, Trash2 } from 'lucide-react';
-import { deleteChart, deleteSetlist, deleteSong } from '@/lib/model-core';
+import { moveToDeleted } from '@/lib/recently-deleted';
 import { chartDisplayNames } from '@/lib/chart-names';
 import { useRecoveryFiles } from './recovery-files';
 import { BACKUP_TOO_LARGE, downloadLibraryBackup, downloadProjectBackup } from '@/lib/backup';
@@ -103,7 +103,7 @@ export function DeleteItemDialog({
             >
               <Download size={16} aria-hidden="true" />
             </PillIconCell>
-            <span className="pill-sheet-context">Cannot be undone</span>
+
             <PillHeroButton
               kind="danger"
               onClick={() => {
@@ -115,9 +115,7 @@ export function DeleteItemDialog({
                       !removingSong &&
                       window.location.pathname.includes(`/charts/${target.id}`)));
                 mutate((current) => {
-                  if (removingSetlist) deleteSetlist(current, target.id);
-                  else if (removingSong) deleteSong(current, target.id);
-                  else deleteChart(current, target.id);
+                  moveToDeleted(current, target.kind, target.id);
                 });
                 if (deletingCurrentPage) {
                   onDeleted();
@@ -154,8 +152,8 @@ export function DeleteItemDialog({
             {removingSetlist
               ? 'This removes only the setlist. Your songs and charts stay in your library.'
               : removingSong
-                ? `This permanently removes the song, all ${pluralize(charts.size, 'chart variant')}, and saved versions that are not used by a setlist.`
-                : `This permanently removes the working ${chartNoun} and saved versions that are not used by a setlist. The song and its other arrangements stay in your library.`}
+                ? `This moves the song, all ${pluralize(charts.size, 'chart variant')}, and saved versions that are not used by a setlist to Recently deleted.`
+                : `This moves the working ${chartNoun} and saved versions that are not used by a setlist to Recently deleted. The song and its other arrangements stay in your library.`}
           </p>
           {setlists.length > 0 && (
             <p className="callout">
@@ -169,14 +167,7 @@ export function DeleteItemDialog({
             </p>
           )}
           <p className="muted small">
-            There is no undo for deletion. Download a {removingSong ? 'library' : 'project'} backup
-            first if you may want to restore{' '}
-            {removingSetlist
-              ? 'this setlist'
-              : removingSong
-                ? 'this song and its charts'
-                : 'this chart'}
-            .
+            Restore from Menu → Recently deleted at any time on this device.
           </p>
         </>
       ) : (

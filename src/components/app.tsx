@@ -22,6 +22,10 @@ export const HomeViewLazy = lazyView(() => import('./home').then((m) => m.HomeVi
 export const SongsViewLazy = lazyView(() => import('./songs').then((m) => m.SongsView));
 export const SongHubLazy = lazyView(() => import('./song-hub').then((m) => m.SongHub));
 export const EditorViewLazy = lazyView(() => import('./chart-sheet').then((m) => m.EditorView));
+const RecentlyDeletedLazy = lazyView(() =>
+  import('./recently-deleted').then((m) => m.RecentlyDeleted),
+);
+const ScoreExportLazy = lazyView(() => import('./score-export').then((m) => m.ScoreExport));
 export const SheetMusicViewLazy = lazyView(() =>
   import('./sheet-music-page').then((m) => m.SheetMusicView),
 );
@@ -52,6 +56,14 @@ function preloadRouteForHref(href: string) {
   }
   if (pathname === '/songs' || pathname === '/library') {
     void SongsViewLazy.preload();
+    return;
+  }
+  if (pathname === '/recently-deleted') {
+    void RecentlyDeletedLazy.preload();
+    return;
+  }
+  if (pathname.startsWith('/sheet-music/')) {
+    void ScoreExportLazy.preload();
     return;
   }
   if (pathname === '/sheet-music') {
@@ -310,6 +322,9 @@ function ActiveRoute({ path, hasMusicProviders }: { path: string; hasMusicProvid
   if (settingsPage && isSettingsPageId(settingsPage[1]))
     return <SettingsViewLazy page={settingsPage[1]} />;
   if (path === '/setlists') return <SetlistsViewLazy />;
+  if (path === '/recently-deleted') return <RecentlyDeletedLazy />;
+  const scoreExport = path.match(/^\/sheet-music\/([\w-]+)\/export$/);
+  if (scoreExport) return <ScoreExportLazy id={scoreExport[1]} />;
   if (path === '/sheet-music') return <SheetMusicViewLazy />;
   const song = path.match(/^\/songs\/([\w-]+)$/);
   if (song) return <SongHubLazy key={song[1]} id={song[1]} />;

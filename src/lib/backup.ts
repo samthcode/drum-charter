@@ -19,6 +19,7 @@ export function recoveryFiles(
   const envelope = buildLocalBackup({ ...emptyLibrary(), sheetMusic: [] });
   const overhead = encoder.encode(JSON.stringify(envelope)).length;
   const scores: string[] = [];
+  const oversized: string[] = [];
   let bytes = overhead;
   let part: NonNullable<Library['sheetMusic']> = [];
   function finish() {
@@ -34,7 +35,10 @@ export function recoveryFiles(
     const sheet = { ...score, recovery: { batch, index, sourceId: score.id } };
     const size = encoder.encode(JSON.stringify(sheet)).length;
     if (bytes + size + (part.length ? 1 : 0) > limit) finish();
-    if (size + overhead > limit) throw new Error('A single score exceeds the backup limit.');
+    if (size + overhead > limit) {
+      oversized.push(sheet.name || 'Untitled score');
+      continue;
+    }
     bytes += size + (part.length ? 1 : 0);
     part.push(sheet);
   }
@@ -42,7 +46,7 @@ export function recoveryFiles(
   const rest = buildLocalBackup({ ...library, sheetMusic: [] }, undefined, undefined, preferences);
   const json = JSON.stringify(rest);
   const songs = encoder.encode(json).length <= limit ? json : null;
-  return { scores, songs, date: dateStamp(new Date()) };
+  return { scores, songs, oversized, date: dateStamp(new Date()) };
 }
 
 /** The import limit applies to the actual UTF-8 file, not the JS string length. */

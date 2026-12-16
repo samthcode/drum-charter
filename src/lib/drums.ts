@@ -31,7 +31,7 @@ export const METRES = [
   '12/8',
 ] as const;
 export type DrumMeter = (typeof METRES)[number];
-export const MAX_BARS = 4;
+
 export const SHEET_MUSIC_SCALE_MIN = 40;
 export const SHEET_MUSIC_SCALE_MAX = 120;
 export const SHEET_MUSIC_SCALE_STEP = 5;
@@ -53,6 +53,10 @@ export type DrumSheet = {
   name?: string;
   meter: DrumMeter;
   bars: DrumBeat[][];
+  /** Present for mixed metre only. The first entry always matches meter. */
+  meters?: DrumMeter[];
+  /** Collection only, stripped from independent chart copies. */
+  folder?: string;
   hidden?: boolean;
   /** Per-placement scale percentage (40–120). Omitted to inherit the Settings default. */
   scale?: number;
@@ -260,10 +264,28 @@ export function describeBeat(beat: DrumBeat, length: number) {
   return parts.map((text, i) => `${PART_NAMES[i]} eighth ${text}`).join('; ');
 }
 
+export function barMeter(sheet: DrumSheet, index: number) {
+  return sheet.meters?.[index] ?? sheet.meter;
+}
+
+export function setMeters(sheet: DrumSheet, meters: DrumMeter[]) {
+  sheet.meter = meters[0];
+  if (meters.every((m) => m === sheet.meter)) delete sheet.meters;
+  else sheet.meters = meters;
+}
+
+/** Zero-based, half-open range. Rebase the time signature at the new first bar. */
+export function scoreRange(sheet: DrumSheet, start: number, end: number) {
+  const range = { ...sheet, bars: sheet.bars.slice(start, end) };
+  if (sheet.meters) setMeters(range, sheet.meters.slice(start, end));
+  return range;
+}
+
 /** A chart receives its own editable copy. Visibility belongs to that placement alone. */
 export function musicCopy(sheet: DrumSheet, id = uid()): DrumSheet {
   const copy = structuredClone(sheet);
   copy.id = id;
+  delete copy.folder;
   delete copy.hidden;
   delete copy.scale;
   delete copy.recovery;
@@ -271,7 +293,7 @@ export function musicCopy(sheet: DrumSheet, id = uid()): DrumSheet {
 }
 
 function musicKey(sheet: DrumSheet) {
-  return JSON.stringify([sheet.name, sheet.meter, sheet.bars]);
+  return JSON.stringify([sheet.name, sheet.meters ?? sheet.meter, sheet.bars]);
 }
 
 export const sameScore = (a: DrumSheet, b: DrumSheet) => musicKey(a) === musicKey(b);
@@ -319,11 +341,14 @@ export function reconcileSheets(
 /** New music goes to the front. Only explicit edits on the Sheet Music page replace a score. */
 export function saveMusic(library: Library, sheet: DrumSheet, replaceId?: string) {
   const saved = (library.sheetMusic ??= []);
+  let folder = sheet.folder;
   if (replaceId) {
     const index = saved.findIndex((item) => item.id === replaceId);
-    if (index >= 0) saved.splice(index, 1);
+    if (index >= 0) folder = saved.splice(index, 1)[0].folder;
   }
-  saved.unshift(musicCopy(sheet, replaceId));
+  const copy = musicCopy(sheet, replaceId);
+  if (folder) copy.folder = folder;
+  saved.unshift(copy);
 }
 
 /** A placement can outlive a library edit or deletion. Keep its music when the
@@ -386,6 +411,7 @@ export function importMusic(library: Library, incoming: Library) {
       const key = source.sourceId + ':' + musicKey(score);
       if (known.has(key)) continue;
       const copy = musicCopy(score, ids.has(score.id) ? uid() : score.id);
+      if (score.folder) copy.folder = score.folder;
       copy.recovery = { ...source };
       recovered.push(copy);
       known.add(key);
@@ -409,6 +435,7 @@ export function importMusic(library: Library, incoming: Library) {
     // Full backups contain independent library entries, not new placements.
     // Keep recovery identities so a later import of the same part is idempotent.
     if (incoming.sheetMusic && sheet.recovery) copy.recovery = { ...sheet.recovery };
+    if (sheet.folder && incoming.sheetMusic) copy.folder = sheet.folder;
     additions.push(copy);
     ids.add(copy.id);
   }
@@ -416,22 +443,23 @@ export function importMusic(library: Library, incoming: Library) {
 }
 
 export const scoreName = (sheet: DrumSheet) => sheet.name?.trim() || 'Untitled score';
-export function describeScore(sheet: DrumSheet) {
-  const lengths = beatLengths(sheet.meter);
+export function describeBar(sheet: DrumSheet, i: number) {
+  const meter = barMeter(sheet, i);
+  const lengths = beatLengths(meter);
   return (
-    sheet.meter +
-    ' · ' +
-    sheet.bars
-      .map(
-        (bar, i) =>
-          `Bar ${i + 1}. ` +
-          bar.map((b, j) => `Beat ${j + 1}, ${describeBeat(b, lengths[j])}.`).join(' '),
-      )
-      .join(' ')
+    `Bar ${i + 1}. ` +
+    (sheet.meters ? meter + ' · ' : '') +
+    sheet.bars[i].map((b, j) => `Beat ${j + 1}, ${describeBeat(b, lengths[j])}.`).join(' ')
   );
 }
+export function describeScore(sheet: DrumSheet) {
+  return sheet.meter + ' · ' + sheet.bars.map((_, i) => describeBar(sheet, i)).join(' ');
+}
 export const scoreMeta = (sheet: DrumSheet) =>
-  `${sheet.meter} · ${pluralize(sheet.bars.length, 'bar')}`;
+  `${sheet.meters ? 'Mixed' : sheet.meter} · ${pluralize(sheet.bars.length, 'bar')}`;
 export function scoreMatches(sheet: DrumSheet, query: string) {
-  return `${scoreName(sheet)} ${sheet.meter}`.toLowerCase().includes(query.trim().toLowerCase());
+  return [scoreName(sheet), ...(sheet.meters ?? [sheet.meter]), sheet.folder]
+    .join(' ')
+    .toLowerCase()
+    .includes(query.trim().toLowerCase());
 }
