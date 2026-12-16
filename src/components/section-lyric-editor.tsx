@@ -16,6 +16,7 @@ import { prefersReducedMotion } from '@/lib/motion';
 import { barText, noteText } from '@/lib/sheet';
 import { Button, ErrorMessage, IconButton, PillSheet, type PillSheetHandle } from './ui';
 import { PillHeroButton } from './pill-dock';
+import { focusInPlace } from './use-visual-viewport';
 import checkboxStyles from './checkbox.module.css';
 
 type Mode = 'choose' | 'edit';
@@ -222,7 +223,7 @@ export function SectionLyricEditor({
       if (added > 0) {
         flushSync(() => commitText(next));
         const target = inputs.current.get(next.lines[index + added].id);
-        target?.focus({ preventScroll: true });
+        focusInPlace(target);
         const at = caret ?? target?.value.length ?? 0;
         target?.setSelectionRange(at, at);
         const container = copyScroll.current;
@@ -523,7 +524,7 @@ export function SectionLyricEditor({
                           );
                           flushSync(() => commitText(next));
                           const target = inputs.current.get(previous.id);
-                          target?.focus({ preventScroll: true });
+                          focusInPlace(target);
                           target?.setSelectionRange(previous.text.length, previous.text.length);
                         } catch (reason) {
                           setError(

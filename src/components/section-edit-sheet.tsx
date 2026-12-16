@@ -19,6 +19,7 @@ import { SheetAttachments } from './sheet-music';
 import { SAVE_FLASH_MS } from '@/lib/motion';
 import { usePreferences } from './preferences';
 import { PillHeroButton } from './pill-dock';
+import { focusInPlace } from './use-visual-viewport';
 import { PillSheet, type PillSheetHandle } from './ui';
 import styles from './section-edit-sheet.module.css';
 
@@ -355,7 +356,7 @@ export function SectionEditSheet({
                 setUseCustomTitle((open) => {
                   const next = !open;
                   if (next) {
-                    requestAnimationFrame(() => customInputRef.current?.focus());
+                    requestAnimationFrame(() => focusInPlace(customInputRef.current));
                   }
                   return next;
                 });

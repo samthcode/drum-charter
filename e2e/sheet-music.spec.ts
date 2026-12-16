@@ -744,7 +744,11 @@ test('empty folders persist, and deleting a renamed folder includes scores hidde
   await page.goto('/sheet-music');
   await page.getByRole('button', { name: /^Options for Triplet/ }).tap();
   await page.getByRole('menuitem', { name: 'Move to folder' }).tap();
+  const folderName = page.getByLabel('Folder name');
+  await expect(folderName).toBeFocused();
+  await showKeyboard(page, 400);
   await button(page.getByRole('dialog'), 'Takes').tap();
+  await showKeyboard(page, null);
   await button(page, 'Move').tap();
   await expect(button(page.getByRole('group', { name: 'Score folders' }), 'Takes')).toHaveAttribute(
     'aria-pressed',
@@ -757,8 +761,11 @@ test('empty folders persist, and deleting a renamed folder includes scores hidde
   await button(page, 'Takes').tap();
   await button(page, 'Folder options for Takes').tap();
   await page.getByRole('menuitem', { name: 'Rename folder' }).tap();
-  await page.getByLabel('Folder name').fill('Practice');
+  await expect(folderName).toBeFocused();
+  await showKeyboard(page, 400);
+  await folderName.fill('Practice');
   await button(page, 'Rename').tap();
+  await showKeyboard(page, null);
   await expect(button(page, 'Practice')).toHaveAttribute('aria-pressed', 'true');
   const search = page.getByRole('searchbox', { name: 'Search sheet music' });
   await search.tap();

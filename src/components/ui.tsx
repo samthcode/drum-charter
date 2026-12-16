@@ -30,7 +30,12 @@ import {
   shouldCloseSheetOnSwipe,
   stepSpring,
 } from '@/lib/motion';
-import { useVisualViewport } from './use-visual-viewport';
+import {
+  focusInPlace,
+  focusInPlaceOnTap,
+  isTextEntryElement,
+  useVisualViewport,
+} from './use-visual-viewport';
 import { setModalOpen } from '@/lib/modal-open';
 
 export { durationLabel };
@@ -736,7 +741,7 @@ function useDialogLifecycle({
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
-  useVisualViewport(ref);
+  useVisualViewport(ref, { glide: true });
 
   const requestClose = useCallback(
     (options?: PillSheetCloseOptions) => {
@@ -865,7 +870,9 @@ function useDialogLifecycle({
         initialFocus === '.pill-sheet-dismiss' && !lastInputWasKeyboard
           ? null
           : (d?.querySelector<HTMLElement>(initialFocus) ?? null);
-      if (target && body?.contains(target) && !isTextEntry(target)) {
+      if (target && isTextEntryElement(target)) {
+        focusInPlace(target);
+      } else if (target && body?.contains(target)) {
         landingFocus = target;
         d?.focus({ preventScroll: true });
       } else if (target) {
@@ -1289,8 +1296,10 @@ function useDialogLifecycle({
       clearOpenMorphRef.current = null;
       unlockBodyScroll();
       const prev = previousFocusRef.current;
-      if (shouldRestore && prev instanceof HTMLElement && prev.isConnected)
-        prev.focus({ preventScroll: true });
+      if (shouldRestore && prev instanceof HTMLElement && prev.isConnected) {
+        if (isTextEntryElement(prev)) focusInPlace(prev);
+        else prev.focus({ preventScroll: true });
+      }
     };
   }, [open, initialFocus, bodyRef, requestClose]);
 
@@ -1299,15 +1308,6 @@ function useDialogLifecycle({
   }
   const cancelOpenMorph = useCallback(() => clearOpenMorphRef.current?.(), []);
   return { ref, requestClose, dismiss, cancelOpenMorph };
-}
-
-/** Whether focusing `el` raises a software keyboard. */
-function isTextEntry(el: HTMLElement): boolean {
-  if (el instanceof HTMLTextAreaElement || el.isContentEditable) return true;
-  if (!(el instanceof HTMLInputElement)) return false;
-  return !['button', 'checkbox', 'radio', 'range', 'color', 'file', 'reset', 'submit'].includes(
-    el.type,
-  );
 }
 
 /** Centre a control that took focus as its sheet landed, only when none of it shows. */
@@ -1573,6 +1573,7 @@ export function PillSheet({
         className={`modal pill-sheet ${size === 'tall' ? 'pill-sheet-tall' : ''} ${className}`}
         inert={!open}
         aria-hidden={!open || undefined}
+        {...focusInPlaceOnTap}
         aria-labelledby={ariaLabel ? undefined : titleId}
         aria-label={ariaLabel}
         onCancel={(event) => {
