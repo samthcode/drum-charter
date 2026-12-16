@@ -72,6 +72,14 @@
   color: var(--selection-ink);
   z-index: 0;
 }
+.target[aria-pressed='true']:has(+ [aria-pressed='true']) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.target[aria-pressed='true'] + .target[aria-pressed='true'] {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
 .system svg {
   position: relative;
   z-index: 1;

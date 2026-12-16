@@ -4,7 +4,7 @@ import { useEffect, useMemo } from 'react';
 import { ChevronLeft, Printer } from 'lucide-react';
 import { barMeter, scoreName, scoreMeta, type DrumSheet } from '@/lib/drums';
 import { scoreLines } from '@/lib/drum-notation';
-import { PAGE_SIZE_PX } from '@/lib/export';
+import { PAGE_SIZE_PX, printsWithOwnMargins } from '@/lib/export';
 import { computeSystem, DrumSystem } from './drum-stave';
 import { PillAnchorLink, PillCell, PillDock, PillHeroButton } from './pill-dock';
 import { usePreferences } from './preferences';
@@ -45,6 +45,8 @@ export function ScoreExport({ id }: { id: string }) {
   const sheet = library.sheetMusic?.find((s) => s.id === id);
   const pages = useMemo(() => (sheet ? pagesFor(sheet, printPaper) : []), [sheet, printPaper]);
   const size = PAGE_SIZE_PX[printPaper];
+  const browserMargins =
+    typeof navigator !== 'undefined' && printsWithOwnMargins(navigator.userAgent);
   const title = sheet ? scoreName(sheet) : 'Score unavailable';
   useEffect(() => {
     const before = document.title;
@@ -54,7 +56,11 @@ export function ScoreExport({ id }: { id: string }) {
     };
   }, [title]);
   return (
-    <div className={styles.export} data-paper-preview="">
+    <div
+      className={styles.export}
+      data-paper-preview=""
+      data-print-margins={browserMargins ? 'browser' : undefined}
+    >
       <style>{`@page {size:${printPaper};margin:0}`}</style>
       {sheet ? (
         <>

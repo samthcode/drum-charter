@@ -279,7 +279,7 @@ export function SheetMusicView() {
                 )}
               </button>
               <ActionMenu
-                label={`Score options ${index + 1}`}
+                label={`Options for ${labels.label(sheet, index)}`}
                 className={styles.options}
                 triggerClassName={styles.tool}
                 groups={[
@@ -410,7 +410,7 @@ export function SheetMusicView() {
             <label>
               Length
               <select value={length} onChange={(e) => setLength(e.target.value)}>
-                <option value="">Any length</option>
+                <option value="">All</option>
                 <option value="short">1–4 bars</option>
                 <option value="long">5+ bars</option>
               </select>

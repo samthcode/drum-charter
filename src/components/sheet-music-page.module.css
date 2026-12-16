@@ -164,9 +164,12 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .settings label {
+  white-space: nowrap;
+  gap: 8px;
   min-height: 44px;
 }
 .settings label :is(select, input) {
+  min-width: 0;
   width: 52%;
   font-size: 16px;
   accent-color: var(--text);

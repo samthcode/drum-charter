@@ -434,7 +434,6 @@ export function DrumSystem({
     <svg
       className={styles.bar}
       viewBox={strip ? `0 -96 ${width} 232` : `0 ${-above} ${width + 2} ${height}`}
-      preserveAspectRatio={strip ? 'none' : undefined}
       aria-hidden="true"
       fill="currentColor"
     >
@@ -570,15 +569,13 @@ export const StripBar = memo(function StripBar({
   };
   const layout = computeSystem([bar], meter, stave, false, !first);
   return (
-    <span style={{ width: layout.width * 0.24, display: 'block' }}>
-      <DrumSystem
-        bars={[bar]}
-        meter={meter}
-        stave={stave}
-        layout={layout}
-        strip={first ? 'start' : 'continue'}
-      />
-    </span>
+    <DrumSystem
+      bars={[bar]}
+      meter={meter}
+      stave={stave}
+      layout={layout}
+      strip={first ? 'start' : 'continue'}
+    />
   );
 });
 

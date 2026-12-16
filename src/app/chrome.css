@@ -5618,6 +5618,9 @@ html[data-scroll-locked='true'] .sheet-head {
       gap: 4px;
       padding-inline: 10px;
     }
+    .pill-shelf-toast-sep {
+      display: none;
+    }
     .pill-shelf-toast-action {
       padding-inline: 2px;
     }

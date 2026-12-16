@@ -122,7 +122,7 @@ export function RecentlyDeleted() {
               <PillIconCell label="Delete forever" onClick={() => setDeleting(true)}>
                 <Trash2 size={17} />
               </PillIconCell>
-              <span className="pill-sheet-context">{count} selected</span>
+              <span className={styles.selection}>{count} selected</span>
               <PillHeroButton onClick={() => apply(false)}>Restore {count}</PillHeroButton>
             </>
           ) : undefined

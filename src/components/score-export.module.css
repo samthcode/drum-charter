@@ -48,6 +48,10 @@
     break-inside: avoid;
     break-after: page;
   }
+  .export[data-print-margins='browser'] .paper {
+    padding: 0;
+    aspect-ratio: auto !important;
+  }
   .paper:last-of-type {
     break-after: auto;
   }

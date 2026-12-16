@@ -25,6 +25,7 @@ import {
   Undo2,
   Unlock,
 } from 'lucide-react';
+import { prefersReducedMotion } from '@/lib/motion';
 import {
   DRUMS,
   KIT,
@@ -737,6 +738,7 @@ export function DrumEditor({
   const clearBtn = useRef<HTMLButtonElement>(null);
   const splitBtnRef = useRef<HTMLButtonElement>(null);
   const kitToggleBtn = useRef<HTMLButtonElement>(null);
+  const lastRail = useRef<HTMLElement | null>(null);
   const barTabs = useRef<(HTMLButtonElement | null)[]>([]);
   const beatBtns = useRef<(HTMLButtonElement | null)[]>([]);
   const focusFrame = useRef<number | null>(null);
@@ -814,12 +816,20 @@ export function DrumEditor({
   useLayoutEffect(() => {
     const tab = barTabs.current[barIndex];
     const rail = tab?.parentElement;
+    const mounted = rail === lastRail.current;
+    lastRail.current = rail ?? null;
     if (!tab || !rail) return;
-    const centre = () => {
-      rail.scrollLeft = tab.offsetLeft + (tab.offsetWidth - rail.clientWidth) / 2;
-    };
-    centre();
-    const observer = new ResizeObserver(centre);
+    const centre = () => tab.offsetLeft + (tab.offsetWidth - rail.clientWidth) / 2;
+    let left = centre();
+    rail.scrollTo({ left, behavior: mounted && !prefersReducedMotion() ? 'smooth' : 'instant' });
+    // The observer also fires on registration. Only a real resize should
+    // interrupt the animated move to the newly selected bar.
+    const observer = new ResizeObserver(() => {
+      const next = centre();
+      if (left === next) return;
+      left = next;
+      rail.scrollLeft = left;
+    });
     observer.observe(rail);
     observer.observe(tab);
     return () => observer.disconnect();
@@ -1044,7 +1054,7 @@ export function DrumEditor({
     } else hit({ step, drum: d });
   }
 
-  const fallback = `${sheet.bars.length}-bar ${sheet.meter} groove`;
+  const fallback = `${sheet.bars.length}-bar ${sheet.meters ? 'mixed-metre' : sheet.meter} groove`;
   const statusTone = notice ? 'alert' : locked ? 'locked' : undefined;
   const statusText =
     notice ||
@@ -1224,7 +1234,7 @@ export function DrumEditor({
             <select
               value={activeMeter}
               title={`Time signature for bar ${barIndex + 1}`}
-              aria-label="Sheet time signature"
+              aria-label="Time signature for this bar"
               aria-describedby="bar-signature"
               onChange={(e) => {
                 const meter = METRES.find((m) => m === e.target.value);

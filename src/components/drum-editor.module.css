@@ -180,8 +180,12 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
 }
 .barTab svg {
+  width: auto;
   height: 52px;
 }
 @media (max-height: 760px) {
