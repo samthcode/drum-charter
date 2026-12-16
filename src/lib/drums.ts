@@ -383,10 +383,11 @@ export function backupMusic(incoming: Library) {
 
 /** Import standalone scores or recover embedded music from a scoped project backup. */
 export function importMusic(library: Library, incoming: Library) {
-  if (incoming.scoreFolders?.length)
-    library.scoreFolders = [
-      ...new Set([...(library.scoreFolders ?? []), ...incoming.scoreFolders]),
-    ];
+  // An identical local score may already be filed elsewhere. Retain the incoming
+  // folder even when its only score is skipped, including in older v1 backups.
+  const folders = scoreFolders(incoming);
+  if (folders.length)
+    library.scoreFolders = [...new Set([...(library.scoreFolders ?? []), ...folders])];
   const scores = backupMusic(incoming);
   if (!scores.length) {
     if (incoming.sheetMusic) library.sheetMusic ??= [];

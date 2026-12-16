@@ -153,7 +153,7 @@ export function RecentlyDeleted() {
             This permanently removes {pluralize(count, 'item')} from this device. You won’t be able
             to restore the selection from Recently deleted.
           </p>
-          <ul>
+          <ul className={styles.confirmation}>
             {selected.map((item) => (
               <li key={item.id}>{description(item).join(' · ')}</li>
             ))}

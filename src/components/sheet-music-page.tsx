@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   Music,
   Minus,
@@ -42,6 +42,21 @@ import styles from './sheet-music-page.module.css';
 
 const SEARCH_LABEL = 'Search sheet music';
 
+// Only fade unfinished systems while there is more music below the visible sample.
+function observeSample(node: HTMLDivElement | null) {
+  if (!node) return;
+  const update = () =>
+    node.toggleAttribute('data-more', node.scrollHeight - node.scrollTop > node.clientHeight + 1);
+  const observer = new ResizeObserver(update);
+  observer.observe(node);
+  if (node.firstElementChild) observer.observe(node.firstElementChild);
+  node.addEventListener('scroll', update);
+  return () => {
+    observer.disconnect();
+    node.removeEventListener('scroll', update);
+  };
+}
+
 /**
  * Sheet Music: every drum score kept on this device, newest first, including the ones written
  * inside charts, so work is always available. Tap a score to preview and edit it.
@@ -74,8 +89,11 @@ export function SheetMusicView() {
   const folders = scoreFolders(library);
   const currentFolder = folder && !folders.includes(folder) ? null : folder;
   const moving = folderEdit && 'score' in folderEdit ? folderEdit.score : null;
-  const duplicate = !moving && folders.includes(destination.trim());
-  const invalidName = !moving && (!destination.trim() || duplicate);
+  const renaming = folderEdit && 'name' in folderEdit ? folderEdit.name : null;
+  const duplicate =
+    !!renaming && destination.trim() !== renaming && folders.includes(destination.trim());
+  const invalidName =
+    !!renaming && (!destination.trim() || destination.trim() === renaming || duplicate);
   const deletingCount = deletingFolder ? all.filter((s) => s.folder === deletingFolder).length : 0;
   const folderRail = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -91,7 +109,9 @@ export function SheetMusicView() {
   const previewValue = scorePreview === 'Full' ? previewMax : scorePreview;
   const previewLabel =
     scorePreview === 'Full' ? 'All' : scorePreview ? pluralize(scorePreview, 'bar') : 'Off';
+  const previewSlider = useRef<HTMLInputElement>(null);
   function setPreviewBars(value: number) {
+    if (value === 0 || value === previewMax) previewSlider.current?.focus({ preventScroll: true });
     setPref('scorePreview', value === previewMax ? 'Full' : value);
   }
   function preview(sheet: DrumSheet) {
@@ -152,6 +172,10 @@ export function SheetMusicView() {
     setQuery('');
   }
   function deleteFolder(name: string) {
+    if (!scoreFolders(getLibrary()).includes(name)) {
+      showToast('Folders changed elsewhere. Try again.', { tone: 'notice' });
+      return;
+    }
     let id: string | undefined;
     mutate((lib) => {
       id = moveToDeleted(lib, 'folder', name);
@@ -264,53 +288,49 @@ export function SheetMusicView() {
           </p>
         </div>
       </header>
-      {(all.length > 0 || folders.length > 0) && (
-        <>
-          {folders.length > 0 && (
-            <div className={styles.tools}>
-              <div
-                ref={folderRail}
-                className={styles.folders}
-                role="group"
-                aria-label="Score folders"
+      {folders.length > 0 && (
+        <div className={styles.tools}>
+          <div ref={folderRail} className={styles.folders} role="group" aria-label="Score folders">
+            {[null, ...folders, ''].map((f) => (
+              <button
+                key={f === null ? 'all' : 'folder-' + f}
+                type="button"
+                title={f || undefined}
+                aria-pressed={currentFolder === f}
+                onClick={() => setFolder(f)}
               >
-                {[null, ...folders, ''].map((f) => (
-                  <button
-                    key={f === null ? 'all' : 'folder-' + f}
-                    type="button"
-                    aria-pressed={currentFolder === f}
-                    onClick={() => setFolder(f)}
-                  >
-                    {f === null ? 'All' : f || 'Unfiled'}
-                  </button>
-                ))}
-              </div>
-              {currentFolder && (
-                <ActionMenu
-                  label={`Folder options for ${currentFolder}`}
-                  triggerClassName={styles.tool}
-                  groups={[
+                {f === null ? 'All' : f || 'Unfiled'}
+              </button>
+            ))}
+          </div>
+          {currentFolder && (
+            <ActionMenu
+              label={`Folder options for ${currentFolder}`}
+              triggerClassName={styles.tool}
+              groups={[
+                {
+                  items: [
                     {
-                      items: [
-                        {
-                          label: 'Rename folder',
-                          onClick: () => {
-                            setFolderEdit({ name: currentFolder });
-                            setDestination(currentFolder);
-                          },
-                        },
-                        {
-                          label: 'Delete folder',
-                          destructive: true,
-                          onClick: () => setDeletingFolder(currentFolder),
-                        },
-                      ],
+                      label: 'Rename folder',
+                      onClick: () => {
+                        setFolderEdit({ name: currentFolder });
+                        setDestination(currentFolder);
+                      },
                     },
-                  ]}
-                />
-              )}
-            </div>
+                    {
+                      label: 'Delete folder',
+                      destructive: true,
+                      onClick: () => setDeletingFolder(currentFolder),
+                    },
+                  ],
+                },
+              ]}
+            />
           )}
+        </div>
+      )}
+      {all.length > 0 && (
+        <>
           <div className={styles.tools}>
             <ActionMenu
               label="Sort scores"
@@ -411,7 +431,7 @@ export function SheetMusicView() {
         </ul>
       ) : currentFolder && !all.some((s) => s.folder === currentFolder) ? (
         <EmptyState title="This folder is empty">
-          Choose New to write a score here, or move one from All.
+          Choose New to write a score here{all.length ? ', or move one from All' : ''}.
         </EmptyState>
       ) : trimmed || all.length ? (
         <EmptyState
@@ -509,7 +529,7 @@ export function SheetMusicView() {
             </>
           }
         >
-          <div className={styles.settings}>
+          <div className={`${styles.settings} sheet-scale-slider`}>
             <label>
               Time signature
               <select value={meter} onChange={(e) => setMeter(e.target.value)}>
@@ -528,7 +548,7 @@ export function SheetMusicView() {
               </select>
             </label>
             {scorePreview !== 0 && scores[0] && (
-              <div className={styles.sample}>
+              <div ref={observeSample} className={styles.sample}>
                 <DrumScore sheet={preview(scores[0])} musicScale={scoreScale / 100} />
               </div>
             )}
@@ -541,6 +561,7 @@ export function SheetMusicView() {
                   max={120}
                   step={5}
                   value={scoreScale}
+                  style={{ '--range-fill': `${((scoreScale - 40) / 80) * 100}%` } as CSSProperties}
                   onChange={(e) => setPref('scoreScale', e.target.valueAsNumber)}
                 />
               </label>
@@ -553,14 +574,19 @@ export function SheetMusicView() {
               <div className={styles.previewRange}>
                 <button
                   className={styles.tool}
+                  type="button"
                   aria-label="Fewer preview bars"
                   disabled={!previewValue}
                   onClick={() => setPreviewBars(previewValue - 1)}
                 >
-                  <Minus size={16} />
+                  <Minus size={16} aria-hidden="true" />
                 </button>
                 <input
+                  ref={previewSlider}
                   id="preview-bars"
+                  style={
+                    { '--range-fill': `${(previewValue / previewMax) * 100}%` } as CSSProperties
+                  }
                   type="range"
                   min={0}
                   max={previewMax}
@@ -571,11 +597,12 @@ export function SheetMusicView() {
                 />
                 <button
                   className={styles.tool}
+                  type="button"
                   aria-label="More preview bars"
                   disabled={previewValue === previewMax}
                   onClick={() => setPreviewBars(previewValue + 1)}
                 >
-                  <Plus size={16} />
+                  <Plus size={16} aria-hidden="true" />
                 </button>
               </div>
             </div>
@@ -605,13 +632,17 @@ export function SheetMusicView() {
           >
             <input
               aria-label="Folder name"
+              aria-invalid={duplicate || undefined}
+              aria-describedby={duplicate ? 'folder-error' : undefined}
               maxLength={80}
               value={destination}
               placeholder="New folder name"
               onChange={(e) => setDestination(e.target.value)}
             />
-            {duplicate && 'name' in folderEdit && destination.trim() !== folderEdit.name && (
-              <small role="alert">That folder name is already in use.</small>
+            {duplicate && (
+              <small role="alert" className="error-text" id="folder-error">
+                That folder name is already in use.
+              </small>
             )}
             {moving && (
               <div className={styles.folders}>
