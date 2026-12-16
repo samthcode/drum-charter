@@ -77,6 +77,9 @@ export type Section = {
   spotKey?: string;
   bpm: number | null;
   meter: string;
+  /** Absent on older charts, which carry tempo changes forward. */
+  bpmScope?: 'section' | 'following';
+  pickupBeats?: number;
   pickup: string;
   notes: string;
   changes: SectionChange[];

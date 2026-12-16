@@ -1,5 +1,7 @@
 'use client';
 
+import { applyAutoTimingToChart } from '@/lib/bar-detection';
+
 import { useAppRouter as useRouter, useAppSearchParams as useSearchParams } from '@/lib/navigation';
 import {
   Fragment,
@@ -64,6 +66,7 @@ import {
   sheetHighlight,
   sheetLabel,
   sheetLines,
+  timingLabel,
   type SectionEditDraft,
 } from '@/lib/sheet';
 import { isUntouchedLyricStart } from '@/lib/slicing-state';
@@ -371,7 +374,13 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
     warn(target?.sheets?.length ?? 0, 'Paste details', () => {
       const removed = change((current) => {
         const section = current.content.sections.find((item) => item.id === sectionId);
-        if (section) pasteSectionMetadata(section, clipboard);
+        if (!section) return;
+        const retime =
+          section.bpm !== clipboard.bpm ||
+          section.bpmScope !== clipboard.bpmScope ||
+          section.pickupBeats !== clipboard.pickupBeats;
+        pasteSectionMetadata(section, clipboard);
+        if (retime) applyAutoTimingToChart(current, { duration: song.duration, spotGaps: false });
       });
       if (!removed) showToast(`Pasted metadata into ${label}`);
     });
@@ -396,6 +405,7 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
       const result = applySectionEditDraft(current, sectionId, draft, {
         original: chart.content.sections.find((s) => s.id === sectionId),
         onBeforeRecalculate: syncChartRanges,
+        duration: song.duration,
       });
       updatedCount = result.updatedIds.length;
       conflicts = result.conflicts ?? [];
@@ -543,6 +553,7 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
           {[
             clipboard.fromLabel,
             clipboard.expression || (clipboard.bars ? `${clipboard.bars} bars` : ''),
+            timingLabel({ ...clipboard, bpm: clipboard.bpm ?? null }),
             clipboard.notes.trim(),
           ]
             .filter(Boolean)
@@ -791,7 +802,7 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
                         }
                         onClick={() => setEditingTarget({ id: section.id, field: 'notes' })}
                       >
-                        {notes || 'Add note…'}
+                        {[timingLabel(section), notes].filter(Boolean).join(' · ') || 'Add note…'}
                       </button>
                     </div>
 
@@ -913,6 +924,7 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
           key={`${editingSection.id}:${editingTarget.field}`}
           section={editingSection}
           sections={displayedRows}
+          songBpm={chart.content.bpm}
           meter={chart.content.meter}
           initialField={editingTarget.field}
           subtitle={editingSubtitle}

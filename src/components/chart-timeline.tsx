@@ -28,6 +28,7 @@ import {
   sheetDisplayRole,
   sheetHighlight,
   sheetLabel,
+  timingLabel,
   type SectionEditDraft,
 } from '@/lib/sheet';
 import { InlineMusic, CueMusic } from './sheet-music';
@@ -118,6 +119,7 @@ export function TimelineLyricCues({
 export function ChartTimeline({
   sections,
   meter,
+  songBpm,
   source,
   lyricCues,
   editable = false,
@@ -137,6 +139,7 @@ export function ChartTimeline({
 }: {
   sections: Section[];
   meter?: string;
+  songBpm?: number | null;
   source?: LyricSource;
   lyricCues?: readonly LyricCue[];
   editable?: boolean;
@@ -330,6 +333,7 @@ export function ChartTimeline({
             key={`${activeEdit.section.id}:${activeEdit.field}`}
             section={activeEdit.section}
             sections={sections}
+            songBpm={songBpm}
             meter={meter}
             initialField={activeEdit.field}
             subtitle={
@@ -553,6 +557,9 @@ const TimelineRow = memo(function TimelineRow({
           </div>
         </div>
 
+        {!section.cue && timingLabel(section) && (
+          <span className="timeline-timing">{timingLabel(section)}</span>
+        )}
         <InlineMusic
           sheets={section.sheets}
           owner={`${displayLabel}, row ${sections.indexOf(section) + 1}`}

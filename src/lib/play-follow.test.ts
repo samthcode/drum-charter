@@ -164,7 +164,7 @@ describe('more tempo and meter carry-forward', () => {
       ],
       { bpm: 120 },
     )!;
-    expect(timeline.segments.map((s) => s.duration)).toEqual([16, 16, 4]);
+    expect(timeline.segments.map((s) => s.duration)).toEqual([30, 16, 4]);
   });
 });
 
@@ -421,4 +421,47 @@ describe('formatElapsed', () => {
     expect(formatElapsed(65.9)).toBe('1:05');
     expect(formatElapsed(-2)).toBe('0:00');
   });
+});
+
+it('plays and clicks a section-only change before restoring BPM in the new metre', () => {
+  const timeline = buildSectionTimeline(
+    [
+      section('A', 8),
+      section('B', 8, { bpm: 156, bpmScope: 'section', meter: '3/4' }),
+      section('C', 8),
+    ],
+    { bpm: 100 },
+  )!;
+  const [, fast, restored] = timeline.segments;
+  expect(fast.start).toBeCloseTo(19.2);
+  expect(fast.duration).toBeCloseTo((8 * 180) / 156);
+  expect(restored.tempo).toEqual({ bpm: 100, meter: '3/4' });
+  const clicks = songClicks(timeline, timeline.startTempo!, fast.start, timeline.total);
+  expect(clicks).toHaveLength(48);
+  expect(clicks[1].time - clicks[0].time).toBeCloseTo(60 / 156);
+  expect(clicks[25].time - clicks[24].time).toBeCloseTo(0.6);
+});
+
+it('moves a lyric-timed boundary to the downbeat and clicks mid-section changes', () => {
+  const source = attachLyricTiming(
+    parseLyrics('One\nTwo', 'lrclib'),
+    '[00:00.00]One\n[00:07.00]Two',
+    16,
+  );
+  const first = section('A', null, {
+    lines: source.lines.slice(0, 1),
+    lyricRange: { start: 0, end: 1 },
+    changes: [{ id: 'a', bar: 3, bpm: 60, meter: '', note: '' }],
+    bpmScope: 'section',
+  });
+  const second = section('B', null, {
+    lines: source.lines.slice(1),
+    lyricRange: { start: 1, end: 2 },
+    pickupBeats: 2,
+  });
+  const timeline = buildSectionTimeline([first, second], { bpm: 120, source })!;
+  expect(timeline.segments[1].start).toBe(8);
+  expect(songClicks(timeline, timeline.startTempo!, 4, 9).map((c) => c.time)).toEqual([
+    4, 5, 6, 7, 8, 8.5,
+  ]);
 });

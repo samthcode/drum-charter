@@ -1,3 +1,4 @@
+import { sectionTimings } from './section-tempo';
 import type { ChartContent, ExportProfile, Role, Section, Song } from './model-core';
 import { resolveSectionTitles, validMeter } from './model-core';
 import { defaultAppearance } from './appearance-core';
@@ -61,11 +62,9 @@ export function buildRenderDocument(
     `${sections.length} sections`,
     unknown ? 'Bar total incomplete' : `${sections.reduce((n, s) => n + (s.bars ?? 0), 0)} bars`,
   ].join(' · ');
-  let bpm = content.bpm,
-    meter = content.meter;
+  const timings = sectionTimings(sections, content.bpm, content.meter);
   const rendered = sections.map((s, index): RenderSection => {
-    if (s.bpm !== null) bpm = s.bpm;
-    if (s.meter) meter = s.meter;
+    const { bpm, meter } = timings.get(s.id)!.runs[0];
     const musical = [bpm ? `${bpm} BPM` : '', meter].filter(Boolean).join(' · ');
     const changes = s.changes
       .slice()
@@ -73,9 +72,6 @@ export function buildRenderDocument(
       .map((c) => {
         if (s.bars !== null && c.bar > s.bars) {
           warnings.push(`${s.name}: change at bar ${c.bar} is outside its bar count.`);
-        } else {
-          if (c.bpm !== null) bpm = c.bpm;
-          if (c.meter) meter = c.meter;
         }
         return `Bar ${c.bar}: ${[c.bpm !== null ? `${c.bpm} BPM` : '', c.meter, c.note].filter(Boolean).join(' · ')}`;
       });
@@ -98,7 +94,14 @@ export function buildRenderDocument(
             : `${s.bars} bars`
         : '',
       musical: appearance.showSectionTempo ? musical : '',
-      pickup: appearance.showPickups ? s.pickup : '',
+      pickup: appearance.showPickups
+        ? [
+            s.pickupBeats ? `${s.pickupBeats} ${s.pickupBeats === 1 ? 'beat' : 'beats'}` : '',
+            s.pickup,
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : '',
       lyrics: permitted && appearance.showLyrics ? visibleLyrics(s, profile) : [],
       notes: profile.showNotes && !expression ? s.notes : '',
       changes: appearance.showChanges ? changes : [],

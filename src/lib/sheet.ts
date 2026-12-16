@@ -1,3 +1,4 @@
+import { applyAutoTimingToChart } from './bar-detection';
 import { reconcileSheets, type DrumSheet } from './drums';
 import {
   contentHash,
@@ -244,7 +245,24 @@ export function resolvedSheetLines(sections: readonly Section[]): Section[] {
   return sheetLines(sections).map((section) => resolved.get(section.id) ?? section);
 }
 
+export type SectionTimingDraft = Pick<Section, 'bpm' | 'bpmScope' | 'pickupBeats'>;
+function timingKey(s: SectionTimingDraft) {
+  return JSON.stringify([s.bpm, s.bpm ? (s.bpmScope ?? 'following') : null, s.pickupBeats]);
+}
+
+export function timingLabel(section: SectionTimingDraft) {
+  const beats = section.pickupBeats;
+  return [
+    section.bpm && `${section.bpm} BPM`,
+    beats && `${beats} beat${beats === 1 ? '' : 's'} early`,
+    section.bpm && section.bpmScope !== 'section' && 'From here',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 export type SectionEditDraft = {
+  timing?: SectionTimingDraft;
   role: Role;
   roleTouched: boolean;
   isCue: boolean;
@@ -290,6 +308,13 @@ function reconcileSectionDraft(
     result.useCustomTitle = !!title(target);
     result.customTitle = title(target);
   }
+  if (draft.timing) {
+    if (timingKey(original) !== timingKey(target)) {
+      if (![timingKey(original), timingKey(target)].includes(timingKey(draft.timing)))
+        conflicts.push('timing');
+      delete result.timing;
+    }
+  }
   if (noteText(original) !== noteText(target)) {
     if (![noteText(original), noteText(target)].includes(draft.notes.trim()))
       conflicts.push('notes');
@@ -321,7 +346,11 @@ export function applySectionEditDraft(
   chart: Chart,
   sectionId: string,
   draft: SectionEditDraft,
-  options?: { onBeforeRecalculate?: (chart: Chart) => void; original?: Section },
+  options?: {
+    onBeforeRecalculate?: (chart: Chart) => void;
+    original?: Section;
+    duration?: number | null;
+  },
 ): SectionEditResult {
   const target = chart.content.sections.find((section) => section.id === sectionId);
   if (!target)
@@ -354,6 +383,10 @@ export function applySectionEditDraft(
       confirmSectionBars(target);
     }
     applyNoteText(target, draft.notes);
+    if (draft.timing && timingKey(draft.timing) !== timingKey(target)) {
+      Object.assign(target, draft.timing);
+      applyAutoTimingToChart(chart, { duration: options?.duration, spotGaps: false });
+    }
   }
 
   if (draft.highlightTouched) {

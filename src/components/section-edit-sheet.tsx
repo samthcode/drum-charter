@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
-import { Check, ChevronDown, ChevronUp, Copy, FileText } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, ChevronUp, Copy, FileText } from 'lucide-react';
 import type { Role, Section } from '@/lib/model';
 import {
   SHEET_ROLES,
@@ -12,8 +12,13 @@ import {
   sheetHighlight,
   sheetLabel,
   type Highlight,
+  timingLabel,
+  type SectionTimingDraft,
   type SectionEditDraft,
 } from '@/lib/sheet';
+import { sectionStartBpm } from '@/lib/bar-detection';
+import { SectionTiming } from './section-timing';
+import timingStyles from './tempo-controls.module.css';
 import { sectionMeter } from '@/lib/drums';
 import { SheetAttachments } from './sheet-music';
 import { SAVE_FLASH_MS } from '@/lib/motion';
@@ -57,6 +62,7 @@ const HIGHLIGHT_OPTIONS: readonly { value: Highlight; label: string; color: stri
 export function SectionEditSheet({
   section,
   sections,
+  songBpm = null,
   meter = '4/4',
   initialField = 'type',
   subtitle,
@@ -69,6 +75,7 @@ export function SectionEditSheet({
   section: Section;
   sections: readonly Section[];
   meter?: string;
+  songBpm?: number | null;
   initialField?: SectionEditField;
   subtitle?: string;
   allowCue?: boolean;
@@ -83,6 +90,19 @@ export function SectionEditSheet({
   const railRef = useRef<HTMLDivElement>(null);
   const customInputRef = useRef<HTMLInputElement>(null);
   const [savedFlash, setSavedFlash] = useState(false);
+
+  const [timingOpen, setTimingOpen] = useState(false);
+  const [timing, setTiming] = useState<SectionTimingDraft>();
+  const timingLink = useRef<HTMLButtonElement>(null);
+  const inherited = sectionStartBpm(
+    sections.map((item) => (item.id === section.id ? { ...item, bpm: null } : item)),
+    section.id,
+    songBpm,
+  );
+  function backToSection() {
+    setTimingOpen(false);
+    requestAnimationFrame(() => timingLink.current?.focus({ preventScroll: true }));
+  }
 
   const [role, setRole] = useState<Role>(section.role);
   const [roleTouched, setRoleTouched] = useState(false);
@@ -145,6 +165,7 @@ export function SectionEditSheet({
     if (savedFlash) return;
     setSavedFlash(true);
     onSave({
+      timing,
       role,
       roleTouched,
       isCue,
@@ -170,312 +191,361 @@ export function SectionEditSheet({
   return (
     <PillSheet
       sheetRef={sheetRef}
-      title={liveLabel}
-      hideTitle
+      title={timingOpen ? `${liveLabel} · Timing` : liveLabel}
+      hideTitle={!timingOpen}
+      morphKey={timingOpen ? 'timing' : 'section'}
+      onBeforeDismiss={() => {
+        if (!timingOpen) return true;
+        backToSection();
+        return false;
+      }}
       onClose={onClose}
       closeLabel="Cancel"
       initialFocus={initialFocusSelector}
       actions={
-        <>
-          {onCopy && (
-            <button
-              type="button"
-              className={`${styles.sheetBarAction} pill-vdiv`}
-              aria-label={`Copy ${liveLabel} metadata`}
-              onClick={() => sheetRef.current?.close({ bump: false, onAfterClose: onCopy })}
-            >
-              <Copy size={14} aria-hidden="true" />
-              <span>Copy</span>
-            </button>
-          )}
-          {onEditLyrics && !isCue && (
-            <button
-              type="button"
-              className={`${styles.sheetBarAction} pill-vdiv`}
-              aria-label={`Edit ${liveLabel} lyrics`}
-              onClick={onEditLyrics}
-            >
-              <FileText size={14} aria-hidden="true" />
-              <span>Lyrics</span>
-            </button>
-          )}
+        timingOpen ? (
           <PillHeroButton type="submit" form={formId}>
-            {savedFlash ? (
-              <>
-                <Check size={14} aria-hidden="true" />
-                Saved
-              </>
-            ) : (
-              'Save'
-            )}
+            Done
           </PillHeroButton>
-        </>
+        ) : (
+          <>
+            {onCopy && (
+              <button
+                type="button"
+                className={`${styles.sheetBarAction} pill-vdiv`}
+                aria-label={`Copy ${liveLabel} metadata`}
+                onClick={() => sheetRef.current?.close({ bump: false, onAfterClose: onCopy })}
+              >
+                <Copy size={14} aria-hidden="true" />
+                <span>Copy</span>
+              </button>
+            )}
+            {onEditLyrics && !isCue && (
+              <button
+                type="button"
+                className={`${styles.sheetBarAction} pill-vdiv`}
+                aria-label={`Edit ${liveLabel} lyrics`}
+                onClick={onEditLyrics}
+              >
+                <FileText size={14} aria-hidden="true" />
+                <span>Lyrics</span>
+              </button>
+            )}
+            <PillHeroButton type="submit" form={formId}>
+              {savedFlash ? (
+                <>
+                  <Check size={14} aria-hidden="true" />
+                  Saved
+                </>
+              ) : (
+                'Save'
+              )}
+            </PillHeroButton>
+          </>
+        )
       }
     >
-      <div
-        className={styles.liveHead}
-        style={
-          {
-            '--preview-tone': liveTone,
-            '--preview-node': liveTone,
-          } as CSSProperties
-        }
-      >
-        <div className={styles.liveIdentity}>
-          <span className={styles.liveNodeWrap} aria-hidden="true">
-            <span className={styles.liveNode} data-kind={nodeKind} />
-          </span>
-          <div className={styles.liveCopy}>
-            <div className={styles.liveTitleRow}>
-              <span className={styles.liveTitle}>{liveLabel}</span>
-              {!isCue && (
-                <span
-                  className={styles.liveBars}
-                  data-uncertain={showConfirmChip ? 'true' : undefined}
-                  data-empty={!trimmedBars ? 'true' : undefined}
-                >
-                  {trimmedBars ? (showConfirmChip ? `${trimmedBars}?` : trimmedBars) : '—'}
-                </span>
-              )}
-            </div>
-            {subtitle && <p className={styles.liveSubtitle}>{subtitle}</p>}
-          </div>
-        </div>
-
-        <div className={styles.highlightGroup} role="group" aria-label="Row highlight">
-          {HIGHLIGHT_OPTIONS.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              className={styles.swatch}
-              data-tone={option.value}
-              aria-label={`Highlight: ${option.label}`}
-              title={`Highlight: ${option.label}`}
-              aria-pressed={activeHighlight === option.value}
-              style={{ '--swatch-color': option.color } as CSSProperties}
-              onClick={() => {
-                setHighlightOverride(option.value);
-                setHighlightTouched(true);
-              }}
-            >
-              <span className={styles.swatchDot} aria-hidden="true" />
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <form
-        id={formId}
-        className={styles.form}
-        onSubmit={(event) => {
-          event.preventDefault();
-          submitDraft();
-        }}
-      >
-        <div className={styles.fieldGroup} data-field-group>
-          <div className={styles.fieldHeader}>
-            <p className={styles.fieldLabel} id={`${formId}-role`}>
-              Section type
-            </p>
-            <button
-              type="button"
-              className={styles.headerToggle}
-              aria-expanded={typesExpanded}
-              onClick={() => setTypesExpanded((open) => !open)}
-            >
-              <span>{typesExpanded ? 'Compact' : 'All types'}</span>
-              {typesExpanded ? (
-                <ChevronUp size={13} aria-hidden="true" />
-              ) : (
-                <ChevronDown size={13} aria-hidden="true" />
-              )}
-            </button>
-          </div>
+      {timingOpen ? (
+        <SectionTiming
+          initial={timing ?? section}
+          inherited={inherited}
+          formId={formId}
+          onDone={(next) => {
+            setTiming(next);
+            backToSection();
+          }}
+        />
+      ) : (
+        <>
           <div
-            ref={railRef}
-            className={typesExpanded ? styles.chipGrid : styles.chipRail}
-            role="group"
-            aria-labelledby={`${formId}-role`}
+            className={styles.liveHead}
+            style={
+              {
+                '--preview-tone': liveTone,
+                '--preview-node': liveTone,
+              } as CSSProperties
+            }
           >
-            <button
-              type="button"
-              data-type-chip
-              className={styles.choiceChip}
-              style={{ '--chip-tone': ROLE_TONES.unknown } as CSSProperties}
-              aria-pressed={!isCue && !useCustomTitle && role === 'unknown'}
-              onClick={() => {
-                setIsCue(false);
-                setRole('unknown');
-                setRoleTouched(true);
-                setUseCustomTitle(false);
-              }}
-            >
-              Section
-            </button>
-            {SHEET_ROLES.map(([value, text]) => (
-              <button
-                key={value}
-                type="button"
-                data-type-chip
-                className={styles.choiceChip}
-                style={{ '--chip-tone': ROLE_TONES[value] } as CSSProperties}
-                aria-pressed={!isCue && !useCustomTitle && role === value}
-                onClick={() => {
-                  setIsCue(false);
-                  setRole(value);
-                  setRoleTouched(true);
-                  setUseCustomTitle(false);
-                }}
-              >
-                {text}
-              </button>
-            ))}
-            {allowCue && (
-              <button
-                type="button"
-                data-type-chip
-                className={styles.choiceChip}
-                style={{ '--chip-tone': '#ec8da6' } as CSSProperties}
-                aria-pressed={isCue}
-                onClick={() => {
-                  setIsCue(true);
-                  setUseCustomTitle(false);
-                }}
-              >
-                Cue
-              </button>
-            )}
-            <button
-              type="button"
-              data-type-chip
-              className={styles.choiceChip}
-              style={{ '--chip-tone': 'var(--text)' } as CSSProperties}
-              aria-pressed={!isCue && useCustomTitle}
-              onClick={() => {
-                setIsCue(false);
-                setUseCustomTitle((open) => {
-                  const next = !open;
-                  if (next) {
-                    requestAnimationFrame(() => focusInPlace(customInputRef.current));
-                  }
-                  return next;
-                });
-              }}
-            >
-              Custom title…
-            </button>
-          </div>
-          {!isCue && useCustomTitle && (
-            <div className={styles.customTitleRow}>
-              <input
-                ref={customInputRef}
-                className={styles.customTitleInput}
-                aria-label="Custom section title"
-                placeholder="e.g. Drum break"
-                value={customTitle}
-                maxLength={300}
-                onChange={(event) => setCustomTitle(event.target.value)}
-              />
-              <button
-                type="button"
-                className={styles.resetAutoBtn}
-                onClick={() => {
-                  setUseCustomTitle(false);
-                  setCustomTitle('');
-                }}
-              >
-                Use automatic title
-              </button>
+            <div className={styles.liveIdentity}>
+              <span className={styles.liveNodeWrap} aria-hidden="true">
+                <span className={styles.liveNode} data-kind={nodeKind} />
+              </span>
+              <div className={styles.liveCopy}>
+                <div className={styles.liveTitleRow}>
+                  <span className={styles.liveTitle}>{liveLabel}</span>
+                  {!isCue && (
+                    <span
+                      className={styles.liveBars}
+                      data-uncertain={showConfirmChip ? 'true' : undefined}
+                      data-empty={!trimmedBars ? 'true' : undefined}
+                    >
+                      {trimmedBars ? (showConfirmChip ? `${trimmedBars}?` : trimmedBars) : '—'}
+                    </span>
+                  )}
+                </div>
+                {subtitle && <p className={styles.liveSubtitle}>{subtitle}</p>}
+              </div>
             </div>
-          )}
-        </div>
 
-        {!isCue && (
-          <div className={styles.fieldGroup} data-field-group>
-            <div className={styles.fieldHeader}>
-              <p className={styles.fieldLabel} id={`${formId}-bars`}>
-                Bars
-              </p>
-              {showConfirmChip && (
+            <div className={styles.highlightGroup} role="group" aria-label="Row highlight">
+              {HIGHLIGHT_OPTIONS.map((option) => (
                 <button
+                  key={option.value}
                   type="button"
-                  className={styles.confirmBarsChip}
-                  onClick={() => setBarsConfirmed(true)}
-                >
-                  <Check size={12} aria-hidden="true" />
-                  <span>Confirm {initialBars}</span>
-                </button>
-              )}
-            </div>
-            <div className={styles.barsRow} role="group" aria-labelledby={`${formId}-bars`}>
-              {BAR_PRESETS.map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  className={`${styles.choiceChip} ${styles.barChip}`}
-                  aria-pressed={trimmedBars === preset}
+                  className={styles.swatch}
+                  data-tone={option.value}
+                  aria-label={`Highlight: ${option.label}`}
+                  title={`Highlight: ${option.label}`}
+                  aria-pressed={activeHighlight === option.value}
+                  style={{ '--swatch-color': option.color } as CSSProperties}
                   onClick={() => {
-                    setBarsText(preset);
-                    setBarsConfirmed(true);
+                    setHighlightOverride(option.value);
+                    setHighlightTouched(true);
                   }}
                 >
-                  {preset}
+                  <span className={styles.swatchDot} aria-hidden="true" />
                 </button>
               ))}
-              <button
-                type="button"
-                className={styles.choiceChip}
-                aria-pressed={trimmedBars === ''}
-                onClick={() => {
-                  setBarsText('');
-                  setBarsConfirmed(true);
-                }}
-              >
-                Unset
-              </button>
-              <input
-                id={`${formId}-bars-input`}
-                className={styles.barsCustomInput}
-                aria-label="Bar count or expression"
-                placeholder="Other"
-                value={barsText}
-                maxLength={400}
-                onChange={(event) => setBarsText(event.target.value)}
-              />
             </div>
           </div>
-        )}
 
-        <div className={styles.fieldGroup} data-field-group>
-          <label className={styles.fieldLabel} htmlFor={`${formId}-notes`}>
-            {isCue ? 'Cue' : 'Section notes'}
-          </label>
-          <textarea
-            id={`${formId}-notes`}
-            className={styles.noteTextarea}
-            rows={2}
-            value={notes}
-            maxLength={isCue ? 400 : 10_000}
-            placeholder={isCue ? 'e.g. Stop on beat 1' : 'e.g. Cross-stick, open hats on bar 5'}
-            onFocus={(event) => {
-              const len = event.currentTarget.value.length;
-              event.currentTarget.setSelectionRange(len, len);
+          <form
+            id={formId}
+            className={styles.form}
+            onSubmit={(event) => {
+              event.preventDefault();
+              submitDraft();
             }}
-            onChange={(event) => setNotes(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                submitDraft();
-              }
-            }}
-          />
-        </div>
-        <SheetAttachments
-          sheets={sheets}
-          onChange={setSheets}
-          meter={sectionMeter(meter, sections, section.id)}
-        />
-      </form>
+          >
+            <div className={styles.fieldGroup} data-field-group>
+              <div className={styles.fieldHeader}>
+                <p className={styles.fieldLabel} id={`${formId}-role`}>
+                  Section type
+                </p>
+                <button
+                  type="button"
+                  className={styles.headerToggle}
+                  aria-expanded={typesExpanded}
+                  onClick={() => setTypesExpanded((open) => !open)}
+                >
+                  <span>{typesExpanded ? 'Compact' : 'All types'}</span>
+                  {typesExpanded ? (
+                    <ChevronUp size={13} aria-hidden="true" />
+                  ) : (
+                    <ChevronDown size={13} aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+              <div
+                ref={railRef}
+                className={typesExpanded ? styles.chipGrid : styles.chipRail}
+                role="group"
+                aria-labelledby={`${formId}-role`}
+              >
+                <button
+                  type="button"
+                  data-type-chip
+                  className={styles.choiceChip}
+                  style={{ '--chip-tone': ROLE_TONES.unknown } as CSSProperties}
+                  aria-pressed={!isCue && !useCustomTitle && role === 'unknown'}
+                  onClick={() => {
+                    setIsCue(false);
+                    setRole('unknown');
+                    setRoleTouched(true);
+                    setUseCustomTitle(false);
+                  }}
+                >
+                  Section
+                </button>
+                {SHEET_ROLES.map(([value, text]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    data-type-chip
+                    className={styles.choiceChip}
+                    style={{ '--chip-tone': ROLE_TONES[value] } as CSSProperties}
+                    aria-pressed={!isCue && !useCustomTitle && role === value}
+                    onClick={() => {
+                      setIsCue(false);
+                      setRole(value);
+                      setRoleTouched(true);
+                      setUseCustomTitle(false);
+                    }}
+                  >
+                    {text}
+                  </button>
+                ))}
+                {allowCue && (
+                  <button
+                    type="button"
+                    data-type-chip
+                    className={styles.choiceChip}
+                    style={{ '--chip-tone': '#ec8da6' } as CSSProperties}
+                    aria-pressed={isCue}
+                    onClick={() => {
+                      setIsCue(true);
+                      setUseCustomTitle(false);
+                    }}
+                  >
+                    Cue
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-type-chip
+                  className={styles.choiceChip}
+                  style={{ '--chip-tone': 'var(--text)' } as CSSProperties}
+                  aria-pressed={!isCue && useCustomTitle}
+                  onClick={() => {
+                    setIsCue(false);
+                    setUseCustomTitle((open) => {
+                      const next = !open;
+                      if (next) {
+                        requestAnimationFrame(() => focusInPlace(customInputRef.current));
+                      }
+                      return next;
+                    });
+                  }}
+                >
+                  Custom title…
+                </button>
+              </div>
+              {!isCue && useCustomTitle && (
+                <div className={styles.customTitleRow}>
+                  <input
+                    ref={customInputRef}
+                    className={styles.customTitleInput}
+                    aria-label="Custom section title"
+                    placeholder="e.g. Drum break"
+                    value={customTitle}
+                    maxLength={300}
+                    onChange={(event) => setCustomTitle(event.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className={styles.resetAutoBtn}
+                    onClick={() => {
+                      setUseCustomTitle(false);
+                      setCustomTitle('');
+                    }}
+                  >
+                    Use automatic title
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {!isCue && (
+              <div className={styles.fieldGroup} data-field-group>
+                <div className={styles.fieldHeader}>
+                  <p className={styles.fieldLabel} id={`${formId}-bars`}>
+                    Bars
+                  </p>
+                  {showConfirmChip && (
+                    <button
+                      type="button"
+                      className={styles.confirmBarsChip}
+                      onClick={() => setBarsConfirmed(true)}
+                    >
+                      <Check size={12} aria-hidden="true" />
+                      <span>Confirm {initialBars}</span>
+                    </button>
+                  )}
+                </div>
+                <div className={styles.barsRow} role="group" aria-labelledby={`${formId}-bars`}>
+                  {BAR_PRESETS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      className={`${styles.choiceChip} ${styles.barChip}`}
+                      aria-pressed={trimmedBars === preset}
+                      onClick={() => {
+                        setBarsText(preset);
+                        setBarsConfirmed(true);
+                      }}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className={styles.choiceChip}
+                    aria-pressed={trimmedBars === ''}
+                    onClick={() => {
+                      setBarsText('');
+                      setBarsConfirmed(true);
+                    }}
+                  >
+                    Unset
+                  </button>
+                  <input
+                    id={`${formId}-bars-input`}
+                    className={styles.barsCustomInput}
+                    aria-label="Bar count or expression"
+                    placeholder="Other"
+                    value={barsText}
+                    maxLength={400}
+                    onChange={(event) => setBarsText(event.target.value)}
+                  />
+                </div>
+              </div>
+            )}
+
+            {!isCue && (
+              <button
+                type="button"
+                ref={timingLink}
+                className={timingStyles.link}
+                onClick={() => {
+                  setTimingOpen(true);
+                  requestAnimationFrame(() =>
+                    document
+                      .getElementById(formId)
+                      ?.querySelector<HTMLButtonElement>('button:not(:disabled)')
+                      ?.focus({ preventScroll: true }),
+                  );
+                }}
+              >
+                Timing
+                <span>
+                  {timingLabel(timing ?? section) ||
+                    (inherited ? `Inherit · ${inherited} BPM` : 'Set tempo')}{' '}
+                  <ChevronRight size={15} aria-hidden="true" />
+                </span>
+              </button>
+            )}
+            <div className={styles.fieldGroup} data-field-group>
+              <label className={styles.fieldLabel} htmlFor={`${formId}-notes`}>
+                {isCue ? 'Cue' : 'Section notes'}
+              </label>
+              <textarea
+                id={`${formId}-notes`}
+                className={styles.noteTextarea}
+                rows={2}
+                value={notes}
+                maxLength={isCue ? 400 : 10_000}
+                placeholder={isCue ? 'e.g. Stop on beat 1' : 'e.g. Cross-stick, open hats on bar 5'}
+                onFocus={(event) => {
+                  const len = event.currentTarget.value.length;
+                  event.currentTarget.setSelectionRange(len, len);
+                }}
+                onChange={(event) => setNotes(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    submitDraft();
+                  }
+                }}
+              />
+            </div>
+            <SheetAttachments
+              sheets={sheets}
+              onChange={setSheets}
+              meter={sectionMeter(meter, sections, section.id)}
+            />
+          </form>
+        </>
+      )}
     </PillSheet>
   );
 }

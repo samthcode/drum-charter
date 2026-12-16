@@ -88,6 +88,8 @@ export const SectionSchema = z.object({
   spotKey: z.string().max(120).optional(),
   bpm: optionalNumber,
   meter: z.string().max(12),
+  bpmScope: z.enum(['section', 'following']).optional(),
+  pickupBeats: z.number().min(0).max(16).optional(),
   pickup: short,
   notes: z.string().max(10_000),
   changes: z.array(ChangeSchema).max(100),

@@ -84,3 +84,18 @@ describe('one canonical export model', () => {
     expect(output).toContain('\\[Link\\]');
   });
 });
+
+it('prints the first-bar tempo, restores scoped BPM and keeps pickup text', () => {
+  const { song, chart } = createDemo();
+  const first = chart.content.sections[0];
+  first.bpmScope = 'section';
+  first.changes = [{ id: 'a', bar: 1, bpm: 156, meter: '3/4', note: '' }];
+  first.pickup = 'on the and';
+  first.pickupBeats = 1.5;
+  const doc = buildRenderDocument(song, chart.content);
+  expect(doc.sections[0]).toMatchObject({
+    musical: '156 BPM · 3/4',
+    pickup: '1.5 beats · on the and',
+  });
+  expect(doc.sections[1].musical).toBe('112 BPM · 3/4');
+});

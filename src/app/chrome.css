@@ -4940,35 +4940,6 @@ html[data-scroll-locked='true'] .sheet-head {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.audio-tempo-settings {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  min-width: 0;
-  padding-top: 8px;
-  border-top: 1px solid var(--border-subtle);
-}
-.modal.audio-drawer .audio-tempo-settings .field {
-  gap: 2px;
-  margin: 0;
-  width: 100%;
-}
-.modal.audio-drawer .audio-tempo-settings .field input {
-  width: min(100%, 96px);
-  min-height: 36px;
-  padding: 2px 0;
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-  box-shadow: none;
-  background: transparent;
-  font-size: 16px;
-  font-variant-numeric: tabular-nums;
-}
-.audio-tempo-settings .field-hint {
-  font-size: 11px;
-}
 .audio-tempo-suggestion {
   display: flex;
   flex-wrap: wrap;
@@ -7264,10 +7235,8 @@ html[data-scroll-locked='true'] .sheet-head {
     background: var(--border-control);
     transform: translateY(-50%);
   }
-  .pill-audio-sheet-tap {
-    display: flex;
-    align-items: center;
-    padding: 0 6px;
+  .pill-chart-dock .timing-ready strong {
+    color: var(--role-chorus);
   }
   .pill-focus-choices {
     display: flex;
@@ -8659,4 +8628,12 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
   border-color: var(--text);
   background: var(--text);
   color: var(--canvas);
+}
+
+.timeline-timing {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: 0.93em;
+  font-variant-numeric: tabular-nums;
+  padding-block: 3px;
 }

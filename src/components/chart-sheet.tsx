@@ -101,6 +101,7 @@ import { useChartHistory, useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
 import { chartDisplayNames, chartsForSong, songHubHref } from '@/lib/chart-names';
+import { applyTimingReview, type TimingReview } from '@/lib/timing-review';
 import { useSheetAudio } from './sheet-audio';
 import { useAudioActions } from './audio';
 import { useAutoBpm } from './use-auto-bpm';
@@ -935,6 +936,7 @@ function ChartReader({
     editChart(id, (current) => {
       const result = applySectionEditDraft(current, sectionId, draft, {
         original: chart?.content.sections.find((s) => s.id === sectionId),
+        duration: song?.duration,
       });
       updatedCount = result.updatedIds.length;
       conflicts = result.conflicts ?? [];
@@ -1805,6 +1807,7 @@ function ChartReader({
               )}
               <ChartTimeline
                 sections={lines}
+                songBpm={chart.content.bpm}
                 meter={chart.content.meter}
                 source={chart.source}
                 lyricCues={writtenCues}
@@ -2003,6 +2006,19 @@ function ChartReader({
           onCloseAudioDetails={() => setAudioDetails(false)}
           clicking={clicking}
           clickBeat={clickBeat}
+          onApplyReview={(review) => {
+            let applied = false;
+            change((current) => {
+              applied = applyTimingReview(current, review, song.duration!);
+            });
+            if (applied) {
+              stopClick();
+              setAudioDetails(false);
+              showToast('Timing updated', {
+                action: { label: 'Undo', onClick: () => undoRef.current(false) },
+              });
+            } else showToast('Chart changed. Review timing again.', { tone: 'notice' });
+          }}
           onBpm={(value, remember = true) => {
             change((current) => {
               current.content.bpm = value;
@@ -2260,6 +2276,7 @@ function SheetDock({
   clicking,
   clickBeat,
   onBpm,
+  onApplyReview,
   onPreviewStart,
   onToggleClick,
   onStopClick,
@@ -2293,6 +2310,7 @@ function SheetDock({
   clicking: boolean;
   clickBeat: number | null;
   onBpm: (value: number | null, remember?: boolean) => void;
+  onApplyReview: (review: TimingReview) => void;
   onPreviewStart: () => void;
   onToggleClick: () => void;
   onStopClick: () => void;
@@ -2309,6 +2327,8 @@ function SheetDock({
     [chart, song.duration],
   );
   const audio = useSheetAudio({
+    chart,
+    onApplyReview,
     song,
     bpm: chart.content.bpm,
     tempoSuggestion,
@@ -2473,8 +2493,8 @@ function SheetDock({
               kicker="Audio"
               value={bpmValue}
               divided
-              className="pill-audio-cell"
-              srHint={`— Show preview and tap tempo${chart.content.bpm ? `, ${chart.content.bpm} BPM` : ''}`}
+              className={audio.hasReview ? 'pill-audio-cell timing-ready' : 'pill-audio-cell'}
+              srHint={`— Show preview and tap tempo${chart.content.bpm ? `, ${chart.content.bpm} BPM` : ''}${audio.hasReview ? ', timing changes available' : ''}`}
               aria-expanded={effectiveMode === 'audio'}
               onClick={() => onMode('audio')}
             />

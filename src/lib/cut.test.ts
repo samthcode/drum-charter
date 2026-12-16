@@ -256,11 +256,15 @@ describe('cut-to-section range model', () => {
     first.bars = 8;
     first.notes = 'Big snare, crash on 1';
 
+    first.bpm = 106;
+    first.bpmScope = 'section';
+    first.pickupBeats = 0.5;
     const clip = copySectionMetadata(first, 'Chorus 1');
     pasteSectionMetadata(second, clip);
 
     expect(second.role).toBe('chorus');
     expect(second.bars).toBe(8);
+    expect(second).toMatchObject({ bpm: 106, bpmScope: 'section', pickupBeats: 0.5 });
     expect(second.notes).toBe('Big snare, crash on 1');
     expect(second.lyricRange).toEqual({ start: 4, end: 14 });
   });
