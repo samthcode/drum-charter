@@ -222,7 +222,7 @@ export function SongsView() {
             onClose={() => setDeleting(null)}
             onDeleted={() => {
               setDeleting(null);
-              showToast('Song removed');
+              showToast('Moved to Recently deleted');
               requestAnimationFrame(() => (editButton.current ?? heading.current)?.focus());
             }}
           />

@@ -252,7 +252,31 @@ export const SetlistSchema = z.object({
     )
     .max(300),
 });
+const deletedMeta = { id, deletedAt: z.string().datetime() };
+const index = z.int().nonnegative();
+const versions = z.array(VersionSchema).max(10000);
+const deletedItem = z.discriminatedUnion('kind', [
+  z.object({ ...deletedMeta, kind: z.literal('score'), score: DrumSheetSchema, index }),
+  z.object({
+    ...deletedMeta,
+    kind: z.literal('song'),
+    song: SongSchema,
+    charts: z.array(ChartSchema).max(3000),
+    versions,
+    index,
+  }),
+  z.object({
+    ...deletedMeta,
+    kind: z.literal('chart'),
+    song: SongSchema,
+    charts: z.array(ChartSchema).length(1),
+    versions,
+    index,
+  }),
+  z.object({ ...deletedMeta, kind: z.literal('setlist'), setlist: SetlistSchema, versions }),
+]);
 export const LibrarySchema = z.object({
+  deleted: z.array(deletedItem).optional(),
   sheetMusic: sheets,
   schemaVersion: z.literal(1),
   revision: z.number().int().min(0),

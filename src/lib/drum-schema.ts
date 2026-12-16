@@ -6,7 +6,7 @@ import {
   fitsBeat,
   KIT,
   MARKS,
-  MAX_BARS,
+  barMeter,
   METRES,
   PART_DIVISIONS,
   PART_LENGTH,
@@ -54,14 +54,21 @@ export const DrumSheetSchema = z
       })
       .optional(),
     meter: z.enum(METRES),
+    meters: z.array(z.enum(METRES)).optional(),
+    folder: z.string().trim().min(1).max(80).optional(),
     hidden: z.boolean().optional(),
     scale: z.int().min(SHEET_MUSIC_SCALE_MIN).max(SHEET_MUSIC_SCALE_MAX).optional(),
-    bars: z.array(z.array(beat).min(1).max(6)).min(1).max(MAX_BARS),
+    bars: z.array(z.array(beat).min(1).max(6)).min(1),
   })
   .refine((sheet) => {
-    const lengths = beatLengths(sheet.meter);
-    return sheet.bars.every(
-      (bar) =>
+    if (
+      sheet.meters &&
+      (sheet.meters.length !== sheet.bars.length || sheet.meters[0] !== sheet.meter)
+    )
+      return false;
+    return sheet.bars.every((bar, index) => {
+      const lengths = beatLengths(barMeter(sheet, index));
+      return (
         bar.length === lengths.length &&
         bar.every((item, i) => {
           const { division, hits, split } = item;
@@ -77,6 +84,7 @@ export const DrumSheetSchema = z
             hits.every((h) => h.tick < length) &&
             new Set(hits.map((h) => `${h.tick}:${KIT[h.drum].y}`)).size === hits.length
           );
-        }),
-    );
+        })
+      );
+    });
   }, 'Drum hits must be distinct and fit the beat and time signature.');

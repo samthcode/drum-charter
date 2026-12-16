@@ -630,3 +630,87 @@ test('sheet music scaling uses the Settings default and live per-sheet PillDock 
   const gigPreview = page.getByRole('dialog', { name: 'Chorus drive', exact: true });
   await expect(gigPreview.getByRole('button', { name: /^Size/ })).toHaveCount(0);
 });
+
+test('a full score opens at a tapped bar, prints and lends only a chosen range to a chart', async ({
+  page,
+}) => {
+  const { song, chart } = createDemo();
+  const sheet = newDrumSheet('4/4');
+  sheet.name = 'Long take';
+  sheet.bars = Array.from({ length: 24 }, () => newDrumSheet('4/4').bars[0]);
+  sheet.bars[0][0].hits.push({ drum: 'crash', tick: 0 });
+  await importBackup(
+    page,
+    JSON.stringify(
+      buildLocalBackup({ ...emptyLibrary(), songs: [song], charts: [chart], sheetMusic: [sheet] }),
+    ),
+  );
+  await page.goto('/sheet-music');
+  const score = page.getByRole('button', { name: /Long take/ });
+  await score.tap();
+  await button(page, 'Edit bar 17').tap();
+  const editor = page.getByRole('dialog', { name: 'Write sheet music' });
+  await expect(button(editor, 'Bar 17')).toHaveAttribute('aria-pressed', 'true');
+  await editor.getByLabel('Sheet time signature').selectOption('3/4');
+  await button(editor, 'Snare').tap();
+  await button(editor, 'Duplicate bar').tap();
+  await button(editor, 'Save').tap();
+  await expect(score).toContainText('25 bars');
+  await saved(page);
+  await score.tap();
+  await page.getByRole('link', { name: 'Print / Export' }).tap();
+  await expect(page.getByRole('region', { name: /Page 1 of/ })).toContainText('Long take');
+  await page.goto(`/charts/${chart.id}/edit`);
+  await page.locator('.timeline-row').first().locator('[data-field="notes"]').tap();
+  await button(page, 'From Sheet Music').tap();
+  await page.getByRole('button', { name: /Choose bars from Long take/ }).tap();
+  await button(page, 'Select bar 17').tap();
+  await button(page, 'Select bar 19').tap();
+  await page.getByLabel('To', { exact: true }).fill('18');
+  await button(page, 'Insert bars 17–18').tap();
+  await expect(button(page, 'Edit Long take 3/4 · 2 bars')).toBeVisible();
+  await button(page, 'Save').tap();
+  const excerpt = page.getByRole('button', { name: /Preview Long take · 2 bars/ });
+  await expect(excerpt.getByRole('img')).toHaveAccessibleName(/Snare.*Snare/);
+  await expect(excerpt.getByRole('img')).not.toHaveAccessibleName(/Crash/);
+  await saved(page);
+  await page.goto('/sheet-music');
+  await expect(score).toContainText('25 bars');
+});
+
+test('folder and preview choices survive a reload and multiple deleted scores can be restored', async ({
+  page,
+}) => {
+  const sheetMusic = ['Triplet', 'Shuffle'].map((name) => ({ ...newDrumSheet('6/8'), name }));
+  await importBackup(page, JSON.stringify(buildLocalBackup({ ...emptyLibrary(), sheetMusic })));
+  await page.goto('/sheet-music');
+  await button(page, 'Score options 1').tap();
+  await page.getByRole('menuitem', { name: 'Move to folder' }).tap();
+  await page.getByLabel('Folder name').fill('Rehearsal');
+  await button(page, 'Move').tap();
+  await expect(button(page, 'Rehearsal')).toHaveAttribute('aria-pressed', 'true');
+  await button(page, 'Filters and previews').tap();
+  await page.getByRole('combobox', { name: 'Previews', exact: true }).selectOption('Off');
+  await button(page, 'Done').tap();
+  await saved(page);
+  await page.reload();
+  await expect(button(page, 'Rehearsal')).toBeVisible();
+  const list = page.getByRole('list', { name: 'Scores' });
+  await expect(list.getByRole('img')).toHaveCount(0);
+  for (const name of ['Triplet', 'Shuffle']) {
+    await list.getByRole('button', { name: new RegExp(name) }).tap();
+    await button(page, 'Delete').tap();
+    await button(page, 'Delete score').tap();
+    await expect(list.getByRole('button', { name: new RegExp(name) })).toHaveCount(0);
+  }
+  await saved(page);
+  await page.goto('/recently-deleted');
+  await page.getByRole('button', { name: /Triplet/ }).tap();
+  await page.getByRole('button', { name: /Shuffle/ }).tap();
+  await button(page, 'Restore 2').tap();
+  await expect(page.getByText('Nothing recently deleted')).toBeVisible();
+  await saved(page);
+  await page.goto('/sheet-music');
+  await expect(list.getByRole('listitem')).toHaveCount(2);
+  await expect(button(page, 'Rehearsal')).toBeVisible();
+});

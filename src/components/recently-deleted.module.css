@@ -1,0 +1,45 @@
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.list li + li {
+  border-top: 1px solid var(--border-subtle);
+}
+.list button {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 12px;
+  padding: 16px 6px;
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--text);
+}
+.list button[aria-pressed='true'] {
+  background: var(--selection-fill);
+  border-radius: 12px;
+}
+.list button svg {
+  flex: none;
+  color: var(--muted);
+}
+.list button[aria-pressed='true'] svg {
+  color: var(--selection-ink);
+}
+.list span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.list strong {
+  font-size: 16px;
+  letter-spacing: -0.025em;
+}
+.list small,
+.list time {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+}

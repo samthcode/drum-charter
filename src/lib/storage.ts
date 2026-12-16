@@ -130,6 +130,14 @@ export function mergeBackupWithIds(
     )
       stored.mainChartId = preferredId;
   }
+  // A deleted song may be absent from the live part of a full backup.
+  // Reserve one new identity for its arrangements and all frozen references
+  // if another recording already occupies the old ID here.
+  for(const item of incoming.deleted??[]){
+    if(item.kind!=='song' && item.kind!=='chart')continue;
+    const id=item.song.id;
+    if(!songMap.has(id)&&merged.songs.some(s=>s.id===id))songMap.set(id,uid());
+  }
   const orphanCharts = new Map<string, string>();
   const importedChartId = (id: string) => {
     const mapped = chartMap.get(id);
@@ -161,6 +169,29 @@ export function mergeBackupWithIds(
       }),
     );
   importMusic(merged, incoming);
+  for (const item of incoming.deleted ?? []) {
+    if (merged.deleted?.some((d) => d.id === item.id)) continue;
+    if (item.kind !== 'score') {
+      // Keep references to live records aligned with the rest of this import.
+      for (const version of item.versions) {
+        version.song.id = songMap.get(version.song.id) ?? version.song.id;
+        version.chartId = importedChartId(version.chartId);
+      }
+      if (item.kind === 'setlist') {
+        for (const entry of item.setlist.entries)
+          if (entry.chartId) entry.chartId = importedChartId(entry.chartId);
+      } else {
+        item.song.id = songMap.get(item.song.id) ?? item.song.id;
+        if (item.song.mainChartId) item.song.mainChartId = importedChartId(item.song.mainChartId);
+        for (const chart of item.charts) {
+          chart.songId = item.song.id;
+          chart.id = importedChartId(chart.id);
+        }
+      }
+    }
+    (merged.deleted ??= []).push(item);
+  }
+  merged.deleted?.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
   if (incoming.looks) {
     merged.looks ??= { defaultProfile: null, presets: [] };
     // Restoring into an empty setup recovers the default; an existing preference wins.

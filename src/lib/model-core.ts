@@ -233,7 +233,13 @@ export type Setlist = {
   entries: SetlistEntryRecord[];
 };
 
+export type DeletedItem = { id: string; deletedAt: string } & (
+  | { kind: 'score'; score: DrumSheet; index: number }
+  | { kind: 'song' | 'chart'; song: Song; charts: Chart[]; versions: ChartVersion[]; index: number }
+  | { kind: 'setlist'; setlist: Setlist; versions: ChartVersion[] }
+);
 export type Library = {
+  deleted?: DeletedItem[];
   sheetMusic?: DrumSheet[];
   schemaVersion: 1;
   revision: number;

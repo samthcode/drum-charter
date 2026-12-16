@@ -640,7 +640,7 @@ export function SetlistView({ id }: { id: string }) {
             onClose={() => setDeletingSetlist(false)}
             onDeleted={() => {
               setDeletingSetlist(false);
-              showToast('Setlist deleted');
+              showToast('Moved to Recently deleted');
               router.push('/setlists');
             }}
           />

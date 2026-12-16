@@ -19,7 +19,7 @@ The [local structure lab](structure-lab.md) now supplies source-annotated seed s
 
 - Review long-song and mobile editing density, keyboard/touch operation, and large-section patterns.
 - Improve heavy-library performance, backup-size feedback, and migration/legacy-format fixtures. Imports currently accept up to 20 MB per file; the entire library is saved as one revision-checked IndexedDB record.
-- Consider richer version-history UI, trash/deletion undo, archive/recovery flows, library tags, and clearer arrangement organisation. Existing deletion recovery uses explicit project/library backups.
+- Consider richer version-history UI, archiving, library tags, and clearer arrangement organisation. Recently deleted supports batch recovery on this device.
 - Consider clearer backup reminders/history and import summaries. A download timestamp cannot prove a backup was retained or restored successfully.
 
 ### Browser, accessibility, and print
@@ -47,4 +47,4 @@ These remain ideas to revisit rather than an assumed next phase:
 - Explicit linked/shared section content with clear edit scopes and a way to make occurrences independent. Current repeated sections are independent copies.
 - Collaboration and public chart publishing, including rights, access control, moderation, and abuse handling.
 - Better templates, performance packages, setlist presentation overrides, and duration estimates that distinguish recording length from chart-performance estimates.
-- Full notation, MusicXML/MIDI, audio transcription, audio-based BPM/meter/bar detection, and full-song streaming remain outside the present product scope. (Today's automatic BPM comes from provider metadata and bar counts from lyric timestamps.) Revisit only with an explicit change of direction and suitable technical/provider arrangements.
+- MusicXML/MIDI, audio transcription, audio-based BPM/meter/bar detection, and full-song streaming remain outside the present product scope. (Today's automatic BPM comes from provider metadata and bar counts from lyric timestamps.) Revisit only with an explicit change of direction and suitable technical/provider arrangements.

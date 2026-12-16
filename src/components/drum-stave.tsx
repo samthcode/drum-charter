@@ -1,6 +1,8 @@
-import { Fragment, memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   beatLengths,
+  barMeter,
+  describeBar,
   describeScore,
   DRUMS,
   isFoot,
@@ -278,23 +280,30 @@ export function beatVisualSpan(layout: BeatLayout, from = 0, to = layout.length)
   return { left, right };
 }
 
-function computeSystem(
+export function computeSystem(
   bars: DrumBeat[][],
   meter: DrumMeter,
   stave: StaveLine,
   interactive: boolean,
+  joined = false,
 ) {
-  const lengths = beatLengths(meter);
   const [top] = meter.split('/');
-  const parts = stave.ranges.map(({ bar, from, to }, index) => {
+  let currentMeter = meter;
+  const parts = stave.ranges.map(({ bar, from, to, change }, index) => {
+    if (change) currentMeter = change;
+    const lengths = beatLengths(currentMeter);
     const beats = bars[bar];
-    const lead = staveLead(beats[from], index ? 'barline' : stave.showMeter ? meter : 'clef');
+    const lead = staveLead(
+      beats[from],
+      change ??
+        (index || (joined && !stave.showMeter) ? 'barline' : stave.showMeter ? meter : 'clef'),
+    );
     const hits = beats.flatMap((b) => b.hits);
     const hands = hits.some((h) => !isFoot(h.drum));
     const feet = hits.some((h) => isFoot(h.drum));
     const spans = [
-      restSpans(beats, false, from, to, meter),
-      restSpans(beats, true, from, to, meter),
+      restSpans(beats, false, from, to, currentMeter),
+      restSpans(beats, true, from, to, currentMeter),
     ];
     const layouts = measureBeats({ beats, lengths }, interactive)
       .slice(from, to)
@@ -302,7 +311,7 @@ function computeSystem(
         ...l,
         geometry: [false, true].map((foot) => voiceGeometry(l, foot, hands && feet)),
       }));
-    return { hands, feet, spans, layouts, from, lead, complete: to === beats.length };
+    return { hands, feet, spans, layouts, from, lead, change, complete: to === beats.length };
   });
   const layouts = parts.flatMap((p) => p.layouts);
   const notesWidth = layouts.reduce((total, l) => total + l.width, 0);
@@ -392,7 +401,7 @@ type Selection = {
   /** The selected eighth of a split beat. */
   activeCell?: number;
   selectBeat?: (index: number, cell?: number) => void;
-  layout?: BarLayout;
+  layout?: ReturnType<typeof computeSystem>;
 };
 export function DrumBar({
   bar,
@@ -403,7 +412,8 @@ export function DrumBar({
   return <DrumSystem bars={[bar]} meter={meter} stave={stave} {...select} />;
 }
 
-function DrumSystem({
+export function DrumSystem({
+  strip,
   bars,
   meter,
   stave,
@@ -412,6 +422,7 @@ function DrumSystem({
   selectBeat,
   layout,
 }: {
+  strip?: 'start' | 'continue';
   bars: DrumBeat[][];
   meter: DrumMeter;
   stave: StaveLine;
@@ -422,7 +433,8 @@ function DrumSystem({
   return (
     <svg
       className={styles.bar}
-      viewBox={`0 ${-above} ${width + 2} ${height}`}
+      viewBox={strip ? `0 -96 ${width} 232` : `0 ${-above} ${width + 2} ${height}`}
+      preserveAspectRatio={strip ? 'none' : undefined}
       aria-hidden="true"
       fill="currentColor"
     >
@@ -460,18 +472,18 @@ function DrumSystem({
         )}
       <g opacity=".65">
         {[0, 10, 20, 30, 40].map((y) => (
-          <Fragment key={y}>{line(1, y, width + 1, y, 1.1)}</Fragment>
+          <Fragment key={y}>{line(strip ? 0 : 1, y, width + 1, y, strip ? 2 : 1.1)}</Fragment>
         ))}
       </g>
-      {!parts[0].from && line(1, 0, 1, 40, 1.8)}
-      {glyph('clef', 15, 20)}
+      {strip !== 'continue' && !parts[0].from && line(1, 0, 1, 40, 1.8)}
+      {strip !== 'continue' && glyph('clef', 15, 20)}
       {stave.showMeter && (
         <>
-          {metre(top, 10)}
-          {metre(bottom, 30, top.length === 2 ? 47 : 39)}
+          {metre(top, 10, strip === 'continue' ? 20 : 39)}
+          {metre(bottom, 30, (top.length === 2 ? 47 : 39) - (strip === 'continue' ? 19 : 0))}
         </>
       )}
-      {parts.map(({ hands, feet, spans, layouts, from, complete }, part) => {
+      {parts.map(({ hands, feet, spans, layouts, from, complete, change, lead }, part) => {
         const last = layouts.at(-1)!;
         const end = last.start + last.width;
         function voice(layout: SystemBeat, i: number, foot: boolean) {
@@ -486,7 +498,15 @@ function DrumSystem({
         }
         return (
           <g key={part}>
-            {complete && line(end, 0, end, 40, 1.8)}
+            {change && metre(change.split('/')[0], 10, layouts[0].start - lead + 21)}
+            {change &&
+              metre(
+                change.split('/')[1],
+                30,
+                layouts[0].start - lead + (change === '12/8' ? 29 : 21),
+              )}
+            {complete &&
+              line(strip ? end - 1.5 : end, 0, strip ? end - 1.5 : end, 40, strip ? 3 : 1.8)}
             {!hands && !feet && glyph('rest1', (layouts[0].start + end) / 2 - 12, 10)}
             {layouts.map((layout, i) => {
               const box = selectBeat ? partBoxes[part]?.[i] : undefined;
@@ -531,6 +551,37 @@ function DrumSystem({
   );
 }
 
+/** A shared vertical origin keeps all five staff lines continuous across the buttons. */
+export const StripBar = memo(function StripBar({
+  bar,
+  meter,
+  first,
+  change,
+}: {
+  bar: DrumBeat[];
+  meter: DrumMeter;
+  first: boolean;
+  change: boolean;
+}) {
+  const stave = {
+    ranges: [{ bar: 0, from: 0, to: bar.length }],
+    showMeter: first || change,
+    width: 410,
+  };
+  const layout = computeSystem([bar], meter, stave, false, !first);
+  return (
+    <span style={{ width: layout.width * 0.24, display: 'block' }}>
+      <DrumSystem
+        bars={[bar]}
+        meter={meter}
+        stave={stave}
+        layout={layout}
+        strip={first ? 'start' : 'continue'}
+      />
+    </span>
+  );
+});
+
 export const DrumScore = memo(function DrumScore({
   sheet,
   large = false,
@@ -539,7 +590,11 @@ export const DrumScore = memo(function DrumScore({
   musicScale = 1,
   frameClassName,
   frameOverlay,
+  onBar,
+  selection,
 }: {
+  onBar?: (index: number) => void;
+  selection?: [number, number];
   sheet: DrumSheet;
   large?: boolean;
   id?: string;
@@ -551,6 +606,7 @@ export const DrumScore = memo(function DrumScore({
   frameOverlay?: ReactNode;
 }) {
   const container = useRef<HTMLSpanElement>(null);
+  const labelId = useId();
   // PillSheet measures its natural height immediately on showModal, before
   // ResizeObserver runs. Start with the preview's final inner width (780px
   // cap, page gutters, then 14px padding and 1px border on each side).
@@ -576,18 +632,54 @@ export const DrumScore = memo(function DrumScore({
   const widthFraction = large ? 1 : Math.min(1, clamped);
   const notationScale = large ? scale : scale * Math.max(1, clamped);
   const lines = scoreLines(sheet, width, large, notationScale);
-  const systems = lines.map((stave, i) => (
-    <DrumSystem key={i} bars={sheet.bars} meter={sheet.meter} stave={stave} />
-  ));
+  const systems = lines.map((stave, i) => {
+    const meter = barMeter(sheet, stave.ranges[0].bar);
+    if (!onBar) return <DrumSystem key={i} bars={sheet.bars} meter={meter} stave={stave} />;
+    const layout = computeSystem(sheet.bars, meter, stave, false);
+    return (
+      <span key={i} className={styles.system}>
+        <DrumSystem bars={sheet.bars} meter={meter} stave={stave} layout={layout} />
+        {layout.parts.map(({ layouts, lead }, part) => {
+          const { bar, from } = stave.ranges[part];
+          const left = layouts[0].start - lead;
+          const last = layouts.at(-1)!;
+          return (
+            <button
+              type="button"
+              key={bar}
+              className={styles.target}
+              aria-label={`${selection ? 'Select' : 'Edit'} bar ${bar + 1}${from ? ', beat ' + (from + 1) : ''}`}
+              aria-describedby={labelId + i + '-' + bar}
+              aria-pressed={selection ? bar >= selection[0] && bar <= selection[1] : undefined}
+              style={{
+                left: (left / layout.width) * 100 + '%',
+                width: ((last.start + last.width - left) / layout.width) * 100 + '%',
+              }}
+              onClick={() => onBar(bar)}
+            >
+              <span>
+                {bar + 1}
+                {from ? ' …' : ''}
+              </span>
+              <span hidden id={labelId + i + '-' + bar}>
+                {describeBar(sheet, bar)}
+              </span>
+            </button>
+          );
+        })}
+      </span>
+    );
+  });
   return (
     <span
       ref={container}
       data-fit-on-open={large ? undefined : ''}
       className={large ? styles.large : styles.score}
       id={id}
-      role="img"
-      aria-label={describeScore(sheet)}
+      role={onBar ? 'group' : 'img'}
+      aria-label={onBar ? 'Score bars' : describeScore(sheet)}
     >
+      {onBar && <span className="sr-only" role="img" aria-label={describeScore(sheet)} />}
       {large ? (
         systems
       ) : (

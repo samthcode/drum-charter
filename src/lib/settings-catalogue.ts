@@ -288,6 +288,12 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     keywords: 'lrclib deezer freqblog data credits',
   },
   {
+    id: 'deleted',
+    page: 'backup',
+    label: 'Recently deleted',
+    keywords: 'trash restore recover bin',
+  },
+  {
     id: 'delete',
     page: 'backup',
     label: 'Delete library',

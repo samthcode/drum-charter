@@ -21,6 +21,12 @@ export function useRecoveryFiles() {
       onClose={() => setFiles(null)}
       actions={<span className="pill-sheet-context">20 MB per file</span>}
     >
+      {files.oversized.length > 0 && (
+        <p role="alert">
+          These scores exceed 20 MB each and are missing from the files below. Keep the originals on
+          this device. {files.oversized.join(', ')}
+        </p>
+      )}
       <div className="settings-backup-actions">
         {files.scores.map((json, i) => (
           <Button
@@ -47,8 +53,8 @@ export function useRecoveryFiles() {
           </Button>
         ) : (
           <p>
-            Even without the collection, songs and setlists exceed 20 MB. Back them up separately
-            from each project’s menu.
+            Songs, setlists and Recently deleted together exceed 20 MB. Back up live projects
+            separately from each project’s menu.
           </p>
         )}
       </div>

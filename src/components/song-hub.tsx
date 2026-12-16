@@ -343,7 +343,7 @@ export function SongHub({ id }: { id: string }) {
             onDeleted={() => {
               if (deleting === currentId) setCurrentId(null);
               setDeleting(null);
-              showToast('Arrangement deleted');
+              showToast('Moved to Recently deleted');
               requestAnimationFrame(() => newButton.current?.focus());
             }}
           />
