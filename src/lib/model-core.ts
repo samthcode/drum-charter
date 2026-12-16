@@ -475,6 +475,18 @@ export function restoreChartSnapshot(library: Library, snapshot: Chart) {
   library.charts[index] = { ...snapshot, updatedAt: now() };
 }
 
+// An automatic number is positional, so renumbering alone is not a conflicting edit.
+export function chartImportKey(chart: Chart) {
+  const { automaticName, ...record } = chart;
+  const generated =
+    automaticName === 'arrangement' ||
+    (!automaticName && /^Arrangement [1-9]\d*$/.test(chart.content.name));
+  return JSON.stringify({
+    ...record,
+    content: { ...chart.content, name: generated ? '' : chart.content.name },
+  });
+}
+
 /** Remove a working chart and unreferenced versions; prepared setlists keep their snapshots. */
 export function deleteChart(library: Library, chartId: string): void {
   const chart = library.charts.find((item) => item.id === chartId);

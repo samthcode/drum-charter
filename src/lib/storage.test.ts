@@ -449,6 +449,17 @@ describe('editable backups and safe imports', () => {
 });
 
 describe('Recently deleted', () => {
+  it('keeps a shared setlist when importing a song deleted only on another device', () => {
+    const library = fixture();
+    const other = structuredClone(library);
+    const id = moveToDeleted(other, 'song', other.songs[0].id)!;
+    const merged = mergeBackup(library, createBackup(other));
+    expect(merged.setlists).toEqual(library.setlists);
+    expect(merged.versions).toEqual(library.versions);
+    restoreDeleted(merged, id);
+    expect(merged.songs).toEqual(library.songs);
+    expect(merged.charts).toEqual(library.charts);
+  });
   it('restores a deleted set after its song goes, then reconnects the original chart', async () => {
     const library = fixture();
     const { id } = library.charts[0];

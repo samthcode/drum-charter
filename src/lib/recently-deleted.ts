@@ -1,4 +1,5 @@
 import {
+  chartImportKey,
   deleteChart,
   deleteSong,
   deleteSetlist,
@@ -71,13 +72,16 @@ export function restoreDeleted(lib: Library, id: string) {
         delete song.mainChartId;
         lib.songs.push(song);
       }
-      for (const chart of item.charts) {
+      const additions = item.charts.filter((chart) => {
         const old = chart.id;
-        if (lib.charts.some((c) => c.id === old)) chart.id = uid();
+        const current = lib.charts.find((c) => c.id === old);
+        if (current && chartImportKey(current) === chartImportKey(chart)) return false;
+        if (current) chart.id = uid();
         chartIds.set(old, chart.id);
         if (!song.mainChartId && item.song.mainChartId === old) song.mainChartId = chart.id;
-      }
-      lib.charts.splice(item.index, 0, ...item.charts);
+        return true;
+      });
+      lib.charts.splice(item.index, 0, ...additions);
       renumberChartNames(lib.charts);
     }
     const ids = new Map<string, string>();

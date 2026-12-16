@@ -6,7 +6,7 @@ import {
   renumberChartNames,
   uid,
   type Backup,
-  type Chart,
+  chartImportKey,
   type Library,
 } from './model';
 import { MAX_BACKUP_BYTES, checkLibraryIntegrity, selectBackupLibrary } from './library-store';
@@ -104,21 +104,10 @@ export function mergeBackupWithIds(
     delete record.mainChartId;
     songMap.set(song.id, add(merged.songs, record, songKey));
   }
-  // An automatic number is positional, so renumbering alone is not a conflicting edit.
-  const chartKey = (chart: Chart) => {
-    const { automaticName, ...record } = chart;
-    const generated =
-      automaticName === 'arrangement' ||
-      (!automaticName && /^Arrangement [1-9]\d*$/.test(chart.content.name));
-    return JSON.stringify({
-      ...record,
-      content: { ...chart.content, name: generated ? '' : chart.content.name },
-    });
-  };
   for (const chart of [...incoming.charts].reverse())
     chartMap.set(
       chart.id,
-      add(merged.charts, { ...chart, songId: songMap.get(chart.songId)! }, chartKey, true),
+      add(merged.charts, { ...chart, songId: songMap.get(chart.songId)! }, chartImportKey, true),
     );
   for (const song of incoming.songs) {
     const stored = merged.songs.find((item) => item.id === songMap.get(song.id))!;
@@ -136,7 +125,19 @@ export function mergeBackupWithIds(
   for (const item of incoming.deleted ?? []) {
     if (item.kind !== 'song' && item.kind !== 'chart') continue;
     const id = item.song.id;
-    if (!songMap.has(id) && merged.songs.some((s) => s.id === id)) songMap.set(id, uid());
+    const live = merged.songs.find((s) => s.id === id);
+    if (!songMap.has(id) && live && songKey(live) !== songKey(item.song)) songMap.set(id, uid());
+    // The other device may still have the very same chart. Its frozen
+    // versions and setlists must keep matching the local ones on import.
+    for (const chart of item.charts) {
+      const current = merged.charts.find((c) => c.id === chart.id);
+      if (
+        current &&
+        !chartMap.has(chart.id) &&
+        chartImportKey(current) === chartImportKey({ ...chart, songId: songMap.get(id) ?? id })
+      )
+        chartMap.set(chart.id, current.id);
+    }
   }
   const orphanCharts = new Map<string, string>();
   const importedChartId = (id: string) => {
