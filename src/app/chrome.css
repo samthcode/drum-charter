@@ -6328,7 +6328,7 @@ html[data-scroll-locked='true'] .sheet-head {
     margin: 0 auto;
     width: var(--pill-width);
     max-width: calc(100% - var(--page-inset-left) - var(--page-inset-right));
-    max-height: calc(var(--viewport-height, 100dvh) - var(--dock-bottom) - 16px);
+    max-height: calc(var(--viewport-height, 100dvh) - var(--dock-bottom) - 20px);
     padding: 0;
     border: 1px solid var(--border-control);
     border-radius: 24px 24px var(--pill-radius) var(--pill-radius);
@@ -6376,7 +6376,7 @@ html[data-scroll-locked='true'] .sheet-head {
   }
   .modal.pill-sheet[data-closing='true'] {
     /* Compositor-clock safety guard so close completes even if JS timers are paused. */
-    animation: pill-close-clock 320ms linear forwards;
+    animation: pill-close-clock 420ms linear forwards;
   }
   @keyframes pill-close-clock {
     from {
@@ -6447,13 +6447,13 @@ html[data-scroll-locked='true'] .sheet-head {
     transition: bottom 260ms var(--ease-out);
   }
   .modal.pill-sheet.pill-sheet-tall {
-    height: min(680px, calc(var(--viewport-height, 100dvh) - var(--dock-bottom) - 16px));
+    height: min(680px, calc(var(--viewport-height, 100dvh) - var(--dock-bottom) - 20px));
   }
   .modal.pill-sheet.pill-sheet-tall[data-keyboard='true'] {
     height: min(680px, calc(var(--viewport-height, 100dvh) - 16px));
   }
   .modal.pill-sheet::backdrop {
-    background: rgba(4, 4, 8, 0.72);
+    background: rgba(4, 4, 8, calc(0.72 * var(--sheet-backdrop, 1)));
   }
   .modal.pill-sheet[open]::backdrop {
     animation: backdrop-enter 240ms ease both;

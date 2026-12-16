@@ -27,6 +27,7 @@ import {
   prefersReducedMotion,
   rubberBandUpward,
   runSpring,
+  sheetOvershootCeiling,
   shouldCloseSheetOnSwipe,
   stepSpring,
 } from '@/lib/motion';
@@ -414,24 +415,55 @@ function measurePillOrigin(fromSearch: boolean) {
   };
 }
 
+type SheetHeightBounds = {
+  /** Resting CSS max-height the sheet settles to when a spring lets go. */
+  restingMax: number;
+  /** Tallest height allowed during a spring overshoot without going offscreen. */
+  overshootCeiling: number;
+};
+
 /**
- * The tallest a sheet can stand. Its own CSS max-height is where it rests once a spring lets
- * go, so a spring aims there; aiming even 2px short made a tall sheet reach the top, settle
- * below it, then snap back up as the morph ended.
+ * The tallest a sheet can stand at rest and the tallest it may temporarily reach during
+ * a spring overshoot while staying on-screen. The spring aims at `restingMax` so nothing
+ * snaps when inline styles are released, while `max-height` is temporarily raised to
+ * `overshootCeiling` so max-height sheets keep their natural bounce.
  */
-function liveMaxSheetHeight(dialog: HTMLDialogElement): number {
+function measureSheetHeightBounds(dialog: HTMLDialogElement): SheetHeightBounds {
+  const prevMaxHeight = dialog.style.maxHeight;
+  if (prevMaxHeight) dialog.style.maxHeight = '';
   const resting = parseFloat(getComputedStyle(dialog).maxHeight);
-  if (Number.isFinite(resting) && resting > 0) return Math.max(120, resting);
-  const viewport = window.visualViewport;
-  const zoomed = viewport ? viewport.scale > 1.05 : false;
-  const vpHeight =
-    viewport && !zoomed
-      ? viewport.height
-      : Math.max(window.innerHeight, document.documentElement.clientHeight);
-  const keyboardOpen =
-    dialog.dataset.keyboard === 'true' || dialog.dataset.keyboardMoving === 'true';
-  const bottomMargin = keyboardOpen ? 16 : 32;
-  return Math.max(120, Math.round(vpHeight - bottomMargin));
+  let restingMax: number;
+  if (Number.isFinite(resting) && resting > 0) {
+    restingMax = Math.max(120, resting);
+  } else {
+    const viewport = window.visualViewport;
+    const zoomed = viewport ? viewport.scale > 1.05 : false;
+    const vpHeight =
+      viewport && !zoomed
+        ? viewport.height
+        : Math.max(window.innerHeight, document.documentElement.clientHeight);
+    const keyboardOpen =
+      dialog.dataset.keyboard === 'true' || dialog.dataset.keyboardMoving === 'true';
+    const bottomMargin = keyboardOpen ? 16 : 34;
+    restingMax = Math.max(120, Math.round(vpHeight - bottomMargin));
+  }
+  const rectBottom = dialog.getBoundingClientRect().bottom;
+  if (prevMaxHeight) dialog.style.maxHeight = prevMaxHeight;
+  const vpTop = parseFloat(dialog.style.getPropertyValue('--viewport-top')) || 0;
+  const minTopGap = dialog.dataset.keyboard === 'true' ? 2 : 4;
+  return {
+    restingMax,
+    overshootCeiling: sheetOvershootCeiling({
+      restingMax,
+      rectBottom,
+      viewportTop: vpTop,
+      minTopGap,
+    }),
+  };
+}
+
+function sheetViewportKey(dialog: HTMLDialogElement): string {
+  return `${dialog.style.getPropertyValue('--viewport-height')}|${dialog.style.getPropertyValue('--viewport-top')}|${dialog.dataset.keyboard ?? ''}|${window.innerHeight}`;
 }
 
 const pillReturnTimers = new WeakMap<HTMLElement, number>();
@@ -496,7 +528,9 @@ function isOnBackdrop(e: MouseEvent<HTMLDialogElement>) {
 function lockMorphSections(body: HTMLElement | null) {
   if (!body) return;
   for (const el of body.querySelectorAll<HTMLElement>('[data-morph-lock]')) {
+    if (el.dataset.morphLocked === 'true') continue;
     const h = el.getBoundingClientRect().height;
+    el.dataset.morphLocked = 'true';
     el.style.flex = '0 0 auto';
     el.style.height = `${h.toFixed(2)}px`;
   }
@@ -505,6 +539,7 @@ function lockMorphSections(body: HTMLElement | null) {
 function unlockMorphSections(body: HTMLElement | null) {
   if (!body) return;
   for (const el of body.querySelectorAll<HTMLElement>('[data-morph-lock]')) {
+    delete el.dataset.morphLocked;
     el.style.flex = '';
     el.style.height = '';
   }
@@ -539,9 +574,23 @@ function runPillCloseMorph(
   const startHeight = Math.max(54, rect.height);
   const startWidth = rect.width;
   let origin = measurePillOrigin(fromSearch);
+  const landOnSearch = fromSearch && origin.fromSearch && startHeight > origin.height;
+  const targetHeightOf = () => (landOnSearch ? origin.height : 54);
+  const targetRadiusOf = () => (landOnSearch ? 22 : 27);
   const targetWidthOf = () => (origin.width > 0 ? origin.width : startWidth);
   const animateWidth = trackDock || Math.abs(targetWidthOf() - startWidth) > 1;
-  const startRadius = 24;
+  const computedRadius = parseFloat(getComputedStyle(el).borderTopLeftRadius);
+  const startRadius = Number.isFinite(computedRadius)
+    ? Math.max(20, Math.min(27, computedRadius))
+    : 24;
+
+  // Flush the body's current inline opacity (if faded during a pull-down drag) before
+  // clearing inline overrides so CSS fades smoothly from that opacity to 0 instead of flashing.
+  if (body && (body.style.opacity || body.style.transition)) {
+    void getComputedStyle(body).opacity;
+    body.style.transition = '';
+    body.style.opacity = '';
+  }
 
   lockMorphSections(body);
   el.dataset.closing = 'true';
@@ -553,7 +602,8 @@ function runPillCloseMorph(
   let h = startHeight;
   let vh = velocity;
   let r = startRadius;
-  let vr = 0;
+  const initialSpan = Math.max(1, startHeight - targetHeightOf());
+  let vr = velocity < 0 ? ((targetRadiusOf() - startRadius) / initialSpan) * -velocity : 0;
   let w = startWidth;
   let vw = 0;
   let lastTime = performance.now();
@@ -584,17 +634,36 @@ function runPillCloseMorph(
     if (finished) return;
     const dt = ((now - lastTime) / 1000) * speed;
     lastTime = now;
-    if (trackDock) origin = measurePillOrigin(fromSearch);
-    const targetHeight = origin.height;
-    const targetRadius = origin.fromSearch ? 22 : 27;
+    if (trackDock) origin = measurePillOrigin(landOnSearch);
+    const targetHeight = targetHeightOf();
+    const targetRadius = targetRadiusOf();
 
     const nextH = stepSpring(h, targetHeight, vh, B2_SPRINGS.close, dt, 0.35);
-    h = nextH.value;
-    vh = nextH.velocity;
+    let heightDone = nextH.done;
+    if (nextH.value <= targetHeight && nextH.velocity <= 0) {
+      // Once the closing surface reaches the resting pill, land instead of stalling
+      // underground while the spring rebounds back up to targetHeight.
+      h = targetHeight;
+      vh = 0;
+      heightDone = true;
+    } else {
+      h = nextH.value;
+      vh = nextH.velocity;
+    }
 
     const nextR = stepSpring(r, targetRadius, vr, B2_SPRINGS.close, dt, 0.08);
-    r = nextR.value;
-    vr = nextR.velocity;
+    let radiusDone = nextR.done;
+    if (
+      (targetRadius >= startRadius && nextR.value >= targetRadius && nextR.velocity >= 0) ||
+      (targetRadius < startRadius && nextR.value <= targetRadius && nextR.velocity <= 0)
+    ) {
+      r = targetRadius;
+      vr = 0;
+      radiusDone = true;
+    } else {
+      r = nextR.value;
+      vr = nextR.velocity;
+    }
 
     let widthDone = true;
     if (animateWidth) {
@@ -604,13 +673,18 @@ function runPillCloseMorph(
       widthDone = nextW.done;
     }
 
+    if (heightDone && widthDone && Math.abs(r - targetRadius) <= 0.5) {
+      r = targetRadius;
+      radiusDone = true;
+    }
+
     const clampedH = Math.max(targetHeight, h);
     const clampedR = Math.max(22, Math.min(27, r));
     el.style.height = `${clampedH.toFixed(2)}px`;
     if (animateWidth) el.style.width = `${Math.max(54, w).toFixed(2)}px`;
     el.style.borderRadius = `${clampedR.toFixed(2)}px ${clampedR.toFixed(2)}px var(--pill-radius) var(--pill-radius)`;
 
-    if (nextH.done && nextR.done && widthDone) {
+    if (heightDone && radiusDone && widthDone) {
       finish();
       return;
     }
@@ -731,6 +805,7 @@ function useDialogLifecycle({
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeMorphRef = useRef<{ cancel: () => void } | null>(null);
   const fromSearchRef = useRef(false);
+  const stopOpenMorphRef = useRef<(() => void) | null>(null);
   const clearOpenMorphRef = useRef<(() => void) | null>(null);
   const cancelSnapRef = useRef<(() => void) | null>(null);
   useEffect(() => {
@@ -743,9 +818,31 @@ function useDialogLifecycle({
       if (closingRef.current) return;
       const d = ref.current;
       const body = bodyRef.current;
+      const resetInlineStyles = () => {
+        if (d) {
+          delete d.dataset.closing;
+          delete d.dataset.morphing;
+          delete d.dataset.dragging;
+          d.style.transition = '';
+          d.style.height = '';
+          d.style.maxHeight = '';
+          d.style.width = '';
+          d.style.overflow = '';
+          d.style.borderRadius = '';
+          d.style.transform = '';
+          d.style.removeProperty('--sheet-backdrop');
+        }
+        if (body) {
+          unlockMorphSections(body);
+          body.style.transition = '';
+          body.style.opacity = '';
+          body.style.transform = '';
+        }
+      };
       const finishImmediate = () => {
         closingRef.current = false;
         if (d?.open) d.close();
+        resetInlineStyles();
         onCloseRef.current();
         options?.onAfterClose?.();
       };
@@ -759,7 +856,9 @@ function useDialogLifecycle({
       if (options?.handoff) d.dataset.handoff = 'true';
       else delete d.dataset.handoff;
       cancelSnapRef.current?.();
-      clearOpenMorphRef.current?.();
+      // Stop any running open spring without clearing inline height/radius/opacity so
+      // closing from a pull-down drag, snap-back, or mid-open morph continues seamlessly.
+      stopOpenMorphRef.current?.();
 
       const startClose = () => {
         if (!d.open) {
@@ -777,7 +876,6 @@ function useDialogLifecycle({
               clearTimeout(closeTimerRef.current);
               closeTimerRef.current = null;
             }
-            delete d.dataset.closing;
             setPillDockReturning(false);
             finishImmediate();
           };
@@ -802,21 +900,7 @@ function useDialogLifecycle({
             // flashes back to full height at the top before React unmounts it.
             if (d.open) d.close();
             setPillDockReturning(true, { bump: options?.bump !== false });
-            delete d.dataset.closing;
-            delete d.dataset.morphing;
-            delete d.dataset.dragging;
-            d.style.transition = '';
-            d.style.height = '';
-            d.style.width = '';
-            d.style.overflow = '';
-            d.style.borderRadius = '';
-            d.style.transform = '';
-            if (body) {
-              unlockMorphSections(body);
-              body.style.transition = '';
-              body.style.opacity = '';
-              body.style.transform = '';
-            }
+            resetInlineStyles();
             onCloseRef.current();
             options?.onAfterClose?.();
           },
@@ -892,7 +976,8 @@ function useDialogLifecycle({
     let openFrame = 0;
     let fitObserver: ResizeObserver | undefined;
     let openFallbackTimer: ReturnType<typeof setTimeout> | null = null;
-    const clearMorph = () => {
+    let openNaturalHeight = 0;
+    const stopOpenMorph = () => {
       body?.removeEventListener('scroll', holdTop);
       fitObserver?.disconnect();
       if (openFrame) {
@@ -903,10 +988,14 @@ function useDialogLifecycle({
         clearTimeout(openFallbackTimer);
         openFallbackTimer = null;
       }
+      if (d) delete d.dataset.morphing;
+    };
+    const clearMorph = () => {
+      stopOpenMorph();
       if (d) {
-        delete d.dataset.morphing;
         d.style.transition = '';
         d.style.height = '';
+        d.style.maxHeight = '';
         d.style.width = '';
         d.style.borderRadius = '';
       }
@@ -917,6 +1006,7 @@ function useDialogLifecycle({
         body.style.transform = '';
       }
     };
+    stopOpenMorphRef.current = stopOpenMorph;
     clearOpenMorphRef.current = clearMorph;
 
     // The sheet has landed: hand focus to a control that waited for it, unless the person
@@ -940,6 +1030,9 @@ function useDialogLifecycle({
       } else {
         const targetRect = d.getBoundingClientRect();
         let naturalHeight = targetRect.height;
+        openNaturalHeight = naturalHeight;
+        let bounds = measureSheetHeightBounds(d);
+        let boundsKey = sheetViewportKey(d);
         const targetWidth = Math.round(targetRect.width);
         const startHeight = origin.height;
         const startWidth = origin.width > 0 ? origin.width : targetWidth;
@@ -952,6 +1045,7 @@ function useDialogLifecycle({
           lockMorphSections(body);
           d.dataset.morphing = 'true';
           d.style.height = `${startHeight}px`;
+          d.style.maxHeight = `${bounds.overshootCeiling.toFixed(2)}px`;
           if (animateWidth) d.style.width = `${startWidth}px`;
           d.style.borderRadius = `${startRadius}px ${startRadius}px var(--pill-radius) var(--pill-radius)`;
           if (body) {
@@ -974,15 +1068,19 @@ function useDialogLifecycle({
             fitObserver = new ResizeObserver(() => {
               if (d.dataset.morphing !== 'true') return;
               const current = d.style.height;
+              const currentMax = d.style.maxHeight;
               // WebKit can reuse the flex body's pre-layout height even
               // after the score wraps. Measure its intrinsic size instead.
               const flex = body.style.flex;
               unlockMorphSections(body);
               body.style.flex = 'none';
               d.style.height = '';
+              d.style.maxHeight = '';
               naturalHeight = d.getBoundingClientRect().height;
+              openNaturalHeight = naturalHeight;
               lockMorphSections(body);
               d.style.height = current;
+              d.style.maxHeight = currentMax;
               body.style.flex = flex;
             });
             for (const element of responsive) fitObserver.observe(element);
@@ -1000,9 +1098,16 @@ function useDialogLifecycle({
             lastTime = now;
             armFallback();
 
-            // Clamp target height dynamically every frame so a rising keyboard
-            // animates together with the B2 open spring instead of jumping after.
-            const liveTargetH = Math.min(naturalHeight, liveMaxSheetHeight(d));
+            // Refresh height bounds only when the viewport/keyboard state actually changes,
+            // so a rising keyboard animates with the spring without extra layout reads.
+            const nextKey = sheetViewportKey(d);
+            if (nextKey !== boundsKey) {
+              bounds = measureSheetHeightBounds(d);
+              boundsKey = nextKey;
+              d.style.maxHeight = `${bounds.overshootCeiling.toFixed(2)}px`;
+            }
+
+            const liveTargetH = Math.min(naturalHeight, bounds.restingMax);
             const nextH = stepSpring(h, liveTargetH, vh, B2_SPRINGS.open, dt, 0.1);
             h = nextH.value;
             vh = nextH.velocity;
@@ -1019,13 +1124,14 @@ function useDialogLifecycle({
               widthDone = nextW.done;
             }
 
-            d.style.height = `${Math.max(54, h).toFixed(2)}px`;
+            const clampedH = Math.max(54, Math.min(bounds.overshootCeiling, h));
+            d.style.height = `${clampedH.toFixed(2)}px`;
             if (animateWidth) d.style.width = `${Math.max(54, w).toFixed(2)}px`;
             d.style.borderRadius = `${Math.max(20, Math.min(27, r)).toFixed(2)}px ${Math.max(20, Math.min(27, r)).toFixed(2)}px var(--pill-radius) var(--pill-radius)`;
 
             if (body) {
               const span = Math.max(1, liveTargetH - startHeight);
-              const progress = Math.max(0, Math.min(1.06, (h - startHeight) / span));
+              const progress = Math.max(0, Math.min(1.06, (clampedH - startHeight) / span));
               const ty = (1 - progress) * 10;
               const scale = 0.984 + progress * 0.016;
               body.style.transform = `translateY(${ty.toFixed(2)}px) scale(${scale.toFixed(4)})`;
@@ -1057,6 +1163,8 @@ function useDialogLifecycle({
     let interactiveControl = false;
     let dragState: 'idle' | 'dragging' | 'blocked' = 'idle';
     let dragStartHeight = 0;
+    let dragOriginHeight = 0;
+    let snapTargetHeight = 0;
     let activeSnap: { cancel: () => void } | null = null;
 
     const cancelSnap = () => {
@@ -1135,10 +1243,29 @@ function useDialogLifecycle({
           }
         }
         dragState = 'dragging';
+        const wasSnapping = activeSnap !== null;
+        const wasMorphing = Boolean(d.dataset.morphing);
         cancelSnap();
-        clearMorph();
+        stopOpenMorph();
+        const liveHeight = d.getBoundingClientRect().height;
+        if (wasSnapping && snapTargetHeight > 54) {
+          dragStartHeight = snapTargetHeight;
+          dragOriginHeight = liveHeight;
+        } else if (wasMorphing) {
+          const bounds = measureSheetHeightBounds(d);
+          dragStartHeight =
+            openNaturalHeight > 54
+              ? Math.min(openNaturalHeight, bounds.restingMax)
+              : bounds.restingMax;
+          dragOriginHeight = liveHeight;
+          d.style.maxHeight = '';
+          d.style.width = '';
+          if (body) body.style.transform = '';
+        } else {
+          dragStartHeight = liveHeight;
+          dragOriginHeight = liveHeight;
+        }
         lockMorphSections(body);
-        dragStartHeight = Math.round(d.getBoundingClientRect().height);
         d.dataset.dragging = 'true';
       }
 
@@ -1151,23 +1278,32 @@ function useDialogLifecycle({
 
       if (prefersReducedMotion()) return;
 
-      if (totalY > 0) {
-        const nextHeight = Math.max(54, dragStartHeight - totalY);
+      const pulledHeight = dragOriginHeight - totalY;
+      if (pulledHeight < dragStartHeight) {
+        const nextHeight = Math.max(54, pulledHeight);
         const span = Math.max(1, dragStartHeight - 54);
-        const progress = Math.min(1, totalY / span);
+        const progress = Math.min(1, Math.max(0, (dragStartHeight - nextHeight) / span));
         d.style.transform = '';
+        d.style.maxHeight = '';
         d.style.height = `${nextHeight.toFixed(1)}px`;
         d.style.borderRadius = `${(24 + progress * 3).toFixed(2)}px ${(24 + progress * 3).toFixed(2)}px var(--pill-radius) var(--pill-radius)`;
+        d.style.setProperty('--sheet-backdrop', (1 - progress).toFixed(3));
         if (body) {
           body.style.transition = 'none';
           body.style.opacity = `${Math.max(0.25, 1 - progress * 0.75).toFixed(3)}`;
         }
       } else {
-        const rubberY = rubberBandUpward(totalY);
+        const upwardDelta = dragStartHeight - pulledHeight;
+        const rubberY = rubberBandUpward(upwardDelta);
         d.style.height = '';
+        d.style.maxHeight = '';
         d.style.borderRadius = '';
+        d.style.removeProperty('--sheet-backdrop');
         d.style.transform = `translateY(${rubberY.toFixed(2)}px)`;
-        if (body) body.style.opacity = '';
+        if (body) {
+          body.style.transition = '';
+          body.style.opacity = '';
+        }
       }
     };
 
@@ -1179,18 +1315,21 @@ function useDialogLifecycle({
       dragState = 'idle';
       delete d.dataset.dragging;
 
+      const releaseVelocityY = performance.now() - lastTime > 100 ? 0 : velocityY;
+      const pulledHeight = dragOriginHeight - totalY;
+      const pullDistance = dragStartHeight - Math.max(54, pulledHeight);
       const released = event.type === 'touchend';
       if (
         released &&
         shouldCloseSheetOnSwipe({
-          deltaY: totalY,
-          velocityY,
+          deltaY: pullDistance,
+          velocityY: releaseVelocityY,
           sheetHeight: dragStartHeight,
         }) &&
         dismissGuard.current?.() !== false
       ) {
         requestClose({
-          initialVelocityPxMs: Math.max(0, velocityY),
+          initialVelocityPxMs: Math.max(0, releaseVelocityY),
           bump: true,
         });
         return;
@@ -1200,43 +1339,55 @@ function useDialogLifecycle({
       if (prefersReducedMotion()) {
         unlockMorphSections(body);
         d.style.height = '';
+        d.style.maxHeight = '';
         d.style.borderRadius = '';
         d.style.transform = '';
-        if (body) body.style.opacity = '';
+        d.style.removeProperty('--sheet-backdrop');
+        if (body) {
+          body.style.transition = '';
+          body.style.opacity = '';
+        }
         return;
       }
 
-      if (totalY > 0) {
-        const fromHeight = Math.max(54, dragStartHeight - totalY);
+      if (pulledHeight < dragStartHeight) {
+        const fromHeight = Math.max(54, pulledHeight);
         const span = Math.max(1, dragStartHeight - 54);
+        const bounds = measureSheetHeightBounds(d);
+        snapTargetHeight = dragStartHeight;
+        d.style.maxHeight = `${bounds.overshootCeiling.toFixed(2)}px`;
         activeSnap = runSpring({
           from: fromHeight,
           to: dragStartHeight,
-          velocity: -velocityY * 1000,
+          velocity: -releaseVelocityY * 1000,
           config: B2_SPRINGS.snap,
           precision: 0.3,
           onUpdate: (value) => {
-            const clamped = Math.max(54, value);
+            const clamped = Math.max(54, Math.min(bounds.overshootCeiling, value));
             const progress = Math.max(0, Math.min(1, (dragStartHeight - clamped) / span));
             d.style.height = `${clamped.toFixed(2)}px`;
             d.style.borderRadius = `${(24 + progress * 3).toFixed(2)}px ${(24 + progress * 3).toFixed(2)}px var(--pill-radius) var(--pill-radius)`;
+            d.style.setProperty('--sheet-backdrop', (1 - progress).toFixed(3));
             if (body) body.style.opacity = `${Math.max(0.25, 1 - progress * 0.75).toFixed(3)}`;
           },
           onComplete: () => {
             activeSnap = null;
+            snapTargetHeight = 0;
             unlockMorphSections(body);
             d.style.transition = '';
             d.style.height = '';
+            d.style.maxHeight = '';
             d.style.borderRadius = '';
+            d.style.removeProperty('--sheet-backdrop');
             if (body) {
               body.style.transition = '';
               body.style.opacity = '';
             }
           },
         });
-      } else if (totalY < 0) {
+      } else if (pulledHeight > dragStartHeight) {
         activeSnap = runSpring({
-          from: rubberBandUpward(totalY),
+          from: rubberBandUpward(dragStartHeight - pulledHeight),
           to: 0,
           config: B2_SPRINGS.snap,
           precision: 0.15,
@@ -1284,8 +1435,10 @@ function useDialogLifecycle({
         delete d.dataset.closing;
         delete d.dataset.dragging;
         d.style.transform = '';
+        d.style.removeProperty('--sheet-backdrop');
       }
       clearMorph();
+      stopOpenMorphRef.current = null;
       clearOpenMorphRef.current = null;
       unlockBodyScroll();
       const prev = previousFocusRef.current;
@@ -1467,6 +1620,7 @@ export function PillSheet({
 
     if (prefersReducedMotion()) {
       d.style.height = '';
+      d.style.maxHeight = '';
       d.style.overflow = '';
       // A short cross-fade still marks the page change without moving anything.
       body?.animate([{ opacity: 0 }, { opacity: 1 }], {
@@ -1479,10 +1633,13 @@ export function PillSheet({
     }
 
     d.style.height = '';
+    d.style.maxHeight = '';
     d.style.overflow = '';
     // Spring to the height the page will keep, to the fraction of a pixel, so nothing
-    // snaps when the spring lets go of it.
-    const toHeight = Math.min(liveMaxSheetHeight(d), d.getBoundingClientRect().height);
+    // snaps when the spring lets go of it. Allow headroom above resting max-height so
+    // growing to a max-height page keeps its bounce without going offscreen.
+    const bounds = measureSheetHeightBounds(d);
+    const toHeight = Math.min(bounds.restingMax, d.getBoundingClientRect().height);
     if (fromHeight === null || Math.abs(fromHeight - toHeight) < 2) {
       stableHeightRef.current = toHeight;
       releaseHold();
@@ -1490,6 +1647,7 @@ export function PillSheet({
     }
 
     d.style.height = `${fromHeight}px`;
+    d.style.maxHeight = `${bounds.overshootCeiling.toFixed(2)}px`;
     d.style.overflow = 'hidden';
     body?.animate([{ opacity: 0.25 }, { opacity: 1 }], {
       duration: 160,
@@ -1511,13 +1669,15 @@ export function PillSheet({
           releaseHold();
           return;
         }
-        d.style.height = `${Math.max(54, value).toFixed(2)}px`;
+        const clamped = Math.max(54, Math.min(bounds.overshootCeiling, value));
+        d.style.height = `${clamped.toFixed(2)}px`;
       },
       onComplete: () => {
         morphSpringRef.current = null;
         releaseHold();
         if (d.dataset.closing) return;
         d.style.height = '';
+        d.style.maxHeight = '';
         d.style.overflow = '';
         stableHeightRef.current = toHeight;
       },
