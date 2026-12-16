@@ -7530,61 +7530,59 @@ html[data-scroll-locked='true'] .sheet-head {
     opacity: 0.9;
   }
 
-  /* 4. Quiet editorial dismissible backup reminder banner on Home */
-  .backup-nudge-banner {
+  /* 4. Backup reminder on Home (R1·1 Quiet line): one hairline row below Latest. */
+  .backup-line {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 10px 14px;
-    padding: 11px 14px;
-    margin-bottom: 16px;
-    border-radius: 12px;
-    border: 1px solid rgba(242, 205, 132, 0.32);
-    background: rgba(242, 205, 132, 0.08);
-    color: var(--text);
-    font-size: 13px;
+    gap: 10px;
+    min-height: 44px;
+    margin: 18px 0 0;
+    border-block: 1px solid var(--border);
   }
-
-  .backup-nudge-banner p {
-    margin: 0;
-    color: var(--text);
+  .backup-line-icon {
+    flex: none;
+    color: #e2bb75;
   }
-
-  .backup-nudge-copy {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
+  .backup-line-reason {
+    flex: 1;
     min-width: 0;
-  }
-
-  .backup-nudge-copy strong {
-    font-size: 13.5px;
-    font-weight: 600;
-    color: var(--text);
-    line-height: 1.3;
-  }
-
-  .backup-nudge-copy span {
-    font-size: 12.5px;
     color: var(--muted);
+    font-size: 13px;
     line-height: 1.35;
   }
-
-  .backup-nudge-banner .backup-nudge-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
+  .backup-line-action,
+  .backup-line-dismiss {
+    flex: none;
+    min-height: 44px;
+    border: 0;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
   }
-
-  .backup-nudge-banner .icon-button {
-    background: transparent;
-    border-color: var(--border-control);
+  .backup-line-action {
+    padding: 0 6px;
+    font-size: 13px;
+    font-weight: 650;
+    white-space: nowrap;
   }
-
-  .backup-nudge-banner .icon-button:hover:not(:disabled) {
-    background: var(--selection-fill);
-    border-color: rgba(255, 255, 255, 0.22);
+  .backup-line-dismiss {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    margin-right: -10px;
+    color: var(--micro-label);
+  }
+  .backup-line-action:focus-visible,
+  .backup-line-dismiss:focus-visible {
+    outline-offset: -4px;
+    border-radius: 8px;
+  }
+  @media (hover: hover) {
+    .backup-line-action:hover,
+    .backup-line-dismiss:hover {
+      color: #fff;
+    }
   }
 
   /* 5. Featured pinned gig setlist hero card on Home */
