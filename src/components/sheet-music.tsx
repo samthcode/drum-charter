@@ -25,6 +25,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import type { ActionMenuItem } from './action-menu';
 import { AppLink } from './app-link';
 import { DrumEditor } from './drum-editor';
 import {
@@ -89,7 +90,7 @@ export function DrumPreview({
   onEdit,
   onVisibility,
   onScale,
-  onDelete,
+  libraryActions,
 }: {
   sheet: DrumSheet;
   sourceMeter?: string;
@@ -97,7 +98,7 @@ export function DrumPreview({
   onEdit?: (sheet: DrumSheet) => void;
   onVisibility?: () => void;
   onScale?: () => void;
-  onDelete?: () => void;
+  libraryActions?: ActionMenuItem[];
 }) {
   const description = useId();
   useHoldChart();
@@ -123,7 +124,7 @@ export function DrumPreview({
     );
   return (
     <PillSheet
-      className={styles.preview}
+      className={libraryActions ? `${styles.preview} ${styles.libraryPreview}` : styles.preview}
       sheetRef={modal}
       title={scoreName(sheet)}
       subtitle={scoreMeta(sheet)}
@@ -135,19 +136,32 @@ export function DrumPreview({
       actions={
         onEdit ? (
           <>
-            {onDelete && (
-              <AppLink href={`/sheet-music/${sheet.id}/export`} className={styles.action}>
-                <Printer size={16} /> Print / Export
-              </AppLink>
-            )}
-            {onDelete && (
-              <button
-                type="button"
-                className={styles.action}
-                onClick={() => modal.current?.close({ onAfterClose: onDelete })}
-              >
-                <Trash2 size={15} /> Delete
-              </button>
+            {libraryActions && (
+              <>
+                <AppLink
+                  href={`/sheet-music/${sheet.id}/export`}
+                  className={styles.action}
+                  aria-label="Print / Export"
+                  title="Print / Export"
+                >
+                  <Printer size={17} aria-hidden="true" />
+                  <span>Print / Export</span>
+                </AppLink>
+                {libraryActions.map(({ label, icon, onClick, destructive }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    className={styles.action}
+                    aria-label={label}
+                    title={label}
+                    data-destructive={destructive || undefined}
+                    onClick={() => modal.current?.close({ onAfterClose: onClick })}
+                  >
+                    {icon}
+                    <span>{label}</span>
+                  </button>
+                ))}
+              </>
             )}
             {onScale && !sheet.hidden && (
               <button

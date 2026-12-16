@@ -10,6 +10,7 @@ import {
   METRES,
   PART_DIVISIONS,
   PART_LENGTH,
+  SCORE_NAME_MAX,
   SHEET_MUSIC_SCALE_MAX,
   SHEET_MUSIC_SCALE_MIN,
 } from './drums';
@@ -39,7 +40,7 @@ export const DrumSheetSchema = z
       .min(1)
       .max(120)
       .regex(/^[\w-]+$/),
-    name: z.string().trim().max(80).optional(),
+    name: z.string().trim().max(SCORE_NAME_MAX).optional(),
     recovery: z
       .object({
         batch: z

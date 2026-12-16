@@ -384,13 +384,13 @@ test('guards unfinished scores, undoes library edits and deletes only the librar
   await expect(page.getByRole('button', { name: /^Variation/ })).toBeVisible();
   await button(page, 'Undo').tap();
   await original.tap();
-  await button(preview, 'Delete').tap();
+  await button(preview, 'Delete score').tap();
   const deletion = page.getByRole('dialog', { name: 'Delete score?' });
   await button(deletion, 'Delete score').tap();
   await expect(original).toHaveCount(0);
   await button(page, 'Undo').tap();
   await original.tap();
-  await button(preview, 'Delete').tap();
+  await button(preview, 'Delete score').tap();
   await button(deletion, 'Delete score').tap();
   await expect(original).toHaveCount(0);
   await saved(page);
@@ -493,8 +493,8 @@ test('a tab saves its draft as a copy when another tab edits or deletes the scor
   await expect(scores).toContainText('Second tab');
   await saved(page);
   await edit(page, 'Second tab', 'Kept after delete');
-  await button(await open(other, 'Second tab'), 'Delete').click();
-  await button(other, 'Delete score').click();
+  await button(await open(other, 'Second tab'), 'Delete score').click();
+  await button(other.getByRole('dialog', { name: 'Delete score?' }), 'Delete score').click();
   await expect(scores).not.toContainText('Second tab');
   await button(editor, 'Save').click();
   await expect(scores).toContainText('Kept after delete');
@@ -715,8 +715,8 @@ test('folder and preview choices survive a reload and multiple deleted scores ca
   await expect(list.getByRole('img')).toHaveCount(0);
   for (const name of ['Triplet', 'Shuffle']) {
     await list.getByRole('button', { name: new RegExp('^' + name) }).tap();
-    await button(page, 'Delete').tap();
     await button(page, 'Delete score').tap();
+    await button(page.getByRole('dialog', { name: 'Delete score?' }), 'Delete score').tap();
     await expect(list.getByRole('button', { name: new RegExp('^' + name) })).toHaveCount(0);
   }
   await saved(page);
@@ -729,6 +729,40 @@ test('folder and preview choices survive a reload and multiple deleted scores ca
   await page.goto('/sheet-music');
   await expect(list.getByRole('listitem')).toHaveCount(2);
   await expect(button(page, 'Rehearsal')).toBeVisible();
+});
+
+test('duplicate a score from its menu or preview and move just the copy', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const score = { ...newDrumSheet('6/8'), name: 'Shuffle', folder: 'Takes' };
+  score.bars[0][0].hits.push({ drum: 'snare', tick: 0 });
+  const backup = buildLocalBackup({ ...emptyLibrary(), sheetMusic: [score] });
+  await importBackup(page, JSON.stringify(backup));
+  await page.goto('/sheet-music');
+  await button(page, 'Takes').tap();
+  const list = page.getByRole('list', { name: 'Scores' });
+  const row = (name: string) => button(list, name + ' 6/8 · 1 bar');
+  await list.getByRole('button', { name: /^Options for Shuffle/ }).tap();
+  await page.getByRole('menuitem', { name: 'Duplicate score' }).tap();
+  await expect(row('Shuffle copy').getByRole('img')).toHaveAccessibleName(/Snare/);
+  await row('Shuffle').tap();
+  await button(page.getByRole('dialog'), 'Duplicate score').tap();
+  await row('Shuffle copy 2').tap();
+  await button(page.getByRole('dialog'), 'Move to folder').tap();
+  await expect(page.getByLabel('Folder name')).toHaveValue('Takes');
+  await page.getByLabel('Folder name').fill('Practice');
+  await button(page, 'Move').tap();
+  await expect(
+    button(page.getByRole('group', { name: 'Score folders' }), 'Practice'),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(row('Shuffle copy 2')).toBeVisible();
+  await saved(page);
+  await page.reload();
+  await button(page, 'Takes').tap();
+  await expect(row('Shuffle')).toBeVisible();
+  await expect(row('Shuffle copy')).toBeVisible();
+  await expect(row('Shuffle copy 2')).toHaveCount(0);
+  await button(page, 'Practice').tap();
+  await expect(row('Shuffle copy 2').getByRole('img')).toHaveAccessibleName(/Snare/);
 });
 
 test('empty folders persist, and deleting a renamed folder includes scores hidden by search', async ({

@@ -9,6 +9,8 @@ import {
   X,
   SlidersHorizontal,
   FolderInput,
+  Copy,
+  Trash2,
   ChevronDown,
 } from 'lucide-react';
 import { pluralize } from '@/lib/format';
@@ -16,6 +18,7 @@ import { DrumEditor } from './drum-editor';
 import { DrumPreview } from './sheet-music';
 import {
   scoreFolders,
+  scoreCopyName,
   scoreName,
   scoreRange,
   METRES,
@@ -217,6 +220,45 @@ export function SheetMusicView() {
     showToast('Score saved');
   }
 
+  function scoreActions(sheet: DrumSheet) {
+    function duplicateScore() {
+      const scores = getLibrary().sheetMusic ?? [];
+      const source = scores.find((item) => item.id === sheet.id);
+      if (!source || !sameScore(source, sheet)) {
+        showToast('Score changed elsewhere. Try again.', { tone: 'notice' });
+        return;
+      }
+      const copy = { ...source, name: scoreCopyName(source, scores) };
+      revealSaved.current = true;
+      mutate((lib) => saveMusic(lib, copy));
+      if (currentFolder !== null) setFolder(copy.folder ?? '');
+      if (!scoreMatches(copy, query)) setQuery('');
+      showToast('Score duplicated');
+    }
+
+    return [
+      {
+        label: 'Move to folder',
+        icon: <FolderInput size={17} aria-hidden="true" />,
+        onClick: () => {
+          setFolderEdit({ score: sheet });
+          setDestination(sheet.folder ?? '');
+        },
+      },
+      {
+        label: 'Duplicate score',
+        icon: <Copy size={17} aria-hidden="true" />,
+        onClick: duplicateScore,
+      },
+      {
+        label: 'Delete score',
+        icon: <Trash2 size={17} aria-hidden="true" />,
+        destructive: true,
+        onClick: () => setDeleting(sheet),
+      },
+    ];
+  }
+
   // Only an explicit library edit or deletion changes this entry. Neither touches chart copies.
   function changeScore(original: DrumSheet, replacement?: DrumSheet) {
     // A BroadcastChannel refresh may have arrived while this editor was open.
@@ -406,25 +448,7 @@ export function SheetMusicView() {
                 label={`Options for ${labels.label(sheet, index)}`}
                 className={styles.options}
                 triggerClassName={styles.tool}
-                groups={[
-                  {
-                    items: [
-                      {
-                        label: 'Move to folder',
-                        icon: <FolderInput size={16} />,
-                        onClick: () => {
-                          setFolderEdit({ score: sheet });
-                          setDestination(sheet.folder ?? '');
-                        },
-                      },
-                      {
-                        label: 'Delete score',
-                        destructive: true,
-                        onClick: () => setDeleting(sheet),
-                      },
-                    ],
-                  },
-                ]}
+                groups={[{ items: scoreActions(sheet) }]}
               />
             </li>
           ))}
@@ -718,7 +742,7 @@ export function SheetMusicView() {
           sheet={previewing}
           onClose={() => setPreviewing(null)}
           onEdit={(sheet) => changeScore(previewing, sheet)}
-          onDelete={() => setDeleting(previewing)}
+          libraryActions={scoreActions(previewing)}
         />
       )}
     </div>

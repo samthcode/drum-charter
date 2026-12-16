@@ -36,6 +36,7 @@ import {
   PART_DIVISIONS,
   PART_LENGTH,
   PART_NAMES,
+  SCORE_NAME_MAX,
   beatCells,
   beatLengths,
   cellHits,
@@ -1243,7 +1244,7 @@ export function DrumEditor({
                   e.currentTarget.blur();
                 }
               }}
-              maxLength={80}
+              maxLength={SCORE_NAME_MAX}
               placeholder="Name this score"
               value={name}
               onChange={(e) => setName(e.target.value)}

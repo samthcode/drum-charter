@@ -21,6 +21,7 @@ import {
   reconcileSheets,
   preserveRemovedMusic,
   saveMusic,
+  scoreCopyName,
   type DrumSheet,
 } from './drums';
 import { checkLibraryIntegrity } from './library-store';
@@ -596,6 +597,14 @@ it('keeps newer section fields and flags a concurrent note conflict while attach
   );
   expect(conflict.conflicts).toEqual(['notes']);
   expect(verse.notes).toBe('Written on the tablet');
+});
+
+it('keeps copy names distinct at the score name limit without splitting an emoji', () => {
+  const stem = 'A'.repeat(74);
+  const score = { ...groove(), name: stem + '🥁take' };
+  const copy = { ...score, name: scoreCopyName(score, [score]) };
+  expect(copy.name).toBe(stem + ' copy');
+  expect(scoreCopyName(copy, [score, copy])).toBe(stem.slice(0, 73) + ' copy 2');
 });
 
 it('splits independent score recovery by actual bytes, preserving duplicate takes and names', () => {

@@ -200,6 +200,30 @@
   }
 }
 
+.libraryPreview :global(.pill-sheet-actions) {
+  container-type: inline-size;
+}
+.libraryPreview .action[data-destructive] {
+  color: var(--danger);
+}
+@container (width < 580px) {
+  .libraryPreview .action {
+    flex: 1;
+    min-height: 44px;
+  }
+  .libraryPreview .action span {
+    display: none;
+  }
+}
+@container (width < 285px) {
+  .libraryPreview :global(.pill-hero) {
+    padding-inline: 12px;
+  }
+  .libraryPreview :global(.pill-hero) svg {
+    display: none;
+  }
+}
+
 .actionMeta {
   color: var(--text);
   font-variant-numeric: tabular-nums;

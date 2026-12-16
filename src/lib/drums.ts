@@ -32,6 +32,7 @@ export const METRES = [
 ] as const;
 export type DrumMeter = (typeof METRES)[number];
 
+export const SCORE_NAME_MAX = 80;
 export const SHEET_MUSIC_SCALE_MIN = 40;
 export const SHEET_MUSIC_SCALE_MAX = 120;
 export const SHEET_MUSIC_SCALE_STEP = 5;
@@ -456,6 +457,20 @@ export function importMusic(library: Library, incoming: Library) {
 }
 
 export const scoreName = (sheet: DrumSheet) => sheet.name?.trim() || 'Untitled score';
+
+/** Keep the distinguishing suffix even when the original fills the name field. */
+export function scoreCopyName(sheet: DrumSheet, scores: DrumSheet[]) {
+  const names = new Set(scores.map(scoreName));
+  const base = scoreName(sheet).replace(/ copy(?: \d+)?$/, '');
+  for (let n = 1; ; n++) {
+    const suffix = n === 1 ? ' copy' : ' copy ' + n;
+    // Avoid splitting a surrogate pair at the input's UTF-16 length limit.
+    const stem = base.slice(0, SCORE_NAME_MAX - suffix.length).replace(/[\uD800-\uDBFF]$/, '');
+    const name = stem.trimEnd() + suffix;
+    if (!names.has(name)) return name;
+  }
+}
+
 export function describeBar(sheet: DrumSheet, i: number) {
   const meter = barMeter(sheet, i);
   const lengths = beatLengths(meter);
