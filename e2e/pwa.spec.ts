@@ -70,6 +70,10 @@ test('a fresh offline window can open an unvisited gig and advance to lyrics', a
   ).toBeVisible();
   await offline.reload();
   await expect(row).toContainText('Saved offline');
+  await offline.goto('/recently-deleted');
+  await expect(
+    offline.getByRole('heading', { name: 'Recently deleted', exact: true }),
+  ).toBeVisible();
   await offline.goto('/sheet-music');
   await expect(offline.getByRole('list', { name: 'Scores' })).toContainText('Offline fill');
   await offline.goto('/');

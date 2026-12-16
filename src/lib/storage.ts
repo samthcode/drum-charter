@@ -133,10 +133,10 @@ export function mergeBackupWithIds(
   // A deleted song may be absent from the live part of a full backup.
   // Reserve one new identity for its arrangements and all frozen references
   // if another recording already occupies the old ID here.
-  for(const item of incoming.deleted??[]){
-    if(item.kind!=='song' && item.kind!=='chart')continue;
-    const id=item.song.id;
-    if(!songMap.has(id)&&merged.songs.some(s=>s.id===id))songMap.set(id,uid());
+  for (const item of incoming.deleted ?? []) {
+    if (item.kind !== 'song' && item.kind !== 'chart') continue;
+    const id = item.song.id;
+    if (!songMap.has(id) && merged.songs.some((s) => s.id === id)) songMap.set(id, uid());
   }
   const orphanCharts = new Map<string, string>();
   const importedChartId = (id: string) => {

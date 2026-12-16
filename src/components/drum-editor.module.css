@@ -185,6 +185,11 @@
   height: 52px;
 }
 @media (max-height: 760px) {
+  .body:where(:has(.barTabs)) {
+    --stave-h: clamp(58px, 100dvh - 590px, 11.2dvh);
+    --ribbon-stage-h: clamp(22px, 100dvh - 620px, 4.2dvh);
+    --pad-ideal: clamp(114px, 100dvh - 550px, 25dvh);
+  }
   .barTab svg {
     height: 39px;
   }
@@ -975,8 +980,8 @@
   }
   .body {
     --short-target: clamp(28px, calc(8.2dvh - 2px), 32px);
-    --stave-h: 62px;
-    --ribbon-stage-h: 32px;
+    --stave-h: clamp(56px, 100dvh - 304px, 62px);
+    --ribbon-stage-h: clamp(25px, 100dvh - 335px, 32px);
     --pad-ideal: 168px;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -1002,17 +1007,28 @@
     padding-block: 2px;
   }
   .barStrip {
-    display:flex;
-    align-items:center;
-    gap:4px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
     grid-area: barStrip;
     padding-block: 2px;
   }
-  .barTabs {flex:1}
-  .barStrip:has(.barTabs) .position {display:none}
-  .barStrip:not(:has(.barTabs)) .barOps {flex:1}
-  .barTabs .barTab {font-size:10px;padding-top:1px}
-  .barTab svg{height:32px}
+  .barTabs {
+    flex: 1;
+  }
+  .barStrip:has(.barTabs) .position {
+    display: none;
+  }
+  .barStrip:not(:has(.barTabs)) .barOps {
+    flex: 1;
+  }
+  .barTabs .barTab {
+    font-size: 10px;
+    padding-top: 1px;
+  }
+  .barTab svg {
+    height: 32px;
+  }
   .barIcon {
     width: 28px;
   }

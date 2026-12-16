@@ -36,12 +36,16 @@
     bottom: 0;
     left: 0;
     z-index: 10;
-    height: var(--fade-solid, calc(var(--pill-height, 54px) + var(--dock-bottom) + 6px));
+    height: var(
+      --fixed-scrim-height,
+      var(--fade-solid, calc(var(--pill-height, 54px) + var(--dock-bottom) + 6px))
+    );
     pointer-events: none;
     background-color: var(--canvas);
     transition: height 340ms var(--dock-ease);
   }
   .dock-scrim::before {
+    display: var(--dock-feather-display, block);
     content: '';
     position: absolute;
     right: 0;
@@ -5315,6 +5319,7 @@ html[data-scroll-locked='true'] .sheet-head {
      keyboard and its accessory bar) up to the pill or shelf, with the usual feather above.
      It rides the stage's own transform, so it never parts from the pill as it glides. */
   .pill-dock-stage[data-keyboard='true']::before {
+    display: var(--dock-feather-display, block);
     --scrim-solid: calc(
       var(--fade-solid, calc(var(--pill-height, 54px) + var(--dock-bottom) + 6px)) -
         var(--dock-bottom) + var(--viewport-bottom, 0px) + 8px
@@ -5329,6 +5334,37 @@ html[data-scroll-locked='true'] .sheet-head {
     transform: translateX(-50%);
     pointer-events: none;
     background: linear-gradient(to top, var(--canvas) var(--scrim-solid), transparent);
+  }
+  /* This zero-height anchor sits immediately before the shelf, below search
+     results and page dots. The edge follows every frame of the toast spring. */
+  .pill-backdrop {
+    display: var(--dock-backdrop-display, none);
+    position: relative;
+    z-index: -1;
+    flex: none;
+    width: 100vw;
+    pointer-events: none;
+  }
+  .pill-backdrop::before {
+    content: '';
+    position: absolute;
+    inset: -20px 0 auto;
+    height: 100dvh;
+    background: var(--canvas);
+  }
+  .app-shell:has([data-paper-preview]) {
+    --fixed-scrim-height: var(--dock-bottom);
+    --shelf-return-transform: none;
+    --dock-backdrop-display: block;
+    --dock-feather-display: none;
+  }
+  @media (prefers-color-scheme: light) {
+    .app-shell {
+      --fixed-scrim-height: var(--dock-bottom);
+      --shelf-return-transform: none;
+      --dock-backdrop-display: block;
+      --dock-feather-display: none;
+    }
   }
   .pill-dock-stage[data-keyboard-moving='true']:not([data-keyboard='true']) {
     bottom: max(var(--dock-bottom), calc(var(--viewport-bottom, 0px) + 8px));
@@ -5473,7 +5509,7 @@ html[data-scroll-locked='true'] .sheet-head {
   @keyframes pill-shelf-return {
     from {
       opacity: 0;
-      transform: translateY(8px) scale(0.99);
+      transform: var(--shelf-return-transform, translateY(8px) scale(0.99));
     }
     to {
       opacity: 1;

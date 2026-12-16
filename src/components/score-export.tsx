@@ -54,7 +54,7 @@ export function ScoreExport({ id }: { id: string }) {
     };
   }, [title]);
   return (
-    <div className={styles.export}>
+    <div className={styles.export} data-paper-preview="">
       <style>{`@page {size:${printPaper};margin:0}`}</style>
       {sheet ? (
         <>
