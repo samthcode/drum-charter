@@ -723,6 +723,7 @@ export function SheetMusicView() {
           onClose={() => setDeleting(null)}
           actions={
             <PillHeroButton
+              kind="danger"
               onClick={() =>
                 confirmation.current?.close({ onAfterClose: () => changeScore(deleting) })
               }

@@ -200,13 +200,20 @@
   }
 }
 
-.libraryPreview :global(.pill-sheet-actions) {
-  container-type: inline-size;
-}
 .libraryPreview .action[data-destructive] {
   color: var(--danger);
 }
-@container (width < 580px) {
+/* Choose labels by viewport so the spring cannot switch layouts mid-morph.
+   Let the text grow with the bar until the labelled actions fit at full size. */
+@media (width >= 700px) {
+  .libraryPreview :global(.pill-sheet-actions) {
+    container-type: inline-size;
+  }
+  .libraryPreview .action {
+    font-size: min(13px, 3cqw - 5px);
+  }
+}
+@media (width < 700px) {
   .libraryPreview .action {
     flex: 1;
     min-height: 44px;
@@ -215,7 +222,7 @@
     display: none;
   }
 }
-@container (width < 285px) {
+@media (width < 355px) {
   .libraryPreview :global(.pill-hero) {
     padding-inline: 12px;
   }
