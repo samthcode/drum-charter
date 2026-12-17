@@ -264,14 +264,19 @@ test('lyrics on a chart are detected once and the chip stays off afterwards', as
   await expect(page.locator('.timeline-reading').getByText(/Chorus/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Auto-detect from lyrics' })).toHaveCount(0);
   const moreDialog = await openMoreOptions(page);
-  await expect(moreDialog.getByRole('button', { name: 'Re-detect from lyrics' })).toBeVisible();
+  await expect(moreDialog.getByRole('button', { name: 'Re-detect with edits' })).toBeVisible();
   await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: /^Add note for Intro/ }).click();
   await page.getByRole('dialog').getByLabel('Section notes').fill('My change');
   await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('.timeline-reading').first()).toContainText('My change');
-  await moreAction(page, 'Re-detect from lyrics');
+  await moreAction(page, 'Re-detect with edits');
+  await expect(page.locator('.timeline-reading').first()).toContainText('My change');
+  await moreAction(page, 'Reset from song lyrics');
+  const reset = page.getByRole('dialog', { name: 'Reset sections?' });
+  await expect(reset).toContainText('clears pins and cues');
+  await reset.getByRole('button', { name: 'Reset sections' }).click();
   await expect(page.locator('.timeline-reading').first()).not.toContainText('My change');
   await moreAction(page, 'Undo');
   await expect(page.locator('.timeline-reading').first()).toContainText('My change');

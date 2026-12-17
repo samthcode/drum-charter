@@ -41,6 +41,7 @@ export type SectionMetadataClipboard = {
   bpm?: Section['bpm'];
   bpmScope?: Section['bpmScope'];
   pickupBeats?: Section['pickupBeats'];
+  vocalDelayBeats?: Section['vocalDelayBeats'];
   role: Role;
   name: string;
   titleMode?: 'auto' | 'custom';
@@ -1105,6 +1106,7 @@ export function copySectionMetadata(section: Section, fromLabel: string): Sectio
     bpm: section.bpm,
     bpmScope: section.bpmScope,
     pickupBeats: section.pickupBeats,
+    vocalDelayBeats: section.vocalDelayBeats,
     fromLabel,
   };
 }
@@ -1126,6 +1128,7 @@ export function pasteSectionMetadata(target: Section, clipboard: SectionMetadata
     target.bpm = clipboard.bpm;
     target.bpmScope = clipboard.bpmScope;
     target.pickupBeats = clipboard.pickupBeats;
+    target.vocalDelayBeats = clipboard.vocalDelayBeats;
   }
   if (clipboard.sheets?.length) target.sheets = copySheets(clipboard.sheets);
   else if (clipboard.sheets) delete target.sheets;

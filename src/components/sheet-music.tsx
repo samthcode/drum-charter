@@ -957,10 +957,11 @@ export function useMusicWarning() {
     count: number;
     label: string;
     proceed: () => void;
+    description?: string;
   } | null>(null);
   const modal = useRef<PillSheetHandle>(null);
-  function warn(count: number, label: string, proceed: () => void) {
-    if (count) setWarning({ count, label, proceed });
+  function warn(count: number, label: string, proceed: () => void, description?: string) {
+    if (count || description) setWarning({ count, label, proceed, description });
     else proceed();
   }
   const confirmation = warning && (
@@ -976,10 +977,13 @@ export function useMusicWarning() {
         </PillHeroButton>
       }
     >
-      <p>
-        This removes {pluralize(warning.count, 'sheet')} from the chart. Your scores stay in Sheet
-        Music.
-      </p>
+      {warning.description && <p>{warning.description}</p>}
+      {warning.count > 0 && (
+        <p>
+          This removes {pluralize(warning.count, 'sheet')} from the chart. Your scores stay in Sheet
+          Music.
+        </p>
+      )}
     </PillSheet>
   );
   return { warn, confirmation };

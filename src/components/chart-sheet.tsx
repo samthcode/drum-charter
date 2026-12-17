@@ -30,6 +30,7 @@ import {
   Play,
   Plus,
   Redo2,
+  RotateCcw,
   ScanText,
   Scissors,
   Search,
@@ -81,6 +82,7 @@ import { artistLabel, bpmLabel, pluralize, removedCueMessage } from '@/lib/forma
 import { DUR_MED, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
 import {
   applySectionEditDraft,
+  redetectWithEdits,
   chartHasLyrics,
   chartRowPaddingPx,
   confirmAllUncertainBars,
@@ -102,6 +104,8 @@ import { usePreferences } from './preferences';
 import { useToast } from './toast';
 import { chartDisplayNames, chartsForSong, songHubHref } from '@/lib/chart-names';
 import { applyTimingReview, type TimingReview } from '@/lib/timing-review';
+import { useTimingReview } from './use-timing-review';
+import { TimingPrompt, type TimingController } from './timing-prompt';
 import { useSheetAudio } from './sheet-audio';
 import { useAudioActions } from './audio';
 import { useAutoBpm } from './use-auto-bpm';
@@ -332,6 +336,7 @@ function ChartReader({
   const wakeLocked = useWakeLock(wakeLockActive);
 
   useAutoBpm(song, chart, !gig && !snapshot && !cut);
+  const timing = useTimingReview(gig || snapshot || quick ? undefined : chart, song);
 
   const sourceKey = chart ? sourceAnalysisKey(chart.source) : '';
   // Only Automatically detects on its own; Ask leaves it to the Auto-detect chip.
@@ -781,7 +786,12 @@ function ChartReader({
   function saveSectionLyrics(copy: Pick<Section, 'lines' | 'cueIds'>) {
     if (gig || snapshot || !lyricEditingId) return;
     change((current) => {
+      const previous = current.content.sections.find(
+        (section) => section.id === lyricEditingId,
+      )?.lines;
       applySectionLyricsCopy(current, lyricEditingId, copy);
+      if (JSON.stringify(previous) !== JSON.stringify(copy.lines))
+        applyAutoTimingToChart(current, { duration: song?.duration, spotGaps: false });
     });
   }
   function pinCue(sectionId: string, lineId: string) {
@@ -797,7 +807,7 @@ function ChartReader({
   function change(
     fn: (chart: Chart) => void,
     remember = true,
-    options?: { fromScaling?: boolean },
+    options?: { fromScaling?: boolean; onlySectionChanges?: boolean },
   ): Chart | null {
     if (gig || snapshot) return null;
     if (!options?.fromScaling && scalingSheetId) {
@@ -808,14 +818,15 @@ function ChartReader({
     let captured: Chart | null = null;
     editChart(id, (current) => {
       const previous = remember ? structuredClone(current) : null;
+      const before = contentHash(current.content.sections);
+      fn(current);
+      if (before !== contentHash(current.content.sections)) current.reviewed = true;
+      else if (options?.onlySectionChanges) return;
       if (previous) {
         captured = previous;
         setPast((history) => [...history.slice(-29), previous]);
       }
       setFuture([]);
-      const before = contentHash(current.content.sections);
-      fn(current);
-      if (before !== contentHash(current.content.sections)) current.reviewed = true;
       if (previous) announceRemovedMusic(previous, current);
     });
     return captured;
@@ -924,6 +935,22 @@ function ChartReader({
     recalcToastIdRef.current = showToast(`${pluralize(count, 'sheet')} removed from chart`, {
       action: { label: 'Undo', onClick: () => undoRef.current(false) },
     });
+  }
+
+  function acceptTiming(review: TimingReview) {
+    const duration = song?.duration;
+    if (!duration) return;
+    let applied = false;
+    change((current) => {
+      applied = applyTimingReview(current, review, duration);
+    });
+    if (applied) {
+      stopClick();
+      setAudioDetails(false);
+      showToast('Timing updated', {
+        action: { label: 'Undo', onClick: () => undoRef.current(false) },
+      });
+    } else showToast('Chart changed. Review timing again.', { tone: 'notice' });
   }
 
   function saveSectionEdit(sectionId: string, draft: SectionEditDraft) {
@@ -1120,9 +1147,27 @@ function ChartReader({
       });
   }
 
+  function refreshEstimates() {
+    if (!chart) return;
+    const changed = change(
+      (current) => {
+        redetectWithEdits(current, song?.duration);
+      },
+      true,
+      { onlySectionChanges: true },
+    );
+    if (!changed) {
+      showToast('No changes to section labels or bar estimates');
+      return;
+    }
+    showToast('Updated estimates · kept your edits', {
+      action: { label: 'Undo', onClick: () => undoRef.current(false) },
+    });
+  }
+
   /**
    * Detects sections from the lyrics. `first` is the Auto-detect chip's first detection, which
-   * keeps cues written on the lyrics; More → Re-detect starts over. `showChart` then turns to the
+   * keeps cues written on the lyrics; Reset from song lyrics starts over. `showChart` then turns to the
    * new chart.
    */
   async function redetect({ first = false, showChart = false } = {}) {
@@ -1131,12 +1176,21 @@ function ChartReader({
       return;
     }
     const key = sourceAnalysisKey(chart!.source);
+    const before = JSON.stringify(chart!.content);
     try {
       const sections = (await analyzeInWorker(chart!.source)).filter(
         (section) => !section.candidate,
       );
+      const latest = getLibrary().charts.find((item) => item.id === id);
+      if (
+        !latest ||
+        sourceAnalysisKey(latest.source) !== key ||
+        JSON.stringify(latest.content) !== before
+      ) {
+        showToast('Chart changed. Try detecting again.', { tone: 'notice' });
+        return;
+      }
       change((current) => {
-        if (sourceAnalysisKey(current.source) !== key) return;
         applyRedetectedSections(current, sections, key, { keepCues: first });
         if (showChart) current.view = 'chart';
         if (current.content.bpm != null) {
@@ -1146,6 +1200,10 @@ function ChartReader({
           });
         }
       });
+      if (!first && !contentSheetIds(chart!.content).length)
+        showToast('Reset sections from song lyrics', {
+          action: { label: 'Undo', onClick: () => undoRef.current(false) },
+        });
       setError('');
       // The lyrics chip goes with the lyrics view, so hand focus to the new chart's first row.
       if (showChart)
@@ -1304,7 +1362,7 @@ function ChartReader({
   if (cut)
     return (
       <Suspense fallback={null}>
-        <CutPage chart={chart} song={song} />
+        <CutPage chart={chart} song={song} timing={timing} />
       </Suspense>
     );
   if (quick)
@@ -1476,16 +1534,39 @@ function ChartReader({
           icon: <Search size={15} aria-hidden="true" />,
           onClick: () => setSourceOpen(true),
         },
-        ...(chart.source.lines.length
+        ...(chart.content.sections.some((s) => !s.candidate) && !isUntouchedLyricStart(chart)
           ? [
               {
-                label: 'Re-detect from lyrics',
+                label: 'Re-detect with edits',
                 icon: <ScanText size={15} aria-hidden="true" />,
-                onClick: () =>
-                  warn(contentSheetIds(chart.content).length, 'Re-detect', () => void redetect()),
+                onClick: refreshEstimates,
               },
+              ...(chart.source.lines.length
+                ? [
+                    {
+                      label: 'Reset from song lyrics',
+                      destructive: true,
+                      icon: <RotateCcw size={15} aria-hidden="true" />,
+                      onClick: () =>
+                        warn(
+                          contentSheetIds(chart.content).length,
+                          'Reset sections',
+                          () => void redetect(),
+                          'Rebuild from the current whole-song lyrics? This replaces your cuts, section lyrics, tempos, counts and notes, and clears pins and cues.',
+                        ),
+                    },
+                  ]
+                : []),
             ]
-          : []),
+          : chart.source.lines.length
+            ? [
+                {
+                  label: 'Detect from lyrics',
+                  icon: <ScanText size={15} aria-hidden="true" />,
+                  onClick: () => void redetect({ first: true, showChart: true }),
+                },
+              ]
+            : []),
       ],
     },
   ];
@@ -1726,6 +1807,13 @@ function ChartReader({
             }
           }}
         >
+          {!focused &&
+            !readingSection &&
+            !lyricsCueEditActive &&
+            !scalingSheet &&
+            !transportActive && (
+              <TimingPrompt chart={chart} timing={timing} onApply={acceptTiming} />
+            )}
           {readingSection ? (
             <SectionLyricsReader
               section={readingSection}
@@ -1808,6 +1896,7 @@ function ChartReader({
               <ChartTimeline
                 sections={lines}
                 songBpm={chart.content.bpm}
+                duration={song.duration}
                 meter={chart.content.meter}
                 source={chart.source}
                 lyricCues={writtenCues}
@@ -2006,19 +2095,8 @@ function ChartReader({
           onCloseAudioDetails={() => setAudioDetails(false)}
           clicking={clicking}
           clickBeat={clickBeat}
-          onApplyReview={(review) => {
-            let applied = false;
-            change((current) => {
-              applied = applyTimingReview(current, review, song.duration!);
-            });
-            if (applied) {
-              stopClick();
-              setAudioDetails(false);
-              showToast('Timing updated', {
-                action: { label: 'Undo', onClick: () => undoRef.current(false) },
-              });
-            } else showToast('Chart changed. Review timing again.', { tone: 'notice' });
-          }}
+          timing={timing}
+          onApplyReview={acceptTiming}
           onBpm={(value, remember = true) => {
             change((current) => {
               current.content.bpm = value;
@@ -2271,6 +2349,7 @@ function SheetDock({
   shelf,
   shelfHidden,
   audioDetails,
+  timing,
   onOpenAudioDetails,
   onCloseAudioDetails,
   clicking,
@@ -2305,6 +2384,7 @@ function SheetDock({
   shelf?: ReactNode;
   shelfHidden?: boolean;
   audioDetails: boolean;
+  timing: TimingController;
   onOpenAudioDetails: () => void;
   onCloseAudioDetails: () => void;
   clicking: boolean;
@@ -2328,6 +2408,7 @@ function SheetDock({
   );
   const audio = useSheetAudio({
     chart,
+    timing,
     onApplyReview,
     song,
     bpm: chart.content.bpm,

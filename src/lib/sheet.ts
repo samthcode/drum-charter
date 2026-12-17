@@ -1,3 +1,4 @@
+import { syncChartRanges } from './cut';
 import { applyAutoTimingToChart } from './bar-detection';
 import { reconcileSheets, type DrumSheet } from './drums';
 import {
@@ -245,16 +246,39 @@ export function resolvedSheetLines(sections: readonly Section[]): Section[] {
   return sheetLines(sections).map((section) => resolved.get(section.id) ?? section);
 }
 
-export type SectionTimingDraft = Pick<Section, 'bpm' | 'bpmScope' | 'pickupBeats'>;
+/** Reuse the current passages, including independent lyric copies. Only an explicit
+ * reset is allowed to discard cuts or replace these with fresh source sections. */
+export function redetectWithEdits(chart: Chart, duration?: number | null) {
+  syncChartRanges(chart);
+  const sections = chart.content.sections;
+  // Preserve explicit headings and custom titles without turning them into permanent locks.
+  const analysis = sections.map((section) =>
+    !section.locked && (section.provenance === 'source-heading' || section.titleMode === 'custom')
+      ? { ...section, locked: true }
+      : section,
+  );
+  recalculateSectionRoles(analysis);
+  applyAutoTimingToChart(chart, { duration, spotGaps: false });
+}
+
+export type SectionTimingDraft = Pick<
+  Section,
+  'bpm' | 'bpmScope' | 'pickupBeats' | 'vocalDelayBeats'
+>;
 function timingKey(s: SectionTimingDraft) {
-  return JSON.stringify([s.bpm, s.bpm ? (s.bpmScope ?? 'following') : null, s.pickupBeats]);
+  return JSON.stringify([
+    s.bpm,
+    s.bpm ? (s.bpmScope ?? 'following') : null,
+    s.pickupBeats,
+    s.vocalDelayBeats,
+  ]);
 }
 
 export function timingLabel(section: SectionTimingDraft) {
-  const beats = section.pickupBeats;
+  const beats = section.vocalDelayBeats ?? section.pickupBeats;
   return [
     section.bpm && `${section.bpm} BPM`,
-    beats && `${beats} beat${beats === 1 ? '' : 's'} early`,
+    beats && `${beats} beat${beats === 1 ? '' : 's'} ${section.vocalDelayBeats ? 'late' : 'early'}`,
     section.bpm && section.bpmScope !== 'section' && 'From here',
   ]
     .filter(Boolean)
@@ -270,6 +294,7 @@ export type SectionEditDraft = {
   useCustomTitle: boolean;
   barsText: string;
   barsConfirmed: boolean;
+  restoreEstimate?: boolean;
   notes: string;
   highlight?: Highlight;
   highlightTouched: boolean;
@@ -320,11 +345,15 @@ function reconcileSectionDraft(
       conflicts.push('notes');
     result.notes = noteText(target);
   }
-  if (barText(original) !== barText(target)) {
+  if (
+    barText(original) !== barText(target) ||
+    (draft.restoreEstimate && original.barsAuto !== target.barsAuto)
+  ) {
     if (![barText(original), barText(target)].includes(draft.barsText.trim()))
       conflicts.push('bars');
     result.barsText = barText(target);
     result.barsConfirmed = false;
+    result.restoreEstimate = false;
   }
   if (
     draft.highlightTouched &&
@@ -347,7 +376,6 @@ export function applySectionEditDraft(
   sectionId: string,
   draft: SectionEditDraft,
   options?: {
-    onBeforeRecalculate?: (chart: Chart) => void;
     original?: Section;
     duration?: number | null;
   },
@@ -378,14 +406,27 @@ export function applySectionEditDraft(
     } else if (roleChanged || draft.roleTouched || target.titleMode === 'custom') {
       target.titleMode = 'auto';
     }
-    if (draft.barsText.trim() !== barText(target) || draft.barsConfirmed) {
+    if (draft.restoreEstimate) {
+      target.barsAuto = true;
+      target.bars = null;
+      target.expression = undefined;
+    } else if (draft.barsText.trim() !== barText(target) || draft.barsConfirmed) {
       applyBarText(target, draft.barsText);
       confirmSectionBars(target);
     }
     applyNoteText(target, draft.notes);
-    if (draft.timing && timingKey(draft.timing) !== timingKey(target)) {
-      Object.assign(target, draft.timing);
+    const timingChanged = draft.timing && timingKey(draft.timing) !== timingKey(target);
+    if (timingChanged) Object.assign(target, draft.timing);
+    if (timingChanged || draft.restoreEstimate) {
       applyAutoTimingToChart(chart, { duration: options?.duration, spotGaps: false });
+      if (draft.restoreEstimate && target.bars === null) {
+        // A source edit in another tab can invalidate the estimate shown in the draft.
+        const previous = beforeUserEdit.content.sections.find((s) => s.id === sectionId)!;
+        target.bars = previous.bars;
+        target.barsAuto = previous.barsAuto;
+        target.expression = previous.expression;
+        conflicts.push('bar estimate');
+      }
     }
   }
 
@@ -424,7 +465,7 @@ export function applySectionEditDraft(
   let updatedIds: string[] = [];
 
   if (shouldRecalculate && !target.cue) {
-    options?.onBeforeRecalculate?.(chart);
+    syncChartRanges(chart);
     const afterUserEdit = structuredClone(chart);
     const result = recalculateSectionRoles(chart.content.sections, target.id);
     updatedIds = result.updatedIds;

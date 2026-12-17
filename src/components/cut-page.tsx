@@ -1,5 +1,7 @@
 'use client';
 
+import { applyTimingReview } from '@/lib/timing-review';
+import { TimingPrompt, type TimingController } from './timing-prompt';
 import { applyAutoTimingToChart } from '@/lib/bar-detection';
 
 import { useAppRouter as useRouter, useAppSearchParams as useSearchParams } from '@/lib/navigation';
@@ -102,7 +104,15 @@ function RemoveHeadingIcon({ size = 15 }: { size?: number }) {
   );
 }
 
-export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
+export function CutPage({
+  chart,
+  song,
+  timing,
+}: {
+  chart: Chart;
+  song: Song;
+  timing: TimingController;
+}) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { editChart, mutate } = useWorkspaceActions();
@@ -378,7 +388,8 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
         const retime =
           section.bpm !== clipboard.bpm ||
           section.bpmScope !== clipboard.bpmScope ||
-          section.pickupBeats !== clipboard.pickupBeats;
+          section.pickupBeats !== clipboard.pickupBeats ||
+          section.vocalDelayBeats !== clipboard.vocalDelayBeats;
         pasteSectionMetadata(section, clipboard);
         if (retime) applyAutoTimingToChart(current, { duration: song.duration, spotGaps: false });
       });
@@ -404,7 +415,6 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
     editChart(chart.id, (current) => {
       const result = applySectionEditDraft(current, sectionId, draft, {
         original: chart.content.sections.find((s) => s.id === sectionId),
-        onBeforeRecalculate: syncChartRanges,
         duration: song.duration,
       });
       updatedCount = result.updatedIds.length;
@@ -596,6 +606,20 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
           </div>
         )}
 
+        {!nextStampSection && (
+          <TimingPrompt
+            chart={chart}
+            timing={timing}
+            onApply={(review) => {
+              let applied = false;
+              change((current) => {
+                applied = applyTimingReview(current, review, song.duration!);
+              });
+              if (applied) showToast('Timing updated');
+              else showToast('Chart changed. Review timing again.', { tone: 'notice' });
+            }}
+          />
+        )}
         {lineCount > 0 && (
           <div className={styles.introBar}>
             <p className={styles.introHint}>
@@ -925,6 +949,8 @@ export function CutPage({ chart, song }: { chart: Chart; song: Song }) {
           section={editingSection}
           sections={displayedRows}
           songBpm={chart.content.bpm}
+          duration={song.duration}
+          source={chart.source}
           meter={chart.content.meter}
           initialField={editingTarget.field}
           subtitle={editingSubtitle}

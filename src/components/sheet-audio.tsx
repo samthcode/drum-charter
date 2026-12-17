@@ -17,9 +17,9 @@ import { lazyView } from '@/lib/lazy-view';
 import { useSongPreview, type SongPreviewController } from './audio';
 
 const PreviewOptions = lazyView(() => import('./preview-options').then((m) => m.PreviewOptions));
-import { sheetLabel } from '@/lib/sheet';
+import { TimingSummary } from './timing-prompt';
 import type { TimingReview } from '@/lib/timing-review';
-import { useTimingReview } from './use-timing-review';
+import type { TimingController } from './timing-prompt';
 import { TempoControls } from './tempo-controls';
 import timingStyles from './tempo-controls.module.css';
 import { usePreferences } from './preferences';
@@ -106,6 +106,7 @@ function ClickButton({
  */
 export function useSheetAudio({
   chart,
+  timing,
   onApplyReview,
   song,
   bpm,
@@ -122,6 +123,7 @@ export function useSheetAudio({
   onStopClick,
 }: {
   chart: Chart;
+  timing: TimingController;
   onApplyReview: (review: TimingReview) => void;
   song: Song;
   bpm: number | null;
@@ -139,7 +141,7 @@ export function useSheetAudio({
   onStopClick: () => void;
 }) {
   const { prefs } = usePreferences();
-  const { review, dismiss, checking, lookup } = useTimingReview(chart, song);
+  const { review, dismiss, checking, lookup } = timing;
   const [reviewKey, setReviewKey] = useState<string>();
   const reviewing = review && review.key === reviewKey;
   const reviewLink = useRef<HTMLButtonElement>(null);
@@ -294,29 +296,7 @@ export function useSheetAudio({
     >
       {reviewing ? (
         <div ref={reviewBody} tabIndex={-1} className={timingStyles.timing}>
-          <div className={timingStyles.line}>
-            Song tempo{' '}
-            <strong>
-              {bpm !== review.bpm && bpm ? `${bpm} → ` : ''}
-              {review.bpm} BPM
-            </strong>
-          </div>
-          {review.sections.map((row) => {
-            const section = chart.content.sections.find((s) => s.id === row.id)!;
-            return (
-              <div key={row.id} className={timingStyles.line}>
-                {sheetLabel(section, chart.content.sections, prefs.sectionNumbering) || 'Section'}
-                <strong>
-                  {row.uncertain ? '~' : ''}
-                  {row.bpm} BPM
-                </strong>
-              </div>
-            );
-          })}
-          <p className="audio-drawer-foot">
-            Estimated from AcousticBrainz beats. Existing section tempos and manual counts stay
-            unchanged. A ~ marks a less certain tempo.
-          </p>
+          <TimingSummary chart={chart} review={review} />
         </div>
       ) : (
         <>

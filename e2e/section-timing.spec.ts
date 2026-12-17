@@ -97,7 +97,10 @@ test('recording recommendations require acceptance and undo together', async ({ 
   await openChart(page);
   await moreAction(page, /^Tempo & preview/);
   await expect(page.getByLabel('Tempo', { exact: true })).toHaveValue('100');
-  await page.getByRole('button', { name: /Review timing/ }).click();
+  await page
+    .getByRole('dialog', { name: 'Preview & tempo' })
+    .getByRole('button', { name: /Review timing/ })
+    .click();
   const review = page.getByRole('dialog', { name: 'Review timing' });
   await expect(review).toContainText('156 BPM');
   await expect(review).toContainText('96 BPM');
@@ -137,9 +140,71 @@ test('tap, inherit and explicit zero work without recording beats', async ({ pag
 test('keeping current timing leaves the chart unchanged', async ({ page }) => {
   await openChart(page);
   await moreAction(page, /^Tempo & preview/);
-  await page.getByRole('button', { name: /Review timing/ }).click();
+  await page
+    .getByRole('dialog', { name: 'Preview & tempo' })
+    .getByRole('button', { name: /Review timing/ })
+    .click();
   await page.getByRole('button', { name: 'Keep current' }).click();
   await expect(page.getByLabel('Tempo', { exact: true })).toHaveValue('100');
   await expect(page.getByRole('button', { name: /Review timing/ })).toHaveCount(0);
   await expect(page.locator('.timeline-timing')).toHaveCount(0);
+});
+
+test('review is one tap from the chart and Cut, with Undo on Cut', async ({ page }) => {
+  const id = await openChart(page);
+  const offer = page.getByRole('button', { name: /Review timing.*100 → 156 BPM/ });
+  await offer.click();
+  const review = page.getByRole('dialog', { name: 'Review timing' });
+  await expect(review).toContainText('96 BPM');
+  await page.keyboard.press('Escape');
+  await expect(review).toBeHidden();
+  await page.goto('/charts/' + id + '/cut');
+  await offer.click();
+  await review.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(page.getByText('156 BPM · 4/4', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(offer).toBeVisible();
+});
+
+test('one bar late moves the downbeat and survives re-detection and reopening Cut', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const id = await openChart(page, false);
+  await page.getByRole('button', { name: 'Edit Verse 1 type' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: /^Timing/ }).click();
+  await dialog.getByRole('button', { name: '1 bar late' }).click();
+  await expect(dialog.getByLabel('Vocal delay (beats)')).toHaveValue('4');
+  await expect(dialog).toContainText('4 beats before the first lyric');
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('.timeline-timing')).toHaveText('4 beats late');
+  await moreAction(page, 'Re-detect with edits');
+  await expect(page.locator('.timeline-timing')).toHaveText('4 beats late');
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
+  await page.goto('/charts/' + id + '/cut');
+  await expect(page.getByText('4 beats late')).toBeVisible();
+});
+
+test('a manual count can rejoin automatic timing before a neighbouring vocal correction', async ({
+  page,
+}) => {
+  await openChart(page, false);
+  const dialog = page.getByRole('dialog');
+  const save = dialog.getByRole('button', { name: 'Save', exact: true });
+  await page.getByRole('button', { name: 'Edit Intro type' }).click();
+  await dialog.getByLabel('Bar count or expression').fill('12');
+  await save.click();
+  await page.getByRole('button', { name: /^Edit Intro bars: 12/ }).click();
+  await dialog.getByRole('button', { name: 'Use estimate · 8' }).click();
+  await save.click();
+  await expect(page.getByRole('button', { name: /^Edit Intro bars: 8/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit Verse 1 type' }).click();
+  await dialog.getByRole('button', { name: /^Timing/ }).click();
+  await dialog.getByRole('button', { name: '1 bar late' }).click();
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await save.click();
+  await expect(page.getByRole('button', { name: /^Edit Intro bars: 7/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Edit Verse 1 bars: 9/ })).toBeVisible();
 });

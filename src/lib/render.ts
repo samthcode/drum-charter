@@ -10,6 +10,7 @@ export interface RenderSection {
   count: string;
   musical: string;
   pickup: string;
+  vocalDelay?: string;
   lyrics: string[];
   notes: string;
   changes: string[];
@@ -94,6 +95,10 @@ export function buildRenderDocument(
             : `${s.bars} bars`
         : '',
       musical: appearance.showSectionTempo ? musical : '',
+      vocalDelay:
+        appearance.showPickups && s.vocalDelayBeats
+          ? `${s.vocalDelayBeats} beat${s.vocalDelayBeats === 1 ? '' : 's'} late`
+          : undefined,
       pickup: appearance.showPickups
         ? [
             s.pickupBeats ? `${s.pickupBeats} ${s.pickupBeats === 1 ? 'beat' : 'beats'}` : '',
@@ -151,6 +156,7 @@ export function serializeDocument(doc: RenderDocument, markdown: boolean): strin
       [s.title, s.count, s.musical].filter(Boolean).length
         ? `${markdown ? '## ' : ''}${[s.title, s.count, s.musical].filter(Boolean).map(e).join(' · ')}`
         : '',
+      s.vocalDelay ? `Vocal entry: ${e(s.vocalDelay)}` : '',
       s.pickup ? `Pickup: ${e(s.pickup)}` : '',
       s.lyrics.map(e).join('\n'),
       s.notes ? `${markdown ? '**Notes:**' : 'Notes:'} ${e(s.notes)}` : '',

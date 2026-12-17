@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { beatsPerBar } from '@/lib/count-in';
 import type { SectionTimingDraft } from '@/lib/sheet';
 import { useTapTempo } from './tap-tempo';
 import { TempoControls } from './tempo-controls';
@@ -10,17 +11,23 @@ import styles from './tempo-controls.module.css';
 export function SectionTiming({
   initial,
   inherited,
+  meter,
   onDone,
   formId,
 }: {
   initial: SectionTimingDraft;
   inherited: number | null;
+  meter: string;
   onDone: (timing: SectionTimingDraft) => void;
   formId: string;
 }) {
   const [value, setValue] = useState(String(initial.bpm ?? ''));
   const [scope, setScope] = useState(initial.bpmScope ?? (initial.bpm ? 'following' : 'section'));
-  const [pickup, setPickup] = useState(String(initial.pickupBeats ?? ''));
+  const [late, setLate] = useState(!!initial.vocalDelayBeats);
+  const [pickup, setPickup] = useState(
+    String(initial.vocalDelayBeats ?? initial.pickupBeats ?? ''),
+  );
+  const offset = pickup.trim() ? Number(pickup) : undefined;
   const tap = useTapTempo((next) => setValue(String(next)));
   const invalidPickup = !!pickup.trim() && !(Number(pickup) >= 0 && Number(pickup) <= 16);
   const bpm = numeric(value);
@@ -37,7 +44,8 @@ export function SectionTiming({
         onDone({
           bpm,
           bpmScope: bpm ? scope : undefined,
-          pickupBeats: pickup.trim() ? Number(pickup) : undefined,
+          pickupBeats: late && offset ? undefined : offset,
+          vocalDelayBeats: late && offset ? offset : undefined,
         });
       }}
     >
@@ -77,8 +85,28 @@ export function SectionTiming({
           From here
         </button>
       </div>
+      <div className={styles.line}>
+        Vocal entry
+        <button
+          type="button"
+          onClick={() => {
+            setLate(true);
+            setPickup(String(beatsPerBar(meter)));
+          }}
+        >
+          1 bar late
+        </button>
+      </div>
+      <div className={styles.scope} role="group" aria-label="Vocal entry relative to section start">
+        <button type="button" aria-pressed={!late} onClick={() => setLate(false)}>
+          Early
+        </button>
+        <button type="button" aria-pressed={late} onClick={() => setLate(true)}>
+          Late
+        </button>
+      </div>
       <label className={styles.line}>
-        Vocal pickup (beats)
+        {late ? 'Vocal delay (beats)' : 'Vocal pickup (beats)'}
         <input
           value={pickup}
           inputMode="decimal"
@@ -88,7 +116,17 @@ export function SectionTiming({
           onChange={(event) => setPickup(event.target.value)}
         />
       </label>
-      {invalidPickup && <span role="alert">Enter a pickup of 0 to 16 beats.</span>}
+      {invalidPickup ? (
+        <span role="alert">Enter 0 to 16 beats.</span>
+      ) : (
+        <p className={styles.hint}>
+          {offset
+            ? `Section starts ${offset} beat${offset === 1 ? '' : 's'} ${late ? 'before' : 'after'} the first lyric.`
+            : offset === 0
+              ? 'Section starts on the first lyric.'
+              : 'Automatic timing. Enter 0 to start on the first lyric.'}
+        </p>
+      )}
     </form>
   );
 }

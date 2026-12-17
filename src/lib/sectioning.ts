@@ -699,21 +699,23 @@ export function suggestSectionRoles(
 }
 
 /**
- * Treat `anchorSectionId` (and every other user-locked section) as fixed anchors,
+ * Treat an optional newly edited section and all existing user locks as fixed anchors,
  * rerun `suggestSectionRoles` around them, and update only automatic labels.
  * Boundaries, bars, notes, lyrics, cues, and highlights stay untouched.
  */
 export function recalculateSectionRoles(
   sections: Section[],
-  anchorSectionId: string,
+  anchorSectionId?: string,
   options = DEFAULT_ANALYSIS_OPTIONS,
 ): RecalculateResult {
-  const anchor = sections.find((section) => section.id === anchorSectionId);
-  if (!anchor || anchor.candidate || anchor.cue) return { updatedIds: [], changes: [] };
-  anchor.locked = true;
-  if (NON_PROPAGATING_ROLES.has(anchor.role)) return { updatedIds: [], changes: [] };
-  if (anchor.lines.length === 0 && anchor.role !== 'chorus') {
-    return { updatedIds: [], changes: [] };
+  if (anchorSectionId !== undefined) {
+    const anchor = sections.find((section) => section.id === anchorSectionId);
+    if (!anchor || anchor.candidate || anchor.cue) return { updatedIds: [], changes: [] };
+    anchor.locked = true;
+    if (NON_PROPAGATING_ROLES.has(anchor.role)) return { updatedIds: [], changes: [] };
+    if (anchor.lines.length === 0 && anchor.role !== 'chorus') {
+      return { updatedIds: [], changes: [] };
+    }
   }
 
   let suggestions: RoleSuggestion[];

@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Check, ChevronDown, ChevronRight, ChevronUp, Copy, FileText } from 'lucide-react';
-import type { Role, Section } from '@/lib/model';
+import type { LyricSource, Role, Section } from '@/lib/model';
 import {
   SHEET_ROLES,
   barText,
@@ -16,7 +16,7 @@ import {
   type SectionTimingDraft,
   type SectionEditDraft,
 } from '@/lib/sheet';
-import { sectionStartBpm } from '@/lib/bar-detection';
+import { computeSectionBarSuggestions, sectionStartBpm } from '@/lib/bar-detection';
 import { SectionTiming } from './section-timing';
 import timingStyles from './tempo-controls.module.css';
 import { sectionMeter } from '@/lib/drums';
@@ -63,6 +63,8 @@ export function SectionEditSheet({
   section,
   sections,
   songBpm = null,
+  duration,
+  source,
   meter = '4/4',
   initialField = 'type',
   subtitle,
@@ -76,6 +78,8 @@ export function SectionEditSheet({
   sections: readonly Section[];
   meter?: string;
   songBpm?: number | null;
+  duration?: number | null;
+  source?: LyricSource;
   initialField?: SectionEditField;
   subtitle?: string;
   allowCue?: boolean;
@@ -113,7 +117,30 @@ export function SectionEditSheet({
   const [customTitle, setCustomTitle] = useState(
     section.titleMode === 'custom' ? section.name : '',
   );
-  const [barsText, setBarsText] = useState(barText(section));
+  const [manualBars, setManualBars] = useState(barText(section));
+  const [restoreEstimate, setRestoreEstimate] = useState(false);
+  const estimate = useMemo(() => {
+    if (
+      !source ||
+      section.barsAuto ||
+      (!section.bars && !section.expression && section.barsAuto !== false)
+    )
+      return;
+    const rows = sections.map((row) =>
+      row.id === section.id
+        ? { ...row, ...timing, bars: null, expression: undefined, barsAuto: true }
+        : row,
+    );
+    return computeSectionBarSuggestions(rows, source, { bpm: songBpm, meter, duration }).find(
+      (s) => s.sectionId === section.id,
+    )?.snap.bars;
+  }, [source, sections, section, timing, songBpm, meter, duration]);
+  const automatic = restoreEstimate && estimate !== undefined;
+  const barsText = automatic ? String(estimate) : manualBars;
+  function setBarsText(value: string) {
+    setRestoreEstimate(false);
+    setManualBars(value);
+  }
   const [barsConfirmed, setBarsConfirmed] = useState(false);
   const [sheets, setSheets] = useState(section.sheets ?? []);
   const [notes, setNotes] = useState(noteText(section));
@@ -173,6 +200,7 @@ export function SectionEditSheet({
       useCustomTitle,
       barsText,
       barsConfirmed,
+      restoreEstimate: automatic,
       notes,
       sheets,
       highlight: highlightOverride,
@@ -249,6 +277,7 @@ export function SectionEditSheet({
         <SectionTiming
           initial={timing ?? section}
           inherited={inherited}
+          meter={sectionMeter(meter, sections, section.id)}
           formId={formId}
           onDone={(next) => {
             setTiming(next);
@@ -441,6 +470,17 @@ export function SectionEditSheet({
                   <p className={styles.fieldLabel} id={`${formId}-bars`}>
                     Bars
                   </p>
+                  {estimate !== undefined && (
+                    <button
+                      type="button"
+                      className={styles.confirmBarsChip}
+                      aria-pressed={automatic}
+                      onClick={() => setRestoreEstimate(!automatic)}
+                    >
+                      {automatic && <Check size={12} aria-hidden="true" />}
+                      {automatic ? 'Automatic' : `Use estimate · ${estimate}`}
+                    </button>
+                  )}
                   {showConfirmChip && (
                     <button
                       type="button"

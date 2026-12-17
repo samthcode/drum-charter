@@ -133,8 +133,10 @@ function vocalStarts(
     const range = resolveRange(section, source);
     if (!range || range.start === range.end) continue;
     const bpm = timings.get(section.id)!.runs[0].bpm;
-    const offset = bpm ? ((section.pickupBeats ?? 0) * 60) / bpm : 0;
-    starts.set(range.start, source.lines[range.start].time! + offset);
+    // Late singing puts the downbeat before the timestamp. Both neighbours use this boundary.
+    const beats = section.vocalDelayBeats ? -section.vocalDelayBeats : (section.pickupBeats ?? 0);
+    const offset = bpm ? (beats * 60) / bpm : 0;
+    starts.set(range.start, Math.max(0, source.lines[range.start].time! + offset));
   }
   return (line: number) => starts.get(line) ?? source.lines[line].time!;
 }
@@ -755,6 +757,7 @@ export function computeSectionSpans(
       !right ||
       left.end !== right.start ||
       current.pickupBeats !== undefined ||
+      current.vocalDelayBeats !== undefined ||
       !current.lines.length ||
       !prev.lines.length
     )
@@ -929,7 +932,8 @@ export function applyAutoTimingToChart(
     tempoSuggestion.adjustment !== 'none' &&
     fit?.strong &&
     !chart.content.sections.some(
-      (s) => !s.candidate && !s.cue && (!canAutoUpdateBars(s) || s.pickupBeats),
+      (s) =>
+        !s.candidate && !s.cue && (!canAutoUpdateBars(s) || s.pickupBeats || s.vocalDelayBeats),
     )
   ) {
     effectiveBpm = tempoSuggestion.suggestedBpm;

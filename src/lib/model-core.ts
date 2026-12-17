@@ -79,7 +79,9 @@ export type Section = {
   meter: string;
   /** Absent on older charts, which carry tempo changes forward. */
   bpmScope?: 'section' | 'following';
+  /** Early and late are mutually exclusive. Zero beats means no automatic correction. */
   pickupBeats?: number;
+  vocalDelayBeats?: number;
   pickup: string;
   notes: string;
   changes: SectionChange[];

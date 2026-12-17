@@ -12,7 +12,7 @@ describe('partitionChartActions', () => {
     { label: 'History', items: [item('Undo', 'primary'), item('Redo', 'primary')] },
     {
       label: 'Lyrics',
-      items: [item('Edit lyrics', 'tile'), item('Find lyrics'), item('Re-detect from lyrics')],
+      items: [item('Edit lyrics', 'tile'), item('Find lyrics'), item('Re-detect with edits')],
     },
   ];
 
@@ -38,7 +38,7 @@ describe('partitionChartActions', () => {
       'Redo',
     ]);
     expect(pages.groups).toEqual([
-      { label: 'Lyrics', items: [item('Find lyrics'), item('Re-detect from lyrics')] },
+      { label: 'Lyrics', items: [item('Find lyrics'), item('Re-detect with edits')] },
     ]);
   });
 

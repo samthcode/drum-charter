@@ -682,3 +682,27 @@ describe('local timing', () => {
     expect(SectionSchema.safeParse({ ...section, bpmScope: 'song' }).success).toBe(false);
   });
 });
+
+it('shifts a late vocal to the downbeat at the local tempo, updating both neighbours', () => {
+  const source = parseLyrics('[00:00.00]First\n[00:18.00]Second\n[00:32.00]Last');
+  const chart = newChart('test', source);
+  chart.content.bpm = 90;
+  const sections = (chart.content.sections = source.lines.map((line) =>
+    newSection('', 'verse', [line]),
+  ));
+  Object.assign(sections[1], { bpm: 120, bpmScope: 'section', vocalDelayBeats: 4 });
+  const options = { duration: 48, spotGaps: false };
+  applyAutoTimingToChart(chart, options);
+  expect(sections.map((s) => s.bars)).toEqual([6, 8, 6]);
+  expect(suggestBarsForSection(sections[1], source, chart, 48)?.bars).toBe(8);
+  expect(SectionSchema.parse(sections[1]).vocalDelayBeats).toBe(4);
+  expect(SectionSchema.safeParse({ ...sections[1], vocalDelayBeats: 17 }).success).toBe(false);
+  sections[0].bars = 9;
+  sections[0].barsAuto = false;
+  sections[1].vocalDelayBeats = 2;
+  applyAutoTimingToChart(chart, options);
+  expect(sections[0].bars).toBe(9);
+  expect(
+    computeSectionSpans(sections, source, { bpm: 90, duration: 48 }).get(sections[1].id)?.start,
+  ).toBe(17);
+});

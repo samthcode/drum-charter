@@ -265,6 +265,11 @@ describe('cut-to-section range model', () => {
     expect(second.role).toBe('chorus');
     expect(second.bars).toBe(8);
     expect(second).toMatchObject({ bpm: 106, bpmScope: 'section', pickupBeats: 0.5 });
+    first.pickupBeats = undefined;
+    first.vocalDelayBeats = 3;
+    pasteSectionMetadata(second, copySectionMetadata(first, 'Chorus 1'));
+    expect(second.pickupBeats).toBeUndefined();
+    expect(second.vocalDelayBeats).toBe(3);
     expect(second.notes).toBe('Big snare, crash on 1');
     expect(second.lyricRange).toEqual({ start: 4, end: 14 });
   });
@@ -458,7 +463,7 @@ describe('cut-to-section range model', () => {
     expect(chart.content.sections.map((s) => s.id)).toEqual([verseId, introId]);
   });
 
-  it('clears stale pinned lines on Re-detect from lyrics so subsequent cut-page syncing never resurrects them', () => {
+  it('clears stale pinned lines on reset from song lyrics so subsequent cut-page syncing never resurrects them', () => {
     const { chart } = sampleChart(DEMO_LYRICS);
     chart.content.sections = analyzeStructure(chart.source).filter((s) => !s.candidate);
     ensureCutRanges(chart);
@@ -740,7 +745,7 @@ describe('cut-to-section range model', () => {
       ]);
     });
 
-    it('clears written lyric cues on clearAllCuts (Start fresh) and applyRedetectedSections (Re-detect)', () => {
+    it('clears written lyric cues on clearAllCuts (Start fresh) and applyRedetectedSections (Reset sections)', () => {
       const { chart } = sampleChart(DEMO_LYRICS);
       chart.content.sections = analyzeStructure(chart.source).filter((s) => !s.candidate);
       upsertLyricCue(chart, { line: 0, placement: 'end', text: 'Light kick' });

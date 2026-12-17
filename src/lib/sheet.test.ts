@@ -28,6 +28,7 @@ import {
   sheetHighlight,
   noteText,
   preferredView,
+  redetectWithEdits,
   sheetLabel,
   showAutoDetect,
 } from './sheet';
@@ -418,5 +419,48 @@ describe('chartRowPaddingPx', () => {
     expect(chartRowPaddingPx(8, 'standard')).toBe(chartRowPaddingPx(14, 'standard'));
     expect(chartRowPaddingPx(48, 'compact')).toBe(chartRowPaddingPx(30, 'compact'));
     expect(chartRowPaddingPx(Number.NaN, 'standard')).toBe(chartRowPaddingPx(18, 'standard'));
+  });
+});
+
+describe('re-detection with current edits', () => {
+  it('uses local lyrics and pinned roles while keeping cuts, manual counts and cues', () => {
+    const chart = newChart('test', parseLyrics('A\nB\nC\nD'));
+    const sections = (chart.content.sections = chart.source.lines.map((line) =>
+      newSection('', 'verse', [line]),
+    ));
+    const [first, second, third, fourth] = sections;
+    first.lyricRange = { start: 0, end: 1 };
+    first.lines = [];
+    const hook = parseLyrics('Repeat the rhythm\nFollow the drum').lines;
+    second.lines = hook;
+    fourth.lines = structuredClone(hook);
+    applySheetRole(second, 'chorus');
+    Object.assign(second, {
+      bpm: 112,
+      bpmScope: 'section',
+      bars: 9,
+      barsAuto: false,
+      vocalDelayBeats: 4,
+      notes: 'Let it ring',
+    });
+    third.titleMode = 'custom';
+    third.name = 'Drum break';
+    chart.content.lyricCues = [{ line: 0, placement: 'end', text: 'Pause' }];
+    chart.content.pinnedLines = [0];
+    chart.content.dismissedSpots = ['intro'];
+    const before = structuredClone(chart);
+    redetectWithEdits(chart, 80);
+    expect(fourth.role).toBe('chorus');
+    expect(fourth.lines).toEqual(hook);
+    expect(second).toEqual(before.content.sections[1]);
+    expect(third).toEqual(before.content.sections[2]);
+    expect(first.lines).toEqual([chart.source.lines[0]]);
+    expect(first.cueIds).toEqual([chart.source.lines[0].id]);
+    expect(chart.content.sections.map((s) => s.id)).toEqual(
+      before.content.sections.map((s) => s.id),
+    );
+    expect(chart.content.lyricCues).toEqual(before.content.lyricCues);
+    expect(chart.content.dismissedSpots).toEqual(['intro']);
+    expect(chart.source).toEqual(before.source);
   });
 });

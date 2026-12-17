@@ -120,6 +120,7 @@ export function ChartTimeline({
   sections,
   meter,
   songBpm,
+  duration,
   source,
   lyricCues,
   editable = false,
@@ -140,6 +141,7 @@ export function ChartTimeline({
   sections: Section[];
   meter?: string;
   songBpm?: number | null;
+  duration?: number | null;
   source?: LyricSource;
   lyricCues?: readonly LyricCue[];
   editable?: boolean;
@@ -334,6 +336,8 @@ export function ChartTimeline({
             section={activeEdit.section}
             sections={sections}
             songBpm={songBpm}
+            duration={duration}
+            source={source}
             meter={meter}
             initialField={activeEdit.field}
             subtitle={
