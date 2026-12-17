@@ -463,7 +463,7 @@ describe('cut-to-section range model', () => {
     expect(chart.content.sections.map((s) => s.id)).toEqual([verseId, introId]);
   });
 
-  it('clears stale pinned lines on reset from song lyrics so subsequent cut-page syncing never resurrects them', () => {
+  it('clears stale pinned lines on rebuild from current lyrics so subsequent cut-page syncing never resurrects them', () => {
     const { chart } = sampleChart(DEMO_LYRICS);
     chart.content.sections = analyzeStructure(chart.source).filter((s) => !s.candidate);
     ensureCutRanges(chart);
@@ -745,7 +745,7 @@ describe('cut-to-section range model', () => {
       ]);
     });
 
-    it('clears written lyric cues on clearAllCuts (Start fresh) and applyRedetectedSections (Reset sections)', () => {
+    it('clears written lyric cues on clearAllCuts (Start fresh) and applyRedetectedSections (Rebuild from current lyrics)', () => {
       const { chart } = sampleChart(DEMO_LYRICS);
       chart.content.sections = analyzeStructure(chart.source).filter((s) => !s.candidate);
       upsertLyricCue(chart, { line: 0, placement: 'end', text: 'Light kick' });

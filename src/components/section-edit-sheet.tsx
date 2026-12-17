@@ -5,6 +5,7 @@ import { Check, ChevronDown, ChevronRight, ChevronUp, Copy, FileText } from 'luc
 import type { LyricSource, Role, Section } from '@/lib/model';
 import {
   SHEET_ROLES,
+  applyDraftBars,
   barText,
   isUncertainBars,
   noteText,
@@ -124,14 +125,6 @@ export function SectionEditSheet({
     section.titleMode === 'custom' ? section.name : '',
   );
   const [manualBars, setManualBars] = useState(barText(section));
-  const inferredDelay = useMemo(() => {
-    if (!source || section.role !== 'chorus') return;
-    const rows = timing
-      ? sections.map((row) => (row.id === section.id ? { ...row, ...timing } : row))
-      : sections;
-    return computeSectionSpans(rows, source, { bpm: songBpm, meter, duration }).get(section.id)
-      ?.inferredVocalDelayBeats;
-  }, [source, sections, section, timing, songBpm, meter, duration]);
   const [restoreEstimate, setRestoreEstimate] = useState(false);
   const estimate = useMemo(() => {
     if (
@@ -142,13 +135,21 @@ export function SectionEditSheet({
       return;
     const rows = sections.map((row) =>
       row.id === section.id
-        ? { ...row, ...timing, bars: null, expression: undefined, barsAuto: true }
+        ? {
+            ...row,
+            ...timing,
+            role,
+            cue: undefined,
+            bars: null,
+            expression: undefined,
+            barsAuto: true,
+          }
         : row,
     );
     return computeSectionBarSuggestions(rows, source, { bpm: songBpm, meter, duration }).find(
       (s) => s.sectionId === section.id,
     )?.snap.bars;
-  }, [source, sections, section, timing, songBpm, meter, duration]);
+  }, [source, sections, section, timing, role, songBpm, meter, duration]);
   const automatic = restoreEstimate && estimate !== undefined;
   const barsText = automatic ? String(estimate) : manualBars;
   function setBarsText(value: string) {
@@ -156,6 +157,27 @@ export function SectionEditSheet({
     setManualBars(value);
   }
   const [barsConfirmed, setBarsConfirmed] = useState(false);
+  const inferredDelay = useMemo(() => {
+    if (!source || isCue || role !== 'chorus') return;
+    const draft = { ...section, ...timing, role, cue: undefined };
+    applyDraftBars(draft, { barsText, barsConfirmed, restoreEstimate: automatic });
+    const rows = sections.map((row) => (row.id === section.id ? draft : row));
+    return computeSectionSpans(rows, source, { bpm: songBpm, meter, duration }).get(section.id)
+      ?.inferredVocalDelayBeats;
+  }, [
+    source,
+    isCue,
+    role,
+    section,
+    timing,
+    barsText,
+    barsConfirmed,
+    automatic,
+    sections,
+    songBpm,
+    meter,
+    duration,
+  ]);
   const [sheets, setSheets] = useState(section.sheets ?? []);
   const [notes, setNotes] = useState(noteText(section));
   const [highlightOverride, setHighlightOverride] = useState<Highlight | undefined>(

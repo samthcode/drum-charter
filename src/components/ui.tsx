@@ -1507,6 +1507,7 @@ export function PillSheet({
   ariaLabel,
   hideTitle = false,
   morphKey,
+  pageKey = morphKey,
   sheetRef,
 }: {
   title: string;
@@ -1525,6 +1526,8 @@ export function PillSheet({
   hideTitle?: boolean;
   /** Change this value to morph the sheet height smoothly on the B2 open spring. */
   morphKey?: string | number;
+  /** Keep this stable during in-page resizes to preserve scroll and focus. */
+  pageKey?: string | number;
   sheetRef?: Ref<PillSheetHandle>;
 }) {
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -1540,6 +1543,7 @@ export function PillSheet({
   });
   const stableHeightRef = useRef<number | null>(null);
   const prevMorphKeyRef = useRef(morphKey);
+  const prevPageKeyRef = useRef(pageKey);
   const morphSpringRef = useRef<{ cancel: () => void } | null>(null);
   const morphVelocityRef = useRef(0);
   const releasePageHoldRef = useRef<(() => void) | null>(null);
@@ -1582,6 +1586,8 @@ export function PillSheet({
   // Morph dialog height on B2_SPRINGS.open when morphKey switches (e.g. two-sheet More menu).
   useLayoutEffect(() => {
     const prevKey = prevMorphKeyRef.current;
+    const pageChanged = prevPageKeyRef.current !== pageKey;
+    prevPageKeyRef.current = pageKey;
     prevMorphKeyRef.current = morphKey;
     if (!open || morphKey === undefined || prevKey === undefined || prevKey === morphKey) return;
     const d = ref.current;
@@ -1593,7 +1599,7 @@ export function PillSheet({
     // view, which jolted the sheet as it moved. A focused text field keeps its own reveal.
     releasePageHoldRef.current?.();
     releasePageHoldRef.current = null;
-    if (body) {
+    if (body && pageChanged) {
       body.scrollTop = 0;
       const holdTop = () => {
         const typing =
@@ -1623,11 +1629,12 @@ export function PillSheet({
       d.style.maxHeight = '';
       d.style.overflow = '';
       // A short cross-fade still marks the page change without moving anything.
-      body?.animate([{ opacity: 0 }, { opacity: 1 }], {
-        duration: DUR_INSTANT + 40,
-        easing: 'ease-out',
-        fill: 'backwards',
-      });
+      if (pageChanged)
+        body?.animate([{ opacity: 0 }, { opacity: 1 }], {
+          duration: DUR_INSTANT + 40,
+          easing: 'ease-out',
+          fill: 'backwards',
+        });
       releaseHold();
       return;
     }
@@ -1649,10 +1656,11 @@ export function PillSheet({
     d.style.height = `${fromHeight}px`;
     d.style.maxHeight = `${bounds.overshootCeiling.toFixed(2)}px`;
     d.style.overflow = 'hidden';
-    body?.animate([{ opacity: 0.25 }, { opacity: 1 }], {
-      duration: 160,
-      easing: 'ease-out',
-    });
+    if (pageChanged)
+      body?.animate([{ opacity: 0.25 }, { opacity: 1 }], {
+        duration: 160,
+        easing: 'ease-out',
+      });
 
     morphSpringRef.current = runSpring({
       from: fromHeight,
@@ -1682,7 +1690,7 @@ export function PillSheet({
         stableHeightRef.current = toHeight;
       },
     });
-  }, [morphKey, open, ref, cancelOpenMorph]);
+  }, [morphKey, pageKey, open, ref, cancelOpenMorph]);
 
   // Stop any page morph when the sheet unmounts.
   useEffect(

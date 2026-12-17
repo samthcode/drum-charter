@@ -309,6 +309,20 @@ export type SectionEditResult = {
   conflicts?: string[];
 };
 
+/** The timing preview and Save must agree on which counts are fixed. */
+export function applyDraftBars(
+  section: Section,
+  draft: Pick<SectionEditDraft, 'restoreEstimate' | 'barsText' | 'barsConfirmed'>,
+) {
+  if (draft.restoreEstimate) {
+    section.barsAuto = true;
+    section.bars = null;
+    section.expression = undefined;
+  } else if (draft.barsText.trim() !== barText(section) || draft.barsConfirmed) {
+    applyBarText(section, draft.barsText);
+  }
+}
+
 /** Metadata from the open form must not roll back a later edit in another
  * tab. Keep the newer field if both tabs changed it and report the conflict. */
 function reconcileSectionDraft(
@@ -406,14 +420,7 @@ export function applySectionEditDraft(
     } else if (roleChanged || draft.roleTouched || target.titleMode === 'custom') {
       target.titleMode = 'auto';
     }
-    if (draft.restoreEstimate) {
-      target.barsAuto = true;
-      target.bars = null;
-      target.expression = undefined;
-    } else if (draft.barsText.trim() !== barText(target) || draft.barsConfirmed) {
-      applyBarText(target, draft.barsText);
-      confirmSectionBars(target);
-    }
+    applyDraftBars(target, draft);
     applyNoteText(target, draft.notes);
     const timingChanged = draft.timing && timingKey(draft.timing) !== timingKey(target);
     if (timingChanged) Object.assign(target, draft.timing);

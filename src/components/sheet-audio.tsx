@@ -240,6 +240,7 @@ export function useSheetAudio({
     <PillSheet
       title={reviewing ? 'Review timing' : 'Preview & tempo'}
       sheetRef={detailsRef}
+      pageKey={reviewing ? 'review' : 'preview'}
       morphKey={reviewing ? 'review' : checking ? 'checking' : review ? 'available' : 'preview'}
       onBeforeDismiss={() => {
         if (!reviewing) return true;

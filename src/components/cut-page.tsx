@@ -587,16 +587,18 @@ export function CutPage({
             <p className="sheet-meta">{artistLabel(song.artist)} · Cut sections</p>
           </div>
         </div>
-        <span className="sheet-status-meta" role="status">
+        <span className="sheet-status-meta">
           {timing.loadingTempo && (
             <>
-              <span className="sr-only">Estimating tempo</span>
               <TempoLoading />{' '}
             </>
           )}
           {[chart.content.bpm ? bpmLabel(chart.content.bpm) : '', chart.content.meter]
             .filter(Boolean)
             .join(' · ') || pluralize(displayedRows.length, 'section')}
+        </span>
+        <span className="sr-only" role="status">
+          {timing.loadingTempo ? 'Estimating tempo' : ''}
         </span>
       </header>
 

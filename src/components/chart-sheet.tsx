@@ -1679,10 +1679,9 @@ function ChartReader({
           </div>
         ) : (
           (timing.loadingTempo || chart.content.bpm || chart.content.meter) && (
-            <span className="sheet-status-meta" role="status">
+            <span className="sheet-status-meta">
               {timing.loadingTempo && (
                 <>
-                  <span className="sr-only">Estimating tempo</span>
                   <TempoLoading />{' '}
                 </>
               )}
@@ -1692,6 +1691,9 @@ function ChartReader({
             </span>
           )
         )}
+        <span className="sr-only" role="status">
+          {timing.loadingTempo ? 'Estimating tempo' : ''}
+        </span>
       </header>
       {focused && <h1 className="sr-only">{song.title}</h1>}
       {gig?.archived && (
@@ -2497,12 +2499,11 @@ function SheetDock({
   const singleView: 'chart' | 'lyrics' = view === 'lyrics' ? 'lyrics' : 'chart';
   const nextSingleView: 'chart' | 'lyrics' = singleView === 'chart' ? 'lyrics' : 'chart';
   const viewLabel = view === 'chart' ? 'Chart' : view === 'lyrics' ? 'Lyrics' : 'Both';
-  const bpmValue = timing.loadingTempo ? (
-    <TempoLoading />
-  ) : chart.content.bpm ? (
-    String(chart.content.bpm)
-  ) : (
-    '—'
+  const bpmValue = (
+    <>
+      {timing.loadingTempo && <TempoLoading />}
+      {chart.content.bpm ?? (timing.loadingTempo ? null : '—')}
+    </>
   );
   const showPageDots =
     !editingCues && !scalingBar && view !== 'both' && canSwitch && effectiveMode === 'idle';
