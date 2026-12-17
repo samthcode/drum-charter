@@ -930,6 +930,9 @@ function swapSheetContent(
   });
 
   // Each layer keeps the old sheet's classes, so its sheet-specific styles still apply.
+  // The body rides the top edge and is clipped at the new bar's hairline; the actions
+  // keep their width, anchored right, so they never reflow as the sheet narrows.
+  const barHeight = dialog.querySelector<HTMLElement>('.pill-sheet-bar')?.offsetHeight ?? 54;
   const layer = (part: HTMLElement, edge: 'top' | 'bottom') => {
     const rect = part.getBoundingClientRect();
     const scrollTop = part.scrollTop;
@@ -937,8 +940,16 @@ function swapSheetContent(
     wrap.className = copy.ghost.className.replace('pill-sheet-ghost', 'pill-sheet-swap-out');
     wrap.setAttribute('aria-hidden', 'true');
     wrap.inert = true;
-    wrap.style.height = `${rect.height}px`;
-    wrap.style[edge] = '0';
+    if (edge === 'top') {
+      wrap.style.top = '0';
+      wrap.style.bottom = `${barHeight}px`;
+    } else {
+      wrap.style.bottom = '0';
+      wrap.style.height = `${rect.height}px`;
+      part.style.position = 'absolute';
+      part.style.right = '0';
+      part.style.width = `${rect.width}px`;
+    }
     part.style.height = `${rect.height}px`;
     part.style.flex = 'none';
     wrap.append(part);
