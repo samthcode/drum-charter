@@ -2499,12 +2499,7 @@ function SheetDock({
   const singleView: 'chart' | 'lyrics' = view === 'lyrics' ? 'lyrics' : 'chart';
   const nextSingleView: 'chart' | 'lyrics' = singleView === 'chart' ? 'lyrics' : 'chart';
   const viewLabel = view === 'chart' ? 'Chart' : view === 'lyrics' ? 'Lyrics' : 'Both';
-  const bpmValue = (
-    <>
-      {timing.loadingTempo && <TempoLoading />}
-      {chart.content.bpm ?? (timing.loadingTempo ? null : '—')}
-    </>
-  );
+  const tempoSpinner = timing.loadingTempo ? <TempoLoading /> : null;
   const showPageDots =
     !editingCues && !scalingBar && view !== 'both' && canSwitch && effectiveMode === 'idle';
 
@@ -2604,7 +2599,8 @@ function SheetDock({
             </PillIconCell>
             <PillCell
               kicker="Audio"
-              value={bpmValue}
+              kickerBadge={chart.content.bpm ? tempoSpinner : null}
+              value={chart.content.bpm || tempoSpinner || '—'}
               divided
               className={audio.hasReview ? 'pill-audio-cell timing-ready' : 'pill-audio-cell'}
               srHint={`— Show preview and tap tempo${timing.loadingTempo ? ', estimating tempo' : ''}${chart.content.bpm ? `, ${chart.content.bpm} BPM` : ''}${audio.hasReview ? ', timing changes available' : ''}`}

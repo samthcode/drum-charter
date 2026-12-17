@@ -6065,7 +6065,8 @@ html[data-scroll-locked='true'] .sheet-head {
   /* On phones the value outranks its swap hint: drop the icon before truncating words
      (each cell's accessible name already says it changes the view). */
   @media (max-width: 400px) {
-    .pill-cell strong svg:not(.spin) {
+    .pill-cell strong svg:not(.spin),
+    .pill-cell strong .pill-view-toggle-icon {
       display: none;
     }
   }
@@ -7087,6 +7088,9 @@ html[data-scroll-locked='true'] .sheet-head {
   .pill-chart-dock .pill-audio-cell strong {
     font-variant-numeric: tabular-nums;
   }
+  .pill-chart-dock .pill-audio-cell small {
+    gap: 2px;
+  }
   .pill-chart-dock .pill-icon-cell.pill-tight {
     width: 44px;
     flex: 0 0 44px;
@@ -7107,8 +7111,7 @@ html[data-scroll-locked='true'] .sheet-head {
     }
     .pill-chart-dock .pill-audio-cell {
       flex: 0.65;
-      min-width: 54px;
-      padding: 0 9px;
+      min-width: 60px;
     }
     .pill-chart-dock .pill-cell {
       padding: 0 9px;
@@ -7125,12 +7128,12 @@ html[data-scroll-locked='true'] .sheet-head {
       width: 32px;
       flex-basis: 32px;
     }
-    .pill-chart-dock .pill-audio-cell {
-      min-width: 44px;
-      padding: 0 7px;
-    }
     .pill-chart-dock .pill-cell {
       padding: 0 7px;
+    }
+    .pill-chart-dock .pill-audio-cell {
+      min-width: 54px;
+      padding: 0 5px;
     }
   }
   .pill-audio-ribbon {
