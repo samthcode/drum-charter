@@ -1,7 +1,7 @@
 'use client';
 
 import { applyTimingReview } from '@/lib/timing-review';
-import { TimingPrompt, type TimingController } from './timing-prompt';
+import { TempoLoading, TimingPrompt, type TimingController } from './timing-prompt';
 import { applyAutoTimingToChart } from '@/lib/bar-detection';
 
 import { useAppRouter as useRouter, useAppSearchParams as useSearchParams } from '@/lib/navigation';
@@ -78,7 +78,6 @@ import { SongArt } from './song-art';
 import { useMusicWarning } from './sheet-music';
 import { useToast } from './toast';
 import { Button, ErrorMessage, PillSheet, type PillSheetHandle } from './ui';
-import { useAutoBpm } from './use-auto-bpm';
 import { useChartHistory, useWorkspaceActions } from './workspace';
 import { ROLE_TONES, SectionEditSheet, type SectionEditField } from './section-edit-sheet';
 import { EditLyricsSheet } from './edit-lyrics-sheet';
@@ -119,7 +118,6 @@ export function CutPage({
   const { prefs } = usePreferences();
   const { showToast, dismissToast } = useToast();
   const recalcToastIdRef = useRef<number | null>(null);
-  useAutoBpm(song, chart, true);
 
   const fromQuick = searchParams.get('from') === 'quick';
   const [clipboard, setClipboard] = useState<SectionMetadataClipboard | null>(null);
@@ -589,7 +587,13 @@ export function CutPage({
             <p className="sheet-meta">{artistLabel(song.artist)} · Cut sections</p>
           </div>
         </div>
-        <span className="sheet-status-meta">
+        <span className="sheet-status-meta" role="status">
+          {timing.loadingTempo && (
+            <>
+              <span className="sr-only">Estimating tempo</span>
+              <TempoLoading />{' '}
+            </>
+          )}
           {[chart.content.bpm ? bpmLabel(chart.content.bpm) : '', chart.content.meter]
             .filter(Boolean)
             .join(' · ') || pluralize(displayedRows.length, 'section')}
@@ -613,7 +617,7 @@ export function CutPage({
             onApply={(review) => {
               let applied = false;
               change((current) => {
-                applied = applyTimingReview(current, review, song.duration!);
+                applied = applyTimingReview(current, review, song.duration);
               });
               if (applied) showToast('Timing updated');
               else showToast('Chart changed. Review timing again.', { tone: 'notice' });

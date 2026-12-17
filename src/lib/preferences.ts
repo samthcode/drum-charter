@@ -91,6 +91,7 @@ const PreferencesFields = z.object({
   listenProviders: z.unknown().default(null).transform(parseListenProviders),
   listenDrumCovers: z.boolean().default(true),
   listenDrumCams: z.boolean().default(true),
+  timingInspector: z.boolean().default(false),
   visualBeatFlash: z.boolean().default(true),
 
   // Gig & Stage

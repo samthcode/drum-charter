@@ -518,7 +518,7 @@ export function PillCell({
   className = '',
   ref,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & {
+}: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'value'> & {
   kicker: string;
   kickerBadge?: ReactNode;
   value: ReactNode;

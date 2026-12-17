@@ -1,17 +1,25 @@
 'use client';
 
-import { useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { ChevronRight, LoaderCircle } from 'lucide-react';
 import type { Chart } from '@/lib/model-core';
 import { sheetLabel } from '@/lib/sheet';
 import type { TimingReview } from '@/lib/timing-review';
 import { usePreferences } from './preferences';
-import { PillSheet } from './ui';
+import { PillSheet, type PillSheetHandle } from './ui';
 import { PillHeroButton } from './pill-dock';
 import type { useTimingReview } from './use-timing-review';
 import timingStyles from './tempo-controls.module.css';
 
 export type TimingController = ReturnType<typeof useTimingReview>;
+
+export function TempoLoading() {
+  return (
+    <span className={timingStyles.loading}>
+      <LoaderCircle className="spin" size={13} aria-hidden="true" />
+    </span>
+  );
+}
 
 export function TimingSummary({ chart, review }: { chart: Chart; review: TimingReview }) {
   const { prefs } = usePreferences();
@@ -38,8 +46,11 @@ export function TimingSummary({ chart, review }: { chart: Chart; review: TimingR
         );
       })}
       <p className="audio-drawer-foot">
-        Estimated from AcousticBrainz beats. Existing section tempos and manual counts stay
-        unchanged. A ~ marks a less certain tempo.
+        {review.recording
+          ? 'Estimated from AcousticBrainz beats.'
+          : 'Estimated from song metadata.'}{' '}
+        Existing section tempos and manual counts stay unchanged.
+        {review.sections.some((row) => row.uncertain) && ' A ~ marks a less certain tempo.'}
       </p>
     </>
   );
@@ -55,28 +66,41 @@ export function TimingPrompt({
   timing: TimingController;
   onApply: (review: TimingReview) => void;
 }) {
+  const sheet = useRef<PillSheetHandle>(null);
   const [openKey, setOpenKey] = useState<string>();
   const { review, dismiss } = timing;
-  if (!review) return null;
   const { bpm } = chart.content;
+  const label =
+    review &&
+    (bpm !== review.bpm
+      ? `${bpm ? bpm + ' → ' : ''}${review.bpm} BPM`
+      : `${review.sections.length} tempo change${review.sections.length === 1 ? '' : 's'}`);
+  // Keep only the text for the closing transition. Actions always use the live review.
+  const [lastLabel, setLastLabel] = useState(label);
+  if (label && label !== lastLabel) setLastLabel(label);
+  if (openKey && openKey !== review?.key) setOpenKey(undefined);
+  if (!lastLabel) return null;
   return (
     <>
-      <button
-        type="button"
-        className={timingStyles.link}
-        aria-haspopup="dialog"
-        onClick={() => setOpenKey(review.key)}
-      >
-        Review timing
-        <span>
-          {bpm !== review.bpm
-            ? `${bpm ? bpm + ' → ' : ''}${review.bpm} BPM`
-            : `${review.sections.length} tempo change${review.sections.length === 1 ? '' : 's'}`}
-          <ChevronRight size={15} aria-hidden="true" />
-        </span>
-      </button>
-      {openKey === review.key && (
+      <div className={timingStyles.prompt} inert={!review} aria-hidden={!review}>
+        <div>
+          <button
+            type="button"
+            className={timingStyles.link}
+            aria-haspopup="dialog"
+            onClick={() => review && setOpenKey(review.key)}
+          >
+            Review timing
+            <span>
+              {lastLabel}
+              <ChevronRight size={15} aria-hidden="true" />
+            </span>
+          </button>
+        </div>
+      </div>
+      {review && openKey === review.key && (
         <PillSheet
+          sheetRef={sheet}
           title="Review timing"
           initialFocus=".pill-sheet-dismiss"
           onClose={() => setOpenKey(undefined)}
@@ -85,18 +109,12 @@ export function TimingPrompt({
               <button
                 type="button"
                 className="pill-sheet-back-btn"
-                onClick={() => {
-                  setOpenKey(undefined);
-                  dismiss();
-                }}
+                onClick={() => sheet.current?.close({ onAfterClose: dismiss })}
               >
                 Keep current
               </button>
               <PillHeroButton
-                onClick={() => {
-                  setOpenKey(undefined);
-                  onApply(review);
-                }}
+                onClick={() => sheet.current?.close({ onAfterClose: () => onApply(review) })}
               >
                 Apply
               </PillHeroButton>

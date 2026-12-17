@@ -10,12 +10,14 @@ import styles from './tempo-controls.module.css';
 
 export function SectionTiming({
   initial,
+  inferredDelay,
   inherited,
   meter,
   onDone,
   formId,
 }: {
   initial: SectionTimingDraft;
+  inferredDelay?: number;
   inherited: number | null;
   meter: string;
   onDone: (timing: SectionTimingDraft) => void;
@@ -23,7 +25,7 @@ export function SectionTiming({
 }) {
   const [value, setValue] = useState(String(initial.bpm ?? ''));
   const [scope, setScope] = useState(initial.bpmScope ?? (initial.bpm ? 'following' : 'section'));
-  const [late, setLate] = useState(!!initial.vocalDelayBeats);
+  const [late, setLate] = useState(!!initial.vocalDelayBeats || !!inferredDelay);
   const [pickup, setPickup] = useState(
     String(initial.vocalDelayBeats ?? initial.pickupBeats ?? ''),
   );
@@ -124,7 +126,9 @@ export function SectionTiming({
             ? `Section starts ${offset} beat${offset === 1 ? '' : 's'} ${late ? 'before' : 'after'} the first lyric.`
             : offset === 0
               ? 'Section starts on the first lyric.'
-              : 'Automatic timing. Enter 0 to start on the first lyric.'}
+              : late && inferredDelay
+                ? 'Other choruses suggest the vocal starts 1 bar late. Enter 0 to start on the first lyric.'
+                : 'Automatic timing. Enter 0 to start on the first lyric.'}
         </p>
       )}
     </form>

@@ -6065,7 +6065,7 @@ html[data-scroll-locked='true'] .sheet-head {
   /* On phones the value outranks its swap hint: drop the icon before truncating words
      (each cell's accessible name already says it changes the view). */
   @media (max-width: 400px) {
-    .pill-cell strong svg {
+    .pill-cell strong svg:not(.spin) {
       display: none;
     }
   }

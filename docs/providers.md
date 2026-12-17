@@ -33,7 +33,7 @@ Preview matching uses normalised title/artist, compatible version, album, and du
 
 ## Recording tempo and beats
 
-The BPM cache separates recordings by provider and catalogue ID, normalised artist, title, album, version and duration. The rounded BPM remains the default. FreqBlog hits can also carry `rawBpm`, `bpmAlt`, `bpmConfidence` (beat strength, which can exceed 1) and a recording `mbid`. A MusicBrainz song uses its recording ID directly. The alternative BPM is a possible pulse for the whole track. It contains no information about where a change occurs.
+The BPM cache separates recordings by provider and catalogue ID, normalised artist, title, album, version and duration. The rounded BPM is the initial estimate. On new charts a supported AcousticBrainz prediction can refine it and supply local tempos. FreqBlog hits can also carry `rawBpm`, `bpmAlt`, `bpmConfidence` (beat strength, which can exceed 1) and a recording `mbid`. A MusicBrainz song uses its recording ID directly. The alternative BPM is a possible pulse for the whole track. It contains no information about where a change occurs.
 
 `GET /api/music?action=beats` accepts `title`, `artist`, `duration` in seconds, `album`, `version` and an optional recording `mbid`. Without an ID, the server requires a unique MusicBrainz match for the title, artist, version and duration. When several recordings qualify, a unique album match can resolve the ambiguity. AcousticBrainz receives only the recording ID and submission indices. The response is `{data: {mbid, sequences}}` with distinct, strictly increasing beat times in seconds from recordings of compatible length, or `{data: null}` when a reliable match or usable sequence is unavailable.
 

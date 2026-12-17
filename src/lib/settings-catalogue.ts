@@ -107,6 +107,12 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     keywords: 'drum covers drum cams drummer youtube videos playthrough listen on',
   },
   {
+    id: 'timing-inspector',
+    page: 'sheet',
+    label: 'Timing inspector',
+    keywords: 'debug diagnostics estimates bars confidence bpm lyrics sections',
+  },
+  {
     id: 'palette',
     page: 'colours',
     label: 'Section colours',

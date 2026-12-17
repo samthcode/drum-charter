@@ -24,7 +24,15 @@ import { TempoControls } from './tempo-controls';
 import timingStyles from './tempo-controls.module.css';
 import { usePreferences } from './preferences';
 import { TempoTapButton, useTapTempo } from './tap-tempo';
-import { Button, ErrorMessage, MetronomeIcon, PillSheet, durationLabel, numeric } from './ui';
+import {
+  Button,
+  ErrorMessage,
+  MetronomeIcon,
+  PillSheet,
+  type PillSheetHandle,
+  durationLabel,
+  numeric,
+} from './ui';
 import { PillCell, PillIconCell, PillHeroButton } from './pill-dock';
 
 function PreviewPlay({
@@ -144,6 +152,7 @@ export function useSheetAudio({
   const { review, dismiss, checking, lookup } = timing;
   const [reviewKey, setReviewKey] = useState<string>();
   const reviewing = review && review.key === reviewKey;
+  const detailsRef = useRef<PillSheetHandle>(null);
   const reviewLink = useRef<HTMLButtonElement>(null);
   const reviewBody = useRef<HTMLDivElement>(null);
   function backToPreview() {
@@ -177,12 +186,13 @@ export function useSheetAudio({
   useEffect(() => () => stop(), [stop]);
 
   function commit(value: string) {
+    timing.setEditingTempo(false);
     const next = numeric(value);
     if (value.trim() && next === null) {
       setDraft(saved);
       return;
     }
-    if (next !== bpm) {
+    if (next !== bpm || (timing.editingTempo && chart.initialTimingPending)) {
       tap.reset();
       onBpm(next);
     }
@@ -229,7 +239,8 @@ export function useSheetAudio({
   const detailsSheet = detailsOpen ? (
     <PillSheet
       title={reviewing ? 'Review timing' : 'Preview & tempo'}
-      morphKey={reviewing ? 'review' : 'preview'}
+      sheetRef={detailsRef}
+      morphKey={reviewing ? 'review' : checking ? 'checking' : review ? 'available' : 'preview'}
       onBeforeDismiss={() => {
         if (!reviewing) return true;
         backToPreview();
@@ -247,7 +258,10 @@ export function useSheetAudio({
                 : 'No matching preview available'
       }
       className="audio-drawer"
-      onClose={onCloseDetails}
+      onClose={() => {
+        timing.setEditingTempo(false);
+        onCloseDetails();
+      }}
       initialFocus=".pill-sheet-dismiss"
       actions={
         reviewing ? (
@@ -264,8 +278,12 @@ export function useSheetAudio({
             </button>
             <PillHeroButton
               onClick={() => {
-                setReviewKey(undefined);
-                onApplyReview(review);
+                detailsRef.current?.close({
+                  onAfterClose: () => {
+                    setReviewKey(undefined);
+                    onApplyReview(review);
+                  },
+                });
               }}
             >
               Apply
@@ -342,7 +360,15 @@ export function useSheetAudio({
               Clear
             </button>
           </div>
-          <TempoControls value={draft} onChange={setDraft} tap={tap} onCommit={commit} />
+          <TempoControls
+            value={draft}
+            onChange={(value) => {
+              timing.setEditingTempo(true);
+              setDraft(value);
+            }}
+            tap={tap}
+            onCommit={commit}
+          />
           {review ? (
             <button
               type="button"
@@ -361,7 +387,7 @@ export function useSheetAudio({
             </button>
           ) : checking ? (
             <span role="status" className="audio-drawer-foot">
-              Checking recording timing…
+              Estimating tempo…
             </span>
           ) : null}
           {!review &&

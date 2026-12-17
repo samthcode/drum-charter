@@ -273,10 +273,10 @@ test('lyrics on a chart are detected once and the chip stays off afterwards', as
   await expect(page.locator('.timeline-reading').first()).toContainText('My change');
   await moreAction(page, 'Re-detect with edits');
   await expect(page.locator('.timeline-reading').first()).toContainText('My change');
-  await moreAction(page, 'Reset from song lyrics');
-  const reset = page.getByRole('dialog', { name: 'Reset sections?' });
+  await moreAction(page, 'Rebuild from current lyrics');
+  const reset = page.getByRole('dialog', { name: 'Rebuild sections?' });
   await expect(reset).toContainText('clears pins and cues');
-  await reset.getByRole('button', { name: 'Reset sections' }).click();
+  await reset.getByRole('button', { name: 'Rebuild sections' }).click();
   await expect(page.locator('.timeline-reading').first()).not.toContainText('My change');
   await moreAction(page, 'Undo');
   await expect(page.locator('.timeline-reading').first()).toContainText('My change');

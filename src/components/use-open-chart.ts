@@ -52,6 +52,7 @@ export function useOpenChart() {
     };
     const chart = newChartForSong(songId, current.charts, undefined, profile);
     chart.content.meter = currentPrefs.defaultMeter;
+    if (currentPrefs.autoFetchPreview) chart.initialTimingPending = true;
     return chart;
   }, []);
 

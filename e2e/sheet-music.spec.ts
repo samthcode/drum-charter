@@ -230,13 +230,13 @@ test('direct stave entry survives cancelling a reset and undoing a confirmed res
   await button(page, 'Save').tap();
   const preview = page.getByRole('button', { name: /^Preview Stave test · 1 bar · / });
   await expect(preview.getByRole('img')).toHaveAccessibleName(/2 of 3 Snare/);
-  await moreAction(page, 'Reset from song lyrics');
-  const warning = page.getByRole('dialog', { name: 'Reset sections?', exact: true });
+  await moreAction(page, 'Rebuild from current lyrics');
+  const warning = page.getByRole('dialog', { name: 'Rebuild sections?', exact: true });
   await expect(warning).toContainText('1 sheet');
   await button(warning, 'Cancel').tap();
   await expect(preview).toBeVisible();
-  await moreAction(page, 'Reset from song lyrics');
-  await button(warning, 'Reset sections').tap();
+  await moreAction(page, 'Rebuild from current lyrics');
+  await button(warning, 'Rebuild sections').tap();
   await expect(preview).toHaveCount(0);
   await button(page, 'Undo').tap();
   await expect(preview).toBeVisible();
@@ -396,10 +396,10 @@ test('guards unfinished scores, undoes library edits and deletes only the librar
   await saved(page);
   await page.goto(`/charts/${id}/edit`);
   await expect(placed.getByRole('img')).toHaveAccessibleName(/Snare/);
-  await moreAction(page, 'Reset from song lyrics');
+  await moreAction(page, 'Rebuild from current lyrics');
   await button(
-    page.getByRole('dialog', { name: 'Reset sections?', exact: true }),
-    'Reset sections',
+    page.getByRole('dialog', { name: 'Rebuild sections?', exact: true }),
+    'Rebuild sections',
   ).tap();
   await expect(placed).toHaveCount(0);
   await saved(page);

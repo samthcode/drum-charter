@@ -7,6 +7,7 @@ import {
   type Tempo,
 } from './section-tempo';
 import { beatsPerBar } from './count-in';
+import { normalizeLine, passageSimilarity } from './sectioning';
 import {
   newSection,
   type Chart,
@@ -651,6 +652,143 @@ export function spotTimingGapsInSections(
   return ctx;
 }
 
+type SectionSpan = { start: number; end: number; inferredVocalDelayBeats?: number };
+
+/** Only compare unbroken, source-aligned passages. A local copy may still share
+ * some IDs with the source even after its words or order have changed. */
+function timedPassage(section: Section, source: LyricSource) {
+  const range = resolveRange(section, source);
+  if (
+    !range ||
+    range.end - range.start !== section.lines.length ||
+    section.lines.length < 3 ||
+    (section.provenance === 'lyric-repeat' && section.boundaryConfidence === 'low') ||
+    section.lines.some((line, i) => {
+      const original = source.lines[range.start + i];
+      return line.id !== original.id || line.text !== original.text;
+    })
+  )
+    return null;
+  const times = source.lines.slice(range.start, range.end).map((line) => line.time!);
+  const gaps = times.slice(1).map((time, i) => time - times[i]);
+  return gaps.every((gap) => gap > 0) ? { range, times, gaps } : null;
+}
+
+/** The first line can arrive late on its own, or the whole vocal can move
+ * together. A gradual speed-up or a missing beat in the middle is neither. */
+function samePhrasing(gaps: number[], reference: number[]) {
+  // Consistent compression across every line suggests a shorter arrangement.
+  if (gaps.every((gap, i) => gap < reference[i] * 0.95)) return false;
+  let drift = 0;
+  return gaps.every((gap, i) => {
+    let difference = reference[i] - gap;
+    if (i === 0 && difference > 0.5) difference -= 1;
+    drift += difference;
+    return Math.abs(difference) <= 0.5 && Math.abs(drift) <= 0.75;
+  });
+}
+
+/** Compare original onsets before moving any boundaries, so an inference
+ * cannot become evidence for a second one. Odd counts alone are never enough. */
+function inferLateChoruses(
+  visible: Section[],
+  source: LyricSource,
+  timings: ReadonlyMap<string, SectionTiming>,
+  spans: Map<string, SectionSpan>,
+) {
+  const choruses = visible.flatMap((section, index) => {
+    if (
+      section.role !== 'chorus' ||
+      section.lines.length > 16 || // Bound the cost of pairwise passage alignment.
+      section.pickup.trim() ||
+      section.pickupBeats !== undefined ||
+      section.vocalDelayBeats !== undefined ||
+      section.changes.length
+    )
+      return [];
+    const span = spans.get(section.id);
+    const tempo = timings.get(section.id)!.runs[0];
+    const passage = timedPassage(section, source);
+    if (!span || !tempo.bpm || !passage) return [];
+    const { range, times, gaps } = passage;
+    if (
+      span.start !== times[0] ||
+      (range.end < source.lines.length && span.end !== source.lines[range.end].time) ||
+      new Set(section.lines.map((line) => normalizeLine(line.text))).size < 2
+    )
+      return [];
+    const bar = barLength(tempo);
+    const raw = (span.end - span.start) / bar;
+    const bars = Math.round(raw);
+    const error = Math.abs(raw - bars);
+    // Allow a little timestamp jitter only with corroboration from multiple repeats.
+    if (bars < 3 || error > 0.375 || section.expression) return [];
+    // Leave enough time to sing the final line, even in a shortened repeat.
+    if ((span.end - times.at(-1)!) / bar < bars / section.lines.length / 2) return [];
+    return [
+      { section, index, span, tempo, bars, error, range, gaps: gaps.map((gap) => gap / bar) },
+    ];
+  });
+
+  for (const { section, index, span, tempo, bars, error, range, gaps } of choruses) {
+    if (bars % 2 === 0 || !index) continue;
+    // A confirmed estimate still supports the same boundary. An incompatible
+    // manual count or an explicit blank on either side rules it out.
+    if (!canAutoUpdateBars(section) && section.bars !== bars + 1) continue;
+    const prev = visible[index - 1];
+    const left = spans.get(prev.id);
+    const before = timings.get(prev.id)!.runs[0];
+    if (
+      !left ||
+      left.end !== span.start ||
+      prev.role === 'chorus' ||
+      prev.expression ||
+      prev.changes.length ||
+      before.bpm !== tempo.bpm ||
+      before.meter !== tempo.meter
+    )
+      continue;
+    const prior = timedPassage(prev, source);
+    if (!prior || prior.range.end !== range.start) continue;
+    const bar = barLength(tempo);
+    const boundary = span.start - bar;
+    const corrected = (boundary - left.start) / bar;
+    const phrase = Math.round(corrected / 2) * 2;
+    if (phrase < 4 || Math.abs(corrected - phrase) > INT_CONFIDENT_ERROR) continue;
+    if (!canAutoUpdateBars(prev) && prev.bars !== phrase) continue;
+    const tail = boundary - prior.times.at(-1)!;
+    const cadenceError = Math.abs(tail - lowerMedian(prior.gaps)) / bar;
+    if (tail < bar / 2 || cadenceError > 0.5) continue;
+
+    const repeats = choruses.filter(
+      (other) =>
+        other.section !== section &&
+        other.tempo.meter === tempo.meter &&
+        other.tempo.bpm === tempo.bpm &&
+        other.gaps.length === gaps.length &&
+        (canAutoUpdateBars(other.section) || other.section.bars === other.bars) &&
+        (other.range.end <= range.start || other.range.start >= range.end) &&
+        passageSimilarity(section.lines, other.section.lines) >= 0.85,
+    );
+    const matches = repeats.filter(
+      (other) => other.bars === bars + 1 && samePhrasing(gaps, other.gaps),
+    );
+    // A lone reference needs a particularly clean fit to the preceding line.
+    if (
+      matches.length <= repeats.length / 2 ||
+      (matches.length === 1 &&
+        Math.max(cadenceError, error, matches[0].error) > INT_CONFIDENT_ERROR)
+    )
+      continue;
+    spans.set(prev.id, { ...left, end: boundary });
+    spans.set(section.id, {
+      ...span,
+      start: boundary,
+      inferredVocalDelayBeats: beatsPerBar(tempo.meter),
+    });
+  }
+}
+
 /** Resolve `[startSeconds, endSeconds]` for every timed section in order. */
 export function computeSectionSpans(
   sections: readonly Section[],
@@ -662,8 +800,8 @@ export function computeSectionSpans(
     trimmedEndTimes?: ReadonlyMap<string, number>;
     spottedSpans?: ReadonlyMap<string, { start: number; end: number }>;
   } = {},
-): Map<string, { start: number; end: number }> {
-  const spans = new Map<string, { start: number; end: number }>();
+): Map<string, SectionSpan> {
+  const spans = new Map<string, SectionSpan>();
   if (!hasValidLyricTiming(source)) return spans;
 
   const visible = visibleStructuralSections(sections);
@@ -777,6 +915,7 @@ export function computeSectionSpans(
       spans.set(current.id, { start: boundary, end: right.end });
     }
   }
+  inferLateChoruses(visible, source, timings, spans);
   return spans;
 }
 

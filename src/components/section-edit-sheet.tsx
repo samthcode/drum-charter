@@ -16,11 +16,15 @@ import {
   type SectionTimingDraft,
   type SectionEditDraft,
 } from '@/lib/sheet';
-import { computeSectionBarSuggestions, sectionStartBpm } from '@/lib/bar-detection';
+import {
+  computeSectionBarSuggestions,
+  computeSectionSpans,
+  sectionStartBpm,
+} from '@/lib/bar-detection';
 import { SectionTiming } from './section-timing';
 import timingStyles from './tempo-controls.module.css';
 import { sectionMeter } from '@/lib/drums';
-import { SheetAttachments } from './sheet-music';
+import { SheetAttachments, useHoldChart } from './sheet-music';
 import { SAVE_FLASH_MS } from '@/lib/motion';
 import { usePreferences } from './preferences';
 import { PillHeroButton } from './pill-dock';
@@ -88,6 +92,8 @@ export function SectionEditSheet({
   onCopy?: () => void;
   onEditLyrics?: () => void;
 }) {
+  // Hold the same draft across both the section fields and the Timing page.
+  useHoldChart();
   const { prefs } = usePreferences();
   const formId = useId();
   const sheetRef = useRef<PillSheetHandle>(null);
@@ -118,6 +124,14 @@ export function SectionEditSheet({
     section.titleMode === 'custom' ? section.name : '',
   );
   const [manualBars, setManualBars] = useState(barText(section));
+  const inferredDelay = useMemo(() => {
+    if (!source || section.role !== 'chorus') return;
+    const rows = timing
+      ? sections.map((row) => (row.id === section.id ? { ...row, ...timing } : row))
+      : sections;
+    return computeSectionSpans(rows, source, { bpm: songBpm, meter, duration }).get(section.id)
+      ?.inferredVocalDelayBeats;
+  }, [source, sections, section, timing, songBpm, meter, duration]);
   const [restoreEstimate, setRestoreEstimate] = useState(false);
   const estimate = useMemo(() => {
     if (
@@ -276,6 +290,7 @@ export function SectionEditSheet({
       {timingOpen ? (
         <SectionTiming
           initial={timing ?? section}
+          inferredDelay={inferredDelay}
           inherited={inherited}
           meter={sectionMeter(meter, sections, section.id)}
           formId={formId}
@@ -548,8 +563,9 @@ export function SectionEditSheet({
               >
                 Timing
                 <span>
-                  {timingLabel(timing ?? section) ||
-                    (inherited ? `Inherit · ${inherited} BPM` : 'Set tempo')}{' '}
+                  {[timingLabel(timing ?? section), inferredDelay && 'Auto · 1 bar late']
+                    .filter(Boolean)
+                    .join(' · ') || (inherited ? `Inherit · ${inherited} BPM` : 'Set tempo')}{' '}
                   <ChevronRight size={15} aria-hidden="true" />
                 </span>
               </button>

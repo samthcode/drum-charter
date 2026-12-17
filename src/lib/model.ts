@@ -206,6 +206,7 @@ export const ChartSchema = z.object({
   updatedAt: z.string().datetime(),
   source: SourceSchema,
   originalSource: SourceSchema.optional(),
+  initialTimingPending: z.boolean().optional(),
   content: ChartContentSchema,
   workspace: WorkspaceSchema.nullable(),
   // Optional for schema-v1 backups; never infer this from an edited arrangement.

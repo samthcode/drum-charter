@@ -9,7 +9,7 @@ export type TimingReview = {
   key: string;
   bpm: number;
   sections: { id: string; bpm: number; uncertain: boolean }[];
-  recording: BeatRecording;
+  recording?: BeatRecording;
 };
 
 function median(numbers: number[]) {
@@ -91,10 +91,15 @@ export function reviewKey(chart: Chart) {
   ]);
 }
 
+export function hasManualTempo({ content }: Chart) {
+  return content.bpmAuto === false || (content.bpm !== null && !content.bpmAuto);
+}
+
 export function proposeTiming(
   chart: Chart,
   duration: number,
   recording: BeatRecording,
+  initial = false,
 ): TimingReview | null {
   const { content, source } = chart;
   // A reliable recording match doesn't guarantee the lyrics are from the same edit.
@@ -106,9 +111,11 @@ export function proposeTiming(
   const map = recordingTempo(recording.sequences, duration);
   if (!map) return null;
   const { bpm, sections } = content;
-  const changeSong = !bpm || Math.abs(map.bpm - bpm) > Math.max(3, bpm * 0.04);
-  // A supplied chart BPM (including an explicit clear) is a user decision.
-  if (changeSong && (content.bpmAuto === false || (bpm && !content.bpmAuto))) return null;
+  const changeSong =
+    !bpm ||
+    Math.abs(map.bpm - bpm) > (initial && hasManualTempo(chart) ? 0 : Math.max(3, bpm * 0.04));
+  // Only a lookup already under way when the drummer chose a BPM can offer to replace it.
+  if (!initial && changeSong && hasManualTempo(chart)) return null;
   const main = changeSong ? map.bpm : bpm;
   const review: TimingReview = { key: reviewKey(chart), bpm: main, sections: [], recording };
   const spans = computeSectionSpans(sections, source, {
@@ -140,18 +147,26 @@ export function proposeTiming(
         cluster.length * 4 < (span.end - span.start) * 0.8 || recording.sequences.length < 2,
     });
   }
-  return changeSong || review.sections.length ? review : null;
+  // Even an unchanged main pulse can refine bar counts on a new chart.
+  return changeSong || review.sections.length || initial ? review : null;
 }
 
 /** Apply only the version the drummer saw. The recording is transient, the accepted
  * values are plain chart fields and remain available offline. */
-export function applyTimingReview(chart: Chart, review: TimingReview, duration: number) {
+export function applyTimingReview(
+  chart: Chart,
+  review: TimingReview,
+  duration: number | null,
+  automatic = false,
+) {
   if (review.key !== reviewKey(chart)) return false;
+  if (automatic && (!chart.initialTimingPending || hasManualTempo(chart))) return false;
+  delete chart.initialTimingPending;
   const { content } = chart;
   const firstTempo = !content.bpm;
   if (content.bpm !== review.bpm) {
     content.bpm = review.bpm;
-    content.bpmAuto = false;
+    content.bpmAuto = automatic;
   }
   const selected = new Map(review.sections.map((row) => [row.id, row]));
   for (const section of content.sections) {
@@ -160,7 +175,11 @@ export function applyTimingReview(chart: Chart, review: TimingReview, duration: 
     section.bpm = local.bpm;
     section.bpmScope = 'section';
   }
-  const { barSuggestions } = applyAutoTimingToChart(chart, { duration, spotGaps: firstTempo });
+  const { barSuggestions } = applyAutoTimingToChart(chart, {
+    duration,
+    spotGaps: automatic || firstTempo,
+  });
+  if (!review.recording) return true;
   const timings = sectionTimings(content.sections, content.bpm, content.meter);
   for (const suggestion of barSuggestions) {
     const section = content.sections.find((s) => s.id === suggestion.sectionId);

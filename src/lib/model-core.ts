@@ -194,6 +194,8 @@ export type Chart = {
   updatedAt: string;
   source: LyricSource;
   originalSource?: LyricSource;
+  // One initial recording prediction, including after navigating away during lookup.
+  initialTimingPending?: boolean;
   content: ChartContent;
   workspace: WorkspaceState | null;
   analysisBaseline?: {
@@ -479,7 +481,10 @@ export function restoreChartSnapshot(library: Library, snapshot: Chart) {
   const index = library.charts.findIndex((chart) => chart.id === snapshot.id);
   if (index < 0) return;
   preserveRemovedMusic(library, library.charts[index].content, snapshot.content);
-  library.charts[index] = { ...snapshot, updatedAt: now() };
+  const restored = { ...snapshot, updatedAt: now() };
+  // Undo restores the edit, not a completed discovery request.
+  if (!library.charts[index].initialTimingPending) delete restored.initialTimingPending;
+  library.charts[index] = restored;
 }
 
 // An automatic number is positional, so renumbering alone is not a conflicting edit.
@@ -535,6 +540,7 @@ export function deleteSetlist(library: Library, setlistId: string): void {
 
 export function duplicateChart(chart: Chart, name = `${chart.content.name} (copy)`): Chart {
   const copy = structuredClone(chart);
+  delete copy.initialTimingPending;
   renewSheetIds(copy.content);
   return {
     ...copy,
