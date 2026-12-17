@@ -565,15 +565,12 @@ function runPillCloseMorph(
   body: HTMLElement | null,
   {
     velocity = 0,
-    speed = 1,
     trackDock = false,
     fromSearch = false,
     onFinish,
   }: {
     /** Initial height velocity in px/s (negative shrinks). */
     velocity?: number;
-    /** Time multiplier, for a quicker hand-off to another sheet. */
-    speed?: number;
     trackDock?: boolean;
     /** Land on the search stack the sheet opened from instead of the resting pill. */
     fromSearch?: boolean;
@@ -642,7 +639,7 @@ function runPillCloseMorph(
 
   const tick = (now: number) => {
     if (finished) return;
-    const dt = ((now - lastTime) / 1000) * speed;
+    const dt = (now - lastTime) / 1000;
     lastTime = now;
     if (trackDock) origin = measurePillOrigin(landOnSearch);
     const targetHeight = targetHeightOf();
@@ -741,6 +738,8 @@ function copySheet(dialog: HTMLDialogElement, body: HTMLElement | null): SheetGh
   // bottom edge, which a top-layer dialog and a fixed div share.
   ghost.style.height = `${rect.height}px`;
   for (const child of dialog.children) {
+    // A previous sheet still fading out would come back at full opacity in the copy.
+    if (child.classList.contains('pill-sheet-swap-out')) continue;
     const copy = child.cloneNode(true) as HTMLElement;
     copy.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'));
     ghost.append(copy);

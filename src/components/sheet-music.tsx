@@ -119,7 +119,6 @@ export function DrumPreview({
         sourceMeter={sourceMeter}
         onSave={onEdit}
         onClose={onClose}
-        fromPreview
       />
     );
   return (
