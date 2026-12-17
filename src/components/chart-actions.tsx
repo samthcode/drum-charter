@@ -266,12 +266,13 @@ export function ChartActionsSheet({
     <>
       {open && (
         <PillSheet
+          // Each page is its own sheet, so moving between them is the shared sheet morph.
+          key={page}
           title={songTitle}
           subtitle={
             page === 'more' ? 'More options' : charts.length > 1 ? chartName : 'Chart options'
           }
           ariaLabel="More chart actions"
-          morphKey={page}
           onClose={closeMenu}
           initialFocus=".chart-actions-tile, .pill-sheet-item"
           actions={

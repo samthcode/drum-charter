@@ -108,7 +108,7 @@ export function DrumPreview({
   function editBar(index: number) {
     firstBar.current = index;
     transitioning.current = true;
-    modal.current?.close({ bump: false, handoff: true });
+    modal.current?.close({ swap: true });
   }
   const modal = useRef<PillSheetHandle>(null);
   if (editing !== null && onEdit)
@@ -147,7 +147,7 @@ export function DrumPreview({
                   <Printer size={17} aria-hidden="true" />
                   <span>Print / Export</span>
                 </AppLink>
-                {libraryActions.map(({ label, icon, onClick, destructive }) => (
+                {libraryActions.map(({ label, icon, onClick, destructive, opensSheet }) => (
                   <button
                     key={label}
                     type="button"
@@ -155,7 +155,9 @@ export function DrumPreview({
                     aria-label={label}
                     title={label}
                     data-destructive={destructive || undefined}
-                    onClick={() => modal.current?.close({ onAfterClose: onClick })}
+                    onClick={() =>
+                      modal.current?.close({ swap: opensSheet, onAfterClose: onClick })
+                    }
                   >
                     {icon}
                     <span>{label}</span>

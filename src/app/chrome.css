@@ -6481,8 +6481,44 @@ html[data-scroll-locked='true'] .sheet-head {
   .modal.pill-sheet[open][data-closing='reduced']::backdrop {
     animation: pill-backdrop-exit var(--dur-instant) ease both;
   }
-  .modal.pill-sheet[open][data-handoff='true']::backdrop {
+  /* A sheet opening in place of another (R3·2): the backdrop is already there, and the
+     content and actions cross-fade from ui.tsx instead of playing their entrances. */
+  .modal.pill-sheet[open][data-swap='true']:not([data-closing])::backdrop,
+  .modal.pill-sheet[data-swap='true'][data-morphing='true'] .pill-sheet-body,
+  .modal.pill-sheet[data-swap='true'][data-morphing='true'] .pill-sheet-bar,
+  .modal.pill-sheet[open][data-swap='true'] .pill-sheet-actions > :not(.pill-hero),
+  .modal.pill-sheet[open][data-swap='true'] .pill-sheet-bar .pill-hero,
+  .modal.pill-sheet[data-swap='true']:not([data-closing]) .pill-sheet-dismiss svg {
     animation: none;
+  }
+  /* The previous sheet's content, fading out inside the sheet that replaced it: the body
+     rides the top edge, the actions stay on the bar. */
+  .modal.pill-sheet.pill-sheet-swap-out {
+    position: absolute;
+    top: auto;
+    right: 0;
+    bottom: auto;
+    left: 0;
+    z-index: 1;
+    display: block;
+    width: auto;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    overflow: hidden;
+    transform: none;
+    animation: none;
+    pointer-events: none;
+  }
+  .pill-sheet-swap-out .pill-sheet-body {
+    overflow: hidden;
+  }
+  .pill-sheet-swap-out .pill-sheet-bar {
+    border-top-color: transparent;
+    background: transparent;
   }
   @keyframes pill-backdrop-exit {
     from {
