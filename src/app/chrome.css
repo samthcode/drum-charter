@@ -5410,10 +5410,18 @@ html[data-scroll-locked='true'] .sheet-head {
      so background inputs never become visible or focusable mid-close. */
   .app-shell:has(dialog.pill-sheet[open]) .pill-dock-stage .pill-dock,
   .app-shell:has(dialog.pill-sheet[open]) .pill-dock-stage .pill-shelf,
-  .app-shell:has(> .pill-sheet-ghost) .pill-dock-stage .pill-dock,
-  .app-shell:has(> .pill-sheet-ghost) .pill-dock-stage .pill-shelf {
+  .app-shell:has(> .pill-sheet-ghost:not([data-left])) .pill-dock-stage .pill-dock,
+  .app-shell:has(> .pill-sheet-ghost:not([data-left])) .pill-dock-stage .pill-shelf {
     opacity: 0;
     visibility: hidden;
+    pointer-events: none;
+    transition: none;
+  }
+  /* A sheet left for the next one may have handed focus to the dock (Search for a song):
+     hide the dock without taking that focus away. */
+  .app-shell:has(> .pill-sheet-ghost[data-left]) .pill-dock-stage .pill-dock,
+  .app-shell:has(> .pill-sheet-ghost[data-left]) .pill-dock-stage .pill-shelf {
+    opacity: 0;
     pointer-events: none;
     transition: none;
   }

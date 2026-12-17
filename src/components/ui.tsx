@@ -854,6 +854,7 @@ function leaveSheetForNext(dialog: HTMLDialogElement, body: HTMLElement | null) 
   dropLeftSheet();
   const copy = copySheet(dialog, body);
   if (!copy) return;
+  copy.ghost.dataset.left = 'true';
   const wait = copy.ghost.animate([{ opacity: 1 }, { opacity: 1 }], {
     duration: SHEET_SWAP.claimWindow,
   });
