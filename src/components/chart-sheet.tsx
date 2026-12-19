@@ -375,7 +375,6 @@ function ChartReader({
     };
   });
 
-
   const sourceKey = chart ? sourceAnalysisKey(chart.source) : '';
   // Only Automatically detects on its own; Ask leaves it to the Auto-detect chip.
   const canDetect = Boolean(
