@@ -5410,10 +5410,18 @@ html[data-scroll-locked='true'] .sheet-head {
      so background inputs never become visible or focusable mid-close. */
   .app-shell:has(dialog.pill-sheet[open]) .pill-dock-stage .pill-dock,
   .app-shell:has(dialog.pill-sheet[open]) .pill-dock-stage .pill-shelf,
-  .app-shell:has(> .pill-sheet-ghost) .pill-dock-stage .pill-dock,
-  .app-shell:has(> .pill-sheet-ghost) .pill-dock-stage .pill-shelf {
+  .app-shell:has(> .pill-sheet-ghost:not([data-left])) .pill-dock-stage .pill-dock,
+  .app-shell:has(> .pill-sheet-ghost:not([data-left])) .pill-dock-stage .pill-shelf {
     opacity: 0;
     visibility: hidden;
+    pointer-events: none;
+    transition: none;
+  }
+  /* A sheet left for the next one may have handed focus to the dock (Search for a song):
+     hide the dock without taking that focus away. */
+  .app-shell:has(> .pill-sheet-ghost[data-left]) .pill-dock-stage .pill-dock,
+  .app-shell:has(> .pill-sheet-ghost[data-left]) .pill-dock-stage .pill-shelf {
+    opacity: 0;
     pointer-events: none;
     transition: none;
   }
@@ -6481,8 +6489,46 @@ html[data-scroll-locked='true'] .sheet-head {
   .modal.pill-sheet[open][data-closing='reduced']::backdrop {
     animation: pill-backdrop-exit var(--dur-instant) ease both;
   }
-  .modal.pill-sheet[open][data-handoff='true']::backdrop {
+  /* A sheet opening in place of another (R3·2): the backdrop is already there, and the
+     content and actions cross-fade from ui.tsx instead of playing their entrances. */
+  .modal.pill-sheet[open][data-swap='true']:not([data-closing])::backdrop,
+  .modal.pill-sheet[data-swap='true'][data-morphing='true'] .pill-sheet-body,
+  .modal.pill-sheet[data-swap='true'][data-morphing='true'] .pill-sheet-bar,
+  .modal.pill-sheet[open][data-swap='true'] .pill-sheet-actions > :not(.pill-hero),
+  .modal.pill-sheet[open][data-swap='true'] .pill-sheet-bar .pill-hero,
+  .modal.pill-sheet[data-swap='true']:not([data-closing]) .pill-sheet-dismiss svg {
     animation: none;
+  }
+  /* The previous sheet's content, fading out inside the sheet that replaced it: the body
+     rides the top edge, the actions stay on the bar. */
+  .modal.pill-sheet.pill-sheet-swap-out {
+    position: absolute;
+    top: auto;
+    right: 0;
+    bottom: auto;
+    left: 0;
+    z-index: 1;
+    display: block;
+    width: auto;
+    /* A tall sheet's fixed height would override the layer's top and bottom insets. */
+    height: auto;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    overflow: hidden;
+    transform: none;
+    animation: none;
+    pointer-events: none;
+  }
+  .pill-sheet-swap-out .pill-sheet-body {
+    overflow: hidden;
+  }
+  .pill-sheet-swap-out .pill-sheet-bar {
+    border-top-color: transparent;
+    background: transparent;
   }
   @keyframes pill-backdrop-exit {
     from {
@@ -6758,16 +6804,29 @@ html[data-scroll-locked='true'] .sheet-head {
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  /* The divider sits above the row, outside it, so the row keeps the rounded shape of
+     every other sheet row for its hover fill and focus ring. */
   .chart-actions-more-row {
-    margin-top: 4px;
-    padding-top: 10px;
-    border-top: 1px solid var(--border-subtle);
-    border-radius: 0 0 12px 12px;
+    position: relative;
+    margin-top: 10px;
     color: var(--muted);
+  }
+  .chart-actions-more-row::before {
+    content: '';
+    position: absolute;
+    top: -5px;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: var(--border-subtle);
+    pointer-events: none;
+  }
+  /* The focus ring takes the divider's place rather than doubling it. */
+  .chart-actions-more-row:focus-visible::before {
+    opacity: 0;
   }
   .chart-actions-more-row:hover {
     color: var(--text);
-    border-radius: 12px;
   }
   .chart-actions-more-chevron {
     margin-left: auto;
