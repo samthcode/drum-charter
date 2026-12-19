@@ -940,6 +940,8 @@ function swapSheetContent(
     wrap.className = copy.ghost.className.replace('pill-sheet-ghost', 'pill-sheet-swap-out');
     wrap.setAttribute('aria-hidden', 'true');
     wrap.inert = true;
+    // Sheet-specific width rules (the score preview's) must not crop the layer.
+    wrap.style.maxWidth = 'none';
     if (edge === 'top') {
       wrap.style.top = '0';
       wrap.style.bottom = `${barHeight}px`;
