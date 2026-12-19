@@ -284,8 +284,9 @@
 }
 .overviewLabels > span {
   display: flex;
-  /* Each label keeps its count and a few letters, so none collapses into the next. */
-  min-width: calc(3ch + 2.6em);
+  /* Each label keeps its count (up to three digits) and a few letters, so none
+     collapses into the next. */
+  min-width: calc(3ch + 3.4em);
   white-space: nowrap;
 }
 .overviewLabels > span > span:first-child {
@@ -298,9 +299,8 @@
   white-space: pre;
 }
 .overviewLabels [data-current] {
+  min-width: calc(5ch + 3.4em);
   color: var(--text);
-  /* A long current name gives way before its neighbours do. */
-  flex-shrink: 1000;
 }
 .overviewLabels [data-current] > span:first-child {
   min-width: 5ch;
