@@ -20,32 +20,38 @@ export function lazyView<P extends object>(
   let Resolved: ComponentType<P> | null = null;
   let pending: Promise<ComponentType<P>> | null = null;
 
-  // A promise React's `use()` already reads as fulfilled, so a loaded view renders
-  // synchronously while still calling `use()` on every render (it must not be conditional).
-  // `status`/`value` follow React's thenable-tracking convention that `use()` checks first.
-  const settled = (component: ComponentType<P>) =>
-    Object.assign(Promise.resolve(component), { status: 'fulfilled', value: component });
+  // `preload()` hands out one promise per load and never swaps it once settled: React
+  // replays a suspended `use()` against the promise it saw first, and a different one on
+  // the replay is the dev "suspended by an uncached promise" error. Settling marks that
+  // promise `fulfilled` in place (React's thenable-tracking convention, which `use()`
+  // checks first), so a loaded view still renders synchronously while calling `use()`
+  // on every render (it must not be conditional).
+  const settle = (promise: Promise<ComponentType<P>>, component: ComponentType<P>) => {
+    Resolved = component;
+    Object.assign(promise, { status: 'fulfilled', value: component });
+  };
 
   const preload = (): Promise<ComponentType<P>> => {
     if (!pending) {
-      pending = loader().then(
+      const loading: Promise<ComponentType<P>> = loader().then(
         (component) => {
-          Resolved = component;
-          pending = settled(component);
+          if (!Resolved) settle(loading, component);
           return component;
         },
         (error) => {
-          pending = null;
+          if (!Resolved) pending = null;
           throw error;
         },
       );
+      pending = loading;
     }
     return pending;
   };
 
   const prime = (component: ComponentType<P>) => {
-    Resolved = component;
-    pending = settled(component);
+    if (Resolved) return;
+    pending ??= Promise.resolve(component);
+    settle(pending, component);
   };
 
   function LazyView(props: P) {
