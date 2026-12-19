@@ -30,10 +30,51 @@ import {
   preferredView,
   redetectWithEdits,
   sheetLabel,
+  timelineTempoChanges,
   showAutoDetect,
 } from './sheet';
 import { analyzeStructure } from './sectioning';
 import { DEMO_LYRICS } from './demo';
+
+describe('timeline tempo changes', () => {
+  it('only marks a new tempo and the return to the carried tempo after a scoped run', () => {
+    const opening = { ...newSection(), bpm: 120 };
+    const carried = { ...newSection(), bpm: 110, bpmScope: 'following' as const };
+    const scoped = { ...newSection(), bpm: 98, bpmScope: 'section' as const };
+    const repeat = { ...scoped, id: 'repeat' };
+    const back = newSection();
+    const sections = [opening, carried, newSection(), scoped, repeat, back, newSection()];
+    expect([...timelineTempoChanges(sections, 120)]).toEqual([
+      [carried.id, [{ bar: 1, bpm: 110 }]],
+      [scoped.id, [{ bar: 1, bpm: 98 }]],
+      [back.id, [{ bar: 1, bpm: 110 }]],
+    ]);
+  });
+
+  it('uses the last played bar across cues, ignoring metre-only and out-of-range changes', () => {
+    const verse = newSection();
+    verse.bars = 8;
+    verse.changes = [120, null, 132, 132, 140].map((bpm, i) => ({
+      id: String(i),
+      bar: 1 + 2 * i,
+      bpm,
+      meter: i === 1 ? '3/4' : '',
+      note: '',
+    }));
+    const cue = { ...newSection(), cue: true, bpm: 100 };
+    const chorus = newSection();
+    expect([...timelineTempoChanges([verse, newSection(), cue, chorus], null)]).toEqual([
+      [
+        verse.id,
+        [
+          { bar: 1, bpm: 120 },
+          { bar: 5, bpm: 132 },
+        ],
+      ],
+      [chorus.id, [{ bar: 1, bpm: 100 }]],
+    ]);
+  });
+});
 
 describe('chart sheet lines', () => {
   it('cycles every highlight and returns to an unannotated section', () => {
@@ -435,7 +476,14 @@ describe('re-detection with current edits', () => {
     second.lines = hook;
     fourth.lines = structuredClone(hook);
     applySheetRole(second, 'chorus');
-    Object.assign(second, { bpm: 112, bars: 9, barsAuto: false, notes: 'Let it ring' });
+    Object.assign(second, {
+      bpm: 112,
+      bpmScope: 'section',
+      bars: 9,
+      barsAuto: false,
+      vocalDelayBeats: 4,
+      notes: 'Let it ring',
+    });
     third.titleMode = 'custom';
     third.name = 'Drum break';
     chart.content.lyricCues = [{ line: 0, placement: 'end', text: 'Pause' }];

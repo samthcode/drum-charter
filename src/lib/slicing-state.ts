@@ -16,6 +16,8 @@ export function isUntouchedLyricStart(chart: Chart): boolean {
     section.bpm === null &&
     !section.meter &&
     !section.pickup &&
+    section.pickupBeats === undefined &&
+    section.vocalDelayBeats === undefined &&
     !section.notes &&
     !section.changes.length &&
     !section.cueIds.length &&

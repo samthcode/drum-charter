@@ -1037,6 +1037,7 @@ function useDialogLifecycle({
   const closeMorphRef = useRef<{ cancel: () => void } | null>(null);
   const fromSearchRef = useRef(false);
   const stopOpenMorphRef = useRef<(() => void) | null>(null);
+  const clearOpenMorphRef = useRef<(() => void) | null>(null);
   const cancelSnapRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -1259,6 +1260,7 @@ function useDialogLifecycle({
       }
     };
     stopOpenMorphRef.current = stopOpenMorph;
+    clearOpenMorphRef.current = clearMorph;
 
     // The sheet has landed: hand focus to a control that waited for it, unless the person
     // has already moved on, and bring it into view if it sits below the fold (a running
@@ -1727,6 +1729,7 @@ function useDialogLifecycle({
       }
       clearMorph();
       stopOpenMorphRef.current = null;
+      clearOpenMorphRef.current = null;
       unlockBodyScroll();
       const prev = previousFocusRef.current;
       if (shouldRestore && prev instanceof HTMLElement && prev.isConnected) {
@@ -1739,7 +1742,8 @@ function useDialogLifecycle({
   function dismiss() {
     if (dismissGuard.current?.() !== false) requestClose();
   }
-  return { ref, requestClose, dismiss };
+  const cancelOpenMorph = useCallback(() => clearOpenMorphRef.current?.(), []);
+  return { ref, requestClose, dismiss, cancelOpenMorph };
 }
 
 /** Centre a control that took focus as its sheet landed, only when none of it shows. */
@@ -1785,6 +1789,8 @@ export function PillSheet({
   closeLabel = 'Close dialog',
   ariaLabel,
   hideTitle = false,
+  morphKey,
+  pageKey = morphKey,
   sheetRef,
 }: {
   title: string;
@@ -1801,19 +1807,29 @@ export function PillSheet({
   closeLabel?: string;
   ariaLabel?: string;
   hideTitle?: boolean;
+  /** Change this value to morph the sheet height smoothly on the B2 open spring. */
+  morphKey?: string | number;
+  /** Keep this stable during in-page resizes to preserve scroll and focus. */
+  pageKey?: string | number;
   sheetRef?: Ref<PillSheetHandle>;
 }) {
   const bodyRef = useRef<HTMLDivElement>(null);
   // Focusing a field can lift the dialog above the pointer before release.
   // Only a press that also began on the backdrop should dismiss the sheet.
   const pressedBackdrop = useRef(false);
-  const { ref, requestClose, dismiss } = useDialogLifecycle({
+  const { ref, requestClose, dismiss, cancelOpenMorph } = useDialogLifecycle({
     open,
     onBeforeDismiss,
     onClose,
     initialFocus,
     bodyRef,
   });
+  const stableHeightRef = useRef<number | null>(null);
+  const prevMorphKeyRef = useRef(morphKey);
+  const prevPageKeyRef = useRef(pageKey);
+  const morphSpringRef = useRef<{ cancel: () => void } | null>(null);
+  const morphVelocityRef = useRef(0);
+  const releasePageHoldRef = useRef<(() => void) | null>(null);
   useImperativeHandle(
     sheetRef,
     () => ({
@@ -1822,6 +1838,153 @@ export function PillSheet({
     [requestClose],
   );
   const titleId = useId();
+
+  // Track resting dialog height so morphKey changes can spring from the previous height.
+  useEffect(() => {
+    if (!open || morphKey === undefined) return;
+    const d = ref.current;
+    if (!d) return;
+    let frame = 0;
+    const record = () => {
+      cancelAnimationFrame(frame);
+      if (d.dataset.closing) return;
+      // The open morph may settle at exactly the natural height, so no resize follows
+      // it: keep checking each frame until it has finished.
+      if (morphSpringRef.current || d.dataset.morphing) {
+        frame = requestAnimationFrame(record);
+        return;
+      }
+      const h = d.getBoundingClientRect().height;
+      if (h > 40) stableHeightRef.current = h;
+    };
+    record();
+    const observer = new ResizeObserver(record);
+    observer.observe(d);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [open, morphKey, ref]);
+
+  // Morph dialog height on B2_SPRINGS.open when morphKey switches (e.g. two-sheet More menu).
+  useLayoutEffect(() => {
+    const prevKey = prevMorphKeyRef.current;
+    const pageChanged = prevPageKeyRef.current !== pageKey;
+    prevPageKeyRef.current = pageKey;
+    prevMorphKeyRef.current = morphKey;
+    if (!open || morphKey === undefined || prevKey === undefined || prevKey === morphKey) return;
+    const d = ref.current;
+    const body = bodyRef.current;
+    if (!d || !d.open || d.dataset.closing) return;
+
+    // The new page starts at its top, whichever page the user scrolled on before, and stays
+    // there while its spring runs: iOS Safari scrolls the page's newly focused control into
+    // view, which jolted the sheet as it moved. A focused text field keeps its own reveal.
+    releasePageHoldRef.current?.();
+    releasePageHoldRef.current = null;
+    if (body && pageChanged) {
+      body.scrollTop = 0;
+      const holdTop = () => {
+        const typing =
+          document.activeElement instanceof HTMLInputElement ||
+          document.activeElement instanceof HTMLTextAreaElement;
+        if (!typing) body.scrollTop = 0;
+      };
+      body.addEventListener('scroll', holdTop);
+      releasePageHoldRef.current = () => body.removeEventListener('scroll', holdTop);
+    }
+    const releaseHold = () => {
+      releasePageHoldRef.current?.();
+      releasePageHoldRef.current = null;
+    };
+
+    // Interrupting the open morph or a previous page morph: continue from the live height.
+    const inFlight = Boolean(morphSpringRef.current || d.dataset.morphing);
+    const fromHeight = inFlight ? d.getBoundingClientRect().height : stableHeightRef.current;
+    const velocity = morphSpringRef.current ? morphVelocityRef.current : 0;
+    morphVelocityRef.current = 0;
+    morphSpringRef.current?.cancel();
+    morphSpringRef.current = null;
+    if (d.dataset.morphing) cancelOpenMorph();
+
+    if (prefersReducedMotion()) {
+      d.style.height = '';
+      d.style.maxHeight = '';
+      d.style.overflow = '';
+      // A short cross-fade still marks the page change without moving anything.
+      if (pageChanged)
+        body?.animate([{ opacity: 0 }, { opacity: 1 }], {
+          duration: DUR_INSTANT + 40,
+          easing: 'ease-out',
+          fill: 'backwards',
+        });
+      releaseHold();
+      return;
+    }
+
+    d.style.height = '';
+    d.style.maxHeight = '';
+    d.style.overflow = '';
+    // Spring to the height the page will keep, to the fraction of a pixel, so nothing
+    // snaps when the spring lets go of it. Allow headroom above resting max-height so
+    // growing to a max-height page keeps its bounce without going offscreen.
+    const bounds = measureSheetHeightBounds(d);
+    const toHeight = Math.min(bounds.restingMax, d.getBoundingClientRect().height);
+    if (fromHeight === null || Math.abs(fromHeight - toHeight) < 2) {
+      stableHeightRef.current = toHeight;
+      releaseHold();
+      return;
+    }
+
+    d.style.height = `${fromHeight}px`;
+    d.style.maxHeight = `${bounds.overshootCeiling.toFixed(2)}px`;
+    d.style.overflow = 'hidden';
+    if (pageChanged)
+      body?.animate([{ opacity: 0.25 }, { opacity: 1 }], {
+        duration: 160,
+        easing: 'ease-out',
+      });
+
+    morphSpringRef.current = runSpring({
+      from: fromHeight,
+      to: toHeight,
+      velocity,
+      config: B2_SPRINGS.open,
+      precision: 0.1,
+      onUpdate: (value, v) => {
+        morphVelocityRef.current = v;
+        // The close spring owns the height once a close begins mid-morph.
+        if (d.dataset.closing) {
+          morphSpringRef.current?.cancel();
+          morphSpringRef.current = null;
+          releaseHold();
+          return;
+        }
+        const clamped = Math.max(54, Math.min(bounds.overshootCeiling, value));
+        d.style.height = `${clamped.toFixed(2)}px`;
+      },
+      onComplete: () => {
+        morphSpringRef.current = null;
+        releaseHold();
+        if (d.dataset.closing) return;
+        d.style.height = '';
+        d.style.maxHeight = '';
+        d.style.overflow = '';
+        stableHeightRef.current = toHeight;
+      },
+    });
+  }, [morphKey, pageKey, open, ref, cancelOpenMorph]);
+
+  // Stop any page morph when the sheet unmounts.
+  useEffect(
+    () => () => {
+      morphSpringRef.current?.cancel();
+      morphSpringRef.current = null;
+      releasePageHoldRef.current?.();
+      releasePageHoldRef.current = null;
+    },
+    [],
+  );
 
   // Keep focused inputs/textareas visible inside the sheet body when mobile keyboards shrink the viewport.
   useEffect(() => {

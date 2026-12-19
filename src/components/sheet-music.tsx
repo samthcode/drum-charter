@@ -72,7 +72,7 @@ const MusicScaling = createContext<ScalingController>({ activeId: null });
 // Keep the host chart mounted through an external view change or deletion.
 // Only the reader is held. All saves still target the latest workspace.
 export const HoldChart = createContext<((library: Library | null) => void) | null>(null);
-function useHoldChart() {
+export function useHoldChart() {
   const hold = useContext(HoldChart);
   const { getLibrary } = useWorkspaceActions();
   useLayoutEffect(() => {
@@ -825,7 +825,6 @@ export function SheetAttachments({
   meter: string;
 }) {
   const { library, mutate } = useWorkspace();
-  useHoldChart();
   const [draft, setDraft] = useState<DrumSheet | null>(null);
   const [picking, setPicking] = useState(false);
   const [choosingMeter, setChoosingMeter] = useState(false);

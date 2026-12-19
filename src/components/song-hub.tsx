@@ -49,6 +49,7 @@ import {
   sortShortLabel,
 } from './pill-dock';
 import { useWorkspace } from './workspace';
+import { usePreferences } from './preferences';
 
 type NameOperation = { kind: 'new' } | { kind: 'rename' | 'copy'; chartId: string };
 
@@ -365,6 +366,7 @@ function ArrangementNameDialog({
   onSaved: (name: string) => void;
 }) {
   const { library, mutate } = useWorkspace();
+  const { prefs } = usePreferences();
   const formId = useId();
   const target =
     operation.kind === 'new'
@@ -434,6 +436,8 @@ function ArrangementNameDialog({
                         undefined,
                         current.looks?.defaultProfile ?? undefined,
                       );
+                if (operation.kind === 'new' && prefs.autoFetchPreview)
+                  chart.initialTimingPending = true;
                 chart.content.name = value;
                 chart.automaticName = 'custom';
                 current.charts.unshift(chart);

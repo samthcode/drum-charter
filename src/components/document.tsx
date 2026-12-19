@@ -115,6 +115,7 @@ function renderSection(section: RenderSection) {
           )}
         </div>
       )}
+      {section.vocalDelay && <p className="paper-small">Vocal entry: {section.vocalDelay}</p>}
       {section.pickup && <p className="paper-small">Pickup: {section.pickup}</p>}
       {section.lyrics.length > 0 && (
         <div className="paper-lyrics">

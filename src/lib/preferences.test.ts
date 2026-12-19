@@ -129,6 +129,9 @@ describe('settings presets', () => {
       [...SETTINGS_GROUP_KEYS.colours, ...SETTINGS_GROUP_KEYS.click].sort(),
     );
     expect(preset.values).not.toHaveProperty('defaultChartScale');
+    expect(presetValues({ ...tuned, timingInspector: true }, ['sheet'])).not.toHaveProperty(
+      'timingInspector',
+    );
 
     const withPreset = { ...tuned, presets: [preset] };
     expect(activePreset(withPreset)?.id).toBe('dark');

@@ -30,6 +30,7 @@ export type Preferences = {
   defaultHighlights: 'chorus-bridge' | 'chorus-only' | 'none';
   highlightPalette: 'orchid' | 'highvis' | 'minimal';
   showPinnedCues: boolean;
+  showVocalTiming: boolean;
   oledBlack: boolean;
   reduceMotion: 'system' | 'always';
 
@@ -68,6 +69,7 @@ export type Preferences = {
   /** Drum cover and drum cam searches in the Listen on sheet. */
   listenDrumCovers: boolean;
   listenDrumCams: boolean;
+  timingInspector: boolean;
   visualBeatFlash: boolean;
 
   // Gig & Stage
@@ -110,6 +112,8 @@ type PresetKey = Exclude<
   | 'listenProviders'
   | 'listenDrumCovers'
   | 'listenDrumCams'
+  | 'timingInspector'
+  | 'showVocalTiming'
   | 'songsSort'
   | 'setlistsSort'
   | 'arrangementsSort'
@@ -190,6 +194,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   defaultHighlights: 'chorus-bridge',
   highlightPalette: 'orchid',
   showPinnedCues: true,
+  showVocalTiming: true,
   oledBlack: false,
   reduceMotion: 'system',
 
@@ -219,6 +224,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   listenProviders: [...LISTEN_PROVIDERS],
   listenDrumCovers: true,
   listenDrumCams: true,
+  timingInspector: false,
   visualBeatFlash: true,
 
   keepAwake: 'gig',
@@ -292,6 +298,7 @@ export function parsePreferences(input: unknown): Preferences {
       'orchid',
     ),
     showPinnedCues: boolVal(raw.showPinnedCues, true),
+    showVocalTiming: boolVal(raw.showVocalTiming, true),
     oledBlack: boolVal(raw.oledBlack, false),
     reduceMotion: oneOf(raw.reduceMotion, ['system', 'always'] as const, 'system'),
 
@@ -345,6 +352,7 @@ export function parsePreferences(input: unknown): Preferences {
     listenProviders: parseListenProviders(raw.listenProviders),
     listenDrumCovers: boolVal(raw.listenDrumCovers, true),
     listenDrumCams: boolVal(raw.listenDrumCams, true),
+    timingInspector: boolVal(raw.timingInspector, false),
     visualBeatFlash: boolVal(raw.visualBeatFlash, true),
 
     keepAwake: oneOf(raw.keepAwake, ['gig', 'sheets', 'off'] as const, 'gig'),

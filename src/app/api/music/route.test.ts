@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { lookupBpm, searchPreviews, searchSongs } from '@/lib/server/music';
+import { lookupBpm, lookupBeats, searchPreviews, searchSongs } from '@/lib/server/music';
 import { DEFAULT_RATE_LIMIT_CONFIG, resetMusicApiRateLimit } from '@/lib/server/rate-limit';
 import { GET } from './route';
 
@@ -10,6 +10,7 @@ vi.mock('@/lib/server/music', () => ({
   searchPreviews: vi.fn(),
   getPreview: vi.fn(),
   lookupBpm: vi.fn(),
+  lookupBeats: vi.fn(),
   ProviderError: class extends Error {},
 }));
 
@@ -166,4 +167,19 @@ describe('API rate limiting', () => {
     expect(await blocked.json()).toEqual({ error: 'Too many requests. Please slow down.' });
     expect(searchSongs).not.toHaveBeenCalled();
   });
+});
+
+it('validates a recording UUID before forwarding a cancellable beats request', async () => {
+  const url =
+    'http://localhost/api/music?action=beats&title=Track&artist=Artist&duration=210&version=&mbid=';
+  expect((await GET(new NextRequest(url + 'bad'))).status).toBe(400);
+  expect(lookupBeats).not.toHaveBeenCalled();
+  const mbid = 'd4009c09-a339-4b89-bc45-d91ab649acb6';
+  vi.mocked(lookupBeats).mockResolvedValueOnce(null);
+  const response = await GET(new NextRequest(url + mbid));
+  expect(await response.json()).toEqual({ data: null });
+  expect(lookupBeats).toHaveBeenCalledWith(
+    expect.objectContaining({ title: 'Track', artist: 'Artist', duration: 210, version: '', mbid }),
+    expect.any(AbortSignal),
+  );
 });

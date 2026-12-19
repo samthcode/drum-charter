@@ -444,6 +444,8 @@ export function SettingsSpecimen({
             <MusicSpecimen scale={size / 18} musicScale={musicScale}>
               <ChartTimeline
                 sections={chartSections}
+                songBpm={specimen.bpm}
+                meter={specimen.meter}
                 source={specimen.source}
                 lyricCues={chartLyricCues}
               />
@@ -452,6 +454,8 @@ export function SettingsSpecimen({
             <MusicSummary hidden={song.hideSheetMusic}>
               <ChartTimeline
                 sections={specimen.sections}
+                songBpm={specimen.bpm}
+                meter={specimen.meter}
                 source={specimen.source}
                 lyricCues={specimen.lyricCues}
               />

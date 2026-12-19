@@ -43,6 +43,10 @@ export const defaultBarCountSuggester: BarCountSuggester = (section, source, cha
   suggestBarsForSection(section, source, chart)?.bars ?? DEFAULT_CUT_BARS;
 
 export type SectionMetadataClipboard = {
+  bpm?: Section['bpm'];
+  bpmScope?: Section['bpmScope'];
+  pickupBeats?: Section['pickupBeats'];
+  vocalDelayBeats?: Section['vocalDelayBeats'];
   role: Role;
   name: string;
   titleMode?: 'auto' | 'custom';
@@ -1098,7 +1102,7 @@ export function applyFoundLyrics(
   return { droppedCues };
 }
 
-/** Copy a section's metadata (type, bars, notes) for pasting into another section. */
+/** Copy a section's metadata (type, bars, timing, notes and music) for pasting into another section. */
 export function copySectionMetadata(section: Section, fromLabel: string): SectionMetadataClipboard {
   return {
     role: section.role,
@@ -1109,6 +1113,10 @@ export function copySectionMetadata(section: Section, fromLabel: string): Sectio
     expression: section.expression,
     notes: section.notes,
     sheets: structuredClone(section.sheets ?? []),
+    bpm: section.bpm,
+    bpmScope: section.bpmScope,
+    pickupBeats: section.pickupBeats,
+    vocalDelayBeats: section.vocalDelayBeats,
     fromLabel,
   };
 }
@@ -1126,6 +1134,12 @@ export function pasteSectionMetadata(target: Section, clipboard: SectionMetadata
   target.barsConfident = undefined;
   target.expression = clipboard.expression;
   target.notes = clipboard.notes;
+  if (clipboard.bpm !== undefined) {
+    target.bpm = clipboard.bpm;
+    target.bpmScope = clipboard.bpmScope;
+    target.pickupBeats = clipboard.pickupBeats;
+    target.vocalDelayBeats = clipboard.vocalDelayBeats;
+  }
   if (clipboard.sheets?.length) target.sheets = copySheets(clipboard.sheets);
   else if (clipboard.sheets) delete target.sheets;
   target.locked = true;

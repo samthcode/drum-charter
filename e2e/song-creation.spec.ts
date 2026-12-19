@@ -332,3 +332,112 @@ test('command picker supports manual lyrics when no edition is found', async ({ 
   await switchSheetView(page, 'Lyrics');
   await expect(page.locator('.lyric-sheet')).toContainText('Original test words');
 });
+
+async function createWithSlowTiming(page: import('@playwright/test').Page, delay: 'beats' | 'bpm') {
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const beats = Array.from({ length: 292 }, (_, i) =>
+    i < 32 ? (i * 60) / 96 : 20 + ((i - 32) * 60) / 156,
+  );
+  await page.route('**/api/music?**', async (route) => {
+    const action = new URL(route.request().url()).searchParams.get('action');
+    if (action === delay) await waiting;
+    const data =
+      action === 'search'
+        ? [song]
+        : action === 'lyrics'
+          ? [
+              {
+                ...edition,
+                timedLyrics:
+                  '[00:00.00]Morning on the road\n[00:10.00]Carry all the light\n[00:20.00]Bring the morning home\n[00:30.00]Keep the fire bright',
+              },
+            ]
+          : action === 'bpm'
+            ? { status: 'found', source: 'freqblog', bpm: 100 }
+            : action === 'beats' && delay === 'beats'
+              ? { mbid: 'test', sequences: [beats, beats.map((b) => b + 0.03)] }
+              : null;
+    await route.fulfill({ json: { data } });
+  });
+  await page.goto('/');
+  await page.getByRole('searchbox', { name: 'Search songs, setlists or create' }).fill('Morning');
+  await page.getByRole('button', { name: /Morning Road/ }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Estimating tempo' })).toBeVisible();
+  return release;
+}
+
+test('creation fills recording and section tempos once, without confirmation', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const release = await createWithSlowTiming(page, 'beats');
+  await expect(page.locator('.sheet-status-meta')).toContainText('100 BPM');
+  release();
+  await expect(page.locator('.sheet-status-meta')).toHaveText('156 BPM · 4/4');
+  await expect(page.getByRole('status').filter({ hasText: 'Estimating tempo' })).toBeHidden();
+  await expect(page.locator('.timeline-bpm').first()).toHaveText('96 BPM');
+  await expect(page.getByRole('button', { name: /Review timing/ })).toHaveCount(0);
+  await moreAction(page, /^Tempo & preview/);
+  const input = page.getByLabel('Tempo', { exact: true });
+  await input.fill('143');
+  await input.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.sheet-status-meta')).toHaveText('143 BPM · 4/4');
+  await expect(page.locator('.timeline-bpm').first()).toHaveText('96 BPM');
+});
+
+for (const delay of ['beats', 'bpm'] as const) {
+  test(`manual tempo wins the ${delay} race and the late prediction remains optional`, async ({
+    page,
+  }) => {
+    const release = await createWithSlowTiming(page, delay);
+    await moreAction(page, /^Tempo & preview/);
+    const input = page.getByLabel('Tempo', { exact: true });
+    await input.fill('131');
+    if (delay === 'beats') await input.press('Enter');
+    release();
+    await expect(
+      page.getByRole('dialog').getByRole('status').filter({ hasText: 'Estimating tempo' }),
+    ).toBeHidden();
+    await expect(input).toHaveValue('131');
+    if (delay === 'bpm') await input.press('Enter');
+    await page.keyboard.press('Escape');
+    const predicted = delay === 'beats' ? 156 : 100;
+    await page
+      .getByRole('button', { name: new RegExp(`Review timing.*131 → ${predicted} BPM`) })
+      .click();
+    const review = page.getByRole('dialog', { name: 'Review timing' });
+    await review
+      .getByRole('button', { name: delay === 'beats' ? 'Keep current' : 'Apply', exact: true })
+      .click();
+    await expect(page.locator('.sheet-status-meta')).toHaveText(
+      `${delay === 'beats' ? 131 : 100} BPM · 4/4`,
+    );
+    await expect(page.getByRole('button', { name: /Review timing/ })).toHaveCount(0);
+  });
+}
+
+for (const choice of ['typed', 'confirmed'] as const) {
+  test(`a ${choice} count survives a recording estimate arriving during a section edit`, async ({
+    page,
+  }) => {
+    const release = await createWithSlowTiming(page, 'beats');
+    await page.getByRole('button', { name: /Edit Chorus 1 bars/ }).click();
+    const dialog = page.getByRole('dialog');
+    const input = dialog.getByLabel('Bar count or expression');
+    if (choice === 'typed') await input.fill('22');
+    else await dialog.getByRole('button', { name: /^Confirm \d/ }).click();
+    const expected = await input.inputValue();
+    release();
+    await expect(page.locator('.sheet-status-meta .spin')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('.sheet-status-meta')).toHaveText('156 BPM · 4/4');
+    await expect(
+      page.getByRole('button', { name: new RegExp(`Edit Chorus 1 bars: ${expected}\\b`) }),
+    ).toBeVisible();
+    await expect(page.getByText(/Kept changes from another tab/)).toHaveCount(0);
+  });
+}

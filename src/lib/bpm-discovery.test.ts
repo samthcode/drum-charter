@@ -19,11 +19,11 @@ function memoryStorage(): KeyValueStorage {
 
 describe('client BPM cache and discovery', () => {
   it('normalizes artist and title keys across casing, accents, and punctuation', () => {
-    expect(bpmCacheKey("Don't Stop Me Now!", 'Queen')).toBe(
-      bpmCacheKey('dont stop me now', '  QUEEN '),
+    expect(bpmCacheKey(newSong("Don't Stop Me Now!", 'Queen'))).toBe(
+      bpmCacheKey(newSong('dont stop me now', '  QUEEN ')),
     );
-    expect(bpmCacheKey('Café Del Mar', 'José Padilla')).toBe(
-      bpmCacheKey('cafe del mar', 'jose padilla'),
+    expect(bpmCacheKey(newSong('Café Del Mar', 'José Padilla'))).toBe(
+      bpmCacheKey(newSong('cafe del mar', 'jose padilla')),
     );
   });
 
@@ -165,5 +165,64 @@ describe('client BPM cache and discovery', () => {
     const [r1, r2] = await Promise.all([p1, p2]);
     expect(r1).toMatchObject({ status: 'found', bpm: 128 });
     expect(r2).toMatchObject({ status: 'found', bpm: 128 });
+  });
+});
+
+it('retains validated FreqBlog details across sessions only for the same recording', async () => {
+  const song = { ...newSong('Track', 'Artist'), duration: 190 };
+  const storage = memoryStorage();
+  const hit = {
+    status: 'found',
+    source: 'freqblog',
+    bpm: 156,
+    rawBpm: 155.82,
+    bpmAlt: 77.91,
+    bpmConfidence: 3.2,
+    mbid: 'd4009c09-a339-4b89-bc45-d91ab649acb6',
+  };
+  const request = vi.fn().mockResolvedValue(hit);
+  expect(await createBpmDiscovery({ request, storage }).ensure(song)).toMatchObject(hit);
+  const fresh = createBpmDiscovery({ request, storage });
+  expect(fresh.read(song)).toMatchObject(hit);
+  for (const variant of [
+    { version: 'Live' },
+    { duration: 230 },
+    { album: 'Alternate' },
+    { providerId: 'other' },
+  ]) {
+    expect(fresh.read({ ...song, ...variant }).status).toBe('idle');
+  }
+});
+
+it('ignores invalid optional metadata and cancelled results that arrive after retry', async () => {
+  const song = newSong('Retry', 'Artist');
+  const storage = memoryStorage();
+  let finish!: (v: unknown) => void;
+  const request = vi
+    .fn()
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    )
+    .mockResolvedValueOnce({
+      status: 'found',
+      bpm: 150,
+      source: 'freqblog',
+      rawBpm: -1,
+      bpmAlt: Infinity,
+      bpmConfidence: -1,
+      mbid: 'bad',
+    });
+  const discovery = createBpmDiscovery({ request, storage });
+  const obsolete = discovery.ensure(song);
+  await discovery.ensure(song, true);
+  finish({ status: 'miss', bpm: null, source: null });
+  await obsolete;
+  expect(createBpmDiscovery({ request, storage }).read(song)).toEqual({
+    status: 'found',
+    bpm: 150,
+    source: 'freqblog',
+    retryAfter: 0,
   });
 });

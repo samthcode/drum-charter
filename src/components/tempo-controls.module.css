@@ -1,0 +1,167 @@
+.controls,
+.timing {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.stepper,
+.scope,
+.line,
+.link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.line,
+.link {
+  width: 100%;
+  min-height: 44px;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+.link {
+  border-inline: 0;
+  border-block: 1px solid var(--border-subtle);
+  background: none;
+  padding: 0;
+  color: var(--text);
+}
+.link > span {
+  display: flex;
+  align-items: center;
+  color: var(--role-chorus);
+  gap: 4px;
+  text-align: right;
+  font-weight: 500;
+}
+.line {
+  color: var(--muted);
+}
+.stepper {
+  justify-content: center;
+  gap: clamp(6px, 3vw, 22px);
+}
+.stepper button,
+.tap,
+.scope button,
+.line button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: var(--selection-radius);
+  border: 1px solid var(--border-control);
+  color: var(--text);
+  background: none;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.stepper button {
+  padding: 0;
+}
+.line button {
+  border: 0;
+  color: var(--role-chorus);
+  padding: 0;
+}
+.stepper input[inputmode],
+.line input[inputmode] {
+  color: var(--text);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  min-height: 44px;
+  border-radius: 14px;
+}
+.stepper input[inputmode] {
+  font-size: clamp(32px, 10vw, 40px);
+  font-weight: 650;
+  width: 4em;
+  background: transparent;
+  padding: 0;
+  border-color: transparent;
+  letter-spacing: -0.04em;
+}
+.stepper input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.line input[inputmode] {
+  width: 76px;
+  font-size: 16px;
+}
+.tap,
+.scope button[aria-pressed='true'] {
+  background: var(--selection-fill);
+  color: var(--selection-ink);
+}
+.tap {
+  width: 100%;
+  min-height: 52px;
+  border: 0;
+  gap: 10px;
+  font-size: 15px;
+  touch-action: manipulation;
+}
+.tap:active {
+  background: var(--accent-soft);
+}
+.tap span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.scope button[aria-pressed='true'] {
+  border-color: var(--selection-ink);
+}
+.controls :is(button, input):focus-visible,
+.timing :is(button, input):focus-visible,
+.link:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.hint {
+  font-size: 13px;
+  line-height: 1.4;
+  margin: 0;
+  color: var(--muted);
+}
+
+.prompt {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows var(--dur-dock) var(--ease-out),
+    opacity var(--dur-fast) ease,
+    visibility var(--dur-fast) ease;
+}
+.prompt > div {
+  min-height: 0;
+  overflow: clip;
+}
+.prompt .link:focus-visible {
+  outline-offset: -2px;
+}
+.prompt[inert] {
+  visibility: hidden;
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+@starting-style {
+  .prompt {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .prompt {
+    transition: none;
+  }
+}
+
+.loading {
+  display: inline-flex;
+  vertical-align: -2px;
+}

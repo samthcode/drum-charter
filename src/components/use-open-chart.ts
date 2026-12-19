@@ -52,6 +52,7 @@ export function useOpenChart() {
     };
     const chart = newChartForSong(songId, current.charts, undefined, profile);
     chart.content.meter = currentPrefs.defaultMeter;
+    if (currentPrefs.autoFetchPreview) chart.initialTimingPending = true;
     return chart;
   }, []);
 
@@ -62,7 +63,7 @@ export function useOpenChart() {
       if (prefsRef.current.autoFetchPreview) {
         void discovery.ensure(song);
         if (canLookupBpm(song)) {
-          const cached = readCachedBpm(song.title, song.artist);
+          const cached = readCachedBpm(song);
           if (cached?.status === 'found') {
             song.bpm = cached.bpm;
             song.bpmSource = cached.source;
@@ -133,7 +134,7 @@ export function useOpenChart() {
           ? { bpm: targetSong.bpm, source: targetSong.bpmSource }
           : prefsRef.current.autoFetchPreview && canLookupBpm(targetSong)
             ? (() => {
-                const hit = readCachedBpm(targetSong.title, targetSong.artist);
+                const hit = readCachedBpm(targetSong);
                 return hit?.status === 'found' ? { bpm: hit.bpm, source: hit.source } : null;
               })()
             : null;
