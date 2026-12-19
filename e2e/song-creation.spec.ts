@@ -365,7 +365,14 @@ async function createWithSlowTiming(page: import('@playwright/test').Page, delay
   await page.goto('/');
   await page.getByRole('searchbox', { name: 'Search songs, setlists or create' }).fill('Morning');
   await page.getByRole('button', { name: /Morning Road/ }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Estimating tempo' })).toBeVisible();
+  const estimating = page.getByRole('status').filter({ hasText: 'Estimating tempo' });
+  if (delay === 'bpm') {
+    await expect(estimating).toBeVisible();
+  } else {
+    // The first tempo ends the wait; the beat map refines it in the background.
+    await expect(page.locator('.sheet-status-meta')).toContainText('100 BPM');
+    await expect(estimating).toBeHidden();
+  }
   return release;
 }
 
@@ -431,8 +438,9 @@ for (const choice of ['typed', 'confirmed'] as const) {
     if (choice === 'typed') await input.fill('22');
     else await dialog.getByRole('button', { name: /^Confirm \d/ }).click();
     const expected = await input.inputValue();
+    const landed = page.waitForResponse((response) => response.url().includes('action=beats'));
     release();
-    await expect(page.locator('.sheet-status-meta .spin')).toHaveCount(0);
+    await landed;
     await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.locator('.sheet-status-meta')).toHaveText('156 BPM · 4/4');
     await expect(

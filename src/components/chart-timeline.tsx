@@ -5,6 +5,7 @@ import {
   Suspense,
   memo,
   useCallback,
+  useEffect,
   useId,
   useLayoutEffect,
   useMemo,
@@ -30,7 +31,6 @@ import {
   sheetHighlight,
   sheetLabel,
   timelineTempoChanges,
-  vocalTimingLabel,
   type TimelineTempo,
   type SectionEditDraft,
 } from '@/lib/sheet';
@@ -316,7 +316,6 @@ export function ChartTimeline({
                   key={section.id}
                   section={section}
                   tempos={tempos.get(section.id)}
-                  showVocalTiming={!gig && prefs.showVocalTiming}
                   sections={sections}
                   source={source}
                   lyricCues={lyricCues}
@@ -379,10 +378,38 @@ export function ChartTimeline({
   );
 }
 
+const COUNT_FLASH_MS = 1600;
+
+/** Briefly lights a bar count that changed on its own, so an automatic update is
+ * seen. Reduced motion holds a still tint for the same time. */
+function useAutoCountFlash(bars: string, auto: boolean) {
+  const ref = useRef<HTMLElement | null>(null);
+  const previous = useRef(bars);
+  useEffect(() => {
+    const changed = previous.current !== bars;
+    previous.current = bars;
+    if (!changed || !auto || !ref.current?.animate) return;
+    const tint = 'rgba(244, 244, 246, 0.16)';
+    ref.current.animate(
+      [
+        { backgroundColor: tint },
+        { backgroundColor: tint, offset: 0.55 },
+        { backgroundColor: 'transparent' },
+      ],
+      {
+        duration: COUNT_FLASH_MS,
+        easing: prefersReducedMotion() ? 'steps(1, end)' : 'ease-out',
+      },
+    );
+  }, [bars, auto]);
+  return (node: HTMLElement | null) => {
+    ref.current = node;
+  };
+}
+
 const TimelineRow = memo(function TimelineRow({
   section,
   tempos,
-  showVocalTiming,
   sections,
   source,
   lyricCues,
@@ -400,7 +427,6 @@ const TimelineRow = memo(function TimelineRow({
 }: {
   section: Section;
   tempos?: TimelineTempo[];
-  showVocalTiming: boolean;
   sections: Section[];
   source?: LyricSource;
   lyricCues?: readonly LyricCue[];
@@ -422,7 +448,7 @@ const TimelineRow = memo(function TimelineRow({
   const highlight = sheetHighlight(section, defaultHighlights);
   const bars = barText(section);
   const notes = noteText(section);
-  const vocal = showVocalTiming && !section.cue && vocalTimingLabel(section);
+  const barsRef = useAutoCountFlash(bars, !gig && section.barsAuto === true);
   const tempoId = useId();
   const noteContent = (
     <>
@@ -500,6 +526,7 @@ const TimelineRow = memo(function TimelineRow({
                 </button>
                 <button
                   type="button"
+                  ref={barsRef}
                   className="timeline-bars timeline-edit-cell"
                   data-field="bars"
                   data-empty={!bars ? 'true' : undefined}
@@ -576,6 +603,7 @@ const TimelineRow = memo(function TimelineRow({
                   <span className="timeline-section">{label}</span>
                 )}
                 <span
+                  ref={barsRef}
                   className="timeline-bars"
                   data-auto={!gig && section.barsAuto ? 'true' : undefined}
                   data-uncertain={showUncertain ? 'true' : undefined}
@@ -596,7 +624,6 @@ const TimelineRow = memo(function TimelineRow({
           </div>
         </div>
 
-        {vocal && <span className="timeline-vocal">{vocal}</span>}
         <InlineMusic
           sheets={section.sheets}
           owner={`${displayLabel}, row ${sections.indexOf(section) + 1}`}

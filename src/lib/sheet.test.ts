@@ -29,6 +29,10 @@ import {
   noteText,
   preferredView,
   redetectWithEdits,
+  vocalEntryText,
+  vocalOffset,
+  withVocalOffset,
+  followedEditSummary,
   sheetLabel,
   timelineTempoChanges,
   showAutoDetect,
@@ -503,5 +507,49 @@ describe('re-detection with current edits', () => {
     expect(chart.content.lyricCues).toEqual(before.content.lyricCues);
     expect(chart.content.dismissedSpots).toEqual(['intro']);
     expect(chart.source).toEqual(before.source);
+  });
+});
+
+describe('vocal entry', () => {
+  it('reads one signed offset from the stored pickup and delay', () => {
+    expect(vocalOffset({ pickupBeats: undefined, vocalDelayBeats: undefined })).toBeUndefined();
+    expect(vocalOffset({ pickupBeats: 0, vocalDelayBeats: undefined })).toBe(0);
+    expect(vocalOffset({ pickupBeats: 2, vocalDelayBeats: undefined })).toBe(-2);
+    expect(vocalOffset({ pickupBeats: undefined, vocalDelayBeats: 4 })).toBe(4);
+    for (const offset of [undefined, 0, -2, 4, 1.5])
+      expect(vocalOffset(withVocalOffset(offset))).toBe(offset);
+    expect(withVocalOffset(0)).toEqual({ pickupBeats: 0, vocalDelayBeats: undefined });
+  });
+
+  it('says whole bars as bars in the section metre', () => {
+    expect(vocalEntryText(0)).toBe('on the 1');
+    expect(vocalEntryText(-2)).toBe('2 beats before the 1');
+    expect(vocalEntryText(4)).toBe('1 bar after the 1');
+    expect(vocalEntryText(8)).toBe('2 bars after the 1');
+    expect(vocalEntryText(4, '3/4')).toBe('4 beats after the 1');
+    expect(vocalEntryText(-1)).toBe('1 beat before the 1');
+  });
+
+  it('announces a changed vocal entry once saved', () => {
+    const chart = newChart('test', parseLyrics('[00:02.00]A\n[00:10.00]B\n[00:18.00]C'));
+    chart.content.bpm = 120;
+    chart.content.sections = chart.source.lines.map((line) => newSection('', 'verse', [line]));
+    const target = chart.content.sections[1];
+    const draft = {
+      timing: { bpm: null, ...withVocalOffset(4) },
+      role: target.role,
+      roleTouched: false,
+      isCue: false,
+      customTitle: '',
+      useCustomTitle: false,
+      barsText: barText(target),
+      barsConfirmed: false,
+      notes: '',
+      highlightTouched: false,
+    };
+    const result = applySectionEditDraft(chart, target.id, draft);
+    expect(result.vocalChanged).toBe(true);
+    expect(target.vocalDelayBeats).toBe(4);
+    expect(followedEditSummary(chart, target.id, result)).toBe('Verse 2 · vocal 1 bar after the 1');
   });
 });

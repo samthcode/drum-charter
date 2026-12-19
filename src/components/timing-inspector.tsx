@@ -1,8 +1,13 @@
-import { computeSectionSpans, hasValidLyricTiming, snapBarCount } from '@/lib/bar-detection';
+import {
+  computeSectionSpans,
+  hasValidLyricTiming,
+  sectionLyricLines,
+  snapBarCount,
+} from '@/lib/bar-detection';
 import { pluralize } from '@/lib/format';
 import type { Chart, LyricLine } from '@/lib/model-core';
 import { barLength, barsInSeconds, sectionTimings, type Tempo } from '@/lib/section-tempo';
-import { sheetLabel } from '@/lib/sheet';
+import { sheetLabel, vocalEntryText, vocalOffset } from '@/lib/sheet';
 import { isUntouchedLyricStart } from '@/lib/slicing-state';
 import { usePreferences } from './preferences';
 import { PillSheet } from './ui';
@@ -18,10 +23,10 @@ function tempoText({ bpm, meter }: Tempo) {
     .join(' · ');
 }
 
-function LineTimes({ lines }: { lines: LyricLine[] }) {
+function LineTimes({ lines, summary = 'Line timings' }: { lines: LyricLine[]; summary?: string }) {
   return (
     <details>
-      <summary>Line timings</summary>
+      <summary>{summary}</summary>
       <table>
         <thead>
           <tr>
@@ -95,6 +100,10 @@ export function TimingInspector({
           const seconds = span && span.end - span.start;
           const raw = seconds && runs[0].bpm ? barsInSeconds(runs, seconds) : null;
           const snap = raw == null ? null : snapBarCount(raw);
+          const lines = sectionLyricLines(section, source).filter((line) => line.text.trim());
+          const first = lines[0],
+            last = lines.at(-1);
+          const offset = vocalOffset(section);
           return (
             <section key={id}>
               <h3>
@@ -139,22 +148,35 @@ export function TimingInspector({
                     section.barsConfident != null &&
                     (section.barsConfident ? ' · confident' : ' · uncertain')}
                 </dd>
-                {span?.inferredVocalDelayBeats != null && (
+                {first?.time != null && (
                   <>
-                    <dt>Inferred vocal delay</dt>
-                    <dd>{pluralize(span.inferredVocalDelayBeats, 'beat')}</dd>
+                    <dt>First lyric</dt>
+                    <dd>
+                      {first.time.toFixed(2)} s · {first.text}
+                    </dd>
                   </>
                 )}
-                {(section.pickupBeats != null || section.vocalDelayBeats != null) && (
+                {last?.time != null && last !== first && (
                   <>
-                    <dt>Manual vocal entry</dt>
+                    <dt>Last lyric</dt>
                     <dd>
-                      {section.vocalDelayBeats
-                        ? `${pluralize(section.vocalDelayBeats, 'beat')} late`
-                        : section.pickupBeats
-                          ? `${pluralize(section.pickupBeats, 'beat')} early`
-                          : 'On the downbeat'}
+                      {last.time.toFixed(2)} s · {last.text}
                     </dd>
+                  </>
+                )}
+                {span && first?.time != null && runs[0].bpm > 0 && (
+                  <>
+                    <dt>Downbeat vs first lyric</dt>
+                    <dd>
+                      {(span.start - first.time).toFixed(2)} s ·{' '}
+                      {((span.start - first.time) / (60 / runs[0].bpm)).toFixed(2)} beats
+                    </dd>
+                  </>
+                )}
+                {offset !== undefined && (
+                  <>
+                    <dt>Vocal entry set by you</dt>
+                    <dd>Vocal {vocalEntryText(offset, runs[0].meter)}</dd>
                   </>
                 )}
                 <dt>Section source</dt>
@@ -168,6 +190,9 @@ export function TimingInspector({
                   </>
                 )}
               </dl>
+              {lines.some((line) => line.time != null) && (
+                <LineTimes lines={lines} summary="Section lyric timings" />
+              )}
               {provenance !== 'manual' && section.evidence && <p>{section.evidence}</p>}
             </section>
           );

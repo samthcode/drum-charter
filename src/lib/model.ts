@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { AppearanceSchema } from './appearance';
 import { DrumSheetSchema, ScoreFolderSchema } from './drum-schema';
 import { PreferencesSchema } from './preferences';
-import { ROLES } from './model-core';
+import { ROLES, adoptPickupText } from './model-core';
 
 export * from './model-core';
 
@@ -70,50 +70,52 @@ export const LyricRangeSchema = z
   .refine((range) => range.end >= range.start, {
     message: 'Lyric range end must be at least start.',
   });
-export const SectionSchema = z.object({
-  id,
-  name: short,
-  // Missing on older charts: retain their saved names rather than rewriting them.
-  titleMode: z.enum(['auto', 'custom']).optional(),
-  role: RoleSchema,
-  lines: z.array(LineSchema).max(800),
-  // Optional v1 half-open [start, end) range into chart.source.lines.
-  lyricRange: LyricRangeSchema.optional(),
-  bars: z.number().int().positive().max(9999).nullable(),
-  // Optional v1 marker for suggested/default bar counts (plumbed for automatic detection).
-  barsAuto: z.boolean().optional(),
-  // Optional v1 confidence flag for automatic bar counts (false = uncertain, review recommended).
-  barsConfident: z.boolean().optional(),
-  // Optional v1 identity for timing-spotted sections (e.g. 'intro', 'outro', 'instrumental:12').
-  spotKey: z.string().max(120).optional(),
-  bpm: optionalNumber,
-  meter: z.string().max(12),
-  bpmScope: z.enum(['section', 'following']).optional(),
-  pickupBeats: z.number().min(0).max(16).optional(),
-  vocalDelayBeats: z.number().positive().max(16).optional(),
-  pickup: short,
-  notes: z.string().max(10_000),
-  changes: z.array(ChangeSchema).max(100),
-  // Derived from chart.content.pinnedLines for range-backed sections; also retains
-  // local-copy-only pins whose line IDs do not exist in chart.source.lines.
-  cueIds: z.array(id).max(800),
-  lyricMode: z.enum(['inherit', 'all', 'opening', 'selected', 'none']),
-  locked: z.boolean(),
-  boundaryLocked: z.boolean(),
-  candidate: z.boolean(),
-  family: z.string().max(120).nullable(),
-  confidence: z.enum(['high', 'medium', 'low']),
-  boundaryConfidence: z.enum(['high', 'medium', 'low']).default('low'),
-  evidence: z.string().max(1500),
-  provenance: z.enum(['manual', 'source-heading', 'lyric-repeat', 'lyric-timing', 'template']),
-  // Optional chart-sheet fields. Absent on v1 backups; derived from bars/notes/role.
-  expression: z.string().max(400).optional(),
-  highlight: z.enum(['crimson', 'amber', 'purple', 'none']).optional(),
-  cue: z.boolean().optional(),
-  group: z.string().max(40).optional(),
-  scriptLine: z.string().max(24_000).optional(),
-  sheets,
-});
+export const SectionSchema = z
+  .object({
+    id,
+    name: short,
+    // Missing on older charts: retain their saved names rather than rewriting them.
+    titleMode: z.enum(['auto', 'custom']).optional(),
+    role: RoleSchema,
+    lines: z.array(LineSchema).max(800),
+    // Optional v1 half-open [start, end) range into chart.source.lines.
+    lyricRange: LyricRangeSchema.optional(),
+    bars: z.number().int().positive().max(9999).nullable(),
+    // Optional v1 marker for suggested/default bar counts (plumbed for automatic detection).
+    barsAuto: z.boolean().optional(),
+    // Optional v1 confidence flag for automatic bar counts (false = uncertain, review recommended).
+    barsConfident: z.boolean().optional(),
+    // Optional v1 identity for timing-spotted sections (e.g. 'intro', 'outro', 'instrumental:12').
+    spotKey: z.string().max(120).optional(),
+    bpm: optionalNumber,
+    meter: z.string().max(12),
+    bpmScope: z.enum(['section', 'following']).optional(),
+    pickupBeats: z.number().min(0).max(16).optional(),
+    vocalDelayBeats: z.number().positive().max(16).optional(),
+    pickup: short,
+    notes: z.string().max(10_000),
+    changes: z.array(ChangeSchema).max(100),
+    // Derived from chart.content.pinnedLines for range-backed sections; also retains
+    // local-copy-only pins whose line IDs do not exist in chart.source.lines.
+    cueIds: z.array(id).max(800),
+    lyricMode: z.enum(['inherit', 'all', 'opening', 'selected', 'none']),
+    locked: z.boolean(),
+    boundaryLocked: z.boolean(),
+    candidate: z.boolean(),
+    family: z.string().max(120).nullable(),
+    confidence: z.enum(['high', 'medium', 'low']),
+    boundaryConfidence: z.enum(['high', 'medium', 'low']).default('low'),
+    evidence: z.string().max(1500),
+    provenance: z.enum(['manual', 'source-heading', 'lyric-repeat', 'lyric-timing', 'template']),
+    // Optional chart-sheet fields. Absent on v1 backups; derived from bars/notes/role.
+    expression: z.string().max(400).optional(),
+    highlight: z.enum(['crimson', 'amber', 'purple', 'none']).optional(),
+    cue: z.boolean().optional(),
+    group: z.string().max(40).optional(),
+    scriptLine: z.string().max(24_000).optional(),
+    sheets,
+  })
+  .transform(adoptPickupText);
 export const ProfileSchema = z.object({
   lyricMode: z.enum(['all', 'opening', 'selected', 'none']),
   openingLines: z.number().int().min(1).max(8),

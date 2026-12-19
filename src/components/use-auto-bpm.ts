@@ -8,6 +8,9 @@ import { usePreferences } from './preferences';
 import { useWorkspaceActions } from './workspace';
 import { useBpmDiscovery } from './audio';
 
+/** Waits between tempo lookups that did not answer, about three minutes in all. */
+const BPM_RETRY_MS = [3_000, 6_000, 12_000, 24_000, 45_000, 60_000];
+
 /**
  * Resolve automatic BPM on open (FreqBlog -> Deezer) via the persistent client cache.
  * Stores BPM on the song and populates auto BPM / bar counts / timing spots on the chart
@@ -17,7 +20,6 @@ export function useAutoBpm(song: Song | undefined, chart: Chart | undefined, def
   const { prefs } = usePreferences();
   const bpmDiscovery = useBpmDiscovery();
   const { mutate } = useWorkspaceActions();
-  const [retried, setRetried] = useState<string>();
 
   const active = Boolean(prefs.autoFetchPreview && song && chart && canLookupBpm(song));
   const songId = song?.id ?? '';
@@ -48,17 +50,28 @@ export function useAutoBpm(song: Song | undefined, chart: Chart | undefined, def
   }, [bpmDiscovery, needsLookup, songId, songTitle, songArtist]);
 
   const retryKey = `${songId}:${songTitle}:${songArtist}`;
-  const waitingToRetry = needsLookup && lookup.status === 'pending' && retried !== retryKey;
-  // If FreqBlog returned 202 (backfill in progress), retry once after Retry-After (~15s).
+  const [attempts, setAttempts] = useState({ key: retryKey, count: 0 });
+  const count = attempts.key === retryKey ? attempts.count : 0;
+  // A backfill (FreqBlog 202), a busy source or a failed request is not an answer:
+  // keep asking, further apart each time. The next open starts again.
+  const waitingToRetry =
+    needsLookup &&
+    (lookup.status === 'pending' ||
+      lookup.status === 'rate_limited' ||
+      lookup.status === 'error') &&
+    count < BPM_RETRY_MS.length;
   useEffect(() => {
     if (!waitingToRetry) return;
-    const delayMs = Math.max(5_000, Math.min(30_000, (lookup.retryAfter || 15) * 1000));
+    const delayMs = Math.min(
+      60_000,
+      Math.max(BPM_RETRY_MS[count], (lookup.retryAfter || 0) * 1000),
+    );
     const timer = window.setTimeout(() => {
-      setRetried(retryKey);
+      setAttempts({ key: retryKey, count: count + 1 });
       if (songRef.current) void bpmDiscovery.ensure(songRef.current, true);
     }, delayMs);
     return () => window.clearTimeout(timer);
-  }, [bpmDiscovery, lookup.retryAfter, retryKey, waitingToRetry]);
+  }, [bpmDiscovery, count, lookup.retryAfter, retryKey, waitingToRetry]);
 
   // Apply resolved BPM (from cache/network or already on song) to the song and chart.
   const resolvedBpm = songBpm ?? (lookup.status === 'found' ? lookup.bpm : null);
@@ -99,5 +112,7 @@ export function useAutoBpm(song: Song | undefined, chart: Chart | undefined, def
 
   const checkingBpm =
     needsLookup && (lookup.status === 'idle' || lookup.status === 'loading' || waitingToRetry);
-  return { lookup, checkingBpm };
+  /** Every source has answered without a tempo, or stopped answering. */
+  const bpmUnavailable = needsLookup && !checkingBpm && lookup.status !== 'found';
+  return { lookup, checkingBpm, bpmUnavailable };
 }

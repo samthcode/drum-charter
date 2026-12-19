@@ -1,12 +1,21 @@
 'use client';
 
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import { Check, ChevronDown, ChevronRight, ChevronUp, Copy, FileText } from 'lucide-react';
 import type { LyricSource, Role, Section } from '@/lib/model';
 import {
   SHEET_ROLES,
   applyDraftBars,
   barText,
+  estimateChanges,
   isUncertainBars,
   noteText,
   sheetDisplayRole,
@@ -17,12 +26,8 @@ import {
   type SectionTimingDraft,
   type SectionEditDraft,
 } from '@/lib/sheet';
-import {
-  computeSectionBarSuggestions,
-  computeSectionSpans,
-  sectionStartBpm,
-} from '@/lib/bar-detection';
-import { SectionTiming } from './section-timing';
+import { computeSectionBarSuggestions, sectionStartBpm, timingWindow } from '@/lib/bar-detection';
+import { SectionTiming, type TimingLabel, type TimingPreview } from './section-timing';
 import timingStyles from './tempo-controls.module.css';
 import { sectionMeter } from '@/lib/drums';
 import { SheetAttachments, useHoldChart } from './sheet-music';
@@ -30,7 +35,7 @@ import { SAVE_FLASH_MS } from '@/lib/motion';
 import { usePreferences } from './preferences';
 import { PillHeroButton } from './pill-dock';
 import { focusInPlace } from './use-visual-viewport';
-import { PillSheet, type PillSheetHandle } from './ui';
+import { PillSheet, Switch, type PillSheetHandle } from './ui';
 import styles from './section-edit-sheet.module.css';
 
 const BAR_PRESETS = ['4', '8', '12', '16', '24', '32'] as const;
@@ -157,27 +162,6 @@ export function SectionEditSheet({
     setManualBars(value);
   }
   const [barsConfirmed, setBarsConfirmed] = useState(false);
-  const inferredDelay = useMemo(() => {
-    if (!source || isCue || role !== 'chorus') return;
-    const draft = { ...section, ...timing, role, cue: undefined };
-    applyDraftBars(draft, { barsText, barsConfirmed, restoreEstimate: automatic });
-    const rows = sections.map((row) => (row.id === section.id ? draft : row));
-    return computeSectionSpans(rows, source, { bpm: songBpm, meter, duration }).get(section.id)
-      ?.inferredVocalDelayBeats;
-  }, [
-    source,
-    isCue,
-    role,
-    section,
-    timing,
-    barsText,
-    barsConfirmed,
-    automatic,
-    sections,
-    songBpm,
-    meter,
-    duration,
-  ]);
   const [sheets, setSheets] = useState(section.sheets ?? []);
   const [notes, setNotes] = useState(noteText(section));
   const [highlightOverride, setHighlightOverride] = useState<Highlight | undefined>(
@@ -217,6 +201,98 @@ export function SectionEditSheet({
   const nodeKind = isCue ? 'cue' : sheetDisplayRole(role) === 'chorus' ? 'chorus' : 'section';
 
   const trimmedBars = barsText.trim();
+
+  /** The section as this draft would save it, for previews. */
+  const applyDraft = useCallback(
+    (target: Section, nextTiming = timing) => {
+      Object.assign(target, nextTiming, { role, cue: isCue || undefined });
+      applyDraftBars(target, { barsText, barsConfirmed, restoreEstimate: automatic });
+    },
+    [timing, role, isCue, barsText, barsConfirmed, automatic],
+  );
+  const preview = useCallback(
+    (nextTiming: SectionTimingDraft): TimingPreview | null => {
+      if (!source) return null;
+      const draft = structuredClone(section);
+      applyDraft(draft, nextTiming);
+      const rows = sections.map((row) => (row.id === section.id ? draft : row));
+      const options = { bpm: songBpm, meter, duration };
+      const window = timingWindow(rows, source, options, section.id);
+      if (!window) return null;
+      const estimated = computeSectionBarSuggestions(rows, source, options);
+      const labels: Record<string, TimingLabel> = {};
+      for (const span of [window.previous, window.current, window.next]) {
+        const row = span && rows.find((item) => item.id === span.id);
+        if (!row) continue;
+        const own = row.id === section.id;
+        const auto = own && (row.barsAuto || row.bars === null) && !row.expression;
+        labels[row.id] = {
+          label: own ? liveLabel : (sheetLabel(row, rows, prefs.sectionNumbering) ?? 'Section'),
+          tone: ROLE_TONES[sheetDisplayRole(row.role)] ?? 'var(--text)',
+          bars: auto
+            ? String(estimated.find((s) => s.sectionId === row.id)?.snap.bars ?? '')
+            : barText(row),
+        };
+      }
+      return { ...window, labels };
+    },
+    [
+      source,
+      section,
+      sections,
+      applyDraft,
+      songBpm,
+      meter,
+      duration,
+      liveLabel,
+      prefs.sectionNumbering,
+    ],
+  );
+
+  // Estimates elsewhere that this edit would change. Offered, never applied unasked.
+  const [updates, setUpdates] = useState<ReadonlySet<string>>(new Set());
+  const changesFor = useCallback(
+    (nextTiming = timing) =>
+      source && !isCue
+        ? estimateChanges(sections, source, { bpm: songBpm, meter, duration }, section.id, (t) =>
+            applyDraft(t, nextTiming),
+          )
+        : [],
+    [source, isCue, sections, songBpm, meter, duration, section.id, applyDraft, timing],
+  );
+  const changes = useMemo(() => changesFor(), [changesFor]);
+  function estimateRows(nextTiming?: SectionTimingDraft) {
+    const list = nextTiming ? changesFor(nextTiming) : changes;
+    if (!list.length) return null;
+    return (
+      <div className={styles.estimateUpdates} role="group" aria-label="Out-of-date estimates">
+        {list.map((change) => {
+          const row = sections.find((item) => item.id === change.id)!;
+          const label = sheetLabel(row, sections, prefs.sectionNumbering) ?? 'Section';
+          const on = updates.has(change.id);
+          return (
+            <div key={change.id} className={styles.estimateUpdate}>
+              <span id={`${formId}-update-${change.id}`}>
+                Also update <b>{label}</b> · {change.from ?? '—'} → {change.to} bars
+              </span>
+              <Switch
+                checked={on}
+                aria-labelledby={`${formId}-update-${change.id}`}
+                onChange={(next) =>
+                  setUpdates((current) => {
+                    const updated = new Set(current);
+                    if (next) updated.add(change.id);
+                    else updated.delete(change.id);
+                    return updated;
+                  })
+                }
+              />
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
   // Center the active role chip when opened in compact 1-row rail mode.
   useEffect(() => {
     if (typesExpanded) return;
@@ -241,6 +317,7 @@ export function SectionEditSheet({
       sheets,
       highlight: highlightOverride,
       highlightTouched,
+      updateIds: changes.filter((change) => updates.has(change.id)).map((change) => change.id),
     });
     sheetRef.current?.close({ bump: true, flashDelayMs: SAVE_FLASH_MS });
   }
@@ -312,7 +389,8 @@ export function SectionEditSheet({
       {timingOpen ? (
         <SectionTiming
           initial={timing ?? section}
-          inferredDelay={inferredDelay}
+          preview={preview}
+          aside={(next) => estimateRows(next)}
           inherited={inherited}
           meter={sectionMeter(meter, sections, section.id)}
           formId={formId}
@@ -585,9 +663,8 @@ export function SectionEditSheet({
               >
                 Timing
                 <span>
-                  {[timingLabel(timing ?? section), inferredDelay && 'Auto · 1 bar late']
-                    .filter(Boolean)
-                    .join(' · ') || (inherited ? `Inherit · ${inherited} BPM` : 'Set tempo')}{' '}
+                  {timingLabel(timing ?? section, sectionMeter(meter, sections, section.id)) ||
+                    (inherited ? `Inherit · ${inherited} BPM` : 'Set tempo')}{' '}
                   <ChevronRight size={15} aria-hidden="true" />
                 </span>
               </button>
@@ -621,6 +698,7 @@ export function SectionEditSheet({
               onChange={setSheets}
               meter={sectionMeter(meter, sections, section.id)}
             />
+            {estimateRows()}
           </form>
         </>
       )}

@@ -754,3 +754,19 @@ export function parseSongsResponse(data: unknown): Song[] {
   }
   return out;
 }
+
+/** Older charts kept a pickup as free text. A plain beat count there becomes the
+ * vocal entry the Timing page edits; anything else stays as a printed note. */
+export function adoptPickupText<
+  T extends Pick<Section, 'pickup' | 'pickupBeats' | 'vocalDelayBeats'>,
+>(section: T): T {
+  const match = /^\s*(\d+(?:\.\d+)?)\s*(?:beats?)?\s*$/i.exec(section.pickup);
+  const beats = match ? Number(match[1]) : NaN;
+  if (
+    !(beats >= 0 && beats <= 16) ||
+    section.pickupBeats !== undefined ||
+    section.vocalDelayBeats !== undefined
+  )
+    return section;
+  return { ...section, pickup: '', pickupBeats: beats };
+}

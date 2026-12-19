@@ -3,7 +3,7 @@ import type { Song } from './model-core';
 import { api } from './music-api';
 
 export const BPM_CACHE_STORAGE_KEY = 'drumcharter:bpm-cache:v1';
-export const BPM_MISS_TTL_MS = 24 * 60 * 60 * 1000; // 1 day
+export const BPM_MISS_TTL_MS = 60 * 60 * 1000; // 1 hour: a tempo may be added to the source later
 export const BPM_HIT_TTL_MS = 180 * 24 * 60 * 60 * 1000; // 180 days
 const MAX_CACHE_ENTRIES = 500;
 

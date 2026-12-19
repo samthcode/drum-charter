@@ -23,7 +23,6 @@ import {
   ChevronLeft,
   FileText,
   Maximize2,
-  Mic,
   Minimize2,
   MoreHorizontal,
   Music2,
@@ -209,13 +208,6 @@ export function EditorView(props: EditorProps) {
   );
 }
 
-/** Early/late vocal entries are a reading preference, never chart data. */
-function useVocalTimingToggle() {
-  const { prefs, setPref } = usePreferences();
-  const shown = prefs.showVocalTiming;
-  return useCallback(() => setPref('showVocalTiming', !shown), [setPref, shown]);
-}
-
 function ChartReader({
   id,
   gig,
@@ -227,7 +219,6 @@ function ChartReader({
 }: EditorProps & { library: Library; held: boolean }) {
   const { mutate, editChart, getLibrary } = useWorkspace();
   const { prefs } = usePreferences();
-  const toggleVocalTiming = useVocalTimingToggle();
   const { showToast, dismissToast } = useToast();
   const recalcToastIdRef = useRef<number | null>(null);
   const clearRecalcToast = useCallback(() => {
@@ -375,6 +366,16 @@ function ChartReader({
       return applied;
     };
   });
+  // When every tempo source comes back empty, say so once and offer the quickest way in.
+  const unavailableId = timing.tempoUnavailable ? chart?.id : undefined;
+  useEffect(() => {
+    if (!unavailableId) return;
+    showToast('Couldn’t find this song’s tempo', {
+      tone: 'notice',
+      duration: 8000,
+      action: { label: 'Tap tempo', onClick: () => setAudioDetails(true) },
+    });
+  }, [unavailableId, showToast]);
 
   const sourceKey = chart ? sourceAnalysisKey(chart.source) : '';
   // Only Automatically detects on its own; Ask leaves it to the Auto-detect chip.
@@ -432,7 +433,6 @@ function ChartReader({
   const hasLinkedLyrics = lyricSections.some((section) => section.lines.length > 0);
   const hasPinnedLyrics =
     !!chart?.content.pinnedLines?.length || lyricSections.some((s) => s.cueIds.length > 0);
-  const hasVocalTiming = lyricSections.some((s) => s.pickupBeats || s.vocalDelayBeats);
   const paired = !gig && wide && combined && hasLinkedLyrics && view === 'chart';
   const readerView: ReaderView = paired ? 'both' : view;
 
@@ -1005,7 +1005,7 @@ function ChartReader({
         original: chart?.content.sections.find((s) => s.id === sectionId),
         duration: song?.duration,
       });
-      followed = followedEditSummary(current, result);
+      followed = followedEditSummary(current, sectionId, result);
       conflicts = result.conflicts ?? [];
       if (!followed && result.snapshots[0]) announceRemovedMusic(result.snapshots[0], current);
       if (result.snapshots.length > 0) {
@@ -1514,16 +1514,6 @@ function ChartReader({
                     action: { label: 'Undo', onClick: () => setHidden(!hidden) },
                   });
                 },
-              },
-            ]
-          : []),
-        ...(view === 'chart' && hasVocalTiming
-          ? [
-              {
-                label: prefs.showVocalTiming ? 'Hide vocal timing' : 'Show vocal timing',
-                icon: <Mic size={15} aria-hidden="true" />,
-                placement: 'primary' as const,
-                onClick: toggleVocalTiming,
               },
             ]
           : []),

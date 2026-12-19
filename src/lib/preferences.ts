@@ -58,7 +58,6 @@ const PreferencesFields = z.object({
   defaultHighlights: DefaultHighlightsSchema.default('chorus-bridge'),
   highlightPalette: HighlightPaletteSchema.default('orchid'),
   showPinnedCues: z.boolean().default(true),
-  showVocalTiming: z.boolean().default(true),
   oledBlack: z.boolean().default(false),
   reduceMotion: MotionPreferenceSchema.default('system'),
 

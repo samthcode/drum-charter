@@ -1,7 +1,15 @@
-import { sectionTimings } from './section-tempo';
+import { sectionTimings, vocalEntryText, vocalOffset } from './section-tempo';
 import type { ChartContent, ExportProfile, Role, Section, Song } from './model-core';
 import { resolveSectionTitles, validMeter } from './model-core';
 import { defaultAppearance } from './appearance-core';
+
+/** On the 1 is the default reading, so only an offset or an older note prints. */
+function vocalEntryLabel(section: Section, meter: string) {
+  const offset = vocalOffset(section);
+  return [offset ? vocalEntryText(offset, meter) : '', section.pickup.trim()]
+    .filter(Boolean)
+    .join(' · ');
+}
 
 export interface RenderSection {
   id: string;
@@ -9,8 +17,8 @@ export interface RenderSection {
   title: string;
   count: string;
   musical: string;
-  pickup: string;
-  vocalDelay?: string;
+  /** Where the vocal comes in against the downbeat, plus any older free-text pickup note. */
+  vocalEntry: string;
   lyrics: string[];
   notes: string;
   changes: string[];
@@ -95,18 +103,7 @@ export function buildRenderDocument(
             : `${s.bars} bars`
         : '',
       musical: appearance.showSectionTempo ? musical : '',
-      vocalDelay:
-        appearance.showPickups && s.vocalDelayBeats
-          ? `${s.vocalDelayBeats} beat${s.vocalDelayBeats === 1 ? '' : 's'} late`
-          : undefined,
-      pickup: appearance.showPickups
-        ? [
-            s.pickupBeats ? `${s.pickupBeats} ${s.pickupBeats === 1 ? 'beat' : 'beats'}` : '',
-            s.pickup,
-          ]
-            .filter(Boolean)
-            .join(' · ')
-        : '',
+      vocalEntry: appearance.showPickups ? vocalEntryLabel(s, meter) : '',
       lyrics: permitted && appearance.showLyrics ? visibleLyrics(s, profile) : [],
       notes: profile.showNotes && !expression ? s.notes : '',
       changes: appearance.showChanges ? changes : [],
@@ -156,8 +153,7 @@ export function serializeDocument(doc: RenderDocument, markdown: boolean): strin
       [s.title, s.count, s.musical].filter(Boolean).length
         ? `${markdown ? '## ' : ''}${[s.title, s.count, s.musical].filter(Boolean).map(e).join(' · ')}`
         : '',
-      s.vocalDelay ? `Vocal entry: ${e(s.vocalDelay)}` : '',
-      s.pickup ? `Pickup: ${e(s.pickup)}` : '',
+      s.vocalEntry ? `Vocal entry: ${e(s.vocalEntry)}` : '',
       s.lyrics.map(e).join('\n'),
       s.notes ? `${markdown ? '**Notes:**' : 'Notes:'} ${e(s.notes)}` : '',
       s.changes.map(e).join('\n'),

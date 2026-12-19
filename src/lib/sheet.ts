@@ -1,7 +1,13 @@
 import { pluralize } from './format';
-import { sectionTimings } from './section-tempo';
+import { sectionTimings, vocalEntryText, vocalOffset } from './section-tempo';
 import { syncChartRanges } from './cut';
-import { applyAutoTimingToChart } from './bar-detection';
+import {
+  applyAutoTimingToChart,
+  canAutoUpdateBars,
+  computeSectionBarSuggestions,
+  hasValidLyricTiming,
+  type BarSnapResult,
+} from './bar-detection';
 import { reconcileSheets, type DrumSheet } from './drums';
 import {
   contentHash,
@@ -12,6 +18,7 @@ import {
   setSectionCustomTitle,
   setSectionRole,
   type Chart,
+  type LyricSource,
   type Role,
   type Section,
 } from './model-core';
@@ -301,21 +308,62 @@ export function timelineTempoChanges(
   return changes;
 }
 
-export function vocalTimingLabel(section: SectionTimingDraft) {
-  const beats = section.vocalDelayBeats ?? section.pickupBeats;
-  return beats
-    ? `${beats} beat${beats === 1 ? '' : 's'} ${section.vocalDelayBeats ? 'late' : 'early'}`
-    : '';
-}
+export { vocalEntryText, vocalOffset, withVocalOffset } from './section-tempo';
 
-export function timingLabel(section: SectionTimingDraft) {
+export function timingLabel(section: SectionTimingDraft, meter?: string) {
+  const offset = vocalOffset(section);
   return [
     section.bpm && `${section.bpm} BPM`,
-    vocalTimingLabel(section),
+    offset !== undefined && `Vocal ${vocalEntryText(offset, meter)}`,
     section.bpm && section.bpmScope !== 'section' && 'From here',
   ]
     .filter(Boolean)
     .join(' · ');
+}
+
+export type EstimateChange = { id: string; from: number | null; to: number };
+
+function estimates(
+  sections: readonly Section[],
+  source: LyricSource,
+  options: { bpm: number | null; meter?: string; duration?: number | null },
+) {
+  return new Map<string, BarSnapResult>(
+    computeSectionBarSuggestions(sections, source, options).map((s) => [s.sectionId, s.snap]),
+  );
+}
+
+/**
+ * Automatic counts of other sections that an edit to one section would change.
+ * Only changes the edit itself causes are listed, so an estimate the drummer
+ * already left alone is not offered again for an unrelated edit.
+ */
+export function estimateChanges(
+  sections: readonly Section[],
+  source: LyricSource,
+  options: { bpm: number | null; meter?: string; duration?: number | null },
+  sectionId: string,
+  edit: (section: Section) => void,
+): EstimateChange[] {
+  if (!hasValidLyricTiming(source)) return [];
+  const draft = structuredClone(sections) as Section[];
+  const target = draft.find((section) => section.id === sectionId);
+  if (!target) return [];
+  edit(target);
+  const before = estimates(sections, source, options);
+  const after = estimates(draft, source, options);
+  return sections.flatMap((section) => {
+    const next = after.get(section.id)?.bars;
+    if (
+      section.id === sectionId ||
+      next === undefined ||
+      !canAutoUpdateBars(section) ||
+      next === before.get(section.id)?.bars ||
+      next === section.bars
+    )
+      return [];
+    return [{ id: section.id, from: section.bars, to: next }];
+  });
 }
 
 export type SectionEditDraft = {
@@ -333,29 +381,38 @@ export type SectionEditDraft = {
   highlightTouched: boolean;
   /** The section's drum notation after the edit: omitted keeps it, [] removes it. */
   sheets?: DrumSheet[];
+  /** Other sections whose out-of-date estimates the drummer chose to update. */
+  updateIds?: string[];
 };
 
 export type SectionEditResult = {
   changed: boolean;
   /** Sections whose automatic role followed the edit. */
   updatedIds: string[];
-  /** Later sections whose estimated bars followed a new count. */
+  /** Other sections whose estimates the drummer chose to update. */
   recountedIds?: string[];
+  /** The edited section's vocal entry changed. */
+  vocalChanged?: boolean;
   snapshots: Chart[];
   conflicts?: string[];
 };
 
-/** Toast text for the sections that followed an edit, or null when none did. */
-export function followedEditSummary(chart: Chart, result: SectionEditResult): string | null {
-  const ids = new Set([...result.updatedIds, ...(result.recountedIds ?? [])]);
-  if (!ids.size) return null;
-  if (ids.size === 1 && result.recountedIds?.length === 1) {
-    const section = chart.content.sections.find((s) => s.id === result.recountedIds![0]);
-    const label = section && sheetLabel(section, chart.content.sections);
-    if (section?.bars && label) return `Recounted ${label} to ${pluralize(section.bars, 'bar')}`;
-  }
-  if (!result.updatedIds.length) return `Recounted ${pluralize(ids.size, 'later section')}`;
-  return `Updated ${pluralize(ids.size, 'other section')}`;
+/** Toast text for an edit's side effects, or null when it had none worth saying. */
+export function followedEditSummary(
+  chart: Chart,
+  sectionId: string,
+  result: SectionEditResult,
+): string | null {
+  // Undo on the toast steps back once: past the role update when there was one.
+  if (result.updatedIds.length)
+    return `Updated ${pluralize(result.updatedIds.length, 'other section')}`;
+  const section = chart.content.sections.find((s) => s.id === sectionId);
+  if (!result.vocalChanged || !section) return null;
+  const label = sheetLabel(section, chart.content.sections) ?? 'Section';
+  const offset = vocalOffset(section);
+  return offset === undefined
+    ? `${label} · automatic vocal entry`
+    : `${label} · vocal ${vocalEntryText(offset, section.meter ?? chart.content.meter)}`;
 }
 
 /** The timing preview and Save must agree on which counts are fixed. */
@@ -454,7 +511,8 @@ export function applySectionEditDraft(
   const beforeBars = barText(target);
 
   let shouldRecalculate = false;
-  let retimed = false;
+  let vocalChanged = false;
+  const recountedIds: string[] = [];
   if (draft.isCue) {
     applyCue(target);
     applyNoteText(target, draft.notes);
@@ -474,10 +532,28 @@ export function applySectionEditDraft(
     applyDraftBars(target, draft);
     applyNoteText(target, draft.notes);
     const timingChanged = draft.timing && timingKey(draft.timing) !== timingKey(target);
-    if (timingChanged) Object.assign(target, draft.timing);
-    if (timingChanged || draft.restoreEstimate) {
-      retimed = true;
-      applyAutoTimingToChart(chart, { duration: options?.duration, spotGaps: false });
+    if (timingChanged) {
+      vocalChanged = vocalOffset(draft.timing!) !== vocalOffset(target);
+      Object.assign(target, draft.timing);
+    }
+    if (timingChanged || draft.restoreEstimate || barText(target) !== beforeBars) {
+      // The edited section's own estimate follows its edit. Other sections change
+      // only where the drummer chose to update them.
+      const after = estimates(chart.content.sections, chart.source, {
+        bpm: chart.content.bpm,
+        meter: chart.content.meter,
+        duration: options?.duration,
+      });
+      const follow = (section: Section) => {
+        const snap = after.get(section.id);
+        if (!snap || !canAutoUpdateBars(section)) return false;
+        if (section.bars === snap.bars && section.barsConfident === snap.confident) return false;
+        section.bars = snap.bars;
+        section.barsAuto = true;
+        section.barsConfident = snap.confident;
+        return true;
+      };
+      follow(target);
       if (draft.restoreEstimate && target.bars === null) {
         // A source edit in another tab can invalidate the estimate shown in the draft.
         const previous = beforeUserEdit.content.sections.find((s) => s.id === sectionId)!;
@@ -485,6 +561,10 @@ export function applySectionEditDraft(
         target.barsAuto = previous.barsAuto;
         target.expression = previous.expression;
         conflicts.push('bar estimate');
+      }
+      for (const id of draft.updateIds ?? []) {
+        const section = chart.content.sections.find((s) => s.id === id);
+        if (section && section !== target && follow(section)) recountedIds.push(id);
       }
     }
   }
@@ -522,7 +602,6 @@ export function applySectionEditDraft(
 
   const snapshots: Chart[] = [beforeUserEdit];
   let updatedIds: string[] = [];
-  let recountedIds: string[] = [];
   let afterUserEdit: Chart | undefined;
 
   if (shouldRecalculate && !target.cue) {
@@ -531,45 +610,20 @@ export function applySectionEditDraft(
     updatedIds = recalculateSectionRoles(chart.content.sections, target.id).updatedIds;
   }
 
-  // A new count moves where the next section starts. Its estimate follows as a
-  // step of its own, so Undo can keep the count and put the old estimates back.
-  if (!retimed && !target.cue && barText(target) !== beforeBars && !target.barsAuto) {
-    afterUserEdit ??= structuredClone(chart);
-    recountedIds = recountAfter(chart, target.id, options?.duration);
-  }
-
-  if (updatedIds.length || recountedIds.length) {
+  if (updatedIds.length) {
     chart.reviewed = true;
     snapshots.push(afterUserEdit!);
   }
 
-  const changed = userChanged || updatedIds.length > 0 || recountedIds.length > 0;
+  const changed = userChanged || updatedIds.length > 0;
   return {
     changed,
     updatedIds,
     ...(recountedIds.length && { recountedIds }),
+    ...(vocalChanged && { vocalChanged }),
     snapshots: changed ? snapshots : [],
     ...(conflicts.length && { conflicts }),
   };
-}
-
-/** Re-estimate the sections after a counted one. Earlier rows keep their bars:
- * a count only moves the boundaries that follow it. */
-function recountAfter(chart: Chart, sectionId: string, duration?: number | null): string[] {
-  const sections = chart.content.sections;
-  const index = sections.findIndex((section) => section.id === sectionId);
-  const trial = structuredClone(chart);
-  applyAutoTimingToChart(trial, { duration, spotGaps: false });
-  const recounted: string[] = [];
-  trial.content.sections.forEach((next, i) => {
-    const section = sections[i];
-    if (i <= index || section?.id !== next.id || section.bars === next.bars) return;
-    section.bars = next.bars;
-    section.barsAuto = next.barsAuto;
-    section.barsConfident = next.barsConfident;
-    recounted.push(section.id);
-  });
-  return recounted;
 }
 
 /**

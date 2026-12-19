@@ -84,14 +84,16 @@ async function upstream(provider: string, url: URL, signal?: AbortSignal): Promi
     await waitForSlot(wait, signal);
   }
   const interval = { musicbrainz: 1100, lrclib: 800, itunes: 3100, deezer: 400 }[provider] ?? 1000;
+  // The AcousticBrainz archive often takes 10–20 seconds, even for a small answer.
+  const timeout = provider === 'acousticbrainz' ? 25_000 : 8000;
   state.next.set(provider, Date.now() + interval);
   let response: Response;
   try {
     response = await fetch(url, {
       headers: { 'User-Agent': identity(), Accept: 'application/json' },
       signal: signal
-        ? AbortSignal.any([signal, AbortSignal.timeout(8000)])
-        : AbortSignal.timeout(8000),
+        ? AbortSignal.any([signal, AbortSignal.timeout(timeout)])
+        : AbortSignal.timeout(timeout),
       cache: 'no-store',
       redirect: 'error',
     });
@@ -459,7 +461,9 @@ export type BpmLookupResult =
   | (BpmMetadata & { status: 'found'; bpm: number; source: 'freqblog' | 'deezer' })
   | { status: 'pending'; bpm: null; source: null; retryAfter: number }
   | { status: 'miss'; bpm: null; source: null }
-  | { status: 'rate_limited'; bpm: null; source: null; retryAfter: number };
+  | { status: 'rate_limited'; bpm: null; source: null; retryAfter: number }
+  /** The source failed this time. Never cached: ask again shortly. */
+  | { status: 'error'; bpm: null; source: null; retryAfter: number };
 
 const FreqBlogLookupSchema = z.object({
   bpm: z.number().nullable().optional(),
@@ -688,6 +692,11 @@ export async function lookupBpm(
           retryAfter: freqblog.retryAfter,
         };
       }
+      // A failed request is not a miss: caching it would leave the song with no tempo.
+      if (freqblog.kind === 'error')
+        return { status: 'error', bpm: null, source: null, retryAfter: 10 };
+      if (freqblog.kind === 'unconfigured' && !deezerEnabled())
+        console.warn('BPM lookup has no source: set FREQBLOG_API_KEY.');
       return { status: 'miss', bpm: null, source: null };
     },
     signal,

@@ -416,7 +416,7 @@ export function CutPage({
         original: chart.content.sections.find((s) => s.id === sectionId),
         duration: song.duration,
       });
-      followed = followedEditSummary(current, result);
+      followed = followedEditSummary(current, sectionId, result);
       conflicts = result.conflicts ?? [];
       if (result.snapshots.length > 0) {
         removed = lostSheetIds(result.snapshots[0].content, current.content).length;

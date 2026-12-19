@@ -71,7 +71,7 @@ async function openChart(
   return chart.id;
 }
 
-test('Verse 2 returns to 156 BPM inline while vocal timing is optional and never shown at gigs', async ({
+test('Verse 2 returns to 156 BPM inline, and vocal entries stay off the chart and gig sheet', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 640 });
@@ -91,21 +91,13 @@ test('Verse 2 returns to 156 BPM inline while vocal timing is optional and never
     await expect(verse).toContainText('Open hats');
   };
   await checkTempo();
-  const vocal = page.locator('.timeline-vocal');
-  await expect(vocal).toHaveText(['0.5 beats early', '4 beats late']);
-  await moreAction(page, 'Hide vocal timing');
-  await expect(vocal).toHaveCount(0);
-  await page.reload();
-  await checkTempo();
-  await expect(vocal).toHaveCount(0);
-  await moreAction(page, 'Show vocal timing');
-  await expect(vocal).toHaveText(['0.5 beats early', '4 beats late']);
+  await expect(page.getByText(/(before|after) the 1/)).toHaveCount(0);
   await page.goto('/charts/' + id + '/play');
   await checkTempo();
-  await expect(page.getByText(/beats (early|late)/)).toHaveCount(0);
+  await expect(page.getByText(/(before|after) the 1/)).toHaveCount(0);
 });
 
-test('Chart and Cut share a cancellable timing draft, including scoped BPM and fractional pickup', async ({
+test('Chart and Cut share a cancellable timing draft, including scoped BPM and a pickup', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 740 });
@@ -118,7 +110,9 @@ test('Chart and Cut share a cancellable timing draft, including scoped BPM and f
   await bpm.fill('95');
   await button('Increase tempo').click();
   await expect(bpm).toHaveValue('96');
-  await page.getByLabel('Vocal pickup (beats)').fill('0.5');
+  await button('Move the downbeat one beat later').click();
+  await expect(page.getByRole('dialog')).toContainText('Vocal 1 beat before the 1');
+  await expect(page.getByRole('slider', { name: 'Intro downbeat' })).toBeVisible();
   await expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await button('Done').click();
   await button(/^Timing/).click();
@@ -127,7 +121,7 @@ test('Chart and Cut share a cancellable timing draft, including scoped BPM and f
   await expect(button(/^Timing/)).toContainText('96 BPM');
   await button('Save').click();
   await expect(page.locator('.timeline-reading .timeline-bpm')).toHaveText(['96 BPM', '100 BPM']);
-  await expect(page.locator('.timeline-vocal')).toHaveText('0.5 beats early');
+  await expect(page.getByText('Intro · vocal 1 beat before the 1')).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.goto('/charts/' + id + '/cut');
   await page.getByRole('button', { name: 'Edit Intro details' }).click();
@@ -137,9 +131,9 @@ test('Chart and Cut share a cancellable timing draft, including scoped BPM and f
   await bpm.fill('118');
   await button('Done').click();
   await button('Save').click();
-  await expect(page.getByText(/118 BPM · 0.5 beats early/)).toBeVisible();
+  await expect(page.getByText(/118 BPM · Vocal 1 beat before the 1/)).toBeVisible();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(page.getByText(/96 BPM · 0.5 beats early/)).toBeVisible();
+  await expect(page.getByText(/96 BPM · Vocal 1 beat before the 1/)).toBeVisible();
 });
 test('a chart with no tempo takes the recording timing after the beat map is throttled, with Undo', async ({
   page,
@@ -200,13 +194,18 @@ test('tap, inherit and explicit zero work without recording beats', async ({ pag
   expect(Number(await bpm.inputValue())).toBeGreaterThan(40);
   await button(/Inherit · 100/).click();
   await expect(bpm).toHaveValue('');
-  await page.getByLabel('Vocal pickup (beats)').fill('0');
+  // Stepping away and back says the vocal is on the 1 on purpose.
+  await button('Move the downbeat one beat earlier').click();
+  await button('Move the downbeat one beat later').click();
+  await expect(page.getByRole('dialog')).toContainText('Set by you');
   await button('Done').click();
   await button('Save').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: 'Edit Intro type' }).click();
+  await expect(button(/^Timing/)).toContainText('Vocal on the 1');
   await button(/^Timing/).click();
-  await expect(page.getByLabel('Vocal pickup (beats)')).toHaveValue('0');
+  await expect(page.getByRole('dialog')).toContainText('Vocal on the 1');
+  await expect(page.getByRole('dialog')).toContainText('Set by you');
   await expect(bpm).toHaveAttribute('placeholder', '100');
 });
 
@@ -247,20 +246,19 @@ test('one bar late moves the downbeat and survives re-detection and reopening Cu
   await page.getByRole('button', { name: 'Edit Verse 1 type' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: /^Timing/ }).click();
-  await dialog.getByRole('button', { name: '1 bar late' }).click();
-  await expect(dialog.getByLabel('Vocal delay (beats)')).toHaveValue('4');
-  await expect(dialog).toContainText('4 beats before the first lyric');
+  const earlier = dialog.getByRole('button', { name: 'Move the downbeat one beat earlier' });
+  for (let i = 0; i < 4; i++) await earlier.click();
+  await expect(dialog).toContainText('Vocal 1 bar after the 1');
   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.locator('.timeline-vocal')).toHaveText('4 beats late');
+  await expect(page.getByText('Verse 1 · vocal 1 bar after the 1')).toBeVisible();
   await moreAction(page, 'Re-detect with edits');
-  await expect(page.locator('.timeline-vocal')).toHaveText('4 beats late');
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.goto('/charts/' + id + '/cut');
-  await expect(page.getByText('4 beats late')).toBeVisible();
+  await expect(page.getByText('Vocal 1 bar after the 1')).toBeVisible();
 });
 
-test('a manual count can rejoin automatic timing before a neighbouring vocal correction', async ({
+test('a neighbouring estimate changes only when the drummer chooses to update it', async ({
   page,
 }) => {
   await openChart(page, false);
@@ -273,10 +271,23 @@ test('a manual count can rejoin automatic timing before a neighbouring vocal cor
   await dialog.getByRole('button', { name: 'Use estimate · 8' }).click();
   await save.click();
   await expect(page.getByRole('button', { name: /^Edit Intro bars: 8/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Edit Verse 1 type' }).click();
-  await dialog.getByRole('button', { name: /^Timing/ }).click();
-  await dialog.getByRole('button', { name: '1 bar late' }).click();
-  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+
+  const lateVerse = async () => {
+    await page.getByRole('button', { name: 'Edit Verse 1 type' }).click();
+    await dialog.getByRole('button', { name: /^Timing/ }).click();
+    const earlier = dialog.getByRole('button', { name: 'Move the downbeat one beat earlier' });
+    for (let i = 0; i < 4; i++) await earlier.click();
+    await expect(dialog).toContainText('Also update Intro · 8 → 7 bars');
+    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  };
+  await lateVerse();
+  // Cancel leaves both counts as they were.
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Edit Intro bars: 8/ })).toBeVisible();
+
+  await lateVerse();
+  await dialog.getByRole('switch', { name: /Also update Intro/ }).click();
   await save.click();
   await expect(page.getByRole('button', { name: /^Edit Intro bars: 7/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Edit Verse 1 bars: 9/ })).toBeVisible();

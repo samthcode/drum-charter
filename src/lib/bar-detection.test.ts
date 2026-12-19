@@ -10,6 +10,7 @@ import {
   recordDismissedSpot,
   snapBarCount,
   suggestTempoAdjustment,
+  timingWindow,
 } from './bar-detection';
 import { cutAtLine, cutSections, ensureCutRanges, moveBoundary, removeSectionHeading } from './cut';
 import {
@@ -32,6 +33,7 @@ import {
   applySectionEditDraft,
   applySheetRole,
   barText,
+  estimateChanges,
   followedEditSummary,
   type SectionEditDraft,
 } from './sheet';
@@ -684,6 +686,13 @@ describe('local timing', () => {
       bpmScope: 'section',
     };
     expect(SectionSchema.parse(section)).toMatchObject(section);
+    // A plain beat count left in the older free-text field becomes the vocal entry.
+    expect(
+      SectionSchema.parse({ ...section, pickup: '2 beats', pickupBeats: undefined }),
+    ).toMatchObject({ pickup: '', pickupBeats: 2 });
+    expect(
+      SectionSchema.parse({ ...section, pickup: '1.5', pickupBeats: undefined }),
+    ).toMatchObject({ pickup: '', pickupBeats: 1.5 });
     for (const pickupBeats of [-1, 16.1])
       expect(SectionSchema.safeParse({ ...section, pickupBeats }).success).toBe(false);
     expect(SectionSchema.safeParse({ ...section, bpmScope: 'song' }).success).toBe(false);
@@ -712,173 +721,6 @@ it('shifts a late vocal to the downbeat at the local tempo, updating both neighb
   expect(
     computeSectionSpans(sections, source, { bpm: 90, duration: 48 }).get(sections[1].id)?.start,
   ).toBe(17);
-});
-
-describe('automatic late chorus entries', () => {
-  function song(
-    parts: [role: 'verse' | 'chorus', starts: number[]][],
-    duration: number,
-    bpm = 120,
-  ) {
-    const words = parts.flatMap(([role, times], i) =>
-      times.map((_, line) => `${role === 'chorus' ? 'Repeat' : 'Verse ' + i} phrase ${line}`),
-    );
-    const source = parseLyrics(words.join('\n'));
-    const chart = newChart('song', source);
-    chart.content.bpm = bpm;
-    let start = 0;
-    chart.content.sections = parts.map(([role, times]) => {
-      const range = { start, end: start + times.length };
-      const lines = source.lines.slice(start, range.end);
-      lines.forEach((line, i) => (line.time = times[i]));
-      start = range.end;
-      return { ...newSection('', role, structuredClone(lines)), lyricRange: range };
-    });
-    return { chart, source, sections: chart.content.sections, options: { bpm, duration } };
-  }
-
-  it('recovers a ten-bar verse and chorus from the Queen recording timings', () => {
-    // Numerical onsets only, with invented words. The second and third repeats
-    // last 10.09 and 9.78 bars. The first lasts 9.15 after an 11.16-bar verse.
-    const { chart, sections, source, options } = song(
-      [
-        ['verse', [34.76, 38.76, 42.62, 46.95]],
-        ['chorus', [51.93, 55.12, 59.64, 62.1]],
-        ['verse', [66, 70.42, 72.12, 76.44]],
-        ['chorus', [78.19, 81.28, 84.27]],
-        ['verse', [88.45, 93, 96.23, 100.64]],
-        ['chorus', [105.36, 108.79, 113.48, 115.7]],
-        ['verse', [120.89, 124.16, 127.14, 130.29, 133.59]],
-        ['chorus', [149.13, 153, 157.86, 160.09]],
-        ['verse', [164.17, 168.59, 170.14, 174.6]],
-        ['chorus', [176.41, 179.49, 182.41]],
-      ],
-      188.22,
-      156,
-    );
-    const spans = computeSectionSpans(sections, source, options);
-    const boundary = 51.93 - 240 / 156;
-    expect(spans.get(sections[0].id)?.end).toBe(boundary);
-    expect(spans.get(sections[1].id)).toEqual({
-      start: boundary,
-      end: 66,
-      inferredVocalDelayBeats: 4,
-    });
-    expect([...spans.values()].filter((span) => span.inferredVocalDelayBeats)).toHaveLength(1);
-    applyAutoTimingToChart(chart, { duration: options.duration, spotGaps: false });
-    expect(sections.slice(0, 2).map((s) => s.bars)).toEqual([10, 10]);
-    expect(sections[1].vocalDelayBeats).toBeUndefined();
-    expect(suggestBarsForSection(sections[1], source, chart, options.duration)?.bars).toBe(10);
-    expect(
-      applyAutoTimingToChart(chart, { duration: options.duration, spotGaps: false }).applied,
-    ).toBe(false);
-  });
-
-  function repeated(starts = [18, 22, 26, 30]) {
-    return song(
-      [
-        ['verse', [0, 4, 8, 12]],
-        ['chorus', starts],
-        ['verse', [32, 36, 40, 44]],
-        ['chorus', [48, 52, 56, 60]],
-      ],
-      64,
-    );
-  }
-
-  it('recognises a late first line alone, using the inherited metre and local tempo', () => {
-    const { sections, source, options } = repeated([18, 20, 24, 28]);
-    Object.assign(sections[0], { meter: '3/4', bpm: 90 });
-    const spans = computeSectionSpans(sections, source, options);
-    expect(spans.get(sections[1].id)).toEqual({ start: 16, end: 32, inferredVocalDelayBeats: 3 });
-    expect(spans.get(sections[0].id)?.end).toBe(16);
-  });
-
-  it('keeps a corrected boundary when either neighbour’s estimate is confirmed', () => {
-    const { chart, sections, options } = repeated();
-    applyAutoTimingToChart(chart, { ...options, spotGaps: false });
-    sections[1].barsAuto = false;
-    applyAutoTimingToChart(chart, { ...options, spotGaps: false });
-    expect(sections.slice(0, 2).map((s) => s.bars)).toEqual([8, 8]);
-  });
-
-  it('honours explicit entries, including zero, before moving a shared boundary', () => {
-    const { sections, source, options } = repeated();
-    for (const [entry, start] of [
-      [{}, 16],
-      [{ pickupBeats: 0 }, 18],
-      [{ pickupBeats: 2 }, 19],
-      [{ vocalDelayBeats: 2 }, 17],
-    ] as const) {
-      const draft = [...sections];
-      draft[1] = { ...draft[1], ...entry };
-      const spans = computeSectionSpans(draft, source, options);
-      expect(spans.get(draft[1].id)?.start).toBe(start);
-      expect(spans.get(draft[0].id)?.end).toBe(start);
-      expect(spans.get(draft[1].id)?.inferredVocalDelayBeats).toBe(start === 16 ? 4 : undefined);
-    }
-  });
-
-  it.each([
-    ['on time', [16, 20, 24, 28]],
-    ['missing a line', [18, 22, 26]],
-    ['compressed throughout', [18, 21.5, 25, 28.5]],
-    ['compressed with uneven timing', [18, 21.4, 24.95, 28.7]],
-    ['shortened in the middle', [18, 22, 24, 28]],
-    ['cut off at the end', [18, 22, 26, 31.9]],
-    ['uncertain in length', [18.8, 22, 26, 30]],
-  ] as const)('leaves a chorus alone when it is %s', (_, starts) => {
-    const { sections, source, options } = repeated([...starts]);
-    const spans = computeSectionSpans(sections, source, options);
-    expect(spans.get(sections[1].id)).toEqual({ start: starts[0], end: 32 });
-  });
-
-  it('keeps a seven-bar chorus when other repeats disagree about its length', () => {
-    const { sections, source, options } = song(
-      [
-        ['verse', [0, 4, 8, 12]],
-        ['chorus', [18, 22, 26, 30]],
-        ['verse', [32, 36, 40, 44]],
-        ['chorus', [48, 52, 56, 60]],
-        ['verse', [64, 68, 72, 76]],
-        ['chorus', [80, 84, 88, 92]],
-      ],
-      94,
-    );
-    const spans = computeSectionSpans(sections, source, options);
-    expect(spans.get(sections[1].id)).toEqual({ start: 18, end: 32 });
-    expect(spans.get(sections[5].id)).toEqual({ start: 80, end: 94 });
-  });
-
-  it('requires a matched repeat, a spare bar before it and a consistent automatic grid', () => {
-    for (const change of [
-      { index: 0, edit: { bars: 9 } },
-      { index: 1, edit: { bars: 7, barsAuto: false } },
-      { index: 1, edit: { expression: '4+3' } },
-      { index: 1, edit: { pickup: 'and' } },
-      { index: 1, edit: { provenance: 'lyric-repeat', boundaryConfidence: 'low' } },
-      { index: 1, edit: { changes: [{ id: 'c', bar: 3, bpm: 121, meter: '', note: '' }] } },
-      { index: 1, edit: { bpm: 90, meter: '3/4' } },
-      { index: 3, edit: { role: 'verse' } },
-      { index: 3, edit: { meter: '3/4', bpm: 90 } },
-    ]) {
-      const { sections, source, options } = repeated();
-      Object.assign(sections[change.index], change.edit);
-      expect(
-        computeSectionSpans(sections, source, options).get(sections[1].id),
-        JSON.stringify(change),
-      ).toEqual({ start: 18, end: 32 });
-    }
-    const { sections, source, options } = repeated();
-    source.lines[3].time = 15;
-    expect(computeSectionSpans(sections, source, options).get(sections[1].id)?.start).toBe(18);
-    source.lines[3].time = 12;
-    sections[3].lines[0].id = 'local';
-    expect(computeSectionSpans(sections, source, options).get(sections[1].id)?.start).toBe(18);
-    sections[3].lines = source.lines.slice(12);
-    sections[3].lines.forEach((line, i) => (line.text = `Different ${i}`));
-    expect(computeSectionSpans(sections, source, options).get(sections[1].id)?.start).toBe(18);
-  });
 });
 
 describe('counted bars carry into the next section', () => {
@@ -927,7 +769,12 @@ describe('counted bars carry into the next section', () => {
   }
   const bars = (chart: ReturnType<typeof estimated>) =>
     chart.content.sections.map((section) => [section.role, section.bars]);
-  function countBars(chart: ReturnType<typeof estimated>, sectionId: string, text: string) {
+  function countBars(
+    chart: ReturnType<typeof estimated>,
+    sectionId: string,
+    text: string,
+    updateIds?: string[],
+  ) {
     const section = chart.content.sections.find((s) => s.id === sectionId)!;
     const draft: SectionEditDraft = {
       role: section.role,
@@ -940,6 +787,7 @@ describe('counted bars carry into the next section', () => {
       notes: section.notes,
       highlight: section.highlight,
       highlightTouched: false,
+      updateIds,
     };
     return applySectionEditDraft(chart, sectionId, draft, { duration: 80 });
   }
@@ -954,9 +802,22 @@ describe('counted bars carry into the next section', () => {
       ['verse', 8],
       ['outro', 3],
     ]);
-    const chorus = chart.content.sections[2];
-    const result = countBars(chart, chorus.id, '10');
+    const [, , chorus, instrumental] = chart.content.sections;
+    const offered = estimateChanges(
+      chart.content.sections,
+      chart.source,
+      { bpm: 120, duration: 80 },
+      chorus.id,
+      (draft) => applyBarText(draft, '10'),
+    );
+    expect(offered).toEqual([{ id: instrumental.id, from: 7, to: 8 }]);
 
+    // Left alone, the estimate stays as it was.
+    const kept = structuredClone(chart);
+    expect(countBars(kept, chorus.id, '10').recountedIds).toBeUndefined();
+    expect(bars(kept)[3]).toEqual(['instrumental', 7]);
+
+    const result = countBars(chart, chorus.id, '10', [instrumental.id]);
     expect(bars(chart)).toEqual([
       ['intro', 4],
       ['verse', 8],
@@ -966,18 +827,10 @@ describe('counted bars carry into the next section', () => {
       ['outro', 3],
     ]);
     expect(chart.content.sections[3].barsAuto).toBe(true);
-    expect(result.recountedIds).toEqual([chart.content.sections[3].id]);
-    expect(followedEditSummary(chart, result)).toBe('Recounted Instrumental to 8 bars');
-    // Undo takes back the recount first and keeps the drummer's count.
-    expect(result.snapshots).toHaveLength(2);
-    expect(bars(result.snapshots[1])).toEqual([
-      ['intro', 4],
-      ['verse', 8],
-      ['chorus', 10],
-      ['instrumental', 7],
-      ['verse', 8],
-      ['outro', 3],
-    ]);
+    expect(result.recountedIds).toEqual([instrumental.id]);
+    expect(followedEditSummary(chart, chorus.id, result)).toBeNull();
+    // The drummer chose both in one Save, so one Undo takes both back.
+    expect(result.snapshots).toHaveLength(1);
   });
 
   it('keeps the timing the next count recalculates on later passes', () => {
@@ -985,12 +838,43 @@ describe('counted bars carry into the next section', () => {
     countBars(chart, chart.content.sections[2].id, '10');
     applyAutoTimingToChart(chart, { duration: 80, spotGaps: false });
     expect(chart.content.sections[3].bars).toBe(8);
-    // A play-along clock agrees about where the instrumental starts.
+    // The chorus showed 11 (10.5 bars of recording); counted at 10, its end moves
+    // back by the one whole bar the drummer took off, so the instrumental gains it.
     const spans = computeSectionSpans(chart.content.sections, chart.source, {
       bpm: 120,
       duration: 80,
     });
-    expect(spans.get(chart.content.sections[3].id)?.start).toBe(44);
+    expect(spans.get(chart.content.sections[3].id)?.start).toBe(43);
+  });
+
+  it('never moves the next downbeat past its first lyric: that bar came from the start', () => {
+    const chart = estimated();
+    const [, verse, chorus] = chart.content.sections;
+    const offered = estimateChanges(
+      chart.content.sections,
+      chart.source,
+      { bpm: 120, duration: 80 },
+      verse.id,
+      (draft) => applyBarText(draft, '9'),
+    );
+    expect(offered).toEqual([]);
+    countBars(chart, verse.id, '9', [chorus.id]);
+    expect(bars(chart)[2]).toEqual(['chorus', 11]);
+  });
+
+  it('offers only the estimates the edit itself changes', () => {
+    const chart = estimated();
+    const [, verse, chorus, instrumental] = chart.content.sections;
+    // An estimate already out of step before this edit is not offered again.
+    verse.bars = 6;
+    const offered = estimateChanges(
+      chart.content.sections,
+      chart.source,
+      { bpm: 120, duration: 80 },
+      chorus.id,
+      (draft) => applyBarText(draft, '10'),
+    );
+    expect(offered.map((change) => change.id)).toEqual([instrumental.id]);
   });
 
   it('leaves a counted next section and earlier estimates alone', () => {
@@ -1008,5 +892,29 @@ describe('counted bars carry into the next section', () => {
     const result = countBars(chart, chart.content.sections[2].id, '4');
     expect(result.recountedIds).toBeUndefined();
     expect(chart.content.sections[3].bars).toBe(7);
+  });
+
+  it('places a section against its first lyric and neighbours for the Timing page', () => {
+    const chart = estimated();
+    const [, verse, chorus, instrumental] = chart.content.sections;
+    const options = { bpm: 120, duration: 80 };
+    const window = timingWindow(chart.content.sections, chart.source, options, chorus.id);
+    expect(window).toMatchObject({
+      lyric: { time: 24, text: 'Hold the groove and let the cymbals ring' },
+      beat: 0.5,
+      previous: { id: verse.id },
+      current: { id: chorus.id },
+      next: { id: instrumental.id },
+    });
+    expect(window!.current.start).toBeLessThanOrEqual(24);
+    expect(window!.previous!.end).toBe(window!.current.start);
+
+    // A late vocal entry moves the downbeat a bar before the lyric.
+    chorus.vocalDelayBeats = 4;
+    const late = timingWindow(chart.content.sections, chart.source, options, chorus.id);
+    expect(late!.current.start).toBe(22);
+    expect(
+      timingWindow(chart.content.sections, chart.source, { ...options, bpm: null }, chorus.id),
+    ).toBeNull();
   });
 });

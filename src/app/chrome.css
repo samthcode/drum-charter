@@ -2388,13 +2388,6 @@ html[data-scroll-locked='true'] .sheet-head {
   font-size: 0.74em;
   letter-spacing: 0.02em;
 }
-.timeline-vocal {
-  grid-column: 2;
-  color: var(--muted);
-  font-size: max(10px, 0.7em);
-  font-weight: 450;
-  letter-spacing: normal;
-}
 .timeline-cue {
   grid-column: 1 / -1;
   color: #f0e6ea;

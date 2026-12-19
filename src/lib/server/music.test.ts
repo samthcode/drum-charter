@@ -8,6 +8,7 @@ import {
   searchPreviews,
   searchSongs,
 } from './music';
+import { SUBMISSION_LIMIT } from './beat-recordings';
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => {
@@ -304,6 +305,20 @@ describe('automatic BPM lookup (FreqBlog primary, Deezer fallback)', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('reports a failed FreqBlog request as an error to retry, never a cached miss', async () => {
+    vi.stubEnv('FREQBLOG_API_KEY', 'fb_live_test_key');
+    vi.stubEnv('DEEZER_PREVIEWS_ENABLED', 'false');
+    fetchMock
+      .mockResolvedValueOnce(json({ error: 'upstream' }, 500))
+      .mockResolvedValueOnce(json({ bpm: 98, bpm_snapped: 98 }));
+
+    const first = await lookupBpm('Flaky Track', 'Artist One');
+    expect(first).toMatchObject({ status: 'error', bpm: null, source: null });
+    const second = await lookupBpm('Flaky Track', 'Artist One');
+    expect(second).toMatchObject({ status: 'found', bpm: 98, source: 'freqblog' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('falls back to Deezer track BPM when FreqBlog misses or is unconfigured, ignoring Deezer bpm=0', async () => {
     vi.stubEnv('FREQBLOG_API_KEY', '');
     fetchMock.mockResolvedValueOnce(
@@ -386,17 +401,26 @@ describe('recording beat positions', () => {
         [mbid]: {
           0: submission([0, 0.5, 1]),
           1: submission([0, 0.5, 1]),
-          2: submission([1, 1]),
+          2: submission([0, 0.5, 211]),
           3: submission([0, 1], 250),
-          4: submission([0, 211]),
         },
       }),
     );
     expect(await lookupBeats({ ...target, mbid })).toEqual({ mbid, sequences: [[0, 0.5, 1]] });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    const ids = Array.from({ length: SUBMISSION_LIMIT }, (_, i) => `${mbid}:${i}`).join(';');
     expect(String(fetchMock.mock.calls[0][0])).toBe(
-      `https://acousticbrainz.org/api/v1/low-level?recording_ids=${mbid}:0;${mbid}:1;${mbid}:2;${mbid}:3;${mbid}:4;${mbid}:5;${mbid}:6;${mbid}:7;${mbid}:8;${mbid}:9`,
+      `https://acousticbrainz.org/api/v1/low-level?recording_ids=${ids}`,
     );
+  });
+  it('drops unordered beats and reads no submission past the limit', async () => {
+    // A different recording, so the lookup above is not reused.
+    const id = '0f3b8a52-6a8e-4c3e-9d1a-2b7e5c4d1f60';
+    fetchMock.mockResolvedValueOnce(
+      json({ [id]: { 0: submission([1, 1]), [SUBMISSION_LIMIT]: submission([0, 0.5, 1]) } }),
+    );
+    expect(await lookupBeats({ ...target, mbid: id })).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
   it('uses only the unique matching studio recording', async () => {
     const id = '5b11f4ce-a62d-471e-81fc-a69a8278c7da';

@@ -1,4 +1,5 @@
 import { beatsPerBar } from './count-in';
+import { pluralize } from './format';
 import type { Section } from './model-core';
 
 export type Tempo = { bpm: number; meter: string };
@@ -53,4 +54,31 @@ export function tempoPieces(runs: readonly Run[], bars: number) {
 
 export function secondsInBars(runs: readonly Run[], bars: number) {
   return tempoPieces(runs, bars).reduce((sum, p) => sum + p.bars * p.secondsPerBar, 0);
+}
+
+/** Where the vocal comes in against the section's downbeat, in beats: negative
+ * before the 1 (a pickup), positive after it, 0 on it, undefined automatic. */
+export function vocalOffset(
+  section: Pick<Section, 'pickupBeats' | 'vocalDelayBeats'>,
+): number | undefined {
+  if (section.vocalDelayBeats) return section.vocalDelayBeats;
+  return section.pickupBeats === undefined ? undefined : -section.pickupBeats || 0;
+}
+
+export function withVocalOffset(
+  offset: number | undefined,
+): Pick<Section, 'pickupBeats' | 'vocalDelayBeats'> {
+  if (offset === undefined) return { pickupBeats: undefined, vocalDelayBeats: undefined };
+  return offset > 0
+    ? { pickupBeats: undefined, vocalDelayBeats: offset }
+    : { pickupBeats: -offset || 0, vocalDelayBeats: undefined };
+}
+
+/** `on the 1`, `2 beats before the 1`, `1 bar after the 1`: whole bars read as bars. */
+export function vocalEntryText(offset: number, meter?: string) {
+  if (!offset) return 'on the 1';
+  const beats = Math.abs(offset);
+  const bar = beatsPerBar(meter);
+  const amount = beats % bar === 0 ? pluralize(beats / bar, 'bar') : pluralize(beats, 'beat');
+  return `${amount} ${offset > 0 ? 'after' : 'before'} the 1`;
 }

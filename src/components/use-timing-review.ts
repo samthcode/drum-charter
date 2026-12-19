@@ -37,7 +37,7 @@ export function useTimingReview(
   // A held section draft reconciles against the live chart on Save. Wait until it
   // closes so discovery cannot look like a competing edit from another tab.
   const deferWrites = held || editingTempo;
-  const { lookup, checkingBpm } = useAutoBpm(song, chart, deferWrites);
+  const { lookup, checkingBpm, bpmUnavailable } = useAutoBpm(song, chart, deferWrites);
   const initial = !!chart?.initialTimingPending && !quick && prefs.autoFetchPreview;
   const [result, setResult] = useState<{
     key: string;
@@ -174,7 +174,15 @@ export function useTimingReview(
         });
     },
     checking,
-    loadingTempo: checking && (initial || !chart?.content.bpm),
+    // The first tempo ends the wait. A beat map still on its way checks it in the background.
+    loadingTempo: !chart?.content.bpm && (checkingBpm || (enabled && result?.key !== key)),
+    // A beat map that arrived brings its own tempo, so only its absence leaves none.
+    tempoUnavailable:
+      !!chart &&
+      !chart.content.bpm &&
+      bpmUnavailable &&
+      !(enabled && result?.key !== key) &&
+      !beats,
     editingTempo,
     setEditingTempo,
     lookup,

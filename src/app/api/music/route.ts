@@ -15,6 +15,8 @@ import { checkMusicApiRateLimit, rateLimitResponseHeaders } from '@/lib/server/r
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+// Tempo sources wait for a backfill (FreqBlog, 15 s) or answer slowly (AcousticBrainz, up to 25 s).
+export const maxDuration = 60;
 const short = z.string().trim().min(1).max(160);
 const mbid = z
   .string()

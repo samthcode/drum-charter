@@ -21,7 +21,9 @@ export function sameRecording(target: PreviewIdentity, candidate: PreviewIdentit
   );
 }
 
-export const SUBMISSION_LIMIT = 10;
+/** Submissions fetched for one recording. Each is a few hundred kilobytes, so a few
+ * keep the archive's answer quick and within the response cap. */
+export const SUBMISSION_LIMIT = 4;
 // Apple often adds edition labels to a studio album. Keep live/remix qualifiers.
 const albumKey = (name: string) =>
   normalized(
