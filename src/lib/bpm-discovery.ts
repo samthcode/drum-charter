@@ -1,14 +1,15 @@
+import { bpmMetadata, recordingId, type BpmMetadata } from './bpm-metadata';
 import type { Song } from './model-core';
 import { api } from './music-api';
 
 export const BPM_CACHE_STORAGE_KEY = 'drumcharter:bpm-cache:v1';
-export const BPM_MISS_TTL_MS = 24 * 60 * 60 * 1000; // 1 day
+export const BPM_MISS_TTL_MS = 60 * 60 * 1000; // 1 hour: a tempo may be added to the source later
 export const BPM_HIT_TTL_MS = 180 * 24 * 60 * 60 * 1000; // 180 days
 const MAX_CACHE_ENTRIES = 500;
 
 export type BpmSource = 'freqblog' | 'deezer';
 
-export type BpmLookupSnapshot = {
+export type BpmLookupSnapshot = BpmMetadata & {
   status: 'idle' | 'loading' | 'found' | 'pending' | 'miss' | 'rate_limited' | 'error';
   bpm: number | null;
   source: BpmSource | null;
@@ -23,11 +24,11 @@ export const idleBpm: BpmLookupSnapshot = {
 };
 
 export type BpmCacheEntry =
-  | { status: 'found'; bpm: number; source: BpmSource; cachedAt: number }
+  | (BpmMetadata & { status: 'found'; bpm: number; source: BpmSource; cachedAt: number })
   | { status: 'miss'; bpm: null; source: null; cachedAt: number };
 
 type BpmApiResponse =
-  | { status: 'found'; bpm: number; source: BpmSource }
+  | (BpmMetadata & { status: 'found'; bpm: number; source: BpmSource })
   | { status: 'pending'; bpm: null; source: null; retryAfter: number }
   | { status: 'miss'; bpm: null; source: null }
   | { status: 'rate_limited'; bpm: null; source: null; retryAfter: number };
@@ -47,7 +48,7 @@ function parseBpmApiResponse(raw: unknown): BpmApiResponse | null {
       obj.bpm <= 999 &&
       isBpmSource(obj.source)
     ) {
-      return { status: 'found', bpm: obj.bpm, source: obj.source };
+      return { status: 'found', bpm: obj.bpm, source: obj.source, ...bpmMetadata(obj) };
     }
     return null;
   }
@@ -102,6 +103,7 @@ function parseBpmCacheStore(raw: unknown): Record<string, BpmCacheEntry> {
         status: 'found',
         bpm: entry.bpm,
         source: entry.source,
+        ...bpmMetadata(entry),
         cachedAt: entry.cachedAt,
       };
     } else if (entry.status === 'miss' && entry.bpm === null && entry.source === null) {
@@ -127,8 +129,18 @@ function normalizeText(value: string): string {
 }
 
 /** Stable cache key independent of song record IDs, punctuation, and casing. */
-export function bpmCacheKey(title: string, artist: string): string {
-  return `${normalizeText(artist)}::${normalizeText(title)}`;
+export function bpmCacheKey(song: Song): string {
+  const name = `${normalizeText(song.artist)}::${normalizeText(song.title)}`;
+  if (name === '::') return '';
+  // Preview discovery can finish during BPM lookup. Its mutable match is not the song's identity.
+  return JSON.stringify([
+    name,
+    song.provider,
+    song.providerId,
+    normalizeText(song.album),
+    normalizeText(song.version),
+    song.duration,
+  ]);
 }
 
 export function canLookupBpm(song: Pick<Song, 'provider' | 'title'>): boolean {
@@ -138,6 +150,9 @@ export function canLookupBpm(song: Pick<Song, 'provider' | 'title'>): boolean {
 export function bpmParams(song: Song): Record<string, string> {
   return {
     action: 'bpm',
+    ...(song.provider === 'musicbrainz' && recordingId(song.providerId)
+      ? { mbid: song.providerId }
+      : {}),
     title: song.title.trim(),
     artist: song.artist.trim(),
     album: song.album,
@@ -192,12 +207,11 @@ export function writeBpmCacheStore(
 }
 
 export function readCachedBpm(
-  title: string,
-  artist: string,
+  song: Song,
   options?: { storage?: KeyValueStorage | null; now?: () => number },
 ): BpmCacheEntry | null {
-  const key = bpmCacheKey(title, artist);
-  if (!key || key === '::') return null;
+  const key = bpmCacheKey(song);
+  if (!key) return null;
   const store = readBpmCacheStore(options?.storage ?? defaultStorage());
   const entry = store[key];
   if (!entry) return null;
@@ -208,18 +222,27 @@ export function readCachedBpm(
 }
 
 export function writeCachedBpm(
-  title: string,
-  artist: string,
-  entry: Omit<BpmCacheEntry, 'cachedAt'>,
+  song: Song,
+  entry: Extract<BpmApiResponse, { status: 'found' | 'miss' }>,
   options?: { storage?: KeyValueStorage | null; now?: () => number },
 ): void {
-  const key = bpmCacheKey(title, artist);
-  if (!key || key === '::') return;
+  const key = bpmCacheKey(song);
+  if (!key) return;
   const storage = options?.storage ?? defaultStorage();
   const nowMs = (options?.now ?? Date.now)();
   const store = readBpmCacheStore(storage);
-  store[key] = { ...entry, cachedAt: nowMs } as BpmCacheEntry;
+  store[key] = { ...entry, cachedAt: nowMs };
   writeBpmCacheStore(store, storage, nowMs);
+}
+
+function cachedSnapshot(entry: BpmCacheEntry): BpmLookupSnapshot {
+  return {
+    status: entry.status,
+    bpm: entry.bpm,
+    source: entry.source,
+    ...bpmMetadata(entry),
+    retryAfter: 0,
+  };
 }
 
 type InFlightEntry = {
@@ -230,9 +253,9 @@ type InFlightEntry = {
 
 /**
  * Shared client BPM lookup coordinator:
- * - Caches hits and misses in localStorage keyed by normalized artist + title (separate from songs).
+ * - Caches hits and misses in localStorage keyed by recording (separate from songs).
  * - Never caches 202 pending responses as misses; allows retrying later.
- * - Collapses duplicate in-flight requests for the same artist + title.
+ * - Collapses duplicate in-flight requests for the same recording.
  */
 export function createBpmDiscovery(options?: {
   request?: typeof api;
@@ -254,23 +277,20 @@ export function createBpmDiscovery(options?: {
         listeners.delete(notify);
       };
     },
-    read(song: Pick<Song, 'provider' | 'title' | 'artist'>): BpmLookupSnapshot {
+    read(song: Song): BpmLookupSnapshot {
       if (!canLookupBpm(song)) return idleBpm;
-      const key = bpmCacheKey(song.title, song.artist);
+      const key = bpmCacheKey(song);
       const mem = snapshots.get(key);
       if (mem) return mem;
-      const cached = readCachedBpm(song.title, song.artist, { storage: getStorage(), now });
+      const cached = readCachedBpm(song, { storage: getStorage(), now });
       if (!cached) return idleBpm;
-      const hydrated: BpmLookupSnapshot =
-        cached.status === 'found'
-          ? { status: 'found', bpm: cached.bpm, source: cached.source, retryAfter: 0 }
-          : { status: 'miss', bpm: null, source: null, retryAfter: 0 };
+      const hydrated = cachedSnapshot(cached);
       snapshots.set(key, hydrated);
       return hydrated;
     },
     ensure(song: Song, retry = false): Promise<BpmLookupSnapshot> {
       if (!canLookupBpm(song)) return Promise.resolve(idleBpm);
-      const key = bpmCacheKey(song.title, song.artist);
+      const key = bpmCacheKey(song);
 
       // Collapse duplicate lookups already in flight.
       const existingFlight = inFlight.get(key);
@@ -289,12 +309,9 @@ export function createBpmDiscovery(options?: {
         }
 
         // Reuse persistent cache (separate from the song record) unless forced retry.
-        const cached = readCachedBpm(song.title, song.artist, { storage: getStorage(), now });
+        const cached = readCachedBpm(song, { storage: getStorage(), now });
         if (cached) {
-          const snapshot: BpmLookupSnapshot =
-            cached.status === 'found'
-              ? { status: 'found', bpm: cached.bpm, source: cached.source, retryAfter: 0 }
-              : { status: 'miss', bpm: null, source: null, retryAfter: 0 };
+          const snapshot = cachedSnapshot(cached);
           snapshots.set(key, snapshot);
           return Promise.resolve(snapshot);
         }
@@ -323,23 +340,10 @@ export function createBpmDiscovery(options?: {
           if (!data) {
             return { status: 'error', bpm: null, source: null, retryAfter: 0 };
           }
-          if (data.status === 'found') {
-            writeCachedBpm(
-              song.title,
-              song.artist,
-              { status: 'found', bpm: data.bpm, source: data.source },
-              { storage: getStorage(), now },
-            );
-            return { status: 'found', bpm: data.bpm, source: data.source, retryAfter: 0 };
-          }
-          if (data.status === 'miss') {
-            writeCachedBpm(
-              song.title,
-              song.artist,
-              { status: 'miss', bpm: null, source: null },
-              { storage: getStorage(), now },
-            );
-            return { status: 'miss', bpm: null, source: null, retryAfter: 0 };
+          if (data.status === 'found' || data.status === 'miss') {
+            if (!controller.signal.aborted)
+              writeCachedBpm(song, data, { storage: getStorage(), now });
+            return { ...data, retryAfter: 0 };
           }
           if (data.status === 'pending') {
             // 202 backfill: explicitly NOT cached as a miss.

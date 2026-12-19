@@ -1,8 +1,10 @@
-import { calculateRawBars, computeSectionSpans, hasValidLyricTiming } from './bar-detection';
-import { beatsPerBar } from './count-in';
+import { computeSectionSpans, hasValidLyricTiming } from './bar-detection';
+import { barLength, barsInSeconds, sectionTimings, tempoPieces, type Tempo } from './section-tempo';
 import { sectionLineRange } from './cut';
 import type { LyricRange, LyricSource, Section } from './model';
 import { isUncertainBars } from './sheet';
+
+export type { Tempo } from './section-tempo';
 
 /**
  * Play and follow: a silent song timer. Elapsed seconds become a position in bars from the
@@ -49,54 +51,6 @@ export type FollowPosition = {
 /** Length assumed for a section with no bar count and no lyric timestamps. */
 export const ASSUMED_SECTION_BARS = 8;
 
-function secondsPerBar(bpm: number, meter: string): number {
-  // calculateRawBars(seconds, bpm, meter) is bars per `seconds`; one bar is its inverse.
-  return 1 / (calculateRawBars(1, bpm, meter) ?? 1);
-}
-
-export type Tempo = { bpm: number; meter: string };
-
-function piece(bars: number, tempo: Tempo): TempoPiece {
-  return {
-    bars,
-    secondsPerBar: secondsPerBar(tempo.bpm, tempo.meter),
-    beats: beatsPerBar(tempo.meter),
-  };
-}
-
-function applyChange(tempo: Tempo, change: Section['changes'][number]): Tempo {
-  return { bpm: change.bpm || tempo.bpm, meter: change.meter || tempo.meter };
-}
-
-/**
- * Split a section's bars at its tempo or meter changes, returning the pieces and the tempo it
- * hands to the next section. Mirrors the carry-forward in render.ts: changes past a known bar
- * count are ignored; without a bar count every change applies.
- */
-function tempoPieces(
-  changes: Section['changes'],
-  bars: number | null,
-  start: Tempo,
-): { pieces: TempoPiece[]; tempo: Tempo } {
-  const sorted = changes
-    .filter((change) => bars === null || change.bar <= bars)
-    .sort((a, b) => a.bar - b.bar);
-  if (bars === null) return { pieces: [], tempo: sorted.reduce(applyChange, start) };
-  const pieces: TempoPiece[] = [];
-  let tempo = start;
-  let from = 1;
-  for (const change of sorted) {
-    // A change at bar 1 applies to the whole section.
-    if (change.bar > from) {
-      pieces.push(piece(change.bar - from, tempo));
-      from = change.bar;
-    }
-    tempo = applyChange(tempo, change);
-  }
-  pieces.push(piece(bars - from + 1, tempo));
-  return { pieces, tempo };
-}
-
 /** Sections the timer plays through: cue rows and undecided candidates take no time. */
 export function isFollowSection(section: Section): boolean {
   return !section.cue && !section.candidate;
@@ -125,71 +79,45 @@ export function buildSectionTimeline(
 
   const spans =
     options.source && structural.some((section) => !section.bars)
-      ? computeSectionSpans(structural, options.source, {
+      ? computeSectionSpans(sections, options.source, {
           bpm: options.bpm,
           meter: options.meter,
           duration: options.duration,
         })
       : new Map<string, { start: number; end: number }>();
 
-  let tempo: Tempo = { bpm: options.bpm, meter: options.meter || '4/4' };
+  const timings = sectionTimings(sections, options.bpm, options.meter || '4/4');
   const segments: FollowSegment[] = [];
   let start = 0;
   let startTempo: Tempo | undefined;
-  for (const section of sections) {
-    // Undecided candidates are not part of the chart, as in print.
-    if (section.candidate) continue;
-    // Tempo and meter carry forward through every row, cue rows included, as in print.
-    if (section.bpm) tempo = { ...tempo, bpm: section.bpm };
-    if (section.meter) tempo = { ...tempo, meter: section.meter };
-    const bars = section.bars && section.bars > 0 ? section.bars : null;
-    const sectionTempo = tempo;
-    const split = tempoPieces(section.changes, bars, tempo);
-    tempo = split.tempo;
-    if (!isFollowSection(section)) continue;
-    // The count-in runs at the tempo of the first bar played, bar-1 changes included.
-    startTempo ??= section.changes
-      .filter((change) => change.bar <= 1)
-      .reduce(applyChange, sectionTempo);
-
+  for (const section of structural) {
+    const { runs } = timings.get(section.id)!;
+    const { bpm, meter } = runs[0];
+    const sectionTempo = { bpm, meter };
+    startTempo ??= sectionTempo;
+    const bars = section.bars;
     const label = options.labelOf?.(section) ?? section.name;
     const lines = options.source ? sectionLineRange(section, options.source) : null;
-    let segment: Omit<FollowSegment, 'start'>;
-    if (bars) {
-      segment = {
-        id: section.id,
-        label,
-        duration: split.pieces.reduce((sum, piece) => sum + piece.bars * piece.secondsPerBar, 0),
-        bars,
-        estimated: isUncertainBars(section),
-        lines,
-        pieces: split.pieces,
-        tempo: sectionTempo,
-      };
-    } else {
-      const span = spans.get(section.id);
-      // A timed section ends where its lyrics say, so any gap before them (the time before
-      // the first line, or after an earlier section counted in bars) belongs to it.
-      const timed =
-        span && span.end > span.start
-          ? span.end > start
-            ? span.end - start
-            : span.end - span.start
-          : null;
-      const perBar = secondsPerBar(sectionTempo.bpm, sectionTempo.meter);
-      segment = {
-        id: section.id,
-        label,
-        duration: timed ?? ASSUMED_SECTION_BARS * perBar,
-        bars: timed ? null : ASSUMED_SECTION_BARS,
-        estimated: true,
-        lines,
-        pieces: timed ? [] : [piece(ASSUMED_SECTION_BARS, sectionTempo)],
-        tempo: sectionTempo,
-      };
-    }
-    segments.push({ ...segment, start });
-    start += segment.duration;
+    // The first timed section also covers the gap before its opening vocal.
+    const span = !bars ? spans.get(section.id) : undefined;
+    const timed = span ? span.end - (span.end > start ? start : span.start) : null;
+    const pieces = tempoPieces(
+      runs,
+      bars ?? (timed ? barsInSeconds(runs, timed) : ASSUMED_SECTION_BARS),
+    );
+    const duration = timed ?? pieces.reduce((sum, p) => sum + p.bars * p.secondsPerBar, 0);
+    segments.push({
+      id: section.id,
+      label,
+      start,
+      duration,
+      bars: timed ? null : (bars ?? ASSUMED_SECTION_BARS),
+      estimated: !bars || isUncertainBars(section),
+      lines,
+      pieces,
+      tempo: sectionTempo,
+    });
+    start += duration;
   }
   return { segments, total: start, startTempo };
 }
@@ -268,9 +196,8 @@ export type Click = { time: number; accent: boolean };
 
 /**
  * The click under the song between `from` (inclusive) and `to` (exclusive) seconds: every
- * beat of each segment's bars, with beat one of each bar marked. A segment without a bar count
- * (timed from its lyrics, or a lyric line) keeps the beat of the tempo in force at its start,
- * else of `fallback`, counting its bars from where it starts.
+ * beat of each segment's bars, including changes inside lyric-timed sections.
+ * Lyric-only lines use the fallback tempo, restarting the accent at each line.
  */
 export function songClicks(
   timeline: FollowTimeline,
@@ -284,10 +211,9 @@ export function songClicks(
     if (segment.start >= end) break;
     if (segment.start + segment.duration <= from) continue;
     const tempo = segment.tempo ?? fallback;
-    const grid = piece(0, tempo);
     const pieces = segment.pieces.length
       ? segment.pieces
-      : [{ ...grid, bars: segment.duration / grid.secondsPerBar }];
+      : tempoPieces([{ ...tempo, offset: 0 }], segment.duration / barLength(tempo));
     let at = segment.start;
     for (const { bars, secondsPerBar: barSeconds, beats } of pieces) {
       const length = bars * barSeconds;

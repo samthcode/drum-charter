@@ -2,7 +2,7 @@
 
 import { useId, useRef, useState } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
-import { SheetAttachments } from './sheet-music';
+import { SheetAttachments, useHoldChart } from './sheet-music';
 import { MUSIC_CUE_TEXT, type LyricCue } from '@/lib/model';
 import { PillHeroButton } from './pill-dock';
 import { Button, PillSheet, type PillSheetHandle } from './ui';
@@ -122,6 +122,7 @@ export function LyricCueSheet({
   const sheetRef = useRef<PillSheetHandle>(null);
   const id = useId();
   const inputId = `${id}-input`;
+  useHoldChart();
   const formId = `${id}-form`;
   const trimmed = text.trim() || (sheets.length ? MUSIC_CUE_TEXT : '');
 

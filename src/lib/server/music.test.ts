@@ -2,11 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getPreview,
   lookupBpm,
+  lookupBeats,
   musicProvidersConfigured,
   searchLyrics,
   searchPreviews,
   searchSongs,
 } from './music';
+import { SUBMISSION_LIMIT } from './beat-recordings';
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => {
@@ -252,10 +254,29 @@ describe('bounded provider adapters', () => {
 describe('automatic BPM lookup (FreqBlog primary, Deezer fallback)', () => {
   it('calls FreqBlog server-side with X-Api-Key and ?wait=15 and returns snapped BPM', async () => {
     vi.stubEnv('FREQBLOG_API_KEY', 'fb_live_test_key');
-    fetchMock.mockResolvedValueOnce(json({ bpm: 155.82, bpm_snapped: 156 }));
+    fetchMock.mockResolvedValueOnce(
+      json({
+        bpm: 155.82,
+        bpm_snapped: 156,
+        bpm_alt: 77.91,
+        bpm_confidence: 3.2,
+        mbid,
+        track_name: 'Don’t Stop Me Now',
+        artist_name: 'Queen',
+        duration_ms: 209500,
+      }),
+    );
 
     const result = await lookupBpm("Don't Stop Me Now", 'Queen');
-    expect(result).toEqual({ status: 'found', bpm: 156, source: 'freqblog' });
+    expect(result).toEqual({
+      status: 'found',
+      bpm: 156,
+      source: 'freqblog',
+      rawBpm: 155.82,
+      bpmAlt: 77.91,
+      bpmConfidence: 3.2,
+      mbid,
+    });
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     const [url, options] = fetchMock.mock.calls[0];
@@ -280,30 +301,176 @@ describe('automatic BPM lookup (FreqBlog primary, Deezer fallback)', () => {
 
     // Second call must hit FreqBlog again because 202 is never cached as a miss.
     const second = await lookupBpm('Backfill Track', 'Artist One');
-    expect(second).toEqual({ status: 'found', bpm: 124, source: 'freqblog' });
+    expect(second).toEqual({ status: 'found', bpm: 124, source: 'freqblog', rawBpm: 124.1 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports a failed FreqBlog request as an error to retry, never a cached miss', async () => {
+    vi.stubEnv('FREQBLOG_API_KEY', 'fb_live_test_key');
+    vi.stubEnv('DEEZER_PREVIEWS_ENABLED', 'false');
+    fetchMock
+      .mockResolvedValueOnce(json({ error: 'upstream' }, 500))
+      .mockResolvedValueOnce(json({ bpm: 98, bpm_snapped: 98 }));
+
+    const first = await lookupBpm('Flaky Track', 'Artist One');
+    expect(first).toMatchObject({ status: 'error', bpm: null, source: null });
+    const second = await lookupBpm('Flaky Track', 'Artist One');
+    expect(second).toMatchObject({ status: 'found', bpm: 98, source: 'freqblog' });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('falls back to Deezer track BPM when FreqBlog misses or is unconfigured, ignoring Deezer bpm=0', async () => {
     vi.stubEnv('FREQBLOG_API_KEY', '');
-    fetchMock.mockResolvedValueOnce(json({ ...track, id: 555, bpm: 132 }));
+    fetchMock.mockResolvedValueOnce(
+      json({ ...track, title: 'Deezer Fallback Song', id: 555, bpm: 132 }),
+    );
 
     const found = await lookupBpm('Deezer Fallback Song', 'Original artist', { deezerId: '555' });
     expect(found).toEqual({ status: 'found', bpm: 132, source: 'deezer' });
 
     // Deezer bpm: 0 is treated as unknown -> miss.
-    fetchMock.mockResolvedValueOnce(json({ ...track, id: 556, bpm: 0 }));
+    fetchMock.mockResolvedValueOnce(json({ ...track, title: 'Zero Bpm Song', id: 556, bpm: 0 }));
     const zero = await lookupBpm('Zero Bpm Song', 'Original artist', { deezerId: '556' });
     expect(zero).toEqual({ status: 'miss', bpm: null, source: null });
+  });
+
+  it('keeps server results separate by duration and version, rejecting an incompatible hit', async () => {
+    vi.stubEnv('FREQBLOG_API_KEY', 'test');
+    vi.stubEnv('DEEZER_PREVIEWS_ENABLED', 'false');
+    fetchMock.mockImplementation(async () =>
+      json({ track_name: 'Track', artist_name: 'Artist', duration_ms: 190000, bpm: 135 }),
+    );
+    expect(await lookupBpm('Track', 'Artist', { duration: 190 })).toMatchObject({ bpm: 135 });
+    expect(await lookupBpm('Track', 'Artist', { duration: 250 })).toMatchObject({ status: 'miss' });
+    expect(await lookupBpm('Track', 'Artist', { duration: 190, version: 'Live' })).toMatchObject({
+      status: 'miss',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('sends an exact recording ID alone and rejects contradictory IDs', async () => {
+    vi.stubEnv('FREQBLOG_API_KEY', 'test');
+    vi.stubEnv('DEEZER_PREVIEWS_ENABLED', 'false');
+    fetchMock.mockResolvedValueOnce(
+      json({ mbid: '5b11f4ce-a62d-471e-81fc-a69a8278c7da', bpm: 120 }),
+    );
+    expect(await lookupBpm(target.title, target.artist, { mbid })).toMatchObject({
+      status: 'miss',
+    });
+    const query = new URL(String(fetchMock.mock.calls[0][0])).searchParams;
+    expect(query.get('mbid')).toBe(mbid);
+    expect(query.has('track')).toBe(false);
   });
 
   it('falls back cleanly to Deezer when FreqBlog returns 429 over quota', async () => {
     vi.stubEnv('FREQBLOG_API_KEY', 'fb_live_test_key');
     fetchMock
       .mockResolvedValueOnce(json({ error: 'quota exceeded' }, 429, { 'Retry-After': '30' }))
-      .mockResolvedValueOnce(json({ ...track, id: 777, bpm: 118 }));
+      .mockResolvedValueOnce(
+        json({
+          ...track,
+          title: 'Quota Fallback Track',
+          artist: { name: 'Artist Two' },
+          id: 777,
+          bpm: 118,
+        }),
+      );
 
     const result = await lookupBpm('Quota Fallback Track', 'Artist Two', { deezerId: '777' });
     expect(result).toEqual({ status: 'found', bpm: 118, source: 'deezer' });
+  });
+});
+
+const mbid = 'd4009c09-a339-4b89-bc45-d91ab649acb6';
+const target = { title: "Don't Stop Me Now", artist: 'Queen', duration: 210 };
+const submission = (beats: number[], length = 210) => ({
+  metadata: { audio_properties: { length } },
+  rhythm: { beats_position: beats },
+});
+const recording = {
+  id: mbid,
+  title: target.title,
+  'artist-credit': [{ name: 'Queen' }],
+  length: 209900,
+};
+
+describe('recording beat positions', () => {
+  it('uses one bulk request for an exact UUID, discarding duplicate, invalid and wrong-length submissions', async () => {
+    fetchMock.mockResolvedValueOnce(
+      json({
+        [mbid]: {
+          0: submission([0, 0.5, 1]),
+          1: submission([0, 0.5, 1]),
+          2: submission([0, 0.5, 211]),
+          3: submission([0, 1], 250),
+        },
+      }),
+    );
+    expect(await lookupBeats({ ...target, mbid })).toEqual({ mbid, sequences: [[0, 0.5, 1]] });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const ids = Array.from({ length: SUBMISSION_LIMIT }, (_, i) => `${mbid}:${i}`).join(';');
+    expect(String(fetchMock.mock.calls[0][0])).toBe(
+      `https://acousticbrainz.org/api/v1/low-level?recording_ids=${ids}`,
+    );
+  });
+  it('drops unordered beats and reads no submission past the limit', async () => {
+    // A different recording, so the lookup above is not reused.
+    const id = '0f3b8a52-6a8e-4c3e-9d1a-2b7e5c4d1f60';
+    fetchMock.mockResolvedValueOnce(
+      json({ [id]: { 0: submission([1, 1]), [SUBMISSION_LIMIT]: submission([0, 0.5, 1]) } }),
+    );
+    expect(await lookupBeats({ ...target, mbid: id })).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  it('uses only the unique matching studio recording', async () => {
+    const id = '5b11f4ce-a62d-471e-81fc-a69a8278c7da';
+    fetchMock
+      .mockResolvedValueOnce(
+        json({
+          recordings: [
+            recording,
+            { ...recording, id, disambiguation: 'live' },
+            { ...recording, id, title: target.title + ' (Remix)' },
+            { ...recording, id, length: 230000 },
+            { ...recording, id, 'artist-credit': [{ name: 'Other' }] },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(json({ [mbid]: { 0: submission([1, 2]) } }));
+    expect(await lookupBeats(target)).toEqual({ mbid, sequences: [[1, 2]] });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+  it('resolves compilation duplicates with a unique album match', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        json({
+          recordings: [
+            { ...recording, releases: [{ title: 'Jazz' }] },
+            {
+              ...recording,
+              id: '5b11f4ce-a62d-471e-81fc-a69a8278c7da',
+              releases: [{ title: 'Other' }],
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(json({ [mbid]: { 0: submission([1, 2]) } }));
+    expect(
+      await lookupBeats({ ...target, title: 'Don’t Stop Me Now', album: 'Jazz (Deluxe Edition)' }),
+    ).toMatchObject({
+      mbid,
+    });
+    expect(new URL(String(fetchMock.mock.calls[0][0])).searchParams.get('query')).toContain(
+      target.title,
+    );
+  });
+  it('stops at an ambiguous match', async () => {
+    fetchMock.mockResolvedValueOnce(
+      json({
+        recordings: [recording, { ...recording, id: '5b11f4ce-a62d-471e-81fc-a69a8278c7da' }],
+      }),
+    );
+    expect(await lookupBeats({ ...target, duration: 209 })).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

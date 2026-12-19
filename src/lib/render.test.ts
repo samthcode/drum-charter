@@ -84,3 +84,22 @@ describe('one canonical export model', () => {
     expect(output).toContain('\\[Link\\]');
   });
 });
+
+it('prints the first-bar tempo, restores scoped BPM and one vocal entry line', () => {
+  const { song, chart } = createDemo();
+  const first = chart.content.sections[0];
+  first.bpmScope = 'section';
+  first.changes = [{ id: 'a', bar: 1, bpm: 156, meter: '3/4', note: '' }];
+  first.pickup = 'on the and';
+  first.pickupBeats = 1.5;
+  chart.content.sections[1].vocalDelayBeats = 4;
+  const doc = buildRenderDocument(song, chart.content);
+  expect(doc.sections[0]).toMatchObject({
+    musical: '156 BPM · 3/4',
+    vocalEntry: '1.5 beats before the 1 · on the and',
+  });
+  expect(doc.sections[1].musical).toBe('112 BPM · 3/4');
+  // Four beats is not a bar of 3/4.
+  expect(doc.sections[1].vocalEntry).toBe('4 beats after the 1');
+  expect(serializeDocument(doc, false)).toContain('Vocal entry: 4 beats after the 1');
+});

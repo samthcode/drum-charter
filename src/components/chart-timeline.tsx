@@ -5,6 +5,8 @@ import {
   Suspense,
   memo,
   useCallback,
+  useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -28,6 +30,8 @@ import {
   sheetDisplayRole,
   sheetHighlight,
   sheetLabel,
+  timelineTempoChanges,
+  type TimelineTempo,
   type SectionEditDraft,
 } from '@/lib/sheet';
 import { InlineMusic, CueMusic } from './sheet-music';
@@ -118,6 +122,8 @@ export function TimelineLyricCues({
 export function ChartTimeline({
   sections,
   meter,
+  songBpm,
+  duration,
   source,
   lyricCues,
   editable = false,
@@ -137,6 +143,8 @@ export function ChartTimeline({
 }: {
   sections: Section[];
   meter?: string;
+  songBpm?: number | null;
+  duration?: number | null;
   source?: LyricSource;
   lyricCues?: readonly LyricCue[];
   editable?: boolean;
@@ -164,6 +172,10 @@ export function ChartTimeline({
   } | null>(null);
   const [notice, setNotice] = useState('');
 
+  const tempos = useMemo(
+    () => timelineTempoChanges(sections, songBpm ?? null, meter),
+    [sections, songBpm, meter],
+  );
   const labelSignature = useMemo(
     () =>
       compact
@@ -303,6 +315,7 @@ export function ChartTimeline({
                 <TimelineRow
                   key={section.id}
                   section={section}
+                  tempos={tempos.get(section.id)}
                   sections={sections}
                   source={source}
                   lyricCues={lyricCues}
@@ -330,6 +343,9 @@ export function ChartTimeline({
             key={`${activeEdit.section.id}:${activeEdit.field}`}
             section={activeEdit.section}
             sections={sections}
+            songBpm={songBpm}
+            duration={duration}
+            source={source}
             meter={meter}
             initialField={activeEdit.field}
             subtitle={
@@ -362,8 +378,38 @@ export function ChartTimeline({
   );
 }
 
+const COUNT_FLASH_MS = 1600;
+
+/** Briefly lights a bar count that changed on its own, so an automatic update is
+ * seen. Reduced motion holds a still tint for the same time. */
+function useAutoCountFlash(bars: string, auto: boolean) {
+  const ref = useRef<HTMLElement | null>(null);
+  const previous = useRef(bars);
+  useEffect(() => {
+    const changed = previous.current !== bars;
+    previous.current = bars;
+    if (!changed || !auto || !ref.current?.animate) return;
+    const tint = 'rgba(244, 244, 246, 0.16)';
+    ref.current.animate(
+      [
+        { backgroundColor: tint },
+        { backgroundColor: tint, offset: 0.55 },
+        { backgroundColor: 'transparent' },
+      ],
+      {
+        duration: COUNT_FLASH_MS,
+        easing: prefersReducedMotion() ? 'steps(1, end)' : 'ease-out',
+      },
+    );
+  }, [bars, auto]);
+  return (node: HTMLElement | null) => {
+    ref.current = node;
+  };
+}
+
 const TimelineRow = memo(function TimelineRow({
   section,
+  tempos,
   sections,
   source,
   lyricCues,
@@ -380,6 +426,7 @@ const TimelineRow = memo(function TimelineRow({
   onCue,
 }: {
   section: Section;
+  tempos?: TimelineTempo[];
   sections: Section[];
   source?: LyricSource;
   lyricCues?: readonly LyricCue[];
@@ -401,6 +448,25 @@ const TimelineRow = memo(function TimelineRow({
   const highlight = sheetHighlight(section, defaultHighlights);
   const bars = barText(section);
   const notes = noteText(section);
+  const barsRef = useAutoCountFlash(bars, !gig && section.barsAuto === true);
+  const tempoId = useId();
+  const noteContent = (
+    <>
+      {tempos && (
+        <span className="timeline-tempos" id={tempoId}>
+          {tempos.map(({ bar, bpm }) => (
+            <span className="timeline-tempo" key={bar}>
+              {bar > 1 && `Bar ${bar} · `}
+              <span className="timeline-bpm">
+                {bpm} <small>BPM</small>
+              </span>{' '}
+            </span>
+          ))}
+        </span>
+      )}
+      {notes}
+    </>
+  );
   const showUncertain = !gig && isUncertainBars(section);
   const hasLyrics = !section.cue && section.lines.length > 0;
   const sectionLyricCues = source
@@ -460,6 +526,7 @@ const TimelineRow = memo(function TimelineRow({
                 </button>
                 <button
                   type="button"
+                  ref={barsRef}
                   className="timeline-bars timeline-edit-cell"
                   data-field="bars"
                   data-empty={!bars ? 'true' : undefined}
@@ -490,13 +557,16 @@ const TimelineRow = memo(function TimelineRow({
                   type="button"
                   className="timeline-notes timeline-edit-cell"
                   data-field="notes"
-                  data-empty={!notes ? 'true' : undefined}
+                  data-empty={!notes && !tempos ? 'true' : undefined}
+                  aria-describedby={tempos ? tempoId : undefined}
                   aria-label={
                     notes ? `Edit ${displayLabel} notes: ${notes}` : `Add note for ${displayLabel}`
                   }
                   onClick={() => onOpenEdit(section.id, 'notes')}
                 >
-                  {notes || (
+                  {notes || tempos ? (
+                    noteContent
+                  ) : (
                     <span className="timeline-empty-hint" aria-hidden="true">
                       Add note
                     </span>
@@ -533,6 +603,7 @@ const TimelineRow = memo(function TimelineRow({
                   <span className="timeline-section">{label}</span>
                 )}
                 <span
+                  ref={barsRef}
                   className="timeline-bars"
                   data-auto={!gig && section.barsAuto ? 'true' : undefined}
                   data-uncertain={showUncertain ? 'true' : undefined}
@@ -547,7 +618,7 @@ const TimelineRow = memo(function TimelineRow({
                     </span>
                   )}
                 </span>
-                <span className="timeline-notes">{notes}</span>
+                <span className="timeline-notes">{noteContent}</span>
               </>
             )}
           </div>

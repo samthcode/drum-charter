@@ -17,6 +17,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import {
+  Activity,
   ArrowLeftRight,
   Check,
   ChevronLeft,
@@ -83,12 +84,13 @@ import { artistLabel, bpmLabel, pluralize, removedCueMessage } from '@/lib/forma
 import { DUR_MED, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
 import {
   applySectionEditDraft,
+  followedEditSummary,
+  redetectWithEdits,
   chartHasLyrics,
   chartRowPaddingPx,
   confirmAllUncertainBars,
   isUncertainBars,
   preferredView,
-  redetectWithEdits,
   resolvedSheetLines,
   sheetLabel,
   showAutoDetect,
@@ -104,9 +106,11 @@ import { useChartHistory, useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
 import { chartDisplayNames, chartsForSong, songHubHref } from '@/lib/chart-names';
+import { applyTimingReview, type TimingReview } from '@/lib/timing-review';
+import { useTimingReview } from './use-timing-review';
+import { TempoLoading, TimingPrompt, type TimingController } from './timing-prompt';
 import { useSheetAudio } from './sheet-audio';
 import { useAudioActions } from './audio';
-import { useAutoBpm } from './use-auto-bpm';
 import { analyzeChartTempoSuggestion, applyAutoTimingToChart } from '@/lib/bar-detection';
 import { TextSizeScrub } from './text-size-scrub';
 import { PillMenuButton } from './shell';
@@ -148,6 +152,7 @@ import {
 const ChartActionsSheet = lazyView(() =>
   import('./chart-actions').then((m) => m.ChartActionsSheet),
 );
+const TimingInspector = lazyView(() => import('./timing-inspector').then((m) => m.TimingInspector));
 const EditLyricsSheet = lazyView(() =>
   import('./edit-lyrics-sheet').then((m) => m.EditLyricsSheet),
 );
@@ -193,12 +198,14 @@ type EditorProps = {
   snapshot?: { chart: Chart; song: Song };
 };
 
+/** Charts already told this session that no tempo was found. */
+const tempoNoticeShown = new Set<string>();
 export function EditorView(props: EditorProps) {
   const { library } = useWorkspace();
   const [held, hold] = useState<Library | null>(null);
   return (
     <HoldChart value={hold}>
-      <ChartReader {...props} library={held ?? library} />
+      <ChartReader {...props} library={held ?? library} held={!!held} />
     </HoldChart>
   );
 }
@@ -210,7 +217,8 @@ function ChartReader({
   quick = false,
   cut = false,
   library,
-}: EditorProps & { library: Library }) {
+  held,
+}: EditorProps & { library: Library; held: boolean }) {
   const { mutate, editChart, getLibrary } = useWorkspace();
   const { prefs } = usePreferences();
   const { showToast, dismissToast } = useToast();
@@ -267,6 +275,7 @@ function ChartReader({
   const { past, setPast, future, setFuture } = useChartHistory(id, clearRecalcToast);
   const { warn, confirmation } = useMusicWarning();
   const [sourceOpen, setSourceOpen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
   const [lyricsEditOpen, setLyricsEditOpen] = useState(false);
   const [editingLyricsCues, setEditingLyricsCues] = useState(false);
   const [scalingSheetId, setScalingSheetId] = useState<string | null>(null);
@@ -334,7 +343,44 @@ function ChartReader({
     ((Boolean(gig) && prefs.keepAwake !== 'off') || (!gig && prefs.keepAwake === 'sheets'));
   const wakeLocked = useWakeLock(wakeLockActive);
 
-  useAutoBpm(song, chart, !gig && !snapshot && !cut);
+  // Applies timing the recording gave a chart with none of its own, as one undoable edit.
+  const autoTimingRef = useRef<(review: TimingReview) => boolean>(() => false);
+  const autoTiming = useCallback((review: TimingReview) => autoTimingRef.current(review), []);
+  const timing = useTimingReview(
+    gig || snapshot ? undefined : chart,
+    song,
+    quick,
+    held,
+    autoTiming,
+  );
+  // A layout effect, so the timing hook's own effects always find the current callback.
+  useLayoutEffect(() => {
+    autoTimingRef.current = (review) => {
+      const duration = song?.duration ?? null;
+      let applied = false;
+      change((current) => {
+        applied = applyTimingReview(current, review, duration, true);
+      });
+      if (applied)
+        showToast('Added timing from the recording', {
+          action: { label: 'Undo', onClick: () => undoRef.current(false) },
+        });
+      return applied;
+    };
+  });
+  // When every tempo source comes back empty, say so once a session and offer the
+  // quickest way in. Without sections there are no counts to estimate.
+  const unavailableId =
+    timing.tempoUnavailable && chart?.content.sections.length ? chart.id : undefined;
+  useEffect(() => {
+    if (!unavailableId || tempoNoticeShown.has(unavailableId)) return;
+    tempoNoticeShown.add(unavailableId);
+    showToast('Couldn’t find this song’s tempo', {
+      tone: 'notice',
+      duration: 8000,
+      action: { label: 'Tap tempo', onClick: () => setAudioDetails(true) },
+    });
+  }, [unavailableId, showToast]);
 
   const sourceKey = chart ? sourceAnalysisKey(chart.source) : '';
   // Only Automatically detects on its own; Ask leaves it to the Auto-detect chip.
@@ -786,7 +832,12 @@ function ChartReader({
   function saveSectionLyrics(copy: Pick<Section, 'lines' | 'cueIds'>) {
     if (gig || snapshot || !lyricEditingId) return;
     change((current) => {
+      const previous = current.content.sections.find(
+        (section) => section.id === lyricEditingId,
+      )?.lines;
       applySectionLyricsCopy(current, lyricEditingId, copy);
+      if (JSON.stringify(previous) !== JSON.stringify(copy.lines))
+        applyAutoTimingToChart(current, { duration: song?.duration, spotGaps: false });
     });
   }
   function pinCue(sectionId: string, lineId: string) {
@@ -932,20 +983,36 @@ function ChartReader({
     });
   }
 
+  function acceptTiming(review: TimingReview) {
+    const duration = song?.duration ?? null;
+    let applied = false;
+    change((current) => {
+      applied = applyTimingReview(current, review, duration);
+    });
+    if (applied) {
+      stopClick();
+      setAudioDetails(false);
+      showToast('Timing updated', {
+        action: { label: 'Undo', onClick: () => undoRef.current(false) },
+      });
+    } else showToast('Chart changed. Review timing again.', { tone: 'notice' });
+  }
+
   function saveSectionEdit(sectionId: string, draft: SectionEditDraft) {
     if (gig || snapshot) return;
     scaleSessionRef.current = null;
     setScalingSheetId(null);
-    let updatedCount = 0;
+    let followed: string | null = null;
     let conflicts: string[] = [];
     clearRecalcToast();
     editChart(id, (current) => {
       const result = applySectionEditDraft(current, sectionId, draft, {
         original: chart?.content.sections.find((s) => s.id === sectionId),
+        duration: song?.duration,
       });
-      updatedCount = result.updatedIds.length;
+      followed = followedEditSummary(current, sectionId, result);
       conflicts = result.conflicts ?? [];
-      if (!updatedCount && result.snapshots[0]) announceRemovedMusic(result.snapshots[0], current);
+      if (!followed && result.snapshots[0]) announceRemovedMusic(result.snapshots[0], current);
       if (result.snapshots.length > 0) {
         setPast((history) => [...history, ...result.snapshots].slice(-30));
         setFuture([]);
@@ -958,8 +1025,8 @@ function ChartReader({
       });
       return;
     }
-    if (updatedCount > 0) {
-      recalcToastIdRef.current = showToast(`Updated ${pluralize(updatedCount, 'other section')}`, {
+    if (followed) {
+      recalcToastIdRef.current = showToast(followed, {
         action: {
           label: 'Undo',
           onClick: () => undoRef.current(false),
@@ -1152,8 +1219,8 @@ function ChartReader({
 
   /**
    * Detects sections from the lyrics. `first` is the Auto-detect chip's first detection, which
-   * keeps cues written on the lyrics; Rebuild from current lyrics starts over. `showChart` then
-   * turns to the new chart.
+   * keeps cues written on the lyrics; Rebuild from current lyrics starts over. `showChart` then turns to the
+   * new chart.
    */
   async function redetect({ first = false, showChart = false } = {}) {
     if (!chart!.source.lines.length) {
@@ -1347,7 +1414,7 @@ function ChartReader({
   if (cut)
     return (
       <Suspense fallback={null}>
-        <CutPage chart={chart} song={song} />
+        <CutPage chart={chart} song={song} timing={timing} />
       </Suspense>
     );
   if (quick)
@@ -1528,6 +1595,15 @@ function ChartReader({
               },
             ]
           : []),
+        ...(prefs.timingInspector && !gig && !snapshot
+          ? [
+              {
+                label: 'Timing inspector',
+                icon: <Activity size={15} aria-hidden="true" />,
+                onClick: () => setInspectorOpen(true),
+              },
+            ]
+          : []),
         ...(chart.content.sections.some((s) => !s.candidate) && !isUntouchedLyricStart(chart)
           ? [
               {
@@ -1662,14 +1738,22 @@ function ChartReader({
             <span>Gig mode</span>
           </div>
         ) : (
-          (chart.content.bpm || chart.content.meter) && (
+          (timing.loadingTempo || chart.content.bpm || chart.content.meter) && (
             <span className="sheet-status-meta">
+              {timing.loadingTempo && (
+                <>
+                  <TempoLoading />{' '}
+                </>
+              )}
               {[chart.content.bpm ? bpmLabel(chart.content.bpm) : '', chart.content.meter]
                 .filter(Boolean)
                 .join(' · ')}
             </span>
           )
         )}
+        <span className="sr-only" role="status">
+          {timing.loadingTempo ? 'Estimating tempo' : ''}
+        </span>
       </header>
       {focused && <h1 className="sr-only">{song.title}</h1>}
       {gig?.archived && (
@@ -1801,6 +1885,13 @@ function ChartReader({
             }
           }}
         >
+          {!focused &&
+            !readingSection &&
+            !lyricsCueEditActive &&
+            !scalingSheet &&
+            !transportActive && (
+              <TimingPrompt chart={chart} timing={timing} onApply={acceptTiming} />
+            )}
           {readingSection ? (
             <SectionLyricsReader
               section={readingSection}
@@ -1882,6 +1973,8 @@ function ChartReader({
               )}
               <ChartTimeline
                 sections={lines}
+                songBpm={chart.content.bpm}
+                duration={song.duration}
                 meter={chart.content.meter}
                 source={chart.source}
                 lyricCues={writtenCues}
@@ -2084,6 +2177,8 @@ function ChartReader({
           onCloseAudioDetails={() => setAudioDetails(false)}
           clicking={clicking}
           clickBeat={clickBeat}
+          timing={timing}
+          onApplyReview={acceptTiming}
           onBpm={(value, remember = true) => {
             change((current) => {
               current.content.bpm = value;
@@ -2139,6 +2234,15 @@ function ChartReader({
             }}
             onDelete={() => setDeleting(true)}
             groups={menuGroups}
+          />
+        </Suspense>
+      )}
+      {inspectorOpen && prefs.timingInspector && !gig && !snapshot && (
+        <Suspense fallback={null}>
+          <TimingInspector
+            chart={chart}
+            duration={songDuration}
+            onClose={() => setInspectorOpen(false)}
           />
         </Suspense>
       )}
@@ -2336,11 +2440,13 @@ function SheetDock({
   shelf,
   shelfHidden,
   audioDetails,
+  timing,
   onOpenAudioDetails,
   onCloseAudioDetails,
   clicking,
   clickBeat,
   onBpm,
+  onApplyReview,
   onPreviewStart,
   onToggleClick,
   onStopClick,
@@ -2369,11 +2475,13 @@ function SheetDock({
   shelf?: ReactNode;
   shelfHidden?: boolean;
   audioDetails: boolean;
+  timing: TimingController;
   onOpenAudioDetails: () => void;
   onCloseAudioDetails: () => void;
   clicking: boolean;
   clickBeat: number | null;
   onBpm: (value: number | null, remember?: boolean) => void;
+  onApplyReview: (review: TimingReview) => void;
   onPreviewStart: () => void;
   onToggleClick: () => void;
   onStopClick: () => void;
@@ -2390,6 +2498,9 @@ function SheetDock({
     [chart, song.duration],
   );
   const audio = useSheetAudio({
+    chart,
+    timing,
+    onApplyReview,
     song,
     bpm: chart.content.bpm,
     tempoSuggestion,
@@ -2452,7 +2563,7 @@ function SheetDock({
   const singleView: 'chart' | 'lyrics' = view === 'lyrics' ? 'lyrics' : 'chart';
   const nextSingleView: 'chart' | 'lyrics' = singleView === 'chart' ? 'lyrics' : 'chart';
   const viewLabel = view === 'chart' ? 'Chart' : view === 'lyrics' ? 'Lyrics' : 'Both';
-  const bpmValue = chart.content.bpm ? String(chart.content.bpm) : '—';
+  const tempoSpinner = timing.loadingTempo ? <TempoLoading /> : null;
   const showPageDots =
     !editingCues && !scalingBar && view !== 'both' && canSwitch && effectiveMode === 'idle';
 
@@ -2552,10 +2663,11 @@ function SheetDock({
             </PillIconCell>
             <PillCell
               kicker="Audio"
-              value={bpmValue}
+              kickerBadge={chart.content.bpm ? tempoSpinner : null}
+              value={chart.content.bpm || tempoSpinner || '—'}
               divided
-              className="pill-audio-cell"
-              srHint={`— Show preview and tap tempo${chart.content.bpm ? `, ${chart.content.bpm} BPM` : ''}`}
+              className={audio.hasReview ? 'pill-audio-cell timing-ready' : 'pill-audio-cell'}
+              srHint={`— Show preview and tap tempo${timing.loadingTempo ? ', estimating tempo' : ''}${chart.content.bpm ? `, ${chart.content.bpm} BPM` : ''}${audio.hasReview ? ', timing changes available' : ''}`}
               aria-expanded={effectiveMode === 'audio'}
               onClick={() => onMode('audio')}
             />

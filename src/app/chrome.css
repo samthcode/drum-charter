@@ -2376,6 +2376,18 @@ html[data-scroll-locked='true'] .sheet-head {
 .timeline-notes {
   font-size: calc(13px * var(--reading-scale, 1));
 }
+.timeline-tempo {
+  margin-inline-end: 0.25em;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.timeline-bpm {
+  white-space: nowrap;
+}
+.timeline-bpm small {
+  font-size: 0.74em;
+  letter-spacing: 0.02em;
+}
 .timeline-cue {
   grid-column: 1 / -1;
   color: #f0e6ea;
@@ -2413,8 +2425,8 @@ html[data-scroll-locked='true'] .sheet-head {
   text-align: center;
 }
 .timeline-edit-cell.timeline-notes {
-  flex: 1;
-  width: 100%;
+  display: block;
+  width: calc(100% + 12px);
   font-size: calc(13px * var(--reading-scale, 1));
   color: var(--text);
 }
@@ -4940,35 +4952,6 @@ html[data-scroll-locked='true'] .sheet-head {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.audio-tempo-settings {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  min-width: 0;
-  padding-top: 8px;
-  border-top: 1px solid var(--border-subtle);
-}
-.modal.audio-drawer .audio-tempo-settings .field {
-  gap: 2px;
-  margin: 0;
-  width: 100%;
-}
-.modal.audio-drawer .audio-tempo-settings .field input {
-  width: min(100%, 96px);
-  min-height: 36px;
-  padding: 2px 0;
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-  box-shadow: none;
-  background: transparent;
-  font-size: 16px;
-  font-variant-numeric: tabular-nums;
-}
-.audio-tempo-settings .field-hint {
-  font-size: 11px;
-}
 .audio-tempo-suggestion {
   display: flex;
   flex-wrap: wrap;
@@ -6102,7 +6085,8 @@ html[data-scroll-locked='true'] .sheet-head {
   /* On phones the value outranks its swap hint: drop the icon before truncating words
      (each cell's accessible name already says it changes the view). */
   @media (max-width: 400px) {
-    .pill-cell strong svg {
+    .pill-cell strong svg:not(.spin),
+    .pill-cell strong .pill-view-toggle-icon {
       display: none;
     }
   }
@@ -7175,6 +7159,9 @@ html[data-scroll-locked='true'] .sheet-head {
   .pill-chart-dock .pill-audio-cell strong {
     font-variant-numeric: tabular-nums;
   }
+  .pill-chart-dock .pill-audio-cell small {
+    gap: 2px;
+  }
   .pill-chart-dock .pill-icon-cell.pill-tight {
     width: 44px;
     flex: 0 0 44px;
@@ -7195,8 +7182,7 @@ html[data-scroll-locked='true'] .sheet-head {
     }
     .pill-chart-dock .pill-audio-cell {
       flex: 0.65;
-      min-width: 54px;
-      padding: 0 9px;
+      min-width: 60px;
     }
     .pill-chart-dock .pill-cell {
       padding: 0 9px;
@@ -7213,12 +7199,12 @@ html[data-scroll-locked='true'] .sheet-head {
       width: 32px;
       flex-basis: 32px;
     }
-    .pill-chart-dock .pill-audio-cell {
-      min-width: 44px;
-      padding: 0 7px;
-    }
     .pill-chart-dock .pill-cell {
       padding: 0 7px;
+    }
+    .pill-chart-dock .pill-audio-cell {
+      min-width: 54px;
+      padding: 0 5px;
     }
   }
   .pill-audio-ribbon {
@@ -7323,10 +7309,8 @@ html[data-scroll-locked='true'] .sheet-head {
     background: var(--border-control);
     transform: translateY(-50%);
   }
-  .pill-audio-sheet-tap {
-    display: flex;
-    align-items: center;
-    padding: 0 6px;
+  .pill-chart-dock .timing-ready strong {
+    color: var(--role-chorus);
   }
   .pill-focus-choices {
     display: flex;

@@ -1,5 +1,13 @@
+import { pluralize } from './format';
+import { sectionTimings, vocalEntryText, vocalOffset } from './section-tempo';
 import { syncChartRanges } from './cut';
-import { applyAutoTimingToChart } from './bar-detection';
+import {
+  applyAutoTimingToChart,
+  canAutoUpdateBars,
+  computeSectionBarSuggestions,
+  hasValidLyricTiming,
+  type BarSnapResult,
+} from './bar-detection';
 import { reconcileSheets, type DrumSheet } from './drums';
 import {
   contentHash,
@@ -10,6 +18,7 @@ import {
   setSectionCustomTitle,
   setSectionRole,
   type Chart,
+  type LyricSource,
   type Role,
   type Section,
 } from './model-core';
@@ -261,7 +270,104 @@ export function redetectWithEdits(chart: Chart, duration?: number | null) {
   applyAutoTimingToChart(chart, { duration, spotGaps: false });
 }
 
+export type SectionTimingDraft = Pick<
+  Section,
+  'bpm' | 'bpmScope' | 'pickupBeats' | 'vocalDelayBeats'
+>;
+function timingKey(s: SectionTimingDraft) {
+  return JSON.stringify([
+    s.bpm,
+    s.bpm ? (s.bpmScope ?? 'following') : null,
+    s.pickupBeats,
+    s.vocalDelayBeats,
+  ]);
+}
+
+export type TimelineTempo = { bar: number; bpm: number };
+/** Each effective tempo change, compared with the last played tempo, so the return
+ * after a section-only override is marked too. Cues carry timing forward but have no
+ * bars of their own to play. */
+export function timelineTempoChanges(
+  sections: readonly Section[],
+  songBpm: number | null,
+  meter?: string,
+) {
+  const timings = sectionTimings(sections, songBpm, meter);
+  const changes = new Map<string, TimelineTempo[]>();
+  let previous = songBpm ?? 0;
+  for (const section of sections) {
+    const timing = timings.get(section.id);
+    if (!timing || section.cue) continue;
+    const labels: TimelineTempo[] = [];
+    for (const { bpm, offset } of timing.runs) {
+      if (bpm && bpm !== previous) labels.push({ bar: offset + 1, bpm });
+      previous = bpm;
+    }
+    if (labels.length) changes.set(section.id, labels);
+  }
+  return changes;
+}
+
+export { vocalEntryText, vocalOffset, withVocalOffset } from './section-tempo';
+
+export function timingLabel(section: SectionTimingDraft, meter?: string) {
+  const offset = vocalOffset(section);
+  return [
+    section.bpm && `${section.bpm} BPM`,
+    offset !== undefined && `Vocal ${vocalEntryText(offset, meter)}`,
+    section.bpm && section.bpmScope !== 'section' && 'From here',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+export type EstimateChange = { id: string; from: number | null; to: number };
+
+function estimates(
+  sections: readonly Section[],
+  source: LyricSource,
+  options: { bpm: number | null; meter?: string; duration?: number | null },
+) {
+  return new Map<string, BarSnapResult>(
+    computeSectionBarSuggestions(sections, source, options).map((s) => [s.sectionId, s.snap]),
+  );
+}
+
+/**
+ * Automatic counts of other sections that an edit to one section would change.
+ * Only changes the edit itself causes are listed, so an estimate the drummer
+ * already left alone is not offered again for an unrelated edit.
+ */
+export function estimateChanges(
+  sections: readonly Section[],
+  source: LyricSource,
+  options: { bpm: number | null; meter?: string; duration?: number | null },
+  sectionId: string,
+  edit: (section: Section) => void,
+): EstimateChange[] {
+  if (!hasValidLyricTiming(source)) return [];
+  const draft = structuredClone(sections) as Section[];
+  const target = draft.find((section) => section.id === sectionId);
+  if (!target) return [];
+  edit(target);
+  const before = estimates(sections, source, options);
+  const after = estimates(draft, source, options);
+  return sections.flatMap((section) => {
+    const next = after.get(section.id)?.bars;
+    if (
+      section.id === sectionId ||
+      next === undefined ||
+      !canAutoUpdateBars(section) ||
+      next === before.get(section.id)?.bars ||
+      next === section.bars
+    )
+      return [];
+    return [{ id: section.id, from: section.bars, to: next }];
+  });
+}
+
 export type SectionEditDraft = {
+  timing?: SectionTimingDraft;
   role: Role;
   roleTouched: boolean;
   isCue: boolean;
@@ -269,19 +375,59 @@ export type SectionEditDraft = {
   useCustomTitle: boolean;
   barsText: string;
   barsConfirmed: boolean;
+  restoreEstimate?: boolean;
   notes: string;
   highlight?: Highlight;
   highlightTouched: boolean;
   /** The section's drum notation after the edit: omitted keeps it, [] removes it. */
   sheets?: DrumSheet[];
+  /** Other sections whose out-of-date estimates the drummer chose to update. */
+  updateIds?: string[];
 };
 
 export type SectionEditResult = {
   changed: boolean;
+  /** Sections whose automatic role followed the edit. */
   updatedIds: string[];
+  /** Other sections whose estimates the drummer chose to update. */
+  recountedIds?: string[];
+  /** The edited section's vocal entry changed. */
+  vocalChanged?: boolean;
   snapshots: Chart[];
   conflicts?: string[];
 };
+
+/** Toast text for an edit's side effects, or null when it had none worth saying. */
+export function followedEditSummary(
+  chart: Chart,
+  sectionId: string,
+  result: SectionEditResult,
+): string | null {
+  // Undo on the toast steps back once: past the role update when there was one.
+  if (result.updatedIds.length)
+    return `Updated ${pluralize(result.updatedIds.length, 'other section')}`;
+  const section = chart.content.sections.find((s) => s.id === sectionId);
+  if (!result.vocalChanged || !section) return null;
+  const label = sheetLabel(section, chart.content.sections) ?? 'Section';
+  const offset = vocalOffset(section);
+  return offset === undefined
+    ? `${label} · automatic vocal entry`
+    : `${label} · vocal ${vocalEntryText(offset, section.meter ?? chart.content.meter)}`;
+}
+
+/** The timing preview and Save must agree on which counts are fixed. */
+export function applyDraftBars(
+  section: Section,
+  draft: Pick<SectionEditDraft, 'restoreEstimate' | 'barsText' | 'barsConfirmed'>,
+) {
+  if (draft.restoreEstimate) {
+    section.barsAuto = true;
+    section.bars = null;
+    section.expression = undefined;
+  } else if (draft.barsText.trim() !== barText(section) || draft.barsConfirmed) {
+    applyBarText(section, draft.barsText);
+  }
+}
 
 /** Metadata from the open form must not roll back a later edit in another
  * tab. Keep the newer field if both tabs changed it and report the conflict. */
@@ -307,16 +453,27 @@ function reconcileSectionDraft(
     result.useCustomTitle = !!title(target);
     result.customTitle = title(target);
   }
+  if (draft.timing) {
+    if (timingKey(original) !== timingKey(target)) {
+      if (![timingKey(original), timingKey(target)].includes(timingKey(draft.timing)))
+        conflicts.push('timing');
+      delete result.timing;
+    }
+  }
   if (noteText(original) !== noteText(target)) {
     if (![noteText(original), noteText(target)].includes(draft.notes.trim()))
       conflicts.push('notes');
     result.notes = noteText(target);
   }
-  if (barText(original) !== barText(target)) {
+  if (
+    barText(original) !== barText(target) ||
+    (draft.restoreEstimate && original.barsAuto !== target.barsAuto)
+  ) {
     if (![barText(original), barText(target)].includes(draft.barsText.trim()))
       conflicts.push('bars');
     result.barsText = barText(target);
     result.barsConfirmed = false;
+    result.restoreEstimate = false;
   }
   if (
     draft.highlightTouched &&
@@ -338,7 +495,10 @@ export function applySectionEditDraft(
   chart: Chart,
   sectionId: string,
   draft: SectionEditDraft,
-  options?: { onBeforeRecalculate?: (chart: Chart) => void; original?: Section },
+  options?: {
+    original?: Section;
+    duration?: number | null;
+  },
 ): SectionEditResult {
   const target = chart.content.sections.find((section) => section.id === sectionId);
   if (!target)
@@ -348,8 +508,11 @@ export function applySectionEditDraft(
 
   const beforeUserEdit = structuredClone(chart);
   const beforeHash = contentHash(chart.content.sections);
+  const beforeBars = barText(target);
 
   let shouldRecalculate = false;
+  let vocalChanged = false;
+  const recountedIds: string[] = [];
   if (draft.isCue) {
     applyCue(target);
     applyNoteText(target, draft.notes);
@@ -366,11 +529,44 @@ export function applySectionEditDraft(
     } else if (roleChanged || draft.roleTouched || target.titleMode === 'custom') {
       target.titleMode = 'auto';
     }
-    if (draft.barsText.trim() !== barText(target) || draft.barsConfirmed) {
-      applyBarText(target, draft.barsText);
-      confirmSectionBars(target);
-    }
+    applyDraftBars(target, draft);
     applyNoteText(target, draft.notes);
+    const timingChanged = draft.timing && timingKey(draft.timing) !== timingKey(target);
+    if (timingChanged) {
+      vocalChanged = vocalOffset(draft.timing!) !== vocalOffset(target);
+      Object.assign(target, draft.timing);
+    }
+    if (timingChanged || draft.restoreEstimate || barText(target) !== beforeBars) {
+      // The edited section's own estimate follows its edit. Other sections change
+      // only where the drummer chose to update them.
+      const after = estimates(chart.content.sections, chart.source, {
+        bpm: chart.content.bpm,
+        meter: chart.content.meter,
+        duration: options?.duration,
+      });
+      const follow = (section: Section) => {
+        const snap = after.get(section.id);
+        if (!snap || !canAutoUpdateBars(section)) return false;
+        if (section.bars === snap.bars && section.barsConfident === snap.confident) return false;
+        section.bars = snap.bars;
+        section.barsAuto = true;
+        section.barsConfident = snap.confident;
+        return true;
+      };
+      follow(target);
+      if (draft.restoreEstimate && target.bars === null) {
+        // A source edit in another tab can invalidate the estimate shown in the draft.
+        const previous = beforeUserEdit.content.sections.find((s) => s.id === sectionId)!;
+        target.bars = previous.bars;
+        target.barsAuto = previous.barsAuto;
+        target.expression = previous.expression;
+        conflicts.push('bar estimate');
+      }
+      for (const id of draft.updateIds ?? []) {
+        const section = chart.content.sections.find((s) => s.id === id);
+        if (section && section !== target && follow(section)) recountedIds.push(id);
+      }
+    }
   }
 
   if (draft.highlightTouched) {
@@ -406,22 +602,25 @@ export function applySectionEditDraft(
 
   const snapshots: Chart[] = [beforeUserEdit];
   let updatedIds: string[] = [];
+  let afterUserEdit: Chart | undefined;
 
   if (shouldRecalculate && !target.cue) {
-    options?.onBeforeRecalculate?.(chart);
-    const afterUserEdit = structuredClone(chart);
-    const result = recalculateSectionRoles(chart.content.sections, target.id);
-    updatedIds = result.updatedIds;
-    if (updatedIds.length > 0) {
-      chart.reviewed = true;
-      snapshots.push(afterUserEdit);
-    }
+    syncChartRanges(chart);
+    afterUserEdit = structuredClone(chart);
+    updatedIds = recalculateSectionRoles(chart.content.sections, target.id).updatedIds;
+  }
+
+  if (updatedIds.length) {
+    chart.reviewed = true;
+    snapshots.push(afterUserEdit!);
   }
 
   const changed = userChanged || updatedIds.length > 0;
   return {
     changed,
     updatedIds,
+    ...(recountedIds.length && { recountedIds }),
+    ...(vocalChanged && { vocalChanged }),
     snapshots: changed ? snapshots : [],
     ...(conflicts.length && { conflicts }),
   };

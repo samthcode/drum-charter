@@ -77,6 +77,11 @@ export type Section = {
   spotKey?: string;
   bpm: number | null;
   meter: string;
+  /** Absent on older charts, which carry tempo changes forward. */
+  bpmScope?: 'section' | 'following';
+  /** Early and late are mutually exclusive. Zero beats means no automatic correction. */
+  pickupBeats?: number;
+  vocalDelayBeats?: number;
   pickup: string;
   notes: string;
   changes: SectionChange[];
@@ -189,6 +194,8 @@ export type Chart = {
   updatedAt: string;
   source: LyricSource;
   originalSource?: LyricSource;
+  // One initial recording prediction, including after navigating away during lookup.
+  initialTimingPending?: boolean;
   content: ChartContent;
   workspace: WorkspaceState | null;
   analysisBaseline?: {
@@ -474,7 +481,10 @@ export function restoreChartSnapshot(library: Library, snapshot: Chart) {
   const index = library.charts.findIndex((chart) => chart.id === snapshot.id);
   if (index < 0) return;
   preserveRemovedMusic(library, library.charts[index].content, snapshot.content);
-  library.charts[index] = { ...snapshot, updatedAt: now() };
+  const restored = { ...snapshot, updatedAt: now() };
+  // Undo restores the edit, not a completed discovery request.
+  if (!library.charts[index].initialTimingPending) delete restored.initialTimingPending;
+  library.charts[index] = restored;
 }
 
 // An automatic number is positional, so renumbering alone is not a conflicting edit.
@@ -530,6 +540,7 @@ export function deleteSetlist(library: Library, setlistId: string): void {
 
 export function duplicateChart(chart: Chart, name = `${chart.content.name} (copy)`): Chart {
   const copy = structuredClone(chart);
+  delete copy.initialTimingPending;
   renewSheetIds(copy.content);
   return {
     ...copy,
@@ -742,4 +753,20 @@ export function parseSongsResponse(data: unknown): Song[] {
     out.push(song);
   }
   return out;
+}
+
+/** Older charts kept a pickup as free text. A plain beat count there becomes the
+ * vocal entry the Timing page edits; anything else stays as a printed note. */
+export function adoptPickupText<
+  T extends Pick<Section, 'pickup' | 'pickupBeats' | 'vocalDelayBeats'>,
+>(section: T): T {
+  const match = /^\s*(\d+(?:\.\d+)?)\s*(?:beats?)?\s*$/i.exec(section.pickup);
+  const beats = match ? Number(match[1]) : NaN;
+  if (
+    !(beats >= 0 && beats <= 16) ||
+    section.pickupBeats !== undefined ||
+    section.vocalDelayBeats !== undefined
+  )
+    return section;
+  return { ...section, pickup: '', pickupBeats: beats };
 }

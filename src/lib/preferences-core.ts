@@ -68,6 +68,7 @@ export type Preferences = {
   /** Drum cover and drum cam searches in the Listen on sheet. */
   listenDrumCovers: boolean;
   listenDrumCams: boolean;
+  timingInspector: boolean;
   visualBeatFlash: boolean;
 
   // Gig & Stage
@@ -110,6 +111,7 @@ type PresetKey = Exclude<
   | 'listenProviders'
   | 'listenDrumCovers'
   | 'listenDrumCams'
+  | 'timingInspector'
   | 'songsSort'
   | 'setlistsSort'
   | 'arrangementsSort'
@@ -219,6 +221,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   listenProviders: [...LISTEN_PROVIDERS],
   listenDrumCovers: true,
   listenDrumCams: true,
+  timingInspector: false,
   visualBeatFlash: true,
 
   keepAwake: 'gig',
@@ -345,6 +348,7 @@ export function parsePreferences(input: unknown): Preferences {
     listenProviders: parseListenProviders(raw.listenProviders),
     listenDrumCovers: boolVal(raw.listenDrumCovers, true),
     listenDrumCams: boolVal(raw.listenDrumCams, true),
+    timingInspector: boolVal(raw.timingInspector, false),
     visualBeatFlash: boolVal(raw.visualBeatFlash, true),
 
     keepAwake: oneOf(raw.keepAwake, ['gig', 'sheets', 'off'] as const, 'gig'),

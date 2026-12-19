@@ -1,0 +1,131 @@
+'use client';
+
+import { useRef, useState } from 'react';
+import { ChevronRight, LoaderCircle } from 'lucide-react';
+import type { Chart } from '@/lib/model-core';
+import { sheetLabel } from '@/lib/sheet';
+import type { TimingReview } from '@/lib/timing-review';
+import { usePreferences } from './preferences';
+import { PillSheet, type PillSheetHandle } from './ui';
+import { PillHeroButton } from './pill-dock';
+import type { useTimingReview } from './use-timing-review';
+import timingStyles from './tempo-controls.module.css';
+
+export type TimingController = ReturnType<typeof useTimingReview>;
+
+export function TempoLoading() {
+  return (
+    <span className={timingStyles.loading}>
+      <LoaderCircle className="spin" size={13} aria-hidden="true" />
+    </span>
+  );
+}
+
+export function TimingSummary({ chart, review }: { chart: Chart; review: TimingReview }) {
+  const { prefs } = usePreferences();
+  const { bpm } = chart.content;
+  return (
+    <>
+      <div className={timingStyles.line}>
+        Song tempo{' '}
+        <strong>
+          {bpm !== review.bpm && bpm ? `${bpm} → ` : ''}
+          {review.bpm} BPM
+        </strong>
+      </div>
+      {review.sections.map((row) => {
+        const section = chart.content.sections.find((s) => s.id === row.id)!;
+        return (
+          <div key={row.id} className={timingStyles.line}>
+            {sheetLabel(section, chart.content.sections, prefs.sectionNumbering) || 'Section'}
+            <strong>
+              {row.uncertain ? '~' : ''}
+              {row.bpm} BPM
+            </strong>
+          </div>
+        );
+      })}
+      <p className="audio-drawer-foot">
+        {review.recording
+          ? 'Estimated from AcousticBrainz beats.'
+          : 'Estimated from song metadata.'}{' '}
+        Existing section tempos and manual counts stay unchanged.
+        {review.sections.some((row) => row.uncertain) && ' A ~ marks a less certain tempo.'}
+      </p>
+    </>
+  );
+}
+
+/** Chart and Cut expose the pending proposal without opening audio or starting playback. */
+export function TimingPrompt({
+  chart,
+  timing,
+  onApply,
+}: {
+  chart: Chart;
+  timing: TimingController;
+  onApply: (review: TimingReview) => void;
+}) {
+  const sheet = useRef<PillSheetHandle>(null);
+  const [openKey, setOpenKey] = useState<string>();
+  const { review, dismiss } = timing;
+  const { bpm } = chart.content;
+  const label =
+    review &&
+    (bpm !== review.bpm
+      ? `${bpm ? bpm + ' → ' : ''}${review.bpm} BPM`
+      : `${review.sections.length} tempo change${review.sections.length === 1 ? '' : 's'}`);
+  // Keep only the text for the closing transition. Actions always use the live review.
+  const [lastLabel, setLastLabel] = useState(label);
+  if (label && label !== lastLabel) setLastLabel(label);
+  if (openKey && openKey !== review?.key) setOpenKey(undefined);
+  if (!lastLabel) return null;
+  return (
+    <>
+      <div className={timingStyles.prompt} inert={!review} aria-hidden={!review}>
+        <div>
+          <button
+            type="button"
+            className={timingStyles.link}
+            aria-haspopup="dialog"
+            onClick={() => review && setOpenKey(review.key)}
+          >
+            Review timing
+            <span>
+              {lastLabel}
+              <ChevronRight size={15} aria-hidden="true" />
+            </span>
+          </button>
+        </div>
+      </div>
+      {review && openKey === review.key && (
+        <PillSheet
+          sheetRef={sheet}
+          title="Review timing"
+          initialFocus=".pill-sheet-dismiss"
+          onClose={() => setOpenKey(undefined)}
+          actions={
+            <>
+              <button
+                type="button"
+                className="pill-sheet-back-btn"
+                onClick={() => sheet.current?.close({ onAfterClose: dismiss })}
+              >
+                Keep current
+              </button>
+              <PillHeroButton
+                onClick={() => sheet.current?.close({ onAfterClose: () => onApply(review) })}
+              >
+                Apply
+              </PillHeroButton>
+            </>
+          }
+        >
+          <div className={timingStyles.timing}>
+            <TimingSummary chart={chart} review={review} />
+          </div>
+        </PillSheet>
+      )}
+    </>
+  );
+}

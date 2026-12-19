@@ -192,6 +192,15 @@ export function SheetPage() {
         />
       </SettingsGroup>
       <ListenSettings />
+      <SettingsGroup title="Diagnostics">
+        <SwitchSetting
+          id="timing-inspector"
+          label="Timing inspector"
+          detail="See bar estimates and lyric timing in More"
+          checked={prefs.timingInspector}
+          onChange={(value) => setPref('timingInspector', value)}
+        />
+      </SettingsGroup>
     </PageLayout>
   );
 }

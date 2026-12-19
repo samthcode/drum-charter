@@ -1,3 +1,10 @@
+import { bpmMetadata, recordingId, type BpmMetadata } from '../bpm-metadata';
+import {
+  SUBMISSION_LIMIT,
+  beatSequences,
+  matchedRecording,
+  sameRecording,
+} from './beat-recordings';
 import { z } from 'zod';
 import type { PreviewMatch, Song } from '../model';
 import {
@@ -77,14 +84,16 @@ async function upstream(provider: string, url: URL, signal?: AbortSignal): Promi
     await waitForSlot(wait, signal);
   }
   const interval = { musicbrainz: 1100, lrclib: 800, itunes: 3100, deezer: 400 }[provider] ?? 1000;
+  // The AcousticBrainz archive often takes 10–20 seconds, even for a small answer.
+  const timeout = provider === 'acousticbrainz' ? 25_000 : 8000;
   state.next.set(provider, Date.now() + interval);
   let response: Response;
   try {
     response = await fetch(url, {
       headers: { 'User-Agent': identity(), Accept: 'application/json' },
       signal: signal
-        ? AbortSignal.any([signal, AbortSignal.timeout(8000)])
-        : AbortSignal.timeout(8000),
+        ? AbortSignal.any([signal, AbortSignal.timeout(timeout)])
+        : AbortSignal.timeout(timeout),
       cache: 'no-store',
       redirect: 'error',
     });
@@ -111,6 +120,10 @@ async function upstream(provider: string, url: URL, signal?: AbortSignal): Promi
         ? 'LRCLIB is unavailable or returned an error. Retry later, or continue without lyrics and paste your own in the editor.'
         : 'The music source returned an error. Your local charts are unaffected.',
     );
+  return boundedJson(response);
+}
+
+async function boundedJson(response: Response): Promise<unknown> {
   const reader = response.body?.getReader();
   if (!reader) throw new ProviderError('The source returned an empty response.');
   const chunks: Uint8Array[] = [];
@@ -445,13 +458,22 @@ export async function getPreview(trackId: string) {
 }
 
 export type BpmLookupResult =
-  | { status: 'found'; bpm: number; source: 'freqblog' | 'deezer' }
+  | (BpmMetadata & { status: 'found'; bpm: number; source: 'freqblog' | 'deezer' })
   | { status: 'pending'; bpm: null; source: null; retryAfter: number }
   | { status: 'miss'; bpm: null; source: null }
-  | { status: 'rate_limited'; bpm: null; source: null; retryAfter: number };
+  | { status: 'rate_limited'; bpm: null; source: null; retryAfter: number }
+  /** The source failed this time. Never cached: ask again shortly. */
+  | { status: 'error'; bpm: null; source: null };
 
 const FreqBlogLookupSchema = z.object({
   bpm: z.number().nullable().optional(),
+  track_name: z.string().nullish(),
+  artist_name: z.string().nullish(),
+  duration_ms: z.number().nullish(),
+  is_remix: z.boolean().nullish(),
+  mbid: z.unknown().optional(),
+  bpm_alt: z.unknown().optional(),
+  bpm_confidence: z.unknown().optional(),
   bpm_snapped: z.number().nullable().optional(),
 });
 
@@ -467,7 +489,7 @@ function validBpmValue(value: number | null | undefined): number | null {
 }
 
 type FreqBlogOutcome =
-  | { kind: 'found'; bpm: number }
+  | { kind: 'found'; bpm: number; details: BpmMetadata }
   | { kind: 'pending'; retryAfter: number }
   | { kind: 'rate_limited'; retryAfter: number }
   | { kind: 'miss' }
@@ -475,8 +497,7 @@ type FreqBlogOutcome =
   | { kind: 'error' };
 
 async function lookupFreqBlogBpm(
-  title: string,
-  artist: string,
+  target: PreviewIdentity & { mbid?: string },
   signal?: AbortSignal,
 ): Promise<FreqBlogOutcome> {
   const apiKey = configuredFreqBlogKey();
@@ -493,8 +514,12 @@ async function lookupFreqBlogBpm(
 
   const url = new URL('https://api.freqblog.com/lookup');
   url.search = new URLSearchParams({
-    track: title,
-    ...(artist ? { artist } : {}),
+    ...(target.mbid
+      ? { mbid: target.mbid }
+      : {
+          track: target.version ? `${target.title} (${target.version})` : target.title,
+          ...(target.artist ? { artist: target.artist } : {}),
+        }),
     wait: '15',
   }).toString();
 
@@ -538,12 +563,36 @@ async function lookupFreqBlogBpm(
   if (!response.ok) return { kind: 'error' };
 
   try {
-    const payload = await response.json();
+    const payload = await boundedJson(response);
     const parsed = FreqBlogLookupSchema.safeParse(payload);
     if (!parsed.success) return { kind: 'miss' };
     const bpm = validBpmValue(parsed.data.bpm_snapped) ?? validBpmValue(parsed.data.bpm);
-    return bpm !== null ? { kind: 'found', bpm } : { kind: 'miss' };
+    const row = parsed.data;
+    if (bpm === null || (target.mbid && row.mbid && recordingId(row.mbid) !== target.mbid))
+      return { kind: 'miss' };
+    if (row.is_remix && !/\bremix\b/i.test(target.title + ' ' + target.version))
+      return { kind: 'miss' };
+    if (
+      !sameRecording(target, {
+        title: row.track_name ?? target.title,
+        artist: row.artist_name ?? target.artist,
+        duration: row.duration_ms == null ? null : row.duration_ms / 1000,
+        version: target.mbid ? target.version : undefined,
+      })
+    )
+      return { kind: 'miss' };
+    return {
+      kind: 'found',
+      bpm,
+      details: bpmMetadata({
+        rawBpm: row.bpm,
+        bpmAlt: row.bpm_alt,
+        bpmConfidence: row.bpm_confidence,
+        mbid: row.mbid ?? target.mbid,
+      }),
+    };
   } catch {
+    signal?.throwIfAborted();
     return { kind: 'error' };
   }
 }
@@ -564,7 +613,7 @@ async function lookupDeezerBpm(
         { album: options.album, duration: options.duration, version: options.version },
         signal,
       );
-      const top = matches.find((match) => match.automatic !== false) ?? matches[0];
+      const top = matches.find((match) => match.automatic);
       if (!top) return null;
       trackId = String(top.id);
     }
@@ -576,6 +625,20 @@ async function lookupDeezerBpm(
     );
     const parsed = DeezerTrackSchema.safeParse(raw);
     if (!parsed.success) return null;
+    const track = parsed.data;
+    if (
+      String(track.id) !== trackId ||
+      !sameRecording(
+        { title, artist, ...options },
+        {
+          title: track.title,
+          artist: track.artist.name,
+          duration: track.duration,
+          version: track.title_version === 'Studio' ? '' : track.title_version,
+        },
+      )
+    )
+      return null;
     // Deezer commonly returns 0 when BPM is unknown.
     return validBpmValue(parsed.data.bpm);
   } catch {
@@ -592,20 +655,25 @@ async function lookupDeezerBpm(
 export async function lookupBpm(
   title: string,
   artist: string,
-  options: Omit<PreviewIdentity, 'title' | 'artist'> & { deezerId?: string } = {},
+  options: Omit<PreviewIdentity, 'title' | 'artist'> & { deezerId?: string; mbid?: string } = {},
   signal?: AbortSignal,
 ): Promise<BpmLookupResult> {
-  const key = `bpm-v1:${JSON.stringify({
+  const mbid = recordingId(options.mbid);
+  const key = `bpm-v2:${JSON.stringify({
     title: title.trim().toLowerCase(),
     artist: artist.trim().toLowerCase(),
     deezerId: options.deezerId ?? '',
+    mbid,
+    version: options.version,
+    album: options.album,
+    duration: options.duration,
   })}`;
   return metadata(
     key,
     async (sharedSignal): Promise<BpmLookupResult> => {
-      const freqblog = await lookupFreqBlogBpm(title, artist, sharedSignal);
+      const freqblog = await lookupFreqBlogBpm({ title, artist, ...options, mbid }, sharedSignal);
       if (freqblog.kind === 'found') {
-        return { status: 'found', bpm: freqblog.bpm, source: 'freqblog' };
+        return { status: 'found', bpm: freqblog.bpm, source: 'freqblog', ...freqblog.details };
       }
 
       const deezerBpm = await lookupDeezerBpm(title, artist, options, sharedSignal);
@@ -624,9 +692,49 @@ export async function lookupBpm(
           retryAfter: freqblog.retryAfter,
         };
       }
+      // A failed request is not a miss: caching it would leave the song with no tempo.
+      if (freqblog.kind === 'error') return { status: 'error', bpm: null, source: null };
+      if (freqblog.kind === 'unconfigured' && !deezerEnabled())
+        console.warn('BPM lookup has no source: set FREQBLOG_API_KEY.');
       return { status: 'miss', bpm: null, source: null };
     },
     signal,
     (value) => value.status === 'found' || value.status === 'miss',
+  );
+}
+
+export async function lookupBeats(
+  target: PreviewIdentity & { mbid?: string },
+  signal?: AbortSignal,
+) {
+  return metadata(
+    `beats:${JSON.stringify(target)}`,
+    async (sharedSignal) => {
+      let mbid = recordingId(target.mbid);
+      if (!mbid) {
+        if (target.mbid || !target.artist || !target.duration) return null;
+        const url = new URL('https://musicbrainz.org/ws/2/recording/');
+        const quote = (s: string) => '"' + s.replace(/[’‘]/g, "'").replace(/["\\\r\n]/g, ' ') + '"';
+        url.search = new URLSearchParams({
+          query: `recording:${quote(target.title)} AND artist:${quote(target.artist)}`,
+          fmt: 'json',
+          limit: '100',
+        }).toString();
+        mbid = matchedRecording(target, await upstream('musicbrainz', url, sharedSignal));
+        if (!mbid) return null;
+      }
+      // A features filter omits beats_position. Fetch multiple submissions in one bounded request.
+      const url = new URL('https://acousticbrainz.org/api/v1/low-level');
+      url.search =
+        'recording_ids=' +
+        Array.from({ length: SUBMISSION_LIMIT }, (_, i) => `${mbid}:${i}`).join(';');
+      const sequences = beatSequences(
+        await upstream('acousticbrainz', url, sharedSignal),
+        mbid,
+        target.duration,
+      );
+      return sequences.length ? { mbid, sequences } : null;
+    },
+    signal,
   );
 }

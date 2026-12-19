@@ -1,0 +1,452 @@
+.controls,
+.timing {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.stepper,
+.scope,
+.line,
+.link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.line,
+.link {
+  width: 100%;
+  min-height: 44px;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+.link {
+  border-inline: 0;
+  border-block: 1px solid var(--border-subtle);
+  background: none;
+  padding: 0;
+  color: var(--text);
+}
+.link > span {
+  display: flex;
+  align-items: center;
+  color: var(--role-chorus);
+  gap: 4px;
+  text-align: right;
+  font-weight: 500;
+}
+.line {
+  color: var(--muted);
+}
+.stepper {
+  justify-content: center;
+  gap: clamp(6px, 3vw, 22px);
+}
+.stepper button,
+.tap,
+.scope button,
+.line button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: var(--selection-radius);
+  border: 1px solid var(--border-control);
+  color: var(--text);
+  background: none;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.stepper button {
+  padding: 0;
+}
+.line button {
+  border: 0;
+  color: var(--role-chorus);
+  padding: 0;
+}
+.stepper input[inputmode],
+.line input[inputmode] {
+  color: var(--text);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  min-height: 44px;
+  border-radius: 14px;
+}
+.stepper input[inputmode] {
+  font-size: clamp(32px, 10vw, 40px);
+  font-weight: 650;
+  width: 4em;
+  background: transparent;
+  padding: 0;
+  border-color: transparent;
+  letter-spacing: -0.04em;
+}
+.stepper input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.line input[inputmode] {
+  width: 76px;
+  font-size: 16px;
+}
+.tap,
+.scope button[aria-pressed='true'] {
+  background: var(--selection-fill);
+  color: var(--selection-ink);
+}
+.tap {
+  width: 100%;
+  min-height: 52px;
+  border: 0;
+  gap: 10px;
+  font-size: 15px;
+  touch-action: manipulation;
+}
+.tap:active {
+  background: var(--accent-soft);
+}
+.tap span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.scope button[aria-pressed='true'] {
+  border-color: var(--selection-ink);
+}
+.controls :is(button, input):focus-visible,
+.timing :is(button, input):focus-visible,
+.link:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.hint {
+  font-size: 13px;
+  line-height: 1.4;
+  margin: 0;
+  color: var(--muted);
+}
+
+.prompt {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows var(--dur-dock) var(--ease-out),
+    opacity var(--dur-fast) ease,
+    visibility var(--dur-fast) ease;
+}
+.prompt > div {
+  min-height: 0;
+  overflow: clip;
+}
+.prompt .link:focus-visible {
+  outline-offset: -2px;
+}
+.prompt[inert] {
+  visibility: hidden;
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+@starting-style {
+  .prompt {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .prompt {
+    transition: none;
+  }
+}
+
+.loading {
+  display: inline-flex;
+  vertical-align: -2px;
+}
+
+.vocal {
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+.readout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.readout > button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--selection-radius);
+  border: 1px solid var(--border-control);
+  background: none;
+  color: var(--text);
+  padding: 0;
+}
+.readout > button:disabled {
+  opacity: 0.4;
+}
+.readout p {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  text-align: center;
+}
+.readout strong {
+  font-size: 15px;
+  font-weight: 650;
+  text-wrap: balance;
+}
+@media (max-width: 380px) {
+  /* Room for two lines always, so a longer entry never moves the ruler mid-drag. */
+  .readout strong {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 2.6em;
+    font-size: 14px;
+    line-height: 1.3;
+  }
+}
+.readout span {
+  font-size: 12px;
+  color: var(--micro-label);
+}
+/* Auto and Set by you take the same height, so grabbing the handle never moves the sheet. */
+.readout p > span {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.3em;
+  min-height: 24px;
+}
+.readout span button {
+  border: 0;
+  background: none;
+  padding: 0;
+  min-height: 24px;
+  font: inherit;
+  color: var(--role-chorus);
+}
+
+.ruler {
+  display: grid;
+  gap: 4px;
+}
+.overview {
+  display: grid;
+  gap: 6px;
+}
+.overviewBar {
+  position: relative;
+  height: 6px;
+}
+.overviewBar > span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 3px;
+  background: var(--zone-tone);
+  opacity: 0.45;
+  box-shadow: inset 0 0 0 1px var(--canvas);
+}
+.overviewBar > span[data-current] {
+  opacity: 0.8;
+}
+.overviewBar > .window {
+  top: -4px;
+  bottom: -4px;
+  border: 1px solid var(--text);
+  border-radius: 4px;
+  background: none;
+  box-shadow: none;
+  opacity: 1;
+}
+.overviewLabels {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--micro-label);
+  font-variant-numeric: tabular-nums;
+}
+.ruler > *,
+.overview > * {
+  min-width: 0;
+}
+.overviewLabels > span {
+  display: flex;
+  /* Each label keeps its count (up to three digits) and a few letters, so none
+     collapses into the next. */
+  min-width: calc(3ch + 3.4em);
+  white-space: nowrap;
+}
+.overviewLabels > span > span:first-child {
+  min-width: 3ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.overviewLabels > span > span + span {
+  flex: none;
+  white-space: pre;
+}
+.overviewLabels [data-current] {
+  min-width: calc(5ch + 3.4em);
+  color: var(--text);
+}
+.overviewLabels [data-current] > span:first-child {
+  min-width: 5ch;
+}
+.rail {
+  position: relative;
+  height: 104px;
+  margin-top: 4px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* A new window moves every mark at once, handle and lyric label included. */
+.rail > * {
+  transition:
+    left var(--dur-fast, 160ms) var(--dock-ease, ease-out),
+    right var(--dur-fast, 160ms) var(--dock-ease, ease-out),
+    width var(--dur-fast, 160ms) var(--dock-ease, ease-out);
+}
+.rail[data-held] > * {
+  transition: none;
+}
+.zone {
+  position: absolute;
+  top: 28px;
+  height: 40px;
+  background: color-mix(in srgb, var(--zone-tone) 16%, transparent);
+  overflow: hidden;
+}
+.zone span {
+  /* Above the barlines, on a backing of the zone's own tint. */
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: fit-content;
+  max-width: calc(100% - 12px);
+  margin: 6px 0 0 6px;
+  padding: 1px 3px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--zone-tone) 16%, var(--drawer-surface));
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--zone-tone);
+}
+.tick {
+  position: absolute;
+  top: 60px;
+  width: 1px;
+  height: 8px;
+  background: var(--border);
+}
+.tick[data-bar] {
+  top: 28px;
+  height: 40px;
+}
+.tick span {
+  position: absolute;
+  top: 22px;
+  left: 4px;
+  font-size: 11px;
+  color: var(--micro-label);
+  font-variant-numeric: tabular-nums;
+}
+.downbeat {
+  position: absolute;
+  top: 22px;
+  bottom: 30px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text);
+  pointer-events: none;
+  z-index: 2;
+}
+.lyricLabel {
+  position: absolute;
+  top: 0;
+  display: flex;
+  pointer-events: none;
+}
+.lyricLabel[data-flip] {
+  justify-content: flex-end;
+}
+.lyricLabel span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--zone-tone, var(--role-chorus));
+}
+.handle {
+  position: absolute;
+  top: 0;
+  width: 44px;
+  height: 86px;
+  margin-left: -22px;
+  z-index: 3;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.handle::before {
+  content: '';
+  position: absolute;
+  left: 20px;
+  top: 0;
+  bottom: 14px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--zone-tone, var(--text));
+}
+.handle::after {
+  content: '';
+  position: absolute;
+  left: 14px;
+  bottom: 6px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--zone-tone, var(--text));
+}
+.handle:focus-visible {
+  outline: none;
+}
+.handle:focus-visible::after {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+}
+.time {
+  position: absolute;
+  bottom: 0;
+  transform: translateX(-50%);
+  font-size: 11px;
+  color: var(--micro-label);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.time[data-lyric] {
+  color: var(--zone-tone, var(--role-chorus));
+}
+@media (prefers-reduced-motion: reduce) {
+  .rail > * {
+    transition: none;
+  }
+}
