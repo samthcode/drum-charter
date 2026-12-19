@@ -284,11 +284,12 @@
 }
 .overviewLabels > span {
   display: flex;
-  min-width: 0;
+  /* Each label keeps its count and a few letters, so none collapses into the next. */
+  min-width: calc(3ch + 2.6em);
   white-space: nowrap;
 }
 .overviewLabels > span > span:first-child {
-  min-width: 0;
+  min-width: 3ch;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -300,6 +301,9 @@
   color: var(--text);
   /* A long current name gives way before its neighbours do. */
   flex-shrink: 1000;
+}
+.overviewLabels [data-current] > span:first-child {
+  min-width: 5ch;
 }
 .rail {
   position: relative;

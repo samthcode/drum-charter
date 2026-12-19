@@ -33,6 +33,12 @@ const ZONE_LABEL_PX = 52;
 /** Keep "the 1" together when the readout wraps. */
 const keepOne = (text: string) => text.replace(/ the 1$/, ' the\u00a01');
 
+/** Where a control sits in its sheet and on screen. */
+const readAnchor = (line: HTMLElement) => ({
+  offset: line.offsetTop,
+  top: line.getBoundingClientRect().top,
+});
+
 export function formatClock(seconds: number) {
   const minutes = Math.floor(seconds / 60);
   return `${minutes}:${(seconds - minutes * 60).toFixed(1).padStart(4, '0')}`;
@@ -83,29 +89,38 @@ export function SectionTiming({
     const line = firstControl.current;
     const body = line?.closest<HTMLElement>('.pill-sheet-body');
     if (!line || !body) return;
-    const read = () => ({ offset: line.offsetTop, top: line.getBoundingClientRect().top });
     const before = anchor.current;
-    const now = read();
+    const now = readAnchor(line);
     if (before && before.offset !== now.offset && body.scrollHeight > body.clientHeight) {
       body.scrollTop += now.top - before.top;
-      anchor.current = read();
+      anchor.current = readAnchor(line);
     } else anchor.current = now;
   });
+  // Record where the controls sit just before anything can move them.
+  const trackAnchor = () => {
+    if (firstControl.current) anchor.current = readAnchor(firstControl.current);
+  };
   useEffect(() => {
     const body = firstControl.current?.closest<HTMLElement>('.pill-sheet-body');
-    const line = firstControl.current;
-    if (!body || !line) return;
     const track = () => {
-      anchor.current = { offset: line.offsetTop, top: line.getBoundingClientRect().top };
+      if (firstControl.current) anchor.current = readAnchor(firstControl.current);
     };
-    body.addEventListener('scroll', track, { passive: true });
-    return () => body.removeEventListener('scroll', track);
+    body?.addEventListener('scroll', track, { passive: true });
+    window.addEventListener('resize', track);
+    window.visualViewport?.addEventListener('resize', track);
+    return () => {
+      body?.removeEventListener('scroll', track);
+      window.removeEventListener('resize', track);
+      window.visualViewport?.removeEventListener('resize', track);
+    };
   }, []);
 
   return (
     <form
       id={formId}
       className={styles.timing}
+      onPointerDownCapture={trackAnchor}
+      onKeyDownCapture={trackAnchor}
       onSubmit={(event) => {
         event.preventDefault();
         if (value.trim() && !bpm) {
