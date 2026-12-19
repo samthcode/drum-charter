@@ -99,6 +99,7 @@ Written cues can contain music alone. They appear in Lyrics and beside pinned li
 
 - **Settings** opens on a live sample of your latest song (or a short demo) drawn with your current settings, with quick tiles for text size, click volume and true black below it. Tap part of the sample to jump to the setting that changes it.
 - The rest is grouped into short pages: **Sheet**, **Colours**, **Click**, **Gig**, **New songs**, **Home** and **Backup & storage**. **Search settings** in the pill finds any setting and opens its page.
+- Tempo changes show inline in the Notes column, including the return to the song tempo after a section-only change (for example a slow opening, then `156 BPM` on the next verse). Small early/late vocal notes sit under their rows in Chart view: **More → Hide vocal timing** turns them off. Gig mode never shows them.
 - **Settings → Sheet → Diagnostics → Timing inspector** adds **Timing inspector** to More on Chart and Lyrics. Compare the raw estimate with the rounded and saved counts, see the timing error, confidence and vocal offsets, or expand **Line timings** to see the gap between successive lyrics. The inspector is read-only and off by default.
 - **Presets** keep your setup under a name: **Save as preset** and choose which pages it covers (for example Colours and Click but not Home). Tap a preset's dot, or swipe the sample, to switch; **Undo** goes back. **Reset settings** keeps your presets.
 

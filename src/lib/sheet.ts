@@ -1,3 +1,4 @@
+import { sectionTimings } from './section-tempo';
 import { syncChartRanges } from './cut';
 import { applyAutoTimingToChart } from './bar-detection';
 import { reconcileSheets, type DrumSheet } from './drums';
@@ -274,11 +275,42 @@ function timingKey(s: SectionTimingDraft) {
   ]);
 }
 
-export function timingLabel(section: SectionTimingDraft) {
+export type TimelineTempo = { bar: number; bpm: number };
+/** Each effective tempo change, compared with the last played tempo, so the return
+ * after a section-only override is marked too. Cues carry timing forward but have no
+ * bars of their own to play. */
+export function timelineTempoChanges(
+  sections: readonly Section[],
+  songBpm: number | null,
+  meter?: string,
+) {
+  const timings = sectionTimings(sections, songBpm, meter);
+  const changes = new Map<string, TimelineTempo[]>();
+  let previous = songBpm ?? 0;
+  for (const section of sections) {
+    const timing = timings.get(section.id);
+    if (!timing || section.cue) continue;
+    const labels: TimelineTempo[] = [];
+    for (const { bpm, offset } of timing.runs) {
+      if (bpm && bpm !== previous) labels.push({ bar: offset + 1, bpm });
+      previous = bpm;
+    }
+    if (labels.length) changes.set(section.id, labels);
+  }
+  return changes;
+}
+
+export function vocalTimingLabel(section: SectionTimingDraft) {
   const beats = section.vocalDelayBeats ?? section.pickupBeats;
+  return beats
+    ? `${beats} beat${beats === 1 ? '' : 's'} ${section.vocalDelayBeats ? 'late' : 'early'}`
+    : '';
+}
+
+export function timingLabel(section: SectionTimingDraft) {
   return [
     section.bpm && `${section.bpm} BPM`,
-    beats && `${beats} beat${beats === 1 ? '' : 's'} ${section.vocalDelayBeats ? 'late' : 'early'}`,
+    vocalTimingLabel(section),
     section.bpm && section.bpmScope !== 'section' && 'From here',
   ]
     .filter(Boolean)

@@ -18,6 +18,8 @@ export function ArrangementPreview({
       <MusicSummary hidden={hideSheetMusic}>
         <ChartTimeline
           sections={sections}
+          songBpm={chart.content.bpm}
+          meter={chart.content.meter}
           source={chart.source}
           lyricCues={chart.content.lyricCues}
           compact

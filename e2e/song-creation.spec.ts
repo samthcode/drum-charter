@@ -376,7 +376,7 @@ test('creation fills recording and section tempos once, without confirmation', a
   release();
   await expect(page.locator('.sheet-status-meta')).toHaveText('156 BPM · 4/4');
   await expect(page.getByRole('status').filter({ hasText: 'Estimating tempo' })).toBeHidden();
-  await expect(page.locator('.timeline-timing').first()).toHaveText('96 BPM');
+  await expect(page.locator('.timeline-bpm').first()).toHaveText('96 BPM');
   await expect(page.getByRole('button', { name: /Review timing/ })).toHaveCount(0);
   await moreAction(page, /^Tempo & preview/);
   const input = page.getByLabel('Tempo', { exact: true });
@@ -386,7 +386,7 @@ test('creation fills recording and section tempos once, without confirmation', a
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.reload();
   await expect(page.locator('.sheet-status-meta')).toHaveText('143 BPM · 4/4');
-  await expect(page.locator('.timeline-timing').first()).toHaveText('96 BPM');
+  await expect(page.locator('.timeline-bpm').first()).toHaveText('96 BPM');
 });
 
 for (const delay of ['beats', 'bpm'] as const) {

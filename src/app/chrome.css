@@ -2376,6 +2376,25 @@ html[data-scroll-locked='true'] .sheet-head {
 .timeline-notes {
   font-size: calc(13px * var(--reading-scale, 1));
 }
+.timeline-tempo {
+  margin-inline-end: 0.25em;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.timeline-bpm {
+  white-space: nowrap;
+}
+.timeline-bpm small {
+  font-size: 0.74em;
+  letter-spacing: 0.02em;
+}
+.timeline-vocal {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: max(10px, 0.7em);
+  font-weight: 450;
+  letter-spacing: normal;
+}
 .timeline-cue {
   grid-column: 1 / -1;
   color: #f0e6ea;
@@ -2413,8 +2432,8 @@ html[data-scroll-locked='true'] .sheet-head {
   text-align: center;
 }
 .timeline-edit-cell.timeline-notes {
-  flex: 1;
-  width: 100%;
+  display: block;
+  width: calc(100% + 12px);
   font-size: calc(13px * var(--reading-scale, 1));
   color: var(--text);
 }
@@ -8631,12 +8650,4 @@ html[data-motion='reduced'] .listen-cover[data-pressing] .listen-cover-face {
   border-color: var(--text);
   background: var(--text);
   color: var(--canvas);
-}
-
-.timeline-timing {
-  grid-column: 2;
-  color: var(--muted);
-  font-size: 0.93em;
-  font-variant-numeric: tabular-nums;
-  padding-block: 3px;
 }

@@ -23,6 +23,7 @@ import {
   ChevronLeft,
   FileText,
   Maximize2,
+  Mic,
   Minimize2,
   MoreHorizontal,
   Music2,
@@ -205,6 +206,13 @@ export function EditorView(props: EditorProps) {
   );
 }
 
+/** Early/late vocal entries are a reading preference, never chart data. */
+function useVocalTimingToggle() {
+  const { prefs, setPref } = usePreferences();
+  const shown = prefs.showVocalTiming;
+  return useCallback(() => setPref('showVocalTiming', !shown), [setPref, shown]);
+}
+
 function ChartReader({
   id,
   gig,
@@ -216,6 +224,7 @@ function ChartReader({
 }: EditorProps & { library: Library; held: boolean }) {
   const { mutate, editChart, getLibrary } = useWorkspace();
   const { prefs } = usePreferences();
+  const toggleVocalTiming = useVocalTimingToggle();
   const { showToast, dismissToast } = useToast();
   const recalcToastIdRef = useRef<number | null>(null);
   const clearRecalcToast = useCallback(() => {
@@ -394,6 +403,7 @@ function ChartReader({
   );
   const lyricSections = lines.filter((section) => !section.cue);
   const hasLinkedLyrics = lyricSections.some((section) => section.lines.length > 0);
+  const hasVocalTiming = lyricSections.some((s) => s.pickupBeats || s.vocalDelayBeats);
   const paired = !gig && wide && combined && hasLinkedLyrics && view === 'chart';
   const readerView: ReaderView = paired ? 'both' : view;
 
@@ -1468,6 +1478,16 @@ function ChartReader({
                     action: { label: 'Undo', onClick: () => setHidden(!hidden) },
                   });
                 },
+              },
+            ]
+          : []),
+        ...(view === 'chart' && hasVocalTiming
+          ? [
+              {
+                label: prefs.showVocalTiming ? 'Hide vocal timing' : 'Show vocal timing',
+                icon: <Mic size={15} aria-hidden="true" />,
+                placement: 'primary' as const,
+                onClick: toggleVocalTiming,
               },
             ]
           : []),

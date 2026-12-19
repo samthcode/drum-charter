@@ -30,6 +30,7 @@ export type Preferences = {
   defaultHighlights: 'chorus-bridge' | 'chorus-only' | 'none';
   highlightPalette: 'orchid' | 'highvis' | 'minimal';
   showPinnedCues: boolean;
+  showVocalTiming: boolean;
   oledBlack: boolean;
   reduceMotion: 'system' | 'always';
 
@@ -112,6 +113,7 @@ type PresetKey = Exclude<
   | 'listenDrumCovers'
   | 'listenDrumCams'
   | 'timingInspector'
+  | 'showVocalTiming'
   | 'songsSort'
   | 'setlistsSort'
   | 'arrangementsSort'
@@ -192,6 +194,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   defaultHighlights: 'chorus-bridge',
   highlightPalette: 'orchid',
   showPinnedCues: true,
+  showVocalTiming: true,
   oledBlack: false,
   reduceMotion: 'system',
 
@@ -295,6 +298,7 @@ export function parsePreferences(input: unknown): Preferences {
       'orchid',
     ),
     showPinnedCues: boolVal(raw.showPinnedCues, true),
+    showVocalTiming: boolVal(raw.showVocalTiming, true),
     oledBlack: boolVal(raw.oledBlack, false),
     reduceMotion: oneOf(raw.reduceMotion, ['system', 'always'] as const, 'system'),
 

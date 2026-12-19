@@ -5,6 +5,7 @@ import {
   Suspense,
   memo,
   useCallback,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -28,7 +29,9 @@ import {
   sheetDisplayRole,
   sheetHighlight,
   sheetLabel,
-  timingLabel,
+  timelineTempoChanges,
+  vocalTimingLabel,
+  type TimelineTempo,
   type SectionEditDraft,
 } from '@/lib/sheet';
 import { InlineMusic, CueMusic } from './sheet-music';
@@ -169,6 +172,10 @@ export function ChartTimeline({
   } | null>(null);
   const [notice, setNotice] = useState('');
 
+  const tempos = useMemo(
+    () => timelineTempoChanges(sections, songBpm ?? null, meter),
+    [sections, songBpm, meter],
+  );
   const labelSignature = useMemo(
     () =>
       compact
@@ -308,6 +315,8 @@ export function ChartTimeline({
                 <TimelineRow
                   key={section.id}
                   section={section}
+                  tempos={tempos.get(section.id)}
+                  showVocalTiming={!gig && prefs.showVocalTiming}
                   sections={sections}
                   source={source}
                   lyricCues={lyricCues}
@@ -372,6 +381,8 @@ export function ChartTimeline({
 
 const TimelineRow = memo(function TimelineRow({
   section,
+  tempos,
+  showVocalTiming,
   sections,
   source,
   lyricCues,
@@ -388,6 +399,8 @@ const TimelineRow = memo(function TimelineRow({
   onCue,
 }: {
   section: Section;
+  tempos?: TimelineTempo[];
+  showVocalTiming: boolean;
   sections: Section[];
   source?: LyricSource;
   lyricCues?: readonly LyricCue[];
@@ -409,6 +422,25 @@ const TimelineRow = memo(function TimelineRow({
   const highlight = sheetHighlight(section, defaultHighlights);
   const bars = barText(section);
   const notes = noteText(section);
+  const vocal = showVocalTiming && !section.cue && vocalTimingLabel(section);
+  const tempoId = useId();
+  const noteContent = (
+    <>
+      {tempos && (
+        <span className="timeline-tempos" id={tempoId}>
+          {tempos.map(({ bar, bpm }) => (
+            <span className="timeline-tempo" key={bar}>
+              {bar > 1 && `Bar ${bar} · `}
+              <span className="timeline-bpm">
+                {bpm} <small>BPM</small>
+              </span>{' '}
+            </span>
+          ))}
+        </span>
+      )}
+      {notes}
+    </>
+  );
   const showUncertain = !gig && isUncertainBars(section);
   const hasLyrics = !section.cue && section.lines.length > 0;
   const sectionLyricCues = source
@@ -498,13 +530,16 @@ const TimelineRow = memo(function TimelineRow({
                   type="button"
                   className="timeline-notes timeline-edit-cell"
                   data-field="notes"
-                  data-empty={!notes ? 'true' : undefined}
+                  data-empty={!notes && !tempos ? 'true' : undefined}
+                  aria-describedby={tempos ? tempoId : undefined}
                   aria-label={
                     notes ? `Edit ${displayLabel} notes: ${notes}` : `Add note for ${displayLabel}`
                   }
                   onClick={() => onOpenEdit(section.id, 'notes')}
                 >
-                  {notes || (
+                  {notes || tempos ? (
+                    noteContent
+                  ) : (
                     <span className="timeline-empty-hint" aria-hidden="true">
                       Add note
                     </span>
@@ -555,15 +590,13 @@ const TimelineRow = memo(function TimelineRow({
                     </span>
                   )}
                 </span>
-                <span className="timeline-notes">{notes}</span>
+                <span className="timeline-notes">{noteContent}</span>
               </>
             )}
           </div>
         </div>
 
-        {!section.cue && timingLabel(section) && (
-          <span className="timeline-timing">{timingLabel(section)}</span>
-        )}
+        {vocal && <span className="timeline-vocal">{vocal}</span>}
         <InlineMusic
           sheets={section.sheets}
           owner={`${displayLabel}, row ${sections.indexOf(section) + 1}`}
