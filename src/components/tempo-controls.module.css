@@ -206,8 +206,14 @@
   text-wrap: balance;
 }
 @media (max-width: 380px) {
+  /* Room for two lines always, so a longer entry never moves the ruler mid-drag. */
   .readout strong {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 2.6em;
     font-size: 14px;
+    line-height: 1.3;
   }
 }
 .readout span {
@@ -292,6 +298,8 @@
 }
 .overviewLabels [data-current] {
   color: var(--text);
+  /* A long current name gives way before its neighbours do. */
+  flex-shrink: 4;
 }
 .rail {
   position: relative;
@@ -408,9 +416,11 @@
   transition: none;
 }
 .handle:focus-visible {
+  outline: none;
+}
+.handle:focus-visible::after {
   outline: 2px solid var(--text);
-  outline-offset: 2px;
-  border-radius: 10px;
+  outline-offset: 3px;
 }
 .time {
   position: absolute;

@@ -1,6 +1,13 @@
 'use client';
 
-import { useCallback, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { Minus, Plus } from 'lucide-react';
 import type { TimingSpan, TimingWindow } from '@/lib/bar-detection';
 import { beatsPerBar } from '@/lib/count-in';
@@ -80,6 +87,9 @@ export function SectionTiming({
         onDone(timing);
       }}
     >
+      {/* The sheet grows upwards from the bar, so the list goes first: when it appears,
+          the steppers and ruler below it stay under the finger. */}
+      {aside?.(heldTiming ?? timing)}
       <div className={styles.line}>
         <span>Tempo · BPM</span>
         <button
@@ -158,7 +168,6 @@ export function SectionTiming({
           </button>
         </div>
       </div>
-      {aside?.(heldTiming ?? timing)}
     </form>
   );
 }
@@ -194,10 +203,21 @@ function TimingRuler({
     observer.observe(rail);
     return () => observer.disconnect();
   }, []);
+  // One frame without the handle's transition after release, so it lands with the ticks.
+  const [settling, setSettling] = useState(false);
   const hold = (next: Domain | null) => {
     setHeld(next);
     onHold(!!next);
+    if (next) return;
+    setSettling(true);
+    requestAnimationFrame(() => setSettling(false));
   };
+  const holdRef = useRef(onHold);
+  useEffect(() => {
+    holdRef.current = onHold;
+  });
+  // A ruler that goes away mid-drag must not leave the list waiting for a release.
+  useEffect(() => () => holdRef.current(false), []);
   const domain = held ?? {
     lo: Math.min(lyric.time - 2.5 * bar, current.start - bar),
     hi: Math.max(lyric.time + 2.5 * bar, current.start + 2 * bar),
@@ -286,7 +306,7 @@ function TimingRuler({
           role="slider"
           tabIndex={0}
           className={styles.handle}
-          data-held={held ? 'true' : undefined}
+          data-held={held || settling ? 'true' : undefined}
           style={{ left: at(current.start) }}
           aria-label={`${labels[current.id]?.label ?? 'Section'} downbeat`}
           aria-valuemin={MIN_OFFSET_BEATS}

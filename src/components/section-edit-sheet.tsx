@@ -137,6 +137,8 @@ export function SectionEditSheet({
   const [manualBars, setManualBars] = useState(barText(section));
   const [restoreEstimate, setRestoreEstimate] = useState(false);
   const [barsConfirmed, setBarsConfirmed] = useState(false);
+  // Any edit to the count, even back to what it was, makes it the drummer's.
+  const [barsTouched, setBarsTouched] = useState(false);
   const ownEstimate = useCallback(
     (nextTiming?: SectionTimingDraft) => {
       if (!source) return;
@@ -171,11 +173,13 @@ export function SectionEditSheet({
     () => (followsEstimates && timing ? ownEstimate(timing) : undefined),
     [followsEstimates, ownEstimate, timing],
   );
-  const following =
-    followed !== undefined && manualBars.trim() === barText(section) && !barsConfirmed;
+  const following = followed !== undefined && !barsTouched && !barsConfirmed;
+  // A count typed back to what it was still keeps it, rather than letting it follow.
+  const keepsCount = barsConfirmed || (barsTouched && followed !== undefined);
   const barsText = automatic ? String(estimate) : following ? String(followed) : manualBars;
   function setBarsText(value: string) {
     setRestoreEstimate(false);
+    setBarsTouched(true);
     setManualBars(value);
   }
   const [sheets, setSheets] = useState(section.sheets ?? []);
@@ -222,9 +226,13 @@ export function SectionEditSheet({
   const applyDraft = useCallback(
     (target: Section, nextTiming = timing) => {
       Object.assign(target, nextTiming, { role, cue: isCue || undefined });
-      applyDraftBars(target, { barsText, barsConfirmed, restoreEstimate: automatic || following });
+      applyDraftBars(target, {
+        barsText,
+        barsConfirmed: keepsCount,
+        restoreEstimate: automatic || following,
+      });
     },
-    [timing, role, isCue, barsText, barsConfirmed, automatic, following],
+    [timing, role, isCue, barsText, keepsCount, automatic, following],
   );
   const preview = useCallback(
     (nextTiming: SectionTimingDraft): TimingPreview | null => {
@@ -281,7 +289,12 @@ export function SectionEditSheet({
     const list = nextTiming ? changesFor(nextTiming) : changes;
     if (!list.length) return null;
     return (
-      <div className={styles.estimateUpdates} role="group" aria-label="Out-of-date estimates">
+      <div
+        className={styles.estimateUpdates}
+        data-first={nextTiming ? 'true' : undefined}
+        role="group"
+        aria-label="Out-of-date estimates"
+      >
         {list.map((change) => {
           const row = sections.find((item) => item.id === change.id)!;
           const label = sheetLabel(row, sections, prefs.sectionNumbering) ?? 'Section';
@@ -327,7 +340,7 @@ export function SectionEditSheet({
       customTitle,
       useCustomTitle,
       barsText,
-      barsConfirmed,
+      barsConfirmed: keepsCount,
       restoreEstimate: automatic || following,
       notes,
       sheets,
