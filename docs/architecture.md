@@ -88,7 +88,7 @@ The shared Timing page (`section-edit-sheet.tsx`, `section-timing.tsx` and `temp
 
 The vocal entry is one signed offset in beats from the downbeat (`vocalOffset` / `withVocalOffset`): negative is stored as `pickupBeats` and moves the section start later than the first lyric, positive as `vocalDelayBeats` and moves it earlier, `0` uses the lyric as it stands and absent is automatic. Both adjacent estimates use this boundary and the section’s local BPM. `vocalEntryText` speaks it (`2 beats before the 1`, `on the 1`, `1 bar after the 1`, whole bars in the section's opening metre) for the editor, toasts and print (`RenderSection.vocalEntry`). A legacy free-text `pickup` that is a plain beat count is adopted as `pickupBeats` when the section loads (`adoptPickupText`); other text still prints beside it.
 
-The editor draws the R1·1 Trim ruler from `timingWindow` (`bar-detection.ts`): the section's span with its neighbours, beat length and timed lyrics. Its downbeat handle is a `role="slider"` that snaps to beats. Vocal entries are never inferred; the earlier late-chorus heuristic was removed because repeated choruses gave it too little to go on.
+The editor draws the R1·1 Trim ruler from `timingWindow` (`bar-detection.ts`): the section's span with its neighbours, beat length and timed lyrics. The downbeat is drawn fixed and the first lyric is a `role="slider"` handle that snaps to beats either side of it (the ruler maps recording times through the offset so the section's bars stay in place). Vocal entries are never inferred; the earlier late-chorus heuristic was removed because repeated choruses gave it too little to go on.
 
 ### Recording timing review
 

@@ -217,8 +217,9 @@ export function SectionTiming({
 
 type Domain = { lo: number; hi: number };
 
-/** A few bars around the downbeat, drawn against the first lyric. Dragging the
- * downbeat snaps to beats; the vocal stays where the recording has it. */
+/** A few bars around the section's downbeat, with its first lyric on them. The
+ * downbeat holds still and the lyric moves: dragging it snaps to beats, before the 1
+ * for a pickup or after it for a late entry. Times are the recording's. */
 function TimingRuler({
   preview,
   meter,
@@ -261,22 +262,25 @@ function TimingRuler({
   });
   // A ruler that goes away mid-drag must not leave the list waiting for a release.
   useEffect(() => () => holdRef.current(false), []);
+  // Drawn so the downbeat stays put: `place` maps a recording time onto the ruler.
+  const downbeat = lyric.time;
+  const place = (time: number) => time - current.start + downbeat;
+  const sung = place(lyric.time);
   const domain = held ?? {
-    lo: Math.min(lyric.time - 2.5 * bar, current.start - bar),
-    hi: Math.max(lyric.time + 2.5 * bar, current.start + 2 * bar),
+    lo: Math.min(downbeat - 2.5 * bar, sung - bar),
+    hi: Math.max(downbeat + 2.5 * bar, sung + 2 * bar),
   };
   const { lo, hi } = domain;
   const fraction = (time: number) => (time - lo) / (hi - lo);
   const at = (time: number) => `${fraction(time) * 100}%`;
   const tone = labels[current.id]?.tone;
   // The lyric's words run away from the nearer edge.
-  const flip = fraction(lyric.time) > 0.6;
-  const offsetAt = (time: number) => clamp(Math.round((lyric.time - time) / beat));
-  const position = Math.round((current.start - lyric.time) / beat);
+  const flip = fraction(sung) > 0.6;
+  const offset = Math.round((sung - downbeat) / beat);
 
   const ticks: { time: number; beat: number }[] = [];
-  for (let k = Math.ceil((lo - current.start) / beat); current.start + k * beat <= hi; k++)
-    ticks.push({ time: current.start + k * beat, beat: k });
+  for (let k = Math.ceil((lo - downbeat) / beat); downbeat + k * beat <= hi; k++)
+    ticks.push({ time: downbeat + k * beat, beat: k });
   const previousBars = previous && Number.parseInt(labels[previous.id]?.bars ?? '', 10);
   const barNumber = (k: number) => {
     const index = k / perBar;
@@ -285,8 +289,8 @@ function TimingRuler({
   };
   const zone = (span: TimingSpan | undefined, from: number, to: number) => {
     const label = span && labels[span.id];
-    const start = Math.max(lo, from),
-      end = Math.min(hi, to);
+    const start = Math.max(lo, place(from)),
+      end = Math.min(hi, place(to));
     if (!label || end <= start) return null;
     const roomy = ((end - start) / (hi - lo)) * width >= ZONE_LABEL_PX;
     return (
@@ -305,19 +309,21 @@ function TimingRuler({
     );
   };
   // Two time labels closer than a label's width would run together: keep the lyric's.
-  const near = Math.abs(fraction(current.start) - fraction(lyric.time)) * width < TIME_LABEL_PX;
+  const near = Math.abs(fraction(downbeat) - fraction(sung)) * width < TIME_LABEL_PX;
 
   function drag(event: React.PointerEvent<HTMLElement>) {
     const rail = event.currentTarget.closest<HTMLElement>('[data-ruler]')!.getBoundingClientRect();
     const time = lo + ((event.clientX - rail.left) / rail.width) * (hi - lo);
-    onOffset(offsetAt(Math.max(lo, Math.min(hi, time))));
+    onOffset(clamp(Math.round((Math.max(lo, Math.min(hi, time)) - downbeat) / beat)));
   }
+  // The overview shows the recording, so it takes the window in recording time.
+  const shift = current.start - downbeat;
 
   return (
     <div className={styles.ruler}>
-      <TimingOverview preview={preview} domain={domain} />
+      <TimingOverview preview={preview} domain={{ lo: lo + shift, hi: hi + shift }} />
       <div className={styles.rail} data-ruler ref={measure}>
-        {zone(previous, previous?.start ?? lo, current.start)}
+        {zone(previous, previous?.start ?? lo + shift, current.start)}
         {zone(current, current.start, next && next.start < current.end ? next.start : current.end)}
         {next && zone(next, next.start, next.end)}
         {ticks.map(({ time, beat: k }) => (
@@ -330,16 +336,13 @@ function TimingRuler({
             {k % perBar === 0 && fraction(time) < 0.96 && <span>{barNumber(k)}</span>}
           </span>
         ))}
-        <span
-          className={styles.lyric}
-          style={{ left: at(lyric.time), '--zone-tone': tone } as CSSProperties}
-        />
+        <span className={styles.downbeat} style={{ left: at(downbeat) }} />
         <span
           className={styles.lyricLabel}
           style={
             (flip
-              ? { left: 0, right: `calc(${100 - fraction(lyric.time) * 100}% + 6px)` }
-              : { left: `calc(${at(lyric.time)} + 6px)`, right: 0 }) as CSSProperties
+              ? { left: 0, right: `calc(${100 - fraction(sung) * 100}% + 6px)` }
+              : { left: `calc(${at(sung)} + 6px)`, right: 0 }) as CSSProperties
           }
           data-flip={flip ? 'true' : undefined}
         >
@@ -350,11 +353,11 @@ function TimingRuler({
           tabIndex={0}
           className={styles.handle}
           data-held={held || settling ? 'true' : undefined}
-          style={{ left: at(current.start) }}
-          aria-label={`${labels[current.id]?.label ?? 'Section'} downbeat`}
+          style={{ left: at(sung), '--zone-tone': tone } as CSSProperties}
+          aria-label={`${labels[current.id]?.label ?? 'Section'} vocal entry`}
           aria-valuemin={MIN_OFFSET_BEATS}
           aria-valuemax={MAX_OFFSET_BEATS}
-          aria-valuenow={position}
+          aria-valuenow={offset}
           aria-valuetext={entry}
           onKeyDown={(event) => {
             if (event.key === 'Home') {
@@ -363,16 +366,16 @@ function TimingRuler({
               return;
             }
             const delta = {
-              ArrowLeft: 1,
-              ArrowDown: 1,
-              ArrowRight: -1,
-              ArrowUp: -1,
-              PageDown: perBar,
-              PageUp: -perBar,
+              ArrowLeft: -1,
+              ArrowDown: -1,
+              ArrowRight: 1,
+              ArrowUp: 1,
+              PageDown: -perBar,
+              PageUp: perBar,
             }[event.key as 'ArrowLeft'];
             if (!delta) return;
             event.preventDefault();
-            onOffset(clamp(-position + delta));
+            onOffset(clamp(offset + delta));
           }}
           onPointerDown={(event) => {
             event.preventDefault();
@@ -387,14 +390,14 @@ function TimingRuler({
           onPointerCancel={() => hold(null)}
         />
         {!near && (
-          <span className={styles.time} style={{ left: at(current.start) }}>
+          <span className={styles.time} style={{ left: at(downbeat) }}>
             {formatClock(current.start)}
           </span>
         )}
         <span
           className={styles.time}
           data-lyric
-          style={{ left: at(lyric.time), '--zone-tone': tone } as CSSProperties}
+          style={{ left: at(sung), '--zone-tone': tone } as CSSProperties}
         >
           {formatClock(lyric.time)}
         </span>

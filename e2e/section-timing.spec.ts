@@ -112,7 +112,7 @@ test('Chart and Cut share a cancellable timing draft, including scoped BPM and a
   await expect(bpm).toHaveValue('96');
   await button('Move the vocal one beat earlier').click();
   await expect(page.getByRole('dialog')).toContainText('Vocal 1 beat before the 1');
-  await expect(page.getByRole('slider', { name: 'Intro downbeat' })).toBeVisible();
+  await expect(page.getByRole('slider', { name: 'Intro vocal entry' })).toBeVisible();
   await expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await button('Done').click();
   await button(/^Timing/).click();
