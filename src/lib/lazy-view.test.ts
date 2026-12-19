@@ -17,6 +17,21 @@ describe('lazyView preloadable wrapper', () => {
     expect(View.isLoaded()).toBe(true);
   });
 
+  it('hands out the same promise before and after it settles, so a suspended use() replays cleanly', async () => {
+    const Dummy = () => null;
+    const View = lazyView(() => Promise.resolve(Dummy));
+    const loading = View.preload();
+    await loading;
+    expect(View.preload()).toBe(loading);
+    expect(loading).toMatchObject({ status: 'fulfilled', value: Dummy });
+
+    const Primed = lazyView(() => new Promise<typeof Dummy>(() => {}));
+    const inFlight = Primed.preload();
+    Primed.prime(Dummy);
+    expect(Primed.preload()).toBe(inFlight);
+    expect(inFlight).toMatchObject({ status: 'fulfilled', value: Dummy });
+  });
+
   it('allows synchronous priming from per-route entry points without invoking the lazy loader', async () => {
     const Dummy = () => null;
     const loader = vi.fn().mockResolvedValue(Dummy);

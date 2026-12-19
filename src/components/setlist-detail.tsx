@@ -87,6 +87,11 @@ export function SetlistView({ id }: { id: string }) {
   const [nameDraft, setNameDraft] = useState('');
   const [notesDraft, setNotesDraft] = useState('');
   const [deletingSetlist, setDeletingSetlist] = useState(false);
+  function openOptions() {
+    // Delete setlist morphs out of this sheet, so it must be ready to take over.
+    void DeleteItemDialog.preload();
+    setMoreOpen(true);
+  }
   const [organising, setOrganising] = useState(false);
   const [entryOptions, setEntryOptions] = useState<string | null>(null);
   const [entryNoteDraft, setEntryNoteDraft] = useState('');
@@ -416,7 +421,7 @@ export function SetlistView({ id }: { id: string }) {
                   tight
                   aria-haspopup="dialog"
                   aria-expanded={moreOpen}
-                  onClick={() => setMoreOpen(true)}
+                  onClick={openOptions}
                 >
                   <MoreHorizontal size={18} aria-hidden="true" />
                 </PillIconCell>
@@ -454,7 +459,7 @@ export function SetlistView({ id }: { id: string }) {
                   tight
                   aria-haspopup="dialog"
                   aria-expanded={moreOpen}
-                  onClick={() => setMoreOpen(true)}
+                  onClick={openOptions}
                 >
                   <MoreHorizontal size={18} aria-hidden="true" />
                 </PillIconCell>

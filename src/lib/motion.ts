@@ -34,6 +34,25 @@ export const B2_SPRINGS = {
 
 export const SAVE_FLASH_MS = 140;
 
+/**
+ * Approved R3·2 · Header holds (measured): one sheet morphing into the next. The old
+ * content fades out while the height springs on B2 `open`; the new content fades in a
+ * moment later. An unchanged title or subtitle stays where it is.
+ */
+export const SHEET_SWAP = {
+  out: 160,
+  outEase: 'cubic-bezier(0.33, 0, 0.67, 1)',
+  inDelay: 110,
+  in: 320,
+  inEase: MOTION_EASE,
+  /** How long a leaving sheet waits for the next one before closing into the pill. */
+  claimWindow: 100,
+  /** The least a replacing sheet's height spring travels, so a near-equal swap still bounces. */
+  minSwing: 24,
+  /** Critically damped spring that brings that aim back to the sheet's own height. */
+  swing: { k: 600, c: 49 },
+} as const;
+
 /** Swipe-down-to-close thresholds for PillSheet (B2). */
 export const SHEET_CLOSE_DISTANCE_RATIO = 0.3;
 export const SHEET_CLOSE_VELOCITY_PX_MS = 0.5;

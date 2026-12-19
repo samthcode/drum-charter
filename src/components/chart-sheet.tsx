@@ -27,9 +27,11 @@ import {
   Music2,
   Pause,
   Pencil,
+  PinOff,
   Play,
   Plus,
   Redo2,
+  RotateCcw,
   ScanText,
   Scissors,
   Search,
@@ -86,6 +88,7 @@ import {
   confirmAllUncertainBars,
   isUncertainBars,
   preferredView,
+  redetectWithEdits,
   resolvedSheetLines,
   sheetLabel,
   showAutoDetect,
@@ -165,6 +168,7 @@ import {
   removeLyricCue,
   shouldOfferCutPrompt,
   toggleChartPinnedLine,
+  unpinAllLyrics,
   upsertLyricCue,
 } from '@/lib/cut';
 import { focusInPlace } from './use-visual-viewport';
@@ -386,6 +390,8 @@ function ChartReader({
   );
   const lyricSections = lines.filter((section) => !section.cue);
   const hasLinkedLyrics = lyricSections.some((section) => section.lines.length > 0);
+  const hasPinnedLyrics =
+    !!chart?.content.pinnedLines?.length || lyricSections.some((s) => s.cueIds.length > 0);
   const paired = !gig && wide && combined && hasLinkedLyrics && view === 'chart';
   const readerView: ReaderView = paired ? 'both' : view;
 
@@ -796,7 +802,7 @@ function ChartReader({
   function change(
     fn: (chart: Chart) => void,
     remember = true,
-    options?: { fromScaling?: boolean },
+    options?: { fromScaling?: boolean; onlySectionChanges?: boolean },
   ): Chart | null {
     if (gig || snapshot) return null;
     if (!options?.fromScaling && scalingSheetId) {
@@ -807,14 +813,15 @@ function ChartReader({
     let captured: Chart | null = null;
     editChart(id, (current) => {
       const previous = remember ? structuredClone(current) : null;
+      const before = contentHash(current.content.sections);
+      fn(current);
+      if (before !== contentHash(current.content.sections)) current.reviewed = true;
+      else if (options?.onlySectionChanges) return;
       if (previous) {
         captured = previous;
         setPast((history) => [...history.slice(-29), previous]);
       }
       setFuture([]);
-      const before = contentHash(current.content.sections);
-      fn(current);
-      if (before !== contentHash(current.content.sections)) current.reviewed = true;
       if (previous) announceRemovedMusic(previous, current);
     });
     return captured;
@@ -1118,10 +1125,35 @@ function ChartReader({
       });
   }
 
+  function refreshEstimates() {
+    if (!chart) return;
+    const changed = change(
+      (current) => {
+        redetectWithEdits(current, song?.duration);
+      },
+      true,
+      { onlySectionChanges: true },
+    );
+    if (!changed) {
+      showToast('No changes to section labels or bar estimates');
+      return;
+    }
+    showToast('Updated estimates · kept your edits', {
+      action: { label: 'Undo', onClick: () => undoRef.current(false) },
+    });
+  }
+
+  function unpinAll() {
+    change((current) => unpinAllLyrics(current));
+    showToast('Unpinned all lyrics', {
+      action: { label: 'Undo', onClick: () => undoRef.current(false) },
+    });
+  }
+
   /**
    * Detects sections from the lyrics. `first` is the Auto-detect chip's first detection, which
-   * keeps cues written on the lyrics; More → Re-detect starts over. `showChart` then turns to the
-   * new chart.
+   * keeps cues written on the lyrics; Rebuild from current lyrics starts over. `showChart` then
+   * turns to the new chart.
    */
   async function redetect({ first = false, showChart = false } = {}) {
     if (!chart!.source.lines.length) {
@@ -1129,12 +1161,21 @@ function ChartReader({
       return;
     }
     const key = sourceAnalysisKey(chart!.source);
+    const before = JSON.stringify(chart!.content);
     try {
       const sections = (await analyzeInWorker(chart!.source)).filter(
         (section) => !section.candidate,
       );
+      const latest = getLibrary().charts.find((item) => item.id === id);
+      if (
+        !latest ||
+        sourceAnalysisKey(latest.source) !== key ||
+        JSON.stringify(latest.content) !== before
+      ) {
+        showToast('Chart changed. Try detecting again.', { tone: 'notice' });
+        return;
+      }
       change((current) => {
-        if (sourceAnalysisKey(current.source) !== key) return;
         applyRedetectedSections(current, sections, key, { keepCues: first });
         if (showChart) current.view = 'chart';
         if (current.content.bpm != null) {
@@ -1144,6 +1185,10 @@ function ChartReader({
           });
         }
       });
+      if (!first && !contentSheetIds(chart!.content).length)
+        showToast('Sections rebuilt from current lyrics', {
+          action: { label: 'Undo', onClick: () => undoRef.current(false) },
+        });
       setError('');
       // The lyrics chip goes with the lyrics view, so hand focus to the new chart's first row.
       if (showChart)
@@ -1474,16 +1519,48 @@ function ChartReader({
           icon: <Search size={15} aria-hidden="true" />,
           onClick: () => setSourceOpen(true),
         },
-        ...(chart.source.lines.length
+        ...(hasPinnedLyrics && !gig && !snapshot
           ? [
               {
-                label: 'Re-detect from lyrics',
-                icon: <ScanText size={15} aria-hidden="true" />,
-                onClick: () =>
-                  warn(contentSheetIds(chart.content).length, 'Re-detect', () => void redetect()),
+                label: 'Unpin all lyrics',
+                icon: <PinOff size={15} aria-hidden="true" />,
+                onClick: unpinAll,
               },
             ]
           : []),
+        ...(chart.content.sections.some((s) => !s.candidate) && !isUntouchedLyricStart(chart)
+          ? [
+              {
+                label: 'Re-detect with edits',
+                icon: <ScanText size={15} aria-hidden="true" />,
+                onClick: refreshEstimates,
+              },
+              ...(chart.source.lines.length
+                ? [
+                    {
+                      label: 'Rebuild from current lyrics',
+                      destructive: true,
+                      icon: <RotateCcw size={15} aria-hidden="true" />,
+                      onClick: () =>
+                        warn(
+                          contentSheetIds(chart.content).length,
+                          'Rebuild sections',
+                          () => void redetect(),
+                          'Keeps your current whole-song lyrics, including edits. Rebuilding replaces cuts, section lyrics, section tempos, counts and notes, pins the first lyric of each new section, and clears other pins and cues.',
+                        ),
+                    },
+                  ]
+                : []),
+            ]
+          : chart.source.lines.length
+            ? [
+                {
+                  label: 'Detect from lyrics',
+                  icon: <ScanText size={15} aria-hidden="true" />,
+                  onClick: () => void redetect({ first: true, showChart: true }),
+                },
+              ]
+            : []),
       ],
     },
   ];
@@ -1933,6 +2010,10 @@ function ChartReader({
           }}
           onOpenMore={() => {
             setDockMode('idle');
+            // Sheets the More sheet morphs into must be ready to take over from it.
+            void DeleteItemDialog.preload();
+            void EditLyricsSheet.preload();
+            void SourceImport.preload();
             setMoreMounted(true);
             setMoreOpen(true);
           }}

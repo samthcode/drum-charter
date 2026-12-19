@@ -1,9 +1,6 @@
 .editor:global(.modal.pill-sheet) {
   --pill-width: 510px;
 }
-.fromPreview:global(.modal.pill-sheet[open]:not([data-closing]))::backdrop {
-  animation: none;
-}
 .editor :global(.pill-sheet-body) {
   padding: 6px 14px 8px;
 }

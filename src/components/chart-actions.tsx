@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { useAppRouter as useRouter } from '@/lib/navigation';
 import {
   AudioLines,
@@ -102,8 +102,8 @@ export function ChartActionsSheet({
   const main = song ? mainChart(library.charts, song) : undefined;
   const chartName = chartDisplayNames(library.charts).get(chart.id) ?? chart.content.name;
   const [page, setPage] = useState<'main' | 'more'>('main');
-  const pageRef = useRef<HTMLDivElement>(null);
-  const pageFocusPendingRef = useRef(false);
+  // Back lands on the row that left the first page, rather than its first control.
+  const [cameBack, setCameBack] = useState(false);
   const [detail, setDetail] = useState<'meter' | 'lyrics' | 'song' | null>(null);
   const [draft, setDraft] = useState('');
   const [titleDraft, setTitleDraft] = useState('');
@@ -115,22 +115,14 @@ export function ChartActionsSheet({
   const detailSheetRef = useRef<PillSheetHandle>(null);
   const valid = validMeter(draft);
 
-  // The tapped row unmounts with its page, so move focus into the page that replaced it.
   function goToPage(next: 'main' | 'more') {
-    pageFocusPendingRef.current = true;
+    setCameBack(next === 'main');
     setPage(next);
   }
-  useEffect(() => {
-    if (!pageFocusPendingRef.current) return;
-    pageFocusPendingRef.current = false;
-    const target = pageRef.current?.querySelector<HTMLElement>(
-      page === 'more' ? '.pill-sheet-item' : '.chart-actions-more-row',
-    );
-    target?.focus({ preventScroll: true });
-  }, [page]);
 
   function closeMenu() {
     setPage('main');
+    setCameBack(false);
     onClose();
   }
 
@@ -266,14 +258,17 @@ export function ChartActionsSheet({
     <>
       {open && (
         <PillSheet
+          // Each page is its own sheet, so moving between them is the shared sheet morph.
+          key={page}
           title={songTitle}
           subtitle={
             page === 'more' ? 'More options' : charts.length > 1 ? chartName : 'Chart options'
           }
           ariaLabel="More chart actions"
-          morphKey={page}
           onClose={closeMenu}
-          initialFocus=".chart-actions-tile, .pill-sheet-item"
+          initialFocus={
+            cameBack ? '.chart-actions-more-row' : '.chart-actions-tile, .pill-sheet-item'
+          }
           actions={
             page === 'more' ? (
               <button
@@ -288,7 +283,7 @@ export function ChartActionsSheet({
           }
         >
           {page === 'main' ? (
-            <div ref={pageRef} className="chart-actions-sheet-main">
+            <div className="chart-actions-sheet-main">
               {quickTiles.length > 0 && (
                 <div className="chart-actions-tiles" role="group" aria-label="Quick actions">
                   {quickTiles.map((tile, index) => (
@@ -328,7 +323,7 @@ export function ChartActionsSheet({
               </div>
             </div>
           ) : (
-            <div ref={pageRef} className="pill-sheet-list">
+            <div className="pill-sheet-list">
               {secondaryGroups.map((group) => (
                 <div key={group.label} role="group" aria-label={group.label}>
                   <p className="pill-sheet-group-label">{group.label}</p>

@@ -18,6 +18,8 @@ export type ActionMenuItem = {
   checked?: boolean;
   destructive?: boolean;
   restoreFocus?: boolean;
+  /** Opens a sheet of its own, so a sheet offering this action morphs into it. */
+  opensSheet?: boolean;
   onClick: () => void;
 };
 

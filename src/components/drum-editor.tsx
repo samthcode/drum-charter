@@ -703,7 +703,6 @@ export function DrumEditor({
   onSave,
   onClose,
   insert = false,
-  fromPreview = false,
   sourceMeter,
 }: {
   initial: DrumSheet;
@@ -711,7 +710,6 @@ export function DrumEditor({
   onSave: (sheet: DrumSheet) => void;
   onClose: () => void;
   insert?: boolean;
-  fromPreview?: boolean;
   sourceMeter?: string;
 }) {
   const modal = useRef<PillSheetHandle>(null);
@@ -1165,7 +1163,7 @@ export function DrumEditor({
         }}
         hideTitle
         closeLabel="Cancel sheet music"
-        className={fromPreview ? `${styles.editor} ${styles.fromPreview}` : styles.editor}
+        className={styles.editor}
         sheetRef={modal}
         initialFocus=".pill-sheet-dismiss"
         onClose={onClose}

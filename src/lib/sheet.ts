@@ -1,3 +1,5 @@
+import { syncChartRanges } from './cut';
+import { applyAutoTimingToChart } from './bar-detection';
 import { reconcileSheets, type DrumSheet } from './drums';
 import {
   contentHash,
@@ -242,6 +244,21 @@ export function resolvedSheetLines(sections: readonly Section[]): Section[] {
     resolveSectionTitles([...sections]).map((section) => [section.id, section]),
   );
   return sheetLines(sections).map((section) => resolved.get(section.id) ?? section);
+}
+
+/** Reuse the current passages, including independent lyric copies. Only an explicit
+ * reset is allowed to discard cuts or replace these with fresh source sections. */
+export function redetectWithEdits(chart: Chart, duration?: number | null) {
+  syncChartRanges(chart);
+  const sections = chart.content.sections;
+  // Preserve explicit headings and custom titles without turning them into permanent locks.
+  const analysis = sections.map((section) =>
+    !section.locked && (section.provenance === 'source-heading' || section.titleMode === 'custom')
+      ? { ...section, locked: true }
+      : section,
+  );
+  recalculateSectionRoles(analysis);
+  applyAutoTimingToChart(chart, { duration, spotGaps: false });
 }
 
 export type SectionEditDraft = {
