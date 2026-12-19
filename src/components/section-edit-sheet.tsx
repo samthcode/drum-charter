@@ -286,16 +286,30 @@ export function SectionEditSheet({
     [source, isCue, sections, songBpm, meter, duration, section.id, applyDraft, timing],
   );
   const changes = useMemo(() => changesFor(), [changesFor]);
+  // On the Timing page, this section's own automatic count follows the timing: say so.
+  const ownCountFollows = automatic || (followsEstimates && !barsTouched && !barsConfirmed);
+  function ownChange(nextTiming: SectionTimingDraft) {
+    const to = ownCountFollows ? ownEstimate(nextTiming) : undefined;
+    return to === undefined || to === section.bars ? null : { from: section.bars, to };
+  }
   function estimateRows(nextTiming?: SectionTimingDraft) {
     const list = nextTiming ? changesFor(nextTiming) : changes;
-    if (!list.length) return null;
+    const own = nextTiming && !isCue ? ownChange(nextTiming) : null;
+    if (!list.length && !own) return null;
     return (
       <div
         className={styles.estimateUpdates}
         data-first={nextTiming ? 'true' : undefined}
         role="group"
-        aria-label="Out-of-date estimates"
+        aria-label="Bar counts this changes"
       >
+        {own && (
+          <div className={styles.estimateUpdate}>
+            <span>
+              <b>{liveLabel}</b> · {own.from ?? '—'} → {own.to} bars
+            </span>
+          </div>
+        )}
         {list.map((change) => {
           const row = sections.find((item) => item.id === change.id)!;
           const label = sheetLabel(row, sections, prefs.sectionNumbering) ?? 'Section';

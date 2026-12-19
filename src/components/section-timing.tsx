@@ -12,7 +12,12 @@ import {
 import { Minus, Plus } from 'lucide-react';
 import type { TimingSpan, TimingWindow } from '@/lib/bar-detection';
 import { beatsPerBar } from '@/lib/count-in';
-import { vocalEntryText, vocalOffset, withVocalOffset, type SectionTimingDraft } from '@/lib/sheet';
+import {
+  vocalEntryLabel,
+  vocalOffset,
+  withVocalOffset,
+  type SectionTimingDraft,
+} from '@/lib/sheet';
 import { useTapTempo } from './tap-tempo';
 import { TempoControls } from './tempo-controls';
 import { numeric } from './ui';
@@ -79,7 +84,7 @@ export function SectionTiming({
   const autoOffset = auto ? Math.round((auto.lyric.time - auto.current.start) / auto.beat) : 0;
   const effective = offset ?? autoOffset;
   const step = (beats: number) => setOffset(clamp(effective + beats));
-  const entry = keepOne(`Vocal ${vocalEntryText(effective, meter)}`);
+  const entry = keepOne(vocalEntryLabel(effective, meter));
 
   // A short screen's sheet scrolls instead of growing, so a list appearing above would
   // push the controls down. Scroll by however far they moved, so they stay put.
