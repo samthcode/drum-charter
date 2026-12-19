@@ -28,6 +28,25 @@ export function isUntouchedLyricStart(chart: Chart): boolean {
   );
 }
 
+/**
+ * Detection pins the first lyric of each section (`analyzeStructure`). Make those pins the
+ * chart's pinned lines, replacing any older ones.
+ */
+export function pinDetectedLines(chart: Chart): void {
+  const byId = new Map(chart.source.lines.map((line, index) => [line.id, index]));
+  const pinned = new Set<number>();
+  for (const section of chart.content.sections) {
+    if (section.candidate || section.cue) continue;
+    for (const id of section.cueIds) {
+      const idx = byId.get(id);
+      if (idx !== undefined) pinned.add(idx);
+    }
+  }
+  if (pinned.size > 0) chart.content.pinnedLines = [...pinned].sort((a, b) => a - b);
+  else delete chart.content.pinnedLines;
+  delete chart.content.cueLines;
+}
+
 /** Capture the original result once; never replace a known baseline with a later run. */
 export function captureAnalysis(
   chart: Chart,
@@ -48,17 +67,7 @@ export function captureAnalysis(
   )
     return false;
   chart.content.sections = structuredClone(chart.analysisBaseline.sections);
-  const byId = new Map(chart.source.lines.map((line, index) => [line.id, index]));
-  const pinned = new Set<number>();
-  for (const section of chart.content.sections) {
-    if (section.candidate || section.cue) continue;
-    for (const id of section.cueIds) {
-      const idx = byId.get(id);
-      if (idx !== undefined) pinned.add(idx);
-    }
-  }
-  if (pinned.size > 0) chart.content.pinnedLines = [...pinned].sort((a, b) => a - b);
-  delete chart.content.cueLines;
+  pinDetectedLines(chart);
   chart.reviewed = true;
   return true;
 }

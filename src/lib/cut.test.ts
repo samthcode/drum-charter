@@ -9,6 +9,7 @@ import {
   canMoveBoundary,
   canonicalCueSlot,
   clearAllCuts,
+  unpinAllLyrics,
   copySectionMetadata,
   cutAtLine,
   cutSections,
@@ -39,6 +40,7 @@ import {
   newSong,
   now,
   sourceAnalysisKey,
+  type Chart,
   type Section,
 } from './model';
 import { analyzeStructure, parseLyrics, recalculateSectionRoles } from './sectioning';
@@ -51,6 +53,15 @@ function sampleChart(rawLyrics: string) {
   const song = newSong('Midnight Neon', 'The Night Owls');
   const chart = newChart(song.id, source);
   return { song, chart };
+}
+
+/** Source index of each section's first lyric, the line detection pins. */
+function firstLines(chart: Chart) {
+  const index = new Map(chart.source.lines.map((line, i) => [line.id, i]));
+  return chart.content.sections
+    .map((section) => index.get(section.lines.find((line) => line.text.trim())?.id ?? ''))
+    .filter((i): i is number => i !== undefined)
+    .sort((a, b) => a - b);
 }
 
 describe('cut-to-section range model', () => {
@@ -454,7 +465,7 @@ describe('cut-to-section range model', () => {
     expect(chart.content.sections.map((s) => s.id)).toEqual([verseId, introId]);
   });
 
-  it('clears stale pinned lines on Re-detect from lyrics so subsequent cut-page syncing never resurrects them', () => {
+  it('replaces stale pinned lines with each new first lyric on rebuild, and cut-page syncing never resurrects them', () => {
     const { chart } = sampleChart(DEMO_LYRICS);
     chart.content.sections = analyzeStructure(chart.source).filter((s) => !s.candidate);
     ensureCutRanges(chart);
@@ -464,11 +475,18 @@ describe('cut-to-section range model', () => {
     const fresh = analyzeStructure(chart.source).filter((s) => !s.candidate);
     applyRedetectedSections(chart, fresh, sourceAnalysisKey(chart.source));
 
-    expect(chart.content.pinnedLines).toEqual([]);
+    const firsts = firstLines(chart);
+    expect(firsts).toHaveLength(fresh.length);
+    expect(firsts).not.toContain(1);
+    expect(chart.content.pinnedLines).toEqual(firsts);
     expect(chart.content.cueLines).toBeUndefined();
-    expect(chart.content.sections.every((s) => s.cueIds.length === 0)).toBe(true);
 
     ensureCutRanges(chart);
+    syncChartRanges(chart);
+    expect(extractPinnedLines(chart)).toEqual(firsts);
+    expect(chart.content.sections.every((s) => s.cueIds.length === 1)).toBe(true);
+
+    unpinAllLyrics(chart);
     syncChartRanges(chart);
     expect(extractPinnedLines(chart)).toEqual([]);
     expect(chart.content.sections.every((s) => s.cueIds.length === 0)).toBe(true);
@@ -736,7 +754,7 @@ describe('cut-to-section range model', () => {
       ]);
     });
 
-    it('clears written lyric cues on clearAllCuts (Start fresh) and applyRedetectedSections (Re-detect)', () => {
+    it('clears written lyric cues on clearAllCuts (Start fresh) and applyRedetectedSections (Rebuild from current lyrics)', () => {
       const { chart } = sampleChart(DEMO_LYRICS);
       chart.content.sections = analyzeStructure(chart.source).filter((s) => !s.candidate);
       upsertLyricCue(chart, { line: 0, placement: 'end', text: 'Light kick' });
@@ -750,7 +768,7 @@ describe('cut-to-section range model', () => {
       const fresh = analyzeStructure(chart.source).filter((s) => !s.candidate);
       applyRedetectedSections(chart, fresh, sourceAnalysisKey(chart.source));
       expect(chart.content.lyricCues).toBeUndefined();
-      expect(chart.content.pinnedLines).toEqual([]);
+      expect(chart.content.pinnedLines).toEqual(firstLines(chart));
     });
 
     it('keeps written cues through a first detection', () => {
@@ -998,9 +1016,10 @@ describe('lyrics, cues and sections across a change of words', () => {
       expect(applyDetectionOnOpen(chart, fresh, sourceAnalysisKey(chart.source))).toBe(true);
       expect(chart.content.sections).toHaveLength(fresh.length);
       expect(chart.content.lyricCues).toEqual([{ line: 1, placement: 'end', text: 'Light kick' }]);
-      expect(extractPinnedLines(chart)).toEqual([]);
+      expect(extractPinnedLines(chart)).toEqual(firstLines(chart));
+      expect(extractPinnedLines(chart)).not.toContain(2);
       ensureCutRanges(chart);
-      expect(chart.content.sections.every((section) => section.cueIds.length === 0)).toBe(true);
+      expect(chart.content.sections.every((section) => section.cueIds.length === 1)).toBe(true);
       expect(chart.content.dismissedSpots).toBeUndefined();
       expect(hasAnalysisBaseline(chart)).toBe(true);
       expect(chart.view).toBe('chart');
