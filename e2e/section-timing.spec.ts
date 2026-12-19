@@ -110,7 +110,7 @@ test('Chart and Cut share a cancellable timing draft, including scoped BPM and a
   await bpm.fill('95');
   await button('Increase tempo').click();
   await expect(bpm).toHaveValue('96');
-  await button('Move the downbeat one beat later').click();
+  await button('Move the vocal one beat earlier').click();
   await expect(page.getByRole('dialog')).toContainText('Vocal 1 beat before the 1');
   await expect(page.getByRole('slider', { name: 'Intro downbeat' })).toBeVisible();
   await expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
@@ -195,8 +195,8 @@ test('tap, inherit and explicit zero work without recording beats', async ({ pag
   await button(/Inherit · 100/).click();
   await expect(bpm).toHaveValue('');
   // Stepping away and back says the vocal is on the 1 on purpose.
-  await button('Move the downbeat one beat earlier').click();
-  await button('Move the downbeat one beat later').click();
+  await button('Move the vocal one beat later').click();
+  await button('Move the vocal one beat earlier').click();
   await expect(page.getByRole('dialog')).toContainText('Set by you');
   await button('Done').click();
   await button('Save').click();
@@ -246,8 +246,8 @@ test('one bar late moves the downbeat and survives re-detection and reopening Cu
   await page.getByRole('button', { name: 'Edit Verse 1 type' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: /^Timing/ }).click();
-  const earlier = dialog.getByRole('button', { name: 'Move the downbeat one beat earlier' });
-  for (let i = 0; i < 4; i++) await earlier.click();
+  const later = dialog.getByRole('button', { name: 'Move the vocal one beat later' });
+  for (let i = 0; i < 4; i++) await later.click();
   await expect(dialog).toContainText('Vocal 1 bar after the 1');
   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
@@ -275,8 +275,8 @@ test('a neighbouring estimate changes only when the drummer chooses to update it
   const lateVerse = async () => {
     await page.getByRole('button', { name: 'Edit Verse 1 type' }).click();
     await dialog.getByRole('button', { name: /^Timing/ }).click();
-    const earlier = dialog.getByRole('button', { name: 'Move the downbeat one beat earlier' });
-    for (let i = 0; i < 4; i++) await earlier.click();
+    const later = dialog.getByRole('button', { name: 'Move the vocal one beat later' });
+    for (let i = 0; i < 4; i++) await later.click();
     await expect(dialog).toContainText('Also update Intro · 8 → 7 bars');
     await dialog.getByRole('button', { name: 'Done', exact: true }).click();
   };

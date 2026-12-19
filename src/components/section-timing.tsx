@@ -182,9 +182,9 @@ export function SectionTiming({
         <div className={styles.readout}>
           <button
             type="button"
-            aria-label="Move the downbeat one beat earlier"
-            disabled={effective >= MAX_OFFSET_BEATS}
-            onClick={() => step(1)}
+            aria-label="Move the vocal one beat earlier"
+            disabled={effective <= MIN_OFFSET_BEATS}
+            onClick={() => step(-1)}
           >
             <Minus size={19} aria-hidden="true" />
           </button>
@@ -203,9 +203,9 @@ export function SectionTiming({
           </p>
           <button
             type="button"
-            aria-label="Move the downbeat one beat later"
-            disabled={effective <= MIN_OFFSET_BEATS}
-            onClick={() => step(-1)}
+            aria-label="Move the vocal one beat later"
+            disabled={effective >= MAX_OFFSET_BEATS}
+            onClick={() => step(1)}
           >
             <Plus size={19} aria-hidden="true" />
           </button>
