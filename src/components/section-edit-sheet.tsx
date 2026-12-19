@@ -137,7 +137,8 @@ export function SectionEditSheet({
   const [manualBars, setManualBars] = useState(barText(section));
   const [restoreEstimate, setRestoreEstimate] = useState(false);
   const [barsConfirmed, setBarsConfirmed] = useState(false);
-  // Any edit to the count, even back to what it was, makes it the drummer's.
+  // With a timing change staged, any edit to the count, even back to what it was,
+  // keeps it rather than letting it follow.
   const [barsTouched, setBarsTouched] = useState(false);
   const ownEstimate = useCallback(
     (nextTiming?: SectionTimingDraft) => {

@@ -299,7 +299,7 @@
 .overviewLabels [data-current] {
   color: var(--text);
   /* A long current name gives way before its neighbours do. */
-  flex-shrink: 4;
+  flex-shrink: 1000;
 }
 .rail {
   position: relative;

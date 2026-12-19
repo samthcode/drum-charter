@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -26,7 +27,7 @@ export type TimingPreview = TimingWindow & { labels: Readonly<Record<string, Tim
 
 const clamp = (beats: number) => Math.max(MIN_OFFSET_BEATS, Math.min(MAX_OFFSET_BEATS, beats));
 /** Narrowest gap, in pixels, that keeps two time labels apart. */
-const TIME_LABEL_PX = 48;
+const TIME_LABEL_PX = 38;
 /** Narrowest zone, in pixels, that still has room for its name. */
 const ZONE_LABEL_PX = 52;
 /** Keep "the 1" together when the readout wraps. */
@@ -74,6 +75,33 @@ export function SectionTiming({
   const step = (beats: number) => setOffset(clamp(effective + beats));
   const entry = keepOne(`Vocal ${vocalEntryText(effective, meter)}`);
 
+  // A short screen's sheet scrolls instead of growing, so a list appearing above would
+  // push the controls down. Scroll by however far they moved, so they stay put.
+  const firstControl = useRef<HTMLDivElement>(null);
+  const anchor = useRef<{ offset: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const line = firstControl.current;
+    const body = line?.closest<HTMLElement>('.pill-sheet-body');
+    if (!line || !body) return;
+    const read = () => ({ offset: line.offsetTop, top: line.getBoundingClientRect().top });
+    const before = anchor.current;
+    const now = read();
+    if (before && before.offset !== now.offset && body.scrollHeight > body.clientHeight) {
+      body.scrollTop += now.top - before.top;
+      anchor.current = read();
+    } else anchor.current = now;
+  });
+  useEffect(() => {
+    const body = firstControl.current?.closest<HTMLElement>('.pill-sheet-body');
+    const line = firstControl.current;
+    if (!body || !line) return;
+    const track = () => {
+      anchor.current = { offset: line.offsetTop, top: line.getBoundingClientRect().top };
+    };
+    body.addEventListener('scroll', track, { passive: true });
+    return () => body.removeEventListener('scroll', track);
+  }, []);
+
   return (
     <form
       id={formId}
@@ -90,7 +118,7 @@ export function SectionTiming({
       {/* The sheet grows upwards from the bar, so the list goes first: when it appears,
           the steppers and ruler below it stay under the finger. */}
       {aside?.(heldTiming ?? timing)}
-      <div className={styles.line}>
+      <div ref={firstControl} className={styles.line}>
         <span>Tempo · BPM</span>
         <button
           type="button"
