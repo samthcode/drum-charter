@@ -24,7 +24,12 @@ import {
   type Section,
 } from './model-core';
 import { normalizeLine, suggestSectionRoles } from './sectioning';
-import { captureAnalysis, hasAnalysisBaseline, isUntouchedLyricStart } from './slicing-state';
+import {
+  captureAnalysis,
+  hasAnalysisBaseline,
+  isUntouchedLyricStart,
+  pinDetectedLines,
+} from './slicing-state';
 
 export const DEFAULT_CUT_BARS = 8;
 
@@ -973,10 +978,18 @@ export function clearAllCuts(chart: Chart): void {
   chart.reviewed = true;
 }
 
+/** Unpin every lyric line, in the whole song and in section copies. Written cues stay. */
+export function unpinAllLyrics(chart: Chart): void {
+  chart.content.pinnedLines = [];
+  delete chart.content.cueLines;
+  for (const section of chart.content.sections) section.cueIds = [];
+}
+
 /**
  * Replace chart sections with a fresh structure detection, clearing stale pinned lines and lyric
- * cues. `keepCues` is for a first detection (the Auto-detect chip): written cues made on the
- * lyrics beforehand still point at the same source lines, so they stay.
+ * cues. Each new section's first lyric is pinned, as detection leaves it. `keepCues` is for a
+ * first detection (the Auto-detect chip): written cues made on the lyrics beforehand still point
+ * at the same source lines, so they stay.
  */
 export function applyRedetectedSections(
   chart: Chart,
@@ -986,12 +999,9 @@ export function applyRedetectedSections(
 ): void {
   const lyricCues = keepCues ? chart.content.lyricCues : undefined;
   chart.analysisBaseline = { sourceKey, sections: structuredClone(sections) };
-  chart.content.sections = structuredClone(sections).map((section) => ({
-    ...section,
-    cueIds: [],
-  }));
-  chart.content.pinnedLines = [];
-  delete chart.content.cueLines;
+  chart.content.sections = structuredClone(sections);
+  pinDetectedLines(chart);
+  chart.content.pinnedLines ??= [];
   delete chart.content.lyricCues;
   chart.content.dismissedSpots = undefined;
   chart.reviewed = true;

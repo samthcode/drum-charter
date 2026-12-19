@@ -29,6 +29,7 @@ import {
   Music2,
   Pause,
   Pencil,
+  PinOff,
   Play,
   Plus,
   Redo2,
@@ -172,6 +173,7 @@ import {
   removeLyricCue,
   shouldOfferCutPrompt,
   toggleChartPinnedLine,
+  unpinAllLyrics,
   upsertLyricCue,
 } from '@/lib/cut';
 import { focusInPlace } from './use-visual-viewport';
@@ -403,6 +405,8 @@ function ChartReader({
   );
   const lyricSections = lines.filter((section) => !section.cue);
   const hasLinkedLyrics = lyricSections.some((section) => section.lines.length > 0);
+  const hasPinnedLyrics =
+    !!chart?.content.pinnedLines?.length || lyricSections.some((s) => s.cueIds.length > 0);
   const hasVocalTiming = lyricSections.some((s) => s.pickupBeats || s.vocalDelayBeats);
   const paired = !gig && wide && combined && hasLinkedLyrics && view === 'chart';
   const readerView: ReaderView = paired ? 'both' : view;
@@ -1176,6 +1180,13 @@ function ChartReader({
     });
   }
 
+  function unpinAll() {
+    change((current) => unpinAllLyrics(current));
+    showToast('Unpinned all lyrics', {
+      action: { label: 'Undo', onClick: () => undoRef.current(false) },
+    });
+  }
+
   /**
    * Detects sections from the lyrics. `first` is the Auto-detect chip's first detection, which
    * keeps cues written on the lyrics; Rebuild from current lyrics starts over. `showChart` then turns to the
@@ -1555,6 +1566,15 @@ function ChartReader({
           icon: <Search size={15} aria-hidden="true" />,
           onClick: () => setSourceOpen(true),
         },
+        ...(hasPinnedLyrics && !gig && !snapshot
+          ? [
+              {
+                label: 'Unpin all lyrics',
+                icon: <PinOff size={15} aria-hidden="true" />,
+                onClick: unpinAll,
+              },
+            ]
+          : []),
         ...(prefs.timingInspector && !gig && !snapshot
           ? [
               {
@@ -1582,7 +1602,7 @@ function ChartReader({
                           contentSheetIds(chart.content).length,
                           'Rebuild sections',
                           () => void redetect(),
-                          'Keeps your current whole-song lyrics, including edits. Rebuilding replaces cuts, section lyrics, section tempos, counts and notes, and clears pins and cues.',
+                          'Keeps your current whole-song lyrics, including edits. Rebuilding replaces cuts, section lyrics, section tempos, counts and notes, pins the first lyric of each new section, and clears other pins and cues.',
                         ),
                     },
                   ]
