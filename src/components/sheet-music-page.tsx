@@ -240,6 +240,7 @@ export function SheetMusicView() {
       {
         label: 'Move to folder',
         icon: <FolderInput size={17} aria-hidden="true" />,
+        opensSheet: true,
         onClick: () => {
           setFolderEdit({ score: sheet });
           setDestination(sheet.folder ?? '');
@@ -254,6 +255,7 @@ export function SheetMusicView() {
         label: 'Delete score',
         icon: <Trash2 size={17} aria-hidden="true" />,
         destructive: true,
+        opensSheet: true,
         onClick: () => setDeleting(sheet),
       },
     ];

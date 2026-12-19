@@ -666,7 +666,7 @@ export function isBackupReminderDue(
     if (health.editsSinceBackup >= 10) {
       return {
         due: true,
-        reason: `${health.editsSinceBackup} local edits since your last backup`,
+        reason: `${health.editsSinceBackup} edits since your last backup`,
       };
     }
     return { due: false, reason: '' };
@@ -678,7 +678,7 @@ export function isBackupReminderDue(
     if (health.editsSinceBackup >= initialEdits) {
       return {
         due: true,
-        reason: 'No backup downloaded yet on this device',
+        reason: 'No backup on this device yet',
       };
     }
     return { due: false, reason: '' };
@@ -688,8 +688,8 @@ export function isBackupReminderDue(
     return {
       due: true,
       reason: quarterly
-        ? 'Over 3 months since your last local backup'
-        : 'Over 30 days since your last local backup',
+        ? 'Over 3 months since your last backup'
+        : 'Over 30 days since your last backup',
     };
   }
   return { due: false, reason: '' };

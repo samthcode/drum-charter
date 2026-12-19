@@ -485,8 +485,10 @@ export function CutPage({
           ? insertEmptyCutSection(current, { cue: true, atIndex })
           : insertEmptyCutSection(current, { role: choice, atIndex });
     });
+    // A new cue's notes open next, morphing out of this sheet.
     insertSheetRef.current?.close({
       bump: choice !== 'cue',
+      swap: choice === 'cue',
       onAfterClose: () => {
         setInsertAt('auto');
         if (choice === 'cue' && createdId) {

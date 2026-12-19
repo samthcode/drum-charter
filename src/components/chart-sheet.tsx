@@ -2107,6 +2107,10 @@ function ChartReader({
           }}
           onOpenMore={() => {
             setDockMode('idle');
+            // Sheets the More sheet morphs into must be ready to take over from it.
+            void DeleteItemDialog.preload();
+            void EditLyricsSheet.preload();
+            void SourceImport.preload();
             setMoreMounted(true);
             setMoreOpen(true);
           }}
