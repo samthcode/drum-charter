@@ -6510,6 +6510,8 @@ html[data-scroll-locked='true'] .sheet-head {
     z-index: 1;
     display: block;
     width: auto;
+    /* A tall sheet's fixed height would override the layer's top and bottom insets. */
+    height: auto;
     max-width: none;
     max-height: none;
     margin: 0;

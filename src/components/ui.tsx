@@ -944,6 +944,8 @@ function swapSheetContent(
       wrap.style.top = '0';
       wrap.style.bottom = `${barHeight}px`;
     } else {
+      // Clipped at the × divider, so outgoing actions never slide over the ×.
+      wrap.style.left = `${dialog.querySelector<HTMLElement>('.pill-sheet-dismiss')?.offsetWidth ?? 54}px`;
       wrap.style.bottom = '0';
       wrap.style.height = `${rect.height}px`;
       part.style.position = 'absolute';
