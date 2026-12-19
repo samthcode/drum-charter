@@ -349,7 +349,32 @@ function ChartReader({
     ((Boolean(gig) && prefs.keepAwake !== 'off') || (!gig && prefs.keepAwake === 'sheets'));
   const wakeLocked = useWakeLock(wakeLockActive);
 
-  const timing = useTimingReview(gig || snapshot ? undefined : chart, song, quick, held);
+  // Applies timing the recording gave a chart with none of its own, as one undoable edit.
+  const autoTimingRef = useRef<(review: TimingReview) => boolean>(() => false);
+  const autoTiming = useCallback((review: TimingReview) => autoTimingRef.current(review), []);
+  const timing = useTimingReview(
+    gig || snapshot ? undefined : chart,
+    song,
+    quick,
+    held,
+    autoTiming,
+  );
+  // A layout effect, so the timing hook's own effects always find the current callback.
+  useLayoutEffect(() => {
+    autoTimingRef.current = (review) => {
+      const duration = song?.duration ?? null;
+      let applied = false;
+      change((current) => {
+        applied = applyTimingReview(current, review, duration, true);
+      });
+      if (applied)
+        showToast('Added timing from the recording', {
+          action: { label: 'Undo', onClick: () => undoRef.current(false) },
+        });
+      return applied;
+    };
+  });
+
 
   const sourceKey = chart ? sourceAnalysisKey(chart.source) : '';
   // Only Automatically detects on its own; Ask leaves it to the Auto-detect chip.

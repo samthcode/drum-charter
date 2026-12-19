@@ -7,7 +7,8 @@ import { moreAction } from './pill-helpers';
 async function openChart(
   page: Page,
   withBeats = true,
-  prepare?: (chart: ReturnType<typeof newChart>) => void,
+  prepare?: (chart: ReturnType<typeof newChart>, song: ReturnType<typeof newSong>) => void,
+  beatFailures = 0,
 ) {
   const song = newSong('Night Drive', 'Test band');
   Object.assign(song, {
@@ -24,12 +25,20 @@ async function openChart(
   chart.content.sections = chart.source.lines.map((line, i) =>
     newSection('Part ' + i, i ? 'verse' : 'intro', [line]),
   );
-  prepare?.(chart);
+  prepare?.(chart, song);
   const library = emptyLibrary();
   library.songs.push(song);
   library.charts.push(chart);
   await page.route('**/api/music?**', (route) => {
     const action = new URL(route.request().url()).searchParams.get('action');
+    if (action === 'beats' && beatFailures-- > 0)
+      return route.fulfill({
+        status: 429,
+        headers: { 'Retry-After': '0' },
+        json: { error: 'The music source asked us to slow down. Please retry later.' },
+      });
+    if (action === 'bpm')
+      return route.fulfill({ json: { data: { status: 'miss', bpm: null, source: null } } });
     const beats = Array.from({ length: 188 }, (_, i) =>
       i < 32 ? (i * 60) / 96 : 20 + ((i - 32) * 60) / 156,
     );
@@ -132,6 +141,30 @@ test('Chart and Cut share a cancellable timing draft, including scoped BPM and f
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(page.getByText(/96 BPM · 0.5 beats early/)).toBeVisible();
 });
+test('a chart with no tempo takes the recording timing after the beat map is throttled, with Undo', async ({
+  page,
+}) => {
+  await openChart(
+    page,
+    true,
+    (chart, song) => {
+      song.bpm = null;
+      delete song.bpmSource;
+      chart.content.bpm = null;
+      delete chart.content.bpmAuto;
+    },
+    3,
+  );
+  await expect(page.getByText('Added timing from the recording')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.timeline-bpm')).toHaveText(['96 BPM', '156 BPM']);
+  await expect(page.getByText('156 BPM · 4/4', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Review timing/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(page.locator('.timeline-bpm')).toHaveCount(0);
+  await page.waitForTimeout(500);
+  await expect(page.locator('.timeline-bpm')).toHaveCount(0);
+});
+
 test('recording recommendations require acceptance and undo together', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openChart(page);

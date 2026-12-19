@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { newChart, newSection, SectionSchema } from './model';
 import { parseLyrics } from './sectioning';
-import { applyTimingReview, proposeTiming, recordingTempo } from './timing-review';
+import { applyTimingReview, isUntimed, proposeTiming, recordingTempo } from './timing-review';
 import { buildSectionTimeline } from './play-follow';
 
 function sequence(offset = 0) {
@@ -76,5 +76,31 @@ describe('review recording timing', () => {
     expect(recordingTempo([steady.filter((t) => t < 4 || t > 8 || t % 1 === 0)], 100)?.bpm).toBe(
       120,
     );
+  });
+});
+
+describe('automatic timing for a chart with none', () => {
+  it('applies without the new-chart flag only while the chart has no tempo or timing of its own', () => {
+    const chart = fixture();
+    chart.content.bpm = null;
+    delete chart.content.bpmAuto;
+    expect(isUntimed(chart)).toBe(true);
+    const review = proposeTiming(chart, 100, recording)!;
+    expect(applyTimingReview(chart, review, 100, true)).toBe(true);
+    expect(chart.content.bpm).toBe(156);
+    expect(chart.content.bpmAuto).toBe(true);
+
+    const cleared = fixture();
+    cleared.content.bpm = null;
+    cleared.content.bpmAuto = false;
+    expect(isUntimed(cleared)).toBe(false);
+    expect(proposeTiming(cleared, 100, recording)).toBeNull();
+
+    const counted = fixture();
+    counted.content.bpm = null;
+    delete counted.content.bpmAuto;
+    counted.content.sections[1].bars = 12;
+    expect(isUntimed(counted)).toBe(false);
+    expect(isUntimed(fixture())).toBe(false);
   });
 });

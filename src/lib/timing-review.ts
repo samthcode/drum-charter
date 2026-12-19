@@ -95,6 +95,28 @@ export function hasManualTempo({ content }: Chart) {
   return content.bpmAuto === false || (content.bpm !== null && !content.bpmAuto);
 }
 
+/** Timing the drummer gave: a tempo, a section tempo or change, a counted bar or a vocal entry.
+ * Estimates and automatic tempos are not theirs. */
+function hasUserTiming(chart: Chart) {
+  return (
+    hasManualTempo(chart) ||
+    chart.content.sections.some(
+      (section) =>
+        section.bpm ||
+        section.changes.length ||
+        (section.bars !== null && !section.barsAuto) ||
+        section.vocalDelayBeats !== undefined ||
+        section.pickupBeats !== undefined,
+    )
+  );
+}
+
+/** No tempo at all and none of the drummer's own timing: the recording can fill it in
+ * without asking. A tempo the drummer cleared (`bpmAuto: false`) is their choice. */
+export function isUntimed(chart: Chart) {
+  return chart.content.bpm === null && !hasUserTiming(chart);
+}
+
 export function proposeTiming(
   chart: Chart,
   duration: number,
@@ -160,7 +182,8 @@ export function applyTimingReview(
   automatic = false,
 ) {
   if (review.key !== reviewKey(chart)) return false;
-  if (automatic && (!chart.initialTimingPending || hasManualTempo(chart))) return false;
+  if (automatic && (chart.initialTimingPending ? hasManualTempo(chart) : !isUntimed(chart)))
+    return false;
   delete chart.initialTimingPending;
   const { content } = chart;
   const firstTempo = !content.bpm;
