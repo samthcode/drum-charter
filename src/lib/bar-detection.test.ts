@@ -833,6 +833,19 @@ describe('counted bars carry into the next section', () => {
     expect(result.snapshots).toHaveLength(1);
   });
 
+  it('takes a longer count out of a lyric-free section after it', () => {
+    const chart = estimated();
+    const [, , chorus, instrumental] = chart.content.sections;
+    const offered = estimateChanges(
+      chart.content.sections,
+      chart.source,
+      { bpm: 120, duration: 80 },
+      chorus.id,
+      (draft) => applyBarText(draft, '12'),
+    );
+    expect(offered).toEqual([{ id: instrumental.id, from: 7, to: 6 }]);
+  });
+
   it('keeps the timing the next count recalculates on later passes', () => {
     const chart = estimated();
     countBars(chart, chart.content.sections[2].id, '10');

@@ -203,10 +203,24 @@
 .readout strong {
   font-size: 15px;
   font-weight: 650;
+  text-wrap: balance;
+}
+@media (max-width: 380px) {
+  .readout strong {
+    font-size: 14px;
+  }
 }
 .readout span {
   font-size: 12px;
   color: var(--micro-label);
+}
+/* Auto and Set by you take the same height, so grabbing the handle never moves the sheet. */
+.readout p > span {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.3em;
+  min-height: 24px;
 }
 .readout span button {
   border: 0;
@@ -258,6 +272,24 @@
   color: var(--micro-label);
   font-variant-numeric: tabular-nums;
 }
+.ruler > *,
+.overview > * {
+  min-width: 0;
+}
+.overviewLabels > span {
+  display: flex;
+  min-width: 0;
+  white-space: nowrap;
+}
+.overviewLabels > span > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.overviewLabels > span > span + span {
+  flex: none;
+  white-space: pre;
+}
 .overviewLabels [data-current] {
   color: var(--text);
 }
@@ -277,11 +309,21 @@
   overflow: hidden;
 }
 .zone span {
+  /* Above the barlines, on a backing of the zone's own tint. */
+  position: relative;
+  z-index: 1;
   display: block;
-  padding: 8px 0 0 8px;
+  width: fit-content;
+  max-width: calc(100% - 12px);
+  margin: 6px 0 0 6px;
+  padding: 1px 3px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--zone-tone) 16%, var(--drawer-surface));
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--zone-tone);
 }
 .tick {
@@ -311,6 +353,7 @@
   margin-left: -1px;
   background: var(--zone-tone, var(--role-chorus));
   pointer-events: none;
+  z-index: 2;
 }
 .lyricLabel {
   position: absolute;
@@ -336,6 +379,7 @@
   width: 44px;
   height: 64px;
   margin-left: -22px;
+  z-index: 3;
   cursor: ew-resize;
   touch-action: none;
   transition: left var(--dur-fast, 160ms) var(--dock-ease, ease-out);
@@ -359,6 +403,9 @@
   height: 15px;
   border-radius: 50%;
   background: var(--text);
+}
+.handle[data-held] {
+  transition: none;
 }
 .handle:focus-visible {
   outline: 2px solid var(--text);

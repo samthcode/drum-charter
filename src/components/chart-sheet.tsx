@@ -198,6 +198,8 @@ type EditorProps = {
   snapshot?: { chart: Chart; song: Song };
 };
 
+/** Charts already told this session that no tempo was found. */
+const tempoNoticeShown = new Set<string>();
 export function EditorView(props: EditorProps) {
   const { library } = useWorkspace();
   const [held, hold] = useState<Library | null>(null);
@@ -366,10 +368,13 @@ function ChartReader({
       return applied;
     };
   });
-  // When every tempo source comes back empty, say so once and offer the quickest way in.
-  const unavailableId = timing.tempoUnavailable ? chart?.id : undefined;
+  // When every tempo source comes back empty, say so once a session and offer the
+  // quickest way in. Without sections there are no counts to estimate.
+  const unavailableId =
+    timing.tempoUnavailable && chart?.content.sections.length ? chart.id : undefined;
   useEffect(() => {
-    if (!unavailableId) return;
+    if (!unavailableId || tempoNoticeShown.has(unavailableId)) return;
+    tempoNoticeShown.add(unavailableId);
     showToast('Couldn’t find this song’s tempo', {
       tone: 'notice',
       duration: 8000,

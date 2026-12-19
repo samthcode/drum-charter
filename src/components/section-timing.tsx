@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useState, type CSSProperties, type ReactNode } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import type { TimingSpan, TimingWindow } from '@/lib/bar-detection';
 import { beatsPerBar } from '@/lib/count-in';
@@ -18,6 +18,12 @@ export type TimingLabel = { label: string; tone: string; bars: string };
 export type TimingPreview = TimingWindow & { labels: Readonly<Record<string, TimingLabel>> };
 
 const clamp = (beats: number) => Math.max(MIN_OFFSET_BEATS, Math.min(MAX_OFFSET_BEATS, beats));
+/** Narrowest gap, in pixels, that keeps two time labels apart. */
+const TIME_LABEL_PX = 48;
+/** Narrowest zone, in pixels, that still has room for its name. */
+const ZONE_LABEL_PX = 52;
+/** Keep "the 1" together when the readout wraps. */
+const keepOne = (text: string) => text.replace(/ the 1$/, ' the\u00a01');
 
 export function formatClock(seconds: number) {
   const minutes = Math.floor(seconds / 60);
@@ -46,6 +52,9 @@ export function SectionTiming({
   const [value, setValue] = useState(String(initial.bpm ?? ''));
   const [scope, setScope] = useState(initial.bpmScope ?? (initial.bpm ? 'following' : 'section'));
   const [offset, setOffset] = useState(vocalOffset(initial));
+  // While the downbeat is held, the estimates listed below wait for the release, so
+  // the sheet never changes height under the finger.
+  const [heldTiming, setHeldTiming] = useState<SectionTimingDraft | null>(null);
   const tap = useTapTempo((next) => setValue(String(next)));
   const bpm = numeric(value);
   const tempo = { bpm, bpmScope: bpm ? scope : undefined };
@@ -56,7 +65,7 @@ export function SectionTiming({
   const autoOffset = auto ? Math.round((auto.lyric.time - auto.current.start) / auto.beat) : 0;
   const effective = offset ?? autoOffset;
   const step = (beats: number) => setOffset(clamp(effective + beats));
-  const entry = `Vocal ${vocalEntryText(effective, meter)}`;
+  const entry = keepOne(`Vocal ${vocalEntryText(effective, meter)}`);
 
   return (
     <form
@@ -108,7 +117,15 @@ export function SectionTiming({
         </button>
       </div>
       <div className={styles.vocal}>
-        {shown && <TimingRuler preview={shown} meter={meter} entry={entry} onOffset={setOffset} />}
+        {shown && (
+          <TimingRuler
+            preview={shown}
+            meter={meter}
+            entry={entry}
+            onOffset={setOffset}
+            onHold={(held) => setHeldTiming(held ? timing : null)}
+          />
+        )}
         <div className={styles.readout}>
           <button
             type="button"
@@ -124,7 +141,7 @@ export function SectionTiming({
               <span>Auto</span>
             ) : (
               <span>
-                Set by you ·{' '}
+                Set by you ·
                 <button type="button" onClick={() => setOffset(undefined)}>
                   Use auto
                 </button>
@@ -141,7 +158,7 @@ export function SectionTiming({
           </button>
         </div>
       </div>
-      {aside?.(timing)}
+      {aside?.(heldTiming ?? timing)}
     </form>
   );
 }
@@ -155,16 +172,32 @@ function TimingRuler({
   meter,
   entry,
   onOffset,
+  onHold,
 }: {
   preview: TimingPreview;
   meter: string;
   entry: string;
-  onOffset: (beats: number) => void;
+  /** Beats from the downbeat to the vocal, or undefined for automatic. */
+  onOffset: (beats: number | undefined) => void;
+  onHold: (held: boolean) => void;
 }) {
   const { lyric, beat, current, previous, next, labels } = preview;
   const perBar = beatsPerBar(meter);
   const bar = beat * perBar;
   const [held, setHeld] = useState<Domain | null>(null);
+  const [width, setWidth] = useState(0);
+  const measure = useCallback((rail: HTMLDivElement | null) => {
+    if (!rail) return;
+    setWidth(rail.clientWidth);
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => setWidth(rail.clientWidth));
+    observer.observe(rail);
+    return () => observer.disconnect();
+  }, []);
+  const hold = (next: Domain | null) => {
+    setHeld(next);
+    onHold(!!next);
+  };
   const domain = held ?? {
     lo: Math.min(lyric.time - 2.5 * bar, current.start - bar),
     hi: Math.max(lyric.time + 2.5 * bar, current.start + 2 * bar),
@@ -192,6 +225,7 @@ function TimingRuler({
     const start = Math.max(lo, from),
       end = Math.min(hi, to);
     if (!label || end <= start) return null;
+    const roomy = ((end - start) / (hi - lo)) * width >= ZONE_LABEL_PX;
     return (
       <span
         className={styles.zone}
@@ -203,11 +237,12 @@ function TimingRuler({
           } as CSSProperties
         }
       >
-        <span>{label.label}</span>
+        {roomy && <span>{label.label}</span>}
       </span>
     );
   };
-  const near = Math.abs(current.start - lyric.time) < beat * 1.5;
+  // Two time labels closer than a label's width would run together: keep the lyric's.
+  const near = Math.abs(fraction(current.start) - fraction(lyric.time)) * width < TIME_LABEL_PX;
 
   function drag(event: React.PointerEvent<HTMLElement>) {
     const rail = event.currentTarget.closest<HTMLElement>('[data-ruler]')!.getBoundingClientRect();
@@ -218,7 +253,7 @@ function TimingRuler({
   return (
     <div className={styles.ruler}>
       <TimingOverview preview={preview} domain={domain} />
-      <div className={styles.rail} data-ruler>
+      <div className={styles.rail} data-ruler ref={measure}>
         {zone(previous, previous?.start ?? lo, current.start)}
         {zone(current, current.start, next && next.start < current.end ? next.start : current.end)}
         {next && zone(next, next.start, next.end)}
@@ -229,7 +264,7 @@ function TimingRuler({
             data-bar={k % perBar === 0 ? 'true' : undefined}
             style={{ left: at(time) }}
           >
-            {k % perBar === 0 && <span>{barNumber(k)}</span>}
+            {k % perBar === 0 && fraction(time) < 0.96 && <span>{barNumber(k)}</span>}
           </span>
         ))}
         <span
@@ -251,6 +286,7 @@ function TimingRuler({
           role="slider"
           tabIndex={0}
           className={styles.handle}
+          data-held={held ? 'true' : undefined}
           style={{ left: at(current.start) }}
           aria-label={`${labels[current.id]?.label ?? 'Section'} downbeat`}
           aria-valuemin={MIN_OFFSET_BEATS}
@@ -258,9 +294,19 @@ function TimingRuler({
           aria-valuenow={position}
           aria-valuetext={entry}
           onKeyDown={(event) => {
-            const delta = { ArrowLeft: 1, ArrowDown: 1, ArrowRight: -1, ArrowUp: -1 }[
-              event.key as 'ArrowLeft'
-            ];
+            if (event.key === 'Home') {
+              event.preventDefault();
+              onOffset(undefined);
+              return;
+            }
+            const delta = {
+              ArrowLeft: 1,
+              ArrowDown: 1,
+              ArrowRight: -1,
+              ArrowUp: -1,
+              PageDown: perBar,
+              PageUp: -perBar,
+            }[event.key as 'ArrowLeft'];
             if (!delta) return;
             event.preventDefault();
             onOffset(clamp(-position + delta));
@@ -269,13 +315,13 @@ function TimingRuler({
             event.preventDefault();
             event.currentTarget.setPointerCapture(event.pointerId);
             event.currentTarget.focus({ preventScroll: true });
-            setHeld(domain);
+            hold(domain);
           }}
           onPointerMove={(event) => {
             if (held) drag(event);
           }}
-          onPointerUp={() => setHeld(null)}
-          onPointerCancel={() => setHeld(null)}
+          onPointerUp={() => hold(null)}
+          onPointerCancel={() => hold(null)}
         />
         {!near && (
           <span className={styles.time} style={{ left: at(current.start) }}>
@@ -330,8 +376,8 @@ function TimingOverview({ preview, domain }: { preview: TimingPreview; domain: D
           const label = labels[span.id];
           return (
             <span key={span.id} data-current={span === current ? 'true' : undefined}>
-              {label?.label}
-              {label?.bars && ` · ${label.bars}`}
+              <span>{label?.label}</span>
+              {label?.bars && <span> · {label.bars}</span>}
             </span>
           );
         })}

@@ -8,7 +8,8 @@ import { usePreferences } from './preferences';
 import { useWorkspaceActions } from './workspace';
 import { useBpmDiscovery } from './audio';
 
-/** Waits between tempo lookups that did not answer, about three minutes in all. */
+/** Waits between tempo lookups that did not answer, two and a half minutes in all.
+ * A longer Retry-After stretches a wait up to the last step's minute. */
 const BPM_RETRY_MS = [3_000, 6_000, 12_000, 24_000, 45_000, 60_000];
 
 /**

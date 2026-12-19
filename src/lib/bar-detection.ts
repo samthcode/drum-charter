@@ -785,7 +785,13 @@ export function computeSectionSpans(
       spans.set(current.id, { start: boundary, end: right.end });
     }
   }
-  followCountedBars(visible, timings, spans);
+  followCountedBars(
+    visible,
+    timings,
+    spans,
+    (section) =>
+      sectionLyricLines(section, source).find((line) => line.time !== null)?.time ?? undefined,
+  );
   return spans;
 }
 
@@ -800,13 +806,15 @@ const MAX_PICKUP_BEATS = 2;
  * estimated 11 gives the instrumental after it the bar. The boundary moves by
  * the whole bars between the count and the estimate shown, so the bars add up
  * as the drummer reads them. It never moves past the next section's first
- * lyric by more than a pickup: that bar came from the start, not the end.
+ * lyric by more than a pickup: that bar came from the start, not the end. A
+ * section with no lyrics (a spotted instrumental) only needs a bar left over.
  * Runs in order, so one counted section after another carries the boundary on.
  * Only the bars move: the next section still ends where its own evidence says. */
 function followCountedBars(
   visible: readonly Section[],
   timings: ReadonlyMap<string, SectionTiming>,
   spans: Map<string, SectionSpan>,
+  firstLyric: (section: Section) => number | undefined,
 ) {
   for (let i = 0; i + 1 < visible.length; i++) {
     const section = visible[i],
@@ -825,9 +833,10 @@ function followCountedBars(
     const shift = section.bars - shown;
     if (!shift || Math.abs(shift) > MAX_COUNT_SHIFT_BARS) continue;
     const boundary = left.start + secondsInBars(runs, counted + shift);
+    const lyric = firstLyric(next);
     if (
       boundary >= right.end ||
-      boundary - right.start > (MAX_PICKUP_BEATS * 60) / after[0].bpm ||
+      (lyric !== undefined && boundary - lyric > (MAX_PICKUP_BEATS * 60) / after[0].bpm) ||
       barsInSeconds(after, right.end - boundary) < 1
     )
       continue;

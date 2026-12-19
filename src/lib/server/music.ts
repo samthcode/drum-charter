@@ -463,7 +463,7 @@ export type BpmLookupResult =
   | { status: 'miss'; bpm: null; source: null }
   | { status: 'rate_limited'; bpm: null; source: null; retryAfter: number }
   /** The source failed this time. Never cached: ask again shortly. */
-  | { status: 'error'; bpm: null; source: null; retryAfter: number };
+  | { status: 'error'; bpm: null; source: null };
 
 const FreqBlogLookupSchema = z.object({
   bpm: z.number().nullable().optional(),
@@ -693,8 +693,7 @@ export async function lookupBpm(
         };
       }
       // A failed request is not a miss: caching it would leave the song with no tempo.
-      if (freqblog.kind === 'error')
-        return { status: 'error', bpm: null, source: null, retryAfter: 10 };
+      if (freqblog.kind === 'error') return { status: 'error', bpm: null, source: null };
       if (freqblog.kind === 'unconfigured' && !deezerEnabled())
         console.warn('BPM lookup has no source: set FREQBLOG_API_KEY.');
       return { status: 'miss', bpm: null, source: null };

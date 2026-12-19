@@ -26,7 +26,12 @@ import {
   type SectionTimingDraft,
   type SectionEditDraft,
 } from '@/lib/sheet';
-import { computeSectionBarSuggestions, sectionStartBpm, timingWindow } from '@/lib/bar-detection';
+import {
+  canAutoUpdateBars,
+  computeSectionBarSuggestions,
+  sectionStartBpm,
+  timingWindow,
+} from '@/lib/bar-detection';
 import { SectionTiming, type TimingLabel, type TimingPreview } from './section-timing';
 import timingStyles from './tempo-controls.module.css';
 import { sectionMeter } from '@/lib/drums';
@@ -131,37 +136,48 @@ export function SectionEditSheet({
   );
   const [manualBars, setManualBars] = useState(barText(section));
   const [restoreEstimate, setRestoreEstimate] = useState(false);
-  const estimate = useMemo(() => {
-    if (
-      !source ||
-      section.barsAuto ||
-      (!section.bars && !section.expression && section.barsAuto !== false)
-    )
-      return;
-    const rows = sections.map((row) =>
-      row.id === section.id
-        ? {
-            ...row,
-            ...timing,
-            role,
-            cue: undefined,
-            bars: null,
-            expression: undefined,
-            barsAuto: true,
-          }
-        : row,
-    );
-    return computeSectionBarSuggestions(rows, source, { bpm: songBpm, meter, duration }).find(
-      (s) => s.sectionId === section.id,
-    )?.snap.bars;
-  }, [source, sections, section, timing, role, songBpm, meter, duration]);
+  const [barsConfirmed, setBarsConfirmed] = useState(false);
+  const ownEstimate = useCallback(
+    (nextTiming?: SectionTimingDraft) => {
+      if (!source) return;
+      const rows = sections.map((row) =>
+        row.id === section.id
+          ? {
+              ...row,
+              ...nextTiming,
+              role,
+              cue: undefined,
+              bars: null,
+              expression: undefined,
+              barsAuto: true,
+            }
+          : row,
+      );
+      return computeSectionBarSuggestions(rows, source, { bpm: songBpm, meter, duration }).find(
+        (s) => s.sectionId === section.id,
+      )?.snap.bars;
+    },
+    [source, sections, section.id, role, songBpm, meter, duration],
+  );
+  const followsEstimates = canAutoUpdateBars(section);
+  // A manual count can go back to the estimate on request.
+  const estimate = useMemo(
+    () => (followsEstimates ? undefined : ownEstimate(timing)),
+    [followsEstimates, ownEstimate, timing],
+  );
   const automatic = restoreEstimate && estimate !== undefined;
-  const barsText = automatic ? String(estimate) : manualBars;
+  // An automatic count follows a staged timing change, so show the count Save will write.
+  const followed = useMemo(
+    () => (followsEstimates && timing ? ownEstimate(timing) : undefined),
+    [followsEstimates, ownEstimate, timing],
+  );
+  const following =
+    followed !== undefined && manualBars.trim() === barText(section) && !barsConfirmed;
+  const barsText = automatic ? String(estimate) : following ? String(followed) : manualBars;
   function setBarsText(value: string) {
     setRestoreEstimate(false);
     setManualBars(value);
   }
-  const [barsConfirmed, setBarsConfirmed] = useState(false);
   const [sheets, setSheets] = useState(section.sheets ?? []);
   const [notes, setNotes] = useState(noteText(section));
   const [highlightOverride, setHighlightOverride] = useState<Highlight | undefined>(
@@ -206,9 +222,9 @@ export function SectionEditSheet({
   const applyDraft = useCallback(
     (target: Section, nextTiming = timing) => {
       Object.assign(target, nextTiming, { role, cue: isCue || undefined });
-      applyDraftBars(target, { barsText, barsConfirmed, restoreEstimate: automatic });
+      applyDraftBars(target, { barsText, barsConfirmed, restoreEstimate: automatic || following });
     },
-    [timing, role, isCue, barsText, barsConfirmed, automatic],
+    [timing, role, isCue, barsText, barsConfirmed, automatic, following],
   );
   const preview = useCallback(
     (nextTiming: SectionTimingDraft): TimingPreview | null => {
@@ -312,7 +328,7 @@ export function SectionEditSheet({
       useCustomTitle,
       barsText,
       barsConfirmed,
-      restoreEstimate: automatic,
+      restoreEstimate: automatic || following,
       notes,
       sheets,
       highlight: highlightOverride,
