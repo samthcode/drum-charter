@@ -29,6 +29,7 @@ import {
   noteText,
   preferredView,
   redetectWithEdits,
+  vocalEntryLabel,
   vocalEntryText,
   vocalOffset,
   withVocalOffset,
@@ -522,12 +523,14 @@ describe('vocal entry', () => {
   });
 
   it('says whole bars as bars in the section metre', () => {
-    expect(vocalEntryText(0)).toBe('on the 1');
-    expect(vocalEntryText(-2)).toBe('2 beats before the 1');
-    expect(vocalEntryText(4)).toBe('1 bar after the 1');
-    expect(vocalEntryText(8)).toBe('2 bars after the 1');
-    expect(vocalEntryText(4, '3/4')).toBe('4 beats after the 1');
-    expect(vocalEntryText(-1)).toBe('1 beat before the 1');
+    expect(vocalEntryText(0)).toBe('vocal on the 1');
+    expect(vocalEntryLabel(0)).toBe('Vocal on the 1');
+    expect(vocalEntryText(-2)).toBe('2-beat pickup');
+    expect(vocalEntryText(4)).toBe('1-bar delay');
+    expect(vocalEntryText(8)).toBe('2-bar delay');
+    expect(vocalEntryText(-4)).toBe('1-bar pickup');
+    expect(vocalEntryText(4, '3/4')).toBe('4-beat delay');
+    expect(vocalEntryText(-1)).toBe('1-beat pickup');
   });
 
   it('announces a changed vocal entry once saved', () => {
@@ -550,6 +553,6 @@ describe('vocal entry', () => {
     const result = applySectionEditDraft(chart, target.id, draft);
     expect(result.vocalChanged).toBe(true);
     expect(target.vocalDelayBeats).toBe(4);
-    expect(followedEditSummary(chart, target.id, result)).toBe('Verse 2 · vocal 1 bar after the 1');
+    expect(followedEditSummary(chart, target.id, result)).toBe('Verse 2 · 1-bar delay');
   });
 });

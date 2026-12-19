@@ -1,5 +1,5 @@
 import { pluralize } from './format';
-import { sectionTimings, vocalEntryText, vocalOffset } from './section-tempo';
+import { sectionTimings, vocalEntryLabel, vocalEntryText, vocalOffset } from './section-tempo';
 import { syncChartRanges } from './cut';
 import {
   applyAutoTimingToChart,
@@ -308,13 +308,13 @@ export function timelineTempoChanges(
   return changes;
 }
 
-export { vocalEntryText, vocalOffset, withVocalOffset } from './section-tempo';
+export { vocalEntryLabel, vocalEntryText, vocalOffset, withVocalOffset } from './section-tempo';
 
 export function timingLabel(section: SectionTimingDraft, meter?: string) {
   const offset = vocalOffset(section);
   return [
     section.bpm && `${section.bpm} BPM`,
-    offset !== undefined && `Vocal ${vocalEntryText(offset, meter)}`,
+    offset !== undefined && vocalEntryLabel(offset, meter),
     section.bpm && section.bpmScope !== 'section' && 'From here',
   ]
     .filter(Boolean)
@@ -412,7 +412,7 @@ export function followedEditSummary(
   const offset = vocalOffset(section);
   return offset === undefined
     ? `${label} · automatic vocal entry`
-    : `${label} · vocal ${vocalEntryText(offset, section.meter ?? chart.content.meter)}`;
+    : `${label} · ${vocalEntryText(offset, section.meter ?? chart.content.meter)}`;
 }
 
 /** The timing preview and Save must agree on which counts are fixed. */

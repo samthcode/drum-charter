@@ -96,10 +96,10 @@ it('prints the first-bar tempo, restores scoped BPM and one vocal entry line', (
   const doc = buildRenderDocument(song, chart.content);
   expect(doc.sections[0]).toMatchObject({
     musical: '156 BPM · 3/4',
-    vocalEntry: '1.5 beats before the 1 · on the and',
+    vocalEntry: '1.5-beat pickup · on the and',
   });
   expect(doc.sections[1].musical).toBe('112 BPM · 3/4');
   // Four beats is not a bar of 3/4.
-  expect(doc.sections[1].vocalEntry).toBe('4 beats after the 1');
-  expect(serializeDocument(doc, false)).toContain('Vocal entry: 4 beats after the 1');
+  expect(doc.sections[1].vocalEntry).toBe('4-beat delay');
+  expect(serializeDocument(doc, false)).toContain('Vocal entry: 4-beat delay');
 });

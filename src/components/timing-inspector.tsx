@@ -7,7 +7,7 @@ import {
 import { pluralize } from '@/lib/format';
 import type { Chart, LyricLine } from '@/lib/model-core';
 import { barLength, barsInSeconds, sectionTimings, type Tempo } from '@/lib/section-tempo';
-import { sheetLabel, vocalEntryText, vocalOffset } from '@/lib/sheet';
+import { sheetLabel, vocalEntryLabel, vocalOffset } from '@/lib/sheet';
 import { isUntouchedLyricStart } from '@/lib/slicing-state';
 import { usePreferences } from './preferences';
 import { PillSheet } from './ui';
@@ -176,7 +176,7 @@ export function TimingInspector({
                 {offset !== undefined && (
                   <>
                     <dt>Vocal entry set by you</dt>
-                    <dd>Vocal {vocalEntryText(offset, runs[0].meter)}</dd>
+                    <dd>{vocalEntryLabel(offset, runs[0].meter)}</dd>
                   </>
                 )}
                 <dt>Section source</dt>

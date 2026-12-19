@@ -1,5 +1,4 @@
 import { beatsPerBar } from './count-in';
-import { pluralize } from './format';
 import type { Section } from './model-core';
 
 export type Tempo = { bpm: number; meter: string };
@@ -74,11 +73,17 @@ export function withVocalOffset(
     : { pickupBeats: -offset || 0, vocalDelayBeats: undefined };
 }
 
-/** `on the 1`, `2 beats before the 1`, `1 bar after the 1`: whole bars read as bars. */
+/** `2-beat pickup`, `vocal on the 1`, `1-bar delay`: whole bars read as bars. */
 export function vocalEntryText(offset: number, meter?: string) {
-  if (!offset) return 'on the 1';
+  if (!offset) return 'vocal on the 1';
   const beats = Math.abs(offset);
   const bar = beatsPerBar(meter);
-  const amount = beats % bar === 0 ? pluralize(beats / bar, 'bar') : pluralize(beats, 'beat');
-  return `${amount} ${offset > 0 ? 'after' : 'before'} the 1`;
+  const amount = beats % bar === 0 ? `${beats / bar}-bar` : `${beats}-beat`;
+  return `${amount} ${offset > 0 ? 'delay' : 'pickup'}`;
+}
+
+/** The same, starting a line: `Vocal on the 1`. */
+export function vocalEntryLabel(offset: number, meter?: string) {
+  const text = vocalEntryText(offset, meter);
+  return text[0].toUpperCase() + text.slice(1);
 }
