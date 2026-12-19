@@ -101,6 +101,8 @@ The opt-in **Timing inspector** (`timing-inspector.tsx`) is loaded from More on 
 
 User-edited bars (`barsAuto: false`) stay fixed until the drummer chooses **Use estimate** in the section editor. Uncertain counts are marked on the chart; **More → Confirm estimated bars** accepts them all.
 
+A counted section also fixes where the next one starts (`followCountedBars`, the last step of `computeSectionSpans`): the next section keeps its own end, so its estimate takes up the difference. A chorus estimated at 11 and counted at 10 gives the instrumental after it an eighth bar. Counts carry on through consecutive counted sections. A gap of more than four bars from the timestamps, a next section with an explicit vocal entry, or one left with under a bar moves nothing. Saving a new count in the section editor recounts only later estimates, as an undo step of its own after the count (`applySectionEditDraft`'s `recountedIds`), with a `Recounted Instrumental to 8 bars` toast and Undo that keeps the count.
+
 ## Sections and recalculation
 
 - Relabelling a section calls `recalculateSectionRoles` (`src/lib/sectioning.ts`) via `src/lib/sheet.ts`. The result is a separate undo step, announced by a toast with **Undo**.

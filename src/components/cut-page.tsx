@@ -61,6 +61,7 @@ import {
 import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
 import {
   applySectionEditDraft,
+  followedEditSummary,
   barText,
   noteText,
   SHEET_ROLES,
@@ -406,7 +407,7 @@ export function CutPage({
   }
 
   function handleSaveSectionMeta(sectionId: string, draft: SectionEditDraft) {
-    let updatedCount = 0;
+    let followed: string | null = null;
     let conflicts: string[] = [];
     let removed = 0;
     clearRecalcToast();
@@ -415,7 +416,7 @@ export function CutPage({
         original: chart.content.sections.find((s) => s.id === sectionId),
         duration: song.duration,
       });
-      updatedCount = result.updatedIds.length;
+      followed = followedEditSummary(current, result);
       conflicts = result.conflicts ?? [];
       if (result.snapshots.length > 0) {
         removed = lostSheetIds(result.snapshots[0].content, current.content).length;
@@ -430,10 +431,8 @@ export function CutPage({
       });
       return;
     }
-    if (updatedCount > 0 || removed) {
-      const summary = updatedCount
-        ? `Updated ${pluralize(updatedCount, 'other section')}`
-        : `${pluralize(removed, 'sheet')} removed from chart`;
+    if (followed || removed) {
+      const summary = followed ?? `${pluralize(removed, 'sheet')} removed from chart`;
       setAnnouncement(`${summary}. Undo available.`);
       recalcToastIdRef.current = showToast(summary, {
         action: {

@@ -85,6 +85,7 @@ import { artistLabel, bpmLabel, pluralize, removedCueMessage } from '@/lib/forma
 import { DUR_MED, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
 import {
   applySectionEditDraft,
+  followedEditSummary,
   redetectWithEdits,
   chartHasLyrics,
   chartRowPaddingPx,
@@ -996,7 +997,7 @@ function ChartReader({
     if (gig || snapshot) return;
     scaleSessionRef.current = null;
     setScalingSheetId(null);
-    let updatedCount = 0;
+    let followed: string | null = null;
     let conflicts: string[] = [];
     clearRecalcToast();
     editChart(id, (current) => {
@@ -1004,9 +1005,9 @@ function ChartReader({
         original: chart?.content.sections.find((s) => s.id === sectionId),
         duration: song?.duration,
       });
-      updatedCount = result.updatedIds.length;
+      followed = followedEditSummary(current, result);
       conflicts = result.conflicts ?? [];
-      if (!updatedCount && result.snapshots[0]) announceRemovedMusic(result.snapshots[0], current);
+      if (!followed && result.snapshots[0]) announceRemovedMusic(result.snapshots[0], current);
       if (result.snapshots.length > 0) {
         setPast((history) => [...history, ...result.snapshots].slice(-30));
         setFuture([]);
@@ -1019,8 +1020,8 @@ function ChartReader({
       });
       return;
     }
-    if (updatedCount > 0) {
-      recalcToastIdRef.current = showToast(`Updated ${pluralize(updatedCount, 'other section')}`, {
+    if (followed) {
+      recalcToastIdRef.current = showToast(followed, {
         action: {
           label: 'Undo',
           onClick: () => undoRef.current(false),

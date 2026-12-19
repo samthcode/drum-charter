@@ -1,3 +1,4 @@
+import { pluralize } from './format';
 import { sectionTimings } from './section-tempo';
 import { syncChartRanges } from './cut';
 import { applyAutoTimingToChart } from './bar-detection';
@@ -336,10 +337,26 @@ export type SectionEditDraft = {
 
 export type SectionEditResult = {
   changed: boolean;
+  /** Sections whose automatic role followed the edit. */
   updatedIds: string[];
+  /** Later sections whose estimated bars followed a new count. */
+  recountedIds?: string[];
   snapshots: Chart[];
   conflicts?: string[];
 };
+
+/** Toast text for the sections that followed an edit, or null when none did. */
+export function followedEditSummary(chart: Chart, result: SectionEditResult): string | null {
+  const ids = new Set([...result.updatedIds, ...(result.recountedIds ?? [])]);
+  if (!ids.size) return null;
+  if (ids.size === 1 && result.recountedIds?.length === 1) {
+    const section = chart.content.sections.find((s) => s.id === result.recountedIds![0]);
+    const label = section && sheetLabel(section, chart.content.sections);
+    if (section?.bars && label) return `Recounted ${label} to ${pluralize(section.bars, 'bar')}`;
+  }
+  if (!result.updatedIds.length) return `Recounted ${pluralize(ids.size, 'later section')}`;
+  return `Updated ${pluralize(ids.size, 'other section')}`;
+}
 
 /** The timing preview and Save must agree on which counts are fixed. */
 export function applyDraftBars(
@@ -434,8 +451,10 @@ export function applySectionEditDraft(
 
   const beforeUserEdit = structuredClone(chart);
   const beforeHash = contentHash(chart.content.sections);
+  const beforeBars = barText(target);
 
   let shouldRecalculate = false;
+  let retimed = false;
   if (draft.isCue) {
     applyCue(target);
     applyNoteText(target, draft.notes);
@@ -457,6 +476,7 @@ export function applySectionEditDraft(
     const timingChanged = draft.timing && timingKey(draft.timing) !== timingKey(target);
     if (timingChanged) Object.assign(target, draft.timing);
     if (timingChanged || draft.restoreEstimate) {
+      retimed = true;
       applyAutoTimingToChart(chart, { duration: options?.duration, spotGaps: false });
       if (draft.restoreEstimate && target.bars === null) {
         // A source edit in another tab can invalidate the estimate shown in the draft.
@@ -502,25 +522,54 @@ export function applySectionEditDraft(
 
   const snapshots: Chart[] = [beforeUserEdit];
   let updatedIds: string[] = [];
+  let recountedIds: string[] = [];
+  let afterUserEdit: Chart | undefined;
 
   if (shouldRecalculate && !target.cue) {
     syncChartRanges(chart);
-    const afterUserEdit = structuredClone(chart);
-    const result = recalculateSectionRoles(chart.content.sections, target.id);
-    updatedIds = result.updatedIds;
-    if (updatedIds.length > 0) {
-      chart.reviewed = true;
-      snapshots.push(afterUserEdit);
-    }
+    afterUserEdit = structuredClone(chart);
+    updatedIds = recalculateSectionRoles(chart.content.sections, target.id).updatedIds;
   }
 
-  const changed = userChanged || updatedIds.length > 0;
+  // A new count moves where the next section starts. Its estimate follows as a
+  // step of its own, so Undo can keep the count and put the old estimates back.
+  if (!retimed && !target.cue && barText(target) !== beforeBars && !target.barsAuto) {
+    afterUserEdit ??= structuredClone(chart);
+    recountedIds = recountAfter(chart, target.id, options?.duration);
+  }
+
+  if (updatedIds.length || recountedIds.length) {
+    chart.reviewed = true;
+    snapshots.push(afterUserEdit!);
+  }
+
+  const changed = userChanged || updatedIds.length > 0 || recountedIds.length > 0;
   return {
     changed,
     updatedIds,
+    ...(recountedIds.length && { recountedIds }),
     snapshots: changed ? snapshots : [],
     ...(conflicts.length && { conflicts }),
   };
+}
+
+/** Re-estimate the sections after a counted one. Earlier rows keep their bars:
+ * a count only moves the boundaries that follow it. */
+function recountAfter(chart: Chart, sectionId: string, duration?: number | null): string[] {
+  const sections = chart.content.sections;
+  const index = sections.findIndex((section) => section.id === sectionId);
+  const trial = structuredClone(chart);
+  applyAutoTimingToChart(trial, { duration, spotGaps: false });
+  const recounted: string[] = [];
+  trial.content.sections.forEach((next, i) => {
+    const section = sections[i];
+    if (i <= index || section?.id !== next.id || section.bars === next.bars) return;
+    section.bars = next.bars;
+    section.barsAuto = next.barsAuto;
+    section.barsConfident = next.barsConfident;
+    recounted.push(section.id);
+  });
+  return recounted;
 }
 
 /**

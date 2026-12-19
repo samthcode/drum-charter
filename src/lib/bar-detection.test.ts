@@ -27,7 +27,14 @@ import {
   parseLyrics,
   recalculateSectionRoles,
 } from './sectioning';
-import { applyBarText, applySheetRole } from './sheet';
+import {
+  applyBarText,
+  applySectionEditDraft,
+  applySheetRole,
+  barText,
+  followedEditSummary,
+  type SectionEditDraft,
+} from './sheet';
 
 function buildTimedChart(
   plainRaw: string,
@@ -871,5 +878,135 @@ describe('automatic late chorus entries', () => {
     sections[3].lines = source.lines.slice(12);
     sections[3].lines.forEach((line, i) => (line.text = `Different ${i}`));
     expect(computeSectionSpans(sections, source, options).get(sections[1].id)?.start).toBe(18);
+  });
+});
+
+describe('counted bars carry into the next section', () => {
+  // 120 BPM: a bar is two seconds. The chorus's last line arrives late, so its
+  // estimate rounds up to 11 and the instrumental after it rounds down to 7.
+  const PLAIN = [
+    '[Verse 1]',
+    'Walking down the empty street tonight',
+    'Watching all the neon fade from sight',
+    'Footsteps echo on the rainy stone',
+    'Counting every bar out on my own',
+    '',
+    '[Chorus]',
+    'Hold the groove and let the cymbals ring',
+    'Feel the pocket tighten on the swing',
+    'Every measure landing right on one',
+    'Keep the rhythm moving till we are done',
+    'Then we land it all again for one',
+    '',
+    '[Verse 2]',
+    'Coming back around the second bend',
+    'Driving steady all the way to end',
+    'Snare is cracking clean across the floor',
+    'Bring it home and open up the door',
+  ].join('\n');
+  const LRC = [
+    '[00:08.00]Walking down the empty street tonight',
+    '[00:12.00]Watching all the neon fade from sight',
+    '[00:16.00]Footsteps echo on the rainy stone',
+    '[00:20.00]Counting every bar out on my own',
+    '[00:24.00]Hold the groove and let the cymbals ring',
+    '[00:28.00]Feel the pocket tighten on the swing',
+    '[00:32.00]Every measure landing right on one',
+    '[00:36.00]Keep the rhythm moving till we are done',
+    '[00:41.00]Then we land it all again for one',
+    '[00:59.00]Coming back around the second bend',
+    '[01:03.00]Driving steady all the way to end',
+    '[01:07.00]Snare is cracking clean across the floor',
+    '[01:11.00]Bring it home and open up the door',
+  ].join('\n');
+
+  function estimated() {
+    const { chart } = buildTimedChart(PLAIN, LRC, 80, 120);
+    applyAutoTimingToChart(chart, { duration: 80 });
+    return chart;
+  }
+  const bars = (chart: ReturnType<typeof estimated>) =>
+    chart.content.sections.map((section) => [section.role, section.bars]);
+  function countBars(chart: ReturnType<typeof estimated>, sectionId: string, text: string) {
+    const section = chart.content.sections.find((s) => s.id === sectionId)!;
+    const draft: SectionEditDraft = {
+      role: section.role,
+      roleTouched: false,
+      isCue: false,
+      customTitle: '',
+      useCustomTitle: false,
+      barsText: text,
+      barsConfirmed: false,
+      notes: section.notes,
+      highlight: section.highlight,
+      highlightTouched: false,
+    };
+    return applySectionEditDraft(chart, sectionId, draft, { duration: 80 });
+  }
+
+  it('gives the instrumental the bar a shorter chorus count leaves', () => {
+    const chart = estimated();
+    expect(bars(chart)).toEqual([
+      ['intro', 4],
+      ['verse', 8],
+      ['chorus', 11],
+      ['instrumental', 7],
+      ['verse', 8],
+      ['outro', 3],
+    ]);
+    const chorus = chart.content.sections[2];
+    const result = countBars(chart, chorus.id, '10');
+
+    expect(bars(chart)).toEqual([
+      ['intro', 4],
+      ['verse', 8],
+      ['chorus', 10],
+      ['instrumental', 8],
+      ['verse', 8],
+      ['outro', 3],
+    ]);
+    expect(chart.content.sections[3].barsAuto).toBe(true);
+    expect(result.recountedIds).toEqual([chart.content.sections[3].id]);
+    expect(followedEditSummary(chart, result)).toBe('Recounted Instrumental to 8 bars');
+    // Undo takes back the recount first and keeps the drummer's count.
+    expect(result.snapshots).toHaveLength(2);
+    expect(bars(result.snapshots[1])).toEqual([
+      ['intro', 4],
+      ['verse', 8],
+      ['chorus', 10],
+      ['instrumental', 7],
+      ['verse', 8],
+      ['outro', 3],
+    ]);
+  });
+
+  it('keeps the timing the next count recalculates on later passes', () => {
+    const chart = estimated();
+    countBars(chart, chart.content.sections[2].id, '10');
+    applyAutoTimingToChart(chart, { duration: 80, spotGaps: false });
+    expect(chart.content.sections[3].bars).toBe(8);
+    // A play-along clock agrees about where the instrumental starts.
+    const spans = computeSectionSpans(chart.content.sections, chart.source, {
+      bpm: 120,
+      duration: 80,
+    });
+    expect(spans.get(chart.content.sections[3].id)?.start).toBe(44);
+  });
+
+  it('leaves a counted next section and earlier estimates alone', () => {
+    const chart = estimated();
+    const [, verse, chorus, instrumental] = chart.content.sections;
+    applyBarText(instrumental, '7');
+    const result = countBars(chart, chorus.id, '10');
+    expect(result.recountedIds).toBeUndefined();
+    expect(result.snapshots).toHaveLength(1);
+    expect([verse.bars, barText(instrumental), instrumental.barsAuto]).toEqual([8, '7', false]);
+  });
+
+  it('ignores a count too far from the recording to be a moved downbeat', () => {
+    const chart = estimated();
+    const result = countBars(chart, chart.content.sections[2].id, '4');
+    expect(result.recountedIds).toBeUndefined();
+    expect(chart.content.sections[3].bars).toBe(7);
   });
 });

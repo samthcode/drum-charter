@@ -916,7 +916,49 @@ export function computeSectionSpans(
     }
   }
   inferLateChoruses(visible, source, timings, spans);
+  followCountedBars(visible, timings, spans);
   return spans;
+}
+
+/** How far a counted section may move the boundary after it. A bigger gap
+ * means the drummer counts differently from the recording, not a late downbeat. */
+const MAX_COUNT_SHIFT_BARS = 4;
+
+/** A bar count the drummer gave fixes where the next section starts, so the
+ * next one takes up the difference: a chorus counted at 10 rather than an
+ * estimated 11 gives the instrumental after it the bar. Runs in order, so one
+ * counted section after another carries the boundary on. Only the bars move:
+ * the next section still ends where its own evidence says. */
+function followCountedBars(
+  visible: readonly Section[],
+  timings: ReadonlyMap<string, SectionTiming>,
+  spans: Map<string, SectionSpan>,
+) {
+  for (let i = 0; i + 1 < visible.length; i++) {
+    const section = visible[i],
+      next = visible[i + 1];
+    if (!section.bars || section.barsAuto || section.expression) continue;
+    // An early or late vocal entry the drummer gave already places that downbeat.
+    if (next.pickupBeats !== undefined || next.vocalDelayBeats !== undefined) continue;
+    const left = spans.get(section.id),
+      right = spans.get(next.id);
+    if (!left || !right || left.end !== right.start) continue;
+    const runs = timings.get(section.id)!.runs,
+      after = timings.get(next.id)!.runs;
+    if (!runs[0].bpm || !after[0].bpm) continue;
+    const boundary = left.start + secondsInBars(runs, section.bars);
+    if (Math.abs(boundary - left.end) < 1e-6) continue;
+    const counted = barsInSeconds(runs, left.end - left.start);
+    if (
+      Math.abs(counted - section.bars) > MAX_COUNT_SHIFT_BARS ||
+      boundary >= right.end ||
+      barsInSeconds(after, right.end - boundary) < 1
+    )
+      continue;
+    spans.set(section.id, { ...left, end: boundary });
+    // An inferred late entry described the old boundary; the count replaces it.
+    spans.set(next.id, { start: boundary, end: right.end });
+  }
 }
 
 /**
