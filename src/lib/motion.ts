@@ -47,6 +47,10 @@ export const SHEET_SWAP = {
   inEase: MOTION_EASE,
   /** How long a leaving sheet waits for the next one before closing into the pill. */
   claimWindow: 100,
+  /** The least a replacing sheet's height spring travels, so a near-equal swap still bounces. */
+  minSwing: 24,
+  /** Critically damped spring that brings that aim back to the sheet's own height. */
+  swing: { k: 600, c: 49 },
 } as const;
 
 /** Swipe-down-to-close thresholds for PillSheet (B2). */

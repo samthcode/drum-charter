@@ -1295,7 +1295,8 @@ function useDialogLifecycle({
         const animateWidth = Math.abs(targetWidth - startWidth) > 1;
         const heightChanged = Math.abs(naturalHeight - startHeight) > 4;
 
-        if (heightChanged || origin.fromSearch || animateWidth) {
+        // A replacing sheet always springs, however little its height changes.
+        if (replacedRect || heightChanged || origin.fromSearch || animateWidth) {
           const startRadius = replacedRect ? 24 : origin.fromSearch ? 22 : 27;
           const targetRadius = 24;
           lockMorphSections(body);
@@ -1312,11 +1313,29 @@ function useDialogLifecycle({
 
           let h = startHeight;
           let vh = 0;
+          // A sheet replaced by one of nearly the same height would barely move, so the
+          // spring aims past it first: its target starts SHEET_SWAP.minSwing away and glides
+          // back on its own critically damped spring. The sheet chases it and settles with
+          // the same bounce as a bigger change, without any jump in position or speed.
+          let lift = 0;
+          let vLift = 0;
+          if (replacedRect) {
+            const target = Math.min(naturalHeight, bounds.restingMax);
+            const delta = target - startHeight;
+            if (Math.abs(delta) < SHEET_SWAP.minSwing) {
+              const roomToGrow = target + SHEET_SWAP.minSwing <= bounds.overshootCeiling;
+              const direction = delta > 0.5 || (Math.abs(delta) <= 0.5 && roomToGrow) ? 1 : -1;
+              lift = startHeight + direction * SHEET_SWAP.minSwing - target;
+            }
+          }
           let r = startRadius;
           let vr = 0;
           let w = startWidth;
           let vw = 0;
-          let lastTime = performance.now();
+          // The clock starts at the first frame, which paints the start exactly, and a frame
+          // that arrives late (the page was busy committing the new sheet) advances the spring
+          // by at most one frame and a bit, so a stall slows the morph rather than leaping.
+          let lastTime = 0;
 
           // Responsive attachments first learn their width after showModal.
           // Retarget the active spring when they reflow, before we release
@@ -1352,7 +1371,7 @@ function useDialogLifecycle({
           };
 
           const tickOpen = (now: number) => {
-            const dt = (now - lastTime) / 1000;
+            const dt = lastTime ? Math.min((now - lastTime) / 1000, 1 / 40) : 0;
             lastTime = now;
             armFallback();
 
@@ -1366,7 +1385,14 @@ function useDialogLifecycle({
             }
 
             const liveTargetH = Math.min(naturalHeight, bounds.restingMax);
-            const nextH = stepSpring(h, liveTargetH, vh, B2_SPRINGS.open, dt, 0.1);
+            let liftDone = true;
+            if (lift !== 0 || vLift !== 0) {
+              const nextLift = stepSpring(lift, 0, vLift, SHEET_SWAP.swing, dt, 0.1);
+              lift = nextLift.value;
+              vLift = nextLift.velocity;
+              liftDone = nextLift.done;
+            }
+            const nextH = stepSpring(h, liveTargetH + lift, vh, B2_SPRINGS.open, dt, 0.1);
             h = nextH.value;
             vh = nextH.velocity;
 
@@ -1395,7 +1421,7 @@ function useDialogLifecycle({
               body.style.transform = `translateY(${ty.toFixed(2)}px) scale(${scale.toFixed(4)})`;
             }
 
-            if (nextH.done && nextR.done && widthDone) {
+            if (nextH.done && nextR.done && widthDone && liftDone) {
               land();
               return;
             }

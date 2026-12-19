@@ -6804,16 +6804,29 @@ html[data-scroll-locked='true'] .sheet-head {
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  /* The divider sits above the row, outside it, so the row keeps the rounded shape of
+     every other sheet row for its hover fill and focus ring. */
   .chart-actions-more-row {
-    margin-top: 4px;
-    padding-top: 10px;
-    border-top: 1px solid var(--border-subtle);
-    border-radius: 0 0 12px 12px;
+    position: relative;
+    margin-top: 10px;
     color: var(--muted);
+  }
+  .chart-actions-more-row::before {
+    content: '';
+    position: absolute;
+    top: -5px;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: var(--border-subtle);
+    pointer-events: none;
+  }
+  /* The focus ring takes the divider's place rather than doubling it. */
+  .chart-actions-more-row:focus-visible::before {
+    opacity: 0;
   }
   .chart-actions-more-row:hover {
     color: var(--text);
-    border-radius: 12px;
   }
   .chart-actions-more-chevron {
     margin-left: auto;
