@@ -313,6 +313,16 @@
   user-select: none;
   -webkit-user-select: none;
 }
+/* A new window moves every mark at once, handle and lyric label included. */
+.rail > * {
+  transition:
+    left var(--dur-fast, 160ms) var(--dock-ease, ease-out),
+    right var(--dur-fast, 160ms) var(--dock-ease, ease-out),
+    width var(--dur-fast, 160ms) var(--dock-ease, ease-out);
+}
+.rail[data-held] > * {
+  transition: none;
+}
 .zone {
   position: absolute;
   top: 28px;
@@ -394,7 +404,6 @@
   z-index: 3;
   cursor: ew-resize;
   touch-action: none;
-  transition: left var(--dur-fast, 160ms) var(--dock-ease, ease-out);
 }
 .handle::before {
   content: '';
@@ -415,9 +424,6 @@
   height: 15px;
   border-radius: 50%;
   background: var(--zone-tone, var(--text));
-}
-.handle[data-held] {
-  transition: none;
 }
 .handle:focus-visible {
   outline: none;
@@ -440,7 +446,7 @@
   color: var(--zone-tone, var(--role-chorus));
 }
 @media (prefers-reduced-motion: reduce) {
-  .handle {
+  .rail > * {
     transition: none;
   }
 }

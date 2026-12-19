@@ -27,7 +27,7 @@ export type TimingPreview = TimingWindow & { labels: Readonly<Record<string, Tim
 
 const clamp = (beats: number) => Math.max(MIN_OFFSET_BEATS, Math.min(MAX_OFFSET_BEATS, beats));
 /** Narrowest gap, in pixels, that keeps two time labels apart. */
-const TIME_LABEL_PX = 38;
+const TIME_LABEL_PX = 44;
 /** Narrowest zone, in pixels, that still has room for its name. */
 const ZONE_LABEL_PX = 52;
 /** Keep "the 1" together when the readout wraps. */
@@ -66,7 +66,7 @@ export function SectionTiming({
   const [value, setValue] = useState(String(initial.bpm ?? ''));
   const [scope, setScope] = useState(initial.bpmScope ?? (initial.bpm ? 'following' : 'section'));
   const [offset, setOffset] = useState(vocalOffset(initial));
-  // While the downbeat is held, the estimates listed below wait for the release, so
+  // While the vocal entry is held, the estimates listed below wait for the release, so
   // the sheet never changes height under the finger.
   const [heldTiming, setHeldTiming] = useState<SectionTimingDraft | null>(null);
   const tap = useTapTempo((next) => setValue(String(next)));
@@ -175,6 +175,7 @@ export function SectionTiming({
             preview={shown}
             meter={meter}
             entry={entry}
+            value={effective}
             onOffset={setOffset}
             onHold={(held) => setHeldTiming(held ? timing : null)}
           />
@@ -224,12 +225,15 @@ function TimingRuler({
   preview,
   meter,
   entry,
+  value,
   onOffset,
   onHold,
 }: {
   preview: TimingPreview;
   meter: string;
   entry: string;
+  /** The offset the readout states, which the keys step from. */
+  value: number;
   /** Beats from the downbeat to the vocal, or undefined for automatic. */
   onOffset: (beats: number | undefined) => void;
   onHold: (held: boolean) => void;
@@ -247,14 +251,9 @@ function TimingRuler({
     observer.observe(rail);
     return () => observer.disconnect();
   }, []);
-  // One frame without the handle's transition after release, so it lands with the ticks.
-  const [settling, setSettling] = useState(false);
   const hold = (next: Domain | null) => {
     setHeld(next);
     onHold(!!next);
-    if (next) return;
-    setSettling(true);
-    requestAnimationFrame(() => setSettling(false));
   };
   const holdRef = useRef(onHold);
   useEffect(() => {
@@ -268,7 +267,7 @@ function TimingRuler({
   const sung = place(lyric.time);
   const domain = held ?? {
     lo: Math.min(downbeat - 2.5 * bar, sung - bar),
-    hi: Math.max(downbeat + 2.5 * bar, sung + 2 * bar),
+    hi: Math.max(downbeat + 2.5 * bar, sung + bar),
   };
   const { lo, hi } = domain;
   const fraction = (time: number) => (time - lo) / (hi - lo);
@@ -276,7 +275,6 @@ function TimingRuler({
   const tone = labels[current.id]?.tone;
   // The lyric's words run away from the nearer edge.
   const flip = fraction(sung) > 0.6;
-  const offset = Math.round((sung - downbeat) / beat);
 
   const ticks: { time: number; beat: number }[] = [];
   for (let k = Math.ceil((lo - downbeat) / beat); downbeat + k * beat <= hi; k++)
@@ -322,7 +320,8 @@ function TimingRuler({
   return (
     <div className={styles.ruler}>
       <TimingOverview preview={preview} domain={{ lo: lo + shift, hi: hi + shift }} />
-      <div className={styles.rail} data-ruler ref={measure}>
+      {/* Everything on the rail glides together when the window changes, except under the finger. */}
+      <div className={styles.rail} data-ruler data-held={held ? 'true' : undefined} ref={measure}>
         {zone(previous, previous?.start ?? lo + shift, current.start)}
         {zone(current, current.start, next && next.start < current.end ? next.start : current.end)}
         {next && zone(next, next.start, next.end)}
@@ -352,12 +351,11 @@ function TimingRuler({
           role="slider"
           tabIndex={0}
           className={styles.handle}
-          data-held={held || settling ? 'true' : undefined}
           style={{ left: at(sung), '--zone-tone': tone } as CSSProperties}
           aria-label={`${labels[current.id]?.label ?? 'Section'} vocal entry`}
           aria-valuemin={MIN_OFFSET_BEATS}
           aria-valuemax={MAX_OFFSET_BEATS}
-          aria-valuenow={offset}
+          aria-valuenow={value}
           aria-valuetext={entry}
           onKeyDown={(event) => {
             if (event.key === 'Home') {
@@ -375,7 +373,7 @@ function TimingRuler({
             }[event.key as 'ArrowLeft'];
             if (!delta) return;
             event.preventDefault();
-            onOffset(clamp(offset + delta));
+            onOffset(clamp(value + delta));
           }}
           onPointerDown={(event) => {
             event.preventDefault();
