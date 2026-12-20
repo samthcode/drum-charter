@@ -162,14 +162,6 @@ const SectionLyricEditor = lazyView(() =>
 const SourceImport = lazyView(() => import('./source-import').then((m) => m.SourceImport));
 const DeleteItemDialog = lazyView(() => import('./delete-item').then((m) => m.DeleteItemDialog));
 const LyricSizeControl = lazyView(() => import('./lyric-size').then((m) => m.LyricSizeControl));
-
-/** Warm the More sheet and the sheets it morphs into, so its first open isn't a chunk fetch. */
-function preloadMoreSheets() {
-  void ChartActionsSheet.preload();
-  void DeleteItemDialog.preload();
-  void EditLyricsSheet.preload();
-  void SourceImport.preload();
-}
 import {
   applyDetectionOnOpen,
   applyFoundLyrics,
@@ -185,6 +177,14 @@ import {
   upsertLyricCue,
 } from '@/lib/cut';
 import { focusInPlace } from './use-visual-viewport';
+
+/** Warm the More sheet and the sheets it morphs into, so its first open isn't a chunk fetch. */
+function preloadMoreSheets() {
+  // A failed warm-up is harmless: lazyView retries on the real open.
+  for (const view of [ChartActionsSheet, DeleteItemDialog, EditLyricsSheet, SourceImport]) {
+    view.preload().catch(() => {});
+  }
+}
 
 const WIDE_READER = '(min-width: 1100px)';
 function subscribeWidth(notify: () => void) {
