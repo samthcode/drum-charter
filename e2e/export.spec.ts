@@ -70,6 +70,36 @@ test('a look saves as a preset that can be renamed, made the default, deleted an
   await expect(mine).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('on a phone the pages go by one at a time and the settings fold away', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  const fixture = setlistFixture();
+  await importLibrary(page, fixture.library);
+  await page.goto(`/setlists/${fixture.setlist.id}/export`);
+  const pager = page.getByRole('group', { name: 'Preview page' });
+  const dot = (n: number) => pager.getByRole('button', { name: `Page ${n}`, exact: true });
+  await expect(dot(1)).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('button', { name: 'Previous page' })).toBeHidden();
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await expect(dot(2)).toHaveAttribute('aria-current', 'page');
+  await dot(4).click();
+  await expect(dot(4)).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('button', { name: 'Next page' })).toBeHidden();
+
+  const roadmap = page.getByRole('button', { name: 'Roadmap', exact: true });
+  await page.getByRole('button', { name: 'Hide settings' }).click();
+  await expect(roadmap).toBeHidden();
+  await page.getByRole('button', { name: 'Show settings' }).click();
+  await expect(roadmap).toBeVisible();
+  // Tapping the page brings hidden settings back with the tapped element's controls.
+  await page.getByRole('button', { name: 'Hide settings' }).click();
+  await page
+    .getByRole('group', { name: /^Page 4 of/ })
+    .getByRole('button', { name: 'Title' })
+    .click();
+  await expect(page.getByRole('button', { name: 'Hide settings' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'All settings' })).toBeVisible();
+});
+
 test('tapping a section on the page edits it, for every section or only that one', async ({
   page,
 }) => {

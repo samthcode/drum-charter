@@ -1,4 +1,12 @@
-import { memo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import {
+  memo,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type RefObject,
+} from 'react';
 import { faceCss, fontUrl, PRINT_FACES, type FaceId } from '@/lib/print/faces';
 import { hitAt, type Hit, type Item, type Page, type Shape } from '@/lib/print/display';
 
@@ -11,7 +19,12 @@ export const PRINT_FONT_CSS = (Object.keys(PRINT_FACES) as FaceId[])
   )
   .join('');
 
-function ShapeView({ shape }: { shape: Shape }) {
+/*
+ * Strokes are never drawn thinner than one device pixel, as PDF viewers do. A staff line is half
+ * a point on paper, so a whole page on a phone would otherwise draw it at a fraction of a pixel,
+ * and the browser fades it out. `hair` is that pixel in the current units.
+ */
+function ShapeView({ shape, hair }: { shape: Shape; hair: number }) {
   switch (shape.kind) {
     case 'path':
       return (
@@ -20,7 +33,11 @@ function ShapeView({ shape }: { shape: Shape }) {
           transform={`translate(${shape.tx} ${shape.ty}) scale(${shape.s})`}
           {...(shape.stroke === undefined
             ? {}
-            : { fill: 'none', stroke: 'currentColor', strokeWidth: shape.stroke })}
+            : {
+                fill: 'none',
+                stroke: 'currentColor',
+                strokeWidth: Math.max(shape.stroke, hair / shape.s),
+              })}
         />
       );
     case 'line':
@@ -31,7 +48,7 @@ function ShapeView({ shape }: { shape: Shape }) {
           x2={shape.x2}
           y2={shape.y2}
           stroke="currentColor"
-          strokeWidth={shape.width}
+          strokeWidth={Math.max(shape.width, hair)}
           opacity={shape.opacity}
         />
       );
@@ -40,7 +57,7 @@ function ShapeView({ shape }: { shape: Shape }) {
   }
 }
 
-function ItemView({ item }: { item: Item }) {
+function ItemView({ item, hair }: { item: Item; hair: number }) {
   switch (item.kind) {
     case 'text':
       return (
@@ -64,7 +81,7 @@ function ItemView({ item }: { item: Item }) {
           height={item.h}
           fill={item.fill ?? 'none'}
           stroke={item.stroke}
-          strokeWidth={item.stroke ? (item.width ?? 0.5) : undefined}
+          strokeWidth={item.stroke ? Math.max(item.width ?? 0.5, hair) : undefined}
         />
       );
     case 'line':
@@ -75,7 +92,7 @@ function ItemView({ item }: { item: Item }) {
           x2={item.x2}
           y2={item.y2}
           stroke={item.color}
-          strokeWidth={item.width}
+          strokeWidth={Math.max(item.width, hair)}
         />
       );
     case 'music':
@@ -86,7 +103,7 @@ function ItemView({ item }: { item: Item }) {
           color={item.color}
         >
           {item.shapes.map((shape, i) => (
-            <ShapeView key={i} shape={shape} />
+            <ShapeView key={i} shape={shape} hair={hair / item.scale} />
           ))}
         </g>
       );
@@ -119,6 +136,25 @@ const HIT_NAMES: Record<Hit['el'], string> = {
   staff: 'Staff',
 };
 
+/** One device pixel in page points, at the size the page is drawn. */
+function useHairline(svg: RefObject<SVGSVGElement | null>, width: number) {
+  const [hair, setHair] = useState(0);
+  useLayoutEffect(() => {
+    const element = svg.current;
+    if (!element) return;
+    const measure = () => {
+      const shown = element.getBoundingClientRect().width;
+      // Rounded, so a resize re-renders the page only when the pixel really changes.
+      if (shown) setHair(Number((width / (shown * window.devicePixelRatio)).toPrecision(2)));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [svg, width]);
+  return hair;
+}
+
 /** How far from a region a tap still picks it, in screen pixels. */
 const REACH = { coarse: 18, fine: 4 };
 
@@ -133,6 +169,7 @@ export const PrintPage = memo(function PrintPage({
   const [focused, setFocused] = useState(0);
   const current = Math.min(focused, page.hits.length - 1);
   const svg = useRef<SVGSVGElement>(null);
+  const hair = useHairline(svg, page.width);
 
   function onClick(event: MouseEvent<SVGSVGElement>) {
     if (!onPick) return;
@@ -197,7 +234,7 @@ export const PrintPage = memo(function PrintPage({
       <g aria-hidden={onPick ? true : undefined}>
         <rect width={page.width} height={page.height} fill="#fff" />
         {page.items.map((item, i) => (
-          <ItemView key={i} item={item} />
+          <ItemView key={i} item={item} hair={hair} />
         ))}
       </g>
       {onPick || isLit ? (

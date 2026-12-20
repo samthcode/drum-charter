@@ -61,19 +61,75 @@
   padding: 12px var(--page-inset-right, 20px) 6px var(--page-inset-left, 20px);
 }
 
-.paperSlot {
+.stripFrame {
+  position: relative;
   display: flex;
   flex: 1;
+  width: calc(100% + var(--page-inset-left, 20px) + var(--page-inset-right, 20px));
+  min-height: 0;
+  margin-inline: calc(-1 * var(--page-inset-left, 20px)) calc(-1 * var(--page-inset-right, 20px));
+}
+
+/* One page per slide; a swipe snaps to the next. */
+.strip {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.strip::-webkit-scrollbar {
+  display: none;
+}
+
+.slide {
+  display: flex;
+  flex: 0 0 100%;
   align-items: center;
   justify-content: center;
-  width: 100%;
-  min-height: 0;
+  padding-inline: var(--page-inset-left, 20px) var(--page-inset-right, 20px);
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
   container-type: size;
 }
 
-.paperSlot .paper {
+.slide .paper {
   width: min(100cqw, 100cqh * var(--ratio, 0.7071));
   aspect-ratio: var(--ratio, 0.7071);
+}
+
+.arrow {
+  position: absolute;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(8, 8, 12, 0.55);
+  color: var(--muted);
+  cursor: pointer;
+  translate: 0 -50%;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+.previous {
+  left: max(4px, calc(var(--page-inset-left, 20px) - 16px));
+}
+
+.next {
+  right: max(4px, calc(var(--page-inset-right, 20px) - 16px));
+}
+
+.arrow:disabled {
+  visibility: hidden;
 }
 
 .paper {
@@ -150,8 +206,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.dot,
-.step {
+.dot {
   display: grid;
   place-items: center;
   width: 26px;
@@ -175,11 +230,6 @@
   background: var(--text);
 }
 
-.step:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-
 .blocked {
   justify-content: center;
 }
@@ -187,13 +237,11 @@
 /* ── Inspector ───────────────────────────────────────────────────── */
 .sheet {
   position: relative;
+  display: flex;
   flex: 0 0 auto;
+  flex-direction: column;
   height: 46dvh;
-  padding: 18px var(--page-inset-right, 20px) calc(var(--dock-zone, 120px) + 8px)
-    var(--page-inset-left, 20px);
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  overflow: hidden;
   border-top: 1px solid var(--border-subtle);
   border-radius: 20px 20px 0 0;
   background: var(--surface);
@@ -202,6 +250,55 @@
 
 .page[data-inspecting] .sheet {
   height: 56dvh;
+}
+
+/* Hidden settings leave only the grabber above the dock, so the page gets the room. */
+.page[data-collapsed] .sheet {
+  height: calc(var(--dock-zone, 120px) + 12px);
+}
+
+.page[data-collapsed] .scroller {
+  visibility: hidden;
+}
+
+.scroller {
+  flex: 1;
+  min-height: 0;
+  padding: 2px var(--page-inset-right, 20px) calc(var(--dock-zone, 120px) + 8px)
+    var(--page-inset-left, 20px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.handle {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  /* The grabber's own drag, not the page's scroll. */
+  touch-action: none;
+}
+
+.grabber {
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: #4a4a54;
+}
+
+.handleLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .page[data-wide] .body {
@@ -217,11 +314,14 @@
 .page[data-wide] .sheet {
   flex: 0 0 380px;
   height: auto;
-  padding-top: 8px;
   border-top: 0;
   border-left: 1px solid var(--border-subtle);
   border-radius: 0;
   background: transparent;
+}
+
+.page[data-wide] .scroller {
+  padding-top: 8px;
 }
 
 .inspector {
@@ -640,7 +740,8 @@
   .back,
   .segmentItem,
   .dot,
-  .step,
+  .arrow,
+  .handle,
   .danger
 ):focus-visible {
   outline: 2px solid var(--accent);

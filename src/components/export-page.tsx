@@ -11,7 +11,7 @@ import {
   useSyncExternalStore,
   type CSSProperties,
 } from 'react';
-import { ChevronLeft, ChevronRight, Copy, Download, FileDown } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronUp, Copy, Download, FileDown } from 'lucide-react';
 import { chartDisplayNames, chartsForSong, mainChart, songHubHref } from '@/lib/chart-names';
 import { scoreMeta, scoreName } from '@/lib/drums';
 import {
@@ -62,7 +62,7 @@ import {
 import { AppLink as Link } from './app-link';
 import { NotFoundPage } from './not-found';
 import { PillAnchorLink, PillDock, PillHeroButton, PillIconCell } from './pill-dock';
-import { PRINT_FONT_CSS, PrintPage } from './print-page';
+import { PRINT_FONT_CSS, PrintPage, type HitHandlers } from './print-page';
 import { useToast } from './toast';
 import { EmptyState } from './ui';
 import { useWorkspace } from './workspace';
@@ -299,7 +299,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
   const [opened, setOpened] = useState<ControlGroup<AnyLook> | 'page' | null>(null);
   const [scope, setScope] = useState<'all' | 'section'>('all');
   const [hovered, setHovered] = useState<ControlGroup<AnyLook> | 'page' | null>(null);
-  const [page, setPage] = useState(0);
+  const [collapsed, setCollapsed] = useState(false);
   const [managing, setManaging] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -366,7 +366,6 @@ function ExportEditor({ subject }: { subject: Subject }) {
     () => (format === 'pdf' ? '' : output.text(format === 'markdown')),
     [output, format],
   );
-  const current = Math.min(page, Math.max(0, pages.length - 1));
   const missing = useMemo(() => unprintable(pages), [pages]);
 
   const thumbs = useMemo(
@@ -404,7 +403,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
         showToast('PDF downloaded');
       };
       if (!shareable(file)) return download();
-      navigator.share({ files: [file], title: subject.fileName }).catch((error: unknown) => {
+      navigator.share({ files: [file] }).catch((error: unknown) => {
         // Closing the share sheet is a choice, not a failure.
         if ((error as { name?: string })?.name !== 'AbortError') download();
       });
@@ -490,7 +489,6 @@ function ExportEditor({ subject }: { subject: Subject }) {
 
   function pickPreset(id: string) {
     setChoice((previous) => ({ ...previous, preset: id, edits: {} }));
-    setPage(0);
   }
   function revert() {
     setChoice((previous) => ({ ...previous, edits: {} }));
@@ -550,7 +548,6 @@ function ExportEditor({ subject }: { subject: Subject }) {
     // The library here is from before the delete, so a deleted default falls back by hand.
     const fallback = wasDefault ? options[0].id : defaultPresetId(subject.kind, library);
     setChoice((previous) => ({ ...previous, preset: fallback, edits: {} }));
-    setPage(0);
     showToast(`Deleted “${removed.name}”`, {
       action: {
         label: 'Undo',
@@ -587,6 +584,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
     setSelection({ el: hit.el, section: hit.section });
     setOpened(null);
     setScope('all');
+    setCollapsed(false);
   }
   const openGroups: Groups = selection
     ? groupsForElement(subject.groups, selection.el)
@@ -597,7 +595,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
         : [];
   const inspecting = openGroups.length > 0;
   // Each view starts at its top, with its heading and way back in sight.
-  const sheet = useRef<HTMLElement>(null);
+  const sheet = useRef<HTMLDivElement>(null);
   const view = `${selection?.el}:${selection?.section?.id}:${opened === 'page' ? 'page' : opened?.name}`;
   // Going back to the summary returns to where it was.
   const summaryTop = useRef(0);
@@ -724,24 +722,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
         ))}
       </div>
     ) : (
-      <div className={styles.stage}>
-        <div className={styles.paperSlot}>
-          {pages[current] && (
-            <div
-              className={styles.paper}
-              style={{ '--ratio': pages[current].width / pages[current].height } as CSSProperties}
-            >
-              <PrintPage
-                page={pages[current]}
-                label={`Page ${current + 1} of ${pages.length}`}
-                isLit={lit}
-                onPick={pick}
-              />
-            </div>
-          )}
-        </div>
-        <Pager count={pages.length} current={current} onPage={setPage} />
-      </div>
+      <PageStrip pages={pages} first={preset.id} isLit={lit} onPick={pick} />
     )
   ) : (
     <div className={styles.stage}>
@@ -760,6 +741,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
       className={`page ${styles.page}`}
       data-wide={wide || undefined}
       data-inspecting={inspecting || undefined}
+      data-collapsed={(collapsed && !wide) || undefined}
     >
       <style>{PRINT_FONT_CSS}</style>
       <header className={styles.header}>
@@ -785,15 +767,19 @@ function ExportEditor({ subject }: { subject: Subject }) {
       </header>
       <div className={styles.body}>
         {preview}
-        <aside
-          ref={sheet}
-          className={styles.sheet}
-          aria-label="Export settings"
-          onScroll={(event) => {
-            if (!inspecting) summaryTop.current = event.currentTarget.scrollTop;
-          }}
-        >
-          {inspector}
+        <aside className={styles.sheet} aria-label="Export settings">
+          {!wide && <SheetHandle collapsed={collapsed} onChange={setCollapsed} />}
+          <div
+            ref={sheet}
+            id="export-settings"
+            className={styles.scroller}
+            inert={collapsed && !wide}
+            onScroll={(event) => {
+              if (!inspecting) summaryTop.current = event.currentTarget.scrollTop;
+            }}
+          >
+            {inspector}
+          </div>
         </aside>
       </div>
       <PillDock
@@ -850,54 +836,154 @@ function ExportEditor({ subject }: { subject: Subject }) {
   );
 }
 
-function Pager({
-  count,
-  current,
-  onPage,
+/** The pages one at a time on a phone: swipe between them, or use the arrows beside the page. */
+function PageStrip({
+  pages,
+  first,
+  isLit,
+  onPick,
 }: {
-  count: number;
-  current: number;
-  onPage: (page: number) => void;
-}) {
-  if (count <= 1) return <p className={styles.pager}>1 page</p>;
-  if (count <= 8)
-    return (
-      <div className={styles.pager} role="group" aria-label="Preview page">
-        {Array.from({ length: count }, (_, index) => (
-          <button
-            key={index}
-            type="button"
-            className={styles.dot}
-            aria-label={`Page ${index + 1}`}
-            aria-current={index === current ? 'page' : undefined}
-            onClick={() => onPage(index)}
-          />
-        ))}
-      </div>
-    );
+  pages: readonly Page[];
+  /** A change (a new preset) starts again from the first page. */
+  first: string;
+} & HitHandlers) {
+  const strip = useRef<HTMLDivElement>(null);
+  const [shown, setShown] = useState(0);
+  const current = Math.min(shown, pages.length - 1);
+  const go = useCallback((index: number, smooth = true) => {
+    const element = strip.current;
+    if (!element) return;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    element.scrollTo({
+      left: index * element.clientWidth,
+      behavior: smooth && !still ? 'smooth' : 'instant',
+    });
+  }, []);
+  useEffect(() => go(0, false), [first, go]);
+  const count = pages.length;
+
   return (
-    <div className={styles.pager} role="group" aria-label="Preview page">
-      <button
-        type="button"
-        className={styles.step}
-        aria-label="Previous page"
-        disabled={current === 0}
-        onClick={() => onPage(current - 1)}
-      >
-        <ChevronLeft size={14} aria-hidden="true" />
-      </button>
-      <span>
-        {current + 1} / {count}
-      </span>
-      <button
-        type="button"
-        className={styles.step}
-        aria-label="Next page"
-        disabled={current >= count - 1}
-        onClick={() => onPage(current + 1)}
-      >
-        <ChevronRight size={14} aria-hidden="true" />
-      </button>
+    <div className={styles.stage}>
+      <div className={styles.stripFrame}>
+        <div
+          ref={strip}
+          className={styles.strip}
+          onScroll={(event) => {
+            const element = event.currentTarget;
+            setShown(Math.round(element.scrollLeft / element.clientWidth));
+          }}
+        >
+          {pages.map((laid, index) => (
+            <div key={index} className={styles.slide}>
+              <div
+                className={styles.paper}
+                style={{ '--ratio': laid.width / laid.height } as CSSProperties}
+              >
+                <PrintPage
+                  page={laid}
+                  label={`Page ${index + 1} of ${count}`}
+                  isLit={isLit}
+                  onPick={onPick}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+        {count > 1 && (
+          <>
+            <button
+              type="button"
+              className={`${styles.arrow} ${styles.previous}`}
+              aria-label="Previous page"
+              disabled={current === 0}
+              onClick={() => go(current - 1)}
+            >
+              <ChevronLeft size={18} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className={`${styles.arrow} ${styles.next}`}
+              aria-label="Next page"
+              disabled={current >= count - 1}
+              onClick={() => go(current + 1)}
+            >
+              <ChevronRight size={18} aria-hidden="true" />
+            </button>
+          </>
+        )}
+      </div>
+      {count <= 1 ? (
+        <p className={styles.pager}>1 page</p>
+      ) : count <= 8 ? (
+        <div className={styles.pager} role="group" aria-label="Preview page">
+          {pages.map((_, index) => (
+            <button
+              key={index}
+              type="button"
+              className={styles.dot}
+              aria-label={`Page ${index + 1}`}
+              aria-current={index === current ? 'page' : undefined}
+              onClick={() => go(index)}
+            />
+          ))}
+        </div>
+      ) : (
+        <p className={styles.pager}>
+          {current + 1} / {count}
+        </p>
+      )}
     </div>
+  );
+}
+
+/** The settings sheet's grabber: tap it, or drag it down or up, to hide or show the settings. */
+function SheetHandle({
+  collapsed,
+  onChange,
+}: {
+  collapsed: boolean;
+  onChange: (collapsed: boolean) => void;
+}) {
+  const start = useRef<number | null>(null);
+  const dragged = useRef(false);
+  const end = () => {
+    start.current = null;
+  };
+  return (
+    <button
+      type="button"
+      className={styles.handle}
+      aria-expanded={!collapsed}
+      aria-controls="export-settings"
+      aria-label={collapsed ? 'Show settings' : 'Hide settings'}
+      onPointerDown={(event) => {
+        start.current = event.clientY;
+        dragged.current = false;
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={(event) => {
+        if (start.current === null) return;
+        const moved = event.clientY - start.current;
+        if (Math.abs(moved) < 16) return;
+        dragged.current = true;
+        onChange(moved > 0);
+        end();
+      }}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onClick={(event) => {
+        // A drag has already chosen; a keyboard press (no pointer) always toggles.
+        if (dragged.current && event.detail !== 0) return;
+        onChange(!collapsed);
+      }}
+    >
+      <span className={styles.grabber} aria-hidden="true" />
+      {collapsed && (
+        <span className={styles.handleLabel} aria-hidden="true">
+          <ChevronUp size={14} />
+          Settings
+        </span>
+      )}
+    </button>
   );
 }

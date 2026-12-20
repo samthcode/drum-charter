@@ -1,5 +1,13 @@
 import fontkit from '@pdf-lib/fontkit';
-import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+import {
+  decodePDFRawStream,
+  PDFDocument,
+  PDFName,
+  PDFRawStream,
+  rgb,
+  type PDFFont,
+  type PDFPage,
+} from 'pdf-lib';
 import { fontUrl, type FaceId } from './faces';
 import type { Item, Page } from './display';
 
@@ -98,6 +106,24 @@ function drawItem(page: PDFPage, item: Item, fonts: Map<FaceId, PDFFont>) {
   }
 }
 
+const CFF = PDFName.of('CIDFontType0C');
+
+/*
+ * @pdf-lib/fontkit writes a CFF subset's header offSize from the source table's length, so the
+ * byte is garbage. Apple's, FreeType's and PDFium's parsers then reject Edwin and Petaluma and
+ * print substitute glyphs. Offsets in the subset are absolute dict operands, so 4 is always valid.
+ */
+function repairCffHeaders(pdf: PDFDocument) {
+  for (const [ref, object] of pdf.context.enumerateIndirectObjects()) {
+    if (!(object instanceof PDFRawStream) || object.dict.get(PDFName.of('Subtype')) !== CFF)
+      continue;
+    const font = decodePDFRawStream(object).decode();
+    if (font[3] >= 1 && font[3] <= 4) continue;
+    font[3] = 4;
+    pdf.context.assign(ref, pdf.context.flateStream(font, { Subtype: 'CIDFontType0C' }));
+  }
+}
+
 export type PdfMeta = { title: string; author?: string; subject?: string };
 
 export async function writePdf(pages: readonly Page[], meta: PdfMeta): Promise<Uint8Array> {
@@ -124,5 +150,8 @@ export async function writePdf(pages: readonly Page[], meta: PdfMeta): Promise<U
     const page = pdf.addPage([laid.width, laid.height]);
     for (const item of laid.items) drawItem(page, item, fonts);
   }
+  // Embeds the font subsets now, so their headers can be repaired before saving.
+  await pdf.flush();
+  repairCffHeaders(pdf);
   return pdf.save();
 }
