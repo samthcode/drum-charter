@@ -1,8 +1,9 @@
-/* global build, chunks */
+/* global build, chunks, fonts */
 const prefix = 'drumcharter-shell-';
 const cacheName = prefix + build;
 const assets = new Set([
   ...chunks,
+  ...fonts,
   '/manifest.webmanifest',
   '/icon.svg',
   '/apple-icon.png',
@@ -17,6 +18,8 @@ const types = {
   png: ['image/png'],
   svg: ['image/svg+xml'],
   webmanifest: ['application/manifest+json', 'application/json'],
+  otf: ['font/otf', 'application/vnd.ms-opentype', 'application/font-sfnt'],
+  ttf: ['font/ttf', 'application/x-font-ttf', 'application/font-sfnt'],
 };
 
 function valid(path, response) {

@@ -260,11 +260,11 @@ test('one arrangement exports on its own from the chart and the song hub', async
   await moreAction(page, 'Print / Export');
   await expect(page).toHaveURL(new RegExp(`/charts/${first.chart.id}/export$`));
   await expect(page.getByRole('heading', { level: 1, name: 'Night Drive' })).toBeVisible();
-  const printed = page.locator('.setlist-print');
-  await expect(printed.locator('.chart-paper')).toHaveCount(1);
+  // One song, no running-order cover.
+  const printed = page.getByRole('img', { name: /^Page 1 of/ });
   await expect(printed).toContainText('Repeat then finish');
-  await expect(printed).not.toContainText('DRUMCHARTER SETLIST');
-  await expect(page.getByRole('button', { name: /Export PDF/ })).toBeEnabled();
+  await expect(printed).not.toContainText('Setlist');
+  await expect(page.getByRole('button', { name: 'Save PDF' })).toBeEnabled();
   await page.getByRole('link', { name: 'Back to chart' }).click();
   await expect(page).toHaveURL(new RegExp(`/charts/${first.chart.id}/edit$`));
 
@@ -273,7 +273,8 @@ test('one arrangement exports on its own from the chart and the song hub', async
   await page.getByRole('menuitem', { name: 'Print / Export' }).click();
   await expect(page).toHaveURL(new RegExp(`/charts/${acoustic.id}/export`));
   await page.getByRole('button', { name: 'Markdown', exact: true }).click();
-  await expect(page.getByRole('button', { name: /Export \.md/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download Markdown file' })).toBeVisible();
   await page.getByRole('link', { name: 'Back to arrangements' }).click();
   await expect(page).toHaveURL(new RegExp(`/songs/${first.song.id}`));
 });

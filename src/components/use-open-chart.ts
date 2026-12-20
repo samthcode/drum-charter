@@ -5,7 +5,6 @@ import { useAppRouter } from '@/lib/navigation';
 import { primaryChart, newChartForSong } from '@/lib/chart-names';
 import {
   contentHash,
-  defaultProfile,
   newSection,
   newSong,
   parseSongsResponse,
@@ -43,13 +42,7 @@ export function useOpenChart() {
 
   const createChart = useCallback((songId: string, current: ReturnType<typeof getLibrary>) => {
     const currentPrefs = prefsRef.current;
-    // Print spacing is not copied: it stays a reading preference, so turning Compact off on the
-    // export page reaches charts made while it was on.
-    const profile = current.looks?.defaultProfile ?? {
-      ...defaultProfile(),
-      paper: currentPrefs.printPaper,
-      lyricMode: currentPrefs.printLyrics,
-    };
+    const profile = current.looks?.defaultProfile ?? undefined;
     const chart = newChartForSong(songId, current.charts, undefined, profile);
     chart.content.meter = currentPrefs.defaultMeter;
     if (currentPrefs.autoFetchPreview) chart.initialTimingPending = true;

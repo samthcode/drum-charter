@@ -458,7 +458,7 @@ export function SongSearch({
     <div
       ref={dockRef}
       {...keyboardInteractions}
-      className={`search-dock no-print ${librarySearch ? 'songs-search' : ''}`}
+      className={`search-dock ${librarySearch ? 'songs-search' : ''}`}
     >
       {search.results}
       <form

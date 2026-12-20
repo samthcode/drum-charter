@@ -25,7 +25,6 @@ export const EditorViewLazy = lazyView(() => import('./chart-sheet').then((m) =>
 const RecentlyDeletedLazy = lazyView(() =>
   import('./recently-deleted').then((m) => m.RecentlyDeleted),
 );
-const ScoreExportLazy = lazyView(() => import('./score-export').then((m) => m.ScoreExport));
 export const SheetMusicViewLazy = lazyView(() =>
   import('./sheet-music-page').then((m) => m.SheetMusicView),
 );
@@ -63,7 +62,7 @@ function preloadRouteForHref(href: string) {
     return;
   }
   if (pathname.startsWith('/sheet-music/')) {
-    void ScoreExportLazy.preload();
+    void ExportPageLazy.preload();
     return;
   }
   if (pathname === '/sheet-music') {
@@ -324,7 +323,8 @@ function ActiveRoute({ path, hasMusicProviders }: { path: string; hasMusicProvid
   if (path === '/setlists') return <SetlistsViewLazy />;
   if (path === '/recently-deleted') return <RecentlyDeletedLazy />;
   const scoreExport = path.match(/^\/sheet-music\/([\w-]+)\/export$/);
-  if (scoreExport) return <ScoreExportLazy id={scoreExport[1]} />;
+  if (scoreExport)
+    return <ExportPageLazy key={path} target={{ kind: 'score', id: scoreExport[1] }} />;
   if (path === '/sheet-music') return <SheetMusicViewLazy />;
   const song = path.match(/^\/songs\/([\w-]+)$/);
   if (song) return <SongHubLazy key={song[1]} id={song[1]} />;

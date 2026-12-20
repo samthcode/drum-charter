@@ -175,7 +175,7 @@ test('active routes and legacy bookmarks reach their supported destinations', as
   await page.goto(`/charts/${fixture.first.chart.id}/look`);
   await expect(page).toHaveURL(new RegExp(`/charts/${fixture.first.chart.id}/edit$`));
   await page.goto(`/charts/${fixture.first.chart.id}/export`);
-  await expect(page.getByRole('button', { name: /Export PDF/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save PDF' })).toBeVisible();
   for (const [path, heading] of [
     ['/library', 'Songs'],
     ['/songs', 'Songs'],

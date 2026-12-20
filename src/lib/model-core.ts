@@ -2,6 +2,7 @@ import { uid } from './uid';
 import type { ChartAppearance } from './appearance-core';
 import { preserveRemovedMusic, type DrumSheet } from './drums';
 import type { Preferences } from './preferences-core';
+import type { ChartEdits, ChartLook, ScoreEdits, ScoreLook, SectionException } from './print/look';
 
 export const DEFAULT_SEARCH_PROVIDER = 'itunes' as const;
 
@@ -121,7 +122,18 @@ export type ExportProfile = {
 export type LookPreset = {
   id: string;
   name: string;
+  /** Kept for older readers; the export page reads `look` or `score`. */
   profile: ExportProfile;
+  // Optional v1 export look. A preset holds one of them; neither means a legacy chart preset.
+  look?: ChartLook;
+  score?: ScoreLook;
+};
+
+/** An export's preset plus whatever it changed. */
+export type ExportChoice<Edits> = { preset: string; edits?: Edits };
+export type ChartExport = ExportChoice<ChartEdits> & {
+  /** Per-section exceptions by section ID. */
+  sections?: Record<string, SectionException>;
 };
 
 export type PreviewMatch = {
@@ -206,6 +218,8 @@ export type Chart = {
   view?: 'chart' | 'lyrics';
   // Optional v1 pinned view for standalone gig mode (independent of setlist entries and chart.view).
   gigPinnedView?: 'chart' | 'lyrics';
+  // Optional v1 export look for this arrangement. Never part of a saved version.
+  exportLook?: ChartExport;
 };
 
 export type ChartVersion = {
@@ -238,6 +252,8 @@ export type Setlist = {
   notes: string;
   updatedAt: string;
   entries: SetlistEntryRecord[];
+  // Optional v1 export look for this setlist; section exceptions stay on each chart.
+  exportLook?: ExportChoice<ChartEdits>;
 };
 
 export type DeletedItem = { id: string; deletedAt: string } & (
@@ -259,6 +275,10 @@ export type Library = {
   looks?: {
     defaultProfile: ExportProfile | null;
     presets: LookPreset[];
+    // Optional v1 export defaults: the chart preset new exports start from (built-in or saved)
+    // and the look the last score export used.
+    defaultPreset?: string;
+    scoreLook?: ExportChoice<ScoreEdits>;
   };
 };
 

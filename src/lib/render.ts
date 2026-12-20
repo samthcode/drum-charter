@@ -1,7 +1,63 @@
 import { sectionTimings, vocalEntryText, vocalOffset } from './section-tempo';
-import type { ChartContent, ExportProfile, Role, Section, Song } from './model-core';
-import { resolveSectionTitles, validMeter } from './model-core';
-import { defaultAppearance } from './appearance-core';
+import type { ChartContent, LyricSource, Role, Section, Song } from './model-core';
+import { newSection, resolveSectionTitles, validMeter } from './model-core';
+import type { DrumSheet } from './drums';
+import { lyricCuesForSection } from './cut';
+import { parseLyrics } from './sectioning';
+import { STAND, sectionLook, type ChartLook, type SectionException } from './print/look';
+
+export interface RenderSection {
+  id: string;
+  role: Role;
+  name: string;
+  /** A cue row (a call-out between sections) rather than a section of the song. */
+  cue: boolean;
+  /** Rehearsal mark (A, B… or 1, 2…); empty for cue rows or when marks are off. */
+  mark: string;
+  bars: number | null;
+  /** The printed count: a bar number, `?`, or the section's own expression. */
+  count: string;
+  countWord: '' | 'bar' | 'bars';
+  /** Tempo and time at the section's start, e.g. `112 BPM · 4/4`. */
+  musical: string;
+  vocalEntry: string;
+  lyrics: string[];
+  notes: string;
+  changes: { bar: string; text: string }[];
+  /** Written lyric cues in this section, with any notation attached to them. */
+  cues: { text: string; sheets: DrumSheet[] }[];
+  sheets: DrumSheet[];
+  /** The look this section prints with: the export look plus its own exceptions. */
+  look: ChartLook;
+  excepted: boolean;
+}
+
+export interface RenderDocument {
+  title: string;
+  artist: string;
+  arrangement: string;
+  bpm: number | null;
+  meter: string;
+  /** Total bars, or null when a section's count is unknown. */
+  totalBars: number | null;
+  metadata: string;
+  notes: string;
+  sections: RenderSection[];
+  warnings: string[];
+  attribution: string;
+  /** A chart with lyrics and no sections prints its lyrics in full, without a rail. */
+  lyricsOnly: boolean;
+  look: ChartLook;
+}
+
+export type RenderOptions = {
+  source?: LyricSource;
+  permitted?: boolean;
+  attribution?: string;
+  warnings?: string[];
+  look?: ChartLook;
+  exceptions?: Record<string, SectionException>;
+};
 
 /** On the 1 is the default reading, so only an offset or an older note prints. */
 function vocalEntryLabel(section: Section, meter: string) {
@@ -11,41 +67,64 @@ function vocalEntryLabel(section: Section, meter: string) {
     .join(' · ');
 }
 
-export interface RenderSection {
-  id: string;
-  role: Role;
-  title: string;
-  count: string;
-  musical: string;
-  /** Where the vocal comes in against the downbeat, plus any older free-text pickup note. */
-  vocalEntry: string;
-  lyrics: string[];
-  notes: string;
-  changes: string[];
+const MARK_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+function markFor(index: number, marks: ChartLook['marks']) {
+  if (marks === 'none') return '';
+  if (marks === 'numbers') return String(index + 1);
+  // AA, AB… after Z, as rehearsal letters run on long charts.
+  let n = index;
+  let mark = '';
+  do {
+    mark = MARK_LETTERS[n % 26] + mark;
+    n = Math.floor(n / 26) - 1;
+  } while (n >= 0);
+  return mark;
 }
-export interface RenderDocument {
-  title: string;
-  artist: string;
-  subtitle: string;
-  metadata: string;
-  notes: string;
-  sections: RenderSection[];
-  profile: ExportProfile;
-  warnings: string[];
-  attribution: string;
-}
+
+const UNITS = {
+  quarter: 'quarter-note',
+  'dotted-quarter': 'dotted-quarter',
+  eighth: 'eighth-note',
+  half: 'half-note',
+} as const;
+
+/**
+ * The one document model behind every export: PDF pages and Markdown and plain text are all
+ * drawn from it. Visibility is resolved here (look, section exceptions, lyric permission), so
+ * every format shows the same content.
+ */
 export function buildRenderDocument(
   song: Song,
   content: ChartContent,
-  permitted = true,
-  attribution = '',
-  sourceWarnings: string[] = [],
+  options: RenderOptions = {},
 ): RenderDocument {
-  const profile = content.profile;
-  const appearance = profile.appearance ?? defaultAppearance();
-  const warnings: string[] = [...sourceWarnings];
-  const sections = resolveSectionTitles(content.sections).filter((s) => !s.candidate);
-  const unknown = sections.filter((s) => s.bars === null && !s.expression?.trim()).length;
+  const look = options.look ?? STAND;
+  const permitted = options.permitted ?? true;
+  const exceptions = options.exceptions ?? {};
+  const warnings: string[] = [...(options.warnings ?? [])];
+  const kept = content.sections.filter(
+    (s) => !s.candidate && (!s.cue || sectionLook(look, exceptions[s.id]).showCues),
+  );
+  // A lyrics-only arrangement still needs readable content on paper.
+  const source = options.source;
+  const sourceLines = source?.lines.length
+    ? source.lines
+    : source?.raw.trim()
+      ? parseLyrics(source.raw, 'manual').lines
+      : [];
+  const lyricsOnly = !kept.some((s) => !s.cue) && sourceLines.length > 0;
+  const sections = lyricsOnly
+    ? [
+        {
+          ...newSection('Lyrics', 'custom', sourceLines),
+          id: 'lyrics',
+          titleMode: 'custom' as const,
+        },
+      ]
+    : resolveSectionTitles(kept);
+  const unknown = lyricsOnly
+    ? 0
+    : sections.filter((s) => !s.cue && s.bars === null && !s.expression?.trim()).length;
   if (unknown)
     warnings.push(`${unknown} section${unknown === 1 ? '' : 's'} with unknown bar counts.`);
   if (content.sections.some((s) => s.candidate))
@@ -59,114 +138,113 @@ export function buildRenderDocument(
     sections.some((s) => !validMeter(s.meter) || s.changes.some((c) => !validMeter(c.meter)))
   )
     warnings.push('Review the invalid time signature before performance.');
-  const unit = {
-    quarter: 'quarter-note',
-    'dotted-quarter': 'dotted-quarter',
-    eighth: 'eighth-note',
-    half: 'half-note',
-  }[content.beatUnit];
+  const songSections = sections.filter((s) => !s.cue);
+  const totalBars = songSections.some((s) => s.bars === null)
+    ? null
+    : songSections.reduce((n, s) => n + (s.bars ?? 0), 0);
   const metadata = [
-    content.bpm ? `${content.bpm} ${unit} BPM` : 'BPM unknown',
+    content.bpm ? `${content.bpm} ${UNITS[content.beatUnit]} BPM` : 'BPM unknown',
     content.meter || 'Meter unknown',
-    `${sections.length} sections`,
-    unknown ? 'Bar total incomplete' : `${sections.reduce((n, s) => n + (s.bars ?? 0), 0)} bars`,
+    `${songSections.length} section${songSections.length === 1 ? '' : 's'}`,
+    totalBars === null ? 'Bar total incomplete' : `${totalBars} bars`,
   ].join(' · ');
   const timings = sectionTimings(sections, content.bpm, content.meter);
-  const rendered = sections.map((s, index): RenderSection => {
+  let markIndex = 0;
+  const rendered = sections.map((s): RenderSection => {
+    const exception = exceptions[s.id];
+    const own = sectionLook(look, exception);
     const { bpm, meter } = timings.get(s.id)!.runs[0];
-    const musical = [bpm ? `${bpm} BPM` : '', meter].filter(Boolean).join(' · ');
+    const expression = s.expression?.trim();
     const changes = s.changes
       .slice()
       .sort((a, b) => a.bar - b.bar)
       .map((c) => {
-        if (s.bars !== null && c.bar > s.bars) {
+        if (s.bars !== null && c.bar > s.bars)
           warnings.push(`${s.name}: change at bar ${c.bar} is outside its bar count.`);
-        }
-        return `Bar ${c.bar}: ${[c.bpm !== null ? `${c.bpm} BPM` : '', c.meter, c.note].filter(Boolean).join(' · ')}`;
+        return {
+          bar: `Bar ${c.bar}`,
+          text: [c.bpm !== null ? `${c.bpm} BPM` : '', c.meter, c.note].filter(Boolean).join(' · '),
+        };
       });
-    const expression = s.expression?.trim();
+    const cues =
+      own.showCues && source
+        ? lyricCuesForSection(content.lyricCues, s, source).map((cue) => ({
+            text: cue.text,
+            sheets: visibleSheets(cue.sheets, own),
+          }))
+        : [];
     return {
       id: s.id,
       role: s.role,
-      title: s.cue
-        ? ''
-        : appearance.showSectionTitles
-          ? `${appearance.showSectionNumbers ? `${index + 1}. ` : ''}${s.name || 'Unnamed section'}`
-          : appearance.showSectionNumbers
-            ? `${index + 1}.`
-            : '',
-      count: appearance.showBarCounts
-        ? expression
-          ? expression
-          : s.bars === null
-            ? '? bars'
-            : `${s.bars} bars`
-        : '',
-      musical: appearance.showSectionTempo ? musical : '',
-      vocalEntry: appearance.showPickups ? vocalEntryLabel(s, meter) : '',
-      lyrics: permitted && appearance.showLyrics ? visibleLyrics(s, profile) : [],
-      notes: profile.showNotes && !expression ? s.notes : '',
-      changes: appearance.showChanges ? changes : [],
+      // A cue row reads as its own words, as on the chart.
+      name: s.cue ? s.notes.trim() || 'Cue' : s.name || 'Unnamed section',
+      cue: !!s.cue,
+      mark: s.cue || lyricsOnly ? '' : markFor(markIndex++, look.marks),
+      bars: s.bars,
+      count: expression || (s.bars === null ? '?' : String(s.bars)),
+      countWord: expression ? '' : s.bars === 1 ? 'bar' : 'bars',
+      musical: [bpm ? `${bpm} BPM` : '', meter].filter(Boolean).join(' · '),
+      vocalEntry: own.showEntry ? vocalEntryLabel(s, meter) : '',
+      lyrics: !permitted
+        ? []
+        : lyricsOnly
+          ? stanzaLines(s.lines)
+          : visibleLyrics(s, own, exception?.lyrics),
+      // A freeform count expression replaced notes as the place for "14 + 2 stop" text.
+      notes: own.showNotes && !s.cue && !expression ? s.notes.trim() : '',
+      changes: own.showChanges ? changes : [],
+      cues: cues.filter((cue) => cue.text.trim() || cue.sheets.length),
+      sheets: visibleSheets(s.sheets, own),
+      look: own,
+      excepted: !!exception && Object.keys(exception).length > 0,
     };
   });
   return {
     title: song.title,
-    artist: appearance.showArtist ? song.artist : '',
-    subtitle: appearance.showSubtitle ? content.name : '',
+    artist: song.artist,
+    arrangement: content.name,
+    bpm: content.bpm,
+    meter: content.meter,
+    totalBars,
     metadata,
-    notes: profile.showNotes ? content.notes : '',
+    notes: look.showNotes ? content.notes.trim() : '',
     sections: rendered,
-    profile,
     warnings,
-    attribution,
+    attribution: options.attribution ?? '',
+    lyricsOnly,
+    look,
   };
 }
-export function visibleLyrics(section: Section, profile: ExportProfile): string[] {
-  const mode = section.lyricMode === 'inherit' ? profile.lyricMode : section.lyricMode;
+
+/** Every line, with an empty line between stanzas. */
+function stanzaLines(lines: Section['lines']) {
+  return lines.flatMap((line, i) =>
+    i > 0 && line.stanza !== lines[i - 1].stanza ? ['', line.text] : [line.text],
+  );
+}
+
+function visibleSheets(sheets: DrumSheet[] | undefined, look: ChartLook) {
+  if (look.notation === 'none' || !sheets) return [];
+  return sheets.filter((sheet) => !sheet.hidden && sheet.bars.length);
+}
+
+/** A section's printed lyrics. Its own exception wins, then a lyric mode saved on the section
+ * itself, then the export look. */
+export function visibleLyrics(
+  section: Section,
+  look: ChartLook,
+  exception?: ChartLook['lyrics'],
+): string[] {
+  const mode =
+    exception ??
+    (section.lyricMode === 'inherit'
+      ? look.lyrics
+      : section.lyricMode === 'selected'
+        ? 'pinned'
+        : section.lyricMode);
   if (mode === 'none') return [];
-  if (mode === 'opening') return section.lines.slice(0, profile.openingLines).map((l) => l.text);
-  if (mode === 'selected')
+  if (mode === 'opening') return section.lines.slice(0, 1).map((l) => l.text);
+  if (mode === 'pinned')
     return section.lines.filter((l) => section.cueIds.includes(l.id)).map((l) => l.text);
   return section.lines.map((l) => l.text);
-}
-export const escapeMarkdown = (s: string) =>
-  s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/([\\`*_{}\[\]()#+.!|>~-])/g, '\\$1');
-export function serializeDocument(doc: RenderDocument, markdown: boolean): string {
-  const e = markdown ? escapeMarkdown : (s: string) => s;
-  const parts = [
-    doc.profile.showTitle
-      ? `${markdown ? '# ' : ''}${e(doc.title)}${doc.artist ? ` — ${e(doc.artist)}` : ''}`
-      : '',
-    e(doc.subtitle),
-    doc.profile.showMetadata ? e(doc.metadata) : '',
-    doc.warnings.length
-      ? `${markdown ? '> ' : ''}DRAFT / REVIEW: ${doc.warnings.map(e).join(' ')}`
-      : '',
-    doc.notes ? e(doc.notes) : '',
-  ];
-  for (const s of doc.sections)
-    parts.push(
-      [s.title, s.count, s.musical].filter(Boolean).length
-        ? `${markdown ? '## ' : ''}${[s.title, s.count, s.musical].filter(Boolean).map(e).join(' · ')}`
-        : '',
-      s.vocalEntry ? `Vocal entry: ${e(s.vocalEntry)}` : '',
-      s.lyrics.map(e).join('\n'),
-      s.notes ? `${markdown ? '**Notes:**' : 'Notes:'} ${e(s.notes)}` : '',
-      s.changes.map(e).join('\n'),
-    );
-  if (doc.attribution) parts.push(e(doc.attribution));
-  return parts.filter(Boolean).join('\n\n') + '\n';
-}
-export function serializeSetlist(
-  name: string,
-  notes: string,
-  entries: { note: string; document: RenderDocument }[],
-  markdown: boolean,
-): string {
-  const e = markdown ? escapeMarkdown : (s: string) => s;
-  return `${markdown ? '# ' : ''}${e(name)}\n\n${e(notes)}\n\n${entries.map(({ note, document }, i) => `${i + 1}. ${e(document.title)}${note ? `\nTransition: ${e(note)}` : ''}\n\n${serializeDocument(document, markdown)}`).join('\n\n---\n\n')}`;
 }

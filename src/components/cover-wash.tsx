@@ -119,7 +119,7 @@ export function CoverWash({
   }
   const pools = washPools(washSeed(songs.map((song) => song.id).join()));
   return (
-    <div className={`${className} no-print`} data-instant={instant || undefined} aria-hidden="true">
+    <div className={className} data-instant={instant || undefined} aria-hidden="true">
       {ready && (
         <svg className="cover-wash-pools" viewBox="0 0 100 100" preserveAspectRatio="none">
           <rect width="100" height="100" fill={cssColour(colours[0])} opacity="0.55" />

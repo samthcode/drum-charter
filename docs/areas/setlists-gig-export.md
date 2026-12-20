@@ -1,14 +1,15 @@
 # Setlists, gig mode and export
 
-Setlist running order, immutable fallback snapshots, live stage gig mode and the shared print/PDF/Markdown/text export surface.
+Setlist running order, immutable fallback snapshots, live stage gig mode and the shared PDF/Markdown/text export surface.
 
 ## Key files
 
 - `src/lib/setlists.ts`, `src/lib/reorder.ts` — entry resolution, cover selection (`setlistCoverSongs`, `coverWashSongs`), setlist documents and drag-drop gap geometry.
 - `src/components/setlists.tsx`, `src/components/setlist-detail.tsx`, `src/components/new-setlist-sheet.tsx`, `src/components/use-drag-reorder.ts` — Setlists library, running order and drag handles.
 - `src/components/gig.tsx`, `src/components/gig-dock.tsx` — setlist gig mode (`/setlists/:id/play/:entryId/:view?`) and standalone gig mode (`/charts/:id/play/:view?`).
-- `src/components/export-page.tsx`, `src/lib/export-morph.ts` — shared export page (`/setlists/:id/export` and `/charts/:id/export`) and scroll-driven morph.
-- `src/lib/export.ts`, `src/lib/render.ts`, `src/components/document.tsx`, `src/app/globals.css` — single rendering pipeline and print geometry.
+- `src/components/export-page.tsx`, `export-inspector.tsx`, `print-page.tsx` — the one export page for charts, setlists and scores (`/charts/:id/export`, `/setlists/:id/export`, `/sheet-music/:id/export`): live pages, presets and the contextual inspector.
+- `src/lib/export.ts`, `src/lib/render.ts` — export documents, presets (`resolveLook`) and file names.
+- `src/lib/print/` — export looks and controls (`look.ts`), the layout engine (`layout.ts`, `notation.tsx`), font metrics (`fonts.ts`, `font-metrics.json`), Markdown/text with drum tab (`text.ts`) and the lazily loaded PDF writer (`pdf.ts`).
 
 ## Invariants
 
@@ -16,12 +17,14 @@ Setlist running order, immutable fallback snapshots, live stage gig mode and the
 - **Gig mode is strictly read-only:** Taps in gig mode never edit or mutate chart data. Cover art in gig headers stays plain and inert (no Listen on link or sheet). Hide lyric-picker buttons and editable empty fields.
 - **Per-entry & standalone view pinning:** Setlist entries resolve view from `pinnedView` → `lastView` → available chart views; switching views updates `lastView` only, leaving `chart.view` untouched. Standalone gig mode pins via `Chart.gigPinnedView`, leaving `chart.view` and `updatedAt` untouched. Preserve `?focus=1`, `?lyricSize=` and `?chartSize=` across song navigation.
 - **Gig swipe isolation:** Deliberate horizontal swipes in setlist gig mode navigate songs only (never Chart/Lyrics switching); vertical scrolling and interactive controls must not trigger navigation.
-- **One export renderer:** Both setlists and single arrangements go through `chartDocument` / `setlistDocument` → `buildRenderDocument` for print/PDF, Markdown and plain text. Never add a second renderer. Export settings (`print*`) are reading preferences only; lyric-permission rules still hide unpermitted lyrics, and a lyrics-only chart always prints its lyrics even when `Lyrics: None` is selected.
-- **Separate print geometry:** Keep screen chrome in `src/app/chrome.css` and printed document geometry in `src/app/globals.css` and `src/components/document.tsx`.
+- **One export renderer:** Charts, setlists and scores all go through `buildRenderDocument` (scores straight from their sheet) and then one layout engine, `src/lib/print/layout.ts`, which returns pages as display lists. The SVG preview and the PDF writer draw the same display list, so the saved PDF is exactly the preview. Never add a second renderer, print stylesheet or `window.print()` path. Markdown and plain text come from the same document (`text.ts`).
+- **Looks are presentation, never content:** An export's look is a preset plus edits, stored optionally on `Chart.exportLook` (with per-section exceptions), `Setlist.exportLook` and `Library.looks.scoreLook`. Writing a look never bumps `updatedAt`. Lyric-permission rules still hide unpermitted lyrics, and a lyrics-only chart always prints its lyrics whatever the lyric setting. A setlist uses each live chart's section exceptions, never a saved copy's.
+- **Same metrics everywhere:** Layout measures text with `font-metrics.json`, advance widths only (no kerning, ligatures or synthesis), and the preview and PDF switch those features off too. Regenerate the metrics with `node --import tsx scripts/font-metrics.ts` whenever a file in `public/fonts` changes (a unit test compares them). Ship the OFL font files unmodified: Edwin and Petaluma have Reserved Font Names.
 
 ## Non-obvious gotchas
 
-- **WebKit multi-column printing:** WebKit prints CSS multi-column layouts as a single column, so Two columns must stay packed into explicit per-page column pairs via `packColumns` (measured from the preview) rather than CSS multi-column fragmentation.
-- **Safari print margins:** Safari adds its own unremovable page margins; when `printsWithOwnMargins` matches WebKit, set `@page { margin: 0 }`, drop paper gutters and measure pages with 16 mm margins instead of 14 mm gutters.
-- **Export scroll morph (`export-morph.ts`):** Must run inside the page's own viewport-tall scroller (never the document scroller, so Safari's collapsing toolbar cannot resize it) using `ScrollTimeline` keyframes with a `requestAnimationFrame` fallback and a reduced-motion swap at `p = 0.5`. Measure layout on load/resize/font-load/content change — never per frame — and remeasure after any sheet releases scroll lock.
-- **PDF filename:** Set `document.title` to the export's filename while the export page is open so browsers use it when saving a PDF.
+- **Sharing needs the tap:** Web Share only works straight from a user gesture, so the page makes the PDF in the background as the preview settles and Save PDF hands over bytes that are already made. Share sheets are for coarse pointers that can share files; everything else downloads `exportFileName(...).pdf`.
+- **Offline exports:** `pdf-lib` and fontkit load on demand; their chunks are precached with the rest, and `next.config.ts` adds every file in `public/fonts` to the service worker's precache.
+- **Glyph fallback:** A character missing from the chosen face (Petaluma has no `—`, `·` or `×`) is drawn per run in Atkinson, then Edwin, in the same style. Measurement and drawing share `segments()`, so fallback never shifts a break.
+- **Persisting looks:** Taps save at once; slider drags save once they settle. Saving is a whole-library `mutate`, so never write on every drag step.
+- **PDF filename:** Set `document.title` to the export's filename while the export page is open.

@@ -253,7 +253,7 @@ function ToastBody({
   return (
     <div
       ref={bodyRef}
-      className={variant === 'shelf' ? cls : 'toast-pill no-print'}
+      className={variant === 'shelf' ? cls : 'toast-pill'}
       data-closing={closing ? 'true' : undefined}
       data-has-action={toast.action ? 'true' : undefined}
       onMouseEnter={pauseTimer}

@@ -198,6 +198,9 @@ export function mergeBackupWithIds(
     // Restoring into an empty setup recovers the default; an existing preference wins.
     merged.looks.defaultProfile ??= structuredClone(incoming.looks.defaultProfile);
     for (const preset of incoming.looks.presets) add(merged.looks.presets, preset);
+    merged.looks.defaultPreset ??= incoming.looks.defaultPreset;
+    if (!merged.looks.scoreLook && incoming.looks.scoreLook)
+      merged.looks.scoreLook = structuredClone(incoming.looks.scoreLook);
   }
   renumberChartNames(merged.charts);
   const library = validateLibrary(merged);

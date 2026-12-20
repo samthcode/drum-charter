@@ -86,12 +86,6 @@ export type Preferences = {
   scorePreview: 'Full' | number;
   scoreScale: number;
   scoreSort: 'Latest first' | 'Name' | 'Most bars';
-  printPaper: 'A4' | 'Letter';
-  printMonochrome: boolean;
-  printLyrics: 'opening' | 'selected' | 'all' | 'none';
-  printDensity: 'comfortable' | 'compact';
-  printLayout: 'stand' | 'roadmap' | 'columns';
-  printCues: boolean;
   backupReminder: 'edits10' | 'monthly' | 'quarterly' | 'never';
   includePrefsInBackup: boolean;
 
@@ -118,12 +112,6 @@ type PresetKey = Exclude<
   | 'scorePreview'
   | 'scoreScale'
   | 'scoreSort'
-  | 'printPaper'
-  | 'printMonochrome'
-  | 'printLyrics'
-  | 'printDensity'
-  | 'printLayout'
-  | 'printCues'
   | 'backupReminder'
   | 'includePrefsInBackup'
 >;
@@ -237,12 +225,6 @@ export const DEFAULT_PREFERENCES: Preferences = {
   scorePreview: 1,
   scoreScale: 75,
   scoreSort: 'Latest first',
-  printPaper: 'A4',
-  printMonochrome: false,
-  printLyrics: 'opening',
-  printDensity: 'comfortable',
-  printLayout: 'stand',
-  printCues: true,
   backupReminder: 'quarterly',
   includePrefsInBackup: true,
 
@@ -369,12 +351,6 @@ export function parsePreferences(input: unknown): Preferences {
           : intInRange(raw.scorePreview, 0, Number.MAX_SAFE_INTEGER, 1),
     scoreScale: intInRange(raw.scoreScale, 40, 120, 75),
     scoreSort: oneOf(raw.scoreSort, ['Latest first', 'Name', 'Most bars'] as const, 'Latest first'),
-    printPaper: oneOf(raw.printPaper, ['A4', 'Letter'] as const, 'A4'),
-    printMonochrome: boolVal(raw.printMonochrome, false),
-    printLyrics: oneOf(raw.printLyrics, ['opening', 'selected', 'all', 'none'] as const, 'opening'),
-    printDensity: oneOf(raw.printDensity, ['comfortable', 'compact'] as const, 'comfortable'),
-    printLayout: oneOf(raw.printLayout, ['stand', 'roadmap', 'columns'] as const, 'stand'),
-    printCues: boolVal(raw.printCues, true),
     backupReminder: oneOf(
       raw.backupReminder,
       ['edits10', 'monthly', 'quarterly', 'never'] as const,

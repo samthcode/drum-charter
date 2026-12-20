@@ -7,7 +7,8 @@ import {
   setSectionRole,
   SectionSchema,
 } from './model';
-import { buildRenderDocument, serializeDocument } from './render';
+import { buildRenderDocument } from './render';
+import { chartText } from './print/text';
 import { newChart, newSong } from './model';
 
 describe('automatic section titles', () => {
@@ -98,9 +99,9 @@ describe('automatic section titles', () => {
     const saved = structuredClone(chart.content);
     setSectionRole(chart.content.sections[0], 'intro');
     const document = buildRenderDocument(song, saved);
-    expect(document.sections[0].title).toBe('Re-Intro');
-    expect(serializeDocument(document, false)).toContain('Re-Intro');
-    expect(serializeDocument(document, true)).toContain('## Re\\-Intro');
+    expect(document.sections[0].name).toBe('Re-Intro');
+    expect(chartText(document, false)).toContain('Re-Intro');
+    expect(chartText(document, true)).toMatch(/^## .*Re\\-Intro/m);
   });
   it('renders snapshot titles from the frozen section order', () => {
     const song = newSong('Test', 'Artist');
@@ -109,11 +110,11 @@ describe('automatic section titles', () => {
     const saved = structuredClone(chart.content);
     chart.content.sections.reverse();
     setSectionRole(chart.content.sections[0], 'verse');
-    expect(buildRenderDocument(song, saved).sections.map((s) => s.title)).toEqual([
+    expect(buildRenderDocument(song, saved).sections.map((s) => s.name)).toEqual([
       'Chorus 1',
       'Chorus 2',
     ]);
-    expect(buildRenderDocument(song, chart.content).sections.map((s) => s.title)).toEqual([
+    expect(buildRenderDocument(song, chart.content).sections.map((s) => s.name)).toEqual([
       'Verse 1',
       'Chorus 1',
     ]);

@@ -1,7 +1,10 @@
 import { migrateChartPinnedLines } from './cut';
 import { type Chart, type ChartVersion, type Library, type Setlist, type Song } from './model-core';
 import { preferredView } from './sheet';
-import { chartDocument, type ExportSettings } from './export';
+import { chartDocument } from './export';
+import type { ChartLook } from './print/look';
+import type { SetlistCover } from './print/layout';
+import type { RenderDocument } from './render';
 
 export type SongView = 'chart' | 'lyrics';
 export type SetlistEntry = Setlist['entries'][number];
@@ -116,9 +119,43 @@ function chartFromVersion(version: ChartVersion): Chart {
   return chart;
 }
 
-export function setlistDocument(library: Library, entry: SetlistEntry, settings?: ExportSettings) {
+/** A setlist entry's document. Section exceptions come from the live arrangement only. */
+export function setlistDocument(library: Library, entry: SetlistEntry, look?: ChartLook) {
   const resolved = resolveSetlistEntry(library, entry);
-  return resolved ? chartDocument(resolved.chart, resolved.song, settings) : undefined;
+  if (!resolved) return undefined;
+  const exceptions = resolved.archived ? undefined : resolved.chart.exportLook?.sections;
+  return chartDocument(resolved.chart, resolved.song, look, exceptions);
+}
+
+/** Everything a setlist export prints: the running-order cover and each song's document.
+ * An entry whose chart and saved copy are both gone makes the export `missing`. */
+export function setlistExport(library: Library, setlist: Setlist, look?: ChartLook) {
+  const cover: SetlistCover = { name: setlist.name, notes: setlist.notes, entries: [] };
+  const entries: { document: RenderDocument; note: string }[] = [];
+  let missing = false;
+  for (const entry of setlist.entries) {
+    const document = setlistDocument(library, entry, look);
+    if (!document) {
+      missing = true;
+      cover.entries.push({
+        title: 'Missing song',
+        detail: '',
+        tempo: '',
+        bars: '',
+        note: entry.note,
+      });
+      continue;
+    }
+    entries.push({ document, note: entry.note });
+    cover.entries.push({
+      title: document.title,
+      detail: [document.artist, document.arrangement].filter(Boolean).join(' · '),
+      tempo: document.bpm ? `${document.bpm} BPM` : '',
+      bars: document.totalBars ? `${document.totalBars} bars` : '',
+      note: entry.note,
+    });
+  }
+  return { cover, entries, missing };
 }
 
 export function availableSongViews(chart: Chart) {

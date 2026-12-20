@@ -1,0 +1,131 @@
+import { expect, test, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import type { Library } from '../src/lib/model';
+import { setlistFixture } from './setlist-fixture';
+
+async function importLibrary(page: Page, library: Library) {
+  await page.goto('/settings/backup');
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'export-v1.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        format: 'drumcharter-project',
+        schemaVersion: 1,
+        exportedAt: new Date().toISOString(),
+        library,
+      }),
+    ),
+  });
+  await page.getByRole('button', { name: 'Import safely' }).click();
+  await saved(page);
+}
+async function saved(page: Page) {
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
+}
+const preview = (page: Page) => page.getByRole('img', { name: /^Page 1 of/ });
+
+test('a look saves as a preset that can be renamed, made the default, deleted and restored', async ({
+  page,
+}) => {
+  const fixture = setlistFixture();
+  await importLibrary(page, fixture.library);
+  await page.goto(`/charts/${fixture.first.chart.id}/export`);
+  await page.getByRole('button', { name: /^Page & type/ }).click();
+  await page.getByRole('button', { name: 'Legible', exact: true }).click();
+  await page.getByRole('button', { name: 'All settings' }).click();
+  await expect(page.getByText('· edited')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Save as new', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Stand copy', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.getByText('· edited')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Manage preset Stand copy' }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByRole('switch', { name: /Use for new exports/ }).click();
+  await sheet.getByLabel('Name').fill('Big room');
+  await sheet.getByRole('button', { name: 'Save', exact: true }).click();
+  const mine = page.getByRole('button', { name: 'Big room, default', exact: true });
+  await expect(mine).toHaveAttribute('aria-pressed', 'true');
+
+  await page.getByRole('button', { name: 'Manage preset Big room' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete preset' }).click();
+  await expect(mine).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Stand', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(mine).toHaveAttribute('aria-pressed', 'true');
+
+  await saved(page);
+  await page.reload();
+  await expect(mine).toHaveAttribute('aria-pressed', 'true');
+  // A chart that was never styled opens with the default preset.
+  await page.goto(`/setlists/${fixture.setlist.id}/export`);
+  await expect(mine).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('tapping a section on the page edits it, for every section or only that one', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  const fixture = setlistFixture();
+  await importLibrary(page, fixture.library);
+  await page.goto(`/charts/${fixture.first.chart.id}/export`);
+  await expect(preview(page)).toContainText('Open hats');
+
+  await page.getByRole('button', { name: 'Notes, Chorus 1', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Notes & cues' })).toBeVisible();
+  await page
+    .getByRole('group', { name: 'Apply to' })
+    .getByRole('button', { name: 'Only Chorus 1' })
+    .click();
+  await page.getByRole('switch', { name: 'Notes', exact: true }).click();
+  await expect(preview(page)).not.toContainText('Open hats');
+  await expect(preview(page)).toContainText('Original note');
+
+  await page.getByRole('button', { name: 'All settings' }).click();
+  const exceptions = page.getByRole('region', { name: 'Section exceptions' });
+  await expect(exceptions).toContainText('Chorus 1 · Notes: Hidden');
+  await saved(page);
+  await page.reload();
+  await expect(preview(page)).not.toContainText('Open hats');
+
+  await page.getByRole('button', { name: /^Remove exception: Chorus 1/ }).click();
+  await expect(preview(page)).toContainText('Open hats');
+  await expect(exceptions).toHaveCount(0);
+});
+
+test('Markdown shows the real output and copies it', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const fixture = setlistFixture();
+  await importLibrary(page, fixture.library);
+  await page.goto(`/charts/${fixture.first.chart.id}/export`);
+  await page.getByRole('button', { name: 'Markdown', exact: true }).click();
+  const output = page.getByLabel('Markdown output');
+  await expect(output).toContainText('# Northbound');
+  await expect(output).toContainText('Open hats');
+  await page.getByRole('button', { name: 'Copy', exact: true }).click();
+  await expect(page.getByText('Markdown copied')).toBeVisible();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toContain('# Northbound');
+  expect(copied).toContain('Open hats');
+});
+
+test('Save PDF downloads the pages as previewed, named after the song', async ({ page }) => {
+  const fixture = setlistFixture();
+  await importLibrary(page, fixture.library);
+  await page.goto(`/charts/${fixture.first.chart.id}/export`);
+  await expect(preview(page)).toContainText('Northbound');
+  await expect(page).toHaveTitle(/^Northbound/);
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save PDF' }).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe(`${await page.title()}.pdf`);
+  const bytes = await readFile((await download.path())!);
+  expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
+});

@@ -27,10 +27,6 @@ export const ClickSoundSchema = z.enum(['woodblock', 'rim', 'beep', 'silent']);
 export const CountInLengthSchema = z.enum(['none', 'call', '1bar', '2bars']);
 export const TapCountSchema = z.union([z.literal(3), z.literal(4), z.literal(8)]);
 export const KeepAwakeModeSchema = z.enum(['gig', 'sheets', 'off']);
-export const PrintPaperSchema = z.enum(['A4', 'Letter']);
-export const PrintLyricsSchema = z.enum(['opening', 'selected', 'all', 'none']);
-export const PrintDensitySchema = z.enum(['comfortable', 'compact']);
-export const PrintLayoutSchema = z.enum(['stand', 'roadmap', 'columns']);
 export const BackupReminderSchema = z.enum(['edits10', 'monthly', 'quarterly', 'never']);
 
 const CollectionSortValueSchema = z.enum(['name-asc', 'name-desc', 'edited-desc', 'edited-asc']);
@@ -112,12 +108,6 @@ const PreferencesFields = z.object({
   ),
   scoreScale: z.int().min(40).max(120).default(75),
   scoreSort: z.enum(['Latest first', 'Name', 'Most bars']).default('Latest first'),
-  printPaper: PrintPaperSchema.default('A4'),
-  printMonochrome: z.boolean().default(false),
-  printLyrics: PrintLyricsSchema.default('opening'),
-  printDensity: PrintDensitySchema.default('comfortable'),
-  printLayout: PrintLayoutSchema.default('stand'),
-  printCues: z.boolean().default(true),
   backupReminder: BackupReminderSchema.default('quarterly'),
   includePrefsInBackup: z.boolean().default(true),
 

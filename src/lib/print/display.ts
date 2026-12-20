@@ -1,0 +1,75 @@
+import type { FaceId } from './faces';
+import type { Element } from './look';
+
+/**
+ * A laid-out page as a display list, in PDF points from the top-left corner. The preview draws
+ * these items as SVG and the PDF writer draws the very same items, so the two match exactly.
+ */
+
+/** Notation in staff units (ten per staff space), placed by its `music` item. */
+export type Shape =
+  | { kind: 'path'; d: string; tx: number; ty: number; s: number; stroke?: number }
+  | {
+      kind: 'line';
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      width: number;
+      opacity?: number;
+    }
+  | { kind: 'circle'; cx: number; cy: number; r: number };
+
+export type Item =
+  /** `y` is the text baseline. */
+  | { kind: 'text'; x: number; y: number; text: string; face: FaceId; size: number; color: string }
+  | {
+      kind: 'rect';
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      fill?: string;
+      stroke?: string;
+      width?: number;
+    }
+  | { kind: 'line'; x1: number; y1: number; x2: number; y2: number; color: string; width: number }
+  | { kind: 'music'; x: number; y: number; scale: number; color: string; shapes: Shape[] };
+
+/** A tappable region: which element it is and, for section content, which section. */
+export type Hit = {
+  el: Element;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  section?: { id: string; name: string };
+};
+
+export type Page = {
+  width: number;
+  height: number;
+  items: Item[];
+  hits: Hit[];
+};
+
+export function moveItem(item: Item, dx: number, dy: number): Item {
+  switch (item.kind) {
+    case 'line':
+      return { ...item, x1: item.x1 + dx, x2: item.x2 + dx, y1: item.y1 + dy, y2: item.y2 + dy };
+    default:
+      return { ...item, x: item.x + dx, y: item.y + dy };
+  }
+}
+
+/** The vertical extent of an item, used to split a block between pages. */
+export function itemTop(item: Item): number {
+  switch (item.kind) {
+    case 'text':
+      return item.y - item.size * 0.8;
+    case 'line':
+      return Math.min(item.y1, item.y2);
+    default:
+      return item.y;
+  }
+}
