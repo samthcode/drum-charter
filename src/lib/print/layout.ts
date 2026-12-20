@@ -413,7 +413,7 @@ function bodyBlock(
     if (y) y += gap;
     const start = y;
     y += d.paragraph(
-      [{ text: `↳ ${cue.text}`, style: c.style(0.8, { bold: true, color: c.ink.accent }) }],
+      [{ text: `→ ${cue.text}`, style: c.style(0.8, { bold: true, color: c.ink.accent }) }],
       0,
       y,
       width,

@@ -4,6 +4,7 @@ import {
   useCallback,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -595,6 +596,12 @@ function ExportEditor({ subject }: { subject: Subject }) {
         ? [opened]
         : [];
   const inspecting = openGroups.length > 0;
+  // Each view starts at its top, with its heading and way back in sight.
+  const sheet = useRef<HTMLElement>(null);
+  const view = `${selection?.el}:${selection?.section?.id}:${opened === 'page' ? 'page' : opened?.name}`;
+  useLayoutEffect(() => {
+    sheet.current?.scrollTo({ top: 0 });
+  }, [view]);
   const lit = useCallback(
     (hit: Hit) => {
       if (selection) {
@@ -616,8 +623,10 @@ function ExportEditor({ subject }: { subject: Subject }) {
   const summary = subject.blocked
     ? 'Can’t export yet'
     : isPdf
-      ? `PDF · ${look.paper}${look.orient === 'landscape' ? ' landscape' : ''} · ${pluralize(pages.length, 'page')}`
-      : `${markdown ? 'MD' : 'Text'} · ${pluralize(text.split('\n').length - 1, 'line')}`;
+      ? // Count and paper only, so a phone's narrow dock never cuts them off; the format is shown
+        // above and the orientation on the page itself.
+        `${pluralize(pages.length, 'page')} · ${look.paper}`
+      : pluralize(text.split('\n').length - 1, 'line');
   const exceptionSection = selectedSection ? choice.sections[selectedSection.id] : undefined;
   const title =
     selection?.el === 'page' || opened === 'page'
@@ -774,7 +783,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
       </header>
       <div className={styles.body}>
         {preview}
-        <aside className={styles.sheet} aria-label="Export settings">
+        <aside ref={sheet} className={styles.sheet} aria-label="Export settings">
           {inspector}
         </aside>
       </div>

@@ -142,7 +142,9 @@ export const PrintPage = memo(function PrintPage({
     if (event.detail === 0 && index !== null) return onPick(page.hits[Number(index)]);
     const box = event.currentTarget.getBoundingClientRect();
     const scale = page.width / box.width;
-    const coarse = window.matchMedia('(pointer: coarse)').matches;
+    // A finger gets the wider reach, on a touchscreen laptop too.
+    const type = (event.nativeEvent as PointerEvent).pointerType;
+    const coarse = type ? type === 'touch' : window.matchMedia('(pointer: coarse)').matches;
     const hit = hitAt(
       page.hits,
       (event.clientX - box.left) * scale,

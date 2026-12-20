@@ -46,9 +46,18 @@ export function unprintable(pages: readonly { items: readonly Item[] }[]): strin
   for (const page of pages)
     for (const item of page.items) {
       if (item.kind !== 'text') continue;
-      for (const char of item.text)
-        if (!hasGlyph(coveringFace(item.face, char.codePointAt(0)!), char.codePointAt(0)!))
-          found.add(char);
+      for (const char of item.text) {
+        const codepoint = char.codePointAt(0)!;
+        // Combining marks and emoji variation selectors ride on the character before them.
+        if (/\p{M}/u.test(char) || hasGlyph(coveringFace(item.face, codepoint), codepoint))
+          continue;
+        // An invisible character is named by its code, so the notice doesn't show a gap.
+        found.add(
+          /[\s\p{Cf}]/u.test(char)
+            ? `U+${codepoint.toString(16).toUpperCase().padStart(4, '0')}`
+            : char,
+        );
+      }
     }
   return [...found];
 }

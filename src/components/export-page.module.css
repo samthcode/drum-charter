@@ -93,6 +93,10 @@
 .paper svg :global([data-hits]) rect:focus-visible {
   outline: none;
   stroke: #3b82f6;
+  stroke-width: 2px;
+  stroke-dasharray: none;
+  /* Screen pixels, however small the page is drawn. */
+  vector-effect: non-scaling-stroke;
 }
 
 .canvas {

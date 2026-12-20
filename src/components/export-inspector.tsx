@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Ellipsis, X } from 'lucide-react';
 import type { ExportFormat } from '@/lib/export';
 import type { Page } from '@/lib/print/display';
@@ -156,6 +156,25 @@ export function PresetPicker({
   onSave: () => void;
   onManage: () => void;
 }) {
+  // Keep the preset in use in view: after Save as new it is the last of the strip.
+  const strip = useRef<HTMLDivElement>(null);
+  const shown = useRef(false);
+  useEffect(() => {
+    const box = strip.current;
+    const item = box?.querySelector('[aria-pressed="true"]');
+    if (!box || !item) return;
+    const outer = box.getBoundingClientRect();
+    const inner = item.getBoundingClientRect();
+    const left =
+      inner.left < outer.left
+        ? inner.left - outer.left - 6
+        : inner.right > outer.right
+          ? inner.right - outer.right + 6
+          : 0;
+    const instant = !shown.current || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    shown.current = true;
+    if (left) box.scrollBy({ left, behavior: instant ? 'auto' : 'smooth' });
+  }, [current.id]);
   return (
     <>
       <div className={styles.presetBar}>
@@ -183,7 +202,7 @@ export function PresetPicker({
           <Ellipsis size={18} aria-hidden="true" />
         </button>
       </div>
-      <div className={styles.presets} role="group" aria-label="Presets">
+      <div ref={strip} className={styles.presets} role="group" aria-label="Presets">
         {presets.map((preset) => (
           <button
             key={preset.id}

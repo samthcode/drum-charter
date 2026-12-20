@@ -168,7 +168,10 @@ describe('page layout', () => {
 
   it('marks tappable regions with their element and section', () => {
     const { doc } = demo();
+    doc.sections[0].cues = [{ text: 'Watch for the stop', sheets: [] }];
     const [page] = layoutChart(doc);
+    // Every mark the layout itself adds (arrows, separators) is in the print fonts.
+    expect(unprintable([page])).toEqual([]);
     expect(page.hits[0]).toMatchObject({ el: 'page', x: 0, y: 0 });
     const first = doc.sections[0];
     const notation = page.hits.find((hit) => hit.el === 'notation');
