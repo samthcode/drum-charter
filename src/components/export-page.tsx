@@ -599,9 +599,12 @@ function ExportEditor({ subject }: { subject: Subject }) {
   // Each view starts at its top, with its heading and way back in sight.
   const sheet = useRef<HTMLElement>(null);
   const view = `${selection?.el}:${selection?.section?.id}:${opened === 'page' ? 'page' : opened?.name}`;
+  // Going back to the summary returns to where it was.
+  const inView = Boolean(selection || opened);
+  const summaryTop = useRef(0);
   useLayoutEffect(() => {
-    sheet.current?.scrollTo({ top: 0 });
-  }, [view]);
+    sheet.current?.scrollTo({ top: inView ? 0 : summaryTop.current });
+  }, [view, inView]);
   const lit = useCallback(
     (hit: Hit) => {
       if (selection) {
@@ -635,7 +638,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
 
   const inspector = (
     <div className={styles.inspector}>
-      {missing.length > 0 && (
+      {missing.length > 0 && !inspecting && (
         <p className={styles.notice}>
           The PDF can’t draw {missing.slice(0, 6).join(' ')}
           {missing.length > 6 ? ' and more' : ''}: the print fonts don’t include{' '}
@@ -783,7 +786,14 @@ function ExportEditor({ subject }: { subject: Subject }) {
       </header>
       <div className={styles.body}>
         {preview}
-        <aside ref={sheet} className={styles.sheet} aria-label="Export settings">
+        <aside
+          ref={sheet}
+          className={styles.sheet}
+          aria-label="Export settings"
+          onScroll={(event) => {
+            if (!inView) summaryTop.current = event.currentTarget.scrollTop;
+          }}
+        >
           {inspector}
         </aside>
       </div>

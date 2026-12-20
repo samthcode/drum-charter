@@ -191,6 +191,7 @@
   height: 46dvh;
   padding: 18px var(--page-inset-right, 20px) calc(var(--dock-zone, 120px) + 8px)
     var(--page-inset-left, 20px);
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   border-top: 1px solid var(--border-subtle);
@@ -429,9 +430,9 @@
   align-items: center;
   gap: 2px;
   min-height: 36px;
-  padding: 0 2px 0 12px;
+  padding: 4px 2px 4px 12px;
   border: 1px solid var(--border-control);
-  border-radius: 999px;
+  border-radius: 18px;
   background: var(--selection-fill);
   font-size: 12.5px;
 }

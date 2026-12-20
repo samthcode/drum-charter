@@ -48,9 +48,9 @@ export function unprintable(pages: readonly { items: readonly Item[] }[]): strin
       if (item.kind !== 'text') continue;
       for (const char of item.text) {
         const codepoint = char.codePointAt(0)!;
-        // Combining marks and emoji variation selectors ride on the character before them.
-        if (/\p{M}/u.test(char) || hasGlyph(coveringFace(item.face, codepoint), codepoint))
-          continue;
+        // Variation selectors are consumed with the character before them, never drawn.
+        if (/[\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/u.test(char)) continue;
+        if (hasGlyph(coveringFace(item.face, codepoint), codepoint)) continue;
         // An invisible character is named by its code, so the notice doesn't show a gap.
         found.add(
           /[\s\p{Cf}]/u.test(char)
@@ -68,7 +68,8 @@ const INVISIBLE = /[\u00ad\u200b-\u200d\u2060\ufeff]/g;
 const WHITESPACE = /[\t\n\r\u2028\u2029]/g;
 
 export function cleanText(text: string) {
-  return text.replace(INVISIBLE, '').replace(WHITESPACE, ' ');
+  // Composed, so a decomposed accent prints as the face's own accented letter.
+  return text.normalize('NFC').replace(INVISIBLE, '').replace(WHITESPACE, ' ');
 }
 
 export type Segment = { text: string; face: FaceId };

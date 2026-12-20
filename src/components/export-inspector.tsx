@@ -501,7 +501,7 @@ export function ElementView({
             <>
               {' '}
               <button type="button" className={styles.link} onClick={onResetSection}>
-                Reset {section.name}
+                Reset this section
               </button>
             </>
           )}
