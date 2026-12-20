@@ -1,4 +1,4 @@
-/* Shared screen chrome. Print keeps the document styles in globals.css. */
+/* Shared screen chrome. */
 @media screen {
   html,
   body {
@@ -5334,12 +5334,6 @@ html[data-scroll-locked='true'] .sheet-head {
     inset: -20px 0 auto;
     height: 100dvh;
     background: var(--canvas);
-  }
-  .app-shell:has([data-paper-preview]) {
-    --fixed-scrim-height: var(--dock-bottom);
-    --shelf-return-transform: none;
-    --dock-backdrop-display: block;
-    --dock-feather-display: none;
   }
   @media (prefers-color-scheme: light) {
     .app-shell {

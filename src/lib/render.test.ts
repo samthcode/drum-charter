@@ -1,17 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { createDemo } from './demo';
-import { buildRenderDocument, serializeDocument } from './render';
+import { buildRenderDocument } from './render';
 import { newSection, uid } from './model';
+import { parseLyrics } from './sectioning';
+import { STAND, type ChartLook } from './print/look';
+import { chartText } from './print/text';
+
+const look = (edits: Partial<ChartLook>): ChartLook => ({ ...STAND, ...edits });
 
 describe('one canonical export model', () => {
   it('excludes unconfirmed instrumental placeholders and preserves order', () => {
     const { song, chart } = createDemo();
     chart.content.sections.unshift({ ...newSection('Intro?', 'intro'), candidate: true });
     const doc = buildRenderDocument(song, chart.content);
-    expect(doc.sections[0].title).toBe('Verse 1');
+    expect(doc.sections[0].name).toBe('Verse 1');
     expect(doc.sections).toHaveLength(8);
     expect(doc.warnings.join(' ')).toContain('Unconfirmed instrumental');
-    expect(serializeDocument(doc, true)).not.toContain('Intro?');
+    expect(chartText(doc, true)).not.toContain('Intro?');
   });
   it('still warns when section types are unassigned', () => {
     const { song, chart } = createDemo();
@@ -21,25 +26,54 @@ describe('one canonical export model', () => {
       'Some section labels remain unassigned.',
     );
   });
-  it('supports all/opening/selected/no lyrics and per-section overrides without deleting source', () => {
+  it('prints all, opening, pinned or no lyrics without touching the source', () => {
     const { song, chart } = createDemo();
     const before = structuredClone(chart.content.sections[1].lines);
-    chart.content.profile.lyricMode = 'none';
+    // A lyric mode saved on a section itself (older charts) still wins over the look.
     chart.content.sections[1].lyricMode = 'selected';
     chart.content.sections[1].cueIds = [before[1].id];
-    const doc = buildRenderDocument(song, chart.content);
-    expect(doc.sections[0].lyrics).toEqual([]);
-    expect(doc.sections[1].lyrics).toEqual([before[1].text]);
+    const none = buildRenderDocument(song, chart.content, { look: look({ lyrics: 'none' }) });
+    expect(none.sections[0].lyrics).toEqual([]);
+    expect(none.sections[1].lyrics).toEqual([before[1].text]);
     expect(chart.content.sections[1].lines).toEqual(before);
-    chart.content.profile.lyricMode = 'all';
-    expect(buildRenderDocument(song, chart.content).sections[0].lyrics).toHaveLength(4);
-    chart.content.profile.lyricMode = 'opening';
-    chart.content.profile.openingLines = 2;
-    expect(buildRenderDocument(song, chart.content).sections[0].lyrics).toHaveLength(2);
+    const all = buildRenderDocument(song, chart.content, { look: look({ lyrics: 'all' }) });
+    expect(all.sections[0].lyrics).toHaveLength(4);
+    const opening = buildRenderDocument(song, chart.content, { look: look({ lyrics: 'opening' }) });
+    expect(opening.sections[0].lyrics).toHaveLength(1);
+  });
+  it('applies per-section exceptions over the look, for that section only', () => {
+    const { song, chart } = createDemo();
+    const [first, second] = chart.content.sections;
+    first.notes = 'Stay on the ride';
+    second.notes = 'Build';
+    const doc = buildRenderDocument(song, chart.content, {
+      look: look({ lyrics: 'none', showNotes: true }),
+      exceptions: { [first.id]: { lyrics: 'all', showNotes: false } },
+    });
+    expect(doc.sections[0].lyrics).toEqual(first.lines.map((line) => line.text));
+    expect(doc.sections[0].notes).toBe('');
+    expect(doc.sections[0].excepted).toBe(true);
+    expect(doc.sections[1].lyrics).toEqual([]);
+    expect(doc.sections[1].notes).toBe('Build');
+    expect(doc.sections[1].excepted).toBe(false);
+  });
+  it('drops a cue row unless cues show for it', () => {
+    const { song, chart } = createDemo();
+    const cue = { ...newSection('Cue', 'custom'), cue: true, notes: 'Watch the stop' };
+    chart.content.sections.splice(1, 0, cue);
+    const shown = buildRenderDocument(song, chart.content);
+    expect(shown.sections[1]).toMatchObject({ cue: true, name: 'Watch the stop', mark: '' });
+    const hidden = buildRenderDocument(song, chart.content, { look: look({ showCues: false }) });
+    expect(hidden.sections.some((s) => s.cue)).toBe(false);
+    const excepted = buildRenderDocument(song, chart.content, {
+      look: look({ showCues: false }),
+      exceptions: { [cue.id]: { showCues: true } },
+    });
+    expect(excepted.sections[1].name).toBe('Watch the stop');
   });
   it('hides lyrics and reports the restriction when permission is absent', () => {
     const { song, chart } = createDemo();
-    const doc = buildRenderDocument(song, chart.content, false);
+    const doc = buildRenderDocument(song, chart.content, { permitted: false });
     expect(doc.sections.every((s) => !s.lyrics.length)).toBe(true);
     expect(doc.warnings.join(' ')).toContain('permission');
   });
@@ -48,7 +82,8 @@ describe('one canonical export model', () => {
     chart.content.sections[0].bars = null;
     const doc = buildRenderDocument(song, chart.content);
     expect(doc.metadata).toContain('Bar total incomplete');
-    expect(doc.sections[0].count).toBe('? bars');
+    expect(doc.totalBars).toBeNull();
+    expect(doc.sections[0].count).toBe('?');
   });
   it('renders bar-level tempo/meter changes and carries them forward', () => {
     const { song, chart } = createDemo();
@@ -60,26 +95,47 @@ describe('one canonical export model', () => {
       note: 'Half-time',
     });
     const doc = buildRenderDocument(song, chart.content);
-    expect(doc.sections[0].changes[0]).toContain('Bar 4: 90 BPM · 7/8 · Half-time');
+    expect(doc.sections[0].changes[0]).toEqual({ bar: 'Bar 4', text: '90 BPM · 7/8 · Half-time' });
     expect(doc.sections[1].musical).toBe('90 BPM · 7/8');
+    const hidden = buildRenderDocument(song, chart.content, { look: look({ showChanges: false }) });
+    expect(hidden.sections[0].changes).toEqual([]);
   });
-  it('Markdown/plain text serialize the same selected musical content', () => {
+  it('letters sections A, B… (skipping cue rows) or numbers them', () => {
+    const { song, chart } = createDemo();
+    chart.content.sections.splice(1, 0, { ...newSection('Cue', 'custom'), cue: true });
+    const letters = buildRenderDocument(song, chart.content);
+    expect(letters.sections.map((s) => s.mark).slice(0, 4)).toEqual(['A', '', 'B', 'C']);
+    const numbers = buildRenderDocument(song, chart.content, { look: look({ marks: 'numbers' }) });
+    expect(numbers.sections[2].mark).toBe('2');
+  });
+  it('prints a lyrics-only chart in full, with a blank line between stanzas', () => {
+    const { song, chart } = createDemo();
+    const source = parseLyrics('First line\nSecond line\n\nThird line', 'manual');
+    const doc = buildRenderDocument(
+      song,
+      { ...chart.content, sections: [] },
+      { source, look: look({ lyrics: 'none' }) },
+    );
+    expect(doc.lyricsOnly).toBe(true);
+    expect(doc.sections[0].lyrics).toEqual(['First line', 'Second line', '', 'Third line']);
+  });
+  it('Markdown and plain text carry the same musical content', () => {
     const { song, chart } = createDemo();
     const doc = buildRenderDocument(song, chart.content);
     for (const markdown of [true, false]) {
-      const output = serializeDocument(doc, markdown);
+      const output = chartText(doc, markdown);
       expect(output).toContain('Northbound');
       expect(output).toContain('112');
       expect(output).toContain('Verse 1');
       expect(output).toContain('Tight hats');
     }
-    expect(serializeDocument(doc, true)).toMatch(/^# /);
-    expect(serializeDocument(doc, false)).not.toMatch(/^# /);
+    expect(chartText(doc, true)).toMatch(/^# /);
+    expect(chartText(doc, false)).not.toMatch(/^# /);
   });
   it('escapes Markdown control syntax and HTML instead of emitting active markup', () => {
     const { song, chart } = createDemo();
     song.title = '<script>alert(1)</script> [Link](javascript:bad)';
-    const output = serializeDocument(buildRenderDocument(song, chart.content), true);
+    const output = chartText(buildRenderDocument(song, chart.content), true);
     expect(output).not.toContain('<script>');
     expect(output).toContain('\\[Link\\]');
   });
@@ -96,10 +152,27 @@ it('prints the first-bar tempo, restores scoped BPM and one vocal entry line', (
   const doc = buildRenderDocument(song, chart.content);
   expect(doc.sections[0]).toMatchObject({
     musical: '156 BPM · 3/4',
+    tempoLabel: '156 BPM · 3/4',
     vocalEntry: '1.5-beat pickup · on the and',
   });
   expect(doc.sections[1].musical).toBe('112 BPM · 3/4');
+  // Under default 'changes', only the restored BPM prints (meter stays 3/4).
+  expect(doc.sections[1].tempoLabel).toBe('112 BPM');
+  // Under 'none', no per-section tempo prints; under 'all', the full musical string prints.
+  expect(
+    buildRenderDocument(song, chart.content, { look: look({ showTempo: 'none' }) }).sections[0]
+      .tempoLabel,
+  ).toBe('');
+  expect(
+    buildRenderDocument(song, chart.content, { look: look({ showTempo: 'all' }) }).sections[1]
+      .tempoLabel,
+  ).toBe('112 BPM · 3/4');
+  // Unknown song BPM never prints "0 BPM" under default 'changes'.
+  const noTempo = createDemo();
+  noTempo.chart.content.bpm = null;
+  const noTempoDoc = buildRenderDocument(noTempo.song, noTempo.chart.content);
+  expect(noTempoDoc.sections.every((s) => !s.tempoLabel.includes('0 BPM'))).toBe(true);
   // Four beats is not a bar of 3/4.
   expect(doc.sections[1].vocalEntry).toBe('4-beat delay');
-  expect(serializeDocument(doc, false)).toContain('Vocal entry: 4-beat delay');
+  expect(chartText(doc, false)).toContain('Vocal entry: 4-beat delay');
 });

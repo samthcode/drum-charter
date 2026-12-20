@@ -382,8 +382,10 @@ export function backupMusic(incoming: Library) {
   return Array.from(new Map(embedded.map((s) => [musicKey(s), s])).values());
 }
 
-/** Import standalone scores or recover embedded music from a scoped project backup. */
-export function importMusic(library: Library, incoming: Library) {
+/** Import standalone scores or recover embedded music from a scoped project backup.
+ * Returns a map from each incoming score ID to its resolved ID in `library.sheetMusic`. */
+export function importMusic(library: Library, incoming: Library): Map<string, string> {
+  const scoreMap = new Map<string, string>();
   // An identical local score may already be filed elsewhere. Retain the incoming
   // folder even when its only score is skipped, including in older v1 backups.
   const folders = scoreFolders(incoming);
@@ -392,15 +394,17 @@ export function importMusic(library: Library, incoming: Library) {
   const scores = backupMusic(incoming);
   if (!scores.length) {
     if (incoming.sheetMusic) library.sheetMusic ??= [];
-    return;
+    return scoreMap;
   }
   const saved = library.sheetMusic ?? [];
   // Re-importing a project should not double the collection. Match each saved
   // score at most once: two intentionally identical scores are still two scores.
-  const unused = new Map<string, number>();
+  const unused = new Map<string, string[]>();
   for (const item of saved) {
     const key = musicKey(item);
-    unused.set(key, (unused.get(key) ?? 0) + 1);
+    const list = unused.get(key);
+    if (list) list.push(item.id);
+    else unused.set(key, [item.id]);
   }
   const ids = new Set(saved.map((s) => s.id));
   const batch =
@@ -412,37 +416,56 @@ export function importMusic(library: Library, incoming: Library) {
     // rename of A and an identical take B must not mask the original A.
     // Only the current recovery batch may refer to a take by its previous
     // identity. In a later backup both IDs may represent independent takes.
-    const known = new Set(
-      saved.map((s) => {
-        const id = s.recovery?.batch === batch ? s.recovery.sourceId : s.id;
-        return id + ':' + musicKey(s);
-      }),
-    );
+    const known = new Map<string, string>();
+    for (const s of saved) {
+      const id = s.recovery?.batch === batch ? s.recovery.sourceId : s.id;
+      const k = id + ':' + musicKey(s);
+      if (!known.has(k)) known.set(k, s.id);
+    }
     const recovered = saved.filter((s) => s.recovery?.batch === batch);
     const previous = recovered.length;
     for (const score of scores) {
       const source = score.recovery!;
       const key = source.sourceId + ':' + musicKey(score);
-      if (known.has(key)) continue;
+      const existingId = known.get(key);
+      if (existingId) {
+        scoreMap.set(score.id, existingId);
+        continue;
+      }
       const copy = musicCopy(score, ids.has(score.id) ? uid() : score.id);
       if (score.folder) copy.folder = score.folder;
       copy.recovery = { ...source };
       recovered.push(copy);
-      known.add(key);
+      known.set(key, copy.id);
       ids.add(copy.id);
+      scoreMap.set(score.id, copy.id);
     }
     if (recovered.length !== previous) {
       recovered.sort((a, b) => a.recovery!.index - b.recovery!.index);
       library.sheetMusic = [...recovered, ...saved.filter((s) => s.recovery?.batch !== batch)];
     }
-    return;
+    return scoreMap;
+  }
+  // Pass 1: reserve exact ID + content matches so incoming score order cannot steal them.
+  const exactMatched = new Set<number>();
+  for (let i = 0; i < scores.length; i++) {
+    const sheet = scores[i];
+    const matching = unused.get(musicKey(sheet));
+    const sameId = matching ? matching.indexOf(sheet.id) : -1;
+    if (matching && sameId >= 0) {
+      const localId = matching.splice(sameId, 1)[0];
+      scoreMap.set(sheet.id, localId);
+      exactMatched.add(i);
+    }
   }
   const additions: DrumSheet[] = [];
-  for (const sheet of scores) {
+  for (let i = 0; i < scores.length; i++) {
+    if (exactMatched.has(i)) continue;
+    const sheet = scores[i];
     const key = musicKey(sheet);
-    const left = unused.get(key) ?? 0;
-    if (left) {
-      unused.set(key, left - 1);
+    const matching = unused.get(key);
+    if (matching?.length) {
+      scoreMap.set(sheet.id, matching.shift()!);
       continue;
     }
     const copy = musicCopy(sheet, ids.has(sheet.id) ? uid() : sheet.id);
@@ -452,8 +475,10 @@ export function importMusic(library: Library, incoming: Library) {
     if (sheet.folder && incoming.sheetMusic) copy.folder = sheet.folder;
     additions.push(copy);
     ids.add(copy.id);
+    scoreMap.set(sheet.id, copy.id);
   }
   if (additions.length) library.sheetMusic = [...additions, ...saved];
+  return scoreMap;
 }
 
 export const scoreName = (sheet: DrumSheet) => sheet.name?.trim() || 'Untitled score';

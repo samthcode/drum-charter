@@ -17,12 +17,17 @@ const config: NextConfig = {
         .filter((file) => /^(?:immutable\/)?chunks\/.*\.(js|css)$/.test(file))
         .map((file) => '/_next/static/' + file);
       if (!chunks.length) throw new Error('No client chunks found for offline startup');
+      // Exports lay out and embed these typefaces, so they work offline too.
+      const fonts = (await readdir(join(projectDir, 'public/fonts')))
+        .filter((file) => /\.(otf|ttf)$/.test(file))
+        .map((file) => '/fonts/' + file);
       const worker = await readFile(join(projectDir, 'scripts/service-worker.js'), 'utf8');
       // Next may reuse BUILD_ID with deployment IDs enabled.
       await writeFile(
         join(projectDir, 'public/sw.js'),
         `const build = ${JSON.stringify(crypto.randomUUID())};
 const chunks = ${JSON.stringify(chunks)};
+const fonts = ${JSON.stringify(fonts)};
 ${worker}`,
       );
     },

@@ -14,6 +14,7 @@ import {
   type Song,
 } from './model';
 import { parseLyrics } from './sectioning';
+import { STAND } from './print/look';
 import { createBackup, mergeBackup, parseBackup, validateLibrary } from './storage';
 import {
   SWIPE_EDGE_MARGIN,
@@ -102,9 +103,8 @@ describe('live setlists', () => {
     // Reading must never mutate the stored immutable ChartVersion record.
     expect(version).toEqual(frozenBeforeRead);
 
-    // Printing with lyricMode='selected' also reads the migrated pinned line cleanly.
-    version.content.profile.lyricMode = 'selected';
-    const doc = setlistDocument(library, entry)!;
+    // Printing pinned lines also reads the migrated pinned line cleanly.
+    const doc = setlistDocument(library, entry, { ...STAND, lyrics: 'pinned' })!;
     expect(doc.sections[0].lyrics).toEqual([chart.source.lines[1].text]);
   });
   it('opens a legacy version-only v1 backup and follows its original arrangement', () => {

@@ -421,11 +421,14 @@ export function DrumSystem({
   activeCell,
   selectBeat,
   layout,
+  repeats,
 }: {
   strip?: 'start' | 'continue';
   bars: DrumBeat[][];
   meter: DrumMeter;
   stave: StaveLine;
+  /** Whole bars drawn as a one-bar repeat sign (printed scores only). */
+  repeats?: ReadonlySet<number>;
 } & Selection) {
   const [top, bottom] = meter.split('/');
   const { parts, width, above, height, partBoxes } =
@@ -495,54 +498,55 @@ export function DrumSystem({
           }
           return <Voice layout={layout} feet={foot} />;
         }
+        // Standard engraving: never begin a new system with a one-bar repeat sign — restate
+        // the pattern in bar 1 of the system, and centre `%` between the barlines.
+        const repeat = part > 0 && repeats?.has(stave.ranges[part].bar) && !from && complete;
+        const leftBarline = layouts[0].start - lead;
         return (
           <g key={part}>
-            {change && metre(change.split('/')[0], 10, layouts[0].start - lead + 21)}
-            {change &&
-              metre(
-                change.split('/')[1],
-                30,
-                layouts[0].start - lead + (change === '12/8' ? 29 : 21),
-              )}
+            {change && metre(change.split('/')[0], 10, leftBarline + 21)}
+            {change && metre(change.split('/')[1], 30, leftBarline + (change === '12/8' ? 29 : 21))}
             {complete &&
               line(strip ? end - 1.5 : end, 0, strip ? end - 1.5 : end, 40, strip ? 3 : 1.8)}
-            {!hands && !feet && glyph('rest1', (layouts[0].start + end) / 2 - 12, 10)}
-            {layouts.map((layout, i) => {
-              const box = selectBeat ? partBoxes[part]?.[i] : undefined;
-              return (
-                <g key={i}>
-                  {layout.steps.map(({ at, accents }) =>
-                    accents.map(({ x, y }, j) => (
-                      <Fragment key={`${at}-${j}`}>
-                        {glyph(
-                          'accent',
-                          layout.start + layout.width * layout.place(at) + x,
-                          y + 3.2,
-                          0.68,
-                        )}
-                      </Fragment>
-                    )),
-                  )}
-                  {hands && voice(layout, i, false)}
-                  {feet && voice(layout, i, true)}
-                  {selectBeat &&
-                    box &&
-                    (box.cells ?? [box]).map((target, cell) => (
-                      <rect
-                        key={cell}
-                        x={target.left}
-                        y={-above + 1}
-                        width={target.width}
-                        height={height - 2}
-                        rx={9}
-                        fill="transparent"
-                        onClick={() => selectBeat(i, box.cells ? cell : undefined)}
-                        style={{ cursor: 'pointer' }}
-                      />
-                    ))}
-                </g>
-              );
-            })}
+            {repeat && glyph('repeat1Bar', (leftBarline + end) / 2, 20)}
+            {!repeat && !hands && !feet && glyph('rest1', (layouts[0].start + end) / 2 - 12, 10)}
+            {!repeat &&
+              layouts.map((layout, i) => {
+                const box = selectBeat ? partBoxes[part]?.[i] : undefined;
+                return (
+                  <g key={i}>
+                    {layout.steps.map(({ at, accents }) =>
+                      accents.map(({ x, y }, j) => (
+                        <Fragment key={`${at}-${j}`}>
+                          {glyph(
+                            'accent',
+                            layout.start + layout.width * layout.place(at) + x,
+                            y + 3.2,
+                            0.68,
+                          )}
+                        </Fragment>
+                      )),
+                    )}
+                    {hands && voice(layout, i, false)}
+                    {feet && voice(layout, i, true)}
+                    {selectBeat &&
+                      box &&
+                      (box.cells ?? [box]).map((target, cell) => (
+                        <rect
+                          key={cell}
+                          x={target.left}
+                          y={-above + 1}
+                          width={target.width}
+                          height={height - 2}
+                          rx={9}
+                          fill="transparent"
+                          onClick={() => selectBeat(i, box.cells ? cell : undefined)}
+                          style={{ cursor: 'pointer' }}
+                        />
+                      ))}
+                  </g>
+                );
+              })}
           </g>
         );
       })}

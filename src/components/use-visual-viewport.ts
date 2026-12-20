@@ -188,6 +188,26 @@ export function glideViewport(from: Viewport, to: Viewport, elapsed: number): Vi
   };
 }
 
+/** Hold a dismiss glide at the live fixed edge while iOS 26 Safari still pins `position: fixed`
+ * above the departing keyboard, so releasing never jumps mid-curve. */
+export function heldDismissViewport({
+  layoutHeight,
+  fixedBottom,
+  viewportTop,
+  originHeight,
+}: {
+  layoutHeight: number;
+  fixedBottom: number;
+  viewportTop: number;
+  originHeight: number;
+}): Viewport | null {
+  if (layoutHeight - fixedBottom <= 80) return null;
+  const height = Math.max(120, fixedBottom - viewportTop);
+  const span = Math.max(1, layoutHeight - originHeight);
+  const progress = Math.max(0, Math.min(1, (layoutHeight - height) / span));
+  return { height, top: viewportTop, progress };
+}
+
 export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
   useEffect(() => {
     const viewport = window.visualViewport;
@@ -197,7 +217,8 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
     let trackUntil = 0;
     let current: Viewport | null = null;
     let keyboard = false;
-    let glide: { from: Viewport; start: number } | null = null;
+    let glide: { from: Viewport; start: number; holdUntil: number; originHeight: number } | null =
+      null;
 
     const fit = (now: number) => {
       frame = 0;
@@ -219,16 +240,35 @@ export function useVisualViewport(ref: RefObject<HTMLElement | null>) {
       // resize from the live position, including a reversal partway through.
       if (keyboardOpen !== keyboard) {
         glide =
-          current && Math.abs(height - current.height) > 120 ? { from: current, start: now } : null;
+          current && Math.abs(height - current.height) > 120
+            ? {
+                from: current,
+                start: now,
+                holdUntil: !keyboardOpen ? now + 400 : 0,
+                originHeight: current.height,
+              }
+            : null;
         keyboard = keyboardOpen;
       }
       if (glide && (zoomed || prefersReducedMotion() || now - glide.start >= DUR_MED)) glide = null;
       const target = { height, top, progress: keyboardOpen ? 1 : 0 };
-      current = glide ? glideViewport(glide.from, target, now - glide.start) : target;
       const raised = keyboardOpen || !!glide;
       // Re-read the fixed edge even during a glide. Safari may shift it a few
       // frames after reporting the new height. Never add that shift twice.
       const fixedBottom = raised ? measureFixedBottomCoordinate(layoutHeight) : layoutHeight;
+      if (glide && !keyboardOpen && now < glide.holdUntil) {
+        const held = heldDismissViewport({
+          layoutHeight,
+          fixedBottom,
+          viewportTop: target.top,
+          originHeight: glide.originHeight,
+        });
+        if (held) {
+          glide.from = held;
+          glide.start = now;
+        }
+      }
+      current = glide ? glideViewport(glide.from, target, now - glide.start) : target;
       const bottom = raised
         ? computeKeyboardBottomInset({
             fixedBottom,

@@ -190,7 +190,6 @@ export function AudioProvider({ children }: { children: ReactNode }) {
               hidden
               preload="none"
               aria-hidden="true"
-              className="no-print"
               onLoadedMetadata={(event) => {
                 if (isCurrent(event.currentTarget))
                   update({

@@ -678,7 +678,7 @@ test('a full score opens at a tapped bar, prints and lends only a chosen range t
   await saved(page);
   await score.tap();
   await page.getByRole('link', { name: 'Print / Export' }).tap();
-  await expect(page.getByRole('region', { name: /Page 1 of/ })).toContainText('Long take');
+  await expect(page.getByRole('group', { name: /^Page 1 of/ })).toContainText('Long take');
   await page.goto(`/charts/${chart.id}/edit`);
   await page.locator('.timeline-row').first().locator('[data-field="notes"]').tap();
   await button(page, 'From Sheet Music').tap();

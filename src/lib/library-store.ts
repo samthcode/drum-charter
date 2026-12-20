@@ -185,9 +185,76 @@ export function canFastPathLibrary(input: unknown): input is Library {
   return true;
 }
 
+function lookNeedsMigration(look: Record<string, unknown> | undefined) {
+  if (!look || typeof look !== 'object') return false;
+  return (
+    typeof look.railWidth !== 'number' ||
+    typeof look.formMarks !== 'boolean' ||
+    typeof look.showTempo === 'boolean' ||
+    look.layout === 'stand' ||
+    look.layout === 'session' ||
+    look.layout === 'stage' ||
+    look.layout === 'roadmap'
+  );
+}
+
+function editsNeedMigration(edits: Record<string, unknown> | undefined) {
+  if (!edits || typeof edits !== 'object') return false;
+  if (Object.values(edits).some((value) => value === undefined)) return true;
+  return (
+    typeof edits.showTempo === 'boolean' ||
+    edits.layout === 'stand' ||
+    edits.layout === 'session' ||
+    edits.layout === 'stage' ||
+    edits.layout === 'roadmap'
+  );
+}
+
+async function normaliseTrustedLooks(library: Library): Promise<Library> {
+  const needs =
+    (library.looks?.presets ?? []).some((p) =>
+      lookNeedsMigration(p.look as Record<string, unknown> | undefined),
+    ) ||
+    library.charts.some((c) =>
+      editsNeedMigration(c.exportLook?.edits as Record<string, unknown> | undefined),
+    ) ||
+    library.setlists.some((s) =>
+      editsNeedMigration(s.exportLook?.edits as Record<string, unknown> | undefined),
+    ) ||
+    editsNeedMigration(library.looks?.scoreLook?.edits as Record<string, unknown> | undefined) ||
+    Object.values(library.looks?.scoreLooks ?? {}).some((choice) =>
+      editsNeedMigration(choice.edits as Record<string, unknown> | undefined),
+    );
+  if (!needs) return library;
+  const { ChartEditsSchema, ChartLookSchema, ScoreEditsSchema, ScoreLookSchema } =
+    await import('./print/look');
+  // Normalise export looks in place without touching immutable `versions`.
+  for (const preset of library.looks?.presets ?? []) {
+    if (preset.look) preset.look = ChartLookSchema.parse(preset.look);
+    if (preset.score) preset.score = ScoreLookSchema.parse(preset.score);
+  }
+  for (const chart of library.charts) {
+    if (chart.exportLook?.edits)
+      chart.exportLook.edits = ChartEditsSchema.parse(chart.exportLook.edits);
+  }
+  for (const setlist of library.setlists) {
+    if (setlist.exportLook?.edits)
+      setlist.exportLook.edits = ChartEditsSchema.parse(setlist.exportLook.edits);
+  }
+  if (library.looks?.scoreLook?.edits) {
+    library.looks.scoreLook.edits = ScoreEditsSchema.parse(library.looks.scoreLook.edits);
+  }
+  if (library.looks?.scoreLooks) {
+    for (const choice of Object.values(library.looks.scoreLooks)) {
+      if (choice.edits) choice.edits = ScoreEditsSchema.parse(choice.edits);
+    }
+  }
+  return library;
+}
+
 async function parseTrustedLibrary(input: unknown): Promise<Library> {
   if (canFastPathLibrary(input)) {
-    return checkLibraryIntegrity(input);
+    return normaliseTrustedLooks(checkLibraryIntegrity(input));
   }
   const { validateLibrary } = await import('./storage');
   return validateLibrary(input);
@@ -299,7 +366,7 @@ export function buildLocalBackup(
   };
 }
 
-export function downloadFile(name: string, content: string, type = 'text/plain;charset=utf-8') {
+export function downloadFile(name: string, content: BlobPart, type = 'text/plain;charset=utf-8') {
   const url = URL.createObjectURL(new Blob([content], { type }));
   const a = document.createElement('a');
   a.href = url;

@@ -344,7 +344,7 @@ export function PillDock({
       ref={stageRef}
       {...keyboardInteractions}
       style={style}
-      className={`pill-dock-stage no-print ${className}`}
+      className={`pill-dock-stage ${className}`}
       data-focused={focused || undefined}
       data-compact={compact || undefined}
       data-panel-open={panelOpen || undefined}

@@ -1,173 +1,216 @@
-import { newSection, type Chart, type ExportProfile, type Song } from './model-core';
-import { parseLyrics } from './sectioning';
 import {
-  buildRenderDocument,
-  serializeDocument,
-  serializeSetlist,
-  type RenderDocument,
-} from './render';
+  defaultProfile,
+  type Chart,
+  type ExportChoice,
+  type Library,
+  type LookPreset,
+  type Song,
+} from './model-core';
+import { uid } from './uid';
+import { buildRenderDocument } from './render';
+import {
+  CHART_PRESETS,
+  ChartEditsSchema,
+  ChartLookSchema,
+  SCORE_PRESETS,
+  STAND,
+  ScoreEditsSchema,
+  ScoreLookSchema,
+  hasEdits,
+  lookEdits,
+  type ChartLook,
+  type LookKind,
+  type LookOf,
+  type PresetOption,
+  type SectionException,
+} from './print/look';
+
+export const MAX_PRESET_NAME = 60;
+export const MAX_PRESETS = 100;
 
 export type ExportFormat = 'pdf' | 'markdown' | 'text';
-export type ExportLayout = 'stand' | 'roadmap' | 'columns';
 
-/** Reader-chosen export settings. They shape the output only, never the saved chart. */
-export type ExportSettings = {
-  paper: ExportProfile['paper'];
-  lyrics: ExportProfile['lyricMode'];
-  density: ExportProfile['density'];
-  cues: boolean;
-};
-
-export const EXPORT_FORMATS: readonly { value: ExportFormat; label: string; file: string }[] = [
-  { value: 'pdf', label: 'PDF', file: 'PDF' },
-  { value: 'markdown', label: 'Markdown', file: '.md file' },
-  { value: 'text', label: 'Plain text', file: '.txt file' },
+export const EXPORT_FORMATS: readonly { value: ExportFormat; label: string; short: string }[] = [
+  { value: 'pdf', label: 'PDF', short: 'PDF' },
+  { value: 'markdown', label: 'Markdown', short: 'MD' },
+  { value: 'text', label: 'Plain text', short: 'Text' },
 ];
 
-export const EXPORT_LAYOUTS: readonly { value: ExportLayout; label: string }[] = [
-  { value: 'stand', label: 'Stand chart' },
-  { value: 'roadmap', label: 'Roadmap' },
-  { value: 'columns', label: 'Two columns' },
-];
-
-export const EXPORT_LYRICS: readonly { value: ExportSettings['lyrics']; label: string }[] = [
-  { value: 'opening', label: 'Opening line' },
-  { value: 'selected', label: 'Pinned lines' },
-  { value: 'all', label: 'All lyrics' },
-  { value: 'none', label: 'None' },
-];
-
-/**
- * The one render path for print, PDF, Markdown and plain text. A setlist entry and a single
- * arrangement both go through here, so one song is simply a one-song document.
- */
-export function chartDocument(chart: Chart, song: Song, settings?: ExportSettings) {
-  // Cue rows drop first, so a chart whose only sections were cues falls back to its lyrics.
-  const kept =
-    settings && !settings.cues
-      ? chart.content.sections.filter((section) => !section.cue)
-      : chart.content.sections;
-  // A lyrics-only arrangement still needs readable content on paper.
-  const lines = chart.source.lines.length
-    ? chart.source.lines
-    : parseLyrics(chart.source.raw, 'manual').lines;
-  const hasSections = kept.some((section) => !section.candidate);
-  const sections =
-    !hasSections && lines.length
-      ? [
-          {
-            ...newSection('Lyrics', 'custom', lines),
-            // A stable id keeps the rendered section from remounting on every recompute.
-            id: `${chart.id}-lyrics`,
-            titleMode: 'custom' as const,
-            lyricMode: 'all' as const,
-          },
-        ]
-      : kept;
-  const profile = chart.content.profile;
-  const content = settings
-    ? {
-        ...chart.content,
-        sections,
-        profile: {
-          ...profile,
-          paper: settings.paper,
-          lyricMode: settings.lyrics,
-          // A chart that chose compact keeps it; otherwise the reader's density applies.
-          density: profile.density === 'compact' ? profile.density : settings.density,
-        },
-      }
-    : { ...chart.content, sections };
-  return buildRenderDocument(
-    song,
-    content,
-    chart.source.permitted,
-    chart.source.attribution,
-    chart.source.warnings,
-  );
+/** The one document behind every format. A setlist entry and a single arrangement both come
+ * through here, so one song is simply a one-song document. */
+export function chartDocument(
+  chart: Chart,
+  song: Song,
+  look: ChartLook = STAND,
+  exceptions?: Record<string, SectionException>,
+) {
+  return buildRenderDocument(song, chart.content, {
+    source: chart.source,
+    permitted: chart.source.permitted,
+    attribution: chart.source.attribution,
+    warnings: chart.source.warnings,
+    look,
+    exceptions,
+  });
 }
 
-export type ExportDocument = {
-  key: string;
-  note: string;
-  document: RenderDocument;
+/* ───────────── Presets ───────────── */
+
+/** A preset saved before export looks existed holds only an `ExportProfile`. */
+function legacyLook(preset: LookPreset): ChartLook {
+  const { profile } = preset;
+  return {
+    ...STAND,
+    paper: profile.paper,
+    lyrics: profile.lyricMode === 'selected' ? 'pinned' : profile.lyricMode,
+    showNotes: profile.showNotes,
+    showMeta: profile.showMetadata,
+  };
+}
+
+/** Retired built-in chart presets migrated onto `Stand` while preserving their structure and edits. */
+const RETIRED_CHART_PRESETS: Record<string, Partial<ChartLook>> = {
+  roadmap: {
+    layout: 'grid',
+    fit: true,
+    font: 'legible',
+    colour: 'accent',
+    notation: 'none',
+    form: 'lanes',
+  },
+  session: {
+    layout: 'stacked',
+    font: 'handwritten',
+    showTempo: 'all',
+    notationSize: 90,
+    form: 'text',
+  },
 };
 
-/** A setlist prints a running-order cover; a single song prints on its own. */
-export type ExportCover = { name: string; notes: string } | null;
-
-export function exportText(
-  cover: ExportCover,
-  documents: readonly ExportDocument[],
-  markdown: boolean,
-): string {
-  if (!cover && documents.length === 1) return serializeDocument(documents[0].document, markdown);
-  return serializeSetlist(
-    cover?.name ?? '',
-    cover?.notes ?? '',
-    documents.map(({ note, document }) => ({ note, document })),
-    markdown,
-  );
+/** Built-in presets first, then the library's own, for one kind of export. */
+export function presetOptions<K extends LookKind>(
+  kind: K,
+  library: Pick<Library, 'looks'>,
+): PresetOption<LookOf<K>>[] {
+  const builtIn = (kind === 'chart' ? CHART_PRESETS : SCORE_PRESETS) as readonly {
+    id: string;
+    name: string;
+    look: LookOf<K>;
+  }[];
+  const mine = (library.looks?.presets ?? []).flatMap((preset) => {
+    const raw =
+      kind === 'score'
+        ? preset.score
+        : preset.score
+          ? undefined
+          : (preset.look ?? legacyLook(preset));
+    if (!raw) return [];
+    const look = (
+      kind === 'score' ? ScoreLookSchema.parse(raw) : ChartLookSchema.parse(raw)
+    ) as LookOf<K>;
+    return [{ id: preset.id, name: preset.name, look, mine: true }];
+  });
+  return [...builtIn.map((preset) => ({ ...preset, mine: false })), ...mine];
 }
 
-/** Estimated printed pages for measured paper heights (CSS px) on a page of `pageHeight`. */
-export function estimatePages(paperHeights: readonly number[], pageHeight: number): number {
-  if (pageHeight <= 0) return paperHeights.length;
-  return paperHeights.reduce(
-    // Allow a couple of pixels of rounding before spilling onto another page.
-    (total, height) => total + Math.max(1, Math.ceil((height - 2) / pageHeight)),
-    0,
-  );
+/** Exports start from the library's default preset for that kind (first built-in if unset). */
+export function defaultPresetId(kind: LookKind, library: Pick<Library, 'looks'>) {
+  const id = kind === 'score' ? library.looks?.defaultScorePreset : library.looks?.defaultPreset;
+  const options = presetOptions(kind, library);
+  return options.some((preset) => preset.id === id) ? id! : options[0].id;
 }
 
-/** Page height in CSS px (96 dpi) for the chosen paper. */
-export const PAGE_SIZE_PX: Record<ExportSettings['paper'], { width: number; height: number }> = {
-  A4: { width: 794, height: 1123 },
-  Letter: { width: 816, height: 1056 },
-};
-
-/** The split of `heights` into two columns with the shorter tallest column. */
-function balancedSplit(heights: number[]): { split: number; tallest: number } {
-  const total = heights.reduce((sum, height) => sum + height, 0);
-  let best = { split: heights.length, tallest: total };
-  let left = 0;
-  for (let split = 1; split < heights.length; split++) {
-    left += heights[split - 1];
-    const tallest = Math.max(left, total - left);
-    if (tallest < best.tallest) best = { split, tallest };
+/** The look an export prints with: its preset (or the default, if that preset is gone) plus
+ * its own edits. Retired built-in IDs (`roadmap`, `session`) migrate onto `Stand` with their
+ * structural layout and explicit edits intact. */
+export function resolveLook<K extends LookKind>(
+  kind: K,
+  library: Pick<Library, 'looks'>,
+  choice: ExportChoice<Partial<LookOf<K>>> | undefined,
+) {
+  const options = presetOptions(kind, library);
+  const direct = options.find((option) => option.id === choice?.preset);
+  if (!direct && kind === 'chart' && choice?.preset && choice.preset in RETIRED_CHART_PRESETS) {
+    const base = options[0];
+    const parsedEdits = ChartEditsSchema.parse(choice.edits ?? {});
+    const merged = ChartLookSchema.parse({
+      ...base.look,
+      ...RETIRED_CHART_PRESETS[choice.preset],
+      ...parsedEdits,
+    });
+    const edits = lookEdits(merged, base.look as ChartLook) as Partial<LookOf<K>>;
+    return { preset: base, edits, look: merged as LookOf<K> };
   }
-  return best;
+  const preset = direct ?? options.find((option) => option.id === defaultPresetId(kind, library))!;
+  const edits = (
+    preset.id === choice?.preset && hasEdits(choice.edits)
+      ? kind === 'score'
+        ? ScoreEditsSchema.parse(choice.edits)
+        : ChartEditsSchema.parse(choice.edits)
+      : {}
+  ) as Partial<LookOf<K>>;
+  return { preset, edits, look: { ...preset.look, ...edits } as LookOf<K> };
 }
 
-/**
- * Two-column print layout, paginated here rather than by CSS multi-column (WebKit flattens
- * multi-column content when it prints). Sections fill the left column and then the right,
- * page by page, never splitting a section; the last page balances its two columns. `first`
- * and `rest` are the column heights available on the first and later pages, and `footer` is
- * the room the last page keeps for the footer. Returns the section index where each column
- * after the first begins; consecutive pairs of columns share a page.
- */
-export function packColumns(heights: number[], first: number, rest: number, footer = 0): number[] {
-  const starts: number[] = [];
-  let start = 0;
-  for (let page = 0; start < heights.length; page++) {
-    const budget = page === 0 ? first : rest;
-    const remaining = heights.slice(start);
-    const balanced = balancedSplit(remaining);
-    if (balanced.tallest <= budget - footer) {
-      starts.push(start);
-      if (balanced.split < remaining.length) starts.push(start + balanced.split);
-      break;
-    }
-    for (let column = 0; column < 2 && start < heights.length; column++) {
-      starts.push(start);
-      let used = 0;
-      do used += heights[start++];
-      while (start < heights.length && used + heights[start] <= budget);
-    }
-  }
-  return starts.slice(1);
+/** Legacy `ExportProfile` mirror of a look, for readers that predate looks. */
+export function profileForLook<K extends LookKind>(kind: K, look: LookOf<K>) {
+  const profile = defaultProfile();
+  if (kind === 'score') return { ...profile, paper: look.paper };
+  const chart = look as ChartLook;
+  return {
+    ...profile,
+    paper: chart.paper,
+    lyricMode: chart.lyrics === 'pinned' ? ('selected' as const) : chart.lyrics,
+    showNotes: chart.showNotes,
+    showMetadata: chart.showMeta,
+  };
 }
+
+/** A user preset holding `look`. Its profile mirrors the look for readers that predate looks. */
+export function newLookPreset<K extends LookKind>(
+  kind: K,
+  name: string,
+  look: LookOf<K>,
+): LookPreset {
+  const profile = profileForLook(kind, look);
+  if (kind === 'score') return { id: uid(), name, profile, score: look as LookOf<'score'> };
+  return { id: uid(), name, profile, look: look as ChartLook };
+}
+
+/** Update an existing user preset in place, keeping its legacy profile in sync. */
+export function updateLookPreset<K extends LookKind>(preset: LookPreset, kind: K, look: LookOf<K>) {
+  preset.profile = profileForLook(kind, look);
+  if (kind === 'score') preset.score = look as LookOf<'score'>;
+  else preset.look = look as ChartLook;
+}
+
+/** Case-insensitive duplicate check against existing preset names of the same kind. */
+export function isPresetNameTaken(
+  name: string,
+  options: readonly { id: string; name: string }[],
+  excludeId?: string,
+) {
+  const key = name.trim().toLowerCase();
+  if (!key) return false;
+  return options.some(
+    (option) => option.id !== excludeId && option.name.trim().toLowerCase() === key,
+  );
+}
+
+/** "Stand copy", then "Stand copy 2"… bounded to `MAX_PRESET_NAME` so backups always validate. */
+export function copyName(name: string, taken: readonly string[]) {
+  const stem = name.trim().replace(/ copy( \d+)?$/, '') || 'Preset';
+  const takenLower = new Set(taken.map((item) => item.trim().toLowerCase()));
+  const fit = (suffix: string) =>
+    `${stem.slice(0, MAX_PRESET_NAME - suffix.length).trimEnd()}${suffix}`;
+  const first = fit(' copy');
+  if (!takenLower.has(first.toLowerCase())) return first;
+  let n = 2;
+  while (takenLower.has(fit(` copy ${n}`).toLowerCase())) n++;
+  return fit(` copy ${n}`);
+}
+
+/* ───────────── File names ───────────── */
 
 /**
  * A readable export file name: "Song - Artist", plus "(Arrangement)" when the song has more
@@ -188,14 +231,4 @@ export function exportFileName(parts: {
     .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
-}
-
-/**
- * Safari's print path (and so every iOS browser, which all use WebKit) adds roughly 15 mm of
- * its own margin around every page, on top of any the page sets. The export page then leaves
- * the gutters to Safari instead of stacking its own on top.
- */
-export function printsWithOwnMargins(userAgent: string): boolean {
-  if (/iPhone|iPad|iPod/.test(userAgent)) return true;
-  return /AppleWebKit/.test(userAgent) && !/(Chrome|Chromium|Edg|OPR)\//.test(userAgent);
 }

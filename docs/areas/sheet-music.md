@@ -1,6 +1,6 @@
 # Sheet music and drum notation
 
-Reusable drum scores at `/sheet-music`, chart and cue attachments, `DrumEditor`, `BeatPad`, SVG engraving and standalone score printing.
+Reusable drum scores at `/sheet-music`, chart and cue attachments, `DrumEditor`, `BeatPad` and SVG engraving.
 
 ## Key files
 
@@ -8,7 +8,7 @@ Reusable drum scores at `/sheet-music`, chart and cue attachments, `DrumEditor`,
 - `src/lib/drum-notation.ts`, `src/lib/beat-pad-layout.ts` — rhythm spelling (`spellBeat`), beaming, spacing (`measureBeats`, `voiceGeometry`) and `BeatPad` stagger layout.
 - `src/components/sheet-music-page.tsx`, `src/components/sheet-music.tsx` — `/sheet-music` library, folders, filters, previews, `MusicReader` and inline `SheetScaleBar` / `SheetScaleShelf`.
 - `src/components/drum-editor.tsx`, `src/components/drum-stave.tsx`, `src/components/music-symbols.ts` — touch/kit editor, filmstrip, SVG score renderer and embedded Leland outlines.
-- `src/components/score-export.tsx` — standalone numbered A4/Letter score export at `/sheet-music/:id/export`.
+- Score export (`/sheet-music/:id/export`) uses the shared export page; see [setlists-gig-export.md](setlists-gig-export.md).
 
 ## Invariants
 
@@ -20,7 +20,8 @@ Reusable drum scores at `/sheet-music`, chart and cue attachments, `DrumEditor`,
   - Ask before discarding unsaved editor changes, guarding in-app navigation and browser unload.
 - **Folders:** Empty library folders persist (`Library.scoreFolders`). Deleting a folder moves the folder and all of its scores (ignoring active filters/search) to Recently deleted as one restorable item.
 - **No runtime notation fonts:** `music-symbols.ts` embeds outlines derived from Leland 0.77 (SIL OFL 1.1 in `public/music-OFL.txt`). Never fetch notation fonts or renderers at runtime.
-- **Isolation from playback & chart exports:** Sheet music placements never affect Play & follow timing or appear in chart/setlist exports. Gig mode and frozen setlist versions allow read-only previews only (no editing or scaling).
+- **Isolation from playback:** Sheet music placements never affect Play & follow timing. Gig mode and frozen setlist versions allow read-only previews only (no editing or scaling).
+- **One engraver, in print too:** Chart and setlist exports print `Section.sheets` and `LyricCue.sheets` inline, skipping `hidden` placements and honouring each placement's `scale`. Print engraving walks `DrumSystem`'s element tree into shapes (`src/lib/print/notation.tsx`), so `DrumSystem` must stay a pure function of its props (no hooks). Repeat signs are Leland's own glyph (`repeat1Bar`); add a notation symbol only from the font, never as a hand-drawn shape.
 - **Backup rules:** Full library backups preserve `sheetMusic`, empty folders and explicit deletions. Scoped (project/setlist) backups omit library lists and extract unique attached scores from live and frozen charts on export/import.
 
 ## Non-obvious gotchas
@@ -34,4 +35,4 @@ Reusable drum scores at `/sheet-music`, chart and cue attachments, `DrumEditor`,
 
 - Unit tests: `src/lib/drum-notation.test.ts` (grids, split beats, tuplets, 32nd beams) and `src/lib/sheet-music-model.test.ts` (identity, remapping, Cut, backup round trips).
 - Browser tests: `e2e/sheet-music.spec.ts` and production `e2e/pwa.spec.ts` (cold offline launch of `/sheet-music` and gig view).
-- Visual spot-checks: compare against [docs/score-spacing.png](../score-spacing.png) for mixed beats, accents, tuplets, flams and ghost notes; verify sliding off the entry stave cancels a hit; verify exported A4/Letter PDFs match numbered previews (including time-signature changes and long titles).
+- Visual spot-checks: compare against [docs/score-spacing.png](../score-spacing.png) for mixed beats, accents, tuplets, flams and ghost notes; verify sliding off the entry stave cancels a hit; verify exported PDFs match the export preview (including time-signature changes and long titles).

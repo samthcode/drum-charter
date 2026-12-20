@@ -1,29 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { createDemo } from './demo';
-import { emptyLibrary, newChart, newSection, newSong, now, uid } from './model';
+import { defaultProfile, emptyLibrary, newChart, newSection, newSong, now, uid } from './model';
 import { parseLyrics } from './sectioning';
-import { serializeDocument, serializeSetlist } from './render';
-import { setlistDocument } from './setlists';
+import { setlistDocument, setlistExport } from './setlists';
+import { moveToDeleted, restoreDeleted } from './recently-deleted';
+import { createBackup, mergeBackup, parseBackup } from './storage';
 import {
-  PAGE_SIZE_PX,
   chartDocument,
-  estimatePages,
+  copyName,
+  defaultPresetId,
   exportFileName,
-  exportText,
-  packColumns,
-  printsWithOwnMargins,
-  type ExportSettings,
+  isPresetNameTaken,
+  newLookPreset,
+  presetOptions,
+  resolveLook,
+  updateLookPreset,
 } from './export';
+import { CHART_PRESETS, SCORE_PRESETS, STAND, type ChartLook } from './print/look';
 
-const settings: ExportSettings = {
-  paper: 'Letter',
-  lyrics: 'all',
-  density: 'compact',
-  cues: true,
-};
+const compact = CHART_PRESETS.find((preset) => preset.id === 'compact')!.look;
 
 describe('single-song export shares the setlist render path', () => {
-  it('renders one chart as a one-song document, exactly as a setlist entry renders it', () => {
+  it('renders one chart exactly as a setlist entry renders it', () => {
     const { song, chart } = createDemo();
     const library = emptyLibrary();
     library.songs.push(song);
@@ -36,108 +34,355 @@ describe('single-song export shares the setlist render path', () => {
       updatedAt: now(),
       entries: [entry],
     });
-
-    const single = chartDocument(chart, song, settings);
-    expect(setlistDocument(library, entry, settings)).toEqual(single);
+    const single = chartDocument(chart, song, compact);
+    expect(setlistDocument(library, entry, compact)).toEqual(single);
     expect(single.title).toBe(song.title);
-    expect(single.sections.map((section) => section.title)).toContain('Verse 1');
+    expect(single.sections.map((section) => section.name)).toContain('Verse 1');
   });
 
-  it('exports a single song without a setlist cover in Markdown and plain text', () => {
+  it('carries a live chart’s section exceptions into setlists, never a saved copy’s', () => {
     const { song, chart } = createDemo();
-    const document = chartDocument(chart, song);
-    const docs = [{ key: chart.id, note: '', document }];
-    for (const markdown of [true, false]) {
-      const text = exportText(null, docs, markdown);
-      expect(text).toBe(serializeDocument(document, markdown));
-      expect(text).not.toMatch(/^1\. /m);
-    }
-    expect(exportText({ name: 'Friday', notes: '' }, docs, true)).toBe(
-      serializeSetlist('Friday', '', [{ note: '', document }], true),
-    );
+    const library = emptyLibrary();
+    library.songs.push(song);
+    library.charts.push(chart);
+    const first = chart.content.sections[0];
+    chart.exportLook = { preset: 'stand', sections: { [first.id]: { lyrics: 'none' } } };
+    const entry = { id: uid(), chartId: chart.id, versionId: uid(), note: '' };
+    expect(
+      setlistDocument(library, entry, { ...STAND, lyrics: 'all' })!.sections[0].lyrics,
+    ).toEqual([]);
   });
 
-  it('applies reader settings to the output only, never to the saved chart', () => {
+  it('applies a look to the output only, never to the saved chart', () => {
     const { song, chart } = createDemo();
-    const before = structuredClone(chart);
     const cue = { ...newSection('Count in', 'custom'), cue: true, bars: 2 };
     chart.content.sections.splice(1, 0, cue);
-    const withCues = chartDocument(chart, song, settings);
-    const withoutCues = chartDocument(chart, song, { ...settings, cues: false, lyrics: 'none' });
+    const before = structuredClone(chart);
+    const withCues = chartDocument(chart, song, { ...STAND, lyrics: 'all' });
+    const withoutCues = chartDocument(chart, song, { ...STAND, showCues: false, lyrics: 'none' });
     expect(withCues.sections.map((section) => section.id)).toContain(cue.id);
     expect(withoutCues.sections.map((section) => section.id)).not.toContain(cue.id);
     expect(withoutCues.sections.every((section) => section.lyrics.length === 0)).toBe(true);
-    expect(withCues.profile.paper).toBe('Letter');
-    expect(withCues.profile.density).toBe('compact');
-    chart.content.sections.splice(1, 1);
     expect(chart).toEqual(before);
   });
 
-  it('prints a lyrics-only arrangement as readable lyrics', () => {
+  it('prints a lyrics-only arrangement as readable lyrics, whatever the lyric setting', () => {
     const song = newSong('Words only', 'Someone');
     const chart = newChart(song.id, parseLyrics('First line\nSecond line'));
     chart.content.sections = [];
-    const document = chartDocument(chart, song);
+    const document = chartDocument(chart, song, { ...STAND, lyrics: 'none' });
     expect(document.sections).toHaveLength(1);
     expect(document.sections[0].lyrics).toEqual(['First line', 'Second line']);
-  });
-
-  it('keeps the same lyrics section across recomputes', () => {
-    const song = newSong('Words only', 'Someone');
-    const chart = newChart(song.id, parseLyrics('First line\nSecond line'));
-    chart.content.sections = [];
-    expect(chartDocument(chart, song).sections[0].id).toBe(
-      chartDocument(chart, song, settings).sections[0].id,
-    );
+    // The same synthetic section every time, so its exceptions and taps stay attached.
+    expect(chartDocument(chart, song).sections[0].id).toBe(document.sections[0].id);
   });
 
   it('falls back to the lyrics when hiding cues leaves no sections', () => {
     const song = newSong('Stops', 'Someone');
     const chart = newChart(song.id, parseLyrics('First line\nSecond line'));
     chart.content.sections = [{ ...newSection('Watch the stop', 'custom'), cue: true }];
-    const document = chartDocument(chart, song, { ...settings, cues: false });
+    const document = chartDocument(chart, song, { ...STAND, showCues: false });
     expect(document.sections).toHaveLength(1);
     expect(document.sections[0].lyrics).toEqual(['First line', 'Second line']);
   });
 });
 
-describe('page estimate', () => {
-  it('starts every paper on a fresh page and rounds partial pages up', () => {
-    const page = PAGE_SIZE_PX.A4.height;
-    expect(estimatePages([page * 0.4], page)).toBe(1);
-    expect(estimatePages([page * 1.3, page * 0.2], page)).toBe(3);
-    expect(estimatePages([page + 1], page)).toBe(1);
-    expect(estimatePages([page + 20], page)).toBe(2);
+describe('setlist export', () => {
+  it('builds the running order from each song, and flags an entry with nothing to print', () => {
+    const { song, chart } = createDemo();
+    const library = emptyLibrary();
+    library.songs.push(song);
+    library.charts.push(chart);
+    const live = { id: uid(), chartId: chart.id, versionId: uid(), note: 'Straight in' };
+    const gone = { id: uid(), versionId: uid(), note: '' };
+    const setlist = { id: uid(), name: 'Set', notes: '', updatedAt: now(), entries: [live, gone] };
+    const result = setlistExport(library, setlist, STAND);
+    expect(result.missing).toBe(true);
+    expect(result.entries).toHaveLength(1);
+    expect(result.cover.entries.map((entry) => entry.title)).toEqual([
+      'Northbound',
+      'Missing song',
+    ]);
+    expect(result.cover.entries[0]).toMatchObject({ tempo: '112 BPM', note: 'Straight in' });
+    expect(setlistExport(library, { ...setlist, entries: [live] }, STAND).missing).toBe(false);
   });
 });
 
-describe('two-column packing', () => {
-  it('balances a one-page chart across both columns', () => {
-    expect(packColumns([100, 100, 100, 100], 1000, 1000)).toEqual([2]);
-    expect(packColumns([300, 100, 100, 100], 1000, 1000)).toEqual([1]);
+describe('export presets', () => {
+  it('lists built-in presets first, then the library’s own, by kind', () => {
+    const library = emptyLibrary();
+    const mine = newLookPreset('chart', 'Big print', { ...STAND, base: 15 });
+    const score = newLookPreset('score', 'Pad practice', SCORE_PRESETS[1].look);
+    library.looks = { defaultProfile: null, presets: [mine, score] };
+    expect(presetOptions('chart', library).map((p) => p.id)).toEqual([
+      ...CHART_PRESETS.map((p) => p.id),
+      mine.id,
+    ]);
+    expect(presetOptions('score', library).map((p) => p.id)).toEqual([
+      ...SCORE_PRESETS.map((p) => p.id),
+      score.id,
+    ]);
   });
 
-  it('keeps a single section in one column', () => {
-    expect(packColumns([100], 1000, 1000)).toEqual([]);
-    expect(packColumns([], 1000, 1000)).toEqual([]);
+  it('reads a preset saved before looks existed from its profile', () => {
+    const library = emptyLibrary();
+    const legacy = {
+      id: uid(),
+      name: 'Old letter',
+      profile: { ...defaultProfile(), paper: 'Letter' as const, lyricMode: 'selected' as const },
+    };
+    library.looks = { defaultProfile: null, presets: [legacy] };
+    const option = presetOptions('chart', library).find((p) => p.id === legacy.id)!;
+    expect(option.look).toMatchObject({ paper: 'Letter', lyrics: 'pinned', layout: 'rail' });
+    expect(presetOptions('score', library).some((p) => p.id === legacy.id)).toBe(false);
   });
 
-  it('fills page by page, left column then right, then balances the last page', () => {
-    // Page 1 holds 3 + 3 sections of 100 in 350px columns; the last 4 balance 2 / 2.
-    expect(packColumns(Array(10).fill(100), 350, 400)).toEqual([3, 6, 8]);
+  it('resolves a choice to its preset plus edits, and the default when the preset is gone', () => {
+    const library = emptyLibrary();
+    expect(resolveLook('chart', library, undefined).look).toEqual(STAND);
+    const edited = resolveLook('chart', library, { preset: 'compact', edits: { base: 14 } });
+    expect(edited.preset.id).toBe('compact');
+    expect(edited.look).toEqual({ ...compact, base: 14 });
+    library.looks = {
+      defaultProfile: null,
+      presets: [],
+      defaultPreset: 'lead',
+      defaultScorePreset: 'practice',
+    };
+    expect(defaultPresetId('chart', library)).toBe('lead');
+    expect(defaultPresetId('score', library)).toBe('practice');
+    // A deleted preset's edits were relative to it, so they go with it.
+    const orphan = resolveLook('chart', library, { preset: 'deleted', edits: { base: 14 } });
+    expect(orphan.preset.id).toBe('lead');
+    expect(orphan.edits).toEqual({});
+    // A default that no longer exists falls back to the first built-in.
+    library.looks.defaultPreset = 'deleted';
+    library.looks.defaultScorePreset = 'deleted';
+    expect(defaultPresetId('chart', library)).toBe('stand');
+    expect(defaultPresetId('score', library)).toBe('clean');
   });
 
-  it('never splits a section, even one taller than a column', () => {
-    expect(packColumns([500, 100, 100], 300, 300)).toEqual([1]);
-    expect(packColumns([500, 250, 250], 300, 300)).toEqual([1, 2]);
+  it('updates presets in place with profile sync and checks duplicate names case-insensitively', () => {
+    const mine = newLookPreset('chart', 'Club Gig', { ...STAND, paper: 'A4', lyrics: 'opening' });
+    updateLookPreset(mine, 'chart', {
+      ...STAND,
+      paper: 'Letter',
+      lyrics: 'pinned',
+      showNotes: false,
+    });
+    expect(mine.look?.paper).toBe('Letter');
+    expect(mine.profile).toMatchObject({
+      paper: 'Letter',
+      lyricMode: 'selected',
+      showNotes: false,
+    });
+    const opts = [
+      { id: 'stand', name: 'Stand' },
+      { id: mine.id, name: mine.name },
+    ];
+    expect(isPresetNameTaken('stand', opts)).toBe(true);
+    expect(isPresetNameTaken('club gig', opts, mine.id)).toBe(false);
+    expect(isPresetNameTaken('club gig', opts)).toBe(true);
   });
 
-  it('leaves room for the footer on the last page', () => {
-    expect(packColumns([100, 100], 120, 1000, 0)).toEqual([1]);
-    expect(packColumns([100, 100], 120, 1000, 40)).toEqual([1]);
-    // With no room for the footer, the second column moves to a new page.
-    const starts = packColumns([100, 100, 100], 210, 1000, 40);
-    expect(starts[0]).toBe(2);
+  it('names copies so saved presets never collide or exceed the 60-character schema limit', () => {
+    expect(copyName('Stand', ['Stand'])).toBe('Stand copy');
+    expect(copyName('Stand', ['Stand copy'])).toBe('Stand copy 2');
+    expect(copyName('Stand copy', ['Stand copy', 'Stand copy 2'])).toBe('Stand copy 3');
+    const longName = 'A'.repeat(60);
+    const copied = copyName(longName, [longName]);
+    expect(copied.length).toBeLessThanOrEqual(60);
+    expect(copied.endsWith(' copy')).toBe(true);
+  });
+
+  it('migrates retired roadmap and session choices while retaining edits', () => {
+    const library = emptyLibrary();
+    const road = resolveLook('chart', library, { preset: 'roadmap', edits: { base: 14 } });
+    expect(road.preset.id).toBe('stand');
+    expect(road.look).toMatchObject({ layout: 'grid', base: 14, form: 'lanes' });
+    const sess = resolveLook('chart', library, { preset: 'session', edits: { cols: 2 } });
+    expect(sess.preset.id).toBe('stand');
+    expect(sess.look).toMatchObject({ layout: 'stacked', font: 'handwritten', cols: 2 });
+  });
+
+  it('round-trips presets, defaults and every export choice through a backup', () => {
+    const { song, chart } = createDemo();
+    const library = emptyLibrary();
+    library.songs.push(song);
+    library.charts.push(chart);
+    const mine = newLookPreset('chart', 'Gig sheet', { ...compact, accent: '#1d4ed8' });
+    const score = newLookPreset('score', 'Big staff', { ...SCORE_PRESETS[0].look, staffSize: 140 });
+    library.looks = {
+      defaultProfile: null,
+      presets: [mine, score],
+      defaultPreset: mine.id,
+      defaultScorePreset: score.id,
+      scoreLook: { preset: score.id, edits: { barNos: 'every' } },
+    };
+    chart.exportLook = {
+      preset: mine.id,
+      edits: { cols: 2 },
+      sections: { [chart.content.sections[1].id]: { lyrics: 'all', showNotes: false } },
+    };
+    library.setlists.push({
+      id: uid(),
+      name: 'Set',
+      notes: '',
+      updatedAt: now(),
+      entries: [],
+      exportLook: { preset: 'stage' },
+    });
+    const restored = parseBackup(JSON.stringify(createBackup(library))).library;
+    expect(restored.looks).toEqual(library.looks);
+    expect(restored.charts[0].exportLook).toEqual(chart.exportLook);
+    expect(restored.setlists[0].exportLook).toEqual({ preset: 'stage' });
+    const merged = mergeBackup(emptyLibrary(), parseBackup(JSON.stringify(createBackup(library))));
+    expect(merged.looks?.defaultPreset).toBe(mine.id);
+    expect(merged.looks?.defaultScorePreset).toBe(score.id);
+    expect(merged.looks?.presets.map((p) => p.name)).toEqual(['Gig sheet', 'Big staff']);
+    // Restyling is not an edit: merging the backup back keeps one chart and one setlist.
+    const restyled = structuredClone(library);
+    restyled.charts[0].exportLook = { preset: 'lead' };
+    restyled.setlists[0].exportLook = { preset: 'compact' };
+    const again = mergeBackup(restyled, parseBackup(JSON.stringify(createBackup(library))));
+    expect([again.charts.length, again.setlists.length]).toEqual([1, 1]);
+    expect(again.charts[0].exportLook).toEqual({ preset: 'lead' });
+  });
+
+  it('drops invalid look values from a backup rather than rejecting it', () => {
+    const { song, chart } = createDemo();
+    const library = emptyLibrary();
+    library.songs.push(song);
+    library.charts.push(chart);
+    const backup = createBackup(library);
+    (backup.library.charts[0] as unknown as Record<string, unknown>).exportLook = {
+      preset: 'stand',
+      edits: { base: 400, font: 'comic', cols: 2 },
+    };
+    const restored = parseBackup(JSON.stringify(backup)).library;
+    expect(restored.charts[0].exportLook?.edits).toStrictEqual({
+      cols: 2,
+    } satisfies Partial<ChartLook>);
+  });
+
+  it('remaps conflicting preset IDs across defaults and dependent export choices on merge', () => {
+    const local = emptyLibrary();
+    const localPreset = newLookPreset('score', 'Local', {
+      ...SCORE_PRESETS[0].look,
+      staffSize: 90,
+    });
+    local.looks = { defaultProfile: null, presets: [localPreset] };
+
+    const incoming = emptyLibrary();
+    const conflicting = {
+      ...newLookPreset('score', 'Incoming', { ...SCORE_PRESETS[0].look, staffSize: 130 }),
+      id: localPreset.id,
+    };
+    const scoreSheet = {
+      revision: 1 as const,
+      id: 'score1',
+      name: 'Groove',
+      meter: '4/4' as const,
+      bars: [
+        Array.from({ length: 4 }, () => ({
+          division: 2 as const,
+          hits: [{ tick: 0, drum: 'kick' as const }],
+        })),
+      ],
+    };
+    const localScore = { ...scoreSheet, name: 'Local groove' };
+    local.sheetMusic = [localScore];
+    incoming.sheetMusic = [scoreSheet];
+    incoming.looks = {
+      defaultProfile: null,
+      presets: [conflicting],
+      defaultScorePreset: conflicting.id,
+      scoreLook: { preset: conflicting.id },
+      scoreLooks: { [scoreSheet.id]: { preset: conflicting.id } },
+    };
+    const merged = mergeBackup(local, parseBackup(JSON.stringify(createBackup(incoming))));
+    const reallocated = merged.looks!.presets.find((p) => p.name === 'Incoming')!;
+    const reallocatedScore = merged.sheetMusic!.find((s) => s.name === 'Groove')!;
+    expect(reallocated.id).not.toBe(localPreset.id);
+    expect(reallocatedScore.id).not.toBe(localScore.id);
+    expect(merged.looks!.defaultScorePreset).toBe(reallocated.id);
+    expect(merged.looks!.scoreLook?.preset).toBe(reallocated.id);
+    expect(merged.looks!.scoreLooks?.[localScore.id]).toBeUndefined();
+    expect(merged.looks!.scoreLooks?.[reallocatedScore.id]?.preset).toBe(reallocated.id);
+  });
+
+  it('prefers exact ID matches for identical scores regardless of incoming order', () => {
+    const baseBars = [
+      Array.from({ length: 4 }, () => ({
+        division: 2 as const,
+        hits: [{ tick: 0, drum: 'kick' as const }],
+      })),
+    ];
+    const scoreA = {
+      revision: 1 as const,
+      id: 'score-a',
+      name: 'Twin groove',
+      meter: '4/4' as const,
+      bars: baseBars,
+    };
+    const scoreB = { ...scoreA, id: 'score-b' };
+
+    const local = emptyLibrary();
+    local.sheetMusic = [structuredClone(scoreA)];
+
+    const incoming = emptyLibrary();
+    incoming.sheetMusic = [structuredClone(scoreB), structuredClone(scoreA)];
+    incoming.looks = {
+      defaultProfile: null,
+      presets: [],
+      scoreLooks: {
+        'score-b': { preset: 'large' },
+        'score-a': { preset: 'practice' },
+      },
+    };
+    const merged = mergeBackup(local, parseBackup(JSON.stringify(createBackup(incoming))));
+    expect(merged.looks!.scoreLooks?.['score-a']?.preset).toBe('practice');
+    expect(merged.looks!.scoreLooks?.['score-b']?.preset).toBe('large');
+  });
+
+  it('preserves and remaps export choices for recently deleted scores and folders on merge', () => {
+    const scoreSheet = {
+      revision: 1 as const,
+      id: 'del-score-1',
+      name: 'Deleted groove',
+      meter: '4/4' as const,
+      bars: [
+        Array.from({ length: 4 }, () => ({
+          division: 2 as const,
+          hits: [{ tick: 0, drum: 'snare' as const }],
+        })),
+      ],
+    };
+    const incoming = emptyLibrary();
+    incoming.sheetMusic = [structuredClone(scoreSheet)];
+    incoming.looks = {
+      defaultProfile: null,
+      presets: [],
+      scoreLooks: { [scoreSheet.id]: { preset: 'large' } },
+    };
+    const deletedId = moveToDeleted(incoming, 'score', scoreSheet.id)!;
+
+    // Also test a colliding live score ID in the destination library.
+    const local = emptyLibrary();
+    local.sheetMusic = [{ ...structuredClone(scoreSheet), name: 'Live colliding score' }];
+    local.looks = {
+      defaultProfile: null,
+      presets: [],
+      scoreLooks: { [scoreSheet.id]: { preset: 'compact' } },
+    };
+
+    const merged = mergeBackup(local, parseBackup(JSON.stringify(createBackup(incoming))));
+    restoreDeleted(merged, deletedId);
+    const live = merged.sheetMusic!.find((s) => s.name === 'Live colliding score')!;
+    const restored = merged.sheetMusic!.find((s) => s.name === 'Deleted groove')!;
+    expect(restored.id).not.toBe(live.id);
+    expect(merged.looks!.scoreLooks?.[live.id]?.preset).toBe('compact');
+    expect(merged.looks!.scoreLooks?.[restored.id]?.preset).toBe('large');
   });
 });
 
@@ -156,21 +401,5 @@ describe('export file names', () => {
     expect(exportFileName({ title: 'AC/DC: Live?', artist: 'Band "X"' })).toBe(
       'ACDC Live - Band X',
     );
-  });
-});
-
-describe('print margins', () => {
-  it('leaves the gutters to Safari and every iOS browser, and sets them elsewhere', () => {
-    const safari =
-      'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1';
-    const iosChrome =
-      'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/140.0 Mobile/15E148 Safari/604.1';
-    const macSafari =
-      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15';
-    const chrome =
-      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
-    const firefox = 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0';
-    expect([safari, iosChrome, macSafari].map(printsWithOwnMargins)).toEqual([true, true, true]);
-    expect([chrome, firefox].map(printsWithOwnMargins)).toEqual([false, false]);
   });
 });

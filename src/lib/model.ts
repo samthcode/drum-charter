@@ -3,6 +3,13 @@ import { AppearanceSchema } from './appearance';
 import { DrumSheetSchema, ScoreFolderSchema } from './drum-schema';
 import { PreferencesSchema } from './preferences';
 import { ROLES, adoptPickupText } from './model-core';
+import {
+  ChartEditsSchema,
+  ChartLookSchema,
+  ScoreEditsSchema,
+  ScoreLookSchema,
+  SectionExceptionSchema,
+} from './print/look';
 
 export * from './model-core';
 
@@ -133,7 +140,11 @@ export const LookPresetSchema = z.object({
   id,
   name: z.string().trim().min(1).max(60),
   profile: ProfileSchema,
+  look: ChartLookSchema.optional(),
+  score: ScoreLookSchema.optional(),
 });
+const choice = <E extends z.ZodType>(edits: E) => z.object({ preset: id, edits: edits.optional() });
+const ChartChoiceSchema = choice(ChartEditsSchema);
 export const PreviewMatchSchema = z.object({
   id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   title: short,
@@ -224,6 +235,12 @@ export const ChartSchema = z.object({
   view: z.enum(['chart', 'lyrics']).optional(),
   // Optional v1 pinned view for standalone gig mode (overrides chart.view / Settings default on open).
   gigPinnedView: z.enum(['chart', 'lyrics']).optional(),
+  exportLook: ChartChoiceSchema.extend({
+    sections: z
+      .record(id, SectionExceptionSchema)
+      .refine((sections) => Object.keys(sections).length <= 300)
+      .optional(),
+  }).optional(),
 });
 export const VersionSchema = z.object({
   id,
@@ -257,6 +274,7 @@ export const SetlistSchema = z.object({
       }),
     )
     .max(300),
+  exportLook: ChartChoiceSchema.optional(),
 });
 const deletedMeta = { id, deletedAt: z.string().datetime() };
 const index = z.int().nonnegative();
@@ -302,6 +320,10 @@ export const LibrarySchema = z.object({
     .object({
       defaultProfile: ProfileSchema.nullable(),
       presets: z.array(LookPresetSchema).max(100),
+      defaultPreset: id.optional(),
+      defaultScorePreset: id.optional(),
+      scoreLook: choice(ScoreEditsSchema).optional(),
+      scoreLooks: z.record(id, choice(ScoreEditsSchema)).optional(),
     })
     .optional(),
 });

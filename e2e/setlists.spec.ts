@@ -132,13 +132,16 @@ test('arrangement edits flow into gig view and print, and drag reordering persis
   await page.getByRole('button', { name: 'Setlist options', exact: true }).click();
   await page.getByRole('button', { name: 'Print / Export', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/setlists/${setlist.id}/export$`));
-  await expect(page.locator('.setlist-print')).toContainText('New live ending');
-  await expect(page.locator('.setlist-print')).toContainText('Lanterns over empty streets');
-  const compact = page.getByRole('switch', { name: 'Compact', exact: true });
+  const pages = page.getByRole('group', { name: /^Page \d+ of/ });
+  await expect(pages.filter({ hasText: 'New live ending' })).toHaveCount(1);
+  await expect(pages.filter({ hasText: 'Lanterns over empty streets' })).toHaveCount(1);
+  // The setlist remembers the look it was exported with.
+  const compact = page.getByRole('button', { name: 'Compact', exact: true });
   await compact.click();
-  await expect(page.locator('.chart-paper.density-compact').first()).toBeAttached();
+  await expect(compact).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.reload();
-  await expect(compact).toBeChecked();
+  await expect(compact).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('link', { name: 'Back to setlist' }).click();
   await expect(page).toHaveURL(new RegExp(`/setlists/${setlist.id}$`));
   // Drag coordinates are only reliable once the page transition has settled.

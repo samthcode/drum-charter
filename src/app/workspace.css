@@ -1,5 +1,4 @@
-/* The interactive workspace is deliberately separate from the print document.
-   Screen-only rules cannot change the PDF's page geometry or document gutters. */
+/* The interactive workspace. Exports are laid out in src/lib/print, never by these styles. */
 @media screen {
   /* The screen workspace has one palette and one unified motion language. */
   :root {
@@ -178,15 +177,6 @@
   .song-art {
     width: 36px;
     height: 36px;
-  }
-  .setlist-print {
-    overflow: hidden;
-  }
-  .setlist-print .chart-paper {
-    min-width: 0;
-  }
-  .setlist-transition {
-    min-width: 0;
   }
   .modal {
     border: 1px solid var(--border-control);

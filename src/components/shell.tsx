@@ -183,7 +183,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <ShellMenuContext value={shellMenuValue}>
       <PillPortalContext value={pillPortal}>
         <div className="app-shell">
-          <div className="dock-scrim no-print" aria-hidden="true" />
+          <div className="dock-scrim" aria-hidden="true" />
           <nav aria-label="Skip navigation">
             <a className="skip-link" href="#main-content">
               Skip to main content
@@ -205,7 +205,7 @@ export function Shell({ children }: { children: ReactNode }) {
             />
           )}
           {error && (
-            <div className="storage-warning no-print" role="alert">
+            <div className="storage-warning" role="alert">
               <div>
                 <strong>
                   {status === 'conflict'
@@ -230,7 +230,7 @@ export function Shell({ children }: { children: ReactNode }) {
           )}
           <main id="main-content">
             {children}
-            <div ref={setPillPortal} className="pill-dock-portal no-print" />
+            <div ref={setPillPortal} className="pill-dock-portal" />
           </main>
           {extraSearch === path && (
             <div className="revealed-song-search">
@@ -351,7 +351,7 @@ function NavigationSheet({
       subtitle={statusLabel}
       ariaLabel="Menu"
       closeLabel="Close menu"
-      className="navigation-pill-sheet no-print"
+      className="navigation-pill-sheet"
       onClose={onClose}
       sheetRef={sheetRef}
       initialFocus=".pill-sheet-dismiss"
