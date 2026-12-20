@@ -600,11 +600,10 @@ function ExportEditor({ subject }: { subject: Subject }) {
   const sheet = useRef<HTMLElement>(null);
   const view = `${selection?.el}:${selection?.section?.id}:${opened === 'page' ? 'page' : opened?.name}`;
   // Going back to the summary returns to where it was.
-  const inView = Boolean(selection || opened);
   const summaryTop = useRef(0);
   useLayoutEffect(() => {
-    sheet.current?.scrollTo({ top: inView ? 0 : summaryTop.current });
-  }, [view, inView]);
+    sheet.current?.scrollTo({ top: inspecting ? 0 : summaryTop.current });
+  }, [view, inspecting]);
   const lit = useCallback(
     (hit: Hit) => {
       if (selection) {
@@ -791,7 +790,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
           className={styles.sheet}
           aria-label="Export settings"
           onScroll={(event) => {
-            if (!inView) summaryTop.current = event.currentTarget.scrollTop;
+            if (!inspecting) summaryTop.current = event.currentTarget.scrollTop;
           }}
         >
           {inspector}
