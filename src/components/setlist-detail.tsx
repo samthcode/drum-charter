@@ -245,7 +245,7 @@ export function SetlistView({ id }: { id: string }) {
   return (
     <div className="page setlist-page running-order-page" data-select-scope>
       <CoverWash songs={coverWashSongs(setlistCoverSongs(library, actual, Infinity))} />
-      <div>
+      <>
         <div className="running-heading">
           <div className="running-identity">
             <CoverStack songs={setlistCoverSongs(library, actual)} cover />
@@ -495,7 +495,7 @@ export function SetlistView({ id }: { id: string }) {
               : []
           }
         />
-      </div>
+      </>
       {moreOpen && (
         <PillSheet
           title={actual.name}

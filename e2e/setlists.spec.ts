@@ -132,7 +132,7 @@ test('arrangement edits flow into gig view and print, and drag reordering persis
   await page.getByRole('button', { name: 'Setlist options', exact: true }).click();
   await page.getByRole('button', { name: 'Print / Export', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/setlists/${setlist.id}/export$`));
-  const pages = page.locator('[data-print-page]');
+  const pages = page.getByRole('group', { name: /^Page \d+ of/ });
   await expect(pages.filter({ hasText: 'New live ending' })).toHaveCount(1);
   await expect(pages.filter({ hasText: 'Lanterns over empty streets' })).toHaveCount(1);
   // The setlist remembers the look it was exported with.

@@ -132,11 +132,16 @@ const firstBar = (sheet: DrumSheet): DrumSheet => ({
 
 function sheetText(sheet: DrumSheet, look: ChartLook, md: boolean) {
   const shown = look.notation === 'first' ? firstBar(sheet) : sheet;
-  const caption =
-    scoreName(sheet) +
-    (look.notation === 'first' && sheet.bars.length > 1 ? ` · bar 1 of ${sheet.bars.length}` : '');
+  // As on the page, an untitled score goes without a name.
+  const caption = [
+    sheet.name?.trim(),
+    look.notation === 'first' && sheet.bars.length > 1 && `bar 1 of ${sheet.bars.length}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const tab = drumTab(shown, look.simile);
-  return md ? `*${escapeMarkdown(caption)}*\n\n\`\`\`\n${tab}\n\`\`\`` : `${caption}\n${tab}`;
+  if (md) return `${caption ? `*${escapeMarkdown(caption)}*\n\n` : ''}\`\`\`\n${tab}\n\`\`\``;
+  return caption ? `${caption}\n${tab}` : tab;
 }
 
 /** The form strip as one line: `A Intro 4 › B Verse 1 8 › ▲ Stop`. */

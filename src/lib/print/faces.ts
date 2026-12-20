@@ -45,12 +45,6 @@ export const PRINT_FACES = {
 >;
 export type FaceId = keyof typeof PRINT_FACES;
 
-export const FAMILY_NAMES: Record<PrintFamily, string> = {
-  engraved: 'Edwin',
-  legible: 'Atkinson Hyperlegible Next',
-  handwritten: 'Petaluma Script',
-};
-
 /** The CSS family the preview draws a face with. Each face gets its own name, so the browser
  * never synthesises a weight or slant the PDF would not have. */
 export const faceCss = (face: FaceId) => `dc-print-${face}`;

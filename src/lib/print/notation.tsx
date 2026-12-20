@@ -178,7 +178,6 @@ export type EngraveOptions = {
   perLine?: number | 'auto';
   simile: boolean;
   barNumbers: 'system' | 'every' | 'none';
-  countLine?: boolean;
   /** Face and colour for bar numbers and counts. */
   face: FaceId;
   italic: FaceId;
@@ -187,8 +186,6 @@ export type EngraveOptions = {
 };
 
 export type EngravedSystem = { width: number; height: number; items: Item[]; firstBar: number };
-
-const COUNT = { 48: ['', 'e', '+', 'a'], 72: ['', '+', 'a'] } as const;
 
 /** A sheet as printed systems, each laid out from (0, 0). */
 export function engraveSheet(sheet: DrumSheet, options: EngraveOptions): EngravedSystem[] {
@@ -201,7 +198,6 @@ export function engraveSheet(sheet: DrumSheet, options: EngraveOptions): Engrave
     const layout = computeSystem(sheet.bars, meter, stave, false);
     const scale = Math.min(unit, options.width / (layout.width + 2));
     const numberRoom = numbers ? 14 : 0;
-    const countRoom = options.countLine ? 18 : 0;
     const top = layout.above + numberRoom;
     const items: Item[] = [
       {
@@ -239,24 +235,10 @@ export function engraveSheet(sheet: DrumSheet, options: EngraveOptions): Engrave
           12,
           options.sub,
         );
-      if (!options.countLine) return;
-      const lengths = beatLengths(barMeter(sheet, range.bar));
-      const baseline = top + layout.height - layout.above + 12;
-      part.layouts.forEach((beat, b) => {
-        const length = lengths[range.from + b] === 72 ? 72 : 48;
-        const labels = COUNT[length];
-        labels.forEach((label, i) => {
-          const value = label || String(range.from + b + 1);
-          const x = beat.start + beat.width * beat.place((i * length) / labels.length);
-          const size = label ? 10 : 11;
-          const half = measure(value, options.face, size * scale) / scale / 2;
-          text(x - half, baseline, value, options.face, size, label ? options.sub : options.ink);
-        });
-      });
     });
     return {
       width: (layout.width + 2) * scale,
-      height: (layout.height + numberRoom + countRoom) * scale,
+      height: (layout.height + numberRoom) * scale,
       items,
       firstBar: stave.ranges[0].bar,
     };

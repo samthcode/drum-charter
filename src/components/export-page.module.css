@@ -130,8 +130,8 @@
     Menlo,
     Consolas,
     monospace;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  /* Drum tab is a grid: lines scroll sideways rather than wrap. */
+  white-space: pre;
 }
 
 .pager {
@@ -176,6 +176,10 @@
   cursor: default;
 }
 
+.blocked {
+  justify-content: center;
+}
+
 /* ── Inspector ───────────────────────────────────────────────────── */
 .sheet {
   position: relative;
@@ -193,17 +197,6 @@
 
 .page[data-inspecting] .sheet {
   height: 56dvh;
-}
-
-.grab {
-  position: absolute;
-  top: 7px;
-  left: 50%;
-  width: 36px;
-  height: 4px;
-  margin-left: -18px;
-  border-radius: 999px;
-  background: var(--border-control);
 }
 
 .page[data-wide] .body {
@@ -235,7 +228,10 @@
 }
 
 .notice {
-  margin-bottom: 8px;
+  margin: 4px 0 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
 }
 
 .presetBar {
@@ -295,7 +291,9 @@
 .presets {
   display: flex;
   gap: 14px;
-  padding: 6px 2px 12px;
+  /* Room for the focus ring, and for the last label at the scrolled end. */
+  padding: 6px 6px 12px;
+  scroll-padding-inline: 6px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -324,6 +322,11 @@
   outline: 1px solid var(--border-control);
 }
 
+/* Nothing to draw yet (an empty setlist): keep the paper's shape. */
+.thumb:empty {
+  aspect-ratio: 210 / 297;
+}
+
 .thumb svg {
   display: block;
   width: 100%;
@@ -340,10 +343,14 @@
 }
 
 .presetLabel {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 4px;
   max-width: 72px;
+}
+
+.presetLabel > span:first-child {
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -531,6 +538,18 @@
   background: var(--selection-fill);
   color: var(--selection-ink, var(--text));
   box-shadow: inset 0 0 0 1px var(--border-control);
+}
+
+/* "Only <section>" keeps to its half, however long the section name. */
+.scope {
+  flex-wrap: nowrap;
+}
+
+.scope .segmentItem {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .formats {

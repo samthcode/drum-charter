@@ -194,6 +194,13 @@ describe('export presets', () => {
     const merged = mergeBackup(emptyLibrary(), parseBackup(JSON.stringify(createBackup(library))));
     expect(merged.looks?.defaultPreset).toBe(mine.id);
     expect(merged.looks?.presets.map((p) => p.name)).toEqual(['Gig sheet', 'Big staff']);
+    // Restyling is not an edit: merging the backup back keeps one chart and one setlist.
+    const restyled = structuredClone(library);
+    restyled.charts[0].exportLook = { preset: 'session' };
+    restyled.setlists[0].exportLook = { preset: 'roadmap' };
+    const again = mergeBackup(restyled, parseBackup(JSON.stringify(createBackup(library))));
+    expect([again.charts.length, again.setlists.length]).toEqual([1, 1]);
+    expect(again.charts[0].exportLook).toEqual({ preset: 'session' });
   });
 
   it('drops invalid look values from a backup rather than rejecting it', () => {

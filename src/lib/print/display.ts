@@ -73,3 +73,20 @@ export function itemTop(item: Item): number {
       return item.y;
   }
 }
+
+/** The region a tap at (x, y) means: the nearest within `reach` (fingers are wider than a line
+ * of type), and among regions it's inside, the smallest (the most specific); else the page. */
+export function hitAt(hits: readonly Hit[], x: number, y: number, reach: number): Hit | undefined {
+  let best: { hit: Hit; distance: number; area: number } | undefined;
+  for (const hit of hits) {
+    if (hit.el === 'page') continue;
+    const dx = Math.max(hit.x - x, 0, x - (hit.x + hit.w));
+    const dy = Math.max(hit.y - y, 0, y - (hit.y + hit.h));
+    const distance = Math.hypot(dx, dy);
+    const area = hit.w * hit.h;
+    if (distance > reach) continue;
+    if (!best || distance < best.distance || (distance === best.distance && area < best.area))
+      best = { hit, distance, area };
+  }
+  return best?.hit ?? hits.find((hit) => hit.el === 'page');
+}

@@ -41,7 +41,7 @@ function tint(hex: string, amount: number) {
   return `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
 }
 
-export function pageSize(look: { paper: 'A4' | 'Letter'; orient: 'portrait' | 'landscape' }) {
+function pageSize(look: { paper: 'A4' | 'Letter'; orient: 'portrait' | 'landscape' }) {
   const [w, h] = PAPER[look.paper];
   return look.orient === 'landscape' ? { width: h, height: w } : { width: w, height: h };
 }
@@ -182,9 +182,12 @@ class Draw {
     width: number,
     leading: number,
     align: 'left' | 'right' = 'left',
+    /** Collects the top of every line after the first, where the block may split. */
+    breaks?: number[],
   ) {
     let y = top;
     for (const line of wrap(runs, width)) {
+      if (y > top) breaks?.push(y);
       const height = line.size * leading;
       const baseline = y + (height - line.size) / 2 + line.size * 0.8;
       const offset = align === 'right' ? width - line.width : 0;
@@ -374,6 +377,7 @@ function bodyBlock(
   if (s.notes) {
     if (y) y += gap;
     const start = y;
+    if (y) breaks.push(y);
     y += d.paragraph(
       [
         {
@@ -385,6 +389,8 @@ function bodyBlock(
       y,
       width,
       1.35,
+      'left',
+      breaks,
     );
     d.hit('notes', 0, start, width, y - start, s);
   }
@@ -397,6 +403,8 @@ function bodyBlock(
       y,
       width,
       1.35,
+      'left',
+      breaks,
     );
     d.hit('notes', 0, start, width, y - start, s);
   }
@@ -974,15 +982,18 @@ function formBlock(c: Ctx, doc: RenderDocument, width: number): Block | null {
 
 function notesBlock(c: Ctx, text: string, width: number): Block {
   const d = new Draw();
+  const breaks: number[] = [];
   const h = d.paragraph(
     [{ text, style: c.style(0.86 * (c.look.noteSize / 100)) }],
     0,
     0,
     Math.min(width, 46 * c.em),
     1.35,
+    'left',
+    breaks,
   );
   d.hit('notes', 0, 0, width, h);
-  return { height: h + 0.9 * c.em, items: d.items, hits: d.hits, full: true };
+  return { height: h + 0.9 * c.em, items: d.items, hits: d.hits, breaks, full: true };
 }
 
 function attributionBlock(c: Ctx, text: string, width: number): Block {
@@ -1100,7 +1111,23 @@ function paginate(unit: Unit, frame: Frame) {
     let block = queue.shift()!;
     if (block.full) {
       // Full-width blocks stack above the columns; once columns have begun they start a page.
-      if (col > 0 || (y > 0 && y + block.height > available)) newPage();
+      if (col > 0) newPage();
+      if (y + block.height > available) {
+        const split = [...(block.breaks ?? [])].reverse().find((b) => b > 0 && b <= available - y);
+        // Whole on a fresh page if it fits one; otherwise split at a line, running on.
+        if (y > 0 && (block.height <= available || split === undefined)) {
+          newPage();
+          queue.unshift(block);
+          continue;
+        }
+        if (split !== undefined) {
+          const [head, tail] = splitBlock(block, split);
+          put(head, 0, y);
+          newPage();
+          queue.unshift({ ...tail, full: true });
+          continue;
+        }
+      }
       put(block, 0, y);
       y += block.height;
       fullBottom = y;
@@ -1121,6 +1148,12 @@ function paginate(unit: Unit, frame: Frame) {
     if (!worthSplitting) {
       if (y > fullBottom) {
         advance();
+        queue.unshift(block);
+        continue;
+      }
+      // Too tall to go under this page's header, but it fits a page of its own.
+      if (fullBottom > 0 && block.height <= available) {
+        newPage();
         queue.unshift(block);
         continue;
       }
@@ -1418,7 +1451,6 @@ export function layoutScore(sheet: DrumSheet, look: ScoreLook): Page[] {
     perLine: look.perLine === 'auto' ? 'auto' : Number(look.perLine),
     simile: look.simile,
     barNumbers: look.barNos,
-    countLine: look.countLine,
     face: c.face(),
     italic: c.face(false, true),
     ink: INK,

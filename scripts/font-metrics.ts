@@ -3,7 +3,8 @@
  * The export layout measures text with these advances, and the PDF embeds the same files,
  * so line and page breaks come out identical in the preview and the saved PDF.
  *
- * Run after changing a font: `node --import tsx scripts/font-metrics.ts`
+ * Run after changing a font:
+ * `node --import tsx scripts/font-metrics.ts && npx prettier --write src/lib/print/font-metrics.json`
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,9 +13,6 @@ import { PRINT_FACES } from '../src/lib/print/faces';
 
 type Metrics = {
   upm: number;
-  ascent: number;
-  descent: number;
-  cap: number;
   /** Codepoint deltas and advances, interleaved: [Δcp, advance, Δcp, advance, …]. */
   advances: number[];
 };
@@ -32,9 +30,6 @@ export function faceMetrics(bytes: Uint8Array): Metrics {
   }
   return {
     upm: font.unitsPerEm,
-    ascent: font.ascent,
-    descent: font.descent,
-    cap: font.capHeight,
     advances,
   };
 }

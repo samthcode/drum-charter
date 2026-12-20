@@ -1,6 +1,6 @@
-import { memo } from 'react';
+import { memo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { faceCss, fontUrl, PRINT_FACES, type FaceId } from '@/lib/print/faces';
-import type { Hit, Item, Page, Shape } from '@/lib/print/display';
+import { hitAt, type Hit, type Item, type Page, type Shape } from '@/lib/print/display';
 
 /** `@font-face` rules for the print faces. Each face has its own family, so the browser never
  * synthesises a weight or slant that the PDF would not have. */
@@ -119,31 +119,85 @@ const HIT_NAMES: Record<Hit['el'], string> = {
   staff: 'Staff',
 };
 
-/** One laid-out page drawn as SVG at its size in points, with tappable regions on top. */
+/** How far from a region a tap still picks it, in screen pixels. */
+const REACH = { coarse: 18, fine: 4 };
+
+/** One laid-out page drawn as SVG at its size in points, with tappable regions on top. The
+ * regions form one tab stop; arrow keys move between them and Enter picks one. */
 export const PrintPage = memo(function PrintPage({
   page,
   label,
   isLit,
   onPick,
 }: { page: Page; label: string } & HitHandlers) {
+  const [focused, setFocused] = useState(0);
+  const current = Math.min(focused, page.hits.length - 1);
+  const svg = useRef<SVGSVGElement>(null);
+
+  function onClick(event: MouseEvent<SVGSVGElement>) {
+    if (!onPick) return;
+    event.stopPropagation();
+    // A click without a pointer (assistive tech) names its region directly.
+    const index = (event.target as Element).getAttribute('data-index');
+    if (event.detail === 0 && index !== null) return onPick(page.hits[Number(index)]);
+    const box = event.currentTarget.getBoundingClientRect();
+    const scale = page.width / box.width;
+    const coarse = window.matchMedia('(pointer: coarse)').matches;
+    const hit = hitAt(
+      page.hits,
+      (event.clientX - box.left) * scale,
+      (event.clientY - box.top) * scale,
+      (coarse ? REACH.coarse : REACH.fine) * scale,
+    );
+    if (hit) onPick(hit);
+  }
+
+  function onKeyDown(event: KeyboardEvent<SVGRectElement>, index: number) {
+    if (!onPick) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      event.stopPropagation();
+      return onPick(page.hits[index]);
+    }
+    const last = page.hits.length - 1;
+    const next = {
+      ArrowDown: index + 1,
+      ArrowRight: index + 1,
+      ArrowUp: index - 1,
+      ArrowLeft: index - 1,
+      Home: 0,
+      End: last,
+    }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    const target = Math.max(0, Math.min(last, next));
+    setFocused(target);
+    svg.current?.querySelector<SVGRectElement>(`[data-index="${target}"]`)?.focus();
+  }
+
   return (
     <svg
+      ref={svg}
       viewBox={`0 0 ${page.width} ${page.height}`}
-      role="img"
+      role={onPick ? 'group' : 'img'}
       aria-label={label}
       data-print-page=""
+      onClick={onPick ? onClick : undefined}
       style={{
         fontKerning: 'none',
         fontVariantLigatures: 'none',
         fontSynthesis: 'none',
         // Unhinted advances, so the browser spaces glyphs exactly as the shared metrics do.
         textRendering: 'geometricPrecision',
+        cursor: onPick ? 'pointer' : undefined,
       }}
     >
-      <rect width={page.width} height={page.height} fill="#fff" />
-      {page.items.map((item, i) => (
-        <ItemView key={i} item={item} />
-      ))}
+      <g aria-hidden={onPick ? true : undefined}>
+        <rect width={page.width} height={page.height} fill="#fff" />
+        {page.items.map((item, i) => (
+          <ItemView key={i} item={item} />
+        ))}
+      </g>
       {onPick || isLit ? (
         <g data-hits="">
           {page.hits.map((hit, i) => {
@@ -157,6 +211,7 @@ export const PrintPage = memo(function PrintPage({
                 width={hit.w}
                 height={hit.h}
                 data-el={hit.el}
+                data-index={i}
                 data-lit={lit || undefined}
                 fill="transparent"
                 stroke={lit && !page ? 'var(--print-hit, #3b82f6)' : 'none'}
@@ -164,17 +219,10 @@ export const PrintPage = memo(function PrintPage({
                 strokeDasharray={lit ? undefined : '2 2'}
                 rx={2}
                 role={onPick ? 'button' : undefined}
-                tabIndex={onPick ? -1 : undefined}
+                tabIndex={onPick ? (i === current ? 0 : -1) : undefined}
                 aria-label={onPick ? hitLabel(hit) : undefined}
-                onClick={
-                  onPick
-                    ? (event) => {
-                        event.stopPropagation();
-                        onPick(hit);
-                      }
-                    : undefined
-                }
-                style={onPick ? { cursor: 'pointer' } : undefined}
+                onFocus={onPick ? () => setFocused(i) : undefined}
+                onKeyDown={onPick ? (event) => onKeyDown(event, i) : undefined}
               />
             );
           })}

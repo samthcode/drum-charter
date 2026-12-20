@@ -7,9 +7,10 @@ import { chartDocument } from '../export';
 import { newSection } from '../model';
 import type { Page } from './display';
 import { PRINT_FACES, faceFor } from './faces';
-import { hasGlyph, measure, segments } from './fonts';
+import { hasGlyph, measure, segments, unprintable } from './fonts';
 import metrics from './font-metrics.json';
-import { layoutChart, layoutScore, layoutSet, pageSize } from './layout';
+import { hitAt } from './display';
+import { layoutChart, layoutScore, layoutSet } from './layout';
 import {
   CHART_CONTROLS,
   CHART_PRESETS,
@@ -118,6 +119,9 @@ describe('print fonts', () => {
     const runs = segments('Chorus ×2', handwritten);
     expect(runs.map((run) => run.text).join('')).toBe('Chorus ×2');
     expect(runs.find((run) => run.text.includes('×'))!.face).not.toBe(handwritten);
+    // Only what no face covers is reported as unprintable.
+    const text = { kind: 'text', x: 0, y: 0, face: handwritten, size: 10, color: '#000' } as const;
+    expect(unprintable([{ items: [{ ...text, text: 'Chorus ×2 Я 😀' }] }])).toEqual(['😀']);
     // Measurement follows the same fallback, so a mixed run is never zero-width.
     expect(measure('×', handwritten, 10)).toBeGreaterThan(0);
     for (const face of Object.keys(PRINT_FACES) as (keyof typeof PRINT_FACES)[])
@@ -126,16 +130,6 @@ describe('print fonts', () => {
 });
 
 describe('page layout', () => {
-  it('lays out the same pages every time, at the paper size asked for', () => {
-    const { doc } = demo();
-    const first = layoutChart(doc);
-    expect(layoutChart(structuredClone(doc))).toEqual(first);
-    expect(first[0]).toMatchObject({ width: 595.28, height: 841.89 });
-    const letter = layoutChart(demo({ ...STAND, paper: 'Letter', orient: 'landscape' }).doc);
-    expect(letter[0]).toMatchObject({ width: 792, height: 612 });
-    expect(pageSize({ paper: 'Letter', orient: 'portrait' })).toEqual({ width: 612, height: 792 });
-  });
-
   it('numbers pages in the footer and keeps every item on its page', () => {
     const { song, chart } = demo();
     chart.content.sections = Array.from({ length: 40 }, (_, i) => ({
@@ -143,8 +137,12 @@ describe('page layout', () => {
       bars: 8,
       notes: 'Keep it steady and leave room for the vocal.',
     }));
-    const pages = layoutChart(chartDocument(chart, song));
+    // Chart notes longer than a page run on rather than off the bottom.
+    chart.content.notes = 'Watch the drummer for the stop. '.repeat(300);
+    const look = { ...STAND, paper: 'Letter' as const, orient: 'landscape' as const };
+    const pages = layoutChart(chartDocument(chart, song, look));
     expect(pages.length).toBeGreaterThan(1);
+    expect(pages[0]).toMatchObject({ width: 792, height: 612 });
     pages.forEach((page, i) => {
       expect(texts(page)).toContain(`${i + 1} / ${pages.length}`);
       for (const item of page.items)
@@ -177,6 +175,11 @@ describe('page layout', () => {
     expect(notation?.section).toEqual({ id: first.id, name: first.name });
     expect(page.hits.some((hit) => hit.el === 'title')).toBe(true);
     expect(page.hits.some((hit) => hit.el === 'form')).toBe(true);
+    // A tap just beside a thin region still picks it; one far from everything picks the page.
+    const below = { x: notation!.x + 4, y: notation!.y + notation!.h + 3 };
+    expect(hitAt(page.hits, below.x, below.y, 8)).toBe(notation);
+    expect(hitAt(page.hits, below.x, below.y, 1)?.el).not.toBe('notation');
+    expect(hitAt(page.hits, 1, page.height - 1, 8)?.el).toBe('page');
   });
 
   it('prints sheet music inline with repeat signs, and leaves it out when hidden', () => {

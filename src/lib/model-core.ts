@@ -507,9 +507,11 @@ export function restoreChartSnapshot(library: Library, snapshot: Chart) {
   library.charts[index] = restored;
 }
 
-// An automatic number is positional, so renumbering alone is not a conflicting edit.
+// An automatic number is positional, so renumbering alone is not a conflicting edit; an export
+// look is presentation, so a differently styled copy is the same chart (the local look wins).
 export function chartImportKey(chart: Chart) {
   const { automaticName, ...record } = chart;
+  delete record.exportLook;
   const generated =
     automaticName === 'arrangement' ||
     (!automaticName && /^Arrangement [1-9]\d*$/.test(chart.content.name));

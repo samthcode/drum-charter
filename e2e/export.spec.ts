@@ -23,7 +23,7 @@ async function importLibrary(page: Page, library: Library) {
 async function saved(page: Page) {
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
 }
-const preview = (page: Page) => page.getByRole('img', { name: /^Page 1 of/ });
+const preview = (page: Page) => page.getByRole('group', { name: /^Page 1 of/ });
 
 test('a look saves as a preset that can be renamed, made the default, deleted and restored', async ({
   page,
@@ -54,7 +54,8 @@ test('a look saves as a preset that can be renamed, made the default, deleted an
   await page.getByRole('button', { name: 'Manage preset Big room' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete preset' }).click();
   await expect(mine).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Stand', exact: true })).toHaveAttribute(
+  // With no preset of its own chosen, Stand is the default again.
+  await expect(page.getByRole('button', { name: 'Stand, default', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
@@ -105,7 +106,7 @@ test('Markdown shows the real output and copies it', async ({ page, context }) =
   const fixture = setlistFixture();
   await importLibrary(page, fixture.library);
   await page.goto(`/charts/${fixture.first.chart.id}/export`);
-  await page.getByRole('button', { name: 'Markdown', exact: true }).click();
+  await page.getByRole('button', { name: 'MD, Markdown', exact: true }).click();
   const output = page.getByLabel('Markdown output');
   await expect(output).toContainText('# Northbound');
   await expect(output).toContainText('Open hats');

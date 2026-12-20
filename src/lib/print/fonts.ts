@@ -1,11 +1,9 @@
 import metrics from './font-metrics.json';
+import type { Item } from './display';
 import { PRINT_FACES, faceFor, type FaceId } from './faces';
 
 type FaceMetrics = {
   upm: number;
-  ascent: number;
-  descent: number;
-  cap: number;
   advances: Map<number, number>;
 };
 
@@ -14,12 +12,9 @@ const decoded = new Map<FaceId, FaceMetrics>();
 function face(id: FaceId): FaceMetrics {
   let found = decoded.get(id);
   if (found) return found;
-  const raw = (
-    metrics as Record<
-      string,
-      { upm: number; ascent: number; descent: number; cap: number; advances: number[] }
-    >
-  )[PRINT_FACES[id].file];
+  const raw = (metrics as Record<string, { upm: number; advances: number[] }>)[
+    PRINT_FACES[id].file
+  ];
   const advances = new Map<number, number>();
   let codepoint = 0;
   for (let i = 0; i < raw.advances.length; i += 2) {
@@ -29,12 +24,6 @@ function face(id: FaceId): FaceMetrics {
   found = { ...raw, advances };
   decoded.set(id, found);
   return found;
-}
-
-/** Ascent (positive) and descent (negative) as a fraction of the font size. */
-export function faceExtent(id: FaceId) {
-  const f = face(id);
-  return { ascent: f.ascent / f.upm, descent: f.descent / f.upm, cap: f.cap / f.upm };
 }
 
 export const hasGlyph = (id: FaceId, codepoint: number) => face(id).advances.has(codepoint);
@@ -49,6 +38,19 @@ function coveringFace(id: FaceId, codepoint: number): FaceId {
     if (hasGlyph(fallback, codepoint)) return fallback;
   }
   return id;
+}
+
+/** Characters on these pages that no print face can draw (the PDF shows a box for each). */
+export function unprintable(pages: readonly { items: readonly Item[] }[]): string[] {
+  const found = new Set<string>();
+  for (const page of pages)
+    for (const item of page.items) {
+      if (item.kind !== 'text') continue;
+      for (const char of item.text)
+        if (!hasGlyph(coveringFace(item.face, char.codePointAt(0)!), char.codePointAt(0)!))
+          found.add(char);
+    }
+  return [...found];
 }
 
 /** Characters that never print: soft hyphens and zero-width joiners. */

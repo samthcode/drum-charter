@@ -197,7 +197,7 @@ export function PresetPicker({
               {preset.thumb && <PrintPage page={preset.thumb} label="" />}
             </span>
             <span className={styles.presetLabel}>
-              {preset.name}
+              <span>{preset.name}</span>
               {preset.id === defaultId && <span className={styles.defaultDot} />}
             </span>
           </button>
@@ -219,7 +219,8 @@ export function PresetSheet({
 }: {
   preset: Preset;
   isDefault: boolean;
-  canDefault: boolean;
+  /** Whether this preset can be made (or stop being) the default; the fallback always is. */
+  canDefault: 'yes' | 'fallback' | 'no';
   onClose: () => void;
   onRename: (name: string) => void;
   onDefault: (on: boolean) => void;
@@ -261,13 +262,22 @@ export function PresetSheet({
             <input value={name} maxLength={60} onChange={(event) => setName(event.target.value)} />
           </Field>
         )}
-        {canDefault && (
+        {canDefault !== 'no' && (
           <div className={styles.control}>
             <span id={defaultId} className={styles.controlLabel}>
               Use for new exports
-              <small>Charts and setlists you haven’t styled yet start from it.</small>
+              <small>
+                {canDefault === 'fallback'
+                  ? 'Unless you choose another preset, charts and setlists start from it.'
+                  : 'Charts and setlists you haven’t styled yet start from it.'}
+              </small>
             </span>
-            <Switch checked={isDefault} aria-labelledby={defaultId} onChange={onDefault} />
+            <Switch
+              checked={isDefault}
+              disabled={canDefault === 'fallback'}
+              aria-labelledby={defaultId}
+              onChange={onDefault}
+            />
           </div>
         )}
         {preset.mine && (
@@ -434,7 +444,7 @@ export function ElementView({
         <h2>{title}</h2>
       </div>
       {scoped && section && (
-        <div className={styles.segment} role="group" aria-label="Apply to">
+        <div className={`${styles.segment} ${styles.scope}`} role="group" aria-label="Apply to">
           <button
             type="button"
             className={styles.segmentItem}
@@ -447,6 +457,7 @@ export function ElementView({
             type="button"
             className={styles.segmentItem}
             aria-pressed={only}
+            title={`Only ${section.name}`}
             onClick={() => onScope('section')}
           >
             Only {section.name}

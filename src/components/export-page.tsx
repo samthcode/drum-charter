@@ -29,6 +29,7 @@ import { downloadFile } from '@/lib/library-store';
 import type { Library } from '@/lib/model-core';
 import { useAppSearchParams as useSearchParams } from '@/lib/navigation';
 import type { Hit, Page } from '@/lib/print/display';
+import { unprintable } from '@/lib/print/fonts';
 import { layoutChart, layoutScore, layoutSet } from '@/lib/print/layout';
 import {
   CHART_CONTROLS,
@@ -57,11 +58,12 @@ import {
   type Preset,
   type Selection,
 } from './export-inspector';
+import { AppLink as Link } from './app-link';
 import { NotFoundPage } from './not-found';
 import { PillAnchorLink, PillDock, PillHeroButton, PillIconCell } from './pill-dock';
 import { PRINT_FONT_CSS, PrintPage } from './print-page';
 import { useToast } from './toast';
-import { ErrorMessage } from './ui';
+import { EmptyState } from './ui';
 import { useWorkspace } from './workspace';
 import styles from './export-page.module.css';
 
@@ -92,14 +94,14 @@ type Subject = {
   store: (library: Library, choice: Choice) => void;
 };
 
-/** The stored form of a choice: empty parts left out. */
-function stored(choice: Choice, withSections: boolean) {
+/** The stored form of a choice: empty parts, and exceptions for sections since deleted, left
+ * out. */
+function stored(choice: Choice, names?: ReadonlyMap<string, string>) {
+  const sections = Object.entries(choice.sections).filter(([id]) => names?.has(id));
   return {
     preset: choice.preset,
     ...(hasEdits(choice.edits) ? { edits: structuredClone(choice.edits) } : {}),
-    ...(withSections && Object.keys(choice.sections).length
-      ? { sections: structuredClone(choice.sections) }
-      : {}),
+    ...(sections.length ? { sections: structuredClone(Object.fromEntries(sections)) } : {}),
   };
 }
 
@@ -140,7 +142,7 @@ function useSubject(target: ExportTarget): Subject | null {
         // Export looks are presentation, not content: they never bump the chart's updatedAt.
         store: (lib, choice) => {
           const item = lib.charts.find((c) => c.id === chart.id);
-          if (item) item.exportLook = stored(choice, true);
+          if (item) item.exportLook = stored(choice, names);
         },
       };
     }
@@ -171,14 +173,11 @@ function useSubject(target: ExportTarget): Subject | null {
             text: (md) => setlistText(setlist, entries, look as ChartLook, md),
           };
         },
-        // The cover and the first song are enough to show what a preset looks like.
-        thumb: (look) => {
-          const { cover, entries } = build(look);
-          return layoutSet(cover, entries.slice(0, 1), look as ChartLook)[0];
-        },
+        // The first song's first page shows what a preset looks like; every cover looks alike.
+        thumb: (look) => layoutSet(null, build(look).entries.slice(0, 1), look as ChartLook)[0],
         store: (lib, choice) => {
           const item = lib.setlists.find((s) => s.id === setlist.id);
-          if (item) item.exportLook = stored(choice, false);
+          if (item) item.exportLook = stored(choice);
         },
       };
     }
@@ -203,13 +202,14 @@ function useSubject(target: ExportTarget): Subject | null {
       thumb: (look) => produce(look).pages()[0],
       store: (lib, choice) => {
         lib.looks ??= { defaultProfile: null, presets: [] };
-        lib.looks.scoreLook = stored(choice, false);
+        lib.looks.scoreLook = stored(choice);
       },
     };
   }, [library, target.kind, target.id, hub]);
 }
 
-const WIDE = '(min-width: 900px)';
+// A landscape phone is too short for a bottom sheet, so it gets the side-by-side layout too.
+const WIDE = '(min-width: 900px), (min-width: 600px) and (max-height: 500px)';
 function useWide() {
   return useSyncExternalStore(
     (notify) => {
@@ -302,13 +302,23 @@ function ExportEditor({ subject }: { subject: Subject }) {
   const [managing, setManaging] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const { preset, look } = resolveLook(subject.kind, library, choice) as {
-    preset: { id: string; name: string; look: AnyLook; mine: boolean };
-    look: AnyLook;
-  };
+  // Memoised, so hovering or selecting doesn't lay the pages out again.
+  const { preset, look } = useMemo(
+    () =>
+      resolveLook(subject.kind, { looks: library.looks }, choice) as {
+        preset: { id: string; name: string; look: AnyLook; mine: boolean };
+        look: AnyLook;
+      },
+    [subject.kind, library.looks, choice],
+  );
   const dirty = hasEdits(choice.edits);
-  const options = useMemo(() => presetOptions(subject.kind, library), [subject.kind, library]);
-  const defaultId = subject.kind === 'chart' ? library.looks?.defaultPreset : undefined;
+  const options = useMemo(
+    () => presetOptions(subject.kind, { looks: library.looks }),
+    [subject.kind, library.looks],
+  );
+  // Charts and setlists start from the default preset (Stand unless one is chosen).
+  const defaultId =
+    subject.kind === 'chart' ? defaultPresetId(subject.kind, { looks: library.looks }) : undefined;
 
   // Persist each change at once, except a slider drag, which writes once it settles.
   const gentle = useRef(false);
@@ -356,6 +366,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
     [output, format],
   );
   const current = Math.min(page, Math.max(0, pages.length - 1));
+  const missing = useMemo(() => unprintable(pages), [pages]);
 
   const thumbs = useMemo(
     () =>
@@ -434,7 +445,8 @@ function ExportEditor({ subject }: { subject: Subject }) {
 
   /* ── Changing the look ── */
 
-  const selectedSection = subject.sections && selection?.section;
+  // With a single section, "only this section" would be the same as every section.
+  const selectedSection = subject.sections && subject.sections.size > 1 && selection?.section;
   const sectionScoped = scope === 'section' && selectedSection;
   function setValue(key: string, value: unknown, drag = false) {
     gentle.current = drag;
@@ -601,9 +613,11 @@ function ExportEditor({ subject }: { subject: Subject }) {
   /* ── Rendering ── */
 
   const isPdf = format === 'pdf';
-  const summary = isPdf
-    ? `PDF · ${look.paper}${look.orient === 'landscape' ? ' landscape' : ''} · ${pluralize(pages.length, 'page')}`
-    : `${markdown ? 'MD' : 'Text'} · ${pluralize(text.split('\n').length - 1, 'line')}`;
+  const summary = subject.blocked
+    ? 'Can’t export yet'
+    : isPdf
+      ? `PDF · ${look.paper}${look.orient === 'landscape' ? ' landscape' : ''} · ${pluralize(pages.length, 'page')}`
+      : `${markdown ? 'MD' : 'Text'} · ${pluralize(text.split('\n').length - 1, 'line')}`;
   const exceptionSection = selectedSection ? choice.sections[selectedSection.id] : undefined;
   const title =
     selection?.el === 'page' || opened === 'page'
@@ -612,10 +626,12 @@ function ExportEditor({ subject }: { subject: Subject }) {
 
   const inspector = (
     <div className={styles.inspector}>
-      {subject.blocked && (
-        <div className={styles.notice}>
-          <ErrorMessage>{subject.blocked}</ErrorMessage>
-        </div>
+      {missing.length > 0 && (
+        <p className={styles.notice}>
+          The PDF can’t draw {missing.slice(0, 6).join(' ')}
+          {missing.length > 6 ? ' and more' : ''}: the print fonts don’t include{' '}
+          {missing.length > 1 ? 'them' : 'it'}, so the PDF shows a box instead.
+        </p>
       )}
       {inspecting ? (
         <ElementView
@@ -669,7 +685,20 @@ function ExportEditor({ subject }: { subject: Subject }) {
     </div>
   );
 
-  const preview = isPdf ? (
+  const preview = subject.blocked ? (
+    <div className={`${styles.stage} ${styles.blocked}`}>
+      <EmptyState
+        title="Nothing to export yet"
+        action={
+          <Link className="button button-secondary" href={subject.backHref}>
+            {subject.backLabel}
+          </Link>
+        }
+      >
+        {subject.blocked}
+      </EmptyState>
+    </div>
+  ) : isPdf ? (
     wide ? (
       <div className={styles.canvas} onClick={close}>
         {pages.map((laid, index) => (
@@ -734,7 +763,8 @@ function ExportEditor({ subject }: { subject: Subject }) {
               type="button"
               className={styles.segmentItem}
               aria-pressed={format === item.value}
-              aria-label={item.label}
+              // The visible abbreviation leads the name, so voice control can say what it sees.
+              aria-label={item.short === item.label ? undefined : `${item.short}, ${item.label}`}
               onClick={() => setFormat(item.value)}
             >
               {item.short}
@@ -745,7 +775,6 @@ function ExportEditor({ subject }: { subject: Subject }) {
       <div className={styles.body}>
         {preview}
         <aside className={styles.sheet} aria-label="Export settings">
-          {!wide && <span className={styles.grab} aria-hidden="true" />}
           {inspector}
         </aside>
       </div>
@@ -786,7 +815,13 @@ function ExportEditor({ subject }: { subject: Subject }) {
         <PresetSheet
           preset={currentPreset}
           isDefault={defaultId === currentPreset.id}
-          canDefault={subject.kind === 'chart'}
+          canDefault={
+            subject.kind !== 'chart'
+              ? 'no'
+              : currentPreset.id === options[0].id && defaultId === currentPreset.id
+                ? 'fallback'
+                : 'yes'
+          }
           onClose={() => setManaging(false)}
           onRename={rename}
           onDefault={makeDefault}

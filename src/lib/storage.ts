@@ -157,17 +157,27 @@ export function mergeBackupWithIds(
       }),
     );
   const setlistIds = new Map<string, string>();
+  // As with charts, a setlist styled differently for export is still the same setlist.
+  const setlistKey = (setlist: (typeof incoming.setlists)[number]) => {
+    const record = { ...setlist };
+    delete record.exportLook;
+    return JSON.stringify(record);
+  };
   for (const setlist of incoming.setlists)
     setlistIds.set(
       setlist.id,
-      add(merged.setlists, {
-        ...setlist,
-        entries: setlist.entries.map((e) => ({
-          ...e,
-          versionId: versionMap.get(e.versionId)!,
-          ...(e.chartId ? { chartId: importedChartId(e.chartId) } : {}),
-        })),
-      }),
+      add(
+        merged.setlists,
+        {
+          ...setlist,
+          entries: setlist.entries.map((e) => ({
+            ...e,
+            versionId: versionMap.get(e.versionId)!,
+            ...(e.chartId ? { chartId: importedChartId(e.chartId) } : {}),
+          })),
+        },
+        setlistKey,
+      ),
     );
   importMusic(merged, incoming);
   for (const item of incoming.deleted ?? []) {

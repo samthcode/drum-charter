@@ -60,7 +60,6 @@ const scoreShape = {
   staffSize: percent(60, 160),
   perLine: z.enum(['auto', '2', '4']),
   simile: z.boolean(),
-  countLine: z.boolean(),
   barNos: z.enum(['system', 'every', 'none']),
   tabText: z.boolean(),
 };
@@ -115,7 +114,6 @@ const CLEAN: ScoreLook = {
   staffSize: 100,
   perLine: 'auto',
   simile: true,
-  countLine: false,
   barNos: 'system',
   tabText: true,
 };
@@ -221,7 +219,6 @@ export const SCORE_PRESETS: readonly BuiltInPreset<ScoreLook>[] = [
       staffSize: 110,
       perLine: '2',
       simile: false,
-      countLine: true,
       barNos: 'every',
     },
   },
@@ -612,7 +609,6 @@ export const SCORE_CONTROLS: readonly ControlGroup<ScoreLook>[] = [
         ],
       },
       { key: 'simile', label: 'Repeat signs for repeated bars', type: 'toggle' },
-      { key: 'countLine', label: 'Count line (1 e + a)', type: 'toggle', print: true },
     ],
   },
   {
