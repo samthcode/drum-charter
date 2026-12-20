@@ -20,6 +20,8 @@ export interface RenderSection {
   countWord: '' | 'bar' | 'bars';
   /** Tempo and time at the section's start, e.g. `112 BPM · 4/4`. */
   musical: string;
+  /** Tempo/time label printed on this section according to `look.showTempo` (`changes`/`all`/`none`). */
+  tempoLabel: string;
   vocalEntry: string;
   lyrics: string[];
   notes: string;
@@ -149,11 +151,17 @@ export function buildRenderDocument(
     totalBars === null ? 'Bar total incomplete' : `${totalBars} bars`,
   ].join(' · ');
   const timings = sectionTimings(sections, content.bpm, content.meter);
+  const normBpm = (value: number | null) => (value !== null && value > 0 ? value : null);
   let markIndex = 0;
+  let prevBpm = normBpm(content.bpm);
+  let prevMeter = content.meter;
   const rendered = sections.map((s): RenderSection => {
     const exception = exceptions[s.id];
     const own = sectionLook(look, exception);
-    const { bpm, meter } = timings.get(s.id)!.runs[0];
+    const runs = timings.get(s.id)!.runs;
+    const { bpm, meter } = runs[0];
+    const curBpm = normBpm(bpm);
+    const lastRun = runs.at(-1)!;
     const expression = s.expression?.trim();
     const changes = s.changes
       .slice()
@@ -173,6 +181,22 @@ export function buildRenderDocument(
             sheets: visibleSheets(cue.sheets, own),
           }))
         : [];
+    const musical = [curBpm ? `${curBpm} BPM` : '', meter].filter(Boolean).join(' · ');
+    let tempoLabel = '';
+    if (!s.cue && !lyricsOnly) {
+      if (look.showTempo === 'all') tempoLabel = musical;
+      else if (look.showTempo === 'changes') {
+        const bpmChanged = curBpm !== null && curBpm !== prevBpm;
+        const meterChanged = !!meter && meter !== prevMeter;
+        tempoLabel = [bpmChanged ? `${curBpm} BPM` : '', meterChanged ? meter : '']
+          .filter(Boolean)
+          .join(' · ');
+      }
+      // Advance tracker: if internal changes were printed, the player already saw the ending state.
+      const end = own.showChanges ? lastRun : runs[0];
+      prevBpm = normBpm(end.bpm);
+      prevMeter = end.meter;
+    }
     return {
       id: s.id,
       role: s.role,
@@ -183,7 +207,8 @@ export function buildRenderDocument(
       bars: s.bars,
       count: expression || (s.bars === null ? '?' : String(s.bars)),
       countWord: expression ? '' : s.bars === 1 ? 'bar' : 'bars',
-      musical: [bpm ? `${bpm} BPM` : '', meter].filter(Boolean).join(' · '),
+      musical,
+      tempoLabel,
       vocalEntry: own.showEntry ? vocalEntryLabel(s, meter) : '',
       lyrics: !permitted
         ? []
@@ -199,6 +224,7 @@ export function buildRenderDocument(
       excepted: !!exception && Object.keys(exception).length > 0,
     };
   });
+  const hasPrintedLyrics = rendered.some((s) => s.lyrics.length > 0);
   return {
     title: song.title,
     artist: song.artist,
@@ -210,7 +236,7 @@ export function buildRenderDocument(
     notes: look.showNotes ? content.notes.trim() : '',
     sections: rendered,
     warnings,
-    attribution: options.attribution ?? '',
+    attribution: hasPrintedLyrics ? (options.attribution ?? '') : '',
     lyricsOnly,
     look,
   };

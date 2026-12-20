@@ -16,6 +16,8 @@ import { chartDisplayNames, chartsForSong, mainChart, songHubHref } from '@/lib/
 import { scoreMeta, scoreName } from '@/lib/drums';
 import {
   EXPORT_FORMATS,
+  MAX_PRESETS,
+  MAX_PRESET_NAME,
   chartDocument,
   copyName,
   defaultPresetId,
@@ -23,6 +25,7 @@ import {
   newLookPreset,
   presetOptions,
   resolveLook,
+  updateLookPreset,
   type ExportFormat,
 } from '@/lib/export';
 import { pluralize } from '@/lib/format';
@@ -50,6 +53,7 @@ import {
 import { chartText, scoreText, setlistText } from '@/lib/print/text';
 import { resolveSetlistEntry, setlistExport } from '@/lib/setlists';
 import {
+  CreatePresetSheet,
   ElementView,
   ExceptionList,
   PresetPicker,
@@ -83,6 +87,8 @@ type Subject = {
   backHref: string;
   backLabel: string;
   fileName: string;
+  /** Stable key representing the underlying musical content, independent of export looks. */
+  contentKey: string;
   /** What this export printed with last time, if anything. */
   stored: { preset: string; edits?: object; sections?: Sections } | undefined;
   /** Section names, for single charts only: their exceptions are edited here. */
@@ -135,6 +141,7 @@ function useSubject(target: ExportTarget): Subject | null {
           artist: song.artist,
           arrangement: chartsForSong(library.charts, song.id).length > 1 ? name : null,
         }),
+        contentKey: `chart:${chart.id}:${chart.updatedAt}:${song.title}:${song.artist}`,
         stored: chart.exportLook,
         sections: names,
         blocked: '',
@@ -152,6 +159,8 @@ function useSubject(target: ExportTarget): Subject | null {
       if (!setlist) return null;
       const build = (look: AnyLook) => setlistExport(library, setlist, look as ChartLook);
       const missing = setlist.entries.some((entry) => !resolveSetlistEntry(library, entry));
+      const firstEntry = setlist.entries[0];
+      const firstResolved = firstEntry ? resolveSetlistEntry(library, firstEntry) : undefined;
       return {
         kind: 'chart',
         groups: SETLIST_CONTROLS as Groups,
@@ -160,6 +169,7 @@ function useSubject(target: ExportTarget): Subject | null {
         backHref: `/setlists/${setlist.id}`,
         backLabel: 'Back to setlist',
         fileName: exportFileName({ title: setlist.name }),
+        contentKey: `setlist:${setlist.id}:${setlist.updatedAt}:${firstResolved?.chart.updatedAt ?? ''}`,
         stored: setlist.exportLook,
         sections: undefined,
         blocked: missing
@@ -196,14 +206,20 @@ function useSubject(target: ExportTarget): Subject | null {
       backHref: '/sheet-music',
       backLabel: 'Back to Sheet Music',
       fileName: exportFileName({ title: scoreName(sheet) }),
-      stored: library.looks?.scoreLook,
+      contentKey: `score:${sheet.id}:${JSON.stringify([sheet.name ?? '', sheet.meter, sheet.meters ?? null, sheet.bars])}`,
+      stored:
+        library.looks?.scoreLooks?.[sheet.id] ??
+        (!library.looks?.scoreLooks && !library.looks?.defaultScorePreset
+          ? library.looks?.scoreLook
+          : undefined),
       sections: undefined,
       blocked: '',
       produce,
       thumb: (look) => produce(look).pages()[0],
       store: (lib, choice) => {
         lib.looks ??= { defaultProfile: null, presets: [] };
-        lib.looks.scoreLook = stored(choice);
+        lib.looks.scoreLooks ??= {};
+        lib.looks.scoreLooks[sheet.id] = stored(choice);
       },
     };
   }, [library, target.kind, target.id, hub]);
@@ -280,11 +296,20 @@ export function ExportPage({ target }: { target: ExportTarget }) {
   return <ExportEditor key={`${target.kind}:${target.id}`} subject={subject} />;
 }
 
+const THUMB_CACHE = new Map<string, Page | undefined>();
+function cachedThumb(key: string, compute: () => Page | undefined) {
+  if (THUMB_CACHE.has(key)) return THUMB_CACHE.get(key);
+  const page = compute();
+  if (THUMB_CACHE.size > 48) THUMB_CACHE.delete(THUMB_CACHE.keys().next().value!);
+  THUMB_CACHE.set(key, page);
+  return page;
+}
+
 const PERSIST_MS = 400;
 
 function ExportEditor({ subject }: { subject: Subject }) {
   const { library, mutate } = useWorkspace();
-  const { showToast } = useToast();
+  const { showToast, dismissToast } = useToast();
   const wide = useWide();
   const [format, setFormat] = useState<ExportFormat>('pdf');
   const [choice, setChoice] = useState<Choice>(() => {
@@ -301,6 +326,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
   const [hovered, setHovered] = useState<ControlGroup<AnyLook> | 'page' | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [managing, setManaging] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [saving, setSaving] = useState(false);
 
   // Memoised, so hovering or selecting doesn't lay the pages out again.
@@ -317,11 +343,9 @@ function ExportEditor({ subject }: { subject: Subject }) {
     () => presetOptions(subject.kind, { looks: library.looks }),
     [subject.kind, library.looks],
   );
-  // Charts and setlists start from the default preset (Stand unless one is chosen).
-  const defaultId =
-    subject.kind === 'chart' ? defaultPresetId(subject.kind, { looks: library.looks }) : undefined;
+  const defaultId = defaultPresetId(subject.kind, { looks: library.looks });
 
-  // Persist each change at once, except a slider drag, which writes once it settles.
+  // Persist each change at once, except a slider/handle drag, which writes once it settles.
   const gentle = useRef(false);
   const latest = useRef({ subject, choice });
   useEffect(() => {
@@ -354,7 +378,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
     };
   }, [flush]);
 
-  // Layout follows the controls a beat behind, so sliders stay smooth on long charts.
+  // Layout follows the controls a beat behind, so sliders and drags stay smooth on long charts.
   const deferredLook = useDeferredValue(look);
   const deferredSections = useDeferredValue(choice.sections);
   const output = useMemo(
@@ -368,15 +392,19 @@ function ExportEditor({ subject }: { subject: Subject }) {
   );
   const missing = useMemo(() => unprintable(pages), [pages]);
 
+  // Cache preset thumbnails by contentKey + serialized preset look so toggling a setting on the
+  // chart (which mutates library.exportLook) never re-lays out every preset thumbnail.
   const thumbs = useMemo(
     () =>
-      options.map((option): Preset => ({
-        id: option.id,
-        name: option.name,
-        mine: option.mine,
-        // Each preset as saved, without this chart's own exceptions.
-        thumb: subject.thumb(option.look, {}),
-      })),
+      options.map((option): Preset => {
+        const key = `${subject.contentKey}|${option.id}|${JSON.stringify(option.look)}`;
+        return {
+          id: option.id,
+          name: option.name,
+          mine: option.mine,
+          thumb: cachedThumb(key, () => subject.thumb(option.look, {})),
+        };
+      }),
     [options, subject],
   );
   const currentPreset = thumbs.find((item) => item.id === preset.id) ?? thumbs[0];
@@ -448,22 +476,31 @@ function ExportEditor({ subject }: { subject: Subject }) {
   // With a single section, "only this section" would be the same as every section.
   const selectedSection = subject.sections && subject.sections.size > 1 && selection?.section;
   const sectionScoped = scope === 'section' && selectedSection;
+  const setGlobalValue = useCallback(
+    (key: string, value: unknown, drag = false) => {
+      gentle.current = drag;
+      setChoice((previous) => {
+        const currentLook = { ...preset.look, ...previous.edits } as AnyLook;
+        const nextLook = { ...currentLook, [key]: value } as AnyLook;
+        return { ...previous, edits: lookEdits(nextLook, preset.look) };
+      });
+    },
+    [preset.look],
+  );
   function setValue(key: string, value: unknown, drag = false) {
+    if (!sectionScoped) return setGlobalValue(key, value, drag);
     gentle.current = drag;
     setChoice((previous) => {
-      if (sectionScoped) {
-        const id = selectedSection.id;
-        const next: SectionException = { ...previous.sections[id] };
-        // Matching every section is no exception at all.
-        if ((look as Record<string, unknown>)[key] === value) delete next[key as SectionKey];
-        else (next as Record<string, unknown>)[key] = value;
-        const sections = { ...previous.sections };
-        if (Object.keys(next).length) sections[id] = next;
-        else delete sections[id];
-        return { ...previous, sections };
-      }
-      const nextLook = { ...look, [key]: value } as AnyLook;
-      return { ...previous, edits: lookEdits(nextLook, preset.look) };
+      const currentLook = { ...preset.look, ...previous.edits } as Record<string, unknown>;
+      const id = selectedSection.id;
+      const next: SectionException = { ...previous.sections[id] };
+      // Matching every section is no exception at all.
+      if (currentLook[key] === value) delete next[key as SectionKey];
+      else (next as Record<string, unknown>)[key] = value;
+      const sections = { ...previous.sections };
+      if (Object.keys(next).length) sections[id] = next;
+      else delete sections[id];
+      return { ...previous, sections };
     });
   }
   function removeException(id: string, key: SectionKey) {
@@ -485,69 +522,95 @@ function ExportEditor({ subject }: { subject: Subject }) {
     showToast(`${name} follows every section again`);
   }
 
-  /* ── Presets ── */
+  /* ── Presets (full CRUD) ── */
 
   function pickPreset(id: string) {
+    if (id === choice.preset && !dirty) return;
+    const before = choice;
+    const targetName = options.find((item) => item.id === id)?.name ?? 'preset';
     setChoice((previous) => ({ ...previous, preset: id, edits: {} }));
+    if (hasEdits(before.edits)) {
+      showToast(`Switched to “${targetName}”`, {
+        action: { label: 'Undo', onClick: () => setChoice(before) },
+      });
+    } else {
+      dismissToast();
+    }
   }
   function revert() {
+    const before = choice;
     setChoice((previous) => ({ ...previous, edits: {} }));
-    showToast(`Back to ${preset.name}`);
+    showToast(`Back to ${preset.name}`, {
+      action: { label: 'Undo', onClick: () => setChoice(before) },
+    });
   }
-  function save() {
-    if (preset.mine) {
-      mutate((lib) => {
-        const saved = lib.looks?.presets.find((item) => item.id === preset.id);
-        if (!saved) return;
-        if (subject.kind === 'score') saved.score = look as ScoreLook;
-        else saved.look = look as ChartLook;
-      });
-      setChoice((previous) => ({ ...previous, edits: {} }));
-      showToast(`Saved “${preset.name}”`);
+  function updateCurrentPreset() {
+    if (!preset.mine) return;
+    mutate((lib) => {
+      const saved = lib.looks?.presets.find((item) => item.id === preset.id);
+      if (!saved) return;
+      updateLookPreset(saved, subject.kind, look as never);
+    });
+    setChoice((previous) => ({ ...previous, edits: {} }));
+    showToast(`Saved “${preset.name}”`);
+  }
+  const atPresetLimit = (library.looks?.presets.length ?? 0) >= MAX_PRESETS;
+  function createPreset(name: string) {
+    const trimmed = name.trim().slice(0, MAX_PRESET_NAME);
+    if (!trimmed) return;
+    if ((library.looks?.presets.length ?? 0) >= MAX_PRESETS) {
+      showToast(`Maximum of ${MAX_PRESETS} saved presets reached.`, { tone: 'notice' });
       return;
     }
-    const name = copyName(
-      preset.name,
-      options.map((option) => option.name),
-    );
-    const created = newLookPreset(subject.kind, name, look);
+    const created = newLookPreset(subject.kind, trimmed, look as never);
     mutate((lib) => {
       lib.looks ??= { defaultProfile: null, presets: [] };
+      if (lib.looks.presets.length >= MAX_PRESETS) return;
       lib.looks.presets.push(created);
     });
     setChoice((previous) => ({ ...previous, preset: created.id, edits: {} }));
-    showToast(`Saved as “${name}”`, {
-      action: { label: 'Rename', onClick: () => setManaging(true) },
-    });
+    showToast(`Saved preset “${trimmed}”`);
   }
   function rename(name: string) {
     mutate((lib) => {
       const saved = lib.looks?.presets.find((item) => item.id === preset.id);
       if (saved) saved.name = name;
     });
+    showToast(`Renamed to “${name}”`);
   }
   function makeDefault(on: boolean) {
     mutate((lib) => {
       lib.looks ??= { defaultProfile: null, presets: [] };
-      if (on) lib.looks.defaultPreset = preset.id;
-      else delete lib.looks.defaultPreset;
+      if (subject.kind === 'score') {
+        if (on) lib.looks.defaultScorePreset = preset.id;
+        else delete lib.looks.defaultScorePreset;
+      } else {
+        if (on) lib.looks.defaultPreset = preset.id;
+        else delete lib.looks.defaultPreset;
+      }
     });
   }
-  function deletePreset() {
+  function deletePresetById(id: string) {
     const presets = library.looks?.presets ?? [];
-    const index = presets.findIndex((item) => item.id === preset.id);
+    const index = presets.findIndex((item) => item.id === id);
     if (index < 0) return;
     const removed = structuredClone(presets[index]);
-    const wasDefault = library.looks?.defaultPreset === removed.id;
+    const isScore = subject.kind === 'score';
+    const wasDefault =
+      (isScore ? library.looks?.defaultScorePreset : library.looks?.defaultPreset) === removed.id;
+    const wasActive = choice.preset === removed.id;
     const before = choice;
     mutate((lib) => {
       if (!lib.looks) return;
       lib.looks.presets = lib.looks.presets.filter((item) => item.id !== removed.id);
-      if (lib.looks.defaultPreset === removed.id) delete lib.looks.defaultPreset;
+      if (isScore && lib.looks.defaultScorePreset === removed.id)
+        delete lib.looks.defaultScorePreset;
+      if (!isScore && lib.looks.defaultPreset === removed.id) delete lib.looks.defaultPreset;
     });
-    // The library here is from before the delete, so a deleted default falls back by hand.
-    const fallback = wasDefault ? options[0].id : defaultPresetId(subject.kind, library);
-    setChoice((previous) => ({ ...previous, preset: fallback, edits: {} }));
+    if (wasActive) {
+      const fallback = wasDefault ? options[0].id : defaultPresetId(subject.kind, library);
+      setChoice((previous) => ({ ...previous, preset: fallback, edits: {} }));
+    }
     showToast(`Deleted “${removed.name}”`, {
       action: {
         label: 'Undo',
@@ -556,9 +619,12 @@ function ExportEditor({ subject }: { subject: Subject }) {
             lib.looks ??= { defaultProfile: null, presets: [] };
             if (lib.looks.presets.some((item) => item.id === removed.id)) return;
             lib.looks.presets.splice(Math.min(index, lib.looks.presets.length), 0, removed);
-            if (wasDefault) lib.looks.defaultPreset = removed.id;
+            if (wasDefault) {
+              if (isScore) lib.looks.defaultScorePreset = removed.id;
+              else lib.looks.defaultPreset = removed.id;
+            }
           });
-          setChoice(before);
+          if (wasActive) setChoice(before);
         },
       },
     });
@@ -580,8 +646,8 @@ function ExportEditor({ subject }: { subject: Subject }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [selection, opened, close]);
 
-  function pick(hit: Hit) {
-    setSelection({ el: hit.el, section: hit.section });
+  function pick(hit: Hit, occurrence: number, pageIndex = 0) {
+    setSelection({ el: hit.el, section: hit.section, page: pageIndex, occurrence });
     setOpened(null);
     setScope('all');
     setCollapsed(false);
@@ -615,6 +681,36 @@ function ExportEditor({ subject }: { subject: Subject }) {
       return group.elements.includes(hit.el);
     },
     [selection, scope, hovered, opened, wide],
+  );
+
+  const handleRailChange = useCallback(
+    (percent: number, drag: boolean) => setGlobalValue('railWidth', percent, drag),
+    [setGlobalValue],
+  );
+  const handleElementSizeChange = useCallback(
+    (key: string, percent: number, drag: boolean) => setGlobalValue(key, percent, drag),
+    [setGlobalValue],
+  );
+  const showRailGuide =
+    subject.kind === 'chart' &&
+    (look as ChartLook).layout === 'rail' &&
+    (selection?.el === 'mark' ||
+      selection?.el === 'count' ||
+      selection?.el === 'notes' ||
+      opened === 'page' ||
+      (opened !== null && opened.name === 'Sections'));
+  const directDrag = useMemo(
+    () => ({
+      selected: selection,
+      values: look as Readonly<Record<string, unknown>>,
+      showRailGuide,
+      onRailChange:
+        wide && subject.kind === 'chart' && (look as ChartLook).layout === 'rail'
+          ? handleRailChange
+          : undefined,
+      onElementSizeChange: handleElementSizeChange,
+    }),
+    [selection, look, showRailGuide, wide, subject.kind, handleRailChange, handleElementSizeChange],
   );
 
   /* ── Rendering ── */
@@ -686,7 +782,8 @@ function ExportEditor({ subject }: { subject: Subject }) {
             dirty={dirty}
             onPick={pickPreset}
             onRevert={revert}
-            onSave={save}
+            onSave={updateCurrentPreset}
+            onSaveAsNew={() => setCreating(true)}
             onManage={() => setManaging(true)}
           />
         </SummaryView>
@@ -714,15 +811,17 @@ function ExportEditor({ subject }: { subject: Subject }) {
           <div key={index} className={styles.paper}>
             <PrintPage
               page={laid}
+              pageIndex={index}
               label={`Page ${index + 1} of ${pages.length}`}
               isLit={lit}
-              onPick={pick}
+              onPick={(hit, occurrence) => pick(hit, occurrence, index)}
+              {...directDrag}
             />
           </div>
         ))}
       </div>
     ) : (
-      <PageStrip pages={pages} first={preset.id} isLit={lit} onPick={pick} />
+      <PageStrip key={preset.id} pages={pages} isLit={lit} onPickPage={pick} {...directDrag} />
     )
   ) : (
     <div className={styles.stage}>
@@ -817,19 +916,38 @@ function ExportEditor({ subject }: { subject: Subject }) {
       />
       {managing && currentPreset && (
         <PresetSheet
+          kind={subject.kind}
           preset={currentPreset}
-          isDefault={defaultId === currentPreset.id}
+          presets={thumbs}
+          defaultId={defaultId}
+          dirty={dirty}
           canDefault={
-            subject.kind !== 'chart'
-              ? 'no'
-              : currentPreset.id === options[0].id && defaultId === currentPreset.id
-                ? 'fallback'
-                : 'yes'
+            currentPreset.id === options[0].id && defaultId === currentPreset.id
+              ? 'fallback'
+              : 'yes'
           }
           onClose={() => setManaging(false)}
           onRename={rename}
+          onUpdate={updateCurrentPreset}
+          onStartCreate={() => setCreating(true)}
           onDefault={makeDefault}
-          onDelete={deletePreset}
+          onPick={pickPreset}
+          onDelete={deletePresetById}
+        />
+      )}
+      {creating && currentPreset && (
+        <CreatePresetSheet
+          initialName={copyName(
+            currentPreset.name,
+            options.map((option) => option.name),
+          )}
+          taken={options}
+          atLimit={atPresetLimit}
+          subtitle={
+            dirty ? `Based on edited “${currentPreset.name}”` : `Copy of “${currentPreset.name}”`
+          }
+          onClose={() => setCreating(false)}
+          onCreate={createPreset}
         />
       )}
     </div>
@@ -839,17 +957,20 @@ function ExportEditor({ subject }: { subject: Subject }) {
 /** The pages one at a time on a phone: swipe between them, or use the arrows beside the page. */
 function PageStrip({
   pages,
-  first,
   isLit,
-  onPick,
+  onPickPage,
+  selected,
+  values,
+  showRailGuide,
+  onRailChange,
+  onElementSizeChange,
 }: {
   pages: readonly Page[];
-  /** A change (a new preset) starts again from the first page. */
-  first: string;
-} & HitHandlers) {
+  onPickPage?: (hit: Hit, occurrence: number, pageIndex: number) => void;
+} & Omit<HitHandlers, 'onPick'>) {
   const strip = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState(0);
-  const current = Math.min(shown, pages.length - 1);
+  const current = Math.max(0, Math.min(shown, pages.length - 1));
   const go = useCallback((index: number, smooth = true) => {
     const element = strip.current;
     if (!element) return;
@@ -859,7 +980,9 @@ function PageStrip({
       behavior: smooth && !still ? 'smooth' : 'instant',
     });
   }, []);
-  useEffect(() => go(0, false), [first, go]);
+  useEffect(() => {
+    if (shown >= pages.length && pages.length > 0) go(pages.length - 1, false);
+  }, [pages.length, shown, go]);
   const count = pages.length;
 
   return (
@@ -870,7 +993,8 @@ function PageStrip({
           className={styles.strip}
           onScroll={(event) => {
             const element = event.currentTarget;
-            setShown(Math.round(element.scrollLeft / element.clientWidth));
+            if (element.clientWidth > 0)
+              setShown(Math.round(element.scrollLeft / element.clientWidth));
           }}
         >
           {pages.map((laid, index) => (
@@ -881,9 +1005,17 @@ function PageStrip({
               >
                 <PrintPage
                   page={laid}
+                  pageIndex={index}
                   label={`Page ${index + 1} of ${count}`}
                   isLit={isLit}
-                  onPick={onPick}
+                  onPick={
+                    onPickPage ? (hit, occurrence) => onPickPage(hit, occurrence, index) : undefined
+                  }
+                  selected={selected}
+                  values={values}
+                  showRailGuide={showRailGuide}
+                  onRailChange={onRailChange}
+                  onElementSizeChange={onElementSizeChange}
                 />
               </div>
             </div>

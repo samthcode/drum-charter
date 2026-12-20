@@ -146,6 +146,10 @@
   outline-offset: -3px;
 }
 
+.paper svg :global([data-hits]) rect:focus {
+  outline: none;
+}
+
 .paper svg :global([data-hits]) rect:focus-visible {
   outline: none;
   stroke: #3b82f6;
@@ -341,19 +345,29 @@
 
 .presetBar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 2px;
+  justify-content: space-between;
+  gap: 2px 6px;
   min-height: 40px;
 }
 
 .presetName {
-  flex: 1;
+  flex: 1 1 120px;
   min-width: 0;
   overflow: hidden;
   font-size: 13px;
   color: var(--muted);
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.presetActions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
 }
 
 .presetName strong {
@@ -418,9 +432,19 @@
   cursor: pointer;
 }
 
+/* Fixed-height stage so portrait and landscape thumbnails share one baseline and aligned labels. */
+.thumbFrame {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 56px;
+  height: 74px;
+}
+
 .thumb {
   display: block;
   width: 52px;
+  max-height: 74px;
   overflow: hidden;
   border-radius: 3px;
   background: #fff;
@@ -624,6 +648,12 @@
   border-radius: 20px;
 }
 
+.segment[data-grid='3'] {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-radius: 16px;
+}
+
 .segmentItem {
   flex: 1 1 auto;
   min-height: 34px;
@@ -717,6 +747,111 @@
   gap: 8px;
 }
 
+.presetSheetActions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.sheetAction {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-control);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+}
+
+.presetList {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.presetList h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--micro-label);
+}
+
+.presetList ul {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.presetListItem {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.presetListItem:last-child {
+  border-bottom: 0;
+}
+
+.presetListPick {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.presetListPick:disabled {
+  cursor: default;
+}
+
+.presetListPick > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.presetListPick > small {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.presetListDelete {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
 .danger {
   align-self: flex-start;
   min-height: 44px;
@@ -742,6 +877,9 @@
   .dot,
   .arrow,
   .handle,
+  .sheetAction,
+  .presetListPick,
+  .presetListDelete,
   .danger
 ):focus-visible {
   outline: 2px solid var(--accent);
@@ -761,10 +899,12 @@
   .row:hover,
   .link:hover,
   .iconLink:hover,
-  .back:hover {
+  .back:hover,
+  .presetListDelete:hover {
     color: var(--text);
   }
-  .row:hover {
+  .row:hover,
+  .sheetAction:hover {
     background: rgba(255, 255, 255, 0.03);
   }
 }

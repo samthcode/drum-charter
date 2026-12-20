@@ -136,12 +136,12 @@ test('arrangement edits flow into gig view and print, and drag reordering persis
   await expect(pages.filter({ hasText: 'New live ending' })).toHaveCount(1);
   await expect(pages.filter({ hasText: 'Lanterns over empty streets' })).toHaveCount(1);
   // The setlist remembers the look it was exported with.
-  const roadmap = page.getByRole('button', { name: 'Roadmap', exact: true });
-  await roadmap.click();
-  await expect(roadmap).toHaveAttribute('aria-pressed', 'true');
+  const compact = page.getByRole('button', { name: 'Compact', exact: true });
+  await compact.click();
+  await expect(compact).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.reload();
-  await expect(roadmap).toHaveAttribute('aria-pressed', 'true');
+  await expect(compact).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('link', { name: 'Back to setlist' }).click();
   await expect(page).toHaveURL(new RegExp(`/setlists/${setlist.id}$`));
   // Drag coordinates are only reliable once the page transition has settled.

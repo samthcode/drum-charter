@@ -321,7 +321,9 @@ export const LibrarySchema = z.object({
       defaultProfile: ProfileSchema.nullable(),
       presets: z.array(LookPresetSchema).max(100),
       defaultPreset: id.optional(),
+      defaultScorePreset: id.optional(),
       scoreLook: choice(ScoreEditsSchema).optional(),
+      scoreLooks: z.record(id, choice(ScoreEditsSchema)).optional(),
     })
     .optional(),
 });

@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { symbols } from '@/components/music-symbols';
 import { allMetrics } from '../../../scripts/font-metrics';
 import { createDemo } from '../demo';
 import type { DrumBeat, DrumSheet } from '../drums';
@@ -70,6 +71,15 @@ describe('export looks', () => {
     expect(ChartLookSchema.parse({ base: 99, font: 'legible', layout: 'nonsense' })).toEqual({
       ...STAND,
       font: 'legible',
+    });
+    // Legacy layout and boolean showTempo values migrate cleanly on parse.
+    expect(ChartLookSchema.parse({ layout: 'roadmap', showTempo: true })).toMatchObject({
+      layout: 'grid',
+      showTempo: 'all',
+    });
+    expect(ChartEditsSchema.parse({ layout: 'session', showTempo: false })).toEqual({
+      layout: 'stacked',
+      showTempo: 'none',
     });
     expect(ChartEditsSchema.parse({ base: 99, cols: 2, extra: true })).toEqual({ cols: 2 });
     // Only section-level settings can be an exception; sizes and styles stay global.
@@ -195,6 +205,86 @@ describe('page layout', () => {
     chart.content.sections[0].sheets![0].hidden = true;
     expect(layoutChart(chartDocument(chart, song)).flatMap(music)).toEqual([]);
     expect([...repeatedBars(sheet([groove(), groove(), groove(true)]))]).toEqual([1]);
+    // Empty (all-rest) bars are never marked as one-bar repeats.
+    const emptyBar = [0, 1, 2, 3].map(() => ({ division: 2 as const, hits: [] }));
+    expect([...repeatedBars(sheet([emptyBar, emptyBar]))]).toEqual([]);
+  });
+
+  it('places attribution in the header only when lyrics print, and toggles form marks independently', () => {
+    const { song, chart } = demo();
+    chart.source.attribution = 'Lyrics: LRCLIB · Northbound (1)';
+    const withLyrics = layoutChart(chartDocument(chart, song, { ...STAND, formMarks: false }));
+    expect(texts(withLyrics[0])).toContain('Lyrics: LRCLIB');
+    // Attribution sits inside the header above the first section, never trailing on a second page.
+    const attrItem = withLyrics[0].items.find(
+      (item) => item.kind === 'text' && item.text.includes('LRCLIB'),
+    );
+    const firstSectionHit = withLyrics[0].hits.find((hit) => hit.section);
+    expect(attrItem?.kind === 'text' && attrItem.y).toBeLessThan(firstSectionHit!.y);
+    // Hiding lyrics hides the lyric attribution too.
+    const noLyrics = layoutChart(chartDocument(chart, song, { ...STAND, lyrics: 'none' }));
+    expect(texts(noLyrics[0])).not.toContain('LRCLIB');
+    // formMarks: false omits marks from the form strip while keeping marks on sections.
+    const formOffDoc = chartDocument(chart, song, { ...STAND, form: 'text', formMarks: false });
+    expect(formOffDoc.sections[0].mark).toBe('A');
+    expect(chartText(formOffDoc, false)).not.toContain('Form: A ');
+    expect(chartText(formOffDoc, false)).toContain('A. Verse 1');
+  });
+
+  it('respects railWidth and emits rail guides without 2-column text overlaps', () => {
+    const { song, chart } = demo();
+    chart.content.sections[0].name = 'Instrumental Breakdown';
+    chart.content.sections[0].titleMode = 'custom';
+    chart.content.sections[1].expression = 'until cue';
+    const [wideRail] = layoutChart(chartDocument(chart, song, { ...STAND, railWidth: 46 }));
+    const [narrowRail] = layoutChart(chartDocument(chart, song, { ...STAND, railWidth: 26 }));
+    expect(wideRail.guides?.[0].x).toBeGreaterThan(narrowRail.guides?.[0].x ?? 0);
+    // 2-column Rail layout keeps every section readable without overlapping its bar count.
+    const twoCol = layoutChart(chartDocument(chart, song, { ...STAND, cols: 2 }));
+    expect(twoCol[0].guides?.length).toBeGreaterThanOrEqual(1);
+    expect(texts(twoCol[0])).toContain('until cue');
+  });
+
+  it('never starts a new system with a repeat sign in engraved scores', () => {
+    // 6 identical bars, 2 per line: bars 0, 2, 4 start systems so only bars 1, 3, 5 may repeat.
+    const score = sheet(
+      Array.from({ length: 6 }, () => groove()),
+      'Steady',
+    );
+    const [page] = layoutScore(score, { ...SCORE_PRESETS[0].look, perLine: '2', simile: true });
+    const musicItems = page.items.filter((item) => item.kind === 'music');
+    expect(musicItems).toHaveLength(3);
+    // Each system should contain exactly one repeat1Bar glyph (bar 2 of each 2-bar line).
+    for (const item of musicItems) {
+      if (item.kind !== 'music') continue;
+      const repeats = item.shapes.filter(
+        (shape) => shape.kind === 'path' && shape.d === symbols.repeat1Bar,
+      );
+      expect(repeats).toHaveLength(1);
+    }
+  });
+
+  it('paginates oversized sheet music cleanly in Grid layout without clipping off the page', () => {
+    const { song, chart } = demo();
+    chart.content.sections[0].sheets = [
+      sheet(
+        Array.from({ length: 64 }, (_, i) => groove(i % 4 === 3)),
+        'Long groove',
+      ),
+    ];
+    const pages = layoutChart(chartDocument(chart, song, { ...STAND, layout: 'grid' }));
+    expect(pages.length).toBeGreaterThan(1);
+    expect(
+      pages.filter((p) => p.items.some((item) => item.kind === 'music')).length,
+    ).toBeGreaterThan(1);
+    for (const page of pages) {
+      for (const item of page.items) {
+        if (item.kind === 'music' || item.kind === 'text') {
+          expect(item.y).toBeGreaterThanOrEqual(0);
+          expect(item.y).toBeLessThanOrEqual(page.height);
+        }
+      }
+    }
   });
 
   it('starts each setlist song on a new page after the running order', () => {
@@ -238,6 +328,48 @@ describe('page layout', () => {
     expect(page.hits.filter((hit) => hit.el === 'staff').length).toBeGreaterThan(1);
     const practice = layoutScore(score, SCORE_PRESETS.find((p) => p.id === 'practice')!.look);
     expect(practice[0].hits.some((hit) => hit.el === 'legend')).toBe(true);
+  });
+
+  it('paginates oversized sections below long notes and tall 2-col landscape rails without overflow', () => {
+    const { song, chart } = demo();
+    chart.content.notes = Array.from(
+      { length: 28 },
+      (_, i) => `Overall chart note line ${i + 1} with kit and dynamics guidance.`,
+    ).join('\n');
+    const standDoc = chartDocument(chart, song, { ...STAND, lyrics: 'all' });
+    standDoc.sections[0].lyrics = [
+      Array.from({ length: 260 }, (_, i) => `steady-phrase-${i + 1}`).join(' '),
+    ];
+    const standPages = layoutChart(standDoc);
+    expect(standPages.length).toBeGreaterThan(1);
+    for (const page of standPages) {
+      for (const item of page.items) {
+        if (item.kind === 'text') expect(item.y).toBeLessThan(page.height - 10);
+      }
+    }
+
+    const tall = demo();
+    const railDoc = chartDocument(tall.chart, tall.song, {
+      ...STAND,
+      orient: 'landscape',
+      cols: 2,
+      railWidth: 22,
+      base: 18,
+      headSize: 175,
+      lyricSize: 175,
+      lyrics: 'all',
+    });
+    railDoc.sections[0].name = 'Extremely Long Custom Section Heading Forty Sev';
+    railDoc.sections[0].lyrics = [
+      Array.from({ length: 65 }, (_, i) => `lyric-word-${i + 1}`).join(' '),
+    ];
+    const railPages = layoutChart(railDoc);
+    expect(railPages.length).toBeGreaterThan(1);
+    for (const page of railPages) {
+      for (const item of page.items) {
+        if (item.kind === 'text') expect(item.y).toBeLessThan(page.height - 10);
+      }
+    }
   });
 });
 

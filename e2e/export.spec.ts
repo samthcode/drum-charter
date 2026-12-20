@@ -37,6 +37,9 @@ test('a look saves as a preset that can be renamed, made the default, deleted an
   await expect(page.getByText('· edited')).toBeVisible();
 
   await page.getByRole('button', { name: 'Save as new', exact: true }).click();
+  const createDialog = page.getByRole('dialog');
+  await expect(createDialog.getByLabel('Name')).toHaveValue('Stand copy');
+  await createDialog.getByRole('button', { name: 'Save preset', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Stand copy', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -51,8 +54,33 @@ test('a look saves as a preset that can be renamed, made the default, deleted an
   const mine = page.getByRole('button', { name: 'Big room, default', exact: true });
   await expect(mine).toHaveAttribute('aria-pressed', 'true');
 
+  // Duplicating a custom preset works too, even without unsaved edits.
   await page.getByRole('button', { name: 'Manage preset Big room' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Delete preset' }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /Duplicate as custom preset/ })
+    .click();
+  const dupDialog = page.getByRole('dialog');
+  await dupDialog.getByLabel('Name').fill('Big room alt');
+  await dupDialog.getByRole('button', { name: 'Save preset', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Big room alt', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+
+  // Delete the duplicate from the saved presets list (closes the dialog so Undo is accessible).
+  await mine.click();
+  await page.getByRole('button', { name: 'Manage preset Big room' }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Delete preset Big room alt', exact: true })
+    .click();
+  await expect(page.getByRole('button', { name: 'Big room alt', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Manage preset Big room' }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Delete preset', exact: true })
+    .click();
   await expect(mine).toHaveCount(0);
   // With no preset of its own chosen, Stand is the default again.
   await expect(page.getByRole('button', { name: 'Stand, default', exact: true })).toHaveAttribute(
@@ -85,11 +113,11 @@ test('on a phone the pages go by one at a time and the settings fold away', asyn
   await expect(dot(4)).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('button', { name: 'Next page' })).toBeHidden();
 
-  const roadmap = page.getByRole('button', { name: 'Roadmap', exact: true });
+  const compactPreset = page.getByRole('button', { name: 'Compact', exact: true });
   await page.getByRole('button', { name: 'Hide settings' }).click();
-  await expect(roadmap).toBeHidden();
+  await expect(compactPreset).toBeHidden();
   await page.getByRole('button', { name: 'Show settings' }).click();
-  await expect(roadmap).toBeVisible();
+  await expect(compactPreset).toBeVisible();
   // Tapping the page brings hidden settings back with the tapped element's controls.
   await page.getByRole('button', { name: 'Hide settings' }).click();
   await page

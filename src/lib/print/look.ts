@@ -13,8 +13,25 @@ export const ACCENTS = ['#b42318', '#c2410c', '#1d4ed8', '#047857', '#6d28d9'] a
 const percent = (min: number, max: number) => z.number().int().min(min).max(max);
 const hex = z.string().regex(/^#[0-9a-f]{6}$/i);
 
+const LEGACY_LAYOUT: Record<string, 'rail' | 'stacked' | 'grid'> = {
+  stand: 'rail',
+  session: 'stacked',
+  stage: 'stacked',
+  roadmap: 'grid',
+};
+
+const layoutSchema = z.preprocess(
+  (value) => (typeof value === 'string' && value in LEGACY_LAYOUT ? LEGACY_LAYOUT[value] : value),
+  z.enum(['rail', 'stacked', 'grid']),
+);
+
+const showTempoSchema = z.preprocess(
+  (value) => (typeof value === 'boolean' ? (value ? 'all' : 'none') : value),
+  z.enum(['changes', 'all', 'none']),
+);
+
 const chartShape = {
-  layout: z.enum(['stand', 'roadmap', 'session', 'stage']),
+  layout: layoutSchema,
   paper: z.enum(['A4', 'Letter']),
   orient: z.enum(['portrait', 'landscape']),
   cols: z.union([z.literal(1), z.literal(2)]),
@@ -22,17 +39,19 @@ const chartShape = {
   fit: z.boolean(),
   footer: z.boolean(),
   font: z.enum(PRINT_FAMILIES),
-  base: z.number().min(9).max(16).multipleOf(0.5),
+  base: z.number().min(9).max(18).multipleOf(0.5),
   colour: z.enum(['ink', 'accent', 'roles']),
   accent: hex,
   titleSize: percent(60, 200),
   showBy: z.boolean(),
   showMeta: z.boolean(),
   form: z.enum(['timeline', 'labelled', 'blocks', 'lanes', 'text', 'off']),
+  formMarks: z.boolean(),
   marks: z.enum(['letters', 'numbers', 'none']),
+  railWidth: percent(22, 54),
   headSize: percent(60, 200),
   countSize: percent(60, 240),
-  showTempo: z.boolean(),
+  showTempo: showTempoSchema,
   showChanges: z.boolean(),
   lyrics: z.enum(['opening', 'pinned', 'all', 'none']),
   lyricSize: percent(60, 200),
@@ -68,7 +87,7 @@ export type ChartLook = { [K in keyof typeof chartShape]: z.infer<(typeof chartS
 export type ScoreLook = { [K in keyof typeof scoreShape]: z.infer<(typeof scoreShape)[K]> };
 
 export const STAND: ChartLook = {
-  layout: 'stand',
+  layout: 'rail',
   paper: 'A4',
   orient: 'portrait',
   cols: 1,
@@ -76,17 +95,19 @@ export const STAND: ChartLook = {
   fit: false,
   footer: true,
   font: 'engraved',
-  base: 11,
+  base: 12.5,
   colour: 'ink',
   accent: ACCENTS[0],
   titleSize: 100,
   showBy: true,
   showMeta: true,
   form: 'timeline',
+  formMarks: true,
   marks: 'letters',
+  railWidth: 34,
   headSize: 100,
   countSize: 100,
-  showTempo: false,
+  showTempo: 'changes',
   showChanges: true,
   lyrics: 'opening',
   lyricSize: 100,
@@ -132,7 +153,11 @@ function editsOf<T extends object>(shape: Record<keyof T, z.ZodType>) {
     key,
     (schema as z.ZodType).optional().catch(undefined),
   ]);
-  return z.object(Object.fromEntries(fields)) as unknown as z.ZodType<Partial<T>>;
+  return z
+    .object(Object.fromEntries(fields))
+    .transform((parsed) =>
+      Object.fromEntries(Object.entries(parsed).filter(([, value]) => value !== undefined)),
+    ) as unknown as z.ZodType<Partial<T>>;
 }
 
 export const ChartLookSchema = withDefaults<ChartLook>(chartShape, STAND);
@@ -166,28 +191,18 @@ export type BuiltInPreset<L> = { id: string; name: string; look: L };
 export const CHART_PRESETS: readonly BuiltInPreset<ChartLook>[] = [
   { id: 'stand', name: 'Stand', look: STAND },
   {
-    id: 'roadmap',
-    name: 'Roadmap',
+    id: 'compact',
+    name: 'Compact',
     look: {
       ...STAND,
-      layout: 'roadmap',
+      layout: 'stacked',
+      cols: 2,
+      margin: 'narrow',
       fit: true,
       font: 'legible',
-      colour: 'accent',
-      notation: 'none',
-      form: 'lanes',
-    },
-  },
-  {
-    id: 'session',
-    name: 'Session',
-    look: {
-      ...STAND,
-      layout: 'session',
-      font: 'handwritten',
-      showTempo: true,
-      notationSize: 90,
+      base: 11.5,
       form: 'text',
+      notationSize: 70,
     },
   },
   {
@@ -195,15 +210,29 @@ export const CHART_PRESETS: readonly BuiltInPreset<ChartLook>[] = [
     name: 'Stage',
     look: {
       ...STAND,
-      layout: 'stage',
-      cols: 2,
-      orient: 'landscape',
-      base: 13,
+      layout: 'stacked',
+      cols: 1,
       font: 'legible',
-      lyrics: 'none',
-      notation: 'first',
-      form: 'off',
-      countSize: 120,
+      base: 14,
+      colour: 'roles',
+      form: 'blocks',
+      countSize: 125,
+      lyrics: 'pinned',
+      notationSize: 90,
+    },
+  },
+  {
+    id: 'lead',
+    name: 'Lead sheet',
+    look: {
+      ...STAND,
+      layout: 'stacked',
+      cols: 1,
+      font: 'engraved',
+      base: 12.5,
+      form: 'labelled',
+      lyrics: 'all',
+      notationSize: 100,
     },
   },
 ];
@@ -279,19 +308,37 @@ export type Element =
   | 'cover'
   | 'staff';
 
-type Base<K> = {
+/** Size setting driven by corner-dragging a selected element on the preview page. */
+export const ELEMENT_SIZE_CONTROL: Partial<
+  Record<Element, { key: string; label: string; min: number; max: number; step: number }>
+> = {
+  title: { key: 'titleSize', label: 'Title size', min: 60, max: 200, step: 5 },
+  mark: { key: 'headSize', label: 'Section name size', min: 60, max: 200, step: 5 },
+  count: { key: 'countSize', label: 'Bar count size', min: 60, max: 240, step: 5 },
+  lyrics: { key: 'lyricSize', label: 'Lyric size', min: 60, max: 200, step: 5 },
+  notes: { key: 'noteSize', label: 'Note size', min: 60, max: 200, step: 5 },
+  notation: { key: 'notationSize', label: 'Score size', min: 40, max: 120, step: 5 },
+  staff: { key: 'staffSize', label: 'Staff size', min: 60, max: 160, step: 5 },
+};
+
+type Base<K, L> = {
   key: K;
   label: string;
   /** Has no effect on Markdown or plain text (dimmed there). */
   print?: true;
   /** Only affects Markdown and plain text (dimmed for PDF). */
   text?: true;
+  /** Hide when irrelevant for the current look. */
+  when?: (look: L) => boolean;
 };
 export type Control<L> =
-  | (Base<keyof L> & { type: 'toggle' })
-  | (Base<keyof L> & { type: 'choice'; options: readonly (readonly [string | number, string])[] })
-  | (Base<keyof L> & { type: 'range'; min: number; max: number; step: number; unit: string })
-  | (Base<keyof L> & { type: 'swatch'; options: readonly string[]; when?: (look: L) => boolean });
+  | (Base<keyof L, L> & { type: 'toggle' })
+  | (Base<keyof L, L> & {
+      type: 'choice';
+      options: readonly (readonly [string | number, string])[];
+    })
+  | (Base<keyof L, L> & { type: 'range'; min: number; max: number; step: number; unit: string })
+  | (Base<keyof L, L> & { type: 'swatch'; options: readonly string[] });
 
 export type ControlGroup<L> = {
   name: string;
@@ -302,8 +349,23 @@ export type ControlGroup<L> = {
   controls: readonly Control<L>[];
 };
 
-const sizes = <K extends string>(key: K, label: string, min: number, max: number) =>
-  ({ key, label, type: 'range', min, max, step: 5, unit: '%', print: true }) as const;
+const sizes = <L, K extends keyof L>(
+  key: K,
+  label: string,
+  min: number,
+  max: number,
+  when?: (look: L) => boolean,
+): Control<L> => ({
+  key,
+  label,
+  type: 'range',
+  min,
+  max,
+  step: 5,
+  unit: '%',
+  print: true,
+  ...(when ? { when } : {}),
+});
 
 export const CHART_CONTROLS: readonly ControlGroup<ChartLook>[] = [
   {
@@ -317,11 +379,21 @@ export const CHART_CONTROLS: readonly ControlGroup<ChartLook>[] = [
         type: 'choice',
         print: true,
         options: [
-          ['stand', 'Stand'],
-          ['roadmap', 'Roadmap'],
-          ['session', 'Session'],
-          ['stage', 'Stage'],
+          ['rail', 'Rail'],
+          ['stacked', 'Stacked'],
+          ['grid', 'Grid'],
         ],
+      },
+      {
+        key: 'railWidth',
+        label: 'Notes column start',
+        type: 'range',
+        min: 22,
+        max: 54,
+        step: 2,
+        unit: '%',
+        print: true,
+        when: (look) => look.layout === 'rail',
       },
     ],
   },
@@ -355,6 +427,7 @@ export const CHART_CONTROLS: readonly ControlGroup<ChartLook>[] = [
         label: 'Columns',
         type: 'choice',
         print: true,
+        when: (look) => look.layout !== 'grid',
         options: [
           [1, '1'],
           [2, '2'],
@@ -396,7 +469,7 @@ export const CHART_CONTROLS: readonly ControlGroup<ChartLook>[] = [
         label: 'Base size',
         type: 'range',
         min: 9,
-        max: 16,
+        max: 18,
         step: 0.5,
         unit: 'pt',
         print: true,
@@ -426,7 +499,7 @@ export const CHART_CONTROLS: readonly ControlGroup<ChartLook>[] = [
     name: 'Header',
     elements: ['title', 'form'],
     controls: [
-      sizes('titleSize', 'Title size', 60, 200),
+      sizes<ChartLook, 'titleSize'>('titleSize', 'Title size', 60, 200),
       { key: 'showBy', label: 'Artist & arrangement', type: 'toggle' },
       { key: 'showMeta', label: 'Tempo, time & bars', type: 'toggle' },
       {
@@ -441,6 +514,12 @@ export const CHART_CONTROLS: readonly ControlGroup<ChartLook>[] = [
           ['text', 'Text'],
           ['off', 'Off'],
         ],
+      },
+      {
+        key: 'formMarks',
+        label: 'Section marks in form strip',
+        type: 'toggle',
+        when: (look) => look.form !== 'off' && look.marks !== 'none',
       },
     ],
   },
@@ -458,9 +537,29 @@ export const CHART_CONTROLS: readonly ControlGroup<ChartLook>[] = [
           ['none', 'None'],
         ],
       },
-      sizes('headSize', 'Name size', 60, 200),
-      sizes('countSize', 'Bar count size', 60, 240),
-      { key: 'showTempo', label: 'Tempo & time per section', type: 'toggle' },
+      {
+        key: 'railWidth',
+        label: 'Notes column start',
+        type: 'range',
+        min: 22,
+        max: 54,
+        step: 2,
+        unit: '%',
+        print: true,
+        when: (look) => look.layout === 'rail',
+      },
+      sizes<ChartLook, 'headSize'>('headSize', 'Name size', 60, 200),
+      sizes<ChartLook, 'countSize'>('countSize', 'Bar count size', 60, 240),
+      {
+        key: 'showTempo',
+        label: 'Tempo & time per section',
+        type: 'choice',
+        options: [
+          ['changes', 'Changes only'],
+          ['all', 'Every section'],
+          ['none', 'Off'],
+        ],
+      },
       { key: 'showChanges', label: 'Changes within sections', type: 'toggle' },
     ],
   },
@@ -479,7 +578,13 @@ export const CHART_CONTROLS: readonly ControlGroup<ChartLook>[] = [
           ['none', 'None'],
         ],
       },
-      sizes('lyricSize', 'Lyric size', 60, 200),
+      sizes<ChartLook, 'lyricSize'>(
+        'lyricSize',
+        'Lyric size',
+        60,
+        200,
+        (look) => look.lyrics !== 'none',
+      ),
     ],
   },
   {
@@ -487,7 +592,7 @@ export const CHART_CONTROLS: readonly ControlGroup<ChartLook>[] = [
     elements: ['notes', 'cue'],
     controls: [
       { key: 'showNotes', label: 'Notes', type: 'toggle' },
-      sizes('noteSize', 'Note size', 60, 200),
+      sizes<ChartLook, 'noteSize'>('noteSize', 'Note size', 60, 200, (look) => look.showNotes),
       { key: 'showCues', label: 'Written cues', type: 'toggle' },
       { key: 'showEntry', label: 'Vocal entry', type: 'toggle' },
     ],
@@ -506,9 +611,26 @@ export const CHART_CONTROLS: readonly ControlGroup<ChartLook>[] = [
           ['none', 'Hidden'],
         ],
       },
-      sizes('notationSize', 'Score size', 40, 120),
-      { key: 'simile', label: 'Repeat signs for repeated bars', type: 'toggle' },
-      { key: 'tabText', label: 'Drum tab in text formats', type: 'toggle', text: true },
+      sizes<ChartLook, 'notationSize'>(
+        'notationSize',
+        'Score size',
+        40,
+        120,
+        (look) => look.notation !== 'none',
+      ),
+      {
+        key: 'simile',
+        label: 'Repeat signs for repeated bars',
+        type: 'toggle',
+        when: (look) => look.notation !== 'none',
+      },
+      {
+        key: 'tabText',
+        label: 'Drum tab in text formats',
+        type: 'toggle',
+        text: true,
+        when: (look) => look.notation !== 'none',
+      },
     ],
   },
 ];
@@ -587,7 +709,7 @@ export const SCORE_CONTROLS: readonly ControlGroup<ScoreLook>[] = [
     name: 'Header',
     elements: ['title', 'legend'],
     controls: [
-      sizes('titleSize', 'Title size', 60, 200),
+      sizes<ScoreLook, 'titleSize'>('titleSize', 'Title size', 60, 200),
       { key: 'showMeta', label: 'Time & bars', type: 'toggle' },
       { key: 'legend', label: 'Kit key', type: 'toggle', print: true },
     ],
@@ -596,7 +718,7 @@ export const SCORE_CONTROLS: readonly ControlGroup<ScoreLook>[] = [
     name: 'Staff',
     elements: ['staff'],
     controls: [
-      sizes('staffSize', 'Staff size', 60, 160),
+      sizes<ScoreLook, 'staffSize'>('staffSize', 'Staff size', 60, 160),
       {
         key: 'perLine',
         label: 'Bars per line',

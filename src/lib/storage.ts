@@ -76,7 +76,8 @@ export function mergeBackupWithIds(
   const merged = validateLibrary(structuredClone(current));
   const songMap = new Map<string, string>(),
     chartMap = new Map<string, string>(),
-    versionMap = new Map<string, string>();
+    versionMap = new Map<string, string>(),
+    presetMap = new Map<string, string>();
   function add<T extends { id: string }>(
     list: T[],
     value: T,
@@ -89,6 +90,43 @@ export function mergeBackupWithIds(
     if (prepend) list.unshift(copy);
     else list.push(copy);
     return copy.id;
+  }
+  const droppedPresets = new Set<string>();
+  const remapPresetId = (presetId: string) =>
+    droppedPresets.has(presetId) ? undefined : (presetMap.get(presetId) ?? presetId);
+  const remapChoice = <T extends { preset: string }>(choice: T | undefined): T | undefined => {
+    if (!choice) return undefined;
+    const mapped = remapPresetId(choice.preset);
+    return mapped ? { ...choice, preset: mapped } : undefined;
+  };
+  // Merge presets first so any ID reallocated on collision remaps dependent export choices.
+  if (incoming.looks) {
+    merged.looks ??= { defaultProfile: null, presets: [] };
+    merged.looks.defaultProfile ??= structuredClone(incoming.looks.defaultProfile);
+    for (const preset of incoming.looks.presets) {
+      const existing = merged.looks.presets.find((x) => x.id === preset.id);
+      if (existing && JSON.stringify(existing) === JSON.stringify(preset)) {
+        presetMap.set(preset.id, existing.id);
+        continue;
+      }
+      if (merged.looks.presets.length >= 100) {
+        droppedPresets.add(preset.id);
+        continue;
+      }
+      presetMap.set(preset.id, add(merged.looks.presets, preset));
+    }
+    if (!merged.looks.defaultPreset && incoming.looks.defaultPreset) {
+      const mapped = remapPresetId(incoming.looks.defaultPreset);
+      if (mapped) merged.looks.defaultPreset = mapped;
+    }
+    if (!merged.looks.defaultScorePreset && incoming.looks.defaultScorePreset) {
+      const mapped = remapPresetId(incoming.looks.defaultScorePreset);
+      if (mapped) merged.looks.defaultScorePreset = mapped;
+    }
+    if (!merged.looks.scoreLook && incoming.looks.scoreLook) {
+      const mapped = remapChoice(structuredClone(incoming.looks.scoreLook));
+      if (mapped) merged.looks.scoreLook = mapped;
+    }
   }
   // Local shortcut and reading preferences are not conflicting edits of the song's identity:
   // a matching song keeps the local choices. Resolve the chart reference after chart IDs
@@ -107,7 +145,16 @@ export function mergeBackupWithIds(
   for (const chart of [...incoming.charts].reverse())
     chartMap.set(
       chart.id,
-      add(merged.charts, { ...chart, songId: songMap.get(chart.songId)! }, chartImportKey, true),
+      add(
+        merged.charts,
+        {
+          ...chart,
+          songId: songMap.get(chart.songId)!,
+          ...(chart.exportLook ? { exportLook: remapChoice(chart.exportLook) } : {}),
+        },
+        chartImportKey,
+        true,
+      ),
     );
   for (const song of incoming.songs) {
     const stored = merged.songs.find((item) => item.id === songMap.get(song.id))!;
@@ -170,6 +217,7 @@ export function mergeBackupWithIds(
         merged.setlists,
         {
           ...setlist,
+          ...(setlist.exportLook ? { exportLook: remapChoice(setlist.exportLook) } : {}),
           entries: setlist.entries.map((e) => ({
             ...e,
             versionId: versionMap.get(e.versionId)!,
@@ -179,16 +227,53 @@ export function mergeBackupWithIds(
         setlistKey,
       ),
     );
-  importMusic(merged, incoming);
+  const scoreMap = importMusic(merged, incoming);
+  if (incoming.looks?.scoreLooks) {
+    merged.looks ??= { defaultProfile: null, presets: [] };
+    merged.looks.scoreLooks ??= {};
+    for (const [scoreId, choice] of Object.entries(incoming.looks.scoreLooks)) {
+      const resolvedId = scoreMap.get(scoreId);
+      if (!resolvedId || resolvedId in merged.looks.scoreLooks) continue;
+      const mapped = remapChoice(structuredClone(choice));
+      if (mapped) merged.looks.scoreLooks[resolvedId] = mapped;
+    }
+  }
+  const usedScoreIds = new Set<string>((merged.sheetMusic ?? []).map((s) => s.id));
+  for (const existing of merged.deleted ?? []) {
+    if (existing.kind === 'score') usedScoreIds.add(existing.score.id);
+    else if (existing.kind === 'folder')
+      for (const entry of existing.scores) usedScoreIds.add(entry.score.id);
+  }
+  const preserveDeletedScoreLook = (score: { id: string }) => {
+    const originalId = score.id;
+    if (usedScoreIds.has(score.id)) score.id = uid();
+    usedScoreIds.add(score.id);
+    const choice = incoming.looks?.scoreLooks?.[originalId];
+    if (!choice) return;
+    merged.looks ??= { defaultProfile: null, presets: [] };
+    merged.looks.scoreLooks ??= {};
+    if (score.id in merged.looks.scoreLooks) return;
+    const mapped = remapChoice(structuredClone(choice));
+    if (mapped) merged.looks.scoreLooks[score.id] = mapped;
+  };
   for (const item of incoming.deleted ?? []) {
     if (merged.deleted?.some((d) => d.id === item.id)) continue;
-    if (item.kind !== 'score' && item.kind !== 'folder') {
-      // Keep references to live records aligned with the rest of this import.
+    if (item.kind === 'score') {
+      preserveDeletedScoreLook(item.score);
+    } else if (item.kind === 'folder') {
+      for (const entry of item.scores) preserveDeletedScoreLook(entry.score);
+    } else {
+      // Keep references to live records and remapped presets aligned with this import.
       for (const version of item.versions) {
         version.song.id = songMap.get(version.song.id) ?? version.song.id;
         version.chartId = importedChartId(version.chartId);
       }
       if (item.kind === 'setlist') {
+        if (item.setlist.exportLook) {
+          const mapped = remapChoice(item.setlist.exportLook);
+          if (mapped) item.setlist.exportLook = mapped;
+          else delete item.setlist.exportLook;
+        }
         for (const entry of item.setlist.entries)
           if (entry.chartId) entry.chartId = importedChartId(entry.chartId);
       } else {
@@ -197,21 +282,17 @@ export function mergeBackupWithIds(
         for (const chart of item.charts) {
           chart.songId = item.song.id;
           chart.id = importedChartId(chart.id);
+          if (chart.exportLook) {
+            const mapped = remapChoice(chart.exportLook);
+            if (mapped) chart.exportLook = mapped;
+            else delete chart.exportLook;
+          }
         }
       }
     }
     (merged.deleted ??= []).push(item);
   }
   merged.deleted?.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
-  if (incoming.looks) {
-    merged.looks ??= { defaultProfile: null, presets: [] };
-    // Restoring into an empty setup recovers the default; an existing preference wins.
-    merged.looks.defaultProfile ??= structuredClone(incoming.looks.defaultProfile);
-    for (const preset of incoming.looks.presets) add(merged.looks.presets, preset);
-    merged.looks.defaultPreset ??= incoming.looks.defaultPreset;
-    if (!merged.looks.scoreLook && incoming.looks.scoreLook)
-      merged.looks.scoreLook = structuredClone(incoming.looks.scoreLook);
-  }
   renumberChartNames(merged.charts);
   const library = validateLibrary(merged);
   // Validation can reorder keys, but IndexedDB compares frozen versions byte

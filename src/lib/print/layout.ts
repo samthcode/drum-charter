@@ -3,7 +3,15 @@ import { barMeter, scoreName, type DrumSheet } from '../drums';
 import type { RenderDocument, RenderSection } from '../render';
 import { faceFor, type FaceId, type PrintFamily } from './faces';
 import { measure, segments } from './fonts';
-import { itemTop, moveItem, type Hit, type Item, type Page } from './display';
+import {
+  itemBottom,
+  itemTop,
+  moveItem,
+  type Hit,
+  type Item,
+  type Page,
+  type RailGuide,
+} from './display';
 import type { ChartLook, Element, ScoreLook } from './look';
 import { engraveKitKey, engraveSheet, type EngraveOptions, type EngravedSystem } from './notation';
 
@@ -61,6 +69,7 @@ const sameStyle = (a: TextStyle, b: TextStyle) =>
 
 /** Greedy line breaking at spaces; a word wider than the line breaks between characters. */
 function wrap(runs: Run[], width: number): Line[] {
+  const maxWidth = Math.max(1, width);
   const lines: Line[] = [];
   let line: Line = { pieces: [], width: 0, size: 0 };
   let space: Run | null = null;
@@ -85,16 +94,16 @@ function wrap(runs: Run[], width: number): Line[] {
       }
       const w = measure(token, run.style.face, run.style.size);
       const gap = space ? measure(' ', space.style.face, space.style.size) : 0;
-      if (line.pieces.length && line.width + gap + w > width) breakLine();
+      if (line.pieces.length && line.width + gap + w > maxWidth) breakLine();
       if (space && line.pieces.length) push(' ', space.style, gap);
       space = null;
-      if (w <= width) {
+      if (w <= maxWidth) {
         push(token, run.style, w);
         continue;
       }
       for (const char of token) {
         const cw = measure(char, run.style.face, run.style.size);
-        if (line.pieces.length && line.width + cw > width) breakLine();
+        if (line.pieces.length && line.width + cw > maxWidth) breakLine();
         push(char, run.style, cw);
       }
     }
@@ -104,12 +113,16 @@ function wrap(runs: Run[], width: number): Line[] {
   return lines;
 }
 
-/** Text shortened with an ellipsis to fit a width. */
+/** Text shortened with an ellipsis to fit a width; returns empty if nothing meaningful fits. */
 function fitText(text: string, style: TextStyle, width: number) {
+  if (width <= 0 || !text) return '';
   if (measure(text, style.face, style.size) <= width) return text;
+  if (measure('…', style.face, style.size) > width) return '';
   const chars = [...text];
-  while (chars.length && measure(chars.join('') + '…', style.face, style.size) > width) chars.pop();
-  return chars.join('').trimEnd() + '…';
+  while (chars.length && measure(chars.join('').trimEnd() + '…', style.face, style.size) > width)
+    chars.pop();
+  const kept = chars.join('').trimEnd();
+  return kept ? kept + '…' : '';
 }
 
 /* ───────────── Drawing blocks ───────────── */
@@ -124,6 +137,8 @@ type Block = {
   full?: boolean;
   /** Space kept above the block unless it starts a page or column. */
   gap?: number;
+  /** Rail divider X (centre of gutter), half-gutter offset and vertical span (Rail layout only). */
+  rail?: { x: number; gapHalf: number; y1: number; y2: number };
 };
 
 class Draw {
@@ -301,8 +316,9 @@ function sheetBlock(
     shown = firstBars.get(sheet) ?? firstBarOf(sheet);
     firstBars.set(sheet, shown);
   }
-  // Staff space: 4.65 pt at 11 pt type and 100%, then the look's size and the placement's own.
-  const space = 4.65 * (c.em / 11) * (look.notationSize / 100) * ((sheet.scale ?? 100) / 100);
+  // Staff space: 4.65 pt at 11 pt type and 100%, scaled gently with base size and placement.
+  const space =
+    4.65 * (Math.min(c.em, 14) / 11) * (look.notationSize / 100) * ((sheet.scale ?? 100) / 100);
   const caption = `${sheet.name?.trim() || ''}${first && sheet.bars.length > 1 ? `${sheet.name?.trim() ? ' · ' : ''}bar 1 of ${sheet.bars.length}` : ''}`;
   let y = 0;
   if (caption)
@@ -339,15 +355,23 @@ function stack(parts: { block: Block; x?: number; gap?: number }[]): Block {
   const d = new Draw();
   const breaks: number[] = [];
   let y = 0;
+  let rail: Block['rail'];
   for (const { block, x = 0, gap = 0 } of parts) {
     if (y > 0) y += gap;
     if (y > 0) breaks.push(y);
+    if (block.rail && !rail)
+      rail = {
+        x: block.rail.x + x,
+        gapHalf: block.rail.gapHalf,
+        y1: block.rail.y1 + y,
+        y2: block.rail.y2 + y,
+      };
     d.place(block.items, x, y);
     for (const hit of block.hits) d.hits.push({ ...hit, x: hit.x + x, y: hit.y + y });
     for (const b of block.breaks ?? []) breaks.push(y + b);
     y += block.height;
   }
-  return { height: y, items: d.items, hits: d.hits, breaks };
+  return { height: y, items: d.items, hits: d.hits, breaks, ...(rail ? { rail } : {}) };
 }
 
 /* ───────────── Section body (lyrics, notes, entry, cues, changes) ───────────── */
@@ -356,7 +380,7 @@ function bodyBlock(
   c: Ctx,
   s: RenderSection,
   width: number,
-  opts: { lyricItalic?: boolean; noteSize?: number; cueSheets?: boolean },
+  opts: { lyricItalic?: boolean; noteSize?: number },
 ) {
   const d = new Draw();
   const look = c.look;
@@ -369,7 +393,7 @@ function bodyBlock(
     for (const line of s.lyrics) {
       if (y > start) breaks.push(y);
       y += line.trim()
-        ? d.paragraph([{ text: line, style }], 0, y, width, 1.38)
+        ? d.paragraph([{ text: line, style }], 0, y, width, 1.38, 'left', breaks)
         : style.size * 1.38;
     }
     d.hit('lyrics', 0, start, width, y - start, s);
@@ -412,19 +436,23 @@ function bodyBlock(
     if (!cue.text.trim()) continue;
     if (y) y += gap;
     const start = y;
+    if (y) breaks.push(y);
     y += d.paragraph(
       [{ text: `→ ${cue.text}`, style: c.style(0.8, { bold: true, color: c.ink.accent }) }],
       0,
       y,
       width,
       1.3,
+      'left',
+      breaks,
     );
     d.hit('cue', 0, start, width, y - start, s);
   }
   if (s.changes.length) {
     if (y) y += gap;
     const start = y;
-    for (const change of s.changes)
+    for (const change of s.changes) {
+      if (y) breaks.push(y);
       y += d.paragraph(
         [
           { text: `${change.bar}: `, style: c.style(0.76, { bold: true }) },
@@ -434,7 +462,10 @@ function bodyBlock(
         y,
         width,
         1.35,
+        'left',
+        breaks,
       );
+    }
     d.hit('mark', 0, start, width, y - start, s);
   }
   return { height: y, items: d.items, hits: d.hits, breaks };
@@ -447,25 +478,66 @@ function sheetsOf(s: RenderSection) {
 
 /* ───────────── Rehearsal marks and counts ───────────── */
 
-function markBox(d: Draw, c: Ctx, s: RenderSection, x: number, top: number, filled: boolean) {
-  if (!s.mark) return 0;
-  const style = c.style(0.86 * (c.look.headSize / 100), { bold: true });
-  const size = style.size * 1.75;
-  const width = Math.max(size, measure(s.mark, style.face, style.size) + style.size * 0.6);
-  const colour = c.ink.mark(s.role);
-  const fill = filled || c.look.colour === 'roles';
-  d.rect(x, top, width, size, fill ? colour : undefined, fill ? undefined : colour, 1.2);
-  d.text(
-    x + (width - measure(s.mark, style.face, style.size)) / 2,
-    top + size / 2 + style.size * 0.34,
-    s.mark,
-    { ...style, color: fill ? WHITE : colour },
-  );
-  d.hit('mark', x, top, width, size, s);
-  return width;
+function markMetrics(c: Ctx, s: RenderSection, maxWidth?: number) {
+  if (!s.mark) return { width: 0, height: 0 };
+  const raw = c.style(0.84 * (c.look.headSize / 100), { bold: true });
+  const rawHeight = raw.size * 1.65;
+  const rawWidth = Math.max(rawHeight, measure(s.mark, raw.face, raw.size) + raw.size * 0.55);
+  const shrink = maxWidth && rawWidth > maxWidth && rawWidth > 0 ? maxWidth / rawWidth : 1;
+  const style = shrink < 1 ? { ...raw, size: raw.size * shrink } : raw;
+  return { width: rawWidth * shrink, height: rawHeight * shrink, style };
 }
 
-/** The big count, right-aligned at `right`, with its small word underneath. */
+function markBox(
+  d: Draw,
+  c: Ctx,
+  s: RenderSection,
+  x: number,
+  top: number,
+  filled: boolean,
+  maxWidth?: number,
+) {
+  const m = markMetrics(c, s, maxWidth);
+  if (!m.width || !m.style) return { width: 0, height: 0 };
+  const colour = c.ink.mark(s.role);
+  const fill = filled || c.look.colour === 'roles';
+  d.rect(x, top, m.width, m.height, fill ? colour : undefined, fill ? undefined : colour, 1.2);
+  d.text(
+    x + (m.width - measure(s.mark, m.style.face, m.style.size)) / 2,
+    top + m.height / 2 + m.style.size * 0.34,
+    s.mark,
+    { ...m.style, color: fill ? WHITE : colour },
+  );
+  d.hit('mark', x, top, m.width, m.height, s);
+  return { width: m.width, height: m.height };
+}
+
+const isExpressionCount = (count: string) => count.length > 4 || !/^[0-9?]+$/.test(count);
+
+/** Estimate the horizontal width `countBlock` will take, for collision-free rail planning. */
+function estimateCountWidth(
+  c: Ctx,
+  s: RenderSection,
+  size: number,
+  word: boolean,
+  maxWidth: number,
+) {
+  if (isExpressionCount(s.count)) {
+    const style = c.style(0.8 * Math.min(1.2, c.look.countSize / 100), { bold: true });
+    return Math.min(maxWidth, 7 * c.em, measure(s.count, style.face, style.size));
+  }
+  const style = c.style(size * (c.look.countSize / 100), { bold: true });
+  const rawW = measure(s.count, style.face, style.size);
+  const scale = rawW > maxWidth && rawW > 0 ? maxWidth / rawW : 1;
+  const w = rawW * scale;
+  const wordW =
+    word && s.countWord
+      ? measure(s.countWord, c.face(), 0.34 * size * (c.look.countSize / 100) * scale * c.em)
+      : 0;
+  return Math.min(maxWidth, Math.max(w, wordW));
+}
+
+/** The big count, right-aligned at `right`, clamped to `maxWidth` so it never overlaps titles. */
 function countBlock(
   d: Draw,
   c: Ctx,
@@ -474,85 +546,164 @@ function countBlock(
   top: number,
   size: number,
   word: boolean,
+  maxWidth: number,
 ) {
-  if (c.look.layout !== 'roadmap' && s.count.length > 4) {
-    // An expression ("until cue") reads as words, not a numeral.
-    const style = c.style(0.8, { bold: true });
-    const h = d.paragraph(
-      [{ text: s.count, style }],
-      right - 7 * c.em,
-      top,
-      7 * c.em,
-      1.2,
-      'right',
+  const limit = Math.max(1, maxWidth);
+  if (isExpressionCount(s.count)) {
+    // An expression ("until cue", "14 + 2 stop") reads as wrapped words, never overflowing left.
+    const boxW = Math.min(7 * c.em, limit);
+    const style = c.style(0.8 * Math.min(1.2, c.look.countSize / 100), { bold: true });
+    const lines = wrap([{ text: s.count, style }], boxW);
+    const actualW = Math.min(
+      boxW,
+      lines.reduce((max, line) => Math.max(max, line.width), 0),
     );
-    d.hit('count', right - 7 * c.em, top, 7 * c.em, h, s);
-    return { width: Math.min(7 * c.em, measure(s.count, style.face, style.size)), height: h };
+    const h = d.paragraph([{ text: s.count, style }], right - boxW, top, boxW, 1.2, 'right');
+    d.hit('count', right - actualW, top, actualW, h, s);
+    return { width: actualW, height: h };
   }
-  const style = c.style(size * (c.look.countSize / 100), { bold: true });
-  const w = measure(s.count, style.face, style.size);
+  const factor = size * (c.look.countSize / 100);
+  const rawStyle = c.style(factor, { bold: true });
+  const rawW = measure(s.count, rawStyle.face, rawStyle.size);
+  const shrink = rawW > limit && rawW > 0 ? limit / rawW : 1;
+  const style = { ...rawStyle, size: rawStyle.size * shrink };
+  const w = rawW * shrink;
   d.textRight(right, top + style.size * 0.78, s.count, style);
   let height = style.size * 0.86;
+  let wordW = 0;
   if (word && s.countWord) {
-    const small = { ...c.style(0.34 * size * (c.look.countSize / 100), { color: SUB }) };
-    d.textRight(right, top + height + small.size * 1.1, s.countWord, small);
-    height += small.size * 1.35;
+    const small = c.style(0.34 * factor * shrink, { color: SUB });
+    wordW = measure(s.countWord, small.face, small.size);
+    d.textRight(right, top + height + small.size * 1.05, s.countWord, small);
+    height += small.size * 1.3;
   }
-  d.hit('count', right - w, top, w, height, s);
-  return {
-    width: Math.max(w, word ? measure(s.countWord, c.face(), 0.34 * size * c.em) : 0),
-    height,
-  };
+  const totalW = Math.max(w, wordW);
+  d.hit('count', right - totalW, top, totalW, height, s);
+  return { width: totalW, height };
 }
 
-/* ───────────── Layouts ───────────── */
+/* ───────────── Layouts: Rail, Stacked, Grid ───────────── */
 
-function standRow(c: Ctx, s: RenderSection, width: number, stage: boolean): Block {
+function railRow(c: Ctx, s: RenderSection, width: number): Block {
   const d = new Draw();
   const em = c.em;
-  const padTop = (stage ? 0.45 : 0.55) * em;
-  d.line(0, 0, width, 0, stage ? INK : HAIR, stage ? 1.5 : 0.75);
-  const railWidth = stage ? width : width * 0.3;
-  const gap = 1.1 * em;
-  // Rail: mark, name (+ tempo), count.
-  const markWidth = markBox(d, c, s, 0, padTop, false);
-  const count = countBlock(d, c, s, railWidth, padTop, stage ? 2.3 : 1.95, !stage);
-  const nameX = markWidth ? markWidth + 0.6 * em : 0;
-  const nameWidth = Math.max(railWidth - nameX - count.width - 0.6 * em, 3 * em);
-  const nameStyle = stage
-    ? c.style(1.3 * (c.look.headSize / 100), { bold: true })
-    : c.style(0.98 * (c.look.headSize / 100), { bold: true });
-  const name = stage ? s.name.toUpperCase() : s.name;
-  let nameHeight = d.paragraph(
-    [{ text: name, style: nameStyle }],
-    nameX,
-    padTop + (stage ? 0.15 * em : 0.1 * em),
-    nameWidth,
-    1.15,
+  const padTop = 0.52 * em;
+  d.line(0, 0, width, 0, HAIR, 0.75);
+  const gap = Math.min(1.05 * em, Math.max(0.6 * em, width * 0.032));
+  const minBody = Math.min(width * 0.4, 6.5 * em);
+  // Respect railWidth proportionally across 22%–54% without clamping out the lower range at 18pt.
+  const railWidth = Math.max(
+    width * 0.22,
+    Math.min(width * (c.look.railWidth / 100), width - gap - minBody),
   );
-  if (c.look.showTempo && s.musical)
-    nameHeight += d.paragraph(
-      [{ text: s.musical, style: c.style(0.72, { color: SUB }) }],
-      nameX,
-      padTop + nameHeight + 0.1 * em,
-      nameWidth,
-      1.3,
+  const markInfo = markMetrics(c, s);
+  const nameX = markInfo.width ? markInfo.width + 0.55 * em : 0;
+  const estCount = estimateCountWidth(c, s, 1.85, true, Math.max(2 * em, railWidth * 0.45));
+  const sideRoom = railWidth - nameX - estCount - 0.5 * em;
+  const nameStyle = c.style(0.96 * (c.look.headSize / 100), { bold: true });
+  // Only place [Mark] Name Count on one row when the name has real room; otherwise stack neatly
+  // inside `railWidth` so narrow 2-column rails never overlap even at 200% heading size.
+  let railHeight = 0;
+  let keepTogetherTop = padTop;
+  const railBreaks: number[] = [];
+  if (sideRoom >= 4.8 * em) {
+    const mark = markBox(d, c, s, 0, padTop, false, railWidth);
+    const count = countBlock(
+      d,
+      c,
+      s,
+      railWidth,
+      padTop,
+      1.85,
+      true,
+      Math.max(1, railWidth - nameX - 4.8 * em),
     );
-  d.hit('mark', nameX, padTop, nameWidth, nameHeight, s);
-  const railHeight = Math.max(
-    nameHeight + 0.1 * em,
-    count.height,
-    markWidth ? 0.86 * (c.look.headSize / 100) * em * 1.75 : 0,
-  );
-  const bodyX = stage ? 0 : railWidth + gap;
-  const body = bodyBlock(c, s, width - bodyX, { noteSize: stage ? 1 : 0.88 });
-  const bodyTop = stage ? padTop + railHeight + (body.height ? 0.3 * em : 0) : padTop;
-  d.place(body.items, bodyX, bodyTop);
-  for (const hit of body.hits) d.hits.push({ ...hit, x: hit.x + bodyX, y: hit.y + bodyTop });
-  const breaks = (body.breaks ?? []).map((b) => b + bodyTop);
-  let height = stage ? bodyTop + body.height : padTop + Math.max(railHeight, body.height);
-  const head: Block = { height, items: d.items, hits: d.hits, breaks };
-  // Scores run the full width of the row, from the left edge, so they get room to breathe.
+    keepTogetherTop = padTop + Math.max(mark.height, count.height);
+    const nameWidth = Math.max(2 * em, railWidth - nameX - count.width - 0.5 * em);
+    let nameH = d.paragraph(
+      [{ text: s.name, style: nameStyle }],
+      nameX,
+      padTop + 0.08 * em,
+      nameWidth,
+      1.15,
+      'left',
+      railBreaks,
+    );
+    if (s.tempoLabel)
+      nameH +=
+        0.1 * em +
+        d.paragraph(
+          [{ text: s.tempoLabel, style: c.style(0.72, { color: SUB }) }],
+          nameX,
+          padTop + nameH + 0.16 * em,
+          nameWidth,
+          1.25,
+          'left',
+          railBreaks,
+        );
+    d.hit('mark', nameX, padTop, nameWidth, nameH, s);
+    railHeight = Math.max(nameH + 0.08 * em, count.height, mark.height);
+  } else {
+    const mark = markBox(d, c, s, 0, padTop, false, railWidth);
+    const besideMark = railWidth - (mark.width ? mark.width + 0.35 * em : 0);
+    const minCountRoom = Math.min(railWidth * 0.45, 2.2 * em);
+    let topH = mark.height;
+    if (!mark.width || besideMark >= minCountRoom) {
+      const count = countBlock(d, c, s, railWidth, padTop, 1.45, false, besideMark);
+      topH = Math.max(mark.height, count.height);
+    } else {
+      // Mark fills most of the rail (e.g. 22% rail + 200% heading): stack count cleanly below it.
+      const countTop = padTop + mark.height + 0.2 * em;
+      const count = countBlock(d, c, s, railWidth, countTop, 1.35, false, railWidth);
+      topH = mark.height + 0.2 * em + count.height;
+    }
+    keepTogetherTop = padTop + topH;
+    const nameTop = padTop + topH + 0.25 * em;
+    let nameH = d.paragraph(
+      [{ text: s.name, style: nameStyle }],
+      0,
+      nameTop,
+      railWidth,
+      1.15,
+      'left',
+      railBreaks,
+    );
+    if (s.tempoLabel)
+      nameH +=
+        0.08 * em +
+        d.paragraph(
+          [{ text: s.tempoLabel, style: c.style(0.72, { color: SUB }) }],
+          0,
+          nameTop + nameH + 0.08 * em,
+          railWidth,
+          1.25,
+          'left',
+          railBreaks,
+        );
+    d.hit('mark', 0, nameTop, railWidth, nameH, s);
+    railHeight = topH + 0.25 * em + nameH;
+  }
+
+  const bodyX = railWidth + gap;
+  const body = bodyBlock(c, s, width - bodyX, { noteSize: 0.88 });
+  d.place(body.items, bodyX, padTop);
+  for (const hit of body.hits) d.hits.push({ ...hit, x: hit.x + bodyX, y: hit.y + padTop });
+  // Keep mark + bar count intact. Below them, body breaks never split body items (and any rail
+  // text line straddling a break stays whole in head, bounded by headBottom during pagination);
+  // below the body, remaining rail lines split directly on railBreaks.
+  const bodyBreaks = (body.breaks ?? []).map((b) => b + padTop);
+  const bodyBottom = padTop + body.height;
+  const safeBodyBreaks = bodyBreaks.filter((b) => b >= keepTogetherTop);
+  const safeRailBreaks = railBreaks.filter((b) => b >= Math.max(keepTogetherTop, bodyBottom - 0.5));
+  const breaks = [...new Set([...safeBodyBreaks, ...safeRailBreaks])].sort((a, b) => a - b);
+  const headHeight = padTop + Math.max(railHeight, body.height);
+  const head: Block = {
+    height: headHeight,
+    items: d.items,
+    hits: d.hits,
+    breaks,
+    rail: { x: railWidth + gap / 2, gapHalf: gap / 2, y1: 0, y2: headHeight },
+  };
   const sheets = sheetsOf(s).map((sheet) => ({
     block: sheetBlock(c, sheet, width, s.look, s),
     gap: 0.4 * em,
@@ -561,77 +712,67 @@ function standRow(c: Ctx, s: RenderSection, width: number, stage: boolean): Bloc
     { block: head },
     ...sheets.map((x, i) => ({ ...x, gap: i === 0 ? 0.45 * em : x.gap })),
   ]);
-  height = row.height + (stage ? 0.55 : 0.6) * em;
-  return { ...row, height };
+  return { ...row, height: row.height + 0.55 * em };
 }
 
-function sessionRow(c: Ctx, s: RenderSection, width: number, first: boolean): Block {
+function stackedRow(c: Ctx, s: RenderSection, width: number, first: boolean): Block {
   const d = new Draw();
   const em = c.em;
-  const top = 0.5 * em;
-  if (!first) d.line(0, 0, width, 0, HAIR, 0.75);
-  const markWidth = markBox(d, c, s, 0, top, true);
-  const headSize = 0.86 * (c.look.headSize / 100);
-  const markHeight = markWidth ? headSize * em * 1.75 : headSize * em * 1.2;
-  const centre = top + markHeight / 2;
-  const nameX = markWidth ? markWidth + 0.65 * em : 0;
-  const nameStyle = c.style(headSize, { bold: true });
-  const countStyle = c.style(1.25 * (c.look.countSize / 100), { bold: true });
-  const wordStyle = c.style(0.55 * 1.25 * (c.look.countSize / 100), { color: SUB });
-  const word = s.countWord ? ` ${s.countWord}` : '';
-  const countWidth =
-    measure(s.count, countStyle.face, countStyle.size) +
-    measure(word, wordStyle.face, wordStyle.size);
-  const tempo = c.look.showTempo && s.musical ? `  ${s.musical}` : '';
-  const tempoStyle = c.style(0.72, { color: SUB });
-  const available = width - nameX - countWidth - em;
-  const name = fitText(
-    s.name.toUpperCase(),
-    nameStyle,
-    available - measure(tempo, tempoStyle.face, tempoStyle.size),
-  );
-  d.text(nameX, centre + nameStyle.size * 0.34, name, nameStyle);
-  if (tempo)
-    d.text(
-      nameX + measure(name, nameStyle.face, nameStyle.size),
-      centre + nameStyle.size * 0.34,
-      tempo,
-      tempoStyle,
-    );
-  d.hit('mark', nameX, top, available, markHeight, s);
-  const countX = width - countWidth;
-  d.text(countX, centre + countStyle.size * 0.34, s.count, countStyle);
-  if (word)
-    d.text(
-      countX + measure(s.count, countStyle.face, countStyle.size),
-      centre + countStyle.size * 0.34,
-      word,
-      wordStyle,
-    );
-  d.hit('count', countX, top, countWidth, markHeight, s);
-  const head: Block = { height: top + markHeight, items: d.items, hits: d.hits };
+  const top = 0.48 * em;
+  const boldRule = c.em >= 13.5 || c.look.colour === 'roles';
+  if (!first || boldRule) d.line(0, 0, width, 0, boldRule ? INK : HAIR, boldRule ? 1.25 : 0.75);
+  const mark = markBox(d, c, s, 0, top, false);
+  const nameX = mark.width ? mark.width + 0.55 * em : 0;
+  const countMax = Math.max(3 * em, width * 0.36);
+  const showWord = width >= 260 && !boldRule;
+  const count = countBlock(d, c, s, width, top, boldRule ? 1.85 : 1.55, showWord, countMax);
+  const nameWidth = Math.max(3 * em, width - nameX - count.width - 0.65 * em);
+  const nameStyle = c.style((boldRule ? 1.08 : 0.96) * (c.look.headSize / 100), { bold: true });
+  const nameTop =
+    top +
+    (mark.height > nameStyle.size * 1.2 ? (mark.height - nameStyle.size * 1.15) / 2 : 0.05 * em);
+  let nameH = d.paragraph([{ text: s.name, style: nameStyle }], nameX, nameTop, nameWidth, 1.15);
+  if (s.tempoLabel) {
+    const tempoStyle = c.style(0.74, { color: SUB });
+    const singleNameW = measure(s.name, nameStyle.face, nameStyle.size);
+    const tempoW = measure(`  ${s.tempoLabel}`, tempoStyle.face, tempoStyle.size);
+    if (singleNameW + tempoW <= nameWidth) {
+      d.text(nameX + singleNameW, nameTop + nameStyle.size * 0.9, `  ${s.tempoLabel}`, tempoStyle);
+    } else {
+      nameH +=
+        0.08 * em +
+        d.paragraph(
+          [{ text: s.tempoLabel, style: tempoStyle }],
+          nameX,
+          nameTop + nameH + 0.08 * em,
+          nameWidth,
+          1.25,
+        );
+    }
+  }
+  d.hit('mark', nameX, top, nameWidth, Math.max(mark.height, nameTop - top + nameH), s);
+  const headHeight = top + Math.max(mark.height, nameTop - top + nameH, count.height);
+  const head: Block = { height: headHeight, items: d.items, hits: d.hits };
+  const body = bodyBlock(c, s, width, { noteSize: boldRule ? 0.95 : 0.88 });
   const sheets = sheetsOf(s).map((sheet) => ({
     block: sheetBlock(c, sheet, width, s.look, s),
-    gap: 0.4 * em,
+    gap: 0.38 * em,
   }));
-  const body = bodyBlock(c, s, width, { lyricItalic: true });
   const row = stack([
     { block: head },
-    ...sheets.map((x, i) => ({ ...x, gap: i === 0 ? 0.35 * em : x.gap })),
-    ...(body.height ? [{ block: body, gap: 0.35 * em }] : []),
+    ...(body.height ? [{ block: body, gap: 0.3 * em }] : []),
+    ...sheets.map((x, i) => ({ ...x, gap: i === 0 ? 0.38 * em : x.gap })),
   ]);
-  return { ...row, height: row.height + 0.7 * em };
+  return { ...row, height: row.height + 0.55 * em };
 }
 
 function cueRow(c: Ctx, s: RenderSection, width: number): Block {
   const d = new Draw();
   const em = c.em;
-  const pad = 0.45 * em;
+  const pad = 0.42 * em;
   const style = c.style(0.92, { bold: true });
-  const detail = [s.notes, s.bars ? `${s.bars} ${s.bars === 1 ? 'bar' : 'bars'}` : '']
-    .filter(Boolean)
-    .join(' · ');
-  const top = 0.35 * em;
+  const detail = s.bars ? `${s.bars} ${s.bars === 1 ? 'bar' : 'bars'}` : '';
+  const top = 0.32 * em;
   const h = d.paragraph(
     [
       { text: s.name, style },
@@ -639,7 +780,7 @@ function cueRow(c: Ctx, s: RenderSection, width: number): Block {
     ],
     0.7 * em + 3,
     top + pad,
-    width - 1.4 * em - 3,
+    Math.max(3 * em, width - 1.4 * em - 3),
     1.3,
   );
   d.items.unshift({ kind: 'rect', x: 0, y: top, w: width, h: h + 2 * pad, fill: SOFT });
@@ -648,53 +789,112 @@ function cueRow(c: Ctx, s: RenderSection, width: number): Block {
   return { height: top * 2 + h + 2 * pad, items: d.items, hits: d.hits };
 }
 
-function roadmapTiles(c: Ctx, sections: RenderSection[], width: number, perRow: number): Block[] {
+function buildGridTile(c: Ctx, s: RenderSection, tileWidth: number): Block {
   const em = c.em;
-  const gap = em;
+  const head = new Draw();
+  head.line(0, 0, tileWidth, 0, s.cue ? c.ink.accent : INK, 1.5);
+  const top = 0.42 * em;
+  const mark = s.cue ? { width: 0, height: 0 } : markBox(head, c, s, 0, top, false);
+  const count = s.cue
+    ? { width: 0, height: 0 }
+    : countBlock(head, c, s, tileWidth, top, 1.55, false, tileWidth * 0.42);
+  const nameStyle = c.style(0.94 * (c.look.headSize / 100), {
+    bold: true,
+    color: s.cue ? c.ink.accent : INK,
+  });
+  const nameX = mark.width ? mark.width + 0.45 * em : 0;
+  const nameRoom = tileWidth - nameX - count.width - 0.45 * em;
+  let y = top;
+  if (nameRoom >= 4 * em || s.cue) {
+    const nameW = Math.max(2 * em, s.cue ? tileWidth : nameRoom);
+    const nameH = head.paragraph(
+      [{ text: s.name, style: nameStyle }],
+      nameX,
+      top + 0.05 * em,
+      nameW,
+      1.15,
+    );
+    head.hit(s.cue ? 'cue' : 'mark', nameX, top, nameW, nameH, s);
+    y = top + Math.max(count.height, mark.height, nameH + 0.05 * em);
+  } else {
+    const topH = Math.max(mark.height, count.height);
+    const nameTop = top + topH + 0.2 * em;
+    const nameH = head.paragraph([{ text: s.name, style: nameStyle }], 0, nameTop, tileWidth, 1.15);
+    head.hit('mark', 0, nameTop, tileWidth, nameH, s);
+    y = nameTop + nameH;
+  }
+  if (s.tempoLabel) {
+    y += 0.1 * em;
+    y += head.paragraph(
+      [{ text: s.tempoLabel, style: c.style(0.7, { color: SUB }) }],
+      0,
+      y,
+      tileWidth,
+      1.25,
+    );
+  }
+  const headBlock: Block = { height: y, items: head.items, hits: head.hits };
+  const body = bodyBlock(c, s, tileWidth, { lyricItalic: true });
+  const sheets = sheetsOf(s).map((sheet) => ({
+    block: sheetBlock(c, sheet, tileWidth, s.look, s),
+    gap: 0.3 * em,
+  }));
+  const tile = stack([
+    { block: headBlock },
+    ...(body.height ? [{ block: body, gap: 0.28 * em }] : []),
+    ...sheets,
+  ]);
+  return { ...tile, height: tile.height + 0.7 * em };
+}
+
+function gridTiles(c: Ctx, sections: RenderSection[], width: number, perRow: number): Block[] {
+  const em = c.em;
+  const gap = 0.9 * em;
   const tileWidth = (width - gap * (perRow - 1)) / perRow;
   const rows: Block[] = [];
-  for (let i = 0; i < sections.length; i += perRow) {
+  let pending: Block[] = [];
+
+  const flush = () => {
+    if (!pending.length) return;
     const d = new Draw();
     let height = 0;
-    sections.slice(i, i + perRow).forEach((s, j) => {
+    pending.forEach((tile, j) => {
       const x = j * (tileWidth + gap);
-      const tile = new Draw();
-      tile.line(0, 0, tileWidth, 0, s.cue ? c.ink.accent : INK, 1.5);
-      const top = 0.45 * em;
-      const markWidth = s.cue ? 0 : markBox(tile, c, s, 0, top, false);
-      const count = s.cue
-        ? { width: 0, height: 0 }
-        : countBlock(tile, c, s, tileWidth, top, 1.7, false);
-      const nameStyle = c.style(0.98 * (c.look.headSize / 100), {
-        bold: true,
-        color: s.cue ? c.ink.accent : INK,
-      });
-      const nameX = markWidth ? markWidth + 0.5 * em : 0;
-      const lineHeight = Math.max(
-        count.height,
-        markWidth ? 0.86 * (c.look.headSize / 100) * em * 1.75 : 0,
-        nameStyle.size * 1.2,
-      );
-      const name = fitText(s.name, nameStyle, tileWidth - nameX - count.width - 0.5 * em);
-      tile.text(nameX, top + lineHeight / 2 + nameStyle.size * 0.34, name, nameStyle);
-      tile.hit(s.cue ? 'cue' : 'mark', nameX, top, tileWidth - nameX - count.width, lineHeight, s);
-      let y = top + lineHeight + 0.3 * em;
-      if (s.lyrics.length) {
-        const style = c.style(0.92 * (c.look.lyricSize / 100), { italic: true });
-        tile.text(0, y + style.size * 0.95, fitText(s.lyrics[0], style, tileWidth), style);
-        tile.hit('lyrics', 0, y, tileWidth, style.size * 1.38, s);
-        y += style.size * 1.38;
-      }
-      const body = bodyBlock(c, { ...s, lyrics: [] }, tileWidth, {});
-      tile.place(body.items, 0, y);
-      for (const hit of body.hits) tile.hits.push({ ...hit, y: hit.y + y });
-      y += body.height + 0.8 * em;
       d.place(tile.items, x, 0);
       for (const hit of tile.hits) d.hits.push({ ...hit, x: hit.x + x });
-      height = Math.max(height, y);
+      height = Math.max(height, tile.height);
     });
-    rows.push({ height, items: d.items, hits: d.hits, full: true });
+    // Preserve every break offset that doesn't slice through any tile in this row.
+    const candidates = new Set<number>();
+    for (const tile of pending) for (const b of tile.breaks ?? []) candidates.add(b);
+    const breaks = [...candidates]
+      .sort((a, b) => a - b)
+      .filter((b) =>
+        pending.every(
+          (tile) =>
+            b >= tile.height - 0.5 || (tile.breaks ?? []).some((tb) => Math.abs(tb - b) < 0.5),
+        ),
+      );
+    rows.push({ height, items: d.items, hits: d.hits, breaks, full: true });
+    pending = [];
+  };
+
+  for (const s of sections) {
+    const ctx = s.look === c.look ? c : { ...c, look: { ...s.look, layout: c.look.layout } };
+    // Sections with attached sheet music get full-width row pagination so long scores split
+    // cleanly across pages between systems instead of overflowing a narrow grid cell.
+    if (sheetsOf(s).length > 0) {
+      flush();
+      const fullTile = buildGridTile(ctx, s, width);
+      rows.push({ ...fullTile, full: true });
+      continue;
+    }
+    const tile = buildGridTile(ctx, s, tileWidth);
+    if (tile.height > 320 && pending.length > 0) flush();
+    pending.push(tile);
+    if (tile.height > 320 || pending.length >= perRow) flush();
   }
+  flush();
   return rows;
 }
 
@@ -703,6 +903,7 @@ function roadmapTiles(c: Ctx, sections: RenderSection[], width: number, perRow: 
 type Head = {
   title: string;
   by: string;
+  attribution?: string;
   /** Big figures right of the title: [value, label]. */
   meta: [string, string][];
   warnings: string[];
@@ -720,6 +921,7 @@ function chartHead(c: Ctx, doc: RenderDocument): Head {
   return {
     title: doc.title,
     by: c.look.showBy ? [doc.artist, doc.arrangement].filter(Boolean).join(' · ') : '',
+    attribution: doc.attribution || undefined,
     meta,
     warnings: doc.warnings,
   };
@@ -737,12 +939,15 @@ function headerBlock(
   if (songHead) {
     const style = c.style(0.78, { color: SUB });
     d.text(0, style.size, songHead.left, style);
-    if (songHead.right)
-      d.textRight(width, style.size, fitText(songHead.right, style, width * 0.7), style);
+    if (songHead.right) {
+      const rightRoom = Math.max(0, width - measure(songHead.left, style.face, style.size) - em);
+      const text = fitText(songHead.right, style, rightRoom);
+      if (text) d.textRight(width, style.size, text, style);
+    }
     y += style.size * 1.3 + 0.5 * em;
   }
-  const numberStyle = c.style(1.75, { bold: true });
-  const labelStyle = c.style(0.66, { color: SUB });
+  const numberStyle = c.style(1.65, { bold: true });
+  const labelStyle = c.style(0.64, { color: SUB });
   const columns = head.meta.map(([value, label]) => ({
     value,
     label,
@@ -752,21 +957,31 @@ function headerBlock(
     ),
   }));
   const metaWidth =
-    columns.reduce((sum, col) => sum + col.width, 0) + Math.max(0, columns.length - 1) * 1.3 * em;
+    columns.reduce((sum, col) => sum + col.width, 0) + Math.max(0, columns.length - 1) * 1.2 * em;
   const metaHeight = columns.length ? numberStyle.size + labelStyle.size * 1.4 : 0;
-  const leftWidth = width - metaWidth - (columns.length ? 18 : 0);
-  const titleStyle = c.style(2.35 * (c.look.titleSize / 100), { bold: true });
+  const leftWidth = Math.max(8 * em, width - metaWidth - (columns.length ? 16 : 0));
+  const titleStyle = c.style(2.2 * (c.look.titleSize / 100), { bold: true });
   const top = y;
   let left = d.paragraph([{ text: head.title, style: titleStyle }], 0, y, leftWidth, 1.06);
   if (head.by)
     left +=
-      0.35 * em +
+      0.32 * em +
       d.paragraph(
-        [{ text: head.by, style: c.style(0.92, { color: SUB }) }],
+        [{ text: head.by, style: c.style(0.9, { color: SUB }) }],
         0,
-        y + left + 0.35 * em,
+        y + left + 0.32 * em,
         leftWidth,
-        1.3,
+        1.28,
+      );
+  if (head.attribution)
+    left +=
+      0.2 * em +
+      d.paragraph(
+        [{ text: head.attribution, style: c.style(0.68, { color: SUB, italic: true }) }],
+        0,
+        y + left + 0.2 * em,
+        leftWidth,
+        1.25,
       );
   // Tempo, time and bars sit right of the title, bottom-aligned with it.
   const height = Math.max(left, metaHeight);
@@ -779,12 +994,12 @@ function headerBlock(
       numberStyle,
     );
     d.textRight(x, top + height - labelStyle.size * 0.3, col.label, labelStyle);
-    x -= col.width + 1.3 * em;
+    x -= col.width + 1.2 * em;
   }
-  y = top + height + 0.7 * em;
+  y = top + height + 0.65 * em;
   d.line(0, y, width, y, INK, 1.5);
   d.hit('title', 0, top, width, y - top);
-  y += 0.9 * em;
+  y += 0.85 * em;
   if (head.warnings.length) {
     const pad = 0.4 * em;
     const h = d.paragraph(
@@ -800,7 +1015,7 @@ function headerBlock(
     d.items.unshift({ kind: 'rect', x: 0, y, w: width, h: h + 2 * pad, fill: SOFT });
     d.rect(0, y, 2.25, h + 2 * pad, INK);
     d.hit('title', 0, y, width, h + 2 * pad);
-    y += h + 2 * pad + 0.9 * em;
+    y += h + 2 * pad + 0.85 * em;
   }
   return { height: y, items: d.items, hits: d.hits, full: true };
 }
@@ -823,6 +1038,7 @@ function formBlock(c: Ctx, doc: RenderDocument, width: number): Block | null {
   if (look.form === 'off' || doc.lyricsOnly || !doc.sections.length) return null;
   const d = new Draw();
   const em = c.em;
+  const markOf = (s: RenderSection) => (look.formMarks ? s.mark : '');
   const items = doc.sections.map((s) => ({ s, bars: s.bars || (s.cue ? 1 : 4) }));
   // Cue rows are call-outs between sections: they take no bars of the song.
   const total = Math.max(
@@ -833,31 +1049,36 @@ function formBlock(c: Ctx, doc: RenderDocument, width: number): Block | null {
   if (look.form === 'text') {
     const runs: Run[] = [];
     items.forEach(({ s }, i) => {
-      if (i) runs.push({ text: '  ›  ', style: c.style(0.86, { color: SUB }) });
+      if (i) runs.push({ text: '  ›  ', style: c.style(0.84, { color: SUB }) });
       if (s.cue)
         runs.push({
           text: `▲ ${s.name}`,
-          style: c.style(0.86, { bold: true, color: c.ink.accent }),
+          style: c.style(0.84, { bold: true, color: c.ink.accent }),
         });
       else {
-        if (s.mark)
+        const m = markOf(s);
+        if (m)
           runs.push({
-            text: `${s.mark} `,
-            style: c.style(0.86, { bold: true, color: c.ink.mark(s.role) }),
+            text: `${m} `,
+            style: c.style(0.84, { bold: true, color: c.ink.mark(s.role) }),
           });
         // Secondary ink as well as bold: the handwritten face has a single weight.
         runs.push(
-          { text: `${s.name} `, style: c.style(0.86) },
-          { text: s.count, style: c.style(0.86, { bold: true, color: SUB }) },
+          { text: `${s.name} `, style: c.style(0.84) },
+          { text: s.count, style: c.style(0.84, { bold: true, color: SUB }) },
         );
       }
     });
-    height = d.paragraph(runs, 0, 0, width, 1.7);
+    height = d.paragraph(runs, 0, 0, width, 1.65);
   } else if (look.form === 'timeline') {
-    const label = c.style(0.7);
-    const num = c.style(0.62, { color: SUB });
+    const label = c.style(0.68);
+    const num = c.style(0.6, { color: SUB });
     const bandTop = label.size * 1.35;
-    const bandHeight = 0.5 * em;
+    const bandHeight = 0.48 * em;
+    const numY = bandTop + bandHeight + 0.35 * em + num.size;
+    const endLabel = String(total);
+    const endLeft = width - measure(endLabel, num.face, num.size) - 0.35 * em;
+    let lastNumRight = -Infinity;
     let x = 0;
     let at = 1;
     for (const { s, bars } of items) {
@@ -867,47 +1088,63 @@ function formBlock(c: Ctx, doc: RenderDocument, width: number): Block | null {
       }
       const w = (bars / total) * width;
       d.line(x, 0, x, bandTop + bandHeight + 0.35 * em, INK, 1);
-      const text = `${s.mark ? `${s.mark} ` : ''}${bars <= 4 ? shortName(s.name) : s.name}`;
-      const fitted = fitText(text, label, Math.max(0, w - 0.4 * em));
-      if (s.mark && fitted.startsWith(s.mark + ' ')) {
-        const bold = { ...label, face: c.face(true), color: c.ink.mark(s.role) };
-        d.text(x + 0.3 * em, label.size, s.mark, bold);
+      const m = markOf(s);
+      const rawName = bars <= 4 ? shortName(s.name) : s.name;
+      const room = w - 0.45 * em;
+      const text = fitText(`${m ? `${m} ` : ''}${rawName}`, label, room);
+      const bold = { ...label, face: c.face(true), color: c.ink.mark(s.role) };
+      if (m && text.startsWith(m + ' ')) {
+        d.text(x + 0.25 * em, label.size, m, bold);
         d.text(
-          x + 0.3 * em + measure(s.mark + ' ', bold.face, bold.size),
+          x + 0.25 * em + measure(m + ' ', bold.face, bold.size),
           label.size,
-          fitted.slice(s.mark.length + 1),
+          text.slice(m.length + 1),
           label,
         );
-      } else if (fitted) d.text(x + 0.3 * em, label.size, fitted, label);
+      } else if (text) {
+        d.text(x + 0.25 * em, label.size, text, label);
+      } else if (m && measure(m, bold.face, bold.size) <= room) {
+        d.text(x + 0.25 * em, label.size, m, bold);
+      }
       const fill = c.ink.fill(s.role) ?? c.ink.band(s.role);
       d.rect(
-        x + 0.3 * em,
+        x + 0.25 * em,
         bandTop,
-        Math.max(1, w - 0.5 * em),
+        Math.max(1, w - 0.45 * em),
         bandHeight,
         fill ?? undefined,
         fill ?? INK,
         0.75,
       );
-      d.text(x + 0.25 * em, bandTop + bandHeight + 0.35 * em + num.size, String(at), num);
+      const numText = String(at);
+      const numX = x + 0.2 * em;
+      const numW = measure(numText, num.face, num.size);
+      if (numX >= lastNumRight + 0.35 * em && numX + numW <= endLeft) {
+        d.text(numX, numY, numText, num);
+        lastNumRight = numX + numW;
+      }
       at += bars;
       x += w;
     }
-    d.textRight(width, bandTop + bandHeight + 0.35 * em + num.size, String(at - 1), num);
+    if (total > 1) d.textRight(width, numY, endLabel, num);
     height = bandTop + bandHeight + 0.35 * em + num.size * 1.3;
   } else if (look.form === 'lanes') {
-    const lanes: [string, Role[]][] = [
+    const allLanes: [string, Role[]][] = [
       ['Verse', ['verse']],
       ['Pre-chorus', ['pre-chorus']],
       ['Chorus', ['chorus', 'post-chorus']],
       ['Other', []],
     ];
-    const known = new Set(lanes.flatMap(([, roles]) => roles));
-    const labelWidth = 5.4 * 0.66 * em * 1.5;
-    const trackWidth = width - labelWidth;
-    const laneHeight = 1.25 * em;
+    const known = new Set(allLanes.flatMap(([, roles]) => roles));
+    const lanes = allLanes.filter(([, roles]) =>
+      items.some(({ s }) => !s.cue && (roles.length ? roles.includes(s.role) : !known.has(s.role))),
+    );
     const labelStyle = c.style(0.66, { color: SUB });
     const markStyle = c.style(0.66, { bold: true });
+    const labelWidth =
+      Math.max(...lanes.map(([lbl]) => measure(lbl, labelStyle.face, labelStyle.size))) + 0.8 * em;
+    const trackWidth = Math.max(4 * em, width - labelWidth);
+    const laneHeight = 1.2 * em;
     lanes.forEach(([label, roles], lane) => {
       const y = lane * (laneHeight + 2);
       d.text(0, y + laneHeight / 2 + labelStyle.size * 0.34, label, labelStyle);
@@ -923,11 +1160,12 @@ function formBlock(c: Ctx, doc: RenderDocument, width: number): Block | null {
           d.rect(x, y + 1, w, laneHeight - 2, fill, c.ink.fill(s.role) ?? INK, 0.75);
           const light =
             fill === WHITE || fill === SHADE || fill.startsWith('#d') || !c.ink.fill(s.role);
-          if (s.mark && measure(s.mark, markStyle.face, markStyle.size) < w - 2)
+          const m = markOf(s);
+          if (m && measure(m, markStyle.face, markStyle.size) < w - 2)
             d.text(
-              x + (w - measure(s.mark, markStyle.face, markStyle.size)) / 2,
+              x + (w - measure(m, markStyle.face, markStyle.size)) / 2,
               y + laneHeight / 2 + markStyle.size * 0.34,
-              s.mark,
+              m,
               { ...markStyle, color: light ? INK : WHITE },
             );
         }
@@ -938,8 +1176,8 @@ function formBlock(c: Ctx, doc: RenderDocument, width: number): Block | null {
   } else {
     // Blocks and Labelled: proportional boxes.
     const labelled = look.form === 'labelled';
-    const boxHeight = (labelled ? 2.9 : 1.9) * em;
-    const cueWidth = 0.5 * em;
+    const boxHeight = (labelled ? 2.75 : 1.75) * em;
+    const cueWidth = 0.45 * em;
     const cues = items.filter((x) => x.s.cue).length;
     const songBars = items.filter((x) => !x.s.cue).reduce((sum, x) => sum + x.bars, 0);
     const room = width - cues * (cueWidth + 2) - (items.length - cues - 1) * 2;
@@ -955,29 +1193,43 @@ function formBlock(c: Ctx, doc: RenderDocument, width: number): Block | null {
       const dark = !!c.ink.fill(s.role);
       d.rect(x, 0, w, boxHeight, fill ?? undefined, fill ?? INK, 0.75);
       const colour = dark ? WHITE : INK;
+      const m = markOf(s);
       if (labelled) {
-        const label = c.style(0.72, { color: colour });
+        const label = c.style(0.7, { color: colour });
         const bold = { ...label, face: c.face(true) };
-        const text = fitText(
-          `${s.mark ? `${s.mark} ` : ''}${bars <= 4 ? shortName(s.name) : s.name}`,
-          label,
-          w - 0.6 * em,
-        );
-        d.text(x + 0.3 * em, boxHeight * 0.42, text, label);
-        if (s.mark && text.startsWith(s.mark)) d.text(x + 0.3 * em, boxHeight * 0.42, s.mark, bold);
-        const count = c.style(0.9, { bold: true, color: colour });
-        d.text(x + 0.3 * em, boxHeight * 0.82, fitText(s.count, count, w - 0.6 * em), count);
-      } else if (s.mark) {
+        const innerW = w - 0.55 * em;
+        const raw = `${m ? `${m} ` : ''}${bars <= 4 ? shortName(s.name) : s.name}`;
+        const text = fitText(raw, label, innerW);
+        if (m && text.startsWith(m + ' ')) {
+          d.text(x + 0.28 * em, boxHeight * 0.42, m, bold);
+          d.text(
+            x + 0.28 * em + measure(m + ' ', bold.face, bold.size),
+            boxHeight * 0.42,
+            text.slice(m.length + 1),
+            label,
+          );
+        } else if (text) {
+          d.text(x + 0.28 * em, boxHeight * 0.42, text, label);
+        } else if (m && measure(m, bold.face, bold.size) <= innerW) {
+          d.text(x + 0.28 * em, boxHeight * 0.42, m, bold);
+        }
+        const countStyle = c.style(0.86, { bold: true, color: colour });
+        const countText = fitText(s.count, countStyle, innerW);
+        if (countText) d.text(x + 0.28 * em, boxHeight * 0.82, countText, countStyle);
+      } else {
         const style = c.style(0.74, { bold: true, color: colour });
-        const mw = measure(s.mark, style.face, style.size);
-        if (mw < w - 2) d.text(x + (w - mw) / 2, boxHeight / 2 + style.size * 0.34, s.mark, style);
+        const text = m || fitText(shortName(s.name), style, w - 4);
+        if (text) {
+          const mw = measure(text, style.face, style.size);
+          if (mw < w - 2) d.text(x + (w - mw) / 2, boxHeight / 2 + style.size * 0.34, text, style);
+        }
       }
       x += w + 2;
     }
     height = boxHeight;
   }
   d.hit('form', 0, 0, width, height);
-  return { height: height + 1.05 * em, items: d.items, hits: d.hits, full: true };
+  return { height: height + 0.95 * em, items: d.items, hits: d.hits, full: true };
 }
 
 function notesBlock(c: Ctx, text: string, width: number): Block {
@@ -993,19 +1245,7 @@ function notesBlock(c: Ctx, text: string, width: number): Block {
     breaks,
   );
   d.hit('notes', 0, 0, width, h);
-  return { height: h + 0.9 * c.em, items: d.items, hits: d.hits, breaks, full: true };
-}
-
-function attributionBlock(c: Ctx, text: string, width: number): Block {
-  const d = new Draw();
-  const h = d.paragraph(
-    [{ text, style: c.style(0.68, { color: SUB, italic: true }) }],
-    0,
-    0.6 * c.em,
-    width,
-    1.3,
-  );
-  return { height: h + 0.6 * c.em, items: d.items, hits: d.hits };
+  return { height: h + 0.85 * c.em, items: d.items, hits: d.hits, breaks, full: true };
 }
 
 /* ───────────── A chart as blocks ───────────── */
@@ -1028,7 +1268,7 @@ function lyricsOnlyBlocks(c: Ctx, s: RenderSection, width: number): Block[] {
         width,
         {},
       );
-      return { ...body, gap: 0.8 * c.em };
+      return { ...body, gap: 0.75 * c.em };
     });
 }
 
@@ -1039,55 +1279,49 @@ function chartBlocks(
   songHead?: { left: string; right: string },
 ) {
   const look = c.look;
-  const cols = doc.lyricsOnly && look.cols === 1 ? 2 : look.cols;
-  const colGap = look.layout === 'stage' ? 21 : 18;
-  const colWidth = (width - colGap * (cols - 1)) / cols;
+  const flowCols = look.layout === 'grid' && !doc.lyricsOnly ? 1 : look.cols;
+  const colGap = 18;
+  const colWidth = (width - colGap * (flowCols - 1)) / flowCols;
   const blocks: Block[] = [headerBlock(c, chartHead(c, doc), width, songHead)];
   const form = formBlock(c, doc, width);
   if (form) blocks.push(form);
   if (doc.notes) blocks.push(notesBlock(c, doc.notes, width));
   if (doc.lyricsOnly) {
     blocks.push(...lyricsOnlyBlocks(c, doc.sections[0], colWidth));
-  } else if (look.layout === 'roadmap') {
-    blocks.push(...roadmapTiles(c, doc.sections, width, look.orient === 'landscape' ? 4 : 3));
+  } else if (look.layout === 'grid') {
+    const perRow = look.orient === 'landscape' ? (c.em >= 14 ? 3 : 4) : c.em >= 14 ? 2 : 3;
+    blocks.push(...gridTiles(c, doc.sections, width, perRow));
   } else {
     let first = true;
     for (const s of doc.sections) {
       const ctx = s.look === look ? c : { ...c, look: { ...s.look, layout: look.layout } };
       if (s.cue) blocks.push(cueRow(ctx, s, colWidth));
-      else if (look.layout === 'session') blocks.push(sessionRow(ctx, s, colWidth, first));
-      else blocks.push(standRow(ctx, s, colWidth, look.layout === 'stage'));
+      else if (look.layout === 'stacked') blocks.push(stackedRow(ctx, s, colWidth, first));
+      else blocks.push(railRow(ctx, s, colWidth));
       first = false;
     }
   }
-  const flowCols = look.layout === 'roadmap' ? 1 : cols;
-  // In columns the attribution follows the last section rather than claiming a page of its own.
-  if (doc.attribution)
-    blocks.push(
-      flowCols > 1
-        ? attributionBlock(c, doc.attribution, colWidth)
-        : { ...attributionBlock(c, doc.attribution, width), full: true },
-    );
   return { blocks, cols: flowCols, colGap };
 }
 
 /* ───────────── Pagination ───────────── */
 
 type Frame = { width: number; height: number; margin: number; footer: number };
+type RawPage = { items: Item[]; hits: Hit[]; guides: RailGuide[] };
 
 /** Lay blocks onto pages: full-width blocks at the top, the rest in columns, each block kept
  * whole where it fits on a fresh page and split at a break point otherwise. */
-function paginate(unit: Unit, frame: Frame) {
+function paginate(unit: Unit, frame: Frame): RawPage[] {
   const contentWidth = frame.width - 2 * frame.margin;
   const available = frame.height - 2 * frame.margin - frame.footer;
   const colWidth = (contentWidth - unit.colGap * (unit.cols - 1)) / unit.cols;
-  const pages: { items: Item[]; hits: Hit[] }[] = [];
-  let page = { items: [] as Item[], hits: [] as Hit[] };
+  const pages: RawPage[] = [];
+  let page: RawPage = { items: [], hits: [], guides: [] };
   let fullBottom = 0;
   let col = 0;
   let y = 0;
   const newPage = () => {
-    page = { items: [], hits: [] };
+    page = { items: [], hits: [], guides: [] };
     pages.push(page);
     fullBottom = 0;
     col = 0;
@@ -1095,10 +1329,30 @@ function paginate(unit: Unit, frame: Frame) {
   };
   newPage();
   const put = (block: Block, x: number, top: number) => {
-    for (const item of block.items)
-      page.items.push(moveItem(item, frame.margin + x, frame.margin + top));
-    for (const hit of block.hits)
-      page.hits.push({ ...hit, x: hit.x + frame.margin + x, y: hit.y + frame.margin + top });
+    const ox = frame.margin + x;
+    const oy = frame.margin + top;
+    for (const item of block.items) page.items.push(moveItem(item, ox, oy));
+    for (const hit of block.hits) page.hits.push({ ...hit, x: hit.x + ox, y: hit.y + oy });
+    if (block.rail) {
+      const colLeft = ox;
+      const guideX = ox + block.rail.x;
+      const y1 = oy + block.rail.y1;
+      const y2 = oy + block.rail.y2;
+      // Merge only contiguous rail segments so the guide never cuts across inline drum staves or cue bars.
+      const existing = page.guides.find(
+        (g) =>
+          Math.abs(g.colLeft - colLeft) < 0.5 &&
+          Math.abs(g.x - guideX) < 0.5 &&
+          y1 <= g.y2 + 12 &&
+          y2 >= g.y1 - 12,
+      );
+      if (existing) {
+        existing.y1 = Math.min(existing.y1, y1);
+        existing.y2 = Math.max(existing.y2, y2);
+      } else {
+        page.guides.push({ colLeft, colWidth, x: guideX, gapHalf: block.rail.gapHalf, y1, y2 });
+      }
+    }
   };
   const advance = () => {
     if (col < unit.cols - 1) {
@@ -1142,7 +1396,8 @@ function paginate(unit: Unit, frame: Frame) {
     }
     const fresh = available - fullBottom;
     const breaks = (block.breaks ?? []).filter((b) => b > 0 && b < block.height);
-    const split = [...breaks].reverse().find((b) => b <= room);
+    const fitsAt = (b: number, limit: number) => b <= limit && headBottom(block, b) <= limit;
+    const split = [...breaks].reverse().find((b) => fitsAt(b, room));
     // Keep a block whole when it fits a fresh column and splitting would strand a sliver.
     const worthSplitting = split !== undefined && (block.height > fresh || room > fresh * 0.3);
     if (!worthSplitting) {
@@ -1151,8 +1406,11 @@ function paginate(unit: Unit, frame: Frame) {
         queue.unshift(block);
         continue;
       }
-      // Too tall to go under this page's header, but it fits a page of its own.
-      if (fullBottom > 0 && block.height <= available) {
+      // Too tall to start under this page's header, but either fits or splits cleanly on a fresh page.
+      if (
+        fullBottom > 0 &&
+        (block.height <= available || breaks.some((b) => fitsAt(b, available)))
+      ) {
         newPage();
         queue.unshift(block);
         continue;
@@ -1171,13 +1429,46 @@ function paginate(unit: Unit, frame: Frame) {
   return pages;
 }
 
+function headBottom(block: Block, at: number): number {
+  let max = at;
+  for (const item of block.items) {
+    if (itemTop(item) < at - 0.01) max = Math.max(max, itemBottom(item));
+  }
+  return max;
+}
+
 function splitBlock(block: Block, at: number): [Block, Block] {
-  const head: Block = { height: at, items: [], hits: [] };
+  const hb = headBottom(block, at);
+  const head: Block = {
+    height: hb,
+    items: [],
+    hits: [],
+    ...(block.rail && block.rail.y1 < at
+      ? {
+          rail: {
+            x: block.rail.x,
+            gapHalf: block.rail.gapHalf,
+            y1: block.rail.y1,
+            y2: Math.min(block.rail.y2, hb),
+          },
+        }
+      : {}),
+  };
   const tail: Block = {
     height: block.height - at,
     items: [],
     hits: [],
     breaks: (block.breaks ?? []).filter((b) => b > at).map((b) => b - at),
+    ...(block.rail && block.rail.y2 > at
+      ? {
+          rail: {
+            x: block.rail.x,
+            gapHalf: block.rail.gapHalf,
+            y1: Math.max(0, block.rail.y1 - at),
+            y2: block.rail.y2 - at,
+          },
+        }
+      : {}),
   };
   for (const item of block.items) {
     if (itemTop(item) < at - 0.01) head.items.push(item);
@@ -1209,7 +1500,7 @@ function frameFor(
 }
 
 function finishPages(
-  units: { unit: Unit; pages: { items: Item[]; hits: Hit[] }[] }[],
+  units: { unit: Unit; pages: RawPage[] }[],
   frame: Frame,
   look: { footer: boolean; font: PrintFamily; base?: number },
   em: number,
@@ -1250,6 +1541,7 @@ function finishPages(
         height: frame.height,
         items: [...page.items, ...d.items],
         hits: [{ el: 'page', x: 0, y: 0, w: frame.width, h: frame.height }, ...page.hits],
+        ...(page.guides.length ? { guides: page.guides } : {}),
       });
     }
   }
@@ -1258,12 +1550,13 @@ function finishPages(
 
 /* ───────────── Public entry points ───────────── */
 
-/** Fit on one page tries larger type first, then smaller, and keeps the first that fits. */
-const FIT_SCALES = [1.4, 1.3, 1.2, 1.1, 1, 0.92, 0.85, 0.78, 0.72, 0.66, 0.6];
+/** Fit on one page shrinks from the chosen base size until the chart fits one page; it never
+ * blows up a short chart past the user's chosen type size. */
+const FIT_SCALES = [1, 0.94, 0.88, 0.82, 0.76, 0.7, 0.65, 0.6];
 
 function layoutUnit(look: ChartLook, build: (c: Ctx, width: number) => Unit) {
   const tries = look.fit ? FIT_SCALES : [1];
-  let fallback: { unit: Unit; pages: { items: Item[]; hits: Hit[] }[]; em: number } | undefined;
+  let fallback: { unit: Unit; pages: RawPage[]; em: number } | undefined;
   for (const scale of tries) {
     const c = context(look, scale);
     const frame = frameFor(look, look.base);
@@ -1286,7 +1579,7 @@ function coverBlocks(c: Ctx, cover: SetlistCover, width: number): Block[] {
   const head = new Draw();
   let y = 0;
   y += head.paragraph(
-    [{ text: cover.name, style: c.style(2.35 * (c.look.titleSize / 100), { bold: true }) }],
+    [{ text: cover.name, style: c.style(2.2 * (c.look.titleSize / 100), { bold: true }) }],
     0,
     0,
     width,
@@ -1294,23 +1587,23 @@ function coverBlocks(c: Ctx, cover: SetlistCover, width: number): Block[] {
   );
   if (c.look.showBy)
     y +=
-      0.35 * em +
+      0.32 * em +
       head.paragraph(
         [
           {
             text: `Setlist · ${cover.entries.length} song${cover.entries.length === 1 ? '' : 's'}`,
-            style: c.style(0.92, { color: SUB }),
+            style: c.style(0.9, { color: SUB }),
           },
         ],
         0,
-        y + 0.35 * em,
+        y + 0.32 * em,
         width,
-        1.3,
+        1.28,
       );
-  y += 0.7 * em;
+  y += 0.65 * em;
   head.line(0, y, width, y, INK, 1.5);
   head.hit('title', 0, 0, width, y);
-  y += 0.9 * em;
+  y += 0.85 * em;
   if (cover.notes.trim()) {
     const start = y;
     y +=
@@ -1321,26 +1614,26 @@ function coverBlocks(c: Ctx, cover: SetlistCover, width: number): Block[] {
         Math.min(width, 46 * em),
         1.35,
       ) +
-      0.9 * em;
+      0.85 * em;
     head.hit('notes', 0, start, width, y - start);
   }
   const blocks: Block[] = [{ height: y, items: head.items, hits: head.hits, full: true }];
   cover.entries.forEach((entry, i) => {
     const d = new Draw();
-    const pad = 0.7 * em;
+    const pad = 0.65 * em;
     d.line(0, 0, width, 0, HAIR, 0.75);
-    const numberStyle = c.style(1.7, { bold: true });
+    const numberStyle = c.style(1.6, { bold: true });
     d.text(0, pad + numberStyle.size * 0.8, String(i + 1), numberStyle);
     const x = 2.2 * em + 0.8 * em;
-    const tempoStyle = c.style(1.05, { bold: true });
-    const smallStyle = c.style(0.78, { color: SUB });
+    const tempoStyle = c.style(1.02, { bold: true });
+    const smallStyle = c.style(0.76, { color: SUB });
     const right = Math.max(
       measure(entry.tempo, tempoStyle.face, tempoStyle.size),
       measure(entry.bars, smallStyle.face, smallStyle.size),
     );
-    const textWidth = width - x - right - 0.8 * em;
+    const textWidth = Math.max(6 * em, width - x - right - 0.8 * em);
     let h = d.paragraph(
-      [{ text: entry.title, style: c.style(1.12, { bold: true }) }],
+      [{ text: entry.title, style: c.style(1.1, { bold: true }) }],
       x,
       pad,
       textWidth,
@@ -1385,7 +1678,7 @@ export function layoutSet(
   look: ChartLook,
 ): Page[] {
   const frame = frameFor(look, look.base);
-  const units: { unit: Unit; pages: { items: Item[]; hits: Hit[] }[] }[] = [];
+  const units: { unit: Unit; pages: RawPage[] }[] = [];
   if (cover && look.cover) {
     const c = context(look, 1);
     const unit: Unit = {
@@ -1416,7 +1709,7 @@ export function layoutSet(
 
 /** Pages for a standalone score. */
 export function layoutScore(sheet: DrumSheet, look: ScoreLook): Page[] {
-  const em = 11;
+  const em = 11.5;
   const c = context(
     { ...STAND_INK, font: look.font, base: em, titleSize: look.titleSize } as ChartLook,
     1,

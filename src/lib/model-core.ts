@@ -275,10 +275,12 @@ export type Library = {
   looks?: {
     defaultProfile: ExportProfile | null;
     presets: LookPreset[];
-    // Optional v1 export defaults: the chart preset new exports start from (built-in or saved)
-    // and the look the last score export used.
+    // Optional v1 export defaults: the preset new chart/score exports start from (built-in or
+    // saved), legacy shared scoreLook, and per-score export choices by score ID.
     defaultPreset?: string;
+    defaultScorePreset?: string;
     scoreLook?: ExportChoice<ScoreEdits>;
+    scoreLooks?: Record<string, ExportChoice<ScoreEdits>>;
   };
 };
 

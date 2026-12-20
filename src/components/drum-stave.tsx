@@ -498,19 +498,17 @@ export function DrumSystem({
           }
           return <Voice layout={layout} feet={foot} />;
         }
-        const repeat = repeats?.has(stave.ranges[part].bar) && !from && complete;
+        // Standard engraving: never begin a new system with a one-bar repeat sign — restate
+        // the pattern in bar 1 of the system, and centre `%` between the barlines.
+        const repeat = part > 0 && repeats?.has(stave.ranges[part].bar) && !from && complete;
+        const leftBarline = layouts[0].start - lead;
         return (
           <g key={part}>
-            {change && metre(change.split('/')[0], 10, layouts[0].start - lead + 21)}
-            {change &&
-              metre(
-                change.split('/')[1],
-                30,
-                layouts[0].start - lead + (change === '12/8' ? 29 : 21),
-              )}
+            {change && metre(change.split('/')[0], 10, leftBarline + 21)}
+            {change && metre(change.split('/')[1], 30, leftBarline + (change === '12/8' ? 29 : 21))}
             {complete &&
               line(strip ? end - 1.5 : end, 0, strip ? end - 1.5 : end, 40, strip ? 3 : 1.8)}
-            {repeat && glyph('repeat1Bar', (layouts[0].start + end) / 2, 20)}
+            {repeat && glyph('repeat1Bar', (leftBarline + end) / 2, 20)}
             {!repeat && !hands && !feet && glyph('rest1', (layouts[0].start + end) / 2 - 12, 10)}
             {!repeat &&
               layouts.map((layout, i) => {

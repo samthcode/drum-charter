@@ -70,26 +70,45 @@ function tabBar(sheet: DrumSheet, index: number): TabBar {
   return { counts, rows };
 }
 
-const barKey = (sheet: DrumSheet, index: number) =>
-  barMeter(sheet, index) + JSON.stringify(sheet.bars[index]);
+const barHasHits = (sheet: DrumSheet, index: number) =>
+  sheet.bars[index].some((beat) => beat.hits.length > 0);
 
-/** Bars a repeat sign stands in for: each bar that matches the one before it. */
+const barKey = (sheet: DrumSheet, index: number) =>
+  barMeter(sheet, index) +
+  JSON.stringify(
+    sheet.bars[index].map((beat) => ({
+      division: beat.division,
+      split: beat.split ?? null,
+      hits: beat.hits
+        .slice()
+        .sort(
+          (a, b) =>
+            a.tick - b.tick ||
+            a.drum.localeCompare(b.drum) ||
+            (a.mark ?? '').localeCompare(b.mark ?? ''),
+        ),
+    })),
+  );
+
+/** Bars a one-bar repeat sign may stand in for: each non-empty bar matching the one before it
+ * (empty rest bars are never repeated with a `%` sign in standard notation). */
 export function repeatedBars(sheet: DrumSheet): Set<number> {
   const repeated = new Set<number>();
   for (let i = 1; i < sheet.bars.length; i++)
-    if (barKey(sheet, i) === barKey(sheet, i - 1)) repeated.add(i);
+    if (barHasHits(sheet, i) && barKey(sheet, i) === barKey(sheet, i - 1)) repeated.add(i);
   return repeated;
 }
 
 /**
  * Plain-text drum tab, two bars to a line so it stays readable on a phone. With `simile`, a
- * run of identical bars collapses to one bar marked ×N, as the printed repeat signs do.
+ * run of identical non-empty bars collapses to one bar marked ×N, as the printed repeat signs do.
  */
 export function drumTab(sheet: DrumSheet, simile = true): string {
   const groups: { index: number; times: number }[] = [];
   for (let i = 0; i < sheet.bars.length; i++) {
     const last = groups.at(-1);
-    if (simile && last && barKey(sheet, i) === barKey(sheet, last.index)) last.times++;
+    if (simile && last && barHasHits(sheet, i) && barKey(sheet, i) === barKey(sheet, last.index))
+      last.times++;
     else groups.push({ index: i, times: 1 });
   }
   const lines: string[] = [];
@@ -144,10 +163,14 @@ function sheetText(sheet: DrumSheet, look: ChartLook, md: boolean) {
   return caption ? `${caption}\n${tab}` : tab;
 }
 
-/** The form strip as one line: `A Intro 4 › B Verse 1 8 › ▲ Stop`. */
+/** The form strip as one line: `A Intro (4) › B Verse 1 (8) › ▲ Stop`. */
 export function formLine(doc: RenderDocument): string {
   return doc.sections
-    .map((s) => (s.cue ? `▲ ${s.name}` : `${s.mark ? `${s.mark} ` : ''}${s.name} (${s.count})`))
+    .map((s) => {
+      if (s.cue) return `▲ ${s.name}`;
+      const mark = doc.look.formMarks && s.mark ? `${s.mark} ` : '';
+      return `${mark}${s.name} (${s.count})`;
+    })
     .join(' › ');
 }
 
@@ -170,7 +193,7 @@ function sectionText(s: RenderSection, doc: RenderDocument, md: boolean, tabs: {
     const heading = [
       `${s.mark ? `${s.mark}. ` : ''}${s.name}`,
       `${s.count}${s.countWord ? ` ${s.countWord}` : ''}`,
-      doc.look.showTempo ? s.musical : '',
+      s.tempoLabel,
     ]
       .filter(Boolean)
       .join(' · ');
@@ -209,6 +232,7 @@ function documentParts(doc: RenderDocument, md: boolean, tabs: { used: boolean }
   const meta = [
     look.showBy ? [doc.artist, doc.arrangement].filter(Boolean).join(' · ') : '',
     look.showMeta ? doc.metadata : '',
+    doc.attribution,
   ].filter(Boolean);
   if (meta.length)
     parts.push(meta.map((line) => (md ? `*${e(line)}*` : line)).join(md ? '  \n' : '\n'));
@@ -222,7 +246,6 @@ function documentParts(doc: RenderDocument, md: boolean, tabs: { used: boolean }
     parts.push(md ? `**Form:** ${e(formLine(doc))}` : `Form: ${formLine(doc)}`);
   if (doc.notes) parts.push(e(doc.notes));
   for (const section of doc.sections) parts.push(...sectionText(section, doc, md, tabs));
-  if (doc.attribution) parts.push(md ? `*${e(doc.attribution)}*` : doc.attribution);
   return parts;
 }
 

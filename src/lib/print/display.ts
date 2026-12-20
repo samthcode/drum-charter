@@ -46,11 +46,24 @@ export type Hit = {
   section?: { id: string; name: string };
 };
 
+/** A draggable rail-column boundary in page points (Rail layout only). */
+export type RailGuide = {
+  colLeft: number;
+  colWidth: number;
+  /** Visual centre of the gutter between rail and notes. */
+  x: number;
+  /** Half the gutter width, so dragging maps back to `railWidth` accurately. */
+  gapHalf: number;
+  y1: number;
+  y2: number;
+};
+
 export type Page = {
   width: number;
   height: number;
   items: Item[];
   hits: Hit[];
+  guides?: RailGuide[];
 };
 
 export function moveItem(item: Item, dx: number, dy: number): Item {
@@ -69,6 +82,20 @@ export function itemTop(item: Item): number {
       return item.y - item.size * 0.8;
     case 'line':
       return Math.min(item.y1, item.y2);
+    default:
+      return item.y;
+  }
+}
+
+/** Conservative visual bottom of an item, so split pages never let a line protrude past margins. */
+export function itemBottom(item: Item): number {
+  switch (item.kind) {
+    case 'text':
+      return item.y + item.size * 0.25;
+    case 'rect':
+      return item.y + item.h;
+    case 'line':
+      return Math.max(item.y1, item.y2);
     default:
       return item.y;
   }

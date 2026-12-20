@@ -3,19 +3,22 @@ import { createDemo } from './demo';
 import { defaultProfile, emptyLibrary, newChart, newSection, newSong, now, uid } from './model';
 import { parseLyrics } from './sectioning';
 import { setlistDocument, setlistExport } from './setlists';
+import { moveToDeleted, restoreDeleted } from './recently-deleted';
 import { createBackup, mergeBackup, parseBackup } from './storage';
 import {
   chartDocument,
   copyName,
   defaultPresetId,
   exportFileName,
+  isPresetNameTaken,
   newLookPreset,
   presetOptions,
   resolveLook,
+  updateLookPreset,
 } from './export';
 import { CHART_PRESETS, SCORE_PRESETS, STAND, type ChartLook } from './print/look';
 
-const roadmap = CHART_PRESETS.find((preset) => preset.id === 'roadmap')!.look;
+const compact = CHART_PRESETS.find((preset) => preset.id === 'compact')!.look;
 
 describe('single-song export shares the setlist render path', () => {
   it('renders one chart exactly as a setlist entry renders it', () => {
@@ -31,8 +34,8 @@ describe('single-song export shares the setlist render path', () => {
       updatedAt: now(),
       entries: [entry],
     });
-    const single = chartDocument(chart, song, roadmap);
-    expect(setlistDocument(library, entry, roadmap)).toEqual(single);
+    const single = chartDocument(chart, song, compact);
+    expect(setlistDocument(library, entry, compact)).toEqual(single);
     expect(single.title).toBe(song.title);
     expect(single.sections.map((section) => section.name)).toContain('Verse 1');
   });
@@ -130,35 +133,76 @@ describe('export presets', () => {
     };
     library.looks = { defaultProfile: null, presets: [legacy] };
     const option = presetOptions('chart', library).find((p) => p.id === legacy.id)!;
-    expect(option.look).toMatchObject({ paper: 'Letter', lyrics: 'pinned', layout: 'stand' });
+    expect(option.look).toMatchObject({ paper: 'Letter', lyrics: 'pinned', layout: 'rail' });
     expect(presetOptions('score', library).some((p) => p.id === legacy.id)).toBe(false);
   });
 
   it('resolves a choice to its preset plus edits, and the default when the preset is gone', () => {
     const library = emptyLibrary();
     expect(resolveLook('chart', library, undefined).look).toEqual(STAND);
-    const edited = resolveLook('chart', library, { preset: 'roadmap', edits: { base: 14 } });
-    expect(edited.preset.id).toBe('roadmap');
-    expect(edited.look).toEqual({ ...roadmap, base: 14 });
-    library.looks = { defaultProfile: null, presets: [], defaultPreset: 'session' };
-    expect(defaultPresetId('chart', library)).toBe('session');
+    const edited = resolveLook('chart', library, { preset: 'compact', edits: { base: 14 } });
+    expect(edited.preset.id).toBe('compact');
+    expect(edited.look).toEqual({ ...compact, base: 14 });
+    library.looks = {
+      defaultProfile: null,
+      presets: [],
+      defaultPreset: 'lead',
+      defaultScorePreset: 'practice',
+    };
+    expect(defaultPresetId('chart', library)).toBe('lead');
+    expect(defaultPresetId('score', library)).toBe('practice');
     // A deleted preset's edits were relative to it, so they go with it.
     const orphan = resolveLook('chart', library, { preset: 'deleted', edits: { base: 14 } });
-    expect(orphan.preset.id).toBe('session');
+    expect(orphan.preset.id).toBe('lead');
     expect(orphan.edits).toEqual({});
     // A default that no longer exists falls back to the first built-in.
     library.looks.defaultPreset = 'deleted';
+    library.looks.defaultScorePreset = 'deleted';
     expect(defaultPresetId('chart', library)).toBe('stand');
-    // Scores never take the chart default.
-    expect(
-      defaultPresetId('score', { looks: { ...library.looks, defaultPreset: 'session' } }),
-    ).toBe('clean');
+    expect(defaultPresetId('score', library)).toBe('clean');
   });
 
-  it('names copies so saved presets never collide', () => {
+  it('updates presets in place with profile sync and checks duplicate names case-insensitively', () => {
+    const mine = newLookPreset('chart', 'Club Gig', { ...STAND, paper: 'A4', lyrics: 'opening' });
+    updateLookPreset(mine, 'chart', {
+      ...STAND,
+      paper: 'Letter',
+      lyrics: 'pinned',
+      showNotes: false,
+    });
+    expect(mine.look?.paper).toBe('Letter');
+    expect(mine.profile).toMatchObject({
+      paper: 'Letter',
+      lyricMode: 'selected',
+      showNotes: false,
+    });
+    const opts = [
+      { id: 'stand', name: 'Stand' },
+      { id: mine.id, name: mine.name },
+    ];
+    expect(isPresetNameTaken('stand', opts)).toBe(true);
+    expect(isPresetNameTaken('club gig', opts, mine.id)).toBe(false);
+    expect(isPresetNameTaken('club gig', opts)).toBe(true);
+  });
+
+  it('names copies so saved presets never collide or exceed the 60-character schema limit', () => {
     expect(copyName('Stand', ['Stand'])).toBe('Stand copy');
     expect(copyName('Stand', ['Stand copy'])).toBe('Stand copy 2');
     expect(copyName('Stand copy', ['Stand copy', 'Stand copy 2'])).toBe('Stand copy 3');
+    const longName = 'A'.repeat(60);
+    const copied = copyName(longName, [longName]);
+    expect(copied.length).toBeLessThanOrEqual(60);
+    expect(copied.endsWith(' copy')).toBe(true);
+  });
+
+  it('migrates retired roadmap and session choices while retaining edits', () => {
+    const library = emptyLibrary();
+    const road = resolveLook('chart', library, { preset: 'roadmap', edits: { base: 14 } });
+    expect(road.preset.id).toBe('stand');
+    expect(road.look).toMatchObject({ layout: 'grid', base: 14, form: 'lanes' });
+    const sess = resolveLook('chart', library, { preset: 'session', edits: { cols: 2 } });
+    expect(sess.preset.id).toBe('stand');
+    expect(sess.look).toMatchObject({ layout: 'stacked', font: 'handwritten', cols: 2 });
   });
 
   it('round-trips presets, defaults and every export choice through a backup', () => {
@@ -166,12 +210,13 @@ describe('export presets', () => {
     const library = emptyLibrary();
     library.songs.push(song);
     library.charts.push(chart);
-    const mine = newLookPreset('chart', 'Gig sheet', { ...roadmap, accent: '#1d4ed8' });
+    const mine = newLookPreset('chart', 'Gig sheet', { ...compact, accent: '#1d4ed8' });
     const score = newLookPreset('score', 'Big staff', { ...SCORE_PRESETS[0].look, staffSize: 140 });
     library.looks = {
       defaultProfile: null,
       presets: [mine, score],
       defaultPreset: mine.id,
+      defaultScorePreset: score.id,
       scoreLook: { preset: score.id, edits: { barNos: 'every' } },
     };
     chart.exportLook = {
@@ -193,14 +238,15 @@ describe('export presets', () => {
     expect(restored.setlists[0].exportLook).toEqual({ preset: 'stage' });
     const merged = mergeBackup(emptyLibrary(), parseBackup(JSON.stringify(createBackup(library))));
     expect(merged.looks?.defaultPreset).toBe(mine.id);
+    expect(merged.looks?.defaultScorePreset).toBe(score.id);
     expect(merged.looks?.presets.map((p) => p.name)).toEqual(['Gig sheet', 'Big staff']);
     // Restyling is not an edit: merging the backup back keeps one chart and one setlist.
     const restyled = structuredClone(library);
-    restyled.charts[0].exportLook = { preset: 'session' };
-    restyled.setlists[0].exportLook = { preset: 'roadmap' };
+    restyled.charts[0].exportLook = { preset: 'lead' };
+    restyled.setlists[0].exportLook = { preset: 'compact' };
     const again = mergeBackup(restyled, parseBackup(JSON.stringify(createBackup(library))));
     expect([again.charts.length, again.setlists.length]).toEqual([1, 1]);
-    expect(again.charts[0].exportLook).toEqual({ preset: 'session' });
+    expect(again.charts[0].exportLook).toEqual({ preset: 'lead' });
   });
 
   it('drops invalid look values from a backup rather than rejecting it', () => {
@@ -214,7 +260,129 @@ describe('export presets', () => {
       edits: { base: 400, font: 'comic', cols: 2 },
     };
     const restored = parseBackup(JSON.stringify(backup)).library;
-    expect(restored.charts[0].exportLook?.edits).toEqual({ cols: 2 } satisfies Partial<ChartLook>);
+    expect(restored.charts[0].exportLook?.edits).toStrictEqual({
+      cols: 2,
+    } satisfies Partial<ChartLook>);
+  });
+
+  it('remaps conflicting preset IDs across defaults and dependent export choices on merge', () => {
+    const local = emptyLibrary();
+    const localPreset = newLookPreset('score', 'Local', {
+      ...SCORE_PRESETS[0].look,
+      staffSize: 90,
+    });
+    local.looks = { defaultProfile: null, presets: [localPreset] };
+
+    const incoming = emptyLibrary();
+    const conflicting = {
+      ...newLookPreset('score', 'Incoming', { ...SCORE_PRESETS[0].look, staffSize: 130 }),
+      id: localPreset.id,
+    };
+    const scoreSheet = {
+      revision: 1 as const,
+      id: 'score1',
+      name: 'Groove',
+      meter: '4/4' as const,
+      bars: [
+        Array.from({ length: 4 }, () => ({
+          division: 2 as const,
+          hits: [{ tick: 0, drum: 'kick' as const }],
+        })),
+      ],
+    };
+    const localScore = { ...scoreSheet, name: 'Local groove' };
+    local.sheetMusic = [localScore];
+    incoming.sheetMusic = [scoreSheet];
+    incoming.looks = {
+      defaultProfile: null,
+      presets: [conflicting],
+      defaultScorePreset: conflicting.id,
+      scoreLook: { preset: conflicting.id },
+      scoreLooks: { [scoreSheet.id]: { preset: conflicting.id } },
+    };
+    const merged = mergeBackup(local, parseBackup(JSON.stringify(createBackup(incoming))));
+    const reallocated = merged.looks!.presets.find((p) => p.name === 'Incoming')!;
+    const reallocatedScore = merged.sheetMusic!.find((s) => s.name === 'Groove')!;
+    expect(reallocated.id).not.toBe(localPreset.id);
+    expect(reallocatedScore.id).not.toBe(localScore.id);
+    expect(merged.looks!.defaultScorePreset).toBe(reallocated.id);
+    expect(merged.looks!.scoreLook?.preset).toBe(reallocated.id);
+    expect(merged.looks!.scoreLooks?.[localScore.id]).toBeUndefined();
+    expect(merged.looks!.scoreLooks?.[reallocatedScore.id]?.preset).toBe(reallocated.id);
+  });
+
+  it('prefers exact ID matches for identical scores regardless of incoming order', () => {
+    const baseBars = [
+      Array.from({ length: 4 }, () => ({
+        division: 2 as const,
+        hits: [{ tick: 0, drum: 'kick' as const }],
+      })),
+    ];
+    const scoreA = {
+      revision: 1 as const,
+      id: 'score-a',
+      name: 'Twin groove',
+      meter: '4/4' as const,
+      bars: baseBars,
+    };
+    const scoreB = { ...scoreA, id: 'score-b' };
+
+    const local = emptyLibrary();
+    local.sheetMusic = [structuredClone(scoreA)];
+
+    const incoming = emptyLibrary();
+    incoming.sheetMusic = [structuredClone(scoreB), structuredClone(scoreA)];
+    incoming.looks = {
+      defaultProfile: null,
+      presets: [],
+      scoreLooks: {
+        'score-b': { preset: 'large' },
+        'score-a': { preset: 'practice' },
+      },
+    };
+    const merged = mergeBackup(local, parseBackup(JSON.stringify(createBackup(incoming))));
+    expect(merged.looks!.scoreLooks?.['score-a']?.preset).toBe('practice');
+    expect(merged.looks!.scoreLooks?.['score-b']?.preset).toBe('large');
+  });
+
+  it('preserves and remaps export choices for recently deleted scores and folders on merge', () => {
+    const scoreSheet = {
+      revision: 1 as const,
+      id: 'del-score-1',
+      name: 'Deleted groove',
+      meter: '4/4' as const,
+      bars: [
+        Array.from({ length: 4 }, () => ({
+          division: 2 as const,
+          hits: [{ tick: 0, drum: 'snare' as const }],
+        })),
+      ],
+    };
+    const incoming = emptyLibrary();
+    incoming.sheetMusic = [structuredClone(scoreSheet)];
+    incoming.looks = {
+      defaultProfile: null,
+      presets: [],
+      scoreLooks: { [scoreSheet.id]: { preset: 'large' } },
+    };
+    const deletedId = moveToDeleted(incoming, 'score', scoreSheet.id)!;
+
+    // Also test a colliding live score ID in the destination library.
+    const local = emptyLibrary();
+    local.sheetMusic = [{ ...structuredClone(scoreSheet), name: 'Live colliding score' }];
+    local.looks = {
+      defaultProfile: null,
+      presets: [],
+      scoreLooks: { [scoreSheet.id]: { preset: 'compact' } },
+    };
+
+    const merged = mergeBackup(local, parseBackup(JSON.stringify(createBackup(incoming))));
+    restoreDeleted(merged, deletedId);
+    const live = merged.sheetMusic!.find((s) => s.name === 'Live colliding score')!;
+    const restored = merged.sheetMusic!.find((s) => s.name === 'Deleted groove')!;
+    expect(restored.id).not.toBe(live.id);
+    expect(merged.looks!.scoreLooks?.[live.id]?.preset).toBe('compact');
+    expect(merged.looks!.scoreLooks?.[restored.id]?.preset).toBe('large');
   });
 });
 

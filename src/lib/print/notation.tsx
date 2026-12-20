@@ -197,7 +197,25 @@ export function engraveSheet(sheet: DrumSheet, options: EngraveOptions): Engrave
     const meter = barMeter(sheet, stave.ranges[0].bar);
     const layout = computeSystem(sheet.bars, meter, stave, false);
     const scale = Math.min(unit, options.width / (layout.width + 2));
-    const numberRoom = numbers ? 14 : 0;
+    // Standard drum engraving: when 3+ consecutive `%` repeat bars appear on a system (i.e. a
+    // 4-bar identical phrase), centre small italic repeat counts (2, 3, 4…) above the stave
+    // unless every bar already carries its own bar number.
+    const repeatCounts = new Map<number, number>();
+    if (repeats && options.barNumbers !== 'every') {
+      let run: number[] = [];
+      const flushRun = () => {
+        if (run.length >= 3) run.forEach((p, idx) => repeatCounts.set(p, idx + 2));
+        run = [];
+      };
+      layout.parts.forEach((part, p) => {
+        const range = stave.ranges[p];
+        const isRepeat = p > 0 && repeats.has(range.bar) && !part.from && part.complete;
+        if (isRepeat) run.push(p);
+        else flushRun();
+      });
+      flushRun();
+    }
+    const numberRoom = numbers || repeatCounts.size > 0 ? 14 : 0;
     const top = layout.above + numberRoom;
     const items: Item[] = [
       {
@@ -222,6 +240,8 @@ export function engraveSheet(sheet: DrumSheet, options: EngraveOptions): Engrave
     layout.parts.forEach((part, p) => {
       const range = stave.ranges[p];
       const left = part.layouts[0].start - part.lead;
+      const last = part.layouts.at(-1)!;
+      const end = last.start + last.width;
       const numbered =
         range.from === 0 &&
         (options.barNumbers === 'every' ||
@@ -235,6 +255,12 @@ export function engraveSheet(sheet: DrumSheet, options: EngraveOptions): Engrave
           12,
           options.sub,
         );
+      const count = repeatCounts.get(p);
+      if (count !== undefined) {
+        const label = String(count);
+        const w = measure(label, options.italic, 12 * scale) / scale;
+        text((left + end - w) / 2, top - layout.above - 4, label, options.italic, 12, options.sub);
+      }
     });
     return {
       width: (layout.width + 2) * scale,

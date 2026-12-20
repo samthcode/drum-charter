@@ -152,9 +152,26 @@ it('prints the first-bar tempo, restores scoped BPM and one vocal entry line', (
   const doc = buildRenderDocument(song, chart.content);
   expect(doc.sections[0]).toMatchObject({
     musical: '156 BPM · 3/4',
+    tempoLabel: '156 BPM · 3/4',
     vocalEntry: '1.5-beat pickup · on the and',
   });
   expect(doc.sections[1].musical).toBe('112 BPM · 3/4');
+  // Under default 'changes', only the restored BPM prints (meter stays 3/4).
+  expect(doc.sections[1].tempoLabel).toBe('112 BPM');
+  // Under 'none', no per-section tempo prints; under 'all', the full musical string prints.
+  expect(
+    buildRenderDocument(song, chart.content, { look: look({ showTempo: 'none' }) }).sections[0]
+      .tempoLabel,
+  ).toBe('');
+  expect(
+    buildRenderDocument(song, chart.content, { look: look({ showTempo: 'all' }) }).sections[1]
+      .tempoLabel,
+  ).toBe('112 BPM · 3/4');
+  // Unknown song BPM never prints "0 BPM" under default 'changes'.
+  const noTempo = createDemo();
+  noTempo.chart.content.bpm = null;
+  const noTempoDoc = buildRenderDocument(noTempo.song, noTempo.chart.content);
+  expect(noTempoDoc.sections.every((s) => !s.tempoLabel.includes('0 BPM'))).toBe(true);
   // Four beats is not a bar of 3/4.
   expect(doc.sections[1].vocalEntry).toBe('4-beat delay');
   expect(chartText(doc, false)).toContain('Vocal entry: 4-beat delay');
