@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   computeKeyboardBottomInset,
   glideViewport,
+  heldDismissViewport,
   readViewportFrame,
 } from './use-visual-viewport';
 
@@ -128,5 +129,46 @@ describe('glideViewport', () => {
     const midway = glideViewport(full, typing, 65);
     expect(glideViewport(midway, full, 0)).toEqual(midway);
     expect(glideViewport(midway, full, 100).height).toBeGreaterThan(midway.height);
+  });
+});
+
+describe('heldDismissViewport', () => {
+  it('holds the dismiss glide at the live fixed edge while iOS 26 Safari pins position:fixed', () => {
+    expect(
+      heldDismissViewport({
+        layoutHeight: 844,
+        fixedBottom: 454,
+        viewportTop: 0,
+        originHeight: 454,
+      }),
+    ).toEqual({ height: 454, top: 0, progress: 1 });
+
+    expect(
+      heldDismissViewport({
+        layoutHeight: 844,
+        fixedBottom: 649,
+        viewportTop: 0,
+        originHeight: 454,
+      }),
+    ).toEqual({ height: 649, top: 0, progress: 0.5 });
+  });
+
+  it('releases the hold once fixedBottom returns near the full layout height', () => {
+    expect(
+      heldDismissViewport({
+        layoutHeight: 844,
+        fixedBottom: 844,
+        viewportTop: 0,
+        originHeight: 454,
+      }),
+    ).toBeNull();
+    expect(
+      heldDismissViewport({
+        layoutHeight: 844,
+        fixedBottom: 780,
+        viewportTop: 0,
+        originHeight: 454,
+      }),
+    ).toBeNull();
   });
 });

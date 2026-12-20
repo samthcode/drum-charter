@@ -454,20 +454,24 @@ function measureSheetHeightBounds(dialog: HTMLDialogElement): SheetHeightBounds 
   const rectBottom = dialog.getBoundingClientRect().bottom;
   if (prevMaxHeight) dialog.style.maxHeight = prevMaxHeight;
   const vpTop = parseFloat(dialog.style.getPropertyValue('--viewport-top')) || 0;
-  const minTopGap = dialog.dataset.keyboard === 'true' ? 2 : 4;
+  const keyboardOpen = dialog.dataset.keyboard === 'true';
+  const minTopGap = keyboardOpen ? 2 : 4;
+  const ceiling = sheetOvershootCeiling({
+    restingMax,
+    rectBottom,
+    viewportTop: vpTop,
+    minTopGap,
+  });
   return {
     restingMax,
-    overshootCeiling: sheetOvershootCeiling({
-      restingMax,
-      rectBottom,
-      viewportTop: vpTop,
-      minTopGap,
-    }),
+    // When the keyboard contracts a sheet mid-open, cap overshoot near restingMax so it
+    // never shoots into the top of the screen before settling back down.
+    overshootCeiling: keyboardOpen ? Math.min(ceiling, restingMax + 12) : ceiling,
   };
 }
 
 function sheetViewportKey(dialog: HTMLDialogElement): string {
-  return `${dialog.style.getPropertyValue('--viewport-height')}|${dialog.style.getPropertyValue('--viewport-top')}|${dialog.dataset.keyboard ?? ''}|${window.innerHeight}`;
+  return `${dialog.style.getPropertyValue('--viewport-height')}|${dialog.style.getPropertyValue('--viewport-top')}|${dialog.style.getPropertyValue('--viewport-bottom')}|${dialog.dataset.keyboard ?? ''}|${window.innerHeight}`;
 }
 
 const pillReturnTimers = new WeakMap<HTMLElement, number>();
@@ -1271,9 +1275,17 @@ function useDialogLifecycle({
       clearMorph();
       const target = landingFocus;
       landingFocus = null;
-      if (!target || !d?.open || d.dataset.closing || document.activeElement !== d) return;
-      target.focus({ preventScroll: true });
-      if (body) revealLandedFocus(body, target);
+      if (!d?.open || d.dataset.closing) return;
+      if (target && document.activeElement === d) {
+        target.focus({ preventScroll: true });
+        if (body) revealLandedFocus(body, target);
+      } else if (
+        body &&
+        isTextEntryElement(document.activeElement) &&
+        body.contains(document.activeElement)
+      ) {
+        revealFocusedSheetField(body);
+      }
     };
 
     let landsLater = false;
@@ -1388,6 +1400,10 @@ function useDialogLifecycle({
               bounds = measureSheetHeightBounds(d);
               boundsKey = nextKey;
               d.style.maxHeight = `${bounds.overshootCeiling.toFixed(2)}px`;
+              if (h > bounds.overshootCeiling) {
+                h = bounds.overshootCeiling;
+                vh = Math.min(0, vh);
+              }
             }
 
             const liveTargetH = Math.min(naturalHeight, bounds.restingMax);
@@ -1762,6 +1778,9 @@ function revealLandedFocus(container: HTMLElement, target: HTMLElement) {
 }
 
 function revealFocusedSheetField(container: HTMLElement) {
+  // Wait for the opening spring to reach its real height before scrolling; otherwise a tall
+  // sheet scrolls its title off the top while still pill-sized and later snaps back on blur.
+  if (container.closest('dialog')?.dataset.morphing === 'true') return;
   const active = document.activeElement;
   if (
     !(active instanceof HTMLElement) ||

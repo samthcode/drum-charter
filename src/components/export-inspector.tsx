@@ -367,7 +367,7 @@ export function PresetSheet({
       subtitle={preset.mine ? 'Custom preset' : 'Built-in preset'}
       onClose={onClose}
       closeLabel="Close"
-      initialFocus={preset.mine ? 'input' : undefined}
+      initialFocus=".pill-sheet-dismiss"
       actions={
         preset.mine ? (
           <PillHeroButton type="submit" form={formId} disabled={!trimmed || tooLong || duplicate}>
