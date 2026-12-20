@@ -47,7 +47,7 @@ The route allows up to 60 seconds (`maxDuration`) so a slow beat lookup can fini
 
 Song/lyrics/preview queries send relevant recording metadata to providers. Host/provider logs may contain lookup queries. Apple artwork and Deezer media requests go directly to their respective CDNs. Personal chart notes and complete chart projects are not uploaded. Do not add content-bearing telemetry or log chart content, lyric response bodies, or secrets.
 
-The [offline app](architecture.md#install-and-offline-startup) caches local tools only. Discovery, remote artwork and audio previews still need network access. Provider outages must leave manual chart creation and editing available.
+The [offline app](areas/storage-and-pwa.md#offline-pwa) caches local tools only. Discovery, remote artwork and audio previews still need network access. Provider outages must leave manual chart creation and editing available.
 
 ## Content and access decisions
 

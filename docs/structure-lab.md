@@ -5,14 +5,12 @@ The lab runs the same sectioning engine as the chart editor, compares prediction
 ## Start an autonomous evaluation cycle
 
 ```sh
-npm ci --ignore-scripts
+npm ci
 npm run structure:lab -- seed
 npm run structure:lab -- cycle
 npm run structure:lab -- cycle --mode unformatted
 npm run structure:lab -- list
 ```
-
-Use the normal `npm ci` installation when Git configuration is writable. `--ignore-scripts` is useful in a restricted checkout where the repository's prepare hook cannot set `core.hooksPath`.
 
 The default database is `.structure-lab/lab.json`; experiments are saved under `.structure-lab/experiments/`. This directory is Git-ignored because imported lyrics and reviewer notes can be private. Back it up separately. `--db /path/to/lab.json` selects a different database. Writes use a process lock and atomic replacement; a stale lock is reported rather than silently overwritten.
 

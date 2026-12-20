@@ -1,6 +1,6 @@
 # Development
 
-Installation and startup are in the [README](../README.md#quick-start). Product rules are in [AGENTS.md](../AGENTS.md); read the relevant guide in `node_modules/next/dist/docs/` before changing framework code, because this Next.js version differs from older releases.
+Installation and startup are in the [README](../README.md#run-it-yourself). Global rules and area guides are in [AGENTS.md](../AGENTS.md); read the relevant guide in `node_modules/next/dist/docs/` before changing framework code, because this Next.js version differs from older releases.
 
 ## Commands
 
@@ -11,10 +11,9 @@ Installation and startup are in the [README](../README.md#quick-start). Product 
 | `npm run lint`          | ESLint with React and Next rules.                                          |
 | `npm test`              | Vitest unit and integration tests (`src/**/*.test.ts`).                    |
 | `npm run build`         | Production build.                                                          |
-| `npm run check`         | `typecheck`, `lint`, `test` and `build` in turn.                           |
+| `npm run check`         | `format:check`, `typecheck`, `lint`, `test` and `build` in turn.           |
 | `npm run format`        | Prettier on source, tests, scripts and configuration.                      |
 | `npm run format:check`  | The same files, check only.                                                |
-| `npm run validate:push` | `format:check` then `lint` (what the pre-push hook runs).                  |
 | `npm run test:e2e`      | Playwright browser tests; starts and stops the app itself.                 |
 | `npm run structure:lab` | Section-detection research CLI; see the [structure lab](structure-lab.md). |
 
@@ -39,12 +38,6 @@ PLAYWRIGHT_PRODUCTION=1 npm run test:e2e -- e2e/pwa.spec.ts
 ```
 
 On a device, install from HTTPS, open online, then quit and relaunch in aeroplane mode. Check a saved setlist, edit a chart, reload and confirm the edit remains. For updates, keep a gig open during deployment, then close all tabs and reopen to check the new build.
-
-## Before pushing
-
-`npm ci` (or `npm install`) runs the `prepare` script, which points this checkout's Git hooks at `.githooks`. In a checkout installed with lifecycle scripts disabled, run `npm run prepare` once.
-
-The `pre-push` hook runs `npm run validate:push`. It reports problems without editing files; run `npm run format` or fix lint errors, commit, and push again. The hook checks the working tree, so uncommitted fixes do not repair the commit being pushed. Hooks can be bypassed; CI is the backstop.
 
 ## Continuous integration
 
@@ -85,9 +78,7 @@ The live test fetches real metadata, lyrics and preview URLs but never plays or 
 
 ## Checking sheet music
 
-`src/lib/drum-notation.test.ts` checks every single-beat hit pattern on the supported grids and samples every combination of split-beat eighths, then covers tuplet numbering, 32nd beams and split/join. `src/lib/sheet-music-model.test.ts` covers attachment identity, lyric remapping, Cut and backup round trips. Run `e2e/sheet-music.spec.ts` for the touch editor, reuse, visibility, undo, gig previews, mixed-metre score editing, repeating across bars, excerpt insertion, preview limits, duplicating scores from the menu and preview, moving a copy independently, folder management and batch restore. The storage tests cover recovery after backup import and restoration in different orders. Check an exported PDF against the numbered preview with A4 and Letter, including a time change and a long title. Run `e2e/pwa.spec.ts` against a production build to check a cold offline launch of both an unvisited gig and the Sheet Music page.
-
-For visual review, compare the [360px spacing examples](score-spacing.png) for mixed beats, accents, tuplets, flams and ghost notes. Try eighth-note hats over a kick and snare, a sixteenth-note tom fill, mixed triplets and a 6/8 duplet. Open a one-bar groove and then a score that wraps across several lines. The preview should settle in one motion, with no second shift when the spring releases. Check the kit key, a narrow phone, compact gig columns and wide Both. Check that sliding off the entry stave cancels a hit. Keep automated assertions about musical values and interactions independent of pixel positions.
+See [docs/areas/sheet-music.md](areas/sheet-music.md#verification-checklist) for the sheet-music unit, Playwright, offline and visual spacing checklist (comparing against [score-spacing.png](score-spacing.png)).
 
 ## What the tests cover
 

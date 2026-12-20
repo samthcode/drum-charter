@@ -1,8 +1,0 @@
-#!/bin/sh
-
-echo "Checking formatting and lint before push..."
-if ! npm run validate:push </dev/null; then
-  echo "Push blocked. Fix the errors above, commit the fixes, and push again." >&2
-  echo "For formatting errors, run npm run format." >&2
-  exit 1
-fi

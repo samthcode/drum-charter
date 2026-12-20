@@ -8,7 +8,6 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "prepare": "git config --local core.hooksPath .githooks",
     "dev": "next dev --hostname 0.0.0.0",
     "build": "next build",
     "start": "next start --hostname 0.0.0.0",
@@ -19,8 +18,7 @@
     "test:e2e": "playwright test",
     "format": "prettier --write src e2e scripts data/structure-lab *.ts *.mjs package.json",
     "format:check": "prettier --check src e2e scripts data/structure-lab *.ts *.mjs package.json",
-    "check": "npm run typecheck && npm run lint && npm test && npm run build",
-    "validate:push": "npm run format:check && npm run lint",
+    "check": "npm run format:check && npm run typecheck && npm run lint && npm test && npm run build",
     "structure:lab": "node --import tsx scripts/structure-lab.ts"
   },
   "dependencies": {

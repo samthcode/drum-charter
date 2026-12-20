@@ -1,0 +1,36 @@
+# Chart, cut, lyrics and cues
+
+The song sheet, section editing, Cut page, whole-song lyrics, section copies, pinned lines, written cues and automatic section detection.
+
+## Key files
+
+- `src/components/chart-sheet.tsx` — song view (Chart / Lyrics / wide Both), view switching, swipe, focus and More trigger.
+- `src/components/chart-timeline.tsx` — sole timeline renderer (`editable` on chart sheet; read-only in gig mode, song hub previews and Settings sample).
+- `src/components/section-edit-sheet.tsx` — shared section editor used by both Chart and Cut.
+- `src/components/cut-page.tsx`, `src/lib/cut.ts` — Cut page (`/charts/:id/cut`) and structural operations.
+- `src/components/edit-lyrics-sheet.tsx`, `src/components/source-import.tsx` — whole-song lyric editor and Find lyrics picker.
+- `src/components/section-lyric-editor.tsx`, `src/components/section-lyrics.tsx` — per-section lyric copies and reader.
+- `src/components/lyric-cue-sheet.tsx`, `src/lib/lyric-links.ts` — pinned-line migration and lyric/cue remapping.
+- `src/components/quick-input.tsx`, `src/lib/quick-input.ts` — create-only Quick input script handing off to `/charts/:id/cut?from=quick`.
+- `src/lib/sectioning.ts`, `src/lib/analyze-client.ts`, `src/workers/sectioning.worker.ts` — section detection and role recalculation.
+- `src/components/chart-actions.tsx`, `src/lib/sheet.ts` — More menu and shared sheet behaviour.
+
+## Invariants
+
+- **One timeline & one section editor:** Never build a parallel timeline renderer or section editor. At rest, the editable chart keeps flat editorial typography with zero borders or pill chrome; tapping a section's type, bar count or notes opens `SectionEditSheet` focused on that field, and tapping a spine marker cycles highlight (`Off` / `Orchid` / `Amber` / `Crimson`).
+- **Role recalculation & highlights:** Relabelling a section runs `recalculateSectionRoles` as an undoable step with a toast. Chorus and bridge default to orchid; `highlight: 'none'` is an explicit saved Off choice that must survive role recalculation. Custom titles preserve musical role and explicit highlight.
+- **Pinned lines vs written lyric cues:** Keep these concepts strictly separate (and separate from standalone `Section.cue` timeline rows):
+  - **Pinned lines** (`content.pinnedLines`) are source-line indices shown beside their section row in orchid. Legacy `cueLines` and `section.cueIds` migrate losslessly on load and on read for immutable frozen setlist versions.
+  - **Written lyric cues** (`content.lyricCues`: `{ line, placement: 'before' | 'end' | 'after', text, sheets? }`) are authored in non-gig Lyrics `Edit cues` mode. In chart view they render only when their associated lyric line is pinned to that section.
+- **Section lyrics are independent copies:** Editing a section's copy never modifies `chart.source` or other sections, and whole-song edits never silently overwrite independent copies. Range-backed sections (`lyricRange`) never overlap; new or rewritten lyric lines receive fresh unused IDs so copies never inherit another line's pin or cue.
+- **Survival across edits:** Pins and written cues survive cuts, merges, boundary moves, relabels and lyric edits (via `remapLyricsAndCues`, with an undo toast if a cue is dropped). Only `clearAllCuts` or a confirmed **Rebuild from current lyrics** clears them; every detection (including Rebuild) pins the first lyric of each new section.
+- **Find lyrics replacement:** Replacing a sectioned chart's lyrics replaces its sections (refusing identical lyrics or empty text without lines/headings), while an instrumental edition with no words keeps existing sections' lyrics and pins as independent copies. Always state the outcome in the picker subtitle before confirmation.
+- **Section detection boundaries:** Do not rewrite `analyzeStructure` heuristics casually; detection research belongs in [docs/structure-lab.md](../structure-lab.md). Lyrics-only songs never auto-detect sections. `Settings → New songs → Find sections` (`Automatically` / `Ask` / `Never`) governs automatic detection; `captureAnalysis` refuses stale worker results that would overwrite user edits.
+- **View & sizing rules:** Songs may be chart-only, lyrics-only or both. Choosing Chart, Lyrics or Both clears an open section reader; choosing Lyrics in gig mode always opens the whole song. Normal `lyricSize` / `chartSize` save in chart content (one drag or held key = one undo step); gig sizing stays in URL query params (`?lyricSize=&chartSize=`) and never mutates chart data.
+- **Quick input is create-only:** Never repurpose it as an in-place editor for existing charts.
+
+## Non-obvious gotchas
+
+- **Timeline spine alignment:** Keep one shared spine coordinate for rail and marker anchors, independent of marker scale/rotation and unaffected by pinned cues or paired lyrics below the row. Measure the longest section label so `Instrumental` and a 32-bar count stay visible on narrow phones while Notes yield space first.
+- **Multi-tab undo safety:** `useChartHistory` clears local undo/redo snapshots and toasts if a workspace reload changes the chart from another tab, preventing stale undo from reverting newer remote edits.
+- **Swipe edge safety:** Chart/Lyrics horizontal swipe ignores vertical scrolling and the 24 px iOS Safari screen edges so browser back/forward gestures still work.
