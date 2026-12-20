@@ -6405,8 +6405,11 @@ html[data-scroll-locked='true'] .sheet-head {
   }
   .modal.pill-sheet[data-keyboard='true'] {
     bottom: var(--keyboard-bottom);
-    --sheet-keyboard-height: calc(
-      var(--viewport-height) - var(--keyboard-gap) - 20px + 12px * var(--keyboard-progress)
+    /* Keep the sheet's top still while its body scrolls the field into view.
+       On a short screen give the field and action bar room, within the visible area. */
+    --sheet-keyboard-height: min(
+      var(--viewport-height) - var(--keyboard-gap) - 20px + 12px * var(--keyboard-progress),
+      max(240px, var(--viewport-height) - var(--keyboard-gap) - var(--sheet-rest-top, 0px))
     );
     max-height: var(--sheet-keyboard-height);
     transition: none;

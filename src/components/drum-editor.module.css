@@ -1,14 +1,6 @@
 .editor:global(.modal.pill-sheet) {
   --pill-width: 510px;
 }
-/* Shrink from the bottom when renaming. Let the title rise only if we need
-   the space for the name, stave and action bar on a short screen. */
-.editor:global(.modal.pill-sheet)[data-keyboard='true'] {
-  max-height: min(
-    var(--sheet-keyboard-height),
-    max(240px, var(--viewport-height) - var(--keyboard-gap) - var(--score-rest-top, 0px))
-  );
-}
 .editor :global(.pill-sheet-body) {
   padding: 6px 14px 8px;
 }

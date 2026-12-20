@@ -246,6 +246,30 @@ test.describe('touch with the keyboard up', () => {
     await expect(bars).toHaveValue('12');
   });
 
+  test('Bars stays editable through repeated keyboard dismissal and a rapid resize', async ({
+    page,
+  }) => {
+    const fixture = await setup(page, { width: 428, height: 780 });
+    await page.goto(`/charts/${fixture.first.chart.id}/edit`);
+    await page.getByRole('button', { name: 'Edit Verse 1 type', exact: true }).tap();
+    const sheet = page.getByRole('dialog');
+    const bars = sheet.getByLabel('Bar count or expression');
+    for (const count of ['4', '16']) {
+      await bars.tap();
+      await showKeyboard(page, 560);
+      await showKeyboard(page, 430);
+      await sheet.getByRole('button', { name: count, exact: true }).tap();
+      await expect(bars).toBeFocused();
+      await expect(bars).toHaveValue(count);
+      await bars.blur();
+      await showKeyboard(page, null);
+    }
+    await sheet.getByRole('button', { name: 'Compact', exact: true }).tap();
+    await expect(bars).toHaveValue('16');
+    await sheet.getByRole('button', { name: 'Save', exact: true }).tap();
+    await expect(sheet).toHaveCount(0);
+  });
+
   test('starting the click uses the tempo just typed without needing Done', async ({ page }) => {
     const fixture = await setup(page, { width: 360, height: 780 });
     await page.goto(`/charts/${fixture.first.chart.id}/edit`);

@@ -1285,6 +1285,8 @@ function useDialogLifecycle({
         openFallbackTimer = setTimeout(land, DUR_INSTANT);
       } else {
         const targetRect = d.getBoundingClientRect();
+        // An input can receive a tap before the open spring has settled.
+        d.style.setProperty('--sheet-rest-top', `${targetRect.top}px`);
         let naturalHeight = targetRect.height;
         openNaturalHeight = naturalHeight;
         let bounds = measureSheetHeightBounds(d);
@@ -2023,6 +2025,19 @@ export function PillSheet({
         inert={!open}
         aria-hidden={!open || undefined}
         {...keyboardInteractions}
+        onFocusCapture={(event) => {
+          // Measure before Safari contracts the viewport. A field switch or a quick
+          // refocus during dismissal must reuse the original resting position.
+          const sheet = event.currentTarget;
+          if (
+            sheet.dataset.keyboard !== 'true' &&
+            sheet.dataset.morphing !== 'true' &&
+            sheet.contains(event.target) &&
+            isTextEntryElement(event.target)
+          ) {
+            sheet.style.setProperty('--sheet-rest-top', `${sheet.getBoundingClientRect().top}px`);
+          }
+        }}
         aria-labelledby={ariaLabel ? undefined : titleId}
         aria-label={ariaLabel}
         onCancel={(event) => {
