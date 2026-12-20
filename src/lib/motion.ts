@@ -28,7 +28,6 @@ export const B2_SPRINGS = {
   openRadius: { k: 520, c: 37 },
   close: { k: 400, c: 34 },
   snap: { k: 360, c: 30 },
-  land: { k: 520, c: 42, v: -90 },
   pill: { from: 1.012, k: 520, c: 44 },
 } as const;
 

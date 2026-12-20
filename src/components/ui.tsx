@@ -32,12 +32,7 @@ import {
   shouldCloseSheetOnSwipe,
   stepSpring,
 } from '@/lib/motion';
-import {
-  focusInPlace,
-  focusInPlaceOnTap,
-  isTextEntryElement,
-  useVisualViewport,
-} from './use-visual-viewport';
+import { focusInPlace, isTextEntryElement, useVisualViewport } from './use-visual-viewport';
 import { setModalOpen } from '@/lib/modal-open';
 
 export { durationLabel };
@@ -452,8 +447,7 @@ function measureSheetHeightBounds(dialog: HTMLDialogElement): SheetHeightBounds 
       viewport && !zoomed
         ? viewport.height
         : Math.max(window.innerHeight, document.documentElement.clientHeight);
-    const keyboardOpen =
-      dialog.dataset.keyboard === 'true' || dialog.dataset.keyboardMoving === 'true';
+    const keyboardOpen = dialog.dataset.keyboard === 'true';
     const bottomMargin = keyboardOpen ? 16 : 34;
     restingMax = Math.max(120, Math.round(vpHeight - bottomMargin));
   }
@@ -1042,7 +1036,7 @@ function useDialogLifecycle({
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
-  useVisualViewport(ref, { glide: true });
+  const keyboardInteractions = useVisualViewport(ref);
 
   const requestClose = useCallback(
     (options?: PillSheetCloseOptions) => {
@@ -1091,6 +1085,9 @@ function useDialogLifecycle({
       }
 
       closingRef.current = true;
+      // Release editing as the close starts, so the sheet can meet the resting dock.
+      if (d.contains(document.activeElement) && isTextEntryElement(document.activeElement))
+        d.focus({ preventScroll: true });
       cancelSnapRef.current?.();
       // Stop any running open spring without clearing inline height/radius/opacity so
       // closing from a pull-down drag, snap-back, or mid-open morph continues seamlessly.
@@ -1172,7 +1169,12 @@ function useDialogLifecycle({
     previousFocusRef.current = document.activeElement;
     const openedPath = window.location.pathname;
     lockBodyScroll();
-    if (d && !d.open) d.showModal();
+    if (d && !d.open) {
+      // Otherwise showModal may focus the first field (e.g. the score name)
+      // before we hand focus to the requested control, flashing the keyboard.
+      d.autofocus = Boolean(initialFocus);
+      d.showModal();
+    }
     // Opening in place of a sheet that just left: morph out of it instead of the pill.
     // The cross-fade already running carries on if this open runs again at once.
     const claimed = d ? claimLeftSheet(d) : null;
@@ -1283,6 +1285,8 @@ function useDialogLifecycle({
         openFallbackTimer = setTimeout(land, DUR_INSTANT);
       } else {
         const targetRect = d.getBoundingClientRect();
+        // An input can receive a tap before the open spring has settled.
+        d.style.setProperty('--sheet-rest-top', `${targetRect.top}px`);
         let naturalHeight = targetRect.height;
         openNaturalHeight = naturalHeight;
         let bounds = measureSheetHeightBounds(d);
@@ -1473,6 +1477,9 @@ function useDialogLifecycle({
       dragState = 'idle';
       const target = event.target;
       interactiveControl =
+        (target instanceof Element &&
+          target === document.activeElement &&
+          isTextEntryElement(target)) ||
         (target instanceof HTMLInputElement && target.type === 'range') ||
         target instanceof HTMLSelectElement ||
         Boolean(
@@ -1743,7 +1750,7 @@ function useDialogLifecycle({
     if (dismissGuard.current?.() !== false) requestClose();
   }
   const cancelOpenMorph = useCallback(() => clearOpenMorphRef.current?.(), []);
-  return { ref, requestClose, dismiss, cancelOpenMorph };
+  return { ref, requestClose, dismiss, cancelOpenMorph, keyboardInteractions };
 }
 
 /** Centre a control that took focus as its sheet landed, only when none of it shows. */
@@ -1756,18 +1763,24 @@ function revealLandedFocus(container: HTMLElement, target: HTMLElement) {
 
 function revealFocusedSheetField(container: HTMLElement) {
   const active = document.activeElement;
-  if (!(active instanceof HTMLTextAreaElement) && !(active instanceof HTMLInputElement)) return;
-  if (active.type === 'range' || !container.contains(active) || !container.clientHeight) return;
-  const field = active.closest<HTMLElement>('.field, [data-field-group]') ?? active;
-  const containerRect = container.getBoundingClientRect();
-  const targetRect = active.getBoundingClientRect();
-  const fieldRect = field.getBoundingClientRect();
+  if (
+    !(active instanceof HTMLElement) ||
+    !isTextEntryElement(active) ||
+    !container.contains(active)
+  )
+    return;
+  const box = container.getBoundingClientRect();
+  const target = active.getBoundingClientRect();
   const pad = 12;
-  if (targetRect.bottom > containerRect.bottom - pad) {
-    container.scrollTop += targetRect.bottom - (containerRect.bottom - pad);
-  } else if (fieldRect.top < containerRect.top + pad) {
-    container.scrollTop -= containerRect.top + pad - fieldRect.top;
-  }
+  const space = box.height - 2 * pad;
+  // During the opening morph even the input may be taller than the body.
+  // Never alternate between aligning its top and bottom on consecutive resizes.
+  if (space <= 0 || !target.height) return;
+  const group = active.closest('.field, [data-field-group]')?.getBoundingClientRect();
+  const top = group && target.bottom - group.top <= space ? group.top : target.top;
+  if (top < box.top + pad) container.scrollTop += top - box.top - pad;
+  else if (target.height <= space && target.bottom > box.bottom - pad)
+    container.scrollTop += target.bottom - box.bottom + pad;
 }
 
 /**
@@ -1817,7 +1830,7 @@ export function PillSheet({
   // Focusing a field can lift the dialog above the pointer before release.
   // Only a press that also began on the backdrop should dismiss the sheet.
   const pressedBackdrop = useRef(false);
-  const { ref, requestClose, dismiss, cancelOpenMorph } = useDialogLifecycle({
+  const { ref, requestClose, dismiss, cancelOpenMorph, keyboardInteractions } = useDialogLifecycle({
     open,
     onBeforeDismiss,
     onClose,
@@ -1991,28 +2004,15 @@ export function PillSheet({
     if (!open) return;
     const container = bodyRef.current;
     if (!container) return;
-    const timers = new Set<number>();
+    // The observer sees the actual, clamped sheet size after layout. Delayed
+    // scroll corrections can undo a deliberate scroll or move a pressed target.
     const reveal = () => revealFocusedSheetField(container);
-    const scheduleReveal = () => {
-      reveal();
-      for (const delay of [80, 220, 400]) {
-        const id = window.setTimeout(() => {
-          timers.delete(id);
-          reveal();
-        }, delay);
-        timers.add(id);
-      }
-    };
     const observer = new ResizeObserver(reveal);
     observer.observe(container);
-    container.addEventListener('focusin', scheduleReveal);
-    window.visualViewport?.addEventListener('resize', reveal);
+    container.addEventListener('focusin', reveal);
     return () => {
       observer.disconnect();
-      container.removeEventListener('focusin', scheduleReveal);
-      window.visualViewport?.removeEventListener('resize', reveal);
-      for (const id of timers) clearTimeout(id);
-      timers.clear();
+      container.removeEventListener('focusin', reveal);
     };
   }, [open]);
 
@@ -2024,7 +2024,20 @@ export function PillSheet({
         className={`modal pill-sheet ${size === 'tall' ? 'pill-sheet-tall' : ''} ${className}`}
         inert={!open}
         aria-hidden={!open || undefined}
-        {...focusInPlaceOnTap}
+        {...keyboardInteractions}
+        onFocusCapture={(event) => {
+          // Measure before Safari contracts the viewport. A field switch or a quick
+          // refocus during dismissal must reuse the original resting position.
+          const sheet = event.currentTarget;
+          if (
+            sheet.dataset.keyboard !== 'true' &&
+            sheet.dataset.morphing !== 'true' &&
+            sheet.contains(event.target) &&
+            isTextEntryElement(event.target)
+          ) {
+            sheet.style.setProperty('--sheet-rest-top', `${sheet.getBoundingClientRect().top}px`);
+          }
+        }}
         aria-labelledby={ariaLabel ? undefined : titleId}
         aria-label={ariaLabel}
         onCancel={(event) => {

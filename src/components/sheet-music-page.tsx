@@ -39,7 +39,7 @@ import { PillDock, PillHeroButton, PillIconCell } from './pill-dock';
 import { PillMenuButton } from './shell';
 import { useToast } from './toast';
 import { Button, EmptyState, PillSheet, type PillSheetHandle } from './ui';
-import { focusInPlace, focusInPlaceOnTap } from './use-visual-viewport';
+import { focusInPlace } from './use-visual-viewport';
 import { useWorkspace } from './workspace';
 import styles from './sheet-music-page.module.css';
 
@@ -503,10 +503,9 @@ export function SheetMusicView() {
                 maxLength={160}
                 placeholder="Search scores…"
                 aria-label={SEARCH_LABEL}
-                {...focusInPlaceOnTap}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key !== 'Escape') return;
+                  if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
                   event.stopPropagation();
                   setQuery('');
                   searchInputRef.current?.blur();

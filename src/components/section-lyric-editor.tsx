@@ -343,7 +343,7 @@ export function SectionLyricEditor({
                 setMatch(0);
               }}
               onKeyDown={(event) => {
-                if (event.key === 'Enter') {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
                   event.preventDefault();
                   setMatch((current) => current + (event.shiftKey ? -1 : 1));
                 }

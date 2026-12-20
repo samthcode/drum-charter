@@ -5037,27 +5037,27 @@ html[data-scroll-locked='true'] .sheet-head {
   --dock-zone: calc(106px + var(--dock-bottom));
 }
 
-/* Keyboard-safe search is shared by Home, setlists, chart pills and revealed search. */
+/* Share the keyboard glide between the bottom gap and the available sheet height. */
+[data-keyboard='true'] {
+  --keyboard-gap: calc(var(--dock-bottom) + (8px - var(--dock-bottom)) * var(--keyboard-progress));
+  --keyboard-bottom: calc(var(--viewport-bottom) + var(--keyboard-gap));
+}
 .search-dock[data-keyboard='true'] {
   position: fixed;
   left: 50%;
-  bottom: calc(var(--viewport-bottom, 0px) + 8px);
+  bottom: var(--keyboard-bottom);
   width: min(560px, calc(100% - var(--page-inset-left) - var(--page-inset-right)));
   padding: 0;
   margin: 0;
-  transform: translateX(-50%) translateY(var(--viewport-land-y, 0px));
+  transform: translateX(-50%);
   transition: none;
 }
-.search-dock[data-keyboard-dismissing='true'] {
-  bottom: var(--dock-bottom);
-  transition: bottom 260ms var(--ease-out);
-}
 .sheet-dock[data-open='true'][data-keyboard='true'] {
-  bottom: calc(var(--viewport-bottom, 0px) + 8px);
+  bottom: var(--keyboard-bottom);
   /* Follow keyboard animation frames directly, without a second trailing animation. */
   transition-property: gap;
 }
-:is(.search-dock, .sheet-dock)[data-keyboard='true'] .search-results {
+.sheet-dock[data-keyboard='true'] .search-results {
   max-height: max(64px, min(420px, calc(var(--viewport-height, 100dvh) - 100px)));
 }
 .revealed-song-search:has(.search-dock[data-keyboard='true']) {
@@ -5282,7 +5282,7 @@ html[data-scroll-locked='true'] .sheet-head {
     z-index: 26;
     left: 50%;
     bottom: max(var(--dock-bottom), calc(var(--viewport-bottom, 0px) + 8px));
-    transform: translateX(-50%) translateY(var(--viewport-land-y, 0px));
+    transform: translateX(-50%);
     width: var(--pill-width);
     display: flex;
     flex-direction: column;
@@ -5294,7 +5294,7 @@ html[data-scroll-locked='true'] .sheet-head {
       bottom 340ms var(--pill-ease);
   }
   .pill-dock-stage[data-keyboard='true'] {
-    bottom: calc(var(--viewport-bottom, 0px) + 8px);
+    bottom: var(--keyboard-bottom);
     /* Follow Safari keyboard frames directly without a lagging bottom transition. */
     transition: none;
   }
@@ -5305,13 +5305,13 @@ html[data-scroll-locked='true'] .sheet-head {
     display: var(--dock-feather-display, block);
     --scrim-solid: calc(
       var(--fade-solid, calc(var(--pill-height, 54px) + var(--dock-bottom) + 6px)) -
-        var(--dock-bottom) + var(--viewport-bottom, 0px) + 8px
+        var(--dock-bottom) + var(--keyboard-bottom)
     );
     content: '';
     position: absolute;
     z-index: -1;
     left: 50%;
-    bottom: calc(-8px - var(--viewport-bottom, 0px));
+    bottom: calc(-1 * var(--keyboard-bottom));
     width: 100vw;
     height: calc(var(--scrim-solid) + var(--fade-feather, 30px));
     transform: translateX(-50%);
@@ -5348,20 +5348,6 @@ html[data-scroll-locked='true'] .sheet-head {
       --dock-backdrop-display: block;
       --dock-feather-display: none;
     }
-  }
-  .pill-dock-stage[data-keyboard-moving='true']:not([data-keyboard='true']) {
-    bottom: max(var(--dock-bottom), calc(var(--viewport-bottom, 0px) + 8px));
-    transition: none;
-  }
-  .pill-dock-stage[data-keyboard-dismissing='true'] {
-    bottom: var(--dock-bottom);
-    /* Glide smoothly down in lockstep with iOS Safari's keyboard dismissal curve. */
-    transition:
-      width 340ms var(--pill-ease),
-      bottom 260ms var(--ease-out);
-  }
-  .pill-dock-stage[data-keyboard='true'] .pill-results {
-    max-height: max(64px, min(420px, calc(var(--viewport-height, 100dvh) - 96px)));
   }
   .pill-dock-stage[data-focused='true'] {
     --pill-height: 44px;
@@ -6285,7 +6271,9 @@ html[data-scroll-locked='true'] .sheet-head {
     pointer-events: auto;
     width: 100%;
     margin-bottom: 8px;
-    max-height: min(46vh, calc(var(--viewport-height, 100dvh) - 110px));
+    /* One limit throughout the glide keeps the list from first growing as the keyboard opens. */
+    max-height: max(64px, min(46vh, calc(var(--viewport-height, 100dvh) - 96px)));
+    overscroll-behavior-y: contain;
     overflow-y: auto;
     border: 1px solid var(--border-control);
     border-radius: 22px;
@@ -6328,7 +6316,6 @@ html[data-scroll-locked='true'] .sheet-head {
     color: var(--text);
     overflow: hidden;
     box-sizing: border-box;
-    transform: translateY(var(--viewport-land-y, 0px));
   }
   .modal.pill-sheet:focus {
     outline: none;
@@ -6417,31 +6404,15 @@ html[data-scroll-locked='true'] .sheet-head {
     }
   }
   .modal.pill-sheet[data-keyboard='true'] {
-    top: auto;
-    right: 0;
-    left: 0;
-    bottom: calc(8px + var(--viewport-bottom, 0px));
-    /* As the bottom glides up, let tall sheets use the distance still to travel.
-       Shrinking to the final height immediately would drag the top down first. */
-    --sheet-keyboard-height: calc(
-      var(--viewport-height, 100dvh) - 16px + var(--viewport-land-y, 0px)
+    bottom: var(--keyboard-bottom);
+    /* Keep the sheet's top still while its body scrolls the field into view.
+       On a short screen give the field and action bar room, within the visible area. */
+    --sheet-keyboard-height: min(
+      var(--viewport-height) - var(--keyboard-gap) - 20px + 12px * var(--keyboard-progress),
+      max(240px, var(--viewport-height) - var(--keyboard-gap) - var(--sheet-rest-top, 0px))
     );
     max-height: var(--sheet-keyboard-height);
     transition: none;
-  }
-  .modal.pill-sheet[data-keyboard-moving='true']:not([data-keyboard='true']) {
-    top: auto;
-    right: 0;
-    left: 0;
-    bottom: max(var(--dock-bottom), calc(var(--viewport-bottom, 0px) + 8px));
-    transition: none;
-  }
-  .modal.pill-sheet[data-keyboard-dismissing='true'] {
-    top: auto;
-    right: 0;
-    left: 0;
-    bottom: var(--dock-bottom);
-    transition: bottom 260ms var(--ease-out);
   }
   .modal.pill-sheet.pill-sheet-tall {
     height: min(680px, calc(var(--viewport-height, 100dvh) - var(--dock-bottom) - 20px));
@@ -6616,10 +6587,23 @@ html[data-scroll-locked='true'] .sheet-head {
     height: 100%;
     display: flex;
     align-items: center;
-    justify-content: flex-end;
+    /* A long row must scroll all the way back to its first action. */
+    justify-content: safe flex-end;
     gap: 4px;
     overflow-x: auto;
     scrollbar-width: none;
+  }
+  @media (max-width: 400px) {
+    .new-chart-sheet .pill-sheet-actions {
+      gap: 0;
+    }
+    .new-chart-sheet .pill-cell {
+      flex-shrink: 1;
+      padding-inline: 5px;
+    }
+    .new-chart-sheet .pill-hero {
+      padding-inline: 9px;
+    }
   }
   .modal.pill-sheet[open] .pill-sheet-actions > :not(.pill-hero) {
     animation: pill-sheet-actions-in 240ms var(--pill-ease) 40ms both;

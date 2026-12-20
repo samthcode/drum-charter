@@ -150,6 +150,32 @@ test('a late automatic match preserves a user-chosen recording and chart edits m
   expect(exported.library.versions).toEqual(fixture.library.versions);
 });
 
+test.describe('touching the chart with Audio open', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 780 } });
+
+  test('a cancelled press leaves Audio open and one tap closes it and edits the section', async ({
+    page,
+  }) => {
+    const fixture = setlistFixture();
+    await page.route('**/api/music?**', (route) => route.fulfill({ json: { data: [] } }));
+    await importLibrary(page, fixture.library);
+    await page.goto(`/charts/${fixture.first.chart.id}/edit`);
+    const audio = page.getByRole('button', { name: /Show preview and tap tempo/ });
+    await audio.tap();
+    const back = page.getByRole('button', { name: 'Close preview and tap tempo' });
+    await expect(back).toBeVisible();
+    const section = page.getByRole('button', { name: 'Edit Verse 1 type', exact: true });
+    await section.dispatchEvent('pointerdown', { pointerType: 'touch', isPrimary: true });
+    await section.dispatchEvent('pointercancel', { pointerType: 'touch', isPrimary: true });
+    await expect(back).toBeVisible();
+    await section.tap();
+    const editor = page.getByRole('dialog');
+    await expect(editor.getByLabel('Bar count or expression')).toBeVisible();
+    await editor.getByRole('button', { name: 'Save', exact: true }).tap();
+    await expect(audio).toBeVisible();
+  });
+});
+
 test('Ribbon plays real media, shares tapping with the drawer, arbitrates the click and restores navigation on X or Escape', async ({
   page,
 }) => {

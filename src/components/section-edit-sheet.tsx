@@ -9,6 +9,7 @@ import {
   useState,
   type CSSProperties,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { Check, ChevronDown, ChevronRight, ChevronUp, Copy, FileText } from 'lucide-react';
 import type { LyricSource, Role, Section } from '@/lib/model';
 import {
@@ -337,11 +338,16 @@ export function SectionEditSheet({
       </div>
     );
   }
-  // Center the active role chip when opened in compact 1-row rail mode.
   useEffect(() => {
     if (typesExpanded) return;
-    const active = railRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    active?.scrollIntoView({ inline: 'center', block: 'nearest' });
+    const rail = railRef.current;
+    const active = rail?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (rail && active) {
+      // Centre horizontally without scrolling the sheet away from Bars or Notes.
+      const rect = active.getBoundingClientRect();
+      rail.scrollLeft +=
+        rect.left - rail.getBoundingClientRect().left + (rect.width - rail.clientWidth) / 2;
+    }
   }, [typesExpanded]);
 
   function submitDraft() {
@@ -369,7 +375,7 @@ export function SectionEditSheet({
   const initialFocusSelector =
     initialField === 'notes'
       ? `#${formId}-notes`
-      : initialField === 'bars' && !isCue
+      : initialField === 'bars' && !section.cue
         ? `#${formId}-bars-input`
         : '[data-type-chip][aria-pressed="true"]';
 
@@ -585,14 +591,11 @@ export function SectionEditSheet({
                   style={{ '--chip-tone': 'var(--text)' } as CSSProperties}
                   aria-pressed={!isCue && useCustomTitle}
                   onClick={() => {
-                    setIsCue(false);
-                    setUseCustomTitle((open) => {
-                      const next = !open;
-                      if (next) {
-                        requestAnimationFrame(() => focusInPlace(customInputRef.current));
-                      }
-                      return next;
+                    flushSync(() => {
+                      setIsCue(false);
+                      setUseCustomTitle(!useCustomTitle);
                     });
+                    if (!useCustomTitle) focusInPlace(customInputRef.current);
                   }}
                 >
                   Custom title…

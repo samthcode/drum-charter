@@ -84,7 +84,7 @@ export function PillDock({
   const shelfSpringRef = useRef<{ cancel: () => void } | null>(null);
   const shelfVelocityRef = useRef(0);
   const prevShelfHeightRef = useRef<number | null>(null);
-  useVisualViewport(stageRef, { glide: true });
+  const keyboardInteractions = useVisualViewport(stageRef);
 
   const {
     toast,
@@ -222,27 +222,32 @@ export function PillDock({
   useEffect(() => {
     const outsideHandler = onOutsideDismiss ?? onClosePanel;
     if (!panelOpen || (!onClosePanel && !outsideHandler)) return;
-    const dismiss = (event: PointerEvent) => {
+    // Collapsing Audio on touch-down can interrupt WebKit's click on the chart.
+    // Wait until the target is chosen, including for actions that stop propagation.
+    const audio = activePanel === 'audio';
+    const outsideEvent = audio ? 'click' : 'pointerdown';
+    const dismiss = (event: MouseEvent) => {
       if (!outsideHandler) return;
       if (!(event.target instanceof Element)) return;
       if (event.target.closest('.pill-dock-stage') || event.target.closest('dialog[open]')) return;
+      keyboard.current = false;
       outsideHandler();
     };
     const escape = (event: KeyboardEvent) => {
       if (!onClosePanel) return;
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
       if (document.querySelector('dialog[open]')) return;
       keyboard.current = true;
       event.preventDefault();
       onClosePanel();
     };
-    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener(outsideEvent, dismiss, audio);
     document.addEventListener('keydown', escape);
     return () => {
-      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener(outsideEvent, dismiss, audio);
       document.removeEventListener('keydown', escape);
     };
-  }, [panelOpen, onClosePanel, onOutsideDismiss]);
+  }, [activePanel, panelOpen, onClosePanel, onOutsideDismiss]);
 
   const hideIdleShelf = !shelf || shelfHidden || activePanel === 'search';
   // Hold a notification back while a sheet hides the dock, so its spring is seen.
@@ -337,6 +342,7 @@ export function PillDock({
   const dockTree = (
     <div
       ref={stageRef}
+      {...keyboardInteractions}
       style={style}
       className={`pill-dock-stage no-print ${className}`}
       data-focused={focused || undefined}
@@ -349,7 +355,8 @@ export function PillDock({
         keyboard.current = true;
       }}
       onKeyDown={(event) => {
-        if (event.key !== 'Escape') return;
+        if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.defaultPrevented)
+          return;
         if (document.querySelector('dialog[open]')) return;
         if (panelOpen && onClosePanel) {
           event.stopPropagation();

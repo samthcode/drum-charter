@@ -3,9 +3,9 @@ import { setlistFixture } from './setlist-fixture';
 import { keyboardFixture, showKeyboard } from './keyboard-fixture';
 import { moreAction, openPillSearch } from './pill-helpers';
 
-async function setup(page: Page) {
+async function setup(page: Page, viewport = { width: 390, height: 844 }) {
   await keyboardFixture(page);
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize(viewport);
   await page.route('**/api/music?**', (route) => route.fulfill({ json: { data: [] } }));
   const fixture = setlistFixture();
   fixture.first.chart.content.sections[1].lines = structuredClone(
@@ -182,4 +182,164 @@ test('empty-state Add songs keeps New chart reachable above the mobile keyboard 
   await longPicker.getByRole('button', { name: 'Add 1 song', exact: true }).click();
   await expect(longPicker).toHaveCount(0);
   await showKeyboard(page, null);
+});
+
+test.describe('touch with the keyboard up', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 780 } });
+
+  test('a single tap on a catalogue result activates it before the field blurs', async ({
+    page,
+  }) => {
+    await keyboardFixture(page);
+    const song = setlistFixture().first.song;
+    await page.route('**/api/music?**', (route) => {
+      const action = new URL(route.request().url()).searchParams.get('action');
+      return route.fulfill({ json: { data: action === 'search' ? [song] : [] } });
+    });
+    await page.goto('/');
+    const input = page.getByRole('searchbox');
+    await input.tap();
+    await input.fill('North');
+    await showKeyboard(page, 360);
+    const hit = page.getByRole('button', { name: /^Northbound / });
+    // WebKit can re-hit-test after blur, by which time the result has moved away.
+    await expect(input).toBeFocused();
+    await hit.evaluate((el) => {
+      const field = document.activeElement;
+      el.addEventListener(
+        'click',
+        () => {
+          document.body.dataset.activatedWhileTyping = String(document.activeElement === field);
+        },
+        { capture: true, once: true },
+      );
+    });
+    await hit.getByText(song.title, { exact: true }).tap();
+    await expect(page.locator('body')).toHaveAttribute('data-activated-while-typing', 'true');
+    await showKeyboard(page, null);
+    await expect(page.getByRole('heading', { name: song.title, exact: true })).toBeVisible();
+  });
+
+  test('bar presets, field switches and save work on the first tap', async ({ page }) => {
+    const fixture = await setup(page, { width: 360, height: 780 });
+    await page.goto(`/charts/${fixture.first.chart.id}/edit`);
+    await page.getByRole('button', { name: 'Edit Verse 1 type', exact: true }).tap();
+    const sheet = page.getByRole('dialog');
+    const bars = sheet.getByLabel('Bar count or expression');
+    await bars.tap();
+    await expect(bars).toBeFocused();
+    await showKeyboard(page, 360);
+    const preset = sheet.getByRole('button', { name: '16', exact: true });
+    await preset.tap();
+    await expect(bars).toHaveValue('16');
+    await expect(bars).toBeFocused();
+    await expect(preset).toHaveAttribute('aria-pressed', 'true');
+    await sheet.getByRole('button', { name: 'Unset' }).tap();
+    await expect(bars).toHaveValue('');
+    await bars.fill('12');
+    await sheet.getByLabel('Section notes').tap();
+    await expect(sheet.getByLabel('Section notes')).toBeFocused();
+    await sheet.getByRole('button', { name: 'Save', exact: true }).tap();
+    await showKeyboard(page, null);
+    await expect(sheet).toHaveCount(0);
+    await page.getByRole('button', { name: 'Edit Verse 1 type', exact: true }).tap();
+    await expect(bars).toHaveValue('12');
+  });
+
+  test('Bars stays editable through repeated keyboard dismissal and a rapid resize', async ({
+    page,
+  }) => {
+    const fixture = await setup(page, { width: 428, height: 780 });
+    await page.goto(`/charts/${fixture.first.chart.id}/edit`);
+    await page.getByRole('button', { name: 'Edit Verse 1 type', exact: true }).tap();
+    const sheet = page.getByRole('dialog');
+    const bars = sheet.getByLabel('Bar count or expression');
+    for (const count of ['4', '16']) {
+      await bars.tap();
+      await showKeyboard(page, 560);
+      await showKeyboard(page, 430);
+      await sheet.getByRole('button', { name: count, exact: true }).tap();
+      await expect(bars).toBeFocused();
+      await expect(bars).toHaveValue(count);
+      await bars.blur();
+      await showKeyboard(page, null);
+    }
+    await sheet.getByRole('button', { name: 'Compact', exact: true }).tap();
+    await expect(bars).toHaveValue('16');
+    await sheet.getByRole('button', { name: 'Save', exact: true }).tap();
+    await expect(sheet).toHaveCount(0);
+  });
+
+  test('starting the click uses the tempo just typed without needing Done', async ({ page }) => {
+    const fixture = await setup(page, { width: 360, height: 780 });
+    await page.goto(`/charts/${fixture.first.chart.id}/edit`);
+    await moreAction(page, /^Tempo/);
+    const sheet = page.getByRole('dialog', { name: 'Preview & tempo', exact: true });
+    const tempo = sheet.getByRole('textbox', { name: 'Tempo', exact: true });
+    await tempo.tap();
+    await tempo.fill('127');
+    await showKeyboard(page, 360);
+    await sheet.getByRole('button', { name: /Start click/ }).tap();
+    await sheet.getByRole('button', { name: /Stop click, 127 BPM/ }).tap();
+    await sheet.getByRole('button', { name: 'Clear', exact: true }).tap();
+    await expect(tempo).toHaveValue('');
+    await tempo.fill('93');
+    await sheet.getByRole('button', { name: /Start click/ }).tap();
+    await expect(sheet.getByRole('button', { name: /Stop click, 93 BPM/ })).toBeVisible();
+  });
+
+  test('a score name stays editable across Done, an immediate refocus and Save', async ({
+    page,
+  }) => {
+    await keyboardFixture(page);
+    await page.goto('/sheet-music');
+    await page.getByRole('button', { name: 'New score', exact: true }).first().tap();
+    const editor = page.getByRole('dialog', { name: 'Write sheet music' });
+    const name = editor.getByLabel('Sheet name');
+    await expect(name).not.toBeFocused();
+    await editor.getByRole('button', { name: 'Kick', exact: true }).tap();
+    await name.tap();
+    await expect(name).toBeFocused();
+    await showKeyboard(page, 360);
+    await name.fill('First take');
+    await name.press('Enter');
+    await expect(name).not.toBeFocused();
+    // Safari may still be reporting the contracted viewport when we refocus.
+    await name.tap();
+    await expect(name).toBeFocused();
+    await expect(name).toHaveValue('First take');
+    await name.fill('Second take');
+    await showKeyboard(page, 320, 40);
+    await editor.getByRole('button', { name: 'Save', exact: true }).tap();
+    await showKeyboard(page, null);
+    await expect(editor).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Second take/ })).toBeVisible();
+  });
+
+  test('new chart hands focus from Back to the title without reopening the dialog', async ({
+    page,
+  }) => {
+    await keyboardFixture(page);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'New chart', exact: true }).first().tap();
+    const editor = page.getByRole('dialog', { name: 'New chart' });
+    const scratch = editor.getByRole('button', { name: 'Start from scratch' });
+    await scratch.tap();
+    const title = editor.getByLabel('Song name');
+    await expect(title).toBeFocused();
+    await showKeyboard(page, 360);
+    await title.fill('Hold the line');
+    await editor.getByRole('button', { name: 'Back', exact: true }).tap();
+    await showKeyboard(page, null);
+    await expect(editor.getByRole('button', { name: 'Search for a song' })).toBeFocused();
+    await scratch.tap();
+    await expect(title).toBeFocused();
+    await expect(title).toHaveValue('Hold the line');
+    await showKeyboard(page, 360);
+    await editor.getByLabel('Artist (optional)').tap();
+    await expect(editor.getByLabel('Artist (optional)')).toBeFocused();
+    await editor.getByRole('button', { name: 'Create chart', exact: true }).tap();
+    await showKeyboard(page, null);
+    await expect(page.getByRole('heading', { name: 'Hold the line', exact: true })).toBeVisible();
+  });
 });

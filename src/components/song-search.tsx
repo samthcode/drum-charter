@@ -16,7 +16,7 @@ import { CoverStack, SongArt } from './song-art';
 import { Busy, ErrorMessage } from './ui';
 import { FIND_SONG, requestNewChart } from '@/lib/new-chart-events';
 import { useOpenChart } from './use-open-chart';
-import { focusInPlace, focusInPlaceOnTap, useVisualViewport } from './use-visual-viewport';
+import { focusInPlace, useVisualViewport } from './use-visual-viewport';
 
 export const SEARCH_LABEL = 'Search songs, setlists or create';
 export const SEARCH_PLACEHOLDER = `${SEARCH_LABEL}…`;
@@ -163,6 +163,12 @@ export function usePillSearch({
     router.push(`/setlists/${setlist.id}`);
   }
 
+  function chooseRecording(song: Song) {
+    // Keep the query and loading state visible until the recording opens.
+    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+    void openRecording(song);
+  }
+
   function chooseFirst() {
     if (librarySearch?.firstChartId) router.push(`/charts/${librarySearch.firstChartId}/edit`);
     else if (prioritizeSetlists && setlists[0]) {
@@ -174,7 +180,7 @@ export function usePillSearch({
     } else if (setlists[0]) {
       finish();
       router.push(`/setlists/${setlists[0].id}`);
-    } else if (catalog[0]) void openRecording(catalog[0]);
+    } else if (catalog[0]) chooseRecording(catalog[0]);
     else if (trimmed) createBlankChart(trimmed);
   }
 
@@ -243,7 +249,7 @@ export function usePillSearch({
               key={song.id}
               song={song}
               disabled={opening}
-              onClick={() => void openRecording(song)}
+              onClick={() => chooseRecording(song)}
             />
           ))}
         </>
@@ -314,11 +320,10 @@ export function PillSearchBar({
         maxLength={160}
         placeholder={placeholder}
         aria-label={SEARCH_LABEL}
-        {...focusInPlaceOnTap}
         onChange={(event) => search.setQuery(event.target.value)}
         onFocus={onFocus}
         onKeyDown={(event) => {
-          if (event.key === 'Escape' && onEscape) {
+          if (event.key === 'Escape' && !event.nativeEvent.isComposing && onEscape) {
             event.stopPropagation();
             onEscape();
           }
@@ -361,7 +366,7 @@ export function SongSearch({
   const dockRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
-  useVisualViewport(dockRef, { glide: true });
+  const keyboardInteractions = useVisualViewport(dockRef);
 
   const search = usePillSearch({
     prioritizeSetlists,
@@ -422,14 +427,13 @@ export function SongSearch({
             ref={inputRef}
             type="search"
             aria-label={SEARCH_LABEL}
-            {...focusInPlaceOnTap}
             placeholder={SEARCH_PLACEHOLDER}
             value={search.query}
             maxLength={160}
             onChange={(event) => search.setQuery(event.target.value)}
             onFocus={dock.onOpen}
             onKeyDown={(event) => {
-              if (event.key === 'Escape') {
+              if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
                 event.stopPropagation();
                 closeDockSearch(true);
               }
@@ -451,7 +455,11 @@ export function SongSearch({
   }
 
   return (
-    <div ref={dockRef} className={`search-dock no-print ${librarySearch ? 'songs-search' : ''}`}>
+    <div
+      ref={dockRef}
+      {...keyboardInteractions}
+      className={`search-dock no-print ${librarySearch ? 'songs-search' : ''}`}
+    >
       {search.results}
       <form
         className="search-pill-wrap"
@@ -470,7 +478,6 @@ export function SongSearch({
             maxLength={160}
             placeholder={SEARCH_PLACEHOLDER}
             aria-label={SEARCH_LABEL}
-            {...focusInPlaceOnTap}
             onChange={(event) => search.setQuery(event.target.value)}
           />
           <button

@@ -199,6 +199,7 @@ export function useSheetAudio({
   }
 
   const unavailable = !preview.selected && !preview.finding;
+  const clickTempo = timing.editingTempo ? numeric(draft) : bpm;
   const scrubberFill =
     preview.duration > 0 ? `${Math.min(100, (preview.time / preview.duration) * 100)}%` : '0%';
 
@@ -298,16 +299,22 @@ export function useSheetAudio({
             <PillCell
               kicker="Click"
               // The beat it counts shows here, so a Silent click is seen working under the sheet.
-              value={clicking ? String(clickBeat ?? '·') : bpm ? `${bpm} BPM` : 'Unset'}
+              value={
+                clicking ? String(clickBeat ?? '·') : clickTempo ? `${clickTempo} BPM` : 'Unset'
+              }
               icon={clicking ? <Pause size={13} aria-hidden="true" /> : <MetronomeIcon size={13} />}
               flex
               divided
-              disabled={!bpm}
+              disabled={!clicking && !clickTempo}
               aria-pressed={clicking}
               // While it runs, a steady name rather than the beat it counts.
               aria-label={clicking ? `Click — Stop click, ${bpm} BPM` : undefined}
-              srHint={!bpm ? '— Set a tempo to use the click' : '— Start click'}
-              onClick={onToggleClick}
+              srHint={!clickTempo ? '— Set a tempo to use the click' : '— Start click'}
+              onClick={() => {
+                // A touch keeps the field focused, so blur may not have committed it yet.
+                if (timing.editingTempo) commit(draft);
+                onToggleClick();
+              }}
             />
           </>
         )
