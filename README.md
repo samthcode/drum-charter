@@ -25,12 +25,12 @@ npm run dev
 
 Open <http://localhost:3000> and choose **Try the demo**, search for a song, or tap **+** for a blank chart. Use `localhost` or HTTPS so browser storage, clipboard and Workers work properly (add other hostnames to `allowedDevOrigins` in `next.config.ts`).
 
-| Task                                  | Command                      |
-| ------------------------------------- | ---------------------------- |
-| Production build and serve            | `npm run build && npm start` |
-| Typecheck, lint, unit tests and build | `npm run check`              |
-| Formatting and lint check             | `npm run validate:push`      |
-| Playwright browser tests              | `npm run test:e2e`           |
+| Task                                         | Command                                |
+| -------------------------------------------- | -------------------------------------- |
+| Production build and serve                   | `npm run build && npm start`           |
+| Formatting, typecheck, lint, tests and build | `npm run check`                        |
+| Fast formatting and lint check               | `npm run format:check && npm run lint` |
+| Playwright browser tests                     | `npm run test:e2e`                     |
 
 ## Highlights
 
@@ -53,7 +53,7 @@ Open <http://localhost:3000> and choose **Try the demo**, search for a song, or 
 | --------------------------------------------- | ------------------------------------------------------------------------ |
 | [AGENTS.md](AGENTS.md)                        | Agent entry point: commands, global rules and links to area guides.      |
 | [Architecture](docs/architecture.md)          | Application boundary, routes, core records, area guides and code map.    |
-| [Development](docs/development.md)            | Commands, offline checks, Git hooks, CI and browser tests.               |
+| [Development](docs/development.md)            | Commands, offline checks, CI and browser tests.                          |
 | [Providers and deployment](docs/providers.md) | Environment variables, provider limits, privacy and hosting constraints. |
 | [Structure lab](docs/structure-lab.md)        | Section-detection research CLI and benchmarks.                           |
 | [Roadmap](docs/roadmap.md)                    | Known technical gaps and longer-term ideas.                              |

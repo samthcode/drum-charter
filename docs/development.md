@@ -11,10 +11,9 @@ Installation and startup are in the [README](../README.md#run-it-yourself). Glob
 | `npm run lint`          | ESLint with React and Next rules.                                          |
 | `npm test`              | Vitest unit and integration tests (`src/**/*.test.ts`).                    |
 | `npm run build`         | Production build.                                                          |
-| `npm run check`         | `typecheck`, `lint`, `test` and `build` in turn.                           |
+| `npm run check`         | `format:check`, `typecheck`, `lint`, `test` and `build` in turn.           |
 | `npm run format`        | Prettier on source, tests, scripts and configuration.                      |
 | `npm run format:check`  | The same files, check only.                                                |
-| `npm run validate:push` | `format:check` then `lint` (what the pre-push hook runs).                  |
 | `npm run test:e2e`      | Playwright browser tests; starts and stops the app itself.                 |
 | `npm run structure:lab` | Section-detection research CLI; see the [structure lab](structure-lab.md). |
 
@@ -39,12 +38,6 @@ PLAYWRIGHT_PRODUCTION=1 npm run test:e2e -- e2e/pwa.spec.ts
 ```
 
 On a device, install from HTTPS, open online, then quit and relaunch in aeroplane mode. Check a saved setlist, edit a chart, reload and confirm the edit remains. For updates, keep a gig open during deployment, then close all tabs and reopen to check the new build.
-
-## Before pushing
-
-`npm ci` (or `npm install`) runs the `prepare` script, which points this checkout's Git hooks at `.githooks`. In a checkout installed with lifecycle scripts disabled, run `npm run prepare` once.
-
-The `pre-push` hook runs `npm run validate:push`. It reports problems without editing files; run `npm run format` or fix lint errors, commit, and push again. The hook checks the working tree, so uncommitted fixes do not repair the commit being pushed. Hooks can be bypassed; CI is the backstop.
 
 ## Continuous integration
 

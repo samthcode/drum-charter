@@ -14,14 +14,14 @@ Account-free drum charting app in the browser: Next.js 16, React 19, strict Type
 
 ## Commands
 
-| Command                                                                                | Purpose                                                          |
-| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `npm run check`                                                                        | Typecheck, ESLint, Vitest and production build (CI static suite) |
-| `npm run validate:push`                                                                | Prettier check + ESLint (also run by `.githooks/pre-push`)       |
-| `npm test`                                                                             | Vitest unit and integration tests (`src/**/*.test.ts`)           |
-| `npm run test:e2e`                                                                     | Playwright browser suite (`e2e/`)                                |
-| `npm run format`                                                                       | Prettier on source, tests, scripts and config                    |
-| `npx --no-install prettier --check README.md AGENTS.md CONTRIBUTING.md 'docs/**/*.md'` | Check Markdown formatting                                        |
+| Command                                                                                | Purpose                                                                    |
+| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `npm run check`                                                                        | Format check, typecheck, ESLint, Vitest and production build (full static) |
+| `npm run format:check && npm run lint`                                                 | Fast pre-push check (CI is the backstop; there are no local Git hooks)     |
+| `npm test`                                                                             | Vitest unit and integration tests (`src/**/*.test.ts`)                     |
+| `npm run test:e2e`                                                                     | Playwright browser suite (`e2e/`)                                          |
+| `npm run format`                                                                       | Prettier on source, tests, scripts and config                              |
+| `npx --no-install prettier --check README.md AGENTS.md CONTRIBUTING.md 'docs/**/*.md'` | Check Markdown formatting                                                  |
 
 More detail (CI shards, offline PWA checks, live provider tests): [docs/development.md](docs/development.md).
 
@@ -33,7 +33,8 @@ More detail (CI shards, offline PWA checks, live provider tests): [docs/developm
 - **Tests check behaviour, not layout.** Use Vitest for logic/data and Playwright for user flows. Never assert CSS pixels, colours or bounding boxes.
 - **Privacy and content.** Never add accounts, analytics or logging that records chart notes, lyrics or secrets. Never commit `.env*`, real lyrics, personal charts, backups or `.structure-lab/`. Test fixtures must use original or public-domain text.
 - **UK English and doc discipline.** Write user-facing copy and docs in UK English. Update docs only when changing a cross-cutting invariant, architectural boundary, command or non-obvious gotcha — do **not** append routine feature details, internal helper names or design-round labels to `AGENTS.md`.
-- **Finish cleanly.** Run the checks that fit the change and report what passed. Commit, push or open a pull request only when asked (or when the user's own agent instructions say to); PRs target `main`.
+- **Finish cleanly.** Run the checks that fit the change before pushing (`npm run format:check && npm run lint` at minimum, or `npm run check` / `npm run test:e2e` for code and UI changes — CI is the backstop) and mention what passed. Commit, push or open a pull request only when asked (or when the user's own agent instructions say to); PRs target `main`.
+- **Respond in your own voice.** There is no rigid response template here — reply in whatever structure, tone and level of detail fits your own style and the conversation.
 
 ## Area guides (read before editing)
 
