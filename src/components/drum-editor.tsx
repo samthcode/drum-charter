@@ -1236,6 +1236,16 @@ export function DrumEditor({
               type="text"
               autoComplete="off"
               aria-label="Sheet name"
+              onFocus={(event) => {
+                // Keep the title where it was tapped, even on a quick refocus mid-glide.
+                const dialog = event.currentTarget.closest('dialog');
+                if (dialog && !dialog.dataset.morphing && dialog.dataset.keyboard !== 'true') {
+                  dialog.style.setProperty(
+                    '--score-rest-top',
+                    `${dialog.getBoundingClientRect().top}px`,
+                  );
+                }
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                   e.preventDefault();
