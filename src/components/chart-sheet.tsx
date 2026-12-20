@@ -1290,7 +1290,8 @@ function ChartReader({
   }
   /** Start or stop the click on its own; once started it runs until stopped. */
   function toggleClick() {
-    if (!chart!.content.bpm) return;
+    // The tempo sheet can commit the first BPM in this same tap. Each entry
+    // point checks its own current tempo before starting the click.
     if (clicking) {
       stopClick();
       return;

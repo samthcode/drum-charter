@@ -10,7 +10,7 @@
   padding-bottom: calc(var(--qi-dock-zone) + var(--sheet-fade-depth));
 }
 .page[data-keyboard='true'] {
-  --qi-dock-zone: calc(var(--viewport-bottom, 0px) + var(--dock-pill-height) + 12px);
+  --qi-dock-zone: calc(var(--keyboard-bottom) + var(--dock-pill-height) + 4px);
 }
 .scroll {
   flex: 1;
@@ -22,7 +22,7 @@
   position: fixed;
   z-index: 26;
   left: 50%;
-  bottom: max(var(--dock-bottom, 16px), calc(var(--viewport-bottom, 0px) + 12px));
+  bottom: var(--keyboard-bottom, var(--dock-bottom));
   transform: translateX(-50%);
   width: min(420px, calc(100% - var(--page-inset-left, 16px) - var(--page-inset-right, 16px)));
   height: var(--dock-pill-height, 54px);
@@ -210,9 +210,6 @@
 }
 .page .footer {
   transition: none;
-}
-.page[data-keyboard='true'] .footer {
-  bottom: calc(var(--viewport-bottom, 0px) + 8px);
 }
 .page .footer :global(.gig-next) {
   border-radius: 0 var(--selection-radius) var(--selection-radius) 0;

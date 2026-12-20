@@ -84,7 +84,7 @@ export function PillDock({
   const shelfSpringRef = useRef<{ cancel: () => void } | null>(null);
   const shelfVelocityRef = useRef(0);
   const prevShelfHeightRef = useRef<number | null>(null);
-  useVisualViewport(stageRef, { glide: true });
+  const keyboardInteractions = useVisualViewport(stageRef);
 
   const {
     toast,
@@ -230,7 +230,7 @@ export function PillDock({
     };
     const escape = (event: KeyboardEvent) => {
       if (!onClosePanel) return;
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
       if (document.querySelector('dialog[open]')) return;
       keyboard.current = true;
       event.preventDefault();
@@ -337,6 +337,7 @@ export function PillDock({
   const dockTree = (
     <div
       ref={stageRef}
+      {...keyboardInteractions}
       style={style}
       className={`pill-dock-stage no-print ${className}`}
       data-focused={focused || undefined}
@@ -349,7 +350,8 @@ export function PillDock({
         keyboard.current = true;
       }}
       onKeyDown={(event) => {
-        if (event.key !== 'Escape') return;
+        if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.defaultPrevented)
+          return;
         if (document.querySelector('dialog[open]')) return;
         if (panelOpen && onClosePanel) {
           event.stopPropagation();

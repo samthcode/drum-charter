@@ -32,7 +32,7 @@ function simulateSpring(
 }
 
 describe('B2 spring solver', () => {
-  it('converges B2 open, close, land, and pill springs cleanly', () => {
+  it('converges B2 open, close and pill springs cleanly', () => {
     const open = simulateSpring(54, 340, B2_SPRINGS.open);
     expect(open.done).toBe(true);
     expect(open.value).toBe(340);
@@ -46,10 +46,6 @@ describe('B2 spring solver', () => {
     expect(gentle.done).toBe(true);
     expect(flicked.done).toBe(true);
     expect(flicked.elapsedMs).toBeLessThan(gentle.elapsedMs);
-
-    const land = simulateSpring(0, 0, B2_SPRINGS.land, B2_SPRINGS.land.v, 0.08);
-    expect(land.done).toBe(true);
-    expect(land.value).toBe(0);
 
     const pill = simulateSpring(B2_SPRINGS.pill.from, 1, B2_SPRINGS.pill, 0, 0.0005);
     expect(pill.done).toBe(true);

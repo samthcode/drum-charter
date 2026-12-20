@@ -1,11 +1,13 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { ChevronLeft, Search, Zap } from 'lucide-react';
 import { usePreferences } from './preferences';
 import { Field, PillSheet } from './ui';
 import { PillHeroButton, PillIconCell } from './pill-dock';
 import { useOpenChart } from './use-open-chart';
+import { focusInPlace } from './use-visual-viewport';
 
 export { FIND_SONG, NEW_CHART, requestNewChart } from '@/lib/new-chart-events';
 
@@ -22,6 +24,8 @@ export function NewChartDialog({
   const [scratch, setScratch] = useState(directScratch);
   const [title, setTitle] = useState('');
   const [artist, setArtist] = useState('');
+  const primary = useRef<HTMLButtonElement>(null);
+  const titleInput = useRef<HTMLInputElement>(null);
   const formId = useId();
   const ready = Boolean(title.trim());
   const primaryView: 'chart' | 'quick' | 'lyrics' =
@@ -36,13 +40,15 @@ export function NewChartDialog({
   return (
     <PillSheet
       title="New chart"
+      className="new-chart-sheet"
       subtitle={
         scratch
           ? 'Start with a blank chart, lyrics sheet, or quick script.'
           : 'Search for a recording or start from scratch.'
       }
       onClose={onClose}
-      initialFocus={scratch ? 'input' : '[data-new-chart-primary]'}
+      initialFocus="[data-new-chart-primary]"
+      morphKey={scratch ? 'scratch' : 'choose'}
       actions={
         scratch ? (
           <>
@@ -51,7 +57,14 @@ export function NewChartDialog({
                 <Search size={17} aria-hidden="true" />
               </PillIconCell>
             ) : (
-              <PillIconCell label="Back" divided onClick={() => setScratch(false)}>
+              <PillIconCell
+                label="Back"
+                divided
+                onClick={() => {
+                  flushSync(() => setScratch(false));
+                  primary.current?.focus({ preventScroll: true });
+                }}
+              >
                 <ChevronLeft size={18} aria-hidden="true" />
               </PillIconCell>
             )}
@@ -106,12 +119,15 @@ export function NewChartDialog({
             <button
               type="button"
               className="pill-cell pill-flex pill-vdiv"
-              onClick={() => setScratch(true)}
+              onClick={() => {
+                flushSync(() => setScratch(true));
+                focusInPlace(titleInput.current);
+              }}
             >
               <small aria-hidden="true">Blank</small>
               <strong>Start from scratch</strong>
             </button>
-            <PillHeroButton data-new-chart-primary onClick={onSearch}>
+            <PillHeroButton ref={primary} data-new-chart-primary onClick={onSearch}>
               <Search size={15} aria-hidden="true" />
               Search for a song
             </PillHeroButton>
@@ -132,7 +148,7 @@ export function NewChartDialog({
           <Field label="Song name">
             <input
               data-new-chart-primary
-              autoFocus
+              ref={titleInput}
               value={title}
               maxLength={300}
               required

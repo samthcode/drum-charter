@@ -426,7 +426,7 @@ export function SettingsView({ page }: { page?: SettingsPageId }) {
                   setQuery(event.target.value);
                 }}
                 onKeyDown={(event) => {
-                  if (event.key === 'Escape' && query) {
+                  if (event.key === 'Escape' && !event.nativeEvent.isComposing && query) {
                     event.preventDefault();
                     setQuery('');
                   }
@@ -439,7 +439,7 @@ export function SettingsView({ page }: { page?: SettingsPageId }) {
                   aria-label="Clear search"
                   onClick={() => {
                     setQuery('');
-                    settingsSearchRef.current?.focus();
+                    focusInPlace(settingsSearchRef.current);
                   }}
                 >
                   <X size={15} aria-hidden="true" />

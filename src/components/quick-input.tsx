@@ -22,7 +22,7 @@ export function QuickInput({ chart, song, change }: { chart: Chart; song: Song; 
   const router = useRouter();
   const page = useRef<HTMLDivElement>(null);
   const formId = useId();
-  useVisualViewport(page);
+  const keyboardInteractions = useVisualViewport(page);
   const [text, setText] = useState('');
   const [announcement, setAnnouncement] = useState('');
 
@@ -70,7 +70,7 @@ export function QuickInput({ chart, song, change }: { chart: Chart; song: Song; 
   const nextActionLabel = chart.source.lines.length > 0 ? 'Cut & assign lyrics' : 'Open cut page';
 
   return (
-    <div ref={page} className={styles.page} data-quick-input>
+    <div ref={page} {...keyboardInteractions} className={styles.page} data-quick-input>
       <div className={styles.scroll}>
         <header className={styles.header}>
           <SongArt song={song} />
