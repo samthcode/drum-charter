@@ -1,0 +1,31 @@
+# Chrome, sheets and keyboards
+
+Screen chrome, bottom navigation, dialogs, focus mode, visual viewport handling and ambient cover washes.
+
+## Key files
+
+- `src/components/pill-dock.tsx` — universal 54 px bottom pill, Shape-shifter inline panels (`Search`, `Sort`, `View`, `Audio`), inset shelf and active mode bars.
+- `src/components/ui.tsx` — `PillSheet` native `<dialog>`, shared controls and icons.
+- `src/components/toast.tsx` — shelf toast renderer (`ShelfToastContent`) and floating fallback.
+- `src/components/use-visual-viewport.ts` — shared visual-viewport tracking and keyboard glide.
+- `src/components/cover-wash.tsx`, `src/lib/cover-colours.ts` — sampled ambient colour washes.
+- `src/lib/motion.ts` — spring and sheet-swap constants.
+- `src/app/chrome.css` — screen chrome tokens and styles.
+
+## Invariants
+
+- **Editorial headers:** No stacked global `.topbar`. Home shows the `DrumCharter` wordmark; collection and detail pages show only their title and metadata. Closing the shared menu or its creation dialog returns focus to the menu button that opened it.
+- **One visual language:** Flat layout on `#08080c`. No floating cards or drop shadows except Home's Latest cover, setlist cover stacks and Home's rounded setlist rows. Use `1px` borders only for interactive controls, not sections or pages.
+- **Selection language:** Discrete choices share `--selection-fill`, `--selection-ink` and `--selection-radius`. Keep musical highlights, cue colours and primary actions visually distinct from selection states.
+- **Bottom pill (`PillDock`):** A stationary left anchor (`Menu`, `Back`, `Previous` or `Exit gig mode`) morphs into `Back` when a Shape-shifter panel opens. Keep inactive panels mounted and `inert`. Active modes (`Reorder`, `Focus`, `Edit cues`, sheet scaling) replace the idle bar in place.
+- **Inset shelf:** Holds secondary controls and status only (Gig link, Play transport / gig count-in, `Aa` text-size scrub, `Screen awake`, `Next` status) plus toasts. Never place primary actions in the shelf.
+- **Living pill (`PillSheet`):** All modals and drawers use `PillSheet` (`<dialog>`). Top content holds read-only headers, inputs or lists; the bottom 54 px bar holds the bottom-left dismiss (`×`) anchor and all sheet actions. Resting `PillDock` hides automatically while any sheet is open.
+- **Sheet-to-sheet & cross-route morphs:** Replacing one open sheet with another on the same page hands off via an inert ghost so the backdrop, `×` and bar never replay their entrances; unmount the outgoing sheet in the same render (or call `close({ swap: true })`) and preload lazy target sheets when a menu opens. Route changes close an open sheet over the incoming page into its dock.
+- **Focus mode:** Collapses the header, hides Search/audio/BPM, keeps the focus toggle reachable in Chart and Gig pills, and persists across gig navigation via `?focus=1`. `Escape` closes an open selector or dialog before leaving focus.
+
+## Non-obvious gotchas
+
+- **iOS Safari keyboards:** Do not rely on `100dvh` alone. Only a focused text field may move fixed controls (otherwise Safari toolbar changes would bounce the pill). Focus dock and sheet inputs in place (`focusInPlace` / `focusInPlaceOnTap`, synchronous `flushSync` + `.focus()`, 16 px font to prevent zoom) so Safari does not pan the page. A non-text `initialFocus` waits until the open spring lands so iOS Safari never scrolls it mid-spring.
+- **Backdrop dismiss on keyboard open:** Dismiss a `PillSheet` only when pointer press both starts and ends outside the sheet, so focusing a field that raises the keyboard and shifts the sheet away from the finger does not dismiss it.
+- **iOS 26 Safari toolbar sampling:** `.dock-scrim` must keep an opaque `--canvas` fill flush with the bottom edge, and idle `.beat-flash-edge` must stay `visibility: hidden` so hit-testing reaches the scrim rather than an invisible full-screen layer.
+- **Cover washes:** Not blurred covers. Sample once per session via CORS canvas, cap lightness for contrast over white text, pick harmonious colours (`washColours`), and avoid clashing with the page wash when rendering Home's pinned setlist card. Songs' wash ignores search filtering so typing does not shift colours.

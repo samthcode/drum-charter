@@ -1,0 +1,31 @@
+# Timing, audio and playback
+
+Automatic BPM lookup, AcousticBrainz beat-map review, bar-count estimation, gap spotting, vocal entry offsets, ribbon audio, Click and Play & follow.
+
+## Key files
+
+- `src/lib/bar-detection.ts` — bar-count estimation, gap spotting (`Intro`/`Instrumental`/`Outro`), `followCountedBars`, `timingWindow` and vocal entry formatting (`vocalEntryText`).
+- `src/lib/section-tempo.ts` — resolves metre and BPM changes per bar for Cut, estimates, Play and print.
+- `src/lib/bpm-discovery.ts`, `src/components/use-auto-bpm.ts` — client BPM cache (`drumcharter:bpm-cache:v1`), retries and application.
+- `src/lib/timing-review.ts`, `src/components/use-timing-review.ts` — AcousticBrainz beat-map tempo analysis and Review timing proposals.
+- `src/components/section-timing.tsx`, `src/components/tempo-controls.tsx`, `src/components/timing-inspector.tsx` — Timing page (tempo + vocal-entry Trim ruler) and opt-in Diagnostics Timing inspector.
+- `src/lib/play-follow.ts`, `src/components/use-play-follow.ts`, `src/components/use-play-click.ts`, `src/components/play-transport.tsx` — Play & follow clock, smooth scrolling, spine playhead and Click during Play.
+- `src/components/sheet-audio.tsx`, `src/components/audio.tsx`, `src/lib/tap-tempo.ts`, `src/lib/count-in.ts` — Audio ribbon, Preview & tempo sheet, tap tempo and standalone Click.
+
+## Invariants
+
+- **Never overwrite drummer input:** Automatic BPM (`bpmAuto: true`) and bar detection (`barsAuto: true`) never replace user-set BPM, user-set bar counts (`barsAuto: false`), explicit vocal offsets or deleted gap sections (`content.dismissedSpots`). Unsectioned lyrics-only songs never receive spotted gaps.
+- **Explicit bar-count ripple:** Saving a manual bar count adjusts the next section's boundary via `followCountedBars` (capped so it cannot run past the next lyric). Inside `SectionEditSheet`, never silently change other sections' estimates — present affected estimates as opt-off **Also update** switches and apply only switched-on ones in the same undo step.
+- **Vocal entries are drummer-only:** Never infer vocal pickups or delays automatically. Store one signed offset via `pickupBeats` (before downbeat) or `vocalDelayBeats` (after downbeat); adopt plain beat-count legacy `pickup` strings on load. Use `vocalEntryText` everywhere (editor, summary, toast, print, Timing inspector). Never show vocal entries on the main timeline rows.
+- **No raw beat data in storage:** AcousticBrainz beat timestamps are ephemeral in memory only — never persist them to IndexedDB, chart content or backups.
+- **Effective tempo changes on timeline:** Show each effective tempo change (new tempo, mid-section bar change, or return to carried tempo after a section-only override) at the start of the row's Notes cell (`timelineTempoChanges`), including in gig mode. Never repeat the already-active tempo.
+- **Initial timing & retries:** New charts (and untimed charts with no user timing) accept the initial recording prediction automatically as one undoable step. Pending, rate-limited or failed FreqBlog lookups (`status: 'error'`) are never cached as misses; retry with backoff before showing the once-per-session `Tap tempo` notice. A tempo entered during lookup wins and demotes late predictions to optional **Review timing**.
+- **Playback never mutates data:** Play & follow, Click, count-in and audio previews must never write to chart content. BPM is read in the metre's beat (ignoring legacy `content.beatUnit`). Never autoplay previews or persist temporary media URLs.
+- **Audio & Play lifecycle:** Closing the Audio ribbon stops preview audio and Click and restores focus. While Play is active, the shelf holds only the transport, the count-in pedal controls Play (pause/resume/follow) instead of clicking over the song, and manual scrolling (wheel/touch/keys/scrollbar) or opening a single section's lyrics pauses following without stopping the timer.
+
+## Non-obvious gotchas
+
+- **First count-in beat on mobile:** Web Audio contexts on phones can take a moment to start; wait (bounded) for the audio context to run before starting the Play clock, and still fire a slightly late beat 1 rather than dropping it.
+- **Sub-pixel smooth follow:** Browsers scroll in whole pixels, which makes slow continuous follow stutter; carry the fractional sub-pixel remainder in a composited transform on `.sheet-scroll` while following, and move the spine playhead by transform.
+- **Concurrent lookup vs open editor:** If a timing lookup finishes while `SectionEditSheet` is open, defer applying its write until the editor closes so it respects the drummer's draft.
+- **Timing inspector:** Opt-in via `Settings → Sheet → Diagnostics`, read-only, defaults to off and stays outside Settings presets.

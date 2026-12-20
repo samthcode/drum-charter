@@ -1,0 +1,31 @@
+# Storage, backups, Recently deleted and offline PWA
+
+Client-side persistence, schema v1 compatibility, backup export/import, soft deletion and service-worker offline caching.
+
+## Key files
+
+- `src/lib/model-core.ts`, `src/lib/model.ts` — core domain types and Zod 4 schemas.
+- `src/lib/storage.ts`, `src/components/workspace.tsx` — IndexedDB root persistence, revision checks, BroadcastChannel sync and debounced autosave.
+- `src/lib/backup.ts` — full library, project and setlist JSON backups, deduplication, ID remapping and split score recovery.
+- `src/lib/recently-deleted.ts`, `src/components/recently-deleted.tsx` — soft-deleted library items (`/recently-deleted`).
+- `scripts/service-worker.js`, `src/instrumentation-client.ts`, `next.config.ts` — production service worker generation (`public/sw.js`) and cache validation.
+
+## Invariants
+
+- **Schema version stays 1:** IndexedDB and all backup formats stay at `schemaVersion: 1`. Every new field on `Song`, `Chart`, `Section`, `ChartVersion`, `Setlist`, `Library` or `Preferences` must be optional so older backups open without migration.
+- **Atomic, revision-checked saves:** `WorkspaceProvider` owns the entire library as one validated IndexedDB root record. Saves check revision to detect concurrent tabs (BroadcastChannel + transaction checks), enforce `ChartVersion` immutability, and keep unsaved work downloadable if IndexedDB fails.
+- **Backup limits & recovery:** Backups are compact, unencrypted JSON capped at **20 MB UTF-8** on both export and import. An oversized download must never advance the backup reminder. `recoveryFiles` splits standalone scores into byte-bounded v1 files with `recovery` metadata so importing parts in any order cannot merge distinct takes. Preserve field order of local frozen versions during import so the immutability check cannot false-trigger.
+- **Recently deleted:** Deleting songs, arrangements, scores, score folders or setlists moves them into the optional v1 `deleted` list (`moveToDeleted`) with no automatic expiry; permanent removal requires confirmation. Full backups include and merge deleted records by ID; scoped (project/setlist) backups omit them. Clearing the local library clears Recently deleted too.
+- **Preferences in localStorage:** Settings and presets live in `drumcharter:prefs:v1` (re-validated on read) and are optionally included in full library backups.
+
+## Offline PWA
+
+- `next.config.ts` (`runAfterProductionCompile`) generates `public/sw.js` from `scripts/service-worker.js` with a unique cache version and every emitted client JS/CSS chunk (including lazy views and the sectioning worker).
+- Controlled app navigations serve the cached Home document so a deployment cannot mix new HTML with old chunks, while preserving the URL fragment for Turbopack bootstrap data.
+- Both the build hook and worker must support `/_next/static/chunks/` and Vercel's `/_next/static/immutable/chunks/` layout.
+- The service worker leaves `/api/music`, third-party media and IndexedDB untouched, validates/repairs cached files when online, and waits for old tabs to close before purging previous caches. Local save errors always take precedence over a healthy cache status.
+
+## Non-obvious gotchas
+
+- **Testing Vercel chunk layout locally:** Development mode does not register a service worker. See the production and `supportsImmutableAssets` offline commands in [docs/development.md](../development.md#offline-checks) whenever touching `next.config.ts`, `scripts/service-worker.js` or `src/instrumentation-client.ts`.
+- **Provider backend:** `/api/music` is the only server route; see [docs/providers.md](../providers.md) for environment variables, rate limiting, timeouts and provider terms.
