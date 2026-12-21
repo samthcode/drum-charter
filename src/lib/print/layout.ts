@@ -1,5 +1,5 @@
 import type { Role } from '../model-core';
-import { barMeter, scoreName, type DrumSheet } from '../drums';
+import { scoreRange, scoreName, type DrumSheet } from '../drums';
 import type { RenderDocument, RenderSection } from '../render';
 import { faceFor, type FaceId, type PrintFamily } from './faces';
 import { measure, segments } from './fonts';
@@ -294,11 +294,7 @@ function engraveCached(sheet: DrumSheet, options: EngraveOptions) {
   return systems;
 }
 
-const firstBarOf = (sheet: DrumSheet): DrumSheet => ({
-  ...sheet,
-  bars: sheet.bars.slice(0, 1),
-  ...(sheet.meters ? { meters: [barMeter(sheet, 0)] } : {}),
-});
+const firstBarOf = (sheet: DrumSheet) => scoreRange(sheet, 0, 1);
 const firstBars = new WeakMap<DrumSheet, DrumSheet>();
 
 /** A sheet attached to a section: caption, then systems. Breaks fall between systems. */

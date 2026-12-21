@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  Fragment,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -13,6 +14,11 @@ import {
 } from 'react';
 import {
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Check,
+  Layers2,
+  Scan,
   Copy,
   Eraser,
   LockKeyhole,
@@ -27,7 +33,17 @@ import {
 } from 'lucide-react';
 import { prefersReducedMotion } from '@/lib/motion';
 import {
-  DRUMS,
+  slot,
+  headOf,
+  hasGrace,
+  strokeOf,
+  graceSources,
+  syncMusic,
+  onGrid,
+  writeOut,
+  shiftBars,
+  signAt,
+  passageAt,
   KIT,
   MARKS,
   barMeter,
@@ -56,12 +72,16 @@ import {
   type DrumBeat,
   type DrumHit,
   type DrumSheet,
+  type Point,
 } from '@/lib/drums';
 import { beatPadAccentTransform, beatPadHitKey, layoutBeatPad } from '@/lib/beat-pad-layout';
 import { guardDraftNavigation } from '@/lib/navigation';
 import { PillHeroButton } from './pill-dock';
 import { PillSheet, type PillSheetHandle } from './ui';
 import { computeBarLayout, DrumBar, StripBar } from './drum-stave';
+import { GraceGroup, graceSlur } from './drum-curves';
+import { RepeatTools, PhraseTools } from './drum-directions';
+import { HitTools } from './drum-hit-tools';
 import { symbols } from './music-symbols';
 import { ActionMenu } from './action-menu';
 import styles from './drum-editor.module.css';
@@ -111,6 +131,33 @@ const SIDE_KIT_DRUMS: readonly Drum[] = [
   'floor',
   'kick',
   'pedal',
+];
+const EXTRAS: Drum[] = [
+  'cowbell',
+  'hat',
+  'crash2',
+  'china',
+  'splash',
+  'bell',
+  'floor2',
+  'snare',
+  'kick2',
+  'kick',
+];
+// Tapping an empty lane is independent of the visible kit bank. For shared
+// positions, the kit selects variants such as ride bell and open hat.
+const PAD_DRUMS: Drum[] = [
+  'kick',
+  'snare',
+  'hat',
+  'pedal',
+  'high',
+  'mid',
+  'floor',
+  'ride',
+  'crash',
+  'floor2',
+  'kick2',
 ];
 const KIT_MODE_KEY = 'drumcharter:drum-editor-kit:v1';
 const LANDSCAPE_QUERY = '(min-width: 600px) and (max-height: 520px)';
@@ -291,13 +338,8 @@ function MarkGlyph({ mark }: { mark: (typeof MARKS)[number] }) {
     );
   }
   return (
-    <svg width="17" height="15" viewBox="-12 -14 24 22" fill="currentColor" aria-hidden="true">
-      <g transform="translate(-5 2) scale(.45)">
-        <path d={symbols.black} />
-        <line x1="5" y1="0" x2="5" y2="-22" stroke="currentColor" strokeWidth="2.4" />
-        <line x1="-2" y1="-7" x2="11" y2="-17" stroke="currentColor" strokeWidth="2" />
-      </g>
-      <path d={symbols.black} transform="translate(5 3) scale(.68)" />
+    <svg width="16" height="16" viewBox="-9 -9 18 18" fill="currentColor" aria-hidden="true">
+      <path d={symbols.marcato} />
     </svg>
   );
 }
@@ -312,12 +354,12 @@ function MiniNotehead({ drum }: { drum: Drum }) {
       viewBox="-10 -9 20 18"
       aria-hidden="true"
     >
-      {drum === 'crash' && (
+      {KIT[drum].y <= -1 && (
         <line
           x1="-9"
-          y1="0"
+          y1={KIT[drum].y === -1 ? 0 : 5}
           x2="9"
-          y2="0"
+          y2={KIT[drum].y === -1 ? 0 : 5}
           stroke="currentColor"
           strokeOpacity="0.8"
           strokeWidth="1.5"
@@ -348,7 +390,15 @@ function BeatPad({
   onStep,
   onHit,
   rail,
+  focus,
+  onFocusHit,
+  onGrace,
+  onDragGrace,
 }: {
+  onDragGrace: (hit?: DrumHit) => void;
+  focus?: DrumHit;
+  onFocusHit: (hit: DrumHit) => void;
+  onGrace: (hit: DrumHit, d?: Drum) => void;
   beat: DrumBeat;
   cell: BeatCell;
   scopeKey: string;
@@ -392,12 +442,18 @@ function BeatPad({
   function cancelPointer(e: PointerEvent<HTMLDivElement>) {
     if (pointer.current !== e.pointerId) return;
     pointer.current = null;
+    if (gracePointer.current) onDragGrace();
+    gracePointer.current = null;
+    setDragTo(undefined);
     setHover(null);
   }
   const n = cell.division;
   const hits = useMemo(
-    () => cellHits(beat, { start: cell.start, length: cell.length }),
-    [beat, cell.start, cell.length],
+    () =>
+      cellHits(beat, { start: cell.start, length: cell.length }).filter(
+        (h) => !focus || h.tick === focus.tick,
+      ),
+    [beat, cell.start, cell.length, focus],
   );
   // On a new beat or eighth, the notes, selection plate and counts slide in from the side the
   // selection moved to, or zoom towards or away from the eighth as a beat splits or joins.
@@ -435,22 +491,42 @@ function BeatPad({
     const y = (e.clientY - r.top) / r.height;
     if (x < 0 || x >= 1 || y < 0 || y >= 1) return null;
     const distance = (d: Drum) => Math.abs(KIT[d].y - (y * 7 - 1.75));
-    const drum = locked ?? DRUMS.reduce((best, d) => (distance(d) < distance(best) ? d : best));
+    const note = document
+      .elementFromPoint(e.clientX, e.clientY)
+      ?.closest<SVGElement>('[data-note]');
+    const exact = hits.find((h) => note?.dataset.note === h.drum + h.tick);
+    if (!locked && exact)
+      return { step: gridStep(exact.tick - cell.start, cell.length, n), drum: exact.drum };
+    const existing = hits
+      .filter((h) => h.tick === tickAt(Math.floor(x * n)) && distance(h.drum) < 0.28)
+      .sort((a, b) => distance(a.drum) - distance(b.drum))[0];
+    const drum =
+      locked ??
+      existing?.drum ??
+      PAD_DRUMS.reduce((best, d) => (distance(d) < distance(best) ? d : best));
     return { step: Math.floor(x * n), drum };
   }
   const cx = (i: number) => ((i + 0.5) / n) * 100 + '%';
   const cy = (d: Drum) => ((KIT[d].y + 1.75) / 7) * 100 + '%';
   const hitLayouts = useMemo(
-    () => layoutBeatPad(hits, n, padSize.width, padSize.height),
-    [hits, n, padSize.width, padSize.height],
+    () => layoutBeatPad(hits, focus ? 1 : n, padSize.width, padSize.height),
+    [hits, n, padSize.width, padSize.height, focus],
   );
   function headPosition({ tick, drum }: DrumHit) {
-    const centre = cx(gridStep(tick - cell.start, cell.length, n));
+    const centre = focus ? '59%' : cx(gridStep(tick - cell.start, cell.length, n));
     const layout = hitLayouts.get(beatPadHitKey(tick, drum));
-    const dx = layout?.dx ?? 0;
+    const note = layout?.hit;
+    const lead = note && hasGrace(note) && !focus ? (note.stroke === 'drag' ? 6 : 3) : 0;
+    const inset = note?.stroke === 'drag' ? 27 : 20;
+    const firstMargin =
+      note && hasGrace(note) && tick === cell.start && !focus
+        ? (inset * (layout?.width ?? 28)) / 22 - padSize.width / (2 * n)
+        : -Infinity;
+    const dx = Math.max((layout?.dx ?? 0) + lead, firstMargin);
     const left =
       dx === 0 ? centre : `calc(${centre} ${dx > 0 ? '+' : '-'} ${Math.abs(dx).toFixed(2)}px)`;
     return {
+      size: layout?.width ?? 28,
       accent: beatPadAccentTransform(layout?.accent ?? 'above'),
       style: {
         left,
@@ -459,13 +535,31 @@ function BeatPad({
       },
     };
   }
+  const gracePointer = useRef<{ hit: DrumHit; x: number; y: number } | null>(null);
+  const [dragTo, setDragTo] = useState<{ hit: DrumHit; drum: Drum }>();
+  function destination(e: PointerEvent<HTMLDivElement>, hit: DrumHit) {
+    const sources = [...graceSources, hit.drum];
+    const key = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-drum]')
+      ?.dataset.drum as Drum | undefined;
+    if (key) return sources.includes(key) ? key : undefined;
+    const r = e.currentTarget.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
+      return;
+    const y = ((e.clientY - r.top) * 7) / r.height - 1.75;
+    const nearest = sources.reduce((best, d) =>
+      Math.abs(KIT[d].y - y) < Math.abs(KIT[best].y - y) ? d : best,
+    );
+    if (Math.abs(KIT[nearest].y - y) <= 0.52) return nearest;
+  }
   return (
-    <div className={styles.padGrid}>
+    <div className={styles.padGrid} data-focus={!!focus || undefined}>
       <div className={styles.lanes} aria-hidden="true">
         {LANE_ANCHORS.map((lane) => {
-          const lit = hover
-            ? lane.drums.includes(hover.drum)
-            : lane.drums.some((d) => activeDrums.has(d));
+          const lit = dragTo
+            ? lane.drums.includes(dragTo.drum)
+            : hover
+              ? lane.drums.includes(hover.drum)
+              : lane.drums.some((d) => activeDrums.has(d));
           return (
             <span
               key={lane.label}
@@ -488,16 +582,49 @@ function BeatPad({
             if (!e.isPrimary || e.button !== 0 || pointer.current !== null) return;
             pointer.current = e.pointerId;
             e.currentTarget.setPointerCapture(e.pointerId);
-            setHover(position(e));
+            const node = (e.target as Element).closest<SVGElement>('[data-note]');
+            const h = hits.find((h) => h.drum + h.tick === node?.dataset.note);
+            if (h && (e.target as Element).closest('[data-grace]')) {
+              // WebKit otherwise selects the intervening labels when dragging to the kit.
+              e.preventDefault();
+              gracePointer.current = { hit: h, x: e.clientX, y: e.clientY };
+            } else if (focus) {
+              if (h) onFocusHit(h);
+            } else setHover(position(e));
           }}
           onPointerMove={(e) => {
-            if (pointer.current === e.pointerId) setHover(position(e));
+            if (pointer.current !== e.pointerId) return;
+            const origin = gracePointer.current;
+            if (origin) {
+              if (Math.hypot(e.clientX - origin.x, e.clientY - origin.y) < 6) {
+                onDragGrace();
+                setDragTo(undefined);
+                return;
+              }
+              onDragGrace(origin.hit);
+              const drum = destination(e, origin.hit);
+              setDragTo((previous) =>
+                !drum
+                  ? undefined
+                  : previous?.hit === origin.hit && previous.drum === drum
+                    ? previous
+                    : { hit: origin.hit, drum },
+              );
+            } else if (!focus) setHover(position(e));
           }}
           onPointerCancel={cancelPointer}
           onLostPointerCapture={cancelPointer}
           onPointerUp={(e) => {
             if (pointer.current !== e.pointerId) return;
-            const target = position(e);
+            const origin = gracePointer.current;
+            if (origin) {
+              const tap = Math.hypot(e.clientX - origin.x, e.clientY - origin.y) < 6;
+              const d = destination(e, origin.hit);
+              cancelPointer(e);
+              if (tap || d) onGrace(origin.hit, tap ? undefined : d);
+              return;
+            }
+            const target = focus ? null : position(e);
             cancelPointer(e);
             if (target) onHit(target);
           }}
@@ -505,43 +632,112 @@ function BeatPad({
           <span
             ref={cursorRef}
             className={styles.cursor}
+            hidden={!!focus}
             style={{ width: 100 / n + '%', left: ((hover?.step ?? step) * 100) / n + '%' }}
           />
           {[0, 1, 2, 3, 4].map((y) => (
             <span key={y} className={styles.staff} style={{ top: ((y + 1.75) / 7) * 100 + '%' }} />
           ))}
           <div ref={layerRef} className={styles.padLayer}>
-            {Array.from({ length: n }, (_, i) => (
-              <span key={i} className={styles.guide} style={{ left: cx(i) }} />
-            ))}
+            {!focus &&
+              Array.from({ length: n }, (_, i) => (
+                <span key={i} className={styles.guide} style={{ left: cx(i) }} />
+              ))}
             {empty && !hover && <span className={styles.padPlaceholder}>Tap stave or kit</span>}
             {hits.map((hit) => {
               const { tick, drum, mark } = hit;
-              const { style, accent } = headPosition(hit);
+              const { style, accent, size } = headPosition(hit);
+              const source = dragTo?.hit === hit ? dragTo.drum : (hit.graceFrom ?? drum);
+              const dy = ((((KIT[source].y - KIT[drum].y) * padSize.height) / 7) * 22) / size;
+              const gx = focus ? -25 : mark === 'ghost' ? -17 : -14;
+              const graceScale = ((focus ? 1 : 0.69) * size) / 22;
               return (
-                <svg key={tick + drum} className={styles.head} style={style} viewBox="-11 -8 22 16">
-                  {drum === 'crash' && <path d="M-10 0h20" stroke="currentColor" />}
-                  {mark === 'ghost' && (
-                    <path
-                      d="M-8 -7Q-13 0 -8 7M8 -7Q13 0 8 7"
-                      stroke="currentColor"
-                      strokeWidth="1.35"
-                      fill="none"
-                    />
+                <Fragment key={tick + drum}>
+                  <svg
+                    className={styles.head}
+                    data-note={drum + tick}
+                    data-selected={focus ? focus === hit : undefined}
+                    style={style}
+                    viewBox="-11 -8 22 16"
+                  >
+                    {KIT[drum].y <= -1 && (
+                      <line
+                        x1={-10}
+                        x2={10}
+                        y1={((((-1 - KIT[drum].y) * padSize.height) / 7) * 22) / size}
+                        y2={((((-1 - KIT[drum].y) * padSize.height) / 7) * 22) / size}
+                        stroke="currentColor"
+                      />
+                    )}
+                    {mark === 'ghost' && (
+                      <path
+                        d="M-8 -7Q-13 0 -8 7M8 -7Q13 0 8 7"
+                        stroke="currentColor"
+                        strokeWidth="1.35"
+                        fill="none"
+                      />
+                    )}
+                    {mark === 'accent' && <path d={symbols.accent} transform={accent} />}
+                    {mark === 'marcato' && (
+                      <path d={symbols.marcato} transform="translate(0 -12) scale(.75)" />
+                    )}
+                    {hasGrace(hit) &&
+                      graceSlur({
+                        stem: gx,
+                        source: dy,
+                        x: 0,
+                        y: 0,
+                        rising: KIT[source].y - KIT[drum].y >= 1,
+                        ghost: mark === 'ghost',
+                        drag: hit.stroke === 'drag',
+                        scale: focus ? 1 : 0.69,
+                      })}
+                    {hit.stroke === 'buzz' && (
+                      <path d={symbols.buzz} transform="translate(12 -6) scale(.7)" />
+                    )}
+                    {hit.technique === 'bark' && (
+                      <path d={symbols.closed} transform="translate(12 -4) scale(.64)" />
+                    )}
+                    {hit.technique === 'half-open' && (
+                      <path d={symbols.half} transform="translate(-11 -6) scale(.64)" />
+                    )}
+                    <path d={symbols[headOf(hit)]} />
+                  </svg>
+                  {/* WebKit only hit-tests the part of an SVG inside its viewport.
+                    Keep the graces in a viewport of their own at the source lane. */}
+                  {hasGrace(hit) && (
+                    <svg
+                      className={styles.head}
+                      data-note={drum + tick}
+                      data-selected={focus ? focus === hit : undefined}
+                      style={{
+                        left: style.left,
+                        top: cy(source),
+                        width: 30 * graceScale,
+                        transform: `translate(${(gx * size) / 22 - 22 * graceScale}px,${-22 * graceScale}px)`,
+                      }}
+                      viewBox="-22 -22 30 32"
+                    >
+                      <g data-grace="" data-preview={dragTo?.hit === hit || undefined}>
+                        <GraceGroup
+                          notes={[{ x: -3.6, y: 0, drum: source }]}
+                          drag={strokeOf(hit) === 'drag'}
+                        />
+                        <rect
+                          x={hit.stroke === 'drag' ? -21 : -10}
+                          y={-21}
+                          width={hit.stroke === 'drag' ? 28 : 17}
+                          height={30}
+                          fill="transparent"
+                        />
+                      </g>
+                    </svg>
                   )}
-                  {mark === 'accent' && <path d={symbols.accent} transform={accent} />}
-                  {mark === 'flam' && (
-                    <g transform="translate(-10 0) scale(.48)">
-                      <path d={symbols.black} />
-                      <path d="M6 0V-27M-2 -8L12 -20" stroke="currentColor" strokeWidth="2" />
-                      <path d={symbols.up8} transform="translate(5 -27)" />
-                    </g>
-                  )}
-                  <path d={symbols[KIT[drum].head]} />
-                </svg>
+                </Fragment>
               );
             })}
           </div>
+          {dragTo && <span className={styles.loupe}>{KIT[dragTo.drum].name}</span>}
           {hover && (
             <>
               <svg
@@ -587,12 +783,14 @@ function BeatPad({
 /** Shared-stave ribbon row: five borderless instruments arranged along one continuous 5-line stave. */
 function RibbonRow({
   drums,
+  available,
   locked,
   selectedDrum,
   activeDrums,
   onPick,
 }: {
   drums: readonly Drum[];
+  available?: ReadonlySet<Drum>;
   locked: boolean;
   selectedDrum: Drum;
   activeDrums: ReadonlySet<Drum>;
@@ -612,6 +810,8 @@ function RibbonRow({
           <button
             type="button"
             key={d}
+            data-drum={d}
+            disabled={available && !available.has(d)}
             className={styles.kitDrum}
             data-fam={drumFamily(d)}
             data-fundamental={FUNDAMENTAL.has(d) || undefined}
@@ -620,12 +820,12 @@ function RibbonRow({
           >
             <span className={styles.noteStage} aria-hidden="true">
               <svg className={styles.ribbonNote} viewBox={`-18 0 36 ${RIBBON_VIEWBOX_HEIGHT}`}>
-                {d === 'crash' && (
+                {KIT[d].y <= -1 && (
                   <line
                     x1="-10"
-                    y1={py}
+                    y1={6}
                     x2="10"
-                    y2={py}
+                    y2={6}
                     stroke="currentColor"
                     strokeOpacity="0.75"
                     strokeWidth="1.3"
@@ -650,23 +850,29 @@ function RibbonRow({
 /** Side-docked 2×5 pitch-ordered drum kit beside BeatPad. */
 function SideKit({
   locked,
+  available,
+  drums,
   selectedDrum,
   activeDrums,
   onPick,
 }: {
+  drums: readonly Drum[];
   locked: boolean;
+  available?: ReadonlySet<Drum>;
   selectedDrum: Drum;
   activeDrums: ReadonlySet<Drum>;
   onPick: (drum: Drum) => void;
 }) {
   return (
     <div className={styles.sideKit} role="group" aria-label="Drum kit">
-      {SIDE_KIT_DRUMS.map((d) => {
+      {drums.map((d) => {
         const pressed = locked ? d === selectedDrum : activeDrums.has(d);
         return (
           <button
             type="button"
             key={d}
+            data-drum={d}
+            disabled={available && !available.has(d)}
             className={styles.sideDrum}
             data-fam={drumFamily(d)}
             data-fundamental={FUNDAMENTAL.has(d) || undefined}
@@ -727,6 +933,11 @@ export function DrumEditor({
   const [future, setFuture] = useState<Draft[]>([]);
   const [name, setName] = useState(initial.name ?? '');
   const [drum, setDrum] = useState<Drum>('hat');
+  const [extra, setExtra] = useState(false);
+  const [editing, setEditing] = useState<Drum>();
+  const [dragGrace, setDragGrace] = useState<DrumHit>();
+  const [picking, setPicking] = useState(false);
+  const [panel, setPanel] = useState<'repeat' | 'phrase'>();
   const [locked, setLocked] = useState(false);
   const [mark, setMark] = useState<DrumHit['mark']>();
   const [notice, setNotice] = useState('');
@@ -747,6 +958,7 @@ export function DrumEditor({
   const lockBtn = useRef<HTMLButtonElement>(null);
   const clearBtn = useRef<HTMLButtonElement>(null);
   const splitBtnRef = useRef<HTMLButtonElement>(null);
+  const graceChoice = useRef<HTMLButtonElement>(null);
   const kitToggleBtn = useRef<HTMLButtonElement>(null);
   const lastRail = useRef<HTMLElement | null>(null);
   const barTabs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -794,8 +1006,9 @@ export function DrumEditor({
     mq.addEventListener('change', update);
     return () => mq.removeEventListener('change', update);
   }, []);
-  const sideMode = kitSide && !landscape;
+
   function toggleKitSide() {
+    setNotice('');
     const next = !kitSide;
     setKitSide(next);
     try {
@@ -804,13 +1017,16 @@ export function DrumEditor({
       // Ignore storage failures in private browsing.
     }
   }
+  const [allGrids, setAllGrids] = useState(false);
   const [moreBelow, setMoreBelow] = useState(false);
   useEffect(() => {
     const body = controls.current;
     const scroller = body?.closest<HTMLElement>('.pill-sheet-body');
     if (!body || !scroller) return;
-    const measure = () =>
+    const measure = () => {
       setMoreBelow(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 12);
+      setAllGrids(body.clientWidth >= 8 * 44 + 16 && !matchMedia(LANDSCAPE_QUERY).matches);
+    };
     const resize = new ResizeObserver(measure);
     resize.observe(scroller);
     resize.observe(body);
@@ -860,12 +1076,19 @@ export function DrumEditor({
   }, [dirty]);
   const active = beat.hits.filter((h) => h.tick === stepTick);
   const activeDrums = new Set(active.map((h) => h.drum));
-  const barLayout = computeBarLayout(bar, activeMeter);
+  const sign = signAt(sheet, barIndex);
+  const passage = passageAt(sheet, barIndex);
+  const linked = sign && sign.kind !== 'written';
+  const focused =
+    !linked && editing ? (active.find((h) => h.drum === editing) ?? active[0]) : undefined;
+  const sideMode = kitSide && !landscape && !focused;
+  const selecting = !!(focused && hasGrace(focused) && picking);
+  const barLayout = computeBarLayout(bar, activeMeter, sheet, barIndex);
   const group = activeMeter === '5/8' ? '2+3' : activeMeter === '7/8' ? '2+2+3' : '';
   const gridName = (n: number) => GRIDS[span][n];
   const grids = cell.part === undefined ? divisions(length) : [...PART_DIVISIONS];
-  const inlineGrids = grids.slice(0, 5);
-  const moreGrids = grids.slice(5);
+  const inlineGrids = allGrids ? grids : grids.slice(0, 6);
+  const moreGrids = allGrids ? [] : grids.slice(6);
 
   useEffect(() => {
     if (confirmDiscard && focusFrame.current !== null) {
@@ -891,6 +1114,16 @@ export function DrumEditor({
   function select(change: Partial<Draft>, move?: Motion) {
     setNotice('');
     setMotion(move);
+    setDragGrace(undefined);
+    if (
+      (change.bar !== undefined && change.bar !== barIndex) ||
+      (change.part !== undefined && change.part !== part) ||
+      (change.beat !== undefined && change.beat !== beatIndex) ||
+      (change.step !== undefined && change.step !== step)
+    ) {
+      setEditing(undefined);
+      setPicking(false);
+    }
     setDraft({ ...draft, ...change });
   }
   /** Choose a beat, or one eighth of a split beat, sliding the pad in from that side. */
@@ -908,6 +1141,18 @@ export function DrumEditor({
     bars[barIndex] = structuredClone(bar);
     const next = { ...draft, sheet: { ...sheet, bars } };
     fn(next, next.sheet.bars[barIndex][beatIndex]);
+    // A grid, split or metre change must not erase an off-grid direction,
+    // even on an otherwise empty beat that follows the selected grid.
+    if (
+      next.sheet.expressions === sheet.expressions &&
+      sheet.expressions?.some(
+        (e) => !onGrid(next.sheet, e.at) || (e.kind !== 'dynamic' && !onGrid(next.sheet, e.end)),
+      )
+    ) {
+      setNotice('That change would move a phrase mark.');
+      return;
+    }
+    syncMusic(next.sheet);
     if (JSON.stringify(next.sheet) !== JSON.stringify(draft.sheet)) {
       setPast([...past.slice(-79), draft]);
       setFuture([]);
@@ -931,6 +1176,7 @@ export function DrumEditor({
   const handleHistory = useEffectEvent((event: KeyboardEvent) => {
     if (
       confirmDiscard ||
+      panel ||
       event.defaultPrevented ||
       event.altKey ||
       !(event.metaKey || event.ctrlKey)
@@ -962,9 +1208,7 @@ export function DrumEditor({
   }
   function grid(n: number) {
     if (!fitsGrid(cellHits(beat, cell), cell.length, n, cell.start)) {
-      setNotice(
-        `Some hits fall between those steps. Move them or clear this ${beat.split ? 'eighth' : 'beat'} first.`,
-      );
+      setNotice(`Move off-grid hits or clear this ${beat.split ? 'eighth' : 'beat'} first.`);
       selectedGrid.current?.focus({ preventScroll: true });
       return;
     }
@@ -973,7 +1217,14 @@ export function DrumEditor({
       // Choose the starting grid for empty beats as well. Occupied neighbours never change.
       else
         next.sheet.bars[barIndex].forEach((item, i) => {
-          if (item === current || (!item.hits.length && !item.split && lengths[i] === length))
+          const here = (p: Point) => p.bar === barIndex && p.beat === i;
+          const marked = sheet.expressions?.some(
+            (e) => here(e.at) || (e.kind !== 'dynamic' && here(e.end)),
+          );
+          if (
+            item === current ||
+            (!marked && !item.hits.length && !item.split && lengths[i] === length)
+          )
             item.division = n;
         });
       next.step = 0;
@@ -1014,13 +1265,14 @@ export function DrumEditor({
     edit((next) => {
       for (const [i, b] of next.sheet.bars[barIndex].entries()) {
         for (const tick of gridTicks(b, lengths[i])) {
-          if (!b.hits.some((h) => h.tick === tick && KIT[h.drum].y === KIT[drum].y))
+          if (!b.hits.some((h) => h.tick === tick && slot(h.drum) === slot(drum)))
             toggleHit(b, { tick, drum, mark });
         }
       }
     });
   }
   function insertBar(next: Draft, copy: boolean) {
+    shiftBars(next.sheet, next.bar + 1, 1);
     next.sheet.bars.splice(++next.bar, 0, copy ? structuredClone(bar) : emptyBar(activeMeter));
     if (sheet.meters) {
       const meters = sheet.meters.slice();
@@ -1035,6 +1287,7 @@ export function DrumEditor({
   function removeBar() {
     const willSingle = sheet.bars.length - 1 === 1;
     edit((next) => {
+      shiftBars(next.sheet, barIndex, -1);
       next.sheet.bars.splice(barIndex, 1);
       if (sheet.meters)
         setMeters(
@@ -1047,7 +1300,9 @@ export function DrumEditor({
     if (willSingle)
       focusSoon(() => controls.current?.querySelector<HTMLButtonElement>('[aria-label="Add bar"]'));
   }
-  const target = repeatTarget(draft);
+  const candidate = repeatTarget(draft);
+  const targetSign = candidate && signAt(sheet, candidate.bar);
+  const target = targetSign && targetSign.kind !== 'written' ? undefined : candidate;
   function repeat() {
     if (!target) return;
     edit((next) => {
@@ -1063,7 +1318,53 @@ export function DrumEditor({
       if (!repeatTarget(next)) focusSoon(() => beatBtns.current[target.beat]);
     }, 'forward');
   }
+  function updateHit(hit: DrumHit, patch: Partial<DrumHit>) {
+    edit((_, b) => {
+      const h = b.hits.find((n) => n.drum === hit.drum && n.tick === hit.tick)!;
+      if (h.mark === 'flam') {
+        delete h.mark;
+        h.stroke = 'flam';
+      }
+      Object.assign(h, patch);
+    });
+    setPicking(false);
+  }
+  function focusHit(hit?: DrumHit) {
+    setNotice('');
+    if (hit) select({ step: gridStep(hit.tick - cell.start, cell.length, cell.division) });
+    setEditing(hit?.drum);
+    setPicking(false);
+    if (!focused || !hit)
+      focusSoon(() =>
+        controls.current?.querySelector(
+          hit ? '[aria-label="Finish focus"]' : '[data-focus-trigger]',
+        ),
+      );
+  }
+  function grace(hit: DrumHit, d?: Drum) {
+    if (!d) {
+      focusHit(hit);
+      setPicking(true);
+      return;
+    }
+    if (d !== hit.drum && !graceSources.includes(d)) {
+      setNotice('Choose the same drum, snare or a tom.');
+      return;
+    }
+    updateHit(hit, { graceFrom: d === hit.drum ? undefined : d });
+  }
   function pickKitDrum(d: Drum) {
+    if (focused) {
+      if (selecting) {
+        grace(focused, d);
+        // The chosen drum can become disabled again as soon as picking ends.
+        focusSoon(() => graceChoice.current);
+      } else {
+        const h = active.find((h) => h.drum === d);
+        if (h) focusHit(h);
+      }
+      return;
+    }
     if (locked) {
       setNotice('');
       setDrum(d);
@@ -1074,6 +1375,13 @@ export function DrumEditor({
   const statusTone = notice ? 'alert' : locked ? 'locked' : undefined;
   const statusText =
     notice ||
+    (focused
+      ? selecting
+        ? 'Pick a drum below or drag the grace'
+        : hasGrace(focused)
+          ? `Grace · ${KIT[focused.graceFrom ?? focused.drum].name} · tap or drag`
+          : 'Tap a note or use the arrows'
+      : '') ||
     (locked
       ? `${KIT[drum].name} locked · tap counts`
       : cell.part !== undefined
@@ -1127,7 +1435,7 @@ export function DrumEditor({
     <button
       ref={kitToggleBtn}
       type="button"
-      className={`${styles.railBtn} ${styles.dockToggle}`}
+      className={`${styles.tool} ${styles.dockToggle}`}
       aria-label="Kit beside stave"
       title={sideMode ? 'Move kit below stave' : 'Move kit beside stave'}
       aria-pressed={sideMode}
@@ -1152,6 +1460,60 @@ export function DrumEditor({
     </button>
   );
 
+  const bank = (
+    <button
+      type="button"
+      className={`${styles.railBtn} ${styles.bank}`}
+      aria-label={extra ? 'Show main kit' : 'Show extra kit'}
+      title={extra ? 'Show main kit' : 'Show extra kit'}
+      onClick={() => {
+        setNotice('');
+        setExtra(!extra);
+      }}
+    >
+      <Layers2 size={19} />
+      <span data-extra={extra} />
+    </button>
+  );
+  const neighbours = cellHits(beat, cell);
+  const currentHit = focused ? neighbours.indexOf(focused) : -1;
+  const selectedDrum = focused
+    ? selecting
+      ? (focused.graceFrom ?? focused.drum)
+      : focused.drum
+    : drum;
+  const pickingFor = dragGrace ?? (selecting ? focused : undefined);
+  const available = pickingFor
+    ? new Set([...graceSources, pickingFor.drum])
+    : focused
+      ? activeDrums
+      : undefined;
+  const kitProps = {
+    available,
+    locked: locked || !!focused,
+    selectedDrum,
+    activeDrums,
+    onPick: pickKitDrum,
+  };
+  const positionLabel = (
+    <>
+      Bar {barIndex + 1} <span>of {sheet.bars.length}</span>
+      {passage && (
+        <small>
+          {passage.start + 1}–{passage.end + 1} · {passage.plays}×
+        </small>
+      )}
+    </>
+  );
+  const panelProps = {
+    sheet,
+    close: () => setPanel(undefined),
+    change: (fn: (s: DrumSheet) => void) =>
+      edit((next) => {
+        fn(next.sheet);
+        if (panel === 'repeat') next.step = next.part = 0;
+      }),
+  };
   return (
     <>
       <PillSheet
@@ -1189,6 +1551,7 @@ export function DrumEditor({
             >
               <Redo2 size={17} />
             </button>
+            {!landscape && !focused && !linked && kitDockToggleBtn}
             <span className={styles.space} />
             {moreBelow && (
               <button
@@ -1260,9 +1623,7 @@ export function DrumEditor({
                 // start later (e.g. the second group of 5/8 versus 6/8).
                 const changed = lengths.findIndex((len, i) => len !== sizes[i]);
                 if (changed >= 0 && bar.slice(changed).some((v) => v.hits.length)) {
-                  setNotice(
-                    'That metre would move or remove hits. Clear the affected beats first.',
-                  );
+                  setNotice('That metre would move or remove hits.');
                   return;
                 }
                 edit((next) => {
@@ -1312,7 +1673,16 @@ export function DrumEditor({
                     }}
                   >
                     {i + 1}
+                    {passageAt(sheet, i) && (
+                      <span
+                        className={styles.bracket}
+                        data-start={passageAt(sheet, i)?.start === i}
+                        data-end={passageAt(sheet, i)?.end === i}
+                      />
+                    )}
                     <StripBar
+                      sheet={sheet}
+                      index={i}
                       bar={measure}
                       meter={barMeter(sheet, i)}
                       first={i === 0}
@@ -1323,9 +1693,37 @@ export function DrumEditor({
               </div>
             )}
             <div className={styles.barOps}>
-              <strong id="bar-signature" className={styles.position}>
-                Bar {barIndex + 1} <span>of {sheet.bars.length}</span>
-              </strong>
+              {passage ? (
+                <button
+                  type="button"
+                  id="bar-signature"
+                  className={`${styles.position} ${styles.rangeLabel}`}
+                  onClick={() => setPanel('repeat')}
+                >
+                  {positionLabel}
+                </button>
+              ) : (
+                <strong id="bar-signature" className={styles.position}>
+                  {positionLabel}
+                </strong>
+              )}
+              <button
+                type="button"
+                className={styles.barIcon}
+                aria-label="Repeats"
+                title="Repeats"
+                onClick={() => setPanel('repeat')}
+              >
+                <svg
+                  width={16}
+                  height={16}
+                  viewBox="-16 -16 32 32"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path d={symbols.repeat1Bar} />
+                </svg>
+              </button>
               <button
                 type="button"
                 className={styles.barIcon}
@@ -1339,6 +1737,7 @@ export function DrumEditor({
                 type="button"
                 className={styles.fillChip}
                 data-fam={drumFamily(drum)}
+                disabled={!!linked}
                 onClick={fill}
                 aria-label={`Fill bar · ${KIT[drum].name}`}
                 title={`Fill bar with ${KIT[drum].name}`}
@@ -1383,14 +1782,15 @@ export function DrumEditor({
               }
             >
               <DrumBar
+                sheet={sheet}
                 bar={bar}
                 meter={activeMeter}
                 layout={barLayout}
-                active={beatIndex}
+                active={linked ? undefined : beatIndex}
                 activeCell={part}
-                selectBeat={(i, cellIndex) => choose(i, cellIndex)}
+                selectBeat={linked ? undefined : (i, cellIndex) => choose(i, cellIndex)}
               />
-              <div className={styles.beats} role="group" aria-label="Select beat">
+              <div hidden={!!linked} className={styles.beats} role="group" aria-label="Select beat">
                 {bar.map((item, i) => {
                   const box = barLayout.boxes[i];
                   const at = (left: number, width: number) => ({
@@ -1448,156 +1848,247 @@ export function DrumEditor({
             </div>
           </div>
 
-          <div className={styles.toolbar}>
-            <div
-              className={styles.rhythm}
-              role="group"
-              aria-label={
-                cell.part === undefined ? 'Subdivision' : `Subdivision of ${partName(cell.part)}`
-              }
-              data-scope={cell.part === undefined ? 'beat' : 'eighth'}
-            >
-              {inlineGrids.map((n) => {
-                const label = gridName(n);
-                return (
-                  <button
-                    key={`${span}-${n}`}
-                    type="button"
-                    aria-label={label}
-                    title={label}
-                    aria-pressed={cell.division === n}
-                    ref={cell.division === n ? selectedGrid : undefined}
-                    onClick={() => grid(n)}
-                  >
-                    <RhythmGlyph division={n} span={span} />
-                  </button>
-                );
-              })}
-              {moreGrids.length > 0 && (
-                <MoreRhythms
-                  options={moreGrids}
-                  active={cell.division}
-                  span={span}
-                  onPick={grid}
-                  triggerRef={(node) => {
-                    selectedGrid.current = node;
-                  }}
-                />
-              )}
-            </div>
-            <span className={styles.vdiv} aria-hidden="true" />
-            <div className={styles.marks} role="group" aria-label="Articulation for new hits">
-              {MARKS.map((m) => {
-                const label = m[0].toUpperCase() + m.slice(1);
-                return (
-                  <button
-                    type="button"
-                    key={m}
-                    aria-label={label}
-                    title={label}
-                    aria-pressed={mark === m}
-                    onClick={() => {
-                      setNotice('');
-                      setMark(mark === m ? undefined : m);
-                    }}
-                  >
-                    <MarkGlyph mark={m} />
-                  </button>
-                );
-              })}
-              <span className={styles.vdivSmall} aria-hidden="true" />
+          {linked ? (
+            <div className={styles.linked}>
+              <div className={styles.sourceBars} aria-label="Repeated music">
+                {sheet.bars
+                  .slice(sign.bar - (sign.kind === 'two' ? 2 : 1), sign.bar)
+                  .map((measure, i) => (
+                    <DrumBar key={i} bar={measure} meter={activeMeter} />
+                  ))}
+              </div>
+              <strong>
+                {sign.kind === 'two'
+                  ? `Repeats bars ${sign.bar - 1}–${sign.bar}`
+                  : `Repeats bar ${sign.bar}`}
+              </strong>
               <button
-                ref={lockBtn}
                 type="button"
-                className={styles.lockTool}
-                data-fam={drumFamily(drum)}
-                aria-pressed={locked}
-                aria-label={`Lock instrument · ${KIT[drum].name}`}
-                title={locked ? `Unlock ${KIT[drum].name}` : `Lock ${KIT[drum].name} to tap counts`}
-                onClick={() => {
-                  setNotice('');
-                  setLocked(!locked);
-                }}
+                onClick={() =>
+                  edit((next) => {
+                    writeOut(next.sheet, sign);
+                  })
+                }
               >
-                {locked ? <LockKeyhole size={13} /> : <Unlock size={13} />}
-                <span className={styles.lockHead} aria-hidden="true">
-                  <MiniNotehead drum={drum} />
-                </span>
+                Write out
               </button>
             </div>
-          </div>
-
-          <div className={styles.padZone}>
-            <div
-              role="status"
-              className={styles.statusChip}
-              data-tone={statusTone}
-              data-empty={!statusText || undefined}
-            >
-              {statusText}
-            </div>
-            <BeatPad
-              beat={beat}
-              cell={cell}
-              scopeKey={`${barIndex}:${beatIndex}:${beat.split ? part : 'beat'}`}
-              motion={motion}
-              index={beatIndex}
-              length={length}
-              step={step}
-              locked={locked ? drum : undefined}
-              empty={barEmpty && !statusText}
-              activeDrums={activeDrums}
-              layoutKey={`${sideMode ? 'side' : 'bottom'}:${landscape ? 'land' : 'port'}:${notice ? 'alert' : 'ok'}`}
-              onStep={(nextStep) => select({ step: nextStep })}
-              onHit={hit}
-              rail={
-                sideMode ? (
-                  <div className={styles.sideCol}>
-                    <SideKit
-                      locked={locked}
-                      selectedDrum={drum}
-                      activeDrums={activeDrums}
-                      onPick={pickKitDrum}
-                    />
-                    <div className={styles.sideActions}>
-                      {clearBeatBtn}
-                      {splitBtn}
-                      {kitDockToggleBtn}
-                      {repeatBeatBtn}
-                    </div>
+          ) : (
+            <>
+              {focused ? (
+                <div className={styles.focusNav}>
+                  <button
+                    type="button"
+                    aria-label="Previous hit"
+                    disabled={!currentHit}
+                    onClick={() => focusHit(neighbours[currentHit - 1])}
+                  >
+                    <ChevronLeft size={16} />
+                  </button>
+                  <strong aria-live="polite">{KIT[focused.drum].name}</strong>
+                  <button
+                    type="button"
+                    aria-label="Next hit"
+                    disabled={currentHit === neighbours.length - 1}
+                    onClick={() => focusHit(neighbours[currentHit + 1])}
+                  >
+                    <ChevronRight size={16} />
+                  </button>
+                  <button type="button" onClick={() => setPanel('phrase')}>
+                    Phrase
+                  </button>
+                  <button type="button" aria-label="Finish focus" onClick={() => focusHit()}>
+                    <Check size={18} />
+                  </button>
+                </div>
+              ) : (
+                <div className={styles.toolbar}>
+                  <div
+                    className={styles.rhythm}
+                    role="group"
+                    aria-label={
+                      cell.part === undefined
+                        ? 'Subdivision'
+                        : `Subdivision of ${partName(cell.part)}`
+                    }
+                    data-scope={cell.part === undefined ? 'beat' : 'eighth'}
+                  >
+                    {inlineGrids.map((n) => {
+                      const label = gridName(n);
+                      return (
+                        <button
+                          key={`${span}-${n}`}
+                          type="button"
+                          aria-label={label}
+                          title={label}
+                          aria-pressed={cell.division === n}
+                          ref={cell.division === n ? selectedGrid : undefined}
+                          onClick={() => grid(n)}
+                        >
+                          <RhythmGlyph division={n} span={span} />
+                        </button>
+                      );
+                    })}
+                    {moreGrids.length > 0 && (
+                      <MoreRhythms
+                        options={moreGrids}
+                        active={cell.division}
+                        span={span}
+                        onPick={grid}
+                        triggerRef={(node) => {
+                          selectedGrid.current = node;
+                        }}
+                      />
+                    )}
                   </div>
-                ) : (
-                  <div className={styles.padRail}>
-                    {clearBeatBtn}
-                    {splitBtn}
-                    {!landscape && kitDockToggleBtn}
-                    {repeatBeatBtn}
-                  </div>
-                )
-              }
-            />
-          </div>
 
-          {!sideMode && (
-            <div className={styles.kit} role="group" aria-label="Drum kit">
-              <RibbonRow
-                drums={ROW_CYMBALS}
-                locked={locked}
-                selectedDrum={drum}
-                activeDrums={activeDrums}
-                onPick={pickKitDrum}
-              />
-              <RibbonRow
-                drums={ROW_SHELLS}
-                locked={locked}
-                selectedDrum={drum}
-                activeDrums={activeDrums}
-                onPick={pickKitDrum}
-              />
-            </div>
+                  <div className={styles.marks} role="group" aria-label="Articulation for new hits">
+                    {MARKS.filter((m) => m !== 'flam').map((m) => {
+                      const label = m[0].toUpperCase() + m.slice(1);
+                      return (
+                        <button
+                          type="button"
+                          key={m}
+                          aria-label={label}
+                          title={label}
+                          aria-pressed={mark === m}
+                          onClick={() => {
+                            setNotice('');
+                            setMark(mark === m ? undefined : m);
+                          }}
+                        >
+                          <MarkGlyph mark={m} />
+                        </button>
+                      );
+                    })}
+                    <span className={styles.vdivSmall} aria-hidden="true" />
+                    <button
+                      ref={lockBtn}
+                      type="button"
+                      className={styles.lockTool}
+                      data-fam={drumFamily(drum)}
+                      aria-pressed={locked}
+                      aria-label={`Lock instrument · ${KIT[drum].name}`}
+                      title={
+                        locked ? `Unlock ${KIT[drum].name}` : `Lock ${KIT[drum].name} to tap counts`
+                      }
+                      onClick={() => {
+                        setNotice('');
+                        setLocked(!locked);
+                      }}
+                    >
+                      {locked ? <LockKeyhole size={13} /> : <Unlock size={13} />}
+                      <span className={styles.lockHead} aria-hidden="true">
+                        <MiniNotehead drum={drum} />
+                      </span>
+                    </button>
+                    <button type="button" onClick={() => setPanel('phrase')}>
+                      Phrase
+                    </button>
+                    <button
+                      type="button"
+                      data-focus-trigger=""
+                      disabled={!neighbours.length}
+                      onClick={() =>
+                        focusHit(active.find((h) => h.drum === drum) ?? active[0] ?? neighbours[0])
+                      }
+                    >
+                      <Scan size={14} />
+                      Focus
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className={styles.padZone}>
+                <div
+                  role="status"
+                  className={styles.statusChip}
+                  data-tone={statusTone}
+                  data-empty={!statusText || undefined}
+                >
+                  {statusText}
+                </div>
+                <BeatPad
+                  focus={focused}
+                  onFocusHit={focusHit}
+                  onGrace={grace}
+                  onDragGrace={setDragGrace}
+                  beat={beat}
+                  cell={cell}
+                  scopeKey={`${barIndex}:${beatIndex}:${beat.split ? part : 'beat'}`}
+                  motion={motion}
+                  index={beatIndex}
+                  length={length}
+                  step={step}
+                  locked={locked && !focused ? drum : undefined}
+                  empty={barEmpty && !statusText}
+                  activeDrums={activeDrums}
+                  layoutKey={`${sideMode ? 'side' : 'bottom'}:${landscape ? 'land' : 'port'}`}
+                  onStep={(nextStep) => select({ step: nextStep })}
+                  onHit={hit}
+                  rail={
+                    focused ? (
+                      <div className={styles.focusRail}>
+                        <HitTools
+                          hit={focused}
+                          hits={active}
+                          change={(patch) => updateHit(focused, patch)}
+                        />
+                        <div className={styles.focusBottom}>
+                          {hasGrace(focused) && (
+                            <button
+                              type="button"
+                              className={styles.graceChoice}
+                              ref={graceChoice}
+                              aria-pressed={selecting}
+                              onClick={() => {
+                                setNotice('');
+                                setPicking(!picking);
+                              }}
+                            >
+                              {selecting ? 'Cancel pick' : 'Grace drum'}
+                            </button>
+                          )}
+                          {bank}
+                        </div>
+                      </div>
+                    ) : sideMode ? (
+                      <div className={styles.sideCol}>
+                        <SideKit drums={extra ? EXTRAS : SIDE_KIT_DRUMS} {...kitProps} />
+                        <div className={styles.sideActions}>
+                          {clearBeatBtn}
+                          {splitBtn}
+                          {bank}
+                          {repeatBeatBtn}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className={styles.padRail}>
+                        {clearBeatBtn}
+                        {splitBtn}
+                        {repeatBeatBtn}
+                        {bank}
+                      </div>
+                    )
+                  }
+                />
+              </div>
+
+              {!sideMode && (
+                <div className={styles.kit} role="group" aria-label="Drum kit">
+                  <RibbonRow drums={extra ? EXTRAS.slice(0, 5) : ROW_CYMBALS} {...kitProps} />
+                  <RibbonRow drums={extra ? EXTRAS.slice(5) : ROW_SHELLS} {...kitProps} />
+                </div>
+              )}
+            </>
           )}
         </div>
       </PillSheet>
+      {panel === 'repeat' && <RepeatTools {...panelProps} bar={barIndex} />}
+      {panel === 'phrase' && (
+        <PhraseTools {...panelProps} at={{ bar: barIndex, beat: beatIndex, tick: stepTick }} />
+      )}
       {confirmDiscard && (
         <PillSheet
           sheetRef={warning}

@@ -13,6 +13,13 @@ export const KIT = {
   mid: { name: 'Mid tom', y: 1, head: 'black' },
   floor: { name: 'Floor tom', y: 2.5, head: 'black' },
   ride: { name: 'Ride', y: 0, head: 'cross' },
+  crash2: { name: 'Crash 2', y: -1.5, head: 'cross' },
+  china: { name: 'China', y: -1, head: 'open' },
+  splash: { name: 'Splash', y: -1.5, head: 'diamond' },
+  floor2: { name: 'Floor 2', y: 3, head: 'black' },
+  kick2: { name: 'Kick 2', y: 4, head: 'black' },
+  bell: { name: 'Ride bell', y: 0, head: 'diamond' },
+  cowbell: { name: 'Cowbell', y: 0.5, head: 'triangle' },
   crash: { name: 'Crash', y: -1, head: 'cross' },
 } as const;
 
@@ -41,8 +48,39 @@ export function clampSheetMusicScale(value: number): number {
   const stepped = Math.round(value / SHEET_MUSIC_SCALE_STEP) * SHEET_MUSIC_SCALE_STEP;
   return Math.max(SHEET_MUSIC_SCALE_MIN, Math.min(SHEET_MUSIC_SCALE_MAX, stepped));
 }
-export const MARKS = ['accent', 'ghost', 'flam'] as const;
-export type DrumHit = { tick: number; drum: Drum; mark?: (typeof MARKS)[number] };
+export const MARKS = ['accent', 'ghost', 'marcato', 'flam'] as const;
+export type DrumHit = {
+  tick: number;
+  drum: Drum;
+  mark?: (typeof MARKS)[number];
+  stroke?: 'flam' | 'drag' | 'buzz';
+  graceFrom?: Drum;
+  hand?: 'L' | 'R';
+  technique?: 'cross-stick' | 'rimshot' | 'half-open' | 'bark' | 'choke';
+};
+export const slot = (d: Drum) => (d === 'open' ? 'hat' : d === 'bell' ? 'ride' : d);
+export const isCymbal = (d: Drum) =>
+  ['ride', 'crash', 'crash2', 'china', 'splash'].includes(slot(d));
+export const strokeOf = (h: DrumHit) => (h.mark === 'flam' ? 'flam' : h.stroke);
+export const hasGrace = (h: DrumHit) => strokeOf(h) === 'flam' || h.stroke === 'drag';
+export const graceSources: Drum[] = ['snare', 'high', 'mid', 'floor', 'floor2'];
+export const headOf = (h: DrumHit) =>
+  h.technique === 'rimshot'
+    ? 'slashed'
+    : h.technique === 'cross-stick' || h.technique === 'bark'
+      ? 'open'
+      : h.technique === 'half-open'
+        ? 'cross'
+        : KIT[h.drum].head;
+export const DYNAMICS = ['pp', 'p', 'mp', 'mf', 'f', 'ff'] as const;
+export type Point = { bar: number; beat: number; tick: number };
+export type Expression = { at: Point } & (
+  | { kind: 'dynamic'; value: (typeof DYNAMICS)[number] }
+  | { kind: 'crescendo' | 'diminuendo'; end: Point }
+  | { kind: 'swell'; end: Point; drum: Drum }
+);
+export type BarSign = { bar: number; kind: 'one' | 'two' | 'written' };
+export type Passage = { start: number; end: number; plays: number };
 /** One eighth of a split beat, with its own grid. */
 export type DrumCell = { division: number };
 /** `division` is the whole-beat grid. A split beat keeps it to restore on Join,
@@ -54,6 +92,9 @@ export type DrumSheet = {
   name?: string;
   meter: DrumMeter;
   bars: DrumBeat[][];
+  signs?: BarSign[];
+  passages?: Passage[];
+  expressions?: Expression[];
   /** Present for mixed metre only. The first entry always matches meter. */
   meters?: DrumMeter[];
   /** Collection only, stripped from independent chart copies. */
@@ -73,7 +114,7 @@ export function beatLengths(meter: DrumMeter): number[] {
   const n = parseInt(meter);
   return meter.endsWith('/8') ? Array(n / 3).fill(72) : Array(n).fill(48);
 }
-/** Whole-beat grids. The first five sit on the toolbar; the rest open from More. */
+/** Whole-beat grids. The first six sit on the toolbar; the rest open from More. */
 export function divisions(length: number) {
   return length === 72 ? [3, 6, 12, 2, 4] : [1, 2, 4, 3, 6, 8, 5, 7];
 }
@@ -152,7 +193,7 @@ export function newDrumSheet(meter: string): DrumSheet {
   const chosen = supportedMeter(meter) ?? '4/4';
   return { revision: 1, id: uid(), meter: chosen, bars: [emptyBar(chosen)] };
 }
-export const isFoot = (drum: Drum) => drum === 'kick' || drum === 'pedal';
+export const isFoot = (drum: Drum) => drum === 'kick' || drum === 'kick2' || drum === 'pedal';
 export const allSheets = (content: ChartContent) =>
   [...content.sections, ...(content.lyricCues ?? [])].flatMap((owner) => owner.sheets ?? []);
 
@@ -238,12 +279,13 @@ export function fitsGrid(hits: DrumHit[], length: number, division: number, star
 
 /** Only mutate a private draft. A second tap removes one head, never the whole chord. */
 export function toggleHit(beat: DrumBeat, hit: DrumHit) {
-  const index = beat.hits.findIndex(
-    (h) => h.tick === hit.tick && KIT[h.drum].y === KIT[hit.drum].y,
-  );
+  const index = beat.hits.findIndex((h) => h.tick === hit.tick && slot(h.drum) === slot(hit.drum));
   if (index >= 0) {
     const [old] = beat.hits.splice(index, 1);
-    if (old.drum === hit.drum && (!hit.mark || old.mark === hit.mark)) return;
+    if (old.drum === hit.drum) {
+      if (!hit.mark || old.mark === hit.mark) return;
+      hit = { ...old, stroke: strokeOf(old), mark: hit.mark };
+    }
   }
   beat.hits.push(hit);
   beat.hits.sort((a, b) => a.tick - b.tick || KIT[a.drum].y - KIT[b.drum].y);
@@ -256,7 +298,18 @@ export function describeBeat(beat: DrumBeat, length: number) {
       const tick = cell.start + gridTick(i, cell.length, cell.division);
       const names = beat.hits
         .filter((h) => h.tick === tick)
-        .map((h) => [h.mark, KIT[h.drum].name].filter(Boolean).join(' '));
+        .map((h) =>
+          [
+            h.mark,
+            h.stroke,
+            h.graceFrom && 'from ' + KIT[h.graceFrom].name,
+            h.technique,
+            KIT[h.drum].name,
+            h.hand,
+          ]
+            .filter(Boolean)
+            .join(' '),
+        );
       if (names.length) steps.push(`${i + 1} of ${cell.division} ${names.join(' and ')}`);
     }
     return steps.join(', ') || 'rest';
@@ -279,6 +332,18 @@ export function setMeters(sheet: DrumSheet, meters: DrumMeter[]) {
 export function scoreRange(sheet: DrumSheet, start: number, end: number) {
   const range = { ...sheet, bars: sheet.bars.slice(start, end) };
   if (sheet.meters) setMeters(range, sheet.meters.slice(start, end));
+  if (sheet.signs)
+    range.signs = sheet.signs
+      .filter((s) => s.bar - signSize(s) >= start && s.bar + Math.max(1, signSize(s)) <= end)
+      .map((s) => ({ ...s, bar: s.bar - start }));
+  if (sheet.passages)
+    range.passages = sheet.passages
+      .filter((p) => p.start >= start && p.end < end)
+      .map((p) => ({ ...p, start: p.start - start, end: p.end - start }));
+  if (sheet.expressions)
+    range.expressions = sheet.expressions
+      .filter((e) => e.at.bar >= start && (e.kind === 'dynamic' ? e.at : e.end).bar < end)
+      .map((e) => mapPoints(e, (i) => i - start));
   return range;
 }
 
@@ -293,8 +358,15 @@ export function musicCopy(sheet: DrumSheet, id = uid()): DrumSheet {
   return copy;
 }
 
-function musicKey(sheet: DrumSheet) {
-  return JSON.stringify([sheet.name, sheet.meters ?? sheet.meter, sheet.bars]);
+export function musicKey(sheet: DrumSheet) {
+  return JSON.stringify([
+    sheet.name,
+    sheet.meters ?? sheet.meter,
+    sheet.bars,
+    sheet.signs?.length ? sheet.signs : null,
+    sheet.passages?.length ? sheet.passages : null,
+    sheet.expressions?.length ? sheet.expressions : null,
+  ]);
 }
 
 export const sameScore = (a: DrumSheet, b: DrumSheet) => musicKey(a) === musicKey(b);
@@ -501,6 +573,7 @@ export function describeBar(sheet: DrumSheet, i: number) {
   const lengths = beatLengths(meter);
   return (
     `Bar ${i + 1}. ` +
+    barDirections(sheet, i) +
     (sheet.meters ? meter + ' · ' : '') +
     sheet.bars[i].map((b, j) => `Beat ${j + 1}, ${describeBeat(b, lengths[j])}.`).join(' ')
   );
@@ -515,4 +588,153 @@ export function scoreMatches(sheet: DrumSheet, query: string) {
     .join(' ')
     .toLowerCase()
     .includes(query.trim().toLowerCase());
+}
+
+export const signSize = (s: BarSign) => (s.kind === 'two' ? 2 : s.kind === 'one' ? 1 : 0);
+export const signAt = (sheet: DrumSheet, i: number) =>
+  sheet.signs?.find((s) => s.bar === i || (s.kind === 'two' && s.bar + 1 === i));
+export const passageAt = (sheet: DrumSheet, i: number) =>
+  sheet.passages?.find((p) => p.start <= i && i <= p.end);
+export const comparePoint = (a: Point, b: Point) =>
+  a.bar - b.bar || a.beat - b.beat || a.tick - b.tick;
+function mapPoints(e: Expression, map: (bar: number) => number): Expression {
+  const shift = (p: Point) => ({ ...p, bar: map(p.bar) });
+  return e.kind === 'dynamic'
+    ? { ...e, at: shift(e.at) }
+    : { ...e, at: shift(e.at), end: shift(e.end) };
+}
+export function barDirections(sheet: DrumSheet, i: number) {
+  const sign = signAt(sheet, i),
+    p = passageAt(sheet, i);
+  const label = (a: Point) =>
+    `bar ${a.bar + 1} beat ${a.beat + 1} step ${gridTicks(sheet.bars[a.bar][a.beat], beatLengths(barMeter(sheet, a.bar))[a.beat]).indexOf(a.tick) + 1}`;
+  const parts = [
+    p && p.start === i && `Repeat bars ${i + 1}–${p.end + 1} ×${p.plays}`,
+    sign?.bar === i &&
+      (sign.kind === 'one'
+        ? 'Repeat previous bar'
+        : sign.kind === 'two'
+          ? 'Repeat previous two bars'
+          : null),
+    ...(sheet.expressions ?? [])
+      .filter((e) => e.at.bar === i)
+      .map((e) =>
+        e.kind === 'dynamic'
+          ? `${e.value} at ${label(e.at)}`
+          : `${e.kind === 'swell' ? KIT[e.drum].name + ' ' : ''}${e.kind} from ${label(e.at)} to ${label(e.end)}`,
+      ),
+  ];
+  return parts
+    .filter(Boolean)
+    .map((x) => x + '. ')
+    .join('');
+}
+export function canLink(sheet: DrumSheet, bar: number, size: number) {
+  if (bar < size || bar + size > sheet.bars.length) return false;
+  for (let i = bar - size; i < bar + size; i++) {
+    if (
+      barMeter(sheet, i) !== barMeter(sheet, bar) ||
+      passageAt(sheet, i) !== passageAt(sheet, bar)
+    )
+      return false;
+    if (i < bar && !sheet.bars[i].some((b) => b.hits.length)) return false;
+    if (
+      sheet.expressions?.some((e) =>
+        e.kind === 'dynamic' ? i >= bar && e.at.bar === i : e.at.bar <= i && e.end.bar >= i,
+      )
+    )
+      return false;
+  }
+  return true;
+}
+
+export function nextCymbal(sheet: DrumSheet, at: Point, drum: Drum) {
+  for (let bar = at.bar; bar < sheet.bars.length; bar++) {
+    if (passageAt(sheet, bar) !== passageAt(sheet, at.bar)) break;
+    for (const [beat, b] of sheet.bars[bar].entries()) {
+      const ticks = b.hits.filter(
+        (h) => slot(h.drum) === slot(drum) && comparePoint({ bar, beat, tick: h.tick }, at) > 0,
+      );
+      if (ticks.length) {
+        const hit = ticks.reduce((a, b) => (a.tick < b.tick ? a : b));
+        return hit.drum === drum ? { bar, beat, tick: hit.tick } : undefined;
+      }
+    }
+  }
+}
+export function onGrid(sheet: DrumSheet, p: Point) {
+  const b = sheet.bars[p.bar]?.[p.beat];
+  return !!b && gridTicks(b, beatLengths(barMeter(sheet, p.bar))[p.beat]).includes(p.tick);
+}
+export function writeOut(sheet: DrumSheet, sign: BarSign) {
+  sheet.signs = (sheet.signs ?? []).filter((s) => s !== sign);
+  for (let i = 0; i < signSize(sign); i++) sheet.signs.push({ bar: sign.bar + i, kind: 'written' });
+}
+export function validExpression(sheet: DrumSheet, e: Expression) {
+  if (!onGrid(sheet, e.at)) return false;
+  if (e.kind === 'dynamic') return true;
+  if (!onGrid(sheet, e.end) || comparePoint(e.at, e.end) >= 0) return false;
+  if (e.kind !== 'swell') return true;
+  const next = nextCymbal(sheet, e.at, e.drum);
+  return (
+    isCymbal(e.drum) &&
+    sheet.bars[e.at.bar][e.at.beat].hits.some(
+      (h) => h.tick === e.at.tick && h.drum === e.drum && h.technique !== 'choke',
+    ) &&
+    !!next &&
+    comparePoint(next, e.end) === 0
+  );
+}
+export function conflicts(a: Expression, b: Expression) {
+  if (a.kind === 'dynamic' || b.kind === 'dynamic')
+    return a.kind === b.kind && !comparePoint(a.at, b.at);
+  if (a.kind === 'swell' || b.kind === 'swell')
+    return a.kind === b.kind && !comparePoint(a.at, b.at);
+  return comparePoint(a.at, b.end) < 0 && comparePoint(b.at, a.end) < 0;
+}
+/** The beats of a linked bar are always its resolved music. Copy on write
+ * lets structural edits detach a link without losing the previous sound. */
+export function syncMusic(sheet: DrumSheet) {
+  if (sheet.expressions)
+    sheet.expressions = sheet.expressions.filter((e) => validExpression(sheet, e));
+  if (sheet.signs)
+    sheet.signs = [...sheet.signs]
+      .sort((a, b) => a.bar - b.bar)
+      .filter((s) => {
+        const size = signSize(s);
+        if (!size) return true;
+        if (!canLink(sheet, s.bar, size)) return false;
+        for (let i = s.bar; i < s.bar + size; i++) sheet.bars[i] = sheet.bars[i - size];
+        return true;
+      });
+  for (const key of ['expressions', 'signs', 'passages'] as const)
+    if (!sheet[key]?.length) delete sheet[key];
+}
+/** Insert before index, or delete at index. Never retarget a link. */
+export function shiftBars(sheet: DrumSheet, index: number, delta: 1 | -1) {
+  const shift = (n: number) => (n >= index ? n + delta : n);
+  if (sheet.signs)
+    sheet.signs = sheet.signs
+      .filter((s) => {
+        const n = signSize(s);
+        return (
+          !(delta < 0 && s.bar === index) &&
+          (!n || index < s.bar - n || index >= s.bar + n || (index === s.bar - n && delta > 0))
+        );
+      })
+      .map((s) => ({ ...s, bar: shift(s.bar) }));
+  if (sheet.passages)
+    sheet.passages = sheet.passages
+      .map((p) => ({
+        ...p,
+        start: delta < 0 && p.start === index ? index : shift(p.start),
+        end: shift(p.end),
+      }))
+      .filter((p) => p.end >= p.start);
+  if (sheet.expressions)
+    sheet.expressions = sheet.expressions
+      .filter(
+        (e) => delta > 0 || (e.at.bar !== index && (e.kind === 'dynamic' || e.end.bar !== index)),
+      )
+      .map((e) => mapPoints(e, shift));
 }

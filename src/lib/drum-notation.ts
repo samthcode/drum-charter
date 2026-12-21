@@ -2,13 +2,20 @@ import {
   beatLengths,
   barMeter,
   type DrumSheet,
+  type Expression,
+  passageAt,
+  signAt,
+  signSize,
   PART_LENGTH,
   fitsGrid,
   gridTick,
   isFoot,
+  hasGrace,
+  headOf,
   KIT,
   type DrumBeat,
   type DrumHit,
+  type Drum,
   type DrumMeter,
 } from './drums';
 
@@ -240,19 +247,26 @@ export function secondaryBeams(run: Event[], events: Event[]) {
 export function chordLayout(hits: DrumHit[], feet: boolean) {
   const ordered = feet ? hits : [...hits].reverse();
   const groupedGhost = hits.length > 1 && hits.every((h) => h.mark === 'ghost');
-  let previous: DrumHit | undefined;
+  const placed: { y: number; offset: number; wide: boolean }[] = [];
   const heads = ordered.map((hit) => {
     const y = KIT[hit.drum].y * 10;
-    const wide = (h: DrumHit) => h.mark === 'ghost' || h.drum === 'open';
-    const displaced =
-      previous &&
-      Math.abs(KIT[previous.drum].y * 10 - y) <= (feet || wide(hit) || wide(previous) ? 10 : 5);
-    previous = displaced ? undefined : hit;
-    const side = (feet ? 1 : -1) * (displaced ? -1 : 1);
     const ghost = hit.mark === 'ghost';
+    const wide = ghost || headOf(hit) === 'open' || headOf(hit) === 'slashed';
     const neighbour = hits.some((h) => h !== hit && Math.abs(KIT[h.drum].y * 10 - y) <= 10);
-    const offset = (feet ? -6 : 6) + side * (ghost && neighbour && !groupedGhost ? 13 : 6);
-    const radius = ghost ? 11 : hit.drum === 'crash' ? 10 : 7;
+    const radius = ghost ? 11 : y <= -10 || headOf(hit) === 'slashed' ? 10 : 7;
+    const gap = ghost && neighbour && !groupedGhost ? 13 : 6;
+    let offset = 0;
+    // Alternate sides of the stem, then grow outwards for three-way unisons.
+    for (let column = 0; ; column++) {
+      offset = (feet ? -1 : 1) * (6 + (column % 2 ? 1 : -1) * (gap + Math.floor(column / 2) * 15));
+      if (
+        !placed.some(
+          (p) => Math.abs(p.y - y) <= (p.wide || wide ? 10 : 5) && Math.abs(p.offset - offset) < 12,
+        )
+      )
+        break;
+    }
+    placed.push({ y, offset, wide });
     return { hit, y, offset, groupedGhost, left: offset - radius, right: offset + radius };
   });
   const dotX = Math.max(...heads.map((h) => h.right)) + 6;
@@ -283,11 +297,35 @@ export function stemLength(run: Event[], feet: boolean) {
 /** Simultaneous flams share a single slashed grace stem. Displace seconds
  * to its other side, keeping grace heads at their real staff positions. */
 export function graceChord(hits: DrumHit[]) {
-  const grace = hits.filter((h) => h.mark === 'flam');
-  return chordLayout(grace, false).map(({ y, offset }) => ({ y, x: (offset - 6) * 0.6 }));
+  const grace = hits
+    .filter(hasGrace)
+    .map((h) => ({ ...h, drum: h.graceFrom ?? h.drum, mark: undefined }))
+    .sort((a, b) => KIT[a.drum].y - KIT[b.drum].y);
+  return chordLayout(grace, false).map(({ hit, y, offset }) => ({
+    drum: hit.drum,
+    y,
+    x: (offset - 6) * 0.6,
+  }));
 }
 
-const GRACE_SPACE = 19;
+export function emphasis(h: DrumHit) {
+  return h.mark === 'accent' || h.mark === 'marcato' ? h.mark : undefined;
+}
+export function footShift(hits: DrumHit[]) {
+  const feet = hits.filter((h) => isFoot(h.drum));
+  if (!feet.length || !hits.some((h) => h.drum === 'floor2')) return 0;
+  const hand = chordLayout(
+    hits.filter((h) => !isFoot(h.drum)),
+    false,
+  );
+  const foot = chordLayout(feet, true);
+  let shift = 0;
+  for (const a of hand)
+    for (const b of foot)
+      if (Math.abs(a.y - b.y) <= (a.hit.mark === 'ghost' || b.hit.mark === 'ghost' ? 10 : 5))
+        shift = Math.max(shift, a.right - b.left + 1);
+  return shift;
+}
 const CELL_ROOM = 50;
 
 type Range = {
@@ -301,28 +339,71 @@ export type StaveLine = {
   showMeter: boolean;
   width: number;
 };
-type Measure = { beats: DrumBeat[]; lengths: number[] };
+type Measure = { beats: DrumBeat[]; lengths: number[]; bar?: number; expressions?: Expression[] };
+export function repeatSpace(sheet: DrumSheet, bar: number, from: number, to: number) {
+  const passage = passageAt(sheet, bar);
+  return (
+    (passage?.start === bar && !from ? 17 : 0) +
+    (passage?.end === bar && to === sheet.bars[bar].length ? 13 : 0)
+  );
+}
 
-/** Measure both voices together. A whole voice takes one accent outside
- * its stems. For part of a chord, tuck a smaller mark against its own head,
- * checking the other voice too (e.g. snare over kick). */
-function onsetEdges(hits: DrumHit[]) {
-  let left = 7;
-  let right = 7;
-  const accents: { x: number; y: number }[] = [];
-  for (const feet of [false, true]) {
-    const voice = hits
-      .filter((h) => isFoot(h.drum) === feet)
-      .sort((a, b) => KIT[a.drum].y - KIT[b.drum].y);
+// Simultaneous hands always use the same chord. Move the Z up its
+// stem by whole spaces, never displace a head to make room for it.
+// Leland's Z at 70% spans x=1.8..10.2 and extends 3.92 either side of y.
+function buzzSpace(chord: ReturnType<typeof chordLayout>) {
+  if (!chord.some((h) => h.hit.stroke === 'buzz')) return;
+  function occupied(y: number) {
+    return chord.some((h) => {
+      if (h.left > 11 || h.right < 1) return false;
+      const head = headOf(h.hit);
+      const radius = h.hit.mark === 'ghost' || head === 'slashed' ? 9 : head === 'open' ? 6.5 : 5.3;
+      return Math.abs(h.y - y) < radius + 4.5;
+    });
+  }
+  let y = 5;
+  while (occupied(y)) y -= 10;
+  return y;
+}
+function graceWidth(voice: DrumHit[]) {
+  return voice.some((h) => h.stroke === 'drag') ? 33 : voice.some(hasGrace) ? 23 : 0;
+}
+
+/** Measure both voices together. A whole chord takes one accent outside
+ * its stem. For part of a chord, tuck a smaller mark against its own head. */
+function onsetEdges(hits: DrumHit[], roll?: Drum) {
+  const label = hits.filter((h) => h.hand).length * 5;
+  let left = Math.max(7, label);
+  let right = left;
+  const accents: { x: number; y: number; symbol?: 'marcato' | 'marcatoBelow' }[] = [];
+  const hands = hits.filter((h) => !isFoot(h.drum)).sort((a, b) => KIT[a.drum].y - KIT[b.drum].y);
+  const heads = chordLayout(hands, false);
+  const buzzY = buzzSpace(heads);
+  const rollY =
+    roll && hands.length ? Math.min(heads.at(-1)!.y, buzzY ?? Infinity) - 16 : undefined;
+  const foot = hits.filter((h) => isFoot(h.drum)).sort((a, b) => KIT[a.drum].y - KIT[b.drum].y);
+  for (const { voice, shift } of [
+    { voice: hands, shift: 0 },
+    { voice: foot, shift: footShift(hits) },
+  ]) {
     if (!voice.length) continue;
-    const chord = chordLayout(voice, feet);
-    const grace = voice.some((h) => h.mark === 'flam') ? GRACE_SPACE : 0;
-    const leading = Math.min(...chord.map((h) => h.left)) - grace;
+    const feet = isFoot(voice[0].drum);
+    const chord = feet ? chordLayout(voice, true) : heads;
+    const grace = graceWidth(voice);
+    const leading = shift + Math.min(...chord.map((h) => h.left)) - grace;
     left = Math.max(left, -leading);
-    right = Math.max(right, ...chord.map((h) => h.right));
-    if (voice.every((h) => h.mark === 'accent')) continue;
+    right = Math.max(
+      right,
+      ...chord.map((h) => h.right + shift),
+      voice.some((h) => h.drum === roll || h.stroke === 'buzz') ? shift + 14 : 0,
+      voice.some((h) => h.technique === 'bark') ? 24 : 0,
+      voice.some((h) => h.technique === 'choke') ? 19 : 0,
+    );
+    if (voice.some((h) => h.technique === 'choke')) left = Math.max(left, 19);
+    if (voice.every((h) => h.mark === voice[0].mark)) continue;
     for (const { hit, y, offset } of chord) {
-      if (hit.mark !== 'accent') continue;
+      if (!emphasis(hit)) continue;
+      const symbol = hit.mark === 'marcato' ? (feet ? 'marcatoBelow' : 'marcato') : undefined;
       // Centre the accent in a space. Outside the stave the head and
       // stem have room for a little more clearance.
       const distance = y < 0 || y > 40 ? 13 : y % 10 === 0 ? 15 : 10;
@@ -332,17 +413,20 @@ function onsetEdges(hits: DrumHit[]) {
         (c) =>
           // A mark halfway between snare and kick could belong to either.
           hits.every((h) => h === hit || Math.abs(KIT[h.drum].y * 10 - c) > distance) &&
+          (buzzY === undefined || Math.abs(c - buzzY) >= 10) &&
+          (rollY === undefined || Math.abs(c - rollY) >= 14) &&
           accents.every((m) => Math.abs(m.y - c) >= 9),
       );
       // Only a trapped note needs space at the side.
       if (centre !== undefined) {
         const besideStem = feet ? centre > chord[0].y : centre < chord[0].y;
         const x = besideStem ? offset + Math.sign(offset - stem) * 3 : offset;
-        accents.push({ x, y: centre });
+        accents.push({ x: x + shift, y: centre, symbol });
       } else {
-        let side = leading - 7;
-        while (accents.some((m) => Math.abs(m.y - y) < 8 && Math.abs(m.x - side) < 12)) side -= 12;
-        accents.push({ x: side, y });
+        let side = grace ? Math.max(...chord.map((h) => h.right)) + shift + 7 : leading - 7;
+        while (accents.some((m) => Math.abs(m.y - y) < 8 && Math.abs(m.x - side) < 12))
+          side += grace ? 12 : -12;
+        accents.push({ x: side, y, symbol });
       }
     }
   }
@@ -350,12 +434,12 @@ function onsetEdges(hits: DrumHit[]) {
     left = Math.max(left, 5 - x);
     right = Math.max(right, 5 + x);
   }
-  return { left, right, accents, empty: hits.length === 0, flagRight: 0 };
+  return { left, right, accents, hands, buzzY, rollY, empty: hits.length === 0, flagRight: 0 };
 }
 
 /** The original grids space every slot equally. Else measure only the instants
  * actually written, including rests, using exact (unrounded) tuplet positions. */
-function beatSteps(beat: DrumBeat, length: number) {
+function beatSteps(beat: DrumBeat, length: number, rolls: Map<number, Drum>) {
   const slots = rhythmicSlots(beat.hits, length);
   const voices = [false, true].map((feet) => spellBeat(beat, length, feet));
   const points = new Map<number, number>();
@@ -370,7 +454,8 @@ function beatSteps(beat: DrumBeat, length: number) {
   const steps = [...points]
     .sort(([a], [b]) => a - b)
     .map(([at, tick]) => {
-      const edge = onsetEdges(beat.hits.filter((h) => h.tick === tick));
+      const hits = beat.hits.filter((h) => h.tick === tick);
+      const edge = onsetEdges(hits, rolls.get(tick));
       const headRight = edge.right;
       const rests = [false, false];
       const tupletRests = [false, false];
@@ -389,7 +474,9 @@ function beatSteps(beat: DrumBeat, length: number) {
           edge.right = Math.max(
             edge.right,
             event.hits.length
-              ? Math.max(...chordLayout(event.hits, i === 1).map((h) => h.dotX)) + 2
+              ? Math.max(...chordLayout(event.hits, i === 1).map((h) => h.dotX)) +
+                  2 +
+                  (i ? footShift(hits) : 0)
               : 12,
           );
       }
@@ -397,8 +484,10 @@ function beatSteps(beat: DrumBeat, length: number) {
     });
   for (const run of beamRuns(voices[0].events)) {
     const event = run[0];
-    if (run.length === 1 && event.hits.length && event.value !== 4)
-      steps.find((s) => s.at === event.at)!.flagRight = event.value === 8 ? 19 : 17;
+    if (run.length === 1 && event.hits.length && event.value !== 4) {
+      const step = steps.find((s) => s.at === event.at)!;
+      step.flagRight = event.value === 8 ? 19 : 17;
+    }
   }
   return { steps, slots, voices };
 }
@@ -406,9 +495,14 @@ function beatSteps(beat: DrumBeat, length: number) {
 /** A single map drives the music, selection and split tabs. Each interval
  * pays for its own notation. Longer values get a modest rhythmic allowance
  * (three units per doubling), never a multiple of a neighbouring wide gap. */
-export function measureBeats({ beats, lengths }: Measure, interactive = false) {
+export function measureBeats({ beats, lengths, bar, expressions }: Measure, interactive = false) {
   const silent = beats.every((b) => !b.hits.length);
-  const measured = beats.map((b, i) => beatSteps(b, lengths[i]));
+  const measured = beats.map((b, i) => {
+    const rolls = new Map<number, Drum>();
+    for (const e of expressions ?? [])
+      if (e.kind === 'swell' && e.at.bar === bar && e.at.beat === i) rolls.set(e.at.tick, e.drum);
+    return beatSteps(b, lengths[i], rolls);
+  });
   return measured.map(({ steps, slots, voices }, i) => {
     const length = lengths[i];
     const cells = interactive ? beats[i].split?.length : undefined;
@@ -456,7 +550,22 @@ export function measureBeats({ beats, lengths }: Measure, interactive = false) {
         extra.reduce((sum, n, c) => sum + n * Math.max(0, Math.min(1, at / PART_LENGTH - c)), 0)) /
       total;
     const reading = silent ? 120 / beats.length : Math.max(length * 1.14, natural);
-    const width = interactive ? Math.max(length * 1.62, reading + 10, total) : reading;
+    let width = interactive ? Math.max(length * 1.62, reading + 10, total) : reading;
+    // Preserve the rhythm inside a beat while allocating room for expression
+    // endpoints, even where an editor step itself contains no note.
+    const anchors = new Set<number>();
+    for (const e of expressions ?? []) {
+      for (const p of e.kind === 'dynamic' ? [e.at] : [e.at, e.end]) {
+        if (p.bar === bar && p.beat === i)
+          anchors.add(steps.find((s) => Math.round(s.at) === p.tick)?.at ?? p.tick);
+      }
+    }
+    const ordered = [...anchors].sort((a, b) => a - b);
+    for (const [index, at] of ordered.entries()) {
+      const next = ordered[index + 1] ?? length;
+      const span = place(next) - place(at);
+      if (span > 0) width = Math.max(width, (next === length ? 26 : 44) / span);
+    }
     return { beat: beats[i], length, steps, place, width, voices, start: 0 };
   });
 }
@@ -473,6 +582,42 @@ export function staveLead(beat: DrumBeat, prefix: DrumMeter | 'clef' | 'barline'
   return base + Math.max(0, left - 11);
 }
 
+// A deliberate link is an indivisible printed unit. Its width is independent
+// of the source's ornaments, grid and density. Excerpts without the source
+// have already been written out by scoreRange.
+export const SIGN_SPAN = 88;
+export function placeSign(
+  sheet: DrumSheet,
+  bar: number,
+  lines: StaveLine[],
+  capacity: number,
+  maxBars: number,
+) {
+  const sign = signAt(sheet, bar);
+  if (!sign || sign.kind === 'written') return false;
+  if (sign.bar !== bar) return true;
+  const ranges = Array.from({ length: signSize(sign) }, (_, i) => ({
+    bar: bar + i,
+    from: 0,
+    to: sheet.bars[bar + i].length,
+  }));
+  const width = ranges.reduce(
+    (sum, r) => sum + SIGN_SPAN + 20 + repeatSpace(sheet, r.bar, 0, r.to),
+    0,
+  );
+  const prev = lines.at(-1);
+  if (
+    prev &&
+    !prev.ranges[0].from &&
+    prev.ranges.length + ranges.length <= maxBars &&
+    prev.width + width <= capacity
+  ) {
+    prev.ranges.push(...ranges);
+    prev.width += width;
+  } else lines.push({ ranges, showMeter: false, width: width + 20 });
+  return true;
+}
+
 /** Pack complete measures first. Only split a dense measure where a beat ends. */
 export function scoreLines(
   sheet: DrumSheet,
@@ -485,19 +630,23 @@ export function scoreLines(
   const target = available / Math.max(minScale, desired);
   const limit = available / minScale;
   const lines: StaveLine[] = [];
+  const capacity = large
+    ? Math.max(available / 1.25, Math.min(560, available / 0.5))
+    : available / (0.55 * scale);
   for (const [bar, beats] of sheet.bars.entries()) {
+    if (placeSign(sheet, bar, lines, capacity, 4)) continue;
     const meter = barMeter(sheet, bar);
     const lengths = beatLengths(meter);
     const change = bar === 0 || meter !== barMeter(sheet, bar - 1);
-    const widths = measureWidths({ beats, lengths });
+    const widths = measureWidths({ beats, lengths, bar, expressions: sheet.expressions });
     const span = widths.reduce((sum, n) => sum + n, 0);
     const previous = lines.at(-1);
-    const continuation = span + staveLead(beats[0], change ? meter : 'barline');
+    const continuation =
+      repeatSpace(sheet, bar, 0, beats.length) +
+      span +
+      staveLead(beats[0], change ? meter : 'barline');
     // Use complete bars across the line, including changes of metre. On a
     // phone a pair of ordinary bars can share a system even in the reader.
-    const capacity = large
-      ? Math.max(available / 1.25, Math.min(560, available / 0.5))
-      : available / (0.55 * scale);
     if (
       previous &&
       previous.ranges.length < 4 &&
@@ -517,7 +666,8 @@ export function scoreLines(
     // Even a bar full of sextuplets can break between any two beats.
     function place(from: number, to: number, span: number) {
       const showMeter = change && from === 0;
-      const lead = staveLead(beats[from], showMeter ? meter : 'clef');
+      const lead =
+        repeatSpace(sheet, bar, from, to) + staveLead(beats[from], showMeter ? meter : 'clef');
       if (lead + span <= limit || to - from === 1 || !beats.some((b) => b.hits.length)) {
         lines.push({ ranges: [{ bar, from, to }], showMeter, width: lead + span });
         return;

@@ -12,9 +12,9 @@
   --kit-snare: var(--role-verse, #a9c5b8);
   --kit-cymbal: var(--cue-end-ink, #ecc880);
   --kit-foot: var(--cue-between-ink, #f2a7bc);
-  --stave-h: clamp(64px, 11.2dvh, 108px);
+  --stave-h: clamp(64px, 12dvh, 116px);
   --ribbon-stage-h: clamp(28px, 4.2dvh, 38px);
-  --pad-ideal: clamp(148px, 25dvh, 218px);
+  --pad-grid-h: clamp(186px, 25dvh + 38px, 256px);
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
@@ -24,7 +24,7 @@
   font-size: 13px;
 }
 .body[data-kit-side='true'] {
-  --pad-ideal: clamp(228px, 36.5dvh, 314px);
+  --pad-grid-h: clamp(266px, 36.5dvh + 38px, 352px);
 }
 
 /* Use :where() so single-class component selectors cleanly override defaults. */
@@ -171,7 +171,8 @@
   display: flex;
   flex-direction: column;
   gap: 0;
-  padding: 4px 0 0;
+  padding: 1px 0 3px;
+  position: relative;
   border-radius: 10px;
   min-height: 44px;
   font-size: 12px;
@@ -183,17 +184,7 @@
 }
 .barTab svg {
   width: auto;
-  height: 52px;
-}
-@media (max-height: 760px) {
-  .body:where(:has(.barTabs)) {
-    --stave-h: clamp(58px, 100dvh - 590px, 11.2dvh);
-    --ribbon-stage-h: clamp(22px, 100dvh - 620px, 4.2dvh);
-    --pad-ideal: clamp(114px, 100dvh - 550px, 25dvh);
-  }
-  .barTab svg {
-    height: 39px;
-  }
+  height: 32px;
 }
 .barTab[aria-pressed='true'] {
   background: var(--selection-fill);
@@ -465,7 +456,6 @@
 
 /* Keep the kit below the pad. The sheet can scroll when both no longer fit. */
 .padZone {
-  --mark-clearance: 8px;
   --step-h: 26px;
   position: relative;
   flex: 1 1 auto;
@@ -473,16 +463,9 @@
   display: flex;
   flex-direction: column;
   isolation: isolate;
-  padding: 30px 0 4px;
+  padding: 24px 0 4px;
 }
-.padZone:has([data-tone='alert']) {
-  padding-top: 4px;
-}
-.padZone:has([data-tone='alert']) .padGrid {
-  flex-basis: calc(var(--pad-ideal) + var(--step-h) - 16px);
-}
-
-/* Floating status chip shares the top band with the drag loupe; alerts expand in flow while trimming pad flex-basis so sheet height stays steady */
+/* Reserve the same band for hints, alerts and the drag loupe. */
 .statusChip {
   position: absolute;
   top: 2px;
@@ -514,15 +497,9 @@
   color: var(--hl-ink);
 }
 .statusChip[data-tone='alert'] {
-  position: static;
-  margin: 0 auto 10px;
-  width: auto;
-  min-height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  padding-inline: 5px;
   white-space: normal;
-  overflow: visible;
+  line-height: 1.15;
   background: color-mix(in srgb, var(--warning) 16%, var(--drawer-surface));
   color: var(--warning);
 }
@@ -531,15 +508,15 @@
 }
 
 .padGrid {
-  flex: 1 1 calc(var(--pad-ideal) + var(--step-h));
-  min-height: calc(114px + var(--step-h));
+  flex: 1 1 var(--pad-grid-h);
+  min-height: 152px;
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) 34px;
+  grid-template-columns: 20px minmax(0, 1fr) 44px;
   gap: 5px;
   align-items: stretch;
 }
 .body[data-kit-side='true'] .padGrid {
-  min-height: calc(172px + var(--step-h));
+  min-height: 210px;
   grid-template-columns: 20px minmax(0, 1fr) clamp(128px, 36%, 168px);
   gap: 6px;
 }
@@ -615,7 +592,7 @@
   white-space: nowrap;
 }
 .cursor {
-  top: calc(-1 * var(--mark-clearance));
+  top: -2px;
   bottom: calc(-1 * var(--step-h));
   background: var(--hl-fill);
   border-radius: 12px;
@@ -639,7 +616,7 @@
   opacity: 0.72;
 }
 .loupe {
-  bottom: calc(100% + 7px);
+  bottom: calc(100% + 2px);
   left: 50%;
   transform: translateX(-50%);
   min-width: max-content;
@@ -672,7 +649,7 @@
   gap: 4px;
   padding: 0 2px;
   border-radius: 0 0 12px 12px;
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 620;
   font-variant-numeric: tabular-nums;
   color: var(--micro-label, var(--muted));
@@ -782,7 +759,7 @@
 }
 .sideActions {
   flex: none;
-  height: var(--step-h);
+  height: 38px;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 3px;
@@ -840,6 +817,15 @@
   font-weight: 560;
   letter-spacing: -0.02em;
   line-height: 1.15;
+}
+.kitDrum:disabled,
+.sideDrum:disabled {
+  opacity: 0.35;
+  filter: grayscale(1);
+  cursor: default;
+}
+.head [data-preview] {
+  color: var(--kit-cymbal);
 }
 .kitDrum[aria-pressed='true'] {
   color: var(--hl-ink);
@@ -983,7 +969,6 @@
     --short-target: clamp(28px, calc(8.2dvh - 2px), 32px);
     --stave-h: clamp(56px, 100dvh - 304px, 62px);
     --ribbon-stage-h: clamp(25px, 100dvh - 335px, 32px);
-    --pad-ideal: 168px;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-areas:
@@ -1064,18 +1049,14 @@
     padding-inline: 6px;
   }
   .padZone {
-    --mark-clearance: 8px;
     --step-h: 24px;
     grid-area: padZone;
     align-self: stretch;
     padding-block: 24px 2px;
   }
-  .padZone:has([data-tone='alert']) {
-    padding-top: 2px;
-  }
   .padGrid {
     flex: 1 1 auto;
-    min-height: calc(144px + var(--step-h));
+    min-height: 174px;
   }
   .pad {
     min-height: 144px;
@@ -1101,5 +1082,460 @@
   .drumName {
     white-space: nowrap;
     padding: 1px 4px;
+  }
+}
+
+/* Main entry and single-count editing share the same stave and kit. */
+.bracket {
+  position: absolute;
+  inset: auto 0 0;
+  height: 4px;
+  border-bottom: 1.5px solid currentColor;
+  color: var(--kit-cymbal);
+  opacity: 0.68;
+}
+.bracket[data-start='true'] {
+  border-left: 1.5px solid;
+  border-bottom-left-radius: 4px;
+}
+.bracket[data-end='true'] {
+  border-right: 1.5px solid;
+  border-bottom-right-radius: 4px;
+}
+.position small {
+  display: block;
+  color: var(--kit-cymbal);
+  font-weight: 550;
+  font-size: 11px;
+}
+.toolbar {
+  flex-direction: column;
+  gap: 1px;
+  padding: 0;
+}
+.toolbar .rhythm,
+.toolbar .marks {
+  width: 100%;
+  justify-content: space-between;
+  flex: none;
+}
+.toolbar .marks button,
+.toolbar .rhythm button {
+  width: auto;
+  flex: 1;
+  min-height: 36px;
+  font-size: 12px;
+}
+.toolbar .marks button:nth-last-child(-n + 2) {
+  flex: 1.48;
+  color: var(--text);
+}
+.toolbar .marks button:disabled {
+  opacity: 0.45;
+}
+.padRail .railBtn,
+.barOps .barIcon {
+  width: 44px;
+  min-height: 44px;
+}
+.barOps .fillChip {
+  min-height: 40px;
+}
+.railBtn.bank {
+  flex-direction: column;
+  gap: 3px;
+  color: var(--text);
+  background: var(--drawer-control);
+  border: 1px solid var(--border-subtle);
+}
+.bank span {
+  height: 3px;
+  width: 10px;
+  border-radius: 3px;
+  background: var(--kit-cymbal);
+  box-shadow: 9px 0 0 -0.5px var(--muted);
+  margin-right: 9px;
+}
+.bank span[data-extra='true'] {
+  transform: rotate(180deg);
+  margin-right: -9px;
+}
+.kit {
+  padding-block: 5px;
+}
+.padGrid[data-focus='true'] {
+  grid-template-columns: 16px minmax(0, 1fr) min(45%, 170px);
+  min-height: max-content;
+  flex-basis: auto;
+}
+.focusRail {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-items: end;
+  justify-content: space-between;
+}
+.hitTools {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+}
+.hitTools button,
+.linked button {
+  background: rgba(255, 255, 255, 0.05);
+  min-height: 38px;
+  border-radius: 11px;
+  font-size: 11.5px;
+  color: var(--text);
+  letter-spacing: -0.02em;
+}
+
+.linked button {
+  min-height: 44px;
+}
+.hitTools button[aria-pressed='true'],
+.linked button {
+  color: var(--kit-snare);
+  background: color-mix(in srgb, var(--kit-snare) 15%, transparent);
+}
+.hitTools button:disabled,
+.directions button:disabled,
+.focusNav button:disabled {
+  opacity: 0.4;
+}
+.focusNav,
+.linked {
+  display: flex;
+  align-items: center;
+  border-block: 1px solid var(--border-subtle);
+  gap: 4px;
+  grid-area: toolbar;
+}
+.focusNav button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.focusNav button:nth-last-child(2) {
+  margin-left: auto;
+}
+.focusNav button:last-child {
+  color: var(--kit-snare);
+}
+.linked {
+  flex-direction: column;
+  padding: 30px 0;
+  gap: 12px;
+}
+.linked button {
+  padding: 0 22px;
+}
+.head[data-selected='true'] {
+  color: var(--kit-snare);
+}
+.head[data-selected='false'] {
+  color: var(--muted);
+}
+.padLayer .head path,
+.padLayer .head [data-grace] rect {
+  pointer-events: all;
+  cursor: pointer;
+}
+.padLayer .head [data-grace] rect {
+  cursor: grab;
+}
+.directions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 8px 16px;
+  font-size: 14px;
+}
+.directions > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+}
+.directions label {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.directions h3 {
+  margin: 12px 0 2px;
+  font-size: 15px;
+}
+.directions button,
+.directions select,
+.directions input {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  border-radius: 12px;
+  color: var(--text);
+  background: var(--drawer-control);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+}
+.directions input {
+  width: 58px;
+  appearance: textfield;
+}
+.directions i {
+  font:
+    italic 700 21px Georgia,
+    serif;
+}
+.directions small {
+  color: var(--muted);
+  line-height: 1.45;
+}
+.directions .apply,
+.directions button[aria-pressed='true'] {
+  color: var(--bg, #08080c);
+  background: var(--text);
+}
+@media (min-width: 600px) and (max-height: 520px) {
+  .toolbar .marks button,
+  .toolbar .rhythm button,
+  .padRail .railBtn,
+  .barOps .barIcon,
+  .hitTools button,
+  .focusNav button {
+    min-height: 32px;
+  }
+
+  .barOps .barIcon {
+    width: 32px;
+  }
+}
+
+/* Share extra portrait height between the stave, both kit rows and the pad. */
+.body:has(.barTabs) {
+  --stave-h: clamp(60px, 30dvh - 154px, 110px);
+  --ribbon-stage-h: clamp(25px, 13dvh - 77px, 38px);
+}
+.body .barOps {
+  gap: 0;
+}
+.focusRail .bank {
+  width: 44px;
+}
+
+.padGrid[data-focus='true'] .padCol {
+  min-height: 218px;
+}
+.padGrid[data-focus='true'] .steps {
+  width: calc(100% + 8px);
+  margin-left: -8px;
+}
+.body:has(.focusRail) .barTab svg {
+  height: 26px;
+}
+.body:has(.focusRail) .preview {
+  height: calc(var(--stave-h) + 26px);
+}
+.body:has(.focusRail) .padZone {
+  padding-top: 22px;
+}
+@media (max-height: 820px) {
+  .body:has(.focusRail):has(.barTabs) {
+    --stave-h: clamp(60px, 100dvh - 691px, 81px);
+    --ribbon-stage-h: 24px;
+  }
+}
+@media (min-width: 600px) and (max-height: 520px) {
+  .body:has(.barTabs) {
+    --stave-h: 58px;
+    --ribbon-stage-h: 26px;
+  }
+  .body:has(.focusRail) .hitTools button {
+    min-height: 30px;
+  }
+  .body:has(.focusRail) .focusRail,
+  .padGrid[data-focus='true'] .padCol {
+    min-height: 200px;
+  }
+}
+
+.focusBottom {
+  display: flex;
+  width: 100%;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.focusBottom .graceChoice {
+  flex: 1;
+  font-size: 11.5px;
+  background: var(--drawer-control);
+  color: var(--text);
+}
+.focusBottom .graceChoice[aria-pressed='true'] {
+  color: var(--kit-snare);
+}
+
+.body .focusRail .bank {
+  flex: none;
+}
+.body .barOps .rangeLabel {
+  margin-right: auto;
+  display: block;
+  text-align: left;
+  min-height: 44px;
+  color: var(--text);
+}
+@media (min-height: 521px) {
+  .body:has(.barTabs) {
+    --pad-grid-h: clamp(176px, 40dvh - 102px, 256px);
+  }
+  .body[data-kit-side='true']:has(.barTabs) {
+    --pad-grid-h: clamp(262px, 100dvh - 487px, 358px);
+  }
+
+  .body:has(.focusRail) .focusRail {
+    min-height: 249px;
+  }
+  .body .kitDrum {
+    min-height: 44px;
+  }
+  .body .barTab {
+    min-width: 48px;
+  }
+  .body .barTab svg {
+    min-width: 48px;
+  }
+  .body .toolbar .rhythm {
+    gap: 0;
+  }
+}
+
+.sticking {
+  grid-column: 1/-1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+}
+.hitTools button {
+  white-space: nowrap;
+  font-size: clamp(10.5px, 2.9vw, 11.5px);
+}
+.beats[hidden] {
+  display: none;
+}
+.linked {
+  justify-content: center;
+  min-height: clamp(268px, 100dvh - 375px, 480px);
+  flex: 1;
+}
+.sourceBars {
+  display: flex;
+  flex-direction: column;
+  width: 86%;
+}
+.sourceBars svg {
+  max-height: 90px;
+}
+.directions small[role='alert'] {
+  color: var(--warning);
+}
+.directions input {
+  text-align: center;
+}
+.directions input::-webkit-inner-spin-button {
+  appearance: none;
+}
+
+@media (min-height: 756px) {
+  .focusBottom button {
+    min-height: 44px;
+  }
+}
+@media (min-height: 521px) and (max-height: 755px) {
+  .body,
+  .body:has(.barTabs),
+  .body:has(.focusRail):has(.barTabs) {
+    --stave-h: clamp(41px, 100dvh - 620px, 56px);
+    --ribbon-stage-h: 21px;
+    --compact: clamp(34px, 10dvh - 32px, 44px);
+  }
+  .body .barTab svg {
+    height: 24px;
+  }
+  .body .barStrip {
+    padding-block: 0;
+  }
+  .body .barOps button,
+  .body .barOps .rangeLabel,
+  .body .focusNav button,
+  .body .focusRail button,
+  .body .padRail button,
+  .body .kitDrum {
+    min-height: var(--compact);
+  }
+  .body .toolbar button {
+    min-height: min(36px, var(--compact));
+  }
+  .body .hitTools button {
+    min-height: min(38px, var(--compact));
+  }
+  .body:has(.focusRail) .focusRail,
+  .padGrid[data-focus='true'] .padCol {
+    min-height: calc(5 * min(38px, var(--compact)) + var(--compact) + 15px);
+  }
+  .body .kit {
+    padding-block: 2px;
+  }
+}
+@media (min-width: 600px) and (max-height: 520px) {
+  .body,
+  .body:has(.barTabs),
+  .body:has(.focusRail):has(.barTabs) {
+    --stave-h: clamp(46px, 100dvh - 340px, 62px);
+    --ribbon-stage-h: clamp(21px, 100dvh - 368px, 32px);
+  }
+  .body .toolbar button,
+  .body .focusNav button {
+    min-height: var(--short-target);
+  }
+  .body .kit {
+    padding-block: 2px;
+  }
+  .body .barStrip:has(.barTabs) .barOps .rangeLabel {
+    display: none;
+  }
+  .linked {
+    grid-column: 2;
+    grid-row: 1/-1;
+    align-self: center;
+    min-height: 0;
+    padding-block: 8px;
+  }
+}
+
+@media (max-width: 349px) {
+  .body .barOps .barIcon {
+    width: 36px;
+  }
+  .body .barOps .fillChip {
+    padding-inline: 6px;
+  }
+  .body .barOps .position {
+    font-size: 11px;
+  }
+  .toolbar .marks button:last-child {
+    min-width: 54px;
+    gap: 2px;
+  }
+  .toolbar .marks svg {
+    flex: none;
   }
 }

@@ -13,7 +13,7 @@ import {
 } from 'react';
 import { ChevronLeft, ChevronRight, ChevronUp, Copy, Download, FileDown } from 'lucide-react';
 import { chartDisplayNames, chartsForSong, mainChart, songHubHref } from '@/lib/chart-names';
-import { scoreMeta, scoreName } from '@/lib/drums';
+import { musicKey, scoreMeta, scoreName } from '@/lib/drums';
 import {
   EXPORT_FORMATS,
   MAX_PRESETS,
@@ -206,7 +206,7 @@ function useSubject(target: ExportTarget): Subject | null {
       backHref: '/sheet-music',
       backLabel: 'Back to Sheet Music',
       fileName: exportFileName({ title: scoreName(sheet) }),
-      contentKey: `score:${sheet.id}:${JSON.stringify([sheet.name ?? '', sheet.meter, sheet.meters ?? null, sheet.bars])}`,
+      contentKey: `score:${sheet.id}:${musicKey(sheet)}`,
       stored:
         library.looks?.scoreLooks?.[sheet.id] ??
         (!library.looks?.scoreLooks && !library.looks?.defaultScorePreset

@@ -4,7 +4,16 @@ import {
   divisions,
   DRUMS,
   fitsBeat,
-  KIT,
+  slot,
+  hasGrace,
+  isFoot,
+  graceSources,
+  isCymbal,
+  DYNAMICS,
+  signSize,
+  canLink,
+  conflicts,
+  validExpression,
   MARKS,
   barMeter,
   METRES,
@@ -15,11 +24,45 @@ import {
   SHEET_MUSIC_SCALE_MIN,
 } from './drums';
 
-const hit = z.object({
-  tick: z.int().min(0).max(71),
-  drum: z.enum(DRUMS),
-  mark: z.enum(MARKS).optional(),
-});
+const index = z.int().nonnegative();
+const point = z.object({ bar: index, beat: index.max(5), tick: index.max(71) });
+const expression = z.discriminatedUnion('kind', [
+  z.object({ at: point, kind: z.literal('dynamic'), value: z.enum(DYNAMICS) }),
+  z.object({ at: point, kind: z.enum(['crescendo', 'diminuendo']), end: point }),
+  z.object({ at: point, kind: z.literal('swell'), end: point, drum: z.enum(DRUMS) }),
+]);
+const hit = z
+  .object({
+    tick: z.int().min(0).max(71),
+    drum: z.enum(DRUMS),
+    mark: z.enum(MARKS).optional(),
+    stroke: z.enum(['flam', 'drag', 'buzz']).optional(),
+    graceFrom: z.enum(DRUMS).optional(),
+    hand: z.enum(['L', 'R']).optional(),
+    technique: z.enum(['cross-stick', 'rimshot', 'bark', 'half-open', 'choke']).optional(),
+  })
+  .refine((h) => {
+    if (h.hand && isFoot(h.drum)) return false;
+    if (
+      h.stroke &&
+      (h.mark === 'flam' ||
+        (h.stroke === 'buzz' ? h.drum !== 'snare' : h.stroke === 'drag' && isFoot(h.drum)))
+    )
+      return false;
+    if (h.graceFrom && (!hasGrace(h) || !graceSources.includes(h.graceFrom))) return false;
+    switch (h.technique) {
+      case 'bark':
+      case 'half-open':
+        return slot(h.drum) === 'hat';
+      case 'cross-stick':
+      case 'rimshot':
+        return h.drum === 'snare' && h.stroke !== 'buzz';
+      case 'choke':
+        return isCymbal(h.drum);
+      default:
+        return true;
+    }
+  });
 const beat = z.object({
   division: z.int().min(1).max(12),
   // Three eighths of 32nd sextuplets give a compound beat at most 18 steps.
@@ -61,6 +104,11 @@ export const DrumSheetSchema = z
     folder: ScoreFolderSchema.optional(),
     hidden: z.boolean().optional(),
     scale: z.int().min(SHEET_MUSIC_SCALE_MIN).max(SHEET_MUSIC_SCALE_MAX).optional(),
+    signs: z.array(z.object({ bar: index, kind: z.enum(['one', 'two', 'written']) })).optional(),
+    passages: z
+      .array(z.object({ start: index, end: index, plays: z.int().min(2).max(999) }))
+      .optional(),
+    expressions: z.array(expression).optional(),
     bars: z.array(z.array(beat).min(1).max(6)).min(1),
   })
   .refine((sheet) => {
@@ -84,10 +132,48 @@ export const DrumSheetSchema = z
                   (PART_DIVISIONS as readonly number[]).includes(cell.division),
                 ))) &&
             fitsBeat(item, length) &&
+            hits.every(
+              (h) =>
+                // Legacy flams can share an onset, including after adding emphasis.
+                h.stroke !== 'drag' ||
+                hits.every(
+                  (other) =>
+                    h === other || h.tick !== other.tick || !hasGrace(other) || isFoot(other.drum),
+                ),
+            ) &&
             hits.every((h) => h.tick < length) &&
-            new Set(hits.map((h) => `${h.tick}:${KIT[h.drum].y}`)).size === hits.length
+            new Set(hits.map((h) => `${h.tick}:${slot(h.drum)}`)).size === hits.length
           );
         })
       );
     });
-  }, 'Drum hits must be distinct and fit the beat and time signature.');
+  }, 'Drum hits must be distinct and fit the beat and time signature.')
+  .refine((sheet) => {
+    const marked = new Set<number>();
+    for (const [i, p] of (sheet.passages ?? []).entries()) {
+      if (
+        p.start > p.end ||
+        p.end >= sheet.bars.length ||
+        sheet.passages!.slice(0, i).some((q) => q.start <= p.end && q.end >= p.start)
+      )
+        return false;
+    }
+    for (const s of sheet.signs ?? []) {
+      const n = signSize(s);
+      if (s.bar >= sheet.bars.length || (n && !canLink(sheet, s.bar, n))) return false;
+      for (let i = s.bar; i < s.bar + Math.max(1, n); i++) {
+        if (
+          marked.has(i) ||
+          (n && JSON.stringify(sheet.bars[i]) !== JSON.stringify(sheet.bars[i - n]))
+        )
+          return false;
+        marked.add(i);
+      }
+    }
+    return (
+      sheet.expressions?.every(
+        (e, i) =>
+          validExpression(sheet, e) && !sheet.expressions!.slice(0, i).some((f) => conflicts(e, f)),
+      ) ?? true
+    );
+  }, 'Invalid repeat or expression.');
