@@ -1,4 +1,4 @@
-import { KIT, type Drum, type DrumHit } from './drums';
+import { hasGrace, headOf, KIT, type Drum, type DrumHit } from './drums';
 
 /**
  * Pure geometric layout for noteheads on the interactive BeatPad stave.
@@ -60,9 +60,9 @@ export function idealHeadWidth(spacePx: number): number {
 
 /** SVG-unit bounding box around `(0, 0)` for a BeatPad hit and its articulation. */
 export function glyphBox(hit: DrumHit, accent: AccentPlacement): GlyphBox {
-  const head = KIT[hit.drum].head;
-  let left = hit.drum === 'crash' ? -10 : -6.5;
-  let right = hit.drum === 'crash' ? 10 : 6.5;
+  const head = headOf(hit);
+  let left = KIT[hit.drum].y <= -1 ? -10 : -6.5;
+  let right = KIT[hit.drum].y <= -1 ? 10 : 6.5;
   let top = head === 'open' ? -6.5 : -5.3;
   let bottom = head === 'open' ? 6.5 : 5.3;
 
@@ -71,10 +71,12 @@ export function glyphBox(hit: DrumHit, accent: AccentPlacement): GlyphBox {
     right = Math.max(right, 11.2);
     top = Math.min(top, -7.7);
     bottom = Math.max(bottom, 7.7);
-  } else if (hit.mark === 'flam') {
-    left = Math.min(left, -13.1);
+  }
+  if (hasGrace(hit)) {
+    left = Math.min(left, hit.stroke === 'drag' ? -24 : hit.stroke === 'flam' ? -17 : -13.1);
     top = Math.min(top, -13.2);
-  } else if (hit.mark === 'accent') {
+  }
+  if (hit.mark === 'accent' || hit.mark === 'marcato') {
     if (accent === 'above') {
       top = Math.min(top, -15.5);
     } else if (accent === 'right') {
@@ -101,7 +103,7 @@ export function verticalTouchUnits(
   if (
     upper.mark !== 'ghost' &&
     lower.mark !== 'ghost' &&
-    lower.mark !== 'flam' &&
+    !hasGrace(lower) &&
     lowerAccent !== 'above'
   ) {
     const uh = KIT[upper.drum].head;
@@ -157,7 +159,7 @@ export function layoutBeatPadTick(
     const placements: AccentPlacement[] = [];
     let besideCount = 0;
     for (let i = 0; i < m; i++) {
-      if (hits[i].mark !== 'accent') {
+      if (hits[i].mark !== 'accent' && hits[i].mark !== 'marcato') {
         placements.push('none');
         continue;
       }
@@ -258,7 +260,7 @@ export function layoutBeatPadTick(
       let count = 0;
       for (let idx = start + 1; idx <= end; idx++) {
         const side = (idx - start) % 2 === 0 ? startSide : -startSide;
-        if (hits[idx].mark === 'flam' && side === 1) count++;
+        if (hasGrace(hits[idx]) && side === 1) count++;
       }
       return count;
     };

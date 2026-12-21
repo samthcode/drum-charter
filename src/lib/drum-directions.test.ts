@@ -1,0 +1,209 @@
+import { describe, expect, it } from 'vitest';
+import { symbols } from '@/components/music-symbols';
+import { computeSystem } from '@/components/drum-stave';
+import { DrumSheetSchema } from './drum-schema';
+import {
+  canLink,
+  emptyBar,
+  sameScore,
+  scoreRange,
+  shiftBars,
+  syncMusic,
+  toggleHit,
+  type DrumSheet,
+  type DrumHit,
+} from './drums';
+import { chordLayout, footShift, measureBeats, scoreLines } from './drum-notation';
+import { printLines, systemShapes } from './print/notation';
+import { drumTab, repeatedBars } from './print/text';
+
+function study(n: number): DrumSheet {
+  return {
+    id: 'study',
+    revision: 1,
+    meter: '4/4',
+    bars: Array.from({ length: n }, () => {
+      const bar = emptyBar('4/4');
+      bar[0].hits.push({ tick: 0, drum: 'snare' });
+      return bar;
+    }),
+  };
+}
+function render(sheet: DrumSheet, perLine: number) {
+  return printLines(sheet, 1200, perLine).map((line) => {
+    const layout = computeSystem(sheet.bars, sheet.meter, line, false, false, sheet);
+    const shapes = systemShapes(sheet, line, layout);
+    return { shapes, layout, paths: shapes.flatMap((s) => (s.kind === 'path' ? [s.d] : [])) };
+  });
+}
+const at = (bar: number, beat = 0, tick = 0) => ({ bar, beat, tick });
+
+describe('written music and linked passages', () => {
+  it('follows adjacent music, keeps a written exception and detaches only the interrupted link', () => {
+    const s = study(4);
+    s.signs = [
+      { bar: 1, kind: 'written' },
+      { bar: 2, kind: 'one' },
+      { bar: 3, kind: 'one' },
+    ];
+    expect([...repeatedBars(s, false)]).toEqual([2, 3]);
+    expect([...repeatedBars(s)]).toEqual([2, 3]);
+    s.bars[1][0].hits[0].stroke = 'drag';
+    syncMusic(s);
+    expect(s.bars[3]).toEqual(s.bars[1]);
+    expect(drumTab(s, false)).toContain('×3');
+    expect(render(s, 4)[0].paths.filter((d) => d === symbols.repeat1Bar)).toHaveLength(2);
+    shiftBars(s, 2, 1);
+    s.bars.splice(2, 0, emptyBar('4/4'));
+    syncMusic(s);
+    expect(canLink(s, 3, 1)).toBe(false);
+    expect(s.signs).toEqual([
+      { bar: 1, kind: 'written' },
+      { bar: 4, kind: 'one' },
+    ]);
+    expect(s.bars[3][0].hits[0].stroke).toBe('drag');
+    expect(DrumSheetSchema.parse(s)).toEqual(s);
+  });
+  it('places one paired sign over a shared seam only when both bars fit after written music', () => {
+    const s = study(4);
+    s.signs = [{ bar: 2, kind: 'two' }];
+    expect(render(s, 4)[0].paths.filter((d) => d === symbols.repeat2Bars)).toHaveLength(1);
+    for (const n of [2, 3])
+      for (const line of render(s, n)) expect(line.paths).not.toContain(symbols.repeat2Bars);
+    expect(scoreRange(s, 1, 4).signs).toEqual([]);
+    s.bars[3][0].hits = [];
+    expect(DrumSheetSchema.safeParse(s).success).toBe(false);
+  });
+  it('keeps adjacent ranges separate, counts total plays, and rebases complete excerpts', () => {
+    const s = study(5);
+    s.passages = [
+      { start: 1, end: 2, plays: 4 },
+      { start: 3, end: 4, plays: 2 },
+    ];
+    expect(sameScore(s, study(5))).toBe(false);
+    expect(canLink(s, 3, 1)).toBe(false);
+    const range = scoreRange(s, 1, 4);
+    expect(range.passages).toEqual([{ start: 0, end: 1, plays: 4 }]);
+    const paths = render(s, 3).flatMap((line) => line.paths);
+    expect(paths.filter((d) => d === symbols.repeatDots)).toHaveLength(4);
+    expect(paths).toContain(symbols.label4);
+    expect(paths).not.toContain(symbols.label2);
+    shiftBars(s, 1, -1);
+    s.bars.splice(1, 1);
+    expect(s.passages[0]).toEqual({ start: 1, end: 1, plays: 4 });
+    expect(DrumSheetSchema.safeParse(s).success).toBe(true);
+    s.passages[1].start = 1;
+    expect(DrumSheetSchema.safeParse(s).success).toBe(false);
+  });
+});
+
+describe('engraved drum directions', () => {
+  it('separates physical unisons, seconds and the opposing foot stem', () => {
+    const s = study(1),
+      b = s.bars[0][0];
+    b.hits = [];
+    for (const drum of [
+      'cowbell',
+      'high',
+      'crash2',
+      'splash',
+      'floor2',
+      'kick',
+      'ride',
+      'bell',
+    ] as const)
+      toggleHit(b, { drum, tick: 0 });
+    expect(b.hits).toHaveLength(7);
+    expect(b.hits.some((h) => h.drum === 'ride')).toBe(false);
+    expect(footShift(b.hits)).toBeGreaterThan(0);
+    const chord = chordLayout(b.hits, false);
+    for (const a of chord)
+      for (const other of chord)
+        if (a !== other && Math.abs(a.y - other.y) < 10) expect(a.offset).not.toBe(other.offset);
+    expect(DrumSheetSchema.parse(s)).toEqual(s);
+  });
+  it('retains legacy chords, while new strokes belong to one hand and survive a text export', () => {
+    const s = study(1),
+      b = s.bars[0][0];
+    b.hits = [
+      { drum: 'high', tick: 0, mark: 'flam' },
+      { drum: 'snare', tick: 0, mark: 'flam' },
+    ];
+    expect(DrumSheetSchema.parse(s)).toEqual(s);
+    const drag: DrumHit = {
+      drum: 'snare',
+      tick: 0,
+      mark: 'ghost',
+      stroke: 'drag',
+      graceFrom: 'floor2',
+      hand: 'L',
+    };
+    b.hits[1] = drag;
+    expect(DrumSheetSchema.safeParse(s).success).toBe(false);
+    b.hits = [drag];
+    expect(DrumSheetSchema.parse(s)).toEqual(s);
+    expect(drumTab(s)).toContain('ghost drag from Floor 2 L');
+    expect(render(s, 1)[0].paths).toContain(symbols.labelL);
+  });
+  it('keeps a tied release plain and carries separately drawn volume and tie spans across systems', () => {
+    const s = study(2);
+    s.bars[0][3].hits = [{ tick: 0, drum: 'crash' }];
+    s.bars[1][0].hits = [{ tick: 0, drum: 'crash', technique: 'choke' }];
+    s.expressions = [
+      { kind: 'swell', drum: 'crash', at: at(0, 3), end: at(1) },
+      { kind: 'crescendo', at: at(0, 3), end: at(1) },
+      { kind: 'dynamic', at: at(0, 3), value: 'pp' },
+      { kind: 'dynamic', at: at(1), value: 'ff' },
+    ];
+    expect(DrumSheetSchema.parse(s)).toEqual(s);
+    const [first, last] = render(s, 1);
+    expect(first.paths).toContain(symbols.roll);
+    expect(last.paths).not.toContain(symbols.roll);
+    expect(last.paths).toContain(symbols.labelchoke);
+    expect(first.paths).toContain(symbols.pp);
+    expect(last.paths).toContain(symbols.ff);
+    for (const line of [first, last]) {
+      expect(line.paths.some((d) => /^M.* C.* C.*Z$/.test(d))).toBe(true);
+      expect(
+        line.shapes.filter(
+          (s) => s.kind === 'line' && s.y1 > 40 && s.y2 > 40 && s.x2 > s.x1 && s.y1 !== s.y2,
+        ),
+      ).toHaveLength(2);
+    }
+    s.bars[1][0].hits = [];
+    syncMusic(s);
+    expect(s.expressions.some((e) => e.kind === 'swell')).toBe(false);
+  });
+  it('makes room for dense drag groups and dynamic endpoints before breaking systems', () => {
+    const s = study(1);
+    for (const b of s.bars[0]) {
+      b.division = 8;
+      b.hits = Array.from({ length: 8 }, (_, i) => ({
+        drum: 'snare',
+        tick: 6 * i,
+        stroke: 'drag',
+        mark: 'ghost',
+        graceFrom: 'high',
+      }));
+    }
+    const measured = measureBeats({ beats: s.bars[0], lengths: [48, 48, 48, 48] });
+    for (const l of measured)
+      for (const [i, a] of l.steps.slice(1).entries()) {
+        const previous = l.steps[i];
+        expect(l.width * (l.place(a.at) - l.place(previous.at))).toBeGreaterThan(
+          previous.right + a.left,
+        );
+      }
+    for (const line of scoreLines(s, 360, true)) {
+      const layout = computeSystem(s.bars, s.meter, line, false, false, s);
+      for (const shape of systemShapes(s, line, layout)) {
+        if (shape.kind !== 'path') continue;
+        expect(shape.d).not.toMatch(/NaN|Infinity/);
+        expect(shape.tx).toBeGreaterThanOrEqual(0);
+        expect(shape.tx).toBeLessThan(layout.width);
+        expect(shape.ty).toBeGreaterThan(-layout.above);
+        expect(shape.ty).toBeLessThan(layout.height - layout.above);
+      }
+    }
+  });
+});

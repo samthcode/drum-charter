@@ -1,5 +1,13 @@
 import {
+  gridTicks,
   barMeter,
+  scoreRange,
+  barDirections,
+  signAt,
+  canLink,
+  strokeOf,
+  KIT,
+  isCymbal,
   beatLengths,
   scoreName,
   type Drum,
@@ -15,10 +23,17 @@ const TAB_ROWS: readonly (readonly [string, readonly Drum[]])[] = [
   ['CR', ['crash']],
   ['RD', ['ride']],
   ['HH', ['hat', 'open']],
+  ['C2', ['crash2']],
+  ['CH', ['china']],
+  ['SP', ['splash']],
+  ['RB', ['bell']],
+  ['CB', ['cowbell']],
   ['T1', ['high']],
   ['T2', ['mid']],
   ['SD', ['snare']],
   ['FT', ['floor']],
+  ['F2', ['floor2']],
+  ['B2', ['kick2']],
   ['BD', ['kick']],
   ['HF', ['pedal']],
 ];
@@ -39,10 +54,12 @@ function countCells(beat: number, cells: number, length: number) {
 }
 
 function hitChar(hit: DrumHit) {
+  if (strokeOf(hit) === 'flam') return 'f';
+  if (hit.stroke) return hit.stroke === 'drag' ? 'd' : 'z';
   if (hit.mark === 'ghost') return 'g';
-  if (hit.mark === 'flam') return 'f';
-  const char = hit.drum === 'open' ? 'o' : CYMBALS.has(hit.drum) ? 'x' : 'o';
-  return hit.mark === 'accent' ? char.toUpperCase() : char;
+
+  const char = hit.drum === 'open' ? 'o' : CYMBALS.has(hit.drum) || isCymbal(hit.drum) ? 'x' : 'o';
+  return hit.mark === 'accent' || hit.mark === 'marcato' ? char.toUpperCase() : char;
 }
 
 type TabBar = { counts: string; rows: Map<string, string> };
@@ -92,10 +109,21 @@ const barKey = (sheet: DrumSheet, index: number) =>
 
 /** Bars a one-bar repeat sign may stand in for: each non-empty bar matching the one before it
  * (empty rest bars are never repeated with a `%` sign in standard notation). */
-export function repeatedBars(sheet: DrumSheet): Set<number> {
+export function repeatedBars(sheet: DrumSheet, auto = true): Set<number> {
   const repeated = new Set<number>();
-  for (let i = 1; i < sheet.bars.length; i++)
-    if (barHasHits(sheet, i) && barKey(sheet, i) === barKey(sheet, i - 1)) repeated.add(i);
+  for (let i = 1; i < sheet.bars.length; i++) {
+    const sign = signAt(sheet, i);
+    if (
+      sign?.kind === 'one' ||
+      (!sign &&
+        signAt(sheet, i - 1)?.kind !== 'two' &&
+        auto &&
+        canLink(sheet, i, 1) &&
+        barHasHits(sheet, i) &&
+        barKey(sheet, i) === barKey(sheet, i - 1))
+    )
+      repeated.add(i);
+  }
   return repeated;
 }
 
@@ -104,15 +132,35 @@ export function repeatedBars(sheet: DrumSheet): Set<number> {
  * run of identical non-empty bars collapses to one bar marked ×N, as the printed repeat signs do.
  */
 export function drumTab(sheet: DrumSheet, simile = true): string {
+  const repeats = repeatedBars(sheet, simile);
   const groups: { index: number; times: number }[] = [];
   for (let i = 0; i < sheet.bars.length; i++) {
     const last = groups.at(-1);
-    if (simile && last && barHasHits(sheet, i) && barKey(sheet, i) === barKey(sheet, last.index))
-      last.times++;
+    if (last && repeats.has(i)) last.times++;
     else groups.push({ index: i, times: 1 });
   }
   const lines: string[] = [];
   for (let g = 0; g < groups.length; g += 2) {
+    for (const { index } of groups.slice(g, g + 2)) {
+      const label = barDirections(sheet, index);
+      if (label) lines.push('Bar ' + (index + 1) + ' · ' + label.trim());
+      for (const [b, beat] of sheet.bars[index].entries())
+        for (const h of beat.hits)
+          if (h.technique || h.hand || h.graceFrom || h.mark === 'marcato' || (h.stroke && h.mark))
+            lines.push(
+              [
+                `Bar ${index + 1} beat ${b + 1} step ${gridTicks(beat, beatLengths(barMeter(sheet, index))[b]).indexOf(h.tick) + 1}`,
+                KIT[h.drum].name,
+                h.mark,
+                h.stroke,
+                h.graceFrom && 'from ' + KIT[h.graceFrom].name,
+                h.technique,
+                h.hand,
+              ]
+                .filter(Boolean)
+                .join(' '),
+            );
+    }
     const line = groups.slice(g, g + 2).map((group) => ({
       ...tabBar(sheet, group.index),
       tail: group.times > 1 ? ` ×${group.times}` : '',
@@ -132,7 +180,8 @@ export function drumTab(sheet: DrumSheet, simile = true): string {
   return lines.join('\n').trimEnd();
 }
 
-export const TAB_KEY = 'x cymbal · o drum · X/O accent · g ghost · f flam · ×N repeats';
+export const TAB_KEY =
+  'x cymbal · o drum · X/O accent · g ghost · f flam · d drag · z buzz · ×N repeats';
 
 /* ───────────── Markdown and plain text ───────────── */
 
@@ -143,12 +192,7 @@ export const escapeMarkdown = (s: string) =>
     .replace(/>/g, '&gt;')
     .replace(/([\\`*_{}\[\]()#+.!|>~-])/g, '\\$1');
 
-const firstBar = (sheet: DrumSheet): DrumSheet => ({
-  ...sheet,
-  bars: sheet.bars.slice(0, 1),
-  ...(sheet.meters ? { meters: sheet.meters.slice(0, 1) } : {}),
-});
-
+const firstBar = (sheet: DrumSheet) => scoreRange(sheet, 0, 1);
 function sheetText(sheet: DrumSheet, look: ChartLook, md: boolean) {
   const shown = look.notation === 'first' ? firstBar(sheet) : sheet;
   // As on the page, an untitled score goes without a name.

@@ -2,7 +2,7 @@ import { Fragment, isValidElement, type ReactElement, type ReactNode } from 'rea
 import { computeSystem, DrumSystem } from '@/components/drum-stave';
 import { symbols } from '@/components/music-symbols';
 import { barMeter, beatLengths, DRUMS, KIT, type DrumSheet } from '../drums';
-import { measureWidths, staveLead, type StaveLine } from '../drum-notation';
+import { repeatSpace, measureWidths, staveLead, type StaveLine } from '../drum-notation';
 import { measure } from './fonts';
 import type { FaceId } from './faces';
 import type { Item, Shape } from './display';
@@ -103,7 +103,14 @@ export function systemShapes(
   const shapes: Shape[] = [];
   const meter = barMeter(sheet, stave.ranges[0].bar);
   walk(
-    <DrumSystem bars={sheet.bars} meter={meter} stave={stave} layout={layout} repeats={repeats} />,
+    <DrumSystem
+      sheet={sheet}
+      bars={sheet.bars}
+      meter={meter}
+      stave={stave}
+      layout={layout}
+      repeats={repeats}
+    />,
     { tx: 0, ty: 0, s: 1, opacity: 1 },
     shapes,
   );
@@ -121,10 +128,18 @@ export function printLines(
   for (const [bar, beats] of sheet.bars.entries()) {
     const meter = barMeter(sheet, bar);
     const change = bar === 0 || meter !== barMeter(sheet, bar - 1);
-    const widths = measureWidths({ beats, lengths: beatLengths(meter) });
+    const widths = measureWidths({
+      beats,
+      lengths: beatLengths(meter),
+      bar,
+      expressions: sheet.expressions,
+    });
     const span = widths.reduce((sum, n) => sum + n, 0);
     const previous = lines.at(-1);
-    const joined = span + staveLead(beats[0], change ? meter : 'barline');
+    const joined =
+      repeatSpace(sheet, bar, 0, beats.length) +
+      span +
+      staveLead(beats[0], change ? meter : 'barline');
     const room =
       previous &&
       previous.ranges[0].from === 0 &&
@@ -145,6 +160,7 @@ export function printLines(
     const place = (from: number, to: number) => {
       const showMeter = change && from === 0;
       const width =
+        repeatSpace(sheet, bar, from, to) +
         staveLead(beats[from], showMeter ? meter : 'clef') +
         widths.slice(from, to).reduce((sum, n) => sum + n, 0);
       // A bar may shrink to three quarters of the staff size before it splits.
@@ -190,12 +206,12 @@ export type EngravedSystem = { width: number; height: number; items: Item[]; fir
 /** A sheet as printed systems, each laid out from (0, 0). */
 export function engraveSheet(sheet: DrumSheet, options: EngraveOptions): EngravedSystem[] {
   const unit = options.space / 10;
-  const repeats = options.simile ? repeatedBars(sheet) : undefined;
+  const repeats = repeatedBars(sheet, options.simile);
   const lines = printLines(sheet, options.width / unit - 2, options.perLine ?? 'auto');
   const numbers = options.barNumbers !== 'none';
   return lines.map((stave) => {
     const meter = barMeter(sheet, stave.ranges[0].bar);
-    const layout = computeSystem(sheet.bars, meter, stave, false);
+    const layout = computeSystem(sheet.bars, meter, stave, false, false, sheet);
     const scale = Math.min(unit, options.width / (layout.width + 2));
     // Standard drum engraving: when 3+ consecutive `%` repeat bars appear on a system (i.e. a
     // 4-bar identical phrase), centre small italic repeat counts (2, 3, 4…) above the stave
@@ -303,8 +319,8 @@ export function engraveKitKey(
       opacity: 0.65,
     }));
     const headY = KIT[drum].y * 10;
-    if (KIT[drum].y === -1)
-      shapes.push({ kind: 'line', x1: 5, y1: headY, x2: 25, y2: headY, width: 1.5 });
+    if (KIT[drum].y <= -1)
+      shapes.push({ kind: 'line', x1: 5, y1: -10, x2: 25, y2: -10, width: 1.5 });
     shapes.push({ kind: 'path', d: symbols[KIT[drum].head], tx: 15, ty: headY, s: 1 });
     items.push({ kind: 'music', x, y: y + 18 * unit, scale: unit, color: ink, shapes });
     items.push({

@@ -848,3 +848,92 @@ test('the preview slider limits each score without trimming the original', async
   await score.tap();
   await expect(button(page, 'Edit bar 3')).toBeVisible();
 });
+
+test('focus edits one hit and its grace on a phone, then persists an intentional repeat', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/sheet-music');
+  await button(page, 'New score').first().tap();
+  const editor = await nameScore(page, 'Grace study');
+  const tap = async (name: string) => button(editor, name).tap();
+  await tap('Show extra kit');
+  await tap('Cowbell');
+  await tap('Show main kit');
+  await tap('High tom');
+  await tap('Snare');
+  await tap('Focus');
+  await tap('Drag');
+  await tap('Ghost');
+  await expect(editor.getByRole('status').filter({ hasText: 'Grace · Snare' })).toBeVisible();
+  const grace = editor.locator('[data-grace] rect');
+  await grace.tap();
+  await button(editor, 'Mid tom').press('Enter');
+  await expect(editor.getByRole('status').filter({ hasText: 'Grace · Mid tom' })).toBeVisible();
+  await grace.dragTo(button(editor, 'Floor tom'));
+  await expect(editor.getByRole('status').filter({ hasText: 'Grace · Floor tom' })).toBeVisible();
+  await page.keyboard.press('Control+z');
+  await expect(editor.getByRole('status').filter({ hasText: 'Grace · Mid tom' })).toBeVisible();
+  await tap('Finish focus');
+  await tap('Add bar');
+  await tap('Repeats');
+  await button(page, 'Repeat previous bar').tap();
+  await expect(button(editor, 'Write out')).toBeVisible();
+  await tap('Bar 1');
+  await tap('Kick');
+  await tap('Bar 2');
+  await tap('Write out');
+  await expect(button(editor, 'Kick')).toHaveAttribute('aria-pressed', 'true');
+  await tap('Undo hit or change');
+  await tap('Save');
+  await expect(editor).toBeHidden();
+  await expect(page.getByRole('button', { name: /^Grace study/ }).first()).toBeVisible();
+  await saved(page);
+  await page.reload();
+  await page
+    .getByRole('button', { name: /^Grace study/ })
+    .first()
+    .tap();
+  const reader = page.getByRole('dialog', { name: 'Grace study', exact: true });
+  await expect(
+    reader
+      .getByRole('img', {
+        name: /Cowbell.*High tom.*ghost drag from Mid tom Snare.*Kick.*Repeat previous bar/,
+      })
+      .first(),
+  ).toBeVisible();
+});
+
+test('a swell, hairpin, volume and passage are editable without changing adjacent counts', async ({
+  page,
+}) => {
+  await page.goto('/sheet-music');
+  await button(page, 'New score').first().tap();
+  const editor = await nameScore(page, 'Bloom');
+  const tap = async (name: string) => button(editor, name).tap();
+  await tap('Crash');
+  await tap('Beat 2');
+  await tap('Crash');
+  await tap('Beat 1');
+  await tap('Phrase');
+  await button(page, 'Tie to next Crash').tap();
+  await tap('Phrase');
+  await button(page, 'mf').tap();
+  await tap('Phrase');
+  await page.getByRole('combobox', { name: 'Beat', exact: true }).selectOption({ label: '2' });
+  await button(page, 'Crescendo').tap();
+  await tap('Repeats');
+  await button(page, 'One more play').tap();
+  await button(page, 'Repeat passage').tap();
+  await tap('Repeats');
+  await expect(page.getByRole('spinbutton', { name: 'Total plays' })).toHaveValue('3');
+  await button(page, 'Remove passage repeat').tap();
+  await tap('Phrase');
+  await expect(button(page, 'mf')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(page, 'Remove tie from Crash')).toBeVisible();
+  await button(page, 'Remove hairpin').tap();
+  await tap('Undo hit or change');
+  await tap('Phrase');
+  await expect(button(page, 'Crescendo')).toHaveAttribute('aria-pressed', 'true');
+});
