@@ -14,7 +14,7 @@
   --kit-foot: var(--cue-between-ink, #f2a7bc);
   --stave-h: clamp(64px, 12dvh, 116px);
   --ribbon-stage-h: clamp(28px, 4.2dvh, 38px);
-  --pad-ideal: clamp(148px, 25dvh, 218px);
+  --pad-grid-h: clamp(186px, 25dvh + 38px, 256px);
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
@@ -24,7 +24,7 @@
   font-size: 13px;
 }
 .body[data-kit-side='true'] {
-  --pad-ideal: clamp(228px, 36.5dvh, 314px);
+  --pad-grid-h: clamp(266px, 36.5dvh + 38px, 352px);
 }
 
 /* Use :where() so single-class component selectors cleanly override defaults. */
@@ -456,7 +456,7 @@
 
 /* Keep the kit below the pad. The sheet can scroll when both no longer fit. */
 .padZone {
-  --step-h: 38px;
+  --step-h: 26px;
   position: relative;
   flex: 1 1 auto;
   min-height: min-content;
@@ -508,15 +508,15 @@
 }
 
 .padGrid {
-  flex: 1 1 calc(var(--pad-ideal) + var(--step-h));
-  min-height: calc(114px + var(--step-h));
+  flex: 1 1 var(--pad-grid-h);
+  min-height: 152px;
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr) 44px;
   gap: 5px;
   align-items: stretch;
 }
 .body[data-kit-side='true'] .padGrid {
-  min-height: calc(172px + var(--step-h));
+  min-height: 210px;
   grid-template-columns: 20px minmax(0, 1fr) clamp(128px, 36%, 168px);
   gap: 6px;
 }
@@ -649,7 +649,7 @@
   gap: 4px;
   padding: 0 2px;
   border-radius: 0 0 12px 12px;
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 620;
   font-variant-numeric: tabular-nums;
   color: var(--micro-label, var(--muted));
@@ -759,7 +759,7 @@
 }
 .sideActions {
   flex: none;
-  height: var(--step-h);
+  height: 38px;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 3px;
@@ -969,7 +969,6 @@
     --short-target: clamp(28px, calc(8.2dvh - 2px), 32px);
     --stave-h: clamp(56px, 100dvh - 304px, 62px);
     --ribbon-stage-h: clamp(25px, 100dvh - 335px, 32px);
-    --pad-ideal: 168px;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-areas:
@@ -1057,7 +1056,7 @@
   }
   .padGrid {
     flex: 1 1 auto;
-    min-height: calc(144px + var(--step-h));
+    min-height: 174px;
   }
   .pad {
     min-height: 144px;
@@ -1306,10 +1305,6 @@
   background: var(--text);
 }
 @media (min-width: 600px) and (max-height: 520px) {
-  .body .padZone {
-    --step-h: 30px;
-    padding-top: 24px;
-  }
   .toolbar .marks button,
   .toolbar .rhythm button,
   .padRail .railBtn,
@@ -1360,7 +1355,6 @@
 }
 @media (min-width: 600px) and (max-height: 520px) {
   .body:has(.barTabs) {
-    --pad-ideal: 156px;
     --stave-h: 58px;
     --ribbon-stage-h: 26px;
   }
@@ -1401,10 +1395,10 @@
 }
 @media (min-height: 521px) {
   .body:has(.barTabs) {
-    --pad-ideal: clamp(138px, 40dvh - 140px, 218px);
+    --pad-grid-h: clamp(176px, 40dvh - 102px, 256px);
   }
   .body[data-kit-side='true']:has(.barTabs) {
-    --pad-ideal: clamp(224px, 100dvh - 525px, 320px);
+    --pad-grid-h: clamp(262px, 100dvh - 487px, 358px);
   }
 
   .body:has(.focusRail) .focusRail {

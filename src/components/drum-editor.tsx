@@ -144,7 +144,21 @@ const EXTRAS: Drum[] = [
   'kick2',
   'kick',
 ];
-const CORE: Drum[] = ['kick', 'snare', 'hat', 'pedal', 'high', 'mid', 'floor', 'ride', 'crash'];
+// Tapping an empty lane is independent of the visible kit bank. For shared
+// positions, the kit selects variants such as ride bell and open hat.
+const PAD_DRUMS: Drum[] = [
+  'kick',
+  'snare',
+  'hat',
+  'pedal',
+  'high',
+  'mid',
+  'floor',
+  'ride',
+  'crash',
+  'floor2',
+  'kick2',
+];
 const KIT_MODE_KEY = 'drumcharter:drum-editor-kit:v1';
 const LANDSCAPE_QUERY = '(min-width: 600px) and (max-height: 520px)';
 const LANE_ANCHORS: readonly { label: string; y: number; drums: readonly Drum[] }[] = [
@@ -489,7 +503,7 @@ function BeatPad({
     const drum =
       locked ??
       existing?.drum ??
-      CORE.reduce((best, d) => (distance(d) < distance(best) ? d : best));
+      PAD_DRUMS.reduce((best, d) => (distance(d) < distance(best) ? d : best));
     return { step: Math.floor(x * n), drum };
   }
   const cx = (i: number) => ((i + 0.5) / n) * 100 + '%';

@@ -215,6 +215,49 @@ test('a saved fill survives an incompatible subdivision and cancelling the secti
   await expect(recovered.getByRole('img', { name: /2 of 3 Snare/ })).toBeVisible();
 });
 
+test('the lower two stave lines enter Floor 2 and Kick 2 in either kit bank', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/sheet-music');
+  await button(page, 'New score').first().tap();
+  const editor = await nameScore(page, 'Lower lines');
+  const pad = editor.locator('[data-sheet-gesture]');
+  const tapLane = async (staffY: number) => {
+    const position = await pad.evaluate(
+      (el, y) => ({
+        x: el.clientWidth / 4,
+        y: (el.clientHeight * (y + 1.75)) / 7,
+      }),
+      staffY,
+    );
+    await pad.tap({ position });
+  };
+  const pressed = (name: string, value: boolean) =>
+    expect(button(editor, name)).toHaveAttribute('aria-pressed', String(value));
+
+  await tapLane(3);
+  await tapLane(4);
+  await pressed('Floor tom', false);
+  await pressed('Kick', false);
+  await pressed('Hat pedal', false);
+  await button(editor, 'Show extra kit').tap();
+  await pressed('Floor 2', true);
+  await pressed('Kick 2', true);
+
+  // All five adjacent lanes can sound together on the same count.
+  await tapLane(2.5);
+  await tapLane(3.5);
+  await tapLane(4.5);
+  await tapLane(3);
+  await tapLane(4);
+  await pressed('Floor 2', false);
+  await pressed('Kick 2', false);
+  await button(editor, 'Show main kit').tap();
+  await pressed('Floor tom', true);
+  await pressed('Kick', true);
+  await pressed('Hat pedal', true);
+});
+
 test('direct stave entry survives cancelling a reset and undoing a confirmed reset', async ({
   page,
 }) => {
