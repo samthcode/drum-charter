@@ -1538,6 +1538,7 @@
     font-size: 11px;
   }
   .toolbar .marks button:last-child {
+    min-width: 54px;
     gap: 2px;
   }
   .toolbar .marks svg {
