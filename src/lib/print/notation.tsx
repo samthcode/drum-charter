@@ -221,32 +221,33 @@ export function engraveSheet(sheet: DrumSheet, options: EngraveOptions): Engrave
   const repeats = repeatedBars(sheet, options.simile);
   const lines = printLines(sheet, options.width / unit - 2, options.perLine ?? 'auto');
   const numbers = options.barNumbers !== 'none';
-  let sourceBar = 0;
-  return lines.map((stave) => {
+  const systems = lines.map((stave) => {
     const meter = barMeter(sheet, stave.ranges[0].bar);
-    const layout = computeSystem(sheet.bars, meter, stave, false, false, sheet);
-    const scale = Math.min(unit, options.width / (layout.width + 2));
-    // Standard drum engraving: when 3+ consecutive `%` repeat bars appear on a system (i.e. a
-    // 4-bar identical phrase), centre small italic repeat counts (2, 3, 4…) above the stave
-    // unless every bar already carries its own bar number.
-    const repeatCounts = new Map<number, { centre: number; count: number }>();
-    if (options.barNumbers !== 'every') {
-      let run: { index: number; centre: number; count: number }[] = [];
-      const flushRun = () => {
-        if (run.length >= 3) for (const entry of run) repeatCounts.set(entry.index, entry);
-        run = [];
-      };
+    return { stave, layout: computeSystem(sheet.bars, meter, stave, false, false, sheet) };
+  });
+  // Count a continuous run of at least three visible signs, even across
+  // systems. Writing out the music (including an automatic restart) ends it.
+  const repeatCounts = new Map<number, { centre: number; count: number }>();
+  if (options.barNumbers !== 'every') {
+    const run: { bar: number; centre: number }[] = [];
+    const flushRun = () => {
+      if (run.length >= 3)
+        run.forEach(({ bar, centre }, i) => repeatCounts.set(bar, { centre, count: i + 2 }));
+      run.length = 0;
+    };
+    for (const { layout } of systems) {
       layout.parts.forEach((part, index) => {
         const centre = singleRepeatX(part, index, repeats);
-        if (centre !== undefined) run.push({ index, centre, count: part.indexBar - sourceBar + 1 });
-        else {
-          flushRun();
-          sourceBar = part.indexBar;
-        }
+        if (centre === undefined) flushRun();
+        else run.push({ bar: part.indexBar, centre });
       });
-      flushRun();
     }
-    const numberRoom = numbers || repeatCounts.size > 0 ? 14 : 0;
+    flushRun();
+  }
+  return systems.map(({ stave, layout }) => {
+    const scale = Math.min(unit, options.width / (layout.width + 2));
+    const numberRoom =
+      numbers || layout.parts.some((part) => repeatCounts.has(part.indexBar)) ? 14 : 0;
     const top = layout.above + numberRoom;
     const items: Item[] = [
       {
@@ -284,7 +285,7 @@ export function engraveSheet(sheet: DrumSheet, options: EngraveOptions): Engrave
           12,
           options.sub,
         );
-      const entry = repeatCounts.get(p);
+      const entry = repeatCounts.get(part.indexBar);
       if (entry !== undefined) {
         const label = String(entry.count);
         const w = measure(label, options.italic, 12 * scale) / scale;

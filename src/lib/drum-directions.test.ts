@@ -118,30 +118,46 @@ describe('written music and linked passages', () => {
     s.bars[3][0].hits = [];
     expect(DrumSheetSchema.safeParse(s).success).toBe(false);
   });
-  it('carries counts across a line of explicit signs, centred over the ink', () => {
-    const s = study(8);
-    s.signs = Array.from({ length: 7 }, (_, i) => ({ bar: i + 1, kind: 'one' }));
-    s.passages = [{ start: 0, end: 7, plays: 3 }];
-    const [, line] = engraveSheet(s, {
+  it.each([
+    { bars: 8, perLine: 4 },
+    { bars: 6, perLine: 4 },
+    { bars: 4, perLine: 3 },
+  ])('centres a run of $bars bars across systems of $perLine', ({ bars, perLine }) => {
+    const s = study(bars);
+    s.signs = Array.from({ length: bars - 1 }, (_, i) => ({ bar: i + 1, kind: 'one' }));
+    s.passages = [{ start: 0, end: bars - 1, plays: 3 }];
+    const options = {
       width: 840,
       space: 9,
-      perLine: 4,
+      perLine,
       simile: false,
       barNumbers: 'none',
       face: 'edwin-r',
       italic: 'edwin-i',
       ink: 'black',
       sub: 'grey',
-    });
-    const labels = line.items.filter((i) => i.kind === 'text');
-    expect(labels.map((i) => i.text)).toEqual(['5', '6', '7', '8']);
-    const music = line.items.find((i) => i.kind === 'music')!;
-    const signs = music.shapes.flatMap((v) =>
-      v.kind === 'path' && v.d === symbols.repeat1Bar ? [v.tx * music.scale] : [],
-    );
-    labels.forEach((v, i) =>
-      expect(v.x + measure(v.text, v.face, v.size) / 2).toBeCloseTo(signs[i]),
-    );
+    } as const;
+    const lines = engraveSheet(s, options);
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      const labels = line.items.filter((i) => i.kind === 'text');
+      const music = line.items.find((i) => i.kind === 'music')!;
+      const signs = music.shapes.flatMap((v) =>
+        v.kind === 'path' && v.d === symbols.repeat1Bar ? [v.tx * music.scale] : [],
+      );
+      expect(labels).toHaveLength(signs.length);
+      labels.forEach((v, i) => {
+        expect(v.text).toBe(String(Math.max(1, line.firstBar) + i + 1));
+        expect(v.x + measure(v.text, v.face, v.size) / 2).toBeCloseTo(signs[i]);
+      });
+    }
+    // Automatic shortening writes the source again at each system start.
+    const automatic = engraveSheet(study(bars), { ...options, simile: true });
+    for (const line of automatic) {
+      const labels = line.items.filter((i) => i.kind === 'text');
+      const full = Math.min(perLine, bars - line.firstBar) === 4;
+      expect(labels.map((v) => v.text)).toEqual(full ? ['2', '3', '4'] : []);
+    }
   });
   it('keeps adjacent ranges separate, counts total plays, and rebases complete excerpts', () => {
     const s = study(5);

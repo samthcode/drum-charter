@@ -351,11 +351,10 @@ export function repeatSpace(sheet: DrumSheet, bar: number, from: number, to: num
 // Simultaneous hands always use the same chord. Move the Z up its
 // stem by whole spaces, never displace a head to make room for it.
 // Leland's Z at 70% spans x=1.8..10.2 and extends 3.92 either side of y.
-function buzzSpace(chord: ReturnType<typeof chordLayout>, dotted: boolean) {
+function buzzSpace(chord: ReturnType<typeof chordLayout>) {
   if (!chord.some((h) => h.hit.stroke === 'buzz')) return;
   function occupied(y: number) {
     return chord.some((h) => {
-      if (dotted && h.dotX < 13 && Math.abs(h.dotY - y) < 7) return true;
       if (h.left > 11 || h.right < 1) return false;
       const head = headOf(h.hit);
       const radius = h.hit.mark === 'ghost' || head === 'slashed' ? 9 : head === 'open' ? 6.5 : 5.3;
@@ -372,14 +371,14 @@ function graceWidth(voice: DrumHit[]) {
 
 /** Measure both voices together. A whole chord takes one accent outside
  * its stem. For part of a chord, tuck a smaller mark against its own head. */
-function onsetEdges(hits: DrumHit[], roll?: Drum, dotted = false) {
+function onsetEdges(hits: DrumHit[], roll?: Drum) {
   const label = hits.filter((h) => h.hand).length * 5;
   let left = Math.max(7, label);
   let right = left;
   const accents: { x: number; y: number; symbol?: 'marcato' | 'marcatoBelow' }[] = [];
   const hands = hits.filter((h) => !isFoot(h.drum)).sort((a, b) => KIT[a.drum].y - KIT[b.drum].y);
   const heads = chordLayout(hands, false);
-  const buzzY = buzzSpace(heads, dotted);
+  const buzzY = buzzSpace(heads);
   const rollY =
     roll && hands.length ? Math.min(heads.at(-1)!.y, buzzY ?? Infinity) - 16 : undefined;
   const foot = hits.filter((h) => isFoot(h.drum)).sort((a, b) => KIT[a.drum].y - KIT[b.drum].y);
@@ -456,11 +455,7 @@ function beatSteps(beat: DrumBeat, length: number, rolls: Map<number, Drum>) {
     .sort(([a], [b]) => a - b)
     .map(([at, tick]) => {
       const hits = beat.hits.filter((h) => h.tick === tick);
-      const edge = onsetEdges(
-        hits,
-        rolls.get(tick),
-        voices[0].events.some((e) => e.at === at && e.dotted),
-      );
+      const edge = onsetEdges(hits, rolls.get(tick));
       const headRight = edge.right;
       const rests = [false, false];
       const tupletRests = [false, false];
