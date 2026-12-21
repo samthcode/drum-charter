@@ -99,6 +99,7 @@ export function systemShapes(
   stave: StaveLine,
   layout: ReturnType<typeof computeSystem>,
   repeats?: ReadonlySet<number>,
+  numberAll = false,
 ): Shape[] {
   const shapes: Shape[] = [];
   const meter = barMeter(sheet, stave.ranges[0].bar);
@@ -110,6 +111,7 @@ export function systemShapes(
       stave={stave}
       layout={layout}
       repeats={repeats}
+      numberAll={numberAll}
     />,
     { tx: 0, ty: 0, s: 1, opacity: 1 },
     shapes,
@@ -240,7 +242,7 @@ export function engraveSheet(sheet: DrumSheet, options: EngraveOptions): Engrave
         y: top * scale,
         scale,
         color: options.ink,
-        shapes: systemShapes(sheet, stave, layout, repeats),
+        shapes: systemShapes(sheet, stave, layout, repeats, options.barNumbers === 'every'),
       },
     ];
     const text = (x: number, y: number, value: string, face: FaceId, size: number, color: string) =>

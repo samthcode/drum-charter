@@ -284,16 +284,6 @@ export function toggleHit(beat: DrumBeat, hit: DrumHit) {
     const [old] = beat.hits.splice(index, 1);
     if (old.drum === hit.drum) {
       if (!hit.mark || old.mark === hit.mark) return;
-      if (
-        old.mark === 'flam' &&
-        (isFoot(hit.drum) ||
-          beat.hits.some(
-            (other) => other.tick === hit.tick && !isFoot(other.drum) && hasGrace(other),
-          ))
-      ) {
-        beat.hits.splice(index, 0, old);
-        return;
-      }
       hit = { ...old, stroke: strokeOf(old), mark: hit.mark };
     }
   }
@@ -649,8 +639,8 @@ export function canLink(sheet: DrumSheet, bar: number, size: number) {
       return false;
     if (i < bar && !sheet.bars[i].some((b) => b.hits.length)) return false;
     if (
-      sheet.expressions?.some(
-        (e) => e.at.bar <= i && (e.kind === 'dynamic' ? e.at : e.end).bar >= i,
+      sheet.expressions?.some((e) =>
+        e.kind === 'dynamic' ? i >= bar && e.at.bar === i : e.at.bar <= i && e.end.bar >= i,
       )
     )
       return false;
@@ -672,14 +662,18 @@ export function nextCymbal(sheet: DrumSheet, at: Point, drum: Drum) {
     }
   }
 }
+export function onGrid(sheet: DrumSheet, p: Point) {
+  const b = sheet.bars[p.bar]?.[p.beat];
+  return !!b && gridTicks(b, beatLengths(barMeter(sheet, p.bar))[p.beat]).includes(p.tick);
+}
+export function writeOut(sheet: DrumSheet, sign: BarSign) {
+  sheet.signs = (sheet.signs ?? []).filter((s) => s !== sign);
+  for (let i = 0; i < signSize(sign); i++) sheet.signs.push({ bar: sign.bar + i, kind: 'written' });
+}
 export function validExpression(sheet: DrumSheet, e: Expression) {
-  const valid = (p: Point) => {
-    const b = sheet.bars[p.bar]?.[p.beat];
-    return !!b && gridTicks(b, beatLengths(barMeter(sheet, p.bar))[p.beat]).includes(p.tick);
-  };
-  if (!valid(e.at)) return false;
+  if (!onGrid(sheet, e.at)) return false;
   if (e.kind === 'dynamic') return true;
-  if (!valid(e.end) || comparePoint(e.at, e.end) >= 0) return false;
+  if (!onGrid(sheet, e.end) || comparePoint(e.at, e.end) >= 0) return false;
   if (e.kind !== 'swell') return true;
   const next = nextCymbal(sheet, e.at, e.drum);
   return (

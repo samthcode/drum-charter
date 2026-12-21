@@ -13,6 +13,7 @@ import {
   KIT,
   type DrumBeat,
   type DrumHit,
+  type Drum,
   type DrumMeter,
 } from './drums';
 
@@ -258,9 +259,7 @@ export function chordLayout(hits: DrumHit[], feet: boolean) {
       offset = (feet ? -1 : 1) * (6 + (column % 2 ? 1 : -1) * (gap + Math.floor(column / 2) * 15));
       if (
         !placed.some(
-          (p) =>
-            Math.abs(p.y - y) <= (feet || p.wide || wide ? 10 : 5) &&
-            Math.abs(p.offset - offset) < 12,
+          (p) => Math.abs(p.y - y) <= (p.wide || wide ? 10 : 5) && Math.abs(p.offset - offset) < 12,
         )
       )
         break;
@@ -349,26 +348,48 @@ export function repeatSpace(sheet: DrumSheet, bar: number, from: number, to: num
   );
 }
 
-/** Measure both voices together. A whole voice takes one accent outside
- * its stems. For part of a chord, tuck a smaller mark against its own head,
- * checking the other voice too (e.g. snare over kick). */
-function onsetEdges(hits: DrumHit[]) {
-  let left = 7;
-  let right = 7;
+// A Z or tremolo on a shared stem would apply to the whole chord. Give
+// each affected hand its own stem, joined into the same rhythmic run.
+function handStems(hits: DrumHit[], roll?: Drum) {
+  const hands = hits.filter((h) => !isFoot(h.drum)).sort((a, b) => KIT[a.drum].y - KIT[b.drum].y);
+  const solo = hands.filter((h) => h.stroke === 'buzz' || h.drum === roll);
+  const groups = [hands.filter((h) => !solo.includes(h)), ...solo.map((h) => [h])];
+  let right = -Infinity;
+  return groups
+    .filter((g) => g.length)
+    .map((voice) => {
+      const chord = chordLayout(voice, false);
+      const leading = Math.min(...chord.map((h) => h.left)) - graceWidth(voice);
+      const buzz = voice[0].stroke === 'buzz' && voice[0].mark !== 'ghost';
+      const shift = Math.max(0, right + (buzz ? 2 : 5) - leading);
+      right = shift + Math.max(voice[0].drum === roll ? 13 : 8, ...chord.map((h) => h.right));
+      return { voice, shift, roll: voice[0].drum === roll };
+    });
+}
+function graceWidth(voice: DrumHit[]) {
+  return voice.some((h) => h.stroke === 'drag') ? 33 : voice.some(hasGrace) ? 23 : 0;
+}
+
+/** Measure both voices together. A whole chord takes one accent outside
+ * its stem. For part of a chord, tuck a smaller mark against its own head. */
+function onsetEdges(hits: DrumHit[], roll?: Drum) {
+  const label = hits.filter((h) => h.hand).length * 5;
+  let left = Math.max(7, label);
+  let right = left;
   const accents: { x: number; y: number; symbol?: 'marcato' | 'marcatoBelow' }[] = [];
-  for (const feet of [false, true]) {
-    const voice = hits
-      .filter((h) => isFoot(h.drum) === feet)
-      .sort((a, b) => KIT[a.drum].y - KIT[b.drum].y);
+  const stems = handStems(hits, roll);
+  const foot = hits.filter((h) => isFoot(h.drum)).sort((a, b) => KIT[a.drum].y - KIT[b.drum].y);
+  for (const { voice, shift } of [...stems, { voice: foot, shift: footShift(hits) }]) {
     if (!voice.length) continue;
+    const feet = isFoot(voice[0].drum);
     const chord = chordLayout(voice, feet);
-    const grace = voice.some((h) => h.stroke === 'drag') ? 33 : voice.some(hasGrace) ? 23 : 0;
-    const shift = feet ? footShift(hits) : 0;
-    const leading = Math.min(...chord.map((h) => h.left)) - grace;
+    const grace = graceWidth(voice);
+    const leading = shift + Math.min(...chord.map((h) => h.left)) - grace;
     left = Math.max(left, -leading);
     right = Math.max(
       right,
       ...chord.map((h) => h.right + shift),
+      voice.some((h) => h.drum === roll || h.stroke === 'buzz') ? shift + 14 : 0,
       voice.some((h) => h.technique === 'bark') ? 24 : 0,
       voice.some((h) => h.technique === 'choke') ? 19 : 0,
     );
@@ -394,8 +415,9 @@ function onsetEdges(hits: DrumHit[]) {
         const x = besideStem ? offset + Math.sign(offset - stem) * 3 : offset;
         accents.push({ x: x + shift, y: centre, symbol });
       } else {
-        let side = leading - 7;
-        while (accents.some((m) => Math.abs(m.y - y) < 8 && Math.abs(m.x - side) < 12)) side -= 12;
+        let side = grace ? Math.max(...chord.map((h) => h.right)) + shift + 7 : leading - 7;
+        while (accents.some((m) => Math.abs(m.y - y) < 8 && Math.abs(m.x - side) < 12))
+          side += grace ? 12 : -12;
         accents.push({ x: side, y, symbol });
       }
     }
@@ -404,12 +426,12 @@ function onsetEdges(hits: DrumHit[]) {
     left = Math.max(left, 5 - x);
     right = Math.max(right, 5 + x);
   }
-  return { left, right, accents, empty: hits.length === 0, flagRight: 0 };
+  return { left, right, accents, stems, empty: hits.length === 0, flagRight: 0 };
 }
 
 /** The original grids space every slot equally. Else measure only the instants
  * actually written, including rests, using exact (unrounded) tuplet positions. */
-function beatSteps(beat: DrumBeat, length: number) {
+function beatSteps(beat: DrumBeat, length: number, rolls: Map<number, Drum>) {
   const slots = rhythmicSlots(beat.hits, length);
   const voices = [false, true].map((feet) => spellBeat(beat, length, feet));
   const points = new Map<number, number>();
@@ -425,7 +447,7 @@ function beatSteps(beat: DrumBeat, length: number) {
     .sort(([a], [b]) => a - b)
     .map(([at, tick]) => {
       const hits = beat.hits.filter((h) => h.tick === tick);
-      const edge = onsetEdges(hits);
+      const edge = onsetEdges(hits, rolls.get(tick));
       const headRight = edge.right;
       const rests = [false, false];
       const tupletRests = [false, false];
@@ -450,12 +472,16 @@ function beatSteps(beat: DrumBeat, length: number) {
               : 12,
           );
       }
+      if (voices[0].events.some((e) => e.at === at && e.dotted) && edge.stems.length > 1)
+        edge.right += 8;
       return { at, ...edge, headRight, rests, tupletRests };
     });
   for (const run of beamRuns(voices[0].events)) {
     const event = run[0];
-    if (run.length === 1 && event.hits.length && event.value !== 4)
-      steps.find((s) => s.at === event.at)!.flagRight = event.value === 8 ? 19 : 17;
+    if (run.length === 1 && event.hits.length && event.value !== 4) {
+      const step = steps.find((s) => s.at === event.at)!;
+      step.flagRight = (event.value === 8 ? 19 : 17) + step.stems.at(-1)!.shift;
+    }
   }
   return { steps, slots, voices };
 }
@@ -465,7 +491,12 @@ function beatSteps(beat: DrumBeat, length: number) {
  * (three units per doubling), never a multiple of a neighbouring wide gap. */
 export function measureBeats({ beats, lengths, bar, expressions }: Measure, interactive = false) {
   const silent = beats.every((b) => !b.hits.length);
-  const measured = beats.map((b, i) => beatSteps(b, lengths[i]));
+  const measured = beats.map((b, i) => {
+    const rolls = new Map<number, Drum>();
+    for (const e of expressions ?? [])
+      if (e.kind === 'swell' && e.at.bar === bar && e.at.beat === i) rolls.set(e.at.tick, e.drum);
+    return beatSteps(b, lengths[i], rolls);
+  });
   return measured.map(({ steps, slots, voices }, i) => {
     const length = lengths[i];
     const cells = interactive ? beats[i].split?.length : undefined;

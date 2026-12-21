@@ -39,6 +39,8 @@ import {
   strokeOf,
   graceSources,
   syncMusic,
+  onGrid,
+  writeOut,
   shiftBars,
   signAt,
   passageAt,
@@ -497,7 +499,12 @@ function BeatPad({
     const layout = hitLayouts.get(beatPadHitKey(tick, drum));
     const note = layout?.hit;
     const lead = note && hasGrace(note) && !focus ? (note.stroke === 'drag' ? 6 : 3) : 0;
-    const dx = (layout?.dx ?? 0) + lead;
+    const inset = note?.stroke === 'drag' ? 27 : 20;
+    const firstMargin =
+      note && hasGrace(note) && tick === cell.start && !focus
+        ? (inset * (layout?.width ?? 28)) / 22 - padSize.width / (2 * n)
+        : -Infinity;
+    const dx = Math.max((layout?.dx ?? 0) + lead, firstMargin);
     const left =
       dx === 0 ? centre : `calc(${centre} ${dx > 0 ? '+' : '-'} ${Math.abs(dx).toFixed(2)}px)`;
     return {
@@ -636,7 +643,14 @@ function BeatPad({
                     {mark === 'marcato' && (
                       <path d={symbols.marcato} transform="translate(0 -12) scale(.75)" />
                     )}
-                    {hasGrace(hit) && curve(gx - 2, dy + 5, mark === 'ghost' ? -10 : -3, 6, 4)}
+                    {hasGrace(hit) &&
+                      curve(
+                        gx - (hit.stroke === 'drag' ? 14 : 3) * (focus ? 1 : 0.69),
+                        dy + 5,
+                        -3,
+                        mark === 'ghost' ? 10 : 7,
+                        4,
+                      )}
                     {hit.stroke === 'buzz' && (
                       <path d={symbols.buzz} transform="translate(12 -6) scale(.7)" />
                     )}
@@ -945,6 +959,7 @@ export function DrumEditor({
   }, []);
 
   function toggleKitSide() {
+    setNotice('');
     const next = !kitSide;
     setKitSide(next);
     try {
@@ -1076,6 +1091,17 @@ export function DrumEditor({
     bars[barIndex] = structuredClone(bar);
     const next = { ...draft, sheet: { ...sheet, bars } };
     fn(next, next.sheet.bars[barIndex][beatIndex]);
+    // A grid, split or metre change must not erase an off-grid direction,
+    // even on an otherwise empty beat that follows the selected grid.
+    if (
+      next.sheet.expressions === sheet.expressions &&
+      sheet.expressions?.some(
+        (e) => !onGrid(next.sheet, e.at) || (e.kind !== 'dynamic' && !onGrid(next.sheet, e.end)),
+      )
+    ) {
+      setNotice('That change would move a phrase mark. Remove the mark first.');
+      return;
+    }
     syncMusic(next.sheet);
     if (JSON.stringify(next.sheet) !== JSON.stringify(draft.sheet)) {
       setPast([...past.slice(-79), draft]);
@@ -1240,22 +1266,16 @@ export function DrumEditor({
   function updateHit(hit: DrumHit, patch: Partial<DrumHit>) {
     edit((_, b) => {
       const h = b.hits.find((n) => n.drum === hit.drum && n.tick === hit.tick)!;
-      if (
-        h.mark === 'flam' &&
-        !isFoot(h.drum) &&
-        !b.hits.some(
-          (other) => other !== h && other.tick === h.tick && hasGrace(other) && !isFoot(other.drum),
-        )
-      ) {
+      if (h.mark === 'flam') {
         delete h.mark;
         h.stroke = 'flam';
       }
-      if (h.mark === 'flam' && 'stroke' in patch) delete h.mark;
       Object.assign(h, patch);
     });
     setPicking(false);
   }
   function focusHit(hit?: DrumHit) {
+    setNotice('');
     if (hit) select({ step: gridStep(hit.tick - cell.start, cell.length, cell.division) });
     setEditing(hit?.drum);
     setPicking(false);
@@ -1284,7 +1304,7 @@ export function DrumEditor({
       else {
         const h = active.find((h) => h.drum === d);
         if (h) focusHit(h);
-        else setNotice('Choose a played note or finish Focus to enter hits.');
+        else setNotice('Choose a played note or finish Focus.');
       }
       return;
     }
@@ -1389,7 +1409,10 @@ export function DrumEditor({
       className={`${styles.railBtn} ${styles.bank}`}
       aria-label={extra ? 'Show main kit' : 'Show extra kit'}
       title={extra ? 'Show main kit' : 'Show extra kit'}
-      onClick={() => setExtra(!extra)}
+      onClick={() => {
+        setNotice('');
+        setExtra(!extra);
+      }}
     >
       <Layers2 size={19} />
       <span data-extra={extra} />
@@ -1459,7 +1482,7 @@ export function DrumEditor({
             >
               <Redo2 size={17} />
             </button>
-            {!landscape && !focused && kitDockToggleBtn}
+            {!landscape && !focused && !linked && kitDockToggleBtn}
             <span className={styles.space} />
             {moreBelow && (
               <button
@@ -1696,11 +1719,11 @@ export function DrumEditor({
                 bar={bar}
                 meter={activeMeter}
                 layout={barLayout}
-                active={beatIndex}
+                active={linked ? undefined : beatIndex}
                 activeCell={part}
-                selectBeat={(i, cellIndex) => choose(i, cellIndex)}
+                selectBeat={linked ? undefined : (i, cellIndex) => choose(i, cellIndex)}
               />
-              <div className={styles.beats} role="group" aria-label="Select beat">
+              <div hidden={!!linked} className={styles.beats} role="group" aria-label="Select beat">
                 {bar.map((item, i) => {
                   const box = barLayout.boxes[i];
                   const at = (left: number, width: number) => ({
@@ -1760,6 +1783,13 @@ export function DrumEditor({
 
           {linked ? (
             <div className={styles.linked}>
+              <div className={styles.sourceBars} aria-label="Repeated music">
+                {sheet.bars
+                  .slice(sign.bar - (sign.kind === 'two' ? 2 : 1), sign.bar)
+                  .map((measure, i) => (
+                    <DrumBar key={i} bar={measure} meter={activeMeter} />
+                  ))}
+              </div>
               <strong>
                 {sign.kind === 'two'
                   ? `Repeats bars ${sign.bar - 1}–${sign.bar}`
@@ -1769,14 +1799,7 @@ export function DrumEditor({
                 type="button"
                 onClick={() =>
                   edit((next) => {
-                    next.sheet.signs = sheet.signs
-                      ?.filter((s) => s !== sign)
-                      .concat(
-                        Array.from({ length: sign.kind === 'two' ? 2 : 1 }, (_, i) => ({
-                          bar: sign.bar + i,
-                          kind: 'written' as const,
-                        })),
-                      );
+                    writeOut(next.sheet, sign);
                   })
                 }
               >
@@ -1950,7 +1973,10 @@ export function DrumEditor({
                               type="button"
                               className={styles.graceChoice}
                               aria-pressed={selecting}
-                              onClick={() => setPicking(!picking)}
+                              onClick={() => {
+                                setNotice('');
+                                setPicking(!picking);
+                              }}
                             >
                               {selecting ? 'Cancel pick' : 'Grace drum'}
                             </button>

@@ -1431,3 +1431,111 @@
     gap: 0;
   }
 }
+
+.sticking {
+  grid-column: 1/-1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+}
+.hitTools button {
+  white-space: nowrap;
+  font-size: 11px;
+}
+.beats[hidden] {
+  display: none;
+}
+.linked {
+  justify-content: center;
+  min-height: clamp(268px, 100dvh - 375px, 480px);
+  flex: 1;
+}
+.sourceBars {
+  display: flex;
+  flex-direction: column;
+  width: 86%;
+}
+.sourceBars svg {
+  max-height: 90px;
+}
+.body:has(.focusRail) .statusChip[data-tone='alert'] {
+  position: absolute;
+  margin: 0 auto;
+  min-height: 0;
+  width: max-content;
+  padding: 2px 5px;
+}
+.body:has(.focusRail) .padGrid {
+  flex-basis: auto;
+}
+.directions small[role='alert'] {
+  color: var(--warning);
+}
+.directions input {
+  text-align: center;
+}
+.directions input::-webkit-inner-spin-button {
+  appearance: none;
+}
+
+@media (min-height: 756px) {
+  .focusBottom button {
+    min-height: 44px;
+  }
+}
+@media (min-height: 521px) and (max-height: 755px) {
+  .body,
+  .body:has(.barTabs),
+  .body:has(.focusRail):has(.barTabs) {
+    --stave-h: clamp(41px, 100dvh - 620px, 56px);
+    --ribbon-stage-h: 21px;
+    --compact: clamp(34px, 10dvh - 32px, 44px);
+  }
+  .body .barTab svg {
+    height: 24px;
+  }
+  .body .barStrip {
+    padding-block: 0;
+  }
+  .body .barOps button,
+  .body .barOps .rangeLabel,
+  .body .toolbar button,
+  .body .focusNav button,
+  .body .focusRail button,
+  .body .padRail button,
+  .body .kitDrum {
+    min-height: var(--compact);
+  }
+  .body:has(.focusRail) .focusRail,
+  .padGrid[data-focus='true'] .padCol {
+    min-height: calc(6 * var(--compact) + 15px);
+  }
+  .body .kit {
+    padding-block: 2px;
+  }
+}
+@media (min-width: 600px) and (max-height: 520px) {
+  .body,
+  .body:has(.barTabs),
+  .body:has(.focusRail):has(.barTabs) {
+    --stave-h: clamp(46px, 100dvh - 340px, 62px);
+    --ribbon-stage-h: clamp(21px, 100dvh - 368px, 32px);
+  }
+  .body .toolbar button,
+  .body .focusNav button {
+    min-height: var(--short-target);
+  }
+  .body .kit {
+    padding-block: 2px;
+  }
+  .body .barStrip:has(.barTabs) .barOps .rangeLabel {
+    display: none;
+  }
+  .linked {
+    grid-column: 2;
+    grid-row: 1/-1;
+    align-self: center;
+    min-height: 0;
+    padding-block: 8px;
+  }
+}

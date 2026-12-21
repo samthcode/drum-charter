@@ -77,17 +77,19 @@ export function HitTools({
             </>
           )}
           {isCymbal(drum) && option('choke', 'Choke')}
-          {(['L', 'R'] as const).map((hand) => (
-            <button
-              key={hand}
-              type="button"
-              aria-label={hand === 'R' ? 'Right hand' : 'Left hand'}
-              aria-pressed={hand === hit.hand}
-              onClick={() => change({ hand: hand === hit.hand ? undefined : hand })}
-            >
-              {hand}
-            </button>
-          ))}
+          <div className={styles.sticking}>
+            {(['L', 'R'] as const).map((hand) => (
+              <button
+                key={hand}
+                type="button"
+                aria-label={hand === 'R' ? 'Right hand' : 'Left hand'}
+                aria-pressed={hand === hit.hand}
+                onClick={() => change({ hand: hand === hit.hand ? undefined : hand })}
+              >
+                {hand}
+              </button>
+            ))}
+          </div>
         </>
       )}
     </div>

@@ -12,6 +12,7 @@ import {
   passageAt,
   comparePoint,
   type Point,
+  type Expression,
   KIT,
   PART_LENGTH,
   type Drum,
@@ -69,17 +70,28 @@ function heads(hits: DrumHit[], x: number, feet: boolean, dotted: boolean, beat?
   const lower = closeGhosts && !feet ? 3.7 : 8;
   const right = x + Math.max(...chord.map((h) => h.right));
   const owner = chord.find((h) => hasGrace(h.hit));
-  const slurEnd =
-    owner && owner.hit.mark === 'ghost'
-      ? left - 2
-      : Math.min(left + 5, x + (owner?.offset ?? 0) - 3);
   const graceX = left - 12;
+  const slurEnd = x + (owner?.offset ?? 0) - 3;
+  const finish = (owner?.y ?? 0) + (owner?.hit.mark === 'ghost' ? 10 : 7);
+  // Keep the arc on the head side. Omit it when a lower chord member
+  // occupies the corridor to the owner (including a displaced second).
   const slurClear =
     owner &&
     grace.length === 1 &&
     !chord.some(
-      (h) => h !== owner && h.y > owner.y && h.y - owner.y < 14 && x + h.left < slurEnd + 5,
-    );
+      (h) =>
+        h !== owner &&
+        x + h.left < slurEnd + 4 &&
+        h.y >= Math.min(grace[0].y, owner.y) &&
+        h.y <= Math.max(grace[0].y + 12, finish + 9),
+    ) &&
+    (feet ||
+      !beat?.hits.some(
+        (h) =>
+          isFoot(h.drum) &&
+          h.tick === owner.hit.tick &&
+          KIT[h.drum].y * 10 - (h.mark === 'ghost' ? 8 : 6) < Math.max(finish + 7, grace[0].y + 12),
+      ));
   return (
     <>
       {grace.length > 0 && (
@@ -87,7 +99,14 @@ function heads(hits: DrumHit[], x: number, feet: boolean, dotted: boolean, beat?
           <g transform={`translate(${graceX} 0)`}>
             <GraceGroup notes={grace} drag={owner?.hit.stroke === 'drag'} />
           </g>
-          {slurClear && curve(graceX - 3, grace[0].y + 5, slurEnd, owner.y + 6, 4)}
+          {slurClear &&
+            curve(
+              graceX - (owner.hit.stroke === 'drag' ? 14 : 3),
+              grace[0].y + 5,
+              slurEnd,
+              finish,
+              4,
+            )}
         </>
       )}
       {chord[0].groupedGhost && (
@@ -115,7 +134,6 @@ function heads(hits: DrumHit[], x: number, feet: boolean, dotted: boolean, beat?
                 fill="none"
               />
             )}
-            {Math.abs(offset - (feet ? -6 : 6)) > 7 && line(centre, y, x + (feet ? -6 : 6), y)}
             {dotted && <circle cx={x + dotX} cy={dotY} r={1.65} />}
           </g>
         );
@@ -130,36 +148,44 @@ const beamOffset = (level: number) => 2.5 + 7.5 * (level - 1);
 // Distance above and below the centre of each Leland rest.
 const restBounds = { 4: [17, 14], 8: [9, 11], 16: [9, 21], 32: [19, 21] };
 
+function footRest(layout: BeatLayout, at: number, above: number, normal: number) {
+  const step = layout.steps.find((s) => s.at === at)!;
+  let bottom = -Infinity;
+  for (const h of step.stems.flatMap((s) => s.voice)) {
+    bottom = Math.max(bottom, KIT[h.drum].y * 10 + (h.mark === 'ghost' ? 8 : 6));
+    if (hasGrace(h))
+      bottom = Math.max(bottom, KIT[h.graceFrom ?? h.drum].y * 10 + 11, KIT[h.drum].y * 10 + 14);
+  }
+  return Math.max(normal, Math.max(bottom, ...step.accents.map((a) => a.y + 5)) + above + 4);
+}
+
 /** Place rests before beams, then accents and tuplet numbers. Measure exactly
  * those runs for the system margins so a flag on one beat and an accent on
  * another don't add their heights to one another. */
-function voiceGeometry(layout: BeatLayout, feet: boolean, both: boolean, rolls: Point[]) {
+function voiceGeometry(layout: BeatLayout, feet: boolean, both: boolean) {
   const { events, tuplets } = layout.voices[feet ? 1 : 0];
   const dir = feet ? 1 : -1;
   const outer = feet ? Math.max : Math.min;
   const runs = beamRuns(events);
   const rests = new Map<number, number>();
   let edge = feet ? 48 : -8;
-  for (const { at, tick, hits, value } of events) {
+  for (const { at, hits, value } of events) {
     if (hits.length) continue;
     const [above, below] = restBounds[value];
     let y = both ? (feet ? 41 : 0) : 20;
-    if (both && feet) {
-      const lowTom = layout.beat.hits.some(
-        (h) => h.tick === tick && KIT[h.drum].y >= 2.5 && !isFoot(h.drum),
-      );
-      const lowAccent = layout.steps.find((s) => s.at === at)?.accents.some((a) => a.y >= 25);
-      if (lowTom || lowAccent) y = 51;
-      if (lowAccent && lowTom) y = 61;
-    }
+    if (both && feet) y = footRest(layout, at, above, y);
     rests.set(at, y);
     edge = outer(edge, feet ? y + below : y - above);
   }
   const positions = runs.map((run) => {
     if (!run[0].hits.length) return { y: rests.get(run[0].at)!, accentY: 0, stateY: 0 };
     const extreme = outer(...run.flatMap((e) => e.hits.map((h) => KIT[h.drum].y * 10)));
-    const roll = !feet && run.some((e) => rolls.some((p) => p.tick === e.tick));
-    let y = extreme + dir * (stemLength(run, feet) + (roll ? 21 : 0));
+    const roll =
+      !feet && run.some((e) => layout.steps.find((s) => s.at === e.at)?.stems.some((s) => s.roll));
+    let y =
+      extreme +
+      dir *
+        (stemLength(run, feet) + (roll ? (run.length === 1 && run[0].value !== 4 ? 31 : 21) : 0));
     if (!feet)
       for (const e of run)
         for (const h of e.hits)
@@ -186,7 +212,7 @@ function voiceGeometry(layout: BeatLayout, feet: boolean, both: boolean, rolls: 
   return { runs, positions, padding, numberY: edge + dir * 11 };
 }
 
-type SystemBeat = BeatLayout & { rolls: Point[]; geometry: ReturnType<typeof voiceGeometry>[] };
+type SystemBeat = BeatLayout & { geometry: ReturnType<typeof voiceGeometry>[] };
 
 function Voice({ layout, feet }: { layout: SystemBeat; feet: boolean }) {
   const { beat, start, width, place } = layout;
@@ -210,9 +236,19 @@ function Voice({ layout, feet }: { layout: SystemBeat; feet: boolean }) {
     }
     const beamed = run.length > 1;
     const beamY = y;
-    const shift = (i: number) =>
-      feet ? footShift(beat.hits.filter((h) => h.tick === run[i].tick)) : 0;
-    const stemX = (i: number) => xAt(run[i].at) + shift(i) - dir * 6;
+    const groups = run.map((e) =>
+      feet
+        ? [
+            {
+              voice: e.hits,
+              shift: footShift(beat.hits.filter((h) => h.tick === e.tick)),
+              roll: false,
+            },
+          ]
+        : layout.steps.find((s) => s.at === e.at)!.stems,
+    );
+    const stemX = (i: number, last = false) =>
+      xAt(run[i].at) + groups[i][last ? groups[i].length - 1 : 0].shift - dir * 6;
     music.push(
       <g key={index}>
         {beamed && (
@@ -220,7 +256,7 @@ function Voice({ layout, feet }: { layout: SystemBeat; feet: boolean }) {
             {line(
               stemX(0) - 0.6,
               beamY - dir * beamOffset(1),
-              stemX(run.length - 1) + 0.6,
+              stemX(run.length - 1, true) + 0.6,
               beamY - dir * beamOffset(1),
               5,
             )}
@@ -230,49 +266,49 @@ function Voice({ layout, feet }: { layout: SystemBeat; feet: boolean }) {
               // Opposing hooks must not join across an eighth or a tuplet boundary.
               const end =
                 to !== undefined
-                  ? stemX(to)
+                  ? stemX(to, true)
                   : x + side! * Math.min(10, Math.abs(stemX(from + side!) - x) * 0.4);
               return <Fragment key={`${level}-${from}`}>{line(x, y, end, y, 5)}</Fragment>;
             })}
           </>
         )}
-        {run.map((event, i) => {
-          const { hits, value, dotted, at } = event;
-          const x = xAt(at) + shift(i);
-          const stem = stemX(i);
-          const inner = hits[feet ? 0 : hits.length - 1];
-          const head = KIT[inner.drum];
-          const stemBase =
-            head.y * 10 + dir * (head.head === 'cross' ? 4 : head.head === 'open' ? 0 : 1.6);
-          return (
-            <g key={at}>
-              {line(stem, stemBase, stem, beamY)}
-              {!beamed &&
-                value !== 4 &&
-                glyph(`${feet ? 'down' : 'up'}${value}`, stem - 0.55, beamY)}
-              {heads(hits, x, feet, dotted, beat)}
-              {hits.every((h) => h.mark === hits[0].mark) &&
-                emphasis(hits[0]) &&
-                (hits[0].mark === 'marcato'
-                  ? glyph(feet ? 'marcatoBelow' : 'marcato', x, accentY + dir * 2)
-                  : glyph('accent', x, accentY + (feet ? 9 : 0)))}
-              {hits.some((h) => h.technique === 'bark') && glyph('closed', x + 15, stateY, 0.76)}
-              {hits.some((h) => h.technique === 'half-open') && glyph('half', x, stateY, 0.9)}
-              {hits.some((h) => h.stroke === 'buzz') &&
-                (hits.some((h) => ['mid', 'high', 'cowbell', 'ride', 'bell'].includes(h.drum)) ? (
-                  <>
-                    {line(x - 6, 15, x - 6, -4)}
-                    {glyph('buzz', x - 6, 4, 0.82)}
-                  </>
-                ) : (
-                  glyph('buzz', stem, 3, 0.84)
-                ))}
-              {!feet &&
-                layout.rolls.some((p) => p.tick === event.tick) &&
-                glyph('roll', stem, Math.min(...hits.map((h) => KIT[h.drum].y * 10)) - 16, 0.74)}
-            </g>
-          );
-        })}
+        {run.map((event, i) =>
+          groups[i].map(({ voice: hits, shift, roll }) => {
+            const { value, dotted, at } = event;
+            const x = xAt(at) + shift;
+            const stem = x - dir * 6;
+            const inner = hits[feet ? 0 : hits.length - 1];
+            const head = headOf(inner);
+            const stemBase =
+              KIT[inner.drum].y * 10 +
+              dir *
+                (head === 'cross'
+                  ? 4
+                  : head === 'open' || head === 'diamond'
+                    ? 0
+                    : head === 'triangle'
+                      ? -4.8
+                      : 1.6);
+            return (
+              <g key={at + '-' + shift}>
+                {line(stem, stemBase, stem, beamY)}
+                {!beamed &&
+                  value !== 4 &&
+                  glyph(`${feet ? 'down' : 'up'}${value}`, stem - 0.55, beamY)}
+                {heads(hits, x, feet, dotted, beat)}
+                {hits.every((h) => h.mark === hits[0].mark) &&
+                  emphasis(hits[0]) &&
+                  (hits[0].mark === 'marcato'
+                    ? glyph(feet ? 'marcatoBelow' : 'marcato', x, accentY + dir * 2)
+                    : glyph('accent', x, accentY + (feet ? 9 : 0)))}
+                {hits.some((h) => h.technique === 'bark') && glyph('closed', x + 15, stateY, 0.76)}
+                {hits.some((h) => h.technique === 'half-open') && glyph('half', x, stateY, 0.9)}
+                {inner.stroke === 'buzz' && glyph('buzz', stem, 3, 0.84)}
+                {roll && glyph('roll', stem, KIT[inner.drum].y * 10 - 16, 0.74)}
+              </g>
+            );
+          }),
+        )}
       </g>,
     );
   }
@@ -330,6 +366,91 @@ export function beatVisualSpan(layout: BeatLayout, from = 0, to = layout.length)
   return { left, right };
 }
 
+type MusicPart = { indexBar: number; from: number; layouts: SystemBeat[] };
+function anchor(parts: MusicPart[], p: Point) {
+  const part = parts.find((b) => b.indexBar === p.bar);
+  const l = part?.layouts[p.beat - part.from];
+  if (!l) return;
+  const step = l.steps.find((s) => Math.round(s.at) === p.tick);
+  return { x: l.start + l.width * l.place(step?.at ?? p.tick), stems: step?.stems ?? [] };
+}
+
+// Plan ties after horizontal justification but before measuring the margins.
+// A solo pair can use the head side. Across intervening music take a high
+// arc with short shoulders so even the first intervening stem clears it.
+function swellTie(parts: MusicPart[], width: number, e: Extract<Expression, { kind: 'swell' }>) {
+  const a = anchor(parts, e.at),
+    b = anchor(parts, e.end);
+  const y = KIT[e.drum].y * 10;
+  function endpoint(p: typeof a) {
+    if (!p) return;
+    for (const stem of p.stems) {
+      const head = chordLayout(stem.voice, false).find((h) => h.hit.drum === e.drum);
+      if (head) return p.x + stem.shift + head.offset;
+    }
+  }
+  const start = endpoint(a) ?? parts[0].layouts[0].start - 16,
+    end = endpoint(b) ?? width - 3;
+  const inside = (x: number) => x > (a?.x ?? start) && x < (b?.x ?? end);
+  let clearance = Infinity;
+  let leftTip = y - 7,
+    rightTip = y - 7;
+  const higher = (h: DrumHit) => KIT[h.drum].y * 10 <= y && !hasGrace(h);
+  let lower = !!a && !!b && [a, b].every((p) => p.stems.every((s) => s.voice.every(higher)));
+  for (const part of parts)
+    for (const l of part.layouts) {
+      const { runs, positions } = l.geometry[0];
+      for (const [i, run] of runs.entries()) {
+        const xs = run.map((r) => l.start + l.width * l.place(r.at));
+        const top = -l.geometry[0].padding;
+        // If a beam extends into the tie, both its stem and its entire
+        // horizontal span are obstacles, including at the endpoint itself.
+        if (a && xs.includes(a.x) && xs.at(-1)! > a.x) leftTip = Math.min(leftTip, top);
+        if (b && xs.includes(b.x) && xs[0] < b.x) rightTip = Math.min(rightTip, top);
+        for (const [j, r] of run.entries()) {
+          if (!inside(xs[j])) continue;
+          if (!r.hits.length || !r.hits.every(higher)) lower = false;
+          clearance = Math.min(
+            clearance,
+            r.hits.length ? top : positions[i].y - restBounds[r.value][0] - 5,
+          );
+        }
+      }
+    }
+  if (lower)
+    return {
+      top: y,
+      shape: curve(start + 4, y + 7, end - 5, y + 7, Math.min(9, (end - start) / 7)),
+    };
+  const left = start + (a ? 12 : 0),
+    right = b ? Math.min(end - 6, b.x + 2) : end;
+  const peak = Math.min(
+    leftTip - 7,
+    rightTip - 7,
+    clearance,
+    y - 10 - Math.min(14, (right - left) / 7),
+  );
+  const shoulder = Math.min(26, (right - left) * 0.29);
+  const from = a ? leftTip : peak + 3,
+    to = b ? rightTip : peak + 3;
+  // Two joined cubics keep a smooth, tapered edge over long holds.
+  const mid = (left + right) / 2;
+  const side = (x: number, tip: number, h: number, dx: number, reverse = false) => {
+    const near = `${x + dx * 0.36} ${h + (tip - h) * 0.22}`,
+      far = `${x + dx} ${h}`;
+    return reverse ? `C${far} ${near} ${x} ${tip}` : `C${near} ${far} ${mid} ${h}`;
+  };
+  const d = [
+    `M${left} ${from}`,
+    side(left, from, peak, shoulder),
+    side(right, to, peak, -shoulder, true),
+    side(right, to, peak - 1.6, -shoulder),
+    side(left, from, peak - 1.6, shoulder, true),
+    'Z',
+  ].join(' ');
+  return { top: peak - 3, shape: <path d={d} /> };
+}
+
 export function computeSystem(
   bars: DrumBeat[][],
   meter: DrumMeter,
@@ -368,17 +489,10 @@ export function computeSystem(
       interactive,
     )
       .slice(from, to)
-      .map((l, i) => {
-        const rolls =
-          sheet?.expressions
-            ?.filter((e) => e.kind === 'swell' && e.at.bar === indexBar && e.at.beat === from + i)
-            .map((e) => e.at) ?? [];
-        return {
-          ...l,
-          rolls,
-          geometry: [false, true].map((foot) => voiceGeometry(l, foot, hands && feet, rolls)),
-        };
-      });
+      .map((l) => ({
+        ...l,
+        geometry: [false, true].map((foot) => voiceGeometry(l, foot, hands && feet)),
+      }));
     return {
       indexBar,
       opening,
@@ -408,17 +522,6 @@ export function computeSystem(
     }
     if (part.closing) x += 13;
   }
-  const cushion = interactive ? 6 : 0;
-  const inkAbove =
-    Math.max(
-      12,
-      ...parts.flatMap((p) => (p.hands ? p.layouts.map((l) => l.geometry[0].padding) : [])),
-    ) + cushion;
-  const inkBelow =
-    Math.max(
-      12,
-      ...parts.flatMap((p) => (p.feet ? p.layouts.map((l) => l.geometry[1].padding) : [])),
-    ) + cushion;
   const first = parts[0],
     last = parts.at(-1)!;
   const startPoint = { bar: first.indexBar, beat: first.from, tick: 0 };
@@ -429,6 +532,19 @@ export function computeSystem(
         comparePoint(e.at, finishPoint) < 0 &&
         comparePoint(e.kind === 'dynamic' ? e.at : e.end, startPoint) >= 0,
     ) ?? [];
+  const ties = expressions.flatMap((e) => (e.kind === 'swell' ? [swellTie(parts, width, e)] : []));
+  const cushion = interactive ? 6 : 0;
+  const inkAbove =
+    Math.max(
+      14,
+      ...ties.map((t) => -t.top),
+      ...parts.flatMap((p) => (p.hands ? p.layouts.map((l) => l.geometry[0].padding) : [])),
+    ) + cushion;
+  const inkBelow =
+    Math.max(
+      12,
+      ...parts.flatMap((p) => (p.feet ? p.layouts.map((l) => l.geometry[1].padding) : [])),
+    ) + cushion;
   const hits = layouts.flatMap((l) => l.beat.hits);
   const sticking = hits.some((h) => h.hand);
   const choke = hits.some((h) => h.technique === 'choke');
@@ -492,7 +608,12 @@ export function computeSystem(
     sticking,
     expressions,
     startPoint,
-    finishPoint,
+    finishPoint: last.complete ? { bar: last.indexBar + 1, beat: 0, tick: 0 } : finishPoint,
+    ties,
+    time: (p: Point) => {
+      const lengths = beatLengths(sheet ? barMeter(sheet, p.bar) : meter);
+      return p.bar + (p.beat + p.tick / (lengths[p.beat] ?? 1)) / lengths.length;
+    },
   };
 }
 
@@ -540,6 +661,7 @@ export function DrumSystem({
   selectBeat,
   layout,
   repeats,
+  numberAll,
   sheet,
 }: {
   strip?: 'start' | 'continue';
@@ -548,6 +670,7 @@ export function DrumSystem({
   stave: StaveLine;
   /** Whole bars drawn as a one-bar repeat sign (printed scores only). */
   repeats?: ReadonlySet<number>;
+  numberAll?: boolean;
 } & Selection) {
   const [top, bottom] = meter.split('/');
   const system = layout ?? computeSystem(bars, meter, stave, !!selectBeat, false, sheet);
@@ -616,8 +739,7 @@ export function DrumSystem({
             if (!span) return null;
             if (span === 2) {
               if (!hands || !feet) return glyph('rest2', layout.start, 20);
-              const lowAccent = layout.steps[0].accents.some((a) => a.y > 25);
-              return glyph('rest2', layout.start, foot ? (lowAccent ? 50 : 40) : 0);
+              return glyph('rest2', layout.start, foot ? footRest(layout, 0, 6, 40) : 0);
             }
             return <Voice layout={layout} feet={foot} />;
           }
@@ -632,7 +754,7 @@ export function DrumSystem({
             );
           const pairFirst = pair && sign?.bar === indexBar;
           const single =
-            (part > 0 || strip || selectBeat) &&
+            (part > 0 || strip || selectBeat || partBoxes.length) &&
             (repeats?.has(indexBar) || sign?.kind === 'one') &&
             !from &&
             complete;
@@ -648,7 +770,9 @@ export function DrumSystem({
               : !part
                 ? strip === 'continue'
                   ? stave.showMeter
-                    ? 34
+                    ? top.length === 2
+                      ? 49
+                      : 34
                     : 0
                   : stave.showMeter
                     ? top.length === 2
@@ -689,17 +813,17 @@ export function DrumSystem({
                 </>
               ) : (
                 complete &&
-                !pairFirst &&
                 !(parts[part + 1]?.opening && !parts[part + 1]?.change) &&
                 line(strip ? end - 1.5 : end, 0, strip ? end - 1.5 : end, 40, strip ? 3 : 1.8)
               )}
-              {pairFirst && glyph('repeat2Bars', end, 20)}
+              {pairFirst && (
+                <>
+                  {glyph('repeat2Bars', end, 20)}
+                  {!numberAll && glyph('label2', end, -8)}
+                </>
+              )}
               {single &&
-                glyph(
-                  'repeat1Bar',
-                  (leftBarline + (part || strip === 'continue' ? 0 : lead - 20) + end) / 2,
-                  20,
-                )}
+                glyph('repeat1Bar', (leftBarline + lead - 20 + end - (closing ? 13 : 0)) / 2, 20)}
               {!repeat && !hands && !feet && glyph('rest1', (layouts[0].start + end) / 2 - 12, 10)}
               {!repeat &&
                 layouts.map((layout, i) => {
@@ -735,6 +859,9 @@ export function DrumSystem({
                                 0.88,
                               )}
                             {h.technique === 'choke' &&
+                              layout.beat.hits.find(
+                                (n) => n.tick === h.tick && n.technique === 'choke',
+                              ) === h &&
                               glyph('labelchoke', x, labelY - (sticking ? 15 : 0), 0.86)}
                           </Fragment>
                         );
@@ -769,38 +896,60 @@ export function DrumSystem({
 }
 
 /** A shared vertical origin keeps all five staff lines continuous across the buttons. */
-export const StripBar = memo(function StripBar({
-  bar,
-  meter,
-  first,
-  change,
-  sheet,
-  index,
-}: {
-  sheet: DrumSheet;
-  index: number;
-  bar: DrumBeat[];
-  meter: DrumMeter;
-  first: boolean;
-  change: boolean;
-}) {
-  const stave = {
-    ranges: [{ bar: 0, from: 0, to: bar.length }],
-    showMeter: first || change,
-    width: 410,
-  };
-  const layout = computeSystem([bar], meter, stave, false, !first, sheet, index);
-  return (
-    <DrumSystem
-      sheet={sheet}
-      bars={[bar]}
-      meter={meter}
-      stave={stave}
-      layout={layout}
-      strip={first ? 'start' : 'continue'}
-    />
-  );
-});
+export const StripBar = memo(
+  function StripBar({
+    bar,
+    meter,
+    first,
+    change,
+    sheet,
+    index,
+  }: {
+    sheet: DrumSheet;
+    index: number;
+    bar: DrumBeat[];
+    meter: DrumMeter;
+    first: boolean;
+    change: boolean;
+  }) {
+    const stave = {
+      ranges: [{ bar: 0, from: 0, to: bar.length }],
+      showMeter: first || change,
+      width: 410,
+    };
+    const layout = computeSystem([bar], meter, stave, false, !first, sheet, index);
+    return (
+      <DrumSystem
+        sheet={sheet}
+        bars={[bar]}
+        meter={meter}
+        stave={stave}
+        layout={layout}
+        strip={first ? 'start' : 'continue'}
+      />
+    );
+  },
+  // The editor copies the sheet envelope on every tap. Unchanged measures
+  // retain their beat arrays and neighbours' directions are immaterial.
+  (a, b) =>
+    a.index === b.index &&
+    a.bar === b.bar &&
+    a.meter === b.meter &&
+    a.first === b.first &&
+    a.change === b.change &&
+    signAt(a.sheet, a.index) === signAt(b.sheet, b.index) &&
+    passageAt(a.sheet, a.index) === passageAt(b.sheet, b.index) &&
+    sameDirections(a.sheet, b.sheet, a.index),
+);
+function sameDirections(a: DrumSheet, b: DrumSheet, i: number) {
+  if (a.expressions === b.expressions) return true;
+  const touching = (s: DrumSheet) =>
+    s.expressions?.filter((e) => e.at.bar <= i && (e.kind === 'dynamic' ? e.at : e.end).bar >= i) ??
+    [];
+  const left = touching(a),
+    right = touching(b);
+  return left.length === right.length && left.every((e, n) => e === right[n]);
+}
 
 export const DrumScore = memo(function DrumScore({
   sheet,
@@ -933,7 +1082,7 @@ export function DrumKey() {
               <svg
                 width="38"
                 height="42"
-                viewBox="0 -20 54 80"
+                viewBox="0 -23 54 86"
                 aria-hidden="true"
                 fill="currentColor"
               >
@@ -952,83 +1101,58 @@ export function DrumKey() {
 
 function expressionShapes(system: ReturnType<typeof computeSystem>) {
   const { parts, width, height, above, expressions, startPoint, finishPoint } = system;
-  function position(p: Point) {
-    const part = parts.find((b) => b.indexBar === p.bar);
-    const l = part?.layouts[p.beat - part.from];
-    if (!l) return;
-    const at = l.steps.find((s) => Math.round(s.at) === p.tick)?.at ?? p.tick;
-    return {
-      x: l.start + l.width * l.place(at),
-      hits: l.beat.hits.filter((h) => h.tick === p.tick && !isFoot(h.drum)),
-    };
-  }
+  const position = (p: Point) => anchor(parts, p);
   const baseline = height - above - 13;
   const dynamic = (p: Point) =>
     expressions.some((e) => e.kind === 'dynamic' && !comparePoint(e.at, p));
-  return expressions.map((e, i) => {
-    const a = comparePoint(e.at, startPoint) < 0 ? undefined : position(e.at);
-    if (e.kind === 'dynamic')
-      return a && <Fragment key={i}>{glyph(e.value, a.x, baseline, 0.71)}</Fragment>;
-    const b = comparePoint(e.end, finishPoint) >= 0 ? undefined : position(e.end);
-    const start = a?.x ?? parts[0].layouts[0].start - 16;
-    const end = b?.x ?? width - 2;
-    if (e.kind === 'swell') {
-      const y = KIT[e.drum].y * 10;
-      // A tie below a single cymbal is clear only when intervening rests,
-      // beams and lower heads leave that corridor free.
-      const between = parts
-        .flatMap((p) => p.layouts)
-        .filter((l) => l.start > start && l.start < end);
-      const upper =
-        !a ||
-        !b ||
-        between.length > 0 ||
-        [a, b].some((p) => p?.hits.some((h) => KIT[h.drum].y * 10 > y));
-      const dir = upper ? -1 : 1;
-      const offset = (p: typeof a) =>
-        p ? (chordLayout(p.hits, false).find((n) => n.hit.drum === e.drum)?.offset ?? 0) : 0;
-      const x1 = start + offset(a) + (a ? (upper ? 9 : 4) : 0),
-        x2 = end + offset(b) - (b ? 5 : 0);
-      const level = y + dir * 7;
-      return (
-        <g key={i}>
-          {curve(
-            x1,
-            level + (a ? 0 : dir * 4),
-            x2,
-            level + (b ? 0 : dir * 4),
-            dir * Math.min(upper ? 19 : 9, Math.max(3, (x2 - x1) / 7)),
-          )}
-        </g>
-      );
-    }
-    const x1 = a ? start + (dynamic(e.at) ? 14 : 2) : parts[0].layouts[0].start - parts[0].lead + 2,
-      x2 = end - (b && dynamic(e.end) ? 14 : 2);
-    const left = a ? (e.kind === 'crescendo' ? 0 : 5) : 2.5;
-    const right = b ? (e.kind === 'crescendo' ? 5 : 0) : 2.5;
-    // Stop on either side of an intervening written dynamic.
-    const gaps = expressions
-      .flatMap((other) => (other.kind === 'dynamic' ? [position(other.at)?.x] : []))
-      .filter((x): x is number => x !== undefined && x > x1 && x < x2)
-      .sort((a, b) => a - b);
-    const aperture = (x: number) => left + ((right - left) * (x - x1)) / (x2 - x1);
-    return (
-      <g key={i}>
-        {[-1, 1].map((d) => (
-          <Fragment key={d}>
-            {[x1, ...gaps.map((x) => x + 13)].map((x, j) => {
-              const to = gaps[j] !== undefined ? gaps[j] - 13 : x2;
-              return (
-                to > x && (
-                  <Fragment key={j}>
-                    {line(x, baseline + d * aperture(x), to, baseline + d * aperture(to), 1.35)}
-                  </Fragment>
-                )
-              );
-            })}
-          </Fragment>
-        ))}
-      </g>
-    );
-  });
+  return (
+    <>
+      {system.ties.map((tie, i) => (
+        <Fragment key={i}>{tie.shape}</Fragment>
+      ))}
+      {expressions.map((e, i) => {
+        if (e.kind === 'swell') return null;
+        const a = comparePoint(e.at, startPoint) < 0 ? undefined : position(e.at);
+        if (e.kind === 'dynamic')
+          return a && <Fragment key={i}>{glyph(e.value, a.x, baseline, 0.71)}</Fragment>;
+        // If the destination is the next downbeat close the wedge at the
+        // preceding system's edge, leaving the new clef and dynamic clear.
+        if (!comparePoint(e.end, startPoint)) return null;
+        const b = position(e.end);
+        const x1 = a ? a.x + (dynamic(e.at) ? 14 : 2) : parts[0].layouts[0].start - 14;
+        const x2 = b ? b.x - (dynamic(e.end) ? 14 : 2) : width - 4;
+        const progress = system.time;
+        const spread = (p: Point) => {
+          const fraction = (progress(p) - progress(e.at)) / (progress(e.end) - progress(e.at));
+          return 5 * (e.kind === 'crescendo' ? fraction : 1 - fraction);
+        };
+        const left = spread(a ? e.at : startPoint);
+        const right = spread(b ? e.end : finishPoint);
+        // Stop on either side of an intervening written dynamic.
+        const gaps = expressions
+          .flatMap((other) => (other.kind === 'dynamic' ? [position(other.at)?.x] : []))
+          .filter((x): x is number => x !== undefined && x > x1 && x < x2)
+          .sort((a, b) => a - b);
+        const aperture = (x: number) => left + ((right - left) * (x - x1)) / (x2 - x1);
+        return (
+          <g key={i}>
+            {[-1, 1].map((d) => (
+              <Fragment key={d}>
+                {[x1, ...gaps.map((x) => x + 13)].map((x, j) => {
+                  const to = gaps[j] !== undefined ? gaps[j] - 13 : x2;
+                  return (
+                    to > x && (
+                      <Fragment key={j}>
+                        {line(x, baseline + d * aperture(x), to, baseline + d * aperture(to), 1.35)}
+                      </Fragment>
+                    )
+                  );
+                })}
+              </Fragment>
+            ))}
+          </g>
+        );
+      })}
+    </>
+  );
 }

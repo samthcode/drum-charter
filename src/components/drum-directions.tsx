@@ -13,6 +13,7 @@ import {
   nextCymbal,
   passageAt,
   signAt,
+  writeOut,
   signSize,
   type DrumSheet,
   type Expression,
@@ -54,8 +55,6 @@ export function RepeatTools({
         (s) => s !== sign && (!next || s.bar >= bar + signSize(next) || s.bar < bar),
       );
       if (next) draft.signs.push(next);
-      if (sign?.kind === 'two' && next?.kind === 'written')
-        draft.signs.push({ bar: sign.bar + 1, kind: 'written' });
     });
   }
   function link(s: BarSign) {
@@ -110,7 +109,7 @@ export function RepeatTools({
                   {sign.kind === 'two' ? `bars ${sign.bar - 1}–${sign.bar}` : `bar ${sign.bar}`}.
                   Write out to edit independently.
                 </p>
-                <button type="button" onClick={() => setSign({ bar: sign.bar, kind: 'written' })}>
+                <button type="button" onClick={() => save((draft) => writeOut(draft, sign))}>
                   Write out
                 </button>
               </>

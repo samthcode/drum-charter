@@ -45,7 +45,8 @@ const hit = z
     if (h.hand && isFoot(h.drum)) return false;
     if (
       h.stroke &&
-      (h.mark === 'flam' || (h.stroke === 'buzz' ? h.drum !== 'snare' : isFoot(h.drum)))
+      (h.mark === 'flam' ||
+        (h.stroke === 'buzz' ? h.drum !== 'snare' : h.stroke === 'drag' && isFoot(h.drum)))
     )
       return false;
     if (h.graceFrom && (!hasGrace(h) || !graceSources.includes(h.graceFrom))) return false;
@@ -133,8 +134,8 @@ export const DrumSheetSchema = z
             fitsBeat(item, length) &&
             hits.every(
               (h) =>
-                !h.stroke ||
-                !hasGrace(h) ||
+                // Legacy flams can share an onset, including after adding emphasis.
+                h.stroke !== 'drag' ||
                 hits.every(
                   (other) =>
                     h === other || h.tick !== other.tick || !hasGrace(other) || isFoot(other.drum),

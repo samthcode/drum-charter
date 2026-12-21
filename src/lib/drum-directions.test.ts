@@ -67,7 +67,21 @@ describe('written music and linked passages', () => {
   it('places one paired sign over a shared seam only when both bars fit after written music', () => {
     const s = study(4);
     s.signs = [{ bar: 2, kind: 'two' }];
-    expect(render(s, 4)[0].paths.filter((d) => d === symbols.repeat2Bars)).toHaveLength(1);
+    const { shapes, paths } = render(s, 4)[0];
+    expect(paths.filter((d) => d === symbols.repeat2Bars)).toHaveLength(1);
+    const pair = shapes.find((s) => s.kind === 'path' && s.d === symbols.repeat2Bars);
+    if (pair?.kind !== 'path') throw Error('Missing paired sign');
+    expect(paths).toContain(symbols.label2);
+    expect(
+      shapes.some(
+        (s) =>
+          s.kind === 'line' &&
+          s.x1 === pair.tx &&
+          s.x2 === pair.tx &&
+          s.y1 < pair.ty &&
+          s.y2 > pair.ty,
+      ),
+    ).toBe(true);
     for (const n of [2, 3])
       for (const line of render(s, n)) expect(line.paths).not.toContain(symbols.repeat2Bars);
     expect(scoreRange(s, 1, 4).signs).toEqual([]);
@@ -116,6 +130,11 @@ describe('engraved drum directions', () => {
     expect(b.hits).toHaveLength(7);
     expect(b.hits.some((h) => h.drum === 'ride')).toBe(false);
     expect(footShift(b.hits)).toBeGreaterThan(0);
+    const feet = chordLayout(
+      (['kick', 'kick2', 'pedal'] as const).map((drum) => ({ tick: 0, drum })),
+      true,
+    );
+    expect(new Set(feet.map((h) => h.offset)).size).toBe(2);
     const chord = chordLayout(b.hits, false);
     for (const a of chord)
       for (const other of chord)
@@ -129,6 +148,9 @@ describe('engraved drum directions', () => {
       { drum: 'high', tick: 0, mark: 'flam' },
       { drum: 'snare', tick: 0, mark: 'flam' },
     ];
+    expect(DrumSheetSchema.parse(s)).toEqual(s);
+    toggleHit(b, { drum: 'high', tick: 0, mark: 'accent' });
+    expect(b.hits[0]).toMatchObject({ stroke: 'flam', mark: 'accent' });
     expect(DrumSheetSchema.parse(s)).toEqual(s);
     const drag: DrumHit = {
       drum: 'snare',
@@ -144,6 +166,26 @@ describe('engraved drum directions', () => {
     expect(DrumSheetSchema.parse(s)).toEqual(s);
     expect(drumTab(s)).toContain('ghost drag from Floor 2 L');
     expect(render(s, 1)[0].paths).toContain(symbols.labelL);
+  });
+  it('gives a buzz its own rhythmic stem clear of other hands and the following onset', () => {
+    const s = study(1);
+    s.bars[0][0].hits = [
+      { tick: 0, drum: 'hat' },
+      { tick: 0, drum: 'snare', stroke: 'buzz' },
+      { tick: 24, drum: 'hat' },
+    ];
+    const { shapes } = render(s, 1)[0];
+    const heads = (d: string) =>
+      shapes.flatMap((s) => (s.kind === 'path' && s.d === d ? [s.tx] : []));
+    const [first, next] = heads(symbols.cross);
+    const [z] = heads(symbols.buzz);
+    expect(z).toBeGreaterThan(first);
+    expect(z).toBeLessThan(next);
+    const stems = shapes.filter(
+      (s) => s.kind === 'line' && s.x1 === s.x2 && s.y2 < s.y1 && s.x1 > first && s.x1 < next,
+    );
+    expect(stems).toHaveLength(2);
+    expect(stems.some((s) => s.kind === 'line' && s.x1 === z)).toBe(true);
   });
   it('keeps a tied release plain and carries separately drawn volume and tie spans across systems', () => {
     const s = study(2);
@@ -164,12 +206,19 @@ describe('engraved drum directions', () => {
     expect(last.paths).toContain(symbols.ff);
     for (const line of [first, last]) {
       expect(line.paths.some((d) => /^M.* C.* C.*Z$/.test(d))).toBe(true);
-      expect(
-        line.shapes.filter(
-          (s) => s.kind === 'line' && s.y1 > 40 && s.y2 > 40 && s.x2 > s.x1 && s.y1 !== s.y2,
-        ),
-      ).toHaveLength(2);
     }
+    const wedge = (line: typeof first) =>
+      line.shapes.flatMap((s) =>
+        s.kind === 'line' && s.y1 > 40 && s.y2 > 40 && s.x2 > s.x1 && s.y1 !== s.y2 ? [s.x1] : [],
+      );
+    expect(wedge(first)).toHaveLength(2);
+    expect(wedge(last)).toHaveLength(0);
+    s.expressions[1] = { kind: 'crescendo', at: at(0, 3), end: at(1, 2) };
+    const continued = render(s, 1)[1];
+    const clef = continued.shapes.find((s) => s.kind === 'path' && s.d === symbols.clef);
+    if (clef?.kind !== 'path') throw Error('Missing clef');
+    expect(wedge(continued).length).toBeGreaterThanOrEqual(2);
+    expect(Math.min(...wedge(continued))).toBeGreaterThan(clef.tx);
     s.bars[1][0].hits = [];
     syncMusic(s);
     expect(s.expressions.some((e) => e.kind === 'swell')).toBe(false);
