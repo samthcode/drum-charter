@@ -178,6 +178,14 @@ import {
 } from '@/lib/cut';
 import { focusInPlace } from './use-visual-viewport';
 
+/** Warm the More sheet and the sheets it morphs into, so its first open isn't a chunk fetch. */
+function preloadMoreSheets() {
+  // A failed warm-up is harmless: lazyView retries on the real open.
+  for (const view of [ChartActionsSheet, DeleteItemDialog, EditLyricsSheet, SourceImport]) {
+    view.preload().catch(() => {});
+  }
+}
+
 const WIDE_READER = '(min-width: 1100px)';
 function subscribeWidth(notify: () => void) {
   const media = window.matchMedia(WIDE_READER);
@@ -236,6 +244,20 @@ function ChartReader({
   const [audioDetails, setAudioDetails] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [moreMounted, setMoreMounted] = useState(false);
+  // Fetch the More sheet once the chart is idle; hover/touch on its button covers Save-Data.
+  const warmMore = !gig;
+  useEffect(() => {
+    if (!warmMore) return;
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } })
+      .connection;
+    if (connection?.saveData) return;
+    if (typeof window.requestIdleCallback === 'function') {
+      const handle = window.requestIdleCallback(preloadMoreSheets, { timeout: 2000 });
+      return () => window.cancelIdleCallback(handle);
+    }
+    const handle = window.setTimeout(preloadMoreSheets, 500);
+    return () => window.clearTimeout(handle);
+  }, [warmMore]);
   const chart = snapshot?.chart ?? library.charts.find((item) => item.id === id);
   const song = snapshot?.song ?? library.songs.find((item) => item.id === chart?.songId);
   const [gigLocalView, setGigLocalView] = useState<'chart' | 'lyrics' | undefined>(
@@ -2105,9 +2127,7 @@ function ChartReader({
           onOpenMore={() => {
             setDockMode('idle');
             // Sheets the More sheet morphs into must be ready to take over from it.
-            void DeleteItemDialog.preload();
-            void EditLyricsSheet.preload();
-            void SourceImport.preload();
+            preloadMoreSheets();
             setMoreMounted(true);
             setMoreOpen(true);
           }}
@@ -2722,6 +2742,9 @@ function SheetDock({
               divided={false}
               tight
               aria-haspopup="dialog"
+              onPointerEnter={preloadMoreSheets}
+              onFocus={preloadMoreSheets}
+              onTouchStart={preloadMoreSheets}
               onClick={onOpenMore}
             >
               <MoreHorizontal size={17} aria-hidden="true" />
