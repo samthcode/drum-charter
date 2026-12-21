@@ -49,6 +49,11 @@ export function HitTools({
           {mark[0].toUpperCase() + mark.slice(1)}
         </button>
       ))}
+      {isFoot(drum) && stroke === 'flam' && (
+        <button type="button" aria-pressed="true" onClick={() => toggleStroke('flam')}>
+          Flam
+        </button>
+      )}
       {!isFoot(drum) && (
         <>
           {(['flam', 'drag', 'buzz'] as const).map((s) =>

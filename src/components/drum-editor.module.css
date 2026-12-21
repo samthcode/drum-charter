@@ -470,7 +470,7 @@
   padding-top: 4px;
 }
 .padZone:has([data-tone='alert']) .padGrid {
-  flex-basis: calc(var(--pad-ideal) + var(--step-h) - 16px);
+  flex-basis: calc(var(--pad-ideal) + var(--step-h) - 24px);
 }
 
 /* Floating status chip shares the top band with the drag loupe; alerts expand in flow while trimming pad flex-basis so sheet height stays steady */
@@ -1440,7 +1440,7 @@
 }
 .hitTools button {
   white-space: nowrap;
-  font-size: 11px;
+  font-size: clamp(10.5px, 2.9vw, 11.5px);
 }
 .beats[hidden] {
   display: none;

@@ -172,7 +172,9 @@ describe('engraved drum directions', () => {
     s.bars[0][0].hits = [
       { tick: 0, drum: 'hat' },
       { tick: 0, drum: 'snare', stroke: 'buzz' },
-      { tick: 24, drum: 'hat' },
+      { tick: 12, drum: 'hat' },
+      { tick: 36, drum: 'hat' },
+      { tick: 36, drum: 'snare', stroke: 'buzz' },
     ];
     const { shapes } = render(s, 1)[0];
     const heads = (d: string) =>
@@ -186,6 +188,18 @@ describe('engraved drum directions', () => {
     );
     expect(stems).toHaveLength(2);
     expect(stems.some((s) => s.kind === 'line' && s.x1 === z)).toBe(true);
+    // Both the forward and backward 16th hooks reach the second stem.
+    for (const stem of heads(symbols.buzz)) {
+      const beams = shapes.filter(
+        (s) =>
+          s.kind === 'line' &&
+          s.y1 === s.y2 &&
+          s.y1 < 0 &&
+          Math.min(s.x1, s.x2) <= stem &&
+          Math.max(s.x1, s.x2) >= stem,
+      );
+      expect(beams).toHaveLength(2);
+    }
   });
   it('keeps a tied release plain and carries separately drawn volume and tie spans across systems', () => {
     const s = study(2);

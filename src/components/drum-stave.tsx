@@ -262,12 +262,14 @@ function Voice({ layout, feet }: { layout: SystemBeat; feet: boolean }) {
             )}
             {secondaryBeams(run, events).map(({ level, from, to, side }) => {
               const y = beamY - dir * beamOffset(level);
-              const x = stemX(from);
-              // Opposing hooks must not join across an eighth or a tuplet boundary.
-              const end =
-                to !== undefined
-                  ? stemX(to, true)
-                  : x + side! * Math.min(10, Math.abs(stemX(from + side!) - x) * 0.4);
+              // A hook covers every stem at this onset, then points towards
+              // the nearest facing stem without joining an opposing hook.
+              const x = stemX(from, side === -1);
+              let end = stemX(to ?? from, side !== -1);
+              if (side) {
+                const neighbour = stemX(from + side, side === -1);
+                end += side * Math.min(10, Math.abs(neighbour - end) * 0.4);
+              }
               return <Fragment key={`${level}-${from}`}>{line(x, y, end, y, 5)}</Fragment>;
             })}
           </>
@@ -942,6 +944,8 @@ export const StripBar = memo(
     sameDirections(a.sheet, b.sheet, a.index),
 );
 function sameDirections(a: DrumSheet, b: DrumSheet, i: number) {
+  // The taper of a continued hairpin depends on the metre at each end.
+  if (a.meters !== b.meters && b.expressions?.length) return false;
   if (a.expressions === b.expressions) return true;
   const touching = (s: DrumSheet) =>
     s.expressions?.filter((e) => e.at.bar <= i && (e.kind === 'dynamic' ? e.at : e.end).bar >= i) ??

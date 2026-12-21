@@ -905,6 +905,25 @@ test('focus edits one hit and its grace on a phone, then persists an intentional
   ).toBeVisible();
 });
 
+test('an empty beat with a dynamic keeps its own subdivision', async ({ page }) => {
+  await page.goto('/sheet-music');
+  await button(page, 'New score').first().tap();
+  const editor = await nameScore(page, 'Soft entrance');
+  const second = editor.getByRole('button', { name: /^Beat 1 step 2/ });
+  await second.tap();
+  await button(editor, 'Phrase').tap();
+  await button(page, 'mf').tap();
+  await button(editor, 'Beat 2').tap();
+  await button(editor, 'Triplets').tap();
+  await expect(button(editor, 'Triplets')).toHaveAttribute('aria-pressed', 'true');
+  await button(editor, 'Beat 1').tap();
+  await button(editor, 'Triplets').tap();
+  await expect(editor.getByText(/would move a phrase mark/)).toBeVisible();
+  await second.tap();
+  await button(editor, 'Phrase').tap();
+  await expect(button(page, 'mf')).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('a swell, hairpin, volume and passage are editable without changing adjacent counts', async ({
   page,
 }) => {

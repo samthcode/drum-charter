@@ -72,6 +72,7 @@ import {
   type DrumBeat,
   type DrumHit,
   type DrumSheet,
+  type Point,
 } from '@/lib/drums';
 import { beatPadAccentTransform, beatPadHitKey, layoutBeatPad } from '@/lib/beat-pad-layout';
 import { guardDraftNavigation } from '@/lib/navigation';
@@ -1169,7 +1170,14 @@ export function DrumEditor({
       // Choose the starting grid for empty beats as well. Occupied neighbours never change.
       else
         next.sheet.bars[barIndex].forEach((item, i) => {
-          if (item === current || (!item.hits.length && !item.split && lengths[i] === length))
+          const here = (p: Point) => p.bar === barIndex && p.beat === i;
+          const marked = sheet.expressions?.some(
+            (e) => here(e.at) || (e.kind !== 'dynamic' && here(e.end)),
+          );
+          if (
+            item === current ||
+            (!marked && !item.hits.length && !item.split && lengths[i] === length)
+          )
             item.division = n;
         });
       next.step = 0;
