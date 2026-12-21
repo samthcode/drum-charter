@@ -589,7 +589,13 @@ function BeatPad({
               }
               onDragGrace(origin.hit);
               const drum = destination(e, origin.hit);
-              setDragTo(drum ? { hit: origin.hit, drum } : undefined);
+              setDragTo((previous) =>
+                !drum
+                  ? undefined
+                  : previous?.hit === origin.hit && previous.drum === drum
+                    ? previous
+                    : { hit: origin.hit, drum },
+              );
             } else if (!focus) setHover(position(e));
           }}
           onPointerCancel={cancelPointer}
@@ -830,6 +836,7 @@ function RibbonRow({
 /** Side-docked 2×5 pitch-ordered drum kit beside BeatPad. */
 function SideKit({
   locked,
+  available,
   drums,
   selectedDrum,
   activeDrums,
@@ -837,6 +844,7 @@ function SideKit({
 }: {
   drums: readonly Drum[];
   locked: boolean;
+  available?: ReadonlySet<Drum>;
   selectedDrum: Drum;
   activeDrums: ReadonlySet<Drum>;
   onPick: (drum: Drum) => void;
@@ -850,6 +858,7 @@ function SideKit({
             type="button"
             key={d}
             data-drum={d}
+            disabled={available && !available.has(d)}
             className={styles.sideDrum}
             data-fam={drumFamily(d)}
             data-fundamental={FUNDAMENTAL.has(d) || undefined}
@@ -935,6 +944,7 @@ export function DrumEditor({
   const lockBtn = useRef<HTMLButtonElement>(null);
   const clearBtn = useRef<HTMLButtonElement>(null);
   const splitBtnRef = useRef<HTMLButtonElement>(null);
+  const graceChoice = useRef<HTMLButtonElement>(null);
   const kitToggleBtn = useRef<HTMLButtonElement>(null);
   const lastRail = useRef<HTMLElement | null>(null);
   const barTabs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -1090,6 +1100,7 @@ export function DrumEditor({
   function select(change: Partial<Draft>, move?: Motion) {
     setNotice('');
     setMotion(move);
+    setDragGrace(undefined);
     if (
       (change.bar !== undefined && change.bar !== barIndex) ||
       (change.part !== undefined && change.part !== part) ||
@@ -1330,8 +1341,11 @@ export function DrumEditor({
   }
   function pickKitDrum(d: Drum) {
     if (focused) {
-      if (selecting) grace(focused, d);
-      else {
+      if (selecting) {
+        grace(focused, d);
+        // The chosen drum can become disabled again as soon as picking ends.
+        focusSoon(() => graceChoice.current);
+      } else {
         const h = active.find((h) => h.drum === d);
         if (h) focusHit(h);
       }
@@ -2012,6 +2026,7 @@ export function DrumEditor({
                             <button
                               type="button"
                               className={styles.graceChoice}
+                              ref={graceChoice}
                               aria-pressed={selecting}
                               onClick={() => {
                                 setNotice('');

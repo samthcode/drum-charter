@@ -55,7 +55,14 @@ function metre(value: string, y: number, start = 39) {
   ));
 }
 
-function heads(hits: DrumHit[], x: number, feet: boolean, dotted: boolean, beat?: DrumBeat) {
+function heads(
+  hits: DrumHit[],
+  x: number,
+  feet: boolean,
+  dotted: boolean,
+  beat?: DrumBeat,
+  marks?: { buzzY?: number; rollY?: number },
+) {
   const chord = chordLayout(hits, feet);
   const left = x + Math.min(...chord.map((head) => head.left));
   const grace = graceChord(hits);
@@ -95,6 +102,10 @@ function heads(hits: DrumHit[], x: number, feet: boolean, dotted: boolean, beat?
               ghost: owner.hit.mark === 'ghost',
               drag: owner.hit.stroke === 'drag',
               blocked: (px, py) =>
+                (!feet && px >= x + 5 && py < bottom) ||
+                (Math.abs(px - x - 6) < 6 &&
+                  ((marks?.buzzY !== undefined && Math.abs(py - marks.buzzY) < 6) ||
+                    (marks?.rollY !== undefined && Math.abs(py - marks.rollY) < 11))) ||
                 chord.some(
                   (h) =>
                     h !== owner &&
@@ -151,7 +162,7 @@ const restBounds = { 4: [17, 14], 8: [9, 11], 16: [9, 21], 32: [19, 21] };
 function footRest(layout: BeatLayout, at: number, above: number, normal: number) {
   const step = layout.steps.find((s) => s.at === at)!;
   let bottom = -Infinity;
-  for (const h of step.stems.flatMap((s) => s.voice)) {
+  for (const h of step.hands) {
     bottom = Math.max(bottom, KIT[h.drum].y * 10 + (h.mark === 'ghost' ? 8 : 6));
     if (hasGrace(h))
       bottom = Math.max(bottom, KIT[h.graceFrom ?? h.drum].y * 10 + 11, KIT[h.drum].y * 10 + 14);
@@ -180,16 +191,27 @@ function voiceGeometry(layout: BeatLayout, feet: boolean, both: boolean) {
   const positions = runs.map((run) => {
     if (!run[0].hits.length) return { y: rests.get(run[0].at)!, accentY: 0, stateY: 0 };
     const extreme = outer(...run.flatMap((e) => e.hits.map((h) => KIT[h.drum].y * 10)));
-    const roll =
-      !feet && run.some((e) => layout.steps.find((s) => s.at === e.at)?.stems.some((s) => s.roll));
-    let y =
-      extreme +
-      dir *
-        (stemLength(run, feet) + (roll ? (run.length === 1 && run[0].value !== 4 ? 31 : 21) : 0));
-    if (!feet)
-      for (const e of run)
+    let y = extreme + dir * stemLength(run, feet);
+    if (!feet) {
+      // Clear the lowest beam or the tail of an isolated Leland flag.
+      const depth =
+        run.length === 1
+          ? run[0].value === 4
+            ? 4
+            : 33
+          : run.some((e) => e.value === 32)
+            ? 20
+            : run.some((e) => e.value === 16)
+              ? 12.5
+              : 5;
+      for (const e of run) {
+        const { buzzY, rollY } = layout.steps.find((s) => s.at === e.at)!;
+        if (buzzY !== undefined) y = Math.min(y, buzzY - 6 - depth);
+        if (rollY !== undefined) y = Math.min(y, rollY - 11 - depth);
         for (const h of e.hits)
           if (hasGrace(h)) edge = Math.min(edge, KIT[h.graceFrom ?? h.drum].y * 10 - 25);
+      }
+    }
     for (const [at, centre] of rests) {
       if (at <= run[0].at || at >= run.at(-1)!.at) continue;
       // Leave room for hooks either side of an internal rest.
@@ -236,19 +258,10 @@ function Voice({ layout, feet }: { layout: SystemBeat; feet: boolean }) {
     }
     const beamed = run.length > 1;
     const beamY = y;
-    const groups = run.map((e) =>
-      feet
-        ? [
-            {
-              voice: e.hits,
-              shift: footShift(beat.hits.filter((h) => h.tick === e.tick)),
-              roll: false,
-            },
-          ]
-        : layout.steps.find((s) => s.at === e.at)!.stems,
-    );
-    const stemX = (i: number, last = false) =>
-      xAt(run[i].at) + groups[i][last ? groups[i].length - 1 : 0].shift - dir * 6;
+    const stemX = (i: number) =>
+      xAt(run[i].at) -
+      dir * 6 +
+      (feet ? footShift(beat.hits.filter((h) => h.tick === run[i].tick)) : 0);
     music.push(
       <g key={index}>
         {beamed && (
@@ -256,61 +269,57 @@ function Voice({ layout, feet }: { layout: SystemBeat; feet: boolean }) {
             {line(
               stemX(0) - 0.6,
               beamY - dir * beamOffset(1),
-              stemX(run.length - 1, true) + 0.6,
+              stemX(run.length - 1) + 0.6,
               beamY - dir * beamOffset(1),
               5,
             )}
             {secondaryBeams(run, events).map(({ level, from, to, side }) => {
               const y = beamY - dir * beamOffset(level);
-              // A hook covers every stem at this onset, then points towards
-              // the nearest facing stem without joining an opposing hook.
-              const x = stemX(from, side === -1);
-              let end = stemX(to ?? from, side !== -1);
+              const x = stemX(from);
+              let end = stemX(to ?? from);
               if (side) {
-                const neighbour = stemX(from + side, side === -1);
+                const neighbour = stemX(from + side);
                 end += side * Math.min(10, Math.abs(neighbour - end) * 0.4);
               }
               return <Fragment key={`${level}-${from}`}>{line(x, y, end, y, 5)}</Fragment>;
             })}
           </>
         )}
-        {run.map((event, i) =>
-          groups[i].map(({ voice: hits, shift, roll }) => {
-            const { value, dotted, at } = event;
-            const x = xAt(at) + shift;
-            const stem = x - dir * 6;
-            const inner = hits[feet ? 0 : hits.length - 1];
-            const head = headOf(inner);
-            const stemBase =
-              KIT[inner.drum].y * 10 +
-              dir *
-                (head === 'cross'
-                  ? 4
-                  : head === 'open' || head === 'diamond'
-                    ? 0
-                    : head === 'triangle'
-                      ? -4.8
-                      : 1.6);
-            return (
-              <g key={at + '-' + shift}>
-                {line(stem, stemBase, stem, beamY)}
-                {!beamed &&
-                  value !== 4 &&
-                  glyph(`${feet ? 'down' : 'up'}${value}`, stem - 0.55, beamY)}
-                {heads(hits, x, feet, dotted, beat)}
-                {hits.every((h) => h.mark === hits[0].mark) &&
-                  emphasis(hits[0]) &&
-                  (hits[0].mark === 'marcato'
-                    ? glyph(feet ? 'marcatoBelow' : 'marcato', x, accentY + dir * 2)
-                    : glyph('accent', x, accentY + (feet ? 9 : 0)))}
-                {hits.some((h) => h.technique === 'bark') && glyph('closed', x + 15, stateY, 0.76)}
-                {hits.some((h) => h.technique === 'half-open') && glyph('half', x, stateY, 0.9)}
-                {inner.stroke === 'buzz' && glyph('buzz', stem, 5, 0.7)}
-                {roll && glyph('roll', stem, KIT[inner.drum].y * 10 - 16, 0.74)}
-              </g>
-            );
-          }),
-        )}
+        {run.map(({ hits, value, dotted, at }, i) => {
+          const stem = stemX(i);
+          const x = stem + dir * 6;
+          const step = feet ? undefined : layout.steps.find((s) => s.at === at);
+          const inner = hits[feet ? 0 : hits.length - 1];
+          const head = headOf(inner);
+          const stemBase =
+            KIT[inner.drum].y * 10 +
+            dir *
+              (head === 'cross'
+                ? 4
+                : head === 'open' || head === 'diamond'
+                  ? 0
+                  : head === 'triangle'
+                    ? -4.8
+                    : 1.6);
+          return (
+            <g key={at}>
+              {line(stem, stemBase, stem, beamY)}
+              {!beamed &&
+                value !== 4 &&
+                glyph(`${feet ? 'down' : 'up'}${value}`, stem - 0.55, beamY)}
+              {heads(hits, x, feet, dotted, beat, step)}
+              {hits.every((h) => h.mark === hits[0].mark) &&
+                emphasis(hits[0]) &&
+                (hits[0].mark === 'marcato'
+                  ? glyph(feet ? 'marcatoBelow' : 'marcato', x, accentY + dir * 2)
+                  : glyph('accent', x, accentY + (feet ? 9 : 0)))}
+              {hits.some((h) => h.technique === 'bark') && glyph('closed', x + 15, stateY, 0.76)}
+              {hits.some((h) => h.technique === 'half-open') && glyph('half', x, stateY, 0.9)}
+              {step?.buzzY !== undefined && glyph('buzz', stem, step.buzzY, 0.7)}
+              {step?.rollY !== undefined && glyph('roll', stem, step.rollY, 0.74)}
+            </g>
+          );
+        })}
       </g>,
     );
   }
@@ -374,7 +383,7 @@ function anchor(parts: MusicPart[], p: Point) {
   const l = part?.layouts[p.beat - part.from];
   if (!l) return;
   const step = l.steps.find((s) => Math.round(s.at) === p.tick);
-  return { x: l.start + l.width * l.place(step?.at ?? p.tick), stems: step?.stems ?? [] };
+  return { x: l.start + l.width * l.place(step?.at ?? p.tick), hands: step?.hands ?? [] };
 }
 
 // Plan ties after horizontal justification but before measuring the margins.
@@ -386,10 +395,8 @@ function swellTie(parts: MusicPart[], width: number, e: Extract<Expression, { ki
   const y = KIT[e.drum].y * 10;
   function endpoint(p: typeof a) {
     if (!p) return;
-    for (const stem of p.stems) {
-      const head = chordLayout(stem.voice, false).find((h) => h.hit.drum === e.drum);
-      if (head) return p.x + stem.shift + head.offset;
-    }
+    const head = chordLayout(p.hands, false).find((h) => h.hit.drum === e.drum);
+    if (head) return p.x + head.offset;
   }
   const start = endpoint(a) ?? parts[0].layouts[0].start - 16,
     end = endpoint(b) ?? width - 3;
@@ -398,7 +405,7 @@ function swellTie(parts: MusicPart[], width: number, e: Extract<Expression, { ki
   let leftTip = y - 7,
     rightTip = y - 7;
   const higher = (h: DrumHit) => KIT[h.drum].y * 10 <= y && !hasGrace(h);
-  let lower = !!a && !!b && [a, b].every((p) => p.stems.every((s) => s.voice.every(higher)));
+  let lower = !!a && !!b && [a, b].every((p) => p.hands.every(higher));
   for (const part of parts)
     for (const l of part.layouts) {
       const { runs, positions } = l.geometry[0];
@@ -474,6 +481,19 @@ export function computeSystem(
     const passage = sheet && passageAt(sheet, indexBar);
     const opening = passage?.start === indexBar && !from;
     const closing = passage?.end === indexBar && to === beats.length ? passage : undefined;
+    // Width of the clef/metre alone, independent of a written first
+    // note's grace group. Joined filmstrip cells omit the clef.
+    const prefix = change
+      ? change === '12/8'
+        ? 65
+        : 47
+      : index
+        ? 0
+        : stave.showMeter
+          ? (top.length === 2 ? 68 : 53) - (joined ? 19 : 0)
+          : joined
+            ? 0
+            : 23;
     const lead =
       (opening ? 17 : 0) +
       staveLead(
@@ -500,6 +520,7 @@ export function computeSystem(
       }));
     return {
       indexBar,
+      prefix,
       sign: linked ? sign : undefined,
       opening,
       closing,
@@ -693,12 +714,14 @@ export function DrumSystem({
   const [top, bottom] = meter.split('/');
   const system = layout ?? computeSystem(bars, meter, stave, !!selectBeat, false, sheet);
   const { parts, width, above, height, partBoxes, labelY, sticking } = system;
+  // Closing dots can make a paired sign's second cell slightly wider.
+  const seam = stripHalf === undefined ? 0 : parts[1].layouts[0].start - parts[1].lead;
   return (
     <svg
       className={styles.bar}
       viewBox={
         stripHalf !== undefined
-          ? `${(stripHalf * width) / 2} -96 ${width / 2} 232`
+          ? `${stripHalf ? seam : 0} -96 ${stripHalf ? width - seam : seam} 232`
           : strip
             ? `0 -96 ${width} 232`
             : `0 ${-above} ${width + 2} ${height}`
@@ -771,34 +794,11 @@ export function DrumSystem({
           const sign = parts[part].sign;
           const pair = sign?.kind === 'two';
           const pairFirst = pair && sign.bar === indexBar;
-          const single =
-            sign?.kind === 'one' || (part > 0 && repeats?.has(indexBar) && !from && complete);
-          const repeat = pair || single;
+          const singleX = singleRepeatX(parts[part], part, repeats);
+          const repeat = pair || singleX !== undefined;
           const leftBarline = layouts[0].start - lead;
           const join = !!parts[part - 1]?.closing && !change;
-          const openX =
-            leftBarline +
-            (change
-              ? change === '12/8'
-                ? 65
-                : 47
-              : !part
-                ? strip === 'continue'
-                  ? stave.showMeter
-                    ? top.length === 2
-                      ? 49
-                      : 34
-                    : 0
-                  : stave.showMeter
-                    ? top.length === 2
-                      ? 68
-                      : 53
-                    : 23
-                : 0) +
-            (join ? -2 : 3);
-          // openX is just past the clef/metre. Do not inherit the first
-          // written hit's left bearing when centring a repeat sign.
-          const musicLeft = opening ? openX + 14 : part && !change ? leftBarline : openX - 3;
+          const openX = leftBarline + parts[part].prefix + (join ? -2 : 3);
           return (
             <g key={part}>
               {change && metre(change.split('/')[0], 10, leftBarline + 21)}
@@ -840,7 +840,7 @@ export function DrumSystem({
                   {!numberAll && glyph('label2', end, -8)}
                 </>
               )}
-              {single && glyph('repeat1Bar', (musicLeft + end - (closing ? 16 : 0)) / 2, 20)}
+              {singleX !== undefined && glyph('repeat1Bar', singleX, 20)}
               {!repeat && !hands && !feet && glyph('rest1', (layouts[0].start + end) / 2 - 12, 10)}
               {!repeat &&
                 layouts.map((layout, i) => {
@@ -910,6 +910,24 @@ export function DrumSystem({
       {expressionShapes(system)}
     </svg>
   );
+}
+
+// A deliberate sign survives at the start of a system. Only automatic
+// shortening restates the music. Print counts use the same optical centre.
+export function singleRepeatX(
+  part: ReturnType<typeof computeSystem>['parts'][number],
+  index: number,
+  repeats?: ReadonlySet<number>,
+) {
+  if (
+    part.sign?.kind !== 'one' &&
+    !(index > 0 && repeats?.has(part.indexBar) && !part.from && part.complete)
+  )
+    return;
+  const left = part.layouts[0].start - part.lead + part.prefix;
+  const last = part.layouts.at(-1)!;
+  const right = last.start + last.width - (part.closing ? 3 : 0);
+  return (left + right) / 2;
 }
 
 /** A shared vertical origin keeps all five staff lines continuous across the buttons. */

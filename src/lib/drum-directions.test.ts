@@ -15,7 +15,8 @@ import {
   type DrumHit,
 } from './drums';
 import { chordLayout, footShift, measureBeats, scoreLines } from './drum-notation';
-import { printLines, systemShapes } from './print/notation';
+import { engraveSheet, printLines, systemShapes } from './print/notation';
+import { measure } from './print/fonts';
 import { drumTab, repeatedBars } from './print/text';
 
 function study(n: number): DrumSheet {
@@ -116,6 +117,31 @@ describe('written music and linked passages', () => {
     expect(scoreRange(s, 1, 4).signs).toEqual([]);
     s.bars[3][0].hits = [];
     expect(DrumSheetSchema.safeParse(s).success).toBe(false);
+  });
+  it('carries counts across a line of explicit signs, centred over the ink', () => {
+    const s = study(8);
+    s.signs = Array.from({ length: 7 }, (_, i) => ({ bar: i + 1, kind: 'one' }));
+    s.passages = [{ start: 0, end: 7, plays: 3 }];
+    const [, line] = engraveSheet(s, {
+      width: 840,
+      space: 9,
+      perLine: 4,
+      simile: false,
+      barNumbers: 'none',
+      face: 'edwin-r',
+      italic: 'edwin-i',
+      ink: 'black',
+      sub: 'grey',
+    });
+    const labels = line.items.filter((i) => i.kind === 'text');
+    expect(labels.map((i) => i.text)).toEqual(['5', '6', '7', '8']);
+    const music = line.items.find((i) => i.kind === 'music')!;
+    const signs = music.shapes.flatMap((v) =>
+      v.kind === 'path' && v.d === symbols.repeat1Bar ? [v.tx * music.scale] : [],
+    );
+    labels.forEach((v, i) =>
+      expect(v.x + measure(v.text, v.face, v.size) / 2).toBeCloseTo(signs[i]),
+    );
   });
   it('keeps adjacent ranges separate, counts total plays, and rebases complete excerpts', () => {
     const s = study(5);
@@ -237,7 +263,7 @@ describe('engraved drum directions', () => {
     expect(drumTab(s)).toContain('ghost drag from Floor 2 L');
     expect(render(s, 1)[0].paths).toContain(symbols.labelL);
   });
-  it('gives a buzz its own rhythmic stem clear of other hands and the following onset', () => {
+  it('keeps buzzes on the shared hand stem through forward and backward beam hooks', () => {
     const s = study(1);
     s.bars[0][0].hits = [
       { tick: 0, drum: 'hat' },
@@ -256,9 +282,10 @@ describe('engraved drum directions', () => {
     const stems = shapes.filter(
       (s) => s.kind === 'line' && s.x1 === s.x2 && s.y2 < s.y1 && s.x1 > first && s.x1 < next,
     );
-    expect(stems).toHaveLength(2);
+    expect(stems).toHaveLength(1);
+    expect(heads(symbols.black)).toEqual([first, heads(symbols.cross).at(-1)]);
     expect(stems.some((s) => s.kind === 'line' && s.x1 === z)).toBe(true);
-    // Both the forward and backward 16th hooks reach the second stem.
+    // The hooks reach the same stem as the Z.
     for (const stem of heads(symbols.buzz)) {
       const beams = shapes.filter(
         (s) =>
@@ -270,6 +297,74 @@ describe('engraved drum directions', () => {
       );
       expect(beams).toHaveLength(2);
     }
+  });
+  it('moves the Z without changing the chord, even with ghost brackets, seconds or a swell', () => {
+    const others = [
+      'hat',
+      'open',
+      'ride',
+      'bell',
+      'crash',
+      'china',
+      'splash',
+      'high',
+      'mid',
+      'cowbell',
+      'floor',
+      'floor2',
+    ] as const;
+    for (const drum of others)
+      for (const mark of [undefined, 'ghost', 'accent'] as const) {
+        const s = study(1);
+        const snare: DrumHit = { drum: 'snare', tick: 0, mark };
+        s.bars[0][0].hits = [snare, { tick: 0, drum }, { tick: 0, drum: 'kick' }];
+        if (drum === 'crash') {
+          s.bars[0][1].hits = [{ drum, tick: 0 }];
+          s.expressions = [{ kind: 'swell', drum, at: at(0), end: at(0, 1) }];
+        }
+        const plain = render(s, 1)[0].shapes;
+        snare.stroke = 'buzz';
+        const buzz = render(s, 1)[0].shapes;
+        const glyphs = new Set<string>([symbols.black, symbols[KIT[drum].head]]);
+        const relative = (ink: typeof plain) => {
+          const points = ink.flatMap((h) =>
+            h.kind === 'path' && glyphs.has(h.d) ? [[h.tx, h.ty]] : [],
+          );
+          // Compare the three simultaneous heads, excluding a later release.
+          expect(points.length).toBeGreaterThanOrEqual(3);
+          return points.slice(0, 3).map(([x, y]) => [x - points[0][0], y]);
+        };
+        expect(relative(buzz)).toEqual(relative(plain));
+        const z = buzz.find((h) => h.kind === 'path' && h.d === symbols.buzz);
+        if (z?.kind !== 'path') throw Error('Missing buzz');
+        const lines = buzz.flatMap((h) =>
+          h.kind === 'line' && h.y1 === h.y2 && h.opacity !== undefined ? [h.y1] : [],
+        );
+        const space = lines[1] - lines[0];
+        const slot = (lines[0] - z.ty) / space + 0.5;
+        expect(slot).toBeCloseTo(Math.round(slot));
+        expect(
+          buzz.some(
+            (h) =>
+              h.kind === 'line' && h.x1 === z.tx && h.x2 === z.tx && h.y1 > z.ty && h.y2 < z.ty,
+          ),
+        ).toBe(true);
+        if (mark === 'ghost' || ['ride', 'open', 'mid', 'high', 'bell', 'cowbell'].includes(drum))
+          expect(z.ty).toBeLessThan(lines[0]);
+        if (drum === 'crash')
+          expect(
+            buzz.some(
+              (h) => h.kind === 'path' && h.d === symbols.roll && h.tx === z.tx && h.ty < z.ty,
+            ),
+          ).toBe(true);
+      }
+  });
+  it('does not draw a slur through the hand stem to reach a displaced second', () => {
+    const s = study(1);
+    s.bars[0][0].hits.push({ tick: 0, drum: 'mid', stroke: 'flam', graceFrom: 'floor2' });
+    const { paths } = render(s, 1)[0];
+    expect(paths).toContain(symbols.up8);
+    expect(paths.some((d) => /^M[-\d.e ]+ C[-\d.e ]+ C[-\d.e ]+Z$/.test(d))).toBe(false);
   });
   it('keeps a tied release plain and carries separately drawn volume and tie spans across systems', () => {
     const s = study(2);

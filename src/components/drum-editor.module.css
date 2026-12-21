@@ -456,7 +456,6 @@
 
 /* Keep the kit below the pad. The sheet can scroll when both no longer fit. */
 .padZone {
-  --mark-clearance: 8px;
   --step-h: 38px;
   position: relative;
   flex: 1 1 auto;
@@ -593,7 +592,7 @@
   white-space: nowrap;
 }
 .cursor {
-  top: calc(-1 * var(--mark-clearance));
+  top: -2px;
   bottom: calc(-1 * var(--step-h));
   background: var(--hl-fill);
   border-radius: 12px;
@@ -819,13 +818,14 @@
   letter-spacing: -0.02em;
   line-height: 1.15;
 }
-.kitDrum:disabled {
+.kitDrum:disabled,
+.sideDrum:disabled {
   opacity: 0.35;
   filter: grayscale(1);
   cursor: default;
 }
 .head [data-preview] {
-  color: var(--accent);
+  color: var(--kit-cymbal);
 }
 .kitDrum[aria-pressed='true'] {
   color: var(--hl-ink);
@@ -1050,7 +1050,6 @@
     padding-inline: 6px;
   }
   .padZone {
-    --mark-clearance: 8px;
     --step-h: 24px;
     grid-area: padZone;
     align-self: stretch;
@@ -1309,7 +1308,7 @@
 @media (min-width: 600px) and (max-height: 520px) {
   .body .padZone {
     --step-h: 30px;
-    padding-top: 20px;
+    padding-top: 24px;
   }
   .toolbar .marks button,
   .toolbar .rhythm button,
@@ -1525,5 +1524,23 @@
     align-self: center;
     min-height: 0;
     padding-block: 8px;
+  }
+}
+
+@media (max-width: 349px) {
+  .body .barOps .barIcon {
+    width: 36px;
+  }
+  .body .barOps .fillChip {
+    padding-inline: 6px;
+  }
+  .body .barOps .position {
+    font-size: 11px;
+  }
+  .toolbar .marks button:last-child {
+    gap: 2px;
+  }
+  .toolbar .marks svg {
+    flex: none;
   }
 }

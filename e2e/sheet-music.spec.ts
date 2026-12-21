@@ -874,6 +874,7 @@ test('focus edits one hit and its grace on a phone, then persists an intentional
   await expect(button(editor, 'Mid tom')).toBeEnabled();
   await expect(button(editor, 'Kick')).toBeDisabled();
   await button(editor, 'Mid tom').press('Enter');
+  await expect(button(editor, 'Grace drum')).toBeFocused();
   await expect(editor.getByRole('status').filter({ hasText: 'Grace · Mid tom' })).toBeVisible();
   const floor = button(editor, 'Floor tom');
   await expect(floor).toBeDisabled();

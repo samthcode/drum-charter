@@ -1,5 +1,5 @@
 import { Fragment, isValidElement, type ReactElement, type ReactNode } from 'react';
-import { computeSystem, DrumSystem } from '@/components/drum-stave';
+import { computeSystem, DrumSystem, singleRepeatX } from '@/components/drum-stave';
 import { symbols } from '@/components/music-symbols';
 import { barMeter, beatLengths, DRUMS, KIT, type DrumSheet } from '../drums';
 import { placeSign, repeatSpace, measureWidths, staveLead, type StaveLine } from '../drum-notation';
@@ -221,6 +221,7 @@ export function engraveSheet(sheet: DrumSheet, options: EngraveOptions): Engrave
   const repeats = repeatedBars(sheet, options.simile);
   const lines = printLines(sheet, options.width / unit - 2, options.perLine ?? 'auto');
   const numbers = options.barNumbers !== 'none';
+  let sourceBar = 0;
   return lines.map((stave) => {
     const meter = barMeter(sheet, stave.ranges[0].bar);
     const layout = computeSystem(sheet.bars, meter, stave, false, false, sheet);
@@ -228,18 +229,20 @@ export function engraveSheet(sheet: DrumSheet, options: EngraveOptions): Engrave
     // Standard drum engraving: when 3+ consecutive `%` repeat bars appear on a system (i.e. a
     // 4-bar identical phrase), centre small italic repeat counts (2, 3, 4…) above the stave
     // unless every bar already carries its own bar number.
-    const repeatCounts = new Map<number, number>();
-    if (repeats && options.barNumbers !== 'every') {
-      let run: number[] = [];
+    const repeatCounts = new Map<number, { centre: number; count: number }>();
+    if (options.barNumbers !== 'every') {
+      let run: { index: number; centre: number; count: number }[] = [];
       const flushRun = () => {
-        if (run.length >= 3) run.forEach((p, idx) => repeatCounts.set(p, idx + 2));
+        if (run.length >= 3) for (const entry of run) repeatCounts.set(entry.index, entry);
         run = [];
       };
-      layout.parts.forEach((part, p) => {
-        const range = stave.ranges[p];
-        const isRepeat = p > 0 && repeats.has(range.bar) && !part.from && part.complete;
-        if (isRepeat) run.push(p);
-        else flushRun();
+      layout.parts.forEach((part, index) => {
+        const centre = singleRepeatX(part, index, repeats);
+        if (centre !== undefined) run.push({ index, centre, count: part.indexBar - sourceBar + 1 });
+        else {
+          flushRun();
+          sourceBar = part.indexBar;
+        }
       });
       flushRun();
     }
@@ -268,8 +271,6 @@ export function engraveSheet(sheet: DrumSheet, options: EngraveOptions): Engrave
     layout.parts.forEach((part, p) => {
       const range = stave.ranges[p];
       const left = part.layouts[0].start - part.lead;
-      const last = part.layouts.at(-1)!;
-      const end = last.start + last.width;
       const numbered =
         range.from === 0 &&
         (options.barNumbers === 'every' ||
@@ -283,11 +284,11 @@ export function engraveSheet(sheet: DrumSheet, options: EngraveOptions): Engrave
           12,
           options.sub,
         );
-      const count = repeatCounts.get(p);
-      if (count !== undefined) {
-        const label = String(count);
+      const entry = repeatCounts.get(p);
+      if (entry !== undefined) {
+        const label = String(entry.count);
         const w = measure(label, options.italic, 12 * scale) / scale;
-        text((left + end - w) / 2, top - layout.above - 4, label, options.italic, 12, options.sub);
+        text(entry.centre - w / 2, top - layout.above - 4, label, options.italic, 12, options.sub);
       }
     });
     return {
