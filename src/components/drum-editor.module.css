@@ -12,7 +12,7 @@
   --kit-snare: var(--role-verse, #a9c5b8);
   --kit-cymbal: var(--cue-end-ink, #ecc880);
   --kit-foot: var(--cue-between-ink, #f2a7bc);
-  --stave-h: clamp(64px, 11.2dvh, 108px);
+  --stave-h: clamp(64px, 12dvh, 116px);
   --ribbon-stage-h: clamp(28px, 4.2dvh, 38px);
   --pad-ideal: clamp(148px, 25dvh, 218px);
   display: flex;
@@ -466,14 +466,7 @@
   isolation: isolate;
   padding: 24px 0 4px;
 }
-.padZone:has([data-tone='alert']) {
-  padding-top: 4px;
-}
-.padZone:has([data-tone='alert']) .padGrid {
-  flex-basis: calc(var(--pad-ideal) + var(--step-h) - 24px);
-}
-
-/* Floating status chip shares the top band with the drag loupe; alerts expand in flow while trimming pad flex-basis so sheet height stays steady */
+/* Reserve the same band for hints, alerts and the drag loupe. */
 .statusChip {
   position: absolute;
   top: 2px;
@@ -505,15 +498,9 @@
   color: var(--hl-ink);
 }
 .statusChip[data-tone='alert'] {
-  position: static;
-  margin: 0 auto 10px;
-  width: auto;
-  min-height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  padding-inline: 5px;
   white-space: normal;
-  overflow: visible;
+  line-height: 1.15;
   background: color-mix(in srgb, var(--warning) 16%, var(--drawer-surface));
   color: var(--warning);
 }
@@ -630,7 +617,7 @@
   opacity: 0.72;
 }
 .loupe {
-  bottom: calc(100% + 7px);
+  bottom: calc(100% + 2px);
   left: 50%;
   transform: translateX(-50%);
   min-width: max-content;
@@ -831,6 +818,14 @@
   font-weight: 560;
   letter-spacing: -0.02em;
   line-height: 1.15;
+}
+.kitDrum:disabled {
+  opacity: 0.35;
+  filter: grayscale(1);
+  cursor: default;
+}
+.head [data-preview] {
+  color: var(--accent);
 }
 .kitDrum[aria-pressed='true'] {
   color: var(--hl-ink);
@@ -1061,9 +1056,6 @@
     align-self: stretch;
     padding-block: 24px 2px;
   }
-  .padZone:has([data-tone='alert']) {
-    padding-top: 2px;
-  }
   .padGrid {
     flex: 1 1 auto;
     min-height: calc(144px + var(--step-h));
@@ -1133,7 +1125,7 @@
 .toolbar .rhythm button {
   width: auto;
   flex: 1;
-  min-height: 44px;
+  min-height: 36px;
   font-size: 12px;
 }
 .toolbar .marks button:nth-last-child(-n + 2) {
@@ -1142,9 +1134,6 @@
 }
 .toolbar .marks button:disabled {
   opacity: 0.45;
-}
-.padZone:has([data-empty='true']) {
-  padding-top: 12px;
 }
 .padRail .railBtn,
 .barOps .barIcon {
@@ -1197,13 +1186,16 @@
 .hitTools button,
 .linked button {
   background: rgba(255, 255, 255, 0.05);
-  min-height: 44px;
+  min-height: 38px;
   border-radius: 11px;
   font-size: 11.5px;
   color: var(--text);
   letter-spacing: -0.02em;
 }
 
+.linked button {
+  min-height: 44px;
+}
 .hitTools button[aria-pressed='true'],
 .linked button {
   color: var(--kit-snare);
@@ -1333,9 +1325,10 @@
   }
 }
 
+/* Share extra portrait height between the stave, both kit rows and the pad. */
 .body:has(.barTabs) {
-  --stave-h: clamp(60px, 100dvh - 710px, 100px);
-  --ribbon-stage-h: clamp(25px, 100dvh - 755px, 38px);
+  --stave-h: clamp(60px, 30dvh - 154px, 110px);
+  --ribbon-stage-h: clamp(25px, 13dvh - 77px, 38px);
 }
 .body .barOps {
   gap: 0;
@@ -1362,7 +1355,7 @@
 }
 @media (max-height: 820px) {
   .body:has(.focusRail):has(.barTabs) {
-    --stave-h: 57px;
+    --stave-h: clamp(60px, 100dvh - 691px, 81px);
     --ribbon-stage-h: 24px;
   }
 }
@@ -1409,14 +1402,14 @@
 }
 @media (min-height: 521px) {
   .body:has(.barTabs) {
-    --pad-ideal: clamp(138px, 100dvh - 607px, 218px);
+    --pad-ideal: clamp(138px, 40dvh - 140px, 218px);
   }
   .body[data-kit-side='true']:has(.barTabs) {
     --pad-ideal: clamp(224px, 100dvh - 525px, 320px);
   }
 
   .body:has(.focusRail) .focusRail {
-    min-height: 279px;
+    min-height: 249px;
   }
   .body .kitDrum {
     min-height: 44px;
@@ -1458,16 +1451,6 @@
 .sourceBars svg {
   max-height: 90px;
 }
-.body:has(.focusRail) .statusChip[data-tone='alert'] {
-  position: absolute;
-  margin: 0 auto;
-  min-height: 0;
-  width: max-content;
-  padding: 2px 5px;
-}
-.body:has(.focusRail) .padGrid {
-  flex-basis: auto;
-}
 .directions small[role='alert'] {
   color: var(--warning);
 }
@@ -1499,16 +1482,21 @@
   }
   .body .barOps button,
   .body .barOps .rangeLabel,
-  .body .toolbar button,
   .body .focusNav button,
   .body .focusRail button,
   .body .padRail button,
   .body .kitDrum {
     min-height: var(--compact);
   }
+  .body .toolbar button {
+    min-height: min(36px, var(--compact));
+  }
+  .body .hitTools button {
+    min-height: min(38px, var(--compact));
+  }
   .body:has(.focusRail) .focusRail,
   .padGrid[data-focus='true'] .padCol {
-    min-height: calc(6 * var(--compact) + 15px);
+    min-height: calc(5 * min(38px, var(--compact)) + var(--compact) + 15px);
   }
   .body .kit {
     padding-block: 2px;

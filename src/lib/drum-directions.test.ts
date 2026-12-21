@@ -3,6 +3,7 @@ import { symbols } from '@/components/music-symbols';
 import { computeSystem } from '@/components/drum-stave';
 import { DrumSheetSchema } from './drum-schema';
 import {
+  KIT,
   canLink,
   emptyBar,
   sameScore,
@@ -64,7 +65,20 @@ describe('written music and linked passages', () => {
     expect(s.bars[3][0].hits[0].stroke).toBe('drag');
     expect(DrumSheetSchema.parse(s)).toEqual(s);
   });
-  it('places one paired sign over a shared seam only when both bars fit after written music', () => {
+  it('centres a linked bar independently of its source grace and keeps it at a system start', () => {
+    const s = study(2);
+    s.bars[0][0].hits[0].stroke = 'drag';
+    s.signs = [{ bar: 1, kind: 'one' }];
+    syncMusic(s);
+    const { layout, shapes } = render(s, 2)[0];
+    const sign = shapes.find((v) => v.kind === 'path' && v.d === symbols.repeat1Bar);
+    if (sign?.kind !== 'path') throw Error('Missing sign');
+    const bar = layout.parts[1];
+    expect(sign.tx - (bar.layouts[0].start - bar.lead)).toBeCloseTo(layout.width - sign.tx);
+    expect(render(s, 1)[1].paths).toContain(symbols.repeat1Bar);
+    expect(render(scoreRange(s, 1, 2), 1)[0].paths).not.toContain(symbols.repeat1Bar);
+  });
+  it('keeps a paired sign over its shared seam across reader and print line breaks', () => {
     const s = study(4);
     s.signs = [{ bar: 2, kind: 'two' }];
     const { shapes, paths } = render(s, 4)[0];
@@ -82,8 +96,23 @@ describe('written music and linked passages', () => {
           s.y2 > pair.ty,
       ),
     ).toBe(true);
-    for (const n of [2, 3])
-      for (const line of render(s, n)) expect(line.paths).not.toContain(symbols.repeat2Bars);
+    for (const n of [1, 2, 3])
+      expect(
+        render(s, n)
+          .flatMap((l) => l.paths)
+          .filter((d) => d === symbols.repeat2Bars),
+      ).toHaveLength(1);
+    for (const large of [true, false])
+      for (const width of [260, 310, 560, 1150]) {
+        const lines = scoreLines(s, width, large);
+        const pairLine = lines.find((l) => l.ranges.some((r) => r.bar === 2))!;
+        expect(pairLine.ranges.map((r) => r.bar)).toContain(3);
+        expect(
+          systemShapes(s, pairLine, computeSystem(s.bars, s.meter, pairLine, false, false, s)).some(
+            (v) => v.kind === 'path' && v.d === symbols.repeat2Bars,
+          ),
+        ).toBe(true);
+      }
     expect(scoreRange(s, 1, 4).signs).toEqual([]);
     s.bars[3][0].hits = [];
     expect(DrumSheetSchema.safeParse(s).success).toBe(false);
@@ -112,6 +141,47 @@ describe('written music and linked passages', () => {
 });
 
 describe('engraved drum directions', () => {
+  it('bows grace curves symmetrically across the kit, including ghosted drags', () => {
+    const drums = ['high', 'mid', 'snare', 'floor', 'floor2'] as const;
+    for (const graceFrom of drums)
+      for (const drum of drums)
+        for (const stroke of ['flam', 'drag'] as const)
+          for (const mark of [undefined, 'ghost'] as const) {
+            const s = study(1);
+            s.bars[0][0].hits = [{ tick: 0, drum, stroke, mark, graceFrom }];
+            const arc = render(s, 1)[0].paths.find((d) =>
+              /^M[-\d.e ]+ C[-\d.e ]+ C[-\d.e ]+Z$/.test(d),
+            );
+            expect(arc, [graceFrom, drum, stroke, mark].join(' ')).toBeDefined();
+            const [x, y, x1, y1, x2, y2, end, finish] = arc!
+              .split(/[MCZ ]+/)
+              .slice(1)
+              .map(Number);
+            const side = (u: number, v: number) => (end - x) * (v - y) - (finish - y) * (u - x);
+            expect(side(x1, y1)).toBeCloseTo(side(x2, y2));
+            expect
+              .soft(Math.sign(side(x1, y1)), [graceFrom, drum, stroke, mark].join(' '))
+              .toBe(KIT[graceFrom].y - KIT[drum].y >= 1 ? -1 : 1);
+          }
+  });
+  it('uses a circled cross for China and centres every buzz between the top lines', () => {
+    const s = study(1);
+    const buzz: DrumHit = { tick: 0, drum: 'snare', stroke: 'buzz' };
+    s.bars[0][0].hits = [buzz];
+    s.bars[0][1].hits = [
+      { tick: 0, drum: 'china' },
+      buzz,
+      { tick: 24, drum: 'snare', stroke: 'buzz' },
+    ];
+    const { shapes, paths, layout } = render(s, 1)[0];
+    expect(paths).toContain(symbols.open);
+    const lines = shapes.flatMap((v) =>
+      v.kind === 'line' && v.x2 - v.x1 > layout.width / 2 ? [v.y1] : [],
+    );
+    const marks = shapes.flatMap((v) => (v.kind === 'path' && v.d === symbols.buzz ? [v.ty] : []));
+    expect(marks).toHaveLength(3);
+    for (const y of marks) expect(y - lines[0]).toBeCloseTo(lines[1] - y);
+  });
   it('separates physical unisons, seconds and the opposing foot stem', () => {
     const s = study(1),
       b = s.bars[0][0];

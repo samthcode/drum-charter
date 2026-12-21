@@ -79,7 +79,7 @@ import { guardDraftNavigation } from '@/lib/navigation';
 import { PillHeroButton } from './pill-dock';
 import { PillSheet, type PillSheetHandle } from './ui';
 import { computeBarLayout, DrumBar, StripBar } from './drum-stave';
-import { GraceGroup, curve } from './drum-curves';
+import { GraceGroup, graceSlur } from './drum-curves';
 import { RepeatTools, PhraseTools } from './drum-directions';
 import { HitTools } from './drum-hit-tools';
 import { symbols } from './music-symbols';
@@ -379,7 +379,9 @@ function BeatPad({
   focus,
   onFocusHit,
   onGrace,
+  onDragGrace,
 }: {
+  onDragGrace: (hit?: DrumHit) => void;
   focus?: DrumHit;
   onFocusHit: (hit: DrumHit) => void;
   onGrace: (hit: DrumHit, d?: Drum) => void;
@@ -426,6 +428,7 @@ function BeatPad({
   function cancelPointer(e: PointerEvent<HTMLDivElement>) {
     if (pointer.current !== e.pointerId) return;
     pointer.current = null;
+    if (gracePointer.current) onDragGrace();
     gracePointer.current = null;
     setDragTo(undefined);
     setHover(null);
@@ -519,16 +522,17 @@ function BeatPad({
     };
   }
   const gracePointer = useRef<{ hit: DrumHit; x: number; y: number } | null>(null);
-  const [dragTo, setDragTo] = useState<Drum>();
-  function destination(e: PointerEvent<HTMLDivElement>) {
+  const [dragTo, setDragTo] = useState<{ hit: DrumHit; drum: Drum }>();
+  function destination(e: PointerEvent<HTMLDivElement>, hit: DrumHit) {
+    const sources = [...graceSources, hit.drum];
     const key = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-drum]')
       ?.dataset.drum as Drum | undefined;
-    if (key) return key;
+    if (key) return sources.includes(key) ? key : undefined;
     const r = e.currentTarget.getBoundingClientRect();
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
       return;
     const y = ((e.clientY - r.top) * 7) / r.height - 1.75;
-    const nearest = graceSources.reduce((best, d) =>
+    const nearest = sources.reduce((best, d) =>
       Math.abs(KIT[d].y - y) < Math.abs(KIT[best].y - y) ? d : best,
     );
     if (Math.abs(KIT[nearest].y - y) <= 0.52) return nearest;
@@ -537,9 +541,11 @@ function BeatPad({
     <div className={styles.padGrid} data-focus={!!focus || undefined}>
       <div className={styles.lanes} aria-hidden="true">
         {LANE_ANCHORS.map((lane) => {
-          const lit = hover
-            ? lane.drums.includes(hover.drum)
-            : lane.drums.some((d) => activeDrums.has(d));
+          const lit = dragTo
+            ? lane.drums.includes(dragTo.drum)
+            : hover
+              ? lane.drums.includes(hover.drum)
+              : lane.drums.some((d) => activeDrums.has(d));
           return (
             <span
               key={lane.label}
@@ -564,16 +570,27 @@ function BeatPad({
             e.currentTarget.setPointerCapture(e.pointerId);
             const node = (e.target as Element).closest<SVGElement>('[data-note]');
             const h = hits.find((h) => h.drum + h.tick === node?.dataset.note);
-            if (h && (e.target as Element).closest('[data-grace]'))
+            if (h && (e.target as Element).closest('[data-grace]')) {
+              // WebKit otherwise selects the intervening labels when dragging to the kit.
+              e.preventDefault();
               gracePointer.current = { hit: h, x: e.clientX, y: e.clientY };
-            else if (focus) {
+            } else if (focus) {
               if (h) onFocusHit(h);
             } else setHover(position(e));
           }}
           onPointerMove={(e) => {
             if (pointer.current !== e.pointerId) return;
-            if (gracePointer.current) setDragTo(destination(e));
-            else if (!focus) setHover(position(e));
+            const origin = gracePointer.current;
+            if (origin) {
+              if (Math.hypot(e.clientX - origin.x, e.clientY - origin.y) < 6) {
+                onDragGrace();
+                setDragTo(undefined);
+                return;
+              }
+              onDragGrace(origin.hit);
+              const drum = destination(e, origin.hit);
+              setDragTo(drum ? { hit: origin.hit, drum } : undefined);
+            } else if (!focus) setHover(position(e));
           }}
           onPointerCancel={cancelPointer}
           onLostPointerCapture={cancelPointer}
@@ -582,7 +599,7 @@ function BeatPad({
             const origin = gracePointer.current;
             if (origin) {
               const tap = Math.hypot(e.clientX - origin.x, e.clientY - origin.y) < 6;
-              const d = destination(e);
+              const d = destination(e, origin.hit);
               cancelPointer(e);
               if (tap || d) onGrace(origin.hit, tap ? undefined : d);
               return;
@@ -610,9 +627,9 @@ function BeatPad({
             {hits.map((hit) => {
               const { tick, drum, mark } = hit;
               const { style, accent, size } = headPosition(hit);
-              const source = hit.graceFrom ?? drum;
+              const source = dragTo?.hit === hit ? dragTo.drum : (hit.graceFrom ?? drum);
               const dy = ((((KIT[source].y - KIT[drum].y) * padSize.height) / 7) * 22) / size;
-              const gx = focus ? -25 : mark === 'ghost' ? -16 : -12;
+              const gx = focus ? -25 : mark === 'ghost' ? -17 : -14;
               const graceScale = ((focus ? 1 : 0.69) * size) / 22;
               return (
                 <Fragment key={tick + drum}>
@@ -645,13 +662,16 @@ function BeatPad({
                       <path d={symbols.marcato} transform="translate(0 -12) scale(.75)" />
                     )}
                     {hasGrace(hit) &&
-                      curve(
-                        gx - (hit.stroke === 'drag' ? 14 : 3) * (focus ? 1 : 0.69),
-                        dy + 5,
-                        -3,
-                        mark === 'ghost' ? 10 : 7,
-                        4,
-                      )}
+                      graceSlur({
+                        stem: gx,
+                        source: dy,
+                        x: 0,
+                        y: 0,
+                        rising: KIT[source].y - KIT[drum].y >= 1,
+                        ghost: mark === 'ghost',
+                        drag: hit.stroke === 'drag',
+                        scale: focus ? 1 : 0.69,
+                      })}
                     {hit.stroke === 'buzz' && (
                       <path d={symbols.buzz} transform="translate(12 -6) scale(.7)" />
                     )}
@@ -674,20 +694,20 @@ function BeatPad({
                         left: style.left,
                         top: cy(source),
                         width: 30 * graceScale,
-                        transform: `translate(${(gx * size) / 22 - 22 * graceScale}px,${-20 * graceScale}px)`,
+                        transform: `translate(${(gx * size) / 22 - 22 * graceScale}px,${-22 * graceScale}px)`,
                       }}
-                      viewBox="-22 -20 30 30"
+                      viewBox="-22 -22 30 32"
                     >
-                      <g data-grace="">
+                      <g data-grace="" data-preview={dragTo?.hit === hit || undefined}>
                         <GraceGroup
                           notes={[{ x: -3.6, y: 0, drum: source }]}
                           drag={strokeOf(hit) === 'drag'}
                         />
                         <rect
                           x={hit.stroke === 'drag' ? -21 : -10}
-                          y={-19}
+                          y={-21}
                           width={hit.stroke === 'drag' ? 28 : 17}
-                          height={28}
+                          height={30}
                           fill="transparent"
                         />
                       </g>
@@ -697,7 +717,7 @@ function BeatPad({
               );
             })}
           </div>
-          {dragTo && <span className={styles.loupe}>{KIT[dragTo].name}</span>}
+          {dragTo && <span className={styles.loupe}>{KIT[dragTo.drum].name}</span>}
           {hover && (
             <>
               <svg
@@ -743,12 +763,14 @@ function BeatPad({
 /** Shared-stave ribbon row: five borderless instruments arranged along one continuous 5-line stave. */
 function RibbonRow({
   drums,
+  available,
   locked,
   selectedDrum,
   activeDrums,
   onPick,
 }: {
   drums: readonly Drum[];
+  available?: ReadonlySet<Drum>;
   locked: boolean;
   selectedDrum: Drum;
   activeDrums: ReadonlySet<Drum>;
@@ -769,6 +791,7 @@ function RibbonRow({
             type="button"
             key={d}
             data-drum={d}
+            disabled={available && !available.has(d)}
             className={styles.kitDrum}
             data-fam={drumFamily(d)}
             data-fundamental={FUNDAMENTAL.has(d) || undefined}
@@ -889,6 +912,7 @@ export function DrumEditor({
   const [drum, setDrum] = useState<Drum>('hat');
   const [extra, setExtra] = useState(false);
   const [editing, setEditing] = useState<Drum>();
+  const [dragGrace, setDragGrace] = useState<DrumHit>();
   const [picking, setPicking] = useState(false);
   const [panel, setPanel] = useState<'repeat' | 'phrase'>();
   const [locked, setLocked] = useState(false);
@@ -1100,7 +1124,7 @@ export function DrumEditor({
         (e) => !onGrid(next.sheet, e.at) || (e.kind !== 'dynamic' && !onGrid(next.sheet, e.end)),
       )
     ) {
-      setNotice('That change would move a phrase mark. Remove the mark first.');
+      setNotice('That change would move a phrase mark.');
       return;
     }
     syncMusic(next.sheet);
@@ -1159,9 +1183,7 @@ export function DrumEditor({
   }
   function grid(n: number) {
     if (!fitsGrid(cellHits(beat, cell), cell.length, n, cell.start)) {
-      setNotice(
-        `Some hits fall between those steps. Move them or clear this ${beat.split ? 'eighth' : 'beat'} first.`,
-      );
+      setNotice(`Move off-grid hits or clear this ${beat.split ? 'eighth' : 'beat'} first.`);
       selectedGrid.current?.focus({ preventScroll: true });
       return;
     }
@@ -1312,7 +1334,6 @@ export function DrumEditor({
       else {
         const h = active.find((h) => h.drum === d);
         if (h) focusHit(h);
-        else setNotice('Choose a played note or finish Focus.');
       }
       return;
     }
@@ -1433,7 +1454,19 @@ export function DrumEditor({
       ? (focused.graceFrom ?? focused.drum)
       : focused.drum
     : drum;
-  const kitProps = { locked: locked || !!focused, selectedDrum, activeDrums, onPick: pickKitDrum };
+  const pickingFor = dragGrace ?? (selecting ? focused : undefined);
+  const available = pickingFor
+    ? new Set([...graceSources, pickingFor.drum])
+    : focused
+      ? activeDrums
+      : undefined;
+  const kitProps = {
+    available,
+    locked: locked || !!focused,
+    selectedDrum,
+    activeDrums,
+    onPick: pickKitDrum,
+  };
   const positionLabel = (
     <>
       Bar {barIndex + 1} <span>of {sheet.bars.length}</span>
@@ -1562,9 +1595,7 @@ export function DrumEditor({
                 // start later (e.g. the second group of 5/8 versus 6/8).
                 const changed = lengths.findIndex((len, i) => len !== sizes[i]);
                 if (changed >= 0 && bar.slice(changed).some((v) => v.hits.length)) {
-                  setNotice(
-                    'That metre would move or remove hits. Clear the affected beats first.',
-                  );
+                  setNotice('That metre would move or remove hits.');
                   return;
                 }
                 edit((next) => {
@@ -1954,6 +1985,7 @@ export function DrumEditor({
                   focus={focused}
                   onFocusHit={focusHit}
                   onGrace={grace}
+                  onDragGrace={setDragGrace}
                   beat={beat}
                   cell={cell}
                   scopeKey={`${barIndex}:${beatIndex}:${beat.split ? part : 'beat'}`}
@@ -1964,7 +1996,7 @@ export function DrumEditor({
                   locked={locked && !focused ? drum : undefined}
                   empty={barEmpty && !statusText}
                   activeDrums={activeDrums}
-                  layoutKey={`${sideMode ? 'side' : 'bottom'}:${landscape ? 'land' : 'port'}:${notice ? 'alert' : 'ok'}`}
+                  layoutKey={`${sideMode ? 'side' : 'bottom'}:${landscape ? 'land' : 'port'}`}
                   onStep={(nextStep) => select({ step: nextStep })}
                   onHit={hit}
                   rail={

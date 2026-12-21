@@ -4,6 +4,8 @@ import {
   type DrumSheet,
   type Expression,
   passageAt,
+  signAt,
+  signSize,
   PART_LENGTH,
   fitsGrid,
   gridTick,
@@ -576,6 +578,42 @@ export function staveLead(beat: DrumBeat, prefix: DrumMeter | 'clef' | 'barline'
   return base + Math.max(0, left - 11);
 }
 
+// A deliberate link is an indivisible printed unit. Its width is independent
+// of the source's ornaments, grid and density. Excerpts without the source
+// have already been written out by scoreRange.
+export const SIGN_SPAN = 88;
+export function placeSign(
+  sheet: DrumSheet,
+  bar: number,
+  lines: StaveLine[],
+  capacity: number,
+  maxBars: number,
+) {
+  const sign = signAt(sheet, bar);
+  if (!sign || sign.kind === 'written') return false;
+  if (sign.bar !== bar) return true;
+  const ranges = Array.from({ length: signSize(sign) }, (_, i) => ({
+    bar: bar + i,
+    from: 0,
+    to: sheet.bars[bar + i].length,
+  }));
+  const width = ranges.reduce(
+    (sum, r) => sum + SIGN_SPAN + 20 + repeatSpace(sheet, r.bar, 0, r.to),
+    0,
+  );
+  const prev = lines.at(-1);
+  if (
+    prev &&
+    !prev.ranges[0].from &&
+    prev.ranges.length + ranges.length <= maxBars &&
+    prev.width + width <= capacity
+  ) {
+    prev.ranges.push(...ranges);
+    prev.width += width;
+  } else lines.push({ ranges, showMeter: false, width: width + 20 });
+  return true;
+}
+
 /** Pack complete measures first. Only split a dense measure where a beat ends. */
 export function scoreLines(
   sheet: DrumSheet,
@@ -588,7 +626,11 @@ export function scoreLines(
   const target = available / Math.max(minScale, desired);
   const limit = available / minScale;
   const lines: StaveLine[] = [];
+  const capacity = large
+    ? Math.max(available / 1.25, Math.min(560, available / 0.5))
+    : available / (0.55 * scale);
   for (const [bar, beats] of sheet.bars.entries()) {
+    if (placeSign(sheet, bar, lines, capacity, 4)) continue;
     const meter = barMeter(sheet, bar);
     const lengths = beatLengths(meter);
     const change = bar === 0 || meter !== barMeter(sheet, bar - 1);
@@ -601,9 +643,6 @@ export function scoreLines(
       staveLead(beats[0], change ? meter : 'barline');
     // Use complete bars across the line, including changes of metre. On a
     // phone a pair of ordinary bars can share a system even in the reader.
-    const capacity = large
-      ? Math.max(available / 1.25, Math.min(560, available / 0.5))
-      : available / (0.55 * scale);
     if (
       previous &&
       previous.ranges.length < 4 &&

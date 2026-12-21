@@ -9,6 +9,7 @@ import {
   headOf,
   hasGrace,
   signAt,
+  emptyBar,
   passageAt,
   comparePoint,
   type Point,
@@ -31,11 +32,12 @@ import {
   graceChord,
   restSpans,
   scoreLines,
+  SIGN_SPAN,
   staveLead,
   stemLength,
   type StaveLine,
 } from '@/lib/drum-notation';
-import { curve, GraceGroup } from './drum-curves';
+import { curve, graceSlur, GraceGroup } from './drum-curves';
 import { symbols } from './music-symbols';
 import styles from './drum-stave.module.css';
 
@@ -71,27 +73,10 @@ function heads(hits: DrumHit[], x: number, feet: boolean, dotted: boolean, beat?
   const right = x + Math.max(...chord.map((h) => h.right));
   const owner = chord.find((h) => hasGrace(h.hit));
   const graceX = left - 12;
-  const slurEnd = x + (owner?.offset ?? 0) - 3;
-  const finish = (owner?.y ?? 0) + (owner?.hit.mark === 'ghost' ? 10 : 7);
-  // Keep the arc on the head side. Omit it when a lower chord member
-  // occupies the corridor to the owner (including a displaced second).
-  const slurClear =
-    owner &&
-    grace.length === 1 &&
-    !chord.some(
-      (h) =>
-        h !== owner &&
-        x + h.left < slurEnd + 4 &&
-        h.y >= Math.min(grace[0].y, owner.y) &&
-        h.y <= Math.max(grace[0].y + 12, finish + 9),
-    ) &&
-    (feet ||
-      !beat?.hits.some(
-        (h) =>
-          isFoot(h.drum) &&
-          h.tick === owner.hit.tick &&
-          KIT[h.drum].y * 10 - (h.mark === 'ghost' ? 8 : 6) < Math.max(finish + 7, grace[0].y + 12),
-      ));
+  const feetHere =
+    feet || !owner
+      ? []
+      : (beat?.hits.filter((h) => isFoot(h.drum) && h.tick === owner?.hit.tick) ?? []);
   return (
     <>
       {grace.length > 0 && (
@@ -99,14 +84,29 @@ function heads(hits: DrumHit[], x: number, feet: boolean, dotted: boolean, beat?
           <g transform={`translate(${graceX} 0)`}>
             <GraceGroup notes={grace} drag={owner?.hit.stroke === 'drag'} />
           </g>
-          {slurClear &&
-            curve(
-              graceX - (owner.hit.stroke === 'drag' ? 14 : 3),
-              grace[0].y + 5,
-              slurEnd,
-              finish,
-              4,
-            )}
+          {owner &&
+            grace.length === 1 &&
+            graceSlur({
+              stem: graceX,
+              source: grace[0].y,
+              x: x + owner.offset,
+              y: owner.y,
+              rising: grace[0].y - owner.y >= 10,
+              ghost: owner.hit.mark === 'ghost',
+              drag: owner.hit.stroke === 'drag',
+              blocked: (px, py) =>
+                chord.some(
+                  (h) =>
+                    h !== owner &&
+                    px >= x + h.left - 1 &&
+                    px <= x + h.right + 1 &&
+                    Math.abs(py - h.y) < (h.hit.mark === 'ghost' ? 9 : 6.5),
+                ) ||
+                feetHere.some(
+                  (h) => px >= x - 14 && py > KIT[h.drum].y * 10 - (h.mark === 'ghost' ? 9 : 7),
+                ) ||
+                (owner.y <= -10 && px >= x + owner.offset - 11 && Math.abs(py + 10) < 2),
+            })}
         </>
       )}
       {chord[0].groupedGhost && (
@@ -189,7 +189,7 @@ function voiceGeometry(layout: BeatLayout, feet: boolean, both: boolean) {
     if (!feet)
       for (const e of run)
         for (const h of e.hits)
-          if (hasGrace(h)) edge = Math.min(edge, KIT[h.graceFrom ?? h.drum].y * 10 - 21);
+          if (hasGrace(h)) edge = Math.min(edge, KIT[h.graceFrom ?? h.drum].y * 10 - 25);
     for (const [at, centre] of rests) {
       if (at <= run[0].at || at >= run.at(-1)!.at) continue;
       // Leave room for hooks either side of an internal rest.
@@ -305,7 +305,7 @@ function Voice({ layout, feet }: { layout: SystemBeat; feet: boolean }) {
                     : glyph('accent', x, accentY + (feet ? 9 : 0)))}
                 {hits.some((h) => h.technique === 'bark') && glyph('closed', x + 15, stateY, 0.76)}
                 {hits.some((h) => h.technique === 'half-open') && glyph('half', x, stateY, 0.9)}
-                {inner.stroke === 'buzz' && glyph('buzz', stem, 3, 0.84)}
+                {inner.stroke === 'buzz' && glyph('buzz', stem, 5, 0.7)}
                 {roll && glyph('roll', stem, KIT[inner.drum].y * 10 - 16, 0.74)}
               </g>
             );
@@ -467,8 +467,10 @@ export function computeSystem(
   const parts = stave.ranges.map(({ bar, from, to, change }, index) => {
     if (change) currentMeter = change;
     const lengths = beatLengths(currentMeter);
-    const beats = bars[bar];
     const indexBar = bar + offset;
+    const sign = sheet && signAt(sheet, indexBar);
+    const linked = sign && sign.kind !== 'written' && !from && to === bars[bar].length;
+    const beats = linked ? emptyBar(currentMeter) : bars[bar];
     const passage = sheet && passageAt(sheet, indexBar);
     const opening = passage?.start === indexBar && !from;
     const closing = passage?.end === indexBar && to === beats.length ? passage : undefined;
@@ -493,10 +495,12 @@ export function computeSystem(
       .slice(from, to)
       .map((l) => ({
         ...l,
+        width: linked ? SIGN_SPAN / beats.length : l.width,
         geometry: [false, true].map((foot) => voiceGeometry(l, foot, hands && feet)),
       }));
     return {
       indexBar,
+      sign: linked ? sign : undefined,
       opening,
       closing,
       hands,
@@ -619,6 +623,15 @@ export function computeSystem(
   };
 }
 
+// The preview and filmstrip both need the whole pair to place its shared sign.
+function editorBars(bar: DrumBeat[], sheet: DrumSheet | undefined, index: number) {
+  const sign = sheet && signAt(sheet, index);
+  const offset = sign?.bar ?? index;
+  const bars = sheet && sign?.kind === 'two' ? sheet.bars.slice(offset, offset + 2) : [bar];
+  const ranges = bars.map((beats, i) => ({ bar: i, from: 0, to: beats.length }));
+  return { bars, offset, ranges, linked: sign && sign.kind !== 'written' };
+}
+
 /** Exact beat highlight spans for an interactive DrumBar so external beat tabs align 1:1. */
 export function computeBarLayout(
   bar: DrumBeat[],
@@ -626,8 +639,9 @@ export function computeBarLayout(
   sheet?: DrumSheet,
   offset = 0,
 ): BarLayout {
-  const stave = { ranges: [{ bar: 0, from: 0, to: bar.length }], showMeter: true, width: 0 };
-  const computed = computeSystem([bar], meter, stave, true, false, sheet, offset);
+  const group = editorBars(bar, sheet, offset);
+  const stave = { ranges: group.ranges, showMeter: true, width: group.linked ? 320 : 0 };
+  const computed = computeSystem(group.bars, meter, stave, true, false, sheet, group.offset);
   return {
     ...computed,
     viewBoxWidth: computed.width + 2,
@@ -655,6 +669,7 @@ export function DrumBar({
 
 export function DrumSystem({
   strip,
+  stripHalf,
   bars,
   meter,
   stave,
@@ -667,6 +682,7 @@ export function DrumSystem({
   sheet,
 }: {
   strip?: 'start' | 'continue';
+  stripHalf?: 0 | 1;
   bars: DrumBeat[][];
   meter: DrumMeter;
   stave: StaveLine;
@@ -680,7 +696,13 @@ export function DrumSystem({
   return (
     <svg
       className={styles.bar}
-      viewBox={strip ? `0 -96 ${width} 232` : `0 ${-above} ${width + 2} ${height}`}
+      viewBox={
+        stripHalf !== undefined
+          ? `${(stripHalf * width) / 2} -96 ${width / 2} 232`
+          : strip
+            ? `0 -96 ${width} 232`
+            : `0 ${-above} ${width + 2} ${height}`
+      }
       aria-hidden="true"
       fill="currentColor"
     >
@@ -745,21 +767,12 @@ export function DrumSystem({
             }
             return <Voice layout={layout} feet={foot} />;
           }
-          // Standard engraving: never begin a new system with a one-bar repeat sign — restate
-          // the pattern in bar 1 of the system, and centre `%` between the barlines.
-          const sign = sheet && signAt(sheet, indexBar);
-          const pair =
-            sign?.kind === 'two' &&
-            parts.findIndex((p) => p.indexBar === sign.bar) > 0 &&
-            [sign.bar, sign.bar + 1].every((i) =>
-              parts.some((p) => p.indexBar === i && p.complete && !p.from),
-            );
-          const pairFirst = pair && sign?.bar === indexBar;
+          // Only automatic print shortening restates the pattern at a line break.
+          const sign = parts[part].sign;
+          const pair = sign?.kind === 'two';
+          const pairFirst = pair && sign.bar === indexBar;
           const single =
-            (part > 0 || strip || selectBeat || partBoxes.length) &&
-            (repeats?.has(indexBar) || sign?.kind === 'one') &&
-            !from &&
-            complete;
+            sign?.kind === 'one' || (part > 0 && repeats?.has(indexBar) && !from && complete);
           const repeat = pair || single;
           const leftBarline = layouts[0].start - lead;
           const join = !!parts[part - 1]?.closing && !change;
@@ -783,6 +796,9 @@ export function DrumSystem({
                     : 23
                 : 0) +
             (join ? -2 : 3);
+          // openX is just past the clef/metre. Do not inherit the first
+          // written hit's left bearing when centring a repeat sign.
+          const musicLeft = opening ? openX + 14 : part && !change ? leftBarline : openX - 3;
           return (
             <g key={part}>
               {change && metre(change.split('/')[0], 10, leftBarline + 21)}
@@ -824,8 +840,7 @@ export function DrumSystem({
                   {!numberAll && glyph('label2', end, -8)}
                 </>
               )}
-              {single &&
-                glyph('repeat1Bar', (leftBarline + lead - 20 + end - (closing ? 13 : 0)) / 2, 20)}
+              {single && glyph('repeat1Bar', (musicLeft + end - (closing ? 16 : 0)) / 2, 20)}
               {!repeat && !hands && !feet && glyph('rest1', (layouts[0].start + end) / 2 - 12, 10)}
               {!repeat &&
                 layouts.map((layout, i) => {
@@ -914,16 +929,14 @@ export const StripBar = memo(
     first: boolean;
     change: boolean;
   }) {
-    const stave = {
-      ranges: [{ bar: 0, from: 0, to: bar.length }],
-      showMeter: first || change,
-      width: 410,
-    };
-    const layout = computeSystem([bar], meter, stave, false, !first, sheet, index);
+    const { bars, offset, ranges } = editorBars(bar, sheet, index);
+    const stave = { ranges, showMeter: first || change, width: 410 * bars.length };
+    const layout = computeSystem(bars, meter, stave, false, !first, sheet, offset);
     return (
       <DrumSystem
         sheet={sheet}
-        bars={[bar]}
+        bars={bars}
+        stripHalf={bars.length === 2 ? (index === offset ? 0 : 1) : undefined}
         meter={meter}
         stave={stave}
         layout={layout}

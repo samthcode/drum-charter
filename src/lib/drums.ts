@@ -14,7 +14,7 @@ export const KIT = {
   floor: { name: 'Floor tom', y: 2.5, head: 'black' },
   ride: { name: 'Ride', y: 0, head: 'cross' },
   crash2: { name: 'Crash 2', y: -1.5, head: 'cross' },
-  china: { name: 'China', y: -1, head: 'triangle' },
+  china: { name: 'China', y: -1, head: 'open' },
   splash: { name: 'Splash', y: -1.5, head: 'diamond' },
   floor2: { name: 'Floor 2', y: 3, head: 'black' },
   kick2: { name: 'Kick 2', y: 4, head: 'black' },
