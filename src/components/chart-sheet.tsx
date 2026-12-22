@@ -1834,14 +1834,28 @@ function ChartReader({
           gig || snapshot
             ? undefined
             : (next, original, linked) => {
-                const latest = getLibrary().charts.find((c) => c.id === id);
+                const latestLib = getLibrary();
+                const latest = latestLib.charts.find((c) => c.id === id);
                 const currentScore =
                   latest && allSheets(latest.content).find((s) => s.id === next.id);
                 const visibilityChanged = !!original.hidden !== !!next.hidden;
                 const unlinking =
                   !!original.sourceId && !next.sourceId && sameScore(next, original);
                 const musicChanged = !visibilityChanged && !unlinking;
-                if (!currentScore || (musicChanged && !sameScore(currentScore, original))) {
+                const linkedTarget =
+                  linked && original.sourceId
+                    ? latestLib.sheetMusic?.find((s) => s.id === original.sourceId)
+                    : undefined;
+                const linkedConflict =
+                  linked &&
+                  !!original.sourceId &&
+                  (currentScore?.sourceId !== original.sourceId ||
+                    (!!linkedTarget && !sameScore(linkedTarget, original)));
+                if (
+                  !currentScore ||
+                  (musicChanged && !sameScore(currentScore, original)) ||
+                  linkedConflict
+                ) {
                   showToast(
                     !musicChanged
                       ? 'Sheet removed in another tab'

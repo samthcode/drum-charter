@@ -1074,7 +1074,7 @@ function MusicPicker({
 
 /** Embedded in the parent form. Music is saved independently on Insert, the placement on Save. */
 export function SheetAttachments({
-  draft: { sheets, original },
+  draft: { sheets },
   onChange,
   meter,
   label,
@@ -1171,13 +1171,8 @@ export function SheetAttachments({
       onChange((current) => updateLinkedDraft(current, sourceId, edited));
     };
     const targets = linkedTargets(sourceId, { chartId, placementId: next.id });
-    // The open form decides for its own placements: some it has unlinked or removed, and any
-    // it has added are not in the stored chart yet.
-    const following = new Set(sheets.filter((s) => s.sourceId === sourceId).map((s) => s.id));
-    const own = new Set(original.map((s) => s.id));
-    targets.places = targets.places.filter(
-      (p) => p.chartId !== chartId || !own.has(p.placementId) || following.has(p.placementId),
-    );
+    // syncLinkedScore immediately updates every still-stored placement (including siblings
+    // unlinked or removed only in this unsaved draft), plus any newly added draft placements.
     const stored = new Set(chartSheets().map((s) => s.id));
     const unsaved = sheets.filter(
       (s) => s.sourceId === sourceId && s.id !== next.id && !stored.has(s.id),

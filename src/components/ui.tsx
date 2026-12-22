@@ -461,6 +461,13 @@ function untrackSheet(sheet: HTMLDialogElement) {
   stackObserver?.unobserve(sheet);
 }
 
+/** Live bottom inset of `below` while a software keyboard (or its glide) lifts it. */
+function liftedParentBottom(below: HTMLElement | null | undefined): string | null {
+  if (!below || below.dataset.keyboard !== 'true') return null;
+  const bottom = parseFloat(getComputedStyle(below).bottom);
+  return Number.isFinite(bottom) && bottom > 0 ? `${bottom.toFixed(2)}px` : null;
+}
+
 /** Where a sheet opens from and closes into: the bar of the sheet beneath it, or the dock. */
 function measurePillOrigin(sheet: HTMLElement | null, fromSearch: boolean) {
   const below = sheetBelow(sheet);
@@ -527,7 +534,7 @@ function measureSheetHeightBounds(dialog: HTMLDialogElement): SheetHeightBounds 
 }
 
 function sheetViewportKey(dialog: HTMLDialogElement): string {
-  return `${dialog.style.getPropertyValue('--viewport-height')}|${dialog.style.getPropertyValue('--viewport-top')}|${dialog.style.getPropertyValue('--viewport-bottom')}|${dialog.dataset.keyboard ?? ''}|${window.innerHeight}`;
+  return `${dialog.style.getPropertyValue('--viewport-height')}|${dialog.style.getPropertyValue('--viewport-top')}|${dialog.style.getPropertyValue('--viewport-bottom')}|${dialog.style.bottom}|${dialog.dataset.keyboard ?? ''}|${window.innerHeight}`;
 }
 
 const pillReturnTimers = new WeakMap<HTMLElement, number>();
@@ -659,6 +666,9 @@ function runPillCloseMorph(
   lockMorphSections(body);
   el.dataset.closing = 'true';
   el.style.transform = '';
+  const initialParentBottom =
+    el.dataset.keyboard === 'true' ? null : liftedParentBottom(sheetBelow(el));
+  if (initialParentBottom) el.style.bottom = initialParentBottom;
   el.style.height = `${startHeight}px`;
   if (animateWidth) {
     el.style.width = `${startWidth}px`;
@@ -706,6 +716,9 @@ function runPillCloseMorph(
     const dt = (now - lastTime) / 1000;
     lastTime = now;
     if (trackDock) origin = measurePillOrigin(el, landOnSearch);
+    const parentBottom = el.dataset.keyboard === 'true' ? null : liftedParentBottom(sheetBelow(el));
+    if (parentBottom) el.style.bottom = parentBottom;
+    else if (el.style.bottom) el.style.bottom = '';
     const targetHeight = targetHeightOf();
     const targetRadius = targetRadiusOf();
 
@@ -1123,6 +1136,7 @@ function useDialogLifecycle({
           d.style.maxHeight = '';
           d.style.width = '';
           d.style.maxWidth = '';
+          d.style.bottom = '';
           d.style.overflow = '';
           d.style.borderRadius = '';
           d.style.transform = '';
@@ -1328,6 +1342,7 @@ function useDialogLifecycle({
         d.style.maxHeight = '';
         d.style.width = '';
         d.style.maxWidth = '';
+        d.style.bottom = '';
         d.style.borderRadius = '';
       }
       if (body) {
@@ -1384,13 +1399,22 @@ function useDialogLifecycle({
             : targetWidth;
         const animateWidth = Math.abs(targetWidth - startWidth) > 1;
         const heightChanged = Math.abs(naturalHeight - startHeight) > 4;
+        const parentSheet = sheetBelow(d);
+        const followParentBottom = () =>
+          d.dataset.keyboard === 'true' ? null : liftedParentBottom(parentSheet);
+        const startBottom = replacedRect ? null : followParentBottom();
 
         // A replacing sheet always springs, however little its height changes.
-        if (replacedRect || heightChanged || origin.fromSearch || animateWidth) {
+        if (replacedRect || heightChanged || origin.fromSearch || animateWidth || startBottom) {
           const startRadius = replacedRect ? 24 : origin.fromSearch ? 22 : 27;
           const targetRadius = 24;
           lockMorphSections(body);
           d.dataset.morphing = 'true';
+          if (startBottom) {
+            d.style.bottom = startBottom;
+            bounds = measureSheetHeightBounds(d);
+            boundsKey = sheetViewportKey(d);
+          }
           d.style.height = `${startHeight}px`;
           d.style.maxHeight = `${bounds.overshootCeiling.toFixed(2)}px`;
           if (animateWidth) d.style.width = `${startWidth}px`;
@@ -1465,6 +1489,10 @@ function useDialogLifecycle({
             lastTime = now;
             armFallback();
 
+            const parentBottom = replacedRect ? null : followParentBottom();
+            if (parentBottom) d.style.bottom = parentBottom;
+            else if (d.style.bottom) d.style.bottom = '';
+
             // Refresh height bounds only when the viewport/keyboard state actually changes,
             // so a rising keyboard animates with the spring without extra layout reads.
             const nextKey = sheetViewportKey(d);
@@ -1515,7 +1543,7 @@ function useDialogLifecycle({
               body.style.transform = `translateY(${ty.toFixed(2)}px) scale(${scale.toFixed(4)})`;
             }
 
-            if (nextH.done && nextR.done && widthDone && liftDone) {
+            if (nextH.done && nextR.done && widthDone && liftDone && !parentBottom) {
               land();
               return;
             }

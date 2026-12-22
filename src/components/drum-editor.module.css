@@ -165,8 +165,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--ops-w);
   grid-template-areas:
-    'tabs tabs'
-    'bar ops';
+    'bar ops'
+    'tabs tabs';
   column-gap: var(--ops-gap);
   padding: 3px 0 2px;
   border-top: 1px solid var(--border-subtle);
@@ -645,7 +645,7 @@
   color: var(--hl-ink);
 }
 .statusChip[data-tone='alert'] {
-  padding-inline: 5px;
+  padding-inline: 8px;
   white-space: normal;
   line-height: 1.15;
   background: color-mix(in srgb, var(--warning) 16%, var(--drawer-surface));
@@ -1865,31 +1865,46 @@
   }
 }
 
-/* In landscape the bar tabs keep a full line to scroll and drag along. */
+/* In landscape the bar actions stay anchored at the top of the strip, with the single-bar
+   label or bar tabs cleanly beneath them so adding bar 2 never moves a button under the finger. */
 @media (min-width: 600px) and (max-height: 520px) {
-  .body .barStrip:has(.barTabs) {
+  .body .barStrip {
     flex-wrap: wrap;
     gap: 0;
   }
   .barStrip .barTabs {
     flex: 1 0 100%;
   }
-  /* The toolbar opposite is a row taller than the name, so the tabs move up beside it. */
-  .body:has(.toolbar) .barStrip:has(.barTabs) {
+  /* The toolbar opposite is a row taller than the name, so the strip moves up beside it
+     consistently whether showing one bar or several. */
+  .body:has(.toolbar) .barStrip {
     margin-top: calc(6px - var(--short-target));
   }
   .body .barOps {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(36px, 1fr)) repeat(3, minmax(0, 1fr)) auto repeat(
+        2,
+        minmax(0, 1fr)
+      );
+    align-items: center;
+    flex: 1 0 100%;
     min-width: 0;
   }
+  .body .barStrip:not(:has(.barTabs)) .barOps .position {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin-right: 0;
+    min-height: 22px;
+    padding: 2px 2px 0;
+    font-size: 11.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .body .barOps .barIcon {
-    flex-shrink: 1;
+    width: 100%;
   }
   .body .barOps .clipBtn {
-    min-width: 40px;
-  }
-  .body .barStrip:has(.barTabs) .barOps {
-    flex: 1 0 100%;
-    justify-content: space-between;
+    min-width: 36px;
   }
   .body .barOps button {
     min-height: var(--short-target);

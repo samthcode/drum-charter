@@ -1069,8 +1069,10 @@ test.describe('linked scores edited from an open form', () => {
         .first()
         .tap();
       await rename(page, 'Pocket', 'Louder');
-      // The open form has already let the other placement go, so no prompt interrupts the edit.
-      await expect(prompt(page)).toHaveCount(0);
+      // The still-stored sibling would be updated right away until this form saves, so prompt.
+      await expect(prompt(page)).toContainText('1 other place in this chart');
+      await button(prompt(page), 'Update linked').tap();
+      await expect(prompt(page)).toBeHidden();
       await button(page, 'Save').tap();
       await expect(previews(page, 'Louder')).toHaveCount(1);
       await expect(previews(page, 'Pocket')).toHaveCount(change === 'copy' ? 1 : 0);
@@ -1087,7 +1089,8 @@ test.describe('linked scores edited from an open form', () => {
     await openLinkedSection(page);
     await page.getByRole('button', { name: 'Make a copy · Pocket' }).first().tap();
     await rename(page, 'Pocket', 'Louder');
-    await expect(prompt(page)).toHaveCount(0);
+    await button(prompt(page), 'Update linked').tap();
+    await expect(prompt(page)).toBeHidden();
     await button(page, 'Cancel').tap();
     await expect(previews(page, 'Louder')).toHaveCount(2);
     await notes(page).tap();
@@ -1196,5 +1199,50 @@ test.describe('linked scores edited from an open form', () => {
     await saved(page);
     await page.goto('/sheet-music');
     await expect(page.getByRole('list', { name: 'Scores' })).toContainText('Tighter');
+  });
+
+  test('a stale chart editor saves a copy when another tab unlinked and updated the library score', async ({
+    page,
+    context,
+  }) => {
+    const score = pocket();
+    const id = await openSong(
+      page,
+      (chart) => {
+        chart.content.sections[0].sheets = [linkedMusicCopy(score)];
+      },
+      [score],
+    );
+    await previews(page, 'Pocket').tap();
+    await button(page.getByRole('dialog', { name: 'Pocket', exact: true }), 'Edit').tap();
+    const editor = await nameScore(page, 'First tab');
+
+    const other = await context.newPage();
+    await other.goto(`/charts/${id}/edit`);
+    await previews(other, 'Pocket').tap();
+    const otherPreview = other.getByRole('dialog', { name: 'Pocket', exact: true });
+    await otherPreview.getByRole('button', { name: 'Make a copy · Pocket' }).tap();
+    await expect(otherPreview).toBeHidden();
+    await saved(other);
+    await other.goto('/sheet-music');
+    const scores = other.getByRole('list', { name: 'Scores' });
+    await scores.getByText('Pocket', { exact: true }).click();
+    await button(other.getByRole('dialog', { name: 'Pocket', exact: true }), 'Edit').click();
+    await button(await nameScore(other, 'Second tab'), 'Save').click();
+    await expect(scores).toContainText('Second tab');
+    await saved(other);
+
+    await button(editor, 'Save').tap();
+    await expect(editor).toBeHidden();
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Chart changed. Saved a copy in Sheet Music.' }),
+    ).toBeVisible();
+    await saved(page);
+    await other.reload();
+    await expect(scores).toContainText('Second tab');
+    await expect(scores).toContainText('First tab');
+    await other.goto(`/charts/${id}/edit`);
+    await expect(previews(other, 'Pocket')).toHaveCount(1);
+    await other.close();
   });
 });

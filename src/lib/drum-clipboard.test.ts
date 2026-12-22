@@ -148,6 +148,14 @@ describe('repeat bar button', () => {
     expect(afterHairpin.expressions).toEqual(singleBarHairpin.expressions);
     expect(DrumSheetSchema.safeParse(afterHairpin).success).toBe(true);
 
+    const swell = four(2);
+    swell.bars[0][0] = beat(1, [0], 'ride');
+    swell.bars[1][0] = beat(1, [0], 'ride');
+    swell.expressions = [{ kind: 'swell', drum: 'ride', at: point(0), end: point(1) }];
+    expect(canAppendRepeatBar(swell, 0)).toBe(false);
+    expect(appendRepeatBar(swell, 0)).toBeUndefined();
+    expect(canAppendRepeatBar(swell, 1)).toBe(true);
+
     const dynamic = four(1);
     dynamic.expressions = [{ kind: 'dynamic', value: 'mf', at: point(0) }];
     expect(appendRepeatBar(dynamic, 0)!.expressions).toEqual(dynamic.expressions);
@@ -203,27 +211,24 @@ describe('pasting bars', () => {
     expect(result).toMatchObject({ bar: 3, beat: 0, tick: 0 });
   });
 
-  it('flows through the beats from a selected run of beats or steps', () => {
-    const sheet = four(3);
+  it('still inserts whole bars (keeping their metadata) even when beats or steps are selected', () => {
+    const sheet = four(2);
     sheet.bars[0] = [0, 1, 2, 3].map(() => beat(4, [0, 12, 36]));
+    sheet.expressions = [{ kind: 'dynamic', value: 'ff', at: point(0) }];
     const clip = copyBars(sheet, 0, 0);
-    const midBar = paste(sheet, clip, { barIndex: 1, selectedBeats: [2, 3] }).sheet;
-    expect(midBar.bars[1].slice(2)).toEqual(sheet.bars[0].slice(0, 2));
-    expect(midBar.bars[2].slice(0, 2)).toEqual(sheet.bars[0].slice(2));
-    expect(midBar.bars[1][0]).toEqual(sheet.bars[1][0]);
-    const midBeat = paste(sheet, clip, { barIndex: 1, stepTick: 24, selectedSteps: true }).sheet;
-    expect(timeline(midBeat, 1)).toEqual([
-      0,
-      ...timeline(sheet)
-        .slice(0, 12)
-        .map((t) => t + 24),
-    ]);
-
-    const mixed = score('6/8', '4/4');
-    mixed.bars[0] = [beat(3, [0, 24, 48]), beat(3, [0, 24, 48])];
-    const into = paste(mixed, copyBars(mixed, 0, 0), { barIndex: 1, selectedBeats: [0, 1] }).sheet;
-    expect(into.meters).toEqual(['6/8', '4/4']);
-    expect(timeline(into, 1)).toEqual([0, 24, 48, 72, 96, 120]);
+    const fromBeats = paste(sheet, clip, { barIndex: 1, selectedBeats: [2, 3] });
+    expect(fromBeats.sheet.bars).toHaveLength(3);
+    expect(fromBeats.sheet.bars[2]).toEqual(sheet.bars[0]);
+    expect(fromBeats.sheet.expressions).toContainEqual({
+      kind: 'dynamic',
+      value: 'ff',
+      at: point(2),
+    });
+    expect(fromBeats).toMatchObject({ bar: 2, beat: 0, tick: 0 });
+    const fromSteps = paste(sheet, clip, { barIndex: 1, stepTick: 24, selectedSteps: true });
+    expect(fromSteps.sheet.bars).toHaveLength(3);
+    expect(fromSteps.sheet.bars[2]).toEqual(sheet.bars[0]);
+    expect(fromSteps).toMatchObject({ bar: 2, beat: 0, tick: 0 });
   });
 
   it('brings its metres, repeats, passages and phrase marks along', () => {
@@ -385,7 +390,7 @@ describe('pasting beats', () => {
       });
     // The triplet would start on the third eighth of a compound beat.
     expect(into(0, 1)).toEqual({
-      error: 'Can’t split a tuplet across a beat boundary without changing its rhythm.',
+      error: 'Can’t split this tuplet across beats.',
     });
     expect(into(2, 2)).toHaveProperty('error');
     const inside = into(1, 1);
@@ -425,22 +430,20 @@ describe('pasting beats', () => {
       for (const to of METRES) {
         const sheet = score(from, to, to);
         sheet.bars[0] = beatLengths(from).map((n, i) => rhythms[n][i % rhythms[n].length]);
-        const clip = copyBars(sheet, 0, 0);
         const beats = copyBeats(sheet, 0, 0, sheet.bars[0].length - 1);
         const lengths = beatLengths(to);
-        for (let beatIndex = 0; beatIndex < lengths.length; beatIndex++)
-          for (const music of [clip, beats]) {
-            // Clear the rest, so only pasted hits are left to compare.
-            const blank = { ...sheet, bars: [sheet.bars[0], emptyBar(to), emptyBar(to)] };
-            const next = paste(blank, music, {
-              barIndex: 1,
-              selectedBeats: [beatIndex, beatIndex],
-            }).sheet;
-            const start = lengths.slice(0, beatIndex).reduce((a, b) => a + b, 0);
-            expect(timeline(next, 1).map((t) => t - start)).toEqual(
-              timeline({ ...sheet, bars: [sheet.bars[0]] }),
-            );
-          }
+        for (let beatIndex = 0; beatIndex < lengths.length; beatIndex++) {
+          // Clear the rest, so only pasted hits are left to compare.
+          const blank = { ...sheet, bars: [sheet.bars[0], emptyBar(to), emptyBar(to)] };
+          const next = paste(blank, beats, {
+            barIndex: 1,
+            selectedBeats: [beatIndex, beatIndex],
+          }).sheet;
+          const start = lengths.slice(0, beatIndex).reduce((a, b) => a + b, 0);
+          expect(timeline(next, 1).map((t) => t - start)).toEqual(
+            timeline({ ...sheet, bars: [sheet.bars[0]] }),
+          );
+        }
       }
   });
 });
@@ -541,7 +544,7 @@ describe('pasting from inside a beat', () => {
         stepTick: 24,
       }),
     ).toEqual({
-      error: 'Can’t split a tuplet across a beat boundary without changing its rhythm.',
+      error: 'Can’t split this tuplet across beats.',
     });
   });
 
@@ -572,7 +575,7 @@ describe('pasting from inside a beat', () => {
     sheet.bars[1][0] = beat(3, [0, 16, 32], 'hat');
     sheet.bars[1][1] = beat(5, [0, 10, 19], 'hat');
     const straight = copySteps(sheet, 0, 0, 0, 0, 1);
-    const error = { error: 'These rhythms don’t fit in one beat together.' };
+    const error = { error: 'These rhythms don’t fit in one beat.' };
     const at = (beatIndex: number, stepTick: number) =>
       pasteClipboard(sheet, straight, { mode: 'overwrite', barIndex: 1, beatIndex, stepTick });
     expect(at(0, 16)).toEqual(error);

@@ -2211,64 +2211,6 @@ export function DrumEditor({
           >
             <span ref={staveProbe} className={styles.staveProbe} aria-hidden="true" />
             <div className={styles.barStrip}>
-              {sheet.bars.length > 1 && (
-                <div className={styles.barTabs} role="group" aria-label="Bars" {...barDrag.row}>
-                  {sheet.bars.map((measure, i) => (
-                    <button
-                      ref={(el) => {
-                        barTabs.current[i] = el;
-                      }}
-                      type="button"
-                      key={i}
-                      className={styles.barTab}
-                      aria-label={`Bar ${i + 1}`}
-                      tabIndex={barIndex === i ? 0 : -1}
-                      aria-pressed={barIndex === i}
-                      {...rangeProps(barRange, i, barDrag.held)}
-                      onClick={(e) => (e.shiftKey ? extendBars(barIndex, i) : chooseBar(i))}
-                      onKeyDown={(e) => {
-                        const from = e.shiftKey && scope.kind === 'bars' ? (scope.to ?? i) : i;
-                        const to = {
-                          ArrowLeft: from - 1,
-                          ArrowRight: from + 1,
-                          Home: 0,
-                          End: sheet.bars.length - 1,
-                        }[e.key];
-                        if (to === undefined) return;
-                        e.preventDefault();
-                        if (e.shiftKey) {
-                          if (!sheet.bars[to]) return;
-                          extendBars(barIndex, to);
-                          barTabs.current[to]?.scrollIntoView({
-                            block: 'nearest',
-                            inline: 'nearest',
-                          });
-                          return;
-                        }
-                        barTabs.current[to]?.focus({ preventScroll: true });
-                        barTabs.current[to]?.click();
-                      }}
-                    >
-                      {i + 1}
-                      {passageAt(sheet, i) && (
-                        <span
-                          className={styles.bracket}
-                          data-start={passageAt(sheet, i)?.start === i}
-                          data-end={passageAt(sheet, i)?.end === i}
-                        />
-                      )}
-                      <StripBar
-                        sheet={sheet}
-                        index={i}
-                        bar={measure}
-                        meter={barMeter(sheet, i)}
-                        first={i === 0}
-                        change={i > 0 && barMeter(sheet, i) !== barMeter(sheet, i - 1)}
-                      />
-                    </button>
-                  ))}
-                </div>
-              )}
               <div className={styles.barOps}>
                 <button
                   type="button"
@@ -2384,6 +2326,64 @@ export function DrumEditor({
                   <Trash2 size={14} />
                 </button>
               </div>
+              {sheet.bars.length > 1 && (
+                <div className={styles.barTabs} role="group" aria-label="Bars" {...barDrag.row}>
+                  {sheet.bars.map((measure, i) => (
+                    <button
+                      ref={(el) => {
+                        barTabs.current[i] = el;
+                      }}
+                      type="button"
+                      key={i}
+                      className={styles.barTab}
+                      aria-label={`Bar ${i + 1}`}
+                      tabIndex={barIndex === i ? 0 : -1}
+                      aria-pressed={barIndex === i}
+                      {...rangeProps(barRange, i, barDrag.held)}
+                      onClick={(e) => (e.shiftKey ? extendBars(barIndex, i) : chooseBar(i))}
+                      onKeyDown={(e) => {
+                        const from = e.shiftKey && scope.kind === 'bars' ? (scope.to ?? i) : i;
+                        const to = {
+                          ArrowLeft: from - 1,
+                          ArrowRight: from + 1,
+                          Home: 0,
+                          End: sheet.bars.length - 1,
+                        }[e.key];
+                        if (to === undefined) return;
+                        e.preventDefault();
+                        if (e.shiftKey) {
+                          if (!sheet.bars[to]) return;
+                          extendBars(barIndex, to);
+                          barTabs.current[to]?.scrollIntoView({
+                            block: 'nearest',
+                            inline: 'nearest',
+                          });
+                          return;
+                        }
+                        barTabs.current[to]?.focus({ preventScroll: true });
+                        barTabs.current[to]?.click();
+                      }}
+                    >
+                      {i + 1}
+                      {passageAt(sheet, i) && (
+                        <span
+                          className={styles.bracket}
+                          data-start={passageAt(sheet, i)?.start === i}
+                          data-end={passageAt(sheet, i)?.end === i}
+                        />
+                      )}
+                      <StripBar
+                        sheet={sheet}
+                        index={i}
+                        bar={measure}
+                        meter={barMeter(sheet, i)}
+                        first={i === 0}
+                        change={i > 0 && barMeter(sheet, i) !== barMeter(sheet, i - 1)}
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className={styles.preview}>

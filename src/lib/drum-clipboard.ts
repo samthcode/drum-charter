@@ -6,6 +6,7 @@ import {
   barMeter,
   beatCells,
   beatLengths,
+  canLink,
   conflicts,
   divisions,
   emptyBar,
@@ -108,6 +109,8 @@ export function appendRepeatBar(sheet: DrumSheet, barIndex: number): DrumSheet |
   if (next.passages)
     next.passages = next.passages.map((p) => (p.end === barIndex ? { ...p, end: at } : p));
   next.bars[at] = structuredClone(sheet.bars[barIndex]);
+  // Check against the shifted expressions before syncMusic can prune a broken cross-bar swell.
+  if (!canLink(next, at, 1)) return;
   next.signs = [...(next.signs ?? []), { bar: at, kind: 'one' }];
   // A bar that already repeated this one now repeats the new bar, which holds the same music.
   if (following?.kind === 'one') next.signs.push({ bar: at + 1, kind: 'one' });
@@ -358,8 +361,8 @@ function overwrite(sheet: DrumSheet, sources: Source[], bar: number, beat: numbe
         regrid(old, length, notes, laid, start, span);
       if (!next)
         return notes.some((n) => isCut(n, start, end))
-          ? 'Can’t split a tuplet across a beat boundary without changing its rhythm.'
-          : 'These rhythms don’t fit in one beat together.';
+          ? 'Can’t split this tuplet across beats.'
+          : 'These rhythms don’t fit in one beat.';
       beats[beat] = next;
     }
     sheet.bars[bar] = beats;
@@ -450,7 +453,7 @@ export function pasteClipboard(
   if (clip.kind === 'bars' && selectedBars) {
     bar = selectedBars[0];
     lost = replaceBars(next, bar, selectedBars[1] - bar + 1, clip);
-  } else if (clip.kind === 'bars' && !intoRun) {
+  } else if (clip.kind === 'bars') {
     replaceBars(next, barIndex + 1, 0, clip);
     // The last new bar, so that pasting again carries on after it.
     bar = barIndex + clip.bars.length;
