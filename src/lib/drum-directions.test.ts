@@ -58,13 +58,33 @@ describe('written music and linked passages', () => {
     shiftBars(s, 2, 1);
     s.bars.splice(2, 0, emptyBar('4/4'));
     syncMusic(s);
-    expect(canLink(s, 3, 1)).toBe(false);
+    expect(canLink(s, 3, 1)).toBe(true);
+    expect([...repeatedBars(s, true)]).toEqual([4]);
     expect(s.signs).toEqual([
       { bar: 1, kind: 'written' },
       { bar: 4, kind: 'one' },
     ]);
     expect(s.bars[3][0].hits[0].stroke).toBe('drag');
     expect(DrumSheetSchema.parse(s)).toEqual(s);
+  });
+  it('allows explicit links after empty bars or source-bar hairpins, while blocking hairpins on the repeat bar', () => {
+    const empty = study(2);
+    empty.bars[0] = emptyBar('4/4');
+    empty.bars[1] = emptyBar('4/4');
+    expect([...repeatedBars(empty, true)]).toEqual([]);
+    expect(canLink(empty, 1, 1)).toBe(true);
+    empty.signs = [{ bar: 1, kind: 'one' }];
+    expect(DrumSheetSchema.safeParse(empty).success).toBe(true);
+
+    const crescendo = study(2);
+    crescendo.expressions = [{ kind: 'crescendo', at: at(0, 0), end: at(0, 3) }];
+    expect(canLink(crescendo, 1, 1)).toBe(true);
+    crescendo.signs = [{ bar: 1, kind: 'one' }];
+    expect(DrumSheetSchema.safeParse(crescendo).success).toBe(true);
+
+    const spanning = study(2);
+    spanning.expressions = [{ kind: 'crescendo', at: at(0, 0), end: at(1, 3) }];
+    expect(canLink(spanning, 1, 1)).toBe(false);
   });
   it('centres a linked bar independently of its source grace and keeps it at a system start', () => {
     const s = study(2);

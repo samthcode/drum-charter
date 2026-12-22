@@ -104,6 +104,9 @@ export function appendRepeatBar(sheet: DrumSheet, barIndex: number): DrumSheet |
   const following = linkAt(sheet, at);
   const next = draftOf(sheet);
   resizeBars(next, at, 1, barMeter(sheet, barIndex));
+  // Repeating the last bar of a passage extends the passage to hold the new bar.
+  if (next.passages)
+    next.passages = next.passages.map((p) => (p.end === barIndex ? { ...p, end: at } : p));
   next.bars[at] = structuredClone(sheet.bars[barIndex]);
   next.signs = [...(next.signs ?? []), { bar: at, kind: 'one' }];
   // A bar that already repeated this one now repeats the new bar, which holds the same music.

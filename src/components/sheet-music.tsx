@@ -489,7 +489,7 @@ export function MusicReader({
       chartId: chartMusic.chartId,
       placementId: original.id,
     });
-    if (!targets.inLibrary && !targets.places.length) return updateLinked(next);
+    if (!targets.places.length) return updateLinked(next);
     askLinked({
       ...CHART_LINK_PROMPT,
       original,
@@ -1191,7 +1191,7 @@ export function SheetAttachments({
         sameChart: true,
       })),
     );
-    if (!targets.inLibrary && !targets.places.length) return updateAll(next);
+    if (!targets.places.length) return updateAll(next);
     askLinked({
       ...CHART_LINK_PROMPT,
       original: editing,

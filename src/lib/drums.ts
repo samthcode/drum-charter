@@ -880,10 +880,10 @@ export function canLink(sheet: DrumSheet, bar: number, size: number) {
       passageAt(sheet, i) !== passageAt(sheet, bar)
     )
       return false;
-    if (i < bar && !sheet.bars[i].some((b) => b.hits.length)) return false;
     if (
+      i >= bar &&
       sheet.expressions?.some((e) =>
-        e.kind === 'dynamic' ? i >= bar && e.at.bar === i : e.at.bar <= i && e.end.bar >= i,
+        e.kind === 'dynamic' ? e.at.bar === i : e.at.bar <= i && e.end.bar >= i,
       )
     )
       return false;

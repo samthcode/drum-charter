@@ -169,6 +169,7 @@ test('a reusable score and its edited chart copy are both kept in Sheet Music', 
   await page.goto(`/charts/${id}/edit`);
   await page.locator('.timeline-row').first().locator('[data-field="notes"]').tap();
   await button(page, 'From Sheet Music').tap();
+  await button(page, 'Make a copy').tap();
   await button(page, 'Insert Half time 5/8 · 2 bars').tap();
   await button(page, 'Save').tap();
   await page.getByRole('button', { name: /^Preview Half time · 2 bars · / }).tap();
@@ -177,7 +178,6 @@ test('a reusable score and its edited chart copy are both kept in Sheet Music', 
   await expect(edit.getByText('Chart in 4/4 · example in 5/8')).toBeVisible();
   await button(edit, 'Hi-hat').tap();
   await button(edit, 'Save').tap();
-  await button(page.getByRole('dialog', { name: 'Update linked score?' }), 'Make a copy').tap();
   await expect(
     page.getByRole('button', { name: /^Preview Verse variation · 2 bars · / }),
   ).toBeVisible();
@@ -1067,11 +1067,8 @@ test.describe('linked scores edited from an open form', () => {
         .first()
         .tap();
       await rename(page, 'Pocket', 'Louder');
-      // The open form has already let the other placement go.
-      await expect(prompt(page)).toContainText('the linked score in Sheet Music');
-      await expect(prompt(page)).not.toContainText('other place');
-      await button(prompt(page), 'Update linked').tap();
-      await expect(prompt(page)).toBeHidden();
+      // The open form has already let the other placement go, so no prompt interrupts the edit.
+      await expect(prompt(page)).toHaveCount(0);
       await button(page, 'Save').tap();
       await expect(previews(page, 'Louder')).toHaveCount(1);
       await expect(previews(page, 'Pocket')).toHaveCount(change === 'copy' ? 1 : 0);
@@ -1088,8 +1085,7 @@ test.describe('linked scores edited from an open form', () => {
     await openLinkedSection(page);
     await page.getByRole('button', { name: 'Make a copy · Pocket' }).first().tap();
     await rename(page, 'Pocket', 'Louder');
-    await button(prompt(page), 'Update linked').tap();
-    await expect(prompt(page)).toBeHidden();
+    await expect(prompt(page)).toHaveCount(0);
     await button(page, 'Cancel').tap();
     await expect(previews(page, 'Louder')).toHaveCount(2);
     await notes(page).tap();
@@ -1173,10 +1169,30 @@ test.describe('linked scores edited from an open form', () => {
     await button(page, 'Edit cues').tap();
     await page.getByRole('button', { name: /^Edit cue.*Fill/ }).tap();
     await rename(page, 'Pocket', 'Louder');
-    await button(prompt(page), 'Update linked').tap();
-    await expect(prompt(page)).toBeHidden();
+    await expect(prompt(page)).toHaveCount(0);
     await button(page.getByRole('dialog', { name: 'Edit lyric cue' }), 'Delete').tap();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^Edit cue.*Fill/ })).toHaveCount(0);
+  });
+
+  test('editing a single-placement linked score from the chart updates directly without prompting', async ({
+    page,
+  }) => {
+    const score = pocket();
+    await openSong(
+      page,
+      (chart) => {
+        chart.content.sections[0].sheets = [linkedMusicCopy(score)];
+      },
+      [score],
+    );
+    await previews(page, 'Pocket').tap();
+    await button(page.getByRole('dialog', { name: 'Pocket', exact: true }), 'Edit').tap();
+    await button(await nameScore(page, 'Tighter'), 'Save').tap();
+    await expect(prompt(page)).toHaveCount(0);
+    await expect(previews(page, 'Tighter')).toHaveCount(1);
+    await saved(page);
+    await page.goto('/sheet-music');
+    await expect(page.getByRole('list', { name: 'Scores' })).toContainText('Tighter');
   });
 });

@@ -116,26 +116,38 @@ describe('repeat bar button', () => {
     ]);
   });
 
-  it('is unavailable whenever the link would not hold', () => {
+  it('repeats empty bars, extends passages from their last bar, and allows hairpins inside the source bar', () => {
     const empty = four(2);
     empty.bars[0] = emptyBar('4/4');
-    expect(canAppendRepeatBar(empty, 0)).toBe(false);
+    const repeatedEmpty = appendRepeatBar(empty, 0)!;
+    expect(repeatedEmpty.signs).toEqual([{ bar: 1, kind: 'one' }]);
+    expect(DrumSheetSchema.safeParse(repeatedEmpty).success).toBe(true);
     expect(canAppendRepeatBar(empty, 1)).toBe(true);
     expect(canAppendRepeatBar(empty, 2)).toBe(false);
 
     const passage = four(3);
     passage.passages = [{ start: 0, end: 1, plays: 2 }];
-    expect(canAppendRepeatBar(passage, 1)).toBe(false);
     expect(appendRepeatBar(passage, 0)!.passages).toEqual([{ start: 0, end: 2, plays: 2 }]);
+    const extendedEnd = appendRepeatBar(passage, 1)!;
+    expect(extendedEnd.passages).toEqual([{ start: 0, end: 2, plays: 2 }]);
+    expect(extendedEnd.signs).toEqual([{ bar: 2, kind: 'one' }]);
+    expect(DrumSheetSchema.safeParse(extendedEnd).success).toBe(true);
 
     const hairpin = four(4);
     hairpin.expressions = [{ kind: 'crescendo', at: point(0), end: point(2) }];
     expect([0, 1, 2, 3].map((i) => canAppendRepeatBar(hairpin, i))).toEqual([
       false,
       false,
-      false,
+      true,
       true,
     ]);
+    const singleBarHairpin = four(1);
+    singleBarHairpin.expressions = [{ kind: 'crescendo', at: point(0, 0), end: point(0, 3) }];
+    const afterHairpin = appendRepeatBar(singleBarHairpin, 0)!;
+    expect(afterHairpin.signs).toEqual([{ bar: 1, kind: 'one' }]);
+    expect(afterHairpin.expressions).toEqual(singleBarHairpin.expressions);
+    expect(DrumSheetSchema.safeParse(afterHairpin).success).toBe(true);
+
     const dynamic = four(1);
     dynamic.expressions = [{ kind: 'dynamic', value: 'mf', at: point(0) }];
     expect(appendRepeatBar(dynamic, 0)!.expressions).toEqual(dynamic.expressions);
