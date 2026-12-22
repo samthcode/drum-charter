@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BAR_OPS_GAP,
+  BAR_OPS_WIDTH,
   barOpsBeside,
   MIN_BESIDE_WIDTH,
   NON_PAD_DRUMS,
@@ -53,8 +55,8 @@ describe('barOpsBeside', () => {
   });
 
   it('keeps the current layout between the two cutoffs', () => {
-    // The bar draws at the same size either way at about 604 / 110.
-    const even = (sheet.width - 146) / sheet.staveHeight;
+    // The bar draws at the same size either way at about 564 / 110.
+    const even = (sheet.width - BAR_OPS_WIDTH - BAR_OPS_GAP) / sheet.staveHeight;
     for (const beside of [true, false]) {
       expect(decide(even, beside)).toBe(beside);
       expect(decide(even * 0.97, beside)).toBe(beside);

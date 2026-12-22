@@ -676,6 +676,8 @@ type Selection = {
   active?: number;
   /** The selected eighth of a split beat. */
   activeCell?: number;
+  /** A run of selected beats, first to last, drawn as one highlight in place of `active`. */
+  activeRange?: readonly [number, number];
   selectBeat?: (index: number, cell?: number) => void;
   layout?: ReturnType<typeof computeSystem>;
 };
@@ -696,6 +698,7 @@ export function DrumSystem({
   stave,
   active,
   activeCell,
+  activeRange,
   selectBeat,
   layout,
   repeats,
@@ -732,9 +735,26 @@ export function DrumSystem({
       {selectBeat &&
         partBoxes.map((boxes, part) =>
           boxes.map((box, i) => {
+            const fill = 'var(--hl-fill, var(--selection-fill, #1b1b20))';
+            if (activeRange) {
+              if (activeRange[0] !== i) return null;
+              const last = boxes[activeRange[1]];
+              return (
+                <rect
+                  key={`${part}-range`}
+                  x={box.left}
+                  y={-above + 1}
+                  width={last.left + last.width - box.left}
+                  height={height - 2}
+                  rx={9}
+                  fill={fill}
+                  stroke="var(--hl-ink, currentColor)"
+                  strokeOpacity={0.4}
+                />
+              );
+            }
             if (active !== i) return null;
             const cell = box.cells?.[activeCell ?? 0];
-            const fill = 'var(--hl-fill, var(--selection-fill, #1b1b20))';
             // The chosen eighth takes the selection; the rest of its beat a quieter tint.
             return (
               <g key={`${part}-${i}`}>

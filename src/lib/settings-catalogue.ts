@@ -87,6 +87,12 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     keywords: 'verse 1 chorus 2 numbering labels',
   },
   {
+    id: 'sheet-music-paste',
+    page: 'sheet',
+    label: 'Sheet music paste',
+    keywords: 'copy clipboard drum editor score notation beats bars new bar overwrite replace',
+  },
+  {
     id: 'listen',
     page: 'sheet',
     label: 'Tap to listen on',

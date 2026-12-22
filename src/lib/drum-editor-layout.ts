@@ -34,7 +34,7 @@ export function slimPages(drums: readonly Drum[], size = SLIM_PAGE_SIZE): Drum[]
 }
 
 /** Width of the bar controls beside the stave, and the space between them (CSS px). */
-export const BAR_OPS_WIDTH = 132;
+export const BAR_OPS_WIDTH = 172;
 export const BAR_OPS_GAP = 14;
 /** Below this the stave needs the full width, so phones always stack. */
 export const MIN_BESIDE_WIDTH = 420;

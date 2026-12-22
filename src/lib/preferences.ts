@@ -12,6 +12,7 @@ export const DefaultViewSchema = z.preprocess(
 );
 export const WideLayoutSchema = z.enum(['both', 'single']);
 export const ChartDensitySchema = z.enum(['standard', 'compact']);
+export const DrumPasteModeSchema = z.enum(['new-bar', 'overwrite']);
 export const DefaultHighlightsSchema = z.enum(['chorus-bridge', 'chorus-only', 'none']);
 export const HighlightPaletteSchema = z.enum(['orchid', 'highvis', 'minimal']);
 export const MotionPreferenceSchema = z.enum(['system', 'always']);
@@ -51,6 +52,7 @@ const PreferencesFields = z.object({
     .max(SHEET_MUSIC_SCALE_MAX)
     .default(DEFAULT_SHEET_MUSIC_SCALE),
   chartDensity: ChartDensitySchema.default('standard'),
+  drumPasteMode: DrumPasteModeSchema.default('new-bar'),
   defaultHighlights: DefaultHighlightsSchema.default('chorus-bridge'),
   highlightPalette: HighlightPaletteSchema.default('orchid'),
   showPinnedCues: z.boolean().default(true),
