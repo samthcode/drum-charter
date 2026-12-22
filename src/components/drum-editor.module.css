@@ -1477,6 +1477,18 @@
 .padLayer .head [data-grace] rect {
   cursor: grab;
 }
+/* In Focus the whole target takes the tap, so a note's own strokes never reach past it. */
+.padGrid[data-focus='true'] .head > path {
+  pointer-events: none;
+}
+.focusTargets {
+  left: 0;
+}
+.focusTargets polygon {
+  fill: transparent;
+  pointer-events: all;
+  cursor: pointer;
+}
 .directions {
   display: flex;
   flex-direction: column;

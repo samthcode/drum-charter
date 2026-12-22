@@ -17,6 +17,13 @@ import { hasGrace, headOf, KIT, type Drum, type DrumHit } from './drums';
  */
 export const PAD_HEAD_VIEWBOX_WIDTH = 22;
 export const PAD_SPACES = 7;
+/** Staff spaces between the pad's top edge and the top stave line. */
+const PAD_TOP = 1.75;
+/** How far (CSS px) a mark may rise above the pad before it reaches the status chip. */
+export const PAD_HEADROOM = 5;
+
+/** Height (SVG units) of a mark above a notehead, measured from the notehead's centre. */
+const MARK_RISE = 15.5;
 
 /** Minimum visual breathing room (CSS px) between neighbouring glyphs. */
 export const MIN_V_GAP = 2;
@@ -49,7 +56,7 @@ export type BeatPadHitLayout = {
   dx: number;
   /** SVG width (CSS px) for `viewBox="-11 -8 22 16"`. */
   width: number;
-  /** Where to draw the accent mark, if `hit.mark === 'accent'`. */
+  /** Where to draw the accent or marcato, if the hit has one. */
   accent: AccentPlacement;
 };
 
@@ -78,7 +85,7 @@ export function glyphBox(hit: DrumHit, accent: AccentPlacement): GlyphBox {
   }
   if (hit.mark === 'accent' || hit.mark === 'marcato') {
     if (accent === 'above') {
-      top = Math.min(top, -15.5);
+      top = Math.min(top, -MARK_RISE);
     } else if (accent === 'right') {
       right = Math.max(right, 18.2);
     } else if (accent === 'left') {
@@ -126,14 +133,30 @@ function pairMaxWidth(
 ): number {
   const dyPx = (KIT[lower.drum].y - KIT[upper.drum].y) * spacePx;
   const touch = verticalTouchUnits(upper, upperAccent, lower, lowerAccent);
-  return Math.max(0, ((dyPx - MIN_V_GAP) * PAD_HEAD_VIEWBOX_WIDTH) / touch);
+  const width = Math.max(0, ((dyPx - MIN_V_GAP) * PAD_HEAD_VIEWBOX_WIDTH) / touch);
+  if (lowerAccent !== 'above' || KIT[upper.drum].y >= -1) return width;
+  // The highest cymbals hang a ledger line below them, which a mark above must also clear.
+  const ledgerPx = (KIT[lower.drum].y + 1) * spacePx - MIN_V_GAP;
+  return Math.max(0, Math.min(width, (ledgerPx * PAD_HEAD_VIEWBOX_WIDTH) / MARK_RISE));
 }
 
-/** SVG transform string for an accent mark on a BeatPad notehead. */
-export function beatPadAccentTransform(accent: AccentPlacement): string {
-  if (accent === 'right') return 'translate(14 3) scale(.58)';
-  if (accent === 'left') return 'translate(-14 3) scale(.58)';
-  return 'translate(0 -8) scale(.8)';
+/**
+ * SVG transform for the accent or marcato on a BeatPad notehead. Both stay inside the space
+ * `glyphBox` reserves. A beside mark sits level with the notehead, or just below the bark, buzz
+ * or half-open sign when that shares its side.
+ */
+export function beatPadMarkTransform(hit: DrumHit, placement: AccentPlacement): string {
+  const marcato = hit.mark === 'marcato';
+  if (placement !== 'left' && placement !== 'right')
+    return marcato ? 'translate(0 -11.7) scale(.75)' : 'translate(0 -8) scale(.8)';
+  const x = marcato ? 14.4 : 14;
+  let y = 0;
+  if (placement === 'right') {
+    if (hit.technique === 'bark') y = 4;
+    else if (hit.stroke === 'buzz') y = 2;
+  } else if (hit.technique === 'half-open') y = 2;
+  // The marcato outline is centred on its origin. The accent's sits above its own.
+  return `translate(${placement === 'left' ? -x : x} ${marcato ? y : y + 3}) scale(${marcato ? 0.64 : 0.58})`;
 }
 
 /**
@@ -158,13 +181,26 @@ export function layoutBeatPadTick(
   function resolveAccents(sides: readonly number[]): AccentPlacement[] {
     const placements: AccentPlacement[] = [];
     let besideCount = 0;
+    /** Clear of the grace, else outward if staggered, else clear of the hit's own signs. */
+    const besidePlacement = (i: number): AccentPlacement => {
+      const hit = hits[i];
+      if (hasGrace(hit)) return 'right';
+      if (sides[i]) return sides[i] < 0 ? 'left' : 'right';
+      if (hit.technique === 'half-open') return 'right';
+      if (hit.technique === 'bark' || hit.stroke === 'buzz') return 'left';
+      return besideCount++ % 2 === 0 ? 'right' : 'left';
+    };
     for (let i = 0; i < m; i++) {
       if (hits[i].mark !== 'accent' && hits[i].mark !== 'marcato') {
         placements.push('none');
         continue;
       }
+      const besideColW = (halfColAvail * PAD_HEAD_VIEWBOX_WIDTH) / 18.2;
       if (i === 0) {
-        placements.push('above');
+        // Only the highest cymbals sit too close to the status chip for a mark above.
+        const rise = (MARK_RISE * baseW) / PAD_HEAD_VIEWBOX_WIDTH;
+        const room = (KIT[hits[i].drum].y + PAD_TOP) * spacePx + PAD_HEADROOM;
+        placements.push(rise <= room || besideColW < MIN_CENTRE_W ? 'above' : besidePlacement(i));
         continue;
       }
       // Keep the accent above the notehead when it fits at least as large as a
@@ -178,18 +214,12 @@ export function layoutBeatPadTick(
       const aboveAllowed = Math.min(baseW, aboveVertW, aboveColW);
 
       const besideVertW = pairMaxWidth(hits[i - 1], placements[i - 1], hits[i], 'right', spacePx);
-      const besideColW = (halfColAvail * PAD_HEAD_VIEWBOX_WIDTH) / 18.2;
       const besideAllowed = Math.min(baseW, besideVertW, besideColW);
 
       if (aboveVertW >= MIN_CENTRE_W && aboveAllowed >= besideAllowed) {
         placements.push('above');
-      } else if (sides[i] === -1) {
-        placements.push('left');
-      } else if (sides[i] === 1) {
-        placements.push('right');
       } else {
-        placements.push(besideCount % 2 === 0 ? 'right' : 'left');
-        besideCount++;
+        placements.push(besidePlacement(i));
       }
     }
     return placements;
@@ -409,4 +439,65 @@ export function focusGraceShift(layouts: Iterable<BeatPadHitLayout>, padWidth: n
     shift = Math.max(shift, reach - dx - padWidth / 2);
   }
   return shift;
+}
+
+export type FocusHitCell = {
+  hit: DrumHit;
+  /** Corners of the convex tap target, in pad pixels from the pad's top left. */
+  points: Array<{ x: number; y: number }>;
+};
+
+/** How far (CSS px) a focused note's tap target reaches from its centre into open space. */
+export const FOCUS_REACH_X = 72;
+export const FOCUS_REACH_Y = 44;
+/** Targets for the highest cymbals also use the status band above the pad. */
+export const FOCUS_REACH_ABOVE = 22;
+
+/**
+ * Tap targets for a focused stack. Every point within reach belongs to the nearest notehead, so
+ * neighbours meet halfway between their centres without a gap or an overlap. `shift` is the
+ * stack's `focusGraceShift`.
+ */
+export function focusHitCells(
+  layouts: Iterable<BeatPadHitLayout>,
+  padWidth: number,
+  padHeight: number,
+  shift: number,
+): FocusHitCell[] {
+  const notes = Array.from(layouts, ({ hit, dx }) => ({
+    hit,
+    x: padWidth / 2 + dx + shift,
+    y: ((KIT[hit.drum].y + PAD_TOP) * padHeight) / PAD_SPACES,
+  }));
+  return notes.map((note) => {
+    const left = Math.max(0, note.x - FOCUS_REACH_X);
+    const right = Math.min(padWidth, note.x + FOCUS_REACH_X);
+    const top = Math.max(-FOCUS_REACH_ABOVE, note.y - FOCUS_REACH_Y);
+    const bottom = Math.min(padHeight, note.y + FOCUS_REACH_Y);
+    let points = [
+      { x: left, y: top },
+      { x: right, y: top },
+      { x: right, y: bottom },
+      { x: left, y: bottom },
+    ];
+    for (const other of notes) {
+      if (other === note) continue;
+      // Positive on the other note's side of the line halfway between the two centres.
+      const beyond = (p: { x: number; y: number }) =>
+        (p.x - (note.x + other.x) / 2) * (other.x - note.x) +
+        (p.y - (note.y + other.y) / 2) * (other.y - note.y);
+      points = points.flatMap((p, i) => {
+        const q = points[(i + 1) % points.length];
+        const a = beyond(p);
+        const b = beyond(q);
+        const kept = a <= 0 ? [p] : [];
+        if (a * b < 0) {
+          const t = a / (a - b);
+          kept.push({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
+        }
+        return kept;
+      });
+    }
+    return { hit: note.hit, points };
+  });
 }

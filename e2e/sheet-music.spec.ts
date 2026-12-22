@@ -968,6 +968,61 @@ test('focus edits one hit and its grace on a phone, then persists an intentional
   ).toBeVisible();
 });
 
+test('focus selects the nearest note in a tight stack, even from the space around it', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/sheet-music');
+  await button(page, 'New score').first().tap();
+  const editor = await nameScore(page, 'Stacked marcato');
+  const tap = async (name: string) => button(editor, name).tap();
+  await tap('Marcato');
+  await tap('Crash');
+  await tap('Hi-hat');
+  await tap('Marcato');
+  await tap('Snare');
+  await tap('Focus');
+  const centre = async (drum: string) => {
+    const box = await editor.locator(`svg[data-note="${drum}0"]`).first().boundingBox();
+    return { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
+  };
+  const crash = await centre('crash');
+  const hat = await centre('hat');
+  const snare = await centre('snare');
+  const middle = (crash.y + hat.y) / 2;
+  const taps: Array<[string, number, number]> = [
+    ['Crash', 0, crash.y - 34],
+    ['Hi-hat', 0, middle + 2],
+    ['Crash', 0, middle - 2],
+    ['Snare', 0, snare.y + 34],
+    ['Crash', 45, crash.y - 6],
+    ['Hi-hat', -45, hat.y + 6],
+    ['Snare', 45, (hat.y + snare.y) / 2 + 3],
+    ['Hi-hat', 45, (hat.y + snare.y) / 2 - 3],
+  ];
+  const selected = editor.locator('strong[aria-live="polite"]');
+  for (const [name, dx, y] of taps) {
+    await page.touchscreen.tap(crash.x + dx, y);
+    await expect(selected).toHaveText(name);
+  }
+  await page.mouse.click(crash.x + 30, crash.y);
+  await expect(selected).toHaveText('Crash');
+  // The grace keeps its own handle in front of the notes' targets.
+  await button(editor, 'Next hit').press('Enter');
+  await button(editor, 'Next hit').press('Enter');
+  await expect(selected).toHaveText('Snare');
+  await tap('Flam');
+  const grace = editor.locator('[data-grace] rect');
+  await grace.hover();
+  await page.mouse.down();
+  await button(editor, 'Floor tom').hover();
+  await page.mouse.up();
+  await expect(editor.getByRole('status').filter({ hasText: 'Grace · Floor tom' })).toBeVisible();
+  await grace.tap();
+  await expect(button(editor, 'Cancel pick')).toBeVisible();
+});
+
 test('an empty beat with a dynamic keeps its own subdivision', async ({ page }) => {
   await page.goto('/sheet-music');
   await button(page, 'New score').first().tap();

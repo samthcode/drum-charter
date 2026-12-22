@@ -97,9 +97,11 @@ import {
   writeDrumClipboard,
 } from '@/lib/drum-clipboard';
 import {
-  beatPadAccentTransform,
   beatPadHitKey,
+  beatPadMarkTransform,
+  FOCUS_REACH_ABOVE,
   focusGraceShift,
+  focusHitCells,
   layoutBeatPad,
 } from '@/lib/beat-pad-layout';
 import {
@@ -581,7 +583,7 @@ function BeatPad({
       dx === 0 ? centre : `calc(${centre} ${dx > 0 ? '+' : '-'} ${Math.abs(dx).toFixed(2)}px)`;
     return {
       size: layout?.width ?? 28,
-      accent: beatPadAccentTransform(layout?.accent ?? 'above'),
+      accent: layout?.accent ?? 'above',
       style: {
         left,
         top: cy(drum),
@@ -634,16 +636,17 @@ function BeatPad({
           aria-hidden="true"
           onPointerDown={(e) => {
             if (!e.isPrimary || e.button !== 0 || pointer.current !== null) return;
-            pointer.current = e.pointerId;
-            e.currentTarget.setPointerCapture(e.pointerId);
             const node = (e.target as Element).closest<SVGElement>('[data-note]');
             const h = hits.find((h) => h.drum + h.tick === node?.dataset.note);
-            if (h && (e.target as Element).closest('[data-grace]')) {
+            const onGraceNote = h && (e.target as Element).closest('[data-grace]');
+            // In Focus the note targets take their own clicks.
+            if (focus && !onGraceNote) return;
+            pointer.current = e.pointerId;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            if (onGraceNote) {
               // WebKit otherwise selects the intervening labels when dragging to the kit.
               e.preventDefault();
               gracePointer.current = { hit: h, x: e.clientX, y: e.clientY };
-            } else if (focus) {
-              if (h) onFocusHit(h);
             } else setHover(position(e));
           }}
           onPointerMove={(e) => {
@@ -700,6 +703,29 @@ function BeatPad({
               Array.from({ length: n }, (_, i) => (
                 <span key={i} className={styles.guide} style={{ left: cx(i) }} />
               ))}
+            {/* Behind the notes, so a grace keeps its own handle. WebKit only hit-tests an SVG
+              inside its viewport, so this one covers the band above the pad too. Each target
+              handles its own click, or a browser would move a tap near the edge to the closest
+              button. */}
+            {focus && (
+              <svg
+                className={styles.focusTargets}
+                style={{ top: -FOCUS_REACH_ABOVE }}
+                width={padSize.width}
+                height={padSize.height + FOCUS_REACH_ABOVE}
+                viewBox={`0 ${-FOCUS_REACH_ABOVE} ${padSize.width} ${padSize.height + FOCUS_REACH_ABOVE}`}
+              >
+                {focusHitCells(hitLayouts.values(), padSize.width, padSize.height, focusShift).map(
+                  ({ hit, points }) => (
+                    <polygon
+                      key={hit.drum}
+                      onClick={() => onFocusHit(hit)}
+                      points={points.map((p) => `${p.x},${p.y}`).join(' ')}
+                    />
+                  ),
+                )}
+              </svg>
+            )}
             {empty && !hover && <span className={styles.padPlaceholder}>Tap stave or kit</span>}
             {hits.map((hit) => {
               const { tick, drum, mark } = hit;
@@ -734,9 +760,8 @@ function BeatPad({
                         fill="none"
                       />
                     )}
-                    {mark === 'accent' && <path d={symbols.accent} transform={accent} />}
-                    {mark === 'marcato' && (
-                      <path d={symbols.marcato} transform="translate(0 -12) scale(.75)" />
+                    {(mark === 'accent' || mark === 'marcato') && (
+                      <path d={symbols[mark]} transform={beatPadMarkTransform(hit, accent)} />
                     )}
                     {hasGrace(hit) &&
                       graceSlur({
