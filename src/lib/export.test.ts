@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createDemo } from './demo';
+import { newDrumSheet } from './drums';
 import { defaultProfile, emptyLibrary, newChart, newSection, newSong, now, uid } from './model';
 import { parseLyrics } from './sectioning';
 import { setlistDocument, setlistExport } from './setlists';
@@ -17,6 +18,8 @@ import {
   updateLookPreset,
 } from './export';
 import { CHART_PRESETS, SCORE_PRESETS, STAND, type ChartLook } from './print/look';
+import { layoutChart } from './print/layout';
+import { chartText } from './print/text';
 
 const compact = CHART_PRESETS.find((preset) => preset.id === 'compact')!.look;
 
@@ -64,6 +67,34 @@ describe('single-song export shares the setlist render path', () => {
     expect(withoutCues.sections.map((section) => section.id)).not.toContain(cue.id);
     expect(withoutCues.sections.every((section) => section.lyrics.length === 0)).toBe(true);
     expect(chart).toEqual(before);
+  });
+
+  it('names section and cue scores only when the look asks, in PDFs, Markdown and text', () => {
+    const { song, chart } = createDemo();
+    const score = (name: string) => {
+      const sheet = newDrumSheet('4/4');
+      sheet.bars.push(newDrumSheet('4/4').bars[0]);
+      return { ...sheet, name };
+    };
+    chart.content.sections[0].sheets = [score('Verse pocket')];
+    chart.content.lyricCues = [
+      { line: 0, text: 'Stop', placement: 'after', sheets: [score('Fill in')] },
+    ];
+    for (const [look, named] of [
+      [STAND, false],
+      [compact, false],
+      [{ ...STAND, showScoreNames: true }, true],
+      [{ ...STAND, showScoreNames: true, notation: 'first' as const }, true],
+    ] as const) {
+      const document = chartDocument(chart, song, look);
+      const page = layoutChart(document)
+        .flatMap((p) => p.items)
+        .flatMap((item) => (item.kind === 'text' ? [item.text] : []))
+        .join(' ');
+      for (const output of [page, chartText(document, true), chartText(document, false)])
+        for (const name of ['Verse pocket', 'Fill in']) expect(output.includes(name)).toBe(named);
+      expect(page.includes('bar 1 of 2')).toBe(look.notation === 'first');
+    }
   });
 
   it('prints a lyrics-only arrangement as readable lyrics, whatever the lyric setting', () => {

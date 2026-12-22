@@ -193,15 +193,18 @@ export const escapeMarkdown = (s: string) =>
     .replace(/([\\`*_{}\[\]()#+.!|>~-])/g, '\\$1');
 
 const firstBar = (sheet: DrumSheet) => scoreRange(sheet, 0, 1);
-function sheetText(sheet: DrumSheet, look: ChartLook, md: boolean) {
-  const shown = look.notation === 'first' ? firstBar(sheet) : sheet;
-  // As on the page, an untitled score goes without a name.
-  const caption = [
-    sheet.name?.trim(),
+/** The line above a chart's score. Names are optional, but a cut-down score always says so. */
+export function sheetCaption(sheet: DrumSheet, look: ChartLook) {
+  return [
+    look.showScoreNames && sheet.name?.trim(),
     look.notation === 'first' && sheet.bars.length > 1 && `bar 1 of ${sheet.bars.length}`,
   ]
     .filter(Boolean)
     .join(' · ');
+}
+function sheetText(sheet: DrumSheet, look: ChartLook, md: boolean) {
+  const shown = look.notation === 'first' ? firstBar(sheet) : sheet;
+  const caption = sheetCaption(sheet, look);
   const tab = drumTab(shown, look.simile);
   if (md) return `${caption ? `*${escapeMarkdown(caption)}*\n\n` : ''}\`\`\`\n${tab}\n\`\`\``;
   return caption ? `${caption}\n${tab}` : tab;
