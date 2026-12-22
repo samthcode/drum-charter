@@ -935,7 +935,7 @@ test('focus edits one hit and its grace on a phone, then persists an intentional
   await expect(editor.getByRole('status').filter({ hasText: 'Grace · Mid tom' })).toBeVisible();
   await tap('Finish focus');
   await tap('Add bar');
-  await tap('Repeats');
+  await tap('Other repeats');
   await button(page, 'Repeat previous bar').tap();
   await expect(button(editor, 'Write out')).toBeVisible();
   await tap('Bar 1');
@@ -1000,10 +1000,10 @@ test('a swell, hairpin, volume and passage are editable without changing adjacen
   await tap('Phrase');
   await page.getByRole('combobox', { name: 'Beat', exact: true }).selectOption({ label: '2' });
   await button(page, 'Crescendo').tap();
-  await tap('Repeats');
+  await tap('Other repeats');
   await button(page, 'One more play').tap();
   await button(page, 'Repeat passage').tap();
-  await tap('Repeats');
+  await tap('Other repeats');
   await expect(page.getByRole('spinbutton', { name: 'Total plays' })).toHaveValue('3');
   await button(page, 'Remove passage repeat').tap();
   await tap('Phrase');
