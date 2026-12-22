@@ -663,6 +663,9 @@
 .padZone:has(.loupe) .statusChip {
   visibility: hidden;
 }
+.padZone:has([data-focus]) .statusChip {
+  margin-inline: auto 0;
+}
 
 .padGrid {
   flex: 1 1 calc(var(--pad-grid-h) + var(--pad-extra, 0px));

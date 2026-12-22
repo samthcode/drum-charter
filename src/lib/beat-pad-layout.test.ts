@@ -532,14 +532,31 @@ describe('focusHitCells', () => {
       const crash = layout.find((l) => l.hit.drum === 'crash')!;
       const hat = layout.find((l) => l.hit.drum === 'hat')!;
       const scale = crash.width / PAD_HEAD_VIEWBOX_WIDTH;
-      // Grace notes stay inside the left edge of the first column.
+      // Grace notes stay inside the left edge of the first column, and every notehead stays in its own step.
       expect(
         colWidth / 2 + hat.dx + glyphBox(hat.hit, hat.accent).left * scale,
       ).toBeGreaterThanOrEqual(-0.05);
-      // Half-open symbol on Hi-hat stays clear of Crash's ledger line.
-      const hatRight = hat.dx + glyphBox(hat.hit, hat.accent).right * scale;
-      const crashLeft = crash.dx + glyphBox(crash.hit, crash.accent).left * scale;
-      expect(crashLeft - hatRight).toBeGreaterThanOrEqual(MIN_H_GAP - 0.05);
+      expect(Math.abs(crash.dx)).toBeLessThanOrEqual(colWidth / 2 + 0.05);
+      expect(Math.abs(hat.dx)).toBeLessThanOrEqual(colWidth / 2 + 0.05);
+      if (Math.abs(crash.dx - hat.dx) < 1) {
+        // Centred on ultra-narrow 1/32 grids: half-open drops below the Hi-hat, clear of Crash.
+        expect(hat.halfBelow).toBe(true);
+      } else {
+        // Staggered on wider grids: half-open stays clear of Crash's ledger line.
+        const hatRight = hat.dx + glyphBox(hat.hit, hat.accent).right * scale;
+        const crashLeft = crash.dx + glyphBox(crash.hit, crash.accent).left * scale;
+        expect(crashLeft - hatRight).toBeGreaterThanOrEqual(MIN_H_GAP - 0.05);
+      }
+    }
+
+    // Even a non-first-step dense chord on 1/32 keeps every notehead nearer its own step than the next.
+    const denseStep = layoutBeatPadTick(
+      [hit('crash'), { ...hit('hat', 'accent'), stroke: 'drag' }],
+      168,
+      31,
+    );
+    for (const item of denseStep) {
+      expect(Math.abs(item.dx)).toBeLessThanOrEqual(31 / 2 + 0.05);
     }
   });
 

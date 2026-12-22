@@ -58,6 +58,8 @@ export type BeatPadHitLayout = {
   width: number;
   /** Where to draw the accent or marcato, if the hit has one. */
   accent: AccentPlacement;
+  /** Put the half-open symbol beneath the head when an upper cymbal shares its centre line. */
+  halfBelow?: boolean;
 };
 
 /** Ideal unconstrained SVG width for a BeatPad notehead at the given staff-space height. */
@@ -181,7 +183,12 @@ export function beatPadMarkTransform(hit: DrumHit, placement: AccentPlacement): 
 }
 
 /** SVG transform for the half-open Hi-hat symbol, staying clear of graces and beside marks. */
-export function beatPadHalfOpenTransform(hit: DrumHit, accent: AccentPlacement): string {
+export function beatPadHalfOpenTransform(
+  hit: DrumHit,
+  accent: AccentPlacement,
+  below = false,
+): string {
+  if (below) return 'translate(0 10.5) scale(.62)';
   if (!hasGrace(hit)) return 'translate(-11 -6) scale(.64)';
   if (accent !== 'right') return 'translate(11 -6) scale(.64)';
   return 'translate(0 10.5) scale(.62)';
@@ -197,6 +204,7 @@ export function layoutBeatPadTick(
   colWidth: number,
   maxWidth = MAX_HEAD_W,
   focus = false,
+  firstCol = false,
 ): BeatPadHitLayout[] {
   if (!tickHits.length) return [];
 
@@ -280,7 +288,20 @@ export function layoutBeatPadTick(
         for (let i = 0; i < m; i++) dxs[i] += stackShift;
       }
     }
-    return hits.map((hit, i) => ({ hit, dx: dxs[i], width, accent: accents[i] }));
+    return hits.map((hit, i) => {
+      const halfBelow =
+        hit.technique === 'half-open' &&
+        hits.some(
+          (other, j) =>
+            j !== i &&
+            Math.abs(dxs[j] - dxs[i]) < 1 &&
+            KIT[other.drum].y < KIT[hit.drum].y &&
+            KIT[hit.drum].y - KIT[other.drum].y <= 1,
+        );
+      return halfBelow
+        ? { hit, dx: dxs[i], width, accent: accents[i], halfBelow }
+        : { hit, dx: dxs[i], width, accent: accents[i] };
+    });
   }
 
   // 1. Evaluate keeping every hit on the centre line.
@@ -472,7 +493,11 @@ export function layoutBeatPadTick(
     if (!focus) {
       const leftEdge = xL - outerLeft * scale;
       const rightEdge = xR + outerRight * scale;
-      if (leftEdge < -halfColAvail) {
+      if (rightEdge - leftEdge > 2 * halfColAvail) {
+        const shift = -(leftEdge + rightEdge) / 2;
+        xL += shift;
+        xR += shift;
+      } else if (leftEdge < -halfColAvail) {
         const shift = -halfColAvail - leftEdge;
         xL += shift;
         xR += shift;
@@ -484,6 +509,25 @@ export function layoutBeatPadTick(
     }
     for (let idx = start; idx <= end; idx++) {
       dxs[idx] = sides[idx] === -1 ? xL : xR;
+    }
+  }
+
+  // Never let staggering draw a notehead inside a neighbouring step's column on dense grids.
+  if (!focus) {
+    const firstShift = firstCol
+      ? Math.max(
+          0,
+          -(colWidth / 2) -
+            Math.min(
+              ...hits.map(
+                (hit, i) => dxs[i] + glyphBox(hit, staggerAccents[i], false).left * scale,
+              ),
+            ),
+        )
+      : 0;
+    if (dxs.some((dx) => Math.abs(dx + firstShift) > colWidth / 2)) {
+      const centredW = Math.max(MIN_HEAD_W, centreW);
+      return finish(new Array<number>(m).fill(0), centredW, centreAccents);
     }
   }
 
@@ -519,24 +563,21 @@ export function layoutBeatPad(
   const perTick: Array<{ tick: number; group: DrumHit[]; layout: BeatPadHitLayout[] }> = [];
   let minWidth = Infinity;
   for (const [tick, group] of byTick) {
-    const layout = layoutBeatPadTick(group, padHeight, colWidth, MAX_HEAD_W, focus);
+    const firstCol = !focus && firstTick !== undefined && tick === firstTick;
+    const layout = layoutBeatPadTick(group, padHeight, colWidth, MAX_HEAD_W, focus, firstCol);
     if (layout.length) minWidth = Math.min(minWidth, layout[0].width);
     perTick.push({ tick, group, layout });
   }
   const beatCap = Math.min(MAX_HEAD_W, minWidth * MAX_BEAT_WIDTH_RATIO);
   const result = new Map<string, BeatPadHitLayout>();
   for (const { tick, group, layout } of perTick) {
+    const firstCol = !focus && firstTick !== undefined && tick === firstTick;
     const finalLayout =
       layout.length && layout[0].width > beatCap
-        ? layoutBeatPadTick(group, padHeight, colWidth, beatCap, focus)
+        ? layoutBeatPadTick(group, padHeight, colWidth, beatCap, focus, firstCol)
         : layout;
-    // Keep graces on the first step inside the pad's left edge by shifting the whole tick together.
-    if (
-      !focus &&
-      firstTick !== undefined &&
-      tick === firstTick &&
-      finalLayout.some((item) => hasGrace(item.hit))
-    ) {
+    // Keep any first-step glyphs inside the pad's left edge by shifting the whole tick together.
+    if (firstCol && finalLayout.length) {
       const scale = finalLayout[0].width / PAD_HEAD_VIEWBOX_WIDTH;
       const minLeft = Math.min(
         ...finalLayout.map((item) => item.dx + glyphBox(item.hit, item.accent, false).left * scale),

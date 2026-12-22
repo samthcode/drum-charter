@@ -578,6 +578,7 @@ function BeatPad({
     return {
       size: layout?.width ?? 28,
       accent: layout?.accent ?? 'above',
+      halfBelow: layout?.halfBelow ?? false,
       style: {
         left,
         top: cy(drum),
@@ -723,7 +724,7 @@ function BeatPad({
             {empty && !hover && <span className={styles.padPlaceholder}>Tap stave or kit</span>}
             {hits.map((hit) => {
               const { tick, drum, mark } = hit;
-              const { style, accent, size } = headPosition(hit);
+              const { style, accent, halfBelow, size } = headPosition(hit);
               const source = dragTo?.hit === hit ? dragTo.drum : (hit.graceFrom ?? drum);
               const dy = ((((KIT[source].y - KIT[drum].y) * padSize.height) / 7) * 22) / size;
               const gx = focus ? -25 : mark === 'ghost' ? -17 : -14;
@@ -775,7 +776,10 @@ function BeatPad({
                       <path d={symbols.closed} transform="translate(12 -4) scale(.64)" />
                     )}
                     {hit.technique === 'half-open' && (
-                      <path d={symbols.half} transform={beatPadHalfOpenTransform(hit, accent)} />
+                      <path
+                        d={symbols.half}
+                        transform={beatPadHalfOpenTransform(hit, accent, halfBelow)}
+                      />
                     )}
                     <path d={symbols[headOf(hit)]} />
                   </svg>
