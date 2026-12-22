@@ -60,6 +60,12 @@ const VIEW_CAPTIONS: Record<Preferences['defaultView'], string> = {
   lyrics: 'Always the lyrics',
 };
 
+const PASTE_CAPTIONS: Record<Preferences['drumPasteMode'], string> = {
+  overwrite:
+    'Beats and steps overwrite from the selected step. Whole bars go into new bars unless a range is selected',
+  'new-bar': 'Adds pasted music in new bars unless a range is selected',
+};
+
 export function SheetPage() {
   const { prefs, setPref } = usePreferences();
   const samples = useSpecimen();
@@ -189,6 +195,20 @@ export function SheetPage() {
           detail="On wide screens"
           checked={prefs.wideLayout === 'both'}
           onChange={(value) => setPref('wideLayout', value ? 'both' : 'single')}
+        />
+      </SettingsGroup>
+      <SettingsGroup title="Drum editor">
+        <ChoiceSetting
+          id="sheet-music-paste"
+          label="Sheet music paste"
+          detail={PASTE_CAPTIONS[prefs.drumPasteMode]}
+          stacked
+          value={prefs.drumPasteMode}
+          options={[
+            { value: 'overwrite', label: 'Overwrite from step' },
+            { value: 'new-bar', label: 'New bar' },
+          ]}
+          onChange={(value) => setPref('drumPasteMode', value)}
         />
       </SettingsGroup>
       <ListenSettings />

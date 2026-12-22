@@ -1123,7 +1123,8 @@ export function copySectionMetadata(section: Section, fromLabel: string): Sectio
 
 /**
  * Paste copied metadata into a target section without modifying its lyric range or cues.
- * Copied music replaces the target's sheets as independent copies with fresh IDs.
+ * Copied music replaces the target's sheets under fresh IDs, keeping any links to Sheet Music.
+ * `editChart` then drops a link whose score has changed since the copy.
  */
 export function pasteSectionMetadata(target: Section, clipboard: SectionMetadataClipboard): void {
   target.role = clipboard.role;

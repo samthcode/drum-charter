@@ -14,6 +14,7 @@ import {
 } from './display';
 import type { ChartLook, Element, ScoreLook } from './look';
 import { engraveKitKey, engraveSheet, type EngraveOptions, type EngravedSystem } from './notation';
+import { sheetCaption } from './text';
 
 /* ───────────── Page geometry and ink ───────────── */
 
@@ -315,7 +316,7 @@ function sheetBlock(
   // Staff space: 4.65 pt at 11 pt type and 100%, scaled gently with base size and placement.
   const space =
     4.65 * (Math.min(c.em, 14) / 11) * (look.notationSize / 100) * ((sheet.scale ?? 100) / 100);
-  const caption = `${sheet.name?.trim() || ''}${first && sheet.bars.length > 1 ? `${sheet.name?.trim() ? ' · ' : ''}bar 1 of ${sheet.bars.length}` : ''}`;
+  const caption = sheetCaption(sheet, look);
   let y = 0;
   if (caption)
     y += d.paragraph(

@@ -676,6 +676,8 @@ type Selection = {
   active?: number;
   /** The selected eighth of a split beat. */
   activeCell?: number;
+  /** A run of selected beats, first to last, drawn as one highlight in place of `active`. */
+  activeRange?: readonly [number, number];
   selectBeat?: (index: number, cell?: number) => void;
   layout?: ReturnType<typeof computeSystem>;
 };
@@ -696,6 +698,7 @@ export function DrumSystem({
   stave,
   active,
   activeCell,
+  activeRange,
   selectBeat,
   layout,
   repeats,
@@ -732,9 +735,26 @@ export function DrumSystem({
       {selectBeat &&
         partBoxes.map((boxes, part) =>
           boxes.map((box, i) => {
+            const fill = 'var(--hl-fill, var(--selection-fill, #1b1b20))';
+            if (activeRange) {
+              if (activeRange[0] !== i) return null;
+              const last = boxes[activeRange[1]];
+              return (
+                <rect
+                  key={`${part}-range`}
+                  x={box.left}
+                  y={-above + 1}
+                  width={last.left + last.width - box.left}
+                  height={height - 2}
+                  rx={9}
+                  fill={fill}
+                  stroke="var(--hl-ink, currentColor)"
+                  strokeOpacity={0.4}
+                />
+              );
+            }
             if (active !== i) return null;
             const cell = box.cells?.[activeCell ?? 0];
-            const fill = 'var(--hl-fill, var(--selection-fill, #1b1b20))';
             // The chosen eighth takes the selection; the rest of its beat a quieter tint.
             return (
               <g key={`${part}-${i}`}>
@@ -1004,7 +1024,7 @@ export const DrumScore = memo(function DrumScore({
   id?: string;
   /** Text-size multiplier from the chart or lyrics sheet. */
   scale?: number;
-  /** Overall sheet-music scale factor (0.4–1.2). <= 1 scales width proportionally; > 1 enlarges notation within 100% width. */
+  /** The score's own size (0.4–1.2). Smaller fits more bars on each line; larger wraps sooner. */
   musicScale?: number;
   frameClassName?: string;
   frameOverlay?: ReactNode;
@@ -1033,13 +1053,23 @@ export const DrumScore = memo(function DrumScore({
     return () => observer.disconnect();
   }, [large]);
   const clamped = Math.max(0.4, Math.min(1.2, musicScale));
-  const widthFraction = large ? 1 : Math.min(1, clamped);
-  const notationScale = large ? scale : scale * Math.max(1, clamped);
-  const lines = scoreLines(sheet, width, large, notationScale);
+  const lines = scoreLines(sheet, width, large, scale, clamped);
+  // The frame hugs the widest line, and a short final line sits within it.
+  const widthFraction = Math.max(...lines.map((l) => l.share ?? 1));
   const systems = lines.map((stave, i) => {
     const meter = barMeter(sheet, stave.ranges[0].bar);
-    if (!onBar)
-      return <DrumSystem key={i} sheet={sheet} bars={sheet.bars} meter={meter} stave={stave} />;
+    if (!onBar) {
+      const share = (stave.share ?? 1) / widthFraction;
+      return (
+        <span
+          key={i}
+          className={styles.line}
+          style={share < 1 ? { width: `${share * 100}%` } : undefined}
+        >
+          <DrumSystem sheet={sheet} bars={sheet.bars} meter={meter} stave={stave} />
+        </span>
+      );
+    }
     const layout = computeSystem(sheet.bars, meter, stave, false, false, sheet);
     return (
       <span

@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { pluralize } from '@/lib/format';
 import { DrumEditor } from './drum-editor';
-import { DrumPreview } from './sheet-music';
+import { DrumPreview, useLinkedSave, useLinkedTargets } from './sheet-music';
 import {
   scoreFolders,
   scoreCopyName,
@@ -25,8 +25,10 @@ import {
   scoreMeta,
   scoreMatches,
   newDrumSheet,
+  linkedSaveMessage,
   saveMusic,
   sameScore,
+  syncLinkedScore,
   type DrumSheet,
 } from '@/lib/drums';
 import { useScoreList, useScoreLabels } from './score-list';
@@ -220,6 +222,40 @@ export function SheetMusicView() {
     showToast('Score saved');
   }
 
+  const linkedTargets = useLinkedTargets();
+  const { askLinked, linkedPrompt } = useLinkedSave();
+  function saveEdit(original: DrumSheet, next: DrumSheet) {
+    if (sameScore(next, original)) return;
+    const targets = linkedTargets(original.id);
+    if (!targets.places.length) return changeScore(original, next);
+    const charts = new Set(targets.places.map((place) => place.chartId)).size;
+    askLinked({
+      original,
+      next,
+      title: `Update linked ${charts === 1 ? 'chart' : 'charts'}?`,
+      message: linkedSaveMessage(targets, 'library'),
+      copyLabel: 'Make a copy',
+      updateLabel: targets.places.length === 1 ? 'Update linked' : 'Update all',
+      onCopy: saveCopy,
+      onUpdate: (edited) => changeScore(original, edited),
+    });
+  }
+
+  function saveCopy(sheet: DrumSheet) {
+    revealSaved.current = true;
+    mutate((lib) => saveMusic(lib, sheet));
+    keepInView(sheet);
+    showToast('Copy saved');
+  }
+
+  /** Drop only the filters that would hide a score just saved. */
+  function keepInView(sheet: DrumSheet) {
+    if (meter && !(sheet.meters ?? [sheet.meter]).some((m) => m === meter)) setMeter('');
+    const newLength = sheet.bars.length <= 4 ? 'short' : 'long';
+    if (length && length !== newLength) setLength('');
+    if (!scoreMatches(sheet, query)) setQuery('');
+  }
+
   function scoreActions(sheet: DrumSheet) {
     function duplicateScore() {
       const scores = getLibrary().sheetMusic ?? [];
@@ -261,7 +297,8 @@ export function SheetMusicView() {
     ];
   }
 
-  // Only an explicit library edit or deletion changes this entry. Neither touches chart copies.
+  // Only an explicit edit or deletion changes this entry. An edit reaches the chart placements
+  // linked to it; a deletion leaves them in place.
   function changeScore(original: DrumSheet, replacement?: DrumSheet) {
     // A BroadcastChannel refresh may have arrived while this editor was open.
     const latest = getLibrary().sheetMusic ?? [];
@@ -276,19 +313,13 @@ export function SheetMusicView() {
       return;
     }
     if (replacement && sameScore(replacement, original)) return;
-    if (replacement) {
-      revealSaved.current = true;
-      if (meter && !(replacement.meters ?? [replacement.meter]).some((m) => m === meter))
-        setMeter('');
-      const newLength = replacement.bars.length <= 4 ? 'short' : 'long';
-      if (length && length !== newLength) setLength('');
-    }
+    if (replacement) revealSaved.current = true;
     let deletedId: string | undefined;
     mutate((lib) => {
-      if (replacement) saveMusic(lib, replacement, original.id);
+      if (replacement) syncLinkedScore(lib, original.id, replacement);
       else deletedId = moveToDeleted(lib, 'score', original.id);
     });
-    if (replacement && !scoreMatches(replacement, query)) setQuery('');
+    if (replacement) keepInView(replacement);
     showToast(replacement ? 'Score saved' : 'Moved to Recently deleted', {
       action: {
         label: 'Undo',
@@ -308,6 +339,7 @@ export function SheetMusicView() {
             return;
           }
           mutate((lib) => {
+            syncLinkedScore(lib, original.id, original);
             const saved = (lib.sheetMusic ??= []);
             const current = saved.findIndex((item) => item.id === original.id);
             const latestFolder = saved[current]?.folder;
@@ -743,10 +775,11 @@ export function SheetMusicView() {
         <DrumPreview
           sheet={previewing}
           onClose={() => setPreviewing(null)}
-          onEdit={(sheet) => changeScore(previewing, sheet)}
+          onEdit={(sheet) => saveEdit(previewing, sheet)}
           libraryActions={scoreActions(previewing)}
         />
       )}
+      {linkedPrompt}
     </div>
   );
 }

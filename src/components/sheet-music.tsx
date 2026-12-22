@@ -9,14 +9,18 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type Dispatch,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type RefObject,
+  type SetStateAction,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import {
   Eye,
   EyeOff,
   Library as LibraryIcon,
+  Link2,
   Music2,
   Pencil,
   Printer,
@@ -29,12 +33,19 @@ import type { ActionMenuItem } from './action-menu';
 import { AppLink } from './app-link';
 import { DrumEditor } from './drum-editor';
 import {
+  allSheets,
   clampSheetMusicScale,
+  cueLabel,
   DEFAULT_SHEET_MUSIC_SCALE,
+  describeLinkedTargets,
   describeScore,
+  generatedScoreName,
+  linkedMusicCopy,
+  linkedSaveMessage,
   METRES,
   musicCopy,
   newDrumSheet,
+  sameScore,
   saveMusic,
   scoreMeta,
   scoreRange,
@@ -43,16 +54,25 @@ import {
   SHEET_MUSIC_SCALE_MIN,
   SHEET_MUSIC_SCALE_STEP,
   supportedMeter,
+  syncLinkedScore,
+  uniqueGeneratedScoreName,
+  unlinkedMusic,
+  updateLinkedDraft,
   type DrumSheet,
+  type SheetsDraft,
 } from '@/lib/drums';
 import { pluralize } from '@/lib/format';
 import type { Library, LyricCue } from '@/lib/model-core';
+import { guardDraftNavigation } from '@/lib/navigation';
+import { noteText, sheetLabel } from '@/lib/sheet';
 import { useScoreLabels, useScoreList } from './score-list';
 import { DrumKey, DrumScore } from './drum-stave';
 import { PillHeroButton, PillIconCell } from './pill-dock';
+import { usePreferences } from './preferences';
+import { useToast } from './toast';
 import { PillSheet, type PillSheetHandle } from './ui';
 import { useHoldPress } from './use-hold-press';
-import { useWorkspace, useWorkspaceActions } from './workspace';
+import { useWorkspace, useWorkspaceActions, type useChartHistory } from './workspace';
 import styles from './sheet-music.module.css';
 
 const MusicScale = createContext(1);
@@ -81,6 +101,174 @@ export function useHoldChart() {
     return () => hold(null);
   }, [hold, getLibrary]);
 }
+
+/** The chart whose music is open. Its section and cue forms name new scores after the song,
+ * and linked edits join its undo history. */
+type ChartMusicHost = {
+  chartId: string;
+  title: string;
+  updateLinked: (sourceId: string, next: DrumSheet) => void;
+};
+export const ChartMusic = createContext<ChartMusicHost | null>(null);
+
+export function useChartMusic(
+  chartId: string,
+  title: string,
+  { setPast, setFuture }: Pick<ReturnType<typeof useChartHistory>, 'setPast' | 'setFuture'>,
+  undoRef: RefObject<(redo?: boolean) => void>,
+  toastIdRef: RefObject<number | null>,
+): ChartMusicHost {
+  const { getLibrary, mutate } = useWorkspaceActions();
+  const { showToast } = useToast();
+  return {
+    chartId,
+    title,
+    updateLinked(sourceId, next) {
+      const before = getLibrary().charts.find((c) => c.id === chartId);
+      mutate((lib) => syncLinkedScore(lib, sourceId, next));
+      // A placement added in an open form is not in the chart yet, so has nothing to undo.
+      const placed = before && allSheets(before.content).some((s) => s.sourceId === sourceId);
+      if (placed) {
+        setPast((history) => [...history.slice(-29), before]);
+        setFuture([]);
+      }
+      toastIdRef.current = showToast(
+        'Linked score updated',
+        placed ? { action: { label: 'Undo', onClick: () => undoRef.current(false) } } : undefined,
+      );
+    },
+  };
+}
+
+/** Find what else a linked edit changes, labelled as the charts show it. */
+export function useLinkedTargets() {
+  const { getLibrary } = useWorkspaceActions();
+  const { prefs } = usePreferences();
+  return (sourceId: string, exclude?: { chartId?: string; placementId?: string }) =>
+    describeLinkedTargets(
+      getLibrary(),
+      sourceId,
+      (section, sections) =>
+        section.cue
+          ? cueLabel(noteText(section))
+          : (sheetLabel(section, sections, prefs.sectionNumbering) ?? 'Section'),
+      exclude,
+    );
+}
+
+type LinkedSave = {
+  original: DrumSheet;
+  next: DrumSheet;
+  title: string;
+  message: string;
+  copyLabel: string;
+  updateLabel: string;
+  sourceMeter?: string;
+  onCopy: (next: DrumSheet) => void;
+  onUpdate: (next: DrumSheet) => void;
+};
+
+/** Ask before an edit reaches other placements. The editor has already closed, so backing
+ * out returns to it with the edit intact. */
+export function useLinkedSave() {
+  const [save, askLinked] = useState<LinkedSave | null>(null);
+  return {
+    askLinked,
+    linkedPrompt: save && <LinkedSavePrompt save={save} onDone={() => askLinked(null)} />,
+  };
+}
+
+function LinkedSavePrompt({ save, onDone }: { save: LinkedSave; onDone: () => void }) {
+  const modal = useRef<PillSheetHandle>(null);
+  const [next, setNext] = useState(save.next);
+  const [step, setStep] = useState<'confirm' | 'edit' | 'discard'>('confirm');
+  useEffect(() => {
+    if (step !== 'edit') return guardDraftNavigation(() => setStep('discard'));
+  }, [step]);
+  function finish(action?: (next: DrumSheet) => void) {
+    modal.current?.close({
+      onAfterClose: () => {
+        onDone();
+        action?.(next);
+      },
+    });
+  }
+  if (step === 'edit')
+    return (
+      <DrumEditor
+        initial={next}
+        dirtyBaseline={save.original}
+        sourceMeter={save.sourceMeter}
+        onSave={(edited) => {
+          if (sameScore(edited, save.original)) return onDone();
+          setNext(edited);
+          setStep('confirm');
+        }}
+        onClose={onDone}
+      />
+    );
+  const confirming = step === 'confirm';
+  return (
+    <PillSheet
+      key={step}
+      sheetRef={modal}
+      title={confirming ? save.title : 'Discard changes?'}
+      subtitle={confirming ? undefined : 'Your unsaved edits to this score will be lost.'}
+      closeLabel={confirming ? 'Keep editing' : 'Cancel'}
+      initialFocus=".pill-sheet-dismiss"
+      onClose={() => setStep('edit')}
+      actions={
+        confirming ? (
+          <>
+            <PillHeroButton kind="secondary" onClick={() => finish(save.onCopy)}>
+              {save.copyLabel}
+            </PillHeroButton>
+            <PillHeroButton onClick={() => finish(save.onUpdate)}>
+              {save.updateLabel}
+            </PillHeroButton>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="pill-sheet-close-label"
+              onClick={() => modal.current?.close()}
+            >
+              Keep editing
+            </button>
+            <PillHeroButton onClick={() => finish()}>Discard</PillHeroButton>
+          </>
+        )
+      }
+    >
+      {confirming ? <p className={styles.linkedMessage}>{save.message}</p> : null}
+    </PillSheet>
+  );
+}
+
+const CHART_LINK_PROMPT = {
+  title: 'Update linked score?',
+  copyLabel: 'Make a copy',
+  updateLabel: 'Update linked',
+};
+
+function LinkedNote({ sheet, onUnlink }: { sheet: DrumSheet; onUnlink: () => void }) {
+  return (
+    <div className={styles.linked}>
+      <Link2 size={14} aria-hidden="true" />
+      <span>Linked to Sheet Music</span>
+      <button
+        type="button"
+        className={styles.action}
+        aria-label={`Make a copy · ${scoreName(sheet)}`}
+        onClick={onUnlink}
+      >
+        Make a copy
+      </button>
+    </div>
+  );
+}
+
 const OpenMusic = createContext<((sheet: DrumSheet) => void) | null | undefined>(undefined);
 
 export function DrumPreview({
@@ -90,6 +278,7 @@ export function DrumPreview({
   onEdit,
   onVisibility,
   onScale,
+  onUnlink,
   libraryActions,
 }: {
   sheet: DrumSheet;
@@ -98,6 +287,8 @@ export function DrumPreview({
   onEdit?: (sheet: DrumSheet) => void;
   onVisibility?: () => void;
   onScale?: () => void;
+  /** Present when this placement is linked to a score in Sheet Music. */
+  onUnlink?: () => void;
   libraryActions?: ActionMenuItem[];
 }) {
   const description = useId();
@@ -202,6 +393,12 @@ export function DrumPreview({
         )
       }
     >
+      {onUnlink && (
+        <LinkedNote
+          sheet={sheet}
+          onUnlink={() => modal.current?.close({ onAfterClose: onUnlink })}
+        />
+      )}
       {onEdit ? (
         <DrumScore sheet={sheet} large onBar={editBar} />
       ) : (
@@ -240,8 +437,15 @@ export function MusicSpecimen({
   return <SpecimenMusic value={{ scale, musicScale, hidden }}>{children}</SpecimenMusic>;
 }
 
+/** Keep the chart in place while a linked edit is being confirmed. */
+function HoldChartOpen({ children }: { children: ReactNode }) {
+  useHoldChart();
+  return children;
+}
+
 /** One preview shared across chart rows, the section reader and lyric cues. */
 export function MusicReader({
+  chartMusic,
   scale,
   defaultMusicScale = DEFAULT_SHEET_MUSIC_SCALE,
   hidden,
@@ -253,11 +457,13 @@ export function MusicReader({
   onScaleSheet,
   children,
 }: {
+  chartMusic: ChartMusicHost;
   hidden?: boolean;
   scale: number;
   defaultMusicScale?: number;
   meterForSheet: (id: string) => string;
-  onUpdate?: (sheet: DrumSheet, original: DrumSheet) => void;
+  /** Returns false when the placement changed elsewhere and was left alone. */
+  onUpdate?: (sheet: DrumSheet, original: DrumSheet, linked?: boolean) => boolean;
   scalingId?: string | null;
   onStartScaling?: (sheet: DrumSheet) => void;
   onSelectScaling?: (sheet: DrumSheet) => void;
@@ -265,7 +471,36 @@ export function MusicReader({
   children: ReactNode;
 }) {
   const [sheet, open] = useState<DrumSheet | null>(null);
-  const { mutate } = useWorkspace();
+  const { library, mutate } = useWorkspace();
+  const linkedTargets = useLinkedTargets();
+  const { askLinked, linkedPrompt } = useLinkedSave();
+  function saveEdit(next: DrumSheet, original: DrumSheet) {
+    if (!onUpdate || sameScore(next, original)) return;
+    const saveCopy = (edited: DrumSheet) => {
+      const copy = unlinkedMusic(edited);
+      onUpdate(copy, original);
+      mutate((lib) => saveMusic(lib, copy));
+    };
+    const updateLinked = (edited: DrumSheet) => {
+      if (!onUpdate(edited, original, true)) mutate((lib) => saveMusic(lib, edited));
+    };
+    if (!original.sourceId) return saveCopy(next);
+    const targets = linkedTargets(original.sourceId, {
+      chartId: chartMusic.chartId,
+      placementId: original.id,
+    });
+    if (!targets.places.length) return updateLinked(next);
+    askLinked({
+      ...CHART_LINK_PROMPT,
+      original,
+      next,
+      message: linkedSaveMessage(targets, 'chart'),
+      sourceMeter: meterForSheet(original.id),
+      onCopy: saveCopy,
+      onUpdate: updateLinked,
+    });
+  }
+  const linked = !!sheet?.sourceId && library.sheetMusic?.some((s) => s.id === sheet.sourceId);
   return (
     <OpenMusic value={hidden ? null : open}>
       <MusicScale value={scale}>
@@ -278,7 +513,7 @@ export function MusicReader({
               setScale: onScaleSheet,
             }}
           >
-            {children}
+            <ChartMusic value={chartMusic}>{children}</ChartMusic>
           </MusicScaling>
         </DefaultMusicScale>
       </MusicScale>
@@ -291,17 +526,11 @@ export function MusicReader({
           onVisibility={
             onUpdate ? () => onUpdate({ ...sheet, hidden: !sheet.hidden }, sheet) : undefined
           }
-          onEdit={
-            onUpdate
-              ? (next) => {
-                  if (JSON.stringify(next) === JSON.stringify(sheet)) return;
-                  onUpdate(next, sheet);
-                  mutate((lib) => saveMusic(lib, next));
-                }
-              : undefined
-          }
+          onUnlink={onUpdate && linked ? () => onUpdate(unlinkedMusic(sheet), sheet) : undefined}
+          onEdit={onUpdate ? (next) => saveEdit(next, sheet) : undefined}
         />
       )}
+      {linkedPrompt && <HoldChartOpen>{linkedPrompt}</HoldChartOpen>}
     </OpenMusic>
   );
 }
@@ -637,12 +866,20 @@ function ExampleMeter({
   );
 }
 
+const INSERT_NOTE = {
+  linked: 'Changes stay linked to Sheet Music.',
+  copy: 'Inserts an independent copy.',
+  excerpt: 'Part of a score is inserted as an independent copy.',
+};
+
 function RangePicker({
   sheet,
+  linked,
   onPick,
   onBack,
 }: {
   sheet: DrumSheet;
+  linked: boolean;
   onPick: (sheet: DrumSheet) => void;
   onBack: () => void;
 }) {
@@ -655,6 +892,7 @@ function RangePicker({
     end = Number(to);
   const valid =
     Number.isInteger(start) && Number.isInteger(end) && start >= 1 && end >= start && end <= total;
+  const whole = start === 1 && end === total;
   function select(index: number) {
     const n = index + 1;
     setFrom(String(Math.min(anchor ?? n, n)));
@@ -675,7 +913,12 @@ function RangePicker({
           disabled={!valid}
           onClick={() =>
             modal.current?.close({
-              onAfterClose: () => onPick(musicCopy(scoreRange(sheet, start - 1, end))),
+              onAfterClose: () =>
+                onPick(
+                  whole && linked
+                    ? linkedMusicCopy(sheet)
+                    : musicCopy(scoreRange(sheet, start - 1, end)),
+                ),
             })
           }
         >
@@ -734,6 +977,7 @@ function RangePicker({
           : anchor === null
             ? 'Tap the first and last bars, or enter their numbers.'
             : 'Tap the other end of the range or insert this bar.'}
+        {valid && ' ' + INSERT_NOTE[!whole ? 'excerpt' : linked ? 'linked' : 'copy']}
       </p>
       <DrumScore
         sheet={sheet}
@@ -759,12 +1003,16 @@ function MusicPicker({
   const { visible: matches, more } = useScoreList(sheets, query);
   const labels = useScoreLabels(sheets);
   const [range, setRange] = useState<DrumSheet | null>(null);
-  if (range) return <RangePicker sheet={range} onPick={onPick} onBack={() => setRange(null)} />;
+  const [linked, setLinked] = useState(true);
+  if (range)
+    return (
+      <RangePicker sheet={range} linked={linked} onPick={onPick} onBack={() => setRange(null)} />
+    );
   return (
     <PillSheet
       title="From Sheet Music"
       actions={<span className={styles.readOnly}>Choose a score or bar range</span>}
-      subtitle="The original stays in Sheet Music."
+      subtitle={INSERT_NOTE[linked ? 'linked' : 'copy']}
       sheetRef={modal}
       initialFocus=".pill-sheet-dismiss"
       onClose={onClose}
@@ -776,6 +1024,14 @@ function MusicPicker({
         onChange={(e) => setQuery(e.target.value)}
         placeholder="Search by name or metre"
       />
+      <div className={styles.linkChoice} role="group" aria-label="When inserting a score">
+        <button type="button" aria-pressed={linked} onClick={() => setLinked(true)}>
+          Keep linked
+        </button>
+        <button type="button" aria-pressed={!linked} onClick={() => setLinked(false)}>
+          Make a copy
+        </button>
+      </div>
       {matches.map((s, index) => (
         <div key={s.id} className={styles.item}>
           <button
@@ -788,7 +1044,9 @@ function MusicPicker({
             onClick={() =>
               s.bars.length > 4
                 ? setRange(s)
-                : modal.current?.close({ onAfterClose: () => onPick(musicCopy(s)) })
+                : modal.current?.close({
+                    onAfterClose: () => onPick(linked ? linkedMusicCopy(s) : musicCopy(s)),
+                  })
             }
           >
             <span>
@@ -816,16 +1074,26 @@ function MusicPicker({
 
 /** Embedded in the parent form. Music is saved independently on Insert, the placement on Save. */
 export function SheetAttachments({
-  sheets,
+  draft: { sheets, original },
   onChange,
   meter,
+  label,
 }: {
-  sheets: DrumSheet[];
-  onChange: (next: DrumSheet[]) => void;
+  draft: SheetsDraft;
+  onChange: Dispatch<SetStateAction<SheetsDraft>>;
   meter: string;
+  /** The section or cue being edited, as its open form names it. */
+  label: string;
 }) {
-  const { library, mutate } = useWorkspace();
-  const [draft, setDraft] = useState<DrumSheet | null>(null);
+  const { library, mutate, getLibrary } = useWorkspace();
+  const host = useContext(ChartMusic);
+  if (!host) throw new Error('Chart music host missing');
+  const { chartId, title, updateLinked } = host;
+  const linkedTargets = useLinkedTargets();
+  const { askLinked, linkedPrompt } = useLinkedSave();
+  const [editing, setEditing] = useState<DrumSheet | null>(null);
+  /** The placement whose score another tab changed. A toast would sit behind the open form. */
+  const [conflict, setConflict] = useState<string>();
   const [picking, setPicking] = useState(false);
   const [choosingMeter, setChoosingMeter] = useState(false);
   const saved = library.sheetMusic ?? [];
@@ -833,7 +1101,7 @@ export function SheetAttachments({
   const container = useRef<HTMLDivElement>(null);
   const reveal = useRef<string | null>(null);
   useLayoutEffect(() => {
-    if (!reveal.current || draft || picking) return;
+    if (!reveal.current || editing || picking) return;
     const button = container.current?.querySelector<HTMLButtonElement>(
       `[data-attachment="${reveal.current}"]`,
     );
@@ -852,18 +1120,87 @@ export function SheetAttachments({
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [draft, picking, sheets]);
+  }, [editing, picking, sheets]);
+  /** Placements in the stored chart, including any this form has yet to save over. */
+  const chartSheets = () => {
+    const chart = getLibrary().charts.find((c) => c.id === chartId);
+    return chart ? allSheets(chart.content) : [];
+  };
+  const change = (fn: (list: DrumSheet[]) => DrumSheet[]) =>
+    onChange((current) => ({ ...current, sheets: fn(current.sheets) }));
+  function startNew(chosen: string) {
+    const taken = [...(getLibrary().sheetMusic ?? []), ...chartSheets(), ...sheets];
+    const name = uniqueGeneratedScoreName(generatedScoreName(title, label), taken.map(scoreName));
+    setEditing({ ...newDrumSheet(chosen), name });
+  }
   function insert(sheet: DrumSheet) {
     setPicking(false);
     reveal.current = sheet.id;
-    onChange([...sheets, sheet]);
+    change((list) => [...list, sheet]);
   }
-  const existing = draft && sheets.some((s) => s.id === draft.id);
+  const replace = (next: DrumSheet) =>
+    change((list) => list.map((s) => (s.id === next.id ? next : s)));
+  const existing = editing && sheets.some((s) => s.id === editing.id);
   function save(next: DrumSheet) {
-    if (!existing || JSON.stringify(next) !== JSON.stringify(draft))
-      mutate((lib) => saveMusic(lib, next));
-    if (existing) onChange(sheets.map((s) => (s.id === next.id ? next : s)));
-    else insert(next);
+    if (!existing) {
+      let score = next;
+      mutate((lib) => {
+        score = saveMusic(lib, next);
+      });
+      return insert(linkedMusicCopy(score, next.id));
+    }
+    if (sameScore(next, editing)) return;
+    const { sourceId } = editing;
+    const saveCopy = (edited: DrumSheet) => {
+      const copy = unlinkedMusic(edited);
+      mutate((lib) => saveMusic(lib, copy));
+      replace(copy);
+    };
+    if (!sourceId) return saveCopy(next);
+    const updateAll = (edited: DrumSheet) => {
+      // Another tab may have changed, unlinked or removed the score since this form opened.
+      const wasStored = original.some((s) => s.id === editing.id);
+      const livePlacement = chartSheets().find((s) => s.id === editing.id);
+      const liveLibrary = getLibrary().sheetMusic?.find((s) => s.id === sourceId);
+      const placementChanged =
+        wasStored &&
+        (!livePlacement ||
+          livePlacement.sourceId !== sourceId ||
+          !sameScore(livePlacement, editing));
+      if (placementChanged || (liveLibrary && !sameScore(liveLibrary, editing))) {
+        saveCopy(edited);
+        setConflict(edited.id);
+        return;
+      }
+      updateLinked(sourceId, edited);
+      onChange((current) => updateLinkedDraft(current, sourceId, edited));
+    };
+    const targets = linkedTargets(sourceId, { chartId, placementId: next.id });
+    // syncLinkedScore immediately updates every still-stored placement (including siblings
+    // unlinked or removed only in this unsaved draft), plus any newly added draft placements.
+    const stored = new Set(chartSheets().map((s) => s.id));
+    const unsaved = sheets.filter(
+      (s) => s.sourceId === sourceId && s.id !== next.id && !stored.has(s.id),
+    );
+    targets.places.unshift(
+      ...unsaved.map((s) => ({
+        chartId,
+        placementId: s.id,
+        song: title.trim() || 'Untitled song',
+        label,
+        sameChart: true,
+      })),
+    );
+    if (!targets.places.length) return updateAll(next);
+    askLinked({
+      ...CHART_LINK_PROMPT,
+      original: editing,
+      next,
+      message: linkedSaveMessage(targets, 'chart'),
+      sourceMeter: meter,
+      onCopy: saveCopy,
+      onUpdate: updateAll,
+    });
   }
   return (
     <div className={styles.attachments} ref={container}>
@@ -873,7 +1210,7 @@ export function SheetAttachments({
           className={styles.action}
           onClick={() => {
             if (meter && !supportedMeter(meter)) setChoosingMeter(true);
-            else setDraft(newDrumSheet(meter));
+            else startNew(meter);
           }}
         >
           <Plus size={15} />
@@ -894,7 +1231,10 @@ export function SheetAttachments({
             data-attachment={sheet.id}
             aria-label={'Edit ' + labels.label(sheet, index)}
             aria-describedby={labels.description(index)}
-            onClick={() => setDraft(sheet)}
+            onClick={() => {
+              setConflict(undefined);
+              setEditing(sheet);
+            }}
           >
             <span>
               <strong>{scoreName(sheet)}</strong> <small>{scoreMeta(sheet)}</small>
@@ -905,9 +1245,7 @@ export function SheetAttachments({
             type="button"
             className={styles.action}
             aria-label={`${sheet.hidden ? 'Show inline' : 'Hide this sheet'} · ${index + 1} · ${scoreName(sheet)}`}
-            onClick={() =>
-              onChange(sheets.map((s) => (s === sheet ? { ...s, hidden: !s.hidden } : s)))
-            }
+            onClick={() => replace({ ...sheet, hidden: !sheet.hidden })}
           >
             {sheet.hidden ? <Eye size={16} /> : <EyeOff size={16} />}
           </button>
@@ -916,34 +1254,49 @@ export function SheetAttachments({
             className={styles.action}
             aria-label={'Remove ' + labels.label(sheet, index)}
             aria-describedby={labels.description(index)}
-            onClick={() => onChange(sheets.filter((s) => s !== sheet))}
+            onClick={() => change((list) => list.filter((s) => s.id !== sheet.id))}
           >
             <Trash2 size={15} />
           </button>
+          {sheet.sourceId && saved.some((s) => s.id === sheet.sourceId) && (
+            <LinkedNote
+              sheet={sheet}
+              onUnlink={() => {
+                reveal.current = sheet.id;
+                replace(unlinkedMusic(sheet));
+              }}
+            />
+          )}
+          {conflict === sheet.id && (
+            <p className={styles.conflict} role="status">
+              Score changed elsewhere. Saved a copy.
+            </p>
+          )}
         </div>
       ))}
-      {(draft || picking || choosingMeter) &&
+      {(editing || picking || choosingMeter || linkedPrompt) &&
         createPortal(
           <>
             {choosingMeter && (
               <ExampleMeter
                 meter={meter}
                 onClose={() => setChoosingMeter(false)}
-                onPick={(selected) => setDraft(newDrumSheet(selected))}
+                onPick={startNew}
               />
             )}
-            {draft && (
+            {editing && (
               <DrumEditor
-                initial={draft}
+                initial={editing}
                 insert={!existing}
                 sourceMeter={meter}
                 onSave={save}
-                onClose={() => setDraft(null)}
+                onClose={() => setEditing(null)}
               />
             )}
             {picking && (
               <MusicPicker sheets={saved} onPick={insert} onClose={() => setPicking(false)} />
             )}
+            {linkedPrompt}
           </>,
           document.querySelector('.app-shell') ?? document.body,
         )}

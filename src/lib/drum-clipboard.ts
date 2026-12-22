@@ -1,0 +1,578 @@
+import { DrumSheetSchema } from './drum-schema';
+import {
+  KIT,
+  PART_DIVISIONS,
+  PART_LENGTH,
+  barMeter,
+  beatCells,
+  beatLengths,
+  canLink,
+  conflicts,
+  divisions,
+  emptyBar,
+  gridTick,
+  gridTicks,
+  scoreRange,
+  setMeters,
+  shiftBars,
+  signAt,
+  syncMusic,
+  writeOut,
+  type BarSign,
+  type DrumBeat,
+  type DrumHit,
+  type DrumMeter,
+  type DrumSheet,
+  type Expression,
+  type Passage,
+} from './drums';
+import { pluralize } from './format';
+
+/** Beats with their lengths in ticks: 48 (simple) or 72 (compound). */
+export type BeatClipboard = { kind: 'beats'; beats: DrumBeat[]; lengths: number[] };
+/** Whole bars with their metres. Repeats and phrase marks count from the first copied bar. */
+export type BarClipboard = {
+  kind: 'bars';
+  bars: DrumBeat[][];
+  meters: DrumMeter[];
+  signs?: BarSign[];
+  passages?: Passage[];
+  expressions?: Expression[];
+};
+/** Steps of one beat, by their place in its grid. Only their own hits stay in the beat. */
+export type StepClipboard = {
+  kind: 'steps';
+  beat: DrumBeat;
+  length: number;
+  from: number;
+  to: number;
+};
+export type DrumClipboard = StepClipboard | BeatClipboard | BarClipboard;
+export type PasteMode = 'new-bar' | 'overwrite';
+/** An inclusive range. */
+export type Range = [start: number, end: number];
+export type PasteOptions = {
+  mode: PasteMode;
+  barIndex: number;
+  beatIndex: number;
+  /** Where in the beat an overwrite starts. */
+  stepTick?: number;
+  /** Bars the user selected on purpose, which the paste replaces in either mode. */
+  selectedBars?: Range;
+  /** Beats the user selected on purpose, which the paste overwrites from the first. */
+  selectedBeats?: Range;
+  /** Whether the user selected a run of steps from `stepTick`, to overwrite in either mode. */
+  selectedSteps?: boolean;
+};
+/** Where the pasted music starts, or the last new bar. */
+export type PasteResult =
+  | { sheet: DrumSheet; bar: number; beat: number; tick: number; notice?: string }
+  | { error: string };
+
+export const hasHits = (beats: readonly DrumBeat[]) => beats.some((b) => b.hits.length > 0);
+export const orderedRange = (a: number, b: number): Range => [Math.min(a, b), Math.max(a, b)];
+
+const metersOf = (sheet: DrumSheet) => sheet.bars.map((_, i) => barMeter(sheet, i));
+/** A private copy of the lists that a paste changes. Untouched bars stay shared for undo. */
+const draftOf = (sheet: DrumSheet): DrumSheet => ({ ...sheet, bars: sheet.bars.slice() });
+const linkAt = (sheet: DrumSheet, bar: number) => {
+  const sign = signAt(sheet, bar);
+  return sign && sign.kind !== 'written' ? sign : undefined;
+};
+
+/** Insert empty bars at `index`, or remove as many when `count` is negative. */
+function resizeBars(sheet: DrumSheet, index: number, count: number, meter: DrumMeter) {
+  const meters = metersOf(sheet);
+  for (let i = 0; i < Math.abs(count); i++) {
+    shiftBars(sheet, index, count > 0 ? 1 : -1);
+    if (count > 0) {
+      sheet.bars.splice(index, 0, emptyBar(meter));
+      meters.splice(index, 0, meter);
+    } else {
+      sheet.bars.splice(index, 1);
+      meters.splice(index, 1);
+    }
+  }
+  setMeters(sheet, meters);
+}
+
+/** The score with a linked repeat of a bar inserted after it, or nothing when the
+ * two bars could not stay linked. */
+export function appendRepeatBar(sheet: DrumSheet, barIndex: number): DrumSheet | undefined {
+  const sign = linkAt(sheet, barIndex);
+  if (!sheet.bars[barIndex] || (sign?.kind === 'two' && sign.bar === barIndex)) return;
+  const at = barIndex + 1;
+  const following = linkAt(sheet, at);
+  const next = draftOf(sheet);
+  resizeBars(next, at, 1, barMeter(sheet, barIndex));
+  // Repeating the last bar of a passage extends the passage to hold the new bar.
+  if (next.passages)
+    next.passages = next.passages.map((p) => (p.end === barIndex ? { ...p, end: at } : p));
+  next.bars[at] = structuredClone(sheet.bars[barIndex]);
+  // Check against the shifted expressions before syncMusic can prune a broken cross-bar swell.
+  if (!canLink(next, at, 1)) return;
+  next.signs = [...(next.signs ?? []), { bar: at, kind: 'one' }];
+  // A bar that already repeated this one now repeats the new bar, which holds the same music.
+  if (following?.kind === 'one') next.signs.push({ bar: at + 1, kind: 'one' });
+  syncMusic(next);
+  return linkAt(next, at)?.bar === at ? next : undefined;
+}
+export const canAppendRepeatBar = (sheet: DrumSheet, barIndex: number) =>
+  !!appendRepeatBar(sheet, barIndex);
+
+export function copyBeats(
+  sheet: DrumSheet,
+  barIndex: number,
+  startBeat: number,
+  endBeat: number,
+): BeatClipboard {
+  return {
+    kind: 'beats',
+    beats: structuredClone(sheet.bars[barIndex].slice(startBeat, endBeat + 1)),
+    lengths: beatLengths(barMeter(sheet, barIndex)).slice(startBeat, endBeat + 1),
+  };
+}
+
+/** Copy steps `from` to `to` of a beat, or of one eighth (`part`) of a split beat. */
+export function copySteps(
+  sheet: DrumSheet,
+  barIndex: number,
+  beatIndex: number,
+  part: number,
+  from: number,
+  to: number,
+): StepClipboard {
+  const beat = structuredClone(sheet.bars[barIndex][beatIndex]);
+  const length = beatLengths(barMeter(sheet, barIndex))[beatIndex];
+  const before = sum((beat.split ?? []).slice(0, part).map((cell) => cell.division));
+  const steps = gridTicks(beat, length).slice(before + from, before + to + 1);
+  beat.hits = beat.hits.filter((h) => steps.includes(h.tick));
+  return { kind: 'steps', beat, length, from: before + from, to: before + to };
+}
+
+/** Repeats, passages and phrase marks travel only when they lie wholly inside the range. */
+export function copyBars(sheet: DrumSheet, startBar: number, endBar: number): BarClipboard {
+  const { bars, signs, passages, expressions } = scoreRange(sheet, startBar, endBar + 1);
+  const clip: BarClipboard = {
+    kind: 'bars',
+    bars: structuredClone(bars),
+    meters: metersOf(sheet).slice(startBar, endBar + 1),
+  };
+  if (signs?.length) clip.signs = structuredClone(signs);
+  if (passages?.length) clip.passages = structuredClone(passages);
+  if (expressions?.length) clip.expressions = structuredClone(expressions);
+  return clip;
+}
+
+/** What the clipboard holds, for the Paste button: "2 bars", "1 beat", "3 steps". */
+export function describeClipboard(clip: DrumClipboard) {
+  if (clip.kind === 'bars') return pluralize(clip.bars.length, 'bar');
+  if (clip.kind === 'beats') return pluralize(clip.beats.length, 'beat');
+  return pluralize(clip.to - clip.from + 1, 'step');
+}
+
+/** Quintuplet and septuplet steps fall between ticks. Pasting works in 35ths of a tick, where
+ * every grid is exact, so a hit either lands on a grid precisely or the paste is refused. */
+const FINE = 35;
+const EIGHTH = PART_LENGTH * FINE;
+
+/** The part of a beat that is pasted, in 35ths of a tick. */
+type Source = { beat: DrumBeat; length: number; start: number; end: number };
+/** A source with its place in the pasted music. */
+type Laid = Source & { from: number; to: number };
+/** A hit, or a phrase mark, that needs a step on the new grid. */
+type Note = {
+  at: number;
+  hit?: DrumHit;
+  /** Whether it comes from a triplet, quintuplet or septuplet grid. */
+  triple: boolean;
+  /** Whole eighths from the start of its music, so it has no subdivision to lose. */
+  plain: boolean;
+  source?: Laid;
+};
+
+const isTriple = (length: number, division: number) => (length / division) % 3 !== 0;
+
+/** Every step of a beat, with its exact place. */
+const stepsOf = (beat: DrumBeat, length: number) =>
+  beatCells(beat, length).flatMap((cell) =>
+    Array.from({ length: cell.division }, (_, i) => ({
+      tick: cell.start + gridTick(i, cell.length, cell.division),
+      at: Math.round((cell.start + (i * cell.length) / cell.division) * FINE),
+      triple: isTriple(cell.length, cell.division),
+    })),
+  );
+
+const wholeBeat = (beat: DrumBeat, length: number): Source => ({
+  beat,
+  length,
+  start: 0,
+  end: length * FINE,
+});
+function sourcesOf(clip: DrumClipboard): Source[] {
+  if (clip.kind === 'steps') {
+    const { beat, length, from, to } = clip;
+    const steps = stepsOf(beat, length);
+    return [{ beat, length, start: steps[from].at, end: steps[to + 1]?.at ?? length * FINE }];
+  }
+  if (clip.kind === 'beats') return clip.beats.map((beat, i) => wholeBeat(beat, clip.lengths[i]));
+  return clip.bars.flatMap((beats, i) => {
+    const lengths = beatLengths(clip.meters[i]);
+    return beats.map((beat, j) => wholeBeat(beat, lengths[j]));
+  });
+}
+
+function notesOf(source: Laid): Note[] {
+  const { beat, length, start, end, from } = source;
+  const steps = stepsOf(beat, length);
+  return beat.hits.flatMap((hit) => {
+    const step = steps.find((s) => s.tick === hit.tick);
+    if (!step || step.at < start || step.at >= end) return [];
+    const at = step.at - start;
+    return [{ at: from + at, hit, triple: step.triple, plain: at % EIGHTH === 0, source }];
+  });
+}
+
+/** Each eighth's own grid, or nothing when the whole-beat grid does not divide into eighths. */
+function partDivision({ beat, length }: Pick<Source, 'beat' | 'length'>, part: number) {
+  const n = beat.split ? beat.split[part].division : (beat.division * PART_LENGTH) / length;
+  return (PART_DIVISIONS as readonly number[]).includes(n) ? n : undefined;
+}
+
+/** Whether a note sits exactly on an n-step grid of its own kind. Triplet and straight notes
+ * share a tick now and then, but one never turns into the other. */
+const suits = ({ at, triple, plain }: Note, length: number, n: number) =>
+  (at * n) % (length * FINE) === 0 &&
+  (plain || at % EIGHTH === 0 || triple === isTriple(length, n));
+
+/** A beat on a grid that holds every note where it is, or nothing when no grid does. `laid` is
+ * the pasted music, which runs from `-origin` to `span - origin` in this beat's own time. */
+function regrid(
+  old: DrumBeat,
+  length: number,
+  notes: Note[],
+  laid: Laid[],
+  origin: number,
+  span: number,
+): DrumBeat | undefined {
+  const hits = notes
+    .flatMap(({ at, hit }) =>
+      hit ? [{ ...structuredClone(hit), tick: Math.round(at / FINE) }] : [],
+    )
+    .sort((a, b) => a.tick - b.tick || KIT[a.drum].y - KIT[b.drum].y);
+  const end = origin + length * FINE;
+
+  // A tuplet over the whole beat stays whole.
+  const tuplets: number[] = [];
+  if ((origin < 0 || end > span) && !partDivision({ beat: old, length }, 0))
+    tuplets.push(old.division);
+  for (const { source, plain } of notes)
+    if (source && !plain && source.length === length && !partDivision(source, 0))
+      tuplets.push(source.beat.division);
+  const tuplet = tuplets.find((n) => notes.every((note) => suits(note, length, n)));
+  if (tuplet) return { division: tuplet, hits };
+
+  // Otherwise each eighth keeps its own grid: the pasted one where the paste covers it.
+  const oldGrids = Array.from({ length: length / PART_LENGTH }, (_, part) =>
+    partDivision({ beat: old, length }, part),
+  );
+  const grids: number[] = [];
+  const held = new Set<number>();
+  for (const [part, oldGrid] of oldGrids.entries()) {
+    const start = part * EIGHTH;
+    const inside = notes
+      .filter((n) => n.at >= start && n.at < start + EIGHTH)
+      .map((n) => ({ ...n, at: n.at - start }));
+    // Part of a whole-beat tuplet has no eighth-note grid of its own.
+    if (inside.some((n) => isCut(n, origin, end) && n.at)) return;
+    const pasted = [origin + start, origin + start + EIGHTH - 1].map((at) => {
+      const source = laid.find((s) => at >= s.from && at < s.to);
+      return source && partDivision(source, Math.floor((at - source.from + source.start) / EIGHTH));
+    });
+    const covered = origin + start >= 0 && origin + start + EIGHTH <= span;
+    const n = [...(covered ? [] : [oldGrid]), ...pasted, ...PART_DIVISIONS].find(
+      (n) => n && inside.every((note) => suits(note, PART_LENGTH, n)),
+    );
+    if (!n) return;
+    grids.push(n);
+    if (inside.length) held.add(n);
+  }
+  if (!held.size || grids.every((n, i) => n === oldGrids[i])) return { ...old, hits };
+  // An empty eighth takes on its neighbours' grid, so the beat stays whole where it can.
+  const whole = [...held][0] * grids.length;
+  if (held.size === 1 && divisions(length).includes(whole)) return { division: whole, hits };
+  return { division: old.division, hits, split: grids.map((division) => ({ division })) };
+}
+/** Whether a note belongs to a whole-beat tuplet that a beat boundary would cut in two. */
+const isCut = ({ source, plain }: Note, start: number, end: number) =>
+  !!source && !plain && !partDivision(source, 0) && (source.from < start || source.to > end);
+
+/** Lay music over the score from a step, replacing only what it covers. Every pasted hit keeps
+ * its exact place in time, so the music may cross beats and barlines but its rhythm never
+ * changes. Bars are added in the last metre when the music runs past the end. */
+function overwrite(sheet: DrumSheet, sources: Source[], bar: number, beat: number, tick: number) {
+  let span = 0;
+  const laid = sources.map((source): Laid => {
+    const from = span;
+    span += source.end - source.start;
+    return { ...source, from, to: span };
+  });
+  const pasted = laid.flatMap(notesOf);
+  const first = stepsOf(sheet.bars[bar][beat], beatLengths(barMeter(sheet, bar))[beat]);
+  // Where the beat being written starts, counted from the start of the pasted music.
+  let origin = -(first.find((s) => s.tick === tick)?.at ?? tick * FINE);
+  for (; origin < span; bar++, beat = 0) {
+    if (bar === sheet.bars.length) resizeBars(sheet, bar, 1, barMeter(sheet, bar - 1));
+    const link = linkAt(sheet, bar);
+    if (link) writeOut(sheet, link);
+    const lengths = beatLengths(barMeter(sheet, bar));
+    const beats = sheet.bars[bar].slice();
+    for (; beat < lengths.length && origin < span; beat++) {
+      const start = origin;
+      const length = lengths[beat];
+      const end = (origin += length * FINE);
+      const same = laid.find(
+        (s) => s.from === start && s.to === end && !s.start && s.length === length,
+      );
+      if (same) {
+        beats[beat] = structuredClone(same.beat);
+        continue;
+      }
+      const old = beats[beat];
+      const kept = stepsOf(old, length)
+        .filter((s) => start + s.at < 0 || start + s.at >= span)
+        .map((step) => ({ ...step, plain: step.at % EIGHTH === 0 }));
+      const notes: Note[] = [
+        ...kept.flatMap((step) =>
+          old.hits.filter((h) => h.tick === step.tick).map((hit) => ({ ...step, hit })),
+        ),
+        ...pasted
+          .filter((n) => n.at >= start && n.at < end)
+          .map((n) => ({ ...n, at: n.at - start })),
+      ];
+      // Phrase marks outside the paste keep their steps too, unless the music needs another grid.
+      const marks = kept.filter((step) =>
+        sheet.expressions?.some((e) =>
+          pointsOf(e).some((p) => p.bar === bar && p.beat === beat && p.tick === step.tick),
+        ),
+      );
+      const next =
+        regrid(old, length, [...notes, ...marks], laid, start, span) ??
+        regrid(old, length, notes, laid, start, span);
+      if (!next)
+        return notes.some((n) => isCut(n, start, end))
+          ? 'Can’t split this tuplet across beats.'
+          : 'These rhythms don’t fit in one beat.';
+      beats[beat] = next;
+    }
+    sheet.bars[bar] = beats;
+  }
+}
+
+const pointsOf = (e: Expression) => (e.kind === 'dynamic' ? [e.at] : [e.at, e.end]);
+
+/** Replace `count` bars from `start` with copied bars. A count of zero inserts them. Returns
+ * how many repeat and phrase marks could not be kept. */
+function replaceBars(sheet: DrumSheet, start: number, count: number, clip: BarClipboard) {
+  const total = clip.bars.length;
+  const inside = (n: number) => n >= start && n < start + total;
+  const replaced = (n: number) => n >= start && n < start + count;
+  // Marks inside the replaced bars go with them. One that reaches outside is a loss to report.
+  let lost = 0;
+  if (count)
+    sheet.expressions = sheet.expressions?.filter((e) => {
+      const gone = pointsOf(e).filter((p) => replaced(p.bar)).length;
+      if (gone && gone < pointsOf(e).length) lost++;
+      return !gone;
+    });
+
+  const linkOutside = (s: BarSign, inRange: (n: number) => boolean) =>
+    s.kind !== 'written' && !(inRange(s.bar) && (s.kind !== 'two' || inRange(s.bar + 1)));
+  const beforeLinks = (sheet.signs ?? []).filter((s) => linkOutside(s, replaced)).length;
+  resizeBars(sheet, start + Math.min(count, total), total - count, clip.meters[0]);
+  const meters = metersOf(sheet);
+  for (let i = start; i < start + total; i++) {
+    const link = linkAt(sheet, i);
+    if (link) writeOut(sheet, link);
+    sheet.bars[i] = structuredClone(clip.bars[i - start]);
+    meters[i] = clip.meters[i - start];
+  }
+  setMeters(sheet, meters);
+  const afterLinks = (sheet.signs ?? []).filter((s) => linkOutside(s, inside)).length;
+  lost += Math.max(0, beforeLinks - afterLinks);
+
+  sheet.signs = [
+    ...(sheet.signs ?? []).filter((s) => !inside(s.bar)),
+    ...(clip.signs ?? []).map((s) => ({ ...s, bar: s.bar + start })),
+  ];
+  if (clip.passages) {
+    const kept = (sheet.passages ?? []).filter((p) => !inside(p.start) || !inside(p.end));
+    const added = clip.passages
+      .map((p) => ({ ...p, start: p.start + start, end: p.end + start }))
+      .filter((p) => !kept.some((q) => q.start <= p.end && q.end >= p.start));
+    lost += clip.passages.length - added.length;
+    sheet.passages = [...kept, ...added];
+  }
+  if (clip.expressions) {
+    const kept = sheet.expressions ?? [];
+    const move = <T extends { bar: number }>(p: T) => ({ ...p, bar: p.bar + start });
+    const added = clip.expressions
+      .map((e): Expression =>
+        e.kind === 'dynamic'
+          ? { ...e, at: move(e.at) }
+          : { ...e, at: move(e.at), end: move(e.end) },
+      )
+      .filter((e) => !kept.some((other) => conflicts(e, other)));
+    lost += clip.expressions.length - added.length;
+    sheet.expressions = [...kept, ...added];
+  }
+  return lost;
+}
+
+const sum = (values: number[]) => values.reduce((total, n) => total + n, 0);
+
+/** Paste into a copy of the score. Whole bars go in as new bars after the current one, and beats
+ * and steps do as `mode` says, unless the user selected a run to replace. Refuses rather than move
+ * a hit or change a subdivision. */
+export function pasteClipboard(
+  sheet: DrumSheet,
+  clip: DrumClipboard,
+  {
+    mode,
+    barIndex,
+    beatIndex,
+    stepTick = 0,
+    selectedBars,
+    selectedBeats,
+    selectedSteps,
+  }: PasteOptions,
+): PasteResult {
+  const next = draftOf(sheet);
+  const intoRun = !!selectedBeats || !!selectedSteps;
+  let bar = barIndex;
+  let beat = 0;
+  let tick = 0;
+  let lost = 0;
+  let problem: string | undefined;
+
+  if (clip.kind === 'bars' && selectedBars) {
+    bar = selectedBars[0];
+    lost = replaceBars(next, bar, selectedBars[1] - bar + 1, clip);
+  } else if (clip.kind === 'bars') {
+    lost = replaceBars(next, barIndex + 1, 0, clip);
+    // The last new bar, so that pasting again carries on after it.
+    bar = barIndex + clip.bars.length;
+  } else {
+    const sources = sourcesOf(clip);
+    if (!intoRun && (selectedBars || mode === 'new-bar')) {
+      // Room for the music in blank bars of the metre here. Any beats left over stay as rests.
+      const meter = barMeter(sheet, selectedBars?.[0] ?? barIndex);
+      const count = Math.ceil(
+        sum(sources.map((s) => s.end - s.start)) / (sum(beatLengths(meter)) * FINE),
+      );
+      const blank: BarClipboard = {
+        kind: 'bars',
+        bars: Array.from({ length: count }, () => emptyBar(meter)),
+        meters: Array(count).fill(meter),
+      };
+      const start = selectedBars?.[0] ?? barIndex + 1;
+      lost = replaceBars(next, start, selectedBars ? selectedBars[1] - start + 1 : 0, blank);
+      problem = overwrite(next, sources, start, 0, 0);
+      bar = selectedBars ? start : barIndex + count;
+    } else {
+      beat = selectedBeats?.[0] ?? beatIndex;
+      tick = selectedBeats ? 0 : stepTick;
+      problem = overwrite(next, sources, barIndex, beat, tick);
+    }
+  }
+  if (problem) return { error: problem };
+
+  const marks = next.expressions?.length ?? 0;
+  const links = next.signs?.filter((s) => s.kind !== 'written').length ?? 0;
+  syncMusic(next);
+  lost += marks - (next.expressions?.length ?? 0);
+  lost += links - (next.signs?.filter((s) => s.kind !== 'written').length ?? 0);
+  if (!DrumSheetSchema.safeParse(next).success) return { error: 'That can’t be pasted here.' };
+  return {
+    sheet: next,
+    bar,
+    beat,
+    tick,
+    ...(lost ? { notice: 'A repeat or phrase mark no longer fitted.' } : {}),
+  };
+}
+
+/** Check stored music through the score schema, by laying it out as a score of its own. */
+export function parseClipboard(input: unknown): DrumClipboard | null {
+  if (!input || typeof input !== 'object') return null;
+  const raw = input as Partial<BarClipboard> | Partial<BeatClipboard> | Partial<StepClipboard>;
+  const score = (bars: unknown, meters: unknown[], rest = {}) => {
+    const parsed = DrumSheetSchema.safeParse({
+      ...rest,
+      revision: 1,
+      id: 'clipboard',
+      meter: meters[0],
+      meters,
+      bars,
+    });
+    return parsed.success ? parsed.data : null;
+  };
+  /** One beat a bar, in a metre that starts with a beat of its length. */
+  const parseBeats = (beats: unknown[], lengths: unknown[]) => {
+    if (beats.length !== lengths.length || lengths.some((n) => n !== 48 && n !== 72)) return null;
+    const meters = lengths.map((n) => (n === 72 ? '6/8' : '2/4'));
+    const sheet = score(
+      beats.map((beat, i) => [beat, emptyBar(meters[i])[1]]),
+      meters,
+    );
+    return sheet && sheet.bars.map(([beat]) => beat);
+  };
+  switch (raw.kind) {
+    case 'bars': {
+      const { bars, meters, signs, passages, expressions } = raw;
+      if (!Array.isArray(meters)) return null;
+      const sheet = score(bars, meters, { signs, passages, expressions });
+      return sheet && copyBars(sheet, 0, sheet.bars.length - 1);
+    }
+    case 'beats': {
+      if (!Array.isArray(raw.beats) || !Array.isArray(raw.lengths)) return null;
+      const beats = parseBeats(raw.beats, raw.lengths);
+      return beats && { kind: 'beats', beats, lengths: [...raw.lengths] };
+    }
+    case 'steps': {
+      const { length, from, to } = raw;
+      const [beat] = parseBeats([raw.beat], [length]) ?? [];
+      if (!beat || !length || !Number.isInteger(from) || !Number.isInteger(to)) return null;
+      const range: Range = [from!, to!];
+      const ticks = gridTicks(beat, length);
+      if (range[0] < 0 || range[0] > range[1] || range[1] >= ticks.length) return null;
+      const steps = ticks.slice(range[0], range[1] + 1);
+      if (beat.hits.some((h) => !steps.includes(h.tick))) return null;
+      return { kind: 'steps', beat, length, from: range[0], to: range[1] };
+    }
+    default:
+      return null;
+  }
+}
+
+const CLIPBOARD_KEY = 'drumcharter:drum-clipboard:v1';
+/** Covers private browsing and full storage. It is always as fresh as the stored copy. */
+let memory: DrumClipboard | null = null;
+
+export function readDrumClipboard(): DrumClipboard | null {
+  if (memory || typeof window === 'undefined') return memory;
+  try {
+    memory = parseClipboard(JSON.parse(window.sessionStorage.getItem(CLIPBOARD_KEY) ?? 'null'));
+  } catch {
+    // Nothing usable is stored.
+  }
+  return memory;
+}
+export function writeDrumClipboard(clip: DrumClipboard) {
+  memory = clip;
+  try {
+    window.sessionStorage.setItem(CLIPBOARD_KEY, JSON.stringify(clip));
+  } catch {
+    // The copy in memory still works until the page reloads.
+  }
+}

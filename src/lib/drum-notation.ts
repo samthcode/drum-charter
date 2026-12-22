@@ -338,6 +338,8 @@ export type StaveLine = {
   ranges: Range[];
   showMeter: boolean;
   width: number;
+  /** Fraction of the column to draw this line across, when less than all of it. */
+  share?: number;
 };
 type Measure = { beats: DrumBeat[]; lengths: number[]; bar?: number; expressions?: Expression[] };
 export function repeatSpace(sheet: DrumSheet, bar: number, from: number, to: number) {
@@ -618,23 +620,40 @@ export function placeSign(
   return true;
 }
 
-/** Pack complete measures first. Only split a dense measure where a beat ends. */
+// A scaled-down line may squeeze a little further to take in one more bar.
+const SQUEEZE = 1.25;
+
+/**
+ * Pack complete measures first. Only split a dense measure where a beat ends. `scale` follows
+ * the surrounding text; `musicScale` is the score's own size. Below 1 it shrinks the staff from
+ * its full-size layout, so more bars share each line of the same column.
+ */
 export function scoreLines(
   sheet: DrumSheet,
   available: number,
   large = false,
   scale = 1,
+  musicScale = 1,
 ): StaveLine[] {
+  const shrink = large ? 1 : Math.min(1, musicScale);
+  if (!large) scale *= Math.max(1, musicScale);
+  // The column's width in stave units at the reduced size. Every full-size line shares one
+  // width, except a dense beat that overflows it.
+  const row =
+    shrink < 1
+      ? Math.min(...scoreLines(sheet, available, large, scale).map((l) => l.width)) / shrink
+      : Infinity;
+  const maxBars = Math.floor(4 / shrink);
   const minScale = large ? Math.min(1.26, Math.max(0.81, available / 450)) : 0.6;
   const desired = large ? 1.55 : Math.min(1.12, Math.max(0.74, available / 500)) * scale;
   const target = available / Math.max(minScale, desired);
-  const limit = available / minScale;
+  const limit = Math.min(available / (minScale * shrink), row * SQUEEZE);
   const lines: StaveLine[] = [];
   const capacity = large
     ? Math.max(available / 1.25, Math.min(560, available / 0.5))
-    : available / (0.55 * scale);
+    : Math.min(available / (0.55 * scale * shrink), row * SQUEEZE);
   for (const [bar, beats] of sheet.bars.entries()) {
-    if (placeSign(sheet, bar, lines, capacity, 4)) continue;
+    if (placeSign(sheet, bar, lines, capacity, maxBars)) continue;
     const meter = barMeter(sheet, bar);
     const lengths = beatLengths(meter);
     const change = bar === 0 || meter !== barMeter(sheet, bar - 1);
@@ -649,7 +668,7 @@ export function scoreLines(
     // phone a pair of ordinary bars can share a system even in the reader.
     if (
       previous &&
-      previous.ranges.length < 4 &&
+      previous.ranges.length < maxBars &&
       previous.ranges[0].from === 0 &&
       previous.width + continuation <= capacity
     ) {
@@ -687,6 +706,21 @@ export function scoreLines(
       place(split, to, span - left);
     }
     place(0, beats.length, span);
+  }
+  if (shrink < 1) {
+    const widest = lines.reduce((max, l) => Math.max(max, l.width), row);
+    const full = Math.min(widest, Math.max(row, capacity));
+    const most = Math.max(...lines.map((l) => l.ranges.length));
+    for (const [i, line] of lines.entries()) {
+      // Fill the column, except for a score of one line or a short final line. Those keep to
+      // their full-size share, so the notes hold their spacing instead of spreading out.
+      let share = 1;
+      if (lines.length === 1) share = shrink;
+      else if (i === lines.length - 1) share = Math.max(shrink, line.ranges.length / most);
+      line.width = Math.max(line.width, full * share);
+      line.share = Math.min(1, line.width / full);
+    }
+    return lines;
   }
   // Hold the staff size steady through short final lines without letting
   // a single dense beat shrink a whole score.

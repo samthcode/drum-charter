@@ -27,6 +27,8 @@ export type Preferences = {
   /** Default overall scale percentage (40–120) for inline sheet music in charts and lyrics. */
   defaultSheetMusicScale: number;
   chartDensity: 'standard' | 'compact';
+  /** Where the drum editor pastes when no range is selected. */
+  drumPasteMode: 'overwrite' | 'new-bar';
   defaultHighlights: 'chorus-bridge' | 'chorus-only' | 'none';
   highlightPalette: 'orchid' | 'highvis' | 'minimal';
   showPinnedCues: boolean;
@@ -123,6 +125,7 @@ export const SETTINGS_GROUP_KEYS: Record<SettingsGroup, readonly PresetKey[]> = 
     'defaultLyricSize',
     'defaultSheetMusicScale',
     'chartDensity',
+    'drumPasteMode',
     'wideLayout',
     'showPinnedCues',
     'sectionNumbering',
@@ -177,6 +180,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   defaultLyricSize: 18,
   defaultSheetMusicScale: DEFAULT_SHEET_MUSIC_SCALE,
   chartDensity: 'standard',
+  drumPasteMode: 'overwrite',
   defaultHighlights: 'chorus-bridge',
   highlightPalette: 'orchid',
   showPinnedCues: true,
@@ -266,6 +270,7 @@ export function parsePreferences(input: unknown): Preferences {
       DEFAULT_SHEET_MUSIC_SCALE,
     ),
     chartDensity: oneOf(raw.chartDensity, ['standard', 'compact'] as const, 'standard'),
+    drumPasteMode: oneOf(raw.drumPasteMode, ['overwrite', 'new-bar'] as const, 'overwrite'),
     defaultHighlights: oneOf(
       raw.defaultHighlights,
       ['chorus-bridge', 'chorus-only', 'none'] as const,

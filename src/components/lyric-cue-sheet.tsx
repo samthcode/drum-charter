@@ -4,6 +4,7 @@ import { useId, useRef, useState } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
 import { SheetAttachments, useHoldChart } from './sheet-music';
 import { MUSIC_CUE_TEXT, type LyricCue } from '@/lib/model';
+import { sheetsDraft, type SheetsDraft } from '@/lib/drums';
 import { PillHeroButton } from './pill-dock';
 import { Button, PillSheet, type PillSheetHandle } from './ui';
 
@@ -101,6 +102,7 @@ export function LyricCueSheet({
   isLastLine = false,
   initial,
   meter,
+  sectionLabel,
   onSave,
   onDelete,
   onClose,
@@ -110,12 +112,15 @@ export function LyricCueSheet({
   isLastLine?: boolean;
   initial?: LyricCue;
   meter: string;
-  onSave: (text: string, sheets: LyricCue['sheets']) => void;
-  onDelete?: () => void;
+  /** The section holding this line, when it has one. */
+  sectionLabel?: string;
+  onSave: (text: string, music: SheetsDraft) => void;
+  onDelete?: (music: SheetsDraft) => void;
   onClose: () => void;
 }) {
   const editing = Boolean(initial);
-  const [sheets, setSheets] = useState(initial?.sheets ?? []);
+  const [music, setMusic] = useState(() => sheetsDraft(initial?.sheets));
+  const { sheets } = music;
   const [text, setText] = useState(
     initial?.text === MUSIC_CUE_TEXT && initial.sheets?.length ? '' : (initial?.text ?? ''),
   );
@@ -151,7 +156,7 @@ export function LyricCueSheet({
               kind="ghost"
               className="lyric-cue-delete-btn"
               onClick={() => {
-                onDelete();
+                onDelete(music);
                 sheetRef.current?.close({ bump: false });
               }}
             >
@@ -173,7 +178,7 @@ export function LyricCueSheet({
           if (!trimmed) return;
           // An untouched music-only caption is distinct from authored words
           // when a second tab has added a caption to this slot.
-          onSave(text.trim() || (initial ? trimmed : ''), sheets);
+          onSave(text.trim() || (initial ? trimmed : ''), music);
           sheetRef.current?.close({ bump: true });
         }}
       >
@@ -195,7 +200,12 @@ export function LyricCueSheet({
             onChange={(event) => setText(event.target.value)}
           />
         </label>
-        <SheetAttachments sheets={sheets} onChange={setSheets} meter={meter} />
+        <SheetAttachments
+          draft={music}
+          onChange={setMusic}
+          meter={meter}
+          label={sectionLabel ?? 'Cue'}
+        />
         <p className="field-hint">
           {placement === 'end'
             ? 'Shown directly beneath this line in lyrics view, and on the chart when this line is pinned.'

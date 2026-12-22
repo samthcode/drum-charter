@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { newDrumSheet } from '../src/lib/drums';
 import type { Library } from '../src/lib/model';
 import { setlistFixture } from './setlist-fixture';
 
@@ -187,4 +188,27 @@ test('Save PDF downloads the pages as previewed, named after the song', async ({
   expect(download.suggestedFilename()).toBe(`${await page.title()}.pdf`);
   const bytes = await readFile((await download.path())!);
   expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
+});
+
+test('score names stay off chart exports until they are switched on', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  const fixture = setlistFixture();
+  const score = { ...newDrumSheet('4/4'), name: 'Verse pocket' };
+  score.bars[0][0].hits.push({ drum: 'snare', tick: 0 });
+  fixture.first.chart.content.sections[1].sheets = [score];
+  await importLibrary(page, fixture.library);
+  await page.goto(`/charts/${fixture.first.chart.id}/export`);
+  await expect(preview(page)).toContainText('Northbound');
+  await expect(preview(page)).not.toContainText('Verse pocket');
+
+  await page.getByRole('button', { name: /^Sheet music, Verse 1/ }).click();
+  const names = page.getByRole('switch', { name: 'Score names', exact: true });
+  await expect(names).toHaveAttribute('aria-checked', 'false');
+  await names.click();
+  await expect(preview(page)).toContainText('Verse pocket');
+  await saved(page);
+  await page.reload();
+  await expect(preview(page)).toContainText('Verse pocket');
+  await page.getByRole('button', { name: 'MD, Markdown', exact: true }).click();
+  await expect(page.getByLabel('Markdown output')).toContainText('Verse pocket');
 });

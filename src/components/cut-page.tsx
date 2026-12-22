@@ -76,7 +76,7 @@ import { isUntouchedLyricStart } from '@/lib/slicing-state';
 import { PillAnchorButton, PillCell, PillDock, PillHeroButton, PillIconCell } from './pill-dock';
 import { usePreferences } from './preferences';
 import { SongArt } from './song-art';
-import { useMusicWarning } from './sheet-music';
+import { ChartMusic, useChartMusic, useMusicWarning } from './sheet-music';
 import { useToast } from './toast';
 import { Button, ErrorMessage, PillSheet, type PillSheetHandle } from './ui';
 import { useChartHistory, useWorkspaceActions } from './workspace';
@@ -237,6 +237,14 @@ export function CutPage({
   useEffect(() => {
     undoRef.current = undo;
   }, [undo]);
+
+  const chartMusic = useChartMusic(
+    chart.id,
+    song.title,
+    { setPast, setFuture },
+    undoRef,
+    recalcToastIdRef,
+  );
 
   // Keyboard Undo / Redo (Cmd/Ctrl+Z)
   useEffect(() => {
@@ -951,28 +959,30 @@ export function CutPage({
       />
 
       {editingSection && editingTarget && (
-        <SectionEditSheet
-          key={`${editingSection.id}:${editingTarget.field}`}
-          section={editingSection}
-          sections={displayedRows}
-          songBpm={chart.content.bpm}
-          duration={song.duration}
-          source={chart.source}
-          meter={chart.content.meter}
-          initialField={editingTarget.field}
-          subtitle={editingSubtitle}
-          allowCue
-          onCopy={
-            !editingSection.cue
-              ? () => {
-                  handleCopy(editingSection, editingSectionLabel);
-                  setEditingTarget(null);
-                }
-              : undefined
-          }
-          onSave={(draft) => handleSaveSectionMeta(editingSection.id, draft)}
-          onClose={() => setEditingTarget(null)}
-        />
+        <ChartMusic value={chartMusic}>
+          <SectionEditSheet
+            key={`${editingSection.id}:${editingTarget.field}`}
+            section={editingSection}
+            sections={displayedRows}
+            songBpm={chart.content.bpm}
+            duration={song.duration}
+            source={chart.source}
+            meter={chart.content.meter}
+            initialField={editingTarget.field}
+            subtitle={editingSubtitle}
+            allowCue
+            onCopy={
+              !editingSection.cue
+                ? () => {
+                    handleCopy(editingSection, editingSectionLabel);
+                    setEditingTarget(null);
+                  }
+                : undefined
+            }
+            onSave={(draft) => handleSaveSectionMeta(editingSection.id, draft)}
+            onClose={() => setEditingTarget(null)}
+          />
+        </ChartMusic>
       )}
 
       {lyricsSheetOpen && (

@@ -381,6 +381,8 @@ export type SectionEditDraft = {
   highlightTouched: boolean;
   /** The section's drum notation after the edit: omitted keeps it, [] removes it. */
   sheets?: DrumSheet[];
+  /** The placements these started from, including any linked edit the form has saved. */
+  originalSheets?: DrumSheet[];
   /** Other sections whose out-of-date estimates the drummer chose to update. */
   updateIds?: string[];
 };
@@ -575,7 +577,11 @@ export function applySectionEditDraft(
 
   if (draft.sheets) {
     const sheets = options?.original
-      ? reconcileSheets(options.original.sheets, draft.sheets, target.sheets)
+      ? reconcileSheets(
+          draft.originalSheets ?? options.original.sheets,
+          draft.sheets,
+          target.sheets,
+        )
       : draft.sheets;
     if (sheets.length) {
       target.sheets = structuredClone(sheets);

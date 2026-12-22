@@ -577,3 +577,97 @@ it('lifts isolated flags above displaced tom heads for eighths and sixteenths', 
     );
   }
 });
+
+describe('inline score scaling', () => {
+  const score = (bars: number, division = 2) => {
+    const sheet = newDrumSheet('4/4');
+    sheet.bars = Array.from({ length: bars }, () =>
+      newDrumSheet('4/4').bars[0].map(() => ({
+        division,
+        hits: Array.from({ length: division }, (_, i) => ({
+          drum: 'hat' as const,
+          tick: (i * 48) / division,
+        })),
+      })),
+    );
+    return sheet;
+  };
+  const counts = (sheet: ReturnType<typeof score>, width: number, scale: number) =>
+    scoreLines(sheet, width, false, 1, scale).map((line) => line.ranges.length);
+  /** Rendered pixels per stave unit for every line. */
+  const sizes = (sheet: ReturnType<typeof score>, width: number, scale: number) =>
+    scoreLines(sheet, width, false, 1, scale).map((l) => (width * (l.share ?? 1)) / l.width);
+
+  it('fits more bars on each line as a score shrinks, on a desktop and a phone', () => {
+    expect(counts(score(8), 700, 1)).toEqual([4, 4]);
+    expect(counts(score(8), 700, 0.6)).toEqual([6, 2]);
+    expect(counts(score(8), 700, 0.5)).toEqual([8]);
+    expect(counts(score(4, 4), 700, 1)).toEqual([3, 1]);
+    expect(counts(score(4, 4), 700, 0.6)).toEqual([4]);
+    expect(counts(score(4), 320, 1)).toEqual([2, 2]);
+    expect(counts(score(4), 320, 0.5)).toEqual([4]);
+    expect(counts(score(4, 4), 320, 1)).toEqual([1, 1, 1, 1]);
+    expect(counts(score(4, 4), 320, 0.6)).toEqual([2, 2]);
+  });
+
+  it('keeps every bar once, fills the column and never grows the staff on the way down', () => {
+    for (const width of [320, 700])
+      for (const division of [2, 4])
+        for (const bars of [1, 2, 5, 8]) {
+          const sheet = score(bars, division);
+          let previous = Infinity;
+          let fewest = Infinity;
+          for (const scale of [1, 0.95, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4]) {
+            const lines = scoreLines(sheet, width, false, 1, scale);
+            expect(lines.flatMap((l) => l.ranges.map((r) => r.bar))).toEqual(
+              sheet.bars.map((_, i) => i),
+            );
+            expect(lines.length).toBeLessThanOrEqual(fewest);
+            for (const line of lines.slice(0, -1)) expect(line.share ?? 1).toBe(1);
+            for (const line of lines) expect(line.share ?? 1).toBeLessThanOrEqual(1);
+            const [size, ...rest] = sizes(sheet, width, scale);
+            for (const other of rest) expect(other).toBeCloseTo(size, 6);
+            expect(size).toBeLessThanOrEqual(previous + 1e-9);
+            previous = size;
+            fewest = lines.length;
+          }
+        }
+  });
+
+  it('shrinks a short score in proportion instead of stretching it across the column', () => {
+    for (const bars of [1, 2]) {
+      const sheet = score(bars);
+      const [full] = scoreLines(sheet, 700, false);
+      for (const scale of [0.5, 0.6]) {
+        const [line, ...rest] = scoreLines(sheet, 700, false, 1, scale);
+        expect(rest).toEqual([]);
+        expect(line.width).toBeCloseTo(full.width);
+        expect(line.share).toBeCloseTo(scale);
+        expect(sizes(sheet, 700, scale)[0]).toBeCloseTo(sizes(sheet, 700, 1)[0] * scale);
+      }
+    }
+    // A short last line keeps the same size and stops short too.
+    expect(scoreLines(score(7), 700, false, 1, 0.6).at(-1)!.share).toBeCloseTo(0.6);
+  });
+
+  it('wraps an enlarged score sooner without squeezing it', () => {
+    expect(counts(score(4), 320, 1.2)).toEqual([1, 1, 1, 1]);
+    for (const width of [320, 700])
+      for (const division of [2, 4])
+        for (const line of scoreLines(score(8, division), width, false, 1, 1.2)) {
+          expect(line.share).toBeUndefined();
+          expect(line.width).toBeLessThanOrEqual(width / (0.55 * 1.2) + 1e-9);
+        }
+  });
+
+  it('keeps a two-bar repeat whole and ignores the score size in the large reader', () => {
+    const sheet = score(8);
+    sheet.signs = [{ bar: 6, kind: 'two' }];
+    for (const scale of [1, 0.75, 0.6, 0.5]) {
+      const lines = scoreLines(sheet, 700, false, 1, scale);
+      const pair = lines.find((l) => l.ranges.some((r) => r.bar === 6))!;
+      expect(pair.ranges.map((r) => r.bar)).toContain(7);
+    }
+    expect(scoreLines(sheet, 700, true, 1, 0.5)).toEqual(scoreLines(sheet, 700, true));
+  });
+});

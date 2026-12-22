@@ -35,7 +35,7 @@ import {
 } from '@/lib/bar-detection';
 import { SectionTiming, type TimingLabel, type TimingPreview } from './section-timing';
 import timingStyles from './tempo-controls.module.css';
-import { sectionMeter } from '@/lib/drums';
+import { cueLabel, sectionMeter, sheetsDraft } from '@/lib/drums';
 import { SheetAttachments, useHoldChart } from './sheet-music';
 import { SAVE_FLASH_MS } from '@/lib/motion';
 import { usePreferences } from './preferences';
@@ -184,7 +184,7 @@ export function SectionEditSheet({
     setBarsTouched(true);
     setManualBars(value);
   }
-  const [sheets, setSheets] = useState(section.sheets ?? []);
+  const [music, setMusic] = useState(() => sheetsDraft(section.sheets));
   const [notes, setNotes] = useState(noteText(section));
   const [highlightOverride, setHighlightOverride] = useState<Highlight | undefined>(
     section.highlight,
@@ -364,7 +364,8 @@ export function SectionEditSheet({
       barsConfirmed: keepsCount,
       restoreEstimate: automatic || following,
       notes,
-      sheets,
+      sheets: music.sheets,
+      originalSheets: music.original,
       highlight: highlightOverride,
       highlightTouched,
       updateIds: changes.filter((change) => updates.has(change.id)).map((change) => change.id),
@@ -741,9 +742,10 @@ export function SectionEditSheet({
               />
             </div>
             <SheetAttachments
-              sheets={sheets}
-              onChange={setSheets}
+              draft={music}
+              onChange={setMusic}
               meter={sectionMeter(meter, sections, section.id)}
+              label={isCue ? cueLabel(notes) : liveLabel}
             />
             {estimateRows()}
           </form>

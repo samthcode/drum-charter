@@ -75,28 +75,23 @@ const beat = z.object({
 
 export const ScoreFolderSchema = z.string().trim().min(1).max(80);
 
+const scoreId = z
+  .string()
+  .min(1)
+  .max(120)
+  .regex(/^[\w-]+$/);
+
 export const DrumSheetSchema = z
   .object({
     revision: z.literal(1),
-    id: z
-      .string()
-      .min(1)
-      .max(120)
-      .regex(/^[\w-]+$/),
+    id: scoreId,
+    sourceId: scoreId.optional(),
     name: z.string().trim().max(SCORE_NAME_MAX).optional(),
     recovery: z
       .object({
-        batch: z
-          .string()
-          .min(1)
-          .max(120)
-          .regex(/^[\w-]+$/),
+        batch: scoreId,
         index: z.int().nonnegative(),
-        sourceId: z
-          .string()
-          .min(1)
-          .max(120)
-          .regex(/^[\w-]+$/),
+        sourceId: scoreId,
       })
       .optional(),
     meter: z.enum(METRES),

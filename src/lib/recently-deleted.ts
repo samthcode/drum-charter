@@ -1,4 +1,4 @@
-import { scoreFolders } from './drums';
+import { relinkMusic, scoreFolders } from './drums';
 import {
   chartImportKey,
   deleteChart,
@@ -102,6 +102,7 @@ export function restoreDeleted(lib: Library, id: string) {
         if (!song.mainChartId && item.song.mainChartId === old) song.mainChartId = chart.id;
         return true;
       });
+      for (const chart of additions) relinkMusic(lib, chart.content);
       lib.charts.splice(item.index, 0, ...additions);
       renumberChartNames(lib.charts);
     }

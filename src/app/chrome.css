@@ -6311,6 +6311,11 @@ html[data-scroll-locked='true'] .sheet-head {
     overflow: hidden;
     box-sizing: border-box;
   }
+  /* Over another sheet (ui.tsx measures it): never narrower than the one beneath, whose
+     edges and bar would show past it. min-width outranks each sheet's width and max-width. */
+  .modal.pill-sheet[data-stacked='true'] {
+    min-width: min(var(--stacked-sheet-width), 100%);
+  }
   .modal.pill-sheet:focus {
     outline: none;
   }
