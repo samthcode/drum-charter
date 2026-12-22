@@ -11,6 +11,7 @@ import {
   PAD_HEAD_VIEWBOX_WIDTH,
   PAD_SPACES,
   beatPadHitKey,
+  focusGraceShift,
   glyphBox,
   idealHeadWidth,
   layoutBeatPad,
@@ -238,5 +239,24 @@ describe('layoutBeatPadTick', () => {
     expect(Math.max(...widths)).toBeLessThanOrEqual(
       Math.min(...widths) * MAX_BEAT_WIDTH_RATIO + 0.01,
     );
+  });
+});
+
+describe('focusGraceShift', () => {
+  const drag: DrumHit = { tick: 0, drum: 'snare', stroke: 'drag' };
+  const shift = (hits: DrumHit[], width: number) =>
+    focusGraceShift(layoutBeatPad(hits, 1, width, 220).values(), width);
+
+  it('leaves stacks centred unless a grace would leave the pad', () => {
+    expect(shift([hit('snare'), hit('hat', 'accent')], 60)).toBe(0);
+    expect(shift([drag, hit('kick')], 400)).toBe(0);
+  });
+
+  it('moves a narrow stack just far enough for its grace', () => {
+    const width = 120;
+    const [layout] = layoutBeatPad([drag], 1, width, 220).values();
+    const moved = shift([drag, hit('kick')], width);
+    expect(moved).toBeGreaterThan(0);
+    expect(width / 2 + moved - (47 * layout.width) / PAD_HEAD_VIEWBOX_WIDTH).toBeCloseTo(0);
   });
 });

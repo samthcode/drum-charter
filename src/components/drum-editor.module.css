@@ -1,5 +1,8 @@
 .editor:global(.modal.pill-sheet) {
-  --pill-width: 510px;
+  --pill-width: 780px;
+  max-width: calc(
+    100% - max(10px, env(safe-area-inset-left)) - max(10px, env(safe-area-inset-right))
+  );
 }
 .editor :global(.pill-sheet-body) {
   padding: 6px 14px 8px;
@@ -12,6 +15,10 @@
   --kit-snare: var(--role-verse, #a9c5b8);
   --kit-cymbal: var(--cue-end-ink, #ecc880);
   --kit-foot: var(--cue-between-ink, #f2a7bc);
+  /* Focused notes keep WCAG AA contrast with the sheet, and over 3:1 with each other. */
+  --focus-selected: #ffe07d;
+  --focus-rest: #787886;
+  --ops-h: 44px;
   --stave-h: clamp(64px, 12dvh, 116px);
   --ribbon-stage-h: clamp(28px, 4.2dvh, 38px);
   --pad-grid-h: clamp(186px, 25dvh + 38px, 256px);
@@ -25,6 +32,9 @@
 }
 .body[data-kit-side='true'] {
   --pad-grid-h: clamp(266px, 36.5dvh + 38px, 352px);
+}
+:global(html[data-palette='minimal']) .body {
+  --focus-selected: #ffffff;
 }
 
 /* Use :where() so single-class component selectors cleanly override defaults. */
@@ -133,6 +143,71 @@
   outline-offset: -2px;
 }
 
+/* The bar switcher, bar controls and current bar. The controls sit above the bar, or beside it
+   when that draws the bar larger (barOpsBeside). Both layouts are the same height, so adding a
+   hit never moves the sheet. */
+.score {
+  --bar-h: var(--stave-h);
+  position: relative;
+  flex: none;
+  min-width: 0;
+}
+/* Resolves both heights to pixels for the measurement: controls across, stave down. */
+.staveProbe {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  width: var(--ops-h);
+  height: var(--stave-h);
+}
+.score[data-ops-side='true'] {
+  --bar-h: calc(var(--stave-h) + var(--ops-h));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--ops-w);
+  grid-template-areas:
+    'tabs tabs'
+    'bar ops';
+  column-gap: var(--ops-gap);
+  padding: 3px 0 2px;
+  border-top: 1px solid var(--border-subtle);
+}
+.score[data-ops-side='true'] .barStrip {
+  display: contents;
+}
+.score[data-ops-side='true'] .barTabs {
+  grid-area: tabs;
+}
+.score[data-ops-side='true'] .preview {
+  grid-area: bar;
+}
+/* Fill takes two slots and the icons pack around it. */
+.score[data-ops-side='true'] .barOps {
+  grid-area: ops;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-flow: dense;
+  align-content: center;
+  gap: 4px;
+}
+.score[data-ops-side='true'] .barOps .position {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 2px 0 4px;
+  text-align: center;
+}
+.score[data-ops-side='true'] .barOps .barIcon,
+.score[data-ops-side='true'] .barOps .fillChip {
+  width: 100%;
+  min-height: min(40px, var(--ops-h));
+  border-radius: 10px;
+}
+.score[data-ops-side='true'] .barOps .barIcon {
+  background: rgba(255, 255, 255, 0.035);
+}
+.score[data-ops-side='true'] .barOps .fillChip {
+  grid-column: span 2;
+}
+
 /* Inline bar switcher + bar-scoped Fill / Copy / Delete actions */
 .barStrip {
   flex: none;
@@ -237,14 +312,14 @@
 /* Fixed-height bar preview band so adding tall stems/accents never shifts the sheet top edge */
 .preview {
   flex: none;
-  height: calc(var(--stave-h) + 32px);
+  height: calc(var(--bar-h) + 32px);
   display: flex;
   justify-content: center;
   align-items: center;
   padding: 2px 2px 4px;
 }
 .scoreStage {
-  width: min(100%, calc(var(--stave-h) * var(--stave-ar)));
+  width: min(100%, calc(var(--bar-h) * var(--stave-ar)));
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -508,7 +583,7 @@
 }
 
 .padGrid {
-  flex: 1 1 var(--pad-grid-h);
+  flex: 1 1 calc(var(--pad-grid-h) + var(--pad-extra, 0px));
   min-height: 152px;
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr) 44px;
@@ -519,6 +594,13 @@
   min-height: 210px;
   grid-template-columns: 20px minmax(0, 1fr) clamp(128px, 36%, 168px);
   gap: 6px;
+}
+/* The slim kit hands its missing row to the pad, so the sheet keeps its height. */
+.body[data-kit-slim='true']:not([data-kit-side='true']) {
+  --pad-extra: calc(max(var(--ops-h), var(--ribbon-stage-h) + 20px) + 3px);
+}
+.body[data-kit-slim='true'][data-kit-side='true'] .padGrid {
+  grid-template-columns: 20px minmax(0, 1fr) clamp(78px, 22%, 108px);
 }
 
 .lanes {
@@ -772,6 +854,56 @@
   border-radius: 8px;
 }
 
+/* Slim kit: three drums and the page switch, in one column or one ribbon row. */
+.sideKit[data-slim='true'] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: repeat(4, minmax(0, 1fr));
+}
+.sideKit[data-slim='true'] + .sideActions {
+  height: auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 38px;
+  padding-top: 4px;
+}
+.moreDrums {
+  flex-direction: column;
+  gap: 7px;
+  min-height: 0;
+  border-radius: 12px;
+  color: var(--text);
+  background: var(--drawer-control);
+}
+.sideKit .moreDrums {
+  grid-row: 4;
+}
+.ribbon .moreDrums {
+  z-index: 1;
+  grid-column: 4;
+  margin: 0 6px 3px;
+}
+.pips {
+  position: relative;
+  display: flex;
+  gap: 3px;
+}
+.pips i,
+.pips b {
+  width: 7px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--muted);
+}
+.pips i {
+  opacity: 0.5;
+}
+.pips b {
+  position: absolute;
+  left: 0;
+  background: var(--kit-cymbal);
+  transform: translateX(calc(var(--layer) * 10px));
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
 /* Unlabelled Shared-Stave Ribbon Kit (Option A bottom mode) */
 .kit {
   flex: none;
@@ -788,6 +920,9 @@
   margin-inline: -8px;
   padding: 0 4px;
 }
+.ribbon[data-slim='true'] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
 .ribbonLines {
   position: absolute;
   left: 10px;
@@ -795,6 +930,9 @@
   top: 0;
   height: var(--ribbon-stage-h);
   pointer-events: none;
+}
+.ribbon[data-slim='true'] .ribbonLines {
+  right: 25%;
 }
 .ribbonLines span {
   position: absolute;
@@ -952,6 +1090,7 @@
   .ribbonNotePath,
   .sideHead,
   .drumName,
+  .pips b,
   .editor[data-morphing='true'] .head {
     transition: none;
   }
@@ -992,6 +1131,13 @@
     height: var(--short-target);
     padding-block: 2px;
   }
+  .score {
+    display: contents;
+  }
+  /* The pad has its own column here, so the slim kit's missing row goes to the stave. */
+  .body[data-kit-slim='true'] .score {
+    --bar-h: calc(var(--stave-h) + var(--ribbon-stage-h) + 18px);
+  }
   .barStrip {
     display: flex;
     align-items: center;
@@ -1024,7 +1170,7 @@
   }
   .preview {
     grid-area: preview;
-    height: calc(var(--stave-h) + 30px);
+    height: calc(var(--bar-h) + 30px);
     padding-block: 2px;
   }
   .scoreStage {
@@ -1148,18 +1294,6 @@
   background: var(--drawer-control);
   border: 1px solid var(--border-subtle);
 }
-.bank span {
-  height: 3px;
-  width: 10px;
-  border-radius: 3px;
-  background: var(--kit-cymbal);
-  box-shadow: 9px 0 0 -0.5px var(--muted);
-  margin-right: 9px;
-}
-.bank span[data-extra='true'] {
-  transform: rotate(180deg);
-  margin-right: -9px;
-}
 .kit {
   padding-block: 5px;
 }
@@ -1231,10 +1365,11 @@
   padding: 0 22px;
 }
 .head[data-selected='true'] {
-  color: var(--kit-snare);
+  color: var(--focus-selected);
+  filter: drop-shadow(0 0 6px color-mix(in srgb, currentColor 45%, transparent));
 }
 .head[data-selected='false'] {
-  color: var(--muted);
+  color: var(--focus-rest);
 }
 .padLayer .head path,
 .padLayer .head [data-grace] rect {
@@ -1334,15 +1469,14 @@
 .padGrid[data-focus='true'] .padCol {
   min-height: 218px;
 }
-.padGrid[data-focus='true'] .steps {
-  width: calc(100% + 8px);
-  margin-left: -8px;
+.padGrid[data-focus='true'] .lanes {
+  margin-bottom: 0;
 }
 .body:has(.focusRail) .barTab svg {
   height: 26px;
 }
 .body:has(.focusRail) .preview {
-  height: calc(var(--stave-h) + 26px);
+  height: calc(var(--bar-h) + 26px);
 }
 .body:has(.focusRail) .padZone {
   padding-top: 22px;
@@ -1466,6 +1600,7 @@
     --stave-h: clamp(41px, 100dvh - 620px, 56px);
     --ribbon-stage-h: 21px;
     --compact: clamp(34px, 10dvh - 32px, 44px);
+    --ops-h: var(--compact);
   }
   .body .barTab svg {
     height: 24px;
@@ -1537,5 +1672,37 @@
   }
   .toolbar .marks svg {
     flex: none;
+  }
+}
+
+/* The full-width sheet fits both toolbar rows on one line. */
+@media (min-width: 740px) and (min-height: 521px) {
+  .body .toolbar {
+    flex-direction: row;
+    justify-content: space-between;
+    gap: 12px;
+    padding-block: 4px;
+  }
+  .body .toolbar .rhythm,
+  .body .toolbar .marks {
+    width: auto;
+    flex: none;
+    gap: 2px;
+  }
+  .body .toolbar .rhythm button {
+    flex: none;
+    width: 40px;
+  }
+  .body .toolbar .marks button {
+    flex: none;
+    width: 38px;
+  }
+  .body .toolbar .marks .lockTool {
+    width: auto;
+    padding-inline: 12px;
+  }
+  .body .toolbar .marks button:nth-last-child(-n + 2) {
+    width: auto;
+    padding-inline: 10px;
   }
 }

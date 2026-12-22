@@ -397,3 +397,16 @@ export function layoutBeatPad(
   }
   return result;
 }
+
+/** How far to move a focused stack right (CSS px) so its graces clear the pad's left edge.
+ * The stack stays on the centre line whenever the graces already fit. */
+export function focusGraceShift(layouts: Iterable<BeatPadHitLayout>, padWidth: number): number {
+  let shift = 0;
+  for (const { hit, dx, width } of layouts) {
+    if (!hasGrace(hit)) continue;
+    // Focused graces are drawn full size, 25 units left of the head.
+    const reach = ((hit.stroke === 'drag' ? 47 : 36) * width) / PAD_HEAD_VIEWBOX_WIDTH;
+    shift = Math.max(shift, reach - dx - padWidth / 2);
+  }
+  return shift;
+}
