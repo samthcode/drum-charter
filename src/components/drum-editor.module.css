@@ -402,6 +402,7 @@
   font-variant-numeric: tabular-nums;
   color: var(--micro-label, var(--muted));
   white-space: nowrap;
+  touch-action: pan-y;
 }
 .beats button[aria-pressed='true'] {
   background: var(--hl-fill);

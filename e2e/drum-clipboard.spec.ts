@@ -141,10 +141,11 @@ test.describe('touch', () => {
     await touch('touchStart', beat.x, beat.y);
     for (let i = 1; i <= 6; i++)
       await touch('touchMove', beat.x + ((first.x - beat.x) * i) / 6, beat.y + 2);
+    // Settle the finger before lifting so Chromium's synthetic touch doesn't register a fling.
+    await page.waitForTimeout(80);
+    await touch('touchMove', first.x, beat.y + 2);
     await touch('touchEnd');
     await expect(button(editor, 'Copy beats 2–4')).toBeVisible();
-    // Chrome swallows a tap that lands within moments of the synthetic drag.
-    await page.waitForTimeout(400);
     await button(editor, 'Beat 1').tap();
     await expect(button(editor, 'Copy beat 1')).toBeVisible();
   });
