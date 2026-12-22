@@ -181,7 +181,9 @@ function LinkedSavePrompt({ save, onDone }: { save: LinkedSave; onDone: () => vo
   const modal = useRef<PillSheetHandle>(null);
   const [next, setNext] = useState(save.next);
   const [step, setStep] = useState<'confirm' | 'edit' | 'discard'>('confirm');
-  useEffect(() => guardDraftNavigation(() => setStep('discard')), [step]);
+  useEffect(() => {
+    if (step !== 'edit') return guardDraftNavigation(() => setStep('discard'));
+  }, [step]);
   function finish(action?: (next: DrumSheet) => void) {
     modal.current?.close({
       onAfterClose: () => {
@@ -194,13 +196,14 @@ function LinkedSavePrompt({ save, onDone }: { save: LinkedSave; onDone: () => vo
     return (
       <DrumEditor
         initial={next}
+        dirtyBaseline={save.original}
         sourceMeter={save.sourceMeter}
         onSave={(edited) => {
           if (sameScore(edited, save.original)) return onDone();
           setNext(edited);
           setStep('confirm');
         }}
-        onClose={() => setStep('discard')}
+        onClose={onDone}
       />
     );
   const confirming = step === 'confirm';

@@ -920,6 +920,9 @@
   grid-auto-rows: 38px;
   padding-top: 4px;
 }
+.sideKit[data-slim='true'] + .sideActions .repeatBtn {
+  grid-column: 1 / -1;
+}
 .moreDrums {
   flex-direction: column;
   gap: 7px;
@@ -1779,7 +1782,7 @@
     --pad-grid-h: clamp(230px, 36.5dvh + 2px, 352px);
   }
   .body:has(.barTabs) {
-    --pad-grid-h: clamp(148px, 40dvh - 138px, 256px);
+    --pad-grid-h: clamp(124px, 40dvh - 144px, 256px);
   }
   .body[data-kit-side='true']:has(.barTabs) {
     --pad-grid-h: clamp(226px, 100dvh - 523px, 358px);
@@ -1791,6 +1794,12 @@
 @media (max-width: 519px) and (max-height: 755px) {
   .body {
     --phone-op: var(--compact);
+  }
+  .body:has(.barTabs) .padGrid {
+    min-height: 124px;
+  }
+  .body:has(.barTabs) .pad {
+    min-height: 98px;
   }
 }
 

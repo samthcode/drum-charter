@@ -1159,6 +1159,7 @@ function repeatTarget({ sheet, bar, beat }: Draft) {
 
 export function DrumEditor({
   initial,
+  dirtyBaseline,
   initialBar = 0,
   onSave,
   onClose,
@@ -1166,6 +1167,7 @@ export function DrumEditor({
   sourceMeter,
 }: {
   initial: DrumSheet;
+  dirtyBaseline?: DrumSheet;
   initialBar?: number;
   onSave: (sheet: DrumSheet) => void;
   onClose: () => void;
@@ -1372,8 +1374,9 @@ export function DrumEditor({
   const span = cell.part === undefined ? length : PART_LENGTH;
   const stepTick = cell.start + gridTick(step, cell.length, cell.division);
   const hasNotes = sheet.bars.some((b) => b.some((t) => t.hits.length));
+  const baseline = dirtyBaseline ?? initial;
   const dirty =
-    name.trim() !== (initial.name ?? '') || JSON.stringify(initial) !== JSON.stringify(sheet);
+    name.trim() !== (baseline.name ?? '') || JSON.stringify(baseline) !== JSON.stringify(sheet);
   useEffect(() => {
     if (dirty) return guardDraftNavigation(() => setConfirmDiscard(true));
   }, [dirty]);
@@ -2602,7 +2605,7 @@ export function DrumEditor({
                         <div className={styles.sideActions}>
                           {clearBeatBtn}
                           {splitBtn}
-                          {bank}
+                          {!moreDrums && bank}
                           {repeatBeatBtn}
                         </div>
                       </div>
@@ -2611,7 +2614,7 @@ export function DrumEditor({
                         {clearBeatBtn}
                         {splitBtn}
                         {repeatBeatBtn}
-                        {bank}
+                        {!moreDrums && bank}
                       </div>
                     )
                   }
