@@ -1052,7 +1052,9 @@ test.describe('linked scores edited from an open form', () => {
       .getByRole('button', { name: new RegExp(`^Edit ${from}\\b`) })
       .last()
       .tap();
-    await button(await nameScore(page, to), 'Save').tap();
+    const editor = await nameScore(page, to);
+    await button(editor, 'Save').tap();
+    await expect(editor).toBeHidden();
   }
 
   for (const change of ['copy', 'remove'] as const) {
