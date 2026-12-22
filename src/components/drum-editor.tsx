@@ -44,6 +44,7 @@ import {
   slot,
   headOf,
   hasGrace,
+  musicKey,
   strokeOf,
   graceSources,
   syncMusic,
@@ -87,6 +88,7 @@ import {
   canAppendRepeatBar,
   copyBars,
   copyBeats,
+  copySteps,
   describeClipboard,
   hasHits,
   orderedRange,
@@ -420,11 +422,13 @@ function BeatPad({
   index,
   length,
   step,
+  stepTo,
   locked,
   empty,
   activeDrums,
   layoutKey,
   onStep,
+  onStepRange,
   onHit,
   rail,
   focus,
@@ -443,11 +447,14 @@ function BeatPad({
   index: number;
   length: number;
   step: number;
+  /** The other end of a selected run of steps. */
+  stepTo?: number;
   locked?: Drum;
   empty: boolean;
   activeDrums: ReadonlySet<Drum>;
   layoutKey: string;
   onStep: (step: number) => void;
+  onStepRange: (from: number, to: number) => void;
   onHit: (p: Position) => void;
   rail: ReactNode;
 }) {
@@ -520,6 +527,15 @@ function BeatPad({
       );
     }
   }, [scopeKey, motion, cell.part, length]);
+  const [firstStep, lastStep] = orderedRange(step, stepTo ?? step);
+  const stepDrag = useRangeDrag({
+    at: (x) => {
+      const row = stepsRef.current?.getBoundingClientRect();
+      if (!row) return step;
+      return Math.max(0, Math.min(n - 1, Math.floor(((x - row.left) / row.width) * n)));
+    },
+    onRange: onStepRange,
+  });
   const tickAt = (i: number) => cell.start + gridTick(i, cell.length, n);
   const where = cell.part === undefined ? '' : `, ${partName(cell.part)},`;
   function position(e: PointerEvent<HTMLDivElement>) {
@@ -671,7 +687,10 @@ function BeatPad({
             ref={cursorRef}
             className={styles.cursor}
             hidden={!!focus}
-            style={{ width: 100 / n + '%', left: ((hover?.step ?? step) * 100) / n + '%' }}
+            style={{
+              width: ((hover ? 1 : lastStep - firstStep + 1) * 100) / n + '%',
+              left: ((hover?.step ?? firstStep) * 100) / n + '%',
+            }}
           />
           {[0, 1, 2, 3, 4].map((y) => (
             <span key={y} className={styles.staff} style={{ top: ((y + 1.75) / 7) * 100 + '%' }} />
@@ -793,10 +812,23 @@ function BeatPad({
           )}
         </div>
         {!focus && (
-          <div ref={stepsRef} className={styles.steps} role="group" aria-label="Count">
+          <div
+            ref={stepsRef}
+            className={styles.steps}
+            role="group"
+            aria-label="Count"
+            {...stepDrag.row}
+            onKeyDown={(e) => {
+              const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+              if (!by || !e.shiftKey) return;
+              e.preventDefault();
+              const to = (stepTo ?? step) + by;
+              if (to >= 0 && to < n) onStepRange(step, to);
+            }}
+          >
             {Array.from({ length: n }, (_, i) => {
               const hasHits = hits.some((h) => h.tick === tickAt(i));
-              const lit = (hover?.step ?? step) === i;
+              const lit = hover ? hover.step === i : i >= firstStep && i <= lastStep;
               const said = count(index, tickAt(i), length, cell);
               return (
                 <button
@@ -805,7 +837,12 @@ function BeatPad({
                   aria-label={`Beat ${index + 1}${where} step ${i + 1} · ${said}`}
                   aria-pressed={step === i}
                   data-lit={lit || undefined}
-                  onClick={() => (locked ? onHit({ step: i, drum: locked }) : onStep(i))}
+                  {...(firstStep !== lastStep && !hover && rangeProps([firstStep, lastStep], i))}
+                  onClick={(e) => {
+                    if (e.shiftKey) onStepRange(step, i);
+                    else if (locked) onHit({ step: i, drum: locked });
+                    else onStep(i);
+                  }}
                 >
                   <span>{said}</span>
                   {hasHits && <span className={styles.stepPip} aria-hidden="true" />}
@@ -1128,8 +1165,9 @@ function useRangeDrag({
   };
 }
 
-/** What Copy takes: whole bars or beats of this bar, from the current one through `to`. */
-type Scope = { kind: 'bars' | 'beats'; to?: number };
+/** What Copy takes: whole bars, beats of this bar or steps on the pad, from the current one
+ * through `to`. */
+type Scope = { kind: 'bars' | 'beats' | 'steps'; to?: number };
 const rangeText = ([from, to]: readonly [number, number]) =>
   from === to ? `${from + 1}` : `${from + 1}–${to + 1}`;
 /** Marks a handle inside the selected run, rounding the run's two outer ends. */
@@ -1372,7 +1410,8 @@ export function DrumEditor({
   const part = beat.split ? Math.min(draft.part, cells.length - 1) : 0;
   const cell = cells[part];
   const span = cell.part === undefined ? length : PART_LENGTH;
-  const stepTick = cell.start + gridTick(step, cell.length, cell.division);
+  const tickAt = (i: number) => cell.start + gridTick(i, cell.length, cell.division);
+  const stepTick = tickAt(step);
   const hasNotes = sheet.bars.some((b) => b.some((t) => t.hits.length));
   const baseline = dirtyBaseline ?? initial;
   const dirty =
@@ -1398,7 +1437,7 @@ export function DrumEditor({
   const canRepeatBar = useMemo(() => canAppendRepeatBar(sheet, barIndex), [sheet, barIndex]);
   // A linked bar has no beats of its own to choose.
   const scopeKind = linked ? 'bars' : scope.kind;
-  const scopeStart = scopeKind === 'bars' ? barIndex : beatIndex;
+  const scopeStart = { bars: barIndex, beats: beatIndex, steps: step }[scopeKind];
   const range = orderedRange(
     scopeStart,
     (scope.kind === scopeKind ? scope.to : undefined) ?? scopeStart,
@@ -1406,8 +1445,11 @@ export function DrumEditor({
   const ranged = range[0] !== range[1];
   const barRange = ranged && scopeKind === 'bars' ? range : undefined;
   const beatRange = ranged && scopeKind === 'beats' ? range : undefined;
-  const scopeName = `${scopeKind === 'bars' ? 'bar' : 'beat'}${ranged ? 's' : ''} ${rangeText(range)}`;
-  const canCopy = !focused && (ranged || hasHits(scopeKind === 'bars' ? bar : [beat]));
+  const stepRange = ranged && scopeKind === 'steps' ? range : undefined;
+  const scopeName = `${ranged ? scopeKind : scopeKind.slice(0, -1)} ${rangeText(range)}`;
+  const scopeFilled =
+    scopeKind === 'steps' ? active.length > 0 : hasHits(scopeKind === 'bars' ? bar : [beat]);
+  const canCopy = !focused && (ranged || scopeFilled);
   const canPaste = !focused && !!clipboard;
   const barLayout = computeBarLayout(bar, activeMeter, sheet, barIndex);
   const barAspect = barLayout.viewBoxWidth / barLayout.viewBoxHeight;
@@ -1452,8 +1494,12 @@ export function DrumEditor({
       if (el?.isConnected && !el.closest('[data-closing]')) el.focus({ preventScroll: true });
     });
   }
-  /** Moving or editing drops any wider selection. */
-  function select(change: Partial<Draft>, move?: Motion, to: Scope = { kind: scope.kind }) {
+  /** Moving or editing drops any wider selection, and goes back from steps to the beat. */
+  function select(
+    change: Partial<Draft>,
+    move?: Motion,
+    to: Scope = { kind: scope.kind === 'bars' ? 'bars' : 'beats' },
+  ) {
     setNotice('');
     setDone(undefined);
     setScope(to);
@@ -1496,9 +1542,18 @@ export function DrumEditor({
     setEditing(undefined);
     setPicking(false);
   }
+  function extendSteps(from: number, to: number) {
+    select(from === step ? {} : { step: from }, undefined, { kind: 'steps', to });
+    setEditing(undefined);
+    setPicking(false);
+  }
   function copy() {
     const clip =
-      scopeKind === 'bars' ? copyBars(sheet, ...range) : copyBeats(sheet, barIndex, ...range);
+      scopeKind === 'bars'
+        ? copyBars(sheet, ...range)
+        : scopeKind === 'beats'
+          ? copyBeats(sheet, barIndex, ...range)
+          : copySteps(sheet, barIndex, beatIndex, part, ...range);
     writeDrumClipboard(clip);
     setClipboard(clip);
     setCopiedScope(scope);
@@ -1509,23 +1564,40 @@ export function DrumEditor({
     if (!clipboard) return;
     // Straight after a copy the same range is still selected. Pasting over it would do nothing,
     // so new bars go in after it instead.
-    const again = ranged && scope === copiedScope && prefs.drumPasteMode === 'new-bar';
+    const again =
+      ranged &&
+      scope === copiedScope &&
+      (scopeKind === 'bars' || prefs.drumPasteMode === 'new-bar');
     const result = pasteClipboard(sheet, clipboard, {
       mode: prefs.drumPasteMode,
       barIndex: scopeKind === 'bars' ? range[1] : barIndex,
-      beatIndex: scopeKind === 'bars' ? 0 : beatIndex,
+      // A linked bar hides its beats, so it has no place of its own to start from.
+      beatIndex: linked ? 0 : beatIndex,
+      stepTick: linked ? 0 : tickAt(stepRange?.[0] ?? step),
       selectedBars: again ? undefined : barRange,
       selectedBeats: again ? undefined : beatRange,
+      selectedSteps: !again && !!stepRange,
     });
     if ('error' in result) {
       setNotice(result.error);
+      return;
+    }
+    if (musicKey(result.sheet) === musicKey(sheet)) {
+      setNotice('Already here. Choose where to paste it.');
       return;
     }
     edit((next) => {
       next.sheet = result.sheet;
       next.bar = result.bar;
       next.beat = result.beat;
-      next.part = next.step = 0;
+      // The pasted music can bring another grid. Stay on the step where it starts.
+      const pasted = result.sheet.bars[result.bar][result.beat];
+      const cells = beatCells(pasted, beatLengths(barMeter(result.sheet, result.bar))[result.beat]);
+      next.part = cells.findLastIndex((c) => c.start <= result.tick);
+      const { start, length, division } = cells[next.part];
+      next.step = Array.from({ length: division }, (_, i) =>
+        gridTick(i, length, division),
+      ).findLastIndex((tick) => start + tick <= result.tick);
     }, 'forward');
     if (result.notice) setNotice(result.notice);
     else setDone({ action: 'paste', text: `Pasted ${describeClipboard(clipboard)}` });
@@ -1968,7 +2040,13 @@ export function DrumEditor({
   const positionLabel = (
     <>
       {barRange ? capitalise(scopeName) : `Bar ${barIndex + 1}`}{' '}
-      <span>{beatRange ? `· ${scopeName}` : `of ${sheet.bars.length}`}</span>
+      <span>
+        {beatRange
+          ? `· ${scopeName}`
+          : stepRange
+            ? `· beat ${beatIndex + 1}`
+            : `of ${sheet.bars.length}`}
+      </span>
       {passage && (
         <small>
           {passage.start + 1}–{passage.end + 1} · {passage.plays}×
@@ -2228,7 +2306,7 @@ export function DrumEditor({
                   title={
                     clipboard
                       ? `Paste ${describeClipboard(clipboard)}`
-                      : 'Copy beats or bars to paste them'
+                      : 'Copy steps, beats or bars to paste them'
                   }
                   disabled={!canPaste}
                   onClick={paste}
@@ -2576,11 +2654,13 @@ export function DrumEditor({
                 index={beatIndex}
                 length={length}
                 step={step}
+                stepTo={stepRange && scope.to}
                 locked={locked && !focused ? drum : undefined}
                 empty={barEmpty && !statusText}
                 activeDrums={activeDrums}
                 layoutKey={`${sideMode ? 'side' : 'bottom'}:${slimMode ? 'slim' : 'full'}:${landscape ? 'land' : 'port'}`}
-                onStep={(nextStep) => select({ step: nextStep }, undefined, { kind: 'beats' })}
+                onStep={(nextStep) => select({ step: nextStep }, undefined, { kind: 'steps' })}
+                onStepRange={extendSteps}
                 onHit={hit}
                 rail={
                   focused ? (

@@ -81,13 +81,13 @@ describe('PreferencesSchema', () => {
     expect(parsePreferences({ recentLimit: 5 }).recentRows).toBe(2);
     expect(PreferencesSchema.safeParse({ searchProvider: 'spotify' }).success).toBe(false);
     expect(PreferencesSchema.safeParse({ chartDensity: 'dense' }).success).toBe(false);
-    // Older backups have no paste setting, so both parsers fill in New bar.
+    // Older backups have no paste setting, so both parsers fill in Overwrite.
     expect(PreferencesSchema.safeParse({ drumPasteMode: 'merge' }).success).toBe(false);
     for (const read of [PreferencesSchema.parse, parsePreferences]) {
-      expect(read({}).drumPasteMode).toBe('new-bar');
-      expect(read({ drumPasteMode: 'overwrite' }).drumPasteMode).toBe('overwrite');
+      expect(read({}).drumPasteMode).toBe('overwrite');
+      expect(read({ drumPasteMode: 'new-bar' }).drumPasteMode).toBe('new-bar');
     }
-    expect(parsePreferences({ drumPasteMode: 'merge' }).drumPasteMode).toBe('new-bar');
+    expect(parsePreferences({ drumPasteMode: 'merge' }).drumPasteMode).toBe('overwrite');
     expect(SETTINGS_GROUP_KEYS.sheet).toContain('drumPasteMode');
     expect(PreferencesSchema.safeParse({ listenProvider: 'napster' }).success).toBe(false);
     expect(PreferencesSchema.parse({ listenProvider: 'spotify' }).listenProvider).toBe('spotify');

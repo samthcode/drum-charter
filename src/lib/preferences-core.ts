@@ -28,7 +28,7 @@ export type Preferences = {
   defaultSheetMusicScale: number;
   chartDensity: 'standard' | 'compact';
   /** Where the drum editor pastes when no range is selected. */
-  drumPasteMode: 'new-bar' | 'overwrite';
+  drumPasteMode: 'overwrite' | 'new-bar';
   defaultHighlights: 'chorus-bridge' | 'chorus-only' | 'none';
   highlightPalette: 'orchid' | 'highvis' | 'minimal';
   showPinnedCues: boolean;
@@ -180,7 +180,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   defaultLyricSize: 18,
   defaultSheetMusicScale: DEFAULT_SHEET_MUSIC_SCALE,
   chartDensity: 'standard',
-  drumPasteMode: 'new-bar',
+  drumPasteMode: 'overwrite',
   defaultHighlights: 'chorus-bridge',
   highlightPalette: 'orchid',
   showPinnedCues: true,
@@ -270,7 +270,7 @@ export function parsePreferences(input: unknown): Preferences {
       DEFAULT_SHEET_MUSIC_SCALE,
     ),
     chartDensity: oneOf(raw.chartDensity, ['standard', 'compact'] as const, 'standard'),
-    drumPasteMode: oneOf(raw.drumPasteMode, ['new-bar', 'overwrite'] as const, 'new-bar'),
+    drumPasteMode: oneOf(raw.drumPasteMode, ['overwrite', 'new-bar'] as const, 'overwrite'),
     defaultHighlights: oneOf(
       raw.defaultHighlights,
       ['chorus-bridge', 'chorus-only', 'none'] as const,

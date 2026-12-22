@@ -39,6 +39,7 @@ describe('settings catalogue', () => {
     expect(ids('stave')).toContain('sheet-music-size');
     expect(ids('paste')[0]).toBe('sheet-music-paste');
     expect(ids('clipboard overwrite')).toEqual(['sheet-music-paste']);
+    expect(ids('paste subdivisions')).toEqual(['sheet-music-paste']);
     expect(ids('zzz')).toEqual([]);
     expect(groupSummary('sheet', DEFAULT_PREFERENCES)).not.toContain('Music');
     expect(groupSummary('sheet', { ...DEFAULT_PREFERENCES, defaultSheetMusicScale: 75 })).toContain(

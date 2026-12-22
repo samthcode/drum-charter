@@ -223,9 +223,10 @@
   min-width: 0;
   padding-block: 2px;
 }
-/* Dragging along either row selects, so it must not start a text selection or a callout. */
+/* Dragging along these rows selects, so it must not start a text selection or a callout. */
 .barTabs,
-.beats {
+.beats,
+.steps {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -428,8 +429,9 @@
   position: absolute;
   inset: -5px 0;
 }
+/* No wider than the narrowest gutter, or the sheet could scroll sideways. */
 .beats::before {
-  inset-inline: -16px;
+  inset-inline: -12px;
 }
 /* A split beat's eighths read as one joined segment: rounded outer ends, square seams. */
 .beats .cellTab {
@@ -794,6 +796,7 @@
   height: var(--step-h);
   flex: none;
   padding: 0;
+  touch-action: pan-y;
 }
 .steps button {
   flex: 1;
@@ -807,9 +810,17 @@
   font-weight: 620;
   font-variant-numeric: tabular-nums;
   color: var(--micro-label, var(--muted));
+  touch-action: pan-y;
 }
 .steps button[aria-pressed='true'] {
   background: transparent;
+}
+/* The cursor column behind a selected run tints it, on the stave and the counts as one. */
+.steps button[data-selected-range]:not([data-range-start]) {
+  border-bottom-left-radius: 0;
+}
+.steps button[data-selected-range]:not([data-range-end]) {
+  border-bottom-right-radius: 0;
 }
 .steps button[data-lit='true'] {
   color: var(--hl-ink);

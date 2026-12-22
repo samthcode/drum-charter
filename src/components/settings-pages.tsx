@@ -61,8 +61,9 @@ const VIEW_CAPTIONS: Record<Preferences['defaultView'], string> = {
 };
 
 const PASTE_CAPTIONS: Record<Preferences['drumPasteMode'], string> = {
+  overwrite:
+    'Beats and steps overwrite from the selected step. Whole bars go into new bars unless a range is selected',
   'new-bar': 'Adds pasted music in new bars unless a range is selected',
-  overwrite: 'Overwrites from the selected beat or bar across beats and bars, keeping exact rhythm',
 };
 
 export function SheetPage() {
@@ -204,8 +205,8 @@ export function SheetPage() {
           stacked
           value={prefs.drumPasteMode}
           options={[
+            { value: 'overwrite', label: 'Overwrite from step' },
             { value: 'new-bar', label: 'New bar' },
-            { value: 'overwrite', label: 'Overwrite from beat' },
           ]}
           onChange={(value) => setPref('drumPasteMode', value)}
         />

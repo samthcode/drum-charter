@@ -90,7 +90,8 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     id: 'sheet-music-paste',
     page: 'sheet',
     label: 'Sheet music paste',
-    keywords: 'copy clipboard drum editor score notation beats bars new bar overwrite replace',
+    keywords:
+      'copy clipboard drum editor score notation steps subdivisions beats bars new bar overwrite replace',
   },
   {
     id: 'listen',

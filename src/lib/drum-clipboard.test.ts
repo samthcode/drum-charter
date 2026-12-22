@@ -4,6 +4,7 @@ import {
   canAppendRepeatBar,
   copyBars,
   copyBeats,
+  copySteps,
   describeClipboard,
   parseClipboard,
   pasteClipboard,
@@ -13,8 +14,12 @@ import {
 import { DrumSheetSchema } from './drum-schema';
 import {
   barMeter,
+  beatCells,
   beatLengths,
+  divisions,
   emptyBar,
+  gridTick,
+  gridTicks,
   METRES,
   setMeters,
   signAt,
@@ -173,28 +178,38 @@ describe('pasting bars', () => {
     }
   });
 
-  it('overwrites bar for bar in the same metre and adds bars past the end', () => {
+  it('never overwrites the current bar without a selected range', () => {
     const sheet = four(3);
-    const result = paste(sheet, copyBars(sheet, 0, 1), { mode: 'overwrite', barIndex: 2 });
-    expect(voices(result.sheet)).toEqual(['kick', 'snare', 'kick', 'snare']);
-    expect(result).toMatchObject({ bar: 2, beat: 0 });
-  });
-
-  it('flows through the beats from mid-bar, or where the metres differ', () => {
-    const sheet = four(3);
-    sheet.bars[0] = [0, 1, 2, 3].map(() => beat(4, [0, 12, 36]));
-    const midBar = paste(sheet, copyBars(sheet, 0, 0), {
+    const clip = copyBars(sheet, 0, 1);
+    const result = paste(sheet, clip, {
       mode: 'overwrite',
       barIndex: 1,
       beatIndex: 2,
-    }).sheet;
+      stepTick: 24,
+    });
+    expect(voices(result.sheet)).toEqual(['kick', 'snare', 'kick', 'snare', 'hat']);
+    expect(result).toMatchObject({ bar: 3, beat: 0, tick: 0 });
+  });
+
+  it('flows through the beats from a selected run of beats or steps', () => {
+    const sheet = four(3);
+    sheet.bars[0] = [0, 1, 2, 3].map(() => beat(4, [0, 12, 36]));
+    const clip = copyBars(sheet, 0, 0);
+    const midBar = paste(sheet, clip, { barIndex: 1, selectedBeats: [2, 3] }).sheet;
     expect(midBar.bars[1].slice(2)).toEqual(sheet.bars[0].slice(0, 2));
     expect(midBar.bars[2].slice(0, 2)).toEqual(sheet.bars[0].slice(2));
     expect(midBar.bars[1][0]).toEqual(sheet.bars[1][0]);
+    const midBeat = paste(sheet, clip, { barIndex: 1, stepTick: 24, selectedSteps: true }).sheet;
+    expect(timeline(midBeat, 1)).toEqual([
+      0,
+      ...timeline(sheet)
+        .slice(0, 12)
+        .map((t) => t + 24),
+    ]);
 
     const mixed = score('6/8', '4/4');
     mixed.bars[0] = [beat(3, [0, 24, 48]), beat(3, [0, 24, 48])];
-    const into = paste(mixed, copyBars(mixed, 0, 0), { mode: 'overwrite', barIndex: 1 }).sheet;
+    const into = paste(mixed, copyBars(mixed, 0, 0), { barIndex: 1, selectedBeats: [0, 1] }).sheet;
     expect(into.meters).toEqual(['6/8', '4/4']);
     expect(timeline(into, 1)).toEqual([0, 24, 48, 72, 96, 120]);
   });
@@ -248,7 +263,7 @@ describe('pasting bars', () => {
     const sheet = four(4);
     sheet.expressions = [{ kind: 'crescendo', at: point(0), end: point(2) }];
     const clip = copyBars(sheet, 3, 3);
-    const result = paste(sheet, clip, { mode: 'overwrite', barIndex: 2 });
+    const result = paste(sheet, clip, { selectedBars: [2, 2] });
     expect(result.sheet.expressions).toBeUndefined();
     expect(result.notice).toMatch(/phrase mark/);
     expect(paste(sheet, clip, { barIndex: 3 }).notice).toBeUndefined();
@@ -260,7 +275,7 @@ describe('pasting bars', () => {
       { start: 0, end: 1, plays: 2 },
       { start: 3, end: 5, plays: 2 },
     ];
-    const result = paste(sheet, copyBars(sheet, 0, 1), { mode: 'overwrite', barIndex: 2 });
+    const result = paste(sheet, copyBars(sheet, 0, 1), { selectedBars: [2, 3] });
     expect(result.sheet.passages).toEqual(sheet.passages);
     expect(result.notice).toBe('A repeat or phrase mark no longer fitted.');
   });
@@ -405,13 +420,280 @@ describe('pasting beats', () => {
           for (const music of [clip, beats]) {
             // Clear the rest, so only pasted hits are left to compare.
             const blank = { ...sheet, bars: [sheet.bars[0], emptyBar(to), emptyBar(to)] };
-            const next = paste(blank, music, { mode: 'overwrite', barIndex: 1, beatIndex }).sheet;
+            const next = paste(blank, music, {
+              barIndex: 1,
+              selectedBeats: [beatIndex, beatIndex],
+            }).sheet;
             const start = lengths.slice(0, beatIndex).reduce((a, b) => a + b, 0);
             expect(timeline(next, 1).map((t) => t - start)).toEqual(
               timeline({ ...sheet, bars: [sheet.bars[0]] }),
             );
           }
       }
+  });
+});
+
+describe('pasting from inside a beat', () => {
+  /** A 4/4 bar of sixteenths on the snare, then empty bars. */
+  const sixteenths = (bars = 2) => {
+    const sheet = four(bars);
+    sheet.bars = sheet.bars.map(() => emptyBar('4/4'));
+    sheet.bars[0] = [0, 1, 2, 3].map(() => beat(4, [0, 12, 24, 36]));
+    return sheet;
+  };
+  const over = (sheet: DrumSheet, clip: DrumClipboard, options: Partial<PasteOptions>) =>
+    paste(sheet, clip, { mode: 'overwrite', ...options });
+
+  it('starts on any step and leaves everything around the pasted music alone', () => {
+    const sheet = sixteenths();
+    sheet.bars[1] = [0, 1, 2, 3].map(() => beat(4, [0, 12, 24, 36], 'hat'));
+    const clip = copyBeats(sheet, 0, 0, 0);
+    for (const stepTick of [0, 12, 24, 36]) {
+      const result = over(sheet, clip, { barIndex: 1, beatIndex: 1, stepTick });
+      expect(result).toMatchObject({ bar: 1, beat: 1, tick: stepTick });
+      const hits = result.sheet.bars[1].flatMap((b, i) =>
+        b.hits.map((h) => [i * 48 + h.tick, h.drum]),
+      );
+      expect(hits).toEqual(
+        Array.from({ length: 16 }, (_, i) => {
+          const pasted = i * 12 >= 48 + stepTick && i * 12 < 96 + stepTick;
+          return [i * 12, pasted ? 'snare' : 'hat'];
+        }),
+      );
+      expect(result.sheet.bars[1].every((b) => b.division === 4 && !b.split)).toBe(true);
+    }
+  });
+
+  it('keeps eighths whole from the off-beat, crossing into the next beat', () => {
+    const sheet = four(1);
+    sheet.bars[0][0] = beat(2, [0, 24]);
+    const { sheet: next } = over(sheet, copyBeats(sheet, 0, 0, 0), { stepTick: 24 });
+    expect(next.bars[0].slice(0, 3)).toEqual([beat(2, [0, 24]), beat(2, [0]), beat(2)]);
+  });
+
+  it('crosses the barline and adds a bar in the last metre', () => {
+    const sheet = score('4/4', '3/4');
+    sheet.bars[0] = [0, 1, 2, 3].map(() => beat(4, [0, 36]));
+    const { sheet: next } = over(sheet, copyBeats(sheet, 0, 0, 1), {
+      barIndex: 1,
+      beatIndex: 2,
+      stepTick: 36,
+    });
+    expect(next.meters).toEqual(['4/4', '3/4', '3/4']);
+    expect(timeline(next, 1)).toEqual([0, 132, 168, 180, 216]);
+  });
+
+  it('gives each eighth its own grid when the two halves differ', () => {
+    const sheet = four(2);
+    sheet.bars[0][0] = beat(4, [0, 12, 24, 36]);
+    sheet.bars[1][0] = beat(6, [0, 8, 16], 'hat');
+    const { sheet: next } = over(sheet, copyBeats(sheet, 0, 0, 0), { barIndex: 1, stepTick: 24 });
+    expect(next.bars[1][0].split).toEqual([{ division: 3 }, { division: 2 }]);
+    expect(next.bars[1][0].hits.map((h) => h.tick)).toEqual([0, 8, 16, 24, 36]);
+    // The empty half of the next beat follows the sixteenths, so that beat stays whole.
+    expect(next.bars[1][1]).toEqual(beat(4, [0, 12]));
+  });
+
+  it('leaves a beat on its own grid when the pasted steps already fit it', () => {
+    const sheet = sixteenths();
+    sheet.bars[1][0] = beat(8, [0]);
+    sheet.bars[1][1] = { ...beat(2), split: [{ division: 2 }, { division: 2 }] };
+    const clip = copySteps(sheet, 0, 0, 0, 1, 1);
+    expect(over(sheet, clip, { barIndex: 1, stepTick: 12 }).sheet.bars[1][0]).toEqual(
+      beat(8, [0, 12]),
+    );
+    const split = over(sheet, clip, { barIndex: 1, beatIndex: 1, stepTick: 36 }).sheet.bars[1][1];
+    expect(split).toEqual({ ...sheet.bars[1][1], hits: beat(4, [36]).hits });
+  });
+
+  it('continues a tuplet across the beat only from a step of its own grid', () => {
+    const sheet = four(2);
+    sheet.bars[0][0] = beat(3, [0, 16, 32]);
+    sheet.bars[1][0] = beat(3, [0, 16, 32], 'hat');
+    const clip = copyBeats(sheet, 0, 0, 0);
+    const { sheet: next } = over(sheet, clip, { barIndex: 1, stepTick: 16 });
+    expect(next.bars[1][0].division).toBe(3);
+    expect(next.bars[1][0].hits.map((h) => [h.tick, h.drum])).toEqual([
+      [0, 'hat'],
+      [16, 'snare'],
+      [32, 'snare'],
+    ]);
+    expect(next.bars[1][1]).toEqual(beat(3, [0]));
+
+    sheet.bars[1][0] = beat(2, [0]);
+    expect(
+      pasteClipboard(sheet, clip, {
+        mode: 'overwrite',
+        barIndex: 1,
+        beatIndex: 0,
+        stepTick: 24,
+      }),
+    ).toEqual({
+      error: 'Can’t split a tuplet across a beat boundary without changing its rhythm.',
+    });
+  });
+
+  it('keeps quintuplets and septuplets on their steps, and never deletes the next one', () => {
+    for (const n of [5, 7]) {
+      const sheet = four(2);
+      const ticks = Array.from({ length: n }, (_, i) => gridTick(i, 48, n));
+      sheet.bars[0][0] = beat(n, ticks);
+      sheet.bars[1] = [0, 1, 2, 3].map(() => beat(n, ticks, 'hat'));
+      for (let from = 0; from < n; from++)
+        for (let to = from; to < n; to++)
+          for (let at = 0; at < n; at++) {
+            const clip = copySteps(sheet, 0, 0, 0, from, to);
+            const { bars } = over(sheet, clip, { barIndex: 1, stepTick: ticks[at] }).sheet;
+            const drums = bars[1].flatMap((b) => b.hits.map((h) => h.drum));
+            expect(drums).toEqual(
+              Array.from({ length: 4 * n }, (_, i) =>
+                i >= at && i <= at + to - from ? 'snare' : 'hat',
+              ),
+            );
+            expect(bars[1].every((b) => b.division === n)).toBe(true);
+          }
+    }
+  });
+
+  it('refuses to mix rhythms that no grid holds without changing one', () => {
+    const sheet = sixteenths();
+    sheet.bars[1][0] = beat(3, [0, 16, 32], 'hat');
+    sheet.bars[1][1] = beat(5, [0, 10, 19], 'hat');
+    const straight = copySteps(sheet, 0, 0, 0, 0, 1);
+    const error = { error: 'These rhythms don’t fit in one beat together.' };
+    const at = (beatIndex: number, stepTick: number) =>
+      pasteClipboard(sheet, straight, { mode: 'overwrite', barIndex: 1, beatIndex, stepTick });
+    expect(at(0, 16)).toEqual(error);
+    expect(at(1, 38)).toEqual(error);
+    // One lone hit has no rhythm to lose.
+    const single = copySteps(sheet, 0, 0, 0, 1, 1);
+    const { sheet: next } = over(sheet, single, { barIndex: 1, stepTick: 16 });
+    expect(next.bars[1][0].division).toBe(3);
+    expect(next.bars[1][0].hits.map((h) => h.drum)).toEqual(['hat', 'snare', 'hat']);
+  });
+
+  it('writes out a linked bar, and keeps phrase marks outside the pasted steps', () => {
+    const linked = appendRepeatBar(sixteenths(1), 0)!;
+    const clip = copySteps(linked, 0, 0, 0, 1, 1);
+    const next = over(linked, clip, { barIndex: 1, stepTick: 24 }).sheet;
+    expect(signAt(next, 1)?.kind).toBe('written');
+    expect(next.bars[0]).toEqual(linked.bars[0]);
+
+    const marked = sixteenths();
+    marked.bars[1][0] = beat(4, [0]);
+    marked.expressions = [{ kind: 'dynamic', value: 'p', at: point(1, 0, 36) }];
+    const eighth = copySteps({ ...marked, bars: [[beat(2, [0])]] }, 0, 0, 0, 0, 0);
+    const kept = over(marked, eighth, { barIndex: 1 });
+    expect(kept.sheet.expressions).toEqual(marked.expressions);
+    expect(kept.notice).toBeUndefined();
+    // A selection wins over New bar.
+    expect(paste(marked, eighth, { barIndex: 1, selectedSteps: true }).sheet.bars).toHaveLength(2);
+    expect(paste(marked, eighth, { barIndex: 1 }).sheet.bars).toHaveLength(3);
+  });
+
+  it('puts every hit exactly where it belongs from every step, or refuses', () => {
+    let pasted = 0;
+    let refused = 0;
+    for (const from of [48, 72])
+      for (const into of [48, 72])
+        for (const a of divisions(from))
+          for (const b of divisions(into)) {
+            const source = score(from === 72 ? '6/8' : '4/4');
+            const target = score(into === 72 ? '6/8' : '4/4');
+            source.bars = [source.bars[0].map(() => beat(a, gridTicks(beat(a), from)))];
+            target.bars = [target.bars[0].map(() => beat(b, gridTicks(beat(b), into), 'hat'))];
+            for (let step = 0; step < b; step++) {
+              const stepTick = gridTick(step, into, b);
+              const before = structuredClone(target);
+              const result = pasteClipboard(target, copyBeats(source, 0, 0, 0), {
+                mode: 'overwrite',
+                barIndex: 0,
+                beatIndex: 0,
+                stepTick,
+              });
+              expect(target).toEqual(before);
+              if ('error' in result) {
+                refused++;
+                continue;
+              }
+              pasted++;
+              expect(DrumSheetSchema.safeParse(result.sheet).success).toBe(true);
+              const start = (step * into) / b;
+              const exact = (drum: Drum) =>
+                result.sheet.bars[0].flatMap((item, i) =>
+                  beatCells(item, into).flatMap((cell) =>
+                    Array.from({ length: cell.division }, (_, j) => j)
+                      .filter((j) =>
+                        item.hits.some(
+                          (h) =>
+                            h.drum === drum &&
+                            h.tick === cell.start + gridTick(j, cell.length, cell.division),
+                        ),
+                      )
+                      .map((j) => i * into + cell.start + (j * cell.length) / cell.division),
+                  ),
+                );
+              const round = (n: number) => Math.round(n * 1000) / 1000;
+              expect(exact('snare').map(round)).toEqual(
+                Array.from({ length: a }, (_, i) => round(start + (i * from) / a)),
+              );
+              const total = into * target.bars[0].length;
+              expect(exact('hat').map(round)).toEqual(
+                Array.from({ length: (total * b) / into }, (_, i) => round((i * into) / b)).filter(
+                  (t) => t < round(start) || t >= round(start + from),
+                ),
+              );
+            }
+          }
+    expect(pasted).toBeGreaterThan(100);
+    expect(refused).toBeGreaterThan(100);
+  });
+});
+
+describe('copying steps', () => {
+  it('takes only the chosen steps, on simple, compound and split beats', () => {
+    const sheet = score('4/4', '6/8');
+    sheet.bars[0][0] = beat(4, [0, 12, 24, 36]);
+    sheet.bars[0][1] = { ...beat(4, [0, 24, 32, 40]), split: [{ division: 1 }, { division: 3 }] };
+    sheet.bars[0][2] = beat(3, [0, 16, 32]);
+    sheet.bars[1][0] = beat(6, [0, 12, 48, 60]);
+    const cases: [ReturnType<typeof copySteps>, number[], string][] = [
+      [copySteps(sheet, 0, 0, 0, 1, 1), [12], '1 step'],
+      [copySteps(sheet, 0, 0, 0, 1, 3), [12, 24, 36], '3 steps'],
+      [copySteps(sheet, 0, 1, 1, 1, 2), [32, 40], '2 steps'],
+      [copySteps(sheet, 0, 2, 0, 1, 2), [16, 32], '2 steps'],
+      [copySteps(sheet, 1, 0, 0, 4, 5), [48, 60], '2 steps'],
+    ];
+    for (const [clip, ticks, name] of cases) {
+      expect(clip.beat.hits.map((h) => h.tick)).toEqual(ticks);
+      expect(describeClipboard(clip)).toBe(name);
+      expect(parseClipboard(JSON.parse(JSON.stringify(clip)))).toEqual(clip);
+      // The first copied step lands where the paste starts.
+      const blank = score('4/4');
+      blank.bars = [emptyBar('4/4')];
+      const { sheet: next } = paste(blank, clip, { mode: 'overwrite', beatIndex: 1, stepTick: 0 });
+      expect(timeline(next).map((t) => t - 48)).toEqual(ticks.map((t) => t - ticks[0]));
+    }
+  });
+
+  it('refuses stored steps that do not add up', () => {
+    const sheet = four(1);
+    sheet.bars[0][0] = beat(4, [0, 12, 24, 36]);
+    const clip = copySteps(sheet, 0, 0, 0, 1, 2);
+    for (const broken of [
+      { ...clip, from: 2 },
+      { ...clip, from: -1 },
+      { ...clip, from: 1.5 },
+      { ...clip, to: 0 },
+      { ...clip, to: 4 },
+      { ...clip, to: '2' },
+      { ...clip, length: 24 },
+      { ...clip, length: 72 },
+      { ...clip, length: undefined },
+      { ...clip, beat: undefined },
+      { ...clip, beat: beat(4, [13]) },
+    ])
+      expect(parseClipboard(broken)).toBeNull();
   });
 });
 
