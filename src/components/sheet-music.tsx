@@ -168,40 +168,42 @@ type LinkedSave = {
   onUpdate: (next: DrumSheet) => void;
 };
 
-/** Ask before an edit reaches other placements. The editor has already closed, so backing
- * out returns to it with the edit intact. */
+/** Ask before an edit reaches other placements. The question takes the editor's place, and
+ * backing out returns to it with the edit intact. */
 export function useLinkedSave() {
   const [save, askLinked] = useState<LinkedSave | null>(null);
   return {
     askLinked,
-    linkedPrompt: save && <LinkedSavePrompt save={save} onDone={() => askLinked(null)} />,
+    linkedPrompt: save && <LinkedSavePrompt save={save} onAsk={askLinked} />,
   };
 }
 
-function LinkedSavePrompt({ save, onDone }: { save: LinkedSave; onDone: () => void }) {
+function LinkedSavePrompt({
+  save,
+  onAsk,
+}: {
+  save: LinkedSave;
+  onAsk: (save: LinkedSave | null) => void;
+}) {
   const modal = useRef<PillSheetHandle>(null);
-  const [next, setNext] = useState(save.next);
+  const onDone = () => onAsk(null);
   const [step, setStep] = useState<'confirm' | 'edit' | 'discard'>('confirm');
   useEffect(() => {
     if (step !== 'edit') return guardDraftNavigation(() => setStep('discard'));
   }, [step]);
   function finish(action?: (next: DrumSheet) => void) {
-    modal.current?.close({
-      onAfterClose: () => {
-        onDone();
-        action?.(next);
-      },
-    });
+    modal.current?.close({ onAfterClose: () => action?.(save.next) });
   }
   if (step === 'edit')
     return (
       <DrumEditor
-        initial={next}
+        initial={save.next}
         dirtyBaseline={save.original}
         sourceMeter={save.sourceMeter}
         onSave={(edited) => {
-          if (sameScore(edited, save.original)) return onDone();
-          setNext(edited);
+          // The editor has just closed, ending this prompt, so ask again with the new edit.
+          if (sameScore(edited, save.original)) return;
+          onAsk({ ...save, next: edited });
           setStep('confirm');
         }}
         onClose={onDone}
@@ -216,7 +218,11 @@ function LinkedSavePrompt({ save, onDone }: { save: LinkedSave; onDone: () => vo
       subtitle={confirming ? undefined : 'Your unsaved edits to this score will be lost.'}
       closeLabel={confirming ? 'Keep editing' : 'Cancel'}
       initialFocus=".pill-sheet-dismiss"
-      onClose={() => setStep('edit')}
+      onBeforeDismiss={() => {
+        setStep('edit');
+        return false;
+      }}
+      onClose={onDone}
       actions={
         confirming ? (
           <>
@@ -232,7 +238,7 @@ function LinkedSavePrompt({ save, onDone }: { save: LinkedSave; onDone: () => vo
             <button
               type="button"
               className="pill-sheet-close-label"
-              onClick={() => modal.current?.close()}
+              onClick={() => setStep('edit')}
             >
               Keep editing
             </button>

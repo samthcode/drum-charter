@@ -64,7 +64,8 @@ for (const { name, width, height, reducedMotion } of [
       await expect(section).not.toHaveAttribute('data-stacked');
       await button(section, 'Add sheet music').click();
       const editor = sheet(page, 'Write sheet music');
-      await expect(editor).toHaveAttribute('data-stacked', 'true');
+      await expect(editor).toHaveAttribute('data-stacked');
+      await expect(section).toHaveAttribute('data-covered');
       await button(editor, 'Hi-hat').click();
 
       for (const [opener, title] of [
@@ -72,15 +73,18 @@ for (const { name, width, height, reducedMotion } of [
         ['Phrase', 'Phrase'],
       ]) {
         await button(editor, opener).click();
-        await expect(sheet(page, title)).toHaveAttribute('data-stacked', 'true');
+        await expect(sheet(page, title)).toHaveAttribute('data-stacked');
         await expect(openSheets(page)).toHaveCount(3);
+        await expect(editor).toHaveAttribute('data-covered');
         await page.keyboard.press('Escape');
         await expect(openSheets(page)).toHaveCount(2);
+        await expect(editor).not.toHaveAttribute('data-covered');
+        await expect(button(editor, opener)).toBeFocused();
       }
 
       const discard = sheet(page, 'Discard changes?');
       await button(editor, 'Cancel sheet music').click();
-      await expect(discard).toHaveAttribute('data-stacked', 'true');
+      await expect(discard).toHaveAttribute('data-stacked');
       await button(discard, 'Keep editing').click();
       await expect(discard).toBeHidden();
       await expect(button(editor, 'Hi-hat')).toHaveAttribute('aria-pressed', 'true');
@@ -89,6 +93,7 @@ for (const { name, width, height, reducedMotion } of [
       await button(discard, 'Discard').click();
       await expect(editor).toBeHidden();
       await expect(section).toBeVisible();
+      await expect(section).not.toHaveAttribute('data-covered');
       await expect(page.locator('.pill-dock-stage')).toHaveAttribute('data-early-returns', '0');
 
       await button(section, 'Cancel').click();
@@ -101,15 +106,52 @@ for (const { name, width, height, reducedMotion } of [
       const section = await openSection(page);
       await button(section, 'From Sheet Music').click();
       const picker = sheet(page, 'From Sheet Music');
-      await expect(picker).toHaveAttribute('data-stacked', 'true');
+      await expect(picker).toHaveAttribute('data-stacked');
       await picker.getByRole('button', { name: /^Choose bars from Long/ }).click();
       const range = sheet(page, 'Long');
-      await expect(range).toHaveAttribute('data-stacked', 'true');
+      await expect(range).toHaveAttribute('data-stacked');
       await expect(openSheets(page)).toHaveCount(2);
       await button(range, 'Back to scores').click();
-      await expect(picker).toHaveAttribute('data-stacked', 'true');
+      await expect(picker).toHaveAttribute('data-stacked');
       await page.keyboard.press('Escape');
       await expect(openSheets(page)).toHaveCount(1);
       await expect(section).toBeVisible();
+      await expect(section).not.toHaveAttribute('data-covered');
+    });
+
+    test('discarding closes the editor for good and keeps the form where it was', async ({
+      page,
+    }) => {
+      const section = await openSection(page);
+      const body = section.locator('.pill-sheet-body');
+      const attached = section.getByRole('button', { name: /^Edit Long/ });
+      await expect(section).not.toHaveAttribute('data-morphing');
+      await attached.evaluate((score) => score.scrollIntoView({ block: 'end' }));
+      const scrolled = await body.evaluate((element) => element.scrollTop);
+      const editor = sheet(page, 'Write sheet music');
+      const discard = sheet(page, 'Discard changes?');
+      await attached.click();
+      await editor.getByLabel('Sheet name').fill('Changed');
+      await button(editor, 'Cancel sheet music').click();
+      await button(discard, 'Discard').click();
+      await expect(openSheets(page)).toHaveCount(1);
+      await expect(section).not.toHaveAttribute('data-morphing');
+      await expect(page.locator('.pill-sheet-swap-out')).toHaveCount(0);
+      expect(await body.evaluate((element) => element.scrollTop)).toBe(scrolled);
+      await button(section, 'Cancel').click();
+      await expect(openSheets(page)).toHaveCount(0);
+
+      // Opened from the chart itself, there is nothing beneath the editor to return to.
+      await page
+        .getByRole('button', { name: /^Preview Long/ })
+        .first()
+        .click();
+      await button(sheet(page, 'Long'), 'Edit').click();
+      await editor.getByLabel('Sheet name').fill('Changed');
+      await button(editor, 'Cancel sheet music').click();
+      await button(discard, 'Discard').click();
+      await expect(openSheets(page)).toHaveCount(0);
+      await expect(page.locator('.pill-sheet-ghost')).toHaveCount(0);
+      await expect(button(page, 'More chart actions')).toBeVisible();
     });
   });

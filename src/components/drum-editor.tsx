@@ -2149,7 +2149,7 @@ export function DrumEditor({
               disabled={!hasNotes}
               onClick={() => {
                 modal.current?.close({
-                  bump: true,
+                  swap: 'now',
                   onAfterClose: () => onSave({ ...sheet, name: name.trim() || fallback }),
                 });
               }}

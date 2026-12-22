@@ -352,8 +352,10 @@ export type PillSheetCloseOptions = {
    * Another sheet opens in this one's place: skip the close morph and call `onClose` and
    * `onAfterClose` at once, so the next sheet morphs out of this one (R3·2). Any sheet
    * taken away while open does the same; this is for flows that would otherwise wait.
+   * `'now'` suits a close that may or may not open another sheet: only one opened by these
+   * callbacks takes over, and otherwise this one closes without holding for a late arrival.
    */
-  swap?: boolean;
+  swap?: boolean | 'now';
   /** Apply the B2 pill scale bump after the sheet finishes closing. Defaults to true. */
   bump?: boolean;
   /** Optional delay (ms) before starting the close morph (e.g. 140 ms "Saved" flash). */
@@ -410,68 +412,64 @@ function openingFromSearchStack(): boolean {
 
 /** Open sheets in top-layer order, the last on top (DOM order can differ). */
 const openSheets: HTMLDialogElement[] = [];
-let stackObserver: ResizeObserver | undefined;
 
-/**
- * The sheet directly beneath this one, skipping any already closing. A sheet not in the
- * stack (about to open, or a copy of one that left) sits above everything still open.
- */
-function sheetBelow(sheet: HTMLElement | null): HTMLDialogElement | undefined {
-  const index = openSheets.findIndex((open) => open === sheet);
+/** How each open sheet takes back over from the copy of a sheet that closed on top of it. */
+const sheetReturns = new WeakMap<HTMLDialogElement, (copy: SheetGhost) => void>();
+
+/** The sheet directly beneath this one, skipping any already closing. */
+function sheetBelow(sheet: HTMLDialogElement): HTMLDialogElement | undefined {
   return openSheets
-    .slice(0, index < 0 ? undefined : index)
+    .slice(0, Math.max(0, openSheets.indexOf(sheet)))
     .findLast((open) => !open.dataset.closing);
 }
 
-/** A sheet's own width, unrounded, whatever width a morph is holding it at. */
-function restingSheetWidth(sheet: HTMLElement): number {
-  const held = sheet.style.width;
-  if (held) sheet.style.width = '';
-  const { width } = sheet.getBoundingClientRect();
-  if (held) sheet.style.width = held;
-  return width;
+/**
+ * Only the top sheet shows. One opened over another morphs out of it and later back into
+ * it, so the sheets beneath wait unseen, mounted with their drafts, focus and scroll. The
+ * lowest one's backdrop dims the page for them all.
+ */
+function markStack() {
+  openSheets.forEach((sheet, index) => {
+    sheet.toggleAttribute('data-stacked', index > 0);
+    sheet.toggleAttribute('data-covered', index < openSheets.length - 1);
+  });
 }
 
-/** Keep every stacked sheet at least as wide as the one beneath it, from the bottom up. */
-function syncStackedWidths() {
-  for (const sheet of openSheets) {
-    const below = sheetBelow(sheet);
-    if (!below || sheet.dataset.closing) continue;
-    const width = `${restingSheetWidth(below)}px`;
-    if (sheet.style.getPropertyValue('--stacked-sheet-width') !== width)
-      sheet.style.setProperty('--stacked-sheet-width', width);
-    sheet.dataset.stacked = 'true';
-  }
-}
-
-function trackSheet(sheet: HTMLDialogElement) {
-  untrackSheet(sheet);
-  delete sheet.dataset.stacked;
-  openSheets.push(sheet);
-  syncStackedWidths();
-  stackObserver ??= new ResizeObserver(syncStackedWidths);
-  stackObserver.observe(sheet);
-}
-
-/** The sheet keeps its stacked width, so it (or a copy of it) leaves at the size it stood. */
 function untrackSheet(sheet: HTMLDialogElement) {
   const index = openSheets.indexOf(sheet);
-  if (index < 0) return;
-  openSheets.splice(index, 1);
-  stackObserver?.unobserve(sheet);
+  if (index >= 0) openSheets.splice(index, 1);
 }
 
-/** Live bottom inset of `below` while a software keyboard (or its glide) lifts it. */
-function liftedParentBottom(below: HTMLElement | null | undefined): string | null {
-  if (!below || below.dataset.keyboard !== 'true') return null;
-  const bottom = parseFloat(getComputedStyle(below).bottom);
-  return Number.isFinite(bottom) && bottom > 0 ? `${bottom.toFixed(2)}px` : null;
+/** Set by a close that knows no other sheet will follow, so the pill need not wait for one. */
+let closeOutright = false;
+let settling = false;
+
+/**
+ * Once the commit that took a sheet away is over, and unless another sheet opened in its
+ * place, morph it back into the sheet beneath. The microtask runs before the next paint.
+ */
+function settleStack() {
+  if (settling) return;
+  settling = true;
+  queueMicrotask(() => {
+    settling = false;
+    const outright = closeOutright;
+    closeOutright = false;
+    const top = openSheets.at(-1);
+    const uncovered = top?.hasAttribute('data-covered');
+    markStack();
+    if (top && uncovered) {
+      const copy = takeLeftSheet()?.copy;
+      if (copy && !top.dataset.closing) sheetReturns.get(top)?.(copy);
+      else copy?.remove();
+    } else if (outright && !top) {
+      leftSheet?.wait.finish();
+    }
+  });
 }
 
-/** Where a sheet opens from and closes into: the bar of the sheet beneath it, or the dock. */
-function measurePillOrigin(sheet: HTMLElement | null, fromSearch: boolean) {
-  const below = sheetBelow(sheet);
-  if (below) return { height: 54, width: restingSheetWidth(below), fromSearch: false };
+/** Where a sheet opens from and closes into: the dock, or the search results above it. */
+function measurePillOrigin(fromSearch: boolean) {
   const searchStackHeight = fromSearch ? measureSearchStackHeight() : null;
   const dock = document.querySelector<HTMLElement>('.pill-dock-stage .pill-dock');
   const dockRect = dock ? dock.getBoundingClientRect() : null;
@@ -620,8 +618,7 @@ function unlockMorphSections(body: HTMLElement | null) {
 
 /**
  * Spring a pill sheet's surface (height, width and top corners) back down into the
- * resting pill (or the bar of the sheet beneath) on the B2 close spring, then call
- * `onFinish` once.
+ * resting pill on the B2 close spring, then call `onFinish` once.
  * `trackDock` re-measures the pill every frame, for a dock that is still arriving.
  */
 function runPillCloseMorph(
@@ -644,7 +641,7 @@ function runPillCloseMorph(
   const rect = el.getBoundingClientRect();
   const startHeight = Math.max(54, rect.height);
   const startWidth = rect.width;
-  let origin = measurePillOrigin(el, fromSearch);
+  let origin = measurePillOrigin(fromSearch);
   const landOnSearch = fromSearch && origin.fromSearch && startHeight > origin.height;
   const targetHeightOf = () => (landOnSearch ? origin.height : 54);
   const targetRadiusOf = () => (landOnSearch ? 22 : 27);
@@ -666,18 +663,8 @@ function runPillCloseMorph(
   lockMorphSections(body);
   el.dataset.closing = 'true';
   el.style.transform = '';
-  const initialParentBottom =
-    el.dataset.keyboard === 'true' ? null : liftedParentBottom(sheetBelow(el));
-  if (initialParentBottom) el.style.bottom = initialParentBottom;
   el.style.height = `${startHeight}px`;
-  if (animateWidth) {
-    el.style.width = `${startWidth}px`;
-    // The width matched to a sheet beneath must not hold once that sheet has gone.
-    if (el.dataset.stacked && (trackDock || !sheetBelow(el))) {
-      delete el.dataset.stacked;
-      el.style.maxWidth = 'none';
-    }
-  }
+  if (animateWidth) el.style.width = `${startWidth}px`;
   el.style.borderRadius = `${startRadius}px ${startRadius}px var(--pill-radius) var(--pill-radius)`;
 
   let h = startHeight;
@@ -715,10 +702,7 @@ function runPillCloseMorph(
     if (finished) return;
     const dt = (now - lastTime) / 1000;
     lastTime = now;
-    if (trackDock) origin = measurePillOrigin(el, landOnSearch);
-    const parentBottom = el.dataset.keyboard === 'true' ? null : liftedParentBottom(sheetBelow(el));
-    if (parentBottom) el.style.bottom = parentBottom;
-    else if (el.style.bottom) el.style.bottom = '';
+    if (trackDock) origin = measurePillOrigin(landOnSearch);
     const targetHeight = targetHeightOf();
     const targetRadius = targetRadiusOf();
 
@@ -792,10 +776,41 @@ type SheetGhost = {
 };
 
 /**
+ * Clone part of a sheet as it looks now. A list only needs the rows in view: the others
+ * keep their height but not their contents, so leaving a long one of scores stays quick.
+ */
+function cloneAsSeen(part: HTMLElement): HTMLElement {
+  const copy = part.cloneNode(false) as HTMLElement;
+  const view = part.getBoundingClientRect();
+  for (const child of part.childNodes) {
+    if (!(child instanceof HTMLElement)) {
+      copy.append(child.cloneNode(true));
+      continue;
+    }
+    const rect = child.getBoundingClientRect();
+    const seen = rect.bottom >= view.top && rect.top <= view.bottom;
+    const node = child.cloneNode(seen) as HTMLElement;
+    if (!seen) {
+      node.style.boxSizing = 'border-box';
+      node.style.height = `${rect.height}px`;
+      node.style.flex = 'none';
+    }
+    // A clone keeps typed text, but not which option a select shows.
+    const selects = child.querySelectorAll('select');
+    node.querySelectorAll('select').forEach((select, index) => {
+      select.selectedIndex = selects[index].selectedIndex;
+    });
+    copy.append(node);
+  }
+  return copy;
+}
+
+/**
  * A static, inert copy of an open sheet, drawn where the sheet was, above the page and
  * with its own backdrop, so the sheet can leave the top layer without vanishing.
  */
-function copySheet(dialog: HTMLDialogElement, body: HTMLElement | null): SheetGhost | null {
+function copySheet(dialog: HTMLDialogElement): SheetGhost | null {
+  const body = dialog.querySelector<HTMLElement>(':scope > .pill-sheet-body');
   const rect = dialog.getBoundingClientRect();
   if (rect.height < 1 || rect.width < 1) return null;
   const wasClosing = Boolean(dialog.dataset.closing);
@@ -803,7 +818,7 @@ function copySheet(dialog: HTMLDialogElement, body: HTMLElement | null): SheetGh
   const ghost = document.createElement('div');
   for (const { name, value } of [...dialog.attributes]) {
     if (name === 'id' || name === 'tabindex' || name.startsWith('aria-')) continue;
-    if (name === 'data-morphing' || name === 'data-dragging') continue;
+    if (['data-morphing', 'data-dragging', 'data-covered'].includes(name)) continue;
     if (name === 'data-closing' && !wasClosing) continue;
     ghost.setAttribute(name, value);
   }
@@ -817,7 +832,7 @@ function copySheet(dialog: HTMLDialogElement, body: HTMLElement | null): SheetGh
   for (const child of dialog.children) {
     // A previous sheet still fading out would come back at full opacity in the copy.
     if (child.classList.contains('pill-sheet-swap-out')) continue;
-    const copy = child.cloneNode(true) as HTMLElement;
+    const copy = cloneAsSeen(child as HTMLElement);
     copy.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'));
     ghost.append(copy);
   }
@@ -906,8 +921,8 @@ function closeSheetCopy(copy: SheetGhost, onFinish?: () => void): { cancel: () =
  * Finish closing a sheet whose page is being replaced. A copy of the dialog takes its
  * place above the incoming page and plays the same close morph into the new page's pill.
  */
-function closeDetachedPillSheet(dialog: HTMLDialogElement, body: HTMLElement | null) {
-  const copy = copySheet(dialog, body);
+function closeDetachedPillSheet(dialog: HTMLDialogElement) {
+  const copy = copySheet(dialog);
   if (copy) closeSheetCopy(copy);
 }
 
@@ -927,9 +942,9 @@ let leftSheet: {
  * copy closes into the pill as an ordinary close would. The wait runs on the animation
  * clock, which keeps going where timers are paused.
  */
-function leaveSheetForNext(dialog: HTMLDialogElement, body: HTMLElement | null) {
+function leaveSheetForNext(dialog: HTMLDialogElement) {
   dropLeftSheet();
-  const copy = copySheet(dialog, body);
+  const copy = copySheet(dialog);
   if (!copy) return;
   copy.ghost.dataset.left = 'true';
   const wait = copy.ghost.animate([{ opacity: 1 }, { opacity: 1 }], {
@@ -945,14 +960,20 @@ function leaveSheetForNext(dialog: HTMLDialogElement, body: HTMLElement | null) 
   };
 }
 
-/** Close a waiting copy straight away (another copy replaces it). */
-function dropLeftSheet() {
+/** Take the waiting copy, if any, so that it no longer closes by itself. */
+function takeLeftSheet() {
   const left = leftSheet;
-  if (!left) return;
+  if (!left) return null;
   leftSheet = null;
   left.wait.onfinish = null;
   left.wait.cancel();
-  if (!left.closing) closeSheetCopy(left.copy);
+  return left;
+}
+
+/** Close a waiting copy straight away (another copy replaces it). */
+function dropLeftSheet() {
+  const left = takeLeftSheet();
+  if (left && !left.closing) closeSheetCopy(left.copy);
 }
 
 /** Where a sheet that replaced another started, for an open that runs again at once. */
@@ -966,11 +987,8 @@ const swapStarts = new WeakMap<HTMLDialogElement, DOMRect>();
 function claimLeftSheet(
   dialog: HTMLDialogElement,
 ): { copy: SheetGhost; closing: boolean } | 'again' | null {
-  const left = leftSheet;
+  const left = takeLeftSheet();
   if (!left) return null;
-  leftSheet = null;
-  left.wait.onfinish = null;
-  left.wait.cancel();
   left.closing?.cancel();
   if (left.copy.source === dialog) {
     left.copy.remove();
@@ -988,12 +1006,14 @@ function headText(root: ParentNode, selector: string): string | null {
  * Move a claimed copy's content into the dialog that replaces it and cross over: the old
  * body (pinned to the sheet's top edge) and actions (pinned to the bar) fade out while the
  * new ones fade in a moment later. A title or subtitle that reads the same is held still.
+ * The cross-fade waits, on its first frame, for the returned function: the browser may be
+ * busy laying out the new sheet, and a fade already running would be over once it paints.
  */
 function swapSheetContent(
   dialog: HTMLDialogElement,
   body: HTMLElement | null,
   { copy, closing }: { copy: SheetGhost; closing: boolean },
-) {
+): () => void {
   const reduced = prefersReducedMotion();
   const outDuration = reduced ? DUR_INSTANT : SHEET_SWAP.out;
   const inDelay = reduced ? 0 : SHEET_SWAP.inDelay;
@@ -1017,11 +1037,15 @@ function swapSheetContent(
     wrap.className = copy.ghost.className.replace('pill-sheet-ghost', 'pill-sheet-swap-out');
     wrap.setAttribute('aria-hidden', 'true');
     wrap.inert = true;
-    // Sheet-specific width rules (the score preview's) must not crop the layer.
+    // Sheet-specific size rules (the score preview's and editor's) must not crop the layer.
     wrap.style.maxWidth = 'none';
+    wrap.style.height = 'auto';
     if (edge === 'top') {
       wrap.style.top = '0';
       wrap.style.bottom = `${barHeight}px`;
+      // Sheets are centred, so centring the old width leaves its content where it stood.
+      part.style.width = `${rect.width}px`;
+      part.style.marginInline = `calc(50% - ${rect.width / 2}px)`;
     } else {
       // Clipped at the × divider, so outgoing actions never slide over the ×.
       wrap.style.left = `${dialog.querySelector<HTMLElement>('.pill-sheet-dismiss')?.offsetWidth ?? 54}px`;
@@ -1055,15 +1079,15 @@ function swapSheetContent(
   }
   copy.remove();
 
-  for (const wrap of layers) {
-    wrap.animate([{ opacity: 1 }, { opacity: 0 }], {
+  const fades = layers.map((wrap) => {
+    const fade = wrap.animate([{ opacity: 1 }, { opacity: 0 }], {
       duration: outDuration,
       easing: SHEET_SWAP.outEase,
       fill: 'forwards',
-    }).onfinish = () => wrap.remove();
-  }
-  // Safety: a layer never outlives the cross-fade, whatever happens to the animation.
-  setTimeout(() => layers.forEach((wrap) => wrap.remove()), outDuration + 400);
+    });
+    fade.onfinish = () => wrap.remove();
+    return fade;
+  });
 
   const incoming: Element[] = [];
   if (body) {
@@ -1080,13 +1104,21 @@ function swapSheetContent(
   const actions = dialog.querySelector('.pill-sheet-actions');
   if (actions) incoming.push(actions);
   for (const element of incoming) {
-    element.animate([{ opacity: 0 }, { opacity: 1 }], {
-      duration: inDuration,
-      delay: inDelay,
-      easing: SHEET_SWAP.inEase,
-      fill: 'backwards',
-    });
+    fades.push(
+      element.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: inDuration,
+        delay: inDelay,
+        easing: SHEET_SWAP.inEase,
+        fill: 'backwards',
+      }),
+    );
   }
+  for (const fade of fades) fade.pause();
+  return () => {
+    for (const fade of fades) fade.play();
+    // Safety: a layer never outlives the cross-fade, whatever happens to the animation.
+    setTimeout(() => layers.forEach((wrap) => wrap.remove()), outDuration + 400);
+  };
 }
 
 function useDialogLifecycle({
@@ -1163,10 +1195,16 @@ function useDialogLifecycle({
         return;
       }
 
-      if (options?.swap) {
-        // Leave the dialog open: unmounting it hands a copy to the next sheet.
+      // Leave the dialog open: unmounting it hands a copy to the next sheet or the one beneath.
+      const leave = () => {
+        closingRef.current = false;
         onCloseRef.current();
-        options.onAfterClose?.();
+        options?.onAfterClose?.();
+      };
+      const covered = d.hasAttribute('data-covered');
+      if (options?.swap || covered) {
+        if (options?.swap !== true) closeOutright = true;
+        leave();
         return;
       }
 
@@ -1182,6 +1220,10 @@ function useDialogLifecycle({
       const startClose = () => {
         if (!d.open) {
           finishImmediate();
+          return;
+        }
+        if (sheetBelow(d)) {
+          leave();
           return;
         }
         if (prefersReducedMotion()) {
@@ -1250,10 +1292,9 @@ function useDialogLifecycle({
     closingRef.current = false;
     const d = ref.current;
     const body = bodyRef.current;
-    // Measure the sheet beneath, or the resting pill / search stack before showModal
-    // hides the dock.
+    // Measure the resting pill or search stack before showModal hides the dock.
     fromSearchRef.current = openingFromSearchStack();
-    const origin = measurePillOrigin(d, fromSearchRef.current);
+    const origin = measurePillOrigin(fromSearchRef.current);
     previousFocusRef.current = document.activeElement;
     const openedPath = window.location.pathname;
     lockBodyScroll();
@@ -1263,16 +1304,25 @@ function useDialogLifecycle({
       d.autofocus = Boolean(initialFocus);
       d.showModal();
     }
-    if (d) trackSheet(d);
-    // Opening in place of a sheet that just left: morph out of it instead of the pill.
-    // The cross-fade already running carries on if this open runs again at once.
-    const claimed = d ? claimLeftSheet(d) : null;
+    // Opening in place of a sheet that just left, or over one still open: morph out of it
+    // instead of the pill. The cross-fade already running carries on if this open runs again
+    // at once.
+    let claimed = d ? claimLeftSheet(d) : null;
+    if (d) {
+      untrackSheet(d);
+      openSheets.push(d);
+      const below = sheetBelow(d);
+      const copy = !claimed && below ? copySheet(below) : null;
+      if (copy) claimed = { copy, closing: false };
+      markStack();
+    }
     let replacedRect: DOMRect | null = null;
+    let startFade: (() => void) | null = null;
     if (d && claimed && claimed !== 'again') {
       replacedRect = claimed.copy.ghost.getBoundingClientRect();
       swapStarts.set(d, replacedRect);
       d.dataset.swap = 'true';
-      swapSheetContent(d, body, claimed);
+      startFade = swapSheetContent(d, body, claimed);
     } else if (d && claimed === 'again' && swapStarts.has(d)) {
       replacedRect = swapStarts.get(d) ?? null;
       swapStarts.delete(d);
@@ -1333,6 +1383,8 @@ function useDialogLifecycle({
         openFallbackTimer = null;
       }
       if (d) delete d.dataset.morphing;
+      startFade?.();
+      startFade = null;
     };
     const clearMorph = () => {
       stopOpenMorph();
@@ -1350,6 +1402,8 @@ function useDialogLifecycle({
         body.style.transition = '';
         body.style.opacity = '';
         body.style.transform = '';
+        body.style.width = '';
+        body.style.alignSelf = '';
       }
     };
     stopOpenMorphRef.current = stopOpenMorph;
@@ -1375,12 +1429,13 @@ function useDialogLifecycle({
       }
     };
 
-    let landsLater = false;
-    if (d) {
+    const morphOpen = (replacedRect: DOMRect | null) => {
+      if (!d) return;
       if (prefersReducedMotion()) {
-        landsLater = true;
         // A replacing sheet cross-fades its content instead of fading the whole sheet in.
         if (!replacedRect) d.dataset.morphing = 'reduced';
+        startFade?.();
+        startFade = null;
         openFallbackTimer = setTimeout(land, DUR_INSTANT);
       } else {
         const targetRect = d.getBoundingClientRect();
@@ -1399,25 +1454,29 @@ function useDialogLifecycle({
             : targetWidth;
         const animateWidth = Math.abs(targetWidth - startWidth) > 1;
         const heightChanged = Math.abs(naturalHeight - startHeight) > 4;
-        const parentSheet = sheetBelow(d);
-        const followParentBottom = () =>
-          d.dataset.keyboard === 'true' ? null : liftedParentBottom(parentSheet);
-        const startBottom = replacedRect ? null : followParentBottom();
+        // A sheet replaced while a keyboard still held it up starts from there too.
+        const restBottom = parseFloat(getComputedStyle(d).bottom) || 0;
+        let raised = replacedRect ? targetRect.bottom - replacedRect.bottom : 0;
+        if (Math.abs(raised) < 1) raised = 0;
 
         // A replacing sheet always springs, however little its height changes.
-        if (replacedRect || heightChanged || origin.fromSearch || animateWidth || startBottom) {
+        if (replacedRect || heightChanged || origin.fromSearch || animateWidth) {
           const startRadius = replacedRect ? 24 : origin.fromSearch ? 22 : 27;
           const targetRadius = 24;
           lockMorphSections(body);
           d.dataset.morphing = 'true';
-          if (startBottom) {
-            d.style.bottom = startBottom;
-            bounds = measureSheetHeightBounds(d);
-            boundsKey = sheetViewportKey(d);
+          if (raised) d.style.bottom = `${restBottom + raised}px`;
+          // Laid out once at its final width, and only revealed as the sheet reaches it.
+          if (body && replacedRect && animateWidth) {
+            body.style.width = `${body.getBoundingClientRect().width}px`;
+            body.style.alignSelf = 'center';
           }
           d.style.height = `${startHeight}px`;
           d.style.maxHeight = `${bounds.overshootCeiling.toFixed(2)}px`;
-          if (animateWidth) d.style.width = `${startWidth}px`;
+          if (animateWidth) {
+            d.style.width = `${startWidth}px`;
+            d.style.maxWidth = 'none';
+          }
           d.style.borderRadius = `${startRadius}px ${startRadius}px var(--pill-radius) var(--pill-radius)`;
           // Content rises into a sheet growing from the pill; a replacing sheet's
           // content cross-fades in place instead.
@@ -1446,6 +1505,7 @@ function useDialogLifecycle({
           let vr = 0;
           let w = startWidth;
           let vw = 0;
+          let vRaised = 0;
           // The clock starts at the first frame, which paints the start exactly, and a frame
           // that arrives late (the page was busy committing the new sheet) advances the spring
           // by at most one frame and a bit, so a stall slows the morph rather than leaping.
@@ -1463,6 +1523,7 @@ function useDialogLifecycle({
               // WebKit can reuse the flex body's pre-layout height even
               // after the score wraps. Measure its intrinsic size instead.
               const flex = body.style.flex;
+              const { scrollTop } = body;
               unlockMorphSections(body);
               body.style.flex = 'none';
               d.style.height = '';
@@ -1473,6 +1534,7 @@ function useDialogLifecycle({
               d.style.height = current;
               d.style.maxHeight = currentMax;
               body.style.flex = flex;
+              body.scrollTop = scrollTop;
             });
             for (const element of responsive) fitObserver.observe(element);
           }
@@ -1486,12 +1548,21 @@ function useDialogLifecycle({
 
           const tickOpen = (now: number) => {
             const dt = lastTime ? Math.min((now - lastTime) / 1000, 1 / 40) : 0;
+            if (lastTime) {
+              startFade?.();
+              startFade = null;
+            }
             lastTime = now;
             armFallback();
 
-            const parentBottom = replacedRect ? null : followParentBottom();
-            if (parentBottom) d.style.bottom = parentBottom;
-            else if (d.style.bottom) d.style.bottom = '';
+            if (raised) {
+              // The height's own spring, so the top edge travels straight to its place too.
+              const nextRaised = stepSpring(raised, 0, vRaised, B2_SPRINGS.open, dt, 0.35);
+              // Its own keyboard positions the sheet from here.
+              raised = d.dataset.keyboard === 'true' ? 0 : nextRaised.value;
+              vRaised = nextRaised.velocity;
+              d.style.bottom = raised ? `${(restBottom + raised).toFixed(2)}px` : '';
+            }
 
             // Refresh height bounds only when the viewport/keyboard state actually changes,
             // so a rising keyboard animates with the spring without extra layout reads.
@@ -1543,20 +1614,31 @@ function useDialogLifecycle({
               body.style.transform = `translateY(${ty.toFixed(2)}px) scale(${scale.toFixed(4)})`;
             }
 
-            if (nextH.done && nextR.done && widthDone && liftDone && !parentBottom) {
+            if (nextH.done && nextR.done && widthDone && liftDone && !raised) {
               land();
               return;
             }
             openFrame = requestAnimationFrame(tickOpen);
           };
 
-          landsLater = true;
           openFrame = requestAnimationFrame(tickOpen);
           armFallback(560);
+        } else {
+          land();
         }
       }
+    };
+    morphOpen(replacedRect);
+    if (d) {
+      sheetReturns.set(d, (copy) => {
+        cancelSnap();
+        clearMorph();
+        const from = copy.ghost.getBoundingClientRect();
+        d.dataset.swap = 'true';
+        startFade = swapSheetContent(d, body, { copy, closing: false });
+        morphOpen(from);
+      });
     }
-    if (!landsLater) land();
 
     // Touch handling: scroll suppression + B2 swipe-down-to-close with flick momentum.
     let startX = 0;
@@ -1669,7 +1751,13 @@ function useDialogLifecycle({
           dragOriginHeight = liveHeight;
           d.style.maxHeight = '';
           d.style.width = '';
-          if (body) body.style.transform = '';
+          d.style.maxWidth = '';
+          d.style.bottom = '';
+          if (body) {
+            body.style.transform = '';
+            body.style.width = '';
+            body.style.alignSelf = '';
+          }
         } else {
           dragStartHeight = liveHeight;
           dragOriginHeight = liveHeight;
@@ -1837,14 +1925,17 @@ function useDialogLifecycle({
       closingRef.current = false;
       const active = document.activeElement;
       const shouldRestore = !active || active === document.body || Boolean(d?.contains(active));
-      // Off the stack first, so its copy and the next sheet see only what stays beneath.
       if (d) untrackSheet(d);
+      // Unseen beneath another sheet, which does the leaving for both.
+      const covered = d?.hasAttribute('data-covered');
       // A route change took the sheet away while it was showing: let a detached copy
       // finish the close morph over the incoming page instead of vanishing.
-      if (d?.open && window.location.pathname !== openedPath) closeDetachedPillSheet(d, body);
-      // Taken away while open on the same page: the next sheet morphs out of a copy (or,
-      // if none opens, the copy closes into the pill).
-      else if (d?.open && !wasClosing) leaveSheetForNext(d, body);
+      if (covered) d?.removeAttribute('data-covered');
+      else if (d?.open && window.location.pathname !== openedPath) closeDetachedPillSheet(d);
+      // Taken away while open on the same page: the next sheet, or the one beneath, morphs
+      // out of a copy (or, if there is none, the copy closes into the pill).
+      else if (d?.open && !wasClosing) leaveSheetForNext(d);
+      settleStack();
       if (d?.open) d.close();
       if (d) {
         delete d.dataset.closing;

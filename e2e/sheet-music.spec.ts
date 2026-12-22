@@ -1138,6 +1138,20 @@ test.describe('linked scores edited from an open form', () => {
     });
   }
 
+  test('going back to a linked edit to keep editing saves it the next time', async ({ page }) => {
+    await openLinkedSection(page);
+    await rename(page, 'Pocket', 'Louder');
+    await button(prompt(page), 'Keep editing').tap();
+    await expect(prompt(page)).toBeHidden();
+    const editor = page.getByRole('dialog', { name: 'Write sheet music' });
+    await expect(editor.getByLabel('Sheet name')).toHaveValue('Louder');
+    await nameScore(page, 'Loudest');
+    await button(editor, 'Save').tap();
+    await button(prompt(page), 'Update linked').tap();
+    await expect(prompt(page)).toBeHidden();
+    await expect(page.getByRole('button', { name: /^Edit Loudest/ })).toHaveCount(2);
+  });
+
   test('cancelling the form after a linked update keeps every placement linked', async ({
     page,
   }) => {

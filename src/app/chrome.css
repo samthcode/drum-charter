@@ -6311,10 +6311,13 @@ html[data-scroll-locked='true'] .sheet-head {
     overflow: hidden;
     box-sizing: border-box;
   }
-  /* Over another sheet (ui.tsx measures it): never narrower than the one beneath, whose
-     edges and bar would show past it. min-width outranks each sheet's width and max-width. */
-  .modal.pill-sheet[data-stacked='true'] {
-    min-width: min(var(--stacked-sheet-width), 100%);
+  /* A sheet opened over another morphs out of it (ui.tsx), so only the top one shows. The
+     lowest sheet's backdrop stays and dims the page for the whole stack. */
+  .modal.pill-sheet[data-covered] {
+    opacity: 0;
+  }
+  .modal.pill-sheet[data-stacked]::backdrop {
+    background: transparent;
   }
   .modal.pill-sheet:focus {
     outline: none;
