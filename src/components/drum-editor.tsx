@@ -1376,7 +1376,9 @@ export function DrumEditor({
   const hasNotes = sheet.bars.some((b) => b.some((t) => t.hits.length));
   const baseline = dirtyBaseline ?? initial;
   const dirty =
-    name.trim() !== (baseline.name ?? '') || JSON.stringify(baseline) !== JSON.stringify(sheet);
+    name.trim() !== (baseline.name ?? '') ||
+    JSON.stringify({ ...baseline, name: undefined }) !==
+      JSON.stringify({ ...sheet, name: undefined });
   useEffect(() => {
     if (dirty) return guardDraftNavigation(() => setConfirmDiscard(true));
   }, [dirty]);

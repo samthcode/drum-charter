@@ -642,6 +642,7 @@
   min-height: 152px;
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr) 44px;
+  grid-template-rows: minmax(0, 1fr);
   gap: 5px;
   align-items: stretch;
 }
@@ -814,6 +815,7 @@
   flex-direction: column;
   justify-content: space-between;
   align-items: center;
+  min-height: 0;
 }
 .railBtn {
   width: 34px;
@@ -1784,6 +1786,14 @@
   .body:has(.barTabs) {
     --pad-grid-h: clamp(124px, 40dvh - 144px, 256px);
   }
+  .body:has(.barTabs) .padRail {
+    gap: 2px;
+  }
+  .body:has(.barTabs) .padRail .railBtn {
+    flex: 1 1 0;
+    min-height: 28px;
+    max-height: 44px;
+  }
   .body[data-kit-side='true']:has(.barTabs) {
     --pad-grid-h: clamp(226px, 100dvh - 523px, 358px);
   }
@@ -1800,6 +1810,10 @@
   }
   .body:has(.barTabs) .pad {
     min-height: 98px;
+  }
+  .body:has(.barTabs) .padRail .bank {
+    gap: 2px;
+    padding-block: 1px;
   }
 }
 
