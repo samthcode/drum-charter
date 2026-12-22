@@ -1,0 +1,115 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { createDemo } from '../src/lib/demo';
+import { buildLocalBackup } from '../src/lib/library-store';
+import { emptyLibrary } from '../src/lib/model-core';
+import { linkedMusicCopy, newDrumSheet } from '../src/lib/drums';
+
+const button = (scope: Page | Locator, name: string) =>
+  scope.getByRole('button', { name, exact: true });
+const sheet = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true });
+const openSheets = (page: Page) => page.locator('dialog.pill-sheet[open]');
+
+/** Open the first section's form on a chart that already holds a six-bar linked score. */
+async function openSection(page: Page) {
+  const score = newDrumSheet('4/4');
+  score.name = 'Long';
+  score.bars = Array.from({ length: 6 }, () => structuredClone(score.bars[0]));
+  score.bars[0][0].hits.push({ tick: 0, drum: 'kick' });
+  const { song, chart } = createDemo();
+  chart.view = 'chart';
+  chart.content.sections[0].sheets = [linkedMusicCopy(score)];
+  const backup = buildLocalBackup({
+    ...emptyLibrary(),
+    songs: [song],
+    charts: [chart],
+    sheetMusic: [score],
+  });
+  await page.goto('/settings/backup');
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'rehearsal.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(backup)),
+  });
+  await button(page, 'Import safely').click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
+  await page.goto(`/charts/${chart.id}/edit`);
+  await page.locator('.timeline-row').first().locator('[data-field="notes"]').click();
+  await expect(openSheets(page)).toHaveCount(1);
+  return page.getByRole('dialog').filter({ has: page.getByLabel('Section notes') });
+}
+
+/** Count the times the hidden dock plays its return while a sheet is still open. */
+async function watchDock(page: Page) {
+  await page.evaluate(() => {
+    const stage = document.querySelector<HTMLElement>('.pill-dock-stage')!;
+    stage.dataset.earlyReturns = '0';
+    new MutationObserver(() => {
+      if (stage.dataset.returning && document.querySelector('dialog.pill-sheet[open]'))
+        stage.dataset.earlyReturns = String(Number(stage.dataset.earlyReturns) + 1);
+    }).observe(stage, { attributeFilter: ['data-returning'] });
+  });
+}
+
+for (const { name, width, height, reducedMotion } of [
+  { name: 'phone', width: 360, height: 780, reducedMotion: 'no-preference' },
+  { name: 'desktop', width: 1280, height: 800, reducedMotion: 'no-preference' },
+  { name: 'reduced-motion phone', width: 360, height: 780, reducedMotion: 'reduce' },
+] as const)
+  test.describe(name, () => {
+    test.use({ viewport: { width, height }, contextOptions: { reducedMotion } });
+
+    test('sheets three deep each close onto the one beneath, then the dock', async ({ page }) => {
+      const section = await openSection(page);
+      await watchDock(page);
+      await expect(section).not.toHaveAttribute('data-stacked');
+      await button(section, 'Add sheet music').click();
+      const editor = sheet(page, 'Write sheet music');
+      await expect(editor).toHaveAttribute('data-stacked', 'true');
+      await button(editor, 'Hi-hat').click();
+
+      for (const [opener, title] of [
+        ['Other repeats', 'Repeats'],
+        ['Phrase', 'Phrase'],
+      ]) {
+        await button(editor, opener).click();
+        await expect(sheet(page, title)).toHaveAttribute('data-stacked', 'true');
+        await expect(openSheets(page)).toHaveCount(3);
+        await page.keyboard.press('Escape');
+        await expect(openSheets(page)).toHaveCount(2);
+      }
+
+      const discard = sheet(page, 'Discard changes?');
+      await button(editor, 'Cancel sheet music').click();
+      await expect(discard).toHaveAttribute('data-stacked', 'true');
+      await button(discard, 'Keep editing').click();
+      await expect(discard).toBeHidden();
+      await expect(button(editor, 'Hi-hat')).toHaveAttribute('aria-pressed', 'true');
+
+      await button(editor, 'Cancel sheet music').click();
+      await button(discard, 'Discard').click();
+      await expect(editor).toBeHidden();
+      await expect(section).toBeVisible();
+      await expect(page.locator('.pill-dock-stage')).toHaveAttribute('data-early-returns', '0');
+
+      await button(section, 'Cancel').click();
+      await expect(openSheets(page)).toHaveCount(0);
+      await button(page, 'More chart actions').click();
+      await expect(sheet(page, 'More chart actions')).not.toHaveAttribute('data-stacked');
+    });
+
+    test('a sheet replacing a stacked one stays stacked on the same sheet', async ({ page }) => {
+      const section = await openSection(page);
+      await button(section, 'From Sheet Music').click();
+      const picker = sheet(page, 'From Sheet Music');
+      await expect(picker).toHaveAttribute('data-stacked', 'true');
+      await picker.getByRole('button', { name: /^Choose bars from Long/ }).click();
+      const range = sheet(page, 'Long');
+      await expect(range).toHaveAttribute('data-stacked', 'true');
+      await expect(openSheets(page)).toHaveCount(2);
+      await button(range, 'Back to scores').click();
+      await expect(picker).toHaveAttribute('data-stacked', 'true');
+      await page.keyboard.press('Escape');
+      await expect(openSheets(page)).toHaveCount(1);
+      await expect(section).toBeVisible();
+    });
+  });

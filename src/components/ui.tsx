@@ -408,7 +408,63 @@ function openingFromSearchStack(): boolean {
   );
 }
 
-function measurePillOrigin(fromSearch: boolean) {
+/** Open sheets in top-layer order, the last on top (DOM order can differ). */
+const openSheets: HTMLDialogElement[] = [];
+let stackObserver: ResizeObserver | undefined;
+
+/**
+ * The sheet directly beneath this one, skipping any already closing. A sheet not in the
+ * stack (about to open, or a copy of one that left) sits above everything still open.
+ */
+function sheetBelow(sheet: HTMLElement | null): HTMLDialogElement | undefined {
+  const index = openSheets.findIndex((open) => open === sheet);
+  return openSheets
+    .slice(0, index < 0 ? undefined : index)
+    .findLast((open) => !open.dataset.closing);
+}
+
+/** A sheet's own width, unrounded, whatever width a morph is holding it at. */
+function restingSheetWidth(sheet: HTMLElement): number {
+  const held = sheet.style.width;
+  if (held) sheet.style.width = '';
+  const { width } = sheet.getBoundingClientRect();
+  if (held) sheet.style.width = held;
+  return width;
+}
+
+/** Keep every stacked sheet at least as wide as the one beneath it, from the bottom up. */
+function syncStackedWidths() {
+  for (const sheet of openSheets) {
+    const below = sheetBelow(sheet);
+    if (!below || sheet.dataset.closing) continue;
+    const width = `${restingSheetWidth(below)}px`;
+    if (sheet.style.getPropertyValue('--stacked-sheet-width') !== width)
+      sheet.style.setProperty('--stacked-sheet-width', width);
+    sheet.dataset.stacked = 'true';
+  }
+}
+
+function trackSheet(sheet: HTMLDialogElement) {
+  untrackSheet(sheet);
+  delete sheet.dataset.stacked;
+  openSheets.push(sheet);
+  syncStackedWidths();
+  stackObserver ??= new ResizeObserver(syncStackedWidths);
+  stackObserver.observe(sheet);
+}
+
+/** The sheet keeps its stacked width, so it (or a copy of it) leaves at the size it stood. */
+function untrackSheet(sheet: HTMLDialogElement) {
+  const index = openSheets.indexOf(sheet);
+  if (index < 0) return;
+  openSheets.splice(index, 1);
+  stackObserver?.unobserve(sheet);
+}
+
+/** Where a sheet opens from and closes into: the bar of the sheet beneath it, or the dock. */
+function measurePillOrigin(sheet: HTMLElement | null, fromSearch: boolean) {
+  const below = sheetBelow(sheet);
+  if (below) return { height: 54, width: restingSheetWidth(below), fromSearch: false };
   const searchStackHeight = fromSearch ? measureSearchStackHeight() : null;
   const dock = document.querySelector<HTMLElement>('.pill-dock-stage .pill-dock');
   const dockRect = dock ? dock.getBoundingClientRect() : null;
@@ -478,6 +534,8 @@ const pillReturnTimers = new WeakMap<HTMLElement, number>();
 const pillBumpSprings = new WeakMap<HTMLElement, { cancel: () => void }>();
 
 function setPillDockReturning(active: boolean, { bump = true }: { bump?: boolean } = {}) {
+  // The dock stays hidden while a sheet is still open beneath the one that closed.
+  if (openSheets.length) active = false;
   const stages = document.querySelectorAll<HTMLElement>('.pill-dock-stage');
   stages.forEach((stage) => {
     const prev = pillReturnTimers.get(stage);
@@ -555,7 +613,8 @@ function unlockMorphSections(body: HTMLElement | null) {
 
 /**
  * Spring a pill sheet's surface (height, width and top corners) back down into the
- * resting pill on the B2 close spring, then call `onFinish` once.
+ * resting pill (or the bar of the sheet beneath) on the B2 close spring, then call
+ * `onFinish` once.
  * `trackDock` re-measures the pill every frame, for a dock that is still arriving.
  */
 function runPillCloseMorph(
@@ -578,7 +637,7 @@ function runPillCloseMorph(
   const rect = el.getBoundingClientRect();
   const startHeight = Math.max(54, rect.height);
   const startWidth = rect.width;
-  let origin = measurePillOrigin(fromSearch);
+  let origin = measurePillOrigin(el, fromSearch);
   const landOnSearch = fromSearch && origin.fromSearch && startHeight > origin.height;
   const targetHeightOf = () => (landOnSearch ? origin.height : 54);
   const targetRadiusOf = () => (landOnSearch ? 22 : 27);
@@ -601,7 +660,14 @@ function runPillCloseMorph(
   el.dataset.closing = 'true';
   el.style.transform = '';
   el.style.height = `${startHeight}px`;
-  if (animateWidth) el.style.width = `${startWidth}px`;
+  if (animateWidth) {
+    el.style.width = `${startWidth}px`;
+    // The width matched to a sheet beneath must not hold once that sheet has gone.
+    if (el.dataset.stacked && (trackDock || !sheetBelow(el))) {
+      delete el.dataset.stacked;
+      el.style.maxWidth = 'none';
+    }
+  }
   el.style.borderRadius = `${startRadius}px ${startRadius}px var(--pill-radius) var(--pill-radius)`;
 
   let h = startHeight;
@@ -639,7 +705,7 @@ function runPillCloseMorph(
     if (finished) return;
     const dt = (now - lastTime) / 1000;
     lastTime = now;
-    if (trackDock) origin = measurePillOrigin(landOnSearch);
+    if (trackDock) origin = measurePillOrigin(el, landOnSearch);
     const targetHeight = targetHeightOf();
     const targetRadius = targetRadiusOf();
 
@@ -1056,6 +1122,7 @@ function useDialogLifecycle({
           d.style.height = '';
           d.style.maxHeight = '';
           d.style.width = '';
+          d.style.maxWidth = '';
           d.style.overflow = '';
           d.style.borderRadius = '';
           d.style.transform = '';
@@ -1070,6 +1137,7 @@ function useDialogLifecycle({
       };
       const finishImmediate = () => {
         closingRef.current = false;
+        if (d) untrackSheet(d);
         if (d?.open) d.close();
         resetInlineStyles();
         onCloseRef.current();
@@ -1134,6 +1202,7 @@ function useDialogLifecycle({
             closingRef.current = false;
             // Close the native dialog BEFORE clearing collapsed styles so it never
             // flashes back to full height at the top before React unmounts it.
+            untrackSheet(d);
             if (d.open) d.close();
             setPillDockReturning(true, { bump: options?.bump !== false });
             resetInlineStyles();
@@ -1167,9 +1236,10 @@ function useDialogLifecycle({
     closingRef.current = false;
     const d = ref.current;
     const body = bodyRef.current;
-    // Measure the resting pill / search stack before showModal hides the dock.
+    // Measure the sheet beneath, or the resting pill / search stack before showModal
+    // hides the dock.
     fromSearchRef.current = openingFromSearchStack();
-    const origin = measurePillOrigin(fromSearchRef.current);
+    const origin = measurePillOrigin(d, fromSearchRef.current);
     previousFocusRef.current = document.activeElement;
     const openedPath = window.location.pathname;
     lockBodyScroll();
@@ -1179,6 +1249,7 @@ function useDialogLifecycle({
       d.autofocus = Boolean(initialFocus);
       d.showModal();
     }
+    if (d) trackSheet(d);
     // Opening in place of a sheet that just left: morph out of it instead of the pill.
     // The cross-fade already running carries on if this open runs again at once.
     const claimed = d ? claimLeftSheet(d) : null;
@@ -1256,6 +1327,7 @@ function useDialogLifecycle({
         d.style.height = '';
         d.style.maxHeight = '';
         d.style.width = '';
+        d.style.maxWidth = '';
         d.style.borderRadius = '';
       }
       if (body) {
@@ -1737,6 +1809,8 @@ function useDialogLifecycle({
       closingRef.current = false;
       const active = document.activeElement;
       const shouldRestore = !active || active === document.body || Boolean(d?.contains(active));
+      // Off the stack first, so its copy and the next sheet see only what stays beneath.
+      if (d) untrackSheet(d);
       // A route change took the sheet away while it was showing: let a detached copy
       // finish the close morph over the incoming page instead of vanishing.
       if (d?.open && window.location.pathname !== openedPath) closeDetachedPillSheet(d, body);
