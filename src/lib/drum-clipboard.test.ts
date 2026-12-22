@@ -231,6 +231,21 @@ describe('pasting bars', () => {
     expect(fromSteps).toMatchObject({ bar: 2, beat: 0, tick: 0 });
   });
 
+  it('reports when inserting whole bars drops an incompatible passage or repeat sign', () => {
+    const passageHost = four(3);
+    passageHost.passages = [{ start: 0, end: 2, plays: 2 }];
+    const copiedPassage = four(2);
+    copiedPassage.passages = [{ start: 0, end: 1, plays: 3 }];
+    const intoPassage = paste(passageHost, copyBars(copiedPassage, 0, 1), { barIndex: 0 });
+    expect(intoPassage.notice).toBe('A repeat or phrase mark no longer fitted.');
+
+    const crescendoHost = four(2);
+    crescendoHost.expressions = [{ kind: 'crescendo', at: point(0), end: point(1) }];
+    const linkedSource = appendRepeatBar(four(1), 0)!;
+    const intoCrescendo = paste(crescendoHost, copyBars(linkedSource, 0, 1), { barIndex: 0 });
+    expect(intoCrescendo.notice).toBe('A repeat or phrase mark no longer fitted.');
+  });
+
   it('brings its metres, repeats, passages and phrase marks along', () => {
     const sheet = score('4/4', '3/4', '3/4', '3/4', '4/4');
     sheet.signs = [{ bar: 2, kind: 'one' }];

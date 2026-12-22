@@ -1074,7 +1074,7 @@ function MusicPicker({
 
 /** Embedded in the parent form. Music is saved independently on Insert, the placement on Save. */
 export function SheetAttachments({
-  draft: { sheets },
+  draft: { sheets, original },
   onChange,
   meter,
   label,
@@ -1158,11 +1158,16 @@ export function SheetAttachments({
     };
     if (!sourceId) return saveCopy(next);
     const updateAll = (edited: DrumSheet) => {
-      // Another tab may have changed the score since this form opened.
-      const live =
-        getLibrary().sheetMusic?.find((s) => s.id === sourceId) ??
-        chartSheets().find((s) => s.id === editing.id);
-      if (live && !sameScore(live, editing)) {
+      // Another tab may have changed, unlinked or removed the score since this form opened.
+      const wasStored = original.some((s) => s.id === editing.id);
+      const livePlacement = chartSheets().find((s) => s.id === editing.id);
+      const liveLibrary = getLibrary().sheetMusic?.find((s) => s.id === sourceId);
+      const placementChanged =
+        wasStored &&
+        (!livePlacement ||
+          livePlacement.sourceId !== sourceId ||
+          !sameScore(livePlacement, editing));
+      if (placementChanged || (liveLibrary && !sameScore(liveLibrary, editing))) {
         saveCopy(edited);
         setConflict(edited.id);
         return;

@@ -454,7 +454,7 @@ export function pasteClipboard(
     bar = selectedBars[0];
     lost = replaceBars(next, bar, selectedBars[1] - bar + 1, clip);
   } else if (clip.kind === 'bars') {
-    replaceBars(next, barIndex + 1, 0, clip);
+    lost = replaceBars(next, barIndex + 1, 0, clip);
     // The last new bar, so that pasting again carries on after it.
     bar = barIndex + clip.bars.length;
   } else {
@@ -483,8 +483,10 @@ export function pasteClipboard(
   if (problem) return { error: problem };
 
   const marks = next.expressions?.length ?? 0;
+  const links = next.signs?.filter((s) => s.kind !== 'written').length ?? 0;
   syncMusic(next);
   lost += marks - (next.expressions?.length ?? 0);
+  lost += links - (next.signs?.filter((s) => s.kind !== 'written').length ?? 0);
   if (!DrumSheetSchema.safeParse(next).success) return { error: 'That can’t be pasted here.' };
   return {
     sheet: next,

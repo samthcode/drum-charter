@@ -1,8 +1,12 @@
 .editor:global(.modal.pill-sheet) {
   --pill-width: 780px;
+  height: min(780px, calc(var(--viewport-height, 100dvh) - var(--dock-bottom) - 20px));
   max-width: calc(
     100% - max(10px, env(safe-area-inset-left)) - max(10px, env(safe-area-inset-right))
   );
+}
+.editor:global(.modal.pill-sheet[data-keyboard='true']) {
+  height: auto;
 }
 .editor :global(.pill-sheet-body) {
   padding: 6px 14px 8px;
@@ -23,7 +27,7 @@
   --ribbon-stage-h: clamp(28px, 4.2dvh, 38px);
   --pad-grid-h: clamp(186px, 25dvh + 38px, 256px);
   display: flex;
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 0;
   min-width: 0;
@@ -180,12 +184,12 @@
 .score[data-ops-side='true'] .preview {
   grid-area: bar;
 }
-/* Two rows of four, so the controls stay as tall as the bar beside them. */
+/* Two rows of four, pinned to the top so bar-strip changes never shift buttons vertically. */
 .score[data-ops-side='true'] .barOps {
   grid-area: ops;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  align-content: center;
+  align-content: start;
   gap: 4px;
 }
 .score[data-ops-side='true'] .barOps .position {
@@ -611,12 +615,12 @@
   display: flex;
   flex-direction: column;
   isolation: isolate;
-  padding: 24px 0 4px;
+  padding: 29px 0 4px;
 }
 /* Reserve the same band for hints, alerts and the drag loupe. */
 .statusChip {
   position: absolute;
-  top: 2px;
+  top: 1px;
   left: 0;
   right: 0;
   margin-inline: auto;
@@ -1878,14 +1882,15 @@
   /* The toolbar opposite is a row taller than the name, so the strip moves up beside it
      consistently whether showing one bar or several. */
   .body:has(.toolbar) .barStrip {
-    margin-top: calc(6px - var(--short-target));
+    margin-top: calc(-6px - var(--short-target));
   }
   .body .barOps {
     display: grid;
-    grid-template-columns: repeat(2, minmax(36px, 1fr)) repeat(3, minmax(0, 1fr)) auto repeat(
+    grid-template-columns: repeat(2, minmax(42px, auto)) repeat(3, minmax(0, 1fr)) auto repeat(
         2,
         minmax(0, 1fr)
       );
+    column-gap: 2px;
     align-items: center;
     flex: 1 0 100%;
     min-width: 0;
@@ -1904,7 +1909,8 @@
     width: 100%;
   }
   .body .barOps .clipBtn {
-    min-width: 36px;
+    min-width: 42px;
+    padding-inline: 2px;
   }
   .body .barOps button {
     min-height: var(--short-target);
