@@ -19,7 +19,7 @@ import {
   type ChartVersion,
   type Library,
 } from '@/lib/model-core';
-import { preserveRemovedMusic } from '@/lib/drums';
+import { preserveRemovedMusic, relinkMusic } from '@/lib/drums';
 import {
   ConflictError,
   consumePreloadedLibrary,
@@ -254,6 +254,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       renumberChartNames(charts);
       const next: Library = { ...prev, charts };
       preserveRemovedMusic(next, prev.charts[index].content, chart.content);
+      // A paste or an open form can hold music older than the score it links to.
+      relinkMusic(next, chart.content);
       generation.current++;
       dirty.current = true;
       publish(next);

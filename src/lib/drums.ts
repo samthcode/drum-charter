@@ -413,8 +413,29 @@ function withPlacementMeta(sheet: DrumSheet, meta: PlacementMeta): DrumSheet {
   return next;
 }
 
-/** Reconcile a section or cue draft with the placements now on disk. A hide, scale or
- * unlink operation changes only the placement itself. Concurrent musical edits keep both takes.
+/** The placements in an open section or cue form, and as they were before its own changes.
+ * A linked edit made in the form reaches the stored chart at once, so it moves `original` on
+ * too. Anything else that differs from it on Save came from another tab. */
+export type SheetsDraft = { sheets: DrumSheet[]; original: DrumSheet[] };
+
+export const sheetsDraft = (sheets: DrumSheet[] = []): SheetsDraft => ({
+  sheets,
+  original: sheets,
+});
+
+export function updateLinkedDraft(
+  { sheets, original }: SheetsDraft,
+  sourceId: string,
+  music: DrumSheet,
+): SheetsDraft {
+  const follow = (sheet: DrumSheet) =>
+    sheet.sourceId === sourceId ? placeMusic(sheet, music, sourceId) : sheet;
+  return { sheets: sheets.map(follow), original: original.map(follow) };
+}
+
+/** Reconcile a section or cue draft with the placements now on disk. A hide or scale changes
+ * only the placement itself. A copy made in the form keeps its own music, as the linked take is
+ * still in Sheet Music. Other concurrent musical edits keep both takes.
  * A removed placement is never resurrected by a stale parent form. */
 export function reconcileSheets(
   original: DrumSheet[] = [],
@@ -434,7 +455,9 @@ export function reconcileSheets(
         scale: edit.scale !== before.scale ? edit.scale : current.scale,
         sourceId: edit.sourceId !== before.sourceId ? edit.sourceId : current.sourceId,
       };
-      if (sameScore(edit, before) || sameScore(current, edit))
+      if (before.sourceId && !edit.sourceId && current.sourceId)
+        result.push(withPlacementMeta(edit, meta));
+      else if (sameScore(edit, before) || sameScore(current, edit))
         result.push(withPlacementMeta(current, meta));
       else if (sameScore(current, before)) result.push(withPlacementMeta(edit, meta));
       else result.push(current, { ...edit, id: uid() });
@@ -537,7 +560,7 @@ export function linkedSaveMessage({ inLibrary, places }: LinkedTargets, from: 'c
     inLibrary && 'the linked score in Sheet Music',
     count && `${pluralize(count, 'other place')} ${where} (${listPlaces(places, !here)})`,
   ];
-  return `Saving will also update ${parts.filter(Boolean).join(' and ')}.`;
+  return `Saving will also update ${parts.filter(Boolean).join(' and ')}, or you can keep this one as a separate copy.`;
 }
 
 /** Save an edit to a linked score and to every live placement that follows it. A score
@@ -574,8 +597,8 @@ export function restoreLinkedMusic(library: Library, before: ChartContent, after
   }
 }
 
-/** Point a chart arriving from a backup or Recently deleted at the scores now in the
- * library. A link that would join different music is dropped; one to a missing score stays,
+/** Point an edited chart, or one arriving from a backup or Recently deleted, at the scores now
+ * in the library. A link that would join different music is dropped; one to a missing score stays,
  * and reconnects if that score is restored. Never call this on a frozen ChartVersion. */
 export function relinkMusic(
   library: Library,

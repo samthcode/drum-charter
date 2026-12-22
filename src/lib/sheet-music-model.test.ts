@@ -24,6 +24,7 @@ import {
   musicCopy,
   newDrumSheet,
   reconcileSheets,
+  relinkMusic,
   preserveRemovedMusic,
   saveMusic,
   scoreCopyName,
@@ -31,6 +32,7 @@ import {
   syncLinkedScore,
   uniqueGeneratedScoreName,
   unlinkedMusic,
+  updateLinkedDraft,
   type DrumSheet,
 } from './drums';
 import { checkLibraryIntegrity } from './library-store';
@@ -908,15 +910,17 @@ describe('linked scores', () => {
     const bridge = place('Wonderwall', 'Bridge', false);
     const message = (places: (typeof here)[], inLibrary = true) =>
       linkedSaveMessage({ inLibrary, places }, 'chart');
-    expect(message([])).toBe('Saving will also update the linked score in Sheet Music.');
+    expect(message([])).toBe(
+      'Saving will also update the linked score in Sheet Music, or you can keep this one as a separate copy.',
+    );
     expect(message([here])).toBe(
-      'Saving will also update the linked score in Sheet Music and 1 other place in this chart (Chorus 2).',
+      'Saving will also update the linked score in Sheet Music and 1 other place in this chart (Chorus 2), or you can keep this one as a separate copy.',
     );
     expect(message([here, bridge])).toBe(
-      'Saving will also update the linked score in Sheet Music and 2 other places across your charts (Superstition — Chorus 2, Wonderwall — Bridge).',
+      'Saving will also update the linked score in Sheet Music and 2 other places across your charts (Superstition — Chorus 2, Wonderwall — Bridge), or you can keep this one as a separate copy.',
     );
     expect(message([bridge], false)).toBe(
-      'Saving will also update 1 other place in another chart (Wonderwall — Bridge).',
+      'Saving will also update 1 other place in another chart (Wonderwall — Bridge), or you can keep this one as a separate copy.',
     );
     expect(message([here, here, here, here, here])).toContain(
       '(Chorus 2, Chorus 2, Chorus 2 and 2 more)',
@@ -1032,8 +1036,11 @@ describe('linked scores', () => {
     const copy = unlinkedMusic(old);
     const remote = { ...old, name: 'Remote' };
     expect(reconcileSheets([old], [old], [old])).toEqual([old]);
-    expect(reconcileSheets([old], [copy], [remote])).toEqual([unlinkedMusic(remote)]);
-    expect(reconcileSheets([old], [copy], [remote])[0]).not.toHaveProperty('sourceId');
+    // The copy keeps the music it was made from. The newer take is still in Sheet Music.
+    const [kept, ...rest] = reconcileSheets([old], [copy], [remote]);
+    expect(kept).toEqual(copy);
+    expect(kept).not.toHaveProperty('sourceId');
+    expect(rest).toEqual([]);
     // Another tab unlinked it while this form was open.
     expect(reconcileSheets([old], [{ ...old, hidden: true }], [copy])).toEqual([
       { ...copy, hidden: true },
@@ -1042,6 +1049,73 @@ describe('linked scores', () => {
       { ...copy, name: 'Own take' },
     ]);
     expect(reconcileSheets([], [old], [])).toEqual([old]);
+  });
+
+  describe('updating a linked score from an open form', () => {
+    /** A section with two linked placements, and a form that has just updated the second. */
+    function openForm(change: (sheets: DrumSheet[]) => DrumSheet[]) {
+      const { library, score, chart, chorus, first, second } = linkedLibrary();
+      chorus.sheets = [{ ...first, id: 'first' }, second];
+      const opened = structuredClone(chorus);
+      const next = louder(second);
+      const music = updateLinkedDraft(
+        { sheets: change(opened.sheets!), original: opened.sheets! },
+        score.id,
+        next,
+      );
+      syncLinkedScore(library, score.id, next);
+      const save = () => {
+        applySectionEditDraft(
+          chart,
+          chorus.id,
+          {
+            ...draftFor(chart, chorus.id),
+            sheets: music.sheets,
+            originalSheets: music.original,
+          },
+          { original: opened },
+        );
+        return (chorus.sheets ?? []).map((s) => [s.id, s.name, s.sourceId]);
+      };
+      return { library, score, chorus, second, save };
+    }
+
+    it('keeps the copy made from a sibling', () => {
+      const { score, second, save } = openForm(([a, b]) => [unlinkedMusic(a), b]);
+      expect(save()).toEqual([
+        ['first', 'Pocket', undefined],
+        [second.id, 'Louder', score.id],
+      ]);
+    });
+
+    it('keeps a removed sibling removed', () => {
+      const { score, second, save } = openForm(([, b]) => [b]);
+      expect(save()).toEqual([[second.id, 'Louder', score.id]]);
+    });
+
+    it('still protects a later edit from another tab', () => {
+      const { library, score, chorus, second, save } = openForm(([, b]) => [b]);
+      syncLinkedScore(library, score.id, { ...louder(second), name: 'Remote' });
+      expect(save()).toEqual([
+        ['first', 'Remote', score.id],
+        [second.id, 'Remote', score.id],
+      ]);
+      expect(chorus.sheets).toHaveLength(2);
+    });
+  });
+
+  it('drops a pasted link when its score has changed since the copy', () => {
+    const { library, score, chart, verse, chorus, first } = linkedLibrary();
+    const clipboard = copySectionMetadata(verse, 'Verse');
+    const paste = () => {
+      pasteSectionMetadata(chorus, clipboard);
+      relinkMusic(library, chart.content);
+      return chorus.sheets!.map((s) => [s.name, s.sourceId]);
+    };
+    expect(paste()).toEqual([['Pocket', score.id]]);
+    syncLinkedScore(library, score.id, louder(first));
+    expect(paste()).toEqual([['Pocket', undefined]]);
+    expect(verse.sheets![0]).toMatchObject({ name: 'Louder', sourceId: score.id });
   });
 
   const roundTrip = (local: Library, source: Library, chartId?: string) =>

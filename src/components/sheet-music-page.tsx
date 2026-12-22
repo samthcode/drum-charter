@@ -228,13 +228,14 @@ export function SheetMusicView() {
     if (sameScore(next, original)) return;
     const targets = linkedTargets(original.id);
     if (!targets.places.length) return changeScore(original, next);
+    const charts = new Set(targets.places.map((place) => place.chartId)).size;
     askLinked({
       original,
       next,
-      title: 'Update linked charts?',
+      title: `Update linked ${charts === 1 ? 'chart' : 'charts'}?`,
       message: linkedSaveMessage(targets, 'library'),
-      copyLabel: 'Save as copy',
-      updateLabel: 'Update all',
+      copyLabel: 'Make a copy',
+      updateLabel: targets.places.length === 1 ? 'Update linked' : 'Update all',
       onCopy: saveCopy,
       onUpdate: (edited) => changeScore(original, edited),
     });

@@ -62,7 +62,7 @@
   outline-offset: -2px;
 }
 @media (hover: hover) {
-  .body :where(button):hover:not(:disabled, [aria-pressed='true']),
+  .body :where(button):hover:not(:disabled, [aria-pressed='true'], [data-selected-range]),
   .tool:hover:not(:disabled) {
     color: var(--text);
     background: rgba(255, 255, 255, 0.025);
@@ -284,8 +284,9 @@
   background: var(--hl-fill);
   color: var(--hl-ink);
 }
-/* Beats have a sliver between them, which the run bridges. */
-.beats button[data-selected-range]:not([data-range-end]) {
+/* Beats and split eighths have a sliver between them, which the run bridges. */
+.beats button[data-selected-range]:not([data-range-end]),
+.beats .cellTab[data-selected-range]:not([data-edge='end']) {
   box-shadow: 4px 0 0 var(--hl-fill);
 }
 .barTabs .barTab[data-range-start],
@@ -419,6 +420,17 @@
 .beats button[aria-pressed='true'] .beatDot {
   background: var(--hl-ink);
 }
+/* A beat can be narrow on a phone, so its touch target reaches past the visible segment, and a
+   drag can start just beyond either end of the row. */
+.beats button::before,
+.beats::before {
+  content: '';
+  position: absolute;
+  inset: -5px 0;
+}
+.beats::before {
+  inset-inline: -16px;
+}
 /* A split beat's eighths read as one joined segment: rounded outer ends, square seams. */
 .beats .cellTab {
   border-radius: 0;
@@ -432,22 +444,26 @@
     display: none;
   }
 }
-.beats .cellTab[data-edge='start'] {
+.beats .cellTab[data-edge='start']:not([data-selected-range]) {
   border-radius: var(--selection-radius) 0 0 var(--selection-radius);
 }
-.beats .cellTab[data-edge='end'] {
+.beats .cellTab[data-edge='end']:not([data-selected-range]) {
   border-radius: 0 var(--selection-radius) var(--selection-radius) 0;
 }
 /* The other eighths of the chosen beat keep a quieter tint, as the stave does above them. */
-.beats .cellTab[data-current='true']:not([aria-pressed='true']) {
+.beats .cellTab[data-current='true']:not([aria-pressed='true'], [data-selected-range]) {
   background: color-mix(in srgb, var(--hl-fill) 45%, transparent);
   color: var(--text);
 }
-/* Eighths can be narrow on a phone, so their touch target reaches past the visible segment. */
-.beats .cellTab::before {
-  content: '';
-  position: absolute;
-  inset: -5px 0;
+/* Everything below the bar. A linked bar has nothing to edit, so its source covers these. */
+.controls {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+.controls[data-linked] > :not(.linked) {
+  visibility: hidden;
 }
 /* Unified SMuFL rhythm, articulation & Lock mode toolbar */
 .toolbar {
@@ -1404,6 +1420,8 @@
   align-items: center;
   border-block: 1px solid var(--border-subtle);
   gap: 4px;
+}
+.focusNav {
   grid-area: toolbar;
 }
 .focusNav button {
@@ -1417,9 +1435,14 @@
   color: var(--kit-snare);
 }
 .linked {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
   flex-direction: column;
-  padding: 30px 0;
+  justify-content: center;
+  padding: 26px 0 8px;
   gap: 12px;
+  border-bottom: 0;
 }
 .linked button {
   padding: 0 22px;
@@ -1618,18 +1641,14 @@
 .beats[hidden] {
   display: none;
 }
-.linked {
-  position: relative;
-  justify-content: center;
-  min-height: clamp(268px, 100dvh - 375px, 480px);
-  flex: 1;
-}
 .sourceBars {
   display: flex;
   flex-direction: column;
   width: 86%;
+  min-height: 0;
 }
 .sourceBars svg {
+  min-height: 0;
   max-height: 90px;
 }
 .directions small[role='alert'] {
@@ -1677,7 +1696,11 @@
   }
   .body:has(.focusRail) .focusRail,
   .padGrid[data-focus='true'] .padCol {
-    min-height: calc(5 * min(38px, var(--compact)) + var(--compact) + 15px);
+    --focus-rows: 5;
+    min-height: calc(var(--focus-rows) * (min(38px, var(--compact)) + 2px) + var(--compact) + 1px);
+  }
+  .hitTools {
+    gap: 2px;
   }
   .body .kit {
     padding-block: 2px;
@@ -1697,12 +1720,18 @@
   .body .kit {
     padding-block: 2px;
   }
+  .controls {
+    display: contents;
+  }
   .linked {
+    position: relative;
     grid-column: 2;
     grid-row: 1/-1;
-    align-self: center;
-    min-height: 0;
-    padding-block: 26px 8px;
+    align-self: stretch;
+    border: 0;
+  }
+  .sourceBars svg {
+    max-height: 18dvh;
   }
 }
 
@@ -1745,6 +1774,17 @@
   .body .toolbar .marks button:nth-last-child(-n + 2) {
     width: auto;
     padding-inline: 10px;
+  }
+  /* Three columns take a row off the hit tools, so both kit rows still fit below them. */
+  .padGrid[data-focus='true'] {
+    grid-template-columns: 20px minmax(0, 1fr) 252px;
+  }
+  .hitTools {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .body:has(.focusRail) .focusRail,
+  .padGrid[data-focus='true'] .padCol {
+    --focus-rows: 4;
   }
 }
 
@@ -1797,9 +1837,6 @@
   .body[data-kit-side='true']:has(.barTabs) {
     --pad-grid-h: clamp(226px, 100dvh - 523px, 358px);
   }
-  .linked {
-    min-height: clamp(232px, 100dvh - 411px, 480px);
-  }
 }
 @media (max-width: 519px) and (max-height: 755px) {
   .body {
@@ -1835,6 +1872,9 @@
   }
   .body .barOps .barIcon {
     flex-shrink: 1;
+  }
+  .body .barOps .clipBtn {
+    min-width: 40px;
   }
   .body .barStrip:has(.barTabs) .barOps {
     flex: 1 0 100%;

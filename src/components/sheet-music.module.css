@@ -420,11 +420,17 @@
   color: var(--text);
   font-size: 12px;
 }
-.item .linked {
+.item .linked,
+.conflict {
   flex-basis: 100%;
   margin-top: -6px;
 }
-.item:has(.linked) {
+.conflict {
+  margin-bottom: 6px;
+  color: var(--warning);
+  font-size: 12px;
+}
+.item:has(.linked, .conflict) {
   flex-wrap: wrap;
 }
 .linkedMessage {

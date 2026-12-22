@@ -253,6 +253,17 @@ describe('pasting bars', () => {
     expect(result.notice).toMatch(/phrase mark/);
     expect(paste(sheet, clip, { barIndex: 3 }).notice).toBeUndefined();
   });
+
+  it('says when a copied passage would overlap one already there', () => {
+    const sheet = four(6);
+    sheet.passages = [
+      { start: 0, end: 1, plays: 2 },
+      { start: 3, end: 5, plays: 2 },
+    ];
+    const result = paste(sheet, copyBars(sheet, 0, 1), { mode: 'overwrite', barIndex: 2 });
+    expect(result.sheet.passages).toEqual(sheet.passages);
+    expect(result.notice).toBe('A repeat or phrase mark no longer fitted.');
+  });
 });
 
 describe('pasting beats', () => {

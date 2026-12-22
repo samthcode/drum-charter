@@ -218,7 +218,7 @@ function overwriteBeats(sheet: DrumSheet, sources: Source[], bar: number, beat: 
 }
 
 /** Replace `count` bars from `start` with copied bars. A count of zero inserts them. Returns
- * how many phrase marks could not be kept. */
+ * how many repeat and phrase marks could not be kept. */
 function replaceBars(sheet: DrumSheet, start: number, count: number, clip: BarClipboard) {
   const total = clip.bars.length;
   const inside = (n: number) => n >= start && n < start + total;
@@ -252,6 +252,7 @@ function replaceBars(sheet: DrumSheet, start: number, count: number, clip: BarCl
     const added = clip.passages
       .map((p) => ({ ...p, start: p.start + start, end: p.end + start }))
       .filter((p) => !kept.some((q) => q.start <= p.end && q.end >= p.start));
+    lost += clip.passages.length - added.length;
     sheet.passages = [...kept, ...added];
   }
   if (clip.expressions) {
@@ -339,7 +340,7 @@ export function pasteClipboard(
     sheet: next,
     bar,
     beat,
-    ...(lost ? { notice: 'Pasted. A phrase mark no longer fitted, so it was left out.' } : {}),
+    ...(lost ? { notice: 'A repeat or phrase mark no longer fitted.' } : {}),
   };
 }
 

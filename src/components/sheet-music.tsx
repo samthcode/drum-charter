@@ -45,7 +45,6 @@ import {
   METRES,
   musicCopy,
   newDrumSheet,
-  placeMusic,
   sameScore,
   saveMusic,
   scoreMeta,
@@ -58,7 +57,9 @@ import {
   syncLinkedScore,
   uniqueGeneratedScoreName,
   unlinkedMusic,
+  updateLinkedDraft,
   type DrumSheet,
+  type SheetsDraft,
 } from '@/lib/drums';
 import { pluralize } from '@/lib/format';
 import type { Library, LyricCue } from '@/lib/model-core';
@@ -259,10 +260,10 @@ function LinkedNote({ sheet, onUnlink }: { sheet: DrumSheet; onUnlink: () => voi
       <button
         type="button"
         className={styles.action}
-        aria-label={`Make copy · ${scoreName(sheet)}`}
+        aria-label={`Make a copy · ${scoreName(sheet)}`}
         onClick={onUnlink}
       >
-        Make copy
+        Make a copy
       </button>
     </div>
   );
@@ -1073,13 +1074,13 @@ function MusicPicker({
 
 /** Embedded in the parent form. Music is saved independently on Insert, the placement on Save. */
 export function SheetAttachments({
-  sheets,
+  draft: { sheets, original },
   onChange,
   meter,
   label,
 }: {
-  sheets: DrumSheet[];
-  onChange: Dispatch<SetStateAction<DrumSheet[]>>;
+  draft: SheetsDraft;
+  onChange: Dispatch<SetStateAction<SheetsDraft>>;
   meter: string;
   /** The section or cue being edited, as its open form names it. */
   label: string;
@@ -1090,7 +1091,9 @@ export function SheetAttachments({
   const { chartId, title, updateLinked } = host;
   const linkedTargets = useLinkedTargets();
   const { askLinked, linkedPrompt } = useLinkedSave();
-  const [draft, setDraft] = useState<DrumSheet | null>(null);
+  const [editing, setEditing] = useState<DrumSheet | null>(null);
+  /** The placement whose score another tab changed. A toast would sit behind the open form. */
+  const [conflict, setConflict] = useState<string>();
   const [picking, setPicking] = useState(false);
   const [choosingMeter, setChoosingMeter] = useState(false);
   const saved = library.sheetMusic ?? [];
@@ -1098,7 +1101,7 @@ export function SheetAttachments({
   const container = useRef<HTMLDivElement>(null);
   const reveal = useRef<string | null>(null);
   useLayoutEffect(() => {
-    if (!reveal.current || draft || picking) return;
+    if (!reveal.current || editing || picking) return;
     const button = container.current?.querySelector<HTMLButtonElement>(
       `[data-attachment="${reveal.current}"]`,
     );
@@ -1117,25 +1120,27 @@ export function SheetAttachments({
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [draft, picking, sheets]);
+  }, [editing, picking, sheets]);
   /** Placements in the stored chart, including any this form has yet to save over. */
   const chartSheets = () => {
     const chart = getLibrary().charts.find((c) => c.id === chartId);
     return chart ? allSheets(chart.content) : [];
   };
+  const change = (fn: (list: DrumSheet[]) => DrumSheet[]) =>
+    onChange((current) => ({ ...current, sheets: fn(current.sheets) }));
   function startNew(chosen: string) {
     const taken = [...(getLibrary().sheetMusic ?? []), ...chartSheets(), ...sheets];
     const name = uniqueGeneratedScoreName(generatedScoreName(title, label), taken.map(scoreName));
-    setDraft({ ...newDrumSheet(chosen), name });
+    setEditing({ ...newDrumSheet(chosen), name });
   }
   function insert(sheet: DrumSheet) {
     setPicking(false);
     reveal.current = sheet.id;
-    onChange((list) => [...list, sheet]);
+    change((list) => [...list, sheet]);
   }
   const replace = (next: DrumSheet) =>
-    onChange((list) => list.map((s) => (s.id === next.id ? next : s)));
-  const existing = draft && sheets.some((s) => s.id === draft.id);
+    change((list) => list.map((s) => (s.id === next.id ? next : s)));
+  const existing = editing && sheets.some((s) => s.id === editing.id);
   function save(next: DrumSheet) {
     if (!existing) {
       let score = next;
@@ -1144,8 +1149,8 @@ export function SheetAttachments({
       });
       return insert(linkedMusicCopy(score, next.id));
     }
-    if (sameScore(next, draft)) return;
-    const { sourceId } = draft;
+    if (sameScore(next, editing)) return;
+    const { sourceId } = editing;
     const saveCopy = (edited: DrumSheet) => {
       const copy = unlinkedMusic(edited);
       mutate((lib) => saveMusic(lib, copy));
@@ -1153,13 +1158,26 @@ export function SheetAttachments({
     };
     if (!sourceId) return saveCopy(next);
     const updateAll = (edited: DrumSheet) => {
+      // Another tab may have changed the score since this form opened.
+      const live =
+        getLibrary().sheetMusic?.find((s) => s.id === sourceId) ??
+        chartSheets().find((s) => s.id === editing.id);
+      if (live && !sameScore(live, editing)) {
+        saveCopy(edited);
+        setConflict(edited.id);
+        return;
+      }
       updateLinked(sourceId, edited);
-      onChange((list) =>
-        list.map((s) => (s.sourceId === sourceId ? placeMusic(s, edited, sourceId) : s)),
-      );
+      onChange((current) => updateLinkedDraft(current, sourceId, edited));
     };
     const targets = linkedTargets(sourceId, { chartId, placementId: next.id });
-    // Placements added in this form are not in the stored chart yet.
+    // The open form decides for its own placements: some it has unlinked or removed, and any
+    // it has added are not in the stored chart yet.
+    const following = new Set(sheets.filter((s) => s.sourceId === sourceId).map((s) => s.id));
+    const own = new Set(original.map((s) => s.id));
+    targets.places = targets.places.filter(
+      (p) => p.chartId !== chartId || !own.has(p.placementId) || following.has(p.placementId),
+    );
     const stored = new Set(chartSheets().map((s) => s.id));
     const unsaved = sheets.filter(
       (s) => s.sourceId === sourceId && s.id !== next.id && !stored.has(s.id),
@@ -1176,7 +1194,7 @@ export function SheetAttachments({
     if (!targets.inLibrary && !targets.places.length) return updateAll(next);
     askLinked({
       ...CHART_LINK_PROMPT,
-      original: draft,
+      original: editing,
       next,
       message: linkedSaveMessage(targets, 'chart'),
       sourceMeter: meter,
@@ -1213,7 +1231,10 @@ export function SheetAttachments({
             data-attachment={sheet.id}
             aria-label={'Edit ' + labels.label(sheet, index)}
             aria-describedby={labels.description(index)}
-            onClick={() => setDraft(sheet)}
+            onClick={() => {
+              setConflict(undefined);
+              setEditing(sheet);
+            }}
           >
             <span>
               <strong>{scoreName(sheet)}</strong> <small>{scoreMeta(sheet)}</small>
@@ -1233,7 +1254,7 @@ export function SheetAttachments({
             className={styles.action}
             aria-label={'Remove ' + labels.label(sheet, index)}
             aria-describedby={labels.description(index)}
-            onClick={() => onChange(sheets.filter((s) => s !== sheet))}
+            onClick={() => change((list) => list.filter((s) => s.id !== sheet.id))}
           >
             <Trash2 size={15} />
           </button>
@@ -1246,9 +1267,14 @@ export function SheetAttachments({
               }}
             />
           )}
+          {conflict === sheet.id && (
+            <p className={styles.conflict} role="status">
+              Score changed elsewhere. Saved a copy.
+            </p>
+          )}
         </div>
       ))}
-      {(draft || picking || choosingMeter || linkedPrompt) &&
+      {(editing || picking || choosingMeter || linkedPrompt) &&
         createPortal(
           <>
             {choosingMeter && (
@@ -1258,13 +1284,13 @@ export function SheetAttachments({
                 onPick={startNew}
               />
             )}
-            {draft && (
+            {editing && (
               <DrumEditor
-                initial={draft}
+                initial={editing}
                 insert={!existing}
                 sourceMeter={meter}
                 onSave={save}
-                onClose={() => setDraft(null)}
+                onClose={() => setEditing(null)}
               />
             )}
             {picking && (
