@@ -172,6 +172,7 @@ test('a reusable score and its edited chart copy are both kept in Sheet Music', 
   await expect(edit.getByText('Chart in 4/4 · example in 5/8')).toBeVisible();
   await button(edit, 'Hi-hat').tap();
   await button(edit, 'Save').tap();
+  await button(page.getByRole('dialog', { name: 'Update linked score?' }), 'Make a copy').tap();
   await expect(
     page.getByRole('button', { name: /^Preview Verse variation · 2 bars · / }),
   ).toBeVisible();
@@ -424,6 +425,7 @@ test('guards unfinished scores, undoes library edits and deletes only the librar
   await button(preview, 'Edit').tap();
   await nameScore(page, 'Variation');
   await button(editor, 'Save').tap();
+  await button(page.getByRole('dialog', { name: 'Update linked charts?' }), 'Update all').tap();
   await expect(page.getByRole('button', { name: /^Variation/ })).toBeVisible();
   await button(page, 'Undo').tap();
   await original.tap();
