@@ -471,4 +471,54 @@ describe('focusHitCells', () => {
       expect(hitAt(cells, centres[i].x, centres[i].y)).toEqual([cell.hit.drum]);
     }
   });
+
+  it('keeps a focused drag + marcato stack inside narrow pads without pushing the opposite note out', () => {
+    const padWidth = 104;
+    const padHeight = 160;
+    const stack: DrumHit[] = [
+      hit('crash', 'marcato'),
+      { ...hit('hat', 'marcato'), stroke: 'drag' },
+    ];
+    const layout = layoutBeatPadTick(stack, padHeight, padWidth, MAX_HEAD_W, true);
+    const shift = focusGraceShift(layout, padWidth);
+    for (const item of layout) {
+      const box = glyphBox(item.hit, item.accent, true);
+      const scale = item.width / PAD_HEAD_VIEWBOX_WIDTH;
+      const left = padWidth / 2 + item.dx + shift + box.left * scale;
+      const right = padWidth / 2 + item.dx + shift + box.right * scale;
+      expect(left).toBeGreaterThanOrEqual(0);
+      expect(right).toBeLessThanOrEqual(padWidth);
+    }
+    const cells = focusHitCells(layout, padWidth, padHeight, shift);
+    for (const [i, item] of layout.entries()) {
+      const cx = padWidth / 2 + item.dx + shift;
+      const cy = ((KIT[item.hit.drum].y + 1.75) * padHeight) / PAD_SPACES;
+      expect(cx).toBeGreaterThan(0);
+      expect(cx).toBeLessThan(padWidth);
+      expect(hitAt(cells, cx, cy)).toEqual([cells[i].hit.drum]);
+    }
+  });
+
+  it('moves highest-cymbal marks beside even in narrow 1/32 columns to clear the status chip', () => {
+    const splash = layoutBeatPadTick([hit('splash', 'marcato')], 98, 32);
+    expect(splash[0].accent).not.toBe('above');
+    const crash2 = layoutBeatPadTick([hit('crash2', 'accent')], 110, 27);
+    expect(crash2[0].accent).not.toBe('above');
+  });
+
+  it('reserves half-open footprint so staggered crash and flam grace never collide', () => {
+    const stack: DrumHit[] = [hit('crash'), { ...hit('hat', 'marcato'), technique: 'half-open' }];
+    const layout = layoutBeatPadTick(stack, 140, 130);
+    const [crash, hat] = layout;
+    const scale = crash.width / PAD_HEAD_VIEWBOX_WIDTH;
+    const crashRight = crash.dx + glyphBox(crash.hit, crash.accent).right * scale;
+    const hatLeft = hat.dx + glyphBox(hat.hit, hat.accent).left * scale;
+    // Left-hand hit must sit strictly to the left of right-hand hit's half-open sign.
+    if (crash.dx < hat.dx) expect(hatLeft - crashRight).toBeGreaterThanOrEqual(0);
+    else {
+      const hatRight = hat.dx + glyphBox(hat.hit, hat.accent).right * scale;
+      const crashLeft = crash.dx + glyphBox(crash.hit, crash.accent).left * scale;
+      expect(crashLeft - hatRight).toBeGreaterThanOrEqual(0);
+    }
+  });
 });

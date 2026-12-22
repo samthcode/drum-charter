@@ -97,6 +97,7 @@ import {
   writeDrumClipboard,
 } from '@/lib/drum-clipboard';
 import {
+  beatPadHalfOpenTransform,
   beatPadHitKey,
   beatPadMarkTransform,
   FOCUS_REACH_ABOVE,
@@ -564,7 +565,7 @@ function BeatPad({
   const cx = (i: number) => ((i + 0.5) / n) * 100 + '%';
   const cy = (d: Drum) => ((KIT[d].y + 1.75) / 7) * 100 + '%';
   const hitLayouts = useMemo(
-    () => layoutBeatPad(hits, focus ? 1 : n, padSize.width, padSize.height),
+    () => layoutBeatPad(hits, focus ? 1 : n, padSize.width, padSize.height, !!focus),
     [hits, n, padSize.width, padSize.height, focus],
   );
   const focusShift = focus ? focusGraceShift(hitLayouts.values(), padSize.width) : 0;
@@ -781,7 +782,7 @@ function BeatPad({
                       <path d={symbols.closed} transform="translate(12 -4) scale(.64)" />
                     )}
                     {hit.technique === 'half-open' && (
-                      <path d={symbols.half} transform="translate(-11 -6) scale(.64)" />
+                      <path d={symbols.half} transform={beatPadHalfOpenTransform(hit, accent)} />
                     )}
                     <path d={symbols[headOf(hit)]} />
                   </svg>

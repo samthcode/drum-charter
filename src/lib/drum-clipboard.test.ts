@@ -244,6 +244,22 @@ describe('pasting bars', () => {
     const linkedSource = appendRepeatBar(four(1), 0)!;
     const intoCrescendo = paste(crescendoHost, copyBars(linkedSource, 0, 1), { barIndex: 0 });
     expect(intoCrescendo.notice).toBe('A repeat or phrase mark no longer fitted.');
+
+    // Inserting between an existing repeat (1-bar or 2-bar) and its source drops that link.
+    const interrupted = appendRepeatBar(four(1), 0)!;
+    expect(paste(interrupted, copyBars(four(1), 0, 0), { barIndex: 0 }).notice).toBe(
+      'A repeat or phrase mark no longer fitted.',
+    );
+    const pair = four(4);
+    pair.signs = [{ bar: 2, kind: 'two' }];
+    syncMusic(pair);
+    expect(paste(pair, copyBars(four(1), 0, 0), { barIndex: 1 }).notice).toBe(
+      'A repeat or phrase mark no longer fitted.',
+    );
+    // Written signs stay intact and never trigger a loss notice.
+    const written = four(2);
+    written.signs = [{ bar: 1, kind: 'written' }];
+    expect(paste(written, copyBars(four(1), 0, 0), { barIndex: 0 }).notice).toBeUndefined();
   });
 
   it('brings its metres, repeats, passages and phrase marks along', () => {

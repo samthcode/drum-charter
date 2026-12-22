@@ -1,9 +1,14 @@
 .editor:global(.modal.pill-sheet) {
   --pill-width: 780px;
-  height: min(780px, calc(var(--viewport-height, 100dvh) - var(--dock-bottom) - 20px));
+  height: min(900px, calc(var(--viewport-height, 100dvh) - var(--dock-bottom) - 20px));
   max-width: calc(
     100% - max(10px, env(safe-area-inset-left)) - max(10px, env(safe-area-inset-right))
   );
+}
+@media (min-width: 520px) {
+  .editor:global(.modal.pill-sheet) {
+    height: min(780px, calc(var(--viewport-height, 100dvh) - var(--dock-bottom) - 20px));
+  }
 }
 .editor:global(.modal.pill-sheet[data-keyboard='true']) {
   height: auto;

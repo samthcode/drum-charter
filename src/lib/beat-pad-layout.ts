@@ -66,7 +66,7 @@ export function idealHeadWidth(spacePx: number): number {
 }
 
 /** SVG-unit bounding box around `(0, 0)` for a BeatPad hit and its articulation. */
-export function glyphBox(hit: DrumHit, accent: AccentPlacement): GlyphBox {
+export function glyphBox(hit: DrumHit, accent: AccentPlacement, focus = false): GlyphBox {
   const head = headOf(hit);
   let left = KIT[hit.drum].y <= -1 ? -10 : -6.5;
   let right = KIT[hit.drum].y <= -1 ? 10 : 6.5;
@@ -80,8 +80,38 @@ export function glyphBox(hit: DrumHit, accent: AccentPlacement): GlyphBox {
     bottom = Math.max(bottom, 7.7);
   }
   if (hasGrace(hit)) {
-    left = Math.min(left, hit.stroke === 'drag' ? -24 : hit.stroke === 'flam' ? -17 : -13.1);
+    left = Math.min(
+      left,
+      focus
+        ? hit.stroke === 'drag'
+          ? -47
+          : -36
+        : hit.stroke === 'drag'
+          ? -24
+          : hit.stroke === 'flam'
+            ? -17
+            : -13.1,
+    );
     top = Math.min(top, -13.2);
+  }
+  if (hit.technique === 'half-open') {
+    if (!hasGrace(hit)) {
+      left = Math.min(left, -15.5);
+      top = Math.min(top, -10.5);
+    } else if (accent !== 'right') {
+      right = Math.max(right, 15.5);
+      top = Math.min(top, -10.5);
+    } else {
+      bottom = Math.max(bottom, 14.5);
+    }
+  }
+  if (hit.technique === 'bark') {
+    right = Math.max(right, 15.5);
+    top = Math.min(top, -8.5);
+  }
+  if (hit.stroke === 'buzz') {
+    right = Math.max(right, 16);
+    top = Math.min(top, -10);
   }
   if (hit.mark === 'accent' || hit.mark === 'marcato') {
     if (accent === 'above') {
@@ -159,6 +189,13 @@ export function beatPadMarkTransform(hit: DrumHit, placement: AccentPlacement): 
   return `translate(${placement === 'left' ? -x : x} ${marcato ? y : y + 3}) scale(${marcato ? 0.64 : 0.58})`;
 }
 
+/** SVG transform for the half-open Hi-hat symbol, staying clear of graces and beside marks. */
+export function beatPadHalfOpenTransform(hit: DrumHit, accent: AccentPlacement): string {
+  if (!hasGrace(hit)) return 'translate(-11 -6) scale(.64)';
+  if (accent !== 'right') return 'translate(11 -6) scale(.64)';
+  return 'translate(0 10.5) scale(.62)';
+}
+
 /**
  * Compute horizontal offsets, widths and accent placements for all hits on a
  * single subdivision tick of the BeatPad.
@@ -168,6 +205,7 @@ export function layoutBeatPadTick(
   padHeight: number,
   colWidth: number,
   maxWidth = MAX_HEAD_W,
+  focus = false,
 ): BeatPadHitLayout[] {
   if (!tickHits.length) return [];
 
@@ -197,10 +235,14 @@ export function layoutBeatPadTick(
       }
       const besideColW = (halfColAvail * PAD_HEAD_VIEWBOX_WIDTH) / 18.2;
       if (i === 0) {
-        // Only the highest cymbals sit too close to the status chip for a mark above.
-        const rise = (MARK_RISE * baseW) / PAD_HEAD_VIEWBOX_WIDTH;
+        // Status-chip clearance is a hard constraint for the highest cymbals, even on 1/32 grids.
+        const aboveBox = glyphBox(hits[i], 'above', focus);
+        const aboveHalf = Math.max(-aboveBox.left, aboveBox.right);
+        const aboveColW = (halfColAvail * PAD_HEAD_VIEWBOX_WIDTH) / aboveHalf;
+        const aboveW = Math.max(MIN_HEAD_W, Math.min(baseW, aboveColW));
+        const rise = (MARK_RISE * aboveW) / PAD_HEAD_VIEWBOX_WIDTH;
         const room = (KIT[hits[i].drum].y + PAD_TOP) * spacePx + PAD_HEADROOM;
-        placements.push(rise <= room || besideColW < MIN_CENTRE_W ? 'above' : besidePlacement(i));
+        placements.push(rise <= room ? 'above' : besidePlacement(i));
         continue;
       }
       // Keep the accent above the notehead when it fits at least as large as a
@@ -235,10 +277,23 @@ export function layoutBeatPadTick(
       pairMaxWidth(hits[i], centreAccents[i], hits[i + 1], centreAccents[i + 1], spacePx),
     );
   }
+  const fullAvail = Math.max(0, colWidth - 2 * COL_MARGIN);
+  let centreMinLeft = 0;
+  let centreMaxRight = 0;
   for (let i = 0; i < m; i++) {
-    const box = glyphBox(hits[i], centreAccents[i]);
-    const halfExt = Math.max(-box.left, box.right);
-    centreW = Math.min(centreW, (halfColAvail * PAD_HEAD_VIEWBOX_WIDTH) / halfExt);
+    const box = glyphBox(hits[i], centreAccents[i], focus);
+    centreMinLeft = Math.min(centreMinLeft, box.left);
+    centreMaxRight = Math.max(centreMaxRight, box.right);
+    if (!focus) {
+      const halfExt = Math.max(-box.left, box.right);
+      centreW = Math.min(centreW, (halfColAvail * PAD_HEAD_VIEWBOX_WIDTH) / halfExt);
+    }
+  }
+  if (focus && centreMaxRight - centreMinLeft > 0) {
+    centreW = Math.min(
+      centreW,
+      (fullAvail * PAD_HEAD_VIEWBOX_WIDTH) / (centreMaxRight - centreMinLeft),
+    );
   }
 
   const conflicts = Array.from(
@@ -321,7 +376,7 @@ export function layoutBeatPadTick(
     let maxRight = 0;
     let maxInner = 0;
     for (let idx = start; idx <= end; idx++) {
-      const box = glyphBox(hits[idx], staggerAccents[idx]);
+      const box = glyphBox(hits[idx], staggerAccents[idx], focus);
       if (sides[idx] === -1) minLeft = Math.min(minLeft, box.left);
       else maxRight = Math.max(maxRight, box.right);
     }
@@ -330,8 +385,8 @@ export function layoutBeatPadTick(
         if (sides[a] === sides[b]) continue;
         const leftIdx = sides[a] === -1 ? a : b;
         const rightIdx = sides[a] === -1 ? b : a;
-        const bL = glyphBox(hits[leftIdx], staggerAccents[leftIdx]);
-        const bR = glyphBox(hits[rightIdx], staggerAccents[rightIdx]);
+        const bL = glyphBox(hits[leftIdx], staggerAccents[leftIdx], focus);
+        const bR = glyphBox(hits[rightIdx], staggerAccents[rightIdx], focus);
         maxInner = Math.max(maxInner, bL.right - bR.left);
       }
     }
@@ -345,9 +400,14 @@ export function layoutBeatPadTick(
 
   for (let i = 0; i < m; i++) {
     if (sides[i] !== 0) continue;
-    const box = glyphBox(hits[i], staggerAccents[i]);
+    const box = glyphBox(hits[i], staggerAccents[i], focus);
     const halfExt = Math.max(-box.left, box.right);
-    staggerW = Math.min(staggerW, (halfColAvail * PAD_HEAD_VIEWBOX_WIDTH) / halfExt);
+    staggerW = Math.min(
+      staggerW,
+      focus
+        ? (fullAvail * PAD_HEAD_VIEWBOX_WIDTH) / (box.right - box.left)
+        : (halfColAvail * PAD_HEAD_VIEWBOX_WIDTH) / halfExt,
+    );
   }
 
   // Only stagger if it gives a meaningful size gain over staying centred.
@@ -396,6 +456,7 @@ export function layoutBeatPad(
   division: number,
   padWidth: number,
   padHeight: number,
+  focus = false,
 ): Map<string, BeatPadHitLayout> {
   const byTick = new Map<number, DrumHit[]>();
   for (const hit of hits) {
@@ -410,7 +471,7 @@ export function layoutBeatPad(
   const perTick: Array<{ tick: number; group: DrumHit[]; layout: BeatPadHitLayout[] }> = [];
   let minWidth = Infinity;
   for (const [tick, group] of byTick) {
-    const layout = layoutBeatPadTick(group, padHeight, colWidth);
+    const layout = layoutBeatPadTick(group, padHeight, colWidth, MAX_HEAD_W, focus);
     if (layout.length) minWidth = Math.min(minWidth, layout[0].width);
     perTick.push({ tick, group, layout });
   }
@@ -419,7 +480,7 @@ export function layoutBeatPad(
   for (const { tick, group, layout } of perTick) {
     const finalLayout =
       layout.length && layout[0].width > beatCap
-        ? layoutBeatPadTick(group, padHeight, colWidth, beatCap)
+        ? layoutBeatPadTick(group, padHeight, colWidth, beatCap, focus)
         : layout;
     for (const item of finalLayout) {
       result.set(beatPadHitKey(tick, item.hit.drum), item);
@@ -428,17 +489,21 @@ export function layoutBeatPad(
   return result;
 }
 
-/** How far to move a focused stack right (CSS px) so its graces clear the pad's left edge.
- * The stack stays on the centre line whenever the graces already fit. */
+/** How far to move a focused stack right (CSS px) so its graces clear the pad's left edge
+ * without pushing the rightmost note or articulation past the pad's right edge. */
 export function focusGraceShift(layouts: Iterable<BeatPadHitLayout>, padWidth: number): number {
-  let shift = 0;
-  for (const { hit, dx, width } of layouts) {
-    if (!hasGrace(hit)) continue;
-    // Focused graces are drawn full size, 25 units left of the head.
-    const reach = ((hit.stroke === 'drag' ? 47 : 36) * width) / PAD_HEAD_VIEWBOX_WIDTH;
-    shift = Math.max(shift, reach - dx - padWidth / 2);
+  const halfAvail = Math.max(0, padWidth / 2 - COL_MARGIN);
+  let needRight = 0;
+  let maxRight = -Infinity;
+  for (const { hit, dx, width, accent } of layouts) {
+    const box = glyphBox(hit, accent, true);
+    const scale = width / PAD_HEAD_VIEWBOX_WIDTH;
+    maxRight = Math.max(maxRight, dx + box.right * scale);
+    if (hasGrace(hit)) needRight = Math.max(needRight, -padWidth / 2 - (dx + box.left * scale));
   }
-  return shift;
+  if (needRight <= 0) return 0;
+  const roomRight = Number.isFinite(maxRight) ? Math.max(0, halfAvail - maxRight) : halfAvail;
+  return Math.min(needRight, roomRight);
 }
 
 export type FocusHitCell = {
