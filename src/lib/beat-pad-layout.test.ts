@@ -506,19 +506,66 @@ describe('focusHitCells', () => {
     expect(crash2[0].accent).not.toBe('above');
   });
 
-  it('reserves half-open footprint so staggered crash and flam grace never collide', () => {
-    const stack: DrumHit[] = [hit('crash'), { ...hit('hat', 'marcato'), technique: 'half-open' }];
-    const layout = layoutBeatPadTick(stack, 140, 130);
-    const [crash, hat] = layout;
-    const scale = crash.width / PAD_HEAD_VIEWBOX_WIDTH;
-    const crashRight = crash.dx + glyphBox(crash.hit, crash.accent).right * scale;
-    const hatLeft = hat.dx + glyphBox(hat.hit, hat.accent).left * scale;
-    // Left-hand hit must sit strictly to the left of right-hand hit's half-open sign.
-    if (crash.dx < hat.dx) expect(hatLeft - crashRight).toBeGreaterThanOrEqual(0);
-    else {
+  it('reserves half-open footprint so staggered crash and half-open drag never collide', () => {
+    const markedStack: DrumHit[] = [
+      hit('crash'),
+      { ...hit('hat', 'marcato'), technique: 'half-open' },
+    ];
+    const markedLayout = layoutBeatPadTick(markedStack, 140, 130);
+    assertNoOverlap(markedLayout, 140, 130);
+
+    // Unmarked half-open Hi-hat with drag stacked with Crash across 1/8, 1/16 and 1/32 first-step grids.
+    const dragStack: DrumHit[] = [
+      hit('crash'),
+      { ...hit('hat'), stroke: 'drag', technique: 'half-open' },
+    ];
+    for (const [division, padWidth, padHeight] of [
+      [2, 260, 140],
+      [4, 260, 168],
+      [8, 264, 124],
+      [8, 248, 168],
+    ] as const) {
+      const colWidth = padWidth / division;
+      const layout = [
+        ...layoutBeatPad(dragStack, division, padWidth, padHeight, false, 0).values(),
+      ];
+      const crash = layout.find((l) => l.hit.drum === 'crash')!;
+      const hat = layout.find((l) => l.hit.drum === 'hat')!;
+      const scale = crash.width / PAD_HEAD_VIEWBOX_WIDTH;
+      // Grace notes stay inside the left edge of the first column.
+      expect(
+        colWidth / 2 + hat.dx + glyphBox(hat.hit, hat.accent).left * scale,
+      ).toBeGreaterThanOrEqual(-0.05);
+      // Half-open symbol on Hi-hat stays clear of Crash's ledger line.
       const hatRight = hat.dx + glyphBox(hat.hit, hat.accent).right * scale;
       const crashLeft = crash.dx + glyphBox(crash.hit, crash.accent).left * scale;
-      expect(crashLeft - hatRight).toBeGreaterThanOrEqual(0);
+      expect(crashLeft - hatRight).toBeGreaterThanOrEqual(MIN_H_GAP - 0.05);
     }
+  });
+
+  it('caps combined span of staggered clusters and centred graces in narrow Focus pads', () => {
+    const mixed: DrumHit[] = [
+      hit('splash', 'marcato'),
+      hit('crash2', 'marcato'),
+      { ...hit('snare'), stroke: 'drag' },
+    ];
+    for (const padWidth of [104, 121]) {
+      const layout = layoutBeatPadTick(mixed, 220, padWidth, MAX_HEAD_W, true);
+      const shift = focusGraceShift(layout, padWidth);
+      for (const item of layout) {
+        const box = glyphBox(item.hit, item.accent, true);
+        const scale = item.width / PAD_HEAD_VIEWBOX_WIDTH;
+        const left = padWidth / 2 + item.dx + shift + box.left * scale;
+        const right = padWidth / 2 + item.dx + shift + box.right * scale;
+        expect(left).toBeGreaterThanOrEqual(-0.05);
+        expect(right).toBeLessThanOrEqual(padWidth - COL_MARGIN + 0.05);
+      }
+    }
+  });
+
+  it('uses Focus width when checking highest-cymbal mark clearance above the pad', () => {
+    const hitItem: DrumHit = { ...hit('crash2', 'marcato'), stroke: 'drag' };
+    const [layout] = layoutBeatPadTick([hitItem], 320, 104, MAX_HEAD_W, true);
+    expect(layout.accent).toBe('right');
   });
 });

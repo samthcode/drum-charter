@@ -256,6 +256,20 @@ describe('pasting bars', () => {
     expect(paste(pair, copyBars(four(1), 0, 0), { barIndex: 1 }).notice).toBe(
       'A repeat or phrase mark no longer fitted.',
     );
+    // Partially overwriting a 2-bar repeat (either its second half or first half) reports the loss,
+    // while replacing the entire 2-bar repeat does not.
+    const fiveBars = four(5);
+    fiveBars.signs = [{ bar: 2, kind: 'two' }];
+    syncMusic(fiveBars);
+    expect(paste(fiveBars, copyBars(four(2), 0, 1), { selectedBars: [3, 4] }).notice).toBe(
+      'A repeat or phrase mark no longer fitted.',
+    );
+    expect(paste(fiveBars, copyBars(four(1), 0, 0), { selectedBars: [2, 2] }).notice).toBe(
+      'A repeat or phrase mark no longer fitted.',
+    );
+    expect(
+      paste(fiveBars, copyBars(four(2), 0, 1), { selectedBars: [2, 3] }).notice,
+    ).toBeUndefined();
     // Written signs stay intact and never trigger a loss notice.
     const written = four(2);
     written.signs = [{ bar: 1, kind: 'written' }];

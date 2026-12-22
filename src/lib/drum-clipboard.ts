@@ -386,14 +386,10 @@ function replaceBars(sheet: DrumSheet, start: number, count: number, clip: BarCl
       return !gone;
     });
 
-  const beforeLinks = (sheet.signs ?? []).filter(
-    (s) => s.kind !== 'written' && !replaced(s.bar),
-  ).length;
+  const linkOutside = (s: BarSign, inRange: (n: number) => boolean) =>
+    s.kind !== 'written' && !(inRange(s.bar) && (s.kind !== 'two' || inRange(s.bar + 1)));
+  const beforeLinks = (sheet.signs ?? []).filter((s) => linkOutside(s, replaced)).length;
   resizeBars(sheet, start + Math.min(count, total), total - count, clip.meters[0]);
-  const afterLinks = (sheet.signs ?? []).filter(
-    (s) => s.kind !== 'written' && !inside(s.bar),
-  ).length;
-  lost += Math.max(0, beforeLinks - afterLinks);
   const meters = metersOf(sheet);
   for (let i = start; i < start + total; i++) {
     const link = linkAt(sheet, i);
@@ -402,6 +398,8 @@ function replaceBars(sheet: DrumSheet, start: number, count: number, clip: BarCl
     meters[i] = clip.meters[i - start];
   }
   setMeters(sheet, meters);
+  const afterLinks = (sheet.signs ?? []).filter((s) => linkOutside(s, inside)).length;
+  lost += Math.max(0, beforeLinks - afterLinks);
 
   sheet.signs = [
     ...(sheet.signs ?? []).filter((s) => !inside(s.bar)),

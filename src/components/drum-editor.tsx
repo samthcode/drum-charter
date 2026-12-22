@@ -565,21 +565,14 @@ function BeatPad({
   const cx = (i: number) => ((i + 0.5) / n) * 100 + '%';
   const cy = (d: Drum) => ((KIT[d].y + 1.75) / 7) * 100 + '%';
   const hitLayouts = useMemo(
-    () => layoutBeatPad(hits, focus ? 1 : n, padSize.width, padSize.height, !!focus),
-    [hits, n, padSize.width, padSize.height, focus],
+    () => layoutBeatPad(hits, focus ? 1 : n, padSize.width, padSize.height, !!focus, cell.start),
+    [hits, n, padSize.width, padSize.height, focus, cell.start],
   );
   const focusShift = focus ? focusGraceShift(hitLayouts.values(), padSize.width) : 0;
   function headPosition({ tick, drum }: DrumHit) {
     const centre = focus ? '50%' : cx(gridStep(tick - cell.start, cell.length, n));
     const layout = hitLayouts.get(beatPadHitKey(tick, drum));
-    const note = layout?.hit;
-    const lead = note && hasGrace(note) && !focus ? (note.stroke === 'drag' ? 6 : 3) : 0;
-    const inset = note?.stroke === 'drag' ? 27 : 20;
-    const firstMargin =
-      note && hasGrace(note) && tick === cell.start && !focus
-        ? (inset * (layout?.width ?? 28)) / 22 - padSize.width / (2 * n)
-        : -Infinity;
-    const dx = Math.max((layout?.dx ?? 0) + lead + focusShift, firstMargin);
+    const dx = (layout?.dx ?? 0) + focusShift;
     const left =
       dx === 0 ? centre : `calc(${centre} ${dx > 0 ? '+' : '-'} ${Math.abs(dx).toFixed(2)}px)`;
     return {
