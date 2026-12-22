@@ -405,3 +405,48 @@
 .range button {
   flex: none;
 }
+
+.linked {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.linked svg {
+  flex: none;
+}
+.linked .action {
+  color: var(--text);
+  font-size: 12px;
+}
+.item .linked {
+  flex-basis: 100%;
+  margin-top: -6px;
+}
+.item:has(.linked) {
+  flex-wrap: wrap;
+}
+.linkedMessage {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.linkChoice {
+  display: flex;
+  gap: 4px;
+  padding-block: 6px;
+}
+.linkChoice button {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--selection-radius);
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.linkChoice button[aria-pressed='true'] {
+  background: var(--selection-fill);
+  color: var(--selection-ink);
+}

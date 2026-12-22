@@ -1,6 +1,6 @@
 import { uid } from './uid';
 import type { ChartAppearance } from './appearance-core';
-import { preserveRemovedMusic, type DrumSheet } from './drums';
+import { preserveRemovedMusic, restoreLinkedMusic, type DrumSheet } from './drums';
 import type { Preferences } from './preferences-core';
 import type { ChartEdits, ChartLook, ScoreEdits, ScoreLook, SectionException } from './print/look';
 
@@ -502,7 +502,9 @@ function deleteUnpinnedVersions(
 export function restoreChartSnapshot(library: Library, snapshot: Chart) {
   const index = library.charts.findIndex((chart) => chart.id === snapshot.id);
   if (index < 0) return;
-  preserveRemovedMusic(library, library.charts[index].content, snapshot.content);
+  const { content } = library.charts[index];
+  preserveRemovedMusic(library, content, snapshot.content);
+  restoreLinkedMusic(library, content, snapshot.content);
   const restored = { ...snapshot, updatedAt: now() };
   // Undo restores the edit, not a completed discovery request.
   if (!library.charts[index].initialTimingPending) delete restored.initialTimingPending;
@@ -511,16 +513,17 @@ export function restoreChartSnapshot(library: Library, snapshot: Chart) {
 
 // An automatic number is positional, so renumbering alone is not a conflicting edit; an export
 // look is presentation, so a differently styled copy is the same chart (the local look wins).
+// Score links name IDs in one library, so they never make a chart different either.
 export function chartImportKey(chart: Chart) {
   const { automaticName, ...record } = chart;
   delete record.exportLook;
   const generated =
     automaticName === 'arrangement' ||
     (!automaticName && /^Arrangement [1-9]\d*$/.test(chart.content.name));
-  return JSON.stringify({
-    ...record,
-    content: { ...chart.content, name: generated ? '' : chart.content.name },
-  });
+  return JSON.stringify(
+    { ...record, content: { ...chart.content, name: generated ? '' : chart.content.name } },
+    (key, value) => (key === 'sourceId' ? undefined : value),
+  );
 }
 
 /** Remove a working chart and unreferenced versions; prepared setlists keep their snapshots. */
@@ -599,7 +602,7 @@ export function lostSheetIds(
   return [...new Set(contentSheetIds(before))].filter((id) => !kept.has(id));
 }
 
-/** Deep copies with fresh IDs, for an independent copy (paste, duplicate). */
+/** Deep copies with fresh IDs (paste, duplicate). Linked scores stay linked. */
 export function copySheets(sheets: readonly DrumSheet[]): DrumSheet[] {
   return sheets.map((sheet) => ({ ...structuredClone(sheet), id: uid() }));
 }

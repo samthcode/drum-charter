@@ -44,18 +44,23 @@ import {
 import { Fragment, isValidElement } from 'react';
 import { LyricCueBetweenRule, LyricCueEndNote, LyricCueSheet } from './lyric-cue-sheet';
 import {
+  ChartMusic,
   CueMusic,
   HoldChart,
   MusicReader,
   SheetScaleBar,
   SheetScaleShelf,
+  useChartMusic,
   useMusicWarning,
 } from './sheet-music';
 import {
   allSheets,
+  mapSheets,
+  placeMusic,
   reconcileSheets,
   sameScore,
   sectionMeter,
+  unlinkedMusic,
   visibleChartSheets,
   type DrumSheet,
 } from '@/lib/drums';
@@ -622,6 +627,13 @@ function ChartReader({
   }, [editingLyricsCues]);
 
   const undoRef = useRef<(redo?: boolean) => void>(() => {});
+  const chartMusic = useChartMusic(
+    id,
+    song?.title ?? '',
+    { setPast, setFuture },
+    undoRef,
+    recalcToastIdRef,
+  );
   const navigateGigRef = useRef<(direction: -1 | 1) => void>(() => {});
   const toggleCountRef = useRef<() => void>(() => {});
   const toggleGigViewRef = useRef<() => void>(() => {});
@@ -1499,14 +1511,19 @@ function ChartReader({
     if (captionConflict)
       showToast('Kept the cue caption from another tab', { tone: 'notice', duration: 6500 });
   }
-  const meterAtLine = (index: number | undefined) => {
+  const sectionAtLine = (index: number | undefined) => {
     const lineId = index === undefined ? undefined : chart.source.lines[index]?.id;
-    const owner =
-      lineId && lines.find((section) => section.lines.some((line) => line.id === lineId));
+    return lineId
+      ? lines.find((section) => section.lines.some((line) => line.id === lineId))
+      : undefined;
+  };
+  const meterAtLine = (index: number | undefined) => {
+    const owner = sectionAtLine(index);
     return owner
       ? sectionMeter(chart.content.meter, lines, owner.id)
       : chart.content.meter || '4/4';
   };
+  const cueSection = sectionAtLine(cueDraftTarget?.line);
   const menuGroups = [
     {
       label: 'Chart',
@@ -1794,6 +1811,7 @@ function ChartReader({
         </div>
       )}
       <MusicReader
+        chartMusic={chartMusic}
         scale={(view === 'lyrics' ? lyricSize : chartSize) / 18}
         defaultMusicScale={prefs.defaultSheetMusicScale}
         hidden={song.hideSheetMusic}
@@ -1810,32 +1828,45 @@ function ChartReader({
         onUpdate={
           gig || snapshot
             ? undefined
-            : (next, original) => {
+            : (next, original, linked) => {
                 const latest = getLibrary().charts.find((c) => c.id === id);
                 const currentScore =
                   latest && allSheets(latest.content).find((s) => s.id === next.id);
                 const visibilityChanged = !!original.hidden !== !!next.hidden;
-                if (!currentScore || (!visibilityChanged && !sameScore(currentScore, original))) {
+                const unlinking =
+                  !!original.sourceId && !next.sourceId && sameScore(next, original);
+                const musicChanged = !visibilityChanged && !unlinking;
+                if (!currentScore || (musicChanged && !sameScore(currentScore, original))) {
                   showToast(
-                    visibilityChanged
+                    !musicChanged
                       ? 'Sheet removed in another tab'
                       : 'Chart changed. Saved a copy in Sheet Music.',
                     { tone: 'notice' },
                   );
-                  return;
+                  return false;
                 }
-                if (visibilityChanged && !!currentScore.hidden === !!next.hidden) return;
-                change((current) => {
-                  const sheet = allSheets(current.content).find((s) => s.id === next.id);
-                  if (!sheet) return;
-                  if (visibilityChanged) sheet.hidden = next.hidden;
-                  else Object.assign(sheet, next, { hidden: sheet.hidden, scale: sheet.scale });
-                });
-                if (visibilityChanged)
+                if (visibilityChanged && !!currentScore.hidden === !!next.hidden) return true;
+                if (linked && original.sourceId) {
+                  chartMusic.updateLinked(original.sourceId, next);
+                  return true;
+                }
+                change((current) =>
+                  mapSheets(current.content, (sheet) => {
+                    if (sheet.id !== next.id) return sheet;
+                    if (visibilityChanged) return { ...sheet, hidden: next.hidden };
+                    return unlinking ? unlinkedMusic(sheet) : placeMusic(sheet, next);
+                  }),
+                );
+                if (!musicChanged)
                   recalcToastIdRef.current = showToast(
-                    next.hidden ? 'Sheet hidden' : 'Sheet shown',
+                    unlinking
+                      ? 'Sheet is now its own copy'
+                      : next.hidden
+                        ? 'Sheet hidden'
+                        : 'Sheet shown',
                     { action: { label: 'Undo', onClick: () => undoRef.current(false) } },
                   );
+                return true;
               }
         }
       >
@@ -2286,17 +2317,22 @@ function ChartReader({
         </Suspense>
       )}
       {cueDraftTarget && !gig && !snapshot && chart.source.lines[cueDraftTarget.line] && (
-        <LyricCueSheet
-          key={`${cueDraftTarget.line}:${cueDraftTarget.placement}`}
-          placement={cueDraftTarget.placement}
-          lineText={chart.source.lines[cueDraftTarget.line].text}
-          isLastLine={cueDraftTarget.line === chart.source.lines.length - 1}
-          initial={cueDraft || undefined}
-          meter={meterAtLine(cueDraftTarget.line)}
-          onSave={commitCue}
-          onDelete={() => commitCue()}
-          onClose={() => setCueDraftTarget(null)}
-        />
+        <ChartMusic value={chartMusic}>
+          <LyricCueSheet
+            key={`${cueDraftTarget.line}:${cueDraftTarget.placement}`}
+            placement={cueDraftTarget.placement}
+            lineText={chart.source.lines[cueDraftTarget.line].text}
+            isLastLine={cueDraftTarget.line === chart.source.lines.length - 1}
+            initial={cueDraft || undefined}
+            meter={meterAtLine(cueDraftTarget.line)}
+            sectionLabel={
+              cueSection && (sheetLabel(cueSection, lines, prefs.sectionNumbering) ?? 'Section')
+            }
+            onSave={commitCue}
+            onDelete={() => commitCue()}
+            onClose={() => setCueDraftTarget(null)}
+          />
+        </ChartMusic>
       )}
       {lyricEditingSection && !gig && !snapshot && (
         <Suspense fallback={null}>

@@ -105,6 +105,9 @@ export type DrumSheet = {
   /** Only collection recovery parts carry their source identity and order.
    * Independent placements and new edits never inherit these fields. */
   recovery?: { batch: string; index: number; sourceId: string };
+  /** Chart placements only: the Sheet Music score this one is linked to. The placement still
+   * holds the full music, so a missing source never affects reading or printing it. */
+  sourceId?: string;
 };
 
 // Beat-local offsets in ticks. 48 per quarter represents all our grids exactly.
@@ -196,6 +199,11 @@ export function newDrumSheet(meter: string): DrumSheet {
 export const isFoot = (drum: Drum) => drum === 'kick' || drum === 'kick2' || drum === 'pedal';
 export const allSheets = (content: ChartContent) =>
   [...content.sections, ...(content.lyricCues ?? [])].flatMap((owner) => owner.sheets ?? []);
+/** Replace placements in a private draft of a chart's content. */
+export function mapSheets(content: ChartContent, fn: (sheet: DrumSheet) => DrumSheet) {
+  for (const owner of [...content.sections, ...(content.lyricCues ?? [])])
+    if (owner.sheets) owner.sheets = owner.sheets.map(fn);
+}
 
 /** Non-hidden sheet placements currently rendered in the active chart/lyrics view. */
 export function visibleChartSheets({
@@ -347,7 +355,7 @@ export function scoreRange(sheet: DrumSheet, start: number, end: number) {
   return range;
 }
 
-/** A chart receives its own editable copy. Visibility belongs to that placement alone. */
+/** An independent copy. Visibility, size and any link belong to one placement alone. */
 export function musicCopy(sheet: DrumSheet, id = uid()): DrumSheet {
   const copy = structuredClone(sheet);
   copy.id = id;
@@ -355,7 +363,28 @@ export function musicCopy(sheet: DrumSheet, id = uid()): DrumSheet {
   delete copy.hidden;
   delete copy.scale;
   delete copy.recovery;
+  delete copy.sourceId;
   return copy;
+}
+
+/** A chart placement that follows its score in Sheet Music. */
+export function linkedMusicCopy(score: DrumSheet, id = uid()): DrumSheet {
+  return { ...musicCopy(score, id), sourceId: score.id };
+}
+
+export function unlinkedMusic(sheet: DrumSheet): DrumSheet {
+  const next = { ...sheet };
+  delete next.sourceId;
+  return next;
+}
+
+/** Put new music in a placement, keeping the placement's identity, visibility and size. */
+export function placeMusic(
+  placement: DrumSheet,
+  music: DrumSheet,
+  sourceId = music.sourceId,
+): DrumSheet {
+  return withPlacementMeta(musicCopy(music, placement.id), { ...placement, sourceId });
 }
 
 export function musicKey(sheet: DrumSheet) {
@@ -371,21 +400,21 @@ export function musicKey(sheet: DrumSheet) {
 
 export const sameScore = (a: DrumSheet, b: DrumSheet) => musicKey(a) === musicKey(b);
 
-function withPlacementMeta(
-  sheet: DrumSheet,
-  hidden: boolean | undefined,
-  scale: number | undefined,
-): DrumSheet {
+type PlacementMeta = Pick<DrumSheet, 'hidden' | 'scale' | 'sourceId'>;
+
+function withPlacementMeta(sheet: DrumSheet, meta: PlacementMeta): DrumSheet {
   const next: DrumSheet = { ...sheet };
-  if (hidden !== undefined) next.hidden = hidden;
+  if (meta.hidden !== undefined) next.hidden = meta.hidden;
   else delete next.hidden;
-  if (scale !== undefined) next.scale = scale;
+  if (meta.scale !== undefined) next.scale = meta.scale;
   else delete next.scale;
+  if (meta.sourceId !== undefined) next.sourceId = meta.sourceId;
+  else delete next.sourceId;
   return next;
 }
 
-/** Reconcile a section or cue draft with the placements now on disk. A hide or scale
- * operation changes only placement presentation. Concurrent musical edits keep both takes.
+/** Reconcile a section or cue draft with the placements now on disk. A hide, scale or
+ * unlink operation changes only the placement itself. Concurrent musical edits keep both takes.
  * A removed placement is never resurrected by a stale parent form. */
 export function reconcileSheets(
   original: DrumSheet[] = [],
@@ -400,11 +429,14 @@ export function reconcileSheets(
     else if (!edit) {
       if (!sameScore(current, before)) result.push(current);
     } else {
-      const hidden = !!edit.hidden !== !!before.hidden ? edit.hidden : current.hidden;
-      const scale = edit.scale !== before.scale ? edit.scale : current.scale;
+      const meta: PlacementMeta = {
+        hidden: !!edit.hidden !== !!before.hidden ? edit.hidden : current.hidden,
+        scale: edit.scale !== before.scale ? edit.scale : current.scale,
+        sourceId: edit.sourceId !== before.sourceId ? edit.sourceId : current.sourceId,
+      };
       if (sameScore(edit, before) || sameScore(current, edit))
-        result.push(withPlacementMeta(current, hidden, scale));
-      else if (sameScore(current, before)) result.push(withPlacementMeta(edit, hidden, scale));
+        result.push(withPlacementMeta(current, meta));
+      else if (sameScore(current, before)) result.push(withPlacementMeta(edit, meta));
       else result.push(current, { ...edit, id: uid() });
     }
   }
@@ -419,7 +451,7 @@ export function scoreFolders(library: Library) {
   return [...names].sort((a, b) => a.localeCompare(b));
 }
 
-/** New music goes to the front. Only explicit edits on the Sheet Music page replace a score. */
+/** New music goes to the front. Only an explicit library or linked edit replaces a score. */
 export function saveMusic(library: Library, sheet: DrumSheet, replaceId?: string) {
   const saved = (library.sheetMusic ??= []);
   let folder = sheet.folder;
@@ -430,6 +462,140 @@ export function saveMusic(library: Library, sheet: DrumSheet, replaceId?: string
   const copy = musicCopy(sheet, replaceId);
   if (folder) copy.folder = folder;
   saved.unshift(copy);
+  return copy;
+}
+
+export type LinkedPlace = {
+  chartId: string;
+  placementId: string;
+  song: string;
+  /** The section or cue holding the placement. */
+  label: string;
+  sameChart: boolean;
+};
+export type LinkedTargets = { inLibrary: boolean; places: LinkedPlace[] };
+
+/** Everything else a linked edit would change, in reading order with the open chart first.
+ * Frozen versions are never linked targets. `exclude.chartId` names the open chart, and
+ * `exclude.placementId` the placement being edited in it. */
+export function describeLinkedTargets(
+  library: Library,
+  sourceId: string,
+  labelOf: (section: Section, sections: readonly Section[]) => string,
+  exclude: { chartId?: string; placementId?: string } = {},
+): LinkedTargets {
+  const places: LinkedPlace[] = [];
+  for (const chart of library.charts) {
+    const { sections, lyricCues = [] } = chart.content;
+    const sameChart = chart.id === exclude.chartId;
+    const add = (sheets: DrumSheet[] | undefined, label: () => string) => {
+      for (const sheet of sheets ?? []) {
+        if (sheet.sourceId !== sourceId || (sameChart && sheet.id === exclude.placementId))
+          continue;
+        const song = library.songs.find((s) => s.id === chart.songId)?.title.trim();
+        places.push({
+          chartId: chart.id,
+          placementId: sheet.id,
+          song: song || 'Untitled song',
+          label: label(),
+          sameChart,
+        });
+      }
+    };
+    for (const section of sections) add(section.sheets, () => labelOf(section, sections));
+    for (const cue of lyricCues)
+      add(cue.sheets, () => {
+        const line = chart.source.lines[cue.line]?.id;
+        const owner = sections.find((s) => !s.cue && s.lines.some((l) => l.id === line));
+        return owner ? `${labelOf(owner, sections)} cue` : 'Cue';
+      });
+  }
+  places.sort((a, b) => Number(b.sameChart) - Number(a.sameChart));
+  return { inLibrary: !!library.sheetMusic?.some((s) => s.id === sourceId), places };
+}
+
+/** `Superstition — Chorus 1, Chorus 2, Wonderwall — Bridge and 2 more`. */
+function listPlaces(places: LinkedPlace[], withSong: boolean) {
+  let song = '';
+  const names = places.slice(0, 3).map((place) => {
+    const prefix = withSong && place.song !== song ? `${place.song} — ` : '';
+    song = place.song;
+    return prefix + place.label;
+  });
+  const more = places.length - names.length;
+  return names.join(', ') + (more ? ` and ${more} more` : '');
+}
+
+/** Says what saving a linked score changes besides the score itself. */
+export function linkedSaveMessage({ inLibrary, places }: LinkedTargets, from: 'chart' | 'library') {
+  const count = places.length;
+  if (from === 'library')
+    return `This score is linked in ${pluralize(count, 'place')} (${listPlaces(places, true)}). Saving will update ${count === 1 ? 'it' : 'them'} too, or you can save a separate copy in Sheet Music.`;
+  const here = places.every((place) => place.sameChart);
+  const where = here ? 'in this chart' : count === 1 ? 'in another chart' : 'across your charts';
+  const parts = [
+    inLibrary && 'the linked score in Sheet Music',
+    count && `${pluralize(count, 'other place')} ${where} (${listPlaces(places, !here)})`,
+  ];
+  return `Saving will also update ${parts.filter(Boolean).join(' and ')}.`;
+}
+
+/** Save an edit to a linked score and to every live placement that follows it. A score
+ * missing from the library returns under the same ID, so the group stays linked. */
+export function syncLinkedScore(library: Library, sourceId: string, nextSheet: DrumSheet) {
+  const previous = library.sheetMusic?.find((s) => s.id === sourceId);
+  // A placement can have drifted from its source, for example in an older backup.
+  const drifted = new Map<string, DrumSheet>();
+  for (const chart of library.charts) {
+    if (!allSheets(chart.content).some((s) => s.sourceId === sourceId)) continue;
+    mapSheets(chart.content, (sheet) => {
+      if (sheet.sourceId !== sourceId) return sheet;
+      if (previous && !sameScore(sheet, previous)) drifted.set(musicKey(sheet), sheet);
+      return placeMusic(sheet, nextSheet, sourceId);
+    });
+    chart.updatedAt = new Date().toISOString();
+  }
+  const score = saveMusic(library, nextSheet, sourceId);
+  for (const saved of library.sheetMusic!) drifted.delete(musicKey(saved));
+  library.sheetMusic!.splice(1, 0, ...Array.from(drifted.values(), (s) => musicCopy(s)));
+  return score;
+}
+
+/** Undoing or redoing a linked edit in a chart reverts it everywhere, so a link never joins
+ * different music. Call while the library still holds the chart being replaced. */
+export function restoreLinkedMusic(library: Library, before: ChartContent, after: ChartContent) {
+  const current = new Map(allSheets(before).map((s) => [s.id, s]));
+  for (const sheet of allSheets(after)) {
+    const { sourceId } = sheet;
+    const placed = current.get(sheet.id);
+    if (!sourceId || placed?.sourceId !== sourceId || sameScore(sheet, placed)) continue;
+    const score = library.sheetMusic?.find((s) => s.id === sourceId);
+    if (score && sameScore(score, placed)) syncLinkedScore(library, sourceId, sheet);
+  }
+}
+
+/** Point a chart arriving from a backup or Recently deleted at the scores now in the
+ * library. A link that would join different music is dropped; one to a missing score stays,
+ * and reconnects if that score is restored. Never call this on a frozen ChartVersion. */
+export function relinkMusic(
+  library: Library,
+  content: ChartContent,
+  scoreMap: ReadonlyMap<string, string> = new Map(),
+) {
+  const scores = library.sheetMusic ?? [];
+  const resolve = (sheet: DrumSheet, id: string) => {
+    const mapped = scoreMap.get(id);
+    if (mapped) return mapped;
+    const local = scores.find((s) => s.id === id);
+    if (!local || sameScore(local, sheet)) return id;
+    // A recovery file may have restored this score under a new ID.
+    return scores.find((s) => s.recovery?.sourceId === id && sameScore(s, sheet))?.id;
+  };
+  mapSheets(content, (sheet) =>
+    sheet.sourceId
+      ? withPlacementMeta(sheet, { ...sheet, sourceId: resolve(sheet, sheet.sourceId) })
+      : sheet,
+  );
 }
 
 /** A placement can outlive a library edit or deletion. Keep its music when the
@@ -446,17 +612,38 @@ export function preserveRemovedMusic(library: Library, before: ChartContent, aft
     library.sheetMusic = [...Array.from(missing.values(), (s) => musicCopy(s)), ...saved];
 }
 
-/** A full backup honours explicit deletions, including an empty list. Project
- * backups omit the collection, so extract one copy of each embedded score. */
+/** A full backup honours explicit deletions, including an empty list. Project backups omit
+ * the collection, so extract one copy of each embedded score. Live linked placements share
+ * one score, under the ID they are linked to. */
 export function backupMusic(incoming: Library) {
   if (incoming.sheetMusic) return incoming.sheetMusic;
-  const embedded = [...incoming.charts, ...incoming.versions].flatMap((c) => allSheets(c.content));
-  return Array.from(new Map(embedded.map((s) => [musicKey(s), s])).values());
+  const live = incoming.charts.flatMap((c) => allSheets(c.content));
+  const linked = new Map<string, DrumSheet>();
+  for (const sheet of live)
+    if (sheet.sourceId && !linked.has(sheet.sourceId))
+      linked.set(sheet.sourceId, { ...sheet, id: sheet.sourceId });
+  const known = new Set(Array.from(linked.values(), musicKey));
+  const embedded = [...live, ...incoming.versions.flatMap((c) => allSheets(c.content))]
+    .filter((s) => !known.has(musicKey(s)))
+    .map((s) => (linked.has(s.id) ? { ...s, id: uid() } : s));
+  return [...linked.values(), ...new Map(embedded.map((s) => [musicKey(s), s])).values()];
 }
 
-/** Import standalone scores or recover embedded music from a scoped project backup.
+/** Import standalone scores or recover embedded music from a scoped project backup, then
+ * relink the incoming charts (live and deleted, never frozen versions) in place: a merged
+ * chart shares its content with the incoming one.
  * Returns a map from each incoming score ID to its resolved ID in `library.sheetMusic`. */
 export function importMusic(library: Library, incoming: Library): Map<string, string> {
+  const scoreMap = importScores(library, incoming);
+  const deleted = (incoming.deleted ?? []).flatMap((item) =>
+    item.kind === 'song' || item.kind === 'chart' ? item.charts : [],
+  );
+  for (const chart of [...incoming.charts, ...deleted])
+    relinkMusic(library, chart.content, scoreMap);
+  return scoreMap;
+}
+
+function importScores(library: Library, incoming: Library): Map<string, string> {
   const scoreMap = new Map<string, string>();
   // An identical local score may already be filed elsewhere. Retain the incoming
   // folder even when its only score is skipped, including in older v1 backups.
@@ -555,15 +742,48 @@ export function importMusic(library: Library, incoming: Library): Map<string, st
 
 export const scoreName = (sheet: DrumSheet) => sheet.name?.trim() || 'Untitled score';
 
+/** Cut at a UTF-16 length, as text fields do, without splitting a surrogate pair. */
+const clip = (text: string, max: number) =>
+  text
+    .slice(0, max)
+    .replace(/[\uD800-\uDBFF]$/, '')
+    .trimEnd();
+
+/** A cue row is known by its first line. */
+export function cueLabel(text: string) {
+  const [line] = text.trim().split('\n');
+  return (line.length > 40 ? clip(line, 39) + '…' : line.trim()) || 'Cue';
+}
+
+/** Default name for a score written in a chart. A long title gives way before the section
+ * label, leaving room for a clash number. */
+export function generatedScoreName(title: string, label: string) {
+  const song = title.trim();
+  if (!song) return clip(label.trim(), SCORE_NAME_MAX);
+  const suffix = ` — ${label.trim()}`;
+  const room = SCORE_NAME_MAX - ' (99)'.length - suffix.length;
+  if (song.length <= room || room < 8) return clip(song + suffix, SCORE_NAME_MAX);
+  return clip(song, room - 1) + '…' + suffix;
+}
+
+/** Number a generated name when it is taken, in parentheses so that it cannot read as the
+ * section's own number. Names people type may clash freely. */
+export function uniqueGeneratedScoreName(base: string, existingNames: Iterable<string>) {
+  const names = new Set(Array.from(existingNames, (name) => name.trim()));
+  for (let n = 1; ; n++) {
+    const suffix = n === 1 ? '' : ` (${n})`;
+    const name = clip(base.trim(), SCORE_NAME_MAX - suffix.length) + suffix;
+    if (!names.has(name)) return name;
+  }
+}
+
 /** Keep the distinguishing suffix even when the original fills the name field. */
 export function scoreCopyName(sheet: DrumSheet, scores: DrumSheet[]) {
   const names = new Set(scores.map(scoreName));
   const base = scoreName(sheet).replace(/ copy(?: \d+)?$/, '');
   for (let n = 1; ; n++) {
     const suffix = n === 1 ? ' copy' : ' copy ' + n;
-    // Avoid splitting a surrogate pair at the input's UTF-16 length limit.
-    const stem = base.slice(0, SCORE_NAME_MAX - suffix.length).replace(/[\uD800-\uDBFF]$/, '');
-    const name = stem.trimEnd() + suffix;
+    const name = clip(base, SCORE_NAME_MAX - suffix.length) + suffix;
     if (!names.has(name)) return name;
   }
 }

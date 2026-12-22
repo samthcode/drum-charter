@@ -101,6 +101,7 @@ export function LyricCueSheet({
   isLastLine = false,
   initial,
   meter,
+  sectionLabel,
   onSave,
   onDelete,
   onClose,
@@ -110,6 +111,8 @@ export function LyricCueSheet({
   isLastLine?: boolean;
   initial?: LyricCue;
   meter: string;
+  /** The section holding this line, when it has one. */
+  sectionLabel?: string;
   onSave: (text: string, sheets: LyricCue['sheets']) => void;
   onDelete?: () => void;
   onClose: () => void;
@@ -195,7 +198,12 @@ export function LyricCueSheet({
             onChange={(event) => setText(event.target.value)}
           />
         </label>
-        <SheetAttachments sheets={sheets} onChange={setSheets} meter={meter} />
+        <SheetAttachments
+          sheets={sheets}
+          onChange={setSheets}
+          meter={meter}
+          label={sectionLabel ?? 'Cue'}
+        />
         <p className="field-hint">
           {placement === 'end'
             ? 'Shown directly beneath this line in lyrics view, and on the chart when this line is pinned.'
