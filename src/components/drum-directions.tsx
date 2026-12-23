@@ -171,7 +171,7 @@ export function RepeatTools({
                 })}
                 <small>
                   Link adjacent music in the same metre and passage. Bars with volume marks,
-                  hairpins or swells stay written out.
+                  hairpins or swells stay written out, and so does a bar with a Segno or Coda.
                 </small>
                 <button
                   type="button"

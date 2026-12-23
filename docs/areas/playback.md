@@ -29,6 +29,7 @@ Plays drum scores with recorded and built-in kits: the player in the score previ
 - **Levels live in one place:** recordings are stored near full scale with their measured loudness. `LEVELS` in `kits.ts` says how loud each sound is beside a full snare stroke, so kits can be mixed freely. Never balance a kit by editing its files.
 - **The playhead reads the engraver's layout:** `score-stage.tsx` lays a score out with the same `scoreLines` and `computeSystem` as `DrumScore`, and draws over it. `DrumSystem` stays unaware of playback.
 - **Nothing sounds without a tap:** the context opens inside a tap, as phones require. Load the player ahead of time so the first tap can start it. Auditioning never claims the speaker from other apps.
+- **Mute and solo belong to one open score:** they live in `useScorePlayer`, end when the score closes, and are ignored for a part the score does not use. Anything muted or soloed shows on the button that opens the mix. Single hits and Settings never use them.
 - **Leaving stops it:** each view plays under its own `owner`, and stops it when it unmounts. Starting one score, a song preview or Play stops the last.
 - **Grooves follow, never lead:** **Play scores with the chart** is off by default, reads the song clock through `songOffset` as the click does, and fits each bar between the click's own barlines. It must never change when Play starts, scrolls or ends. Compare metres and never the number of clicks, because the unit the tempo counts may differ. In a gig, the song in standby is silent.
 - **Sounds stay out of the app install:** the service worker does not list `public/sounds`, and installing must not wait for them. `readSound` keeps each file it fetches in the `drumcharter-sounds` cache under its version, and `saveKit` fetches the rest of a kit after it starts. The service worker's clean-up only touches `drumcharter-shell-*`.
@@ -41,13 +42,15 @@ Plays drum scores with recorded and built-in kits: the player in the score previ
 - **Changing a sound file** needs its new version and size in `recorded.json`, which the build script writes. Files are cached for a year under that version.
 - **Which score a bar plays:** `scoresByBar` (`src/lib/score-placement.ts`) decides, for Play and for the map in the section form alike. Only scores with `playsFrom` count. The latest start wins; from the same bar, a score played once goes before a loop, and then the later in the list. A loop under a fill keeps counting, so it comes back where it would have been. A score's bar is cut to fit a shorter bar with the same beat (4/4 over 2/4), and leaves any other metre to a score that fits, or silent.
 - **The limiter looks ahead 6 ms**, so drums leave it later than they enter. The click goes round it through `mixer.side`, and chart grooves are handed over 6 ms early.
-- **Memory:** a whole decoded kit is about 100 MB, so the player only decodes what the score needs, and drops a kit when another is chosen.
+- **Memory:** a whole decoded recorded kit is 120 to 140 MB, so the player only decodes the sounds a score or a single hit needs. The rest of the kit is saved on the device but not decoded. It drops a kit when another is chosen, and everything about a minute after the last sound. Never hold on to a `Take` or its buffer outside the bank: that keeps the whole file in memory.
+- **A roll is handed over whole:** a stroke with a `length` may already be under way when the music starts, seeks or changes. `addRun` plays what is left of it.
+- **Accents go past full strength:** a stroke's `velocity` can reach 1.5, so an accent in _ff_ still stands out. That needs the room `HEADROOM` leaves under the limiter. Raise either and accents flatten first.
 - **Loop ranges must keep their identity:** a new `play` object is a change to the music. Memoise anything passed into it.
 - **Tempo units:** the engine counts quarter notes a minute. `quarterTempo` converts from what a chart's tempo counts (`tempoUnit`, or its metre's written beat). Use `scoreTempo` for a score in a section and `playedTempo` where the tempo in force is already known, so that a section's own tempo, metre and unit are all followed. `countedBeat` converts for display.
 - **iPhone silent switch:** `navigator.audioSession.type = 'playback'` lets a score sound with the switch on, if Settings allows it.
 
 ## Verification checklist
 
-- Unit tests: `src/lib/playback/*.test.ts`.
+- Unit tests: `src/lib/playback/*.test.ts`. `test-audio.ts` stands in for the speaker, network and worker, so the player's timing can be tested.
 - Browser tests: `e2e/playback.spec.ts`.
 - Nobody can review a sound in a diff. After changing levels, sounds or the mixer, render through `OfflineAudioContext` and compare loudness, peak, onset, DC and balance before and after.

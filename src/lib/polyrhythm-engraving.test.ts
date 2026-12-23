@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeSystem } from '@/components/drum-stave';
 import { inkOf, type Ink } from './engraved-ink';
+import { sortHits } from './drum-brush';
 import { DrumSheetSchema } from './drum-schema';
 import {
   barMeter,
@@ -8,7 +9,6 @@ import {
   gridTick,
   newDrumSheet,
   polyrhythmsFit,
-  toggleHit,
   validPolyrhythm,
   type Drum,
   type DrumHit,
@@ -234,7 +234,7 @@ describe('how polyrhythms are engraved', () => {
       const sheet = score('4/4', 2, []);
       for (const beat of sheet.bars.flat()) {
         beat.division = 2;
-        for (const tick of [0, 24]) toggleHit(beat, { tick, drum: 'hat' });
+        beat.hits = [0, 24].map((tick) => ({ tick, drum: 'hat' }));
       }
       const hits: DrumHit[] = Array.from({ length: 5 }, (_, tick) => ({ tick, drum: 'snare' }));
       if (flam) hits[2].stroke = 'flam';
@@ -327,7 +327,8 @@ describe('how polyrhythms are engraved', () => {
       const mark = random() < 0.15 ? pick(['accent', 'ghost', 'marcato'] as const) : undefined;
       const drum = pick(drums);
       if (!target.hits.some((h) => h.tick === tick && h.drum === drum))
-        toggleHit(target, { tick, drum, ...(mark && { mark }) });
+        target.hits.push({ tick, drum, ...(mark && { mark }) });
+      sortHits(target.hits);
     };
     let checked = 0;
     for (let i = 0; i < 120; i++) {

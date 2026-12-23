@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { copyBars, insertBars, pasteClipboard, removeBars } from './drum-clipboard';
 import { DrumSheetSchema } from './drum-schema';
-import { drumTab } from './print/text';
+import { drumTab, repeatedBars } from './print/text';
 import {
   METRES,
   beatGroups,
@@ -23,6 +23,8 @@ import {
   playOrder,
   scoreRange,
   setMeters,
+  signAt,
+  signSize,
   shiftBars,
   syncMusic,
   validEndings,
@@ -226,6 +228,130 @@ describe('jumps', () => {
     const next = removeBars(sheet, 1);
     expect(valid(next)).toBe(true);
     expect(next.jumps).toEqual([{ bar: 1, kind: 'fine' }]);
+  });
+});
+
+describe('repeat signs and the playing order', () => {
+  /** A score whose bars are named by letter, so that equal bars are easy to see. */
+  const letters = (names: string, extra: Partial<DrumSheet> = {}) => {
+    const sheet = score(3);
+    return {
+      ...sheet,
+      bars: [...names].map((name) => structuredClone(sheet.bars['ABC'.indexOf(name)])),
+      ...extra,
+    };
+  };
+  const jumps = (...list: Jump[]) => list;
+  /** What a player who follows the page plays for each written bar, against the music of that bar.
+   * A sign stands for the bars just played. */
+  const misread = (sheet: DrumSheet) => {
+    const music = (bar: number) => JSON.stringify(sheet.bars[bar]);
+    const ones = repeatedBars(sheet);
+    const order = playOrder(sheet).map((b) => b.bar);
+    const heard: (string | undefined)[] = [];
+    return order.filter((bar, i) => {
+      const two = signAt(sheet, bar)?.kind === 'two';
+      heard.push(two ? heard[i - 2] : ones.has(bar) ? heard[i - 1] : music(bar));
+      return heard[i] !== music(bar);
+    });
+  };
+
+  it('writes out the bar a coda or segno starts, as another bar may come before it', () => {
+    const coda = letters('ABAAA', {
+      jumps: jumps(
+        { bar: 1, kind: 'to-coda' },
+        { bar: 3, kind: 'da-capo', until: 'coda' },
+        { bar: 4, kind: 'coda' },
+      ),
+    });
+    expect(played(coda)).toBe('1 2 3 4 1 2 5');
+    expect([...repeatedBars(coda)]).toEqual([3]);
+    const segno = letters('AAB', {
+      jumps: jumps({ bar: 1, kind: 'segno' }, { bar: 2, kind: 'dal-segno' }),
+    });
+    expect([...repeatedBars(segno)]).toEqual([]);
+    expect(misread(coda).concat(misread(segno))).toEqual([]);
+  });
+
+  it('opens an older sign at a coda with its music, and drops it at the next edit', () => {
+    const sheet = letters('ABAAA', {
+      signs: [{ bar: 4, kind: 'one' }],
+      jumps: jumps(
+        { bar: 1, kind: 'to-coda' },
+        { bar: 3, kind: 'da-capo', until: 'coda' },
+        { bar: 4, kind: 'coda' },
+      ),
+    });
+    expect(DrumSheetSchema.parse(sheet)).toEqual(sheet);
+    expect(signAt(sheet, 4)).toBeUndefined();
+    const next = structuredClone(sheet);
+    next.bars[3] = structuredClone(sheet.bars[1]);
+    syncMusic(next);
+    expect(next.signs).toBeUndefined();
+    expect(next.bars[4]).toEqual(sheet.bars[4]);
+  });
+
+  it('never prints a sign for music that was not just played, on any pass', () => {
+    let seed = 7;
+    const below = (n: number) => {
+      seed = (seed * 48271) % 2147483647;
+      return seed % n;
+    };
+    const seen = { one: 0, two: 0, jumps: 0, endings: 0, stale: 0 };
+    for (let round = 0; round < 6000; round++) {
+      const length = 4 + below(9);
+      let names = '';
+      while (names.length < length)
+        names += below(3) && names ? names.slice(-1 - below(2)) : 'ABC'[below(3)];
+      const sheet = letters(names.slice(0, length));
+      const passages: Passage[] = [];
+      for (let at = below(3); at < length - 1 && passages.length < 3;) {
+        const end = Math.min(length - 1, at + below(6));
+        const plays = 2 + below(3);
+        const plain: Passage = { start: at, end, plays };
+        const ended = below(2) ? withTwoEndings(plain, end) : undefined;
+        const more = ended && below(2) ? withOneMoreEnding(ended, length - 1) : undefined;
+        passages.push(more ?? ended ?? plain);
+        at = passages.at(-1)!.end + 1 + below(3);
+      }
+      if (passages.length) sheet.passages = passages;
+      // Signs come first here, as a player may link bars and only then add a jump.
+      const signs: DrumSheet['signs'] = [];
+      for (let bar = 1; bar < length; bar++) {
+        const sign = { bar, kind: (['one', 'two', 'written'] as const)[below(3)] };
+        const taken = signs.some((s) => s.kind === 'two' && s.bar === bar - 1);
+        if (below(3) || taken || (signSize(sign) && !canLink(sheet, bar, signSize(sign)))) continue;
+        signs.push(sign);
+      }
+      if (signs.length) sheet.signs = signs;
+      syncMusic(sheet);
+      if (below(4)) {
+        const back = below(length);
+        const until = [undefined, 'fine', 'coda'][below(3)] as 'fine' | 'coda' | undefined;
+        const list = jumps(
+          { bar: below(back + 1), kind: 'segno' },
+          { bar: below(back + 1), kind: 'fine' },
+          { bar: below(back + 1), kind: 'to-coda' },
+          { bar: Math.min(length - 1, back + 1 + below(3)), kind: 'coda' },
+          { bar: back, kind: below(2) ? 'da-capo' : 'dal-segno', ...(until && { until }) },
+        );
+        if (valid({ ...sheet, jumps: list })) sheet.jumps = list;
+      }
+      expect(valid(sheet)).toBe(true);
+      const about = JSON.stringify([names, sheet.passages, sheet.signs, sheet.jumps]);
+      expect(misread(sheet), about).toEqual([]);
+      const bars = structuredClone(sheet.bars);
+      const synced = structuredClone(sheet);
+      syncMusic(synced);
+      expect(synced.bars, about).toEqual(bars);
+      expect(misread(synced), about).toEqual([]);
+      seen.one += repeatedBars(sheet).size;
+      seen.two += sheet.bars.filter((_, i) => signAt(sheet, i)?.kind === 'two').length;
+      if (sheet.jumps) seen.jumps++;
+      if (sheet.passages?.some((p) => p.endings)) seen.endings++;
+      if ((synced.signs?.length ?? 0) < (sheet.signs?.length ?? 0)) seen.stale++;
+    }
+    for (const count of Object.values(seen)) expect(count).toBeGreaterThan(200);
   });
 });
 

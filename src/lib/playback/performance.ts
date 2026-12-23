@@ -57,7 +57,7 @@ export type Stroke = {
   time: number;
   voice: Voice;
   sound: Sound;
-  /** How hard, from 0 to 1. */
+  /** How hard, from 0 to 1. Only an accent goes past 1, so it still stands out in *ff*. */
   velocity: number;
   /** Where it falls: 0 the start of a bar, 1 a beat, 2 half a beat, 3 anything finer. */
   weight: 0 | 1 | 2 | 3;
@@ -91,6 +91,9 @@ export type PlayedBar = {
   end: number;
   /** Beats of the click, with the halfway points between them. */
   beats: Beat[];
+  /** Its metre in seconds, at the tempo it starts in: what to count before coming in here. A held
+   * note or a rit. inside the bar is not counted. */
+  count: { beats: number[]; length: number };
 };
 export type Performance = {
   strokes: Stroke[];
@@ -122,7 +125,7 @@ const LEVELS: Record<(typeof DYNAMICS)[number], number> = {
   mp: 0.46,
   mf: 0.62,
   f: 0.78,
-  ff: 0.94,
+  ff: 0.88,
 };
 const DEFAULT_LEVEL = LEVELS.mf;
 /** What a hairpin gains or loses when nothing written says where it goes. */
@@ -145,7 +148,19 @@ function scoreClock(sheet: DrumSheet) {
 /** How loud the score is at each tick: a written dynamic holds until the next, and a hairpin
  * moves smoothly to where it leads. */
 export function dynamicLevels(sheet: DrumSheet): (tick: number) => number {
-  const { at } = scoreClock(sheet);
+  const clock = scoreClock(sheet);
+  const { at } = clock;
+  const beats = clock.beats.map((b) => b.start);
+  const onsets = [
+    ...clock.beats.flatMap((b) => sheet.bars[b.bar][b.beat].hits.map((h) => b.start + h.tick)),
+    ...(sheet.polyrhythms ?? []).flatMap((rhythm) => {
+      const span = coveredBeats(sheet, rhythm, clock.beats);
+      const length = span.reduce((sum, b) => sum + b.length, 0);
+      return rhythm.hits.flatMap((h) =>
+        span.length ? [span[0].start + (h.tick * length) / rhythm.steps] : [],
+      );
+    }),
+  ].sort((a, b) => a - b);
   type Mark = { tick: number; level: number };
   const marks: Mark[] = [{ tick: -1, level: DEFAULT_LEVEL }];
   for (const e of sheet.expressions ?? [])
@@ -160,13 +175,21 @@ export function dynamicLevels(sheet: DrumSheet): (tick: number) => number {
     )
     .sort((a, b) => a.from - b.from)
     .map(({ from, to, sign }) => {
-      const path = [{ tick: from, level: latest(from) }];
+      const start = latest(from);
+      // The dynamic it leads to is often written just past its end, on the next beat or stroke.
+      const next = [beats, onsets].map((list) => list.find((tick) => tick > to) ?? to);
+      const goal = marks
+        .filter((m) => m.tick > to && m.tick <= Math.max(...next))
+        .sort((a, b) => a.tick - b.tick)
+        .find((m) => (m.level - start) * sign > 0);
+      const path = [{ tick: from, level: start }];
       path.push(
         ...marks.filter((m) => m.tick > from && m.tick <= to).sort((a, b) => a.tick - b.tick),
       );
       const last = path.at(-1)!;
       if (last.tick < to) {
-        const level = Math.max(LEVELS.pp / 2, Math.min(1, last.level + sign * HAIRPIN));
+        const level =
+          goal?.level ?? Math.max(LEVELS.pp / 2, Math.min(1, last.level + sign * HAIRPIN));
         path.push({ tick: to, level });
         marks.push({ tick: to, level });
       }
@@ -181,13 +204,15 @@ export function dynamicLevels(sheet: DrumSheet): (tick: number) => number {
   };
 }
 
-const ACCENT = 0.18;
-const MARCATO = 0.27;
+/** How much an accent adds, and the least it multiplies by. The second keeps it at least 3 dB over
+ * a plain note on every drum, however loud the music already is. */
+const LIFTS = { accent: [0.18, 1.34], marcato: [0.27, 1.55] } as const;
 
 function velocityOf(hit: DrumHit, level: number) {
   if (hit.mark === 'ghost') return Math.max(0.1, level * 0.38);
-  const lift = hit.mark === 'accent' ? ACCENT : hit.mark === 'marcato' ? MARCATO : 0;
-  return Math.min(1, level + lift);
+  if (hit.mark !== 'accent' && hit.mark !== 'marcato') return level;
+  const [more, times] = LIFTS[hit.mark];
+  return Math.max(level + more, level * times);
 }
 
 function soundOf({ drum, technique, stroke }: DrumHit): Sound {
@@ -327,7 +352,11 @@ type TempoMark = {
 type Slope = { from: number; to: number; start: number; end: number };
 /** Seconds from the start of the written score to any tick, through every change of tempo. It
  * follows written order, so a repeat comes back at the tempo that belongs there. */
-function scoreTime(sheet: DrumSheet, base: number, onsets: number[]) {
+function scoreTime(
+  sheet: DrumSheet,
+  base: number,
+  onsets: (readonly [tick: number, swung: number])[],
+) {
   const clock = scoreClock(sheet);
   const marks = (sheet.expressions ?? [])
     .flatMap((e): TempoMark[] => {
@@ -365,8 +394,10 @@ function scoreTime(sheet: DrumSheet, base: number, onsets: number[]) {
   hold(clock.end);
   const holds = (sheet.expressions ?? []).flatMap((e) => {
     if (e.kind !== 'fermata') return [];
-    const from = clock.at(e.at);
-    const to = onsets.find((t) => t > from + 0.01) ?? clock.barEnd(e.at.bar);
+    const at = clock.at(e.at);
+    // Wait from where the note really sounds, which swing may have moved.
+    const from = onsets.find(([tick]) => Math.abs(tick - at) < 0.01)?.[1] ?? at;
+    const to = onsets.find(([tick]) => tick > at + 0.01)?.[1] ?? clock.barEnd(e.at.bar);
     return [{ from, to, extra: Math.min(HOLD_MAX, to - from) }];
   });
 
@@ -385,6 +416,7 @@ function scoreTime(sheet: DrumSheet, base: number, onsets: number[]) {
   };
   const waits = holds.map((h) => ({ ...h, seconds: (h.extra * 60) / (tempoAt(h.from) * QUARTER) }));
   return {
+    tempoAt,
     at: (tick: number) =>
       slopes.reduce((sum, slope) => sum + along(slope, tick), 0) +
       waits.reduce(
@@ -407,12 +439,22 @@ export function perform(
   const swingAt = (bar: number): SwingAt => ({ feel: feel ?? feelAt(sheet, bar), share: swing });
   const written = writtenStrokes(sheet, swingAt);
   const own = writtenTempo(sheet) ?? tempo;
-  const seconds = scoreTime(sheet, own, [...new Set(written.map((s) => s.tick))]);
+  const seconds = scoreTime(
+    sheet,
+    own,
+    // Where a swung and an even stroke share a place, the later one counts.
+    [
+      ...new Map(
+        [...written].sort((a, b) => a.swung - b.swung).map((s) => [s.tick, s.swung] as const),
+      ),
+    ].sort((a, b) => a[0] - b[0]),
+  );
   const order = range
     ? Array.from({ length: range[1] - range[0] + 1 }, (_, i) => ({ bar: range[0] + i, pass: 1 }))
     : playOrder(sheet).slice(0, PLAYED_BARS_MAX);
   /** A bar's music timed from its own barline, the same each time it comes round. */
-  const bars = new Map<number, Omit<Performance, 'bars' | 'tempo'> & { beats: Beat[] }>();
+  type BarMusic = Omit<Performance, 'bars' | 'tempo'> & Pick<PlayedBar, 'beats' | 'count'>;
+  const bars = new Map<number, BarMusic>();
   const barMusic = (bar: number) => {
     const start = clock.barStart(bar);
     const end = clock.barEnd(bar);
@@ -431,9 +473,12 @@ export function perform(
     const stressed = new Set<number>();
     beatGroups(meter).reduce((beat, size) => (stressed.add(beat), beat + size), 0);
     const beats: Beat[] = [];
+    const steady = 60 / (seconds.tempoAt(start) * QUARTER);
+    const count = { beats: [] as number[], length: (end - start) * steady };
     let beat = start;
     for (const [index, length] of beatLengths(meter).entries()) {
       const weight = !index ? 0 : stressed.has(index) ? 1 : 2;
+      count.beats.push((beat - start) * steady);
       if (!seconds.held(beat)) beats.push({ time: time(beat), weight });
       for (let part = 24; part < length; part += 24) {
         const tick = beat + swungTick(part, length, share.feel, share.share);
@@ -445,6 +490,7 @@ export function perform(
     const music = {
       strokes,
       beats,
+      count,
       moments: [...moments.values()].sort((a, b) => a.time - b.time),
       duration: time(end),
     };
@@ -466,6 +512,7 @@ export function perform(
       time: played,
       end: played + music.duration,
       beats: later(music.beats),
+      count: music.count,
     });
     played += music.duration;
   }

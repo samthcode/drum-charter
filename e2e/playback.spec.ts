@@ -19,7 +19,16 @@ const editorOf = (page: Page) =>
 async function listen(page: Page) {
   await page.addInitScript(() => {
     const heard = { drums: 0 };
-    Object.assign(window, { heard });
+    const out: { meter?: AnalyserNode } = {};
+    Object.assign(window, { heard, out });
+    const connect = AudioNode.prototype.connect as (this: AudioNode, to: AudioNode) => AudioNode;
+    AudioNode.prototype.connect = function (this: AudioNode, to: AudioNode) {
+      if (to === this.context.destination) {
+        out.meter = this.context.createAnalyser();
+        connect.call(this, out.meter);
+      }
+      return connect.call(this, to);
+    } as typeof AudioNode.prototype.connect;
     const start = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (...args) {
       heard.drums++;
@@ -34,6 +43,21 @@ async function sounding(page: Page) {
   const before = await drums(page);
   await page.waitForTimeout(900);
   return (await drums(page)) > before;
+}
+
+/** The loudest sample that really leaves the page over the next while. */
+async function loudest(page: Page) {
+  return page.evaluate(async () => {
+    const { out } = window as unknown as { out: { meter?: AnalyserNode } };
+    let peak = 0;
+    for (let i = 0; i < 40; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      const samples = new Float32Array(2048);
+      out.meter?.getFloatTimeDomainData(samples);
+      for (const sample of samples) peak = Math.max(peak, Math.abs(sample));
+    }
+    return peak;
+  });
 }
 
 /** Four bars with a drum on every beat, so there is always something to hear. */
@@ -79,7 +103,9 @@ async function library(
   chart.reviewed = true;
   library.songs.push(song);
   library.charts.push(chart);
-  library.sheetMusic = [sheet];
+  const plain = { ...newDrumSheet('4/4'), name: 'Backbeat' };
+  plain.bars = [plain.bars[0].map((beat) => ({ ...beat, hits: [{ tick: 0, drum: 'snare' }] }))];
+  library.sheetMusic = [sheet, plain];
   const setlist = {
     id: uid(),
     name: 'Friday',
@@ -129,13 +155,16 @@ async function library(
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   return asSet ? setlist.id : chart.id;
 }
-async function preview(page: Page) {
+async function preview(page: Page, name = 'Pocket') {
   await page.goto('/sheet-music');
+  return open(page, name);
+}
+async function open(page: Page, name: string) {
   await page
-    .getByRole('button', { name: /^Pocket/ })
+    .getByRole('button', { name: new RegExp(`^${name}`) })
     .first()
     .click();
-  return page.getByRole('dialog', { name: 'Pocket', exact: true });
+  return page.getByRole('dialog', { name, exact: true });
 }
 const AT_ONCE = { player: { tempo: 160, countIn: 'none' } };
 
@@ -233,6 +262,39 @@ test.describe('phone', () => {
     await page.waitForTimeout(600);
     expect(await drums(page)).toBe(quiet);
   });
+});
+
+test('a solo is shown while it lasts, and never silences another score', async ({ page }) => {
+  await library(page, { player: { tempo: 160, countIn: 'none', loop: true } });
+  let sheet = await preview(page);
+  await button(sheet, 'Kit and mix').click();
+  await button(sheet, 'Solo Hi-hat').click();
+  await button(sheet, /^Kit and mix, Hi-hat soloed$/).click();
+  await expect(button(sheet, 'Solo Hi-hat')).toHaveCount(0);
+  await expect(button(sheet, /^Kit and mix, Hi-hat soloed$/)).toBeVisible();
+  await sheet.getByRole('button', { name: /^Close/ }).click();
+
+  sheet = await open(page, 'Backbeat');
+  await expect(button(sheet, 'Kit and mix')).toBeVisible();
+  await button(sheet, 'Play').click();
+  await expect.poll(() => loudest(page), { timeout: 20_000 }).toBeGreaterThan(0.02);
+});
+
+test('a solo is let go of when its drum is taken out of the score', async ({ page }) => {
+  await page.goto('/sheet-music');
+  await button(page, 'New score').first().click();
+  const editor = editorOf(page);
+  await button(editor, 'Snare').click();
+  await button(editor, 'Kick').click();
+  await button(editor, 'Play').click();
+  await button(editor, /^Playback options/).click();
+  const options = page.getByRole('dialog', { name: 'Playback', exact: true });
+  await button(options, 'Solo Kick').click();
+  await button(options, 'Close playback options').click();
+  await expect(button(editor, /^Playback options, .* Kick soloed$/)).toBeVisible();
+  await button(editor, 'Kick').click();
+  await expect(button(editor, /soloed$/)).toHaveCount(0);
+  await expect.poll(() => loudest(page), { timeout: 20_000 }).toBeGreaterThan(0.02);
 });
 
 test('Space plays and pauses, and still presses a control the keyboard is on', async ({ page }) => {

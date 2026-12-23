@@ -12,7 +12,7 @@ const CC_BY = 'https://creativecommons.org/licenses/by/4.0/';
 const CC0 = 'https://creativecommons.org/publicdomain/zero/1.0/';
 export const SOUND_CREDITS: readonly Credit[] = [
   {
-    kits: 'Studio',
+    kits: 'Studio, and the cross-stick, rimshot and hat pedal in Heavy',
     source: 'DRSKit',
     by: 'Drum samples by Jes Eiler at DRSDrums, provided by DrumGizmo.org',
     licence: 'CC BY 4.0',

@@ -11,7 +11,7 @@ import {
   isCymbal,
   DYNAMICS,
   signSize,
-  canLink,
+  linkable,
   barsKey,
   distinctHits,
   polyrhythmsFit,
@@ -209,7 +209,7 @@ export const DrumSheetSchema = z
     }
     for (const s of sheet.signs ?? []) {
       const n = signSize(s);
-      if (s.bar >= sheet.bars.length || (n && !canLink(sheet, s.bar, n))) return false;
+      if (s.bar >= sheet.bars.length || (n && !linkable(sheet, s.bar, n))) return false;
       if (n && barsKey(sheet, s.bar, n) !== barsKey(sheet, s.bar - n, n)) return false;
       for (let i = s.bar; i < s.bar + Math.max(1, n); i++) {
         if (marked.has(i)) return false;

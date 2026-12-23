@@ -1720,7 +1720,7 @@ export function layoutScore(sheet: DrumSheet, look: ScoreLook): Page[] {
   const head: Head = {
     title,
     by: 'Drums',
-    // A score has no tempo of its own: time and bars only.
+    // A tempo is a mark in the music, and may change on the way: time and bars only.
     meta: look.showMeta
       ? [
           [meterLabel(sheet), 'TIME'],
