@@ -13,6 +13,7 @@ import {
 } from '@/lib/model-core';
 import { api } from '@/lib/music-api';
 import type { LyricsMatch } from '@/lib/lyrics';
+import { setLookedUpBpm, setSongMeter } from '@/lib/song-tempo';
 import { useWorkspaceActions } from './workspace';
 import { usePreferences } from './preferences';
 import { useBpmDiscovery, usePreviewDiscovery } from './audio';
@@ -44,7 +45,7 @@ export function useOpenChart() {
     const currentPrefs = prefsRef.current;
     const profile = current.looks?.defaultProfile ?? undefined;
     const chart = newChartForSong(songId, current.charts, undefined, profile);
-    chart.content.meter = currentPrefs.defaultMeter;
+    setSongMeter(chart.content, currentPrefs.defaultMeter);
     if (currentPrefs.autoFetchPreview) chart.initialTimingPending = true;
     return chart;
   }, []);
@@ -67,8 +68,7 @@ export function useOpenChart() {
       }
       const chart = createChart(song.id, current);
       if (song.bpm != null) {
-        chart.content.bpm = song.bpm;
-        chart.content.bpmAuto = true;
+        setLookedUpBpm(chart.content, song.bpm);
       }
       if (view === 'lyrics') chart.view = 'lyrics';
       mutate((lib) => {
@@ -93,8 +93,7 @@ export function useOpenChart() {
       const chart = createChart(songId, current);
       const existingSong = current.songs.find((item) => item.id === songId);
       if (existingSong?.bpm != null) {
-        chart.content.bpm = existingSong.bpm;
-        chart.content.bpmAuto = true;
+        setLookedUpBpm(chart.content, existingSong.bpm);
       }
       mutate((lib) => {
         lib.charts.unshift(chart);
@@ -136,8 +135,7 @@ export function useOpenChart() {
         if (cachedBpm.source) song.bpmSource = cachedBpm.source;
       }
       if (chart && cachedBpm) {
-        chart.content.bpm = cachedBpm.bpm;
-        chart.content.bpmAuto = true;
+        setLookedUpBpm(chart.content, cachedBpm.bpm);
       }
       if (chart) {
         try {
@@ -175,8 +173,7 @@ export function useOpenChart() {
               // If BPM already resolved (cached or finished during lyric fetch), apply bar counts & spotting now.
               const ready = bpmDiscovery.read(targetSong);
               if (chart.content.bpm == null && ready.status === 'found' && ready.bpm) {
-                chart.content.bpm = ready.bpm;
-                chart.content.bpmAuto = true;
+                setLookedUpBpm(chart.content, ready.bpm);
                 if (!existing) {
                   song.bpm = ready.bpm;
                   if (ready.source) song.bpmSource = ready.source;

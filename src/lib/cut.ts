@@ -45,6 +45,10 @@ export const defaultBarCountSuggester: BarCountSuggester = (section, source, cha
 export type SectionMetadataClipboard = {
   bpm?: Section['bpm'];
   bpmScope?: Section['bpmScope'];
+  meter?: Section['meter'];
+  meterScope?: Section['meterScope'];
+  tempoUnit?: Section['tempoUnit'];
+  changes?: Section['changes'];
   pickupBeats?: Section['pickupBeats'];
   vocalDelayBeats?: Section['vocalDelayBeats'];
   role: Role;
@@ -1115,6 +1119,10 @@ export function copySectionMetadata(section: Section, fromLabel: string): Sectio
     sheets: structuredClone(section.sheets ?? []),
     bpm: section.bpm,
     bpmScope: section.bpmScope,
+    meter: section.meter,
+    meterScope: section.meterScope,
+    tempoUnit: section.tempoUnit,
+    changes: structuredClone(section.changes),
     pickupBeats: section.pickupBeats,
     vocalDelayBeats: section.vocalDelayBeats,
     fromLabel,
@@ -1141,6 +1149,13 @@ export function pasteSectionMetadata(target: Section, clipboard: SectionMetadata
     target.pickupBeats = clipboard.pickupBeats;
     target.vocalDelayBeats = clipboard.vocalDelayBeats;
   }
+  if (clipboard.meter !== undefined) {
+    target.meter = clipboard.meter;
+    target.meterScope = clipboard.meterScope;
+    target.tempoUnit = clipboard.tempoUnit;
+  }
+  if (clipboard.changes)
+    target.changes = clipboard.changes.map((change) => ({ ...change, id: uid() }));
   if (clipboard.sheets?.length) target.sheets = copySheets(clipboard.sheets);
   else if (clipboard.sheets) delete target.sheets;
   target.locked = true;

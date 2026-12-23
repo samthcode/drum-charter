@@ -2,6 +2,7 @@ import { sectionBars } from './bar-count';
 import { computeSectionSpans, hasValidLyricTiming } from './bar-detection';
 import { barLength, barsInSeconds, sectionTimings, tempoPieces, type Tempo } from './section-tempo';
 import { sectionLineRange } from './cut';
+import type { TempoUnit } from './tempo-unit';
 import type { LyricRange, LyricSource, Section } from './model';
 import { isUncertainBars } from './sheet';
 
@@ -70,6 +71,7 @@ export function buildSectionTimeline(
   options: {
     bpm: number | null;
     meter?: string;
+    unit?: TempoUnit;
     source?: LyricSource;
     duration?: number | null;
     /** The label the reader sees for a section; defaults to its name. */
@@ -85,18 +87,19 @@ export function buildSectionTimeline(
       ? computeSectionSpans(sections, options.source, {
           bpm: options.bpm,
           meter: options.meter,
+          unit: options.unit,
           duration: options.duration,
         })
       : new Map<string, { start: number; end: number }>();
 
-  const timings = sectionTimings(sections, options.bpm, options.meter || '4/4');
+  const timings = sectionTimings(sections, options.bpm, options.meter || '4/4', options.unit);
   const segments: FollowSegment[] = [];
   let start = 0;
   let startTempo: Tempo | undefined;
   for (const section of structural) {
     const { runs } = timings.get(section.id)!;
-    const { bpm, meter } = runs[0];
-    const sectionTempo = { bpm, meter };
+    const { bpm, meter, unit } = runs[0];
+    const sectionTempo: Tempo = { bpm, meter, ...(unit && { unit }) };
     startTempo ??= sectionTempo;
     const bars = sectionBars(section);
     const label = options.labelOf?.(section) ?? section.name;

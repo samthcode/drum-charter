@@ -59,7 +59,6 @@ import {
   placeMusic,
   reconcileSheets,
   sameScore,
-  sectionMeter,
   unlinkedMusic,
   visibleChartSheets,
   type DrumSheet,
@@ -118,6 +117,9 @@ import { TempoLoading, TimingPrompt, type TimingController } from './timing-prom
 import { useSheetAudio } from './sheet-audio';
 import { useAudioActions } from './audio';
 import { analyzeChartTempoSuggestion, applyAutoTimingToChart } from '@/lib/bar-detection';
+import { sectionStart } from '@/lib/section-tempo';
+import { setSongBpm, setSongMeter, songTempo } from '@/lib/song-tempo';
+import { clickSeconds, tempoText, tempoWords, type Tempo, type TempoUnit } from '@/lib/tempo-unit';
 import { TextSizeScrub } from './text-size-scrub';
 import { PillMenuButton } from './shell';
 import { ChartNotFound } from './not-found';
@@ -476,6 +478,7 @@ function ChartReader({
     accentBeatOne: prefs.accentBeatOne,
     volume: prefs.clickVolume,
     meter: chart?.content.meter,
+    unit: chart?.content.tempoUnit,
     onBeat: (isDownbeat, label) => {
       triggerBeatPulse(isDownbeat);
       setClickBeat(label);
@@ -484,6 +487,7 @@ function ChartReader({
 
   const chartBpm = chart?.content.bpm ?? null;
   const chartMeter = chart?.content.meter;
+  const chartUnit = chart?.content.tempoUnit;
   const chartSource = chart?.source;
   const songDuration = song?.duration ?? null;
   const followTimeline = useMemo(() => {
@@ -492,12 +496,13 @@ function ChartReader({
       return buildSectionTimeline(lines, {
         bpm: chartBpm,
         meter: chartMeter,
+        unit: chartUnit,
         source: chartSource,
         duration: songDuration,
         labelOf: (section) => sheetLabel(section, lines, prefs.sectionNumbering) ?? section.name,
       });
     return buildLyricTimeline(chartSource, songDuration);
-  }, [chartBpm, chartMeter, chartSource, lines, prefs.sectionNumbering, songDuration]);
+  }, [chartBpm, chartMeter, chartUnit, chartSource, lines, prefs.sectionNumbering, songDuration]);
   // Play is offered for any chart with sections (pointing to Tempo when there is no BPM) and
   // for lyrics-only songs whose lyrics carry timestamps.
   const playAvailable = lines.some(isFollowSection) || followTimeline !== null;
@@ -731,7 +736,7 @@ function ChartReader({
   const nextEntry = setlistGig ? setlistGig.setlist.entries[setlistGig.index + 1] : undefined;
   const nextResolved = nextEntry ? resolveSetlistEntry(library, nextEntry) : undefined;
   const nextSong = nextResolved?.song;
-  const nextBpm = nextResolved?.chart.content.bpm ?? null;
+  const nextTempo = nextResolved && bpmLabel(nextResolved.chart.content, '');
   function navigateGig(direction: -1 | 1) {
     if (!setlistGig || !gig) return;
     const target = setlistGig.setlist.entries[setlistGig.index + direction];
@@ -1373,15 +1378,15 @@ function ChartReader({
         return;
       }
       // The count-in preference at the first bar's tempo, then the timer starts on beat one.
-      const tempo = followTimeline.startTempo ?? { bpm, meter: chart!.content.meter || '4/4' };
+      const tempo = followTimeline.startTempo ?? songTempo(chart!.content);
       setPlayCount({ ...tempo, length });
       follow.play(
         length === 'none'
           ? undefined
           : {
-              beats: countInBeats(length, tempo.meter),
-              beatSeconds: 60 / tempo.bpm,
-              labelOf: (index) => countInBeatLabel(length, index, tempo.meter),
+              beats: countInBeats(length, tempo.meter, tempo.unit),
+              beatSeconds: clickSeconds(tempo),
+              labelOf: (index) => countInBeatLabel(length, index, tempo.meter, tempo.unit),
             },
       );
     };
@@ -1421,7 +1426,7 @@ function ChartReader({
       key="play"
       follow={follow}
       timeline={followTimeline}
-      bpm={chart.content.bpm}
+      tempo={bpmLabel(chart.content, '')}
       showBpm={Boolean(gig)}
       onPlay={startPlay}
       onPause={pausePlay}
@@ -1525,7 +1530,7 @@ function ChartReader({
   const meterAtLine = (index: number | undefined) => {
     const owner = sectionAtLine(index);
     return owner
-      ? sectionMeter(chart.content.meter, lines, owner.id)
+      ? sectionStart(lines, owner.id, songTempo(chart.content)).meter
       : chart.content.meter || '4/4';
   };
   const cueSection = sectionAtLine(cueDraftTarget?.line);
@@ -1790,9 +1795,7 @@ function ChartReader({
                   <TempoLoading />{' '}
                 </>
               )}
-              {[chart.content.bpm ? bpmLabel(chart.content.bpm) : '', chart.content.meter]
-                .filter(Boolean)
-                .join(' · ')}
+              {[bpmLabel(chart.content, ''), chart.content.meter].filter(Boolean).join(' · ')}
             </span>
           )
         )}
@@ -1826,7 +1829,7 @@ function ChartReader({
         onScaleSheet={gig || snapshot ? undefined : scaleSheet}
         meterForSheet={(id) => {
           const owner = lines.find((section) => section.sheets?.some((s) => s.id === id));
-          if (owner) return sectionMeter(chart.content.meter, lines, owner.id);
+          if (owner) return sectionStart(lines, owner.id, songTempo(chart.content)).meter;
           const cue = writtenCues.find((cue) => cue.sheets?.some((s) => s.id === id));
           return meterAtLine(cue?.line);
         }}
@@ -2049,6 +2052,7 @@ function ChartReader({
                 songBpm={chart.content.bpm}
                 duration={song.duration}
                 meter={chart.content.meter}
+                tempoUnit={chart.content.tempoUnit}
                 source={chart.source}
                 lyricCues={writtenCues}
                 editable={!gig && !snapshot}
@@ -2088,7 +2092,7 @@ function ChartReader({
                     : !focused && (
                         <ClickChip
                           key="count"
-                          bpm={chart.content.bpm}
+                          tempo={songTempo(chart.content)}
                           playing={clicking}
                           onToggle={toggleClick}
                         />
@@ -2109,12 +2113,14 @@ function ChartReader({
                     setlistGig &&
                     prefs.gigShowUpNext &&
                     nextSong &&
-                    nextBpm && (
+                    nextTempo && (
                       <span key="next" className="shelf-status gig-up-next-peek">
                         <span>Next</span>
                         <strong>
-                          {nextBpm}
-                          <span className="shelf-bpm-unit"> BPM</span>
+                          {nextTempo.replace(/ BPM$/, '')}
+                          {nextTempo.endsWith(' BPM') && (
+                            <span className="shelf-bpm-unit"> BPM</span>
+                          )}
                         </strong>
                       </span>
                     ),
@@ -2252,7 +2258,7 @@ function ChartReader({
           onApplyReview={acceptTiming}
           onBpm={(value, remember = true) => {
             change((current) => {
-              current.content.bpm = value;
+              setSongBpm(current.content, value);
               current.content.bpmAuto = false;
               if (value) {
                 applyAutoTimingToChart(current, {
@@ -2289,7 +2295,7 @@ function ChartReader({
             onLyricSizeChange={changeLyricSize}
             onMeterChange={(value) =>
               change((current) => {
-                current.content.meter = value;
+                setSongMeter(current.content, value);
                 if (current.content.bpm != null) {
                   applyAutoTimingToChart(current, {
                     duration: song.duration,
@@ -2406,31 +2412,32 @@ function ChartReader({
 }
 
 function ClickChip({
-  bpm,
+  tempo,
   playing,
   onToggle,
 }: {
-  bpm: number | null;
+  /** The song's tempo; a BPM of 0 is unset. */
+  tempo: Tempo;
   playing: boolean;
   onToggle: () => void;
 }) {
-  const label = `${bpm} BPM`;
+  const { bpm } = tempo;
   return (
     <div
       className="bpm-float"
       data-playing={playing}
-      style={bpm ? ({ '--beat': `${60 / bpm}s` } as CSSProperties) : undefined}
+      style={bpm ? ({ '--beat': `${clickSeconds(tempo)}s` } as CSSProperties) : undefined}
     >
       {bpm ? (
         <button
           type="button"
           className="bpm-trigger"
           aria-pressed={playing}
-          aria-label={playing ? `Stop click, ${label}` : `Start click, ${label}`}
+          aria-label={`${playing ? 'Stop' : 'Start'} click, ${tempoWords(tempo)}`}
           onClick={onToggle}
         >
           {playing ? <Pause size={12} aria-hidden="true" /> : <MetronomeIcon size={13} />}
-          <span>{label}</span>
+          <span>{tempoText(tempo)}</span>
         </button>
       ) : (
         <span aria-label="BPM not set">— BPM</span>
@@ -2447,6 +2454,7 @@ function useClick({
   accentBeatOne,
   volume,
   meter,
+  unit,
   onBeat,
 }: {
   bpm: number | null;
@@ -2455,6 +2463,7 @@ function useClick({
   accentBeatOne: boolean;
   volume: number;
   meter: string | undefined;
+  unit: TempoUnit | undefined;
   onBeat: (isDownbeat: boolean, label: number) => void;
 }) {
   const onBeatRef = useRef(onBeat);
@@ -2474,7 +2483,7 @@ function useClick({
         // A context the browser won't start leaves the flash to keep time.
         audio: context?.state === 'running' ? context : null,
         bpm,
-        options: { sound, accentBeatOne, countIn: 'none', volume, meter },
+        options: { sound, accentBeatOne, countIn: 'none', volume, meter, unit },
         onBeat: (_beatInBar, isDownbeat, label) => onBeatRef.current(isDownbeat, label),
       });
     };
@@ -2489,7 +2498,7 @@ function useClick({
       cancelled = true;
       stopLoop?.();
     };
-  }, [accentBeatOne, audioRef, bpm, meter, sound, volume]);
+  }, [accentBeatOne, audioRef, bpm, meter, unit, sound, volume]);
 }
 
 function SheetDock({

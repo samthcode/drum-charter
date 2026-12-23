@@ -14,7 +14,7 @@ import { usePlayReadout, type PlayFollowState, type PlayReadoutStore } from './u
 export function PlayTransport({
   follow,
   timeline,
-  bpm,
+  tempo,
   showBpm,
   onPlay,
   onPause,
@@ -24,7 +24,8 @@ export function PlayTransport({
 }: {
   follow: PlayFollowState & { readout: PlayReadoutStore };
   timeline: FollowTimeline | null;
-  bpm: number | null;
+  /** The song tempo as read, or empty without one. */
+  tempo: string;
   /** Gig mode shows the tempo on the idle button, which replaces the count-in chip. */
   showBpm: boolean;
   onPlay: () => void;
@@ -63,7 +64,7 @@ export function PlayTransport({
   switch (phase) {
     case 'idle':
       primary = {
-        label: `Play${showBpm && bpm ? ` ${bpm} BPM` : ''}${timeline ? '' : ' (needs a tempo)'}`,
+        label: `Play${showBpm && tempo ? ` ${tempo}` : ''}${timeline ? '' : ' (needs a tempo)'}`,
         icon: 'play',
         word: '',
       };
@@ -105,7 +106,7 @@ export function PlayTransport({
     follow: LocateFixed,
   }[primary.icon];
   // A lyric-timed song plays without a BPM, so only a missing tempo shows "— BPM".
-  const idleBpm = showBpm && (bpm || !timeline) ? (bpm ? `${bpm} BPM` : '— BPM') : null;
+  const idleBpm = showBpm && (tempo || !timeline) ? tempo || '— BPM' : null;
 
   return (
     <span className="play-transport" data-status={phase}>

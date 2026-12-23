@@ -9,15 +9,18 @@ import type { Chart, LyricLine } from '@/lib/model-core';
 import { barLength, barsInSeconds, sectionTimings, type Tempo } from '@/lib/section-tempo';
 import { sheetLabel, vocalEntryLabel, vocalOffset } from '@/lib/sheet';
 import { isUntouchedLyricStart } from '@/lib/slicing-state';
+import { timingOptions } from '@/lib/song-tempo';
+import { tempoText, writtenBeatSeconds } from '@/lib/tempo-unit';
 import { usePreferences } from './preferences';
 import { PillSheet } from './ui';
 import styles from './timing-inspector.module.css';
 
-function tempoText({ bpm, meter }: Tempo) {
+function tempoLine(tempo: Tempo) {
+  const { bpm, meter } = tempo;
   return [
-    bpm ? `${bpm} BPM` : 'No BPM',
+    bpm ? tempoText(tempo) : 'No BPM',
     meter || '4 beats assumed',
-    bpm ? `${barLength({ bpm, meter }).toFixed(2)} s/bar` : null,
+    bpm ? `${barLength(tempo).toFixed(2)} s/bar` : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -66,19 +69,19 @@ export function TimingInspector({
   const { prefs } = usePreferences();
   const {
     source,
-    content: { bpm, meter, sections },
+    content: { bpm, meter, tempoUnit, sections },
   } = chart;
   const timed = source.lines.filter((line) => line.time != null).length;
   const visible = isUntouchedLyricStart(chart)
     ? []
     : sections.filter((s) => !s.candidate && !s.cue);
-  const spans = computeSectionSpans(sections, source, { bpm, meter, duration });
-  const timings = sectionTimings(sections, bpm, meter);
+  const spans = computeSectionSpans(sections, source, timingOptions(chart.content, duration));
+  const timings = sectionTimings(sections, bpm, meter, tempoUnit);
 
   return (
     <PillSheet
       title="Timing inspector"
-      subtitle={tempoText({ bpm: bpm ?? 0, meter })}
+      subtitle={tempoLine({ bpm: bpm ?? 0, meter, unit: tempoUnit })}
       size="tall"
       onClose={onClose}
     >
@@ -112,7 +115,7 @@ export function TimingInspector({
               {runs.map((run) => (
                 <p key={run.offset}>
                   {runs.length > 1 && `Bar ${run.offset + 1} · `}
-                  {tempoText(run)}
+                  {tempoLine(run)}
                 </p>
               ))}
               <dl>
@@ -169,14 +172,14 @@ export function TimingInspector({
                     <dt>Downbeat vs first lyric</dt>
                     <dd>
                       {(span.start - first.time).toFixed(2)} s ·{' '}
-                      {((span.start - first.time) / (60 / runs[0].bpm)).toFixed(2)} beats
+                      {((span.start - first.time) / writtenBeatSeconds(runs[0])).toFixed(2)} beats
                     </dd>
                   </>
                 )}
                 {offset !== undefined && (
                   <>
                     <dt>Vocal entry set by you</dt>
-                    <dd>{vocalEntryLabel(offset, runs[0].meter)}</dd>
+                    <dd>{vocalEntryLabel(offset, runs[0].meter, runs[0].unit)}</dd>
                   </>
                 )}
                 <dt>Section source</dt>

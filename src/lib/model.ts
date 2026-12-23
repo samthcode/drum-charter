@@ -62,11 +62,14 @@ export const SourceSchema = z.object({
     })
     .optional(),
 });
+// Optional v1 field: what a BPM counts. Absent means the metre's written beat.
+const TempoUnitSchema = z.enum(['dotted-quarter', 'quarter', 'eighth', 'half']);
 export const ChangeSchema = z.object({
   id,
   bar: z.number().int().min(1).max(9999),
   bpm: optionalNumber,
   meter: z.string().max(12),
+  tempoUnit: TempoUnitSchema.optional(),
   note: z.string().max(1000),
 });
 export const LyricRangeSchema = z
@@ -97,6 +100,9 @@ export const SectionSchema = z
     bpm: optionalNumber,
     meter: z.string().max(12),
     bpmScope: z.enum(['section', 'following']).optional(),
+    // Optional v1 marker: this section's metre goes back afterwards instead of carrying on.
+    meterScope: z.literal('section').optional(),
+    tempoUnit: TempoUnitSchema.optional(),
     pickupBeats: z.number().min(0).max(16).optional(),
     vocalDelayBeats: z.number().positive().max(16).optional(),
     pickup: short,
@@ -204,7 +210,9 @@ export const ChartContentSchema = z.object({
   bpm: optionalNumber,
   // Optional v1 marker: true when BPM was auto-populated, false when explicitly edited/cleared.
   bpmAuto: z.boolean().optional(),
+  // Legacy v1 field, never shown or read. `tempoUnit` says what the BPM counts.
   beatUnit: z.enum(['quarter', 'dotted-quarter', 'eighth', 'half']),
+  tempoUnit: TempoUnitSchema.optional(),
   meter: z.string().max(12),
   notes: z.string().max(10_000),
   sections: z.array(SectionSchema).max(300),

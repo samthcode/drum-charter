@@ -280,7 +280,7 @@ export function SetlistView({ id }: { id: string }) {
                 ? [
                     artistLabel(resolved.song.artist),
                     resolved.archived ? 'Saved copy' : resolved.chart.content.name,
-                    resolved.chart.content.bpm ? bpmLabel(resolved.chart.content.bpm) : '',
+                    bpmLabel(resolved.chart.content, ''),
                     dur ?? '',
                   ].filter(Boolean)
                 : [];

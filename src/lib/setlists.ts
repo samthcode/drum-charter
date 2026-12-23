@@ -150,7 +150,11 @@ export function setlistExport(library: Library, setlist: Setlist, look?: ChartLo
     cover.entries.push({
       title: document.title,
       detail: [document.artist, document.arrangement].filter(Boolean).join(' · '),
-      tempo: document.bpm ? `${document.bpm} BPM` : '',
+      tempo: document.bpm
+        ? document.bpmUnit === 'BPM'
+          ? `${document.bpm} BPM`
+          : `${document.bpmUnit} = ${document.bpm}`
+        : '',
       bars: document.totalBars ? `${document.totalBars} bars` : '',
       note: entry.note,
     });

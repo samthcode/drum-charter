@@ -33,9 +33,11 @@ import {
   sectionStartBpm,
   timingWindow,
 } from '@/lib/bar-detection';
+import { sectionStart } from '@/lib/section-tempo';
+import type { TempoUnit } from '@/lib/tempo-unit';
 import { SectionTiming, type TimingLabel, type TimingPreview } from './section-timing';
 import timingStyles from './tempo-controls.module.css';
-import { cueLabel, sectionMeter, sheetsDraft } from '@/lib/drums';
+import { cueLabel, sheetsDraft } from '@/lib/drums';
 import { SheetAttachments, useHoldChart } from './sheet-music';
 import { SAVE_FLASH_MS } from '@/lib/motion';
 import { usePreferences } from './preferences';
@@ -82,6 +84,7 @@ export function SectionEditSheet({
   duration,
   source,
   meter = '4/4',
+  tempoUnit,
   initialField = 'type',
   subtitle,
   allowCue = true,
@@ -93,6 +96,7 @@ export function SectionEditSheet({
   section: Section;
   sections: readonly Section[];
   meter?: string;
+  tempoUnit?: TempoUnit;
   songBpm?: number | null;
   duration?: number | null;
   source?: LyricSource;
@@ -116,6 +120,7 @@ export function SectionEditSheet({
   const [timingOpen, setTimingOpen] = useState(false);
   const [timing, setTiming] = useState<SectionTimingDraft>();
   const timingLink = useRef<HTMLButtonElement>(null);
+  const start = sectionStart(sections, section.id, { bpm: songBpm, meter, unit: tempoUnit });
   const inherited = sectionStartBpm(
     sections.map((item) => (item.id === section.id ? { ...item, bpm: null } : item)),
     section.id,
@@ -157,11 +162,14 @@ export function SectionEditSheet({
             }
           : row,
       );
-      return computeSectionBarSuggestions(rows, source, { bpm: songBpm, meter, duration }).find(
-        (s) => s.sectionId === section.id,
-      )?.snap.bars;
+      return computeSectionBarSuggestions(rows, source, {
+        bpm: songBpm,
+        meter,
+        unit: tempoUnit,
+        duration,
+      }).find((s) => s.sectionId === section.id)?.snap.bars;
     },
-    [source, sections, section.id, role, songBpm, meter, duration],
+    [source, sections, section.id, role, songBpm, meter, tempoUnit, duration],
   );
   const followsEstimates = canAutoUpdateBars(section);
   // A manual count can go back to the estimate on request.
@@ -242,7 +250,7 @@ export function SectionEditSheet({
       const draft = structuredClone(section);
       applyDraft(draft, nextTiming);
       const rows = sections.map((row) => (row.id === section.id ? draft : row));
-      const options = { bpm: songBpm, meter, duration };
+      const options = { bpm: songBpm, meter, unit: tempoUnit, duration };
       const window = timingWindow(rows, source, options, section.id);
       if (!window) return null;
       const estimated = computeSectionBarSuggestions(rows, source, options);
@@ -269,6 +277,7 @@ export function SectionEditSheet({
       applyDraft,
       songBpm,
       meter,
+      tempoUnit,
       duration,
       liveLabel,
       prefs.sectionNumbering,
@@ -280,11 +289,15 @@ export function SectionEditSheet({
   const changesFor = useCallback(
     (nextTiming = timing) =>
       source && !isCue
-        ? estimateChanges(sections, source, { bpm: songBpm, meter, duration }, section.id, (t) =>
-            applyDraft(t, nextTiming),
+        ? estimateChanges(
+            sections,
+            source,
+            { bpm: songBpm, meter, unit: tempoUnit, duration },
+            section.id,
+            (t) => applyDraft(t, nextTiming),
           )
         : [],
-    [source, isCue, sections, songBpm, meter, duration, section.id, applyDraft, timing],
+    [source, isCue, sections, songBpm, meter, tempoUnit, duration, section.id, applyDraft, timing],
   );
   const changes = useMemo(() => changesFor(), [changesFor]);
   // On the Timing page, this section's own automatic count follows the timing: say so.
@@ -443,7 +456,8 @@ export function SectionEditSheet({
           preview={preview}
           aside={(next) => estimateRows(next)}
           inherited={inherited}
-          meter={sectionMeter(meter, sections, section.id)}
+          meter={start.meter}
+          tempoUnit={start.unit}
           formId={formId}
           onDone={(next) => {
             setTiming(next);
@@ -711,7 +725,7 @@ export function SectionEditSheet({
               >
                 Timing
                 <span>
-                  {timingLabel(timing ?? section, sectionMeter(meter, sections, section.id)) ||
+                  {timingLabel(timing ?? section, start) ||
                     (inherited ? `Inherit · ${inherited} BPM` : 'Set tempo')}{' '}
                   <ChevronRight size={15} aria-hidden="true" />
                 </span>
@@ -744,7 +758,7 @@ export function SectionEditSheet({
             <SheetAttachments
               draft={music}
               onChange={setMusic}
-              meter={sectionMeter(meter, sections, section.id)}
+              meter={start.meter}
               label={isCue ? cueLabel(notes) : liveLabel}
             />
             {estimateRows()}

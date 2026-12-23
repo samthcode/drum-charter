@@ -29,6 +29,7 @@ import {
   noteText,
   preferredView,
   redetectWithEdits,
+  sectionTimingDraft,
   vocalEntryLabel,
   vocalEntryText,
   vocalOffset,
@@ -49,14 +50,15 @@ describe('timeline tempo changes', () => {
     const repeat = { ...scoped, id: 'repeat' };
     const back = newSection();
     const sections = [opening, carried, newSection(), scoped, repeat, back, newSection()];
+    const at = (bpm: number) => [{ bar: 1, tempo: { bpm, meter: '4/4' } }];
     expect([...timelineTempoChanges(sections, 120)]).toEqual([
-      [carried.id, [{ bar: 1, bpm: 110 }]],
-      [scoped.id, [{ bar: 1, bpm: 98 }]],
-      [back.id, [{ bar: 1, bpm: 110 }]],
+      [carried.id, at(110)],
+      [scoped.id, at(98)],
+      [back.id, at(110)],
     ]);
   });
 
-  it('uses the last played bar across cues, ignoring metre-only and out-of-range changes', () => {
+  it('uses the last played bar across cues, marking a new metre and ignoring out-of-range changes', () => {
     const verse = newSection();
     verse.bars = 8;
     verse.changes = [120, null, 132, 132, 140].map((bpm, i) => ({
@@ -72,11 +74,12 @@ describe('timeline tempo changes', () => {
       [
         verse.id,
         [
-          { bar: 1, bpm: 120 },
-          { bar: 5, bpm: 132 },
+          { bar: 1, tempo: { bpm: 120, meter: '4/4' } },
+          { bar: 3, meter: '3/4' },
+          { bar: 5, tempo: { bpm: 132, meter: '3/4' } },
         ],
       ],
-      [chorus.id, [{ bar: 1, bpm: 100 }]],
+      [chorus.id, [{ bar: 1, tempo: { bpm: 100, meter: '3/4' } }]],
     ]);
   });
 });
@@ -544,7 +547,7 @@ describe('vocal entry', () => {
     chart.content.sections = chart.source.lines.map((line) => newSection('', 'verse', [line]));
     const target = chart.content.sections[1];
     const draft = {
-      timing: { bpm: null, ...withVocalOffset(4) },
+      timing: { ...sectionTimingDraft(target), ...withVocalOffset(4) },
       role: target.role,
       roleTouched: false,
       isCue: false,

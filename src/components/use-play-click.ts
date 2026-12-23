@@ -2,13 +2,14 @@
 
 import { useEffect, useRef, type RefObject } from 'react';
 import {
-  beatsPerBar,
   countInBeats,
   countInBeatSounds,
   scheduleClick,
   type ClickSound,
   type CountInLength,
 } from '@/lib/count-in';
+import { barLength } from '@/lib/section-tempo';
+import { clicksPerBar } from '@/lib/tempo-unit';
 import { songClicks, type Click, type FollowTimeline, type Tempo } from '@/lib/play-follow';
 import type { PlayStatus } from './use-play-follow';
 
@@ -68,16 +69,20 @@ export function usePlayClick({
   useEffect(() => {
     if (!running || !timeline || !count) return;
     let audio = sound === 'silent' ? null : audioRef.current;
-    const beatSeconds = 60 / count.bpm;
-    const leadBeats = countInBeats(count.length, count.meter);
-    const barBeats = beatsPerBar(count.meter);
+    const leadBeats = countInBeats(count.length, count.meter, count.unit);
+    const barBeats = clicksPerBar(count.meter, count.unit);
+    const beatSeconds = barLength(count) / barBeats;
 
     // The count-in's beats run up to the downbeat at 0, skipping the rests of a called one.
     const countClicks = (from: number, to: number): Click[] => {
       const clicks: Click[] = [];
       for (let i = 0; i < leadBeats; i++) {
         const time = -(leadBeats - i) * beatSeconds;
-        if (time >= from && time < to && countInBeatSounds(count.length, i, count.meter))
+        if (
+          time >= from &&
+          time < to &&
+          countInBeatSounds(count.length, i, count.meter, count.unit)
+        )
           clicks.push({ time, accent: i % barBeats === 0 });
       }
       return clicks;
@@ -112,7 +117,7 @@ export function usePlayClick({
       if (to <= scheduledTo) return;
       const clicks = countClicks(scheduledTo, to);
       if (through) {
-        const fallback = timeline.startTempo ?? { bpm: count.bpm, meter: count.meter };
+        const fallback = timeline.startTempo ?? count;
         clicks.push(...songClicks(timeline, fallback, Math.max(0, scheduledTo), to));
       }
       scheduledTo = to;

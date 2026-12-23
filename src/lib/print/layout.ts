@@ -910,11 +910,11 @@ function chartHead(c: Ctx, doc: RenderDocument): Head {
   const meta: [string, string][] = [];
   if (c.look.showMeta && !doc.lyricsOnly)
     meta.push(
-      [doc.bpm ? String(doc.bpm) : '—', 'BPM'],
+      [doc.bpm ? String(doc.bpm) : '—', doc.bpmUnit.toUpperCase()],
       [doc.meter || '—', 'TIME'],
       [doc.totalBars === null ? '?' : String(doc.totalBars), 'BARS'],
     );
-  else if (c.look.showMeta && doc.bpm) meta.push([String(doc.bpm), 'BPM']);
+  else if (c.look.showMeta && doc.bpm) meta.push([String(doc.bpm), doc.bpmUnit.toUpperCase()]);
   return {
     title: doc.title,
     by: c.look.showBy ? [doc.artist, doc.arrangement].filter(Boolean).join(' · ') : '',
