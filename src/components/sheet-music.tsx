@@ -59,16 +59,20 @@ import {
   syncLinkedScore,
   uniqueGeneratedScoreName,
   unlinkedMusic,
+  placeMusic,
   updateLinkedDraft,
   type DrumSheet,
+  type LinkedPlace,
   type SheetsDraft,
 } from '@/lib/drums';
+import { usesScore, type ReuseChoices, type ReusePlace } from '@/lib/score-reuse';
 import { pluralize } from '@/lib/format';
 import type { Library, LyricCue } from '@/lib/model-core';
 import { guardDraftNavigation } from '@/lib/navigation';
 import { noteText, sheetLabel } from '@/lib/sheet';
 import { useScoreLabels, useScoreList } from './score-list';
 import { DrumKey, DrumScore } from './drum-stave';
+import { AlsoUseIn, WhereUsed } from './score-uses';
 import { PillHeroButton, PillIconCell } from './pill-dock';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
@@ -287,6 +291,7 @@ export function DrumPreview({
   onVisibility,
   onScale,
   onUnlink,
+  usedIn = [],
   libraryActions,
 }: {
   sheet: DrumSheet;
@@ -297,6 +302,8 @@ export function DrumPreview({
   onScale?: () => void;
   /** Present when this placement is linked to a score in Sheet Music. */
   onUnlink?: () => void;
+  /** The other places that follow this score. */
+  usedIn?: LinkedPlace[];
   libraryActions?: ActionMenuItem[];
 }) {
   const description = useId();
@@ -420,6 +427,7 @@ export function DrumPreview({
           <DrumScore sheet={sheet} large id={description} />
         </button>
       )}
+      <WhereUsed places={usedIn} title={libraryActions ? 'Used in' : 'Also used in'} />
       <DrumKey />
     </PillSheet>
   );
@@ -536,6 +544,14 @@ export function MusicReader({
           }
           onUnlink={onUpdate && linked ? () => onUpdate(unlinkedMusic(sheet), sheet) : undefined}
           onEdit={onUpdate ? (next) => saveEdit(next, sheet) : undefined}
+          usedIn={
+            sheet.sourceId
+              ? linkedTargets(sheet.sourceId, {
+                  chartId: chartMusic.chartId,
+                  placementId: sheet.id,
+                }).places
+              : undefined
+          }
         />
       )}
       {linkedPrompt && <HoldChartOpen>{linkedPrompt}</HoldChartOpen>}
@@ -1095,12 +1111,20 @@ export function SheetAttachments({
   onChange,
   meter,
   label,
+  reuse,
 }: {
   draft: SheetsDraft;
   onChange: Dispatch<SetStateAction<SheetsDraft>>;
   meter: string;
   /** The section or cue being edited, as its open form names it. */
   label: string;
+  /** The chart's other sections, and which of them the form will give each score to. */
+  reuse?: {
+    same: ReusePlace[];
+    others: ReusePlace[];
+    choices: ReuseChoices;
+    onChange: Dispatch<SetStateAction<ReuseChoices>>;
+  };
 }) {
   const { library, mutate, getLibrary } = useWorkspace();
   const host = useContext(ChartMusic);
@@ -1157,6 +1181,23 @@ export function SheetAttachments({
   }
   const replace = (next: DrumSheet) =>
     change((list) => list.map((s) => (s.id === next.id ? next : s)));
+  function reuseIn(sheet: DrumSheet, places: ReusePlace[], on: boolean) {
+    // Sections share one score, so a copy joins Sheet Music first.
+    if (!sheet.sourceId) {
+      let score = sheet;
+      mutate((lib) => {
+        score = saveMusic(lib, sheet);
+      });
+      replace(placeMusic(sheet, score, score.id));
+    }
+    reuse!.onChange((choices) => ({
+      ...choices,
+      [sheet.id]: {
+        ...(sheet.sourceId && choices[sheet.id]),
+        ...Object.fromEntries(places.map(({ section }) => [section.id, on])),
+      },
+    }));
+  }
   const existing = editing && sheets.some((s) => s.id === editing.id);
   function save(next: DrumSheet) {
     if (!existing) {
@@ -1176,13 +1217,13 @@ export function SheetAttachments({
     if (!sourceId) return saveCopy(next);
     const updateAll = (edited: DrumSheet) => {
       // Another tab may have changed, unlinked or removed the score since this form opened.
-      const wasStored = original.some((s) => s.id === editing.id);
+      const before = original.find((s) => s.id === editing.id);
       const livePlacement = chartSheets().find((s) => s.id === editing.id);
       const liveLibrary = getLibrary().sheetMusic?.find((s) => s.id === sourceId);
       const placementChanged =
-        wasStored &&
+        before &&
         (!livePlacement ||
-          livePlacement.sourceId !== sourceId ||
+          livePlacement.sourceId !== before.sourceId ||
           !sameScore(livePlacement, editing));
       if (placementChanged || (liveLibrary && !sameScore(liveLibrary, editing))) {
         saveCopy(edited);
@@ -1282,6 +1323,15 @@ export function SheetAttachments({
                 reveal.current = sheet.id;
                 replace(unlinkedMusic(sheet));
               }}
+            />
+          )}
+          {reuse && (
+            <AlsoUseIn
+              name={scoreName(sheet)}
+              same={reuse.same}
+              others={reuse.others}
+              isUsed={({ section }) => usesScore(section, sheet, reuse.choices)}
+              onChange={(places, on) => reuseIn(sheet, places, on)}
             />
           )}
           {conflict === sheet.id && (
