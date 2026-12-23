@@ -1259,6 +1259,55 @@ test.describe('linked scores edited from an open form', () => {
     await expect(form.getByRole('button', { name: /^Make a copy/ })).toHaveCount(0);
   });
 
+  test('a form asks about its own changes, not a linked score that is already stored', async ({
+    page,
+  }) => {
+    const score = pocket();
+    await openSong(
+      page,
+      (chart) => {
+        chart.content.sections[0].sheets = [linkedMusicCopy(score)];
+        chart.content.lyricCues = [
+          { line: 0, placement: 'end', text: 'Fill', sheets: [linkedMusicCopy(score)] },
+        ];
+      },
+      [score],
+    );
+    const form = page.getByRole('dialog');
+    const update = async (from: string, to: string) => {
+      await rename(page, from, to);
+      await button(prompt(page), 'Update linked').tap();
+      await expect(prompt(page)).toBeHidden();
+    };
+    await notes(page).tap();
+    await update('Pocket', 'Louder');
+    // Stepping away and back shows the score as it now is.
+    await button(form, 'Save and next section').tap();
+    await button(form, 'Save and previous section').tap();
+    await expect(form.getByRole('button', { name: /^Edit Louder\b/ })).toBeVisible();
+    await update('Louder', 'Loudest');
+    await button(form, 'Cancel').tap();
+    await expect(form).toHaveCount(0);
+    await expect(previews(page, 'Loudest').first()).toBeVisible();
+
+    // Anything else in the form is still asked about, and is all that Discard drops.
+    await notes(page).tap();
+    await update('Loudest', 'Pocket');
+    await page.getByLabel('Section notes').fill('Not this');
+    await button(form, 'Cancel').tap();
+    await button(page, 'Discard').tap();
+    await expect(form).toHaveCount(0);
+    await expect(previews(page, 'Pocket').first()).toBeVisible();
+    await expect(page.locator('.timeline-reading').first()).not.toContainText('Not this');
+
+    await switchSheetView(page, 'Lyrics');
+    await button(page, 'Edit cues').tap();
+    await page.getByRole('button', { name: /^Edit cue.*Fill/ }).tap();
+    await update('Pocket', 'Louder');
+    await button(form, 'Cancel').tap();
+    await expect(form).toHaveCount(0);
+  });
+
   test('a lyric cue can still be deleted after a linked update', async ({ page }) => {
     const score = pocket();
     await openSong(

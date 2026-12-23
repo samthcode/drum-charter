@@ -268,6 +268,38 @@ test('chart notes sit over the sections, and unsaved words are asked about', asy
   await expect(page.getByText('Brushes throughout')).toBeVisible();
 });
 
+test('Copy on the Cut page saves what was typed first, and copies that', async ({ page }) => {
+  const id = await openChart(page, false, written);
+  await page.goto(`/charts/${id}/cut`);
+  const toast = (text: string) => page.getByText(text, { exact: true });
+  await page.getByRole('button', { name: 'Edit Verse 1 details' }).click();
+  await button(page, 'Copy Verse 1 metadata').click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(toast('Copied Verse 1 — tap Paste on any section')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Edit Verse 1 details' }).click();
+  // Words are a count the form takes, so they are saved and copied as they stand.
+  await bars(page).fill('vamp');
+  await page.getByLabel('Section notes').fill('Cross-stick');
+  await button(page, 'Copy Verse 1 metadata').click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(toast('Saved and copied Verse 1 — tap Paste on any section')).toBeVisible();
+  await page.getByRole('button', { name: 'Paste metadata into Intro' }).click();
+
+  // What saving did to other sections is still said, with its Undo.
+  await page.getByRole('button', { name: 'Edit Verse 2 details' }).click();
+  await button(page, 'Bridge').click();
+  await button(page, 'Copy Bridge metadata').click();
+  await expect(toast('Saved and copied Bridge. Updated 1 other section')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(names(page).nth(0)).toHaveText('Verse 1');
+  await expect(names(page).nth(1)).toHaveText('Bridge');
+  const rows = page.locator('.timeline-reading');
+  for (const row of [0, 1]) await expect(rows.nth(row)).toContainText('Cross-stick');
+  for (const row of [0, 1]) await expect(rows.nth(row)).toContainText('vamp');
+});
+
 test('a score chosen for other sections is saved with its own section and never the next', async ({
   page,
 }) => {
