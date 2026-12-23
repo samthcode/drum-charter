@@ -148,8 +148,10 @@ function stepsVoice(sheet: DrumSheet, rhythm: number, beats: BeatPlace[]): Voice
   );
   const step = (to - from) / steps;
   const events = Array.from({ length: steps }, (_, i) => {
-    const event = { tick: i, value, dotted, beam: -1 };
     const at = from + i * step;
+    // Without a number the steps are plain notes, so they are beamed by the beat.
+    const beam = label ? -1 : beats.findLast((b) => b.start <= at + 1e-6)!.start;
+    const event = { tick: i, value, dotted, beam };
     return [
       { ...event, at, hits: hits.filter((h) => h.tick === i) },
       ...Array.from({ length: rests }, (_, r) => ({

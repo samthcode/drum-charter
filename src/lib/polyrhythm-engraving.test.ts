@@ -240,6 +240,21 @@ describe('how polyrhythms are engraved', () => {
     expect(label(8, 4)).toBeUndefined();
   });
 
+  it('beams a rhythm by the beat only where it needs no number', () => {
+    const beams = (meter: DrumMeter, beats: number, steps: number) => {
+      const sheet = score(meter, 1, [
+        { bar: 0, beat: 0, beats, steps, hits: every(steps, 'high') },
+      ]);
+      const { regions } = engraved(sheet).at(-1)!.layout;
+      return regions.flatMap((r) => r.beams.map((b) => b.xs.length));
+    };
+    expect(beams('4/4', 4, 16)).toEqual([4, 4, 4, 4]);
+    expect(beams('4/4', 4, 8)).toEqual([2, 2, 2, 2]);
+    expect(beams('6/8', 2, 12)).toEqual([6, 6]);
+    expect(beams('7/8', 3, 7)).toEqual([2, 2, 3]);
+    expect(beams('4/4', 4, 9)).toEqual([9]);
+  });
+
   it('draws nothing for a rhythm without notes', () => {
     const [stave] = scoreLines(groove(score('4/4', 1, [])), 340, false);
     const drawn = (polyrhythms: Polyrhythm[]) => {
