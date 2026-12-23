@@ -23,9 +23,12 @@ import { preserveRemovedMusic, relinkMusic } from '@/lib/drums';
 import {
   ConflictError,
   consumePreloadedLibrary,
+  dropUnsaved,
+  keepUnsaved,
   preloadLibrary,
   readLibrary,
   saveLibrary,
+  takeUnsaved,
 } from '@/lib/library-store';
 import { onPageLeave } from '@/lib/page-leave';
 
@@ -76,6 +79,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const channel = useRef<BroadcastChannel | null>(null);
   const mounted = useRef(false);
   const flush = useRef<() => Promise<void>>(async () => {});
+  const kept = useRef(false);
 
   // Edits made close together share a save, except once the page is hidden: a phone may never
   // run the timer.
@@ -139,13 +143,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     mounted.current = true;
     consumePreloadedLibrary()
-      .then((value) => {
+      .then(async (value) => {
         if (cancelled) return;
-        renumberChartNames(value.charts);
+        const unsaved = await takeUnsaved(value);
+        if (cancelled) return;
+        const library = unsaved ?? value;
+        renumberChartNames(library.charts);
         revision.current = value.revision;
-        publish(value);
-        updateStatus('saved');
+        publish(library);
+        updateStatus(unsaved ? 'saving' : 'saved');
         setReady(true);
+        if (unsaved) {
+          generation.current++;
+          dirty.current = true;
+          saveSoon(0);
+        }
       })
       .catch(() => {
         if (cancelled) return;
@@ -161,7 +173,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       mounted.current = false;
       if (timer.current) clearTimeout(timer.current);
     };
-  }, [publish, updateStatus]);
+  }, [publish, saveSoon, updateStatus]);
 
   useEffect(() => {
     flush.current = async () => {
@@ -172,6 +184,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       try {
         const nextRevision = await saveLibrary(snapshot, revision.current);
         revision.current = nextRevision;
+        if (kept.current) dropUnsaved();
+        kept.current = false;
         channel.current?.postMessage({ revision: nextRevision });
         if (!mounted.current) return;
         // Keep revision updated on the ref without triggering a full-tree library re-render.
@@ -198,7 +212,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     };
   }, [saveSoon, updateStatus]);
 
-  useEffect(() => onPageLeave(() => void flush.current()), []);
+  useEffect(
+    () =>
+      onPageLeave((gone) => {
+        void flush.current();
+        if (!gone || !dirty.current || statusRef.current === 'conflict') return;
+        keepUnsaved(current.current, revision.current);
+        kept.current = true;
+      }),
+    [],
+  );
 
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
