@@ -39,7 +39,7 @@ export { durationLabel };
 
 let lastInputWasKeyboard = false;
 let lastPointerTarget: EventTarget | null = null;
-let lastPointer: { x: number; y: number } | null = null;
+let lastPointer: { x: number; y: number; time: number } | null = null;
 let inputTrackerInstalled = false;
 
 function ensureInputModalityTracker() {
@@ -57,7 +57,7 @@ function ensureInputModalityTracker() {
     (event) => {
       lastInputWasKeyboard = false;
       lastPointerTarget = event.target;
-      lastPointer = { x: event.clientX, y: event.clientY };
+      lastPointer = { x: event.clientX, y: event.clientY, time: event.timeStamp };
     },
     { capture: true, passive: true },
   );
@@ -788,23 +788,29 @@ function runPillCloseMorph(
 type SheetExit = { velocity: number; fromSearch: boolean; bump: boolean };
 const sheetExits = new WeakMap<HTMLDialogElement, SheetExit>();
 
-/** A second tap this soon, on the same spot, belongs to the first. */
+/** A second tap this soon after the first, on the same spot, belongs to it. */
 const DOUBLE_TAP = { ms: 300, px: 16 };
 
 /**
  * The page takes taps as soon as a sheet starts closing. A double tap on Save or × must not
- * reach whatever the dock shows there, so one repeat on the same spot is dropped.
+ * reach whatever the dock shows there, so a repeat on the same spot is dropped. A tap anywhere
+ * else ends that: the next one is meant, even where the first was (Add in the next sheet).
  */
 function ignoreDoubleTap() {
   if (lastInputWasKeyboard || !lastPointer) return;
-  const { x, y } = lastPointer;
+  // Timed from the tap itself: a sheet that flashes before it closes, or a busy page, must not
+  // stretch this over a tap that was meant.
+  const { x, y, time } = lastPointer;
   const drop = (event: PointerEvent) => {
-    if (Math.hypot(event.clientX - x, event.clientY - y) > DOUBLE_TAP.px) return;
+    const apart = Math.hypot(event.clientX - x, event.clientY - y);
+    if (apart > DOUBLE_TAP.px || lastPointer!.time - time > DOUBLE_TAP.ms) {
+      document.removeEventListener('click', drop, true);
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
   };
   document.addEventListener('click', drop, true);
-  setTimeout(() => document.removeEventListener('click', drop, true), DOUBLE_TAP.ms);
 }
 
 type SheetGhost = {

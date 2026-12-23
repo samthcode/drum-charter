@@ -5,14 +5,14 @@ import {
   recordDismissedSpot,
   sectionLyricLines,
 } from './bar-detection';
-import { sectionBars } from './bar-count';
+import { parseBarCount, sectionBars } from './bar-count';
 import { cutSections, migrateChartPinnedLines, sectionLineRange, syncChartRanges } from './cut';
-import { copySheets, uid, type Chart, type Section } from './model-core';
+import { copySheets, uid, type Chart, type LyricSource, type Section } from './model-core';
 import { mergeScores, splitScores } from './score-placement';
-import { sectionStart, sectionTimings, secondsInBars } from './section-tempo';
+import { sectionTimings, secondsInBars, type SectionTiming } from './section-tempo';
 import { barText, insertSheetLine, sheetLines } from './sheet';
-import { songTempo, timingOptions } from './song-tempo';
-import { sameTempo, type Tempo } from './tempo-unit';
+import { timingOptions } from './song-tempo';
+import { writtenUnit, type Tempo } from './tempo-unit';
 
 /**
  * Whole-section edits from the section sheet, shared by Chart and Cut. Words stay where they are
@@ -23,26 +23,103 @@ import { sameTempo, type Tempo } from './tempo-unit';
 const find = (chart: Chart, id: string) => chart.content.sections.find((s) => s.id === id);
 const sings = (section: Section) => section.lines.length > 0;
 
+/** The song's lines a section holds word for word. Its own edited copy has none. */
+function sungRange(section: Section, source: LyricSource) {
+  const range = sings(section) ? sectionLineRange(section, source) : null;
+  if (!range || section.lyricRange) return range;
+  return section.lines.every((line, i) => line.text === source.lines[range.start + i].text)
+    ? range
+    : null;
+}
+
 /** Lyric-free sections sit on the seam between their neighbours' words. */
 function settle(chart: Chart) {
   let end = 0;
   for (const section of cutSections(chart.content.sections)) {
-    if (sings(section)) end = section.lyricRange?.end ?? end;
+    if (sings(section)) end = sectionLineRange(section, chart.source)?.end ?? end;
     else if (section.lyricRange) section.lyricRange = { start: end, end };
   }
   syncChartRanges(chart);
 }
 
-/** Restate the tempo a later section had, if an edit above it took that tempo away. */
-export function keepTempo(chart: Chart, id: string | undefined, before: Tempo | undefined) {
-  const section = id && find(chart, id);
-  if (!section || !before) return;
-  const now = sectionStart(chart.content.sections, section.id, songTempo(chart.content));
-  if (now.meter !== before.meter) section.meter = before.meter;
-  if (now.bpm !== before.bpm && before.bpm) section.bpm = before.bpm;
-  if (now.meter !== before.meter || !sameTempo(now, before)) {
-    if (before.unit) section.tempoUnit = before.unit;
-    else delete section.tempoUnit;
+type Runs = SectionTiming['runs'];
+/** The tempo and metre at every bar of every section, by section. */
+export type SectionRuns = Map<string, Runs>;
+
+const timingsOf = ({ content }: Chart) =>
+  sectionTimings(content.sections, content.bpm, content.meter || '4/4', content.tempoUnit);
+export function sectionRuns(chart: Chart): SectionRuns {
+  return new Map([...timingsOf(chart)].map(([id, { runs }]) => [id, runs]));
+}
+/** The tempo in force after so many bars of a section. */
+const runAt = (runs: Runs, offset: number) => runs.findLast((run) => run.offset <= offset)!;
+/** What a tempo counts. No unit changes the speed of a metre in semiquavers. */
+const counts = ({ meter, unit }: Tempo) => writtenUnit(meter) && (unit ?? writtenUnit(meter));
+const matches = (a: Tempo, b: Tempo) =>
+  a.bpm === b.bpm && a.meter === b.meter && counts(a) === counts(b);
+
+/**
+ * Give sections back the tempo and metre they had before an edit around them, bar for bar, writing
+ * down only what they would otherwise have lost. Sections missing from `wanted` are left alone.
+ */
+export function keepTempos(chart: Chart, wanted: SectionRuns) {
+  let runs = sectionRuns(chart);
+  for (const section of chart.content.sections) {
+    const want = wanted.get(section.id);
+    if (!want || !runs.has(section.id)) continue;
+    const restate = (at: Pick<Section, 'bpm' | 'meter' | 'tempoUnit'>, offset: number) => {
+      const before = want.find((run) => run.offset === offset);
+      if (!before) return;
+      const read = () => runAt(runs.get(section.id)!, offset);
+      if (matches(read(), before)) return;
+      if (read().meter !== before.meter) at.meter = before.meter;
+      if (read().bpm !== before.bpm && before.bpm) at.bpm = before.bpm;
+      runs = sectionRuns(chart);
+      if (counts(read()) === counts(before)) return;
+      const unit = before.unit ?? writtenUnit(before.meter);
+      if (unit) at.tempoUnit = unit;
+      else delete at.tempoUnit;
+      runs = sectionRuns(chart);
+    };
+    restate(section, 0);
+    const bars = sectionBars(section) ?? Infinity;
+    for (const change of [...section.changes].sort((a, b) => a.bar - b.bar))
+      if (change.bar <= bars) restate(change, change.bar - 1);
+  }
+}
+
+/** Sections that play differently from `wanted`, such as one with no tempo that has taken one. */
+export function changedTempos(chart: Chart, wanted: SectionRuns) {
+  const runs = sectionRuns(chart);
+  return chart.content.sections.filter((section) => {
+    const now = runs.get(section.id);
+    // A count estimated afresh can bring a change into the section or leave it out.
+    return wanted.get(section.id)?.some((before) => {
+      const run = now?.find(({ offset }) => offset === before.offset);
+      return run && !matches(run, before);
+    });
+  });
+}
+
+/** Say how far a section's timing reaches, so that what came after it still does. */
+function carryOn(chart: Chart, section: Section, following: Tempo) {
+  const { bpmScope, meterScope, changeScope } = section;
+  const only = {
+    bpmScope: section.bpm ? ('section' as const) : undefined,
+    meterScope: section.meter ? ('section' as const) : undefined,
+  };
+  for (const scopes of [
+    { bpmScope, meterScope, changeScope },
+    { bpmScope, meterScope, changeScope: 'section' as const },
+    { ...only, changeScope: 'section' as const },
+    { bpmScope: section.bpm ? ('following' as const) : undefined },
+    { bpmScope, meterScope, changeScope },
+  ]) {
+    for (const key of ['bpmScope', 'meterScope', 'changeScope'] as const) delete section[key];
+    Object.assign(section, scopes);
+    for (const key of ['bpmScope', 'meterScope', 'changeScope'] as const)
+      if (!section[key]) delete section[key];
+    if (matches(timingsOf(chart).get(section.id)!.following, following)) return;
   }
 }
 
@@ -89,7 +166,9 @@ export function duplicateSection(chart: Chart, id: string): string | null {
   delete copy.spotKey;
   delete copy.pickupBeats;
   delete copy.vocalDelayBeats;
+  const runs = sectionRuns(chart);
   sections.splice(sections.indexOf(original) + 1, 0, copy);
+  keepTempos(chart, runs.set(copy.id, runs.get(id) ?? []));
   return copy.id;
 }
 
@@ -114,9 +193,11 @@ export function moveSection(
   const row = rows[at];
   const other = rows[at + (direction === 'up' ? -1 : 1)];
   if (!row || !other) return false;
+  const runs = sectionRuns(chart);
   const [a, b] = [sections.indexOf(row), sections.indexOf(other)];
   sections[a] = other;
   sections[b] = row;
+  keepTempos(chart, runs);
   if (!row.cue && !other.cue && sings(row) && sings(other)) {
     const words = ({ lines, cueIds, lyricRange }: Section) => ({ lines, cueIds, lyricRange });
     const own = words(row);
@@ -130,6 +211,7 @@ export function moveSection(
     }
     settle(chart);
     estimate(chart, [row.id, other.id], duration);
+    keepTempos(chart, runs);
   } else settle(chart);
   return true;
 }
@@ -156,6 +238,14 @@ export function linesBefore(chart: Chart, id: string, bars: number, duration?: n
   return Math.round((lines.length * bars) / total);
 }
 
+/** The runs from one bar up to another, counted from the first of them. */
+const runsWithin = (runs: Runs, from: number, to: number): Runs => [
+  { ...runAt(runs, from), offset: 0 },
+  ...runs
+    .filter((run) => run.offset > from && run.offset < to)
+    .map((run) => ({ ...run, offset: run.offset - from })),
+];
+
 /** Make two sections of one, the first `bars` long. Returns the second. */
 export function splitSection(
   chart: Chart,
@@ -170,14 +260,10 @@ export function splitSection(
     return null;
   migrateChartPinnedLines(chart);
   const words = linesBefore(chart, id, bars, duration);
-  const range = sectionLineRange(first, chart.source);
-  const { runs } = sectionTimings(
-    sections,
-    chart.content.bpm,
-    chart.content.meter || '4/4',
-    chart.content.tempoUnit,
-  ).get(id)!;
-  const at = runs.findLast((run) => run.offset <= bars)!;
+  const range = sungRange(first, chart.source);
+  const wanted = sectionRuns(chart);
+  const { runs, following } = timingsOf(chart).get(id)!;
+  const at = runAt(runs, bars);
   const second: Section = {
     ...structuredClone(first),
     id: uid(),
@@ -233,6 +319,10 @@ export function splitSection(
   }
   sections.splice(sections.indexOf(first) + 1, 0, second);
   settle(chart);
+  wanted.set(first.id, runsWithin(runs, 0, bars)).set(second.id, runsWithin(runs, bars, total));
+  keepTempos(chart, new Map([first.id, second.id].map((half) => [half, wanted.get(half)!])));
+  carryOn(chart, second, following);
+  keepTempos(chart, wanted);
   return second.id;
 }
 
@@ -244,39 +334,97 @@ export function mergeTarget(sections: readonly Section[], id: string): Section |
   return at < 0 || rows[at].cue || next?.cue ? undefined : next;
 }
 
+/** Two counts written as one, which comes to their sum, or to nothing if either is unknown. */
+function joinCounts(a: string, b: string) {
+  const [x, y] = [a, b].map(parseBarCount);
+  if (x === null || y === null) return `${a || '?'} + ${b || '?'}`;
+  const plain = `${a} + ${b}`;
+  // Beside a plus, "4 x 2" could repeat the whole line, so its sign is closed up.
+  const tight = plain.replace(/(?<=[\d)])\s*[x×*]\s*(?=[\d(])/gi, 'x');
+  return [plain, tight].find((text) => parseBarCount(text) === x + y) ?? `${x} + ${y}`;
+}
+
+/** Changes that fall inside a section, in order. One past the end of its bars plays nowhere. */
+const playedChanges = (section: Section) =>
+  section.changes
+    .filter((change) => change.bar <= (sectionBars(section) ?? Infinity))
+    .sort((a, b) => a.bar - b.bar);
+
+/**
+ * The tempo a merge has nowhere to put: with no count for the first section, nothing says which
+ * bar the second one starts on.
+ */
+export function unplacedTempo(chart: Chart, id: string): Tempo | null {
+  const first = find(chart, id);
+  const second = mergeTarget(chart.content.sections, id);
+  if (!first || !second || sectionBars(first) !== null) return null;
+  const runs = sectionRuns(chart);
+  const end = runs.get(first.id)!.at(-1)!;
+  return runs.get(second.id)!.find((run) => !matches(run, end)) ?? null;
+}
+
+/** Everything written in a section, with nothing left out that the merged one has no place for. */
+function joinNotes(first: Section, second: Section) {
+  const placed = new Set([...playedChanges(first), ...playedChanges(second)]);
+  const spare = (section: Section, lost: boolean) =>
+    section.changes.filter((change) => lost || !placed.has(change)).map((change) => change.note);
+  return [
+    first.notes,
+    ...spare(first, false),
+    second.notes,
+    ...spare(second, sectionBars(first) === null),
+  ]
+    .map((note) => note.trim())
+    .filter((note, i, all) => note && all.indexOf(note) === i)
+    .join('\n');
+}
+
+/** Whether two sections fit in one. Nothing is cut short to make them. */
+export const canMerge = (first: Section, second: Section) =>
+  first.changes.length + second.changes.length < 100 &&
+  first.lines.length + second.lines.length <= 800 &&
+  joinNotes(first, second).length <= 10_000;
+
 /** Join the next section on to this one: bars, words, notes, music and any change of tempo. */
 export function mergeWithNext(chart: Chart, id: string): boolean {
-  const { sections, bpm, meter, tempoUnit } = chart.content;
+  const { sections } = chart.content;
   const first = find(chart, id);
   const second = mergeTarget(sections, id);
-  if (!first || !second) return false;
-  migrateChartPinnedLines(chart);
-  const rows = sheetLines(sections);
-  const after = rows[rows.indexOf(second) + 1];
-  const timings = sectionTimings(sections, bpm, meter || '4/4', tempoUnit);
-  const tempoAfter = after && timings.get(after.id)?.runs[0];
-  const end = timings.get(first.id)!.runs.at(-1)!;
-  const start = timings.get(second.id)!.runs[0];
+  if (!first || !second || !canMerge(first, second)) return false;
   const bars = sectionBars(first);
   const total = sectionBars(second);
+  const changes = [playedChanges(first), playedChanges(second)];
+  const notes = joinNotes(first, second);
+  migrateChartPinnedLines(chart);
+  const wanted = sectionRuns(chart);
+  const { following } = timingsOf(chart).get(second.id)!;
+  const [own, taken] = [wanted.get(first.id)!, wanted.get(second.id)!];
 
+  first.changes = changes[0];
   if (bars !== null) {
-    const change = {
-      id: uid(),
-      bar: bars + 1,
-      bpm: sameTempo(start, end) || !start.bpm ? null : start.bpm,
-      meter: start.meter === end.meter ? '' : start.meter,
-      note: '',
-      ...(start.unit && { tempoUnit: start.unit }),
-    };
-    if (change.bpm || change.meter) first.changes.push(change);
-    first.changes.push(...second.changes.map((item) => ({ ...item, bar: item.bar + bars })));
+    const [end, start] = [own.at(-1)!, taken[0]];
+    if (!matches(end, start))
+      first.changes.push({
+        id: uid(),
+        bar: bars + 1,
+        bpm: start.bpm && start.bpm !== end.bpm ? start.bpm : null,
+        meter: start.meter === end.meter ? '' : start.meter,
+        note: '',
+        ...(start.unit && { tempoUnit: start.unit }),
+      });
+    first.changes.push(...changes[1].map((item) => ({ ...item, bar: item.bar + bars })));
+    wanted.set(first.id, [...own, ...taken.map((run) => ({ ...run, offset: run.offset + bars }))]);
   }
   const written = first.expression || second.expression || bars === null || total === null;
   if (barText(first) || barText(second)) {
-    first.expression = written
-      ? `${barText(first) || '?'} + ${barText(second) || '?'}`.slice(0, 400)
-      : undefined;
+    const text = joinCounts(barText(first), barText(second));
+    first.expression = !written
+      ? undefined
+      : text.length <= 400
+        ? text
+        : bars !== null && total !== null
+          ? `${bars} + ${total}`
+          : `${bars ?? '?'} + ${total ?? '?'}`;
     first.bars = bars !== null && total !== null ? bars + total : null;
   }
   const automatic = !written && canAutoUpdateBars(first) && canAutoUpdateBars(second);
@@ -290,14 +438,12 @@ export function mergeWithNext(chart: Chart, id: string): boolean {
     const { role, name, titleMode } = second;
     Object.assign(first, { role, name, titleMode });
   }
-  first.notes = [first.notes.trim(), second.notes.trim()]
-    .filter((note, i, all) => note && all.indexOf(note) === i)
-    .join('\n');
+  first.notes = notes;
   first.sheets = mergeScores(first.sheets, second.sheets, bars);
   if (!first.sheets) delete first.sheets;
   first.highlight ??= second.highlight;
 
-  const [a, b] = [first, second].map((s) => (sings(s) ? sectionLineRange(s, chart.source) : null));
+  const [a, b] = [first, second].map((section) => sungRange(section, chart.source));
   const joined = a && b ? (a.end === b.start ? { start: a.start, end: b.end } : null) : (a ?? b);
   if (joined && (a || !sings(first)) && (b || !sings(second))) first.lyricRange = joined;
   else if (sings(first) || sings(second)) delete first.lyricRange;
@@ -306,7 +452,9 @@ export function mergeWithNext(chart: Chart, id: string): boolean {
   first.boundaryLocked = true;
   sections.splice(sections.indexOf(second), 1);
   settle(chart);
-  keepTempo(chart, after?.id, tempoAfter);
+  keepTempos(chart, new Map([[first.id, wanted.get(first.id)!]]));
+  carryOn(chart, first, following);
+  keepTempos(chart, wanted);
   return true;
 }
 
@@ -316,12 +464,10 @@ export function removeSection(chart: Chart, id: string): boolean {
   const row = find(chart, id);
   if (!row) return false;
   migrateChartPinnedLines(chart);
-  const rows = sheetLines(sections);
-  const after = rows[rows.indexOf(row) + 1];
-  const tempo = after && sectionStart(sections, after.id, songTempo(chart.content));
+  const wanted = sectionRuns(chart);
   recordDismissedSpot(chart, row);
   sections.splice(sections.indexOf(row), 1);
   settle(chart);
-  keepTempo(chart, after?.id, tempo);
+  keepTempos(chart, wanted);
   return true;
 }

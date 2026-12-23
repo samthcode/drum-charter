@@ -68,7 +68,7 @@ test('Check sections walks through the guesses, and a skipped one stays to check
   await button(page, 'Confirm').click();
   await expect(dialog(page)).toContainText('Checking 2 of 2');
   await title(page, 'Verse 2');
-  await button(page, 'Leave for later').click();
+  await button(page, 'Skip for now').click();
   await expect(dialog(page)).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Check 1 section' }).click();
@@ -156,6 +156,77 @@ test('half and double time say what they would do to the bars', async ({ page })
   await expect(tempo).toHaveValue('200');
   await button(page, /^Half the tempo, 100 BPM/).click();
   await expect(tempo).toHaveValue('100');
+});
+
+test('half and double time go there and back, and add no sections', async ({ page }) => {
+  await openChart(page, false, (chart, song) => {
+    written(chart, song);
+    chart.content.bpm = 123.05;
+  });
+  const sections = await names(page).allTextContents();
+  await page.getByRole('button', { name: /^Audio/ }).click();
+  await page.getByRole('button', { name: /^Preview and tempo details/ }).click();
+  const tempo = page.getByLabel('Tempo', { exact: true });
+  await button(page, /^Half the tempo/).click();
+  await expect(tempo).toHaveValue('61.53');
+  await button(page, /^Double the tempo/).click();
+  await expect(tempo).toHaveValue('123.05');
+  await button(page, /^Double the tempo/).click();
+  await expect(tempo).toHaveValue('246.1');
+  await page.keyboard.press('Escape');
+  await expect(names(page)).toHaveText(sections);
+});
+
+test('a change inside a section ends with it, unless it is told to carry on', async ({ page }) => {
+  await openChart(page, false, written);
+  const openTiming = async (name: string) => {
+    await page.getByRole('button', { name: `Edit ${name} type` }).click();
+    await button(page, /^Timing/).click();
+  };
+  const save = async () => {
+    await button(page, 'Done').click();
+    await button(page, 'Save').click();
+    await expect(dialog(page)).toHaveCount(0);
+  };
+  const scope = dialog(page).getByRole('group', { name: 'Apply these changes to' });
+  await openTiming('Verse 1');
+  await button(page, 'Add change').click();
+  // A note alone changes no timing, so there is nothing to carry on.
+  await expect(scope).toHaveCount(0);
+  await dialog(page).getByLabel('Other time signature from bar 2').fill('2/4');
+  await expect(scope.getByRole('button', { name: 'This section' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await save();
+
+  await openTiming('Verse 2');
+  await expect(button(page, 'Inherit · 4/4')).toBeVisible();
+  await save();
+
+  await openTiming('Verse 1');
+  await scope.getByRole('button', { name: 'From here' }).click();
+  await save();
+  await openTiming('Verse 2');
+  await expect(button(page, 'Inherit · 2/4')).toBeVisible();
+});
+
+test('Arrange says so when a section takes on a tempo it did not have', async ({ page }) => {
+  await openChart(page, false, (chart, song) => {
+    written(chart, song);
+    song.bpm = null;
+    chart.content.bpm = null;
+    Object.assign(chart.content.sections[1], { bpm: 90, bpmScope: 'following' });
+  });
+  await page.getByRole('button', { name: 'Edit Intro type' }).click();
+  await button(page, /^Arrange/).click();
+  await button(page, 'Move down').click();
+  await expect(dialog(page)).toContainText('Intro had no tempo and now plays at 90 BPM');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(names(page)).toHaveText(['Intro', 'Verse 1', 'Verse 2']);
 });
 
 test('chart notes sit over the sections, and unsaved words are asked about', async ({ page }) => {

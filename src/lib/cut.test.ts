@@ -1141,3 +1141,116 @@ describe('lyrics, cues and sections across a change of words', () => {
     });
   });
 });
+
+describe('words of a section’s own', () => {
+  /** Three sections of two lines. The first has reworded, extra and missing lines of its own. */
+  const edited = () => {
+    const made = newChart('song', parseLyrics('a1\na2\n\nb1\nb2\n\nc1\nc2'));
+    const { lines } = made.source;
+    made.content.sections = [0, 2, 4].map((at) => ({
+      ...newSection('Part', 'verse', structuredClone(lines.slice(at, at + 2))),
+      id: `s${at}`,
+      bars: 8,
+    }));
+    return made;
+  };
+  const words = (made: Chart) =>
+    made.content.sections.map((section) => section.lines.map((line) => line.text).join(' / '));
+  const own = (id: string, text: string) => ({ id, text, time: null, stanza: 0 });
+
+  it('survive an edit to the cuts elsewhere', () => {
+    const edits: [(made: Chart) => unknown, string[]][] = [
+      [(made) => moveBoundary(made, 's4', 'down'), ['mine / a2 / more', 'b1 / b2 / c1', 'c2']],
+      [(made) => cutAtLine(made, 3), ['mine / a2 / more', 'b1', 'b2', 'c1 / c2']],
+      [(made) => insertEmptyCutSection(made), ['mine / a2 / more', 'b1 / b2', 'c1 / c2', '']],
+      [(made) => removeSectionHeading(made, 's4'), ['mine / a2 / more', 'b1 / b2 / c1 / c2']],
+    ];
+    for (const [edit, expected] of edits) {
+      const made = edited();
+      const { lines } = made.content.sections[0];
+      lines[0].text = 'mine';
+      lines.push(own('new', 'more'));
+      made.content.sections[0].cueIds = ['new'];
+      edit(made);
+      expect(words(made)).toEqual(expected);
+      expect(made.content.sections[0].cueIds).toContain('new');
+      expect(made.source.lines.map((line) => line.text).join()).toBe('a1,a2,b1,b2,c1,c2');
+    }
+  });
+
+  it('go with their line when it changes section', () => {
+    for (const [edit, expected] of [
+      [(made: Chart) => cutAtLine(made, 1), ['mine', 'a2 / more', 'b1 / b2', 'c1 / c2']],
+      [(made: Chart) => moveBoundary(made, 's2', 'up'), ['mine', 'a2 / more / b1 / b2', 'c1 / c2']],
+      [
+        (made: Chart) => removeSectionHeading(made, 's0'),
+        ['mine / a2 / more / b1 / b2', 'c1 / c2'],
+      ],
+    ] as const) {
+      const made = edited();
+      const { lines } = made.content.sections[0];
+      lines[0].text = 'mine';
+      lines.push(own('new', 'more'));
+      edit(made);
+      expect(words(made)).toEqual(expected);
+    }
+  });
+
+  it('stay put when they match none of the song', () => {
+    const made = edited();
+    made.content.sections[1].lines = [own('x', 'all new'), own('y', 'words')];
+    cutAtLine(made, 5);
+    expect(made.content.sections.find((s) => s.id === 's2')!.lines).toHaveLength(2);
+    const gone = edited();
+    gone.content.sections[1].lines = [own('x', 'all new')];
+    removeSectionHeading(gone, 's2');
+    expect(words(gone).join(' ')).toContain('all new');
+  });
+
+  it('do not bring back a line taken out of a section', () => {
+    const made = edited();
+    made.content.sections[0].lines.pop();
+    moveBoundary(made, 's4', 'down');
+    expect(words(made)).toEqual(['a1', 'b1 / b2 / c1', 'c2']);
+  });
+
+  it('are never lost or doubled, whatever the chart', () => {
+    let seed = 7;
+    const upTo = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    for (let run = 0; run < 3000; run++) {
+      const song = Array.from({ length: 12 }, (_, i) => `Line ${i}`).join('\n');
+      const made = newChart('song', parseLyrics(song));
+      const sections: Section[] = (made.content.sections = []);
+      for (let at = upTo(2), end = 0; at < 12; at = end + (upTo(5) ? 0 : 1)) {
+        end = Math.min(12, at + 1 + upTo(4));
+        const lines = structuredClone(made.source.lines.slice(at, end));
+        const mine = own(`own${run}-${at}`, `Own ${at}`);
+        const change = upTo(6);
+        if (change === 0) lines[upTo(lines.length)].text = mine.text;
+        if (change === 1) lines.splice(upTo(lines.length + 1), 0, mine);
+        if (change === 2 && lines.length > 1) lines.splice(upTo(lines.length), 1);
+        if (change === 3) lines.splice(0, lines.length, mine);
+        sections.push({ ...newSection('Part', 'verse', lines), bars: 8 });
+        if (!upTo(4)) sections.push({ ...newSection('Break', 'solo'), bars: 4 });
+      }
+      const all = () => made.content.sections.flatMap((s) => s.lines.map((line) => line.text));
+      const each = () =>
+        new Map(made.content.sections.map((s) => [s.id, s.lines.map((line) => line.text)]));
+      const [before, rows] = [all(), each()];
+      const at = upTo(sections.length);
+      const { id } = sections[at];
+      const edit = upTo(4);
+      if (edit === 0) cutAtLine(made, upTo(12));
+      if (edit === 1) insertEmptyCutSection(made, { atIndex: upTo(6) });
+      if (edit === 2) removeSectionHeading(made, id);
+      if (edit === 3) {
+        // Only this heading moves, so only the two sections it stands between can change.
+        const near = [id, sections[at - 1]?.id, sections[at + 1]?.id];
+        moveBoundary(made, id, upTo(2) ? 'up' : 'down');
+        for (const [other, words] of each())
+          if (!near.includes(other)) expect(words, `run ${run}`).toEqual(rows.get(other));
+      } else expect(all(), `run ${run}`).toEqual(expect.arrayContaining(before));
+      expect(new Set(all()).size, `run ${run}`).toBe(all().length);
+    }
+  });
+});

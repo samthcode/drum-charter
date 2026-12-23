@@ -481,6 +481,8 @@ export function SectionEditSheet({
 
   const at = walk.ids.indexOf(section.id);
   const [announcement, setAnnouncement] = useState('');
+  /** What an arrangement could not leave as it was. */
+  const [notice, setNotice] = useState('');
   const [needsBars, setNeedsBars] = useState(false);
   /** The page behind holds still while a form is open: show it what was just saved. */
   const refresh = () => hold?.(getLibrary());
@@ -508,6 +510,7 @@ export function SectionEditSheet({
   function step(direction: 1 | -1, confirmed = false) {
     const id = walk.ids[at + direction];
     if (!id || savedFlash) return;
+    setNotice('');
     // Nothing entered means nothing to save, and no empty step in Undo.
     if (dirty || confirmed) {
       onSave(saved(confirmed));
@@ -548,8 +551,9 @@ export function SectionEditSheet({
     }
     // Anything typed here goes with the section.
     if (dirty) onSave(saved());
-    const next = arrange(section.id, action);
+    const { next, note } = arrange(section.id, action);
     refresh();
+    setNotice(note);
     setStored(null);
     if (!next) return;
     if (next !== section.id)
@@ -642,8 +646,8 @@ export function SectionEditSheet({
                   <button
                     type="button"
                     className={styles.sheetBarAction}
-                    aria-label={walk.checking ? 'Leave for later' : 'Save and next section'}
-                    title={walk.checking ? 'Leave for later' : 'Save and next section'}
+                    aria-label={walk.checking ? 'Skip for now' : 'Save and next section'}
+                    title={walk.checking ? 'Skip for now' : 'Save and next section'}
                     disabled={!walk.checking && at === walk.ids.length - 1}
                     onClick={() => (at === walk.ids.length - 1 ? discard.guard(finish) : step(1))}
                   >
@@ -668,9 +672,9 @@ export function SectionEditSheet({
           )
         }
       >
-        <span className="sr-only" role="status">
-          {announcement}
-        </span>
+        <p className={notice && page !== 'timing' ? styles.notice : 'sr-only'} role="status">
+          {notice || announcement}
+        </p>
         {page === 'timing' ? (
           <SectionTiming
             initial={timing ?? section}

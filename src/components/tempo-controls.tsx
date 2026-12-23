@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import { usePreferences } from './preferences';
 import { useTapTempo } from './tap-tempo';
@@ -39,8 +40,11 @@ export function TempoControls({
     onCommit?.(next);
   }
   const current = numeric(value) ?? placeholder;
+  // Halving 123.05 has to round, so doubling it again goes back to the number it came from.
+  const [last, setLast] = useState<{ from: number; to: number; factor: number } | null>(null);
   const scaled = (factor: number, sign: string, name: string) => {
-    const next = current ? Math.round(current * factor * 100) / 100 : null;
+    const back = last && current === last.to && factor * last.factor === 1;
+    const next = back ? last.from : current ? Math.round(current * factor * 100) / 100 : null;
     const usable = next !== null && next >= 1 && next <= 999;
     const bars = usable && barsAt?.(next);
     return (
@@ -50,7 +54,8 @@ export function TempoControls({
         disabled={!usable}
         aria-label={[usable ? `${name}, ${next} BPM` : name, bars].filter(Boolean).join(', ')}
         onClick={() => {
-          if (!usable) return;
+          if (!usable || !current) return;
+          setLast({ from: current, to: next, factor });
           tap.reset();
           onChange(String(next));
           onCommit?.(String(next));
