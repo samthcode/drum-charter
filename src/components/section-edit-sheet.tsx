@@ -194,7 +194,8 @@ export function SectionEditSheet({
   heading?: HeadingMove;
   onSave: (draft: SectionEditDraft) => void;
   onClose: () => void;
-  onCopy?: () => void;
+  /** Cut only: called as the sheet leaves, with the draft if it has anything to save first. */
+  onCopy?: (draft?: SectionEditDraft) => void;
   onEditLyrics?: () => void;
 }) {
   // Hold the same draft across both the section fields and the Timing page.
@@ -230,7 +231,9 @@ export function SectionEditSheet({
   const { timing, role, isCue, useCustomTitle, customTitle, notes, music, reuse, updates } = draft;
   const { restoreEstimate, barsConfirmed, barsTouched, manualBars } = draft;
   const reused = pendingReuse(sections, section.id, music.sheets, reuse);
-  const dirty = entered(draft, reused) !== entered(sectionDraft(section));
+  // A linked score edited here is stored already, and only `original` has kept up with it.
+  const untouched = { ...sectionDraft(section), music: { ...music, sheets: music.original } };
+  const dirty = entered(draft, reused) !== entered(untouched);
   const discard = useDiscardGuard({
     dirty: dirty && !savedFlash,
     sheet: sheetRef,
@@ -514,9 +517,10 @@ export function SectionEditSheet({
     // Nothing entered means nothing to save, and no empty step in Undo.
     if (dirty || confirmed) {
       onSave(saved(confirmed));
-      refresh();
       setAnnouncement(`${confirmed ? 'Confirmed' : 'Saved'} ${liveLabel}.`);
     } else setAnnouncement('');
+    // With nothing left to save, a linked score may still have changed in the chart.
+    refresh();
     go(id, direction);
   }
   function submitDraft() {
@@ -609,12 +613,17 @@ export function SectionEditSheet({
             <PillHeroButton onClick={backToSection}>Done</PillHeroButton>
           ) : (
             <>
-              {onCopy && !walk.checking && (
+              {onCopy && !isCue && !walk.checking && (
                 <button
                   type="button"
                   className={`${styles.sheetBarAction} pill-vdiv`}
                   aria-label={`Copy ${liveLabel} metadata`}
-                  onClick={() => sheetRef.current?.close({ bump: false, onAfterClose: onCopy })}
+                  onClick={() =>
+                    sheetRef.current?.close({
+                      bump: false,
+                      onAfterClose: () => onCopy(dirty ? saved() : undefined),
+                    })
+                  }
                 >
                   <Copy size={14} aria-hidden="true" />
                   <span>Copy</span>

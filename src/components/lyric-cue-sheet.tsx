@@ -131,8 +131,7 @@ export function LyricCueSheet({
   const sheetRef = useRef<PillSheetHandle>(null);
   const discard = useDiscardGuard({
     dirty:
-      text.trim() !== written.trim() ||
-      JSON.stringify(sheets) !== JSON.stringify(initial?.sheets ?? []),
+      text.trim() !== written.trim() || JSON.stringify(sheets) !== JSON.stringify(music.original),
     sheet: sheetRef,
     what: 'Your changes to this cue have not been saved.',
   });

@@ -82,7 +82,7 @@ import { PillAnchorButton, PillCell, PillDock, PillHeroButton, PillIconCell } fr
 import { usePreferences } from './preferences';
 import { SongArt } from './song-art';
 import { ChartMusic, useChartMusic, useMusicWarning } from './sheet-music';
-import { useToast } from './toast';
+import { useToast, type ToastOptions } from './toast';
 import { Button, ErrorMessage, PillSheet, type PillSheetHandle } from './ui';
 import { useChartHistory, useWorkspaceActions } from './workspace';
 import { ROLE_TONES, SectionEditSheet, type SectionEditField } from './section-edit-sheet';
@@ -121,7 +121,7 @@ export function CutPage({
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { editChart, mutate } = useWorkspaceActions();
+  const { editChart, getLibrary, mutate } = useWorkspaceActions();
   const { prefs } = usePreferences();
   const { showToast, dismissToast } = useToast();
   const recalcToastIdRef = useRef<number | null>(null);
@@ -401,9 +401,23 @@ export function CutPage({
     setAnnouncement(direction === 'up' ? `Moved ${label} up.` : `Moved ${label} down.`);
   }
 
-  function handleCopy(section: Section, label: string) {
+  /** Copy a section as it is stored, once anything typed in its form has been saved. */
+  function handleCopy(sectionId: string, draft?: SectionEditDraft) {
+    const said = draft && handleSaveSectionMeta(sectionId, draft);
+    const stored = getLibrary().charts.find((item) => item.id === chart.id)?.content.sections ?? [];
+    const section = stored.find((item) => item.id === sectionId);
+    // Another tab removed it, which the save has said.
+    if (!section) return;
+    const rows = cutSections(stored).filter((item) => !activeStampSet.has(item.id));
+    const label = sheetLabel(section, rows, prefs.sectionNumbering) ?? 'Section';
     setClipboard(copySectionMetadata(section, label));
-    showToast(`Copied ${label} — tap Paste on any section`);
+    const copied = `${draft ? 'Saved and copied' : 'Copied'} ${label}`;
+    // One toast shows at a time, so this one also carries what the save had to say.
+    const toast = showToast(
+      said ? `${copied}. ${said.message}` : `${copied} — tap Paste on any section`,
+      said?.options,
+    );
+    if (said?.options.action) recalcToastIdRef.current = toast;
   }
 
   function handlePaste(sectionId: string, label: string) {
@@ -432,6 +446,7 @@ export function CutPage({
     });
   }
 
+  /** Save a section's form. Returns the notice it showed, if there was one. */
   function handleSaveSectionMeta(sectionId: string, draft: SectionEditDraft) {
     let followed: string | null = null;
     let conflicts: string[] = [];
@@ -452,24 +467,21 @@ export function CutPage({
       }
     });
     if (conflicts.length) {
-      showToast('Kept changes from another tab · ' + conflicts.join(', '), {
-        tone: 'notice',
-        duration: 6500,
-      });
-      return;
+      const message = 'Kept changes from another tab · ' + conflicts.join(', ');
+      const options: ToastOptions = { tone: 'notice', duration: 6500 };
+      showToast(message, options);
+      return { message, options };
     }
     if (followed || removed) {
-      const summary = followed ?? `${pluralize(removed, 'sheet')} removed from chart`;
-      setAnnouncement(`${summary}. Undo available.`);
-      recalcToastIdRef.current = showToast(summary, {
-        action: {
-          label: 'Undo',
-          onClick: () => undoRef.current(false),
-        },
-      });
-    } else {
-      setAnnouncement('Section updated.');
+      const message = followed ?? `${pluralize(removed, 'sheet')} removed from chart`;
+      const options: ToastOptions = {
+        action: { label: 'Undo', onClick: () => undoRef.current(false) },
+      };
+      setAnnouncement(`${message}. Undo available.`);
+      recalcToastIdRef.current = showToast(message, options);
+      return { message, options };
     }
+    setAnnouncement('Section updated.');
   }
 
   function handleSaveLyrics(raw: string) {
@@ -1011,12 +1023,7 @@ export function CutPage({
                 handleMoveBoundary(editingSection.id, direction, editingSectionLabel),
             }}
             onCopy={
-              !editingSection.cue
-                ? () => {
-                    handleCopy(editingSection, editingSectionLabel);
-                    setEditingTarget(null);
-                  }
-                : undefined
+              !editingSection.cue ? (draft) => handleCopy(editingSection.id, draft) : undefined
             }
             onSave={(draft) => handleSaveSectionMeta(editingSection.id, draft)}
             onClose={() => setEditingTarget(null)}
