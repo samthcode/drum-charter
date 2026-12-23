@@ -40,6 +40,6 @@ Reusable drum scores at `/sheet-music`, chart and cue attachments, `DrumEditor`,
 ## Verification checklist
 
 - Unit tests: `src/lib/drum-notation.test.ts` (grids, split beats, tuplets, 32nd beams) and `src/lib/sheet-music-model.test.ts` (identity, remapping, Cut, backup round trips).
-- `src/lib/polyrhythm-engraving.test.ts` compares the real outlines of polyrhythms and fails when any share ink. It must never check exact positions or sizes.
+- Engraving collision tests: assert non-overlap and clearance invariants only (never exact coordinates or glyph dimensions), paired with visual spot-checks. `src/lib/polyrhythm-engraving.test.ts` compares the real outlines of polyrhythms.
 - Browser tests: `e2e/sheet-music.spec.ts`, `e2e/polyrhythm.spec.ts` and production `e2e/pwa.spec.ts` (cold offline launch of `/sheet-music` and gig view).
 - Visual spot-checks: compare against [docs/score-spacing.png](../score-spacing.png) for mixed beats, accents, tuplets, flams and ghost notes; verify sliding off the entry stave cancels a hit; verify exported PDFs match the export preview (including time-signature changes and long titles).
