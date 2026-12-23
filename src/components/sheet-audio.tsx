@@ -13,6 +13,8 @@ import {
 import type { Chart, Song } from '@/lib/model';
 import type { TempoSuggestion } from '@/lib/bar-detection';
 import { safeExternalUrl } from '@/lib/library-store';
+import { songTempo } from '@/lib/song-tempo';
+import { tempoText } from '@/lib/tempo-unit';
 import { lazyView } from '@/lib/lazy-view';
 import { useSongPreview, type SongPreviewController } from './audio';
 
@@ -76,12 +78,13 @@ function PreviewPlay({
 
 /** The click on its own, in the Audio ribbon: it runs until pressed again. */
 function ClickButton({
-  bpm,
+  tempo,
   clicking,
   beat,
   onToggle,
 }: {
-  bpm: number | null;
+  /** The tempo as read, or empty without one. */
+  tempo: string;
   clicking: boolean;
   beat: number | null;
   onToggle: () => void;
@@ -90,14 +93,14 @@ function ClickButton({
     <button
       type="button"
       className="audio-click"
-      disabled={!bpm}
+      disabled={!tempo}
       aria-pressed={clicking}
       aria-label={
-        !bpm
+        !tempo
           ? 'Click (needs a tempo)'
           : clicking
-            ? `Stop click, ${bpm} BPM`
-            : `Start click, ${bpm} BPM`
+            ? `Stop click, ${tempo}`
+            : `Start click, ${tempo}`
       }
       onClick={onToggle}
     >
@@ -163,6 +166,7 @@ export function useSheetAudio({
   const { stop } = preview;
   const tap = useTapTempo(onBpm);
   const [options, setOptions] = useState(false);
+  const say = (value: number) => tempoText({ ...songTempo(chart.content), bpm: value });
   const saved = bpm == null ? '' : String(bpm);
   const [draft, setDraft] = useState(saved);
   const [seen, setSeen] = useState(saved);
@@ -227,11 +231,16 @@ export function useSheetAudio({
         </span>
         <ChevronUp size={12} aria-hidden="true" />
       </button>
-      <ClickButton bpm={bpm} clicking={clicking} beat={clickBeat} onToggle={onToggleClick} />
+      <ClickButton
+        tempo={bpm ? say(bpm) : ''}
+        clicking={clicking}
+        beat={clickBeat}
+        onToggle={onToggleClick}
+      />
       <TempoTapButton bpm={bpm} measurement={tap.measurement} onTap={tap.tap} />
       {!detailsOpen && (
         <output className="sr-only" aria-live="polite">
-          {tap.measurement.bpm ? `${tap.measurement.bpm} BPM · tempo updated` : ''}
+          {tap.measurement.bpm ? `${say(tap.measurement.bpm)} · tempo updated` : ''}
         </output>
       )}
     </div>
@@ -299,16 +308,14 @@ export function useSheetAudio({
             <PillCell
               kicker="Click"
               // The beat it counts shows here, so a Silent click is seen working under the sheet.
-              value={
-                clicking ? String(clickBeat ?? '·') : clickTempo ? `${clickTempo} BPM` : 'Unset'
-              }
+              value={clicking ? String(clickBeat ?? '·') : clickTempo ? say(clickTempo) : 'Unset'}
               icon={clicking ? <Pause size={13} aria-hidden="true" /> : <MetronomeIcon size={13} />}
               flex
               divided
               disabled={!clicking && !clickTempo}
               aria-pressed={clicking}
               // While it runs, a steady name rather than the beat it counts.
-              aria-label={clicking ? `Click — Stop click, ${bpm} BPM` : undefined}
+              aria-label={clicking ? `Click — Stop click, ${say(bpm ?? 0)}` : undefined}
               srHint={!clickTempo ? '— Set a tempo to use the click' : '— Start click'}
               onClick={() => {
                 // A touch keeps the field focused, so blur may not have committed it yet.
@@ -389,7 +396,7 @@ export function useSheetAudio({
             >
               Review timing
               <span>
-                {review.bpm !== bpm ? `${review.bpm} BPM` : 'Tempo changes'}{' '}
+                {review.bpm !== bpm ? say(review.bpm) : 'Tempo changes'}{' '}
                 <ChevronRight size={15} aria-hidden="true" />
               </span>
             </button>
@@ -430,8 +437,13 @@ export function useSheetAudio({
               Math.round(lookup.bpmAlt ?? 0) !== tempoSuggestion.suggestedBpm) && (
               <div className="audio-tempo-suggestion" role="status">
                 <span>
-                  Sections align cleaner at <strong>{tempoSuggestion.suggestedBpm} BPM</strong> (
-                  {tempoSuggestion.adjustment === 'double' ? 'double time' : 'half time'})
+                  Sections align cleaner at <strong>{say(tempoSuggestion.suggestedBpm)}</strong> (
+                  {
+                    { double: 'double time', half: 'half time', third: 'the quavers were counted' }[
+                      tempoSuggestion.adjustment
+                    ]
+                  }
+                  )
                 </span>
                 <Button
                   kind="ghost"
@@ -447,7 +459,7 @@ export function useSheetAudio({
           <div className="audio-drawer-foot">
             <output aria-live="polite">
               {tap.measurement.bpm
-                ? `${tap.measurement.bpm} BPM · tempo updated`
+                ? `${say(tap.measurement.bpm)} · tempo updated`
                 : `Tap ${prefs.tapCount === 4 ? 'four' : prefs.tapCount} steady beats to set the tempo.`}
             </output>
             {song.bpmSource === 'freqblog' && (

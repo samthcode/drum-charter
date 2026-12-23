@@ -13,11 +13,13 @@ import { Minus, Plus } from 'lucide-react';
 import type { TimingSpan, TimingWindow } from '@/lib/bar-detection';
 import { beatsPerBar } from '@/lib/count-in';
 import {
+  sectionTimingDraft,
   vocalEntryLabel,
   vocalOffset,
   withVocalOffset,
   type SectionTimingDraft,
 } from '@/lib/sheet';
+import type { TempoUnit } from '@/lib/tempo-unit';
 import { useTapTempo } from './tap-tempo';
 import { TempoControls } from './tempo-controls';
 import { numeric } from './ui';
@@ -53,6 +55,7 @@ export function SectionTiming({
   initial,
   inherited,
   meter,
+  tempoUnit,
   preview,
   aside,
   onDone,
@@ -61,6 +64,7 @@ export function SectionTiming({
   initial: SectionTimingDraft;
   inherited: number | null;
   meter: string;
+  tempoUnit?: TempoUnit;
   /** Where the section would sit with this timing, or null without a tempo or timed lyrics. */
   preview: (timing: SectionTimingDraft) => TimingPreview | null;
   /** Shown under the controls for the timing as it stands, such as estimates it would change. */
@@ -76,7 +80,7 @@ export function SectionTiming({
   const [heldTiming, setHeldTiming] = useState<SectionTimingDraft | null>(null);
   const tap = useTapTempo((next) => setValue(String(next)));
   const bpm = numeric(value);
-  const tempo = { bpm, bpmScope: bpm ? scope : undefined };
+  const tempo = { ...sectionTimingDraft(initial), bpm, bpmScope: bpm ? scope : undefined };
   const timing: SectionTimingDraft = { ...tempo, ...withVocalOffset(offset) };
   const shown = preview(timing);
   const auto = offset === undefined ? shown : preview({ ...tempo, ...withVocalOffset(undefined) });
@@ -84,7 +88,7 @@ export function SectionTiming({
   const autoOffset = auto ? Math.round((auto.lyric.time - auto.current.start) / auto.beat) : 0;
   const effective = offset ?? autoOffset;
   const step = (beats: number) => setOffset(clamp(effective + beats));
-  const entry = keepOne(vocalEntryLabel(effective, meter));
+  const entry = keepOne(vocalEntryLabel(effective, meter, tempoUnit));
 
   // A short screen's sheet scrolls instead of growing, so a list appearing above would
   // push the controls down. Scroll by however far they moved, so they stay put.

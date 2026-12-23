@@ -1,5 +1,8 @@
+import { parseBarCount, sectionBars } from './bar-count';
 import { pluralize } from './format';
 import { sectionTimings, vocalEntryLabel, vocalEntryText, vocalOffset } from './section-tempo';
+import { timingOptions } from './song-tempo';
+import { sameTempo, tempoText, type Tempo, type TempoUnit } from './tempo-unit';
 import { syncChartRanges } from './cut';
 import {
   applyAutoTimingToChart,
@@ -7,6 +10,7 @@ import {
   computeSectionBarSuggestions,
   hasValidLyricTiming,
   type BarSnapResult,
+  type SongTiming,
 } from './bar-detection';
 import { reconcileSheets, type DrumSheet } from './drums';
 import {
@@ -153,6 +157,7 @@ export function applyBarText(section: Section, text: string): void {
     section.expression = undefined;
     return;
   }
+  section.bars = parseBarCount(next);
   section.expression = next;
 }
 
@@ -272,50 +277,99 @@ export function redetectWithEdits(chart: Chart, duration?: number | null) {
 
 export type SectionTimingDraft = Pick<
   Section,
-  'bpm' | 'bpmScope' | 'pickupBeats' | 'vocalDelayBeats'
+  | 'bpm'
+  | 'bpmScope'
+  | 'meter'
+  | 'meterScope'
+  | 'tempoUnit'
+  | 'changes'
+  | 'pickupBeats'
+  | 'vocalDelayBeats'
 >;
+
+/** Just the fields the Timing page edits, for drafts that start from a section. */
+export function sectionTimingDraft(section: SectionTimingDraft): SectionTimingDraft {
+  const { bpm, bpmScope, meter, meterScope, tempoUnit, changes } = section;
+  const { pickupBeats, vocalDelayBeats } = section;
+  return {
+    bpm,
+    bpmScope,
+    meter,
+    meterScope,
+    tempoUnit,
+    changes,
+    pickupBeats,
+    vocalDelayBeats,
+  };
+}
+
 function timingKey(s: SectionTimingDraft) {
   return JSON.stringify([
     s.bpm,
     s.bpm ? (s.bpmScope ?? 'following') : null,
+    s.meter,
+    s.meter ? (s.meterScope ?? 'following') : null,
+    s.tempoUnit,
+    s.changes.map(({ bar, bpm, meter, tempoUnit, note }) => [bar, bpm, meter, tempoUnit, note]),
     s.pickupBeats,
     s.vocalDelayBeats,
   ]);
 }
 
-export type TimelineTempo = { bar: number; bpm: number };
-/** Each effective tempo change, compared with the last played tempo, so the return
+/** What changes at a bar of a section: its tempo, its metre, a note, or several of them. */
+export type TimelineTempo = { bar: number; tempo?: Tempo; meter?: string; note?: string };
+/** Each effective tempo or metre change, compared with what was last played, so the return
  * after a section-only override is marked too. Cues carry timing forward but have no
  * bars of their own to play. */
 export function timelineTempoChanges(
   sections: readonly Section[],
   songBpm: number | null,
   meter?: string,
+  unit?: TempoUnit,
 ) {
-  const timings = sectionTimings(sections, songBpm, meter);
+  const timings = sectionTimings(sections, songBpm, meter, unit);
   const changes = new Map<string, TimelineTempo[]>();
-  let previous = songBpm ?? 0;
+  let previous: Tempo = { bpm: songBpm ?? 0, meter: meter || '4/4', ...(unit && { unit }) };
   for (const section of sections) {
     const timing = timings.get(section.id);
     if (!timing || section.cue) continue;
-    const labels: TimelineTempo[] = [];
-    for (const { bpm, offset } of timing.runs) {
-      if (bpm && bpm !== previous) labels.push({ bar: offset + 1, bpm });
-      previous = bpm;
+    const labels = new Map<number, TimelineTempo>();
+    for (const { offset, ...run } of timing.runs) {
+      const label = { bar: offset + 1 } as TimelineTempo;
+      if (run.bpm && !sameTempo(run, previous)) label.tempo = run;
+      if (run.meter !== previous.meter) label.meter = run.meter;
+      if (label.tempo || label.meter) labels.set(label.bar, label);
+      previous = run;
     }
-    if (labels.length) changes.set(section.id, labels);
+    const bars = sectionBars(section) ?? Infinity;
+    for (const { bar, note } of section.changes)
+      if (note.trim() && bar <= bars)
+        labels.set(bar, { bar, ...labels.get(bar), note: note.trim() });
+    if (labels.size)
+      changes.set(
+        section.id,
+        [...labels.values()].sort((x, y) => x.bar - y.bar),
+      );
   }
   return changes;
 }
 
 export { vocalEntryLabel, vocalEntryText, vocalOffset, withVocalOffset } from './section-tempo';
 
-export function timingLabel(section: SectionTimingDraft, meter?: string) {
+/** A section's own timing in a line, given the tempo in force where it starts. */
+export function timingLabel(
+  section: SectionTimingDraft,
+  start: Tempo = { bpm: 0, meter: section.meter || '4/4', unit: section.tempoUnit },
+) {
   const offset = vocalOffset(section);
   return [
-    section.bpm && `${section.bpm} BPM`,
-    offset !== undefined && vocalEntryLabel(offset, meter),
-    section.bpm && section.bpmScope !== 'section' && 'From here',
+    section.meter,
+    section.bpm && tempoText({ ...start, bpm: section.bpm }),
+    offset !== undefined && vocalEntryLabel(offset, start.meter, start.unit),
+    section.changes.length && pluralize(section.changes.length, 'change'),
+    ((section.bpm && section.bpmScope !== 'section') ||
+      (section.meter && section.meterScope !== 'section')) &&
+      'From here',
   ]
     .filter(Boolean)
     .join(' · ');
@@ -323,11 +377,7 @@ export function timingLabel(section: SectionTimingDraft, meter?: string) {
 
 export type EstimateChange = { id: string; from: number | null; to: number };
 
-function estimates(
-  sections: readonly Section[],
-  source: LyricSource,
-  options: { bpm: number | null; meter?: string; duration?: number | null },
-) {
+function estimates(sections: readonly Section[], source: LyricSource, options: SongTiming) {
   return new Map<string, BarSnapResult>(
     computeSectionBarSuggestions(sections, source, options).map((s) => [s.sectionId, s.snap]),
   );
@@ -341,7 +391,7 @@ function estimates(
 export function estimateChanges(
   sections: readonly Section[],
   source: LyricSource,
-  options: { bpm: number | null; meter?: string; duration?: number | null },
+  options: SongTiming,
   sectionId: string,
   edit: (section: Section) => void,
 ): EstimateChange[] {
@@ -412,9 +462,12 @@ export function followedEditSummary(
   if (!result.vocalChanged || !section) return null;
   const label = sheetLabel(section, chart.content.sections) ?? 'Section';
   const offset = vocalOffset(section);
-  return offset === undefined
-    ? `${label} · automatic vocal entry`
-    : `${label} · ${vocalEntryText(offset, section.meter ?? chart.content.meter)}`;
+  if (offset === undefined) return `${label} · automatic vocal entry`;
+  const { sections, bpm, meter: songMeter, tempoUnit } = chart.content;
+  const { meter, unit } = sectionTimings(sections, bpm, songMeter || '4/4', tempoUnit).get(
+    section.id,
+  )!.runs[0];
+  return `${label} · ${vocalEntryText(offset, meter, unit)}`;
 }
 
 /** The timing preview and Save must agree on which counts are fixed. */
@@ -536,16 +589,16 @@ export function applySectionEditDraft(
     const timingChanged = draft.timing && timingKey(draft.timing) !== timingKey(target);
     if (timingChanged) {
       vocalChanged = vocalOffset(draft.timing!) !== vocalOffset(target);
-      Object.assign(target, draft.timing);
+      Object.assign(target, structuredClone(draft.timing));
     }
     if (timingChanged || draft.restoreEstimate || barText(target) !== beforeBars) {
       // The edited section's own estimate follows its edit. Other sections change
       // only where the drummer chose to update them.
-      const after = estimates(chart.content.sections, chart.source, {
-        bpm: chart.content.bpm,
-        meter: chart.content.meter,
-        duration: options?.duration,
-      });
+      const after = estimates(
+        chart.content.sections,
+        chart.source,
+        timingOptions(chart.content, options?.duration),
+      );
       const follow = (section: Section) => {
         const snap = after.get(section.id);
         if (!snap || !canAutoUpdateBars(section)) return false;

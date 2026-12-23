@@ -55,6 +55,18 @@ describe('elapsed time to bars to section', () => {
     expect(positionAt(timeline, -3)).toMatchObject({ index: 0, bar: 1, progress: 0 });
   });
 
+  it('plays a written count for its full length, not the number stored before it', () => {
+    const timeline = buildSectionTimeline(
+      [
+        section('Verse', 8, { expression: '8+8+4' }),
+        section('Vamp', 8, { expression: 'vamp', barsAuto: false }),
+      ],
+      { bpm: 120 },
+    )!;
+    expect(timeline.segments[0]).toMatchObject({ bars: 20, duration: 40, estimated: false });
+    expect(timeline.segments[1]).toMatchObject({ estimated: true, assumed: true });
+  });
+
   it('uses beats per bar from the meter', () => {
     const timeline = buildSectionTimeline([section('Waltz', 8)], { bpm: 120, meter: '3/4' })!;
     expect(timeline.total).toBeCloseTo(12, 6);
@@ -182,7 +194,7 @@ describe('missing bar counts', () => {
       bpm: 120,
     })!;
     const verse = timeline.segments[1];
-    expect(verse).toMatchObject({ bars: ASSUMED_SECTION_BARS, estimated: true });
+    expect(verse).toMatchObject({ bars: ASSUMED_SECTION_BARS, estimated: true, assumed: true });
     expect(verse.duration).toBe(ASSUMED_SECTION_BARS * 2);
     expect(positionAt(timeline, 10)).toMatchObject({ index: 1, bar: 2 });
   });

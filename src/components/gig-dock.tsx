@@ -290,9 +290,7 @@ export function GigDock({
                     {resolved && (
                       <small>
                         {artistLabel(resolved.song.artist)}
-                        {resolved.chart.content.bpm
-                          ? ` · ${bpmLabel(resolved.chart.content.bpm)}`
-                          : ''}
+                        {resolved.chart.content.bpm ? ` · ${bpmLabel(resolved.chart.content)}` : ''}
                       </small>
                     )}
                   </span>

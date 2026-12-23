@@ -58,6 +58,7 @@ import {
   type Section,
   type Song,
 } from '@/lib/model-core';
+import { sectionTimings } from '@/lib/section-tempo';
 import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
 import {
   applySectionEditDraft,
@@ -66,6 +67,7 @@ import {
   noteText,
   SHEET_ROLES,
   sheetDisplayRole,
+  sectionTimingDraft,
   sheetHighlight,
   sheetLabel,
   sheetLines,
@@ -165,6 +167,11 @@ export function CutPage({
   // Build ordered spine segments: when untouched start, present lyrics cleanly unassigned for freeform cutting.
   const displayedRows = useMemo(() => (isUntouched ? [] : liveRows), [isUntouched, liveRows]);
   const displayedSections = useMemo(() => cutSections(displayedRows), [displayedRows]);
+  const { bpm, meter, tempoUnit } = chart.content;
+  const starts = useMemo(
+    () => sectionTimings(displayedRows, bpm, meter || '4/4', tempoUnit),
+    [displayedRows, bpm, meter, tempoUnit],
+  );
   const segments = useMemo(
     () => buildCutSegments(displayedRows, chart.source),
     [chart.source, displayedRows],
@@ -392,13 +399,10 @@ export function CutPage({
       const removed = change((current) => {
         const section = current.content.sections.find((item) => item.id === sectionId);
         if (!section) return;
-        const retime =
-          section.bpm !== clipboard.bpm ||
-          section.bpmScope !== clipboard.bpmScope ||
-          section.pickupBeats !== clipboard.pickupBeats ||
-          section.vocalDelayBeats !== clipboard.vocalDelayBeats;
+        const before = JSON.stringify(sectionTimingDraft(section));
         pasteSectionMetadata(section, clipboard);
-        if (retime) applyAutoTimingToChart(current, { duration: song.duration, spotGaps: false });
+        if (JSON.stringify(sectionTimingDraft(section)) !== before)
+          applyAutoTimingToChart(current, { duration: song.duration, spotGaps: false });
       });
       if (!removed) showToast(`Pasted metadata into ${label}`);
     });
@@ -570,7 +574,12 @@ export function CutPage({
           {[
             clipboard.fromLabel,
             clipboard.expression || (clipboard.bars ? `${clipboard.bars} bars` : ''),
-            timingLabel({ ...clipboard, bpm: clipboard.bpm ?? null }),
+            timingLabel({
+              ...clipboard,
+              bpm: clipboard.bpm ?? null,
+              meter: clipboard.meter ?? '',
+              changes: clipboard.changes ?? [],
+            }),
             clipboard.notes.trim(),
           ]
             .filter(Boolean)
@@ -602,9 +611,8 @@ export function CutPage({
               <TempoLoading />{' '}
             </>
           )}
-          {[chart.content.bpm ? bpmLabel(chart.content.bpm) : '', chart.content.meter]
-            .filter(Boolean)
-            .join(' · ') || pluralize(displayedRows.length, 'section')}
+          {[bpmLabel(chart.content, ''), chart.content.meter].filter(Boolean).join(' · ') ||
+            pluralize(displayedRows.length, 'section')}
         </span>
         <span className="sr-only" role="status">
           {timing.loadingTempo ? 'Estimating tempo' : ''}
@@ -841,7 +849,9 @@ export function CutPage({
                         }
                         onClick={() => setEditingTarget({ id: section.id, field: 'notes' })}
                       >
-                        {[timingLabel(section), notes].filter(Boolean).join(' · ') || 'Add note…'}
+                        {[timingLabel(section, starts.get(section.id)?.runs[0]), notes]
+                          .filter(Boolean)
+                          .join(' · ') || 'Add note…'}
                       </button>
                     </div>
 
@@ -968,6 +978,7 @@ export function CutPage({
             duration={song.duration}
             source={chart.source}
             meter={chart.content.meter}
+            tempoUnit={chart.content.tempoUnit}
             initialField={editingTarget.field}
             subtitle={editingSubtitle}
             allowCue

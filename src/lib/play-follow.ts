@@ -1,6 +1,8 @@
+import { sectionBars } from './bar-count';
 import { computeSectionSpans, hasValidLyricTiming } from './bar-detection';
 import { barLength, barsInSeconds, sectionTimings, tempoPieces, type Tempo } from './section-tempo';
 import { sectionLineRange } from './cut';
+import type { TempoUnit } from './tempo-unit';
 import type { LyricRange, LyricSource, Section } from './model';
 import { isUncertainBars } from './sheet';
 
@@ -25,6 +27,8 @@ export type FollowSegment = {
   bars: number | null;
   /** True when the length is a guess, so the readout and the follow window say so. */
   estimated: boolean;
+  /** True when nothing says how long the section is, so `bars` is only `ASSUMED_SECTION_BARS`. */
+  assumed?: boolean;
   /** Source lyric lines this segment covers, for following the lyrics view. */
   lines: LyricRange | null;
   pieces: TempoPiece[];
@@ -67,6 +71,7 @@ export function buildSectionTimeline(
   options: {
     bpm: number | null;
     meter?: string;
+    unit?: TempoUnit;
     source?: LyricSource;
     duration?: number | null;
     /** The label the reader sees for a section; defaults to its name. */
@@ -78,24 +83,25 @@ export function buildSectionTimeline(
   if (!structural.length) return null;
 
   const spans =
-    options.source && structural.some((section) => !section.bars)
+    options.source && structural.some((section) => !sectionBars(section))
       ? computeSectionSpans(sections, options.source, {
           bpm: options.bpm,
           meter: options.meter,
+          unit: options.unit,
           duration: options.duration,
         })
       : new Map<string, { start: number; end: number }>();
 
-  const timings = sectionTimings(sections, options.bpm, options.meter || '4/4');
+  const timings = sectionTimings(sections, options.bpm, options.meter || '4/4', options.unit);
   const segments: FollowSegment[] = [];
   let start = 0;
   let startTempo: Tempo | undefined;
   for (const section of structural) {
     const { runs } = timings.get(section.id)!;
-    const { bpm, meter } = runs[0];
-    const sectionTempo = { bpm, meter };
+    const { bpm, meter, unit } = runs[0];
+    const sectionTempo: Tempo = { bpm, meter, ...(unit && { unit }) };
     startTempo ??= sectionTempo;
-    const bars = section.bars;
+    const bars = sectionBars(section);
     const label = options.labelOf?.(section) ?? section.name;
     const lines = options.source ? sectionLineRange(section, options.source) : null;
     // The first timed section also covers the gap before its opening vocal.
@@ -113,6 +119,7 @@ export function buildSectionTimeline(
       duration,
       bars: timed ? null : (bars ?? ASSUMED_SECTION_BARS),
       estimated: !bars || isUncertainBars(section),
+      ...(!bars && !timed && { assumed: true }),
       lines,
       pieces,
       tempo: sectionTempo,

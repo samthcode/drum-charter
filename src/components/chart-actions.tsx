@@ -157,7 +157,7 @@ export function ChartActionsSheet({
     {
       label: 'Tempo & preview',
       tileLabel: 'Tempo',
-      value: bpmLabel(chart.content.bpm, 'Not set'),
+      value: bpmLabel(chart.content, 'Not set'),
       icon: <AudioLines size={15} aria-hidden="true" />,
       onClick: wrapClose(onPreviewOpen),
     },
