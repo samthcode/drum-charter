@@ -1559,6 +1559,34 @@
 
 /* ---- Tablets and desktops */
 @media (min-width: 740px) and (min-height: 521px) {
+  .editor:global(.modal.pill-sheet) {
+    --pill-width: 1180px;
+  }
+  .body {
+    --stave-h: clamp(76px, 16dvh, 150px);
+    --ribbon-stage-h: 34px;
+  }
+  .kit {
+    flex-direction: row;
+    gap: 20px;
+  }
+  .kit > * {
+    flex: 1;
+  }
+  /* The bars and what can be done to them share a line. */
+  .barStrip {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .barStrip > .barRow {
+    flex: 1;
+    min-width: 0;
+  }
+  .barStrip > .barOps,
+  .barStrip > :last-child {
+    flex: 0 0 340px;
+  }
   .toolbar {
     flex-direction: row;
     justify-content: space-between;

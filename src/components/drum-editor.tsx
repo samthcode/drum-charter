@@ -21,6 +21,7 @@ import {
   ClipboardPaste,
   Copy,
   CopyPlus,
+  Keyboard,
   Layers2,
   Scan,
   Eraser,
@@ -53,7 +54,6 @@ import {
   signAt,
   KIT,
   barMeter,
-  setMeters,
   METRES,
   endOf,
   meterLabel,
@@ -69,7 +69,6 @@ import {
   comparePoint,
   divisions,
   describeBeat,
-  emptyBar,
   fitsGrid,
   gridStep,
   gridTick,
@@ -85,6 +84,7 @@ import {
   type Drum,
   type DrumBeat,
   type DrumHit,
+  type DrumMeter,
   type Polyrhythm,
   type DrumSheet,
   type Point,
@@ -126,6 +126,7 @@ import {
   type Selection,
 } from '@/lib/score-selection';
 import {
+  BRUSHES,
   brushHits,
   describeBrush,
   paintHit,
@@ -136,7 +137,6 @@ import {
 import { handStrokes, setHands, stick, swapHands, type Hand } from '@/lib/sticking';
 import {
   beatAt,
-  meterKeepsPolyrhythms,
   nearestStep,
   newPolyrhythm,
   otherHits,
@@ -159,6 +159,7 @@ import {
 } from '@/lib/beat-pad-layout';
 import { NON_PAD_DRUMS, PAD_DRUMS, slimPages } from '@/lib/drum-editor-layout';
 import { pluralize } from '@/lib/format';
+import { changeMetre, type MetreChange } from '@/lib/metre-change';
 import { guardDraftNavigation } from '@/lib/navigation';
 import { PillHeroButton } from './pill-dock';
 import { usePreferences } from './preferences';
@@ -187,6 +188,8 @@ import { HitTools } from './drum-hit-tools';
 import { BrushTools, HandButtons, MarkButtons } from './brush-tools';
 import { BarTab, drumFamily, RangeTools, type RangeAction } from './score-bars';
 import { StickingTools } from './sticking-tools';
+import { MetreSheet } from './metre-sheet';
+import { ShortcutsSheet } from './shortcuts-sheet';
 import { GroupingSelect } from './meter-grouping';
 import { symbols } from './music-symbols';
 import { ActionMenu } from './action-menu';
@@ -250,6 +253,21 @@ const EXTRAS: Drum[] = [
   'kick2',
   'kick',
 ];
+/** Letters that enter a drum at the cursor. */
+const KEY_DRUMS: Record<string, Drum> = {
+  h: 'hat',
+  o: 'open',
+  p: 'pedal',
+  s: 'snare',
+  k: 'kick',
+  t: 'high',
+  y: 'mid',
+  f: 'floor',
+  r: 'ride',
+  b: 'bell',
+  c: 'crash',
+};
+const KEY_BRUSHES: Record<string, BrushChoice['id']> = { a: 'accent', g: 'ghost', m: 'marcato' };
 const SLIM_PAGES = slimPages(NON_PAD_DRUMS);
 const KIT_MODE_KEY = 'drumcharter:drum-editor-kit:v1';
 const KIT_SLIM_KEY = 'drumcharter:drum-editor-kit-slim:v1';
@@ -1472,7 +1490,9 @@ export function DrumEditor({
   const [editing, setEditing] = useState<Drum>();
   const [dragGrace, setDragGrace] = useState<DrumHit>();
   const [picking, setPicking] = useState(false);
-  const [panel, setPanel] = useState<'repeat' | 'phrase'>();
+  const [panel, setPanel] = useState<'repeat' | 'phrase' | 'keys'>();
+  /** A metre picked for this bar, until it is clear what it covers and keeps. */
+  const [metre, setMetre] = useState<DrumMeter>();
   const [locked, setLocked] = useState(false);
   /** How new hits are played, until it is put down. */
   const [brush, setBrush] = useState<Brush>({});
@@ -1663,6 +1683,8 @@ export function DrumEditor({
   }, [dirty]);
   const active = beat.hits.filter((h) => h.tick === stepTick);
   const activeDrums = new Set(active.map((h) => h.drum));
+  /** Every note on the pad, for Focus to step through. */
+  const neighbours = cellHits(beat, cell);
   const sign = signAt(sheet, barIndex);
   const linked = !!sign && sign.kind !== 'written';
   /** The music a linked bar stands for, without the marks around it. */
@@ -2223,6 +2245,14 @@ export function DrumEditor({
     setScope({ kind, to });
     lift.current = outcome.lift;
   }
+  function removeSelected() {
+    const [first, last] = [copied.from, copied.to];
+    edit((next) => {
+      let left = sheet;
+      for (let i = last; i >= first; i = joinedBars(sheet, i, i)[0] - 1) left = removeBars(left, i);
+      Object.assign(next, { sheet: left }, beatPlace(Math.min(first, left.bars.length - 1), 0));
+    });
+  }
   function changeRange(action: RangeAction) {
     if (!selection) return;
     const keep = (next?: DrumSheet) => next && apply({ sheet: next, selection });
@@ -2436,62 +2466,8 @@ export function DrumEditor({
       focusSoon(() => (redo ? undoBtn.current : redoBtn.current));
     }
   }
-  // Repeat and the bar actions can disable themselves, returning focus to the
-  // document. Keep shortcuts here so they cannot undo a surrounding chart edit.
-  const handleHistory = useEffectEvent((event: KeyboardEvent) => {
-    if (
-      confirmDiscard ||
-      panel ||
-      event.defaultPrevented ||
-      (event.target instanceof Element && event.target.closest('[role="menu"]')) ||
-      event.altKey ||
-      !(
-        event.metaKey ||
-        event.ctrlKey ||
-        (event.key === 'Escape' && (covering || selection || (sticking && !focused)))
-      )
-    )
-      return;
-    if (event.key === 'Escape') {
-      // Back to the bar, not out of the sheet.
-      event.preventDefault();
-      event.stopPropagation();
-      if (selection) return deselect();
-      if (!covering) return setSticking(false);
-      setCovering(false);
-      setReach(undefined);
-      focusSoon(() =>
-        preview.current?.querySelector<HTMLElement>('[data-layer][aria-pressed="true"]'),
-      );
-      return;
-    }
-    if (
-      event.target instanceof Element &&
-      event.target.closest('input, textarea, [contenteditable]')
-    )
-      return;
-    const key = event.key.toLowerCase();
-    if ((key === 'c' || key === 'v') && !event.shiftKey) {
-      // Leave text that someone has highlighted to the browser.
-      if (key === 'c' ? !canCopy || getSelection()?.toString() : !canPaste) return;
-      event.preventDefault();
-      if (event.repeat) return;
-      if (key === 'c') copy();
-      else paste();
-      return;
-    }
-    if (key !== 'z' && !(event.ctrlKey && key === 'y')) return;
-    event.preventDefault();
-    undo(event.shiftKey || key === 'y');
-  });
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => handleHistory(event);
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, []);
-
   /** Tap a drum at a step of a beat in this bar, the chosen one unless `at` says otherwise. */
-  function hit(p: Position, at = { beat: beatIndex, part }) {
+  function hit(p: Position, at = { beat: beatIndex, part }, played = brush) {
     setDrum(p.drum);
     edit((next, layer) => {
       Object.assign(next, { ...at, step: p.step });
@@ -2500,7 +2476,7 @@ export function DrumEditor({
         ? cell
         : beatCells(bar[at.beat], lengths[at.beat])[at.part];
       const tick = start + gridTick(p.step, length, division);
-      paintHit(target, { tick, drum: p.drum }, brush);
+      paintHit(target, { tick, drum: p.drum }, played);
     });
     setScope({ kind: rhythm ? 'steps' : 'beats' });
   }
@@ -2579,6 +2555,14 @@ export function DrumEditor({
       next.sheet = fillSelection(sheet, all, drum, brush);
     });
   }
+  function takeMetre({ sheet: next, bar, loose }: MetreChange) {
+    const kept = edit((d) => {
+      d.sheet = next;
+      const same = !!next.bars[bar][beatIndex] && !rhythm;
+      Object.assign(d, beatPlace(bar, same ? beatIndex : 0));
+    });
+    if (kept && loose) setNotice('A repeat or phrase mark no longer fitted.');
+  }
   function addBar(copy: boolean) {
     edit((next) => {
       const { sheet: grown, bar } = insertBars(next.sheet, barIndex, copy);
@@ -2601,14 +2585,6 @@ export function DrumEditor({
     );
     if (barsLeft === 1)
       focusSoon(() => controls.current?.querySelector<HTMLButtonElement>('[aria-label="Add bar"]'));
-  }
-  function removeSelected() {
-    const [first, last] = [copied.from, copied.to];
-    edit((next) => {
-      let left = sheet;
-      for (let i = last; i >= first; i = joinedBars(sheet, i, i)[0] - 1) left = removeBars(left, i);
-      Object.assign(next, { sheet: left }, beatPlace(Math.min(first, left.bars.length - 1), 0));
-    });
   }
   const canRepeat = rhythm ? active.length > 0 && step + 1 < rhythm.steps : beat.hits.length > 0;
   /** Play the beat, or the step of a rhythm, again straight after it, and go there. */
@@ -2692,6 +2668,163 @@ export function DrumEditor({
       setDrum(d);
     } else hit({ step, drum: d });
   }
+
+  /** Go some steps, beats or bars on through the score, or stretch the selection as far. */
+  function travel(kind: Selection['kind'], by: -1 | 1, stretch = false) {
+    if (stretch) {
+      // A selection keeps its kind as it grows.
+      const unit = selection?.kind ?? kind;
+      const from = { bars: barIndex, beats: here, steps: rhythm ? step : cursorStep() }[unit];
+      const to = (selection ? scopeEnd! : from) + by;
+      const count = {
+        bars: sheet.bars.length,
+        beats: beatsOf.length,
+        steps: rhythm ? rhythm.steps : steps.length,
+      }[unit];
+      if (to < 0 || to >= count) return;
+      if (unit === 'bars') extendBars(from, to);
+      else if (unit === 'beats') extendBeats(from, to);
+      else extendSteps(from, to);
+      return;
+    }
+    const moved = by > 0 ? 'forward' : 'back';
+    if (kind === 'steps' && rhythm) {
+      if (step + by >= 0 && step + by < rhythm.steps)
+        select(stepOnPad(step + by), undefined, { kind: 'steps' });
+      return;
+    }
+    if (kind !== 'bars' && !linked) {
+      const to = kind === 'beats' ? beatsOf[here + by] : steps[cursorStep() + by];
+      if (!to) return;
+      if (barLinked(to.bar)) return chooseBar(to.bar);
+      const next = pointPlace(sheet, { tick: 0, ...to });
+      const same = next.bar === barIndex && next.beat === beatIndex && next.part === part;
+      select(next, same ? undefined : moved, { kind });
+      return;
+    }
+    if (sheet.bars[barIndex + by]) chooseBar(barIndex + by);
+  }
+  /** Notes and moves from a keyboard. Says whether the key did anything. */
+  function type(event: KeyboardEvent) {
+    const key = event.altKey && event.code.startsWith('Key') ? event.code[3] : event.key;
+    const letter = key.toLowerCase();
+    const arrow = { ArrowLeft: -1, ArrowRight: 1 }[event.key] as -1 | 1 | undefined;
+    if (arrow) {
+      if (sticking && !event.shiftKey && !event.ctrlKey && !event.altKey) {
+        const to = nextStroke(arrow);
+        if (to !== undefined) toStroke(to, arrow > 0 ? 'forward' : 'back');
+      } else travel(event.ctrlKey || event.altKey ? 'beats' : 'steps', arrow, event.shiftKey);
+      return true;
+    }
+    if (event.ctrlKey || event.metaKey) return false;
+    const bars = { '[': -1, ']': 1, PageUp: -1, PageDown: 1 }[event.key] as -1 | 1 | undefined;
+    if (bars) travel('bars', bars);
+    else if (key === '?') setPanel('keys');
+    else if (letter === 'n') addBar(false);
+    else if (linked) return false;
+    else if (sticking && (letter === 'l' || letter === 'r')) writeHand(letter === 'l' ? 'L' : 'R');
+    else if (letter in KEY_DRUMS) {
+      const mark = event.shiftKey ? 'accent' : event.altKey ? 'ghost' : undefined;
+      if (selection) deselect();
+      hit({ step, drum: KEY_DRUMS[letter] }, undefined, mark ? { ...brush, mark } : brush);
+    } else if (letter in KEY_BRUSHES) pickBrush(BRUSHES.find((b) => b.id === KEY_BRUSHES[letter])!);
+    else if (letter === 'x') setBrush({});
+    else if (letter === 'w') toggleSticking();
+    else if (letter === 'e') {
+      if (neighbours.length) focusHit(focused ? undefined : (active[0] ?? neighbours[0]));
+    } else if (letter === 'd') {
+      if (selection) changeRange('repeat');
+      else if (canRepeat) repeat();
+    } else if (/^[1-8]$/.test(key) && !rhythm) {
+      if (grids[+key - 1]) grid(grids[+key - 1]);
+    } else if (key === 'Backspace' || key === 'Delete') {
+      if (selection) changeRange('clear');
+      else if (active.length)
+        edit((_, layer) => {
+          layer.hits = layer.hits.filter((h) => h.tick !== stepTick);
+        });
+    } else return false;
+    return true;
+  }
+  // Repeat and the bar actions can disable themselves, returning focus to the
+  // document. Keep shortcuts here so they cannot undo a surrounding chart edit.
+  const handleKeys = useEffectEvent((event: KeyboardEvent) => {
+    const { target } = event;
+    if (
+      confirmDiscard ||
+      panel ||
+      metre ||
+      covering ||
+      event.defaultPrevented ||
+      // The tabs, menus and fields have keys of their own.
+      (target instanceof Element &&
+        target.closest(
+          'input, textarea, select, [contenteditable], [role="menu"], [aria-haspopup="menu"][aria-expanded="true"]',
+        )) ||
+      (event.key.startsWith('Arrow') &&
+        target instanceof Element &&
+        target.closest('[aria-label="Bars"]'))
+    )
+      return;
+    if (!type(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  const handleHistory = useEffectEvent((event: KeyboardEvent) => {
+    if (
+      confirmDiscard ||
+      panel ||
+      metre ||
+      event.defaultPrevented ||
+      (event.target instanceof Element && event.target.closest('[role="menu"]')) ||
+      event.altKey ||
+      !(
+        event.metaKey ||
+        event.ctrlKey ||
+        (event.key === 'Escape' && (covering || selection || (sticking && !focused)))
+      )
+    )
+      return;
+    if (event.key === 'Escape') {
+      // Back to the bar, not out of the sheet.
+      event.preventDefault();
+      event.stopPropagation();
+      if (selection) return deselect();
+      if (!covering) return setSticking(false);
+      setCovering(false);
+      setReach(undefined);
+      focusSoon(() =>
+        preview.current?.querySelector<HTMLElement>('[data-layer][aria-pressed="true"]'),
+      );
+      return;
+    }
+    if (
+      event.target instanceof Element &&
+      event.target.closest('input, textarea, [contenteditable]')
+    )
+      return;
+    const key = event.key.toLowerCase();
+    if ((key === 'c' || key === 'v') && !event.shiftKey) {
+      // Leave text that someone has highlighted to the browser.
+      if (key === 'c' ? !canCopy || getSelection()?.toString() : !canPaste) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      if (key === 'c') copy();
+      else paste();
+      return;
+    }
+    if (key !== 'z' && !(event.ctrlKey && key === 'y')) return;
+    event.preventDefault();
+    undo(event.shiftKey || key === 'y');
+  });
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      handleHistory(event);
+      handleKeys(event);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
 
   const fallback = `${sheet.bars.length}-bar ${meterLabel(sheet).replace('Mixed', 'mixed-metre')} groove`;
   const statusTone = notice
@@ -2920,7 +3053,6 @@ export function DrumEditor({
       <LayerPips layer={layer} layers={layers} />
     </button>
   );
-  const neighbours = cellHits(beat, cell);
   const currentHit = focused ? neighbours.indexOf(focused) : -1;
   const selectedDrum = focused
     ? selecting
@@ -2989,6 +3121,17 @@ export function DrumEditor({
             </button>
             {!landscape && !focused && !linked && kitDockToggleBtn}
             {!focused && !linked && kitSlimToggleBtn}
+            {room.width >= 640 && !landscape && (
+              <button
+                type="button"
+                className={styles.tool}
+                aria-label="Keyboard shortcuts"
+                title="Keyboard shortcuts (?)"
+                onClick={() => setPanel('keys')}
+              >
+                <Keyboard size={17} />
+              </button>
+            )}
             <span className={styles.space} />
             {moreBelow && (
               <button
@@ -3068,28 +3211,11 @@ export function DrumEditor({
               onChange={(e) => {
                 const meter = METRES.find((m) => m === e.target.value);
                 if (!meter) return;
-                const sizes = beatLengths(meter);
-                // After the first changed group, even an equally long beat can
-                // start later (e.g. the second group of 5/8 versus 6/8).
-                const changed = lengths.findIndex((len, i) => len !== sizes[i]);
-                if (changed >= 0 && bar.slice(changed).some((v) => v.hits.length)) {
-                  setNotice('That metre would move or remove hits.');
-                  return;
-                }
-                if (!meterKeepsPolyrhythms(sheet, barIndex, meter)) {
-                  setNotice('That metre would move a rhythm.');
-                  return;
-                }
-                edit((next) => {
-                  setMeters(
-                    next.sheet,
-                    sheet.bars.map((_, i) => (i === barIndex ? meter : barMeter(sheet, i))),
-                  );
-                  next.sheet.bars[barIndex] = emptyBar(meter).map((blank, i) =>
-                    sizes[i] === lengths[i] ? bar[i] : blank,
-                  );
-                  if (!rhythm) next.beat = next.part = next.step = 0;
-                });
+                // One bar that loses nothing leaves nothing to ask.
+                const simple = changeMetre(sheet, barIndex, meter, 'bar', 'fit');
+                if (sheet.bars.length === 1 && simple && !simple.lost && !simple.loose)
+                  takeMetre(simple);
+                else setMetre(meter);
               }}
             >
               {METRES.map((m) => (
@@ -3731,7 +3857,17 @@ export function DrumEditor({
           </div>
         </div>
       </PillSheet>
+      {metre && (
+        <MetreSheet
+          sheet={sheet}
+          bar={barIndex}
+          meter={metre}
+          onChange={takeMetre}
+          close={() => setMetre(undefined)}
+        />
+      )}
       {panel === 'repeat' && <RepeatTools {...panelProps} bar={barIndex} />}
+      {panel === 'keys' && <ShortcutsSheet close={() => setPanel(undefined)} />}
       {panel === 'phrase' && (
         <PhraseTools {...panelProps} at={{ bar: barIndex, beat: beatIndex, tick: stepTick }} />
       )}
