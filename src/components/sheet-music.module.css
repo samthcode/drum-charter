@@ -430,7 +430,7 @@
   color: var(--warning);
   font-size: 12px;
 }
-.item:has(.linked, .conflict) {
+.item:has(.linked, .conflict, > [role='group']) {
   flex-wrap: wrap;
 }
 .linkedMessage {

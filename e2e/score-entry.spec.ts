@@ -88,7 +88,8 @@ test.describe('phone', () => {
     await button(editor, 'Snare').tap();
     const places = async () =>
       Promise.all(
-        [stave(editor), editor.getByRole('group', { name: 'Drum kit' })].map(async (part) => {
+        ['Stave', 'Select beat', 'Drum kit'].map(async (name) => {
+          const part = editor.getByRole('group', { name, exact: true });
           const { y, height } = (await part.boundingBox())!;
           return [Math.round(y), Math.round(height)];
         }),
@@ -114,7 +115,8 @@ test.describe('phone', () => {
       expect(await places(), close).toEqual(before);
     }
     await button(editor, 'Add bar').tap();
-    expect(await places()).toEqual(before);
+    // Another bar is drawn to its own size, in the same room.
+    expect((await places()).at(-1)).toEqual(before.at(-1));
   });
 });
 
@@ -122,7 +124,7 @@ test('steps selected on the stave are marked, moved and repeated', async ({ page
   const editor = await newScore(page);
   await button(editor, 'Snare').click();
   await button(editor, 'Repeat beat').click();
-  await dragStave(page, editor, [1, 0.3], [2, 0.7]);
+  await dragStave(page, editor, [1, 0.2], [2, 0.95]);
   const range = editor.getByRole('group', { name: /^Change / });
   await expect(range).toBeVisible();
   await button(editor, 'Accent').click();
@@ -133,6 +135,7 @@ test('steps selected on the stave are marked, moved and repeated', async ({ page
   await page.keyboard.press('Escape');
   await expect(range).toHaveCount(0);
   await written(editor, /^(?!.*Snare)/);
+  await button(editor, 'Bar 1').click();
   for (const [beat, notes] of [
     [1, '1 of 2 accent Snare'],
     [2, '1 of 2 accent Snare'],

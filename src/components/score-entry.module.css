@@ -49,10 +49,8 @@
 .stickingTools {
   display: flex;
   flex-direction: column;
-  width: 100%;
-}
-.stickingTools {
   gap: 1px;
+  width: 100%;
 }
 .patterns,
 .hands {
@@ -100,6 +98,20 @@
 }
 .stickingTools button:disabled {
   opacity: 0.4;
+}
+/* One row, like the tools it stands in for. */
+@media (min-width: 740px) and (min-height: 521px) {
+  .stickingTools {
+    flex-direction: row;
+    gap: 12px;
+  }
+  .patterns {
+    flex: 1;
+    min-width: 0;
+  }
+  .hands {
+    flex: 0 0 330px;
+  }
 }
 
 /* ---- Bars */

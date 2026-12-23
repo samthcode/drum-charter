@@ -185,8 +185,10 @@ test('steps on the pad select like beats do, to copy and paste', async ({ page }
   await count(editor, 1, '&').press('Shift+ArrowLeft');
   await expect(button(editor, 'Copy steps 1–3')).toBeVisible();
 
-  // A new grid and Focus both drop the selection.
+  // A new grid covers the whole beat and keeps it selected. Escape and Focus put it down.
   await button(editor, '1/32').click();
+  await expect(selected(editor, 'Count')).toHaveCount(8);
+  await page.keyboard.press('Escape');
   await expect(selected(editor, 'Count')).toHaveCount(0);
   await expect(button(editor, 'Copy beat 1')).toBeVisible();
   await count(editor, 1, '1').press('Shift+ArrowRight');
