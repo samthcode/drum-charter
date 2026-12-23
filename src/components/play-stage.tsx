@@ -203,7 +203,7 @@ export function PlayStage({
         const spot = items[at ? Math.max(path.first, Math.min(path.last, place.index)) : cursor];
         goal = round * total + spot.start - anchor;
       } else {
-        const lookup = at && steady ? follow() : null;
+        const lookup = at ? follow() : null;
         const eased = lookup ? lookup.eased(at!.time) : x;
         if (lookup) x = lookup.exact(at!.time);
         goal = round * total + eased - anchor;
