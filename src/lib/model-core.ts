@@ -84,6 +84,8 @@ export type Section = {
   bpmScope?: 'section' | 'following';
   /** Absent on older charts, whose metre changes carry on. */
   meterScope?: 'section';
+  /** Absent on older charts, whose changes inside a section carry on after it. */
+  changeScope?: 'section';
   /** What this section's tempo counts from here on, when that differs from the one before it. */
   tempoUnit?: TempoUnit;
   /** Early and late are mutually exclusive. Zero beats means no automatic correction. */

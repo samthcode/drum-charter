@@ -160,6 +160,9 @@ export function ScopeChoice({
 export const saysSomething = ({ meter, bpm, note }: SectionChange) =>
   Boolean(meter || bpm || note.trim());
 
+/** Whether a change alters what is counted, and so could carry on into the next section. */
+export const changesTiming = ({ meter, bpm }: SectionChange) => Boolean(meter || bpm);
+
 function changeSummary(change: SectionChange, before: Tempo) {
   const { meter, bpm, note, tempoUnit } = change;
   const tempo = nextTempo(before, { meter, bpm, tempoUnit });

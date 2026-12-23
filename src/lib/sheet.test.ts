@@ -58,7 +58,7 @@ describe('timeline tempo changes', () => {
     ]);
   });
 
-  it('uses the last played bar across cues, marking a new metre and ignoring out-of-range changes', () => {
+  it('uses the last played bar across cues, saying a metre again on the next row it reaches', () => {
     const verse = newSection();
     verse.bars = 8;
     verse.changes = [120, null, 132, 132, 140].map((bpm, i) => ({
@@ -69,8 +69,9 @@ describe('timeline tempo changes', () => {
       note: '',
     }));
     const cue = { ...newSection(), cue: true, bpm: 100 };
+    const next = newSection();
     const chorus = newSection();
-    expect([...timelineTempoChanges([verse, newSection(), cue, chorus], null)]).toEqual([
+    expect([...timelineTempoChanges([verse, next, cue, chorus], null)]).toEqual([
       [
         verse.id,
         [
@@ -79,7 +80,13 @@ describe('timeline tempo changes', () => {
           { bar: 5, tempo: { bpm: 132, meter: '3/4' } },
         ],
       ],
+      [next.id, [{ bar: 1, meter: '3/4' }]],
       [chorus.id, [{ bar: 1, tempo: { bpm: 100, meter: '3/4' } }]],
+    ]);
+    // Kept to its own section, only the way back needs saying.
+    verse.changeScope = 'section';
+    expect(timelineTempoChanges([verse, next], 110, '4/4').get(next.id)).toEqual([
+      { bar: 1, tempo: { bpm: 110, meter: '4/4' }, meter: '4/4' },
     ]);
   });
 });

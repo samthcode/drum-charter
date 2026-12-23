@@ -24,6 +24,7 @@ import { nextTempo, tempoUnitText, type Tempo } from '@/lib/tempo-unit';
 import {
   MeterPicker,
   RelationChoice,
+  changesTiming,
   saysSomething,
   ScopeChoice,
   SectionChanges,
@@ -94,6 +95,10 @@ export function SectionTiming({
     initial.bpm ? undefined : meterRelation(before, initial.meter, initial.tempoUnit),
   );
   const [changes, setChanges] = useState(initial.changes);
+  // Changes saved before there was a choice carry on, so they are shown doing so.
+  const [changeScope, setChangeScope] = useState<'section' | 'following'>(
+    initial.changeScope ?? (initial.changes.some(changesTiming) ? 'following' : 'section'),
+  );
   const [offset, setOffset] = useState(vocalOffset(initial));
   // While the vocal entry is held, the estimates listed below wait for the release, so
   // the sheet never changes height under the finger.
@@ -113,6 +118,8 @@ export function SectionTiming({
         ? initial.tempoUnit
         : stateTempo(before, { meter, bpm: value, relation }).tempoUnit,
     changes: changes.filter(saysSomething),
+    changeScope:
+      changeScope === 'section' && changes.some(changesTiming) ? ('section' as const) : undefined,
   });
   const tempo = statedTempo(bpm);
   const timing: SectionTimingDraft = { ...tempo, ...withVocalOffset(offset) };
@@ -236,6 +243,9 @@ export function SectionTiming({
         bars={bars}
         onChange={setChanges}
       />
+      {changes.some(changesTiming) && (
+        <ScopeChoice label="Apply these changes to" value={changeScope} onChange={setChangeScope} />
+      )}
       <div className={styles.vocal}>
         {shown && (
           <TimingRuler

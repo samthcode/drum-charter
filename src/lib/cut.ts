@@ -47,6 +47,7 @@ export type SectionMetadataClipboard = {
   bpmScope?: Section['bpmScope'];
   meter?: Section['meter'];
   meterScope?: Section['meterScope'];
+  changeScope?: Section['changeScope'];
   tempoUnit?: Section['tempoUnit'];
   changes?: Section['changes'];
   pickupBeats?: Section['pickupBeats'];
@@ -1121,6 +1122,7 @@ export function copySectionMetadata(section: Section, fromLabel: string): Sectio
     bpmScope: section.bpmScope,
     meter: section.meter,
     meterScope: section.meterScope,
+    changeScope: section.changeScope,
     tempoUnit: section.tempoUnit,
     changes: structuredClone(section.changes),
     pickupBeats: section.pickupBeats,
@@ -1154,8 +1156,10 @@ export function pasteSectionMetadata(target: Section, clipboard: SectionMetadata
     target.meterScope = clipboard.meterScope;
     target.tempoUnit = clipboard.tempoUnit;
   }
-  if (clipboard.changes)
+  if (clipboard.changes) {
     target.changes = clipboard.changes.map((change) => ({ ...change, id: uid() }));
+    target.changeScope = clipboard.changeScope;
+  }
   if (clipboard.sheets?.length) target.sheets = copySheets(clipboard.sheets);
   else if (clipboard.sheets) delete target.sheets;
   target.locked = true;
