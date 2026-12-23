@@ -23,6 +23,7 @@ import {
   type Brush,
 } from './drum-brush';
 import { DrumSheetSchema } from './drum-schema';
+import { LOST_MARKS, losesMarks } from './lost-marks';
 import { stepTimes } from './polyrhythm-edit';
 import {
   barMeter,
@@ -58,11 +59,9 @@ export type Selection = {
 };
 /** A time in the score, in 35ths of a tick, and the time after it that is left out. */
 type Stretch = readonly [from: number, to: number];
-export type Outcome = { sheet: DrumSheet; selection: Selection } | { error: string };
+export type Outcome =
+  { sheet: DrumSheet; selection: Selection; notice?: string } | { error: string };
 
-/** The place of a beat among all the beats of the score. */
-export const beatIndexOf = (sheet: DrumSheet, bar: number, beat: number) =>
-  sheet.bars.slice(0, bar).reduce((total, b) => total + b.length, beat);
 /** The place of a step among all the steps of the score. */
 export const stepIndexOf = (steps: ScoreStep[], at: Point) =>
   steps.findLastIndex((s) => comparePoint(s, at) <= 0);
@@ -334,6 +333,11 @@ function layAt(sheet: DrumSheet, sources: Source[], at: number, merge = false) {
   const { bar, beat, start } = scoreBeats(sheet).findLast((b) => b.start * FINE <= at + 0.5)!;
   return overwrite(sheet, sources, bar, beat, at - start * FINE, merge);
 }
+/** Say so when an edit has cost the score a mark. */
+const reported = (before: DrumSheet, outcome: Outcome): Outcome =>
+  'error' in outcome || !losesMarks(before, outcome.sheet)
+    ? outcome
+    : { ...outcome, notice: LOST_MARKS };
 /** Settle an edited copy, or say why it cannot be. */
 function settled(
   next: DrumSheet,
@@ -365,7 +369,7 @@ export function moveSelection(
   const again = lift?.sheet === sheet ? lift : undefined;
   const origin = again?.origin ?? { sheet, selection };
   const total = (again?.by ?? 0) + by;
-  const outcome = total ? moved(origin.sheet, origin.selection, total) : origin;
+  const outcome = reported(sheet, total ? moved(origin.sheet, origin.selection, total) : origin);
   if ('error' in outcome) return outcome;
   return { ...outcome, lift: { sheet: outcome.sheet, origin, by: total } };
 }
@@ -383,7 +387,10 @@ function moved(sheet: DrumSheet, selection: Selection, by: number): Outcome {
       lifted.some((l) => l.tick === h.tick && slot(l.drum) === slot(h.drum));
     const hits = sortHits([...p.hits.filter((h) => !chosen(h) && !taken(h)), ...lifted]);
     return settled(
-      { ...sheet, polyrhythms: sheet.polyrhythms!.map((r) => (r === p ? { ...p, hits } : r)) },
+      {
+        ...draftOf(sheet),
+        polyrhythms: sheet.polyrhythms!.map((r) => (r === p ? { ...p, hits } : r)),
+      },
       () => ({
         ...selection,
         from: Math.max(0, from + by),
@@ -437,7 +444,10 @@ export function repeatSelection(sheet: DrumSheet, selection: Selection): Outcome
     const hits = pasteCounts(p, to + 1, copyCounts(p, from, to));
     if (!hits) return { error: 'Those steps don’t fit after themselves.' };
     return settled(
-      { ...sheet, polyrhythms: sheet.polyrhythms!.map((r) => (r === p ? { ...p, hits } : r)) },
+      {
+        ...draftOf(sheet),
+        polyrhythms: sheet.polyrhythms!.map((r) => (r === p ? { ...p, hits } : r)),
+      },
       () => ({ ...selection, from: to + 1, to: 2 * to - from + 1 }),
     );
   }
@@ -448,6 +458,7 @@ export function repeatSelection(sheet: DrumSheet, selection: Selection): Outcome
     return {
       sheet: result.sheet,
       selection: { kind, from: result.bar - clip.bars.length + 1, to: result.bar },
+      notice: result.notice,
     };
   }
   const stretch = stretchOf(sheet, selection);
@@ -456,5 +467,8 @@ export function repeatSelection(sheet: DrumSheet, selection: Selection): Outcome
     resizeBars(next, sheet.bars.length, 1, barMeter(sheet, sheet.bars.length - 1));
   const problem = layAt(next, sourcesIn(sheet, stretch), stretch[1]);
   const landed: Stretch = [stretch[1], 2 * stretch[1] - stretch[0]];
-  return settled(next, (done) => selectStretch(done, landed, kind), problem);
+  return reported(
+    sheet,
+    settled(next, (done) => selectStretch(done, landed, kind), problem),
+  );
 }

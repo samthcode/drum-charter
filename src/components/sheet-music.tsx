@@ -59,7 +59,6 @@ import {
   syncLinkedScore,
   uniqueGeneratedScoreName,
   unlinkedMusic,
-  placeMusic,
   updateLinkedDraft,
   type DrumSheet,
   type LinkedPlace,
@@ -1239,18 +1238,10 @@ export function SheetAttachments({
   const replace = (next: DrumSheet) =>
     change((list) => list.map((s) => (s.id === next.id ? next : s)));
   function reuseIn(sheet: DrumSheet, places: ReusePlace[], on: boolean) {
-    // Sections share one score, so a copy joins Sheet Music first.
-    if (!sheet.sourceId) {
-      let score = sheet;
-      mutate((lib) => {
-        score = saveMusic(lib, sheet);
-      });
-      replace(placeMusic(sheet, score, score.id));
-    }
     reuse!.onChange((choices) => ({
       ...choices,
       [sheet.id]: {
-        ...(sheet.sourceId && choices[sheet.id]),
+        ...choices[sheet.id],
         ...Object.fromEntries(places.map(({ section }) => [section.id, on])),
       },
     }));

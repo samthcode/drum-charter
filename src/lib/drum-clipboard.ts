@@ -41,6 +41,7 @@ import {
   type Polyrhythm,
 } from './drums';
 import { pluralize } from './format';
+import { LOST_MARKS, losesMarks } from './lost-marks';
 
 /** Beats with their lengths in ticks: 48 (simple) or 72 (compound). */
 export type BeatClipboard = { kind: 'beats'; beats: DrumBeat[]; lengths: number[] };
@@ -635,7 +636,8 @@ export function pasteClipboard(
   let bar = barIndex;
   let beat = 0;
   let tick = 0;
-  let lost = 0;
+  /** Counted where whole bars go in, as replaced bars take their phrase marks and signs along. */
+  let lost: number | undefined;
   let problem: string | undefined;
 
   if (clip.kind === 'bars' && selectedBars) {
@@ -684,11 +686,13 @@ export function pasteClipboard(
   }
   if (problem) return { error: problem };
 
-  const marks = next.expressions?.length ?? 0;
-  const links = next.signs?.filter((s) => s.kind !== 'written').length ?? 0;
+  const laid = { ...next };
   syncMusic(next);
-  lost += marks - (next.expressions?.length ?? 0);
-  lost += links - (next.signs?.filter((s) => s.kind !== 'written').length ?? 0);
+  const { passages, jumps } = sheet;
+  const loose =
+    lost === undefined
+      ? losesMarks(sheet, next)
+      : lost > 0 || losesMarks(laid, next) || losesMarks({ passages, jumps }, next);
   if (!DrumSheetSchema.safeParse(next).success)
     return {
       error:
@@ -701,7 +705,7 @@ export function pasteClipboard(
     bar,
     beat,
     tick,
-    ...(lost ? { notice: 'A repeat or phrase mark no longer fitted.' } : {}),
+    ...(loose ? { notice: LOST_MARKS } : {}),
   };
 }
 

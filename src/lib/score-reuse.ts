@@ -1,16 +1,36 @@
-import { musicCopy, type DrumSheet, type LinkedPlace } from './drums';
-import type { Section } from './model-core';
+import { musicCopy, sameScore, saveMusic, type DrumSheet, type LinkedPlace } from './drums';
+import type { Library, Section } from './model-core';
 
 /** Where an open form wants its scores as well, by placement and then by section.
  * Anything not chosen stays as the chart has it. */
 export type ReuseChoices = Readonly<Record<string, Readonly<Record<string, boolean>>>>;
 
-const holds = (section: Section, sourceId: string | undefined) =>
-  !!sourceId && !!section.sheets?.some((s) => s.sourceId === sourceId);
+/** Whether a placement holds this score: a link to it, or the same music in a copy. */
+const isScore = (sheet: DrumSheet) => (placed: DrumSheet) =>
+  (!!sheet.sourceId && placed.sourceId === sheet.sourceId) || sameScore(placed, sheet);
+const holds = (section: Section, sheet: DrumSheet) => !!section.sheets?.some(isScore(sheet));
 
-export function usesScore(section: Section, sheet: DrumSheet, choices: ReuseChoices) {
-  if (!sheet.sourceId) return false;
-  return choices[sheet.id]?.[section.id] ?? holds(section, sheet.sourceId);
+export const usesScore = (section: Section, sheet: DrumSheet, choices: ReuseChoices) =>
+  choices[sheet.id]?.[section.id] ?? holds(section, sheet);
+
+/** Sections share one score from Sheet Music, so a copy that goes to others links to it there as
+ * the form is saved: to the same music if that is there already, or else to a score of its own. */
+export function linkReused<T extends { sheets?: DrumSheet[]; reuse?: ReuseChoices }>(
+  draft: T,
+  mutate: (fn: (library: Library) => void) => void,
+): T {
+  const shared = (s: DrumSheet) =>
+    !s.sourceId && Object.values(draft.reuse?.[s.id] ?? {}).includes(true);
+  if (!draft.sheets?.some(shared)) return draft;
+  let { sheets } = draft;
+  mutate((library) => {
+    sheets = sheets!.map((s) => {
+      if (!shared(s)) return s;
+      const score = library.sheetMusic?.find((saved) => sameScore(saved, s));
+      return { ...s, sourceId: (score ?? saveMusic(library, s)).id };
+    });
+  });
+  return { ...draft, sheets };
 }
 
 export type ReusePlace = { section: Section; label: string };
@@ -43,15 +63,13 @@ export function pendingReuse(
   sheets: readonly DrumSheet[],
   choices: ReuseChoices,
 ) {
-  return sheets.flatMap(({ id, sourceId }) =>
+  return sheets.flatMap((sheet) =>
     sections
       .filter((section) => {
-        const on = choices[id]?.[section.id];
-        return (
-          section.id !== openId && !!sourceId && on !== undefined && holds(section, sourceId) !== on
-        );
+        const on = choices[sheet.id]?.[section.id];
+        return section.id !== openId && on !== undefined && holds(section, sheet) !== on;
       })
-      .map((section) => `${sourceId}:${section.id}:${!holds(section, sourceId)}`),
+      .map((section) => `${sheet.id}:${section.id}:${!holds(section, sheet)}`),
   );
 }
 
@@ -67,15 +85,15 @@ export function reuseSheets(
   const removed = new Set<string>();
   for (const sheet of sheets) {
     const { sourceId } = sheet;
-    if (!sourceId) continue;
     for (const [id, on] of Object.entries(choices[sheet.id] ?? {})) {
       const section = sections.find((s) => s.id === id);
-      if (!section || section.id === openId || holds(section, sourceId) === on) continue;
+      if (!section || section.id === openId || holds(section, sheet) === on) continue;
       if (on) {
+        if (!sourceId) continue;
         section.sheets = [...(section.sheets ?? []), { ...musicCopy(sheet), sourceId }];
         added.add(id);
       } else {
-        const kept = section.sheets!.filter((s) => s.sourceId !== sourceId);
+        const kept = section.sheets!.filter((s) => !isScore(sheet)(s));
         if (kept.length) section.sheets = kept;
         else delete section.sheets;
         removed.add(id);

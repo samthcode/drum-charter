@@ -1,4 +1,5 @@
 import { draftOf, FINE, linkAt, overwrite, resizeBars, type Source } from './drum-clipboard';
+import { regrouped } from './drum-regroup';
 import { DrumSheetSchema } from './drum-schema';
 import {
   barMeter,
@@ -8,14 +9,17 @@ import {
   keepFeel,
   feelAt,
   polyrhythmBars,
+  sameScore,
   scoreBeats,
   setMeters,
   signatureOf,
+  signSize,
   syncMusic,
   type DrumBeat,
   type DrumMeter,
   type DrumSheet,
 } from './drums';
+import { losesMarks } from './lost-marks';
 import { meterKeepsPolyrhythms } from './polyrhythm-edit';
 
 /** Which bars take the new metre: the one on show, that one and all after it, or every bar. */
@@ -59,13 +63,66 @@ const blankLike = (old: DrumBeat[], from: number[], meter: DrumMeter) => {
   });
 };
 
+/** Lay one bar's music into a blank bar of another metre. Where it cannot go in whole, as when a
+ * tuplet would lie across two beats, only the hits that cannot be written stay out. */
+function layBar(draft: DrumSheet, music: Source[], bar: number) {
+  if (!overwrite(draft, music, bar, 0, 0)) return;
+  const lengths = beatLengths(barMeter(draft, bar));
+  let start = 0;
+  for (const source of music) {
+    let at = start;
+    let beat = 0;
+    while (at >= lengths[beat]) at -= lengths[beat++];
+    const lay = (hits: DrumBeat['hits']) =>
+      overwrite(draft, [{ ...source, beat: { ...source.beat, hits } }], bar, beat, at * FINE, true);
+    const { hits } = source.beat;
+    if (hits.length && lay(hits)) for (const hit of hits) lay([hit]);
+    start += source.length;
+  }
+}
+
+/** The score with bars of one time signature counted in other groups. Bars that repeat a changed
+ * one follow it. */
+function regroupBars(
+  sheet: DrumSheet,
+  [from, to]: [number, number],
+  meter: DrumMeter,
+): DrumSheet | undefined {
+  const meters = sheet.bars.map((_, i) => barMeter(sheet, i));
+  const next = meters.map((m, i) =>
+    i >= from && i <= to && signatureOf(m) === signatureOf(meter) ? meter : m,
+  );
+  for (const sign of (sheet.signs ?? [])
+    .filter((s) => linkAt(sheet, s.bar))
+    .toSorted((a, b) => a.bar - b.bar)) {
+    const size = signSize(sign);
+    // The bars of a repeat are all counted alike, so two of them change together or not at all.
+    const source = next.slice(sign.bar - size, sign.bar);
+    if (size && meters[sign.bar] !== meter && source.every((m) => m === meter))
+      next.fill(meter, sign.bar, sign.bar + size);
+  }
+  let result = draftOf(sheet);
+  for (const [i, m] of next.entries()) {
+    if (m === meters[i]) continue;
+    const music = meterKeepsPolyrhythms(result, i, m) && regrouped(result, i, m);
+    if (!music) return;
+    result = { ...result, ...music, bars: music.bars.slice() };
+    setMeters(
+      result,
+      next.map((n, j) => (j <= i ? n : meters[j])),
+    );
+  }
+  return result;
+}
+
 export function metreBars(sheet: DrumSheet, bar: number, scope: MetreScope): [number, number] {
   const last = sheet.bars.length - 1;
   return scope === 'bar' ? [bar, bar] : [scope === 'on' ? bar : 0, last];
 }
 
 /** The score in another metre, for one bar or more. Nothing where that cannot be done, as when
- * the barlines would have to cross a polyrhythm or a tuplet. */
+ * the barlines would have to cross a polyrhythm or a tuplet. Where the bar on show is in that time
+ * signature already, its beats are grouped anew and every hit still sounds when it did. */
 export function changeMetre(
   sheet: DrumSheet,
   bar: number,
@@ -74,6 +131,10 @@ export function changeMetre(
   keep: MetreKeep,
 ): MetreChange | undefined {
   const [from, to] = metreBars(sheet, bar, scope);
+  if (signatureOf(barMeter(sheet, bar)) === signatureOf(meter)) {
+    const next = regroupBars(sheet, [from, to], meter);
+    return next && settled(sheet, next, bar);
+  }
   const next = draftOf(sheet);
   const meters = sheet.bars.map((_, i) => barMeter(sheet, i));
   const changed = (i: number) =>
@@ -119,32 +180,36 @@ export function changeMetre(
           return false;
       return true;
     });
+    // A repeat bar has its music too, in case the bar it repeats keeps its metre. Where they
+    // change alike, the repeat holds and takes its music from there.
+    const loose = { ...next, signs: undefined };
     for (let i = from; i <= to; i++) {
       if (!changed(i)) continue;
-      const old = beatLengths(meters[i]);
-      const lengths = beatLengths(meter);
-      const blank = blankLike(sheet.bars[i], old, meter);
-      next.bars[i] = blank;
-      if (keep === 'empty' || linkAt(sheet, i)) continue;
-      const music = musicOf(sheet, i, i, total(lengths));
-      const problem = overwrite(next, music, i, 0, 0);
-      // Where the beats fall differently, a tuplet can lie across two. Keep up to the first change.
-      if (problem) {
-        const split = old.findIndex((length, j) => length !== lengths[j]);
-        next.bars[i] = blank.map((b, j) => (j < split ? sheet.bars[i][j] : b));
-      }
+      next.bars[i] = blankLike(sheet.bars[i], beatLengths(meters[i]), meter);
+      if (keep !== 'empty') layBar(loose, musicOf(sheet, i, i, total(beatLengths(meter))), i);
     }
     if (feel) keepFeel(next, to + 1, feel);
   }
+  const change = settled(sheet, next, bar);
+  return change && keep === 'empty' ? { ...change, lost: 0 } : change;
+}
+function settled(sheet: DrumSheet, next: DrumSheet, bar: number): MetreChange | undefined {
   syncMusic(next);
   if (!DrumSheetSchema.safeParse(next).success) return;
-  const lost = keep === 'empty' ? 0 : Math.max(0, notes(sheet) - notes(next));
-  const marks = (s: DrumSheet) =>
-    (s.expressions?.length ?? 0) + (s.signs?.length ?? 0) + (s.passages?.length ?? 0);
   return {
     sheet: next,
-    lost,
-    loose: marks(next) < marks(sheet),
+    lost: Math.max(0, notes(sheet) - notes(next)),
+    loose: losesMarks(sheet, next),
     bar: Math.min(bar, next.bars.length - 1),
   };
+}
+
+/** The change to make without asking, where every choice comes to the same. */
+export function plainChange(sheet: DrumSheet, bar: number, meter: DrumMeter) {
+  const one = changeMetre(sheet, bar, meter, 'bar', 'fit');
+  if (!one) return;
+  if (signatureOf(barMeter(sheet, bar)) !== signatureOf(meter))
+    return sheet.bars.length === 1 && !one.lost && !one.loose ? one : undefined;
+  const every = changeMetre(sheet, bar, meter, 'all', 'fit');
+  return every && sameScore(every.sheet, one.sheet) ? one : undefined;
 }

@@ -10,9 +10,9 @@ import {
   type DrumMeter,
   type DrumSheet,
 } from './drums';
+import { LOST_MARKS } from './lost-marks';
 import { newPolyrhythm } from './polyrhythm-edit';
 import {
-  beatIndexOf,
   brushSelection,
   clearSelection,
   fillSelection,
@@ -72,7 +72,6 @@ function done(outcome: Outcome) {
 describe('a selection', () => {
   it('counts beats and steps through the whole score', () => {
     const sheet = blank('4/4', '3/4');
-    expect(beatIndexOf(sheet, 1, 2)).toBe(6);
     expect(stepIndexOf(scoreSteps(sheet), { bar: 1, beat: 0, tick: 24 })).toBe(9);
     // An eighth-note grid, from the last beat of one bar into the first of the next.
     expect(selectedSteps(sheet, beats(3, 4)).map((s) => [s.bar, s.beat, s.tick])).toEqual([
@@ -244,5 +243,46 @@ describe('repeating a selection', () => {
     const next = done(repeatSelection(sheet, bars(0, 0)));
     expect(timeline(next.sheet)).toEqual(['0 kick', '192 kick', '384 snare']);
     expect(next.selection).toEqual(bars(1, 1));
+  });
+});
+
+describe('marks that an edit costs the score', () => {
+  const at = (bar: number, beat = 0, tick = 0) => ({ bar, beat, tick });
+  it('reports a repeat sign or a swell that a moved note takes away', () => {
+    const linked = put(blank('4/4', '4/4'), [168, 'snare']);
+    linked.signs = [{ bar: 1, kind: 'one' }];
+    linked.bars[1] = linked.bars[0];
+    const over = done(moveSelection(linked, steps(7, 7), 1));
+    expect(over.sheet.signs?.some((s) => s.kind === 'one')).toBeFalsy();
+    expect(over.notice).toBe(LOST_MARKS);
+
+    const swell = put(blank('4/4'), [0, 'crash'], [96, 'crash']);
+    swell.expressions = [{ kind: 'swell', drum: 'crash', at: at(0), end: at(0, 2) }];
+    // A feel or hairpin that stays does not hide what went.
+    swell.expressions.push({ kind: 'crescendo', at: at(0), end: at(0, 1) });
+    const moved = done(moveSelection(swell, steps(4, 4), 1));
+    expect(moved.sheet.expressions).toHaveLength(1);
+    expect(moved.notice).toBe(LOST_MARKS);
+  });
+  it('reports what repeating a selection takes away, and nothing else', () => {
+    const swell = put(blank('4/4', '4/4'), [144, 'crash'], [192, 'crash']);
+    swell.expressions = [{ kind: 'swell', drum: 'crash', at: at(0, 3), end: at(1) }];
+    expect(done(repeatSelection(swell, bars(0, 0))).notice).toBe(LOST_MARKS);
+    expect(done(repeatSelection(swell, beats(2, 2))).notice).toBe(LOST_MARKS);
+    expect(done(repeatSelection(swell, beats(4, 4))).notice).toBeUndefined();
+  });
+  it('leaves the bars of the score before the edit alone', () => {
+    const sheet = put(blank('4/4', '4/4'), [0, 'kick']);
+    // Equal music in a list of its own, as a file holds it.
+    sheet.bars[1] = structuredClone(sheet.bars[0]);
+    sheet.signs = [{ bar: 1, kind: 'one' }];
+    sheet.polyrhythms = [0, 1].map((bar) => ({
+      ...newPolyrhythm(blank('4/4', '4/4'), { bar, beat: 0, beats: 4 }),
+      hits: [{ tick: 0, drum: 'snare' as const }],
+    }));
+    const kept = [...sheet.bars];
+    done(moveSelection(sheet, { ...steps(0, 0), rhythm: 0 }, 1));
+    done(repeatSelection(sheet, { ...steps(0, 0), rhythm: 0 }));
+    expect(sheet.bars.every((bar, i) => bar === kept[i])).toBe(true);
   });
 });

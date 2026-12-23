@@ -59,6 +59,7 @@ import {
   type Section,
   type Song,
 } from '@/lib/model-core';
+import { linkReused } from '@/lib/score-reuse';
 import { sectionTimings } from '@/lib/section-tempo';
 import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
 import {
@@ -430,9 +431,10 @@ export function CutPage({
     let followed: string | null = null;
     let conflicts: string[] = [];
     let removed = 0;
+    const linked = linkReused(draft, mutate);
     clearRecalcToast();
     editChart(chart.id, (current) => {
-      const result = applySectionEditDraft(current, sectionId, draft, {
+      const result = applySectionEditDraft(current, sectionId, linked, {
         original: chart.content.sections.find((s) => s.id === sectionId),
         duration: song.duration,
       });

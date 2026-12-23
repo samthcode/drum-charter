@@ -86,6 +86,7 @@ import {
   type Song,
 } from '@/lib/model-core';
 import { plainLyrics } from '@/lib/lyrics';
+import { linkReused } from '@/lib/score-reuse';
 import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
 import { hasAnalysisBaseline, isUntouchedLyricStart } from '@/lib/slicing-state';
 import { BACKUP_TOO_LARGE, downloadProjectBackup } from '@/lib/backup';
@@ -1076,13 +1077,14 @@ function ChartReader({
 
   function saveSectionEdit(sectionId: string, draft: SectionEditDraft) {
     if (gig || snapshot) return;
+    const linked = linkReused(draft, mutate);
     scaleSessionRef.current = null;
     setScalingSheetId(null);
     let followed: string | null = null;
     let conflicts: string[] = [];
     clearRecalcToast();
     editChart(id, (current) => {
-      const result = applySectionEditDraft(current, sectionId, draft, {
+      const result = applySectionEditDraft(current, sectionId, linked, {
         original: chart?.content.sections.find((s) => s.id === sectionId),
         duration: song?.duration,
       });

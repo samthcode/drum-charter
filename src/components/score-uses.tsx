@@ -86,7 +86,7 @@ export function WhereUsed({ places, title }: { places: LinkedPlace[]; title: str
                 <span>{labels.join(', ')}</span>
               </span>
             ) : (
-              <AppLink href={`/charts/${chartId}`} className={styles.use}>
+              <AppLink href={`/charts/${chartId}/edit`} className={styles.use}>
                 <strong>{song}</strong>
                 <span>{labels.join(', ')}</span>
                 <ChevronRight size={15} aria-hidden="true" />
