@@ -1,4 +1,4 @@
-import type { Sound, Voice } from './performance';
+import type { Sound, Stroke, Voice } from './performance';
 import { ACOUSTIC, ELECTRONIC, type ModelledKit } from './modelled';
 import recorded from './recorded.json';
 import { type KitId, type Part } from './settings';
@@ -186,6 +186,8 @@ export function loudnessFor(voice: Voice, sound: KitSound, velocity: number) {
 }
 
 export type KitChoice = { kit: KitId; parts?: Partial<Record<Part, KitId>> };
+/** The kit that needs no download, for when another cannot be had. */
+export const BUILT_IN: KitChoice = { kit: 'modelled' };
 export const kitFor = ({ kit, parts }: KitChoice, voice: Voice): KitId =>
   parts?.[partOf(voice)] ?? kit;
 
@@ -204,6 +206,20 @@ export function sourcesOf(choice: KitChoice): Source[] {
       const source = sourceOf(kitFor(choice, voice), voice, sound);
       if (source) sources.set(source.id, source);
     }
+  return [...sources.values()];
+}
+/** Only the sounds these strokes need. */
+export function soundsFor(strokes: readonly Stroke[], choice: KitChoice): Source[] {
+  const sources = new Map<string, Source>();
+  const want = (voice: Voice, sound: KitSound) => {
+    const source = sourceOf(kitFor(choice, voice), voice, sound);
+    if (source) sources.set(source.id, source);
+  };
+  for (const { voice, sound, grace } of strokes) {
+    want(voice, sound === 'swell' ? (hasOwn(choice, voice, 'mallet') ? 'mallet' : 'hit') : sound);
+    if (sound === 'buzz' && !hasOwn(choice, voice, 'buzz')) want(voice, 'hit');
+    if (grace) want(grace.voice, 'hit');
+  }
   return [...sources.values()];
 }
 /** The recorded files a kit can need. */

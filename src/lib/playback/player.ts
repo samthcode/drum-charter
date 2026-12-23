@@ -1,17 +1,9 @@
 import { scheduleClick, type ClickSound, type CountInLength } from '../count-in';
 import type { DrumSheet, Feel } from '../drums';
 import { createBank, type Bank } from './bank';
-import {
-  hasOwn,
-  kitFor,
-  sourceOf,
-  sourcesOf,
-  type KitChoice,
-  type KitSound,
-  type Source,
-} from './kits';
+import { BUILT_IN, soundsFor, sourcesOf, type KitChoice } from './kits';
 import { createMixer, type Mixer } from './mixer';
-import { perform, type Performance, type PlayedBar, type Stroke, type Voice } from './performance';
+import { perform, type Performance, type PlayedBar, type Stroke } from './performance';
 import { randomFrom, realise, type Hit } from './realise';
 import { saveKit } from './offline';
 import type { KitId, Part } from './settings';
@@ -184,22 +176,6 @@ export function countIn(bar: PlayedBar, length: CountInLength, rate: number) {
   return [...half.map((i, n) => ({ time: early[i].time, label: n + 1 })), ...one];
 }
 
-/** The sounds these strokes need from a kit. */
-const needed = (strokes: readonly Stroke[], kit: KitChoice): Source[] => {
-  const sources = new Map<string, Source>();
-  const want = (voice: Voice, sound: KitSound) => {
-    const source = sourceOf(kitFor(kit, voice), voice, sound);
-    if (source) sources.set(source.id, source);
-  };
-  for (const { voice, sound, grace } of strokes) {
-    want(voice, sound === 'swell' ? (hasOwn(kit, voice, 'mallet') ? 'mallet' : 'hit') : sound);
-    if (sound === 'buzz' && !hasOwn(kit, voice, 'buzz')) want(voice, 'hit');
-    if (grace) want(grace.voice, 'hit');
-  }
-  return [...sources.values()];
-};
-const BUILT_IN: KitChoice = { kit: 'modelled' };
-
 type AudioSession = { type: string };
 const audioSession = () =>
   (navigator as unknown as { audioSession?: AudioSession }).audioSession ?? null;
@@ -273,7 +249,7 @@ export function createPlayer() {
   const kitOf = ({ kit, kitParts }: SoundSettings): KitChoice => ({ kit, parts: kitParts });
   const kitNow = () => (state.fallback ? BUILT_IN : kitOf(sound!));
   const load = (strokes: readonly Stroke[], kit: KitChoice) =>
-    Promise.all(needed(strokes, kit).map(bank.load));
+    Promise.all(soundsFor(strokes, kit).map(bank.load));
   /** Change to a kit, and let go of the sounds of the one before. */
   function switchTo(kit: KitChoice) {
     mixer.setKit(kit);
@@ -402,7 +378,7 @@ export function createPlayer() {
     const mine = ++ticket;
     const stale = () => mine !== ticket;
     const { strokes } = music;
-    if (needed(strokes, kitNow()).some((s) => !bank.takes(s))) set({ status: 'loading' });
+    if (soundsFor(strokes, kitNow()).some((s) => !bank.takes(s))) set({ status: 'loading' });
     try {
       await load(strokes, kitNow());
     } catch {

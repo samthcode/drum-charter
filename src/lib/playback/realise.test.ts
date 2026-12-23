@@ -4,7 +4,6 @@ import { randomFrom, realise } from './realise';
 
 const stroke = (over: Partial<Stroke>): Stroke => ({
   time: 0,
-  tick: 0,
   voice: 'snare',
   sound: 'hit',
   velocity: 0.7,

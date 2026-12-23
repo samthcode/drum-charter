@@ -107,6 +107,7 @@ import { buildLyricTimeline, buildSectionTimeline, isFollowSection } from '@/lib
 import { scoreTempo } from '@/lib/playback/chart-tempo';
 import { usePlayFollow } from './use-play-follow';
 import { usePlayClick, type PlayCount } from './use-play-click';
+import { usePlayGrooves } from './use-play-grooves';
 import { PlayTransport } from './play-transport';
 import { useWakeLock } from '@/lib/wake-lock';
 import { useChartHistory, useWorkspace } from './workspace';
@@ -524,6 +525,14 @@ function ChartReader({
     accentBeatOne: prefs.accentBeatOne,
     volume: prefs.clickVolume,
     onBeat: triggerBeatPulse,
+  });
+  const grooves = usePlayGrooves({
+    status: follow.status,
+    run: follow.run,
+    elapsed: follow.elapsed,
+    timeline: followTimeline,
+    sections: lines,
+    audioRef,
   });
 
   // Entrance directional slide when stepping between songs in setlist Gig View.
@@ -1313,8 +1322,8 @@ function ChartReader({
    * a promise while the context is still starting, which a fresh one on a phone can take
    * a moment to do.
    */
-  function wakeClickAudio(): Promise<unknown> | null {
-    if (prefs.clickSound === 'silent') return null;
+  function wakeClickAudio(needed = prefs.clickSound !== 'silent'): Promise<unknown> | null {
+    if (!needed) return null;
     const Context =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -1387,9 +1396,9 @@ function ChartReader({
       );
     };
     // Silent still counts in: the shelf counts and the screen edges flash.
-    if (bpm && (length !== 'none' || prefs.playClick)) {
+    if (bpm && (length !== 'none' || prefs.playClick || grooves)) {
       audioActions.stop(song!.id);
-      const waking = wakeClickAudio();
+      const waking = wakeClickAudio(grooves || undefined);
       if (waking) {
         // The clock starts once the click can sound, so the first beat is never lost to the
         // audio waking up. A context that never starts leaves the flash to keep time.
@@ -1832,7 +1841,8 @@ function ChartReader({
           return meterAtLine(cue?.line);
         }}
         tempoForSheet={(id) => {
-          const has = ({ sheets }: { sheets?: { id: string }[] }) => sheets?.some((s) => s.id === id);
+          const has = ({ sheets }: { sheets?: { id: string }[] }) =>
+            sheets?.some((s) => s.id === id);
           const owner = lines.find(has) ?? sectionAtLine(writtenCues.find(has)?.line);
           return scoreTempo(chart.content, lines, owner?.id);
         }}

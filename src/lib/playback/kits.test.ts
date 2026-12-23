@@ -14,6 +14,7 @@ import { VOICES, type Voice } from './performance';
 import recorded from './recorded.json';
 import { KIT_IDS } from './settings';
 
+type Manifest = { files: Record<string, [version: string, bytes: number]> };
 const SOUNDS: Partial<Record<Voice, KitSound[]>> = {
   snare: ['hit', 'rimshot', 'cross'],
   hat: ['hit', 'half', 'open', 'pedal', 'foot'],
@@ -43,9 +44,7 @@ describe('kits', () => {
   it('has every file it names, at the size and version it says', () => {
     for (const kit of KIT_IDS)
       for (const file of filesOf({ kit })) {
-        const [version, bytes] = (recorded.files as unknown as Record<string, [string, number]>)[
-          file
-        ];
+        const [version, bytes] = (recorded as unknown as Manifest).files[file];
         expect(statSync(`public/sounds/${file}.mp3`).size, file).toBe(bytes);
         expect(soundUrl(file)).toBe(`/sounds/${file}.mp3?v=${version}`);
       }

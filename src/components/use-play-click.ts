@@ -10,13 +10,12 @@ import {
   type CountInLength,
 } from '@/lib/count-in';
 import { songClicks, type Click, type FollowTimeline, type Tempo } from '@/lib/play-follow';
+import { songOffset } from '@/lib/song-clock';
 import type { PlayStatus } from './use-play-follow';
 
 /** How far ahead clicks are handed to Web Audio, and how often the queue is topped up. */
 const LOOKAHEAD = 0.14;
 const PUMP_MS = 35;
-/** Re-align audio time to the song clock when they drift further apart than this. */
-const RESYNC = 0.02;
 /**
  * How late a run's first click may be found (the tap's render, a slow device) and still
  * sound, a moment late, rather than be skipped.
@@ -87,8 +86,6 @@ export function usePlayClick({
     const pending = new Set<() => void>();
     let current: object | null = null;
     let scheduledTo = 0;
-    // Audio time minus song time, fixed for a run so beats don't jitter with each read.
-    let offset: number | null = null;
 
     const pump = () => {
       const now = performance.now();
@@ -102,12 +99,8 @@ export function usePlayClick({
         const { base } = clock as { base: number };
         const first = t < 0 ? -leadBeats * beatSeconds : base;
         scheduledTo = t - first < LATE_START ? Math.min(t, first) : t;
-        offset = null;
       }
-      if (audio) {
-        const fresh = audio.currentTime - t;
-        if (offset === null || Math.abs(fresh - offset) > RESYNC) offset = fresh;
-      }
+      const offset = audio && songOffset(clock, audio, t);
       const to = t + LOOKAHEAD;
       if (to <= scheduledTo) return;
       const clicks = countClicks(scheduledTo, to);
