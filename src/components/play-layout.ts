@@ -428,15 +428,19 @@ export function layLines(
   };
   const wanted = size ? size / 100 : cosy(room);
   if (!size) {
-    const { splits } = breaksFor(sheet, room.width / Math.min(wanted, READABLE));
+    const split = (scale: number) => breaksFor(sheet, room.width / scale).splits;
+    const fewest = split(Math.min(wanted, READABLE));
+    // Music so dense that most of its bars are split at any size may as well be large.
+    const splits = fewest * 2 > split(wanted) ? Infinity : fewest;
     // Seeing everything at once is worth a little size, and so is keeping each bar in one piece.
     const from = (least: number, how: Parameters<typeof attempt>[1]) => {
-      for (let scale = wanted; scale > least; scale *= 0.95) {
+      for (let scale = wanted; ; scale = Math.max(least, scale * 0.95)) {
         const layout = attempt(scale, how);
-        if (layout) return layout;
+        if (layout || scale <= least) return layout;
       }
     };
-    const best = from(wanted * 0.7, { page: true, splits }) ?? from(READABLE, { splits });
+    const best =
+      from(wanted * 0.7, { page: true, splits }) ?? from(Math.min(wanted, READABLE), { splits });
     if (best) return best;
   }
   for (let scale = wanted; ; scale = Math.max(SMALLEST, scale * 0.95)) {

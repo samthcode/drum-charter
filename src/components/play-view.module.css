@@ -168,6 +168,16 @@
   visibility: hidden;
   transition-delay: 0s, 0s, 340ms;
 }
+/* Music running out under the foot of the controls would only distract. */
+.controls::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: auto -50vw -40px;
+  height: 74px;
+  background: linear-gradient(transparent, var(--canvas) 45%);
+  pointer-events: none;
+}
 .surface {
   display: grid;
   overflow: hidden;
@@ -240,7 +250,19 @@
   }
   .actions.actions {
     border-top: 0;
-    align-self: end;
+    grid-area: 2 / 2;
+  }
+  /* An open panel takes the whole width above both halves of the row. */
+  .surface > :first-child {
+    display: contents;
+  }
+  .surface [role='group'][aria-label='Playback'] {
+    grid-area: 2 / 1;
+    margin-left: 12px;
+  }
+  .surface :is([id='score-player-panel'], p) {
+    grid-column: 1 / -1;
+    margin-inline: 12px;
   }
   .surface h2 {
     display: none;
@@ -273,7 +295,8 @@
   height: 30px;
   padding: 0 14px;
   border: 0;
-  background: none;
+  border-radius: 14px 14px 0 0;
+  background: color-mix(in srgb, var(--canvas) 88%, transparent);
   color: var(--muted);
   font: inherit;
   font-size: 12px;

@@ -24,6 +24,7 @@ import {
 } from '@/lib/play-route';
 import { scoreInChart } from '@/lib/playback/chart-tempo';
 import { SIZE_LIMITS } from '@/lib/playback/settings';
+import { useWakeLock } from '@/lib/wake-lock';
 import { NotFoundPage } from './not-found';
 import { laySlide, layLines, pathAt, type PlayRoom, type PlaySpot } from './play-layout';
 import { PlayStage } from './play-stage';
@@ -32,6 +33,7 @@ import { pickBars, ScorePlayerBar, usePlayerPanel } from './score-player';
 import { usePlayReadout } from './score-progress';
 import { Segmented } from './settings-controls';
 import { useScorePlayer, type ScorePlayer } from './use-score-player';
+import { usePreferences } from './preferences';
 import { useWorkspace } from './workspace';
 
 /** How long the controls stay once the music starts, and after they are asked for. */
@@ -43,6 +45,8 @@ const written = (sheet: DrumSheet) => sheet.bars.map((_, bar) => ({ bar, pass: 1
 export function PlayView({ path }: { path: string }) {
   const { library } = useWorkspace();
   const { id, chartId } = parsePlayPath(path)!;
+  // Paused as well, as it is still being read.
+  useWakeLock(usePreferences().prefs.keepAwake !== 'off');
   // A draft stays as it was when it was opened, whatever happens to the page beneath.
   const [offered] = useState(() => offeredToPlay(path));
   const saved = useMemo((): PlaySource | null => {
@@ -408,8 +412,9 @@ function useQuietControls(
     if (!quiet || !asked.on) return;
     const hide = () => {
       const controls = dialog.current?.querySelector('[data-play-controls]');
-      // Someone going through them by keyboard, or with the pointer over them, is still there.
-      if (controls?.matches(':has(:focus-visible), :hover')) {
+      // Someone going through them by keyboard is still there. A pointer resting over them is not:
+      // it is left there by pressing Play, and a finger leaves one behind too.
+      if (controls?.matches(':has(:focus-visible)')) {
         timer = window.setTimeout(hide, 1000);
         return;
       }

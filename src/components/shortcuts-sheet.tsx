@@ -42,6 +42,15 @@ const GROUPS: { title: string; keys: [keys: string, does: string][] }[] = [
       ['Ctrl + C V Z', 'Copy, paste and undo'],
     ],
   },
+  {
+    title: 'Playing full screen',
+    keys: [
+      ['← →', 'Bar'],
+      ['↑ ↓', 'Line'],
+      ['Home', 'Start'],
+      ['+ −', 'Size'],
+    ],
+  },
 ];
 
 export function ShortcutsSheet({ close }: { close: () => void }) {
