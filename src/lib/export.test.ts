@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createDemo } from './demo';
-import { newDrumSheet } from './drums';
+import { newDrumSheet, type DrumSheet } from './drums';
 import { defaultProfile, emptyLibrary, newChart, newSection, newSong, now, uid } from './model';
 import { parseLyrics } from './sectioning';
 import { setlistDocument, setlistExport } from './setlists';
@@ -95,6 +95,31 @@ describe('single-song export shares the setlist render path', () => {
         for (const name of ['Verse pocket', 'Fill in']) expect(output.includes(name)).toBe(named);
       expect(page.includes('bar 1 of 2')).toBe(look.notation === 'first');
     }
+  });
+
+  it('prints scores in the order they play, saying which bars, named or not', () => {
+    const { song, chart } = createDemo();
+    const placed = (name: string, playsFrom?: DrumSheet['playsFrom']) => ({
+      ...newDrumSheet('4/4'),
+      name,
+      ...(playsFrom && { playsFrom }),
+    });
+    chart.content.sections[0].sheets = [
+      placed('Fill', { bar: 8 }),
+      placed('Groove', { bar: 1, loop: true }),
+    ];
+    chart.content.sections[1].sheets = [placed('Lone', { bar: 1, loop: true })];
+    const document = chartDocument(chart, song, { ...STAND, showScoreNames: true });
+    expect(document.sections[0].sheets.map((s) => s.name)).toEqual(['Groove', 'Fill']);
+    const page = layoutChart(document)
+      .flatMap((p) => p.items)
+      .flatMap((item) => (item.kind === 'text' ? [item.text] : []));
+    for (const output of [page.join('\n'), chartText(document, false)]) {
+      expect(output).toContain('Groove · From bar 1');
+      expect(output).toContain('Fill · Bar 8');
+      expect(output).toMatch(/Lone$/m);
+    }
+    expect(chartText(chartDocument(chart, song, STAND), false)).toMatch(/^Bar 8$/m);
   });
 
   it('prints a lyrics-only arrangement as readable lyrics, whatever the lyric setting', () => {
