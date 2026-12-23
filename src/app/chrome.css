@@ -1031,12 +1031,20 @@ html[data-scroll-locked='true'] .sheet-head {
   font-weight: 600;
   letter-spacing: 0;
   white-space: nowrap;
-  opacity: 0.72;
+  opacity: 0;
   cursor: pointer;
   transition:
     opacity var(--dur-instant) ease,
     background-color var(--dur-instant) ease,
     border-color var(--dur-instant) ease;
+}
+.lyric-line-row[data-active='true'] .lyric-cue-add-end {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .lyric-line-row:hover .lyric-cue-add-end {
+    opacity: 1;
+  }
 }
 .lyric-cue-add-end:hover,
 .lyric-cue-add-end:focus-visible {
@@ -1096,9 +1104,8 @@ html[data-scroll-locked='true'] .sheet-head {
 .lyric-cue-gap[data-edge='true'] .lyric-cue-gap-line {
   border-top-color: rgba(236, 141, 166, 0.16);
 }
-.lyric-cue-gap[data-stanza-break='true'] .lyric-cue-gap-chip,
-.lyric-cue-gap[data-edge='true'] .lyric-cue-gap-chip {
-  opacity: 0.62;
+.lyric-cue-gap[data-shown='true'] .lyric-cue-gap-chip {
+  opacity: 1;
 }
 .lyric-cue-gap:hover .lyric-cue-gap-line,
 .lyric-cue-gap:focus-visible .lyric-cue-gap-line,
@@ -1118,10 +1125,6 @@ html[data-scroll-locked='true'] .sheet-head {
 @media (hover: none) {
   .lyric-cue-gap .lyric-cue-gap-line {
     border-top-color: rgba(236, 141, 166, 0.12);
-  }
-  .lyric-cue-gap[data-stanza-break='true'] .lyric-cue-gap-chip,
-  .lyric-cue-gap[data-edge='true'] .lyric-cue-gap-chip {
-    opacity: 0.78;
   }
 }
 
@@ -2103,6 +2106,49 @@ html[data-scroll-locked='true'] .sheet-head {
 .timeline-body {
   position: relative;
 }
+/* Words about the whole song, over its first section. */
+.chart-notes {
+  display: block;
+  width: 100%;
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: calc(14px * var(--reading-scale, 1));
+  line-height: 1.45;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chart-notes-input {
+  width: 100%;
+  min-height: 96px;
+  font-size: 16px;
+  line-height: 1.4;
+  resize: vertical;
+}
+.timeline-add {
+  display: flex;
+  gap: 18px;
+}
+.timeline-add button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 560;
+}
+.timeline-add button:hover {
+  color: var(--text);
+}
 .timeline-spine {
   position: absolute;
   width: 1px;
@@ -2428,6 +2474,10 @@ html[data-scroll-locked='true'] .sheet-head {
   margin-inline-end: 0.25em;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
+}
+/* One line for each place the tempo or metre changes. */
+.timeline-tempo:not(:only-child) {
+  display: block;
 }
 .timeline-bpm {
   white-space: nowrap;
@@ -6396,6 +6446,8 @@ html[data-scroll-locked='true'] .sheet-head {
     will-change: opacity, transform;
   }
   .modal.pill-sheet[data-morphing='true'] .pill-sheet-body {
+    /* The browser would otherwise nudge a scrolled form while its height springs. */
+    overflow-anchor: none;
     animation: pill-sheet-body-in 160ms var(--ease-out) 50ms both;
   }
   .modal.pill-sheet[data-morphing='true'] .pill-sheet-bar {
@@ -7158,6 +7210,13 @@ html[data-scroll-locked='true'] .sheet-head {
   .play-transport-quiet strong {
     color: #c2c2cc;
     font-weight: 520;
+  }
+  /* Only in a song that changes time signature. It stays at every fit. */
+  .play-transport-meter {
+    flex: none;
+    min-width: 3.5ch;
+    font-weight: 620;
+    text-align: center;
   }
   .play-transport-time {
     flex: none;

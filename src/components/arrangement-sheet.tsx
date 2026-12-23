@@ -24,7 +24,7 @@ const BLANK = 'blank';
 function contents(chart: Chart) {
   const sections = chart.content.sections.filter((section) => !section.candidate).length;
   return [
-    bpmLabel(chart.content.bpm, ''),
+    bpmLabel(chart.content, ''),
     chart.content.meter,
     chartSubstance(chart) === 2
       ? pluralize(sections, 'section')

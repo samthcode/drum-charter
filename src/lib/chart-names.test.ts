@@ -212,10 +212,22 @@ describe('chart names', () => {
 
   it('starts a blank arrangement at the tempo and time signature the song already has', () => {
     const { lib, song, charts } = library('Studio');
-    Object.assign(charts[0].content, { bpm: 92, bpmAuto: true, meter: '6/8', notes: 'Brushes' });
+    Object.assign(charts[0].content, {
+      bpm: 92,
+      bpmAuto: true,
+      meter: '6/8',
+      tempoUnit: 'dotted-quarter',
+      notes: 'Brushes',
+    });
     charts[0].content.sections = [newSection('Verse 1', 'verse')];
     const blank = blankArrangement(lib, song, true);
-    expect(blank.content).toMatchObject({ bpm: 92, bpmAuto: true, meter: '6/8', notes: '' });
+    expect(blank.content).toMatchObject({
+      bpm: 92,
+      bpmAuto: true,
+      meter: '6/8',
+      tempoUnit: 'dotted-quarter',
+      notes: '',
+    });
     expect(blank.content.sections).toEqual([]);
     expect(blank.initialTimingPending).toBeUndefined();
 

@@ -20,7 +20,7 @@ High-level structure of DrumCharter: application boundary, routes, core records 
 | `/new`                                       | Creates a blank chart and opens it.                                                          |
 | `/charts/:id/edit`                           | Chart sheet and lyrics view (in-place editing).                                              |
 | `/charts/:id/cut`                            | Cut page: restructure sections against the lyrics.                                           |
-| `/charts/:id/quick`                          | Create-only Quick input; redirects to the chart once it has sections.                        |
+| `/charts/:id/quick`                          | Quick input: type a new chart, or sections to add to one.                                    |
 | `/charts/:id/play/:view?`                    | Standalone read-only gig mode for one song.                                                  |
 | `/sheet-music`                               | Search, create, preview and edit reusable drum scores.                                       |
 | `/sheet-music/:id/export`                    | Score export: the shared export page for one score.                                          |

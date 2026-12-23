@@ -42,6 +42,7 @@ import {
   pasteSectionMetadata,
   remapLyricsAndCues,
   removeSectionHeading,
+  sectionLineRange,
   syncChartRanges,
   type SectionMetadataClipboard,
 } from '@/lib/cut';
@@ -84,6 +85,7 @@ import { Button, ErrorMessage, PillSheet, type PillSheetHandle } from './ui';
 import { useChartHistory, useWorkspaceActions } from './workspace';
 import { ROLE_TONES, SectionEditSheet, type SectionEditField } from './section-edit-sheet';
 import { EditLyricsSheet } from './edit-lyrics-sheet';
+import { useArrange } from './use-arrange';
 import styles from './cut-page.module.css';
 
 /** Crisp backslash-in-circle icon for removing a section heading while keeping its lyrics. */
@@ -245,6 +247,12 @@ export function CutPage({
     undoRef.current = undo;
   }, [undo]);
 
+  const arrange = useArrange({
+    change,
+    duration: song.duration,
+    onUndo: () => undoRef.current(false),
+    undoToastRef: recalcToastIdRef,
+  });
   const chartMusic = useChartMusic(
     chart.id,
     song.title,
@@ -519,11 +527,14 @@ export function CutPage({
     ? (sheetLabel(editingSection, displayedRows, prefs.sectionNumbering) ??
       (editingSection.cue ? 'Cue' : 'Section'))
     : 'Section';
+  const editingRange = editingSection && sectionLineRange(editingSection, chart.source);
   const editingSubtitle = editingSection
     ? editingSection.cue
       ? 'Timeline cue'
-      : editingSection.lyricRange && editingSection.lyricRange.end > editingSection.lyricRange.start
-        ? `Lines ${editingSection.lyricRange.start + 1}–${editingSection.lyricRange.end}`
+      : editingRange && editingRange.end > editingRange.start
+        ? `${editingRange.end - editingRange.start === 1 ? 'Line' : 'Lines'} ${[
+            ...new Set([editingRange.start + 1, editingRange.end]),
+          ].join('–')}`
         : 'No lyrics'
     : undefined;
 
@@ -787,6 +798,7 @@ export function CutPage({
                 sheetLabel(section, displayedSections, prefs.sectionNumbering) ?? 'Section';
               const bars = barText(section);
               const notes = noteText(section);
+              const timing = timingLabel(section, starts.get(section.id)?.runs[0]);
               const movable = canMoveBoundary(displayedRows, chart.source, section.id);
               const showMoveControls = index > 0 || movable.up || movable.down;
               const canRemoveHeading = index > 0 || displayedSections.length > 1 || start >= end;
@@ -843,15 +855,13 @@ export function CutPage({
                       </button>
                       <button
                         type="button"
-                        className={`${styles.sectionNote} ${!notes ? styles.sectionNotePlaceholder : ''}`}
+                        className={`${styles.sectionNote} ${notes || timing ? '' : styles.sectionNotePlaceholder}`}
                         aria-label={
                           notes ? `Edit ${label} notes: ${notes}` : `Add note for ${label}`
                         }
                         onClick={() => setEditingTarget({ id: section.id, field: 'notes' })}
                       >
-                        {[timingLabel(section, starts.get(section.id)?.runs[0]), notes]
-                          .filter(Boolean)
-                          .join(' · ') || 'Add note…'}
+                        {[timing, notes].filter(Boolean).join(' · ') || 'Add note…'}
                       </button>
                     </div>
 
@@ -950,7 +960,7 @@ export function CutPage({
             </PillIconCell>
             <PillCell
               kicker="Lyrics"
-              value={lineCount ? `${lineCount} lines` : 'Add lyrics'}
+              value={lineCount ? 'Edit' : '+ Add'}
               flex
               onClick={() => setLyricsSheetOpen(true)}
             />
@@ -971,7 +981,6 @@ export function CutPage({
       {editingSection && editingTarget && (
         <ChartMusic value={chartMusic}>
           <SectionEditSheet
-            key={`${editingSection.id}:${editingTarget.field}`}
             section={editingSection}
             sections={displayedRows}
             songBpm={chart.content.bpm}
@@ -982,6 +991,18 @@ export function CutPage({
             initialField={editingTarget.field}
             subtitle={editingSubtitle}
             allowCue
+            walk={{
+              ids: displayedRows
+                .filter((row) => !row.cue || row.id === editingSection.id)
+                .map((row) => row.id),
+              onGo: (id) => setEditingTarget({ id, field: editingTarget.field }),
+            }}
+            arrange={arrange}
+            heading={{
+              ...canMoveBoundary(displayedRows, chart.source, editingSection.id),
+              onMove: (direction) =>
+                handleMoveBoundary(editingSection.id, direction, editingSectionLabel),
+            }}
             onCopy={
               !editingSection.cue
                 ? () => {

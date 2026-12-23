@@ -40,8 +40,7 @@ export function useOpenChart() {
   const openingRef = useRef(false);
   const requestRef = useRef<AbortController | null>(null);
   useEffect(() => () => requestRef.current?.abort(), []);
-  // The recording being opened, so its own row can say so.
-  const [openingId, setOpeningId] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
   const { showToast } = useToast();
   useEffect(() => {
     prefsRef.current = prefs;
@@ -244,14 +243,14 @@ export function useOpenChart() {
     async (song: Song) => {
       if (openingRef.current) return;
       openingRef.current = true;
-      setOpeningId(song.id);
+      setOpening(true);
       const controller = new AbortController();
       requestRef.current = controller;
       try {
         await openRecordingWithSignal(song, controller.signal);
       } finally {
         openingRef.current = false;
-        setOpeningId(null);
+        setOpening(false);
       }
     },
     [openRecordingWithSignal],
@@ -263,7 +262,7 @@ export function useOpenChart() {
   const trySampleSong = useCallback(async () => {
     if (openingRef.current) return;
     openingRef.current = true;
-    setOpeningId('sample');
+    setOpening(true);
     const controller = new AbortController();
     requestRef.current = controller;
     const fallback: Song = {
@@ -301,7 +300,7 @@ export function useOpenChart() {
       if (!controller.signal.aborted) await openRecordingWithSignal(candidate, controller.signal);
     } finally {
       openingRef.current = false;
-      setOpeningId(null);
+      setOpening(false);
     }
   }, [openRecordingWithSignal]);
 
@@ -318,13 +317,5 @@ export function useOpenChart() {
     router.push(`/charts/${chart.id}/edit`);
   }, [getLibrary, mutate, router]);
 
-  return {
-    blank,
-    openRecording,
-    cancelOpening,
-    trySampleSong,
-    demo,
-    opening: openingId !== null,
-    openingId,
-  };
+  return { blank, openRecording, cancelOpening, trySampleSong, demo, opening };
 }

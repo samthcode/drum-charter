@@ -133,7 +133,9 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
                     <SongArt song={song} cover className="home-tile-art" />
                     <strong className="home-tile-title">{song.title}</strong>
                     <span className="home-tile-artist">{artistLabel(song.artist)}</span>
-                    {bpm ? <span className="home-chip home-tile-bpm">{bpmLabel(bpm)}</span> : null}
+                    {bpm ? (
+                      <span className="home-chip home-tile-bpm">{bpmLabel(target.content)}</span>
+                    ) : null}
                   </Link>
                 </li>
               );
@@ -329,7 +331,7 @@ function LatestHeader({ song, chart }: { song: Song; chart: Chart }) {
           <span className="home-latest-artist">{artistLabel(song.artist)}</span>
           {stats.bpm || detail ? (
             <span className="home-chips">
-              {stats.bpm ? <span className="home-chip">{bpmLabel(stats.bpm)}</span> : null}
+              {stats.bpm ? <span className="home-chip">{bpmLabel(chart.content)}</span> : null}
               {detail ? <span className="home-chip">{detail}</span> : null}
             </span>
           ) : null}

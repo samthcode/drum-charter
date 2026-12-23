@@ -641,7 +641,7 @@ function InlineArrangements({
           <ArrangementPreview hideSheetMusic={song.hideSheetMusic} chart={activeChart} />
         </Link>
         <div className="song-preview-foot">
-          <span>{bpmLabel(activeChart.content.bpm)}</span>
+          <span>{bpmLabel(activeChart.content)}</span>
           <div className="song-preview-foot-actions">
             {!activeIsMain && (
               <button

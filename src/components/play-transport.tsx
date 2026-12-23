@@ -2,7 +2,7 @@
 
 import { useRef } from 'react';
 import { LocateFixed, Pause, Play, RotateCcw, X } from 'lucide-react';
-import { formatElapsed, type FollowTimeline } from '@/lib/play-follow';
+import { formatElapsed, meterAt, type FollowTimeline } from '@/lib/play-follow';
 import { usePlayReadout, type PlayFollowState, type PlayReadoutStore } from './use-play-follow';
 
 /**
@@ -39,6 +39,7 @@ export function PlayTransport({
   const primaryRef = useRef<HTMLButtonElement>(null);
   const segment = timeline?.segments[readout.index];
   const here = timeline?.segments[readout.hereIndex]?.label ?? '';
+  const meter = timeline && readout.bar !== null && meterAt(timeline, readout.index, readout.bar);
   const held = status === 'playing' && !following;
   const time = formatElapsed(readout.seconds);
 
@@ -166,6 +167,7 @@ export function PlayTransport({
               </span>
             )}
           </span>
+          {meter && <strong className="play-transport-meter">{meter}</strong>}
           <span className="play-transport-time">{time}</span>
         </>
       )}

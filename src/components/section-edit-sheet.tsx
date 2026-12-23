@@ -2,15 +2,26 @@
 
 import {
   useCallback,
-  useEffect,
+  useContext,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { Check, ChevronDown, ChevronRight, ChevronUp, Copy, FileText } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Copy,
+  FileText,
+  Minus,
+  Plus,
+} from 'lucide-react';
 import type { LyricSource, Role, Section } from '@/lib/model';
 import {
   SHEET_ROLES,
@@ -19,36 +30,102 @@ import {
   estimateChanges,
   isUncertainBars,
   noteText,
+  sectionDoubt,
   sheetDisplayRole,
   sheetHighlight,
   sheetLabel,
   type Highlight,
+  type SectionDoubt,
   timingLabel,
   type SectionTimingDraft,
   type SectionEditDraft,
 } from '@/lib/sheet';
-import {
-  canAutoUpdateBars,
-  computeSectionBarSuggestions,
-  sectionStartBpm,
-  timingWindow,
-} from '@/lib/bar-detection';
+import { canAutoUpdateBars, computeSectionBarSuggestions, timingWindow } from '@/lib/bar-detection';
 import { sectionStart } from '@/lib/section-tempo';
-import type { TempoUnit } from '@/lib/tempo-unit';
+import { parseBarCount } from '@/lib/bar-count';
+import { nextTempo, tempoText, type TempoUnit } from '@/lib/tempo-unit';
 import { SectionTiming, type TimingLabel, type TimingPreview } from './section-timing';
 import timingStyles from './tempo-controls.module.css';
 import { cueLabel, sheetsDraft } from '@/lib/drums';
-import { SheetAttachments, useHoldChart } from './sheet-music';
-import { SAVE_FLASH_MS } from '@/lib/motion';
+import { HoldChart, SheetAttachments, useHoldChart } from './sheet-music';
+import { DUR_MED, MOTION_EASE, prefersReducedMotion, SAVE_FLASH_MS } from '@/lib/motion';
+import { useDiscardGuard } from './discard-guard';
+import { SectionArrange, type HeadingMove } from './section-arrange';
+import type { Arrange, ArrangeAction } from './use-arrange';
+import { useWorkspaceActions } from './workspace';
 import { usePreferences } from './preferences';
 import { PillHeroButton } from './pill-dock';
 import { focusInPlace } from './use-visual-viewport';
 import { PillSheet, Switch, type PillSheetHandle } from './ui';
 import styles from './section-edit-sheet.module.css';
 
-const BAR_PRESETS = ['4', '8', '12', '16', '24', '32'] as const;
+const BAR_PRESETS = ['1', '2', '4', '6', '8', '12', '16', '24', '32'] as const;
+const DOUBTS: Record<SectionDoubt, string> = {
+  bars: 'Bars are an estimate',
+  missing: 'No bar count yet',
+  name: 'Not named yet',
+};
 
 export type SectionEditField = 'type' | 'bars' | 'notes';
+
+/** The sections this sheet can step through without closing, in order. */
+export type SectionWalk = {
+  ids: readonly string[];
+  onGo: (id: string) => void;
+  /** The Check sections pass: the main button confirms what is shown, then moves on. */
+  checking?: boolean;
+};
+
+/** Everything the sheet can change about one section, as it stands before Save. */
+function sectionDraft(section: Section) {
+  const custom = section.titleMode === 'custom';
+  return {
+    id: section.id,
+    timing: undefined as SectionTimingDraft | undefined,
+    role: section.role,
+    roleTouched: false,
+    isCue: Boolean(section.cue),
+    useCustomTitle: !section.cue && custom && Boolean(section.name.trim()),
+    customTitle: custom ? section.name : '',
+    manualBars: barText(section),
+    restoreEstimate: false,
+    barsConfirmed: false,
+    // With a timing change staged, any edit to the count, even back to what it was,
+    // keeps it rather than letting it follow.
+    barsTouched: false,
+    music: sheetsDraft(section.sheets),
+    notes: noteText(section),
+    highlight: section.highlight as Highlight | undefined,
+    highlightTouched: false,
+    /** Estimates elsewhere that this edit would change. Offered, never applied unasked. */
+    updates: new Set<string>() as ReadonlySet<string>,
+  };
+}
+type Draft = ReturnType<typeof sectionDraft>;
+/** What the drummer has entered, leaving out what only tracks how. */
+const entered = ({ music, ...draft }: Draft) =>
+  JSON.stringify([
+    draft.timing,
+    draft.role,
+    draft.isCue,
+    draft.useCustomTitle && draft.customTitle.trim(),
+    draft.manualBars.trim(),
+    draft.restoreEstimate,
+    draft.barsConfirmed,
+    music.sheets,
+    draft.notes.trim(),
+    draft.highlight,
+    [...draft.updates],
+  ]);
+
+/** Centre a rail's chosen chip without scrolling the sheet away from Bars or Notes. */
+function centreActive(rail: HTMLElement | null) {
+  const active = rail?.querySelector<HTMLElement>('[aria-pressed="true"]');
+  if (!rail || !active) return;
+  const rect = active.getBoundingClientRect();
+  rail.scrollLeft +=
+    rect.left - rail.getBoundingClientRect().left + (rect.width - rail.clientWidth) / 2;
+}
 
 export const ROLE_TONES: Record<Role, string> = {
   intro: 'var(--role-intro, #abbbb1)',
@@ -88,6 +165,9 @@ export function SectionEditSheet({
   initialField = 'type',
   subtitle,
   allowCue = true,
+  walk,
+  arrange,
+  heading,
   onSave,
   onClose,
   onCopy,
@@ -103,6 +183,10 @@ export function SectionEditSheet({
   initialField?: SectionEditField;
   subtitle?: string;
   allowCue?: boolean;
+  walk: SectionWalk;
+  arrange?: Arrange;
+  /** Cut only: moving the lyric line this section starts on. */
+  heading?: HeadingMove;
   onSave: (draft: SectionEditDraft) => void;
   onClose: () => void;
   onCopy?: () => void;
@@ -114,38 +198,48 @@ export function SectionEditSheet({
   const formId = useId();
   const sheetRef = useRef<PillSheetHandle>(null);
   const railRef = useRef<HTMLDivElement>(null);
+  const barsRail = useRef<HTMLDivElement>(null);
+  const hold = useContext(HoldChart);
+  const { getLibrary } = useWorkspaceActions();
   const customInputRef = useRef<HTMLInputElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   const [savedFlash, setSavedFlash] = useState(false);
-
-  const [timingOpen, setTimingOpen] = useState(false);
-  const [timing, setTiming] = useState<SectionTimingDraft>();
+  const [page, setPage] = useState<'section' | 'timing' | 'arrange'>('section');
   const timingLink = useRef<HTMLButtonElement>(null);
-  const start = sectionStart(sections, section.id, { bpm: songBpm, meter, unit: tempoUnit });
-  const inherited = sectionStartBpm(
-    sections.map((item) => (item.id === section.id ? { ...item, bpm: null } : item)),
-    section.id,
-    songBpm,
-  );
+  const arrangeLink = useRef<HTMLButtonElement>(null);
   function backToSection() {
-    setTimingOpen(false);
-    requestAnimationFrame(() => timingLink.current?.focus({ preventScroll: true }));
+    const link = page === 'timing' ? timingLink : arrangeLink;
+    setPage('section');
+    requestAnimationFrame(() => link.current?.focus({ preventScroll: true }));
   }
 
-  const [role, setRole] = useState<Role>(section.role);
-  const [roleTouched, setRoleTouched] = useState(false);
-  const [isCue, setIsCue] = useState(Boolean(section.cue));
-  const [useCustomTitle, setUseCustomTitle] = useState(
-    !section.cue && section.titleMode === 'custom' && Boolean(section.name.trim()),
+  // One draft per section. Stepping to another starts it afresh in the same open sheet, so the
+  // field being typed in, and the keyboard with it, stays put.
+  const [stored, setStored] = useState<Draft | null>(() => sectionDraft(section));
+  const draft = stored?.id === section.id ? stored : sectionDraft(section);
+  if (draft !== stored) setStored(draft);
+  const patch = useCallback(
+    (next: Partial<Draft>) => setStored((current) => current && { ...current, ...next }),
+    [],
   );
-  const [customTitle, setCustomTitle] = useState(
-    section.titleMode === 'custom' ? section.name : '',
+  const { timing, role, isCue, useCustomTitle, customTitle, notes, music, updates } = draft;
+  const { restoreEstimate, barsConfirmed, barsTouched, manualBars } = draft;
+  const dirty = entered(draft) !== entered(sectionDraft(section));
+  const discard = useDiscardGuard({
+    dirty: dirty && !savedFlash,
+    sheet: sheetRef,
+    what: 'Your changes to this section have not been saved.',
+  });
+
+  const song = { bpm: songBpm, meter, unit: tempoUnit };
+  const before = sectionStart(
+    sections.map((row) =>
+      row.id === section.id ? { ...row, bpm: null, meter: '', tempoUnit: undefined } : row,
+    ),
+    section.id,
+    song,
   );
-  const [manualBars, setManualBars] = useState(barText(section));
-  const [restoreEstimate, setRestoreEstimate] = useState(false);
-  const [barsConfirmed, setBarsConfirmed] = useState(false);
-  // With a timing change staged, any edit to the count, even back to what it was,
-  // keeps it rather than letting it follow.
-  const [barsTouched, setBarsTouched] = useState(false);
+  const start = nextTempo(before, timing ?? section);
   const ownEstimate = useCallback(
     (nextTiming?: SectionTimingDraft) => {
       if (!source) return;
@@ -187,18 +281,17 @@ export function SectionEditSheet({
   // A count typed back to what it was still keeps it, rather than letting it follow.
   const keepsCount = barsConfirmed || (barsTouched && followed !== undefined);
   const barsText = automatic ? String(estimate) : following ? String(followed) : manualBars;
-  function setBarsText(value: string) {
-    setRestoreEstimate(false);
-    setBarsTouched(true);
-    setManualBars(value);
+  function setBarsText(value: string, confirm = barsConfirmed) {
+    setNeedsBars(false);
+    patch({
+      restoreEstimate: false,
+      barsTouched: true,
+      manualBars: value,
+      barsConfirmed: confirm,
+    });
   }
-  const [music, setMusic] = useState(() => sheetsDraft(section.sheets));
-  const [notes, setNotes] = useState(noteText(section));
-  const [highlightOverride, setHighlightOverride] = useState<Highlight | undefined>(
-    section.highlight,
-  );
-  const [highlightTouched, setHighlightTouched] = useState(false);
-  const [typesExpanded, setTypesExpanded] = useState(initialField === 'type');
+  const count = parseBarCount(barsText);
+  const [typesExpanded, setTypesExpanded] = useState(initialField === 'type' && !walk.checking);
 
   const initialBars = barText(section);
   const showConfirmChip =
@@ -211,7 +304,7 @@ export function SectionEditSheet({
     cue: isCue || undefined,
     name: useCustomTitle ? customTitle : section.name,
     titleMode: useCustomTitle && customTitle.trim() ? 'custom' : 'auto',
-    highlight: highlightOverride,
+    highlight: draft.highlight,
   };
   const previewSections = sections.map((item) => (item.id === section.id ? previewSection : item));
   const liveLabel = isCue
@@ -284,8 +377,6 @@ export function SectionEditSheet({
     ],
   );
 
-  // Estimates elsewhere that this edit would change. Offered, never applied unasked.
-  const [updates, setUpdates] = useState<ReadonlySet<string>>(new Set());
   const changesFor = useCallback(
     (nextTiming = timing) =>
       source && !isCue
@@ -336,14 +427,12 @@ export function SectionEditSheet({
               <Switch
                 checked={on}
                 aria-labelledby={`${formId}-update-${change.id}`}
-                onChange={(next) =>
-                  setUpdates((current) => {
-                    const updated = new Set(current);
-                    if (next) updated.add(change.id);
-                    else updated.delete(change.id);
-                    return updated;
-                  })
-                }
+                onChange={(next) => {
+                  const updated = new Set(updates);
+                  if (next) updated.add(change.id);
+                  else updated.delete(change.id);
+                  patch({ updates: updated });
+                }}
               />
             </div>
           );
@@ -351,40 +440,113 @@ export function SectionEditSheet({
       </div>
     );
   }
-  useEffect(() => {
-    if (typesExpanded) return;
-    const rail = railRef.current;
-    const active = rail?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    if (rail && active) {
-      // Centre horizontally without scrolling the sheet away from Bars or Notes.
-      const rect = active.getBoundingClientRect();
-      rail.scrollLeft +=
-        rect.left - rail.getBoundingClientRect().left + (rect.width - rail.clientWidth) / 2;
-    }
-  }, [typesExpanded]);
+  useLayoutEffect(() => {
+    if (!typesExpanded) centreActive(railRef.current);
+    if (page === 'section') centreActive(barsRail.current);
+  }, [typesExpanded, section.id, page]);
 
+  const saved = (confirmed = false): SectionEditDraft => ({
+    timing,
+    role,
+    roleTouched: draft.roleTouched,
+    isCue,
+    customTitle,
+    useCustomTitle,
+    barsText,
+    barsConfirmed: keepsCount || confirmed,
+    confirmed,
+    restoreEstimate: (automatic || following) && !confirmed,
+    notes,
+    sheets: music.sheets,
+    originalSheets: music.original,
+    highlight: draft.highlight,
+    highlightTouched: draft.highlightTouched,
+    updateIds: changes.filter((change) => updates.has(change.id)).map((change) => change.id),
+  });
+
+  const at = walk.ids.indexOf(section.id);
+  const [announcement, setAnnouncement] = useState('');
+  const [needsBars, setNeedsBars] = useState(false);
+  /** The page behind holds still while a form is open: show it what was just saved. */
+  const refresh = () => hold?.(getLibrary());
+  function slide(direction: 1 | -1) {
+    if (prefersReducedMotion() || !body.current) return;
+    for (const part of body.current.children) {
+      // How far through stays put while the sections go by.
+      if (part.classList.contains(styles.progress)) continue;
+      part.animate(
+        [
+          { opacity: 0.3, transform: `translateX(${direction * 16}px)` },
+          { opacity: 1, transform: 'translateX(0)' },
+        ],
+        { duration: DUR_MED, easing: MOTION_EASE },
+      );
+    }
+  }
+  function go(id: string, direction: 1 | -1) {
+    setNeedsBars(false);
+    walk.onGo(id);
+    setPage('section');
+    slide(direction);
+  }
+  /** Save, then show the section before or after this one. */
+  function step(direction: 1 | -1, confirmed = false) {
+    const id = walk.ids[at + direction];
+    if (!id || savedFlash) return;
+    // Nothing entered means nothing to save, and no empty step in Undo.
+    if (dirty || confirmed) {
+      onSave(saved(confirmed));
+      refresh();
+      setAnnouncement(`${confirmed ? 'Confirmed' : 'Saved'} ${liveLabel}.`);
+    } else setAnnouncement('');
+    go(id, direction);
+  }
   function submitDraft() {
     if (savedFlash) return;
+    if (walk.checking && !isCue && !trimmedBars && !barsConfirmed) {
+      // Leaving the count out is a choice of its own (Unset), not something to tap past.
+      setNeedsBars(true);
+      focusInPlace(document.getElementById(`${formId}-bars-input`));
+      return;
+    }
+    if (walk.checking && at < walk.ids.length - 1) {
+      step(1, true);
+      return;
+    }
     setSavedFlash(true);
-    onSave({
-      timing,
-      role,
-      roleTouched,
-      isCue,
-      customTitle,
-      useCustomTitle,
-      barsText,
-      barsConfirmed: keepsCount,
-      restoreEstimate: automatic || following,
-      notes,
-      sheets: music.sheets,
-      originalSheets: music.original,
-      highlight: highlightOverride,
-      highlightTouched,
-      updateIds: changes.filter((change) => updates.has(change.id)).map((change) => change.id),
-    });
+    onSave(saved(walk.checking));
     sheetRef.current?.close({ bump: true, flashDelayMs: SAVE_FLASH_MS });
   }
+  /** Skipping the last one ends the pass. */
+  const finish = () => sheetRef.current?.close({ bump: false });
+  function runArrange(action: ArrangeAction) {
+    if (!arrange) return;
+    if (action.type === 'delete') {
+      // The sheet leaves with the row still in it, then the row goes.
+      sheetRef.current?.close({
+        bump: false,
+        onAfterClose: () => arrange(section.id, action),
+      });
+      return;
+    }
+    // Anything typed here goes with the section.
+    if (dirty) onSave(saved());
+    const next = arrange(section.id, action);
+    refresh();
+    setStored(null);
+    if (!next) return;
+    if (next !== section.id)
+      go(next, action.type === 'add' && action.position === 'above' ? -1 : 1);
+    else if (action.type === 'merge') setPage('section');
+  }
+  // The same field stays focused from one section to the next, ready to type over.
+  const shown = useRef(section.id);
+  useLayoutEffect(() => {
+    if (shown.current === section.id) return;
+    shown.current = section.id;
+    const field = document.activeElement;
+    if (field instanceof HTMLInputElement && body.current?.contains(field)) field.select();
+  }, [section.id]);
 
   const initialFocusSelector =
     initialField === 'notes'
@@ -393,378 +555,512 @@ export function SectionEditSheet({
         ? `#${formId}-bars-input`
         : '[data-type-chip][aria-pressed="true"]';
 
+  const doubt = sectionDoubt(section);
+  const position =
+    !walk.checking && walk.ids.length > 1 && at >= 0 ? `${at + 1} of ${walk.ids.length}` : '';
+
   return (
-    <PillSheet
-      sheetRef={sheetRef}
-      title={timingOpen ? `${liveLabel} · Timing` : liveLabel}
-      hideTitle={!timingOpen}
-      morphKey={timingOpen ? 'timing' : 'section'}
-      onBeforeDismiss={() => {
-        if (!timingOpen) return true;
-        backToSection();
-        return false;
-      }}
-      onClose={onClose}
-      closeLabel="Cancel"
-      initialFocus={initialFocusSelector}
-      actions={
-        timingOpen ? (
-          <PillHeroButton type="submit" form={formId}>
-            Done
-          </PillHeroButton>
-        ) : (
-          <>
-            {onCopy && (
-              <button
-                type="button"
-                className={`${styles.sheetBarAction} pill-vdiv`}
-                aria-label={`Copy ${liveLabel} metadata`}
-                onClick={() => sheetRef.current?.close({ bump: false, onAfterClose: onCopy })}
-              >
-                <Copy size={14} aria-hidden="true" />
-                <span>Copy</span>
-              </button>
-            )}
-            {onEditLyrics && !isCue && (
-              <button
-                type="button"
-                className={`${styles.sheetBarAction} pill-vdiv`}
-                aria-label={`Edit ${liveLabel} lyrics`}
-                onClick={onEditLyrics}
-              >
-                <FileText size={14} aria-hidden="true" />
-                <span>Lyrics</span>
-              </button>
-            )}
+    <>
+      <PillSheet
+        sheetRef={sheetRef}
+        title={
+          page === 'section'
+            ? liveLabel
+            : `${liveLabel} · ${page === 'timing' ? 'Timing' : 'Arrange'}`
+        }
+        hideTitle={page === 'section'}
+        pageKey={page}
+        morphKey={`${page}-${section.id}`}
+        onBeforeDismiss={() => {
+          if (page === 'section') return discard.onBeforeDismiss();
+          backToSection();
+          return false;
+        }}
+        onClose={onClose}
+        closeLabel="Cancel"
+        initialFocus={initialFocusSelector}
+        actions={
+          page === 'timing' ? (
             <PillHeroButton type="submit" form={formId}>
-              {savedFlash ? (
-                <>
-                  <Check size={14} aria-hidden="true" />
-                  Saved
-                </>
-              ) : (
-                'Save'
-              )}
+              Done
             </PillHeroButton>
-          </>
-        )
-      }
-    >
-      {timingOpen ? (
-        <SectionTiming
-          initial={timing ?? section}
-          preview={preview}
-          aside={(next) => estimateRows(next)}
-          inherited={inherited}
-          meter={start.meter}
-          tempoUnit={start.unit}
-          formId={formId}
-          onDone={(next) => {
-            setTiming(next);
-            backToSection();
-          }}
-        />
-      ) : (
-        <>
-          <div
-            className={styles.liveHead}
-            style={
-              {
-                '--preview-tone': liveTone,
-                '--preview-node': liveTone,
-              } as CSSProperties
+          ) : page === 'arrange' ? (
+            <PillHeroButton onClick={backToSection}>Done</PillHeroButton>
+          ) : (
+            <>
+              {onCopy && !walk.checking && (
+                <button
+                  type="button"
+                  className={`${styles.sheetBarAction} pill-vdiv`}
+                  aria-label={`Copy ${liveLabel} metadata`}
+                  onClick={() => sheetRef.current?.close({ bump: false, onAfterClose: onCopy })}
+                >
+                  <Copy size={14} aria-hidden="true" />
+                  <span>Copy</span>
+                </button>
+              )}
+              {onEditLyrics && !isCue && !walk.checking && (
+                <button
+                  type="button"
+                  className={`${styles.sheetBarAction} pill-vdiv`}
+                  aria-label={`Edit ${liveLabel} lyrics`}
+                  onClick={() => discard.guard(onEditLyrics)}
+                >
+                  <FileText size={14} aria-hidden="true" />
+                  <span>Lyrics</span>
+                </button>
+              )}
+              {walk.ids.length > 1 && at >= 0 && (
+                <>
+                  <button
+                    type="button"
+                    className={`${styles.sheetBarAction} ${styles.stepBack}`}
+                    aria-label="Save and previous section"
+                    title="Save and previous section"
+                    disabled={at === 0}
+                    onClick={() => step(-1)}
+                  >
+                    <ChevronLeft size={18} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.sheetBarAction}
+                    aria-label={walk.checking ? 'Leave for later' : 'Save and next section'}
+                    title={walk.checking ? 'Leave for later' : 'Save and next section'}
+                    disabled={!walk.checking && at === walk.ids.length - 1}
+                    onClick={() => (at === walk.ids.length - 1 ? discard.guard(finish) : step(1))}
+                  >
+                    <span>{walk.checking ? 'Skip' : 'Next'}</span>
+                    <ChevronRight size={16} aria-hidden="true" />
+                  </button>
+                </>
+              )}
+              <PillHeroButton type="submit" form={formId}>
+                {savedFlash ? (
+                  <>
+                    <Check size={14} aria-hidden="true" />
+                    {walk.checking ? 'Confirmed' : 'Saved'}
+                  </>
+                ) : walk.checking ? (
+                  'Confirm'
+                ) : (
+                  'Save'
+                )}
+              </PillHeroButton>
+            </>
+          )
+        }
+      >
+        <span className="sr-only" role="status">
+          {announcement}
+        </span>
+        {page === 'timing' ? (
+          <SectionTiming
+            initial={timing ?? section}
+            preview={preview}
+            aside={(next) => estimateRows(next)}
+            before={before}
+            bars={count}
+            barsAt={followsEstimates || automatic ? ownEstimate : undefined}
+            formId={formId}
+            onDone={(next) => {
+              patch({ timing: next });
+              backToSection();
+            }}
+          />
+        ) : page === 'arrange' ? (
+          <SectionArrange
+            section={section}
+            sections={sections}
+            chart={getLibrary().charts.find((c) =>
+              c.content.sections.some((item) => item.id === section.id),
+            )}
+            duration={duration}
+            numbering={prefs.sectionNumbering}
+            heading={
+              heading && {
+                ...heading,
+                onMove: (direction) => {
+                  heading.onMove(direction);
+                  refresh();
+                  setStored(null);
+                },
+              }
             }
-          >
-            <div className={styles.liveIdentity}>
-              <span className={styles.liveNodeWrap} aria-hidden="true">
-                <span className={styles.liveNode} data-kind={nodeKind} />
-              </span>
-              <div className={styles.liveCopy}>
-                <div className={styles.liveTitleRow}>
-                  <span className={styles.liveTitle}>{liveLabel}</span>
-                  {!isCue && (
-                    <span
-                      className={styles.liveBars}
-                      data-uncertain={showConfirmChip ? 'true' : undefined}
-                      data-empty={!trimmedBars ? 'true' : undefined}
-                    >
-                      {trimmedBars ? (showConfirmChip ? `${trimmedBars}?` : trimmedBars) : '—'}
-                    </span>
+            onAction={runArrange}
+          />
+        ) : (
+          <div ref={body} className={styles.body}>
+            {walk.checking && (
+              <div className={styles.progress}>
+                <span>
+                  Checking {at + 1} of {walk.ids.length}
+                </span>
+                <span role={needsBars ? 'alert' : undefined}>
+                  {needsBars ? 'Add a count, or tap Unset if it has none' : doubt && DOUBTS[doubt]}
+                </span>
+                <div aria-hidden="true">
+                  <span style={{ width: `${((at + 1) / walk.ids.length) * 100}%` }} />
+                </div>
+              </div>
+            )}
+            <div
+              className={styles.liveHead}
+              style={
+                {
+                  '--preview-tone': liveTone,
+                  '--preview-node': liveTone,
+                } as CSSProperties
+              }
+            >
+              <div className={styles.liveIdentity}>
+                <span className={styles.liveNodeWrap} aria-hidden="true">
+                  <span className={styles.liveNode} data-kind={nodeKind} />
+                </span>
+                <div className={styles.liveCopy}>
+                  <div className={styles.liveTitleRow}>
+                    <span className={styles.liveTitle}>{liveLabel}</span>
+                    {!isCue && (
+                      <span
+                        className={styles.liveBars}
+                        data-uncertain={showConfirmChip ? 'true' : undefined}
+                        data-empty={!trimmedBars ? 'true' : undefined}
+                      >
+                        {trimmedBars ? (showConfirmChip ? `${trimmedBars}?` : trimmedBars) : '—'}
+                      </span>
+                    )}
+                  </div>
+                  {(subtitle || position) && (
+                    <p className={styles.liveSubtitle}>
+                      {[position, subtitle].filter(Boolean).join(' · ')}
+                    </p>
                   )}
                 </div>
-                {subtitle && <p className={styles.liveSubtitle}>{subtitle}</p>}
               </div>
-            </div>
 
-            <div className={styles.highlightGroup} role="group" aria-label="Row highlight">
-              {HIGHLIGHT_OPTIONS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  className={styles.swatch}
-                  data-tone={option.value}
-                  aria-label={`Highlight: ${option.label}`}
-                  title={`Highlight: ${option.label}`}
-                  aria-pressed={activeHighlight === option.value}
-                  style={{ '--swatch-color': option.color } as CSSProperties}
-                  onClick={() => {
-                    setHighlightOverride(option.value);
-                    setHighlightTouched(true);
-                  }}
-                >
-                  <span className={styles.swatchDot} aria-hidden="true" />
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <form
-            id={formId}
-            className={styles.form}
-            onSubmit={(event) => {
-              event.preventDefault();
-              submitDraft();
-            }}
-          >
-            <div className={styles.fieldGroup} data-field-group>
-              <div className={styles.fieldHeader}>
-                <p className={styles.fieldLabel} id={`${formId}-role`}>
-                  Section type
-                </p>
-                <button
-                  type="button"
-                  className={styles.headerToggle}
-                  aria-expanded={typesExpanded}
-                  onClick={() => setTypesExpanded((open) => !open)}
-                >
-                  <span>{typesExpanded ? 'Compact' : 'All types'}</span>
-                  {typesExpanded ? (
-                    <ChevronUp size={13} aria-hidden="true" />
-                  ) : (
-                    <ChevronDown size={13} aria-hidden="true" />
-                  )}
-                </button>
-              </div>
-              <div
-                ref={railRef}
-                className={typesExpanded ? styles.chipGrid : styles.chipRail}
-                role="group"
-                aria-labelledby={`${formId}-role`}
-              >
-                <button
-                  type="button"
-                  data-type-chip
-                  className={styles.choiceChip}
-                  style={{ '--chip-tone': ROLE_TONES.unknown } as CSSProperties}
-                  aria-pressed={!isCue && !useCustomTitle && role === 'unknown'}
-                  onClick={() => {
-                    setIsCue(false);
-                    setRole('unknown');
-                    setRoleTouched(true);
-                    setUseCustomTitle(false);
-                  }}
-                >
-                  Section
-                </button>
-                {SHEET_ROLES.map(([value, text]) => (
+              <div className={styles.highlightGroup} role="group" aria-label="Row highlight">
+                {HIGHLIGHT_OPTIONS.map((option) => (
                   <button
-                    key={value}
+                    key={option.value}
                     type="button"
-                    data-type-chip
-                    className={styles.choiceChip}
-                    style={{ '--chip-tone': ROLE_TONES[value] } as CSSProperties}
-                    aria-pressed={!isCue && !useCustomTitle && role === value}
+                    className={styles.swatch}
+                    data-tone={option.value}
+                    aria-label={`Highlight: ${option.label}`}
+                    title={`Highlight: ${option.label}`}
+                    aria-pressed={activeHighlight === option.value}
+                    style={{ '--swatch-color': option.color } as CSSProperties}
                     onClick={() => {
-                      setIsCue(false);
-                      setRole(value);
-                      setRoleTouched(true);
-                      setUseCustomTitle(false);
+                      patch({ highlight: option.value, highlightTouched: true });
                     }}
                   >
-                    {text}
+                    <span className={styles.swatchDot} aria-hidden="true" />
                   </button>
                 ))}
-                {allowCue && (
+              </div>
+            </div>
+
+            <form
+              id={formId}
+              className={styles.form}
+              onSubmit={(event) => {
+                event.preventDefault();
+                submitDraft();
+              }}
+            >
+              <div className={styles.fieldGroup} data-field-group>
+                <div className={styles.fieldHeader}>
+                  <p className={styles.fieldLabel} id={`${formId}-role`}>
+                    Section type
+                  </p>
+                  <button
+                    type="button"
+                    className={styles.headerToggle}
+                    aria-expanded={typesExpanded}
+                    onClick={() => setTypesExpanded((open) => !open)}
+                  >
+                    <span>{typesExpanded ? 'Compact' : 'All types'}</span>
+                    {typesExpanded ? (
+                      <ChevronUp size={13} aria-hidden="true" />
+                    ) : (
+                      <ChevronDown size={13} aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+                <div
+                  ref={railRef}
+                  className={typesExpanded ? styles.chipGrid : styles.chipRail}
+                  role="group"
+                  aria-labelledby={`${formId}-role`}
+                >
                   <button
                     type="button"
                     data-type-chip
                     className={styles.choiceChip}
-                    style={{ '--chip-tone': '#ec8da6' } as CSSProperties}
-                    aria-pressed={isCue}
+                    style={{ '--chip-tone': ROLE_TONES.unknown } as CSSProperties}
+                    aria-pressed={!isCue && !useCustomTitle && role === 'unknown'}
                     onClick={() => {
-                      setIsCue(true);
-                      setUseCustomTitle(false);
+                      patch({
+                        isCue: false,
+                        role: 'unknown',
+                        roleTouched: true,
+                        useCustomTitle: false,
+                      });
                     }}
                   >
-                    Cue
+                    Section
                   </button>
-                )}
-                <button
-                  type="button"
-                  data-type-chip
-                  className={styles.choiceChip}
-                  style={{ '--chip-tone': 'var(--text)' } as CSSProperties}
-                  aria-pressed={!isCue && useCustomTitle}
-                  onClick={() => {
-                    flushSync(() => {
-                      setIsCue(false);
-                      setUseCustomTitle(!useCustomTitle);
-                    });
-                    if (!useCustomTitle) focusInPlace(customInputRef.current);
-                  }}
-                >
-                  Custom title…
-                </button>
-              </div>
-              {!isCue && useCustomTitle && (
-                <div className={styles.customTitleRow}>
-                  <input
-                    ref={customInputRef}
-                    className={styles.customTitleInput}
-                    aria-label="Custom section title"
-                    placeholder="e.g. Drum break"
-                    value={customTitle}
-                    maxLength={300}
-                    onChange={(event) => setCustomTitle(event.target.value)}
-                  />
-                  <button
-                    type="button"
-                    className={styles.resetAutoBtn}
-                    onClick={() => {
-                      setUseCustomTitle(false);
-                      setCustomTitle('');
-                    }}
-                  >
-                    Use automatic title
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {!isCue && (
-              <div className={styles.fieldGroup} data-field-group>
-                <div className={styles.fieldHeader}>
-                  <p className={styles.fieldLabel} id={`${formId}-bars`}>
-                    Bars
-                  </p>
-                  {estimate !== undefined && (
+                  {SHEET_ROLES.map(([value, text]) => (
                     <button
+                      key={value}
                       type="button"
-                      className={styles.confirmBarsChip}
-                      aria-pressed={automatic}
-                      onClick={() => setRestoreEstimate(!automatic)}
-                    >
-                      {automatic && <Check size={12} aria-hidden="true" />}
-                      {automatic ? 'Automatic' : `Use estimate · ${estimate}`}
-                    </button>
-                  )}
-                  {showConfirmChip && (
-                    <button
-                      type="button"
-                      className={styles.confirmBarsChip}
-                      onClick={() => setBarsConfirmed(true)}
-                    >
-                      <Check size={12} aria-hidden="true" />
-                      <span>Confirm {initialBars}</span>
-                    </button>
-                  )}
-                </div>
-                <div className={styles.barsRow} role="group" aria-labelledby={`${formId}-bars`}>
-                  {BAR_PRESETS.map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      className={`${styles.choiceChip} ${styles.barChip}`}
-                      aria-pressed={trimmedBars === preset}
+                      data-type-chip
+                      className={styles.choiceChip}
+                      style={{ '--chip-tone': ROLE_TONES[value] } as CSSProperties}
+                      aria-pressed={!isCue && !useCustomTitle && role === value}
                       onClick={() => {
-                        setBarsText(preset);
-                        setBarsConfirmed(true);
+                        patch({
+                          isCue: false,
+                          role: value,
+                          roleTouched: true,
+                          useCustomTitle: false,
+                        });
                       }}
                     >
-                      {preset}
+                      {text}
                     </button>
                   ))}
+                  {allowCue && (
+                    <button
+                      type="button"
+                      data-type-chip
+                      className={styles.choiceChip}
+                      style={{ '--chip-tone': '#ec8da6' } as CSSProperties}
+                      aria-pressed={isCue}
+                      onClick={() => {
+                        patch({ isCue: true, useCustomTitle: false });
+                      }}
+                    >
+                      Cue
+                    </button>
+                  )}
                   <button
                     type="button"
+                    data-type-chip
                     className={styles.choiceChip}
-                    aria-pressed={trimmedBars === ''}
+                    style={{ '--chip-tone': 'var(--text)' } as CSSProperties}
+                    aria-pressed={!isCue && useCustomTitle}
                     onClick={() => {
-                      setBarsText('');
-                      setBarsConfirmed(true);
+                      flushSync(() => patch({ isCue: false, useCustomTitle: !useCustomTitle }));
+                      if (!useCustomTitle) focusInPlace(customInputRef.current);
                     }}
                   >
-                    Unset
+                    Custom title…
                   </button>
-                  <input
-                    id={`${formId}-bars-input`}
-                    className={styles.barsCustomInput}
-                    aria-label="Bar count or expression"
-                    placeholder="Other"
-                    value={barsText}
-                    maxLength={400}
-                    onChange={(event) => setBarsText(event.target.value)}
-                  />
                 </div>
+                {!isCue && useCustomTitle && (
+                  <div className={styles.customTitleRow}>
+                    <input
+                      ref={customInputRef}
+                      className={styles.customTitleInput}
+                      aria-label="Custom section title"
+                      placeholder="e.g. Drum break"
+                      value={customTitle}
+                      maxLength={300}
+                      onChange={(event) => patch({ customTitle: event.target.value })}
+                    />
+                    <button
+                      type="button"
+                      className={styles.resetAutoBtn}
+                      onClick={() => {
+                        patch({ useCustomTitle: false, customTitle: '' });
+                      }}
+                    >
+                      Use automatic title
+                    </button>
+                  </div>
+                )}
               </div>
-            )}
 
-            {!isCue && (
-              <button
-                type="button"
-                ref={timingLink}
-                className={timingStyles.link}
-                onClick={() => {
-                  setTimingOpen(true);
-                  requestAnimationFrame(() =>
-                    document
-                      .getElementById(formId)
-                      ?.querySelector<HTMLButtonElement>('button:not(:disabled)')
-                      ?.focus({ preventScroll: true }),
-                  );
-                }}
-              >
-                Timing
-                <span>
-                  {timingLabel(timing ?? section, start) ||
-                    (inherited ? `Inherit · ${inherited} BPM` : 'Set tempo')}{' '}
-                  <ChevronRight size={15} aria-hidden="true" />
-                </span>
-              </button>
-            )}
-            <div className={styles.fieldGroup} data-field-group>
-              <label className={styles.fieldLabel} htmlFor={`${formId}-notes`}>
-                {isCue ? 'Cue' : 'Section notes'}
-              </label>
-              <textarea
-                id={`${formId}-notes`}
-                className={styles.noteTextarea}
-                rows={2}
-                value={notes}
-                maxLength={isCue ? 400 : 10_000}
-                placeholder={isCue ? 'e.g. Stop on beat 1' : 'e.g. Cross-stick, open hats on bar 5'}
-                onFocus={(event) => {
-                  const len = event.currentTarget.value.length;
-                  event.currentTarget.setSelectionRange(len, len);
-                }}
-                onChange={(event) => setNotes(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                    event.preventDefault();
-                    submitDraft();
+              {!isCue && (
+                <div className={styles.fieldGroup} data-field-group>
+                  <div className={styles.fieldHeader}>
+                    <p className={styles.fieldLabel} id={`${formId}-bars`}>
+                      Bars
+                    </p>
+                    {estimate !== undefined && (
+                      <button
+                        type="button"
+                        className={styles.confirmBarsChip}
+                        aria-pressed={automatic}
+                        onClick={() => patch({ restoreEstimate: !automatic })}
+                      >
+                        {automatic && <Check size={12} aria-hidden="true" />}
+                        {automatic ? 'Automatic' : `Use estimate · ${estimate}`}
+                      </button>
+                    )}
+                    {showConfirmChip && !walk.checking && (
+                      <button
+                        type="button"
+                        className={styles.confirmBarsChip}
+                        onClick={() => patch({ barsConfirmed: true })}
+                      >
+                        <Check size={12} aria-hidden="true" />
+                        <span>Confirm {initialBars}</span>
+                      </button>
+                    )}
+                  </div>
+                  <div className={styles.barsRow}>
+                    <div
+                      className={styles.barsStepper}
+                      role="group"
+                      aria-labelledby={`${formId}-bars`}
+                    >
+                      <button
+                        type="button"
+                        aria-label="One bar fewer"
+                        disabled={!count || count <= 1}
+                        onClick={() => count && setBarsText(String(count - 1), true)}
+                      >
+                        <Minus size={17} aria-hidden="true" />
+                      </button>
+                      <input
+                        id={`${formId}-bars-input`}
+                        className={styles.barsCustomInput}
+                        aria-label="Bar count or expression"
+                        placeholder="—"
+                        value={barsText}
+                        maxLength={400}
+                        onChange={(event) => setBarsText(event.target.value)}
+                      />
+                      <button
+                        type="button"
+                        aria-label="One bar more"
+                        disabled={Boolean(trimmedBars && !count) || (count ?? 0) >= 999}
+                        onClick={() => setBarsText(String((count ?? 0) + 1), true)}
+                      >
+                        <Plus size={17} aria-hidden="true" />
+                      </button>
+                    </div>
+                    <div
+                      ref={barsRail}
+                      className={styles.barsRail}
+                      role="group"
+                      aria-label="Common bar counts"
+                    >
+                      {BAR_PRESETS.map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          className={`${styles.choiceChip} ${styles.barChip}`}
+                          aria-pressed={trimmedBars === preset}
+                          onClick={() => setBarsText(preset, true)}
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        className={styles.choiceChip}
+                        aria-pressed={trimmedBars === ''}
+                        onClick={() => setBarsText('', true)}
+                      >
+                        Unset
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {!isCue && (
+                <button
+                  type="button"
+                  ref={timingLink}
+                  className={timingStyles.link}
+                  onClick={() => {
+                    setPage('timing');
+                    requestAnimationFrame(() =>
+                      document
+                        .getElementById(formId)
+                        ?.querySelector<HTMLButtonElement>('button:not(:disabled)')
+                        ?.focus({ preventScroll: true }),
+                    );
+                  }}
+                >
+                  Timing
+                  <span>
+                    {timingLabel(timing ?? section, start) ||
+                      (before.bpm ? `Inherit · ${tempoText(before)}` : 'Set tempo')}{' '}
+                    <ChevronRight size={15} aria-hidden="true" />
+                  </span>
+                </button>
+              )}
+              <div className={styles.fieldGroup} data-field-group>
+                <label className={styles.fieldLabel} htmlFor={`${formId}-notes`}>
+                  {isCue ? 'Cue' : 'Section notes'}
+                </label>
+                <textarea
+                  id={`${formId}-notes`}
+                  className={styles.noteTextarea}
+                  rows={2}
+                  value={notes}
+                  maxLength={isCue ? 400 : 10_000}
+                  placeholder={
+                    isCue ? 'e.g. Stop on beat 1' : 'e.g. Cross-stick, open hats on bar 5'
                   }
-                }}
+                  onFocus={(event) => {
+                    const len = event.currentTarget.value.length;
+                    event.currentTarget.setSelectionRange(len, len);
+                  }}
+                  onChange={(event) => patch({ notes: event.target.value })}
+                  onKeyDown={(event) => {
+                    // A cue is one line, so Enter saves it. Notes run on: there Enter adds a line,
+                    // and Ctrl or Cmd with it saves.
+                    const command = event.metaKey || event.ctrlKey;
+                    if (
+                      event.key === 'Enter' &&
+                      !event.nativeEvent.isComposing &&
+                      (command || (isCue && !event.shiftKey))
+                    ) {
+                      event.preventDefault();
+                      submitDraft();
+                    }
+                  }}
+                />
+              </div>
+              <SheetAttachments
+                key={section.id}
+                draft={music}
+                onChange={(next) =>
+                  setStored(
+                    (current) =>
+                      current && {
+                        ...current,
+                        music: typeof next === 'function' ? next(current.music) : next,
+                      },
+                  )
+                }
+                meter={start.meter}
+                label={isCue ? cueLabel(notes) : liveLabel}
               />
-            </div>
-            <SheetAttachments
-              draft={music}
-              onChange={setMusic}
-              meter={start.meter}
-              label={isCue ? cueLabel(notes) : liveLabel}
-            />
-            {estimateRows()}
-          </form>
-        </>
-      )}
-    </PillSheet>
+              {estimateRows()}
+              {arrange && !walk.checking && (
+                <button
+                  type="button"
+                  ref={arrangeLink}
+                  className={timingStyles.link}
+                  onClick={() => setPage('arrange')}
+                >
+                  Arrange
+                  <span>
+                    Move, copy, split <ChevronRight size={15} aria-hidden="true" />
+                  </span>
+                </button>
+              )}
+            </form>
+          </div>
+        )}
+      </PillSheet>
+      {discard.prompt}
+    </>
   );
 }

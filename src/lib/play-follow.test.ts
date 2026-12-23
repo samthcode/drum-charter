@@ -9,6 +9,7 @@ import {
   countInBeat,
   followScrollTarget,
   formatElapsed,
+  meterAt,
   positionAt,
   segmentStart,
   songClicks,
@@ -37,6 +38,23 @@ describe('elapsed time to bars to section', () => {
       [24, 16],
     ]);
     expect(timeline.total).toBe(40);
+  });
+
+  it('names the time signature at a bar only in a song that changes it', () => {
+    const plain = buildSectionTimeline(sections, { bpm: 120, meter: '4/4' })!;
+    expect(meterAt(plain, 1, 3)).toBeNull();
+    const changing = [
+      section('Verse', 8, {
+        changes: [{ id: 'c', bar: 5, bpm: null, meter: '7/8', note: '' }],
+      }),
+      section('Chorus', 4),
+    ];
+    const timeline = buildSectionTimeline(changing, { bpm: 120, meter: '4/4' })!;
+    expect([meterAt(timeline, 0, 4), meterAt(timeline, 0, 5), meterAt(timeline, 1, 1)]).toEqual([
+      '4/4',
+      '7/8',
+      '7/8',
+    ]);
   });
 
   it('maps elapsed seconds to the section and bar that contain them', () => {
