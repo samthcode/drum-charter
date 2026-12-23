@@ -798,6 +798,7 @@ export function CutPage({
                 sheetLabel(section, displayedSections, prefs.sectionNumbering) ?? 'Section';
               const bars = barText(section);
               const notes = noteText(section);
+              const timing = timingLabel(section, starts.get(section.id)?.runs[0]);
               const movable = canMoveBoundary(displayedRows, chart.source, section.id);
               const showMoveControls = index > 0 || movable.up || movable.down;
               const canRemoveHeading = index > 0 || displayedSections.length > 1 || start >= end;
@@ -854,15 +855,13 @@ export function CutPage({
                       </button>
                       <button
                         type="button"
-                        className={`${styles.sectionNote} ${!notes ? styles.sectionNotePlaceholder : ''}`}
+                        className={`${styles.sectionNote} ${notes || timing ? '' : styles.sectionNotePlaceholder}`}
                         aria-label={
                           notes ? `Edit ${label} notes: ${notes}` : `Add note for ${label}`
                         }
                         onClick={() => setEditingTarget({ id: section.id, field: 'notes' })}
                       >
-                        {[timingLabel(section, starts.get(section.id)?.runs[0]), notes]
-                          .filter(Boolean)
-                          .join(' · ') || 'Add note…'}
+                        {[timing, notes].filter(Boolean).join(' · ') || 'Add note…'}
                       </button>
                     </div>
 
