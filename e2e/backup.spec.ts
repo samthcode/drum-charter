@@ -83,7 +83,7 @@ test('a backup with something damaged in it is still given, but never as a succe
 
   // A setlist that uses the damaged arrangement is no safer on its own.
   await page.goto(`/setlists/${fixture.setlist.id}`);
-  await page.getByRole('button', { name: /More/ }).last().click();
+  await page.getByRole('button', { name: 'Setlist options' }).click();
   await download(page, () =>
     page.getByRole('button', { name: 'Download setlist backup', exact: true }).click(),
   );

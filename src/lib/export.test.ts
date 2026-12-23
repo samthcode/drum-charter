@@ -98,6 +98,17 @@ describe('single-song export shares the setlist render path', () => {
     }
   });
 
+  it('prints a lyrics-only arrangement as readable lyrics, whatever the lyric setting', () => {
+    const song = newSong('Words only', 'Someone');
+    const chart = newChart(song.id, parseLyrics('First line\nSecond line'));
+    chart.content.sections = [];
+    const document = chartDocument(chart, song, { ...STAND, lyrics: 'none' });
+    expect(document.sections).toHaveLength(1);
+    expect(document.sections[0].lyrics).toEqual(['First line', 'Second line']);
+    // The same synthetic section every time, so its exceptions and taps stay attached.
+    expect(chartDocument(chart, song).sections[0].id).toBe(document.sections[0].id);
+  });
+
   it('prints a cue row’s words and its own scores in every output', () => {
     const { song, chart } = createDemo();
     const library = emptyLibrary();
@@ -146,17 +157,6 @@ describe('single-song export shares the setlist render path', () => {
         expect(output).toContain('Stop figure');
         expect(output).not.toContain(lyric);
       }
-  });
-
-  it('prints a lyrics-only arrangement as readable lyrics, whatever the lyric setting', () => {
-    const song = newSong('Words only', 'Someone');
-    const chart = newChart(song.id, parseLyrics('First line\nSecond line'));
-    chart.content.sections = [];
-    const document = chartDocument(chart, song, { ...STAND, lyrics: 'none' });
-    expect(document.sections).toHaveLength(1);
-    expect(document.sections[0].lyrics).toEqual(['First line', 'Second line']);
-    // The same synthetic section every time, so its exceptions and taps stay attached.
-    expect(chartDocument(chart, song).sections[0].id).toBe(document.sections[0].id);
   });
 
   it('falls back to the lyrics when hiding cues leaves no sections', () => {
