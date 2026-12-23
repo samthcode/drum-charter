@@ -8,6 +8,7 @@ import type { DrumSheet } from './drums';
 import { lyricCuesForSection } from './cut';
 import { inPlayOrder } from './score-placement';
 import { parseLyrics } from './sectioning';
+import { noteText } from './sheet';
 import { STAND, sectionLook, type ChartLook, type SectionException } from './print/look';
 
 export interface RenderSection {
@@ -205,7 +206,7 @@ export function buildRenderDocument(
       id: s.id,
       role: s.role,
       // A cue row reads as its own words, as on the chart.
-      name: s.cue ? s.notes.trim() || 'Cue' : s.name || 'Unnamed section',
+      name: s.cue ? noteText(s).trim() || 'Cue' : s.name || 'Unnamed section',
       cue: !!s.cue,
       mark: s.cue || lyricsOnly ? '' : markFor(markIndex++, look.marks),
       bars,

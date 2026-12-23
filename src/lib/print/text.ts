@@ -262,9 +262,9 @@ function sectionText(s: RenderSection, doc: RenderDocument, md: boolean, tabs: {
         ? `> **${e(s.name)}**${detail.length ? ` — ${e(detail.join(' · '))}` : ''}`
         : `!! ${s.name.toUpperCase()}${detail.length ? ` — ${detail.join(' · ')}` : ''}`,
     );
-    return out;
-  }
-  if (!doc.lyricsOnly) {
+    // As on the chart, a cue row shows only its words and its own scores.
+    s = { ...s, lyrics: [], vocalEntry: '', changes: [] };
+  } else if (!doc.lyricsOnly) {
     const heading = [
       `${s.mark ? `${s.mark}. ` : ''}${s.name}`,
       `${s.count}${s.countWord ? ` ${s.countWord}` : ''}`,

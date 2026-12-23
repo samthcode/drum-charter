@@ -37,7 +37,8 @@ import {
   useWorkspaceStatus,
 } from './workspace';
 import { useBackupHealth, usePreferences } from './preferences';
-import { ToastViewport, useToast } from './toast';
+import { ToastViewport } from './toast';
+import { useBackupCheck } from './use-backup-check';
 import { Button, PillSheet, SurfaceItem, type PillSheetHandle } from './ui';
 import { PillAnchorButton, PillHeroButton, PillIconCell, PillPortalContext } from './pill-dock';
 import { AppLink } from './app-link';
@@ -98,7 +99,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const { reload, retry, getLibrary } = useWorkspaceActions();
   const { prefs } = usePreferences();
   const { markBackupDone } = useBackupHealth();
-  const { showToast } = useToast();
+  const { reportBackup } = useBackupCheck();
   const [creating, setCreating] = useState(false);
   const [openedFromDrawer, setOpenedFromDrawer] = useState(false);
   const [extraSearch, setExtraSearch] = useState<string | null>(null);
@@ -173,8 +174,7 @@ export function Shell({ children }: { children: ReactNode }) {
       recovery.offer(getLibrary(), prefs.includePrefsInBackup ? prefs : undefined);
       return;
     }
-    markBackupDone();
-    showToast('Recovery backup downloaded');
+    void reportBackup(downloaded, 'Recovery backup downloaded', markBackupDone);
   }
 
   const shellMenuValue = useMemo(() => ({ open, openMenu }), [open, openMenu]);

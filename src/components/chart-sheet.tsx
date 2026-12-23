@@ -90,7 +90,7 @@ import { scorePlaces, silencedNote } from '@/lib/score-moves';
 import { linkReused } from '@/lib/score-reuse';
 import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
 import { hasAnalysisBaseline, isUntouchedLyricStart } from '@/lib/slicing-state';
-import { BACKUP_TOO_LARGE, downloadProjectBackup } from '@/lib/backup';
+import { downloadProjectBackup } from '@/lib/backup';
 import { artistLabel, bpmLabel, pluralize, removedCueMessage } from '@/lib/format';
 import { prefersReducedMotion } from '@/lib/motion';
 import { fadeViews, holdView } from '@/lib/view-fade';
@@ -123,6 +123,7 @@ import { useWakeLock } from '@/lib/wake-lock';
 import { useChartHistory, useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
+import { useBackupCheck } from './use-backup-check';
 import { chartDisplayNames, chartsForSong, songHubHref } from '@/lib/chart-names';
 import { applyTimingReview, type TimingReview } from '@/lib/timing-review';
 import { useTimingReview } from './use-timing-review';
@@ -258,6 +259,7 @@ function ChartReader({
   const { mutate, editChart, getLibrary } = useWorkspace();
   const { prefs } = usePreferences();
   const { showToast, dismissToast } = useToast();
+  const { reportBackup } = useBackupCheck();
   const recalcToastIdRef = useRef<number | null>(null);
   /** Where scores played before the open tempo sheet's first edit, which it says as it closes. */
   const placesRef = useRef<ReturnType<typeof scorePlaces> | null>(null);
@@ -2457,9 +2459,10 @@ function ChartReader({
               })
             }
             onDownload={() => {
-              const downloaded = downloadProjectBackup(library, song.title, { chartIds: [id] });
-              if (downloaded) showToast('Project backup downloaded');
-              else showToast(BACKUP_TOO_LARGE, { tone: 'notice', duration: 7000 });
+              void reportBackup(
+                downloadProjectBackup(library, song.title, { chartIds: [id] }),
+                'Project backup downloaded',
+              );
             }}
             onDelete={() => setDeleting(true)}
             groups={menuGroups}

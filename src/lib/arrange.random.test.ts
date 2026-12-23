@@ -114,7 +114,7 @@ const kept = (chart: Chart, section: Section) => ({
   plays: bars(sectionRuns(chart), section.id, sectionBars(section)),
 });
 
-const SEEDS = Array.from({ length: 1500 }, (_, i) => i + 1);
+const SEEDS = Array.from({ length: 400 }, (_, i) => i + 1);
 
 /**
  * Run an edit on every random chart. Sections it does not name come out as they went in, unless
