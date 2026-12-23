@@ -1,5 +1,7 @@
 'use client';
 
+// Here and not in the Settings page, as the score player uses these controls as well.
+import '../app/settings.css';
 import {
   createContext,
   useId,
