@@ -128,3 +128,67 @@ test('splitting a section shares its scores out, and Undo puts them back', async
   await expect(onChart(page)).toHaveCount(2);
   await expect(onChart(page).last()).toHaveAccessibleName(/^Preview Fill .*plays bar 8/);
 });
+
+test('a part split in the middle goes on from there, and the open sheet says how', async ({
+  page,
+}) => {
+  const part = score('Long part', { bar: 1 });
+  part.bars = Array.from({ length: 8 }, () => structuredClone(part.bars[0]));
+  await openChart(page, false, withScores(part));
+  await openVerse(page);
+  await button(page, /^Arrange/).click();
+  await button(page, /^Split in two/).click();
+  await button(page, /^Split after bar/).click();
+  await expect(
+    dialog(page).getByText('Verse 2 has its own copy of bars 5–8 of “Long part”'),
+  ).toBeVisible();
+  await expect(onChart(page)).toHaveCount(2);
+  // Each half names only the bars it has.
+  await expect(onChart(page).first()).toHaveAccessibleName(/plays bars 1–4 · Verse 1/);
+  await expect(onChart(page).last()).toHaveAccessibleName(/^Preview .* 4 bars · plays bars 1–4/);
+});
+
+test('joining a section with no bar count says that scores will not play', async ({ page }) => {
+  await openChart(page, false, (chart, song) => {
+    withScores(score('Groove', { bar: 1, loop: true }), score('Fill', { bar: 8 }))!(chart, song);
+    chart.content.sections[0].bars = null;
+  });
+  await page.getByRole('button', { name: /^Edit Intro bars/ }).click();
+  await button(page, /^Arrange/).click();
+  await button(page, /^Merge/).click();
+  await expect(
+    dialog(page).getByText('2 scores no longer play, with no bar count to place them'),
+  ).toBeVisible();
+});
+
+test('a cue says nothing of when its scores play', async ({ page }) => {
+  await openChart(page, false, (chart, song) => {
+    withScores(score('Groove', { bar: 1, loop: true }), score('Fill', { bar: 8 }))!(chart, song);
+    Object.assign(chart.content.sections[1], { cue: true, expression: 'Stop' });
+  });
+  await expect(onChart(page)).toHaveCount(2);
+  for (const music of await onChart(page).all()) {
+    await expect(music).not.toHaveAccessibleName(/plays/);
+    await expect(music).not.toContainText(/bar \d/i);
+  }
+});
+
+test('one fill goes to another section in two places', async ({ page }) => {
+  await openChart(page, false, withScores(score('Fill', { bar: 4 }), score('Fill', { bar: 8 })));
+  await openVerse(page);
+  const rows = dialog(page).getByRole('button', { name: /^Fill / });
+  const other = dialog(page)
+    .getByRole('group', { name: 'Also use Fill in' })
+    .getByRole('button', { name: 'Verse 2', exact: true });
+  for (const i of [0, 1]) {
+    await rows.nth(i).click();
+    await expect(other).toHaveAttribute('aria-pressed', 'false');
+    await other.click();
+    await expect(other).toHaveAttribute('aria-pressed', 'true');
+  }
+  await button(page, 'Save').click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(onChart(page)).toHaveCount(4);
+  await expect(onChart(page).nth(2)).toHaveAccessibleName(/plays bar 4 · Verse 2/);
+  await expect(onChart(page).nth(3)).toHaveAccessibleName(/plays bar 8 · Verse 2/);
+});

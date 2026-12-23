@@ -316,7 +316,7 @@ function sheetBlock(
   // Staff space: 4.65 pt at 11 pt type and 100%, scaled gently with base size and placement.
   const space =
     4.65 * (Math.min(c.em, 14) / 11) * (look.notationSize / 100) * ((sheet.scale ?? 100) / 100);
-  const caption = sheetCaption(sheet, look, section.sheets);
+  const caption = sheetCaption(sheet, look, section);
   let y = 0;
   if (caption)
     y += d.paragraph(
