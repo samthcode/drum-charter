@@ -1,5 +1,6 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
-import type { Library } from '../src/lib/model';
+import type { Backup, Library } from '../src/lib/model';
 import { switchSheetView } from './pill-helpers';
 import { setlistFixture } from './setlist-fixture';
 
@@ -129,4 +130,109 @@ test('a tab that goes to the background never overwrites what another tab saved'
   await expect(page.getByText('Your edits are protected in this tab.')).toBeVisible();
   expect(await setlists()).toContain('Late addition');
   expect((await chartOnDisk(other, first.chart.id)).view).not.toBe('lyrics');
+});
+
+/** Every save from this page waits, as on a slow phone, until the page goes and takes it along. */
+async function holdSaves(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const open = indexedDB.open('drumcharter');
+        open.onsuccess = () => {
+          const store = open.result.transaction('library', 'readwrite').objectStore('library');
+          const hold = () => {
+            store.get('root').onsuccess = hold;
+          };
+          hold();
+          resolve();
+        };
+      }),
+  );
+}
+
+test('edits whose save never finished go back over a library with saved versions', async ({
+  page,
+}) => {
+  const { first } = await importLibrary(page);
+  // Import stores versions in the schema's key order; the app itself does not.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const open = indexedDB.open('drumcharter');
+        open.onsuccess = () => {
+          const tx = open.result.transaction('library', 'readwrite');
+          const store = tx.objectStore('library');
+          const get = store.get('root');
+          get.onsuccess = () => {
+            const root = get.result as Library;
+            root.versions = root.versions.map(
+              (version) => Object.fromEntries(Object.entries(version).reverse()) as typeof version,
+            );
+            store.put(root, 'root');
+          };
+          tx.oncomplete = () => {
+            open.result.close();
+            resolve();
+          };
+        };
+      }),
+  );
+  const versions = JSON.stringify((await stored(page)).versions);
+  expect((await stored(page)).versions.length).toBeGreaterThan(0);
+  page.on('dialog', (dialog) => dialog.accept());
+  await page.goto(`/charts/${first.chart.id}/edit`);
+  await expect(page.getByRole('button', { name: 'Show lyrics', exact: true })).toBeVisible();
+  await holdSaves(page);
+  await switchSheetView(page, 'Lyrics');
+  await expect(page.getByRole('status').filter({ hasText: 'Saving locally…' })).toBeAttached();
+  await page.reload();
+
+  await expect(page.getByRole('button', { name: 'Show chart', exact: true })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeAttached();
+  expect((await chartOnDisk(page, first.chart.id)).view).toBe('lyrics');
+  expect(JSON.stringify((await stored(page)).versions)).toBe(versions);
+  // Saving goes on working from there.
+  await switchSheetView(page, 'Chart');
+  await expect.poll(async () => (await chartOnDisk(page, first.chart.id)).view).toBe('chart');
+  await expect(page.getByRole('alert').filter({ hasText: 'not saved' })).toHaveCount(0);
+});
+
+test('edits left behind by a tab that fell out of date are offered as a file, never dropped', async ({
+  page,
+  context,
+}) => {
+  const { first } = await importLibrary(page);
+  await page.goto(`/charts/${first.chart.id}/edit`);
+  const other = await context.newPage();
+  await other.goto('/setlists');
+  await expect(other.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
+  await suspendTimers(page);
+  await switchSheetView(page, 'Lyrics');
+  await other.getByRole('button', { name: 'New setlist', exact: true }).first().click();
+  await other.getByRole('dialog').getByLabel('Setlist name').fill('Late addition');
+  await other.getByRole('dialog').getByLabel('Setlist name').press('Enter');
+  await expect(page.getByText('Your edits are protected in this tab.')).toBeVisible();
+
+  page.on('dialog', (dialog) => dialog.accept());
+  await page.goto('/setlists');
+  const notice = page.getByRole('alert').filter({ hasText: 'were not saved' });
+  await expect(page.getByRole('link', { name: /Late addition/ })).toBeVisible();
+  await expect(notice).toBeVisible();
+  // Discarding asks, and the copy outlives another visit.
+  await notice.getByRole('button', { name: 'Discard' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.reload();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    notice.getByRole('button', { name: 'Download these edits' }).click(),
+  ]);
+  const backup = JSON.parse(await readFile((await download.path())!, 'utf8')) as Backup;
+  expect(backup.format).toBe('drumcharter-project');
+  expect(backup.library.charts.find((chart) => chart.id === first.chart.id)?.view).toBe('lyrics');
+  await notice.getByRole('button', { name: 'Done' }).click();
+  await expect(notice).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('link', { name: /Late addition/ })).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  expect((await chartOnDisk(page, first.chart.id)).view).not.toBe('lyrics');
 });

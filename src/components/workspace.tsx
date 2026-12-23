@@ -34,20 +34,28 @@ import { preserveRemovedMusic, relinkMusic } from '@/lib/drums';
 import {
   ConflictError,
   consumePreloadedLibrary,
-  dropUnsaved,
-  keepUnsaved,
   preloadLibrary,
   readLibrary,
   saveLibrary,
-  takeUnsaved,
 } from '@/lib/library-store';
 import { onPageLeave } from '@/lib/page-leave';
+import { uid } from '@/lib/uid';
+import { dropUnsaved, keepUnsaved, type Unsaved } from '@/lib/unsaved';
+import { recoverUnsaved } from '@/lib/unsaved-recovery';
 
 // Overlap IndexedDB open + read with JS execution and React hydration on page load.
 if (typeof window !== 'undefined') {
   void preloadLibrary().catch(() => {
     /* Handled in WorkspaceProvider mount effect. */
   });
+}
+
+/** Names this page load in its saves, and in any edits it leaves behind. */
+const PAGE = uid();
+
+function tidyLibrary(library: Library) {
+  renumberChartNames(library.charts);
+  settleMainCharts(library);
 }
 
 type SaveStatus = 'loading' | 'saved' | 'saving' | 'error' | 'conflict';
@@ -58,6 +66,8 @@ type WorkspaceActions = {
   reload: () => Promise<void>;
   retry: () => void;
   getLibrary: () => Library;
+  /** Let go of edits an earlier page left behind. */
+  forgetUnsaved: (page: string) => void;
 };
 type WorkspaceValue = WorkspaceActions & {
   library: Library;
@@ -66,6 +76,8 @@ type WorkspaceValue = WorkspaceActions & {
 type WorkspaceStatusValue = {
   status: SaveStatus;
   error: string;
+  /** Edits from earlier pages that could not go back into the library, newest first. */
+  leftBehind: Unsaved[];
 };
 
 const WorkspaceContext = createContext<WorkspaceValue | null>(null);
@@ -79,6 +91,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<SaveStatus>('loading');
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
+  const [leftBehind, setLeftBehind] = useState<Unsaved[]>([]);
   const current = useRef(library),
     revision = useRef(0),
     generation = useRef(0),
@@ -135,8 +148,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       }
       return;
     }
-    renumberChartNames(value.charts);
-    settleMainCharts(value);
+    if (kept.current) dropUnsaved(PAGE);
+    kept.current = false;
+    tidyLibrary(value);
     revision.current = value.revision;
     dirty.current = false;
     paused.current = false;
@@ -157,20 +171,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     consumePreloadedLibrary()
       .then(async (value) => {
         if (cancelled) return;
-        const unsaved = await takeUnsaved(value);
+        const recovered = await recoverUnsaved(value, tidyLibrary);
         if (cancelled) return;
-        const library = unsaved ?? value;
-        renumberChartNames(library.charts);
-        settleMainCharts(library);
-        revision.current = value.revision;
+        const { library } = recovered;
+        tidyLibrary(library);
+        revision.current = library.revision;
         publish(library);
-        updateStatus(unsaved ? 'saving' : 'saved');
+        setLeftBehind(recovered.leftBehind);
+        updateStatus('saved');
         setReady(true);
-        if (unsaved) {
-          generation.current++;
-          dirty.current = true;
-          saveSoon(0);
-        }
+        if (library.revision !== value.revision)
+          channel.current?.postMessage({ revision: library.revision });
       })
       .catch(() => {
         if (cancelled) return;
@@ -186,7 +197,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       mounted.current = false;
       if (timer.current) clearTimeout(timer.current);
     };
-  }, [publish, saveSoon, updateStatus]);
+  }, [publish, updateStatus]);
 
   useEffect(() => {
     flush.current = async () => {
@@ -195,16 +206,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       const snapshot = current.current,
         gen = generation.current;
       try {
-        const nextRevision = await saveLibrary(snapshot, revision.current);
+        const nextRevision = await saveLibrary(snapshot, revision.current, {
+          page: PAGE,
+          edit: gen,
+        });
         revision.current = nextRevision;
-        if (kept.current) dropUnsaved();
-        kept.current = false;
         channel.current?.postMessage({ revision: nextRevision });
         if (!mounted.current) return;
         // Keep revision updated on the ref without triggering a full-tree library re-render.
         current.current = { ...current.current, revision: nextRevision };
         if (generation.current === gen && !paused.current) {
           dirty.current = false;
+          if (kept.current) dropUnsaved(PAGE);
+          kept.current = false;
           updateStatus('saved');
           setError('');
         }
@@ -229,8 +243,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     () =>
       onPageLeave((gone) => {
         void flush.current();
-        if (!gone || !dirty.current || statusRef.current === 'conflict') return;
-        keepUnsaved(current.current, revision.current);
+        // A library that never opened, with nothing done to it, holds nothing to keep.
+        if (!gone || !dirty.current || !generation.current) return;
+        keepUnsaved(current.current, {
+          page: PAGE,
+          edit: generation.current,
+          revision: revision.current,
+        });
         kept.current = true;
       }),
     [],
@@ -335,9 +354,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const getLibrary = useCallback(() => current.current, []);
 
+  const forgetUnsaved = useCallback((page: string) => {
+    dropUnsaved(page);
+    setLeftBehind((items) => items.filter((item) => item.page !== page));
+  }, []);
+
   const actions = useMemo<WorkspaceActions>(
-    () => ({ mutate, editChart, saveVersion, reload, retry, getLibrary }),
-    [mutate, editChart, saveVersion, reload, retry, getLibrary],
+    () => ({ mutate, editChart, saveVersion, reload, retry, getLibrary, forgetUnsaved }),
+    [mutate, editChart, saveVersion, reload, retry, getLibrary, forgetUnsaved],
   );
 
   const workspaceValue = useMemo<WorkspaceValue>(
@@ -345,7 +369,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [library, ready, actions],
   );
 
-  const statusValue = useMemo<WorkspaceStatusValue>(() => ({ status, error }), [status, error]);
+  const statusValue = useMemo<WorkspaceStatusValue>(
+    () => ({ status, error, leftBehind }),
+    [status, error, leftBehind],
+  );
   const hasData =
     library.charts.length > 0 ||
     library.setlists.length > 0 ||

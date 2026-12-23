@@ -8,11 +8,15 @@ import {
   resizeTogether,
   searchSettings,
   settingsHref,
+  settingsRowPage,
 } from './settings-catalogue';
 
 describe('settings catalogue', () => {
-  it('has one page per preset group, plus Backup', () => {
-    expect(SETTINGS_PAGES.map((page) => page.id)).toEqual([...SETTINGS_GROUPS, 'backup']);
+  it('has one page per preset group, plus the personal ones presets leave alone', () => {
+    const personal = ['listening', 'backup'];
+    const ids = SETTINGS_PAGES.map((page) => page.id);
+    expect(ids.filter((id) => !personal.includes(id))).toEqual([...SETTINGS_GROUPS]);
+    expect(ids).toEqual(expect.arrayContaining(personal));
     expect(isSettingsPageId('click')).toBe(true);
     expect(isSettingsPageId('look')).toBe(false);
     expect(settingsHref('sheet')).toBe('/settings/sheet');
@@ -22,6 +26,15 @@ describe('settings catalogue', () => {
   it('gives every row a unique ID on its page', () => {
     const keys = SETTINGS_INDEX.map((entry) => `${entry.page}#${entry.id}`);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it('sends a link to a row that has moved to the page it is on now', () => {
+    expect(settingsRowPage('sheet', 'listen')).toBe('listening');
+    expect(settingsRowPage('sheet', 'lyric-size')).toBe('sheet');
+    expect(settingsRowPage('sheet', 'no-such-row')).toBe('sheet');
+    for (const entry of SETTINGS_INDEX) {
+      expect(settingsRowPage(entry.page, entry.id)).toBe(entry.page);
+    }
   });
 
   it('finds settings by the words people use for them', () => {
@@ -40,6 +53,8 @@ describe('settings catalogue', () => {
     expect(ids('paste')[0]).toBe('sheet-music-paste');
     expect(ids('clipboard overwrite')).toEqual(['sheet-music-paste']);
     expect(ids('paste subdivisions')).toEqual(['sheet-music-paste']);
+    expect(ids('spotify')).toEqual(['listen', 'listen-services']);
+    expect(ids('listening')).toContain('drum-videos');
     expect(ids('zzz')).toEqual([]);
     expect(groupSummary('sheet', DEFAULT_PREFERENCES)).not.toContain('Music');
     expect(groupSummary('sheet', { ...DEFAULT_PREFERENCES, defaultSheetMusicScale: 75 })).toContain(

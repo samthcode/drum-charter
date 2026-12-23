@@ -1,15 +1,20 @@
+import { LISTEN_PROVIDER_NAMES, listenOrder } from './listen';
 import type { Preferences, SettingsGroup } from './preferences-core';
 
-/** Settings pages in the order the root lists them. Each preset group is one page. */
+/**
+ * Settings pages in the order the root lists them. Each preset group is one page; Listening
+ * and Backup hold personal choices and records, which presets never touch.
+ */
 export const SETTINGS_PAGES = [
   { id: 'sheet', title: 'Sheet' },
-  { id: 'colours', title: 'Colours' },
+  { id: 'colours', title: 'Colours & motion' },
   { id: 'click', title: 'Click' },
+  { id: 'listening', title: 'Listening' },
   { id: 'gig', title: 'Gig' },
   { id: 'new-songs', title: 'New songs' },
   { id: 'home', title: 'Home' },
   { id: 'backup', title: 'Backup & storage' },
-] as const satisfies readonly { id: SettingsGroup | 'backup'; title: string }[];
+] as const satisfies readonly { id: SettingsGroup | 'listening' | 'backup'; title: string }[];
 
 export type SettingsPageId = (typeof SETTINGS_PAGES)[number]['id'];
 
@@ -35,6 +40,15 @@ export type SettingsIndexEntry = {
   /** Row to flash instead when this one is hidden, e.g. the pinned setlist under Home order. */
   parent?: string;
 };
+
+/**
+ * Where a row's link should lead: the page it was made for, or the row's own page if it has
+ * moved since. Saved links and other pages' links to a moved row keep working.
+ */
+export function settingsRowPage(page: SettingsPageId, row: string): SettingsPageId {
+  const pages = SETTINGS_INDEX.filter((entry) => entry.id === row).map((entry) => entry.page);
+  return !pages.length || pages.includes(page) ? page : pages[0];
+}
 
 /** Every setting row, for Settings search. Keywords hold other words people use for it. */
 export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
@@ -92,26 +106,6 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     label: 'Sheet music paste',
     keywords:
       'copy clipboard drum editor score notation steps subdivisions beats bars new bar overwrite replace',
-  },
-  {
-    id: 'listen',
-    page: 'sheet',
-    label: 'Tap to listen on',
-    keywords:
-      'listen on open in play cover art default apple music spotify youtube deezer tidal amazon soundcloud service streaming',
-  },
-  {
-    id: 'listen-services',
-    page: 'sheet',
-    label: 'Listen on services',
-    keywords:
-      'hold for cover art sheet show hide choose order reorder apple music spotify youtube deezer tidal amazon soundcloud streaming',
-  },
-  {
-    id: 'drum-videos',
-    page: 'sheet',
-    label: 'Drum videos',
-    keywords: 'drum covers drum cams drummer youtube videos playthrough listen on',
   },
   {
     id: 'timing-inspector',
@@ -180,6 +174,26 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     page: 'click',
     label: 'Stop when Audio closes',
     keywords: 'preview recording ribbon playback',
+  },
+  {
+    id: 'listen',
+    page: 'listening',
+    label: 'Tap to listen on',
+    keywords:
+      'listen on open in play cover art default apple music spotify youtube deezer tidal amazon soundcloud service streaming',
+  },
+  {
+    id: 'listen-services',
+    page: 'listening',
+    label: 'Listen on services',
+    keywords:
+      'hold for cover art sheet show hide choose order reorder apple music spotify youtube deezer tidal amazon soundcloud streaming',
+  },
+  {
+    id: 'drum-videos',
+    page: 'listening',
+    label: 'Drum videos',
+    keywords: 'drum covers drum cams drummer youtube videos playthrough listen on',
   },
   {
     id: 'screen-awake',
@@ -402,6 +416,12 @@ const clampTextSize = (size: number) => Math.max(TEXT_SIZE_MIN, Math.min(TEXT_SI
 export function resizeTogether(chart: number, lyric: number, next: number, gap: number) {
   const kept = clampTextSize(chart + gap) === lyric ? gap : lyric - chart;
   return { chart: next, lyric: clampTextSize(next + kept), gap: kept };
+}
+
+/** Listening's line in the root list. It has no preset, so it is not a group. */
+export function listeningSummary(prefs: Preferences): string {
+  const services = listenOrder(prefs).length;
+  return `${LISTEN_PROVIDER_NAMES[prefs.listenProvider]} · ${services} ${services === 1 ? 'service' : 'services'}`;
 }
 
 /** A short reading of a page's current values, for the root list and the preset sheet. */
