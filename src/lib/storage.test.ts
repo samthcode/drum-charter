@@ -10,7 +10,6 @@ import {
   deleteChart,
   deleteSong,
   duplicateChart,
-  newSection,
   emptyLibrary,
   now,
   uid,

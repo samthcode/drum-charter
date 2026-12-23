@@ -153,9 +153,9 @@ test('Main arrangement is unified into tabs on /songs and exposed in overflow me
   await page.goto('/songs');
   const row = page.getByRole('article', { name: fixture.first.song.title, exact: true });
   await expect(row.locator('.song-art')).toBeVisible();
-  await row.getByRole('button', { name: /^1 alternative for/ }).click();
+  await row.getByRole('button', { name: /^2 arrangements of/ }).click();
   await row.getByRole('button', { name: 'Make main arrangement: Live', exact: true }).click();
-  await expect(row.getByRole('tab', { name: 'Live Main chart', exact: true })).toBeVisible();
+  await expect(row.getByRole('tab', { name: 'Live Main arrangement', exact: true })).toBeVisible();
   // The confirmation toast fades into the shelf; check contrast once it has settled.
   await expect(page.locator('.pill-shelf-toast-message')).toHaveText(
     'Live is now the main arrangement',
@@ -180,7 +180,7 @@ test('Main arrangement is unified into tabs on /songs and exposed in overflow me
   await page.goto('/songs');
   await page
     .getByRole('article', { name: fixture.first.song.title, exact: true })
-    .getByRole('link', { name: /^Open main chart/ })
+    .getByRole('link', { name: /^Open main arrangement/ })
     .click();
   await expect(page).toHaveURL(new RegExp(`/charts/${live.id}/edit$`));
 });
@@ -241,10 +241,10 @@ test('Home empty state offers sample song or demo only when empty', async ({ pag
     await saved(page);
 
     // Deleting the chart leaves the song record with no charts; re-opening must still fetch lyrics and sections.
-    await moreAction(page, 'Delete chart');
+    await moreAction(page, 'Delete arrangement');
     await page
       .getByRole('dialog')
-      .getByRole('button', { name: 'Delete chart', exact: true })
+      .getByRole('button', { name: 'Delete arrangement', exact: true })
       .click();
     await expect(tryButton).toBeVisible();
     await tryButton.click();

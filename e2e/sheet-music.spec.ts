@@ -129,8 +129,11 @@ test('a music-only cue follows its words and its score survives deleting the son
   await expect(line.getByRole('button', { name: /^Preview Turnaround · 1 bar · / })).toBeVisible();
   await saved(page);
 
-  await moreAction(page, 'Delete chart');
-  await button(page.getByRole('dialog', { name: 'Delete chart?' }), 'Delete chart').tap();
+  await moreAction(page, 'Delete arrangement');
+  await button(
+    page.getByRole('dialog', { name: 'Delete arrangement?' }),
+    'Delete arrangement',
+  ).tap();
   await expect(page).toHaveURL(/\/$/);
   await saved(page);
   await button(page, 'Open menu').tap();
