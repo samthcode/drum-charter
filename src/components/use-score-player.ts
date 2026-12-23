@@ -122,7 +122,7 @@ export function useSoundSettings(): SoundSettings {
 export function mixLabel({ muted, solo }: Balance) {
   const name = (list: readonly Part[]) => list.map((part) => PART_NAMES[part]).join(' and ');
   if (solo.length) return { short: 'Solo', long: `${name(solo)} soloed` };
-  return muted.length ? { short: 'Muted', long: `${name(muted)} muted` } : null;
+  return muted.length ? { short: 'Mute', long: `${name(muted)} muted` } : null;
 }
 
 /** Quarter notes in the beat a drummer counts, and its name. */

@@ -381,6 +381,8 @@
   line-height: 1.2;
 }
 .readout small {
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 12px;
   line-height: 1.2;
   color: var(--muted);
