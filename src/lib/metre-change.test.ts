@@ -169,6 +169,11 @@ describe('counting bars in other groups', () => {
     expect(signs(later.sheet)).toEqual([2, 3]);
     expect(later.loose).toBe(true);
   });
+  it('does not carry them to a bar that a jump keeps from repeating', () => {
+    const sheet = { ...repeated(3, '7/8'), jumps: [{ kind: 'segno' as const, bar: 1 }] };
+    const { sheet: next } = change(sheet, groups, 'bar');
+    expect(metres(next)).toEqual([groups, '7/8', '7/8']);
+  });
   it('covers the same bars as a time signature does, and leaves other metres alone', () => {
     const sheet = eighths(4, '7/8');
     sheet.bars[2] = emptyBar('4/4');

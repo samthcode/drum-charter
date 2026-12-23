@@ -8,6 +8,7 @@ import {
   type DrumMeter,
   type DrumSheet,
 } from '@/lib/drums';
+import { linkAt } from '@/lib/drum-clipboard';
 import {
   changeMetre,
   metreBars,
@@ -43,7 +44,7 @@ export function MetreSheet({
   const signature = signatureOf(meter);
   const regroups = signatureOf(old) === signature;
   // The bars after it that repeat it are counted like it.
-  const followed = regroups && !!sheet.signs?.some((s) => s.kind === 'one' && s.bar === bar + 1);
+  const followed = regroups && linkAt(sheet, bar + 1)?.kind === 'one';
   const [from, to] = metreBars(sheet, bar, scope);
   const results = useMemo(
     () => ({

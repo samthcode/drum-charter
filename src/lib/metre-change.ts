@@ -1,4 +1,4 @@
-import { draftOf, FINE, overwrite, resizeBars, type Source } from './drum-clipboard';
+import { draftOf, FINE, linkAt, overwrite, resizeBars, type Source } from './drum-clipboard';
 import { regrouped } from './drum-regroup';
 import { DrumSheetSchema } from './drum-schema';
 import {
@@ -92,7 +92,9 @@ function regroupBars(
   const next = meters.map((m, i) =>
     i >= from && i <= to && signatureOf(m) === signatureOf(meter) ? meter : m,
   );
-  for (const sign of (sheet.signs ?? []).toSorted((a, b) => a.bar - b.bar)) {
+  for (const sign of (sheet.signs ?? [])
+    .filter((s) => linkAt(sheet, s.bar))
+    .toSorted((a, b) => a.bar - b.bar)) {
     const size = signSize(sign);
     // The bars of a repeat are all counted alike, so two of them change together or not at all.
     const source = next.slice(sign.bar - size, sign.bar);
