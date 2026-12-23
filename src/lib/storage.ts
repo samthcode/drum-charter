@@ -2,10 +2,12 @@ import { importMusic } from './drums';
 import {
   BackupSchema,
   LibrarySchema,
+  VersionSchema,
   now,
   renumberChartNames,
   uid,
   type Backup,
+  type ChartVersion,
   chartImportKey,
   type Library,
 } from './model';
@@ -27,6 +29,11 @@ export {
 export function validateLibrary(input: unknown): Library {
   const library = LibrarySchema.parse(input);
   return checkLibraryIntegrity(library);
+}
+
+/** A saved version with the schema's defaults filled in, or undefined if it is not one. */
+export function normaliseVersion(version: ChartVersion): ChartVersion | undefined {
+  return VersionSchema.safeParse(version).data;
 }
 
 export function createBackup(

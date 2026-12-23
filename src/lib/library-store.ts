@@ -9,6 +9,7 @@ import {
   type ChartVersion,
   type Library,
 } from './model-core';
+import type { PageEdit } from './unsaved';
 
 export const MAX_BACKUP_BYTES = 20 * 1024 * 1024;
 
@@ -30,6 +31,40 @@ function versionFingerprint(version: ChartVersion): string {
     versionFingerprintCache.set(version, cached);
   }
   return cached;
+}
+
+/** What a version says, whatever order its keys are in. */
+const versionMeaning = (version: ChartVersion) =>
+  JSON.stringify(version, (_key, value: unknown) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : value,
+  );
+
+/**
+ * The versions to write: one already on disk stays exactly as it was stored. Validation can
+ * reorder a version's keys, and `normalise` also allows for the defaults it fills in, so
+ * neither counts as a change. Undefined if a stored version really was changed.
+ */
+function withStoredVersions(
+  stored: ChartVersion[],
+  versions: ChartVersion[],
+  normalise?: (version: ChartVersion) => ChartVersion | undefined,
+): ChartVersion[] | undefined {
+  const storedById = new Map(stored.map((version) => [version.id, version]));
+  const result: ChartVersion[] = [];
+  for (const version of versions) {
+    const existing = storedById.get(version.id);
+    if (existing && versionFingerprint(existing) !== versionFingerprint(version)) {
+      if (versionMeaning(existing) !== versionMeaning(version)) {
+        const before = normalise?.(existing);
+        const after = normalise?.(version);
+        if (!before || !after || versionMeaning(before) !== versionMeaning(after)) return undefined;
+      }
+    }
+    result.push(existing ?? version);
+  }
+  return result;
 }
 
 function database() {
@@ -252,7 +287,7 @@ async function normaliseTrustedLooks(library: Library): Promise<Library> {
   return library;
 }
 
-async function parseTrustedLibrary(input: unknown): Promise<Library> {
+export async function parseTrustedLibrary(input: unknown): Promise<Library> {
   if (canFastPathLibrary(input)) {
     return normaliseTrustedLooks(checkLibraryIntegrity(input));
   }
@@ -260,10 +295,23 @@ async function parseTrustedLibrary(input: unknown): Promise<Library> {
   return validateLibrary(input);
 }
 
-export async function readLibrary(): Promise<Library> {
+/** The latest save of each recent page, newest first, so a copy it left can be told from a loss. */
+type PageSave = PageEdit & { revision: number };
+const SAVES_KEPT = 20;
+
+export async function readSaved(): Promise<{ library: Library; saves: PageSave[] }> {
   const db = await database();
-  const saved = await db.get('library', 'root');
-  return saved === undefined ? emptyLibrary() : parseTrustedLibrary(saved);
+  const tx = db.transaction('library');
+  const [saved, saves] = await Promise.all([tx.store.get('root'), tx.store.get('saves')]);
+  await tx.done;
+  return {
+    library: saved === undefined ? emptyLibrary() : await parseTrustedLibrary(saved),
+    saves: (saves as PageSave[] | undefined) ?? [],
+  };
+}
+
+export async function readLibrary(): Promise<Library> {
+  return (await readSaved()).library;
 }
 
 /**
@@ -286,79 +334,49 @@ export function consumePreloadedLibrary(): Promise<Library> {
   return promise;
 }
 
-export async function saveLibrary(library: Library, expectedRevision: number): Promise<number> {
+export async function saveLibrary(
+  library: Library,
+  expectedRevision: number,
+  from?: PageEdit,
+): Promise<number> {
   const parsed = await parseTrustedLibrary(library);
-  const db = await database();
-  const tx = db.transaction('library', 'readwrite');
-  const previous = (await tx.store.get('root')) as Library | undefined;
-  if ((previous?.revision ?? 0) !== expectedRevision) {
-    tx.abort();
-    await tx.done.catch(() => {});
-    throw new ConflictError();
-  }
-  if (previous && Array.isArray(previous.versions) && previous.versions.length > 0) {
-    const previousVersions = new Map<string, ChartVersion>(previous.versions.map((v) => [v.id, v]));
-    for (const version of parsed.versions) {
-      const existing = previousVersions.get(version.id);
-      if (existing && versionFingerprint(existing) !== versionFingerprint(version)) {
-        tx.abort();
-        await tx.done.catch(() => {});
-        throw new Error('Saved chart versions are immutable. Save a new version instead.');
-      }
+  let normalise: ((version: ChartVersion) => ChartVersion | undefined) | undefined;
+  for (;;) {
+    const db = await database();
+    const tx = db.transaction('library', 'readwrite');
+    const refuse = async (error?: Error) => {
+      tx.abort();
+      await tx.done.catch(() => {});
+      if (error) throw error;
+    };
+    const previous = (await tx.store.get('root')) as Library | undefined;
+    if ((previous?.revision ?? 0) !== expectedRevision) await refuse(new ConflictError());
+    const versions = withStoredVersions(previous?.versions ?? [], parsed.versions, normalise);
+    if (!versions) {
+      await refuse(
+        normalise && new Error('Saved chart versions are immutable. Save a new version instead.'),
+      );
+      // Loading the schema would outlive the transaction, so look again with it to hand.
+      normalise = (await import('./storage')).normaliseVersion;
+      continue;
     }
-  }
-  const revision = expectedRevision + 1;
-  await tx.store.put({ ...parsed, revision }, 'root');
-  await tx.done;
-  return revision;
-}
-
-const UNSAVED_KEY = 'drumcharter:unsaved:v1';
-
-/**
- * A page that is closed or reloaded takes its unfinished IndexedDB transaction with it, so
- * edits still being saved as it goes are left here too: localStorage is written before the
- * page can go. A library too big for it is simply not kept, as before.
- */
-export function keepUnsaved(library: Library, revision: number) {
-  try {
-    localStorage.setItem(UNSAVED_KEY, JSON.stringify({ ...library, revision }));
-  } catch {
-    dropUnsaved();
-  }
-}
-
-export function dropUnsaved() {
-  try {
-    localStorage.removeItem(UNSAVED_KEY);
-  } catch {
-    /* Nothing was kept where storage is blocked. */
-  }
-}
-
-/**
- * The edits the last page left behind, once. Only over the very library they were made on: a
- * later revision means that their save finished, or that another tab has saved since.
- */
-export async function takeUnsaved(saved: Library): Promise<Library | undefined> {
-  try {
-    const kept = localStorage.getItem(UNSAVED_KEY);
-    if (!kept) return undefined;
-    dropUnsaved();
-    const library = JSON.parse(kept) as Partial<Library>;
-    if (library.revision !== saved.revision) return undefined;
-    const { validateLibrary } = await import('./storage');
-    return validateLibrary(library);
-  } catch {
-    return undefined;
+    const revision = expectedRevision + 1;
+    await tx.store.put({ ...parsed, versions, revision }, 'root');
+    if (from) {
+      const { page, edit } = from;
+      const saves = ((await tx.store.get('saves')) as PageSave[] | undefined) ?? [];
+      const others = saves.filter((save) => save.page !== page);
+      await tx.store.put([{ page, edit, revision }, ...others].slice(0, SAVES_KEPT), 'saves');
+    }
+    await tx.done;
+    return revision;
   }
 }
 
 export async function eraseLibrary(): Promise<void> {
   initialLoadPromise = undefined;
-  dropUnsaved();
   const db = await database();
-  await db.delete('library', 'root');
+  await db.clear('library');
 }
 
 export function selectBackupLibrary(

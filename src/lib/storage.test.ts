@@ -1,17 +1,12 @@
 import 'fake-indexeddb/auto';
+import { openDB } from 'idb';
 import { moveToDeleted, restoreDeleted } from './recently-deleted';
 import { resolveSetlistEntry } from './setlists';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDemo } from './demo';
 import { newDrumSheet } from './drums';
 import { backupJson } from './backup';
-import {
-  MAX_BACKUP_BYTES,
-  dropUnsaved,
-  keepUnsaved,
-  selectBackupLibrary,
-  takeUnsaved,
-} from './library-store';
+import { MAX_BACKUP_BYTES, selectBackupLibrary } from './library-store';
 import {
   deleteChart,
   deleteSong,
@@ -150,6 +145,28 @@ describe('local transactional repository', () => {
     library.versions[0].content.notes = 'Unexpected version rewrite';
     await expect(saveLibrary(library, 1)).rejects.toThrow('immutable');
     expect((await readLibrary()).versions[0].content.notes).not.toBe('Unexpected version rewrite');
+  });
+  it('saves on after opening repairs an older library, and leaves its saved versions as stored', async () => {
+    const library = fixture();
+    // Versions made in the app and in older releases have their keys in other orders, and
+    // lack fields added since.
+    const { content, ...rest } = library.versions[0];
+    const stored = { content, ...rest } as Partial<ChartVersion>;
+    delete stored.sourceWarnings;
+    library.versions[0] = stored as ChartVersion;
+    delete (library.charts[0].content.sections[0] as { boundaryConfidence?: unknown })
+      .boundaryConfidence;
+    const db = await openDB('drumcharter', 1);
+    await db.put('library', { ...library, revision: 1 }, 'root');
+    const opened = await readLibrary();
+    opened.charts[0].content.notes = 'Brushes';
+    expect(await saveLibrary(opened, 1)).toBe(2);
+    const after = (await db.get('library', 'root')) as Library;
+    db.close();
+    expect(after.charts[0].content.notes).toBe('Brushes');
+    expect(JSON.stringify(after.versions[0])).toBe(JSON.stringify(stored));
+    opened.versions[0].content.notes = 'Unexpected version rewrite';
+    await expect(saveLibrary(opened, 2)).rejects.toThrow('immutable');
   });
   it('can still save after importing beside a frozen version containing named sheet music', async () => {
     const library = fixture();
@@ -539,38 +556,5 @@ describe('Recently deleted', () => {
     expect(library.charts).toHaveLength(2);
     expect(library.charts.find((c) => c.id === chart.id)?.content.notes).toBe('A later edit');
     expect(library.charts.find((c) => c.id !== chart.id)?.content.notes).toBe(chart.content.notes);
-  });
-});
-
-describe('edits a closing page could not finish saving', () => {
-  beforeEach(() => {
-    const items = new Map<string, string>();
-    vi.stubGlobal('localStorage', {
-      getItem: (key: string) => items.get(key) ?? null,
-      setItem: (key: string, value: string) => void items.set(key, value),
-      removeItem: (key: string) => void items.delete(key),
-    });
-  });
-  afterEach(() => vi.unstubAllGlobals());
-
-  it('come back once, over the library they were made on', async () => {
-    const saved = { ...fixture(), revision: 4 };
-    const edited = structuredClone(saved);
-    edited.charts[0].content.sections[0].notes = 'Half-time feel';
-    keepUnsaved(edited, 4);
-    const kept = await takeUnsaved(saved);
-    expect(kept?.charts[0].content.sections[0].notes).toBe('Half-time feel');
-    expect(await takeUnsaved(saved)).toBeUndefined();
-  });
-
-  it('never replace a library saved since, by this tab or another', async () => {
-    const saved = { ...fixture(), revision: 5 };
-    keepUnsaved(saved, 4);
-    expect(await takeUnsaved(saved)).toBeUndefined();
-    keepUnsaved({ ...saved, charts: 'broken' } as unknown as Library, 5);
-    expect(await takeUnsaved(saved)).toBeUndefined();
-    keepUnsaved(saved, 5);
-    dropUnsaved();
-    expect(await takeUnsaved(saved)).toBeUndefined();
   });
 });
