@@ -14,8 +14,9 @@ High-level structure of DrumCharter: application boundary, routes, core records 
 | Route                                        | View                                                                                         |
 | -------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | `/`, `/search`                               | Home: wordmark, ambient Latest header, setlists, recent covers and pill search.              |
-| `/songs`, `/library`                         | Songs library with main-chart links and inline arrangement comparison.                       |
+| `/songs`, `/library`                         | Songs library: sort, filter, compare arrangements, and act on several songs.                 |
 | `/songs/:id`                                 | Song hub: every arrangement's timeline (`?current=:chartId` marks origin).                   |
+| `/songs/export`                              | Export of the songs chosen in Songs (this tab only).                                         |
 | `/new`                                       | Creates a blank chart and opens it.                                                          |
 | `/charts/:id/edit`                           | Chart sheet and lyrics view (in-place editing).                                              |
 | `/charts/:id/cut`                            | Cut page: restructure sections against the lyrics.                                           |

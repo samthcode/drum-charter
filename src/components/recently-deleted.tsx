@@ -17,9 +17,9 @@ import styles from './recently-deleted.module.css';
 function description(item: DeletedItem) {
   switch (item.kind) {
     case 'chart':
-      return [item.song.title, 'Chart · ' + item.charts[0].content.name];
+      return [item.song.title, 'Arrangement · ' + item.charts[0].content.name];
     case 'song':
-      return [item.song.title, 'Song · ' + pluralize(item.charts.length, 'chart')];
+      return [item.song.title, 'Song · ' + pluralize(item.charts.length, 'arrangement')];
     case 'folder':
       return [item.name, 'Folder · ' + pluralize(item.scores.length, 'score')];
     case 'score':
@@ -91,7 +91,7 @@ export function RecentlyDeleted() {
         <EmptyState title={all.length ? 'No matching items' : 'Nothing recently deleted'}>
           {all.length
             ? 'Try a different name or type.'
-            : 'Deleted songs, charts, scores, folders and setlists will appear here.'}
+            : 'Deleted songs, arrangements, scores, folders and setlists will appear here.'}
         </EmptyState>
       )}
       <PillDock

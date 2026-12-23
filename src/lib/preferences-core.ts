@@ -1,4 +1,9 @@
-import { COLLECTION_SORTS, type CollectionSort } from './collection-sort';
+import {
+  COLLECTION_SORTS,
+  SONG_SORTS,
+  type CollectionSort,
+  type SongSort,
+} from './collection-sort';
 import { DEFAULT_SHEET_MUSIC_SCALE, SHEET_MUSIC_SCALE_MAX, SHEET_MUSIC_SCALE_MIN } from './drums';
 import {
   DEFAULT_LISTEN_PROVIDER,
@@ -47,7 +52,7 @@ export type Preferences = {
   /** Rows of covers in Recent Songs; Home fills each row, less one cell for All songs. */
   recentRows: RecentRows;
   homeSongTarget: 'latest' | 'main';
-  songsSort: 'name-asc' | 'name-desc' | 'edited-desc' | 'edited-asc';
+  songsSort: SongSort;
   setlistsSort: 'name-asc' | 'name-desc' | 'edited-desc' | 'edited-asc';
   arrangementsSort: 'original' | 'name-asc' | 'name-desc' | 'edited-desc' | 'edited-asc';
   searchProvider: 'itunes' | 'musicbrainz';
@@ -310,11 +315,7 @@ export function parsePreferences(input: unknown): Preferences {
         : null,
     recentRows: oneOf(raw.recentRows, RECENT_ROWS, legacyRecentRows(raw.recentLimit)),
     homeSongTarget: oneOf(raw.homeSongTarget, ['latest', 'main'] as const, 'latest'),
-    songsSort: oneOf(
-      raw.songsSort,
-      ['name-asc', 'name-desc', 'edited-desc', 'edited-asc'] as const,
-      'name-asc',
-    ),
+    songsSort: oneOf(raw.songsSort, SONG_SORTS, 'name-asc'),
     setlistsSort: oneOf(
       raw.setlistsSort,
       ['name-asc', 'name-desc', 'edited-desc', 'edited-asc'] as const,
@@ -561,9 +562,7 @@ export function readPreferences(): Preferences {
     }
     // Sync legacy collection sort keys so existing per-page sort choices are respected.
     const songsSort = window.localStorage.getItem('drumcharter:sort:v1:songs');
-    if (songsSort && COLLECTION_SORTS.some((o) => o.value === songsSort)) {
-      base.songsSort = songsSort as Preferences['songsSort'];
-    }
+    base.songsSort = oneOf(songsSort, SONG_SORTS, base.songsSort);
     const setlistsSort = window.localStorage.getItem('drumcharter:sort:v1:setlists');
     if (setlistsSort && COLLECTION_SORTS.some((o) => o.value === setlistsSort)) {
       base.setlistsSort = setlistsSort as Preferences['setlistsSort'];
@@ -592,15 +591,12 @@ export function writePreferences(prefs: Preferences): void {
 
 export function syncSortPreference(
   collection: 'songs' | 'setlists' | 'arrangements',
-  order: CollectionSort,
+  order: CollectionSort | SongSort,
 ): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(`drumcharter:sort:v1:${collection}`, order);
     const current = readPreferences();
-    if (collection === 'songs' && order !== 'original') current.songsSort = order;
-    if (collection === 'setlists' && order !== 'original') current.setlistsSort = order;
-    if (collection === 'arrangements') current.arrangementsSort = order;
     window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(current));
   } catch {
     /* Ignore storage errors. */

@@ -131,8 +131,15 @@ export function restoreDeleted(lib: Library, id: string) {
 }
 
 /** Undo a deletion just made: everything returns, including which arrangement was main.
- * Restoring later from Recently deleted leaves the song's main arrangement as it is by then. */
-export function undoDelete(lib: Library, ids: readonly string[]) {
+ * Restoring later from Recently deleted leaves the song's main arrangement as it is by then.
+ * `keptMusic` names the scores the deletion saved to Sheet Music, which go back out. */
+export function undoDelete(
+  lib: Library,
+  ids: readonly string[],
+  keptMusic: readonly string[] = [],
+) {
+  if (keptMusic.length)
+    lib.sheetMusic = lib.sheetMusic?.filter((score) => !keptMusic.includes(score.id));
   for (const id of [...ids].reverse()) {
     const item = lib.deleted?.find((entry) => entry.id === id);
     if (!item) continue;

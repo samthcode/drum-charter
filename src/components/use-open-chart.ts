@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAppRouter } from '@/lib/navigation';
-import { primaryChart, newChartForSong } from '@/lib/chart-names';
+import { mainChart, newChartForSong } from '@/lib/chart-names';
 import {
   contentHash,
   newSection,
@@ -88,27 +88,6 @@ export function useOpenChart() {
     [bpmDiscovery, createChart, discovery, getLibrary, mutate, router],
   );
 
-  const openSong = useCallback(
-    (songId: string) => {
-      const current = getLibrary();
-      const existing = primaryChart(current.charts, songId);
-      if (existing) {
-        router.push(`/charts/${existing.id}/edit`);
-        return;
-      }
-      const chart = createChart(songId, current);
-      const existingSong = current.songs.find((item) => item.id === songId);
-      if (existingSong?.bpm != null) {
-        setLookedUpBpm(chart.content, existingSong.bpm);
-      }
-      mutate((lib) => {
-        lib.charts.unshift(chart);
-      });
-      router.push(`/charts/${chart.id}/edit`);
-    },
-    [createChart, getLibrary, mutate, router],
-  );
-
   /** Say that the words couldn't be fetched, and fetch them into the open chart on Retry. */
   const offerLyricsRetry = useCallback(
     (chartId: string, song: Song) => {
@@ -159,7 +138,7 @@ export function useOpenChart() {
           )
         : undefined;
       const songId = existing?.id ?? song.id;
-      const primary = existing ? primaryChart(current.charts, existing.id) : undefined;
+      const primary = existing ? mainChart(current.charts, existing) : undefined;
       const chart = primary ? null : createChart(songId, current);
       const targetSong = existing ?? song;
       if ((!existing || chart) && prefsRef.current.autoFetchPreview) {
@@ -278,6 +257,9 @@ export function useOpenChart() {
     [openRecordingWithSignal],
   );
 
+  /** Give up on the recording being opened, leaving the library untouched. */
+  const cancelOpening = useCallback(() => requestRef.current?.abort(), []);
+
   const trySampleSong = useCallback(async () => {
     if (openingRef.current) return;
     openingRef.current = true;
@@ -338,8 +320,8 @@ export function useOpenChart() {
 
   return {
     blank,
-    openSong,
     openRecording,
+    cancelOpening,
     trySampleSong,
     demo,
     opening: openingId !== null,

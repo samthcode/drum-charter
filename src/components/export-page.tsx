@@ -51,6 +51,7 @@ import {
   type SectionKey,
 } from '@/lib/print/look';
 import { chartText, scoreText, setlistText } from '@/lib/print/text';
+import { readExportSelection, selectionSetlist } from '@/lib/export-selection';
 import { resolveSetlistEntry, setlistExport } from '@/lib/setlists';
 import {
   CreatePresetSheet,
@@ -72,7 +73,8 @@ import { EmptyState } from './ui';
 import { useWorkspace } from './workspace';
 import styles from './export-page.module.css';
 
-export type ExportTarget = { kind: 'chart' | 'setlist' | 'score'; id: string };
+export type ExportTarget =
+  { kind: 'chart' | 'setlist' | 'score'; id: string } | { kind: 'songs'; id?: undefined };
 
 type Groups = readonly ControlGroup<AnyLook>[];
 type Sections = Record<string, SectionException>;
@@ -116,6 +118,7 @@ function useSubject(target: ExportTarget): Subject | null {
   const { library } = useWorkspace();
   // Opened from an arrangement on the song hub: Back returns there, keeping its Current.
   const hub = useSearchParams().get('hub');
+  const [chosen] = useState(() => (target.kind === 'songs' ? readExportSelection() : []));
   return useMemo((): Subject | null => {
     if (target.kind === 'chart') {
       const chart = library.charts.find((item) => item.id === target.id);
@@ -154,22 +157,31 @@ function useSubject(target: ExportTarget): Subject | null {
         },
       };
     }
-    if (target.kind === 'setlist') {
-      const setlist = library.setlists.find((item) => item.id === target.id);
-      if (!setlist) return null;
+    if (target.kind === 'setlist' || target.kind === 'songs') {
+      const selection = target.kind === 'songs';
+      const setlist = selection
+        ? selectionSetlist(library, chosen)
+        : library.setlists.find((item) => item.id === target.id);
+      if (!setlist || (selection && !setlist.entries.length)) return null;
       const build = (look: AnyLook) => setlistExport(library, setlist, look as ChartLook);
       const missing = setlist.entries.some((entry) => !resolveSetlistEntry(library, entry));
       const firstEntry = setlist.entries[0];
       const firstResolved = firstEntry ? resolveSetlistEntry(library, firstEntry) : undefined;
       return {
         kind: 'chart',
-        groups: SETLIST_CONTROLS as Groups,
+        // Chosen songs have no transitions between them to print.
+        groups: (selection
+          ? SETLIST_CONTROLS.map((group) => ({
+              ...group,
+              controls: group.controls.filter((control) => control.key !== 'transitions'),
+            }))
+          : SETLIST_CONTROLS) as Groups,
         title: setlist.name,
-        sub: `Setlist · ${pluralize(setlist.entries.length, 'song')}`,
-        backHref: `/setlists/${setlist.id}`,
-        backLabel: 'Back to setlist',
+        sub: `${selection ? 'Selection' : 'Setlist'} · ${pluralize(setlist.entries.length, 'song')}`,
+        backHref: selection ? '/songs' : `/setlists/${setlist.id}`,
+        backLabel: selection ? 'Back to Songs' : 'Back to setlist',
         fileName: exportFileName({ title: setlist.name }),
-        contentKey: `setlist:${setlist.id}:${setlist.updatedAt}:${firstResolved?.chart.updatedAt ?? ''}`,
+        contentKey: `setlist:${selection ? firstEntry.id : setlist.id}:${setlist.updatedAt}:${firstResolved?.chart.updatedAt ?? ''}`,
         stored: setlist.exportLook,
         sections: undefined,
         blocked: missing
@@ -180,7 +192,12 @@ function useSubject(target: ExportTarget): Subject | null {
         produce: (look) => {
           const { cover, entries } = build(look);
           return {
-            pages: () => layoutSet(cover, entries, look as ChartLook),
+            pages: () =>
+              layoutSet(
+                selection ? { ...cover, kind: 'Selection' } : cover,
+                entries,
+                look as ChartLook,
+              ),
             text: (md) => setlistText(setlist, entries, look as ChartLook, md),
           };
         },
@@ -222,7 +239,7 @@ function useSubject(target: ExportTarget): Subject | null {
         lib.looks.scoreLooks[sheet.id] = stored(choice);
       },
     };
-  }, [library, target.kind, target.id, hub]);
+  }, [library, target.kind, target.id, hub, chosen]);
 }
 
 // A landscape phone is too short for a bottom sheet, so it gets the side-by-side layout too.
@@ -290,7 +307,9 @@ export function ExportPage({ target }: { target: ExportTarget }) {
   if (!subject)
     return (
       <NotFoundPage title="Nothing to export here">
-        This {target.kind === 'score' ? 'score' : target.kind} isn’t saved on this device.
+        {target.kind === 'songs'
+          ? 'Choose some songs in Songs, then export them from there.'
+          : `This ${target.kind} isn’t saved on this device.`}
       </NotFoundPage>
     );
   return <ExportEditor key={`${target.kind}:${target.id}`} subject={subject} />;

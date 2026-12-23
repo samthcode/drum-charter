@@ -36,6 +36,7 @@ import {
 } from '@/lib/format';
 import { now, uid, type Setlist } from '@/lib/model-core';
 import {
+  addChartsToSetlist,
   availableSongViews,
   coverWashSongs,
   gigHref,
@@ -207,18 +208,12 @@ export function SetlistView({ id }: { id: string }) {
   }
 
   function add(chartIds: string[]) {
-    if (!chartIds.length) return;
-    if (actual.entries.length + chartIds.length > 300) {
-      showToast('A setlist can contain up to 300 songs.', { tone: 'notice' });
-      return;
-    }
-    const entries = chartIds.flatMap((chartId) => {
-      const version = saveVersion(chartId);
-      return version ? [{ id: uid(), chartId, versionId: version.id, note: '' }] : [];
+    let added = 0;
+    mutate((lib) => {
+      added = addChartsToSetlist(lib, id, chartIds);
     });
-    edit((set) => set.entries.push(...entries));
     setAdding(false);
-    showToast(`${pluralize(entries.length, 'song')} added`);
+    if (added) showToast(`${pluralize(added, 'song')} added`);
   }
 
   function openSetlistOptions() {
@@ -708,9 +703,9 @@ export function SetlistView({ id }: { id: string }) {
           <DeleteItemDialog
             target={{ kind: 'setlist', id }}
             onClose={() => setDeletingSetlist(false)}
-            onDeleted={() => {
+            onDeleted={(undo) => {
               setDeletingSetlist(false);
-              showToast('Moved to Recently deleted');
+              showToast('Moved to Recently deleted', { action: { label: 'Undo', onClick: undo } });
               router.push('/setlists');
             }}
           />

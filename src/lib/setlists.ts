@@ -1,6 +1,8 @@
 import { migrateChartPinnedLines } from './cut';
 import {
+  newVersion,
   now,
+  uid,
   type Chart,
   type ChartVersion,
   type Library,
@@ -288,6 +290,33 @@ export function standaloneGigHref(
   chartSize?: number | null,
 ) {
   return `/charts/${encodeURIComponent(chartId)}/play${view ? `/${view}` : ''}${gigQuery(focused, lyricSize, chartSize)}`;
+}
+
+export const MAX_SETLISTS = 500;
+export const MAX_SETLIST_SONGS = 300;
+
+/**
+ * Put arrangements at the end of a setlist, in the order given, each with its saved copy.
+ * Returns how many went in: anything past the song limit stays out.
+ */
+export function addChartsToSetlist(
+  library: Library,
+  setlistId: string,
+  chartIds: readonly string[],
+): number {
+  const setlist = library.setlists.find((item) => item.id === setlistId);
+  if (!setlist) return 0;
+  let added = 0;
+  for (const chartId of chartIds) {
+    if (setlist.entries.length >= MAX_SETLIST_SONGS) break;
+    const version = newVersion(library, chartId);
+    if (!version) continue;
+    library.versions.push(version);
+    setlist.entries.push({ id: uid(), chartId, versionId: version.id, note: '' });
+    added++;
+  }
+  if (added) setlist.updatedAt = now();
+  return added;
 }
 
 export function reorderSetlist(setlist: Setlist, entryId: string, targetId: string) {

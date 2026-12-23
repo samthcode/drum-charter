@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createDemo } from './demo';
 import {
   deleteChart,
+  duplicateChart,
   emptyLibrary,
   newChart,
   newSong,
@@ -17,7 +18,9 @@ import { parseLyrics } from './sectioning';
 import { STAND } from './print/look';
 import { createBackup, mergeBackup, parseBackup, validateLibrary } from './storage';
 import {
+  MAX_SETLIST_SONGS,
   SWIPE_EDGE_MARGIN,
+  addChartsToSetlist,
   availableSongViews,
   gigHref,
   gigSongView,
@@ -581,5 +584,24 @@ describe('cover wash', () => {
       'B',
     ]);
     expect(setlistsWashSongs(library, [])).toEqual([]);
+  });
+});
+
+describe('adding songs to a setlist', () => {
+  it('keeps the order given, saves a copy of each and stops at the limit', () => {
+    const { library, chart, setlist } = fixture();
+    const second = duplicateChart(chart, 'Live');
+    library.charts.push(second);
+    const start = setlist.entries.length;
+    expect(addChartsToSetlist(library, setlist.id, [second.id, 'gone', chart.id])).toBe(2);
+    const added = setlist.entries.slice(start);
+    expect(added.map((entry) => entry.chartId)).toEqual([second.id, chart.id]);
+    for (const entry of added)
+      expect(library.versions.find((version) => version.id === entry.versionId)?.chartId).toBe(
+        entry.chartId,
+      );
+    const many = Array.from({ length: MAX_SETLIST_SONGS }, () => chart.id);
+    addChartsToSetlist(library, setlist.id, many);
+    expect(setlist.entries).toHaveLength(MAX_SETLIST_SONGS);
   });
 });

@@ -1,275 +1,368 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { flushSync } from 'react-dom';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useAppRouter as useRouter } from '@/lib/navigation';
-import { FilePlus2, ListPlus, Plus, Search, X } from 'lucide-react';
+import { CornerDownLeft, FilePlus2, ListPlus, LoaderCircle, Plus, Search, X } from 'lucide-react';
 import { now, parseSongsResponse, uid, type Setlist, type Song } from '@/lib/model-core';
-import { songMatches } from '@/lib/chart-names';
 import { artistLabel, pluralize } from '@/lib/format';
-import { resolveSetlistEntry, setlistCoverSongs } from '@/lib/setlists';
+import { MAX_SETLISTS, setlistCoverSongs } from '@/lib/setlists';
+import { searchLibrary, type ContentsHit, type SetlistHit, type SongHit } from '@/lib/search';
+import { mainChart } from '@/lib/chart-names';
 import { api } from '@/lib/music-api';
 import { useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
 import { CoverStack, SongArt } from './song-art';
 import { Busy, ErrorMessage } from './ui';
-import { FIND_SONG, requestNewChart } from '@/lib/new-chart-events';
+import { requestNewChart } from '@/lib/new-chart-events';
 import { useOpenChart } from './use-open-chart';
 import { focusInPlace, useVisualViewport } from './use-visual-viewport';
 
 export const SEARCH_LABEL = 'Search songs, setlists or create';
 export const SEARCH_PLACEHOLDER = `${SEARCH_LABEL}…`;
 
-function useSongMatches(query: string, fetchCatalog = true) {
-  const { library } = useWorkspace();
+/** Rows each group shows before "Show all". */
+const SHOWN = { songs: 6, setlists: 4, contents: 3 } as const;
+type Group = keyof typeof SHOWN;
+
+const recordingKey = (song: Song) => `${song.provider}:${song.providerId}`;
+
+/** Online recordings for a query, looked up after a pause in typing. */
+function useCatalogue(query: string) {
   const { prefs } = usePreferences();
   const provider = prefs.searchProvider;
+  const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{
     query: string;
     provider: string;
+    attempt: number;
     songs: Song[];
     error: string;
   } | null>(null);
-  const trimmed = query.trim();
-  const currentResult = result?.query === trimmed && result?.provider === provider ? result : null;
-  const busy = fetchCatalog && trimmed.length >= 2 && !currentResult;
-  const error = fetchCatalog ? (currentResult?.error ?? '') : '';
-  const workingSongs = new Set(library.charts.map((chart) => chart.songId));
-  const saved = trimmed
-    ? library.songs.filter((song) => workingSongs.has(song.id) && songMatches(song, trimmed))
-    : [];
-  const savedKeys = new Set(
-    library.songs
-      .filter((song) => song.providerId && workingSongs.has(song.id))
-      .map((song) => `${song.provider}:${song.providerId}`),
-  );
-  const catalog = fetchCatalog
-    ? (currentResult?.songs ?? []).filter(
-        (song) => !savedKeys.has(`${song.provider}:${song.providerId}`),
-      )
-    : [];
+  const current =
+    result?.query === query && result.provider === provider && result.attempt === attempt
+      ? result
+      : null;
+  const enabled = query.length >= 2;
 
   useEffect(() => {
-    if (!fetchCatalog || trimmed.length < 2) return;
+    if (!enabled) return;
     const controller = new AbortController();
-    api<unknown>({ action: 'search', q: trimmed, provider }, controller.signal)
-      .then((data) => {
-        if (controller.signal.aborted) return;
-        setResult({ query: trimmed, provider, songs: parseSongsResponse(data), error: '' });
-      })
-      .catch((reason) => {
-        if (controller.signal.aborted) return;
-        setResult({
-          query: trimmed,
-          provider,
-          songs: [],
-          error: reason instanceof Error ? reason.message : 'Search failed.',
-        });
-      });
+    const finish = (songs: Song[], error: string) => {
+      if (!controller.signal.aborted) setResult({ query, provider, attempt, songs, error });
+    };
+    api<unknown>({ action: 'search', q: query, provider }, controller.signal)
+      .then((data) => finish(parseSongsResponse(data), ''))
+      .catch((reason) => finish([], reason instanceof Error ? reason.message : 'Search failed.'));
     return () => controller.abort();
-  }, [trimmed, provider, fetchCatalog]);
+  }, [query, provider, attempt, enabled]);
 
-  return { trimmed, saved, catalog, busy, error };
+  return {
+    enabled,
+    busy: enabled && !current,
+    songs: current?.songs ?? [],
+    error: current?.error ?? '',
+    retry: () => setAttempt((value) => value + 1),
+  };
 }
 
-export type LibrarySearchBinding = {
-  query: string;
-  onQueryChange: (query: string) => void;
-  firstChartId?: string;
+type Row = {
+  key: string;
+  /** What Enter or a tap does. */
+  run: () => void;
+  icon: ReactNode;
+  title: string;
+  detail?: string;
+  className?: string;
 };
 
 /**
- * Shared search controller for PillDock (both Home's always-open bar and
- * Shape-shifter Search panels on Songs, Setlists, Chart, and Settings).
+ * The one search behind every search bar: saved songs and setlists, online recordings, and
+ * creating from the query. One row is always highlighted when there is something to open. Enter
+ * opens that row and arrow keys move it, so what Enter does is never a surprise: it is the closest
+ * name in the library, else the first recording, and never a new empty chart.
  */
 export function usePillSearch({
   prioritizeSetlists = false,
-  librarySearch,
   active = true,
   onNavigate,
 }: {
+  /** Prefer a setlist when its name matches as closely as a song's. */
   prioritizeSetlists?: boolean;
-  librarySearch?: LibrarySearchBinding;
   active?: boolean;
   onNavigate?: () => void;
 } = {}) {
   const router = useRouter();
-  const { library, mutate } = useWorkspace();
+  const { library, mutate, ready } = useWorkspace();
   const { showToast } = useToast();
-  const { blank, openSong, openRecording, opening } = useOpenChart();
-  const [ownQuery, setOwnQuery] = useState('');
+  const { blank, openRecording, cancelOpening, opening } = useOpenChart();
+  const baseId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [query, setQueryText] = useState('');
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<readonly Group[]>([]);
+  /** Enter was pressed before there was anything to open; open the first result to arrive. */
+  const [waiting, setWaiting] = useState(false);
+  const [openingKey, setOpeningKey] = useState<string | null>(null);
+
+  function setQuery(next: string) {
+    setQueryText(next);
+    setCursor(null);
+    setExpanded([]);
+    setWaiting(false);
+    if (opening) cancelOpening();
+  }
   const [wasActive, setWasActive] = useState(active);
   if (wasActive !== active) {
     setWasActive(active);
-    if (!active && !librarySearch) setOwnQuery('');
+    if (!active) {
+      setQueryText('');
+      setCursor(null);
+      setExpanded([]);
+      setWaiting(false);
+    }
   }
 
-  const query = librarySearch?.query ?? ownQuery;
-  const setQuery = librarySearch?.onQueryChange ?? setOwnQuery;
   const trimmed = query.trim();
   const showResults = active && Boolean(trimmed);
-  const fetchCatalog = active && !librarySearch?.firstChartId;
-  const { saved, catalog, busy, error } = useSongMatches(active ? query : '', fetchCatalog);
-
-  const setlists = showResults
-    ? library.setlists
-        .filter((setlist) => {
-          const q = trimmed.toLowerCase();
-          return (
-            `${setlist.name} ${setlist.notes}`.toLowerCase().includes(q) ||
-            setlist.entries.some((entry) => {
-              const resolved = resolveSetlistEntry(library, entry);
-              return (
-                resolved &&
-                (songMatches(resolved.song, trimmed) ||
-                  resolved.chart.content.name.toLowerCase().includes(q))
-              );
-            })
-          );
-        })
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    : [];
+  const searched = showResults ? trimmed : '';
+  const catalogue = useCatalogue(searched);
+  const found = useMemo(
+    () => searchLibrary(library, searched, prioritizeSetlists),
+    [library, searched, prioritizeSetlists],
+  );
+  const { songs, recordings } = useMemo(() => {
+    const charted = new Set(library.charts.map((chart) => chart.songId));
+    const saved = new Map(
+      library.songs
+        .filter((song) => song.providerId && charted.has(song.id))
+        .map((song) => [recordingKey(song), song]),
+    );
+    const listed = new Set(found.songs.map((hit) => hit.song.id));
+    // A saved recording found online under a title that has since been changed here.
+    const renamed: SongHit[] = [];
+    const recordings: Song[] = [];
+    for (const recording of catalogue.songs) {
+      const song = saved.get(recordingKey(recording));
+      if (!song) recordings.push(recording);
+      else if (!listed.has(song.id)) {
+        listed.add(song.id);
+        const chartId = mainChart(library.charts, song)!.id;
+        renamed.push({ kind: 'song', key: `song-${song.id}`, song, rank: 4, chartId });
+      }
+    }
+    return { songs: [...found.songs, ...renamed], recordings };
+  }, [library, found, catalogue.songs]);
 
   function finish() {
-    if (!librarySearch) setOwnQuery('');
+    setQuery('');
     if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
     onNavigate?.();
   }
 
-  function createBlankChart(title: string) {
+  function go(href: string) {
     finish();
-    blank(title);
+    router.push(href);
   }
 
   function createSetlist(name: string) {
     const clean = name.trim().slice(0, 300);
     if (!clean) return;
-    if (library.setlists.length >= 500) {
-      showToast('Setlist limit: 500 setlists');
+    if (library.setlists.length >= MAX_SETLISTS) {
+      showToast(`Setlist limit: ${MAX_SETLISTS} setlists`, { tone: 'notice' });
       return;
     }
-    const setlist: Setlist = {
-      id: uid(),
-      name: clean,
-      notes: '',
-      updatedAt: now(),
-      entries: [],
-    };
-    finish();
+    const setlist: Setlist = { id: uid(), name: clean, notes: '', updatedAt: now(), entries: [] };
     mutate((lib) => {
       lib.setlists.unshift(setlist);
     });
-    router.push(`/setlists/${setlist.id}`);
+    go(`/setlists/${setlist.id}`);
   }
 
-  function chooseRecording(song: Song) {
-    // Keep the query and loading state visible until the recording opens.
-    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
-    void openRecording(song);
+  const songRow = ({ key, song, chartId, arrangement }: SongHit): Row => ({
+    key,
+    run: () => go(`/charts/${chartId}/edit`),
+    icon: <SongArt song={song} />,
+    title: song.title,
+    detail: [artistLabel(song.artist), arrangement ?? song.album].filter(Boolean).join(' · '),
+  });
+  const setlistRow = (hit: SetlistHit | ContentsHit): Row => ({
+    key: hit.key,
+    run: () => go(`/setlists/${hit.setlist.id}`),
+    icon: <CoverStack songs={setlistCoverSongs(library, hit.setlist)} />,
+    title: hit.setlist.name,
+    detail: `${pluralize(hit.setlist.entries.length, 'song')}${
+      hit.kind === 'contents' && hit.song ? ` · has ${hit.song.title}` : ''
+    }`,
+  });
+  function limited<T>(group: Group, items: readonly T[], row: (item: T) => Row): Row[] {
+    // One more row is worth showing outright rather than hiding behind a row of its own.
+    if (expanded.includes(group) || items.length <= SHOWN[group] + 1) return items.map(row);
+    return [
+      ...items.slice(0, SHOWN[group]).map(row),
+      {
+        key: `more-${group}`,
+        className: 'search-more',
+        icon: null,
+        title: `Show all ${items.length} ${group === 'songs' ? 'songs' : 'setlists'}`,
+        run: () => {
+          // Keyboard users carry on from the first row this reveals.
+          if (cursor === `more-${group}`) setCursor(row(items[SHOWN[group]]).key);
+          setExpanded((groups) => [...groups, group]);
+        },
+      },
+    ];
   }
 
-  function chooseFirst() {
-    if (librarySearch?.firstChartId) router.push(`/charts/${librarySearch.firstChartId}/edit`);
-    else if (prioritizeSetlists && setlists[0]) {
-      finish();
-      router.push(`/setlists/${setlists[0].id}`);
-    } else if (saved[0]) {
-      finish();
-      openSong(saved[0].id);
-    } else if (setlists[0]) {
-      finish();
-      router.push(`/setlists/${setlists[0].id}`);
-    } else if (catalog[0]) chooseRecording(catalog[0]);
-    else if (trimmed) createBlankChart(trimmed);
+  const setlistGroup = {
+    label: 'Your setlists',
+    rows: limited('setlists', found.setlists, setlistRow),
+  };
+  const songGroup = { label: 'Your songs', rows: limited('songs', songs, songRow) };
+  const libraryGroups = [
+    ...(found.best?.kind === 'setlist' ? [setlistGroup, songGroup] : [songGroup, setlistGroup]),
+    { label: 'Setlists with a match', rows: limited('contents', found.contents, setlistRow) },
+  ].filter((group) => group.rows.length > 0);
+  const recordingRows = recordings.map((song): Row => ({
+    key: `recording-${song.id}`,
+    run: () => {
+      // Keep the query and the row's progress visible until the recording opens.
+      if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+      setCursor(null);
+      setOpeningKey(`recording-${song.id}`);
+      void openRecording(song);
+    },
+    icon: <SongArt song={song} />,
+    title: song.title,
+    detail: [artistLabel(song.artist), song.album].filter(Boolean).join(' · '),
+  }));
+  const createRows: Row[] = [
+    {
+      key: 'create-chart',
+      className: 'search-create',
+      icon: <FilePlus2 size={16} aria-hidden="true" />,
+      title: `Create empty chart "${trimmed}"`,
+      run: () => {
+        finish();
+        blank(trimmed);
+      },
+    },
+    {
+      key: 'create-setlist',
+      className: 'search-create',
+      icon: <ListPlus size={16} aria-hidden="true" />,
+      title: `Create setlist "${trimmed}"`,
+      run: () => createSetlist(trimmed),
+    },
+  ];
+
+  const rows = showResults
+    ? [...libraryGroups.flatMap((group) => group.rows), ...recordingRows, ...createRows]
+    : [];
+  const searching = showResults && (!ready || catalogue.busy);
+  const best = rows.find(
+    (row) => row.key === (found.best?.key ?? songs[0]?.key ?? recordingRows[0]?.key),
+  );
+  const highlighted = rows.find((row) => row.key === cursor) ?? best;
+  const rowId = (key: string) => `${baseId}-${key}`;
+
+  function submit() {
+    if (!trimmed || opening) return;
+    if (highlighted) highlighted.run();
+    else if (searching) setWaiting(true);
   }
 
-  const setlistSection = (prioritizeSetlists || setlists.length > 0) && (
-    <>
-      <p className="search-label">Your setlists</p>
-      {setlists.length === 0 && <p className="search-status muted small">No matching setlists.</p>}
-      {setlists.map((setlist) => (
-        <button
-          key={setlist.id}
-          type="button"
-          className="search-hit"
-          onClick={() => {
-            finish();
-            router.push(`/setlists/${setlist.id}`);
-          }}
-        >
-          <CoverStack songs={setlistCoverSongs(library, setlist)} />
-          <span className="surface-copy">
-            <strong>{setlist.name}</strong>
-            <small>{pluralize(setlist.entries.length, 'song')}</small>
-          </span>
-        </button>
-      ))}
-    </>
+  const openFirst = useRef(() => {});
+  useEffect(() => {
+    openFirst.current = () => {
+      setWaiting(false);
+      best?.run();
+    };
+  });
+  useEffect(() => {
+    if (!waiting || searching) return;
+    const timer = setTimeout(() => openFirst.current());
+    return () => clearTimeout(timer);
+  }, [waiting, searching]);
+
+  function move(step: 1 | -1) {
+    if (!rows.length) return;
+    const index = highlighted ? rows.indexOf(highlighted) : step > 0 ? -1 : 0;
+    const next = rows[(index + step + rows.length) % rows.length];
+    setCursor(next.key);
+    setWaiting(false);
+    requestAnimationFrame(() => {
+      const panel = panelRef.current;
+      const row = document.getElementById(rowId(next.key));
+      if (!panel || !row) return;
+      const view = panel.getBoundingClientRect();
+      const box = row.getBoundingClientRect();
+      // The first row brings its group's heading back with it.
+      if (next === rows[0]) panel.scrollTop = 0;
+      else if (box.top < view.top) panel.scrollTop -= view.top - box.top + 8;
+      else if (box.bottom > view.bottom) panel.scrollTop += box.bottom - view.bottom + 8;
+    });
+  }
+
+  const renderRow = (row: Row) => (
+    <SearchRow
+      key={row.key}
+      id={rowId(row.key)}
+      row={row}
+      highlighted={opening ? row.key === openingKey : row === highlighted}
+      opening={opening && row.key === openingKey}
+      disabled={opening}
+    />
   );
 
   const results = showResults ? (
-    <div className="pill-results search-results" role="region" aria-label="Search matches">
-      {prioritizeSetlists && setlistSection}
-      {opening && (
-        <p className="search-status" role="status">
-          <Busy>Preparing lyrics and sections…</Busy>
-        </p>
-      )}
-      {saved.length > 0 && (
-        <>
-          <p className="search-label">Your songs</p>
-          {saved.map((song) => (
-            <SongHit
-              key={song.id}
-              song={song}
-              onClick={() => {
-                finish();
-                openSong(song.id);
-              }}
-            />
-          ))}
-        </>
-      )}
-      {!prioritizeSetlists && setlistSection}
-      {fetchCatalog && trimmed.length >= 2 && (
-        <>
-          <p className="search-label">Catalog</p>
-          {busy && (
-            <p className="search-status" role="status">
-              <Busy>Searching recordings…</Busy>
+    <div
+      ref={panelRef}
+      id={baseId}
+      className="pill-results search-results"
+      role="region"
+      aria-label="Search matches"
+    >
+      <span className="sr-only" role="status">
+        {opening ? 'Preparing lyrics and sections…' : ''}
+      </span>
+      {libraryGroups.map((group) => (
+        <div key={group.label} role="group" aria-label={group.label}>
+          <p className="search-label" aria-hidden="true">
+            {group.label}
+          </p>
+          {group.rows.map(renderRow)}
+        </div>
+      ))}
+      {catalogue.enabled && (
+        <div role="group" aria-label="Catalogue">
+          <p className="search-label" aria-hidden="true">
+            Catalogue
+          </p>
+          {catalogue.busy && (
+            <p className="search-status" role="status" data-waiting={waiting || undefined}>
+              <Busy>
+                {waiting ? 'Opening the first recording found…' : 'Searching recordings…'}
+              </Busy>
             </p>
           )}
-          <ErrorMessage>{error}</ErrorMessage>
-          {!busy && catalog.length === 0 && !error && (
-            <p className="search-status muted small">No catalog matches.</p>
+          {catalogue.error && (
+            <div className="search-error">
+              <ErrorMessage>{catalogue.error}</ErrorMessage>
+              <button type="button" onClick={catalogue.retry}>
+                Try again
+              </button>
+            </div>
           )}
-          {catalog.map((song) => (
-            <SongHit
-              key={song.id}
-              song={song}
-              disabled={opening}
-              onClick={() => chooseRecording(song)}
-            />
-          ))}
-        </>
+          {!catalogue.busy && !catalogue.error && recordings.length === 0 && (
+            <p className="search-status muted small" role="status">
+              No catalogue matches.
+            </p>
+          )}
+          {recordingRows.map(renderRow)}
+        </div>
       )}
-      <button
-        type="button"
-        className="search-hit search-create"
-        onClick={() => createBlankChart(trimmed)}
-      >
-        <FilePlus2 size={16} aria-hidden="true" />
-        <span>{`Create empty chart "${trimmed}"`}</span>
-      </button>
-      <button
-        type="button"
-        className="search-hit search-create"
-        onClick={() => createSetlist(trimmed)}
-      >
-        <ListPlus size={16} aria-hidden="true" />
-        <span>{`Create setlist "${trimmed}"`}</span>
-      </button>
+      {createRows.map(renderRow)}
     </div>
   ) : null;
 
@@ -279,9 +372,69 @@ export function usePillSearch({
     trimmed,
     showResults,
     results,
-    chooseFirst,
+    submit,
     clear: () => setQuery(''),
+    /** The field's part in moving the highlight. */
+    inputProps: {
+      type: 'search',
+      value: query,
+      maxLength: 160,
+      autoComplete: 'off',
+      enterKeyHint: highlighted ? 'go' : 'search',
+      'aria-label': SEARCH_LABEL,
+      'aria-controls': showResults ? baseId : undefined,
+      'aria-activedescendant': highlighted && !opening ? rowId(highlighted.key) : undefined,
+      onChange: (event: React.ChangeEvent<HTMLInputElement>) => setQuery(event.target.value),
+      onKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => {
+        if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+        if (!showResults || opening) return;
+        event.preventDefault();
+        move(event.key === 'ArrowDown' ? 1 : -1);
+      },
+    } as const,
   };
+}
+
+function SearchRow({
+  id,
+  row,
+  highlighted,
+  opening,
+  disabled,
+}: {
+  id: string;
+  row: Row;
+  highlighted: boolean;
+  opening: boolean;
+  disabled: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      id={id}
+      className={`search-hit ${row.className ?? ''}`}
+      data-highlighted={highlighted || undefined}
+      disabled={disabled}
+      aria-busy={opening || undefined}
+      onClick={row.run}
+    >
+      {row.icon}
+      {row.detail === undefined ? (
+        <span>{row.title}</span>
+      ) : (
+        <span className="surface-copy">
+          <strong>{row.title}</strong>
+          <small>{opening ? 'Preparing lyrics and sections…' : row.detail}</small>
+        </span>
+      )}
+      {opening ? (
+        <LoaderCircle size={16} className="spin search-hit-end" aria-hidden="true" />
+      ) : (
+        highlighted && <CornerDownLeft size={14} className="search-hit-end" aria-hidden="true" />
+      )}
+    </button>
+  );
 }
 
 export function PillSearchBar({
@@ -309,24 +462,22 @@ export function PillSearchBar({
       role="search"
       onSubmit={(event) => {
         event.preventDefault();
-        if (search.trimmed) search.chooseFirst();
+        search.submit();
       }}
     >
       <Search size={17} aria-hidden="true" />
       <input
+        {...search.inputProps}
         ref={resolvedRef}
-        type="search"
-        value={search.query}
-        maxLength={160}
         placeholder={placeholder}
-        aria-label={SEARCH_LABEL}
-        onChange={(event) => search.setQuery(event.target.value)}
         onFocus={onFocus}
         onKeyDown={(event) => {
           if (event.key === 'Escape' && !event.nativeEvent.isComposing && onEscape) {
             event.stopPropagation();
             onEscape();
+            return;
           }
+          search.inputProps.onKeyDown(event);
         }}
       />
       {search.query && (
@@ -347,139 +498,25 @@ export function PillSearchBar({
   );
 }
 
-/** Fallback SongSearch used by Shell when FIND_SONG triggers on a page without a search pill. */
-export function SongSearch({
-  prioritizeSetlists = false,
-  librarySearch,
-  dock,
-}: {
-  prioritizeSetlists?: boolean;
-  librarySearch?: LibrarySearchBinding;
-  dock?: {
-    open: boolean;
-    hidden: boolean;
-    focused: boolean;
-    onOpen: () => void;
-    onClose: () => void;
-  };
-}) {
+/** Fallback used by Shell when FIND_SONG triggers on a page without a search pill. */
+export function SongSearch() {
   const dockRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const toggleRef = useRef<HTMLButtonElement>(null);
   const keyboardInteractions = useVisualViewport(dockRef);
-
-  const search = usePillSearch({
-    prioritizeSetlists,
-    librarySearch,
-    active: dock ? !dock.focused && dock.open : true,
-    onNavigate: dock ? () => closeDockSearch(false) : undefined,
-  });
-
-  const dockOnOpen = dock?.onOpen;
-  useEffect(() => {
-    if (!dockOnOpen) return;
-    const focus = () => dockOnOpen();
-    window.addEventListener(FIND_SONG, focus);
-    return () => window.removeEventListener(FIND_SONG, focus);
-  }, [dockOnOpen]);
-
-  function openDockSearch() {
-    flushSync(() => {
-      dock?.onOpen();
-    });
-    focusInPlace(inputRef.current);
-  }
-
-  function closeDockSearch(restoreFocus = false) {
-    dock?.onClose();
-    search.clear();
-    inputRef.current?.blur();
-    if (restoreFocus)
-      requestAnimationFrame(() => toggleRef.current?.focus({ preventScroll: true }));
-  }
-
-  if (dock) {
-    return (
-      <>
-        {search.results}
-        <form
-          className="dock-search dock-expander"
-          data-expanded={dock.open}
-          inert={dock.hidden}
-          aria-hidden={dock.hidden}
-          role="search"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (search.trimmed) search.chooseFirst();
-          }}
-        >
-          <button
-            ref={toggleRef}
-            type="button"
-            className="dock-search-toggle"
-            aria-label="Search songs"
-            aria-expanded={dock.open}
-            onClick={openDockSearch}
-          >
-            <Search size={18} aria-hidden="true" />
-          </button>
-          <input
-            ref={inputRef}
-            type="search"
-            aria-label={SEARCH_LABEL}
-            placeholder={SEARCH_PLACEHOLDER}
-            value={search.query}
-            maxLength={160}
-            onChange={(event) => search.setQuery(event.target.value)}
-            onFocus={dock.onOpen}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
-                event.stopPropagation();
-                closeDockSearch(true);
-              }
-            }}
-          />
-          <button
-            type="button"
-            className="dock-close"
-            aria-label="Close search"
-            inert={!dock.open}
-            aria-hidden={!dock.open}
-            onClick={() => closeDockSearch(true)}
-          >
-            <X size={16} aria-hidden="true" />
-          </button>
-        </form>
-      </>
-    );
-  }
-
+  const search = usePillSearch();
   return (
-    <div
-      ref={dockRef}
-      {...keyboardInteractions}
-      className={`search-dock ${librarySearch ? 'songs-search' : ''}`}
-    >
+    <div ref={dockRef} {...keyboardInteractions} className="search-dock">
       {search.results}
       <form
         className="search-pill-wrap"
         role="search"
         onSubmit={(event) => {
           event.preventDefault();
-          if (search.trimmed) search.chooseFirst();
+          search.submit();
         }}
       >
         <div className="search-pill">
           <Search size={18} aria-hidden="true" />
-          <input
-            ref={inputRef}
-            type="search"
-            value={search.query}
-            maxLength={160}
-            placeholder={SEARCH_PLACEHOLDER}
-            aria-label={SEARCH_LABEL}
-            onChange={(event) => search.setQuery(event.target.value)}
-          />
+          <input {...search.inputProps} placeholder={SEARCH_PLACEHOLDER} />
           <button
             type="button"
             className="search-add"
@@ -491,28 +528,5 @@ export function SongSearch({
         </div>
       </form>
     </div>
-  );
-}
-
-function SongHit({
-  song,
-  onClick,
-  disabled,
-}: {
-  song: Song;
-  onClick: () => void;
-  disabled?: boolean;
-}) {
-  return (
-    <button type="button" className="search-hit" onClick={onClick} disabled={disabled}>
-      <SongArt song={song} />
-      <span className="surface-copy">
-        <strong>{song.title}</strong>
-        <small>
-          {artistLabel(song.artist)}
-          {song.album ? ` · ${song.album}` : ''}
-        </small>
-      </span>
-    </button>
   );
 }

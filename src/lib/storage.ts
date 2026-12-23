@@ -35,7 +35,7 @@ export function createBackup(
   setlistId?: string,
   preferences?: Backup['preferences'],
 ): Backup {
-  const selected = selectBackupLibrary(library, chartId, setlistId);
+  const selected = selectBackupLibrary(library, chartId ? [chartId] : undefined, setlistId);
   return {
     format: 'drumcharter-project',
     schemaVersion: 1,

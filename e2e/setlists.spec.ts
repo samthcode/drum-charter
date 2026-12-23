@@ -311,7 +311,7 @@ test('the pre-gig check fixes gaps in place, undoes them and ends ready', async 
   await expect(page.getByRole('link', { name: 'Start set' }).last()).toBeVisible();
 });
 
-test('setlist search prioritizes sets, searches their contents, and still opens songs and catalog recordings', async ({
+test('setlist search opens the closest name, finds sets by their contents, and opens songs and recordings', async ({
   page,
 }) => {
   const recording = {
@@ -333,9 +333,17 @@ test('setlist search prioritizes sets, searches their contents, and still opens 
   let search = await openPillSearch(page);
   const results = page.getByRole('region', { name: 'Search matches' });
   await search.fill('Northbound');
-  await expect(results.getByRole('button').first()).toContainText('Friday Night');
+  await expect(results.locator('[data-highlighted]')).toContainText('Northbound');
+  await expect(
+    results.getByRole('group', { name: 'Setlists with a match' }).getByRole('button'),
+  ).toContainText('Friday Night');
   await expect(results.getByRole('button', { name: /Northbound live/ })).toBeVisible();
   await expect(results.getByRole('button', { name: /^Northbound DrumCharter demo/ })).toBeVisible();
+  await search.press('Enter');
+  await expect(page).toHaveURL(`/charts/${fixture.first.chart.id}/edit`);
+  await page.goto('/setlists');
+  search = await openPillSearch(page);
+  await search.fill('Friday');
   await search.press('Enter');
   await expect(page).toHaveURL(`/setlists/${fixture.setlist.id}`);
   await page.goto('/setlists');

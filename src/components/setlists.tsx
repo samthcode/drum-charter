@@ -238,9 +238,9 @@ export function SetlistsView() {
           <DeleteItemDialog
             target={{ kind: 'setlist', id: deleting }}
             onClose={() => setDeleting(null)}
-            onDeleted={() => {
+            onDeleted={(undo) => {
               setDeleting(null);
-              showToast('Moved to Recently deleted');
+              showToast('Moved to Recently deleted', { action: { label: 'Undo', onClick: undo } });
               requestAnimationFrame(() => heading.current?.focus());
             }}
           />
