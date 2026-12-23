@@ -6,6 +6,7 @@ import {
   copyBeats,
   copySteps,
   describeClipboard,
+  insertBars,
   parseClipboard,
   pasteClipboard,
   type DrumClipboard,
@@ -77,6 +78,23 @@ function paste(sheet: DrumSheet, clip: DrumClipboard, options: Partial<PasteOpti
   expect(DrumSheetSchema.parse(result.sheet)).toEqual(result.sheet);
   return result;
 }
+
+describe('adding a bar', () => {
+  it('starts on the grids of the bar before, without its notes or splits', () => {
+    const sheet = four(2);
+    sheet.bars[0] = [
+      beat(3, [16]),
+      beat(4),
+      { ...beat(4, [12]), split: [{ division: 4 }, { division: 2 }] },
+      beat(2),
+    ];
+    const { sheet: next, bar } = insertBars(sheet, 0, false);
+    expect(bar).toBe(1);
+    expect(next.bars[1]).toEqual([beat(3), beat(4), beat(4), beat(2)]);
+    expect(next.bars[2]).toBe(sheet.bars[1]);
+    expect(DrumSheetSchema.safeParse(next).success).toBe(true);
+  });
+});
 
 describe('repeat bar button', () => {
   it('adds a linked bar straight after the current one', () => {

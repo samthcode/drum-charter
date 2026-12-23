@@ -111,14 +111,20 @@ function resizeBars(sheet: DrumSheet, index: number, count: number, meter: DrumM
   setMeters(sheet, meters);
 }
 
-/** The score with a blank bar after this one, or a copy of it. Bars that share a polyrhythm are
+/** The score with a blank bar after this one, or a copy of it. A blank bar starts on this bar's
+ * grids, as a groove rarely changes its feel at a barline. Bars that share a polyrhythm are
  * copied together, and nothing goes in between them. `bar` is the first new one. */
 export function insertBars(sheet: DrumSheet, index: number, copy: boolean) {
   const next = draftOf(sheet);
   const [from, to] = copy ? joinedBars(sheet, index, index) : [index, index];
   const bar = gapAfter(sheet, index + 1);
   resizeBars(next, bar, to - from + 1, barMeter(sheet, index));
-  if (copy) {
+  if (!copy)
+    next.bars[bar] = next.bars[bar].map((beat, i) => ({
+      ...beat,
+      division: sheet.bars[index][i].division,
+    }));
+  else {
     const { bars, polyrhythms } = scoreRange(sheet, from, to + 1);
     next.bars.splice(bar, bars.length, ...structuredClone(bars));
     const meters = metersOf(next);
