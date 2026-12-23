@@ -561,17 +561,17 @@ test('a tab saves its draft as a copy when another tab edits or deletes the scor
 
 test('a chart in an unsupported metre asks for a local time signature', async ({ page }) => {
   await openSong(page, (chart) => {
-    chart.content.meter = '11/8';
+    chart.content.meter = '13/8';
     chart.content.sections[0].meter = '';
   });
   await page.locator('.timeline-row').first().locator('[data-field="notes"]').tap();
   await button(page, 'Add sheet music').tap();
   const choose = page.getByRole('dialog', { name: 'Choose a time signature' });
-  await expect(choose).toContainText('11/8');
+  await expect(choose).toContainText('13/8');
   await button(choose, '7/8').tap();
   const editor = await nameScore(page, 'Short fill');
   await expect(editor.getByLabel('Time signature for this bar')).toHaveValue('7/8');
-  await expect(editor).toContainText('Chart in 11/8');
+  await expect(editor).toContainText('Chart in 13/8');
 });
 
 test('adding a score keeps newer section fields and a later remote edit clears local Undo', async ({
