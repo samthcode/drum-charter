@@ -48,6 +48,7 @@ test('one tap plays a groove through the whole section', async ({ page }) => {
   await playing.click();
   await expect(playing).toBeChecked();
   await button(page, 'Save').click();
+  await expect(dialog(page)).toHaveCount(0);
   // A groove all the way through goes without saying.
   await expect(onChart(page)).toHaveAccessibleName(/^Preview Groove · 1 bar · Verse 1/);
   await page.keyboard.press('Control+z');
