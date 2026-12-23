@@ -1321,8 +1321,16 @@ function useDialogLifecycle({
     ensureInputModalityTracker();
   }, []);
 
+  // Read only as the sheet opens. A later change (what was saved often decides it) must not
+  // open the sheet again, which would also cancel a close already under way.
+  const initialFocusRef = useRef(initialFocus);
+  useLayoutEffect(() => {
+    initialFocusRef.current = initialFocus;
+  }, [initialFocus]);
+
   useLayoutEffect(() => {
     if (!open) return;
+    const initialFocus = initialFocusRef.current;
     ensureInputModalityTracker();
     setPillDockReturning(false);
     closingRef.current = false;
@@ -1987,7 +1995,7 @@ function useDialogLifecycle({
         else prev.focus({ preventScroll: true });
       }
     };
-  }, [open, initialFocus, bodyRef, requestClose]);
+  }, [open, bodyRef, requestClose]);
 
   function dismiss() {
     if (dismissGuard.current?.() !== false) requestClose();
