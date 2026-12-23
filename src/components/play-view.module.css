@@ -125,6 +125,8 @@
   opacity: 0;
   pointer-events: none;
   z-index: 2;
+  /* A layer of its own, or the notes under it would be painted again in every frame. */
+  will-change: transform;
 }
 
 .count {

@@ -150,7 +150,8 @@ export function PlayStage({
     };
     const show = (now: number) => {
       const extent = root[along];
-      const pad = extent * 0.6;
+      // Every sign drawn costs a little in each frame, seen or not, and lines wait well apart.
+      const pad = slides ? extent * 0.6 : Math.max(220, extent * 0.25);
       const first = see.offset - pad;
       const last = see.offset + extent + pad;
       const virtual = (x: number) => {

@@ -111,8 +111,6 @@ type Breaks = {
   lines: StaveLine[];
   heights: number[];
   widest: number;
-  /** How many bars are split between lines. */
-  splits: number;
 };
 /** Bars that share a line, never fewer than a sign over two bars needs. */
 type Group = {
@@ -186,7 +184,7 @@ const MOST_BARS = 4;
  * split, where the engraver splits it. */
 function breaksFor(sheet: DrumSheet, units: number): Breaks {
   const { groups } = measured(sheet);
-  const breaks: Breaks = { lines: [], heights: [], widest: 0, splits: 0 };
+  const breaks: Breaks = { lines: [], heights: [], widest: 0 };
   const add = (ranges: StaveLine['ranges'], showMeter: boolean, width: number, height: number) => {
     breaks.lines.push({ ranges, showMeter, width });
     breaks.heights.push(height);
@@ -202,7 +200,6 @@ function breaksFor(sheet: DrumSheet, units: number): Breaks {
       const parts = partsOf(sheet, column).get(start.bar);
       if (parts) {
         for (const part of parts) add(part.ranges, part.showMeter, part.width, part.height);
-        breaks.splits++;
         room = 0;
         continue;
       }
@@ -394,13 +391,17 @@ export function layLines(
   const heard = groups.filter((g) => g.ranges.some((r) => played.includes(r.bar)));
   const length = heard.reduce((sum, g) => sum + Math.min(g.next, g.first), 0);
   const lowest = Math.min(...heard.map((g) => g.height));
+  /** How many bars are too wide for a line of their own, and so are split. */
+  const splitsAt = (scale: number) =>
+    groups.filter((g) => g.ranges.length === 1 && g.first > room.width / scale).length;
   const attempt = (scale: number, { splits = Infinity, page = false } = {}): PlayLayout | null => {
     const units = room.width / scale;
     // However the bars fall, a page needs this many lines. That alone rules out a long score.
     const fewest = Math.max(length / units, played.length / MOST_BARS);
     if (page && fewest * (lowest * scale + NUMBERS + GAP) - GAP > room.height) return null;
+    if (splitsAt(scale) > splits) return null;
     const breaks = breaksFor(sheet, units);
-    if (breaks.widest > units * 1.001 || breaks.splits > splits) return null;
+    if (breaks.widest > units * 1.001) return null;
     // Spreading a line out hardly changes its height, so a guess rules most sizes out quickly.
     const guess = (bars: readonly OrderedBar[]) =>
       playedLines(sheet, breaks.lines, bars).map(({ line, first, last }) => ({
@@ -428,10 +429,9 @@ export function layLines(
   };
   const wanted = size ? size / 100 : cosy(room);
   if (!size) {
-    const split = (scale: number) => breaksFor(sheet, room.width / scale).splits;
-    const fewest = split(Math.min(wanted, READABLE));
+    const fewSplits = splitsAt(Math.min(wanted, READABLE));
     // Music so dense that most of its bars are split at any size may as well be large.
-    const splits = fewest * 2 > split(wanted) ? Infinity : fewest;
+    const splits = fewSplits * 2 > splitsAt(wanted) ? Infinity : fewSplits;
     // Seeing everything at once is worth a little size, and so is keeping each bar in one piece.
     const from = (least: number, how: Parameters<typeof attempt>[1]) => {
       for (let scale = wanted; ; scale = Math.max(least, scale * 0.95)) {
