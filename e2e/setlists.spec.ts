@@ -155,14 +155,73 @@ test('arrangement edits flow into gig view and print, and drag reordering persis
   if (!start || !end) throw new Error('Drag controls are unavailable');
   await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
   await page.mouse.down();
-  // A drag slots the row into a gap: past the middle of the last row is the gap below it.
+  // The row follows the pointer; Escape puts it back and the release then changes nothing.
   await page.mouse.move(end.x + end.width / 2, end.y + end.height * 0.75, { steps: 10 });
-  await expect(page.locator('.running-entry[data-drop="after"]')).toHaveCount(1);
+  await expect(page.locator('.running-entry[data-dragging="true"]')).toContainText('Northbound');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.running-entry[data-dragging="true"]')).toHaveCount(0);
+  await page.mouse.up();
+  await expect(page.locator('.running-song').first()).toContainText('Northbound');
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(end.x + end.width / 2, end.y + end.height * 0.75, { steps: 10 });
   await page.mouse.up();
   await expect(page.locator('.running-song').last()).toContainText('Northbound');
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.reload();
   await expect(page.locator('.running-song').last()).toContainText('Northbound');
+});
+
+test('a song can be moved by keyboard and past the edge of a long running order', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fixture = setlistFixture();
+  const [first, second, third] = fixture.setlist.entries;
+  fixture.setlist.entries = [
+    first,
+    second,
+    ...Array.from({ length: 24 }, (_, index) => ({ ...third, id: `more-${index}` })),
+  ];
+  await importSetlist(page, fixture);
+  const songs = page.locator('.running-song');
+  const handle = page.getByRole('button', { name: 'Reorder Northbound' });
+  await handle.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(songs.nth(1)).toContainText('Northbound');
+  await expect(handle).toBeFocused();
+  await expect(page.getByRole('status').filter({ hasText: 'moved to 2 of 26' })).toHaveCount(1);
+  await page.keyboard.press('ArrowUp');
+  await expect(songs.first()).toContainText('Northbound');
+  await page.waitForFunction(() => document.getAnimations().length === 0);
+
+  const start = await handle.boundingBox();
+  const dock = await page.locator('.pill-dock').boundingBox();
+  if (!start || !dock) throw new Error('Drag controls are unavailable');
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+  await page.mouse.down();
+  // A finger held still by the dock keeps the page moving until the end of the list.
+  await page.mouse.move(start.x + start.width / 2, dock.y - 4, { steps: 10 });
+  await expect(songs.last()).toBeInViewport();
+  await page.waitForFunction(
+    () => window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1,
+  );
+  await page.mouse.up();
+  await expect(songs.last()).toContainText('Northbound');
+});
+
+test('a song removed from a setlist comes back with its note by Undo', async ({ page }) => {
+  await importSetlist(page);
+  const songs = page.locator('.running-song');
+  await page.getByRole('button', { name: 'Options for song 2' }).click();
+  const options = page.getByRole('dialog', { name: 'Paper Satellites' });
+  await expect(options).toContainText('Song 2 of 3');
+  await options.getByRole('button', { name: 'Remove from setlist' }).click();
+  await expect(songs).toHaveCount(2);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(songs).toHaveCount(3);
+  await expect(songs.nth(1)).toContainText('Paper Satellites');
+  await expect(page.locator('.running-entry').nth(1)).toContainText('Acoustic interlude');
 });
 
 test('setlist search prioritizes sets, searches their contents, and still opens songs and catalog recordings', async ({

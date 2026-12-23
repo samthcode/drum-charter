@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { now, uid, type Setlist } from '@/lib/model-core';
 import { BACKUP_TOO_LARGE, downloadProjectBackup } from '@/lib/backup';
+import { dayLabel } from '@/lib/dates';
 import { pluralize } from '@/lib/format';
 import { sortCollection } from '@/lib/collection-sort';
 import { lazyView } from '@/lib/lazy-view';
@@ -23,6 +24,7 @@ import { useCollectionSort } from './collection-sort';
 import { useToast } from './toast';
 import { usePinToHome } from './use-pin-to-home';
 import { useWorkspace } from './workspace';
+import { useDiscardGuard } from './discard-guard';
 import { EmptyState, Field, PillSheet, SurfaceItem, type PillSheetHandle } from './ui';
 import { NewSetlistSheet } from './new-setlist-sheet';
 import { CoverStack } from './song-art';
@@ -49,6 +51,11 @@ export function SetlistsView() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const renameFormId = useId();
   const renameSheetRef = useRef<PillSheetHandle>(null);
+  const discardRename = useDiscardGuard({
+    dirty: Boolean(renaming) && renameDraft.trim() !== renaming?.name,
+    sheet: renameSheetRef,
+    what: 'The new name will be lost.',
+  });
   const [order, setOrder] = useCollectionSort('setlists', 'edited-desc');
   const sortedSetlists = sortCollection(library.setlists, order, (setlist) => ({
     name: setlist.name,
@@ -113,7 +120,7 @@ export function SetlistsView() {
                   title={s.name}
                   // Non-breaking spaces keep the count and the date whole when the line wraps,
                   // and carry the separator down with the date.
-                  meta={`${s.id === pinnedId ? 'Pinned ·\u00a0' : ''}${pluralize(s.entries.length, 'song').replace(' ', '\u00a0')} ·\u00a0Edited\u00a0${new Date(s.updatedAt).toLocaleDateString()}`}
+                  meta={`${s.id === pinnedId ? 'Pinned ·\u00a0' : ''}${pluralize(s.entries.length, 'song').replace(' ', '\u00a0')} ·\u00a0Edited\u00a0${dayLabel(s.updatedAt).replace(' ', '\u00a0')}`}
                   icon={<CoverStack songs={setlistCoverSongs(library, s)} />}
                   chip={
                     s.id === pinnedId ? (
@@ -244,6 +251,7 @@ export function SetlistsView() {
           sheetRef={renameSheetRef}
           title="Rename setlist"
           onClose={() => setRenaming(null)}
+          onBeforeDismiss={discardRename.onBeforeDismiss}
           closeLabel="Cancel"
           initialFocus="input"
           actions={
@@ -284,6 +292,7 @@ export function SetlistsView() {
           </form>
         </PillSheet>
       )}
+      {discardRename.prompt}
       {creating && <NewSetlistSheet onClose={() => setCreating(false)} />}
     </div>
   );

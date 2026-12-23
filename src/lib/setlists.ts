@@ -1,5 +1,12 @@
 import { migrateChartPinnedLines } from './cut';
-import { type Chart, type ChartVersion, type Library, type Setlist, type Song } from './model-core';
+import {
+  now,
+  type Chart,
+  type ChartVersion,
+  type Library,
+  type Setlist,
+  type Song,
+} from './model-core';
 import { preferredView } from './sheet';
 import { chartDocument } from './export';
 import type { ChartLook } from './print/look';
@@ -285,6 +292,49 @@ export function reorderSetlist(setlist: Setlist, entryId: string, targetId: stri
   if (from < 0 || to < 0 || from === to) return;
   const [entry] = setlist.entries.splice(from, 1);
   setlist.entries.splice(to, 0, entry);
+}
+
+/** A song taken out of a running order, with what it takes to put it back exactly. */
+export type RemovedEntry = {
+  setlistId: string;
+  entry: SetlistEntry;
+  index: number;
+  /** The entry it followed, so it returns beside that song if the order changes meanwhile. */
+  after?: string;
+  /** Its saved copy, which goes too if the arrangement is deleted before the Undo. */
+  version?: ChartVersion;
+};
+
+export function removeSetlistEntry(
+  library: Library,
+  setlistId: string,
+  entryId: string,
+): RemovedEntry | undefined {
+  const setlist = library.setlists.find((item) => item.id === setlistId);
+  const index = setlist?.entries.findIndex((entry) => entry.id === entryId) ?? -1;
+  if (!setlist || index < 0) return undefined;
+  const [entry] = setlist.entries.splice(index, 1);
+  setlist.updatedAt = now();
+  return {
+    setlistId,
+    entry,
+    index,
+    after: setlist.entries[index - 1]?.id,
+    version: library.versions.find((version) => version.id === entry.versionId),
+  };
+}
+
+/** Put a removed song back in its place, with its note, view pin and saved copy. */
+export function restoreSetlistEntry(library: Library, removed: RemovedEntry): boolean {
+  const { entry, version, after } = removed;
+  const setlist = library.setlists.find((item) => item.id === removed.setlistId);
+  if (!setlist || setlist.entries.some((item) => item.id === entry.id)) return false;
+  const previous = after ? setlist.entries.findIndex((item) => item.id === after) : -1;
+  setlist.entries.splice(previous < 0 ? removed.index : previous + 1, 0, entry);
+  if (version && !library.versions.some((item) => item.id === version.id))
+    library.versions.push(version);
+  setlist.updatedAt = now();
+  return true;
 }
 
 /**

@@ -22,6 +22,7 @@ import {
   gigHref,
   gigSongView,
   isEdgeSwipeStart,
+  removeSetlistEntry,
   reorderSetlist,
   resolveSetlistEntry,
   resolveSetlistEntryView,
@@ -31,6 +32,7 @@ import {
   setlistCoverSongs,
   setlistsWashSongs,
   coverWashSongs,
+  restoreSetlistEntry,
   setlistDocument,
   setlistEntrySong,
   standaloneGigHref,
@@ -191,6 +193,43 @@ describe('live setlists', () => {
     ]);
     reorderSetlist(setlist, 'missing', entry.id);
     expect(setlist.entries).toEqual(restored.entries);
+  });
+
+  it('puts a removed song back in its place with its note, pin and saved copy', () => {
+    const { library, setlist, entry } = fixture();
+    setlist.entries = ['a', 'b', 'c', 'd'].map((id) => ({
+      ...entry,
+      id,
+      note: `Note ${id}`,
+      pinnedView: 'lyrics' as const,
+    }));
+    const before = structuredClone(setlist.entries);
+    const versions = structuredClone(library.versions);
+    const removed = removeSetlistEntry(library, setlist.id, 'c')!;
+    expect(setlist.entries.map((item) => item.id)).toEqual(['a', 'b', 'd']);
+    // Its saved copy can be pruned with the arrangement while the Undo is still on offer.
+    library.versions = [];
+    expect(restoreSetlistEntry(library, removed)).toBe(true);
+    expect(setlist.entries).toEqual(before);
+    expect(library.versions).toEqual(versions);
+    // A second Undo never adds it twice.
+    expect(restoreSetlistEntry(library, removed)).toBe(false);
+    expect(setlist.entries).toHaveLength(4);
+  });
+
+  it('returns a removed song beside the one it followed when the order has changed', () => {
+    const { library, setlist, entry } = fixture();
+    setlist.entries = ['a', 'b', 'c', 'd'].map((id) => ({ ...entry, id }));
+    const removed = removeSetlistEntry(library, setlist.id, 'b')!;
+    reorderSetlist(setlist, 'a', 'd');
+    restoreSetlistEntry(library, removed);
+    expect(setlist.entries.map((item) => item.id)).toEqual(['c', 'd', 'a', 'b']);
+    const first = removeSetlistEntry(library, setlist.id, 'c')!;
+    restoreSetlistEntry(library, first);
+    expect(setlist.entries[0].id).toBe('c');
+    expect(removeSetlistEntry(library, setlist.id, 'gone')).toBeUndefined();
+    library.setlists = [];
+    expect(restoreSetlistEntry(library, first)).toBe(false);
   });
 });
 
