@@ -73,7 +73,7 @@ function PartLights({ player }: { player: ScorePlayer }) {
         row.current?.children[PARTS.indexOf(partOf(stroke.voice))]?.animate(
           [
             { color: 'var(--text)', opacity: 1 },
-            { color: 'var(--muted)', opacity: 0.6 },
+            { color: 'var(--muted)', opacity: 0.7 },
           ],
           { duration: 260, easing: 'ease-out' },
         );
