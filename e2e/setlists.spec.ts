@@ -310,7 +310,7 @@ test('the pre-gig check fixes gaps in place, undoes them and ends ready', async 
   await songs.getByRole('listitem').nth(1).getByRole('button', { name: 'Undo' }).click();
   await songs.getByRole('textbox', { name: 'Tempo for Paper Satellites, BPM' }).fill('96');
   await page.keyboard.press('Enter');
-  await expect(songs).toContainText('Tempo set');
+  await expect(songs).toContainText('The tempo is 96 BPM');
   await expect(songs.getByRole('listitem')).toHaveCount(2);
   await page.getByRole('dialog').getByRole('button', { name: 'Close dialog' }).click();
   await expect(page.getByRole('button', { name: 'Ready to play' })).toBeVisible();
@@ -320,6 +320,42 @@ test('the pre-gig check fixes gaps in place, undoes them and ends ready', async 
   await page.getByRole('button', { name: 'Ready to play' }).click();
   await expect(page.getByRole('dialog', { name: 'Ready to play' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Start set' }).last()).toBeVisible();
+});
+
+test('the pre-gig check never calls bar counts confirmed once undoing the tempo takes them away', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fixture = setlistFixture();
+  const { chart } = fixture.first;
+  chart.source = parseLyrics(
+    '[00:08.00]One for the road\n[00:16.00]Two for the bend\n[00:25.50]Three for the river\n[00:34.00]Four for the end',
+  );
+  chart.content.bpm = null;
+  chart.content.sections = chart.content.sections.slice(0, 2).map((section, index) => ({
+    ...section,
+    cue: undefined,
+    bars: null,
+    expression: undefined,
+    bpm: null,
+    changes: [],
+    lines: chart.source.lines.slice(index * 2, index * 2 + 2),
+  }));
+  fixture.setlist.entries = [{ ...fixture.setlist.entries[0], chartId: chart.id }];
+  await importSetlist(page, fixture);
+  await page.getByRole('button', { name: '1 to check' }).click();
+  const songs = page.getByRole('list', { name: 'Songs to check' });
+  await songs.getByRole('textbox', { name: /^Tempo for/ }).fill('117');
+  await page.keyboard.press('Enter');
+  await expect(songs).toContainText('The tempo is 117 BPM');
+  await songs.getByRole('button', { name: /right$/ }).click();
+  await expect(songs).toContainText('confirmed');
+
+  await songs.getByRole('button', { name: 'Undo' }).first().click();
+  await expect(songs).toContainText('No tempo.');
+  await expect(songs).not.toContainText('confirmed');
+  await expect(songs.getByRole('button', { name: 'Undo' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Before the gig' })).toBeVisible();
 });
 
 test('setlist search opens the closest name, finds sets by their contents, and opens songs and recordings', async ({
