@@ -826,18 +826,23 @@ const DOUBLE_TAP = { ms: 300, px: 16 };
 
 /**
  * The page takes taps as soon as a sheet starts closing. A double tap on Save or × must not
- * reach whatever the dock shows there, so one repeat on the same spot is dropped.
+ * reach whatever the dock shows there, so a repeat on the same spot is dropped. A tap anywhere
+ * else ends that: the next one is meant, even where the first was (Add in the next sheet).
  */
 function ignoreDoubleTap() {
   if (lastInputWasKeyboard || !lastPointer) return;
   const { x, y } = lastPointer;
   const drop = (event: PointerEvent) => {
-    if (Math.hypot(event.clientX - x, event.clientY - y) > DOUBLE_TAP.px) return;
+    if (Math.hypot(event.clientX - x, event.clientY - y) > DOUBLE_TAP.px) {
+      stop();
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
   };
+  const stop = () => document.removeEventListener('click', drop, true);
   document.addEventListener('click', drop, true);
-  setTimeout(() => document.removeEventListener('click', drop, true), DOUBLE_TAP.ms);
+  setTimeout(stop, DOUBLE_TAP.ms);
 }
 
 type SheetGhost = {
