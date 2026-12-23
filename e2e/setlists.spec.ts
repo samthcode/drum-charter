@@ -329,7 +329,7 @@ test('the pre-gig check never calls bar counts confirmed once undoing the tempo 
   const fixture = setlistFixture();
   const { chart } = fixture.first;
   chart.source = parseLyrics(
-    '[00:08.00]One for the road\n[00:16.00]Two for the bend\n[00:24.50]Three for the river\n[00:33.70]Four for the end',
+    '[00:08.00]One for the road\n[00:16.00]Two for the bend\n[00:25.50]Three for the river\n[00:34.00]Four for the end',
   );
   chart.content.bpm = null;
   chart.content.sections = chart.content.sections.slice(0, 2).map((section, index) => ({
