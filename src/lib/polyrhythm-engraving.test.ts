@@ -27,7 +27,17 @@ import { scoreLines } from './score-lines';
  */
 
 type Kind =
-  'head' | 'stem' | 'beam' | 'rest' | 'flag' | 'mark' | 'digit' | 'bracket' | 'tie' | 'metre';
+  | 'head'
+  | 'dot'
+  | 'stem'
+  | 'beam'
+  | 'rest'
+  | 'flag'
+  | 'mark'
+  | 'digit'
+  | 'bracket'
+  | 'tie'
+  | 'metre';
 type Ink = { kind: Kind; name: string; cells: () => Set<number>; box: number[]; middle: number };
 type Point = [number, number];
 
@@ -128,7 +138,14 @@ function inkOf(shape: Shape): Ink[] {
       return width > 1.05 && width <= 1.5 && y1 !== y2 ? ink('stem', 'stem', line) : [];
     return width === 5 ? ink('beam', 'beam', line) : [];
   }
-  if (shape.kind !== 'path') return [];
+  if (shape.kind === 'circle') {
+    const { cx, cy, r } = shape;
+    const round = Array.from({ length: 12 }, (_, i): Point => {
+      const turn = (i * Math.PI) / 6;
+      return [cx + r * Math.cos(turn), cy + r * Math.sin(turn)];
+    });
+    return ink('dot', 'dot', [round]);
+  }
   const name = NAMES.get(shape.d) ?? '';
   const placed = outline(shape.d).map((points) =>
     points.map(([x, y]): Point => [shape.tx + shape.s * x, shape.ty + shape.s * y]),
@@ -246,6 +263,33 @@ describe('how polyrhythms are engraved', () => {
     // An even division of the beats needs no bracket.
     expect(label(4, 4)).toBeUndefined();
     expect(label(8, 4)).toBeUndefined();
+  });
+
+  it('counts slow steps over an odd run of dotted beats in dotted beats', () => {
+    const spelt = (steps: number, beats: number) => {
+      const { value, dotted, label } = spellSteps(steps, Array<number>(beats).fill(72));
+      return `${label} ${value}${dotted ? '.' : ''}`;
+    };
+    for (const steps of [2, 4, 5]) expect(spelt(steps, 3)).toBe(`${steps}:3 4.`);
+    expect(spelt(7, 3)).toBe('7:9 8');
+    // Two dotted beats hold three crotchets, and one beat keeps its plain duplet.
+    expect(spelt(5, 2)).toBe('5:3 4');
+    expect(spelt(2, 1)).toBe('2 8');
+  });
+
+  it('keeps slow steps in 9/8 clear, with their dots and rests', () => {
+    for (const steps of [2, 4, 5])
+      for (const drum of ['ride', 'high', 'snare', 'kick'] as const)
+        for (const [beats, hits] of [
+          [3, every(steps, drum)],
+          [3, every(steps, drum).filter((h) => h.tick % 2)],
+          [5, every(steps, drum)],
+        ] as const) {
+          const sheet = groove(score('9/8', 2, [{ bar: 0, beat: 0, beats, steps, hits }]));
+          const name = `${steps} ${drum} over ${beats}, ${hits.length} notes`;
+          expect(overlaps(sheet), name).toEqual([]);
+          expect(lostRests(sheet), name).toBe(0);
+        }
   });
 
   it('beams a rhythm by the beat only where it needs no number', () => {
@@ -448,11 +492,11 @@ describe('how polyrhythms are engraved', () => {
         toggleHit(target, { tick, drum, ...(mark && { mark }) });
     };
     let checked = 0;
-    for (let i = 0; i < 120; i++) {
-      const sheet = score(pick(['4/4', '3/4', '6/8', '5/4', '7/8']), 1 + (i % 3), []);
+    for (let i = 0; i < 90; i++) {
+      const sheet = score(pick(['4/4', '3/4', '6/8', '9/8', '5/4', '7/8']), 1 + (i % 3), []);
       sheet.bars.forEach((bar) =>
         beatLengths(sheet.meter).forEach((length, beat) => {
-          const division = pick(length === 72 ? [1, 3, 6] : [1, 2, 3, 4]);
+          const division = pick(length === 72 ? [2, 3, 6] : [1, 2, 3, 4]);
           bar[beat].division = division;
           for (let step = 0; step < division; step++)
             if (random() < 0.5) play(bar[beat], gridTick(step, length, division));

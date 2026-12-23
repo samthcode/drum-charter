@@ -73,6 +73,10 @@ export function spellSteps(steps: number, beats: readonly number[]) {
   if (beat && step % beat === 0)
     return { value: 4 as const, dotted: beat === 72, rests: step / beat - 1 };
   const quarters = ticks / 48;
+  // An odd run of dotted beats holds no whole number of crotchets, so slow steps are counted in
+  // the beats themselves: 5 over a bar of 9/8 is "5:3".
+  if (beat === 72 && beats.length > 1 && beats.length % 2 && steps < 2 * beats.length)
+    return { value: 4 as const, dotted: true, rests: 0, label: `${steps}:${beats.length}` };
   let value: 4 | 8 | 16 | 32 =
     steps < 2 * quarters ? 4 : steps < 4 * quarters ? 8 : steps < 8 * quarters ? 16 : 32;
   while (value < 32 && !Number.isInteger((quarters * value) / 4)) value = (value * 2) as 8;
