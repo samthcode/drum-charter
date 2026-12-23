@@ -124,6 +124,17 @@ describe('scores under a chart', () => {
     expect(play([section('a', { meter: '6/8' })]).strokes).toEqual([]);
   });
 
+  it('plays a 6/8 score at the same speed whether the chart counts dotted crotchets or quavers', () => {
+    const jig = writeBars('6/8', [{ kick: 'x.....', snare: '...x..' }]);
+    const sections = [section('a', { bars: 2, sheets: [from(jig, 1, true)] })];
+    const times = (tempo: Parameters<typeof buildSectionTimeline>[1]) =>
+      chartStrokes(buildSectionTimeline(sections, tempo)!, sections, 2 / 3).map((s) =>
+        Number(s.time.toFixed(6)),
+      );
+    expect(times({ bpm: 60, meter: '6/8', unit: 'dotted-quarter' })).toEqual([0, 1, 2, 3]);
+    expect(times({ bpm: 180, meter: '6/8' })).toEqual([0, 1, 2, 3]);
+  });
+
   it('stops a held roll where its score stops', () => {
     const roll = {
       ...newDrumSheet('4/4'),
