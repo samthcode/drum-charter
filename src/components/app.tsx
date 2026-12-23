@@ -77,7 +77,7 @@ function preloadRouteForHref(href: string) {
     void SetlistsViewLazy.preload();
     return;
   }
-  if (/^\/songs\/[\w-]+$/.test(pathname)) {
+  if (/^\/songs\/(?!export$)[\w-]+$/.test(pathname)) {
     void SongHubLazy.preload();
     return;
   }
@@ -108,7 +108,7 @@ function preloadRouteForHref(href: string) {
     void QuickInputLazy.preload();
     return;
   }
-  if (/^\/(charts|setlists)\/[\w-]+\/export$/.test(pathname)) {
+  if (pathname === '/songs/export' || /^\/(charts|setlists)\/[\w-]+\/export$/.test(pathname)) {
     void ExportPageLazy.preload();
     return;
   }
@@ -326,6 +326,7 @@ function ActiveRoute({ path, hasMusicProviders }: { path: string; hasMusicProvid
   if (scoreExport)
     return <ExportPageLazy key={path} target={{ kind: 'score', id: scoreExport[1] }} />;
   if (path === '/sheet-music') return <SheetMusicViewLazy />;
+  if (path === '/songs/export') return <ExportPageLazy key={path} target={{ kind: 'songs' }} />;
   const song = path.match(/^\/songs\/([\w-]+)$/);
   if (song) return <SongHubLazy key={song[1]} id={song[1]} />;
   const setlist = path.match(/^\/setlists\/([\w-]+)$/);

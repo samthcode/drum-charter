@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAppRouter } from '@/lib/navigation';
-import { primaryChart, newChartForSong } from '@/lib/chart-names';
+import { mainChart, newChartForSong } from '@/lib/chart-names';
 import {
   contentHash,
   newSection,
@@ -41,7 +41,7 @@ export function useOpenChart() {
   const requestRef = useRef<AbortController | null>(null);
   useEffect(() => () => requestRef.current?.abort(), []);
   // The recording being opened, so its own row can say so.
-  const [openingId, setOpeningId] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
   const { showToast } = useToast();
   useEffect(() => {
     prefsRef.current = prefs;
@@ -86,27 +86,6 @@ export function useOpenChart() {
       else router.push(href);
     },
     [bpmDiscovery, createChart, discovery, getLibrary, mutate, router],
-  );
-
-  const openSong = useCallback(
-    (songId: string) => {
-      const current = getLibrary();
-      const existing = primaryChart(current.charts, songId);
-      if (existing) {
-        router.push(`/charts/${existing.id}/edit`);
-        return;
-      }
-      const chart = createChart(songId, current);
-      const existingSong = current.songs.find((item) => item.id === songId);
-      if (existingSong?.bpm != null) {
-        setLookedUpBpm(chart.content, existingSong.bpm);
-      }
-      mutate((lib) => {
-        lib.charts.unshift(chart);
-      });
-      router.push(`/charts/${chart.id}/edit`);
-    },
-    [createChart, getLibrary, mutate, router],
   );
 
   /** Say that the words couldn't be fetched, and fetch them into the open chart on Retry. */
@@ -159,7 +138,7 @@ export function useOpenChart() {
           )
         : undefined;
       const songId = existing?.id ?? song.id;
-      const primary = existing ? primaryChart(current.charts, existing.id) : undefined;
+      const primary = existing ? mainChart(current.charts, existing) : undefined;
       const chart = primary ? null : createChart(songId, current);
       const targetSong = existing ?? song;
       if ((!existing || chart) && prefsRef.current.autoFetchPreview) {
@@ -265,23 +244,26 @@ export function useOpenChart() {
     async (song: Song) => {
       if (openingRef.current) return;
       openingRef.current = true;
-      setOpeningId(song.id);
+      setOpening(true);
       const controller = new AbortController();
       requestRef.current = controller;
       try {
         await openRecordingWithSignal(song, controller.signal);
       } finally {
         openingRef.current = false;
-        setOpeningId(null);
+        setOpening(false);
       }
     },
     [openRecordingWithSignal],
   );
 
+  /** Give up on the recording being opened, leaving the library untouched. */
+  const cancelOpening = useCallback(() => requestRef.current?.abort(), []);
+
   const trySampleSong = useCallback(async () => {
     if (openingRef.current) return;
     openingRef.current = true;
-    setOpeningId('sample');
+    setOpening(true);
     const controller = new AbortController();
     requestRef.current = controller;
     const fallback: Song = {
@@ -319,7 +301,7 @@ export function useOpenChart() {
       if (!controller.signal.aborted) await openRecordingWithSignal(candidate, controller.signal);
     } finally {
       openingRef.current = false;
-      setOpeningId(null);
+      setOpening(false);
     }
   }, [openRecordingWithSignal]);
 
@@ -338,11 +320,10 @@ export function useOpenChart() {
 
   return {
     blank,
-    openSong,
     openRecording,
+    cancelOpening,
     trySampleSong,
     demo,
-    opening: openingId !== null,
-    openingId,
+    opening,
   };
 }

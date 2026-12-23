@@ -363,15 +363,17 @@ export async function eraseLibrary(): Promise<void> {
 
 export function selectBackupLibrary(
   library: Library,
-  chartId?: string,
+  only?: readonly string[],
   setlistId?: string,
 ): Library {
-  if (!chartId && !setlistId) return library;
+  if (!only && !setlistId) return library;
   const setlists = setlistId ? library.setlists.filter((s) => s.id === setlistId) : [];
   const versionIds = new Set(setlists.flatMap((s) => s.entries.map((e) => e.versionId)));
-  const versions = library.versions.filter((v) => v.chartId === chartId || versionIds.has(v.id));
+  const versions = library.versions.filter(
+    (v) => only?.includes(v.chartId) || versionIds.has(v.id),
+  );
   const chartIds = new Set([
-    ...(chartId ? [chartId] : []),
+    ...(only ?? []),
     ...versions.map((v) => v.chartId),
     ...setlists.flatMap((s) => s.entries.flatMap((e) => (e.chartId ? [e.chartId] : []))),
   ]);
@@ -394,11 +396,11 @@ export function selectBackupLibrary(
 /** Build a v1 backup from an already-trusted local library without pulling Zod into initial bundles. */
 export function buildLocalBackup(
   library: Library,
-  chartId?: string,
+  chartIds?: readonly string[],
   setlistId?: string,
   preferences?: Backup['preferences'],
 ): Backup {
-  const selected = checkLibraryIntegrity(selectBackupLibrary(library, chartId, setlistId));
+  const selected = checkLibraryIntegrity(selectBackupLibrary(library, chartIds, setlistId));
   return {
     format: 'drumcharter-project',
     schemaVersion: 1,

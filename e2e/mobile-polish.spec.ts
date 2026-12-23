@@ -146,13 +146,14 @@ test('Home searches setlists and hides songs with no working arrangements while 
   });
   await search.fill('Night');
   await expect.poll(() => calls).toBe(2);
+  // The song starts with the query; the setlist only contains it.
   await search.press('Enter');
-  await expect(page).toHaveURL(new RegExp(`/setlists/${fixture.setlist.id}$`));
+  await expect(page).toHaveURL(new RegExp(`/charts/${fixture.first.chart.id}/edit$`));
   await page.goto(`/charts/${fixture.first.chart.id}/edit`);
-  await moreAction(page, 'Delete chart');
+  await moreAction(page, 'Delete arrangement');
   await page
-    .getByRole('dialog', { name: 'Delete chart?', exact: true })
-    .getByRole('button', { name: 'Delete chart', exact: true })
+    .getByRole('dialog', { name: 'Delete arrangement?', exact: true })
+    .getByRole('button', { name: 'Delete arrangement', exact: true })
     .click();
   await search.fill('Night');
   await expect(page.getByRole('button', { name: /^Night Drive/ })).toHaveCount(0);

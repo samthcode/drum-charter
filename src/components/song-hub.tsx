@@ -3,7 +3,7 @@
 import { AppLink as Link } from './app-link';
 import { settingsHref } from '@/lib/settings-catalogue';
 import { useAppRouter as useRouter, useAppSearchParams as useSearchParams } from '@/lib/navigation';
-import { Suspense, useId, useRef, useState } from 'react';
+import { Suspense, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Check,
@@ -17,16 +17,11 @@ import {
   Printer,
   Trash2,
 } from 'lucide-react';
-import {
-  chartDisplayNames,
-  chartsForSong,
-  mainChart,
-  newChartForSong,
-  primaryChart,
-} from '@/lib/chart-names';
-import { duplicateChart, setMainChart } from '@/lib/model-core';
+import { chartDisplayNames, chartsForSong, mainChart, primaryChart } from '@/lib/chart-names';
+import { setMainChart } from '@/lib/model-core';
 import { sortCollection } from '@/lib/collection-sort';
 import { BACKUP_TOO_LARGE, downloadProjectBackup } from '@/lib/backup';
+import { dayLabel } from '@/lib/dates';
 import { artistLabel, bpmLabel } from '@/lib/format';
 import { ActionMenu } from './action-menu';
 import { ChoiceDrawer } from './choice-drawer';
@@ -37,7 +32,8 @@ import { NotFoundPage } from './not-found';
 import { useShellMenu } from './shell';
 import { ListenCover } from './listen-on';
 import { useToast } from './toast';
-import { EmptyState, ErrorMessage, Field, PillSheet, type PillSheetHandle } from './ui';
+import { EmptyState } from './ui';
+import { NewArrangementSheet, RenameArrangementSheet } from './arrangement-sheet';
 import {
   PillAnchorLink,
   PillCell,
@@ -49,9 +45,8 @@ import {
   sortShortLabel,
 } from './pill-dock';
 import { useWorkspace } from './workspace';
-import { usePreferences } from './preferences';
 
-type NameOperation = { kind: 'new' } | { kind: 'rename' | 'copy'; chartId: string };
+type Operation = { kind: 'new'; copyOf?: string } | { kind: 'rename'; chartId: string };
 
 const DeleteItemDialog = lazyView(() => import('./delete-item').then((m) => m.DeleteItemDialog));
 
@@ -77,7 +72,7 @@ export function SongHub({ id }: { id: string }) {
     name: labels.get(chart.id)!,
     updatedAt: chart.updatedAt,
   }));
-  const [operation, setOperation] = useState<NameOperation | null>(null);
+  const [operation, setOperation] = useState<Operation | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [panel, setPanel] = useState<'idle' | 'sort'>('idle');
   const [mainOpen, setMainOpen] = useState(false);
@@ -134,7 +129,7 @@ export function SongHub({ id }: { id: string }) {
                           {chart.id === main?.id && (
                             <span className="arrangement-main">
                               <Crown size={12} aria-hidden="true" />
-                              <span className="sr-only">Main chart</span>
+                              <span className="sr-only">Main arrangement</span>
                             </span>
                           )}
                           {chart.id === current?.id && (
@@ -144,8 +139,9 @@ export function SongHub({ id }: { id: string }) {
                           )}
                         </div>
                         <p className="arrangement-meta">
-                          {bpmLabel(chart.content)}
+                          {bpmLabel(chart.content, 'No tempo')}
                           {chart.content.meter ? ` · ${chart.content.meter}` : ''}
+                          {` · Edited ${dayLabel(chart.updatedAt)}`}
                         </p>
                       </Link>
                       <ActionMenu
@@ -176,7 +172,7 @@ export function SongHub({ id }: { id: string }) {
                               {
                                 label: 'Make a copy',
                                 icon: <Copy size={16} aria-hidden="true" />,
-                                onClick: () => setOperation({ kind: 'copy', chartId: chart.id }),
+                                onClick: () => setOperation({ kind: 'new', copyOf: chart.id }),
                               },
                               {
                                 label: 'Print / Export',
@@ -194,7 +190,7 @@ export function SongHub({ id }: { id: string }) {
                                     library,
                                     `${song.title}-${name}`,
                                     {
-                                      chartId: chart.id,
+                                      chartIds: [chart.id],
                                     },
                                   );
                                   if (downloaded) showToast('Project backup downloaded');
@@ -272,7 +268,7 @@ export function SongHub({ id }: { id: string }) {
                 icon={<Crown size={12} aria-hidden="true" />}
                 flex
                 divided
-                srHint={`— Change main chart for ${song.title}`}
+                srHint={`— Change the main arrangement of ${song.title}`}
                 aria-haspopup="dialog"
                 aria-expanded={mainOpen}
                 onClick={() => setMainOpen(true)}
@@ -305,8 +301,8 @@ export function SongHub({ id }: { id: string }) {
       />
       {mainOpen && main && (
         <ChoiceDrawer
-          title="Main chart"
-          groupLabel="Main chart choice"
+          title="Main arrangement"
+          groupLabel="Main arrangement choice"
           hint={`${song.title} · Opens from Songs`}
           value={main.id}
           options={charts.map((chart) => ({
@@ -323,155 +319,34 @@ export function SongHub({ id }: { id: string }) {
           onClose={() => setMainOpen(false)}
         />
       )}
-      {operation && (
-        <ArrangementNameDialog
-          key={operation.kind === 'new' ? 'new' : `${operation.kind}:${operation.chartId}`}
+      {operation?.kind === 'new' && (
+        <NewArrangementSheet
           songId={id}
-          operation={operation}
+          copyOf={operation.copyOf}
           onClose={() => setOperation(null)}
-          onSaved={(name) => {
-            setOperation(null);
-            showToast(`${name} saved`);
-          }}
+        />
+      )}
+      {operation?.kind === 'rename' && (
+        <RenameArrangementSheet
+          chartId={operation.chartId}
+          onClose={() => setOperation(null)}
+          onSaved={(name) => showToast(`${name} saved`)}
         />
       )}
       {deleting && (
         <Suspense fallback={null}>
           <DeleteItemDialog
             target={{ kind: 'chart', id: deleting }}
-            chartNoun="arrangement"
             onClose={() => setDeleting(null)}
-            onDeleted={() => {
+            onDeleted={(undo) => {
               if (deleting === currentId) setCurrentId(null);
               setDeleting(null);
-              showToast('Moved to Recently deleted');
+              showToast('Moved to Recently deleted', { action: { label: 'Undo', onClick: undo } });
               requestAnimationFrame(() => newButton.current?.focus());
             }}
           />
         </Suspense>
       )}
     </div>
-  );
-}
-
-function ArrangementNameDialog({
-  songId,
-  operation,
-  onClose,
-  onSaved,
-}: {
-  songId: string;
-  operation: NameOperation;
-  onClose: () => void;
-  onSaved: (name: string) => void;
-}) {
-  const { library, mutate } = useWorkspace();
-  const { prefs } = usePreferences();
-  const formId = useId();
-  const target =
-    operation.kind === 'new'
-      ? undefined
-      : library.charts.find((chart) => chart.id === operation.chartId && chart.songId === songId);
-  const [name, setName] = useState(() =>
-    operation.kind === 'new'
-      ? chartsForSong(library.charts, songId).length
-        ? `Arrangement ${chartsForSong(library.charts, songId).length + 1}`
-        : 'Main chart'
-      : operation.kind === 'copy'
-        ? `${target?.content.name || 'Arrangement'} copy`.slice(0, 300)
-        : target?.content.name || '',
-  );
-  const [error, setError] = useState('');
-  const sheetRef = useRef<PillSheetHandle>(null);
-  const title =
-    operation.kind === 'new'
-      ? 'New arrangement'
-      : operation.kind === 'copy'
-        ? 'Make a copy'
-        : 'Rename arrangement';
-  return (
-    <PillSheet
-      sheetRef={sheetRef}
-      title={title}
-      onClose={onClose}
-      closeLabel="Cancel"
-      initialFocus="input"
-      actions={
-        <>
-          <span className="pill-sheet-context">{title}</span>
-          <PillHeroButton type="submit" form={formId} disabled={!name.trim()}>
-            Save
-          </PillHeroButton>
-        </>
-      }
-    >
-      <form
-        id={formId}
-        onSubmit={(event) => {
-          event.preventDefault();
-          const value = name.trim();
-          if (!value) return;
-          try {
-            mutate((current) => {
-              if (!current.songs.some((song) => song.id === songId))
-                throw new Error('This song is no longer available.');
-              const stored =
-                operation.kind === 'new'
-                  ? undefined
-                  : current.charts.find(
-                      (chart) => chart.id === operation.chartId && chart.songId === songId,
-                    );
-              if (operation.kind !== 'new' && !stored)
-                throw new Error('This arrangement is no longer available.');
-              if (operation.kind === 'rename') {
-                stored!.content.name = value;
-                stored!.automaticName = 'custom';
-              } else {
-                const chart =
-                  operation.kind === 'copy'
-                    ? duplicateChart(stored!, value)
-                    : newChartForSong(
-                        songId,
-                        current.charts,
-                        undefined,
-                        current.looks?.defaultProfile ?? undefined,
-                      );
-                if (operation.kind === 'new' && prefs.autoFetchPreview)
-                  chart.initialTimingPending = true;
-                chart.content.name = value;
-                chart.automaticName = 'custom';
-                current.charts.unshift(chart);
-              }
-            });
-            sheetRef.current?.close({ bump: true, onAfterClose: () => onSaved(value) });
-          } catch (reason) {
-            setError(
-              reason instanceof Error ? reason.message : 'This arrangement could not be saved.',
-            );
-          }
-        }}
-      >
-        <Field
-          label="Arrangement name"
-          hint={
-            operation.kind === 'copy'
-              ? 'Copies the chart and its lyrics. Future edits stay independent.'
-              : undefined
-          }
-        >
-          <input
-            value={name}
-            maxLength={300}
-            required
-            onFocus={(event) => event.currentTarget.select()}
-            onChange={(event) => {
-              setName(event.target.value);
-              setError('');
-            }}
-          />
-        </Field>
-        <ErrorMessage>{error}</ErrorMessage>
-      </form>
-    </PillSheet>
   );
 }

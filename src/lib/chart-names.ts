@@ -3,16 +3,18 @@ import {
   newChart,
   type Chart,
   type ExportProfile,
+  type Library,
   type LyricSource,
   type Song,
 } from './model-core';
+import { isUntouchedLyricStart } from './slicing-state';
 export { chartsForSong } from './model-core';
 
 export function songHubHref(songId: string, currentChartId?: string) {
   return `/songs/${encodeURIComponent(songId)}${currentChartId ? `?current=${encodeURIComponent(currentChartId)}` : ''}`;
 }
 
-/** The latest edit, used by Recents and unpinned song shortcuts. */
+/** The latest edit, used by Recents. */
 export function primaryChart(charts: readonly Chart[], songId: string): Chart | undefined {
   let best: Chart | undefined;
   for (const chart of charts) {
@@ -22,12 +24,47 @@ export function primaryChart(charts: readonly Chart[], songId: string): Chart | 
   return best;
 }
 
-/** Songs may pin a preferred chart; missing/deleted preferences use the recent chart. */
+/** How much there is to play from: sections, then lyrics alone, then an empty chart. */
+export function chartSubstance(chart: Chart) {
+  if (!isUntouchedLyricStart(chart) && chart.content.sections.some((item) => !item.candidate))
+    return 2;
+  return chart.source.lines.length || chart.source.raw.trim() ? 1 : 0;
+}
+
+/**
+ * The arrangement a song opens. With no stored choice it is the latest edit among the fullest
+ * arrangements, so an empty one never stands in for a finished one.
+ */
 export function mainChart(charts: readonly Chart[], song: Song): Chart | undefined {
-  return (
-    charts.find((chart) => chart.id === song.mainChartId && chart.songId === song.id) ??
-    primaryChart(charts, song.id)
-  );
+  let best: Chart | undefined;
+  for (const chart of charts) {
+    if (chart.songId !== song.id) continue;
+    if (chart.id === song.mainChartId) return chart;
+    const lead = best ? chartSubstance(chart) - chartSubstance(best) : 1;
+    if (lead > 0 || (lead === 0 && chart.updatedAt > best!.updatedAt)) best = chart;
+  }
+  return best;
+}
+
+/**
+ * Store the main arrangement of every song that has a choice of them, so that editing, adding or
+ * importing another never moves it. `before` is the library ahead of the change: whatever was
+ * main there stays main.
+ */
+export function settleMainCharts(library: Library, before?: Library): void {
+  const bySong = new Map<string, Chart[]>();
+  for (const chart of library.charts) {
+    const group = bySong.get(chart.songId);
+    if (group) group.push(chart);
+    else bySong.set(chart.songId, [chart]);
+  }
+  for (const song of library.songs) {
+    const charts = bySong.get(song.id) ?? [];
+    if (charts.length < 2 || charts.some((chart) => chart.id === song.mainChartId)) continue;
+    const earlier = before?.songs.find((item) => item.id === song.id);
+    const kept = earlier && mainChart(before!.charts, earlier)?.id;
+    song.mainChartId = (charts.find((chart) => chart.id === kept) ?? mainChart(charts, song))!.id;
+  }
 }
 
 /** Songs ordered by their latest chart edit. Songs with no chart are omitted. */
@@ -43,12 +80,6 @@ export function recentSongs(songs: readonly Song[], charts: readonly Chart[], li
     .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
     .slice(0, limit)
     .map((chart) => ({ song: songById.get(chart.songId)!, chart }));
-}
-
-export function songMatches(song: Song, query: string) {
-  const q = query.trim().toLowerCase();
-  if (!q) return false;
-  return `${song.title} ${song.artist} ${song.album} ${song.version}`.toLowerCase().includes(q);
 }
 
 /** Number each duplicate-name group in creation order, independent of other chart names. */
@@ -70,7 +101,10 @@ export function chartDisplayNames(charts: readonly Chart[]): Map<string, string>
   return labels;
 }
 
-/** Additional blank/imported variants get their own musical name without renaming existing work. */
+/** Names the app gave out ("Main chart", "Arrangement 2") say nothing about the music. */
+export const isAppGivenName = (name: string) => /^(?:Main chart|Arrangement \d+|)$/.test(name);
+
+/** Additional blank/imported arrangements get their own musical name without renaming existing work. */
 export function newChartForSong(
   songId: string,
   charts: readonly Chart[],
@@ -83,5 +117,30 @@ export function newChartForSong(
   if (siblings.length) {
     chart.content.name = `Arrangement ${siblings.length + 1}`;
   }
+  return chart;
+}
+
+/** An empty arrangement that keeps what the song already knows: its tempo and time signature. */
+export function blankArrangement(library: Library, song: Song, lookUpTiming: boolean): Chart {
+  const chart = newChartForSong(
+    song.id,
+    library.charts,
+    undefined,
+    library.looks?.defaultProfile ?? undefined,
+  );
+  const main = mainChart(library.charts, song);
+  if (main) {
+    const { bpm, bpmAuto, beatUnit, tempoUnit, meter } = main.content;
+    Object.assign(
+      chart.content,
+      { bpm, beatUnit, meter },
+      bpmAuto === undefined ? {} : { bpmAuto },
+      tempoUnit === undefined ? {} : { tempoUnit },
+    );
+  } else if (song.bpm != null) {
+    chart.content.bpm = song.bpm;
+    chart.content.bpmAuto = true;
+  }
+  if (lookUpTiming && chart.content.bpm == null) chart.initialTimingPending = true;
   return chart;
 }
