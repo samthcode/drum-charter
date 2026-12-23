@@ -217,8 +217,11 @@ export function moveSection(
     if (canAutoUpdateBars(row) && canAutoUpdateBars(other)) {
       const count = ({ bars, barsConfident }: Section) => ({ bars, barsConfident });
       const mine = count(row);
+      const [was, wasOther] = [row, other].map(sectionBars);
       Object.assign(row, count(other));
       Object.assign(other, mine);
+      followCount(row, was);
+      followCount(other, wasOther);
     }
     settle(chart);
     estimate(chart, [row.id, other.id], duration);

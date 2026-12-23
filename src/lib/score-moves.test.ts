@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canMerge, mergeWithNext, splitMusic, splitSection } from './arrange';
+import { canMerge, mergeWithNext, moveSection, splitMusic, splitSection } from './arrange';
 import { applyAutoTimingToChart } from './bar-detection';
 import { cutAtLine, moveBoundary, removeSectionHeading } from './cut';
 import { newDrumSheet, type DrumSheet } from './drums';
@@ -224,6 +224,15 @@ describe('scores and automatic counts', () => {
     setSongBpm(chart.content, 240);
     applyAutoTimingToChart(chart, { spotGaps: false });
     expect([counts(chart), all(chart)]).toEqual([[16], [['Part@1']]]);
+  });
+
+  it('keeps each section’s fill at its end when two change places and swap words', () => {
+    const chart = sung({ lines: 2, sheets: [at(fill, 4)] }, { lines: 4, sheets: [at(other, 8)] });
+    moveSection(chart, chart.content.sections[0].id, 'down');
+    expect([counts(chart), all(chart)]).toEqual([
+      [4, 8],
+      [['Other@4'], ['Fill@8']],
+    ]);
   });
 
   it('says when a score given to another section starts past its end', () => {
