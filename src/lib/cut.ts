@@ -47,6 +47,7 @@ export type SectionMetadataClipboard = {
   bpmScope?: Section['bpmScope'];
   meter?: Section['meter'];
   meterScope?: Section['meterScope'];
+  changeScope?: Section['changeScope'];
   tempoUnit?: Section['tempoUnit'];
   changes?: Section['changes'];
   pickupBeats?: Section['pickupBeats'];
@@ -388,6 +389,7 @@ export function ensureCutRanges(chart: Chart): void {
   delete chart.content.cueLines;
 
   const visible = cutSections(chart.content.sections);
+  const byId = new Map(source.lines.map((line, index) => [line.id, index]));
   let cursor = 0;
 
   for (const section of visible) {
@@ -399,6 +401,13 @@ export function ensureCutRanges(chart: Chart): void {
       cursor = end;
     } else if (!section.lines.length) {
       section.lyricRange = { start: cursor, end: cursor };
+    } else if (section.lines.some((line) => byId.has(line.id))) {
+      // A copy with lines added or taken out still covers the song's lines it was made from.
+      const known = section.lines.flatMap((line) => byId.get(line.id) ?? []);
+      const start = Math.max(cursor, Math.min(...known));
+      const end = Math.max(start, Math.max(...known) + 1);
+      section.lyricRange = { start, end };
+      cursor = end;
     } else {
       // Legacy section whose lines didn't align cleanly by ID: match first/last by normalized text.
       const firstText = normalizeLine(section.lines[0].text);
@@ -416,6 +425,80 @@ export function ensureCutRanges(chart: Chart): void {
   }
 
   syncChartRanges(chart);
+}
+
+/**
+ * Run an edit that works in ranges of the song's lines, then give each section that had words of
+ * its own those words back. A line that changed sections takes its own wording with it.
+ */
+export function keepOwnWords<T>(chart: Chart, edit: () => T): T {
+  const { lines: source } = chart.source;
+  const own = cutSections(chart.content.sections)
+    .filter((s) => !s.lyricRange && s.lines.length && !exactSourceSlice(s.lines, source))
+    .map(({ id, lines, cueIds }) => structuredClone({ id, lines, cueIds }));
+  if (!own.length) return edit();
+  // Where each copy sits among the song's lines, which is all the edit will know about it.
+  const placed = structuredClone(chart);
+  ensureCutRanges(placed);
+  const find = (from: Chart, id: string) =>
+    from.content.sections.find((section) => section.id === id);
+  const result = edit();
+
+  const pins = new Set(own.flatMap((copy) => copy.cueIds));
+  /** What stands in for each line of the song, and anything after it. Row -1 comes first of all. */
+  const wording = new Map<number, LyricLine[]>();
+  /** Words that match none of the song's lines, and so stay with their section. */
+  const unmatched = new Map<string, LyricLine[]>();
+  for (const { id, lines } of own) {
+    const { start, end } = find(placed, id)!.lyricRange!;
+    const section = find(chart, id);
+    // Still a copy: the edit was not one that works in ranges.
+    if (section && !section.lyricRange) continue;
+    if (section && start === end) {
+      unmatched.set(id, lines);
+      continue;
+    }
+    for (let row = start; row < end; row++) wording.set(row, []);
+    let at = start < end ? start : start - 1;
+    for (const line of lines) {
+      const row = source.findIndex((item) => item.id === line.id);
+      if (row > at && row < end) at = row;
+      if (!wording.has(at)) wording.set(at, at < 0 ? [] : [structuredClone(source[at])]);
+      wording.get(at)!.push(line);
+    }
+  }
+  const held = new Set(
+    chart.content.sections.flatMap(({ lyricRange }) =>
+      lyricRange
+        ? Array.from({ length: lyricRange.end - lyricRange.start }, (_, i) => lyricRange.start + i)
+        : [],
+    ),
+  );
+  let first = true;
+  for (const section of cutSections(chart.content.sections)) {
+    if (!section.lyricRange) continue;
+    const { start, end } = section.lyricRange;
+    const rows = Array.from({ length: end - start }, (_, i) => start + i);
+    if (first) rows.unshift(-1);
+    first = false;
+    const spare = unmatched.get(section.id);
+    // A line pushed out of every section leaves behind the ones written after it.
+    const was = own.some(({ id }) => id === section.id) && find(placed, section.id)?.lyricRange;
+    if (was) for (let row = start - 1; row >= was.start && !held.has(row); row--) rows.unshift(row);
+    if (!spare && !rows.some((row) => wording.has(row))) continue;
+    section.lines = [
+      ...rows.flatMap((row) =>
+        row < 0 || held.has(row)
+          ? (wording.get(row) ?? structuredClone(source[row]) ?? [])
+          : (wording.get(row) ?? []).filter((line) => line.id !== source[row].id),
+      ),
+      ...(spare ?? []),
+    ];
+    const pinned = new Set([...section.cueIds, ...pins]);
+    section.cueIds = section.lines.map((line) => line.id).filter((id) => pinned.has(id));
+    delete section.lyricRange;
+  }
+  return result;
 }
 
 /** Build ordered segments (sections, standalone cues, and unassigned lyric spans) covering 0..source.lines.length. */
@@ -506,6 +589,13 @@ export function cutAtLine(
   lineIndex: number,
   options?: { barSuggester?: BarCountSuggester },
 ): string | null {
+  return keepOwnWords(chart, () => cutAtLineInRanges(chart, lineIndex, options));
+}
+function cutAtLineInRanges(
+  chart: Chart,
+  lineIndex: number,
+  options?: { barSuggester?: BarCountSuggester },
+): string | null {
   const max = chart.source.lines.length;
   if (max === 0 || lineIndex < 0 || lineIndex >= max) return null;
   if (chart.content.sections.length >= 300) return null;
@@ -577,6 +667,9 @@ export function cutAtLine(
  * so its sheets go with it (compare `contentSheetIds` to warn and offer Undo).
  */
 export function removeSectionHeading(chart: Chart, sectionId: string): boolean {
+  return keepOwnWords(chart, () => removeSectionHeadingInRanges(chart, sectionId));
+}
+function removeSectionHeadingInRanges(chart: Chart, sectionId: string): boolean {
   const direct = chart.content.sections.find((section) => section.id === sectionId);
   if (!direct || direct.candidate) return false;
   if (direct.cue) {
@@ -681,6 +774,9 @@ export function canMoveBoundary(
  * - 'down': moves the header down one line (leaving `sectionId`'s first line in the section above).
  */
 export function moveBoundary(chart: Chart, sectionId: string, direction: 'up' | 'down'): boolean {
+  return keepOwnWords(chart, () => moveBoundaryInRanges(chart, sectionId, direction));
+}
+function moveBoundaryInRanges(chart: Chart, sectionId: string, direction: 'up' | 'down'): boolean {
   const allVisible = chart.content.sections.filter((section) => !section.candidate);
   const rowIndex = allVisible.findIndex((section) => section.id === sectionId);
   if (rowIndex < 0) return false;
@@ -776,6 +872,12 @@ export function moveBoundary(chart: Chart, sectionId: string, direction: 'up' | 
 
 /** Insert a lyric-free section (e.g. Intro, Instrumental, Solo, Outro) or standalone cue at the given index. */
 export function insertEmptyCutSection(
+  chart: Chart,
+  options?: { atIndex?: number; role?: Role; bars?: number | null; cue?: boolean; note?: string },
+): string | null {
+  return keepOwnWords(chart, () => insertEmptyCutSectionInRanges(chart, options));
+}
+function insertEmptyCutSectionInRanges(
   chart: Chart,
   options?: { atIndex?: number; role?: Role; bars?: number | null; cue?: boolean; note?: string },
 ): string | null {
@@ -1121,6 +1223,7 @@ export function copySectionMetadata(section: Section, fromLabel: string): Sectio
     bpmScope: section.bpmScope,
     meter: section.meter,
     meterScope: section.meterScope,
+    changeScope: section.changeScope,
     tempoUnit: section.tempoUnit,
     changes: structuredClone(section.changes),
     pickupBeats: section.pickupBeats,
@@ -1154,8 +1257,10 @@ export function pasteSectionMetadata(target: Section, clipboard: SectionMetadata
     target.meterScope = clipboard.meterScope;
     target.tempoUnit = clipboard.tempoUnit;
   }
-  if (clipboard.changes)
+  if (clipboard.changes) {
     target.changes = clipboard.changes.map((change) => ({ ...change, id: uid() }));
+    target.changeScope = clipboard.changeScope;
+  }
   if (clipboard.sheets?.length) target.sheets = copySheets(clipboard.sheets);
   else if (clipboard.sheets) delete target.sheets;
   target.locked = true;
@@ -1166,6 +1271,13 @@ export function pasteSectionMetadata(target: Section, clipboard: SectionMetadata
  * when `lineIndex === null`), preserving its metadata verbatim.
  */
 export function stampQuickSection(
+  chart: Chart,
+  template: Section,
+  lineIndex: number | null,
+): string | null {
+  return keepOwnWords(chart, () => stampQuickSectionInRanges(chart, template, lineIndex));
+}
+function stampQuickSectionInRanges(
   chart: Chart,
   template: Section,
   lineIndex: number | null,

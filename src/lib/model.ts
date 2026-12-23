@@ -102,6 +102,8 @@ export const SectionSchema = z
     bpmScope: z.enum(['section', 'following']).optional(),
     // Optional v1 marker: this section's metre goes back afterwards instead of carrying on.
     meterScope: z.literal('section').optional(),
+    // Optional v1 marker: changes inside this section end with it.
+    changeScope: z.literal('section').optional(),
     tempoUnit: TempoUnitSchema.optional(),
     pickupBeats: z.number().min(0).max(16).optional(),
     vocalDelayBeats: z.number().positive().max(16).optional(),

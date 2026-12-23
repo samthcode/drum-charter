@@ -13,7 +13,7 @@ import {
   Split,
   Trash2,
 } from 'lucide-react';
-import { canMoveSection, linesBefore, mergeTarget } from '@/lib/arrange';
+import { canMerge, canMoveSection, linesBefore, mergeTarget } from '@/lib/arrange';
 import { sectionBars } from '@/lib/bar-count';
 import type { Chart, Section } from '@/lib/model-core';
 import { sectionLyricLines } from '@/lib/bar-detection';
@@ -207,12 +207,16 @@ export function SectionArrange({
             <button
               type="button"
               className="pill-sheet-item"
-              disabled={!next}
+              disabled={!next || !canMerge(section, next)}
               onClick={() => onAction({ type: 'merge' })}
             >
               <Merge size={15} aria-hidden="true" />
               <span>Merge with next</span>
-              {next && <span className="pill-sheet-item-value">{name(next)}</span>}
+              {next && (
+                <span className="pill-sheet-item-value">
+                  {canMerge(section, next) ? name(next) : 'Too long to join'}
+                </span>
+              )}
             </button>
           </>
         )}

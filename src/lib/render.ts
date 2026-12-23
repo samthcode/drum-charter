@@ -158,6 +158,7 @@ export function buildRenderDocument(
   const timings = sectionTimings(sections, content.bpm, content.meter, content.tempoUnit);
   let markIndex = 0;
   let previous = songTempo(content);
+  let row = previous.meter;
   const rendered = sections.map((s): RenderSection => {
     const exception = exceptions[s.id];
     const own = sectionLook(look, exception);
@@ -191,12 +192,13 @@ export function buildRenderDocument(
       else if (look.showTempo === 'changes')
         tempoLabel = [
           start.bpm && !sameTempo(start, previous) ? tempoWords(start) : '',
-          meter && meter !== previous.meter ? meter : '',
+          meter && (meter !== previous.meter || meter !== row) ? meter : '',
         ]
           .filter(Boolean)
           .join(' · ');
       // Advance tracker: if internal changes were printed, the player already saw the ending state.
       previous = own.showChanges ? runs.at(-1)! : start;
+      row = meter;
     }
     return {
       id: s.id,

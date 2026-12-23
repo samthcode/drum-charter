@@ -286,8 +286,9 @@ test('Edit lyrics PillSheet exposes Find lyrics and saves edits cleanly', async 
   await editor.fill('Fresh edited verse line\nSecond edited line');
   await sheet.getByRole('button', { name: 'Save lyrics', exact: true }).click();
   await expect(page.locator('.lyric-sheet')).toContainText('Fresh edited verse line');
-  // The dock fades back in as the sheet closes; check contrast once it has settled.
+  // The dock fades back in once the sheet's closing copy lands on it; check contrast after both.
   await expect(sheet).toBeHidden();
+  await expect(page.locator('.pill-sheet-ghost')).toHaveCount(0);
   await page.waitForFunction(() =>
     (document.querySelector('.pill-dock-stage')?.getAnimations({ subtree: true }) ?? []).every(
       (animation) => animation.effect?.getComputedTiming().endTime === Infinity,
