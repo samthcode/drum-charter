@@ -41,7 +41,9 @@ const ROLL_RATE = 15;
 const BARK = 0.12;
 const GRAB = 0.2;
 
-const clamp = (n: number) => Math.max(0.04, Math.min(1, n));
+/** An accent may pass full strength, but never without limit. */
+const HARDEST = 1.5;
+const clamp = (n: number) => Math.max(0.04, Math.min(HARDEST, n));
 
 export type RealiseOptions = {
   /** Playing speed: 0.5 gives everything written twice as long, but never slows a flam. */
