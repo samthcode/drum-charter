@@ -78,6 +78,8 @@ test('authors, edits, deletes, renders, and remaps lyric cues while keeping gig 
   const editSheet = page.getByRole('dialog', { name: 'Edit lyric cue', exact: true });
   await editSheet.getByLabel('Cue note').fill('Cross-stick on 4');
   await editSheet.getByRole('button', { name: 'Save cue', exact: true }).click();
+  // Done takes Save's place: tapped before the sheet has gone, it counts as a double tap on Save.
+  await expect(page.locator('.pill-sheet-ghost')).toHaveCount(0);
 
   // Exit edit mode via Done hero button.
   await page.getByRole('button', { name: 'Done', exact: true }).click();
