@@ -5,7 +5,7 @@ import { Download, Trash2 } from 'lucide-react';
 import { moveToDeleted, undoDelete } from '@/lib/recently-deleted';
 import { chartDisplayNames } from '@/lib/chart-names';
 import { useRecoveryFiles } from './recovery-files';
-import { BACKUP_TOO_LARGE, downloadLibraryBackup, downloadProjectBackup } from '@/lib/backup';
+import { downloadLibraryBackup, downloadProjectBackup } from '@/lib/backup';
 import { pluralize } from '@/lib/format';
 import type { Library } from '@/lib/model-core';
 import { useWorkspace } from './workspace';
@@ -31,8 +31,7 @@ export function DeleteItemDialog({
   const [deletedFrom, setDeletedFrom] = useState<Library | null>(null);
   const library = deletedFrom ?? live;
   const recovery = useRecoveryFiles();
-  const reportBackup = useBackupCheck();
-  const [tooLarge, setTooLarge] = useState(false);
+  const { reportBackup, outcome } = useBackupCheck();
   const ids = target.kind === 'songs' ? target.ids : [target.id];
   const kind = target.kind === 'songs' ? 'song' : target.kind;
   const songs = library.songs.filter((item) => kind === 'song' && ids.includes(item.id));
@@ -91,8 +90,7 @@ export function DeleteItemDialog({
                     ? downloadProjectBackup(library, chartSong!.title, { chartIds: [chart.id] })
                     : downloadLibraryBackup(library);
                 if (!downloaded && kind === 'song') return recovery.offer(library);
-                setTooLarge(!downloaded);
-                if (downloaded) void reportBackup(downloaded, 'Backup downloaded');
+                void reportBackup(downloaded, 'Backup downloaded');
               }}
             >
               <Download size={16} aria-hidden="true" />
@@ -166,11 +164,7 @@ export function DeleteItemDialog({
               {setlists.length === 1 ? 'It keeps' : 'They keep'} playing from the last saved copy.
             </p>
           )}
-          {tooLarge && (
-            <p role="alert" className="callout">
-              {BACKUP_TOO_LARGE}
-            </p>
-          )}
+          {outcome}
           <p className="muted small">
             Restore from Menu → Recently deleted at any time on this device.
           </p>

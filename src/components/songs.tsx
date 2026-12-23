@@ -80,7 +80,7 @@ const findRow = (id: string) =>
 export function SongsView() {
   const { library } = useWorkspace();
   const { showToast } = useToast();
-  const reportBackup = useBackupCheck();
+  const { reportBackup } = useBackupCheck();
   const router = useRouter();
   const [expandedId, setExpandedId] = useState<string | null>(null);
   /** Song ids in the order they were chosen, or null when not choosing. */

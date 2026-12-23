@@ -255,7 +255,7 @@ function ChartReader({
   const { mutate, editChart, getLibrary } = useWorkspace();
   const { prefs } = usePreferences();
   const { showToast, dismissToast } = useToast();
-  const reportBackup = useBackupCheck();
+  const { reportBackup } = useBackupCheck();
   const recalcToastIdRef = useRef<number | null>(null);
   const clearRecalcToast = useCallback(() => {
     if (recalcToastIdRef.current !== null) {

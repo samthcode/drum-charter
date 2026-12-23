@@ -42,7 +42,7 @@ const DeleteItemDialog = lazyView(() => import('./delete-item').then((m) => m.De
 export function SetlistsView() {
   const { library, mutate } = useWorkspace();
   const { showToast } = useToast();
-  const reportBackup = useBackupCheck();
+  const { reportBackup } = useBackupCheck();
   const { pinnedId, togglePinned } = usePinToHome();
   const [creating, setCreating] = useState(false);
   const [renaming, setRenaming] = useState<Setlist | null>(null);

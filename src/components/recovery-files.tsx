@@ -8,16 +8,29 @@ import { type Backup, type Library } from '@/lib/model-core';
 import { Button, PillSheet } from './ui';
 import { useBackupCheck } from './use-backup-check';
 
+/** One part, with its own outcome: a good part must not hide a warning about another. */
+function RecoveryFile({ name, json, label }: { name: string; json: string; label: string }) {
+  const { reportBackup, outcome } = useBackupCheck();
+  return (
+    <>
+      <Button
+        onClick={() => {
+          downloadFile(name, json, 'application/json');
+          void reportBackup(json, `${label} downloaded`);
+        }}
+      >
+        <Download size={16} aria-hidden="true" /> {label}
+      </Button>
+      {outcome}
+    </>
+  );
+}
+
 /** Offer explicit downloads because mobile browsers can block a burst of files. */
 export function useRecoveryFiles() {
   const [files, setFiles] = useState<ReturnType<typeof recoveryFiles> | null>(null);
-  const reportBackup = useBackupCheck();
   function offer(library: Library, preferences?: Backup['preferences']) {
     setFiles(recoveryFiles(library, preferences));
-  }
-  function download(name: string, json: string, part: string) {
-    downloadFile(name, json, 'application/json');
-    void reportBackup(json, `${part} downloaded`);
   }
   const dialog = files && (
     <PillSheet
@@ -35,24 +48,19 @@ export function useRecoveryFiles() {
       )}
       <div className="settings-backup-actions">
         {files.scores.map((json, i) => (
-          <Button
+          <RecoveryFile
             key={i}
-            onClick={() =>
-              download(`drumcharter-music-${files.date}-${i + 1}.json`, json, 'Sheet Music')
-            }
-          >
-            <Download size={16} aria-hidden="true" />
-            Sheet Music {files.scores.length > 1 && `· ${i + 1} of ${files.scores.length}`}
-          </Button>
+            name={`drumcharter-music-${files.date}-${i + 1}.json`}
+            json={json}
+            label={`Sheet Music${files.scores.length > 1 ? ` · ${i + 1} of ${files.scores.length}` : ''}`}
+          />
         ))}
         {files.songs ? (
-          <Button
-            onClick={() =>
-              download(`drumcharter-songs-${files.date}.json`, files.songs!, 'Songs and setlists')
-            }
-          >
-            <Download size={16} aria-hidden="true" /> Songs and setlists
-          </Button>
+          <RecoveryFile
+            name={`drumcharter-songs-${files.date}.json`}
+            json={files.songs}
+            label="Songs and setlists"
+          />
         ) : (
           <p>
             Songs, setlists and Recently deleted together exceed 20 MB. Back up live projects

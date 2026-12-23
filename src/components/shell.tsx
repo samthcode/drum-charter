@@ -98,7 +98,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const { reload, retry, getLibrary } = useWorkspaceActions();
   const { prefs } = usePreferences();
   const { markBackupDone } = useBackupHealth();
-  const reportBackup = useBackupCheck();
+  const { reportBackup } = useBackupCheck();
   const [creating, setCreating] = useState(false);
   const [openedFromDrawer, setOpenedFromDrawer] = useState(false);
   const [extraSearch, setExtraSearch] = useState<string | null>(null);

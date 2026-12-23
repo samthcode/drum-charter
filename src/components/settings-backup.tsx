@@ -86,7 +86,7 @@ export function BackupPage() {
   const { prefs, setPref, replacePrefs } = usePreferences();
   const { backupHealth, markBackupDone, forgetLibraryEdits } = useBackupHealth();
   const { showToast } = useToast();
-  const reportBackup = useBackupCheck();
+  const { reportBackup, outcome } = useBackupCheck();
 
   const input = useRef<HTMLInputElement>(null);
   const [backup, setBackup] = useState<Backup | null>(null);
@@ -458,6 +458,7 @@ export function BackupPage() {
             This clears all songs, arrangements, saved versions, sheet music and setlists in this
             browser, including Recently deleted. This is permanent. Close other tabs first.
           </p>
+          {outcome}
           <form
             id={deleteFormId}
             className="delete-chart-confirm"

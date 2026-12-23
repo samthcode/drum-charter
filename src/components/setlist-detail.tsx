@@ -84,7 +84,7 @@ export function SetlistView({ id }: { id: string }) {
   const { library, mutate, saveVersion } = useWorkspace();
   const { prefs } = usePreferences();
   const { showToast } = useToast();
-  const reportBackup = useBackupCheck();
+  const { reportBackup } = useBackupCheck();
   const router = useRouter();
   const setlist = library.setlists.find((item) => item.id === id);
   const { pinnedId, togglePinned } = usePinToHome();

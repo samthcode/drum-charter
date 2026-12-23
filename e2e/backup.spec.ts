@@ -73,6 +73,14 @@ test('a backup with something damaged in it is still given, but never as a succe
   await expect(page.getByText('Not backed up on this device yet')).toBeVisible();
   await expect(toast(page, SAFE)).toHaveCount(0);
 
+  // Nor does the sheet that is about to delete the original keep quiet about it.
+  await page.getByRole('button', { name: 'Delete local library', exact: true }).click();
+  const sheet = page.getByRole('dialog');
+  await download(page, () => sheet.getByRole('button', { name: 'Back up library first' }).click());
+  await expect(sheet.getByRole('status')).toHaveText(BROKEN);
+  await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(sheet).toBeHidden();
+
   // The warning is right: Import refuses the same file.
   await page.locator('input[type=file]').setInputFiles({
     name: 'damaged.json',

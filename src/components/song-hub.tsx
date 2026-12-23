@@ -54,7 +54,7 @@ const DeleteItemDialog = lazyView(() => import('./delete-item').then((m) => m.De
 export function SongHub({ id }: { id: string }) {
   const { library, mutate } = useWorkspace();
   const { showToast } = useToast();
-  const reportBackup = useBackupCheck();
+  const { reportBackup } = useBackupCheck();
   const menu = useShellMenu();
   const router = useRouter();
   const params = useSearchParams();
