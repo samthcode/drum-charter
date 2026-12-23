@@ -236,7 +236,11 @@ function ToastBody({
     [pauseTimer],
   );
   const bodyRef = useRef<HTMLDivElement>(null);
+  // A second Enter while it fades must not undo another edit.
+  const answered = useRef<number | null>(null);
   const close = (after?: () => void) => {
+    if (answered.current === toast.id) return;
+    answered.current = toast.id;
     const toastElement = bodyRef.current;
     dismissToast(toast.id);
     after?.();
@@ -255,8 +259,6 @@ function ToastBody({
       ref={bodyRef}
       className={variant === 'shelf' ? cls : 'toast-pill'}
       data-closing={closing ? 'true' : undefined}
-      // On its way out it has been answered: a second Enter must not undo another edit.
-      inert={closing}
       data-has-action={toast.action ? 'true' : undefined}
       onMouseEnter={pauseTimer}
       onMouseLeave={resumeTimer}
