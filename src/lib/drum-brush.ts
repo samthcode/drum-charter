@@ -170,9 +170,7 @@ export function toggleBrush(brush: Brush, choice: Brush): Brush {
 }
 /** The choices a brush holds, for its buttons and its name. */
 export const brushChoices = (brush: Brush) =>
-  BRUSHES.filter(({ brush: own }) =>
-    PROPERTIES.some((key) => own[key] && own[key] === brush[key]),
-  );
+  BRUSHES.filter(({ brush: own }) => PROPERTIES.some((key) => own[key] && own[key] === brush[key]));
 /** "Ghost drag", "Accent left hand". */
 export const describeBrush = (brush: Brush) => {
   const names = brushChoices(brush).map((c) => c.name.toLowerCase());
