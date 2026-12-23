@@ -172,6 +172,13 @@
   min-height: 36px;
 }
 
+/* The tag stands beside the button, not in it: it is not part of what the button does. */
+.summaryName {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+}
+
 .summaryNameBtn {
   appearance: none;
   display: inline-grid;

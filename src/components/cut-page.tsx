@@ -801,25 +801,27 @@ export function CutPage({
                 >
                   <div className={styles.sectionHead} data-sticky-lock>
                     <div className={styles.sectionSummary}>
-                      <button
-                        type="button"
-                        className={styles.summaryNameBtn}
-                        aria-label={`Edit ${label} details`}
-                        onClick={() => setEditingTarget({ id: section.id, field: 'type' })}
-                      >
-                        <span className={styles.nodeSlot} aria-hidden="true">
-                          <span
-                            className={styles.node}
-                            data-kind={role === 'chorus' ? 'chorus' : 'section'}
-                          />
-                        </span>
-                        <span className={styles.sectionName}>
-                          <span>{label}</span>
-                          {!section.locked && section.role !== 'unknown' && (
-                            <span className={styles.autoTag}>auto</span>
-                          )}
-                        </span>
-                      </button>
+                      <span className={styles.summaryName}>
+                        <button
+                          type="button"
+                          className={styles.summaryNameBtn}
+                          aria-label={`Edit ${label} details`}
+                          onClick={() => setEditingTarget({ id: section.id, field: 'type' })}
+                        >
+                          <span className={styles.nodeSlot} aria-hidden="true">
+                            <span
+                              className={styles.node}
+                              data-kind={role === 'chorus' ? 'chorus' : 'section'}
+                            />
+                          </span>
+                          <span className={styles.sectionName}>
+                            <span>{label}</span>
+                          </span>
+                        </button>
+                        {!section.locked && section.role !== 'unknown' && (
+                          <span className={styles.autoTag}>auto</span>
+                        )}
+                      </span>
                       <button
                         type="button"
                         className={styles.barsBadge}

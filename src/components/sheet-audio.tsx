@@ -226,8 +226,7 @@ export function useSheetAudio({
         onClick={onDetails}
       >
         <span>
-          <span>{previewLabel}</span>
-          <small>{previewDetail}</small>
+          <span>{previewLabel}</span> <small>{previewDetail}</small>
         </span>
         <ChevronUp size={12} aria-hidden="true" />
       </button>

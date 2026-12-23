@@ -295,7 +295,7 @@ export function SetlistView({ id }: { id: string }) {
                   <button
                     type="button"
                     className="running-grip"
-                    aria-label={`Reorder ${resolved?.song.title ?? 'song'}`}
+                    aria-label={`Reorder ${resolved?.song.title ?? 'song'}, ${String(index + 1).padStart(2, '0')}`}
                     {...reorder.handleProps(entry.id, () => setOrganising(true))}
                   >
                     <span className="running-position" aria-hidden="true">

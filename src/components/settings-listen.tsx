@@ -164,9 +164,10 @@ function ListenSettings() {
           {order.map((provider, index) => {
             const name = LISTEN_PROVIDER_NAMES[provider];
             const isDefault = index === 0;
+            const number = String(index + 1).padStart(2, '0');
             const position = (
               <span className="running-position" aria-hidden="true">
-                {String(index + 1).padStart(2, '0')}
+                {number}
               </span>
             );
             return (
@@ -183,7 +184,7 @@ function ListenSettings() {
                   <button
                     type="button"
                     className="running-grip"
-                    aria-label={`Reorder ${name}`}
+                    aria-label={`Reorder ${name}, ${number}`}
                     {...reorder.handleProps(provider, () => startReorder(provider))}
                   >
                     <span aria-hidden="true">{position}</span>
