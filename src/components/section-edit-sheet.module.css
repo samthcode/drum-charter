@@ -185,6 +185,43 @@
     0 0 0 3.5px #c8c8d0;
 }
 
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Check sections: how far through, and what is in doubt about this one. */
+.progress {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.progress > span:first-child {
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress > div {
+  width: 100%;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--border-subtle);
+}
+
+.progress > div > span {
+  display: block;
+  height: 100%;
+  background: var(--text);
+  transition: width var(--dur-fast) var(--ease-out);
+}
+
 .form {
   display: flex;
   flex-direction: column;
@@ -353,9 +390,59 @@
 
 .barsRow {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
+  gap: 10px;
+}
+
+.barsStepper {
+  display: flex;
+  flex: none;
+  border: 1px solid var(--border-control);
+  border-radius: var(--selection-radius);
+}
+
+.barsStepper .barsCustomInput:focus {
+  box-shadow: none !important;
+}
+
+.barsStepper:has(input:focus) {
+  border-color: var(--text);
+}
+
+.barsStepper button {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 42px;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: var(--text);
+  touch-action: manipulation;
+}
+
+.barsStepper button:disabled {
+  opacity: 0.35;
+}
+
+.barsRail {
+  display: flex;
+  flex: 1;
   gap: 5px;
+  min-width: 0;
+  padding: 2px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.barsRail::-webkit-scrollbar {
+  display: none;
+}
+
+.barsRail .choiceChip {
+  height: 38px;
 }
 
 .barChip {
@@ -366,11 +453,14 @@
 }
 
 .barsCustomInput {
-  width: 96px !important;
-  height: 32px !important;
-  min-height: 32px !important;
-  padding: 4px 11px !important;
-  border-radius: 999px !important;
+  width: 64px !important;
+  min-height: 42px !important;
+  padding: 0 4px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: none !important;
+  outline: none !important;
+  text-align: center;
   font-size: 16px;
   font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace;
   font-variant-numeric: tabular-nums;
@@ -406,12 +496,29 @@
     color var(--dur-instant) ease;
 }
 
-.sheetBarAction:hover {
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--text);
+.sheetBarAction:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.stepBack {
+  padding: 0 8px;
+}
+
+@media (hover: hover) {
+  .sheetBarAction:not(:disabled):hover {
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text);
+  }
 }
 
 @media (max-width: 420px) {
+  .sheetBarAction {
+    padding: 0 9px;
+  }
+  .stepBack {
+    padding: 0 6px;
+  }
   .liveHead {
     gap: 8px;
   }

@@ -122,6 +122,25 @@ export function isUncertainBars(section: Section): boolean {
   );
 }
 
+export type SectionDoubt = 'bars' | 'missing' | 'name';
+
+/**
+ * What the Check sections pass still wants a drummer to look at: an uncertain estimate, no count
+ * at all, or a section detection could not name. Null once confirmed, by hand or in the pass.
+ */
+export function sectionDoubt(section: Section): SectionDoubt | null {
+  if (section.cue || section.candidate) return null;
+  if (isUncertainBars(section)) return 'bars';
+  if (!barText(section) && section.barsAuto !== false) return 'missing';
+  const unnamed = section.role === 'unknown' && section.titleMode !== 'custom';
+  return unnamed && !section.locked ? 'name' : null;
+}
+
+/** The sections the Check pass walks through, in chart order. */
+export function sectionsToCheck(sections: readonly Section[]): Section[] {
+  return sections.filter((section) => sectionDoubt(section) !== null);
+}
+
 /** Accept an estimated bar count so it is treated as user-confirmed and preserved on recalculation. */
 export function confirmSectionBars(section: Section): boolean {
   if (!section.barsAuto && section.barsConfident !== false) return false;
@@ -425,6 +444,8 @@ export type SectionEditDraft = {
   useCustomTitle: boolean;
   barsText: string;
   barsConfirmed: boolean;
+  /** Checked and right as shown: nothing about it stays an estimate. */
+  confirmed?: boolean;
   restoreEstimate?: boolean;
   notes: string;
   highlight?: Highlight;
@@ -585,6 +606,11 @@ export function applySectionEditDraft(
       target.titleMode = 'auto';
     }
     applyDraftBars(target, draft);
+    if (draft.confirmed) {
+      confirmSectionBars(target);
+      target.barsAuto = false;
+      target.locked = true;
+    }
     applyNoteText(target, draft.notes);
     const timingChanged = draft.timing && timingKey(draft.timing) !== timingKey(target);
     if (timingChanged) {
