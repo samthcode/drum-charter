@@ -151,10 +151,17 @@ export function PlayTransport({
                 <span className="play-transport-dot" aria-hidden="true">
                   ·
                 </span>
-                {segment.estimated && '~'}
+                {segment.estimated && !segment.assumed && '~'}
                 <span className="play-transport-barword">bar </span>
                 {readout.bar}
-                <span className="play-transport-of"> of {segment.bars}</span>
+                {segment.assumed ? (
+                  <>
+                    <span aria-hidden="true"> of ?</span>
+                    <span className="sr-only"> of an unknown count</span>
+                  </>
+                ) : (
+                  <span className="play-transport-of"> of {segment.bars}</span>
+                )}
               </span>
             )}
           </span>

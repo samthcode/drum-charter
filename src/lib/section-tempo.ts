@@ -1,3 +1,4 @@
+import { sectionBars } from './bar-count';
 import { beatsPerBar } from './count-in';
 import type { Section } from './model-core';
 
@@ -14,7 +15,7 @@ export function sectionTimings(sections: readonly Section[], bpm: number | null,
     let current = { bpm: section.bpm || previous.bpm, meter: section.meter || previous.meter };
     const runs = [{ ...current, offset: 0 }];
     for (const change of [...section.changes].sort((a, b) => a.bar - b.bar)) {
-      if (section.bars !== null && change.bar > section.bars) break;
+      if (change.bar > (sectionBars(section) ?? Infinity)) break;
       current = { bpm: change.bpm || current.bpm, meter: change.meter || current.meter };
       const offset = change.bar - 1;
       if (runs.at(-1)!.offset === offset) runs.pop();

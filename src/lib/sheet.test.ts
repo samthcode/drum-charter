@@ -231,7 +231,10 @@ describe('lyrics-only songs', () => {
     chart.content.sections = [section];
     const doc = buildRenderDocument(song, chart.content);
     expect(doc.sections[0].count).toBe('14+[2 stop reintro]');
-    expect(doc.sections[0].notes).toBe('');
+    expect(doc.sections[0].bars).toBe(16);
+    expect(doc.totalBars).toBe(16);
+    // The count says how long the section is; the notes say what to play in it.
+    expect(doc.sections[0].notes).toBe('kept in the backup');
     expect(doc.warnings.join(' ')).not.toContain('unknown bar');
     expect(section.notes).toBe('kept in the backup');
   });
@@ -246,7 +249,9 @@ describe('chart sheet columns', () => {
     applyNoteText(section, 'Open hats');
     expect(barText(section)).toBe('8 + 8');
     expect(noteText(section)).toBe('Open hats');
-    expect(section.bars).toBe(8);
+    expect(section.bars).toBe(16);
+    applyBarText(section, 'vamp');
+    expect(section.bars).toBeNull();
     const legacyRefrain = SectionSchema.parse({
       ...newSection('Refrain', 'chorus'),
       role: 'refrain',

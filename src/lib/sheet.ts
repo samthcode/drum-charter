@@ -1,3 +1,4 @@
+import { parseBarCount, sectionBars } from './bar-count';
 import { pluralize } from './format';
 import { sectionTimings, vocalEntryLabel, vocalEntryText, vocalOffset } from './section-tempo';
 import { syncChartRanges } from './cut';
@@ -153,6 +154,7 @@ export function applyBarText(section: Section, text: string): void {
     section.expression = undefined;
     return;
   }
+  section.bars = parseBarCount(next);
   section.expression = next;
 }
 

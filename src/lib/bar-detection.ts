@@ -6,6 +6,7 @@ import {
   type SectionTiming,
   type Tempo,
 } from './section-tempo';
+import { sectionBars } from './bar-count';
 import { beatsPerBar } from './count-in';
 import {
   newSection,
@@ -774,12 +775,13 @@ export function computeSectionSpans(
       after = timings.get(current.id)!.runs;
     if (!before[0].bpm || !after[0].bpm) continue;
     const raw = barsInSeconds(before, left.end - left.start);
-    const target = prev.bars && !prev.barsAuto ? prev.bars : Math.ceil(raw / 4) * 4;
+    const counted = sectionBars(prev);
+    const target = counted && !prev.barsAuto ? counted : Math.ceil(raw / 4) * 4;
     if (target - raw < 0.12 || target - raw > 0.75) continue;
     const boundary = left.start + secondsInBars(before, target);
     const remaining = barsInSeconds(after, right.end - boundary);
-    const expected =
-      current.bars && !current.barsAuto ? current.bars : Math.round(remaining / 4) * 4;
+    const written = sectionBars(current);
+    const expected = written && !current.barsAuto ? written : Math.round(remaining / 4) * 4;
     if (expected > 0 && Math.abs(remaining - expected) < 0.09) {
       spans.set(prev.id, { start: left.start, end: boundary });
       spans.set(current.id, { start: boundary, end: right.end });
@@ -819,7 +821,8 @@ function followCountedBars(
   for (let i = 0; i + 1 < visible.length; i++) {
     const section = visible[i],
       next = visible[i + 1];
-    if (!section.bars || section.barsAuto || section.expression) continue;
+    const count = sectionBars(section);
+    if (!count || section.barsAuto) continue;
     // An early or late vocal entry the drummer gave already places that downbeat.
     if (next.pickupBeats !== undefined || next.vocalDelayBeats !== undefined) continue;
     const left = spans.get(section.id),
@@ -830,7 +833,7 @@ function followCountedBars(
     if (!runs[0].bpm || !after[0].bpm) continue;
     const counted = barsInSeconds(runs, left.end - left.start);
     const shown = snapBarCount(counted)?.bars ?? Math.round(counted);
-    const shift = section.bars - shown;
+    const shift = count - shown;
     if (!shift || Math.abs(shift) > MAX_COUNT_SHIFT_BARS) continue;
     const boundary = left.start + secondsInBars(runs, counted + shift);
     const lyric = firstLyric(next);

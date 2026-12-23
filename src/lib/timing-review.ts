@@ -104,7 +104,7 @@ function hasUserTiming(chart: Chart) {
       (section) =>
         section.bpm ||
         section.changes.length ||
-        (section.bars !== null && !section.barsAuto) ||
+        ((section.bars !== null || section.expression) && !section.cue && !section.barsAuto) ||
         section.vocalDelayBeats !== undefined ||
         section.pickupBeats !== undefined,
     )

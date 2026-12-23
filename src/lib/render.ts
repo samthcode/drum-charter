@@ -1,3 +1,4 @@
+import { sectionBars } from './bar-count';
 import { sectionTimings, vocalEntryText, vocalOffset } from './section-tempo';
 import type { ChartContent, LyricSource, Role, Section, Song } from './model-core';
 import { newSection, resolveSectionTitles, validMeter } from './model-core';
@@ -141,9 +142,9 @@ export function buildRenderDocument(
   )
     warnings.push('Review the invalid time signature before performance.');
   const songSections = sections.filter((s) => !s.cue);
-  const totalBars = songSections.some((s) => s.bars === null)
+  const totalBars = songSections.some((s) => sectionBars(s) === null)
     ? null
-    : songSections.reduce((n, s) => n + (s.bars ?? 0), 0);
+    : songSections.reduce((n, s) => n + sectionBars(s)!, 0);
   const metadata = [
     content.bpm ? `${content.bpm} ${UNITS[content.beatUnit]} BPM` : 'BPM unknown',
     content.meter || 'Meter unknown',
@@ -163,11 +164,12 @@ export function buildRenderDocument(
     const curBpm = normBpm(bpm);
     const lastRun = runs.at(-1)!;
     const expression = s.expression?.trim();
+    const bars = sectionBars(s);
     const changes = s.changes
       .slice()
       .sort((a, b) => a.bar - b.bar)
       .map((c) => {
-        if (s.bars !== null && c.bar > s.bars)
+        if (bars !== null && c.bar > bars)
           warnings.push(`${s.name}: change at bar ${c.bar} is outside its bar count.`);
         return {
           bar: `Bar ${c.bar}`,
@@ -204,9 +206,9 @@ export function buildRenderDocument(
       name: s.cue ? s.notes.trim() || 'Cue' : s.name || 'Unnamed section',
       cue: !!s.cue,
       mark: s.cue || lyricsOnly ? '' : markFor(markIndex++, look.marks),
-      bars: s.bars,
-      count: expression || (s.bars === null ? '?' : String(s.bars)),
-      countWord: expression ? '' : s.bars === 1 ? 'bar' : 'bars',
+      bars,
+      count: expression || (bars === null ? '?' : String(bars)),
+      countWord: expression ? '' : bars === 1 ? 'bar' : 'bars',
       musical,
       tempoLabel,
       vocalEntry: own.showEntry ? vocalEntryLabel(s, meter) : '',
@@ -215,8 +217,7 @@ export function buildRenderDocument(
         : lyricsOnly
           ? stanzaLines(s.lines)
           : visibleLyrics(s, own, exception?.lyrics),
-      // A freeform count expression replaced notes as the place for "14 + 2 stop" text.
-      notes: own.showNotes && !s.cue && !expression ? s.notes.trim() : '',
+      notes: own.showNotes && !s.cue ? s.notes.trim() : '',
       changes: own.showChanges ? changes : [],
       cues: cues.filter((cue) => cue.text.trim() || cue.sheets.length),
       sheets: visibleSheets(s.sheets, own),

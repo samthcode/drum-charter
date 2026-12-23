@@ -1,3 +1,4 @@
+import { sectionBars } from './bar-count';
 import { computeSectionSpans, hasValidLyricTiming } from './bar-detection';
 import { barLength, barsInSeconds, sectionTimings, tempoPieces, type Tempo } from './section-tempo';
 import { sectionLineRange } from './cut';
@@ -25,6 +26,8 @@ export type FollowSegment = {
   bars: number | null;
   /** True when the length is a guess, so the readout and the follow window say so. */
   estimated: boolean;
+  /** True when nothing says how long the section is, so `bars` is only `ASSUMED_SECTION_BARS`. */
+  assumed?: boolean;
   /** Source lyric lines this segment covers, for following the lyrics view. */
   lines: LyricRange | null;
   pieces: TempoPiece[];
@@ -78,7 +81,7 @@ export function buildSectionTimeline(
   if (!structural.length) return null;
 
   const spans =
-    options.source && structural.some((section) => !section.bars)
+    options.source && structural.some((section) => !sectionBars(section))
       ? computeSectionSpans(sections, options.source, {
           bpm: options.bpm,
           meter: options.meter,
@@ -95,7 +98,7 @@ export function buildSectionTimeline(
     const { bpm, meter } = runs[0];
     const sectionTempo = { bpm, meter };
     startTempo ??= sectionTempo;
-    const bars = section.bars;
+    const bars = sectionBars(section);
     const label = options.labelOf?.(section) ?? section.name;
     const lines = options.source ? sectionLineRange(section, options.source) : null;
     // The first timed section also covers the gap before its opening vocal.
@@ -113,6 +116,7 @@ export function buildSectionTimeline(
       duration,
       bars: timed ? null : (bars ?? ASSUMED_SECTION_BARS),
       estimated: !bars || isUncertainBars(section),
+      ...(!bars && !timed && { assumed: true }),
       lines,
       pieces,
       tempo: sectionTempo,

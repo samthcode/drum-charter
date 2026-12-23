@@ -1073,11 +1073,12 @@ function formBlock(c: Ctx, doc: RenderDocument, width: number): Block | null {
     const bandTop = label.size * 1.35;
     const bandHeight = 0.48 * em;
     const numY = bandTop + bandHeight + 0.35 * em + num.size;
-    const endLabel = String(total);
-    const endLeft = width - measure(endLabel, num.face, num.size) - 0.35 * em;
+    const endLabel = doc.totalBars !== null && doc.totalBars > 1 ? String(doc.totalBars) : '';
+    const endLeft = width - (endLabel ? measure(endLabel, num.face, num.size) + 0.35 * em : 0);
     let lastNumRight = -Infinity;
     let x = 0;
-    let at = 1;
+    // Bar numbers are only true up to the first section whose length nobody knows.
+    let at: number | null = 1;
     for (const { s, bars } of items) {
       if (s.cue) {
         d.line(x + 0.1 * em, bandTop - 2, x + 0.1 * em, bandTop + bandHeight + 2, c.ink.accent, 2);
@@ -1113,17 +1114,17 @@ function formBlock(c: Ctx, doc: RenderDocument, width: number): Block | null {
         fill ?? INK,
         0.75,
       );
-      const numText = String(at);
+      const numText = at === null ? '' : String(at);
       const numX = x + 0.2 * em;
       const numW = measure(numText, num.face, num.size);
-      if (numX >= lastNumRight + 0.35 * em && numX + numW <= endLeft) {
+      if (numText && numX >= lastNumRight + 0.35 * em && numX + numW <= endLeft) {
         d.text(numX, numY, numText, num);
         lastNumRight = numX + numW;
       }
-      at += bars;
+      if (at !== null) at = s.bars === null ? null : at + bars;
       x += w;
     }
-    if (total > 1) d.textRight(width, numY, endLabel, num);
+    if (endLabel) d.textRight(width, numY, endLabel, num);
     height = bandTop + bandHeight + 0.35 * em + num.size * 1.3;
   } else if (look.form === 'lanes') {
     const allLanes: [string, Role[]][] = [
