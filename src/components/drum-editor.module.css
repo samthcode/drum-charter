@@ -1561,6 +1561,7 @@
 @media (min-width: 740px) and (min-height: 521px) {
   .editor:global(.modal.pill-sheet) {
     --pill-width: 1180px;
+    height: min(900px, calc(var(--viewport-height, 100dvh) - var(--dock-bottom) - 20px));
   }
   .body {
     --stave-h: clamp(76px, 16dvh, 150px);
