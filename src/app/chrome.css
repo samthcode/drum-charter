@@ -6621,6 +6621,10 @@ html[data-scroll-locked='true'] .sheet-head {
     letter-spacing: -0.025em;
     color: var(--text);
   }
+  .pill-sheet-head[data-action] {
+    position: relative;
+    padding-right: 44px;
+  }
   .pill-sheet-subtitle {
     margin: 3px 0 0;
     font-size: 13px;

@@ -33,6 +33,7 @@ import {
 import type { ActionMenuItem } from './action-menu';
 import { AppLink } from './app-link';
 import { DrumEditor } from './drum-editor';
+import { PlayFullScreen } from './play-full-screen';
 import {
   allSheets,
   clampSheetMusicScale,
@@ -300,6 +301,7 @@ export function DrumPreview({
   sheet,
   sourceMeter,
   tempo,
+  chartId,
   onClose,
   onEdit,
   onVisibility,
@@ -312,6 +314,8 @@ export function DrumPreview({
   sourceMeter?: string;
   /** The chart's tempo here, in quarter notes a minute. */
   tempo?: number;
+  /** The chart it is in, if it is in one. */
+  chartId?: string;
   onClose: () => void;
   onEdit?: (sheet: DrumSheet) => void;
   onVisibility?: () => void;
@@ -351,6 +355,7 @@ export function DrumPreview({
         initialBar={editing}
         sourceMeter={sourceMeter}
         tempo={tempo}
+        chartId={chartId}
         onSave={onEdit}
         onClose={onClose}
       />
@@ -361,6 +366,15 @@ export function DrumPreview({
       sheetRef={modal}
       title={scoreName(sheet)}
       subtitle={scoreMeta(sheet)}
+      headAction={
+        <PlayFullScreen
+          sheet={sheet}
+          tempo={tempo}
+          chartId={chartId}
+          player={player}
+          className={styles.fullScreen}
+        />
+      }
       initialFocus="[data-play]"
       morphKey={`${panel}${picking}`}
       pageKey="score"
@@ -591,6 +605,7 @@ export function MusicReader({
           sheet={sheet}
           sourceMeter={meterForSheet(sheet.id)}
           tempo={tempoForSheet?.(sheet.id)}
+          chartId={chartMusic.chartId}
           onClose={() => open(null)}
           onScale={onStartScaling ? () => onStartScaling(sheet) : undefined}
           onVisibility={
@@ -1463,6 +1478,7 @@ export function SheetAttachments({
                 insert={!existing}
                 sourceMeter={meter}
                 tempo={tempo}
+                chartId={chartId}
                 onSave={save}
                 onClose={() => setEditing(null)}
               />

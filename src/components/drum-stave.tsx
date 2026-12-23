@@ -873,11 +873,54 @@ export function DrumBar({
   return <DrumSystem bars={[bar]} meter={meter} stave={stave} {...select} />;
 }
 
+/** A long line cut at its barlines, so each bar can be drawn on its own. Marks that run on belong
+ * to the bar they start in, and `reach` is how far those go. */
+export function systemPieces(system: ReturnType<typeof computeSystem>) {
+  const { parts, regions, marks, ties, expressions, width } = system;
+  const starts = parts.map((p, i) => (i ? p.layouts[0].start - p.lead : 0));
+  const pieceAt = (x: number) =>
+    Math.max(
+      0,
+      starts.findLastIndex((start) => start <= x),
+    );
+  const pieceOf = (bar: number) =>
+    Math.max(
+      0,
+      parts.findIndex((p) => p.indexBar === bar),
+    );
+  const pieces = parts.map((_, i) => ({
+    left: starts[i],
+    right: starts[i + 1] ?? width + 2,
+    reach: starts[i + 1] ?? width + 2,
+    regions: [] as typeof regions,
+    marks: [] as typeof marks,
+    ties: [] as typeof ties,
+    expressions: [] as typeof expressions,
+  }));
+  for (const r of regions) pieces[pieceOf(r.bar)].regions.push(r);
+  for (const m of marks) pieces[pieceAt(m.box[0])].marks.push(m);
+  for (const t of ties) pieces[pieceAt(t.left)].ties.push(t);
+  for (const e of expressions) pieces[pieceOf(e.at.bar)].expressions.push(e);
+  for (const piece of pieces) {
+    const ends = [
+      ...piece.regions.flatMap((r) => r.ink.map((box) => box[2])),
+      ...piece.marks.map((m) => m.box[2]),
+      ...piece.ties.map((t) => t.right),
+      ...piece.expressions.map((e) =>
+        isPhrase(e) && isSpan(e) ? (anchor(parts, e.end)?.x ?? width) : 0,
+      ),
+    ];
+    piece.reach = Math.max(piece.right, ...ends);
+  }
+  return pieces;
+}
+
 export function DrumSystem({
   bars,
   meter,
   stave,
   layout,
+  piece,
   repeats,
   numberAll,
   sheet,
@@ -886,6 +929,8 @@ export function DrumSystem({
   bars: DrumBeat[][];
   meter: DrumMeter;
   stave: StaveLine;
+  /** Draw only this bar of the line. */
+  piece?: number;
   /** Whole bars drawn as a one-bar repeat sign (printed scores only). */
   repeats?: ReadonlySet<number>;
   numberAll?: boolean;
@@ -893,21 +938,25 @@ export function DrumSystem({
   const [top, bottom] = signatureOf(meter).split('/');
   const system = layout ?? computeSystem(bars, meter, stave, false, false, sheet);
   const { parts, width, above, height, labelY, playsY, sticking } = system;
+  const cut = piece === undefined ? undefined : systemPieces(system)[piece];
+  const { left, right } = cut ?? { left: 0, right: width + 2 };
   return (
     <svg
       className={styles.bar}
-      viewBox={`0 ${-above} ${width + 2} ${height}`}
+      viewBox={`${left} ${-above} ${right - left} ${height}`}
       aria-hidden="true"
       fill="currentColor"
     >
       <g opacity=".65">
         {[0, 10, 20, 30, 40].map((y) => (
-          <Fragment key={y}>{line(1, y, width + 1, y, 1.1)}</Fragment>
+          <Fragment key={y}>
+            {line(Math.max(1, left), y, Math.min(width + 1, right), y, 1.1)}
+          </Fragment>
         ))}
       </g>
-      {!parts[0].from && line(1, 0, 1, 40, 1.8)}
-      {glyph('clef', 15, 20)}
-      {stave.showMeter && (
+      {!piece && !parts[0].from && line(1, 0, 1, 40, 1.8)}
+      {!piece && glyph('clef', 15, 20)}
+      {!piece && stave.showMeter && (
         <>
           {metre(top, 10, 39)}
           {metre(bottom, 30, top.length === 2 ? 47 : 39)}
@@ -918,6 +967,7 @@ export function DrumSystem({
           { indexBar, opening, closing, hands, feet, spans, layouts, from, complete, change, lead },
           part,
         ) => {
+          if (cut && part !== piece) return null;
           const last = layouts.at(-1)!;
           const end = last.start + last.width + (closing ? 13 : 0);
           function voice(layout: SystemBeat, i: number, foot: boolean) {
@@ -1031,7 +1081,7 @@ export function DrumSystem({
           );
         },
       )}
-      {system.regions
+      {(cut ?? system).regions
         .filter(({ bar }) => {
           const part = parts.findIndex((p) => p.indexBar === bar);
           return singleRepeatX(parts[part], part, repeats) === undefined;
@@ -1046,8 +1096,8 @@ export function DrumSystem({
             ))}
           </Fragment>
         ))}
-      {expressionShapes(system)}
-      {system.marks.map(({ parts }, i) => (
+      {expressionShapes(system, cut)}
+      {(cut ?? system).marks.map(({ parts }, i) => (
         <g key={i}>
           {parts.map((p, n) =>
             'symbol' in p ? (
@@ -1249,7 +1299,10 @@ export function DrumKey() {
   );
 }
 
-function expressionShapes(system: ReturnType<typeof computeSystem>) {
+function expressionShapes(
+  system: ReturnType<typeof computeSystem>,
+  drawn: Pick<typeof system, 'expressions' | 'ties'> = system,
+) {
   const { parts, width, baseline, startPoint, finishPoint } = system;
   const expressions = system.expressions.filter(isPhrase);
   const position = (p: Point) => anchor(parts, p);
@@ -1257,11 +1310,11 @@ function expressionShapes(system: ReturnType<typeof computeSystem>) {
     expressions.some((e) => e.kind === 'dynamic' && !comparePoint(e.at, p));
   return (
     <>
-      {system.ties.map((tie, i) => (
+      {drawn.ties.map((tie, i) => (
         <Fragment key={i}>{tie.shape}</Fragment>
       ))}
       {expressions.map((e, i) => {
-        if (e.kind === 'swell') return null;
+        if (e.kind === 'swell' || !drawn.expressions.includes(e)) return null;
         const a = comparePoint(e.at, startPoint) < 0 ? undefined : position(e.at);
         if (e.kind === 'dynamic')
           return a && <Fragment key={i}>{glyph(e.value, a.x, baseline, 0.71)}</Fragment>;

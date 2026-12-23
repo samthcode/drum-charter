@@ -1,5 +1,7 @@
-import type { Section } from '../model-core';
+import { allSheets, type DrumSheet } from '../drums';
+import type { Chart, Section } from '../model-core';
 import { sectionStart } from '../section-tempo';
+import { resolvedSheetLines } from '../sheet';
 import { songTempo } from '../song-tempo';
 import type { Tempo } from '../tempo-unit';
 import { quarterTempo } from './settings';
@@ -16,4 +18,20 @@ export function scoreTempo(
   sectionId = '',
 ): number | undefined {
   return playedTempo(sectionStart(sections, sectionId, songTempo(content)));
+}
+
+/** One of a chart's scores with the tempo it has there. */
+export function scoreInChart(
+  chart: Chart,
+  id: string,
+): { sheet: DrumSheet; tempo?: number } | null {
+  const sheet = allSheets(chart.content).find((s) => s.id === id);
+  if (!sheet) return null;
+  const has = ({ sheets }: { sheets?: DrumSheet[] }) => sheets?.some((s) => s.id === id);
+  const sections = resolvedSheetLines(chart.content.sections);
+  const cue = chart.content.lyricCues?.find(has);
+  const line = cue && chart.source.lines[cue.line]?.id;
+  const owner =
+    sections.find(has) ?? sections.find((s) => line && s.lines.some((l) => l.id === line));
+  return { sheet, tempo: scoreTempo(chart.content, sections, owner?.id) };
 }

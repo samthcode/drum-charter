@@ -67,6 +67,8 @@ const STOPPED: PlayerState = {
 /** Where the music is at this instant, for drawing. */
 export type Position = {
   time: number;
+  /** Which of the played bars this is, counting every time through. */
+  index: number;
   bar: number;
   pass: number;
   /** The place last passed and the one being moved towards, in ticks from the start of the
@@ -115,7 +117,8 @@ const RING_OUT = 1.2;
 /** The place in the written score at a moment of the music. */
 export function placeAt(music: Performance, time: number): Position | null {
   const { bars, moments, duration } = music;
-  const bar = bars[Math.max(0, lastBefore(bars, time))];
+  const index = Math.max(0, lastBefore(bars, time));
+  const bar = bars[index];
   if (!bar) return null;
   const i = lastBefore(moments, time);
   const start = { time: bar.time, tick: bar.ticks[0] };
@@ -127,6 +130,7 @@ export function placeAt(music: Performance, time: number): Position | null {
   const share = to.time > from.time ? (time - from.time) / (to.time - from.time) : 0;
   return {
     time,
+    index,
     bar: bar.bar,
     pass: bar.pass,
     from: from.tick,
@@ -134,6 +138,11 @@ export function placeAt(music: Performance, time: number): Position | null {
     share: Math.max(0, Math.min(1, share)),
     progress: duration ? Math.min(1, time / duration) : 0,
   };
+}
+/** A written bar as played: at this place, or else in this time through, if it can be. */
+function barOf({ bars }: Performance, bar: number, index = -1, pass = 1) {
+  if (bars[index]?.bar === bar) return bars[index];
+  return bars.find((b) => b.bar === bar && b.pass === pass) ?? bars.find((b) => b.bar === bar);
 }
 /** The last item at or before a time, or -1. */
 function lastBefore(items: readonly { time: number }[], time: number) {
@@ -149,11 +158,12 @@ function lastBefore(items: readonly { time: number }[], time: number) {
 
 /** The same musical place in another version of the performance, or its start. */
 export function samePlace(before: Performance, time: number, after: Performance): number {
-  const bar = before.bars[Math.max(0, lastBefore(before.bars, time))];
+  const index = Math.max(0, lastBefore(before.bars, time));
+  const bar = before.bars[index];
   if (!bar) return 0;
-  const match =
-    after.bars.find((b) => b.bar === bar.bar && b.pass === bar.pass) ??
-    after.bars.find((b) => b.bar === bar.bar);
+  // After a D.C. a bar comes round again in the same pass, so only its place tells them apart.
+  const same = before.bars.length === after.bars.length ? index : undefined;
+  const match = barOf(after, bar.bar, same, bar.pass);
   if (!match) return 0;
   const share = Math.min(0.9999, (time - bar.time) / (bar.end - bar.time));
   return match.time + share * (match.end - match.time);
@@ -508,7 +518,13 @@ export function createPlayer() {
 
   function play(
     owner: string,
-    next: { sheet: DrumSheet; play: PlaySettings; sound: SoundSettings; bar?: number },
+    next: {
+      sheet: DrumSheet;
+      play: PlaySettings;
+      sound: SoundSettings;
+      bar?: number;
+      index?: number;
+    },
   ) {
     if (!wake()) return;
     if (state.status !== 'stopped') silence();
@@ -518,8 +534,7 @@ export function createPlayer() {
     applySound(sound);
     claimSpeaker(true);
     const music = make(sheet, playing);
-    const from =
-      next.bar === undefined ? 0 : (music.bars.find((b) => b.bar === next.bar)?.time ?? 0);
+    const from = next.bar === undefined ? 0 : (barOf(music, next.bar, next.index)?.time ?? 0);
     void begin(music, from, playing.countIn);
   }
   function pause() {
@@ -552,14 +567,13 @@ export function createPlayer() {
     claimSpeaker(false);
     set({ status: 'stopped', round: 0 });
   }
-  /** Go to a bar, playing on if it was playing. */
-  function seek(bar: number) {
+  /** Go to a bar, playing on if it was playing. A bar played more than once needs its place among
+   * the played bars. Without one it stays in the same time through if it can. */
+  function seek(bar: number, index?: number) {
     const music = heard()?.run.music ?? held?.music;
     if (!music) return;
     const here = placeAt(music, heard()?.time ?? held!.time);
-    const to =
-      music.bars.find((b) => b.bar === bar && b.pass === here?.pass) ??
-      music.bars.find((b) => b.bar === bar);
+    const to = barOf(music, bar, index, here?.pass);
     if (!to) return;
     if (state.status === 'paused') {
       held = { music, time: to.time };
