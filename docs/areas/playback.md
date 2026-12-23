@@ -51,6 +51,7 @@ Plays drum scores with recorded and built-in kits: the player in the score previ
 - **Accents go past full strength:** a stroke's `velocity` can reach 1.5, so an accent in _ff_ still stands out. That needs the room `HEADROOM` leaves under the limiter. Raise either and accents flatten first.
 - **Loop ranges must keep their identity:** a new `play` object is a change to the music. Memoise anything passed into it.
 - **A sliding line is eased:** notes are not evenly spaced in time, so following each one would make the line lurch. `slideTrack` averages its place over a beat, and the playhead moves a few pixels to stay on the notes.
+- **Everything drawn costs time in every frame:** the browser goes through each placed sign when anything moves, even in a layer of its own. `PlayStage` draws only the lines or bars near the screen. Measure with the processor slowed six times before drawing more.
 - **A bar can be played twice in the same pass** after a D.C., so say which with its `index` among the played bars, not its number and pass.
 - **Tempo units:** the engine counts quarter notes a minute. `quarterTempo` converts from what a chart's tempo counts (`tempoUnit`, or its metre's written beat). Use `scoreTempo` for a score in a section and `playedTempo` where the tempo in force is already known, so that a section's own tempo, metre and unit are all followed. `countedBeat` converts for display.
 - **iPhone silent switch:** `navigator.audioSession.type = 'playback'` lets a score sound with the switch on, if Settings allows it.
