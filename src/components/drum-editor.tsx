@@ -54,6 +54,7 @@ import {
   signAt,
   KIT,
   barMeter,
+  capitalise,
   METRES,
   endOf,
   meterLabel,
@@ -1386,7 +1387,6 @@ function rangeProps(range: readonly [number, number] | undefined, i: number, hel
     'data-range-end': i === to || undefined,
   };
 }
-const capitalise = (text: string) => text[0].toUpperCase() + text.slice(1);
 
 /** `part` is the selected eighth when the beat is split. `step` counts within it, or through the
  * polyrhythm at `rhythm` in the score, where the bar and beat follow the step. */
