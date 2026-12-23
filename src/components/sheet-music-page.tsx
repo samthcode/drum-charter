@@ -416,7 +416,7 @@ export function SheetMusicView() {
         <>
           <div className={styles.tools}>
             <ActionMenu
-              label="Sort scores"
+              label={`Sort scores: ${scoreSort}`}
               trigger={
                 <>
                   {scoreSort}

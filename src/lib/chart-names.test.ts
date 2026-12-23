@@ -316,6 +316,9 @@ describe('chart names', () => {
     expect(blank.content.sections).toEqual([]);
     expect(blank.initialTimingPending).toBeUndefined();
 
+    charts[0].content.tempoUnit = 'eighth';
+    expect(blankArrangement(lib, song, true).content.tempoUnit).toBe('eighth');
+
     charts[0].content.bpm = null;
     expect(blankArrangement(lib, song, true).initialTimingPending).toBe(true);
     expect(blankArrangement(lib, song, false).initialTimingPending).toBeUndefined();

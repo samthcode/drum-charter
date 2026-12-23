@@ -116,6 +116,11 @@ test('Settings Delete library uses a confirmation modal and Setlists menu suppor
     [],
   );
 
+  // The Cut page's prompts and numbers sit back from the lyrics but stay readable.
+  await page.goto(`/charts/${fixture.first.chart.id}/cut`);
+  await expect(page.getByRole('button', { name: /^Add note for/ }).first()).toBeVisible();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
   // Settings is a list of flat pages; Backup & storage gates Delete local library behind a modal.
   await page.goto('/settings');
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();

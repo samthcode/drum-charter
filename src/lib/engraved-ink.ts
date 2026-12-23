@@ -8,6 +8,7 @@ import type { Shape } from './print/display';
 
 export type Kind =
   | 'head'
+  | 'dot'
   | 'stem'
   | 'beam'
   | 'rest'
@@ -145,7 +146,14 @@ export function inkOf(shape: Shape): Ink[] {
         : ink('other', 'line', line);
     return width === 5 ? ink('beam', 'beam', line) : ink('other', 'line', line);
   }
-  if (shape.kind !== 'path') return [];
+  if (shape.kind === 'circle') {
+    const { cx, cy, r } = shape;
+    const round = Array.from({ length: 12 }, (_, i): Point => {
+      const turn = (i * Math.PI) / 6;
+      return [cx + r * Math.cos(turn), cy + r * Math.sin(turn)];
+    });
+    return ink('dot', 'dot', [round]);
+  }
   const name = NAMES.get(shape.d) ?? '';
   const placed = outline(shape.d).map((points) =>
     points.map(([x, y]): Point => [shape.tx + shape.s * x, shape.ty + shape.s * y]),
