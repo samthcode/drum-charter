@@ -512,8 +512,8 @@ test('editing a merged lyric gap preserves both imported scores', async ({ page 
   await button(page, 'Edit cues').tap();
   await page.getByRole('button', { name: /Edit cue after line 1: Rim · Kick/ }).tap();
   const dialog = page.getByRole('dialog', { name: 'Edit lyric cue' });
-  await expect(button(dialog, 'Edit Gap one 4/4 · 1 bar')).toBeVisible();
-  await expect(button(dialog, 'Edit Gap two 4/4 · 1 bar')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /^Gap one/ })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /^Gap two/ })).toBeVisible();
   await dialog.getByLabel('Cue note').fill('Together');
   await button(dialog, 'Save cue').tap();
   await button(page, 'Done').tap();
@@ -1106,6 +1106,9 @@ test.describe('linked scores edited from an open form', () => {
   const notes = (page: Page) =>
     page.locator('.timeline-row').first().locator('[data-field="notes"]');
   const prompt = (page: Page) => page.getByRole('dialog', { name: 'Update linked score?' });
+  /** The rows of a section's form, which opens one score at a time once it has several. */
+  const rows = (page: Page, name: string) =>
+    page.locator('[aria-expanded]').filter({ hasText: name });
 
   /** The first section holds two placements of one score, and its form is open. */
   async function openLinkedSection(page: Page) {
@@ -1136,12 +1139,13 @@ test.describe('linked scores edited from an open form', () => {
       page,
     }) => {
       await openLinkedSection(page);
+      await rows(page, 'Pocket').first().tap();
       await page
         .getByRole('button', {
           name: change === 'copy' ? 'Make a copy · Pocket' : /^Remove Pocket\b/,
         })
-        .first()
         .tap();
+      await rows(page, 'Pocket').last().tap();
       await rename(page, 'Pocket', 'Louder');
       // The still-stored sibling would be updated right away until this form saves, so prompt.
       await expect(prompt(page)).toContainText('1 other place in this chart');
@@ -1159,6 +1163,7 @@ test.describe('linked scores edited from an open form', () => {
 
   test('going back to a linked edit to keep editing saves it the next time', async ({ page }) => {
     await openLinkedSection(page);
+    await rows(page, 'Pocket').last().tap();
     await rename(page, 'Pocket', 'Louder');
     await button(prompt(page), 'Keep editing').tap();
     await expect(prompt(page)).toBeHidden();
@@ -1168,14 +1173,16 @@ test.describe('linked scores edited from an open form', () => {
     await button(editor, 'Save').tap();
     await button(prompt(page), 'Update linked').tap();
     await expect(prompt(page)).toBeHidden();
-    await expect(page.getByRole('button', { name: /^Edit Loudest/ })).toHaveCount(2);
+    await expect(rows(page, 'Loudest')).toHaveCount(2);
   });
 
   test('cancelling the form after a linked update keeps every placement linked', async ({
     page,
   }) => {
     await openLinkedSection(page);
-    await page.getByRole('button', { name: 'Make a copy · Pocket' }).first().tap();
+    await rows(page, 'Pocket').first().tap();
+    await page.getByRole('button', { name: 'Make a copy · Pocket' }).tap();
+    await rows(page, 'Pocket').last().tap();
     await rename(page, 'Pocket', 'Louder');
     await button(prompt(page), 'Update linked').tap();
     await expect(prompt(page)).toBeHidden();
@@ -1183,7 +1190,10 @@ test.describe('linked scores edited from an open form', () => {
     await button(page, 'Discard').tap();
     await expect(previews(page, 'Louder')).toHaveCount(2);
     await notes(page).tap();
-    await expect(page.getByRole('button', { name: 'Make a copy · Louder' })).toHaveCount(2);
+    for (const row of await rows(page, 'Louder').all()) {
+      await row.tap();
+      await expect(page.getByRole('button', { name: 'Make a copy · Louder' })).toBeVisible();
+    }
   });
 
   test('a score changed in another tab is kept, and the edit becomes a copy', async ({
@@ -1201,6 +1211,7 @@ test.describe('linked scores edited from an open form', () => {
     await expect(scores(other)).toContainText('Second tab');
     await saved(other);
 
+    await rows(page, 'Pocket').last().tap();
     await rename(page, 'Pocket', 'First tab');
     await button(prompt(page), 'Update linked').tap();
     await expect(page.getByText('Score changed elsewhere. Saved a copy.')).toBeVisible();
@@ -1245,7 +1256,7 @@ test.describe('linked scores edited from an open form', () => {
     await expect(form).toHaveCount(0);
     await details.nth(2).tap();
     await expect(form.getByRole('button', { name: /^Edit Pocket\b/ })).toBeVisible();
-    await expect(form.getByText('Linked to Sheet Music')).toHaveCount(0);
+    await expect(form.getByRole('button', { name: /^Make a copy/ })).toHaveCount(0);
   });
 
   test('a lyric cue can still be deleted after a linked update', async ({ page }) => {

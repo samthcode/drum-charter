@@ -1,0 +1,237 @@
+.row {
+  border-top: 1px solid var(--border-subtle);
+}
+.head {
+  appearance: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 52px 15px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 54px;
+  padding: 7px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.head > svg:last-child {
+  color: var(--muted);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.row[data-open] .head > svg:last-child {
+  transform: rotate(180deg);
+}
+.head [data-fam] {
+  fill: currentColor;
+}
+.head:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+.name {
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.name strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.name small {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.name b {
+  color: var(--text);
+  font-weight: 560;
+}
+.name b[data-trouble] {
+  color: var(--warning);
+}
+.body {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 10px;
+}
+
+.plays {
+  display: grid;
+  gap: 8px;
+  padding-top: 2px;
+}
+.mode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+.label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 560;
+}
+.note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.note[data-trouble] {
+  color: var(--warning);
+}
+
+.map {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-auto-rows: 44px;
+  row-gap: 3px;
+  overflow: hidden;
+  border-radius: 9px;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.bar {
+  z-index: 1;
+  position: relative;
+  display: block;
+  margin: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+/* Beats the app's own look for text fields, here and below. */
+.map .bar input[type='radio'] {
+  appearance: none;
+  position: absolute;
+  inset: 1px;
+  width: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.035);
+  cursor: inherit;
+}
+.map .bar input[type='radio']:checked {
+  background: var(--text);
+}
+.map .bar input[type='radio']:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+.map .bar input[type='radio']:checked:focus-visible {
+  outline-color: var(--drawer-surface);
+  outline-offset: -4px;
+}
+.bar span {
+  position: absolute;
+  top: 5px;
+  left: 7px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 560;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.bar[data-own] span {
+  color: var(--text);
+}
+.map .bar input:checked + span {
+  color: var(--drawer-surface);
+}
+.block {
+  z-index: 0;
+  align-self: stretch;
+  min-width: 0;
+  margin: 1px 0;
+  padding: 23px 7px 0;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.075);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 560;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.block[data-own] {
+  background: rgba(255, 255, 255, 0.26);
+}
+.block[data-first] {
+  margin-left: 1px;
+  border-radius: 7px 0 0 7px;
+}
+.block[data-last] {
+  margin-right: 1px;
+  border-radius: 0 7px 7px 0;
+}
+.block[data-first][data-last] {
+  border-radius: 7px;
+}
+@media (hover: hover) {
+  .map .bar:hover input[type='radio']:not(:checked) {
+    background: rgba(255, 255, 255, 0.1);
+  }
+}
+
+.stepper {
+  display: flex;
+  align-items: center;
+}
+.stepper .label {
+  flex: 1;
+  white-space: nowrap;
+}
+.stepper button {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--selection-radius);
+  background: none;
+  color: var(--text);
+  touch-action: manipulation;
+}
+.stepper button:disabled {
+  opacity: 0.35;
+}
+.plays .stepper input[type='text'] {
+  width: 64px;
+  min-height: 42px;
+  padding: 0 4px;
+  border-radius: var(--selection-radius);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 13px;
+  font-weight: 560;
+}
+.setting small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}

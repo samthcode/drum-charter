@@ -41,7 +41,7 @@ import {
   type SectionEditDraft,
 } from '@/lib/sheet';
 import { canAutoUpdateBars, computeSectionBarSuggestions, timingWindow } from '@/lib/bar-detection';
-import { sectionStart } from '@/lib/section-tempo';
+import { barMeters, sectionStart } from '@/lib/section-tempo';
 import { parseBarCount } from '@/lib/bar-count';
 import { nextTempo, tempoText, type TempoUnit } from '@/lib/tempo-unit';
 import { SectionTiming, type TimingLabel, type TimingPreview } from './section-timing';
@@ -382,6 +382,14 @@ export function SectionEditSheet({
       prefs.sectionNumbering,
     ],
   );
+
+  /** Each bar's metre as this draft would leave it, for placing scores. */
+  const meters = useMemo(() => {
+    const draft = structuredClone(section);
+    applyDraft(draft);
+    const rows = sections.map((row) => (row.id === section.id ? draft : row));
+    return barMeters(rows, section.id, { bpm: songBpm, meter, unit: tempoUnit });
+  }, [section, sections, applyDraft, songBpm, meter, tempoUnit]);
 
   const changesFor = useCallback(
     (nextTiming = timing) =>
@@ -1051,6 +1059,7 @@ export function SectionEditSheet({
                 meter={start.meter}
                 tempo={playedTempo(start)}
                 label={isCue ? cueLabel(notes) : liveLabel}
+                meters={isCue ? undefined : meters}
                 reuse={{
                   sections: previewSections,
                   open: previewSection,

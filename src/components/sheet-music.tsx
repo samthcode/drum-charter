@@ -65,6 +65,7 @@ import {
   type LinkedPlace,
   type SheetsDraft,
 } from '@/lib/drums';
+import { chartPlaysText, inPlayOrder } from '@/lib/score-placement';
 import { reusePlaces, usesScore, type ReuseChoices, type ReusePlace } from '@/lib/score-reuse';
 import { pluralize } from '@/lib/format';
 import type { Library, LyricCue, Section } from '@/lib/model-core';
@@ -74,6 +75,7 @@ import { useScoreLabels, useScoreList } from './score-list';
 import { DrumKey, DrumScore } from './drum-stave';
 import { AlsoUseIn, WhereUsed } from './score-uses';
 import { PillHeroButton, PillIconCell } from './pill-dock';
+import { PlaysWith, PlayScoresSwitch, ScoreRow, useListOrder } from './score-places';
 import { pickBars, ScorePlayerBar, usePlayerPanel } from './score-player';
 import { ScoreStage } from './score-stage';
 import { usePreferences } from './preferences';
@@ -271,7 +273,9 @@ function LinkedNote({ sheet, onUnlink }: { sheet: DrumSheet; onUnlink: () => voi
   return (
     <div className={styles.linked}>
       <Link2 size={14} aria-hidden="true" />
-      <span>Linked to Sheet Music</span>
+      <span>
+        Linked<span className={styles.linkedTo}> to Sheet Music</span>
+      </span>
       <button
         type="button"
         className={styles.action}
@@ -612,6 +616,7 @@ export function CueMusic({ cue }: { cue?: LyricCue }) {
 
 function InlineScoreButton({
   sheet,
+  plays,
   ariaLabel,
   descriptionId,
   scale,
@@ -620,6 +625,8 @@ function InlineScoreButton({
   scaling,
 }: {
   sheet: DrumSheet;
+  /** Which bars it plays in, where that needs saying. */
+  plays?: string;
   ariaLabel: string;
   descriptionId: string;
   scale: number;
@@ -707,9 +714,10 @@ function InlineScoreButton({
       <span className={styles.collapsed} data-hidden={!!sheet.hidden}>
         <Music2 size={14} />
         <span>
-          {scoreName(sheet)} · {pluralize(sheet.bars.length, 'bar')}
+          {scoreName(sheet)} · {plays ?? pluralize(sheet.bars.length, 'bar')}
         </span>
       </span>
+      {plays && !sheet.hidden && <span className={styles.when}>{plays}</span>}
       {sheet.hidden ? (
         <span hidden id={descriptionId}>
           {describeScore(sheet)}
@@ -737,7 +745,8 @@ function InlineScoreButton({
   );
 }
 
-export function InlineMusic({ sheets, owner }: { sheets?: DrumSheet[]; owner: string }) {
+export function InlineMusic({ sheets: placed, owner }: { sheets?: DrumSheet[]; owner: string }) {
+  const sheets = inPlayOrder(placed);
   const specimen = useContext(SpecimenMusic);
   const open = useContext(OpenMusic);
   const scale = useContext(MusicScale);
@@ -774,23 +783,28 @@ export function InlineMusic({ sheets, owner }: { sheets?: DrumSheet[]; owner: st
     );
   return (
     <span className={styles.inline}>
-      {sheets.map((sheet, index) => (
-        <InlineScoreButton
-          key={sheet.id}
-          sheet={sheet}
-          ariaLabel={
-            'Preview ' +
-            labels.label(sheet, index, '· ' + pluralize(sheet.bars.length, 'bar')) +
-            ' · ' +
-            owner
-          }
-          descriptionId={labels.description(index)}
-          scale={scale}
-          defaultMusicScale={defaultMusicScale}
-          onOpen={open}
-          scaling={scaling}
-        />
-      ))}
+      {sheets.map((sheet, index) => {
+        const plays = chartPlaysText(sheet, sheets);
+        return (
+          <InlineScoreButton
+            key={sheet.id}
+            sheet={sheet}
+            plays={plays}
+            ariaLabel={
+              'Preview ' +
+              labels.label(sheet, index, '· ' + pluralize(sheet.bars.length, 'bar')) +
+              (plays ? ` · plays ${plays[0].toLowerCase()}${plays.slice(1)}` : '') +
+              ' · ' +
+              owner
+            }
+            descriptionId={labels.description(index)}
+            scale={scale}
+            defaultMusicScale={defaultMusicScale}
+            onOpen={open}
+            scaling={scaling}
+          />
+        );
+      })}
     </span>
   );
 }
@@ -1157,6 +1171,7 @@ export function SheetAttachments({
   tempo,
   label,
   reuse,
+  meters,
 }: {
   draft: SheetsDraft;
   onChange: Dispatch<SetStateAction<SheetsDraft>>;
@@ -1172,6 +1187,9 @@ export function SheetAttachments({
     choices: ReuseChoices;
     onChange: Dispatch<SetStateAction<ReuseChoices>>;
   };
+  /** The metre of each bar of the section, or null while its length is unknown. Left out for a
+   * cue, which takes no time in Play, so its scores have no place to play. */
+  meters?: readonly string[] | null;
 }) {
   const { library, mutate, getLibrary } = useWorkspace();
   const host = useContext(ChartMusic);
@@ -1195,7 +1213,10 @@ export function SheetAttachments({
   const [picking, setPicking] = useState(false);
   const [choosingMeter, setChoosingMeter] = useState(false);
   const saved = library.sheetMusic ?? [];
-  const labels = useScoreLabels(sheets);
+  const listed = useListOrder(sheets);
+  const labels = useScoreLabels(listed);
+  /** One score is open at a time, and a score on its own starts that way. */
+  const [opened, setOpened] = useState<string | null>(sheets.length === 1 ? sheets[0].id : null);
   const container = useRef<HTMLDivElement>(null);
   const reveal = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -1212,10 +1233,10 @@ export function SheetAttachments({
       const body = button.closest<HTMLElement>('.pill-sheet-body');
       if (!body) return;
       const viewport = body.getBoundingClientRect();
-      const item = button.getBoundingClientRect();
-      if (item.bottom > viewport.bottom || item.top < viewport.top) {
-        body.scrollTop += item.top - viewport.top - 8;
-      }
+      const { bottom } = button.getBoundingClientRect();
+      // From the score's own heading down, so where it plays is in view too.
+      const { top } = (button.closest('[data-open]') ?? button).getBoundingClientRect();
+      if (bottom > viewport.bottom || top < viewport.top) body.scrollTop += top - viewport.top - 8;
     });
     return () => cancelAnimationFrame(frame);
   }, [editing, picking, sheets]);
@@ -1234,6 +1255,7 @@ export function SheetAttachments({
   function insert(sheet: DrumSheet) {
     setPicking(false);
     reveal.current = sheet.id;
+    setOpened(sheet.id);
     change((list) => [...list, sheet]);
   }
   const replace = (next: DrumSheet) =>
@@ -1338,8 +1360,24 @@ export function SheetAttachments({
           </button>
         )}
       </div>
-      {sheets.map((sheet, index) => (
-        <div key={sheet.id} className={styles.item}>
+      {listed.map((sheet, index) => (
+        <ScoreRow
+          key={sheet.id}
+          sheet={sheet}
+          sheets={sheets}
+          meters={meters}
+          meta={scoreMeta(sheet)}
+          open={opened === sheet.id}
+          onToggle={() => setOpened(opened === sheet.id ? null : sheet.id)}
+        >
+          {meters !== undefined && (
+            <PlaysWith
+              sheet={sheet}
+              sheets={sheets}
+              meters={meters}
+              onChange={(playsFrom) => replace({ ...sheet, playsFrom })}
+            />
+          )}
           <button
             type="button"
             className={styles.pick}
@@ -1351,36 +1389,40 @@ export function SheetAttachments({
               setEditing(sheet);
             }}
           >
-            <span>
-              <strong>{scoreName(sheet)}</strong> <small>{scoreMeta(sheet)}</small>
-            </span>
-            <DrumScore sheet={sheet} id={labels.description(index)} />
+            <DrumScore sheet={sheet} musicScale={0.75} id={labels.description(index)} />
           </button>
-          <button
-            type="button"
-            className={styles.action}
-            aria-label={`${sheet.hidden ? 'Show inline' : 'Hide this sheet'} · ${index + 1} · ${scoreName(sheet)}`}
-            onClick={() => replace({ ...sheet, hidden: !sheet.hidden })}
-          >
-            {sheet.hidden ? <Eye size={16} /> : <EyeOff size={16} />}
-          </button>
-          <button
-            type="button"
-            className={styles.action}
-            aria-label={'Remove ' + labels.label(sheet, index)}
-            aria-describedby={labels.description(index)}
-            onClick={() => change((list) => list.filter((s) => s.id !== sheet.id))}
-          >
-            <Trash2 size={15} />
-          </button>
-          {sheet.sourceId && saved.some((s) => s.id === sheet.sourceId) && (
-            <LinkedNote
-              sheet={sheet}
-              onUnlink={() => {
-                reveal.current = sheet.id;
-                replace(unlinkedMusic(sheet));
-              }}
-            />
+          <div className={styles.about}>
+            {sheet.sourceId && saved.some((s) => s.id === sheet.sourceId) && (
+              <LinkedNote
+                sheet={sheet}
+                onUnlink={() => {
+                  reveal.current = sheet.id;
+                  replace(unlinkedMusic(sheet));
+                }}
+              />
+            )}
+            <button
+              type="button"
+              className={styles.action}
+              aria-label={`${sheet.hidden ? 'Show inline' : 'Hide this sheet'} · ${index + 1} · ${scoreName(sheet)}`}
+              onClick={() => replace({ ...sheet, hidden: !sheet.hidden })}
+            >
+              {sheet.hidden ? <Eye size={16} /> : <EyeOff size={16} />}
+            </button>
+            <button
+              type="button"
+              className={styles.action}
+              aria-label={'Remove ' + labels.label(sheet, index)}
+              aria-describedby={labels.description(index)}
+              onClick={() => change((list) => list.filter((s) => s.id !== sheet.id))}
+            >
+              <Trash2 size={15} />
+            </button>
+          </div>
+          {conflict === sheet.id && (
+            <p className={styles.conflict} role="status">
+              Score changed elsewhere. Saved a copy.
+            </p>
           )}
           {reuse && reusable && (
             <AlsoUseIn
@@ -1390,13 +1432,9 @@ export function SheetAttachments({
               onChange={(places, on) => reuseIn(sheet, places, on)}
             />
           )}
-          {conflict === sheet.id && (
-            <p className={styles.conflict} role="status">
-              Score changed elsewhere. Saved a copy.
-            </p>
-          )}
-        </div>
+        </ScoreRow>
       ))}
+      {meters !== undefined && sheets.some((s) => s.playsFrom) && <PlayScoresSwitch />}
       {(editing || picking || choosingMeter || linkedPrompt) &&
         createPortal(
           <>
