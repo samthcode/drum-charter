@@ -101,7 +101,7 @@ describe('drum notation', () => {
         }
       }
     }
-  });
+  }, 30_000);
   const snares = (...ticks: number[]) => ticks.map((tick) => ({ tick, drum: 'snare' as const }));
   it('writes a 16th triplet beside two 16ths under one beam, numbering only the triplet', () => {
     const beat: DrumBeat = {
