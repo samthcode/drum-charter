@@ -12,25 +12,54 @@ import {
   type ListenExtra,
   type ListenProvider,
 } from '@/lib/listen';
-import { LISTEN_EXTRA_ICONS, ProviderMark } from './listen-on';
+import { LISTEN_EXTRA_ICONS, ListenCover, ProviderMark } from './listen-on';
 import { PillHeroButton } from './pill-dock';
 import { usePreferences } from './preferences';
+import { recentSongs } from '@/lib/chart-names';
+import type { Song } from '@/lib/model-core';
 import type { Preferences } from '@/lib/preferences-core';
-import { SettingRow, SettingsGroup, SettingsModeBarContext } from './settings-controls';
+import { PageLayout, SettingRow, SettingsGroup, SettingsModeBarContext } from './settings-controls';
 import { Switch } from './ui';
 import { useDragReorder } from './use-drag-reorder';
+import { useWorkspace } from './workspace';
 
 const EXTRA_PREFS = {
   'drum-covers': 'listenDrumCovers',
   'drum-cams': 'listenDrumCams',
 } as const satisfies Record<ListenExtra, keyof Preferences>;
 
+/** The latest song's own cover, working as it does on its sheet, to try the choices below on. */
+function CoverTester({ song }: { song: Song }) {
+  const { prefs } = usePreferences();
+  return (
+    <div className="settings-tester">
+      <div className="settings-listen-try">
+        <ListenCover song={song} />
+        <div>
+          <strong>{song.title}</strong>
+          <span>Tap for {LISTEN_PROVIDER_NAMES[prefs.listenProvider]} · hold for more</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function ListeningPage() {
+  const { library } = useWorkspace();
+  const [latest] = recentSongs(library.songs, library.charts, 1);
+  return (
+    <PageLayout picture={latest && <CoverTester song={latest.song} />}>
+      <ListenSettings />
+    </PageLayout>
+  );
+}
+
 /**
- * Cover art on the Sheet page: which service a tap opens, which services the hold sheet lists
- * and in what order (numbered handles that drag, or Reorder's arrows, as in a setlist; the
- * default always stays first), and the drum video searches beside them.
+ * Which service a tap on the cover opens, which services the hold sheet lists and in what
+ * order (numbered handles that drag, or Reorder's arrows, as in a setlist; the default always
+ * stays first), and the drum video searches beside them.
  */
-export function ListenSettings() {
+function ListenSettings() {
   const { prefs, updatePrefs, setPref } = usePreferences();
   const selectId = useId();
   const setModeBar = useContext(SettingsModeBarContext);

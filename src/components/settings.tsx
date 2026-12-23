@@ -10,6 +10,7 @@ import {
   FilePlus2,
   Footprints,
   HardDrive,
+  Headphones,
   House,
   ListMusic,
   Palette,
@@ -28,11 +29,13 @@ import {
   TEXT_SIZE_MIN,
   chartScalePercent,
   groupSummary,
+  listeningSummary,
   SETTINGS_INDEX,
   resizeTogether,
   searchSettings,
   settingsHref,
   settingsPageTitle,
+  settingsRowPage,
   type SettingsIndexEntry,
   type SettingsPageId,
 } from '@/lib/settings-catalogue';
@@ -55,12 +58,14 @@ import {
   SheetPage,
 } from './settings-pages';
 import { BackupPage, backupDateLabel } from './settings-backup';
+import { ListeningPage } from './settings-listen';
 import { focusInPlace } from './use-visual-viewport';
 
 const PAGE_ICONS: Record<SettingsPageId, ReactNode> = {
   sheet: <Rows3 size={18} aria-hidden="true" />,
   colours: <Palette size={18} aria-hidden="true" />,
   click: <Drum size={18} aria-hidden="true" />,
+  listening: <Headphones size={18} aria-hidden="true" />,
   gig: <Footprints size={18} aria-hidden="true" />,
   'new-songs': <FilePlus2 size={18} aria-hidden="true" />,
   home: <House size={18} aria-hidden="true" />,
@@ -71,6 +76,7 @@ const PAGE_BODIES: Record<SettingsPageId, () => ReactNode> = {
   sheet: SheetPage,
   colours: ColoursPage,
   click: ClickPage,
+  listening: ListeningPage,
   gig: GigPage,
   'new-songs': NewSongsPage,
   home: HomePage,
@@ -153,6 +159,7 @@ function SettingsHome({ onReset }: { onReset: () => void }) {
     sheet: groupSummary('sheet', prefs),
     colours: groupSummary('colours', prefs),
     click: groupSummary('click', prefs),
+    listening: listeningSummary(prefs),
     gig: groupSummary('gig', prefs),
     'new-songs': groupSummary('new-songs', prefs),
     home: groupSummary('home', prefs),
@@ -301,6 +308,8 @@ export function SettingsView({ page }: { page?: SettingsPageId }) {
     const row = window.location.hash.slice(1);
     // Row ids are plain words; anything else (a stray or malformed hash) is left alone.
     if (!/^[\w-]+$/.test(row)) return;
+    const home = page && settingsRowPage(page, row);
+    if (home && home !== page) return replaceUrl(settingsHref(home, row));
     const timer = window.setTimeout(() => {
       flashRow(row);
       replaceUrl(window.location.pathname + window.location.search, { scroll: false });

@@ -36,7 +36,6 @@ import {
   PaletteSwatch,
   ViewWireframe,
 } from './settings-pictures';
-import { ListenSettings } from './settings-listen';
 import { SettingsSpecimen, useSpecimen, type SpecimenMode } from './settings-specimen';
 import { ChoiceDrawer } from './choice-drawer';
 import { usePreferences } from './preferences';
@@ -211,7 +210,6 @@ export function SheetPage() {
           onChange={(value) => setPref('drumPasteMode', value)}
         />
       </SettingsGroup>
-      <ListenSettings />
       <SettingsGroup title="Diagnostics">
         <SwitchSetting
           id="timing-inspector"
@@ -225,7 +223,7 @@ export function SheetPage() {
   );
 }
 
-/* ── Colours ───────────────────────────────────────────────────────── */
+/* ── Colours & motion ─────────────────────────────────────────────────── */
 
 const PALETTE_CAPTIONS: Record<Preferences['highlightPalette'], string> = {
   orchid: 'Editorial',
@@ -535,6 +533,8 @@ export function ClickPage() {
           ]}
           onChange={(value) => setPref('tapCount', value)}
         />
+      </SettingsGroup>
+      <SettingsGroup title="Audio">
         <SwitchSetting
           id="stop-audio"
           label="Stop when Audio closes"
