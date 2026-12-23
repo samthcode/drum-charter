@@ -203,6 +203,13 @@
   align-items: center;
   gap: 8px;
 }
+/* Four choices need a phone's whole width, so their name goes above them. */
+@media (max-width: 480px) {
+  .row[data-long] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}
 .label,
 .slider label {
   font-size: 13px;

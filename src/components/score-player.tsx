@@ -216,12 +216,10 @@ export function ScorePlayerBar({
 const barsLabel = ([from, to]: readonly [number, number]) =>
   from === to ? `bar ${from + 1}` : `bars ${from + 1} to ${to + 1}`;
 
-function Row({ label, id, children }: { label: string; id?: string; children: ReactNode }) {
+function Row({ label, long, children }: { label: string; long?: boolean; children: ReactNode }) {
   return (
-    <div className={styles.row}>
-      <span id={id} className={styles.label}>
-        {label}
-      </span>
+    <div className={styles.row} data-long={long || undefined}>
+      <span className={styles.label}>{label}</span>
       {children}
     </div>
   );
@@ -308,7 +306,7 @@ export function TempoPanel({ player, sheet }: { player: ScorePlayer; sheet: Drum
           onChange={player.setSpeed}
         />
       </Row>
-      <Row label="Speed up 5%">
+      <Row label="Speed up 5%" long>
         <Segmented
           label="Speed up 5%"
           value={player.climb?.every ?? 0}
@@ -321,7 +319,7 @@ export function TempoPanel({ player, sheet }: { player: ScorePlayer; sheet: Drum
           onChange={(every) => player.setClimb(every ? { by: 0.05, every } : null)}
         />
       </Row>
-      <Row label="Feel">
+      <Row label="Feel" long>
         <Segmented
           label="Feel"
           value={player.feel ?? 'written'}
@@ -452,7 +450,7 @@ export function ClickPanel({
         />
       </Row>
       {countIn && (
-        <Row label="Count-in">
+        <Row label="Count-in" long>
           <Segmented<PlayerMemory['countIn']>
             label="Count-in"
             value={memory.countIn}
