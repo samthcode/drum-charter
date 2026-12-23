@@ -162,6 +162,7 @@ test('arrangement edits flow into gig view and print, and drag reordering persis
   await expect(page.locator('.running-entry[data-dragging="true"]')).toHaveCount(0);
   await page.mouse.up();
   await expect(page.locator('.running-song').first()).toContainText('Northbound');
+  await page.waitForFunction(() => document.getAnimations().length === 0);
   await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
   await page.mouse.down();
   await page.mouse.move(end.x + end.width / 2, end.y + end.height * 0.75, { steps: 10 });
@@ -222,6 +223,55 @@ test('a song removed from a setlist comes back with its note by Undo', async ({ 
   await expect(songs).toHaveCount(3);
   await expect(songs.nth(1)).toContainText('Paper Satellites');
   await expect(page.locator('.running-entry').nth(1)).toContainText('Acoustic interlude');
+});
+
+test('unsaved transition notes are only thrown away after asking', async ({ page }) => {
+  await importSetlist(page);
+  await page.goto('/setlists');
+  await page.getByRole('link', { name: /Friday Night/ }).click();
+  await page.getByRole('button', { name: 'Options for song 1' }).click();
+  const options = page.getByRole('dialog', { name: 'Northbound' });
+  const prompt = page.getByRole('dialog', { name: 'Discard changes?' });
+  // Nothing typed: it closes without a question.
+  await options.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(options).toHaveCount(0);
+  await expect(prompt).toHaveCount(0);
+  await page.getByRole('button', { name: 'Options for song 1' }).click();
+  const notes = page.getByLabel('Transition notes');
+  await notes.fill('Straight into the next one');
+  await page.keyboard.press('Escape');
+  await prompt.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(prompt).toHaveCount(0);
+  await expect(notes).toHaveValue('Straight into the next one');
+  // The browser's Back asks too, and stays on the setlist.
+  const url = page.url();
+  await page.goBack();
+  await expect(prompt).toBeVisible();
+  await expect(page).toHaveURL(url);
+  await prompt.getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(options).toHaveCount(0);
+  await expect(page.locator('.running-entry').first()).not.toContainText('Straight into');
+  await page.getByRole('button', { name: 'Options for song 1' }).click();
+  await notes.fill('Straight into the next one');
+  await options.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(prompt).toHaveCount(0);
+  await expect(page.locator('.running-entry').first()).toContainText('Straight into');
+});
+
+test('gig view keeps the question mark on estimated bars until it is turned off', async ({
+  page,
+}) => {
+  const fixture = setlistFixture();
+  Object.assign(fixture.first.chart.content.sections[1], { barsAuto: true, barsConfident: false });
+  fixture.setlist.entries[0].chartId = fixture.first.chart.id;
+  await importSetlist(page, fixture);
+  await page.getByRole('link', { name: 'Start set', exact: true }).click();
+  const verse = page.locator('.timeline-row').filter({ hasText: 'Verse 1' });
+  await expect(verse.locator('.timeline-bars')).toHaveText('8?');
+  await page.goto('/settings/gig');
+  await page.getByRole('switch', { name: 'Mark estimated bars' }).click();
+  await page.goto(`/setlists/${fixture.setlist.id}/play/${fixture.setlist.entries[0].id}/chart`);
+  await expect(verse.locator('.timeline-bars')).toHaveText('8');
 });
 
 test('setlist search prioritizes sets, searches their contents, and still opens songs and catalog recordings', async ({

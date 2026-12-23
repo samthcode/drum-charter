@@ -178,16 +178,14 @@ export function ChartTimeline({
   );
   const labelSignature = useMemo(
     () =>
-      compact
-        ? ''
-        : sections
-            .map((section) => sheetLabel(section, sections, prefs.sectionNumbering) ?? '')
-            .join('\u0000'),
-    [compact, prefs.sectionNumbering, sections],
+      sections
+        .map((section) => sheetLabel(section, sections, prefs.sectionNumbering) ?? '')
+        .join('\u0000'),
+    [prefs.sectionNumbering, sections],
   );
 
   useLayoutEffect(() => {
-    if (compact || !labelSignature) return;
+    if (!labelSignature) return;
     const timeline = listRef.current?.closest<HTMLElement>('.timeline');
     const labels = listRef.current?.querySelectorAll<HTMLElement>('.timeline-section');
     const canvas = getMeasureContext();
@@ -200,7 +198,7 @@ export function ChartTimeline({
       ...[...labels].map((label) => canvas.measureText(label.textContent ?? '').width),
     );
     timeline.style.setProperty('--section-width', `${Math.ceil(width) + 2}px`);
-  }, [compact, labelSignature, paired, chartSize, prefs.defaultChartScale]);
+  }, [labelSignature, paired, chartSize, prefs.defaultChartScale]);
 
   const activeEdit =
     editable && editingTarget
@@ -321,6 +319,7 @@ export function ChartTimeline({
                   lyricCues={lyricCues}
                   editable={editable}
                   gig={gig}
+                  showEstimates={!gig || prefs.gigShowEstimates}
                   compact={compact}
                   paired={paired}
                   showRowLyricButton={showRowLyricButton}
@@ -415,6 +414,7 @@ const TimelineRow = memo(function TimelineRow({
   lyricCues,
   editable,
   gig,
+  showEstimates,
   compact,
   paired,
   showRowLyricButton,
@@ -432,6 +432,7 @@ const TimelineRow = memo(function TimelineRow({
   lyricCues?: readonly LyricCue[];
   editable: boolean;
   gig: boolean;
+  showEstimates: boolean;
   compact: boolean;
   paired: boolean;
   showRowLyricButton: boolean;
@@ -467,7 +468,7 @@ const TimelineRow = memo(function TimelineRow({
       {notes}
     </>
   );
-  const showUncertain = !gig && isUncertainBars(section);
+  const showUncertain = showEstimates && isUncertainBars(section);
   const hasLyrics = !section.cue && section.lines.length > 0;
   const sectionLyricCues = source
     ? lyricCuesForSection(lyricCues, section, source, { pinnedOnly: true })
