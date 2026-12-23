@@ -118,6 +118,16 @@
 .part button[data-own] {
   color: var(--text);
 }
+/* Beside its name and kit, a phone would leave the slider too short to set. */
+@media (max-width: 480px) {
+  .part.part {
+    grid-template: 'name level kit' 44px 'range range range' / 1fr 46px 118px;
+    row-gap: 0;
+  }
+  .part.part > input {
+    grid-area: range;
+  }
+}
 .reset {
   display: flex;
   align-items: center;
