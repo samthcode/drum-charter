@@ -270,7 +270,16 @@ export type Setlist = {
 export type DeletedItem = { id: string; deletedAt: string } & (
   | { kind: 'folder'; name: string; scores: { index: number; score: DrumSheet }[] }
   | { kind: 'score'; score: DrumSheet; index: number }
-  | { kind: 'song' | 'chart'; song: Song; charts: Chart[]; versions: ChartVersion[]; index: number }
+  | {
+      kind: 'song' | 'chart';
+      song: Song;
+      charts: Chart[];
+      versions: ChartVersion[];
+      /** Its place in `Library.charts`. */
+      index: number;
+      /** Optional v1: the song's arrangements as one was deleted, itself included, oldest first. */
+      siblings?: string[];
+    }
   | { kind: 'setlist'; setlist: Setlist; versions: ChartVersion[] }
 );
 export type Library = {
