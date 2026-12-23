@@ -41,7 +41,7 @@ import { ToastViewport, useToast } from './toast';
 import { Button, PillSheet, SurfaceItem, type PillSheetHandle } from './ui';
 import { PillAnchorButton, PillHeroButton, PillIconCell, PillPortalContext } from './pill-dock';
 import { AppLink } from './app-link';
-import { LeftBehindNotice } from './left-behind';
+import { KeptWork } from './left-behind';
 import { SongArt } from './song-art';
 import { focusInPlace } from './use-visual-viewport';
 
@@ -229,7 +229,7 @@ export function Shell({ children }: { children: ReactNode }) {
               </div>
             </div>
           )}
-          <LeftBehindNotice />
+          <KeptWork />
           <main id="main-content">
             {children}
             <div ref={setPillPortal} className="pill-dock-portal" />

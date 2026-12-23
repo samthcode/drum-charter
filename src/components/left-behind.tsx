@@ -1,18 +1,54 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { Suspense, useRef, useState } from 'react';
 import { Download } from 'lucide-react';
 import { downloadLeftBehind } from '@/lib/backup';
 import { dayLabel } from '@/lib/dates';
+import { lazyView } from '@/lib/lazy-view';
+import { useAppPathname } from '@/lib/navigation';
+import { hasScoreDrafts } from '@/lib/kept';
 import { PillHeroButton } from './pill-dock';
 import { Button, PillSheet, type PillSheetHandle } from './ui';
-import { useWorkspaceActions, useWorkspaceStatus } from './workspace';
+import { useWorkspaceActions, useWorkspaceReady, useWorkspaceStatus } from './workspace';
+
+const KeptScoreNotice = lazyView(() =>
+  import('./kept-score-notice').then((m) => m.KeptScoreNotice),
+);
+
+/**
+ * Work an earlier page left behind, one kind at a time. It waits out of the way while music is
+ * being read or played from: on every play route, in focus view and in Gig view.
+ */
+export function KeptWork() {
+  const path = useAppPathname();
+  const ready = useWorkspaceReady();
+  const { leftBehind } = useWorkspaceStatus();
+  // Asked again when the app is next opened.
+  const [later, setLater] = useState({ edits: false, scores: false });
+  // Read as the app opens: a score kept from here on is still open in front of the person.
+  const [scores] = useState(hasScoreDrafts);
+  const edits = leftBehind.length > 0 && !later.edits;
+  if (!ready || (!edits && (!scores || later.scores))) return null;
+  return (
+    <div className="kept-work fold" data-away={/\/play(\/|$)/.test(path)}>
+      <div>
+        {edits ? (
+          <LeftBehindNotice onLater={() => setLater({ ...later, edits: true })} />
+        ) : (
+          <Suspense fallback={null}>
+            <KeptScoreNotice onLater={() => setLater({ ...later, scores: true })} />
+          </Suspense>
+        )}
+      </div>
+    </div>
+  );
+}
 
 /**
  * Edits an earlier page could not save and that no longer fit the library, one set at a time.
  * They stay on the device, and this stays up, until they are let go.
  */
-export function LeftBehindNotice() {
+function LeftBehindNotice({ onLater }: { onLater: () => void }) {
   const { leftBehind } = useWorkspaceStatus();
   const { forgetUnsaved } = useWorkspaceActions();
   const [downloaded, setDownloaded] = useState<string | null>(null);
@@ -45,6 +81,7 @@ export function LeftBehindNotice() {
           <Button onClick={() => (done ? forgetUnsaved(edits.page) : setAsking(true))}>
             {done ? 'Done' : 'Discard'}
           </Button>
+          {!done && <Button onClick={onLater}>Later</Button>}
         </div>
       </div>
       {asking && (

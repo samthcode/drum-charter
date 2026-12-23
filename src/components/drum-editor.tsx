@@ -163,6 +163,8 @@ import { pluralize } from '@/lib/format';
 import { LOST_MARKS, losesMarks } from '@/lib/lost-marks';
 import { changeMetre, plainChange, type MetreChange } from '@/lib/metre-change';
 import { guardDraftNavigation } from '@/lib/navigation';
+import { uid } from '@/lib/uid';
+import { KeepScore } from './keep-score';
 import { PillHeroButton } from './pill-dock';
 import { usePreferences } from './preferences';
 import { PillSheet, type PillSheetHandle } from './ui';
@@ -1467,6 +1469,8 @@ export function DrumEditor({
   insert = false,
   sourceMeter,
   tempo,
+  draftOf,
+  draftId,
 }: {
   initial: DrumSheet;
   dirtyBaseline?: DrumSheet;
@@ -1477,7 +1481,12 @@ export function DrumEditor({
   sourceMeter?: string;
   /** The chart's, in quarter notes a minute. */
   tempo?: number;
+  /** The stored score this changes, so that a copy left behind goes back to it. */
+  draftOf?: DrumSheet;
+  /** The kept copy this carries on from. */
+  draftId?: string;
 }) {
+  const [keepId] = useState(() => draftId ?? uid());
   const modal = useRef<PillSheetHandle>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const warning = useRef<PillSheetHandle>(null);
@@ -2891,6 +2900,11 @@ export function DrumEditor({
   }, []);
 
   const fallback = `${sheet.bars.length}-bar ${meterLabel(sheet).replace('Mixed', 'mixed-metre')} groove`;
+  /** The draft as it would be saved, to play or to keep. */
+  const named = useMemo(
+    () => ({ ...sheet, name: name.trim() || fallback }),
+    [sheet, name, fallback],
+  );
   const statusTone = notice
     ? 'alert'
     : locked || selection || describeBrush(brush)
@@ -3148,6 +3162,9 @@ export function DrumEditor({
   };
   return (
     <>
+      {dirty && (draftOf || hasNotes) && (
+        <KeepScore id={keepId} sheet={named} bar={barIndex} original={draftOf} />
+      )}
       <PillSheet
         title="Write sheet music"
         onBeforeDismiss={() => {

@@ -457,6 +457,10 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+.kept {
+  margin-top: 14px;
+  overflow: hidden;
+}
 .linkChoice {
   display: flex;
   gap: 4px;

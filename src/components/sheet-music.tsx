@@ -70,6 +70,9 @@ import { pluralize } from '@/lib/format';
 import type { Library, LyricCue, Section } from '@/lib/model-core';
 import { guardDraftNavigation } from '@/lib/navigation';
 import { noteText, sheetLabel } from '@/lib/sheet';
+import { uid } from '@/lib/uid';
+import { KeepScore } from './keep-score';
+import { KeptScoreFirst, useSaveToSheetMusic } from './kept-scores';
 import { useScoreLabels, useScoreList } from './score-list';
 import { DrumKey, DrumScore } from './drum-stave';
 import { AlsoUseIn, WhereUsed } from './score-uses';
@@ -198,6 +201,7 @@ function LinkedSavePrompt({
   const modal = useRef<PillSheetHandle>(null);
   const onDone = () => onAsk(null);
   const [step, setStep] = useState<'confirm' | 'edit' | 'discard'>('confirm');
+  const [keepId] = useState(uid);
   useEffect(() => {
     if (step !== 'edit') return guardDraftNavigation(() => setStep('discard'));
   }, [step]);
@@ -209,6 +213,8 @@ function LinkedSavePrompt({
       <DrumEditor
         initial={save.next}
         dirtyBaseline={save.original}
+        draftOf={save.original}
+        draftId={keepId}
         sourceMeter={save.sourceMeter}
         onSave={(edited) => {
           // The editor has just closed, ending this prompt, so ask again with the new edit.
@@ -257,7 +263,8 @@ function LinkedSavePrompt({
         )
       }
     >
-      {confirming ? <p className={styles.linkedMessage}>{save.message}</p> : null}
+      {confirming && <p className={styles.linkedMessage}>{save.message}</p>}
+      <KeepScore id={keepId} sheet={save.next} original={save.original} />
     </PillSheet>
   );
 }
@@ -289,18 +296,7 @@ function LinkedNote({ sheet, onUnlink }: { sheet: DrumSheet; onUnlink: () => voi
 
 const OpenMusic = createContext<((sheet: DrumSheet) => void) | null | undefined>(undefined);
 
-export function DrumPreview({
-  sheet,
-  sourceMeter,
-  tempo,
-  onClose,
-  onEdit,
-  onVisibility,
-  onScale,
-  onUnlink,
-  usedIn = [],
-  libraryActions,
-}: {
+type DrumPreviewProps = {
   sheet: DrumSheet;
   sourceMeter?: string;
   /** The chart's tempo here, in quarter notes a minute. */
@@ -314,9 +310,46 @@ export function DrumPreview({
   /** The other places that follow this score. */
   usedIn?: LinkedPlace[];
   libraryActions?: ActionMenuItem[];
-}) {
-  const description = useId();
+};
+
+/** A score to look at, play and edit, once anything left unsaved in it has been dealt with. */
+export function DrumPreview(props: DrumPreviewProps) {
+  const { sheet, sourceMeter, tempo, onClose, onEdit } = props;
   useHoldChart();
+  const saveToSheetMusic = useSaveToSheetMusic();
+  return (
+    <KeptScoreFirst sheet={sheet} when={!!onEdit}>
+      {(restored, outdated) =>
+        restored && onEdit ? (
+          <DrumEditor
+            {...restored}
+            draftOf={outdated ? undefined : sheet}
+            sourceMeter={sourceMeter}
+            tempo={tempo}
+            onSave={outdated ? saveToSheetMusic : onEdit}
+            onClose={onClose}
+          />
+        ) : (
+          <ScorePreview {...props} />
+        )
+      }
+    </KeptScoreFirst>
+  );
+}
+
+function ScorePreview({
+  sheet,
+  sourceMeter,
+  tempo,
+  onClose,
+  onEdit,
+  onVisibility,
+  onScale,
+  onUnlink,
+  usedIn = [],
+  libraryActions,
+}: DrumPreviewProps) {
+  const description = useId();
   const [editing, setEditing] = useState<number | null>(null);
   const transitioning = useRef(false);
   const firstBar = useRef(0);
@@ -342,6 +375,7 @@ export function DrumPreview({
       <DrumEditor
         initial={sheet}
         initialBar={editing}
+        draftOf={sheet}
         sourceMeter={sourceMeter}
         tempo={tempo}
         onSave={onEdit}
@@ -1269,14 +1303,15 @@ export function SheetAttachments({
     }));
   }
   const existing = editing && sheets.some((s) => s.id === editing.id);
+  function saveNew(next: DrumSheet) {
+    let score = next;
+    mutate((lib) => {
+      score = saveMusic(lib, next);
+    });
+    insert(linkedMusicCopy(score, next.id));
+  }
   function save(next: DrumSheet) {
-    if (!existing) {
-      let score = next;
-      mutate((lib) => {
-        score = saveMusic(lib, next);
-      });
-      return insert(linkedMusicCopy(score, next.id));
-    }
+    if (!existing) return saveNew(next);
     if (sameScore(next, editing)) return;
     const { sourceId } = editing;
     const saveCopy = (edited: DrumSheet) => {
@@ -1437,14 +1472,20 @@ export function SheetAttachments({
               />
             )}
             {editing && (
-              <DrumEditor
-                initial={editing}
-                insert={!existing}
-                sourceMeter={meter}
-                tempo={tempo}
-                onSave={save}
-                onClose={() => setEditing(null)}
-              />
+              <KeptScoreFirst sheet={editing} when={!!existing}>
+                {(restored, outdated) => (
+                  <DrumEditor
+                    initial={editing}
+                    {...restored}
+                    draftOf={existing && !outdated ? editing : undefined}
+                    insert={!existing || outdated}
+                    sourceMeter={meter}
+                    tempo={tempo}
+                    onSave={outdated ? saveNew : save}
+                    onClose={() => setEditing(null)}
+                  />
+                )}
+              </KeptScoreFirst>
             )}
             {picking && (
               <MusicPicker sheets={saved} onPick={insert} onClose={() => setPicking(false)} />
