@@ -60,6 +60,7 @@ import {
   type Section,
   type Song,
 } from '@/lib/model-core';
+import { scorePlaces, silencedNote } from '@/lib/score-moves';
 import { linkReused } from '@/lib/score-reuse';
 import { sectionTimings } from '@/lib/section-tempo';
 import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
@@ -207,8 +208,10 @@ export function CutPage({
     (fn: (current: Chart) => void, remember = true) => {
       clearRecalcToast();
       let removed = 0;
+      let silenced = '';
       editChart(chart.id, (current) => {
         const snapshot = remember ? structuredClone(current) : null;
+        const places = scorePlaces(current.content.sections);
         if (snapshot) {
           setPast((history) => [...history.slice(-29), snapshot]);
           setFuture([]);
@@ -216,12 +219,16 @@ export function CutPage({
         fn(current);
         current.reviewed = true;
         if (snapshot) removed = lostSheetIds(snapshot.content, current.content).length;
+        silenced = silencedNote(places, current.content.sections);
       });
-      if (removed)
-        recalcToastIdRef.current = showToast(`${pluralize(removed, 'sheet')} removed from chart`, {
+      const said = [removed && `${pluralize(removed, 'sheet')} removed from chart`, silenced]
+        .filter(Boolean)
+        .join('. ');
+      if (said)
+        recalcToastIdRef.current = showToast(said, {
           action: { label: 'Undo', onClick: () => undoRef.current(false) },
         });
-      return removed;
+      return said;
     },
     [chart.id, clearRecalcToast, editChart, showToast, setFuture, setPast],
   );
@@ -385,13 +392,13 @@ export function CutPage({
   }
 
   function handleRemoveHeading(sectionId: string, label: string, isCue = false) {
-    const removed = change((current) => {
+    const said = change((current) => {
       removeSectionHeading(current, sectionId);
     });
     setAnnouncement(
       isCue ? `Removed cue.` : `Removed ${label}; lyrics merged into neighbouring section.`,
     );
-    if (!removed) showToast(`Removed ${label}`);
+    if (!said) showToast(`Removed ${label}`);
   }
 
   function handleMoveBoundary(sectionId: string, direction: 'up' | 'down', label: string) {
@@ -424,7 +431,7 @@ export function CutPage({
     if (!clipboard) return;
     const target = chart.content.sections.find((s) => s.id === sectionId);
     warn(target?.sheets?.length ?? 0, 'Paste details', () => {
-      const removed = change((current) => {
+      const said = change((current) => {
         const section = current.content.sections.find((item) => item.id === sectionId);
         if (!section) return;
         const before = JSON.stringify(sectionTimingDraft(section));
@@ -432,17 +439,17 @@ export function CutPage({
         if (JSON.stringify(sectionTimingDraft(section)) !== before)
           applyAutoTimingToChart(current, { duration: song.duration, spotGaps: false });
       });
-      if (!removed) showToast(`Pasted metadata into ${label}`);
+      if (!said) showToast(`Pasted metadata into ${label}`);
     });
   }
 
   function handleStartFresh() {
     warn(contentSheetIds(chart.content).length, 'Start fresh', () => {
       setStampQueueIds([]);
-      const removed = change((current) => {
+      const said = change((current) => {
         clearAllCuts(current);
       });
-      if (!removed) showToast('Cleared cuts — tap between lines to cut');
+      if (!said) showToast('Cleared cuts — tap between lines to cut');
     });
   }
 
@@ -451,7 +458,7 @@ export function CutPage({
     let followed: string | null = null;
     let conflicts: string[] = [];
     let removed = 0;
-    const linked = linkReused(draft, mutate);
+    const linked = linkReused(draft, chart.content.sections, sectionId, mutate);
     clearRecalcToast();
     editChart(chart.id, (current) => {
       const result = applySectionEditDraft(current, sectionId, linked, {
@@ -494,7 +501,7 @@ export function CutPage({
           : plain;
       parsed.timing ??= chart.source.timing ? structuredClone(chart.source.timing) : undefined;
       let droppedCues: LyricCue[] = [];
-      const removed = change((current) => {
+      const said = change((current) => {
         droppedCues = remapLyricsAndCues(current, parsed).droppedCues;
       });
       setError('');
@@ -505,7 +512,7 @@ export function CutPage({
             onClick: () => undoRef.current(false),
           },
         });
-      } else if (!removed) {
+      } else if (!said) {
         showToast('Lyrics updated · cuts, pins, and cues preserved');
       }
     } catch (reason) {
@@ -665,10 +672,10 @@ export function CutPage({
             timing={timing}
             onApply={(review) => {
               let applied = false;
-              change((current) => {
+              const said = change((current) => {
                 applied = applyTimingReview(current, review, song.duration);
               });
-              if (applied) showToast('Timing updated');
+              if (applied) showToast(['Timing updated', said].filter(Boolean).join('. '));
               else showToast('Chart changed. Review timing again.', { tone: 'notice' });
             }}
           />

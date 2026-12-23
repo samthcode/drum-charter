@@ -27,6 +27,7 @@ import {
   type Section,
 } from './model-core';
 import type { Preferences } from './preferences-core';
+import { followCount, scorePlaces, silencedNote } from './score-moves';
 import { reuseSheets, type ReuseChoices } from './score-reuse';
 import { recalculateSectionRoles } from './sectioning';
 import { hasAnalysisBaseline, isUntouchedLyricStart } from './slicing-state';
@@ -487,6 +488,15 @@ export function followedEditSummary(
   sectionId: string,
   result: SectionEditResult,
 ): string | null {
+  // The open form has already said as much of its own section.
+  const silenced = silencedNote(
+    scorePlaces(result.snapshots[0]?.content.sections ?? []),
+    chart.content.sections,
+    { except: sectionId, given: result.reused?.added },
+  );
+  return [followed(chart, sectionId, result), silenced].filter(Boolean).join('. ') || null;
+}
+function followed(chart: Chart, sectionId: string, result: SectionEditResult): string | null {
   // Undo on the toast steps back once: past the role update when there was one.
   if (result.updatedIds.length)
     return `Updated ${pluralize(result.updatedIds.length, 'other section')}`;
@@ -661,9 +671,12 @@ export function applySectionEditDraft(
         const snap = after.get(section.id);
         if (!snap || !canAutoUpdateBars(section)) return false;
         if (section.bars === snap.bars && section.barsConfident === snap.confident) return false;
+        const was = sectionBars(section);
         section.bars = snap.bars;
         section.barsAuto = true;
         section.barsConfident = snap.confident;
+        // The edited section's own scores are saved as its form shows them.
+        if (section !== target) followCount(section, was);
         return true;
       };
       follow(target);
@@ -709,6 +722,7 @@ export function applySectionEditDraft(
     sectionId,
     draft.sheets ?? [],
     draft.reuse ?? {},
+    beforeUserEdit.content.sections.find((s) => s.id === sectionId),
   );
 
   const userChanged = contentHash(chart.content.sections) !== beforeHash;
