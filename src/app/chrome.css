@@ -767,6 +767,8 @@ html[data-scroll-locked='true'] .sheet-head {
   max-width: calc(760px - var(--page-inset-left) - var(--page-inset-right));
   align-self: center;
   overflow-x: clip;
+  /* Focus mode's top inset grows as the heading above collapses, in step with it. */
+  transition: padding-top 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .detect-chip {
   display: inline-flex;

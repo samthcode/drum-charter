@@ -67,3 +67,40 @@ test('a sheet closed with the keyboard up comes down to meet the dock', async ({
   for (const frame of landing)
     expect(Math.abs(frame.copyBottom! - frame.dockBottom)).toBeLessThan(20);
 });
+
+test('focus mode moves the chart one way only, in and out', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Start from scratch' }).click();
+  await page.getByLabel('Song name').fill('Harbour lights');
+  await page.getByRole('button', { name: 'Quick input', exact: true }).click();
+  await page.getByLabel('Arrangement script').fill('intro 8\nchorus 8');
+  await page.getByRole('button', { name: 'Open cut page', exact: true }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  const row = page.locator('.timeline-row').first();
+  await expect(row).toBeVisible();
+  await page.waitForTimeout(600);
+  const path = async (name: string) => {
+    const tops = row.evaluate(
+      (node) =>
+        new Promise<number[]>((resolve) => {
+          const seen: number[] = [];
+          const start = performance.now();
+          const look = () => {
+            seen.push(node.getBoundingClientRect().top);
+            if (performance.now() - start < 900) requestAnimationFrame(look);
+            else resolve(seen);
+          };
+          look();
+        }),
+    );
+    await page.getByRole('button', { name, exact: true }).click();
+    return tops;
+  };
+  const entering = await path('Focus view');
+  expect(entering.at(-1)).toBeLessThan(entering[0]);
+  expect(Math.max(...entering)).toBeLessThan(entering[0] + 1);
+  const leaving = await path('Exit focus view');
+  expect(leaving.at(-1)).toBeGreaterThan(leaving[0]);
+  expect(Math.min(...leaving)).toBeGreaterThan(leaving[0] - 1);
+});
