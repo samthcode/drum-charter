@@ -19,7 +19,7 @@ import { artistLabel, bpmLabel, pluralize } from '@/lib/format';
 import { gigHref, setlistCoverSongs } from '@/lib/setlists';
 import { useWorkspace } from './workspace';
 import { useBackupHealth, usePreferences } from './preferences';
-import { useToast } from './toast';
+import { useBackupCheck } from './use-backup-check';
 import { Busy, Button, EmptyState, SurfaceItem } from './ui';
 import { NewSetlistSheet } from './new-setlist-sheet';
 import { PillDock, PillHeroButton } from './pill-dock';
@@ -56,7 +56,7 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
   const recovery = useRecoveryFiles();
   const { prefs } = usePreferences();
   const { backupReminder, markBackupDone, dismissBackupNudge } = useBackupHealth();
-  const { showToast } = useToast();
+  const reportBackup = useBackupCheck();
   const { trySampleSong, demo, opening } = useOpenChart();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const search = usePillSearch({ prioritizeSetlists: true });
@@ -215,8 +215,7 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
                 recovery.offer(library, prefs.includePrefsInBackup ? prefs : undefined);
                 return;
               }
-              markBackupDone();
-              showToast('Library backup downloaded');
+              void reportBackup(downloaded, 'Library backup downloaded', markBackupDone);
             }}
           >
             Back up

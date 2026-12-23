@@ -6,12 +6,18 @@ import { recoveryFiles } from '@/lib/backup';
 import { downloadFile } from '@/lib/library-store';
 import { type Backup, type Library } from '@/lib/model-core';
 import { Button, PillSheet } from './ui';
+import { useBackupCheck } from './use-backup-check';
 
 /** Offer explicit downloads because mobile browsers can block a burst of files. */
 export function useRecoveryFiles() {
   const [files, setFiles] = useState<ReturnType<typeof recoveryFiles> | null>(null);
+  const reportBackup = useBackupCheck();
   function offer(library: Library, preferences?: Backup['preferences']) {
     setFiles(recoveryFiles(library, preferences));
+  }
+  function download(name: string, json: string, part: string) {
+    downloadFile(name, json, 'application/json');
+    void reportBackup(json, `${part} downloaded`);
   }
   const dialog = files && (
     <PillSheet
@@ -32,11 +38,7 @@ export function useRecoveryFiles() {
           <Button
             key={i}
             onClick={() =>
-              downloadFile(
-                `drumcharter-music-${files.date}-${i + 1}.json`,
-                json,
-                'application/json',
-              )
+              download(`drumcharter-music-${files.date}-${i + 1}.json`, json, 'Sheet Music')
             }
           >
             <Download size={16} aria-hidden="true" />
@@ -46,7 +48,7 @@ export function useRecoveryFiles() {
         {files.songs ? (
           <Button
             onClick={() =>
-              downloadFile(`drumcharter-songs-${files.date}.json`, files.songs!, 'application/json')
+              download(`drumcharter-songs-${files.date}.json`, files.songs!, 'Songs and setlists')
             }
           >
             <Download size={16} aria-hidden="true" /> Songs and setlists

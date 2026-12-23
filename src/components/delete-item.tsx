@@ -9,7 +9,7 @@ import { BACKUP_TOO_LARGE, downloadLibraryBackup, downloadProjectBackup } from '
 import { pluralize } from '@/lib/format';
 import type { Library } from '@/lib/model-core';
 import { useWorkspace } from './workspace';
-import { useToast } from './toast';
+import { useBackupCheck } from './use-backup-check';
 import { PillSheet, type PillSheetHandle } from './ui';
 import { PillHeroButton, PillIconCell } from './pill-dock';
 
@@ -31,7 +31,7 @@ export function DeleteItemDialog({
   const [deletedFrom, setDeletedFrom] = useState<Library | null>(null);
   const library = deletedFrom ?? live;
   const recovery = useRecoveryFiles();
-  const { showToast } = useToast();
+  const reportBackup = useBackupCheck();
   const [tooLarge, setTooLarge] = useState(false);
   const ids = target.kind === 'songs' ? target.ids : [target.id];
   const kind = target.kind === 'songs' ? 'song' : target.kind;
@@ -92,7 +92,7 @@ export function DeleteItemDialog({
                     : downloadLibraryBackup(library);
                 if (!downloaded && kind === 'song') return recovery.offer(library);
                 setTooLarge(!downloaded);
-                if (downloaded) showToast('Backup downloaded');
+                if (downloaded) void reportBackup(downloaded, 'Backup downloaded');
               }}
             >
               <Download size={16} aria-hidden="true" />
