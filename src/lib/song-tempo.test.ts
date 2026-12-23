@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { newChart, newSection, type Section } from './model-core';
 import { barLength, sectionStart, sectionTimings } from './section-tempo';
 import {
+  applyTempoReading,
   convertTempoUnit,
   otherReadings,
   setLookedUpBpm,
   setSongBpm,
   setSongMeter,
   songTempo,
+  tempoReadings,
 } from './song-tempo';
 
 const row = (extra: Partial<Section> = {}): Section => ({
@@ -81,6 +83,19 @@ describe('song tempo', () => {
     );
     convertTempoUnit(chart, 'eighth');
     expect(chart.bpm).toBe(180);
+  });
+
+  it('offers an older 6/8 chart both ways out of quavers', () => {
+    // 186 can only be quavers; 62 can only have been dotted crotchets all along.
+    expect(tempoReadings(content({ meter: '6/8', bpm: 186 }))).toEqual([
+      { unit: 'dotted-quarter', bpm: 62, sameSpeed: true },
+    ]);
+    const chart = content({ meter: '6/8', bpm: 62 });
+    const [reading, ...rest] = tempoReadings(chart);
+    expect(rest).toEqual([]);
+    applyTempoReading(chart, reading);
+    expect(barLength(songTempo(chart))).toBeCloseTo(120 / 62);
+    expect(tempoReadings(content({ bpm: 120 }))).toEqual([]);
   });
 
   it('starts written music in the metre of its section', () => {

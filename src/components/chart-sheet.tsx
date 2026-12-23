@@ -118,7 +118,13 @@ import { useSheetAudio } from './sheet-audio';
 import { useAudioActions } from './audio';
 import { analyzeChartTempoSuggestion, applyAutoTimingToChart } from '@/lib/bar-detection';
 import { sectionStart } from '@/lib/section-tempo';
-import { setSongBpm, setSongMeter, songTempo } from '@/lib/song-tempo';
+import {
+  applyTempoReading,
+  setSongBpm,
+  setSongMeter,
+  songTempo,
+  type TempoReading,
+} from '@/lib/song-tempo';
 import { clickSeconds, tempoText, tempoWords, type Tempo, type TempoUnit } from '@/lib/tempo-unit';
 import { TextSizeScrub } from './text-size-scrub';
 import { PillMenuButton } from './shell';
@@ -2347,6 +2353,14 @@ function ChartReader({
             key={`${cueDraftTarget.line}:${cueDraftTarget.placement}`}
             placement={cueDraftTarget.placement}
             lineText={chart.source.lines[cueDraftTarget.line].text}
+          onReading={(reading) =>
+            change((current) => {
+              applyTempoReading(current.content, reading);
+              // The same speed in another unit leaves every count alone.
+              if (!reading.sameSpeed)
+                applyAutoTimingToChart(current, { duration: song.duration, spotGaps: false });
+            })
+          }
             isLastLine={cueDraftTarget.line === chart.source.lines.length - 1}
             initial={cueDraft || undefined}
             meter={meterAtLine(cueDraftTarget.line)}
@@ -2609,6 +2623,7 @@ function SheetDock({
   );
 
   const openSearch = useCallback(() => {
+  onReading,
     flushSync(() => {
       if (focused) onFocus();
       onMode('search');
@@ -2644,6 +2659,7 @@ function SheetDock({
       else timer.current = setTimeout(() => onMode('idle'), next === view ? 70 : 150);
     }
   }
+  onReading: (reading: TempoReading) => void;
 
   const singleView: 'chart' | 'lyrics' = view === 'lyrics' ? 'lyrics' : 'chart';
   const nextSingleView: 'chart' | 'lyrics' = singleView === 'chart' ? 'lyrics' : 'chart';
@@ -2674,6 +2690,7 @@ function SheetDock({
           divided
           disabled={!available[nextSingleView]}
           onToggle={() => onView(nextSingleView)}
+    onReading,
         />
       )}
       {sizeControl && <div className="pill-focus-size pill-vdiv">{sizeControl}</div>}
