@@ -315,6 +315,7 @@ const deletedItem = z.discriminatedUnion('kind', [
     charts: z.array(ChartSchema).length(1),
     versions,
     index,
+    siblings: z.array(id).max(3000).optional(),
   }),
   z.object({ ...deletedMeta, kind: z.literal('setlist'), setlist: SetlistSchema, versions }),
 ]);

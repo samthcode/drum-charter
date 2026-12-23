@@ -1,4 +1,11 @@
-import type { Chart, Library, Section, Setlist, SetlistEntryRecord } from './model-core';
+import type {
+  Chart,
+  ChartContent,
+  Library,
+  Section,
+  Setlist,
+  SetlistEntryRecord,
+} from './model-core';
 import { barText, isUncertainBars, sheetLines } from './sheet';
 import { availableSongViews, resolveSetlistEntry } from './setlists';
 
@@ -6,8 +13,6 @@ import { availableSongViews, resolveSetlistEntry } from './setlists';
 export type GigAllowance = NonNullable<SetlistEntryRecord['gigOkay']>[number];
 
 export type GigIssue =
-  /** Neither the arrangement nor its saved copy is here: there is nothing to play. */
-  | { kind: 'gone' }
   /** Only the saved copy is left. `deletedId` can bring the arrangement back. */
   | { kind: 'copy'; deletedId?: string }
   /** No sections and no lyrics. */
@@ -15,9 +20,7 @@ export type GigIssue =
   | { kind: 'tempo' }
   | { kind: 'estimates'; sections: Section[] }
   /** Some sections have a bar count and these don't. A chart that uses none is left alone. */
-  | { kind: 'bars'; sections: Section[] }
-  /** The arrangement is here, but not the copy that would stand in if it were deleted. */
-  | { kind: 'backup' };
+  | { kind: 'bars'; sections: Section[] };
 
 export type GigCheck = {
   entry: SetlistEntryRecord;
@@ -50,6 +53,29 @@ function chartIssues(chart: Chart): GigIssue[] {
   return issues;
 }
 
+/** Everything unsure or missing in one entry, counting what it was told is fine. */
+function checkEntry(library: Library, entry: SetlistEntryRecord) {
+  const resolved = resolveSetlistEntry(library, entry);
+  // Never on a stored library: one whose entry has no saved copy is refused.
+  if (!resolved) return null;
+  const { chart, song, archived } = resolved;
+  const issues = chartIssues(chart).filter(
+    // A saved copy can't be edited, so its own gaps are not something to act on.
+    (issue) => !archived || issue.kind === 'empty',
+  );
+  if (archived) issues.unshift({ kind: 'copy', deletedId: deletedItemFor(library, chart.id) });
+  return {
+    entry,
+    title: song.title,
+    chartId: chart.id,
+    chart: archived ? undefined : chart,
+    issues,
+  };
+}
+
+const isAllowed = (entry: SetlistEntryRecord, kind: GigIssue['kind']) =>
+  Boolean((entry.gigOkay as readonly string[] | undefined)?.includes(kind));
+
 /**
  * What is unsure or missing in each song of a setlist, in running order. Songs with nothing to
  * check are left out, so an empty list means the set is ready. An arrangement that appears twice
@@ -58,23 +84,90 @@ function chartIssues(chart: Chart): GigIssue[] {
 export function checkSetlist(library: Library, setlist: Setlist): GigCheck[] {
   const seen = new Set<string>();
   return setlist.entries.flatMap((entry) => {
-    const resolved = resolveSetlistEntry(library, entry);
-    if (!resolved) return [{ entry, title: 'Missing song', issues: [{ kind: 'gone' as const }] }];
-    const { chart, song, archived } = resolved;
-    if (seen.has(chart.id)) return [];
-    seen.add(chart.id);
-    const found = chartIssues(chart).filter(
-      // A saved copy can't be edited, so its own gaps are not something to act on.
-      (issue) => !archived || issue.kind === 'empty',
-    );
-    if (archived) found.unshift({ kind: 'copy', deletedId: deletedItemFor(library, chart.id) });
-    else if (!library.versions.some((version) => version.id === entry.versionId))
-      found.push({ kind: 'backup' });
-    const issues = found.filter(
-      (issue) => !(entry.gigOkay as readonly string[] | undefined)?.includes(issue.kind),
-    );
-    if (!issues.length) return [];
-    return [{ entry, title: song.title, ...(archived ? {} : { chart }), issues }];
+    const found = checkEntry(library, entry);
+    if (!found || seen.has(found.chartId)) return [];
+    seen.add(found.chartId);
+    const issues = found.issues.filter((issue) => !isAllowed(entry, issue.kind));
+    return issues.length ? [{ entry, title: found.title, chart: found.chart, issues }] : [];
+  });
+}
+
+/** Something settled from the check: a fix, or a gap called fine as it is. */
+export type GigFix = {
+  entryId: string;
+  kind: GigIssue['kind'];
+  allowed?: boolean;
+  /** The sections whose counts were confirmed. */
+  sectionIds?: string[];
+};
+
+/** What a fix amounts to now. */
+export type GigResult =
+  | { kind: 'allowed'; issue: GigIssue }
+  | { kind: 'copy' }
+  | { kind: 'tempo' }
+  | { kind: 'estimates'; sections: Section[] };
+
+/**
+ * What a fix has left true of the library as it is now, or null when it no longer holds: undone,
+ * overtaken by a later change, or changed in another tab. Never worked out from what was done.
+ */
+export function gigFixNow(
+  library: Library,
+  setlist: Setlist,
+  fix: GigFix,
+): { title: string; chart?: Chart; result: GigResult } | null {
+  const entry = setlist.entries.find((item) => item.id === fix.entryId);
+  const found = entry && checkEntry(library, entry);
+  if (!found) return null;
+  const { title, chart, issues } = found;
+  const issue = issues.find((item) => item.kind === fix.kind);
+  const answer = (result: GigResult) => ({ title, chart, result });
+  if (fix.allowed)
+    return issue && isAllowed(entry, fix.kind) ? answer({ kind: 'allowed', issue }) : null;
+  if (!chart) return null;
+  if (fix.kind === 'copy') return answer({ kind: 'copy' });
+  if (fix.kind === 'tempo') return chart.content.bpm ? answer({ kind: 'tempo' }) : null;
+  if (fix.kind !== 'estimates') return null;
+  const sections = chart.content.sections.filter(
+    (section) =>
+      fix.sectionIds?.includes(section.id) && barText(section) && !isUncertainBars(section),
+  );
+  return sections.length ? answer({ kind: 'estimates', sections }) : null;
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Put back the values of `before` that differ in `after`. */
+function putBack<T extends object>(
+  target: T,
+  before: T,
+  after: T,
+  skip?: (key: keyof T) => boolean,
+) {
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)]) as Set<keyof T>) {
+    if (same(before[key], after[key]) || skip?.(key)) continue;
+    if (key in before) target[key] = structuredClone(before[key]);
+    else delete target[key];
+  }
+}
+
+/**
+ * Take back one fix and nothing else, so fixes and edits made after it stay. A count that has
+ * been typed over since is left alone. A confirmation of a count the fix gave goes with the count.
+ */
+export function undoContentFix(content: ChartContent, before: ChartContent, after: ChartContent) {
+  putBack(content, before, after, (key) => key === 'sections' || !same(content[key], after[key]));
+  const was = new Map(before.sections.map((section) => [section.id, section]));
+  const became = new Map(after.sections.map((section) => [section.id, section]));
+  content.sections = content.sections.filter((section) => {
+    const fixed = became.get(section.id);
+    if (!fixed || barText(section) !== barText(fixed)) return true;
+    const original = was.get(section.id);
+    // A section the fix added.
+    if (!original) return false;
+    putBack(section, original, fixed);
+    return true;
   });
 }
 
