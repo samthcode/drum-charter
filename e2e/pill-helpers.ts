@@ -125,3 +125,12 @@ export async function openPillSearch(page: Page) {
   await expect(searchbox).toBeVisible();
   return searchbox;
 }
+
+/**
+ * For a moment after a sheet closes, the app drops a repeat tap on the same spot, so that a double
+ * tap never presses what appears there. Wait that out before pressing something in the place of
+ * the button that closed the sheet, as a person does who has to see it first.
+ */
+export async function seeWhatIsThere(page: Page) {
+  await page.waitForTimeout(350);
+}
