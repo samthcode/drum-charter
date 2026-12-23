@@ -3,12 +3,20 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, CloudOff, LoaderCircle, Play } from 'lucide-react';
 import { applyAutoTimingToChart } from '@/lib/bar-detection';
-import { pluralize } from '@/lib/format';
-import type { Chart, Setlist } from '@/lib/model-core';
+import { bpmLabel, pluralize } from '@/lib/format';
+import type { Chart, Section, Setlist } from '@/lib/model-core';
 import { checkOffline, serviceWorkers } from '@/lib/offline';
-import { allowInGig, type GigAllowance, type GigCheck, type GigIssue } from '@/lib/pre-gig';
+import {
+  allowInGig,
+  gigFixNow,
+  undoContentFix,
+  type GigAllowance,
+  type GigCheck,
+  type GigFix,
+  type GigIssue,
+  type GigResult,
+} from '@/lib/pre-gig';
 import { restoreDeleted } from '@/lib/recently-deleted';
-import { removeSetlistEntry, restoreSetlistEntry, type RemovedEntry } from '@/lib/setlists';
 import { barText, confirmAllUncertainBars, sheetLabel } from '@/lib/sheet';
 import { setSongBpm } from '@/lib/song-tempo';
 import { AppLink as Link } from './app-link';
@@ -18,12 +26,17 @@ import { Button, numeric, PillSheet } from './ui';
 import { useWorkspace } from './workspace';
 import styles from './pre-gig-sheet.module.css';
 
-type Fixed = {
-  check: GigCheck;
-  issue: GigIssue;
-  /** What was done, in the past tense. */
-  done: string;
-  undo?: () => void;
+type Fixed = GigFix & { undo?: () => void };
+
+type Wording = { text: string; detail?: string };
+
+type Line = Wording & {
+  key: string;
+  kind: GigIssue['kind'];
+  /** Set once the line is settled, in place of its actions. */
+  done?: string;
+  canUndo?: boolean;
+  open?: { check: GigCheck; issue: GigIssue };
 };
 
 const keyOf = (entryId: string, kind: GigIssue['kind']) => `${entryId}:${kind}`;
@@ -43,11 +56,11 @@ export function PreGigSheet({
   startHref?: string;
   onClose: () => void;
 }) {
-  const { library, mutate, editChart, saveVersion } = useWorkspace();
+  const { library, mutate, editChart, getLibrary } = useWorkspace();
   const { prefs } = usePreferences();
   const [fixed, setFixed] = useState<ReadonlyMap<string, Fixed>>(new Map());
-  // The order the sheet opened with, so a removed song keeps its place while Undo is on offer.
-  const [order] = useState(() => setlist.entries.map((entry) => entry.id));
+  /** The line acted on last, for a screen reader. */
+  const [last, setLast] = useState<{ key: string; undone: boolean } | null>(null);
   const listRef = useRef<HTMLOListElement>(null);
   const refocus = useRef<string | null>(null);
   const offline = useOfflineReady();
@@ -61,15 +74,17 @@ export function PreGigSheet({
     refocus.current = null;
   });
 
-  function fix(check: GigCheck, issue: GigIssue, done: string, undo?: () => void) {
-    const key = keyOf(check.entry.id, issue.kind);
+  function fix(settled: Fixed) {
+    const key = keyOf(settled.entryId, settled.kind);
     refocus.current = key;
-    setFixed((current) => new Map(current).set(key, { check, issue, done, undo }));
+    setLast({ key, undone: false });
+    setFixed((current) => new Map(current).set(key, settled));
   }
 
   function undoFix(key: string) {
     fixed.get(key)?.undo?.();
     refocus.current = key;
+    setLast({ key, undone: true });
     setFixed((current) => {
       const next = new Map(current);
       next.delete(key);
@@ -77,27 +92,27 @@ export function PreGigSheet({
     });
   }
 
-  /** Change a chart, and hand back a way to put its music exactly as it was. */
+  /** Change a chart's music, and hand back a way to take back that change alone. */
   function changeChart(chart: Chart, change: (chart: Chart) => void) {
-    const before = structuredClone(chart.content);
+    const content = () => getLibrary().charts.find((item) => item.id === chart.id)?.content;
+    const before = structuredClone(content());
     editChart(chart.id, change);
-    return () =>
-      editChart(chart.id, (current) => {
-        current.content = structuredClone(before);
-      });
+    const after = structuredClone(content());
+    if (!before || !after) return undefined;
+    return () => editChart(chart.id, (current) => undoContentFix(current.content, before, after));
   }
 
-  function allow(check: GigCheck, issue: GigIssue, kind: GigAllowance) {
-    const set = (on: boolean) =>
-      mutate((lib) => allowInGig(lib, setlist.id, check.entry.id, kind, on));
+  function allow(entryId: string, kind: GigAllowance) {
+    const set = (on: boolean) => mutate((lib) => allowInGig(lib, setlist.id, entryId, kind, on));
     set(true);
-    fix(check, issue, 'Fine as it is', () => set(false));
+    fix({ entryId, kind, allowed: true, undo: () => set(false) });
   }
 
   function actions(check: GigCheck, issue: GigIssue): ReactNode {
-    const { chart, entry } = check;
+    const { chart } = check;
+    const entryId = check.entry.id;
     const fine = (kind: GigAllowance) => (
-      <Button kind="ghost" onClick={() => allow(check, issue, kind)}>
+      <Button kind="ghost" onClick={() => allow(entryId, kind)}>
         Fine as it is
       </Button>
     );
@@ -107,24 +122,6 @@ export function PreGigSheet({
       </Link>
     );
     switch (issue.kind) {
-      case 'gone':
-        return (
-          <Button
-            onClick={() => {
-              let removed: RemovedEntry | undefined;
-              mutate((lib) => {
-                removed = removeSetlistEntry(lib, setlist.id, entry.id);
-              });
-              fix(check, issue, 'Removed from the setlist', () =>
-                mutate((lib) => {
-                  if (removed) restoreSetlistEntry(lib, removed);
-                }),
-              );
-            }}
-          >
-            Remove from setlist
-          </Button>
-        );
       case 'copy':
         return (
           <>
@@ -132,7 +129,7 @@ export function PreGigSheet({
               <Button
                 onClick={() => {
                   mutate((lib) => restoreDeleted(lib, issue.deletedId!));
-                  fix(check, issue, 'Arrangement restored');
+                  fix({ entryId, kind: 'copy' });
                 }}
               >
                 Restore it
@@ -155,11 +152,10 @@ export function PreGigSheet({
               <TempoField
                 title={check.title}
                 onSet={(bpm) =>
-                  fix(
-                    check,
-                    issue,
-                    'Tempo set',
-                    changeChart(chart, (current) => {
+                  fix({
+                    entryId,
+                    kind: 'tempo',
+                    undo: changeChart(chart, (current) => {
                       setSongBpm(current.content, bpm);
                       current.content.bpmAuto = false;
                       applyAutoTimingToChart(current, {
@@ -168,7 +164,7 @@ export function PreGigSheet({
                         allowTempoAdjustment: false,
                       });
                     }),
-                  )
+                  })
                 }
               />
               {fine('tempo')}
@@ -181,14 +177,14 @@ export function PreGigSheet({
             <>
               <Button
                 onClick={() =>
-                  fix(
-                    check,
-                    issue,
-                    `${pluralize(issue.sections.length, 'bar count')} confirmed`,
-                    changeChart(chart, (current) => {
+                  fix({
+                    entryId,
+                    kind: 'estimates',
+                    sectionIds: issue.sections.map((section) => section.id),
+                    undo: changeChart(chart, (current) => {
                       confirmAllUncertainBars(current.content.sections);
                     }),
-                  )
+                  })
                 }
               >
                 {issue.sections.length === 1 ? 'It’s right' : 'They’re right'}
@@ -204,44 +200,24 @@ export function PreGigSheet({
             {fine('bars')}
           </>
         );
-      case 'backup':
-        return (
-          chart && (
-            <Button
-              onClick={() => {
-                const version = saveVersion(chart.id);
-                if (!version) return;
-                mutate((lib) => {
-                  const target = lib.setlists
-                    .find((item) => item.id === setlist.id)
-                    ?.entries.find((item) => item.id === entry.id);
-                  if (target) target.versionId = version.id;
-                });
-                fix(check, issue, 'Copy saved');
-              }}
-            >
-              Save a copy
-            </Button>
-          )
-        );
     }
   }
 
-  function describe({ chart }: GigCheck, issue: GigIssue): { text: string; detail?: string } {
+  /** Names with their counts, or alone. Each stays together when the list wraps. */
+  function named(chart: Chart | undefined, list: Section[], counts: boolean) {
     const sections = chart?.content.sections ?? [];
-    const list = issue.kind === 'estimates' || issue.kind === 'bars' ? issue.sections : [];
-    // A name and its count stay together when the list wraps.
-    const names = list
+    return list
       .map((section) => {
         const name = sheetLabel(section, sections, prefs.sectionNumbering);
-        if (issue.kind === 'bars') return name ?? '';
-        return `${name ?? 'Section'}: ${barText(section)}`;
+        return counts ? `${name ?? 'Section'}: ${barText(section)}` : (name ?? '');
       })
       .filter(Boolean)
-      .map((name) => name.replaceAll(' ', '\u00a0'));
+      .map((name) => name.replaceAll(' ', '\u00a0'))
+      .join(' · ');
+  }
+
+  function describe(chart: Chart | undefined, issue: GigIssue): Wording {
     switch (issue.kind) {
-      case 'gone':
-        return { text: 'This song and its saved copy are no longer on this device.' };
       case 'copy':
         return { text: 'The arrangement was deleted, so this plays its saved copy.' };
       case 'empty':
@@ -250,33 +226,69 @@ export function PreGigSheet({
         return { text: 'No tempo.' };
       case 'estimates':
         return {
-          text: `${pluralize(list.length, 'bar count')} ${list.length === 1 ? 'is an estimate' : 'are estimates'}.`,
-          detail: names.join(' · '),
+          text: `${pluralize(issue.sections.length, 'bar count')} ${issue.sections.length === 1 ? 'is an estimate' : 'are estimates'}.`,
+          detail: named(chart, issue.sections, true),
         };
       case 'bars':
         return {
-          text: `${pluralize(list.length, 'section')} without a bar count.`,
-          detail: names.join(' · '),
+          text: `${pluralize(issue.sections.length, 'section')} without a bar count.`,
+          detail: named(chart, issue.sections, false),
         };
-      case 'backup':
-        return { text: 'No saved copy to fall back on if the arrangement is deleted.' };
     }
   }
 
-  const groups = order.flatMap((entryId, index) => {
-    const open = checks.find((check) => check.entry.id === entryId);
-    const lines = [
-      ...(open?.issues ?? []).map((issue) => ({ issue, fixed: undefined })),
-      ...[...fixed.values()]
-        .filter((item) => item.check.entry.id === entryId)
-        // An issue that came back, from another tab say, shows as it is now.
-        .filter((item) => !open?.issues.some((issue) => issue.kind === item.issue.kind))
-        .map((item) => ({ issue: item.issue, fixed: item })),
-    ].sort((a, b) => KINDS.indexOf(a.issue.kind) - KINDS.indexOf(b.issue.kind));
-    const check =
-      open ?? [...fixed.values()].find((item) => item.check.entry.id === entryId)?.check;
-    return check && lines.length ? [{ check, lines, position: index + 1 }] : [];
+  function describeResult(chart: Chart | undefined, result: GigResult): Wording & { done: string } {
+    switch (result.kind) {
+      case 'allowed':
+        return { ...describe(chart, result.issue), done: 'Fine as it is' };
+      case 'copy':
+        return { text: 'The arrangement is back.', done: 'Restored' };
+      case 'tempo':
+        return { text: `The tempo is ${bpmLabel(chart!.content)}.`, done: 'Set' };
+      case 'estimates':
+        return {
+          text: `${pluralize(result.sections.length, 'bar count')} confirmed.`,
+          detail: named(chart, result.sections, true),
+          done: 'Confirmed',
+        };
+    }
+  }
+
+  // Every line is worked out from the library as it is now, whatever was tapped or undone.
+  const settled = [...fixed].flatMap(([key, item]) => {
+    const now = gigFixNow(library, setlist, item);
+    return now
+      ? [{ key, fix: item, title: now.title, ...describeResult(now.chart, now.result) }]
+      : [];
   });
+  const groups = setlist.entries.flatMap((entry, index) => {
+    const check = checks.find((item) => item.entry.id === entry.id);
+    const issues = check?.issues ?? [];
+    const done = settled.filter(
+      ({ fix: { entryId, kind } }) =>
+        // A gap that is still there, or has come back, shows as the gap.
+        entryId === entry.id && !issues.some((issue) => issue.kind === kind),
+    );
+    const lines: Line[] = [
+      ...issues.map((issue) => ({
+        key: keyOf(entry.id, issue.kind),
+        kind: issue.kind,
+        ...describe(check!.chart, issue),
+        open: { check: check!, issue },
+      })),
+      ...done.map(({ key, fix: { kind, undo }, text, detail, done }) => ({
+        key,
+        kind,
+        text,
+        detail,
+        done,
+        canUndo: Boolean(undo),
+      })),
+    ].sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
+    const title = check?.title ?? done[0]?.title;
+    return lines.length ? [{ id: entry.id, title, lines, position: index + 1 }] : [];
+  });
+  const spoken = last && settled.find((line) => line.key === last.key);
   const ready = !checks.length && offline.state !== 'no';
 
   return (
@@ -305,50 +317,46 @@ export function PreGigSheet({
       }
     >
       <p className="sr-only" role="status">
-        {[...fixed.values()].at(-1)?.done}
+        {last?.undone ? 'Undone' : spoken && `${spoken.title}: ${spoken.text} ${spoken.done}`}
       </p>
       {groups.length > 0 && (
         <ol ref={listRef} className={styles.songs} aria-label="Songs to check">
-          {groups.map(({ check, lines, position }) => (
-            <li key={check.entry.id}>
+          {groups.map(({ id, title, lines, position }) => (
+            <li key={id}>
               <h3>
                 <span>{String(position).padStart(2, '0')}</span>
-                {check.title}
+                {title}
               </h3>
-              {lines.map(({ issue, fixed: result }) => {
-                const key = keyOf(check.entry.id, issue.kind);
-                const { text, detail } = describe(check, issue);
-                return (
-                  <div
-                    key={key}
-                    className={styles.issue}
-                    data-issue={key}
-                    data-done={Boolean(result) || undefined}
-                  >
-                    <p>
-                      {text}
-                      {detail && <small>{detail}</small>}
-                    </p>
-                    <div className={styles.actions}>
-                      {result ? (
-                        <>
-                          <span className={styles.done}>
-                            <Check size={14} aria-hidden="true" />
-                            {result.done}
-                          </span>
-                          {result.undo && (
-                            <Button kind="ghost" onClick={() => undoFix(key)}>
-                              Undo
-                            </Button>
-                          )}
-                        </>
-                      ) : (
-                        actions(check, issue)
-                      )}
-                    </div>
+              {lines.map(({ key, text, detail, done, canUndo, open }) => (
+                <div
+                  key={key}
+                  className={styles.issue}
+                  data-issue={key}
+                  data-done={Boolean(done) || undefined}
+                >
+                  <p>
+                    {text}
+                    {detail && <small>{detail}</small>}
+                  </p>
+                  <div className={styles.actions}>
+                    {done ? (
+                      <>
+                        <span className={styles.done}>
+                          <Check size={14} aria-hidden="true" />
+                          {done}
+                        </span>
+                        {canUndo && (
+                          <Button kind="ghost" onClick={() => undoFix(key)}>
+                            Undo
+                          </Button>
+                        )}
+                      </>
+                    ) : (
+                      open && actions(open.check, open.issue)
+                    )}
                   </div>
-                );
-              })}
+                </div>
+              ))}
             </li>
           ))}
         </ol>
@@ -376,7 +384,7 @@ export function PreGigSheet({
   );
 }
 
-const KINDS: GigIssue['kind'][] = ['gone', 'copy', 'empty', 'tempo', 'estimates', 'bars', 'backup'];
+const KINDS: GigIssue['kind'][] = ['copy', 'empty', 'tempo', 'estimates', 'bars'];
 
 function TempoField({ title, onSet }: { title: string; onSet: (bpm: number) => void }) {
   const [value, setValue] = useState('');
