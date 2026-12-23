@@ -209,8 +209,16 @@ describe('independent scoring and tuning', () => {
     ).toBe(true);
   });
   it('selects options without consulting held-out references or changing application defaults', () => {
-    const value = lab(),
-      before = fingerprint(value),
+    // Tuning tries every setting on every song, so this takes one of each split. They have to
+    // score differently, or tuning on the held-out song as well would not show.
+    const value = emptyLab();
+    for (const entry of [seed[2], seed[4]]) addSong(value, seedSong(entry));
+    const score = (split: 'tune' | 'held-out') => {
+      const { boundaryF1, roleAccuracy } = benchmark(value, split).summary;
+      return [boundaryF1, roleAccuracy];
+    };
+    expect(score('held-out')).not.toEqual(score('tune'));
+    const before = fingerprint(value),
       defaultBefore = structuredClone(DEFAULT_ANALYSIS_OPTIONS);
     const selected = tune(value);
     expect(fingerprint(value)).toBe(before);

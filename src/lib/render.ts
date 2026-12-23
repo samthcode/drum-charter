@@ -6,6 +6,7 @@ import type { ChartContent, LyricSource, Role, Section, SectionChange, Song } fr
 import { newSection, resolveSectionTitles, validMeter } from './model-core';
 import type { DrumSheet } from './drums';
 import { lyricCuesForSection } from './cut';
+import { inPlayOrder } from './score-placement';
 import { parseLyrics } from './sectioning';
 import { STAND, sectionLook, type ChartLook, type SectionException } from './print/look';
 
@@ -158,6 +159,7 @@ export function buildRenderDocument(
   const timings = sectionTimings(sections, content.bpm, content.meter, content.tempoUnit);
   let markIndex = 0;
   let previous = songTempo(content);
+  let row = previous.meter;
   const rendered = sections.map((s): RenderSection => {
     const exception = exceptions[s.id];
     const own = sectionLook(look, exception);
@@ -191,12 +193,13 @@ export function buildRenderDocument(
       else if (look.showTempo === 'changes')
         tempoLabel = [
           start.bpm && !sameTempo(start, previous) ? tempoWords(start) : '',
-          meter && meter !== previous.meter ? meter : '',
+          meter && (meter !== previous.meter || meter !== row) ? meter : '',
         ]
           .filter(Boolean)
           .join(' · ');
       // Advance tracker: if internal changes were printed, the player already saw the ending state.
       previous = own.showChanges ? runs.at(-1)! : start;
+      row = meter;
     }
     return {
       id: s.id,
@@ -252,7 +255,7 @@ function stanzaLines(lines: Section['lines']) {
 
 function visibleSheets(sheets: DrumSheet[] | undefined, look: ChartLook) {
   if (look.notation === 'none' || !sheets) return [];
-  return sheets.filter((sheet) => !sheet.hidden && sheet.bars.length);
+  return inPlayOrder(sheets.filter((sheet) => !sheet.hidden && sheet.bars.length));
 }
 
 /** A section's printed lyrics. Its own exception wins, then a lyric mode saved on the section

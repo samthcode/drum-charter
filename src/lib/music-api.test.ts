@@ -177,4 +177,18 @@ describe('shared music searches', () => {
     expect(await limited).toContain('Retry after 60 seconds');
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
+  it('says why a lookup never got out', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    const api = createMusicApi(0);
+    for (const [onLine, message] of [
+      [false, 'You’re offline'],
+      [true, 'Check your connection'],
+    ] as const) {
+      vi.stubGlobal('navigator', { onLine });
+      const work = api(lyrics).catch((error: Error) => error.message);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await work).toContain(message);
+    }
+  });
 });

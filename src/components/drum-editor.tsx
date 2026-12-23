@@ -54,6 +54,7 @@ import {
   signAt,
   KIT,
   barMeter,
+  capitalise,
   METRES,
   endOf,
   meterLabel,
@@ -159,7 +160,8 @@ import {
 } from '@/lib/beat-pad-layout';
 import { NON_PAD_DRUMS, PAD_DRUMS, slimPages } from '@/lib/drum-editor-layout';
 import { pluralize } from '@/lib/format';
-import { changeMetre, type MetreChange } from '@/lib/metre-change';
+import { LOST_MARKS, losesMarks } from '@/lib/lost-marks';
+import { changeMetre, plainChange, type MetreChange } from '@/lib/metre-change';
 import { guardDraftNavigation, playingPath } from '@/lib/navigation';
 import { PillHeroButton } from './pill-dock';
 import { usePreferences } from './preferences';
@@ -1387,7 +1389,6 @@ function rangeProps(range: readonly [number, number] | undefined, i: number, hel
     'data-range-end': i === to || undefined,
   };
 }
-const capitalise = (text: string) => text[0].toUpperCase() + text.slice(1);
 
 /** `part` is the selected eighth when the beat is split. `step` counts within it, or through the
  * polyrhythm at `rhythm` in the score, where the bar and beat follow the step. */
@@ -2291,6 +2292,7 @@ export function DrumEditor({
     if (!kept) return;
     setScope({ kind, to });
     lift.current = outcome.lift;
+    if (outcome.notice) setNotice(outcome.notice);
   }
   function removeSelected() {
     const [first, last] = [copied.from, copied.to];
@@ -2496,9 +2498,8 @@ export function DrumEditor({
     }
     select(next, move);
     // A rhythm that reaches into a repeat, or out of what it repeats, leaves it written out.
-    const repeats = (s: DrumSheet) => s.signs?.filter((x) => x.kind !== 'written').length ?? 0;
-    if (chosen && repeats(next.sheet) < repeats(sheet))
-      setNotice('A repeat or phrase mark no longer fitted.');
+    if (chosen && losesMarks({ signs: sheet.signs }, { signs: next.sheet.signs }))
+      setNotice(LOST_MARKS);
     return true;
   }
   function undo(redo = false, moveFocus = false) {
@@ -2608,10 +2609,22 @@ export function DrumEditor({
   function takeMetre({ sheet: next, bar, loose }: MetreChange) {
     const kept = edit((d) => {
       d.sheet = next;
+      // New groups leave a rhythm where it is, and new metres can take it away.
+      if (rhythm && next.polyrhythms === sheet.polyrhythms) return;
       const same = !!next.bars[bar][beatIndex] && !rhythm;
       Object.assign(d, beatPlace(bar, same ? beatIndex : 0));
     });
-    if (kept && loose) setNotice('A repeat or phrase mark no longer fitted.');
+    if (kept && loose) setNotice(LOST_MARKS);
+  }
+  function pickMetre(meter: DrumMeter) {
+    const plain = plainChange(sheet, barIndex, meter);
+    if (plain) takeMetre(plain);
+    else if (
+      signatureOf(meter) === signatureOf(activeMeter) &&
+      !changeMetre(sheet, barIndex, meter, 'bar', 'fit')
+    )
+      setNotice('A rhythm in this bar runs across those groups.');
+    else setMetre(meter);
   }
   function addBar(copy: boolean) {
     edit((next) => {
@@ -2659,6 +2672,7 @@ export function DrumEditor({
         ),
       rhythm ? undefined : 'forward',
     );
+    if (next.notice) setNotice(next.notice);
     if (rhythm && step + 2 === rhythm.steps) focusSoon(() => clearBtn.current);
   }
   function updateHit(hit: DrumHit, patch: Partial<DrumHit>) {
@@ -2756,7 +2770,8 @@ export function DrumEditor({
     }
     if (sheet.bars[barIndex + by]) chooseBar(barIndex + by);
   }
-  /** Notes and moves from a keyboard. Says whether the key did anything. */
+  /** Notes and moves from a keyboard. Says whether the key did anything. Only moves repeat while
+   * a key is held: writing would add bar after bar, or put a note in and take it out again. */
   function type(event: KeyboardEvent) {
     const key = event.altKey && event.code.startsWith('Key') ? event.code[3] : event.key;
     const letter = key.toLowerCase();
@@ -2771,6 +2786,7 @@ export function DrumEditor({
     if (event.ctrlKey || event.metaKey) return false;
     const bars = { '[': -1, ']': 1, PageUp: -1, PageDown: 1 }[event.key] as -1 | 1 | undefined;
     if (bars) travel('bars', bars);
+    else if (event.repeat) return /^(\S|Backspace|Delete)$/.test(key);
     else if (key === '?') setPanel('keys');
     else if (letter === 'n') addBar(false);
     else if (linked) return false;
@@ -3289,29 +3305,14 @@ export function DrumEditor({
               aria-describedby="bar-signature"
               onChange={(e) => {
                 const meter = METRES.find((m) => m === e.target.value);
-                if (!meter) return;
-                // One bar that loses nothing leaves nothing to ask.
-                const simple = changeMetre(sheet, barIndex, meter, 'bar', 'fit');
-                if (sheet.bars.length === 1 && simple && !simple.lost && !simple.loose)
-                  takeMetre(simple);
-                else setMetre(meter);
+                if (meter) pickMetre(meter);
               }}
             >
               {METRES.map((m) => (
                 <option key={m}>{m}</option>
               ))}
             </select>
-            <GroupingSelect
-              sheet={sheet}
-              bar={barIndex}
-              onBlocked={setNotice}
-              change={(fn) =>
-                edit((next) => {
-                  fn(next.sheet);
-                  if (!rhythm) next.beat = next.part = next.step = 0;
-                })
-              }
-            />
+            <GroupingSelect meter={activeMeter} bar={barIndex} onPick={pickMetre} />
             <PlayFullScreen
               sheet={named}
               tempo={tempo}

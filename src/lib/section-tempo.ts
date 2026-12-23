@@ -18,7 +18,8 @@ export type SectionTiming = { runs: Run[]; following: Tempo };
 
 /**
  * Zero represents an unknown song BPM until a row supplies one. Cues carry changes too. A
- * section's tempo and its metre each carry on unless they are for that section only.
+ * section's tempo, its metre and the changes inside it each carry on unless they are for that
+ * section only.
  */
 export function sectionTimings(
   sections: readonly Section[],
@@ -39,9 +40,11 @@ export function sectionTimings(
       if (runs.at(-1)!.offset === offset) runs.pop();
       runs.push({ ...current, offset });
     }
+    const inside = section.changeScope !== 'section';
+    if (!inside) current = nextTempo(previous, section);
     const { meter: back } = previous;
     const metreCarries = section.meterScope !== 'section' || current.meter === back;
-    const tempoStated = section.bpm || section.changes.some((change) => change.bpm);
+    const tempoStated = section.bpm || (inside && section.changes.some((change) => change.bpm));
     if (section.bpmScope === 'section' || (!metreCarries && !tempoStated)) {
       // Only the metre carries on, at the speed there was before this section.
       if (metreCarries && current.meter !== back)
@@ -66,6 +69,19 @@ export function sectionStart(
 ): Tempo {
   const song = { bpm: bpm ?? 0, meter: meter || '4/4', ...(unit && { unit }) };
   return sectionTimings(sections, song.bpm, song.meter, unit).get(id)?.runs[0] ?? song;
+}
+
+/** The metre of every bar in a section, or null if its length is unknown. */
+export function barMeters(
+  sections: readonly Section[],
+  id: string,
+  { bpm, meter, unit }: { bpm?: number | null; meter?: string; unit?: TempoUnit },
+): string[] | null {
+  const section = sections.find((s) => s.id === id);
+  const bars = section && sectionBars(section);
+  const runs = sectionTimings(sections, bpm ?? 0, meter || '4/4', unit).get(id)?.runs;
+  if (!bars || !runs) return null;
+  return tempoPieces(runs, bars).flatMap((piece) => Array<string>(piece.bars).fill(piece.meter));
 }
 
 export function barLength(tempo: Tempo) {

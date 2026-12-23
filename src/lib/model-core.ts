@@ -84,6 +84,8 @@ export type Section = {
   bpmScope?: 'section' | 'following';
   /** Absent on older charts, whose metre changes carry on. */
   meterScope?: 'section';
+  /** Absent on older charts, whose changes inside a section carry on after it. */
+  changeScope?: 'section';
   /** What this section's tempo counts from here on, when that differs from the one before it. */
   tempoUnit?: TempoUnit;
   /** Early and late are mutually exclusive. Zero beats means no automatic correction. */
@@ -270,7 +272,16 @@ export type Setlist = {
 export type DeletedItem = { id: string; deletedAt: string } & (
   | { kind: 'folder'; name: string; scores: { index: number; score: DrumSheet }[] }
   | { kind: 'score'; score: DrumSheet; index: number }
-  | { kind: 'song' | 'chart'; song: Song; charts: Chart[]; versions: ChartVersion[]; index: number }
+  | {
+      kind: 'song' | 'chart';
+      song: Song;
+      charts: Chart[];
+      versions: ChartVersion[];
+      /** Its place in `Library.charts`. */
+      index: number;
+      /** Optional v1: the song's arrangements as one was deleted, itself included, oldest first. */
+      siblings?: string[];
+    }
   | { kind: 'setlist'; setlist: Setlist; versions: ChartVersion[] }
 );
 export type Library = {

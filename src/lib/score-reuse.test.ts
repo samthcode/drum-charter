@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { linkedMusicCopy, newDrumSheet, type DrumSheet } from './drums';
-import { newChart, newSection, newSong, type Role, type Section } from './model';
-import { pendingReuse, reusePlaces, reuseSheets, usesBySong, usesScore } from './score-reuse';
+import { linkedMusicCopy, newDrumSheet, unlinkedMusic, type DrumSheet } from './drums';
+import { emptyLibrary, newChart, newSection, newSong, type Role, type Section } from './model';
+import {
+  linkReused,
+  pendingReuse,
+  reusePlaces,
+  reuseSheets,
+  usesBySong,
+  usesScore,
+} from './score-reuse';
 import { applySectionEditDraft, followedEditSummary, sheetLabel } from './sheet';
 
 function setup() {
@@ -80,6 +87,8 @@ describe('using a score in other sections', () => {
     // Chosen and thought better of, or for a score since taken out of the form.
     expect(pending([placed], choose(false))).toEqual([]);
     expect(pending([], choose(true))).toEqual([]);
+    // A copy is linked as the form is saved, so choosing one counts too.
+    expect(pending([unlinkedMusic(placed)], choose(true))).toHaveLength(1);
     save([placed], choose(true));
     expect(pending([placed], choose(true))).toEqual([]);
     expect(pending([placed], choose(false))).toHaveLength(1);
@@ -113,6 +122,49 @@ describe('using a score in other sections', () => {
     expect(second.sheets).toBeUndefined();
     reuseSheets(chart.content.sections, verse.id, [edited], choices);
     expect(second.sheets![0].name).toBe('Busier groove');
+  });
+
+  it('links a copy as the form is saved, to a score in Sheet Music with the same music', () => {
+    const { second, placed, score, save } = setup();
+    const copy = unlinkedMusic(placed);
+    const reuse = { [copy.id]: { [second.id]: true } };
+    const library = { ...emptyLibrary(), sheetMusic: [score] };
+    const same = linkReused({ sheets: [copy], reuse }, (fn) => fn(library));
+    expect(same.sheets[0]).toEqual({ ...copy, sourceId: score.id });
+    expect(library.sheetMusic).toEqual([score]);
+
+    const edited = { ...copy, name: 'Busier groove' };
+    const own = linkReused({ sheets: [edited], reuse }, (fn) => fn(library));
+    expect(library.sheetMusic).toHaveLength(2);
+    expect(library.sheetMusic[0]).toMatchObject({ id: own.sheets[0].sourceId, name: edited.name });
+    save(own.sheets, reuse);
+    expect(second.sheets).toMatchObject([{ sourceId: library.sheetMusic[0].id }]);
+  });
+
+  it('leaves Sheet Music alone when a copy goes nowhere else', () => {
+    const { second, placed } = setup();
+    const draft = {
+      sheets: [unlinkedMusic(placed)],
+      reuse: { [placed.id]: { [second.id]: false } },
+    };
+    const never = () => {
+      throw new Error('Changed the library');
+    };
+    expect(linkReused(draft, never)).toBe(draft);
+    expect(linkReused({ ...draft, reuse: {} }, never).sheets).toBe(draft.sheets);
+  });
+
+  it('shows that a section already has the score a copy was made from, and never adds a second', () => {
+    const { second, third, placed, score, save } = setup();
+    second.sheets = [linkedMusicCopy(score)];
+    const copy = unlinkedMusic(placed);
+    expect(usesScore(second, copy, {})).toBe(true);
+    expect(usesScore(third, copy, {})).toBe(false);
+    const linked = { ...copy, sourceId: score.id };
+    save([linked], { [copy.id]: { [second.id]: true, [third.id]: true } });
+    expect([second.sheets, third.sheets!].map((s) => s.length)).toEqual([1, 1]);
+    save([copy], { [copy.id]: { [second.id]: false } });
+    expect(second.sheets).toBeUndefined();
   });
 
   it('groups where a score is used by song', () => {

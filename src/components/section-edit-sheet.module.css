@@ -192,6 +192,15 @@
 }
 
 /* Check sections: how far through, and what is in doubt about this one. */
+.notice {
+  margin: 0;
+  padding: 2px 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text);
+}
+
 .progress {
   display: flex;
   flex-wrap: wrap;

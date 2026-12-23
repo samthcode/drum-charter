@@ -38,6 +38,7 @@ import {
   ensureCutRanges,
   extractPinnedLines,
   insertEmptyCutSection,
+  keepOwnWords,
   moveBoundary,
   pasteSectionMetadata,
   remapLyricsAndCues,
@@ -59,6 +60,7 @@ import {
   type Section,
   type Song,
 } from '@/lib/model-core';
+import { linkReused } from '@/lib/score-reuse';
 import { sectionTimings } from '@/lib/section-tempo';
 import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
 import {
@@ -311,47 +313,51 @@ export function CutPage({
       const placed = cutSections(current.content.sections).filter(
         (item) => item.id !== sectionId && !remainingSet.has(item.id),
       );
-      ensureCutRanges(current);
-      const max = current.source.lines.length;
+      keepOwnWords(current, () => {
+        ensureCutRanges(current);
+        const max = current.source.lines.length;
 
-      if (lineIndex === null) {
-        const lastPlaced = placed.at(-1);
-        const anchor = lastPlaced?.lyricRange?.end ?? 0;
-        target.lyricRange = { start: anchor, end: anchor };
-      } else {
-        const containing = placed.find(
-          (item) =>
-            item.lyricRange && item.lyricRange.start < lineIndex && lineIndex < item.lyricRange.end,
-        );
-        if (containing && containing.lyricRange) {
-          const oldEnd = containing.lyricRange.end;
-          containing.lyricRange.end = lineIndex;
-          target.lyricRange = { start: lineIndex, end: oldEnd };
+        if (lineIndex === null) {
+          const lastPlaced = placed.at(-1);
+          const anchor = lastPlaced?.lyricRange?.end ?? 0;
+          target.lyricRange = { start: anchor, end: anchor };
         } else {
-          const nextPlaced = placed.find(
-            (item) => item.lyricRange && item.lyricRange.start >= lineIndex,
+          const containing = placed.find(
+            (item) =>
+              item.lyricRange &&
+              item.lyricRange.start < lineIndex &&
+              lineIndex < item.lyricRange.end,
           );
-          const end = nextPlaced?.lyricRange?.start ?? max;
-          target.lyricRange = { start: lineIndex, end };
+          if (containing && containing.lyricRange) {
+            const oldEnd = containing.lyricRange.end;
+            containing.lyricRange.end = lineIndex;
+            target.lyricRange = { start: lineIndex, end: oldEnd };
+          } else {
+            const nextPlaced = placed.find(
+              (item) => item.lyricRange && item.lyricRange.start >= lineIndex,
+            );
+            const end = nextPlaced?.lyricRange?.start ?? max;
+            target.lyricRange = { start: lineIndex, end };
+          }
         }
-      }
 
-      const queued = current.content.sections.filter((item) => remainingSet.has(item.id));
-      const others = current.content.sections.filter(
-        (item) => item.id !== sectionId && !remainingSet.has(item.id),
-      );
-      const targetStart = target.lyricRange.start;
-      let insertPos = others.length;
-      for (let i = 0; i < others.length; i++) {
-        const r = others[i].lyricRange;
-        if (r && r.start > targetStart) {
-          insertPos = i;
-          break;
+        const queued = current.content.sections.filter((item) => remainingSet.has(item.id));
+        const others = current.content.sections.filter(
+          (item) => item.id !== sectionId && !remainingSet.has(item.id),
+        );
+        const targetStart = target.lyricRange.start;
+        let insertPos = others.length;
+        for (let i = 0; i < others.length; i++) {
+          const r = others[i].lyricRange;
+          if (r && r.start > targetStart) {
+            insertPos = i;
+            break;
+          }
         }
-      }
-      others.splice(insertPos, 0, target);
-      current.content.sections = [...others, ...queued];
-      syncChartRanges(current);
+        others.splice(insertPos, 0, target);
+        current.content.sections = [...others, ...queued];
+        syncChartRanges(current);
+      });
     });
     setStampQueueIds(remainingIds);
     const label = nextStampSection
@@ -430,9 +436,10 @@ export function CutPage({
     let followed: string | null = null;
     let conflicts: string[] = [];
     let removed = 0;
+    const linked = linkReused(draft, mutate);
     clearRecalcToast();
     editChart(chart.id, (current) => {
-      const result = applySectionEditDraft(current, sectionId, draft, {
+      const result = applySectionEditDraft(current, sectionId, linked, {
         original: chart.content.sections.find((s) => s.id === sectionId),
         duration: song.duration,
       });

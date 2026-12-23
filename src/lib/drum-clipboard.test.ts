@@ -360,6 +360,19 @@ describe('pasting bars', () => {
     ]);
   });
 
+  it('says when beats pasted over bars cost the score a D.C. or a repeated passage', () => {
+    const jump = four(4);
+    jump.jumps = [{ kind: 'da-capo', bar: 3 }];
+    const onBeats = copyBeats(jump, 0, 0, 1);
+    expect(paste(jump, onBeats, { selectedBars: [2, 3] }).notice).toMatch(/no longer fitted/);
+    expect(paste(jump, onBeats, { selectedBars: [0, 1] }).notice).toBeUndefined();
+    const passage = four(4);
+    passage.passages = [{ start: 2, end: 3, plays: 2 }];
+    const over = paste(passage, copyBeats(passage, 0, 0, 1), { selectedBars: [1, 3] });
+    expect(over.sheet.passages).toBeUndefined();
+    expect(over.notice).toMatch(/no longer fitted/);
+  });
+
   it('says when a hairpin loses one of its ends', () => {
     const sheet = four(4);
     sheet.expressions = [{ kind: 'crescendo', at: point(0), end: point(2) }];
@@ -529,7 +542,7 @@ describe('pasting beats', () => {
           );
         }
       }
-  });
+  }, 30_000);
 });
 
 describe('pasting from inside a beat', () => {

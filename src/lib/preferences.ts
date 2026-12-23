@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { CROSS_STICKS } from './drum-style';
-import { SONG_SORTS } from './collection-sort';
+import { EXTRA_SONG_SORTS } from './collection-sort';
 import { DEFAULT_LISTEN_PROVIDER, LISTEN_PROVIDERS, parseListenProviders } from './listen';
 import { DEFAULT_SHEET_MUSIC_SCALE, SHEET_MUSIC_SCALE_MAX, SHEET_MUSIC_SCALE_MIN } from './drums';
 import { parsePlayback, parsePlayer } from './playback/settings';
@@ -74,7 +74,9 @@ const PreferencesFields = z.object({
   pinnedSetlistId: z.string().max(120).nullable().default(null),
   recentRows: RecentRowsSchema.default(2),
   homeSongTarget: HomeSongTargetSchema.default('latest'),
-  songsSort: z.enum(SONG_SORTS).default('name-asc'),
+  // Keep to these four: earlier versions refuse a whole backup over a value they don't know.
+  songsSort: CollectionSortValueSchema.default('name-asc'),
+  songsExtraSort: z.enum(EXTRA_SONG_SORTS).nullable().catch(null),
   setlistsSort: CollectionSortValueSchema.default('edited-desc'),
   arrangementsSort: ArrangementSortValueSchema.default('original'),
   searchProvider: SearchProviderSchema.default('itunes'),

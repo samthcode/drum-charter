@@ -1,6 +1,14 @@
 import { useMemo, useRef, useState } from 'react';
-import { barMeter, meterText, type DrumMeter, type DrumSheet } from '@/lib/drums';
-import { hasSelectedHits } from '@/lib/score-selection';
+import {
+  barMeter,
+  groupingOf,
+  meterText,
+  polyrhythmBars,
+  signatureOf,
+  type DrumMeter,
+  type DrumSheet,
+} from '@/lib/drums';
+import { linkAt } from '@/lib/drum-clipboard';
 import {
   changeMetre,
   metreBars,
@@ -13,7 +21,8 @@ import { PillHeroButton } from './pill-dock';
 import { PillSheet, type PillSheetHandle } from './ui';
 import styles from './score-entry.module.css';
 
-/** What a new metre covers and what it keeps, when there is more than one answer. */
+/** What a new metre or grouping covers, and what a metre keeps, when there is more than one
+ * answer. New groups keep every note. */
 export function MetreSheet({
   sheet,
   bar,
@@ -31,6 +40,11 @@ export function MetreSheet({
   const [scope, setScope] = useState<MetreScope>('bar');
   const [chosen, setChosen] = useState<MetreKeep>('fit');
   const last = sheet.bars.length - 1;
+  const old = barMeter(sheet, bar);
+  const signature = signatureOf(meter);
+  const regroups = signatureOf(old) === signature;
+  // The bars after it that repeat it are counted like it.
+  const followed = regroups && linkAt(sheet, bar + 1)?.kind === 'one';
   const [from, to] = metreBars(sheet, bar, scope);
   const results = useMemo(
     () => ({
@@ -40,12 +54,16 @@ export function MetreSheet({
     }),
     [sheet, bar, meter, scope],
   );
-  const filled = hasSelectedHits(sheet, { kind: 'bars', from, to });
+  const filled =
+    sheet.bars.slice(from, to + 1).some((beats) => beats.some((b) => b.hits.length)) ||
+    sheet.polyrhythms?.some(
+      (p) => p.hits.length && p.bar <= to && polyrhythmBars(sheet, p)[1] >= from,
+    );
   const keep = results[chosen] ? chosen : 'fit';
   const result = results[keep];
   const scopes = (
     [
-      ['bar', 'This bar', `Bar ${bar + 1}`],
+      ['bar', 'This bar', `Bar ${bar + 1}${followed ? ' and its repeats' : ''}`],
       ['on', 'From here on', `Bars ${bar + 1}–${last + 1}`],
       ['all', 'Every bar', `Bars 1–${last + 1}`],
     ] as const
@@ -70,10 +88,18 @@ export function MetreSheet({
   ).filter(([id]) => results[id]);
   return (
     <PillSheet
-      title={`Change to ${meterText(meter)}`}
-      subtitle={`Bar ${bar + 1} is in ${meterText(barMeter(sheet, bar))}`}
+      title={
+        regroups
+          ? `Group ${signature} ${groupingOf(meter) ? `as ${groupingOf(meter)}` : 'evenly'}`
+          : `Change to ${meterText(meter)}`
+      }
+      subtitle={
+        regroups
+          ? `Bar ${bar + 1} is grouped ${groupingOf(old) || 'evenly'}`
+          : `Bar ${bar + 1} is in ${meterText(old)}`
+      }
       sheetRef={modal}
-      closeLabel="Cancel metre change"
+      closeLabel={regroups ? 'Cancel grouping' : 'Cancel metre change'}
       onClose={close}
       actions={
         <PillHeroButton
@@ -103,7 +129,7 @@ export function MetreSheet({
             ))}
           </div>
         )}
-        {filled && (
+        {filled && !regroups && (
           <div role="group" aria-label="What to keep" data-list="">
             {keeps.map(([id, name, detail]) => (
               <button
@@ -118,7 +144,13 @@ export function MetreSheet({
             ))}
           </div>
         )}
-        {!result && <p role="alert">A repeat or a rhythm holds these bars in their metre.</p>}
+        {!result && (
+          <p role="alert">
+            {regroups
+              ? 'A rhythm in these bars runs across those groups.'
+              : 'A repeat or a rhythm holds these bars in their metre.'}
+          </p>
+        )}
       </div>
     </PillSheet>
   );

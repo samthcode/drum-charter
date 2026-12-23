@@ -21,6 +21,10 @@ describe('written bar counts', () => {
     ['16 (8+8)', 16],
     ['stop 2 + 14', 16],
     ['14+[2 stop reintro]', 16],
+    ['8 plus 8', 16],
+    ['8 double kick', 8],
+    ['8 double-time', 8],
+    ['4x2 + 8', 16],
   ])('reads %s as %i', (text, bars) => {
     expect(parseBarCount(text)).toBe(bars);
   });
@@ -32,6 +36,16 @@ describe('written bar counts', () => {
     '8–16',
     '8 or 16',
     '8 twice',
+    'eight plus 8',
+    '8 plus two',
+    '8 plus',
+    '8 except last',
+    '8 skip last',
+    '8 without the last',
+    '8 double',
+    '8 triple',
+    '8 less 1',
+    '4 x 2 + 8',
     '8 x',
     'x2',
     '8+',

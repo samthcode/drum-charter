@@ -41,7 +41,7 @@ import {
   type SectionEditDraft,
 } from '@/lib/sheet';
 import { canAutoUpdateBars, computeSectionBarSuggestions, timingWindow } from '@/lib/bar-detection';
-import { sectionStart } from '@/lib/section-tempo';
+import { barMeters, sectionStart } from '@/lib/section-tempo';
 import { parseBarCount } from '@/lib/bar-count';
 import { nextTempo, tempoText, type TempoUnit } from '@/lib/tempo-unit';
 import { SectionTiming, type TimingLabel, type TimingPreview } from './section-timing';
@@ -383,6 +383,14 @@ export function SectionEditSheet({
     ],
   );
 
+  /** Each bar's metre as this draft would leave it, for placing scores. */
+  const meters = useMemo(() => {
+    const draft = structuredClone(section);
+    applyDraft(draft);
+    const rows = sections.map((row) => (row.id === section.id ? draft : row));
+    return barMeters(rows, section.id, { bpm: songBpm, meter, unit: tempoUnit });
+  }, [section, sections, applyDraft, songBpm, meter, tempoUnit]);
+
   const changesFor = useCallback(
     (nextTiming = timing) =>
       source && !isCue
@@ -473,6 +481,8 @@ export function SectionEditSheet({
 
   const at = walk.ids.indexOf(section.id);
   const [announcement, setAnnouncement] = useState('');
+  /** What an arrangement could not leave as it was. */
+  const [notice, setNotice] = useState('');
   const [needsBars, setNeedsBars] = useState(false);
   /** The page behind holds still while a form is open: show it what was just saved. */
   const refresh = () => hold?.(getLibrary());
@@ -500,6 +510,7 @@ export function SectionEditSheet({
   function step(direction: 1 | -1, confirmed = false) {
     const id = walk.ids[at + direction];
     if (!id || savedFlash) return;
+    setNotice('');
     // Nothing entered means nothing to save, and no empty step in Undo.
     if (dirty || confirmed) {
       onSave(saved(confirmed));
@@ -540,8 +551,9 @@ export function SectionEditSheet({
     }
     // Anything typed here goes with the section.
     if (dirty) onSave(saved());
-    const next = arrange(section.id, action);
+    const { next, note } = arrange(section.id, action);
     refresh();
+    setNotice(note);
     setStored(null);
     if (!next) return;
     if (next !== section.id)
@@ -634,8 +646,8 @@ export function SectionEditSheet({
                   <button
                     type="button"
                     className={styles.sheetBarAction}
-                    aria-label={walk.checking ? 'Leave for later' : 'Save and next section'}
-                    title={walk.checking ? 'Leave for later' : 'Save and next section'}
+                    aria-label={walk.checking ? 'Skip for now' : 'Save and next section'}
+                    title={walk.checking ? 'Skip for now' : 'Save and next section'}
                     disabled={!walk.checking && at === walk.ids.length - 1}
                     onClick={() => (at === walk.ids.length - 1 ? discard.guard(finish) : step(1))}
                   >
@@ -660,9 +672,9 @@ export function SectionEditSheet({
           )
         }
       >
-        <span className="sr-only" role="status">
-          {announcement}
-        </span>
+        <p className={notice && page !== 'timing' ? styles.notice : 'sr-only'} role="status">
+          {notice || announcement}
+        </p>
         {page === 'timing' ? (
           <SectionTiming
             initial={timing ?? section}
@@ -1051,6 +1063,7 @@ export function SectionEditSheet({
                 meter={start.meter}
                 tempo={playedTempo(start)}
                 label={isCue ? cueLabel(notes) : liveLabel}
+                meters={isCue ? undefined : meters}
                 reuse={{
                   sections: previewSections,
                   open: previewSection,

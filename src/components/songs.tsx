@@ -359,7 +359,10 @@ export function SongsView() {
                 className={filtering ? styles.filtering : ''}
                 aria-haspopup="dialog"
                 aria-expanded={sheet === 'filter'}
-                onClick={() => setSheet('filter')}
+                onClick={() => {
+                  search.cancelOpening();
+                  setSheet('filter');
+                }}
               >
                 <ListFilter size={17} aria-hidden="true" />
               </PillIconCell>

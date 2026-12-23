@@ -6,13 +6,17 @@ export const COLLECTION_SORTS = [
 ] as const;
 export type CollectionSort = (typeof COLLECTION_SORTS)[number]['value'] | 'original';
 
-/** Songs also sort by artist and tempo. */
+/** Songs also sort by artist and tempo, which earlier versions of the app don't know. */
 export const SONG_SORT_KEYS = ['name', 'artist', 'tempo', 'edited'] as const;
 export type SongSortKey = (typeof SONG_SORT_KEYS)[number];
 export type SongSort = `${SongSortKey}-${'asc' | 'desc'}`;
 export const SONG_SORTS = SONG_SORT_KEYS.flatMap(
   (key) => [`${key}-asc`, `${key}-desc`] as const,
 ) as readonly SongSort[];
+export type ExtraSongSort = Exclude<SongSort, CollectionSort>;
+export const EXTRA_SONG_SORTS = SONG_SORTS.filter(
+  (order) => !COLLECTION_SORTS.some(({ value }) => value === order),
+) as readonly ExtraSongSort[];
 
 /** Sort a reading view without changing saved records or a performance's running order. */
 export function sortCollection<T>(

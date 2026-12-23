@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   addSection,
+  canMerge,
   duplicateSection,
   linesBefore,
   mergeWithNext,
   moveSection,
   removeSection,
   splitSection,
+  unplacedTempo,
 } from './arrange';
 import { sectionBars } from './bar-count';
 import { newChart, newSection, type Chart, type Section } from './model-core';
@@ -134,6 +136,82 @@ describe('arranging sections', () => {
     });
     expect(words(made)).toBe(before);
     expect(tempos(made, ['A', 'C'])).toEqual([120, 120]);
+  });
+
+  it('keeps words edited in a section when it is merged or split', () => {
+    for (const edited of ['A', 'B']) {
+      const made = chart('A', 'B');
+      section(made, edited).lines[0].text = 'My own words';
+      delete section(made, edited).lyricRange;
+      const both = made.content.sections.flatMap((s) => s.lines.map((line) => line.text));
+      mergeWithNext(made, 'A');
+      expect(section(made, 'A').lines.map((line) => line.text)).toEqual(both);
+      const half = splitSection(made, 'A', 3)!;
+      expect(
+        [section(made, 'A'), section(made, half)].flatMap((s) => s.lines.map((l) => l.text)),
+      ).toEqual(both);
+      expect(made.source.lines.map((line) => line.text)).not.toContain('My own words');
+    }
+  });
+
+  it('merges written counts without losing a total it knew', () => {
+    const made = chart('A', 'B');
+    Object.assign(section(made, 'A'), { bars: 8, expression: '4 x 2' });
+    Object.assign(section(made, 'B'), { bars: 8 });
+    mergeWithNext(made, 'A');
+    expect(sectionBars(section(made, 'A'))).toBe(16);
+  });
+
+  it('does not wake a change left past the end, but keeps its note', () => {
+    const made = chart('A', 'B');
+    section(made, 'A').changes = [{ id: 'x', bar: 6, bpm: 60, meter: '3/4', note: 'Half-time' }];
+    mergeWithNext(made, 'A');
+    expect(section(made, 'A')).toMatchObject({ bars: 8, changes: [], notes: 'Half-time' });
+  });
+
+  it('refuses a merge too big to keep whole', () => {
+    const made = chart('A', 'B');
+    for (const id of ['A', 'B']) section(made, id).notes = id.repeat(6000);
+    const before = structuredClone(made);
+    expect(canMerge(section(made, 'A'), section(made, 'B'))).toBe(false);
+    expect(mergeWithNext(made, 'A')).toBe(false);
+    expect(made).toEqual(before);
+  });
+
+  it('says which tempo a merge had nowhere to put', () => {
+    const made = chart('A', 'B', 'C');
+    section(made, 'A').bars = null;
+    Object.assign(section(made, 'B'), { bpm: 90, bpmScope: 'following' });
+    expect(unplacedTempo(made, 'A')).toMatchObject({ bpm: 90 });
+    mergeWithNext(made, 'A');
+    expect(tempos(made, ['A', 'C'])).toEqual([120, 90]);
+  });
+
+  it('moves a section past others without changing how they play', () => {
+    const made = chart('A', 'B', 'C', 'D');
+    Object.assign(section(made, 'A'), { bpm: 90, bpmScope: 'following' });
+    Object.assign(section(made, 'B'), { bpm: 140, bpmScope: 'following' });
+    moveSection(made, 'A', 'down');
+    expect(tempos(made, ['A', 'B', 'C', 'D'])).toEqual([90, 140, 140, 140]);
+  });
+
+  it('keeps a tempo past a section with one of its own', () => {
+    const made = chart('A', 'B', 'C');
+    Object.assign(section(made, 'A'), { bpm: 140, bpmScope: 'following' });
+    Object.assign(section(made, 'B'), { bpm: 90, bpmScope: 'section' });
+    removeSection(made, 'A');
+    expect(tempos(made, ['B', 'C'])).toEqual([90, 140]);
+  });
+
+  it('starts a duplicate where the original started', () => {
+    const made = chart('A', 'B');
+    Object.assign(section(made, 'A'), {
+      bpm: 60,
+      bpmScope: 'following',
+      changes: [{ id: 'x', bar: 2, bpm: 77, meter: '', note: '' }],
+    });
+    const copy = duplicateSection(made, 'A')!;
+    expect(tempos(made, ['A', copy, 'B'])).toEqual([60, 60, 77]);
   });
 
   it('never turns an unknown count into a total', () => {

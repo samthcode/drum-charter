@@ -1,8 +1,8 @@
 import {
   COLLECTION_SORTS,
-  SONG_SORTS,
+  EXTRA_SONG_SORTS,
   type CollectionSort,
-  type SongSort,
+  type ExtraSongSort,
 } from './collection-sort';
 import { CROSS_STICKS, type CrossStick } from './drum-style';
 import {
@@ -63,7 +63,9 @@ export type Preferences = {
   /** Rows of covers in Recent Songs; Home fills each row, less one cell for All songs. */
   recentRows: RecentRows;
   homeSongTarget: 'latest' | 'main';
-  songsSort: SongSort;
+  songsSort: 'name-asc' | 'name-desc' | 'edited-desc' | 'edited-asc';
+  /** Songs by artist or tempo, over `songsSort`. Apart from it so earlier versions open backups. */
+  songsExtraSort: ExtraSongSort | null;
   setlistsSort: 'name-asc' | 'name-desc' | 'edited-desc' | 'edited-asc';
   arrangementsSort: 'original' | 'name-asc' | 'name-desc' | 'edited-desc' | 'edited-asc';
   searchProvider: 'itunes' | 'musicbrainz';
@@ -139,6 +141,7 @@ type PresetKey = Exclude<
   | 'timingInspector'
   | 'player'
   | 'songsSort'
+  | 'songsExtraSort'
   | 'setlistsSort'
   | 'arrangementsSort'
   | 'scorePreview'
@@ -231,6 +234,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   recentRows: 2,
   homeSongTarget: 'latest',
   songsSort: 'name-asc',
+  songsExtraSort: null,
   setlistsSort: 'edited-desc',
   arrangementsSort: 'original',
   searchProvider: 'itunes',
@@ -344,7 +348,12 @@ export function parsePreferences(input: unknown): Preferences {
         : null,
     recentRows: oneOf(raw.recentRows, RECENT_ROWS, legacyRecentRows(raw.recentLimit)),
     homeSongTarget: oneOf(raw.homeSongTarget, ['latest', 'main'] as const, 'latest'),
-    songsSort: oneOf(raw.songsSort, SONG_SORTS, 'name-asc'),
+    songsSort: oneOf(
+      raw.songsSort,
+      ['name-asc', 'name-desc', 'edited-desc', 'edited-asc'] as const,
+      'name-asc',
+    ),
+    songsExtraSort: EXTRA_SONG_SORTS.find((order) => order === raw.songsExtraSort) ?? null,
     setlistsSort: oneOf(
       raw.setlistsSort,
       ['name-asc', 'name-desc', 'edited-desc', 'edited-asc'] as const,
@@ -595,7 +604,9 @@ export function readPreferences(): Preferences {
     }
     // Sync legacy collection sort keys so existing per-page sort choices are respected.
     const songsSort = window.localStorage.getItem('drumcharter:sort:v1:songs');
-    base.songsSort = oneOf(songsSort, SONG_SORTS, base.songsSort);
+    if (songsSort && COLLECTION_SORTS.some((o) => o.value === songsSort)) {
+      base.songsSort = songsSort as Preferences['songsSort'];
+    }
     const setlistsSort = window.localStorage.getItem('drumcharter:sort:v1:setlists');
     if (setlistsSort && COLLECTION_SORTS.some((o) => o.value === setlistsSort)) {
       base.setlistsSort = setlistsSort as Preferences['setlistsSort'];
@@ -624,7 +635,7 @@ export function writePreferences(prefs: Preferences): void {
 
 export function syncSortPreference(
   collection: 'songs' | 'setlists' | 'arrangements',
-  order: CollectionSort | SongSort,
+  order: CollectionSort,
 ): void {
   if (typeof window === 'undefined') return;
   try {

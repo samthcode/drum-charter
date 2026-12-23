@@ -192,6 +192,53 @@ test('a groove can be written from the keyboard', async ({ page }) => {
   await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toContainText('Hi-hat');
 });
 
+test('a held key writes once', async ({ page }) => {
+  const editor = await newScore(page);
+  await button(editor, 'Beat 1').focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.down('s');
+  await page.keyboard.up('s');
+  await written(editor, 'Bar 1, beat 1, 1 of 2 Snare');
+  for (let i = 0; i < 4; i++) await page.keyboard.down('n');
+  await page.keyboard.up('n');
+  await expect(button(editor, 'Bar 2')).toBeVisible();
+  await expect(button(editor, 'Bar 3')).toHaveCount(0);
+  // Moving goes on for as long as the key is held.
+  await page.keyboard.press('[');
+  for (let i = 0; i < 4; i++) await page.keyboard.down('ArrowRight');
+  await page.keyboard.up('ArrowRight');
+  await written(editor, /^Bar 1, beat 3/);
+});
+
+test('a new grouping covers the bars the drummer chooses, and their repeats', async ({ page }) => {
+  const editor = await newScore(page);
+  const metre = editor.getByLabel('Time signature for this bar');
+  const grouping = editor.getByLabel('Beat grouping for this bar');
+  await metre.selectOption('7/8');
+  await button(editor, 'Kick').click();
+  await button(editor, 'Duplicate bar').click();
+  await button(editor, 'Add repeat bar').click();
+  await button(editor, 'Bar 1').click();
+  const regroup = async (groups: string, scope: RegExp) => {
+    await grouping.selectOption(groups);
+    const sheet = page.getByRole('dialog', { name: `Group 7/8 as ${groups}` });
+    await sheet.getByRole('button', { name: scope }).click();
+    await button(sheet, 'Change').click();
+    await expect(sheet).toHaveCount(0);
+  };
+  await regroup('3+2+2', /^Every bar/);
+  for (const bar of [1, 2, 3]) {
+    await button(editor, `Bar ${bar}`).click();
+    await expect(grouping).toHaveValue('3+2+2');
+  }
+  // The last bar still repeats the one before it, so that one takes it along.
+  await button(editor, 'Bar 2').click();
+  await regroup('2+3+2', /^This bar/);
+  await button(editor, 'Bar 3').click();
+  await expect(grouping).toHaveValue('2+3+2');
+  await button(editor, 'Bar 1').click();
+  await expect(grouping).toHaveValue('3+2+2');
+});
+
 test('a score written for one verse goes to the others and says where it is used', async ({
   page,
 }) => {
@@ -243,6 +290,16 @@ test('a score written for one verse goes to the others and says where it is used
   await button(page, 'Undo').first().click();
   await expect(placed).toHaveCount(3);
 
+  // A copy that goes nowhere leaves nothing behind, and a section that has the score says so.
+  await open();
+  await page.getByRole('button', { name: /^Make a copy/ }).click();
+  await expect(button(reuse, 'Verse 2')).toHaveAttribute('aria-pressed', 'true');
+  await button(reuse, 'Verse 2').click();
+  await button(reuse, 'Verse 2').click();
+  await page.keyboard.press('Escape');
+  await button(page, 'Discard').click();
+  await expect(reuse).toHaveCount(0);
+
   await expect(page.getByText('Saved on this device').first()).toBeAttached();
 
   await placed.first().click();
@@ -251,12 +308,16 @@ test('a score written for one verse goes to the others and says where it is used
     'Verse 2, Verse 3',
   );
   await page.goto('/sheet-music');
-  await page
+  const scores = page
     .getByRole('list', { name: 'Scores' })
-    .getByRole('button', { name: /^Verse groove/ })
-    .click();
+    .getByRole('button', { name: /^Verse groove/ });
+  await expect(scores).toHaveCount(1);
+  await scores.click();
   const uses = preview.getByRole('region', { name: 'Used in', exact: true });
   await expect(uses).toContainText('Verse 1, Verse 2, Verse 3');
   await uses.getByRole('link', { name: new RegExp(song.title) }).click();
-  await expect(page).toHaveURL(new RegExp(`/charts/${chart.id}`));
+  // The chart itself opens, with the score in its first section.
+  await expect(page.getByRole('heading', { name: song.title, exact: true })).toBeVisible();
+  await expect(page.locator('.timeline-row').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Preview Verse groove/ })).toHaveCount(3);
 });

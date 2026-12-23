@@ -18,6 +18,7 @@ import {
 } from '../drums';
 import { shownGrouping } from '../score-marks';
 import type { RenderDocument, RenderSection } from '../render';
+import { chartPlaysText } from '../score-placement';
 import type { ChartLook, ScoreLook } from './look';
 
 /* ───────────── Drum tab ───────────── */
@@ -212,19 +213,25 @@ export const escapeMarkdown = (s: string) =>
     .replace(/([\\`*_{}\[\]()#+.!|>~-])/g, '\\$1');
 
 /** The line above a chart's score. Names are optional, but a cut-down score always says so. */
-export function sheetCaption(sheet: DrumSheet, look: ChartLook) {
+export function sheetCaption(
+  sheet: DrumSheet,
+  look: ChartLook,
+  /** Everything printed beside it in its section. */
+  sheets: readonly DrumSheet[],
+) {
   const total = sheet.bars.length;
   const shown = look.notation === 'first' ? openingBars(sheet).bars.length : total;
   return [
     look.showScoreNames && sheet.name?.trim(),
+    chartPlaysText(sheet, sheets),
     shown < total && `${shown > 1 ? `bars 1–${shown}` : 'bar 1'} of ${total}`,
   ]
     .filter(Boolean)
     .join(' · ');
 }
-function sheetText(sheet: DrumSheet, look: ChartLook, md: boolean) {
+function sheetText(sheet: DrumSheet, look: ChartLook, md: boolean, sheets: readonly DrumSheet[]) {
   const shown = look.notation === 'first' ? openingBars(sheet) : sheet;
-  const caption = sheetCaption(sheet, look);
+  const caption = sheetCaption(sheet, look, sheets);
   const tab = drumTab(shown, look.simile);
   if (md) return `${caption ? `*${escapeMarkdown(caption)}*\n\n` : ''}\`\`\`\n${tab}\n\`\`\``;
   return caption ? `${caption}\n${tab}` : tab;
@@ -274,7 +281,7 @@ function sectionText(s: RenderSection, doc: RenderDocument, md: boolean, tabs: {
     if (cue.text.trim()) out.push(`↳ ${e(cue.text)}`);
     if (doc.look.tabText)
       for (const sheet of cue.sheets) {
-        out.push(sheetText(sheet, look, md));
+        out.push(sheetText(sheet, look, md, cue.sheets));
         tabs.used = true;
       }
   }
@@ -286,7 +293,7 @@ function sectionText(s: RenderSection, doc: RenderDocument, md: boolean, tabs: {
     );
   if (doc.look.tabText)
     for (const sheet of s.sheets) {
-      out.push(sheetText(sheet, look, md));
+      out.push(sheetText(sheet, look, md, s.sheets));
       tabs.used = true;
     }
   return out;

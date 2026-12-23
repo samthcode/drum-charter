@@ -301,6 +301,7 @@ export type SectionTimingDraft = Pick<
   | 'bpmScope'
   | 'meter'
   | 'meterScope'
+  | 'changeScope'
   | 'tempoUnit'
   | 'changes'
   | 'pickupBeats'
@@ -309,13 +310,14 @@ export type SectionTimingDraft = Pick<
 
 /** Just the fields the Timing page edits, for drafts that start from a section. */
 export function sectionTimingDraft(section: SectionTimingDraft): SectionTimingDraft {
-  const { bpm, bpmScope, meter, meterScope, tempoUnit, changes } = section;
+  const { bpm, bpmScope, meter, meterScope, changeScope, tempoUnit, changes } = section;
   const { pickupBeats, vocalDelayBeats } = section;
   return {
     bpm,
     bpmScope,
     meter,
     meterScope,
+    changeScope,
     tempoUnit,
     changes,
     pickupBeats,
@@ -330,6 +332,7 @@ function timingKey(s: SectionTimingDraft) {
     s.meter,
     s.meter ? (s.meterScope ?? 'following') : null,
     s.tempoUnit,
+    s.changes.some((change) => change.bpm || change.meter) ? s.changeScope : null,
     s.changes.map(({ bar, bpm, meter, tempoUnit, note }) => [bar, bpm, meter, tempoUnit, note]),
     s.pickupBeats,
     s.vocalDelayBeats,
@@ -339,8 +342,9 @@ function timingKey(s: SectionTimingDraft) {
 /** What changes at a bar of a section: its tempo, its metre, a note, or several of them. */
 export type TimelineTempo = { bar: number; tempo?: Tempo; meter?: string; note?: string };
 /** Each effective tempo or metre change, compared with what was last played, so the return
- * after a section-only override is marked too. Cues carry timing forward but have no
- * bars of their own to play. */
+ * after a section-only override is marked too. A metre that a change inside one section leaves
+ * behind is said again on the next, whose own row would otherwise not show it. Cues carry
+ * timing forward but have no bars of their own to play. */
 export function timelineTempoChanges(
   sections: readonly Section[],
   songBpm: number | null,
@@ -350,6 +354,7 @@ export function timelineTempoChanges(
   const timings = sectionTimings(sections, songBpm, meter, unit);
   const changes = new Map<string, TimelineTempo[]>();
   let previous: Tempo = { bpm: songBpm ?? 0, meter: meter || '4/4', ...(unit && { unit }) };
+  let row = previous.meter;
   for (const section of sections) {
     const timing = timings.get(section.id);
     if (!timing || section.cue) continue;
@@ -357,10 +362,11 @@ export function timelineTempoChanges(
     for (const { offset, ...run } of timing.runs) {
       const label = { bar: offset + 1 } as TimelineTempo;
       if (run.bpm && !sameTempo(run, previous)) label.tempo = run;
-      if (run.meter !== previous.meter) label.meter = run.meter;
+      if (run.meter !== previous.meter || (!offset && run.meter !== row)) label.meter = run.meter;
       if (label.tempo || label.meter) labels.set(label.bar, label);
       previous = run;
     }
+    row = timing.runs[0].meter;
     const bars = sectionBars(section) ?? Infinity;
     for (const { bar, note } of section.changes)
       if (note.trim() && bar <= bars)

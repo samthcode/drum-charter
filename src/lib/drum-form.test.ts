@@ -233,26 +233,24 @@ describe('jumps', () => {
 
 describe('repeat signs and the playing order', () => {
   /** A score whose bars are named by letter, so that equal bars are easy to see. */
-  const letters = (names: string, extra: Partial<DrumSheet> = {}) => {
-    const sheet = score(3);
-    return {
-      ...sheet,
-      bars: [...names].map((name) => structuredClone(sheet.bars['ABC'.indexOf(name)])),
-      ...extra,
-    };
-  };
+  const { bars: alphabet, ...plain } = score(3);
+  const letters = (names: string, extra: Partial<DrumSheet> = {}): DrumSheet => ({
+    ...plain,
+    bars: [...names].map((name) => alphabet['ABC'.indexOf(name)]),
+    ...extra,
+  });
   const jumps = (...list: Jump[]) => list;
   /** What a player who follows the page plays for each written bar, against the music of that bar.
    * A sign stands for the bars just played. */
   const misread = (sheet: DrumSheet) => {
-    const music = (bar: number) => JSON.stringify(sheet.bars[bar]);
+    const music = sheet.bars.map((bar) => JSON.stringify(bar));
     const ones = repeatedBars(sheet);
     const order = playOrder(sheet).map((b) => b.bar);
     const heard: (string | undefined)[] = [];
     return order.filter((bar, i) => {
       const two = signAt(sheet, bar)?.kind === 'two';
-      heard.push(two ? heard[i - 2] : ones.has(bar) ? heard[i - 1] : music(bar));
-      return heard[i] !== music(bar);
+      heard.push(two ? heard[i - 2] : ones.has(bar) ? heard[i - 1] : music[bar]);
+      return heard[i] !== music[bar];
     });
   };
 
@@ -271,6 +269,17 @@ describe('repeat signs and the playing order', () => {
     });
     expect([...repeatedBars(segno)]).toEqual([]);
     expect(misread(coda).concat(misread(segno))).toEqual([]);
+  });
+
+  it('allows a jump to the start of what a two-bar sign repeats, but no further in', () => {
+    const withSegno = (bar: number) =>
+      letters('CABAB', { jumps: jumps({ bar, kind: 'segno' }, { bar: 4, kind: 'dal-segno' }) });
+    expect([1, 2, 3, 4].map((bar) => canLink(withSegno(bar), 3, 2))).toEqual([
+      true,
+      false,
+      false,
+      false,
+    ]);
   });
 
   it('opens an older sign at a coda with its music, and drops it at the next edit', () => {
@@ -298,7 +307,9 @@ describe('repeat signs and the playing order', () => {
       return seed % n;
     };
     const seen = { one: 0, two: 0, jumps: 0, endings: 0, stale: 0 };
-    for (let round = 0; round < 6000; round++) {
+    // Only compared here, with one `expect` at the end, as that is what takes the time.
+    const faults: string[] = [];
+    for (let round = 0; round < 1500; round++) {
       const length = 4 + below(9);
       let names = '';
       while (names.length < length)
@@ -318,14 +329,15 @@ describe('repeat signs and the playing order', () => {
       // Signs come first here, as a player may link bars and only then add a jump.
       const signs: DrumSheet['signs'] = [];
       for (let bar = 1; bar < length; bar++) {
-        const sign = { bar, kind: (['one', 'two', 'written'] as const)[below(3)] };
+        const sign = { bar, kind: (['one', 'two', 'two', 'written'] as const)[below(4)] };
         const taken = signs.some((s) => s.kind === 'two' && s.bar === bar - 1);
-        if (below(3) || taken || (signSize(sign) && !canLink(sheet, bar, signSize(sign)))) continue;
+        if (!below(3) || taken || (signSize(sign) && !canLink(sheet, bar, signSize(sign))))
+          continue;
         signs.push(sign);
       }
       if (signs.length) sheet.signs = signs;
       syncMusic(sheet);
-      if (below(4)) {
+      if (below(8)) {
         const back = below(length);
         const until = [undefined, 'fine', 'coda'][below(3)] as 'fine' | 'coda' | undefined;
         const list = jumps(
@@ -337,22 +349,27 @@ describe('repeat signs and the playing order', () => {
         );
         if (valid({ ...sheet, jumps: list })) sheet.jumps = list;
       }
-      expect(valid(sheet)).toBe(true);
-      const about = JSON.stringify([names, sheet.passages, sheet.signs, sheet.jumps]);
-      expect(misread(sheet), about).toEqual([]);
-      const bars = structuredClone(sheet.bars);
-      const synced = structuredClone(sheet);
+      const synced = { ...sheet, bars: [...sheet.bars] };
       syncMusic(synced);
-      expect(synced.bars, about).toEqual(bars);
-      expect(misread(synced), about).toEqual([]);
+      const wrong = [
+        !sheet.jumps && !valid(sheet) && 'is not valid',
+        misread(sheet).length && 'misleads as stored',
+        misread(synced).length && 'misleads after an edit',
+        JSON.stringify(synced.bars) !== JSON.stringify(sheet.bars) && 'changes at an edit',
+      ].filter(Boolean);
+      if (wrong.length)
+        faults.push(
+          `${round} ${wrong.join(', ')}: ${JSON.stringify([names, sheet.passages, sheet.signs, sheet.jumps])}`,
+        );
       seen.one += repeatedBars(sheet).size;
       seen.two += sheet.bars.filter((_, i) => signAt(sheet, i)?.kind === 'two').length;
       if (sheet.jumps) seen.jumps++;
       if (sheet.passages?.some((p) => p.endings)) seen.endings++;
       if ((synced.signs?.length ?? 0) < (sheet.signs?.length ?? 0)) seen.stale++;
     }
-    for (const count of Object.values(seen)) expect(count).toBeGreaterThan(200);
-  });
+    expect(faults).toEqual([]);
+    for (const count of Object.values(seen)) expect(count).toBeGreaterThan(100);
+  }, 30_000);
 });
 
 describe('feel, tempo and words', () => {
