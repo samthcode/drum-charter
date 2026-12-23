@@ -76,6 +76,12 @@ export function GigDock({
   const [selection, setSelection] = useState({ source: view, value: view });
   if (selection.source !== view) setSelection({ source: view, value: view });
   const selectedView = selection.value;
+  // The dock outlives each song: a pedal can change it with the view panel open.
+  const [panelEntry, setPanelEntry] = useState(currentEntryId);
+  if (panelEntry !== currentEntryId) {
+    setPanelEntry(currentEntryId);
+    setPanel('idle');
+  }
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const canSwitch = available.chart && available.lyrics;
   const isSetlist = Boolean(setlist);

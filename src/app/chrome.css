@@ -4238,6 +4238,19 @@ html[data-scroll-locked='true'] .sheet-head {
   .sheet-page[data-gig='true'] .sheet-scroll {
     touch-action: pan-y;
   }
+  /* A set's songs side by side. Only the song on stage is in the flow; the other waits over it,
+     hidden until the pager has put it somewhere. */
+  .gig-stage {
+    position: relative;
+    overflow: clip;
+    touch-action: pan-y;
+  }
+  .gig-page[data-standby] {
+    position: absolute;
+    top: 0;
+    inset-inline: 0;
+    visibility: hidden;
+  }
   .sheet-page[data-view-swipe='true'] .sheet-scroll,
   .sheet-page[data-view-swipe='true'] .timeline-edit-cell {
     touch-action: pan-y pinch-zoom;

@@ -25,6 +25,8 @@ import {
   gigHref,
   gigSongView,
   isEdgeSwipeStart,
+  dragOffset,
+  pageTurn,
   removeSetlistEntry,
   reorderSetlist,
   resolveSetlistEntry,
@@ -196,6 +198,19 @@ describe('live setlists', () => {
     ]);
     reorderSetlist(setlist, 'missing', entry.id);
     expect(setlist.entries).toEqual(restored.entries);
+  });
+
+  it('turns the page on a long drag or a flick, and lets either be taken back', () => {
+    expect(pageTurn(-80, 0)).toBe(1);
+    expect(pageTurn(80, 0)).toBe(-1);
+    expect(pageTurn(-60, 0)).toBe(0);
+    expect(pageTurn(-40, -0.6)).toBe(1);
+    expect(pageTurn(-10, -0.9)).toBe(0);
+    // Dragged a long way, then flicked back.
+    expect(pageTurn(-200, 0.6)).toBe(0);
+    expect(dragOffset(-150, true)).toBe(-150);
+    expect(Math.abs(dragOffset(-150, false))).toBeLessThan(48);
+    expect(dragOffset(300, false)).toBeGreaterThan(dragOffset(150, false));
   });
 
   it('puts a removed song back in its place with its note, pin and saved copy', () => {

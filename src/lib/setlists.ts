@@ -386,6 +386,20 @@ export function isEdgeSwipeStart(
   return startX <= edgeMargin || startX >= viewportWidth - edgeMargin;
 }
 
+/** How far a song moves with the finger. With no song beyond it, it gives a little and holds. */
+export function dragOffset(dx: number, hasSong: boolean): number {
+  return hasSong ? dx : Math.sign(dx) * 48 * (1 - Math.exp(-Math.abs(dx) / 160));
+}
+
+/** Whether letting go turns the page: 1 for the next song, -1 for the previous, 0 to go back.
+ * `velocity` is in px/ms. A flick decides by its own direction, so a drag can be taken back. */
+export function pageTurn(dx: number, velocity: number): -1 | 0 | 1 {
+  const direction = dx < 0 ? 1 : -1;
+  if (Math.abs(velocity) >= 0.35)
+    return Math.abs(dx) >= 24 && Math.sign(velocity) === Math.sign(dx) ? direction : 0;
+  return Math.abs(dx) >= 72 ? direction : 0;
+}
+
 /**
  * A strong horizontal gesture; a vertical scroll cannot turn into a late swipe.
  * When `bounds` is passed, swipes starting inside the viewport edge margin are ignored
