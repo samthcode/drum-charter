@@ -105,6 +105,9 @@ test('Arrange splits, moves, duplicates and deletes, with one Undo across Chart 
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(names(page)).toHaveText(['Verse 1', 'Intro', 'Verse 2', 'Verse 3']);
 
+  // Its toast fades out. Cut has an Undo of its own, so wait for only that one.
+  await expect(page.locator('.pill-shelf-toast')).toHaveCount(0);
+
   // Cut undoes what was arranged on the chart.
   await page.getByRole('button', { name: 'Cut sections', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`${id}/cut$`));
@@ -112,6 +115,22 @@ test('Arrange splits, moves, duplicates and deletes, with one Undo across Chart 
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(names(page)).toHaveText(['Intro', 'Verse 1', 'Verse 2']);
+});
+
+test('pressing Enter twice on an Undo toast undoes one edit', async ({ page }) => {
+  await openChart(page, false, written);
+  for (const remaining of [['Verse 1', 'Verse 2'], ['Verse 2']]) {
+    await page.locator('.timeline-reading .timeline-section').first().click();
+    await button(page, /^Arrange/).click();
+    await button(page, /^Delete section/).click();
+    await expect(names(page)).toHaveCount(remaining.length);
+  }
+  const undo = page.locator('.pill-shelf-toast-action');
+  await undo.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.pill-shelf-toast')).toHaveCount(0);
+  await expect(names(page)).toHaveCount(2);
 });
 
 test('a section can change time signature, and again part-way through', async ({ page }) => {

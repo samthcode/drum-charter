@@ -81,3 +81,17 @@ export function downloadProjectBackup(
   const filename = `${fileSlug(name)}-project-${dateStamp()}.json`;
   return saveBackupFile(filename, buildLocalBackup(library, scope.chartIds, scope.setlistId));
 }
+
+/**
+ * Download edits a page left behind. They may be what the library refused, so a copy that fails
+ * the usual checks is still handed over as it is.
+ */
+export function downloadLeftBehind(library: Library) {
+  const prefix = 'drumcharter-unsaved-edits';
+  try {
+    if (downloadLibraryBackup(structuredClone(library), prefix)) return;
+  } catch {
+    /* Hand it over unchecked. */
+  }
+  downloadFile(`${prefix}-${dateStamp()}.json`, JSON.stringify({ library }), 'application/json');
+}

@@ -1253,6 +1253,28 @@
 }
 /* Cover art: the Listen on services in sheet order, numbered and reordered as in a setlist. */
 @media screen {
+  .settings-listen-try {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .settings-listen-try > div {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
+  .settings-listen-try strong {
+    overflow: hidden;
+    font-size: 15px;
+    font-weight: 620;
+    letter-spacing: -0.02em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .settings-listen-try > div > span {
+    color: var(--muted);
+    font-size: 12.5px;
+  }
   .listen-order {
     margin: 0;
     padding: 0;

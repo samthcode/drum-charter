@@ -198,11 +198,16 @@ test('Enter while searching waits for the first recording, and typing on cancels
   const recording = newSong('Northern Lights', 'Mira Vale');
   recording.provider = 'itunes';
   recording.providerId = '1234567';
-  const release: (() => void)[] = [];
+  // Each search is held until its own words are answered: one given up on may still be waiting.
+  const held = new Map<string, () => void>();
+  const answer = async (words: string) => {
+    await expect.poll(() => held.has(words)).toBe(true);
+    held.get(words)!();
+  };
   await page.route('**/api/music?**', async (route) => {
-    const action = new URL(route.request().url()).searchParams.get('action');
-    if (action !== 'search') return route.fulfill({ json: { data: [] } });
-    await new Promise<void>((resolve) => release.push(resolve));
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get('action') !== 'search') return route.fulfill({ json: { data: [] } });
+    await new Promise<void>((resolve) => held.set(params.get('q')!, resolve));
     await route.fulfill({ json: { data: [recording] } }).catch(() => {});
   });
   await page.goto('/songs');
@@ -214,16 +219,14 @@ test('Enter while searching waits for the first recording, and typing on cancels
   await expect(results.getByText('Opening the first recording found…')).toBeVisible();
   await search.pressSequentially(' li');
   await expect(results.getByText('Searching recordings…')).toBeVisible();
-  await expect.poll(() => release.length).toBeGreaterThan(0);
-  release.splice(0).forEach((go) => go());
+  await answer('Northern li');
   await expect(results.getByRole('button', { name: /Northern Lights/ })).toBeVisible();
   await expect(page).toHaveURL(/\/songs$/);
 
   await search.pressSequentially('g');
   await search.press('Enter');
   await expect(results.getByText('Opening the first recording found…')).toBeVisible();
-  await expect.poll(() => release.length).toBeGreaterThan(0);
-  release.splice(0).forEach((go) => go());
+  await answer('Northern lig');
   await expect(page.getByRole('heading', { name: 'Northern Lights', exact: true })).toBeVisible();
 });
 
