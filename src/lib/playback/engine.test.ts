@@ -167,6 +167,26 @@ describe('changes while playing', () => {
     expect(player.position()!.bar).toBe(3);
   });
 
+  it('knows one time through a bar from another after a D.C.', async () => {
+    const sheet: DrumSheet = {
+      ...four,
+      jumps: [
+        { bar: 1, kind: 'fine' },
+        { bar: 3, kind: 'da-capo', until: 'fine' },
+      ],
+    };
+    const player = createPlayer();
+    player.play('a', { sheet, play, sound, bar: 1, index: 5 });
+    await browser.pass(0.5);
+    expect(player.position()).toMatchObject({ bar: 1, index: 5 });
+    player.update({ play: { ...play, tempo: 100 } });
+    await browser.pass(0.2);
+    expect(player.position()).toMatchObject({ bar: 1, index: 5 });
+    player.seek(0, 4);
+    await browser.pass(0.2);
+    expect(player.position()).toMatchObject({ bar: 0, index: 4 });
+  });
+
   it('starts at the chosen bar when the score changes while its kit loads', async () => {
     browser.network.delay = 500;
     const player = createPlayer();
