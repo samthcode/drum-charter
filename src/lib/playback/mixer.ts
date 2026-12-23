@@ -125,6 +125,12 @@ type Playing = {
   fade?: { at: number; length: number };
 };
 
+/** A cymbal opens up as a roll grows, but the mallet recordings hold single strokes, which stay
+ * dark. So each brings in some of the cymbal's own wash, from after the stick has gone. */
+const WASH_FROM = 0.07;
+const WASH_ATTACK = 0.05;
+/** How far the wash sits below its stroke, in decibels, from no strength to full. */
+const washLevel = (velocity: number) => -21 + 18 * velocity;
 /** Seconds a ringing hi-hat takes to close under each new stroke. */
 const HAT_CLOSE: Partial<Record<KitSound, number>> = { hit: 0.035, pedal: 0.03, foot: 0.05 };
 const HAT_OPEN_OVER = 0.16;
@@ -208,6 +214,42 @@ export function createMixer(context: BaseAudioContext, bank: Bank) {
     return take;
   };
 
+  /** Start a take, from a little way in if `skip` says so. */
+  const sounding = (
+    voice: Voice,
+    source: Source,
+    take: Take,
+    start: number,
+    loudness: number,
+    skip = 0,
+  ): Playing => {
+    const node = context.createBufferSource();
+    node.buffer = take.buffer;
+    node.playbackRate.value = source.pitch;
+    const gain = context.createGain();
+    let level = gainOf(loudness - take.loudness);
+    const part = parts[partOf(voice)];
+    if (take.buffer.numberOfChannels === 1 && PAN[voice] && 'model' in source) {
+      const pan = context.createStereoPanner();
+      pan.pan.value = PAN[voice];
+      // A panned sound is shared between the speakers rather than doubled in both.
+      level *= Math.SQRT2;
+      gain.connect(pan).connect(part);
+    } else gain.connect(part);
+    gain.gain.value = level;
+    if (skip) {
+      gain.gain.setValueAtTime(0, start);
+      gain.gain.linearRampToValueAtTime(level, start + WASH_ATTACK);
+    }
+    node.connect(gain);
+    const length = Math.max(0.05, take.length - skip);
+    node.start(start, Math.max(0, take.offset) + skip, length);
+    const end = start + length / source.pitch;
+    const now: Playing = { source: node, gain, voice, start, end, rings: end };
+    playing.push(now);
+    return now;
+  };
+
   return {
     /** For a click, which has its own level but must arrive exactly with the drums. The limiter
      * looks 6 ms ahead, so anything that went around it would sound early. */
@@ -243,37 +285,30 @@ export function createMixer(context: BaseAudioContext, bank: Bank) {
         const close = HAT_CLOSE[sound] ?? HAT_OPEN_OVER;
         for (const p of playing) if (p.voice === 'hat') fadeVoice(p, start, close);
       } else {
-        const [count, fade] = RINGING[part]!;
+        const [most, fade] = RINGING[part]!;
+        // A rolled stroke is two sounds: the mallet and the wash.
+        const count = sound === 'mallet' ? most * 2 : most;
         const same = playing.filter((p) => p.voice === voice && !p.fade && p.start <= start);
         for (const p of same.slice(0, Math.max(0, same.length - count + 1)))
           fadeVoice(p, start, fade);
       }
 
-      const node = context.createBufferSource();
-      node.buffer = take.buffer;
-      node.playbackRate.value = source.pitch;
-      const gain = context.createGain();
-      gain.gain.value = gainOf(HEADROOM + loudnessFor(voice, sound, velocity) - take.loudness);
-      node.connect(gain);
-      if (take.buffer.numberOfChannels === 1 && PAN[voice] && 'model' in source) {
-        const pan = context.createStereoPanner();
-        pan.pan.value = PAN[voice];
-        // A panned sound is shared between the speakers rather than doubled in both.
-        gain.gain.value *= Math.SQRT2;
-        gain.connect(pan).connect(parts[part]);
-      } else gain.connect(parts[part]);
-      const length = take.length / source.pitch;
-      node.start(start, Math.max(0, take.offset), take.length);
-      const now: Playing = {
-        source: node,
-        gain,
-        voice,
-        start,
-        end: start + length,
-        rings: start + length,
-      };
-      playing.push(now);
-      if (damp && damp < length) fadeVoice(now, start + damp, part === 'hat' ? 0.05 : 0.11);
+      const loudness = HEADROOM + loudnessFor(voice, sound, velocity);
+      const now = sounding(voice, source, take, start, loudness);
+      if (damp && damp < now.end - start)
+        fadeVoice(now, start + damp, part === 'hat' ? 0.05 : 0.11);
+      if (sound !== 'mallet' || 'model' in source) return true;
+      const wash = sourceFor(voice, 'hit');
+      const washes = wash && bank.takes(wash);
+      if (washes?.length)
+        sounding(
+          voice,
+          wash!,
+          pick(wash!.id, washes, velocity, random),
+          start,
+          loudness + washLevel(velocity),
+          WASH_FROM,
+        );
       return true;
     },
     /** Take back every stroke that has not sounded by `time`, and let what is ringing ring. */

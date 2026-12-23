@@ -216,7 +216,12 @@ export function soundsFor(strokes: readonly Stroke[], choice: KitChoice): Source
     if (source) sources.set(source.id, source);
   };
   for (const { voice, sound, grace } of strokes) {
-    want(voice, sound === 'swell' ? (hasOwn(choice, voice, 'mallet') ? 'mallet' : 'hit') : sound);
+    if (sound !== 'swell') want(voice, sound);
+    else {
+      // A roll is mallets over the cymbal's own wash.
+      want(voice, 'hit');
+      if (hasOwn(choice, voice, 'mallet')) want(voice, 'mallet');
+    }
     if (sound === 'buzz' && !hasOwn(choice, voice, 'buzz')) want(voice, 'hit');
     if (grace) want(grace.voice, 'hit');
   }
