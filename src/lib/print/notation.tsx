@@ -1,8 +1,8 @@
 import { Fragment, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { computeSystem, DrumSystem, singleRepeatX } from '@/components/drum-stave';
 import { symbols } from '@/components/music-symbols';
-import { barMeter, beatLengths, DRUMS, KIT, type DrumSheet } from '../drums';
-import { placeSign, repeatSpace, measureWidths, staveLead, type StaveLine } from '../drum-notation';
+import { barMeter, DRUMS, KIT, type DrumSheet } from '../drums';
+import { measureBar, placeSign, repeatSpace, type StaveLine } from '../score-lines';
 import { measure } from './fonts';
 import type { FaceId } from './faces';
 import type { Item, Shape } from './display';
@@ -138,20 +138,11 @@ export function printLines(
       )
     )
       continue;
-    const meter = barMeter(sheet, bar);
-    const change = bar === 0 || meter !== barMeter(sheet, bar - 1);
-    const widths = measureWidths({
-      beats,
-      lengths: beatLengths(meter),
-      bar,
-      expressions: sheet.expressions,
-    });
+    const { meter, change, widths, lead, splits } = measureBar(sheet, bar);
     const span = widths.reduce((sum, n) => sum + n, 0);
     const previous = lines.at(-1);
     const joined =
-      repeatSpace(sheet, bar, 0, beats.length) +
-      span +
-      staveLead(beats[0], change ? meter : 'barline');
+      repeatSpace(sheet, bar, 0, beats.length) + span + lead(0, change ? meter : 'barline');
     const room =
       previous &&
       previous.ranges[0].from === 0 &&
@@ -173,14 +164,18 @@ export function printLines(
       const showMeter = change && from === 0;
       const width =
         repeatSpace(sheet, bar, from, to) +
-        staveLead(beats[from], showMeter ? meter : 'clef') +
+        lead(from, showMeter ? meter : 'clef') +
         widths.slice(from, to).reduce((sum, n) => sum + n, 0);
       // A bar may shrink to three quarters of the staff size before it splits.
-      if (width <= available / 0.75 || to - from === 1) {
+      const inside = splits.filter((i) => i > from && i < to);
+      if (width <= available / 0.75 || !inside.length) {
         lines.push({ ranges: [{ bar, from, to }], showMeter, width });
         return;
       }
-      const middle = from + Math.ceil((to - from) / 2);
+      const centre = from + Math.ceil((to - from) / 2);
+      const middle = inside.reduce((best, i) =>
+        Math.abs(i - centre) < Math.abs(best - centre) ? i : best,
+      );
       place(from, middle);
       place(middle, to);
     };

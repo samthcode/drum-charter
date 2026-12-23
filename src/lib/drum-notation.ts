@@ -1,11 +1,5 @@
 import {
-  beatLengths,
-  barMeter,
-  type DrumSheet,
   type Expression,
-  passageAt,
-  signAt,
-  signSize,
   PART_LENGTH,
   fitsGrid,
   gridTick,
@@ -16,11 +10,10 @@ import {
   type DrumBeat,
   type DrumHit,
   type Drum,
-  type DrumMeter,
 } from './drums';
 
 type NoteValue = 4 | 8 | 16 | 32;
-type Event = {
+export type NoteEvent = {
   /** The hits' own tick, used to find them. */
   tick: number;
   /** Exact position in ticks, which differs from `tick` only inside quintuplets and septuplets. */
@@ -44,19 +37,19 @@ function rhythmicSlots(hits: DrumHit[], length: number) {
  * A triplet is written in the time of two eighths, a sextuplet in four sixteenths, and a
  * compound duplet in three eighths. Only the editor's hit times determine the rhythm.
  * Rhythms the original grids cannot hold, such as 32nds, quintuplets or a beat whose
- * halves differ, go through `spellCell`.
+ * halves differ, go through `spellCell`. Without `feet`, hands and feet share one voice.
  */
-export function spellBeat(beat: DrumBeat, length: number, feet: boolean) {
-  const hits = beat.hits.filter((hit) => isFoot(hit.drum) === feet);
+export function spellBeat(beat: DrumBeat, length: number, feet?: boolean) {
+  const hits = beat.hits.filter((hit) => feet === undefined || isFoot(hit.drum) === feet);
   // Prefer a duplet to six semiquavers when the second hit divides a compound beat in half.
   const slots = rhythmicSlots(hits, length);
   if (!slots) {
-    const spelt = { events: [] as Event[], tuplets: [] as Tuplet[] };
+    const spelt = { events: [] as NoteEvent[], tuplets: [] as Tuplet[] };
     spellCell(hits, 0, length, spelt, beat.split ? undefined : beat.division);
     return spelt;
   }
   const tuplet = length === 72 ? (slots === 2 ? 2 : 0) : slots === 3 || slots === 6 ? slots : 0;
-  const events: Event[] = [];
+  const events: NoteEvent[] = [];
   for (let i = 0; i < slots;) {
     const tick = (i * length) / slots;
     const heads = hits
@@ -162,7 +155,7 @@ function spellCell(
   hits: DrumHit[],
   start: number,
   length: number,
-  spelt: { events: Event[]; tuplets: Tuplet[] },
+  spelt: { events: NoteEvent[]; tuplets: Tuplet[] },
   /** The tuplet the drummer chose wins over a plain grid that also holds the notes. */
   chosen?: number,
 ) {
@@ -200,9 +193,9 @@ function spellCell(
 }
 
 /** Keep a common beam through short internal rests. Rests get no stem. */
-export function beamRuns(events: Event[]) {
-  const runs: Event[][] = [];
-  let notes: Event[] = [];
+export function beamRuns(events: NoteEvent[]) {
+  const runs: NoteEvent[][] = [];
+  let notes: NoteEvent[] = [];
   for (const event of events) {
     if (event.value === 4) notes = [];
     if (event.hits.length && event.value > 4) {
@@ -218,7 +211,7 @@ type BeamSegment = { level: number; from: number; to?: number; side?: 1 | -1 };
 /** Secondary (16th) and tertiary (32nd) beams of a beamed run. They join
  * neighbouring notes with no rest between them, break between tuplets, and
  * 32nd beams break at each eighth. A lone short note gets a stub. */
-export function secondaryBeams(run: Event[], events: Event[]) {
+export function secondaryBeams(run: NoteEvent[], events: NoteEvent[]) {
   const segments: BeamSegment[] = [];
   for (const level of [2, 3]) {
     const joined = (i: number) => {
@@ -285,7 +278,7 @@ export function chordLayout(hits: DrumHit[], feet: boolean) {
 // The flag curls towards the right of an up-stem. Extend the stem by one
 // staff space if a displaced head would sit under that curve.
 // A third beam or a 32nd flag needs a longer stem.
-export function stemLength(run: Event[], feet: boolean) {
+export function stemLength(run: NoteEvent[], feet: boolean) {
   const event = run[0];
   const extra = run.some((e) => e.value === 32) ? 8 : 0;
   if (feet || run.length !== 1 || event.value === 4 || event.hits.length < 2) return 34 + extra;
@@ -328,28 +321,15 @@ export function footShift(hits: DrumHit[]) {
 }
 const CELL_ROOM = 50;
 
-type Range = {
-  change?: DrumMeter;
-  bar: number;
-  from: number;
-  to: number;
+export type Measure = {
+  beats: DrumBeat[];
+  lengths: number[];
+  bar?: number;
+  expressions?: Expression[];
+  /** The room each beat needs where polyrhythms space it to the clock. */
+  regions?: (RegionBeat | undefined)[];
 };
-export type StaveLine = {
-  ranges: Range[];
-  showMeter: boolean;
-  width: number;
-  /** Fraction of the column to draw this line across, when less than all of it. */
-  share?: number;
-};
-type Measure = { beats: DrumBeat[]; lengths: number[]; bar?: number; expressions?: Expression[] };
-export function repeatSpace(sheet: DrumSheet, bar: number, from: number, to: number) {
-  const passage = passageAt(sheet, bar);
-  return (
-    (passage?.start === bar && !from ? 17 : 0) +
-    (passage?.end === bar && to === sheet.bars[bar].length ? 13 : 0)
-  );
-}
-
+export type RegionBeat = { width: number; left: number };
 // Simultaneous hands always use the same chord. Move the Z up its
 // stem by whole spaces, never displace a head to make room for it.
 // Leland's Z at 70% spans x=1.8..10.2 and extends 3.92 either side of y.
@@ -373,7 +353,7 @@ function graceWidth(voice: DrumHit[]) {
 
 /** Measure both voices together. A whole chord takes one accent outside
  * its stem. For part of a chord, tuck a smaller mark against its own head. */
-function onsetEdges(hits: DrumHit[], roll?: Drum) {
+export function onsetEdges(hits: DrumHit[], roll?: Drum) {
   const label = hits.filter((h) => h.hand).length * 5;
   let left = Math.max(7, label);
   let right = left;
@@ -497,8 +477,11 @@ function beatSteps(beat: DrumBeat, length: number, rolls: Map<number, Drum>) {
 /** A single map drives the music, selection and split tabs. Each interval
  * pays for its own notation. Longer values get a modest rhythmic allowance
  * (three units per doubling), never a multiple of a neighbouring wide gap. */
-export function measureBeats({ beats, lengths, bar, expressions }: Measure, interactive = false) {
-  const silent = beats.every((b) => !b.hits.length);
+export function measureBeats(
+  { beats, lengths, bar, expressions, regions }: Measure,
+  interactive = false,
+) {
+  const silent = beats.every((b, i) => !b.hits.length && !regions?.[i]);
   const measured = beats.map((b, i) => {
     const rolls = new Map<number, Drum>();
     for (const e of expressions ?? [])
@@ -507,12 +490,23 @@ export function measureBeats({ beats, lengths, bar, expressions }: Measure, inte
   });
   return measured.map(({ steps, slots, voices }, i) => {
     const length = lengths[i];
+    const region = regions?.[i];
+    if (region)
+      return {
+        beat: beats[i],
+        length,
+        steps: [] as typeof steps,
+        place: (at: number) => at / length,
+        width: region.width,
+        voices: voices.map(() => ({ events: [], tuplets: [] }) as ReturnType<typeof spellBeat>),
+        start: 0,
+      };
     const cells = interactive ? beats[i].split?.length : undefined;
     const gaps = steps.map((step, j) => {
       const following = steps[j + 1];
       const next = following ?? measured[i + 1]?.steps[0];
-      const left = next?.left ?? 7;
-      const clearance = next?.empty ? 6 : left + 4;
+      const left = (!following && regions?.[i + 1]?.left) || (next?.left ?? 7);
+      const clearance = next?.empty && !(!following && regions?.[i + 1]) ? 6 : left + 4;
       // Keep the original grids' head and flag clearances and equal slots.
       if (slots) {
         const original = Math.max(step.headRight + left + 6, step.flagRight + clearance);
@@ -572,177 +566,21 @@ export function measureBeats({ beats, lengths, bar, expressions }: Measure, inte
   });
 }
 
-export function measureWidths(measure: Measure) {
-  return measureBeats(measure).map((b) => b.width);
-}
-
-/** The first hit has no preceding step to make room for a grace note or
- * displaced head. Keep the same clearance after a clef, signature or barline. */
-export function staveLead(beat: DrumBeat, prefix: DrumMeter | 'clef' | 'barline') {
-  const base = prefix === 'barline' ? 20 : prefix === 'clef' ? 40 : prefix === '12/8' ? 90 : 72;
-  const { left } = onsetEdges(beat.hits.filter((h) => h.tick === 0));
-  return base + Math.max(0, left - 11);
-}
-
-// A deliberate link is an indivisible printed unit. Its width is independent
-// of the source's ornaments, grid and density. Excerpts without the source
-// have already been written out by scoreRange.
-export const SIGN_SPAN = 88;
-export function placeSign(
-  sheet: DrumSheet,
-  bar: number,
-  lines: StaveLine[],
-  capacity: number,
-  maxBars: number,
-) {
-  const sign = signAt(sheet, bar);
-  if (!sign || sign.kind === 'written') return false;
-  if (sign.bar !== bar) return true;
-  const ranges = Array.from({ length: signSize(sign) }, (_, i) => ({
-    bar: bar + i,
-    from: 0,
-    to: sheet.bars[bar + i].length,
-  }));
-  const width = ranges.reduce(
-    (sum, r) => sum + SIGN_SPAN + 20 + repeatSpace(sheet, r.bar, 0, r.to),
-    0,
-  );
-  const prev = lines.at(-1);
-  if (
-    prev &&
-    !prev.ranges[0].from &&
-    prev.ranges.length + ranges.length <= maxBars &&
-    prev.width + width <= capacity
-  ) {
-    prev.ranges.push(...ranges);
-    prev.width += width;
-  } else lines.push({ ranges, showMeter: false, width: width + 20 });
-  return true;
-}
-
-// A scaled-down line may squeeze a little further to take in one more bar.
-const SQUEEZE = 1.25;
-
-/**
- * Pack complete measures first. Only split a dense measure where a beat ends. `scale` follows
- * the surrounding text; `musicScale` is the score's own size. Below 1 it shrinks the staff from
- * its full-size layout, so more bars share each line of the same column.
- */
-export function scoreLines(
-  sheet: DrumSheet,
-  available: number,
-  large = false,
-  scale = 1,
-  musicScale = 1,
-): StaveLine[] {
-  const shrink = large ? 1 : Math.min(1, musicScale);
-  if (!large) scale *= Math.max(1, musicScale);
-  // The column's width in stave units at the reduced size. Every full-size line shares one
-  // width, except a dense beat that overflows it.
-  const row =
-    shrink < 1
-      ? Math.min(...scoreLines(sheet, available, large, scale).map((l) => l.width)) / shrink
-      : Infinity;
-  const maxBars = Math.floor(4 / shrink);
-  const minScale = large ? Math.min(1.26, Math.max(0.81, available / 450)) : 0.6;
-  const desired = large ? 1.55 : Math.min(1.12, Math.max(0.74, available / 500)) * scale;
-  const target = available / Math.max(minScale, desired);
-  const limit = Math.min(available / (minScale * shrink), row * SQUEEZE);
-  const lines: StaveLine[] = [];
-  const capacity = large
-    ? Math.max(available / 1.25, Math.min(560, available / 0.5))
-    : Math.min(available / (0.55 * scale * shrink), row * SQUEEZE);
-  for (const [bar, beats] of sheet.bars.entries()) {
-    if (placeSign(sheet, bar, lines, capacity, maxBars)) continue;
-    const meter = barMeter(sheet, bar);
-    const lengths = beatLengths(meter);
-    const change = bar === 0 || meter !== barMeter(sheet, bar - 1);
-    const widths = measureWidths({ beats, lengths, bar, expressions: sheet.expressions });
-    const span = widths.reduce((sum, n) => sum + n, 0);
-    const previous = lines.at(-1);
-    const continuation =
-      repeatSpace(sheet, bar, 0, beats.length) +
-      span +
-      staveLead(beats[0], change ? meter : 'barline');
-    // Use complete bars across the line, including changes of metre. On a
-    // phone a pair of ordinary bars can share a system even in the reader.
-    if (
-      previous &&
-      previous.ranges.length < maxBars &&
-      previous.ranges[0].from === 0 &&
-      previous.width + continuation <= capacity
-    ) {
-      previous.ranges.push({
-        bar,
-        from: 0,
-        to: beats.length,
-        ...(change ? { change: meter } : {}),
-      });
-      previous.width += continuation;
-      continue;
-    }
-    // Balance overflowing systems, then keep splitting either half as needed.
-    // Even a bar full of sextuplets can break between any two beats.
-    function place(from: number, to: number, span: number) {
-      const showMeter = change && from === 0;
-      const lead =
-        repeatSpace(sheet, bar, from, to) + staveLead(beats[from], showMeter ? meter : 'clef');
-      if (lead + span <= limit || to - from === 1 || !beats.some((b) => b.hits.length)) {
-        lines.push({ ranges: [{ bar, from, to }], showMeter, width: lead + span });
-        return;
-      }
-      let split = from + 1;
-      let smallest = Infinity;
-      for (let i = from + 1; i < to; i++) {
-        const left = widths.slice(from, i).reduce((sum, n) => sum + n, 0);
-        const longest = Math.max(lead + left, staveLead(beats[i], 'clef') + span - left);
-        if (longest < smallest) {
-          smallest = longest;
-          split = i;
-        }
-      }
-      const left = widths.slice(from, split).reduce((sum, n) => sum + n, 0);
-      place(from, split, left);
-      place(split, to, span - left);
-    }
-    place(0, beats.length, span);
-  }
-  if (shrink < 1) {
-    const widest = lines.reduce((max, l) => Math.max(max, l.width), row);
-    const full = Math.min(widest, Math.max(row, capacity));
-    const most = Math.max(...lines.map((l) => l.ranges.length));
-    for (const [i, line] of lines.entries()) {
-      // Fill the column, except for a score of one line or a short final line. Those keep to
-      // their full-size share, so the notes hold their spacing instead of spreading out.
-      let share = 1;
-      if (lines.length === 1) share = shrink;
-      else if (i === lines.length - 1) share = Math.max(shrink, line.ranges.length / most);
-      line.width = Math.max(line.width, full * share);
-      line.share = Math.min(1, line.width / full);
-    }
-    return lines;
-  }
-  // Hold the staff size steady through short final lines without letting
-  // a single dense beat shrink a whole score.
-  const widest = lines.reduce((max, l) => Math.max(max, l.width), target);
-  for (const line of lines)
-    line.width = Math.max(line.width, Math.min(widest, Math.max(target, available / 0.55)));
-  return lines;
-}
-
 /** Aligned pairs of silent quarter beats become one minim rest in the given voice. */
 export function restSpans(
   beats: DrumBeat[],
-  feet: boolean,
+  feet: boolean | undefined,
   from: number,
   to: number,
   meter: string,
+  regions?: readonly (RegionBeat | undefined)[],
 ) {
   const spans = beats.map(() => 1);
   if (!['2/4', '4/4', '6/4'].includes(meter)) return spans;
-  const silent = (b: DrumBeat) => !b.hits.some((h) => isFoot(h.drum) === feet);
+  const silent = (b: DrumBeat) =>
+    !b.hits.some((h) => feet === undefined || isFoot(h.drum) === feet);
   for (let i = from + (from % 2); i + 1 < to; i += 2) {
-    if (silent(beats[i]) && silent(beats[i + 1])) {
+    if (silent(beats[i]) && silent(beats[i + 1]) && !regions?.[i] && !regions?.[i + 1]) {
       spans[i] = 2;
       spans[i + 1] = 0;
     }

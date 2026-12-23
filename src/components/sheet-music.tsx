@@ -49,6 +49,8 @@ import {
   saveMusic,
   scoreMeta,
   scoreRange,
+  openingBars,
+  joinedBars,
   scoreName,
   SHEET_MUSIC_SCALE_MAX,
   SHEET_MUSIC_SCALE_MIN,
@@ -894,10 +896,18 @@ function RangePicker({
   const [from, setFrom] = useState('1');
   const [to, setTo] = useState(String(total));
   const [anchor, setAnchor] = useState<number | null>(null);
-  const start = Number(from),
-    end = Number(to);
+  const first = Number(from),
+    last = Number(to);
   const valid =
-    Number.isInteger(start) && Number.isInteger(end) && start >= 1 && end >= start && end <= total;
+    Number.isInteger(first) &&
+    Number.isInteger(last) &&
+    first >= 1 &&
+    last >= first &&
+    last <= total;
+  // Bars that share a polyrhythm are inserted together.
+  const [start, end] = valid
+    ? joinedBars(sheet, first - 1, last - 1).map((i) => i + 1)
+    : [first, last];
   const whole = start === 1 && end === total;
   function select(index: number) {
     const n = index + 1;
@@ -983,6 +993,7 @@ function RangePicker({
           : anchor === null
             ? 'Tap the first and last bars, or enter their numbers.'
             : 'Tap the other end of the range or insert this bar.'}
+        {(start < first || end > last) && ' Bars that share a rhythm stay together.'}
         {valid && ' ' + INSERT_NOTE[!whole ? 'excerpt' : linked ? 'linked' : 'copy']}
       </p>
       <DrumScore
@@ -1058,7 +1069,7 @@ function MusicPicker({
             <span>
               <strong>{scoreName(s)}</strong> <small>{scoreMeta(s)}</small>
             </span>
-            <DrumScore sheet={scoreRange(s, 0, 1)} id={labels.description(index)} />
+            <DrumScore sheet={openingBars(s)} id={labels.description(index)} />
           </button>
           {s.bars.length > 1 && s.bars.length <= 4 && (
             <button

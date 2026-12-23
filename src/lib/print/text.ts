@@ -1,7 +1,7 @@
 import {
   gridTicks,
   barMeter,
-  scoreRange,
+  openingBars,
   barDirections,
   signAt,
   canLink,
@@ -87,25 +87,32 @@ function tabBar(sheet: DrumSheet, index: number): TabBar {
   return { counts, rows };
 }
 
+const rhythmsFrom = (sheet: DrumSheet, index: number) =>
+  (sheet.polyrhythms ?? []).filter((p) => p.bar === index);
 const barHasHits = (sheet: DrumSheet, index: number) =>
-  sheet.bars[index].some((beat) => beat.hits.length > 0);
+  [...sheet.bars[index], ...rhythmsFrom(sheet, index)].some((beat) => beat.hits.length > 0);
 
+const inOrder = (hits: DrumHit[]) =>
+  hits
+    .slice()
+    .sort(
+      (a, b) =>
+        a.tick - b.tick ||
+        a.drum.localeCompare(b.drum) ||
+        (a.mark ?? '').localeCompare(b.mark ?? ''),
+    );
 const barKey = (sheet: DrumSheet, index: number) =>
   barMeter(sheet, index) +
-  JSON.stringify(
+  JSON.stringify([
     sheet.bars[index].map((beat) => ({
       division: beat.division,
       split: beat.split ?? null,
-      hits: beat.hits
-        .slice()
-        .sort(
-          (a, b) =>
-            a.tick - b.tick ||
-            a.drum.localeCompare(b.drum) ||
-            (a.mark ?? '').localeCompare(b.mark ?? ''),
-        ),
+      hits: inOrder(beat.hits),
     })),
-  );
+    rhythmsFrom(sheet, index)
+      .filter((p) => p.hits.length)
+      .map(({ beat, beats, steps, hits }) => ({ beat, beats, steps, hits: inOrder(hits) })),
+  ]);
 
 /** Bars a one-bar repeat sign may stand in for: each non-empty bar matching the one before it
  * (empty rest bars are never repeated with a `%` sign in standard notation). */
@@ -192,18 +199,19 @@ export const escapeMarkdown = (s: string) =>
     .replace(/>/g, '&gt;')
     .replace(/([\\`*_{}\[\]()#+.!|>~-])/g, '\\$1');
 
-const firstBar = (sheet: DrumSheet) => scoreRange(sheet, 0, 1);
 /** The line above a chart's score. Names are optional, but a cut-down score always says so. */
 export function sheetCaption(sheet: DrumSheet, look: ChartLook) {
+  const total = sheet.bars.length;
+  const shown = look.notation === 'first' ? openingBars(sheet).bars.length : total;
   return [
     look.showScoreNames && sheet.name?.trim(),
-    look.notation === 'first' && sheet.bars.length > 1 && `bar 1 of ${sheet.bars.length}`,
+    shown < total && `${shown > 1 ? `bars 1–${shown}` : 'bar 1'} of ${total}`,
   ]
     .filter(Boolean)
     .join(' · ');
 }
 function sheetText(sheet: DrumSheet, look: ChartLook, md: boolean) {
-  const shown = look.notation === 'first' ? firstBar(sheet) : sheet;
+  const shown = look.notation === 'first' ? openingBars(sheet) : sheet;
   const caption = sheetCaption(sheet, look);
   const tab = drumTab(shown, look.simile);
   if (md) return `${caption ? `*${escapeMarkdown(caption)}*\n\n` : ''}\`\`\`\n${tab}\n\`\`\``;

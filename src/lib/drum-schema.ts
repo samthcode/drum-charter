@@ -12,6 +12,11 @@ import {
   DYNAMICS,
   signSize,
   canLink,
+  barsKey,
+  distinctHits,
+  polyrhythmsFit,
+  validPolyrhythm,
+  POLYRHYTHM_STEPS,
   conflicts,
   validExpression,
   MARKS,
@@ -104,6 +109,17 @@ export const DrumSheetSchema = z
       .array(z.object({ start: index, end: index, plays: z.int().min(2).max(999) }))
       .optional(),
     expressions: z.array(expression).optional(),
+    polyrhythms: z
+      .array(
+        z.object({
+          bar: index,
+          beat: index.max(5),
+          beats: z.int().min(1).max(24),
+          steps: z.int().min(POLYRHYTHM_STEPS[0]).max(POLYRHYTHM_STEPS[1]),
+          hits: z.array(hit).max(POLYRHYTHM_STEPS[1] * DRUMS.length),
+        }),
+      )
+      .optional(),
     bars: z.array(z.array(beat).min(1).max(6)).min(1),
   })
   .refine((sheet) => {
@@ -127,17 +143,8 @@ export const DrumSheetSchema = z
                   (PART_DIVISIONS as readonly number[]).includes(cell.division),
                 ))) &&
             fitsBeat(item, length) &&
-            hits.every(
-              (h) =>
-                // Legacy flams can share an onset, including after adding emphasis.
-                h.stroke !== 'drag' ||
-                hits.every(
-                  (other) =>
-                    h === other || h.tick !== other.tick || !hasGrace(other) || isFoot(other.drum),
-                ),
-            ) &&
-            hits.every((h) => h.tick < length) &&
-            new Set(hits.map((h) => `${h.tick}:${slot(h.drum)}`)).size === hits.length
+            distinctHits(hits) &&
+            hits.every((h) => h.tick < length)
           );
         })
       );
@@ -156,12 +163,9 @@ export const DrumSheetSchema = z
     for (const s of sheet.signs ?? []) {
       const n = signSize(s);
       if (s.bar >= sheet.bars.length || (n && !canLink(sheet, s.bar, n))) return false;
+      if (n && barsKey(sheet, s.bar, n) !== barsKey(sheet, s.bar - n, n)) return false;
       for (let i = s.bar; i < s.bar + Math.max(1, n); i++) {
-        if (
-          marked.has(i) ||
-          (n && JSON.stringify(sheet.bars[i]) !== JSON.stringify(sheet.bars[i - n]))
-        )
-          return false;
+        if (marked.has(i)) return false;
         marked.add(i);
       }
     }
@@ -171,4 +175,10 @@ export const DrumSheetSchema = z
           validExpression(sheet, e) && !sheet.expressions!.slice(0, i).some((f) => conflicts(e, f)),
       ) ?? true
     );
-  }, 'Invalid repeat or expression.');
+  }, 'Invalid repeat or expression.')
+  .refine(
+    (sheet) =>
+      !sheet.polyrhythms ||
+      (sheet.polyrhythms.every((p) => validPolyrhythm(sheet, p)) && polyrhythmsFit(sheet)),
+    'Invalid polyrhythm.',
+  );

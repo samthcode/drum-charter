@@ -382,8 +382,14 @@
   align-items: center;
   padding: 2px 2px 4px;
 }
+/* Neighbouring bars zoom in from beyond the sheet. */
+.preview[data-covering] {
+  overflow-x: clip;
+}
 .scoreStage {
-  width: min(100%, calc(var(--bar-h) * var(--stave-ar)));
+  position: relative;
+  width: min(100% - var(--gutter) - var(--tail), var(--bar-h) * var(--stave-ar));
+  margin-inline: var(--gutter) var(--tail);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -393,6 +399,25 @@
   width: 100%;
   height: auto;
   overflow: visible;
+}
+/* In the space under the clef, left of the first beat. */
+.scoreStage .addRhythm {
+  position: absolute;
+  z-index: 4;
+  bottom: 0;
+  width: 32px;
+  min-height: 24px;
+}
+.addRhythm::before {
+  content: '';
+  position: absolute;
+  inset: 0 -4px -8px;
+}
+.scoreStage .addRhythm svg {
+  width: 15px;
+}
+.addRhythm[aria-disabled] {
+  opacity: 0.35;
 }
 
 .beats {
@@ -438,9 +463,10 @@
   position: absolute;
   inset: -5px 0;
 }
-/* No wider than the narrowest gutter, or the sheet could scroll sideways. */
+/* No wider than the narrowest gutter, or the sheet could scroll sideways, and no higher than the
+   row, where it would cover the labels under the stave. */
 .beats::before {
-  inset-inline: -12px;
+  inset: 0 -12px -5px;
 }
 /* A split beat's eighths read as one joined segment: rounded outer ends, square seams. */
 .beats .cellTab {
@@ -759,6 +785,13 @@
   opacity: 0.55;
   white-space: nowrap;
 }
+.padBarline {
+  top: 25%;
+  height: 57.14%;
+  width: 1.5px;
+  background: currentColor;
+  opacity: 0.4;
+}
 .cursor {
   top: -2px;
   bottom: calc(-1 * var(--step-h));
@@ -777,6 +810,9 @@
   transition:
     left 140ms var(--ease-out),
     width 140ms var(--ease-out);
+}
+.ghost {
+  opacity: 0.27;
 }
 .aim {
   width: 36px;
@@ -836,6 +872,24 @@
 }
 .steps button[data-lit='true'] {
   color: var(--hl-ink);
+}
+/* A polyrhythm's steps run true from the first, so each count stands under its note, not in the
+   middle of its column. */
+.steps[data-counter] button {
+  position: relative;
+  flex: none;
+}
+.steps[data-counter] button > span {
+  position: absolute;
+  left: var(--note);
+  transform: translateX(-50%);
+}
+.steps[data-counter] button > .stepPip {
+  margin-left: 9px;
+}
+.steps[data-tight] button {
+  font-size: 10px;
+  letter-spacing: -0.02em;
 }
 .stepPip {
   width: 3.5px;
@@ -1484,6 +1538,9 @@
 }
 .padLayer .head [data-grace] rect {
   cursor: grab;
+}
+.padLayer .ghost path {
+  pointer-events: none;
 }
 /* In Focus the whole target takes the tap, so a note's own strokes never reach past it. */
 .padGrid[data-focus='true'] .head > path {
