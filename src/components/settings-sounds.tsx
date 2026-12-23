@@ -377,7 +377,7 @@ export function SoundsPage() {
         <SwitchSetting
           id="play-grooves"
           label="Play scores with the chart"
-          detail="In Play, a section’s attached score sounds along with the click"
+          detail="In Play, scores placed in a section sound at their own bars. The rest stay silent"
           checked={playback.grooves}
           onChange={(grooves) => set({ grooves })}
         />

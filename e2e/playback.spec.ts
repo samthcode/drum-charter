@@ -52,14 +52,28 @@ function groove(name: string): DrumSheet {
   return sheet;
 }
 /** One song with a groove in it. As a set, it is played twice. */
-async function library(page: Page, prefs: Record<string, unknown> = {}, asSet = false) {
+async function library(
+  page: Page,
+  prefs: Record<string, unknown> = {},
+  { asSet = false, placed = true } = {},
+) {
   const library = emptyLibrary();
   const song = newSong('Northern Lines', 'The Tempos');
   const chart = newChart(song.id);
   const sheet = groove('Pocket');
   chart.content.bpm = 150;
   chart.content.sections = [
-    { ...newSection('Verse', 'verse'), bars: 8, sheets: [{ ...sheet, id: `${sheet.id}-placed` }] },
+    {
+      ...newSection('Verse', 'verse'),
+      bars: 8,
+      sheets: [
+        {
+          ...sheet,
+          id: `${sheet.id}-placed`,
+          ...(placed && { playsFrom: { bar: 1, loop: true } }),
+        },
+      ],
+    },
     { ...newSection('Chorus', 'chorus'), bars: 8 },
   ];
   chart.reviewed = true;
@@ -304,8 +318,24 @@ test('a section’s score sounds under Play only when it is asked to', async ({ 
   await expect.poll(() => drums(page), { timeout: 20_000 }).toBeGreaterThan(0);
 });
 
+test('a score with no place in its section stays silent under Play', async ({ page }) => {
+  const id = await library(
+    page,
+    { countInLength: 'none', playback: { grooves: true } },
+    { placed: false },
+  );
+  await page.goto(`/charts/${id}/play`);
+  await page.getByRole('button', { name: /^Play 150 BPM$/ }).click();
+  await page.waitForTimeout(1500);
+  expect(await drums(page)).toBe(0);
+});
+
 test('a song’s scores go quiet as the gig moves to the next song', async ({ page }) => {
-  const id = await library(page, { countInLength: 'none', playback: { grooves: true } }, true);
+  const id = await library(
+    page,
+    { countInLength: 'none', playback: { grooves: true } },
+    { asSet: true },
+  );
   await page.goto(`/setlists/${id}`);
   await page.getByRole('link', { name: 'Start set' }).click();
   await page.getByRole('button', { name: /^Play 150 BPM$/ }).click();

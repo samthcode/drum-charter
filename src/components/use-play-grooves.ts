@@ -14,7 +14,7 @@ const LOOKAHEAD = 0.24;
 const PUMP_MS = 40;
 
 /**
- * Sound each section's attached score under Play, if Settings asks for it. It only listens to the
+ * Sound the scores placed in each section under Play, if Settings asks for it. It only listens to the
  * follow clock: it never starts, delays or moves it. A kit still loading joins in when it can.
  */
 export function usePlayGrooves({
@@ -38,7 +38,7 @@ export function usePlayGrooves({
   const sound = useRef<{ context: AudioContext; player: Promise<ChartSound> } | null>(null);
   const active = on && (status === 'countin' || status === 'playing');
   const wanted = useMemo(
-    () => (on ? sections.filter((s) => s.sheets?.some((sheet) => !sheet.hidden)) : []),
+    () => (on ? sections.filter((s) => s.sheets?.some((sheet) => sheet.playsFrom)) : []),
     [on, sections],
   );
   const { kit, kitParts, volume, room, levels, humanise, throughSilent } = settings;
@@ -57,13 +57,16 @@ export function usePlayGrooves({
         player: import('@/lib/playback/chart-sound').then((m) => m.createChartSound(context)),
       };
     const begin = async () => {
-      const [player, { grooveStrokes, sectionGrooves }] = await Promise.all([
+      const [player, { chartStrokes, strokesBetween }] = await Promise.all([
         sound.current!.player,
         import('@/lib/playback/grooves'),
       ]);
-      const grooves = sectionGrooves(wanted, swing / 100);
-      const strokes = [...grooves.values()].flat().flatMap((bar) => bar.strokes);
-      await player.use(strokes, { kit, parts: kitParts }, { volume, room, levels });
+      const strokes = chartStrokes(timeline, wanted, swing / 100);
+      await player.use(
+        strokes.map(({ stroke }) => stroke),
+        { kit, parts: kitParts },
+        { volume, room, levels },
+      );
       if (stopped) return;
       playing = player;
       let clock: object | null = null;
@@ -78,7 +81,7 @@ export function usePlayGrooves({
         const to = t + LOOKAHEAD;
         if (context.state !== 'running' || to <= scheduledTo) return;
         const offset = songOffset(clock!, context, t);
-        const due = grooveStrokes(timeline, grooves, Math.max(0, scheduledTo), to);
+        const due = strokesBetween(strokes, Math.max(0, scheduledTo), to);
         scheduledTo = to;
         for (const stroke of due) player.strike(stroke, stroke.time + offset, humanise);
       };
