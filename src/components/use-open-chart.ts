@@ -16,6 +16,7 @@ import type { LyricsMatch } from '@/lib/lyrics';
 import { setLookedUpBpm, setSongMeter } from '@/lib/song-tempo';
 import { useWorkspaceActions } from './workspace';
 import { usePreferences } from './preferences';
+import { useToast } from './toast';
 import { useBpmDiscovery, usePreviewDiscovery } from './audio';
 import { canLookupBpm, readCachedBpm } from '@/lib/bpm-discovery';
 
@@ -26,8 +27,11 @@ export const SAMPLE_SONG = {
   duration: 199,
 } as const;
 
+const findLyrics = (song: Song, signal?: AbortSignal) =>
+  api<LyricsMatch[]>({ action: 'lyrics', title: song.title, artist: song.artist }, signal);
+
 export function useOpenChart() {
-  const { mutate, getLibrary } = useWorkspaceActions();
+  const { mutate, editChart, getLibrary } = useWorkspaceActions();
   const { prefs } = usePreferences();
   const discovery = usePreviewDiscovery();
   const bpmDiscovery = useBpmDiscovery();
@@ -36,7 +40,9 @@ export function useOpenChart() {
   const openingRef = useRef(false);
   const requestRef = useRef<AbortController | null>(null);
   useEffect(() => () => requestRef.current?.abort(), []);
-  const [opening, setOpening] = useState(false);
+  // The recording being opened, so its own row can say so.
+  const [openingId, setOpeningId] = useState<string | null>(null);
+  const { showToast } = useToast();
   useEffect(() => {
     prefsRef.current = prefs;
   }, [prefs]);
@@ -103,6 +109,47 @@ export function useOpenChart() {
     [createChart, getLibrary, mutate, router],
   );
 
+  /** Say that the words couldn't be fetched, and fetch them into the open chart on Retry. */
+  const offerLyricsRetry = useCallback(
+    (chartId: string, song: Song) => {
+      const offer = () =>
+        showToast(
+          navigator.onLine === false
+            ? 'You’re offline, so no lyrics were added'
+            : 'Couldn’t reach the lyrics service',
+          { tone: 'notice', action: { label: 'Retry', onClick: () => void retry() } },
+        );
+      const retry = async () => {
+        try {
+          const [matches, { bestLyrics, matchSource }] = await Promise.all([
+            findLyrics(song),
+            import('@/lib/lyrics'),
+          ]);
+          const match = bestLyrics(matches, song.duration);
+          if (!match) {
+            showToast('No lyrics found for this song', { tone: 'notice' });
+            return;
+          }
+          const { applyFoundLyrics } = await import('@/lib/cut');
+          let added = false;
+          // The open chart finds its sections itself, as it does for any new words.
+          editChart(chartId, (chart) => {
+            if (chart.source.lines.length || chart.source.raw.trim()) return;
+            applyFoundLyrics(chart, matchSource(match), null);
+            added = true;
+          });
+          showToast(added ? 'Lyrics added' : 'Kept the lyrics already on this chart', {
+            tone: added ? 'done' : 'notice',
+          });
+        } catch {
+          offer();
+        }
+      };
+      offer();
+    },
+    [editChart, showToast],
+  );
+
   const openRecordingWithSignal = useCallback(
     async (song: Song, signal: AbortSignal) => {
       const current = getLibrary();
@@ -137,15 +184,16 @@ export function useOpenChart() {
       if (chart && cachedBpm) {
         setLookedUpBpm(chart.content, cachedBpm.bpm);
       }
+      let lyricsFailed = false;
       if (chart) {
         try {
           // Load sectioning/timing helpers in parallel with the LRCLIB network request
           // so initial route bundles stay lean without adding latency.
           const [rawMatches, lyricsMod, analyzeMod, slicingMod, barMod] = await Promise.all([
-            api<LyricsMatch[]>(
-              { action: 'lyrics', title: song.title, artist: song.artist },
-              signal,
-            ),
+            findLyrics(song, signal).catch((reason) => {
+              lyricsFailed = true;
+              throw reason;
+            }),
             import('@/lib/lyrics'),
             import('@/lib/analyze-client'),
             import('@/lib/slicing-state'),
@@ -208,22 +256,23 @@ export function useOpenChart() {
         if (chart) lib.charts.unshift(chart);
       });
       router.push(`/charts/${(primary ?? chart)!.id}/edit`);
+      if (chart && lyricsFailed) offerLyricsRetry(chart.id, song);
     },
-    [bpmDiscovery, createChart, discovery, getLibrary, mutate, router],
+    [bpmDiscovery, createChart, discovery, getLibrary, mutate, offerLyricsRetry, router],
   );
 
   const openRecording = useCallback(
     async (song: Song) => {
       if (openingRef.current) return;
       openingRef.current = true;
-      setOpening(true);
+      setOpeningId(song.id);
       const controller = new AbortController();
       requestRef.current = controller;
       try {
         await openRecordingWithSignal(song, controller.signal);
       } finally {
         openingRef.current = false;
-        setOpening(false);
+        setOpeningId(null);
       }
     },
     [openRecordingWithSignal],
@@ -232,7 +281,7 @@ export function useOpenChart() {
   const trySampleSong = useCallback(async () => {
     if (openingRef.current) return;
     openingRef.current = true;
-    setOpening(true);
+    setOpeningId('sample');
     const controller = new AbortController();
     requestRef.current = controller;
     const fallback: Song = {
@@ -270,7 +319,7 @@ export function useOpenChart() {
       if (!controller.signal.aborted) await openRecordingWithSignal(candidate, controller.signal);
     } finally {
       openingRef.current = false;
-      setOpening(false);
+      setOpeningId(null);
     }
   }, [openRecordingWithSignal]);
 
@@ -287,5 +336,13 @@ export function useOpenChart() {
     router.push(`/charts/${chart.id}/edit`);
   }, [getLibrary, mutate, router]);
 
-  return { blank, openSong, openRecording, trySampleSong, demo, opening };
+  return {
+    blank,
+    openSong,
+    openRecording,
+    trySampleSong,
+    demo,
+    opening: openingId !== null,
+    openingId,
+  };
 }
