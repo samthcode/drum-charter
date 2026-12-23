@@ -39,7 +39,7 @@ export { durationLabel };
 
 let lastInputWasKeyboard = false;
 let lastPointerTarget: EventTarget | null = null;
-let lastPointer: { x: number; y: number } | null = null;
+let lastPointer: { x: number; y: number; time: number } | null = null;
 let inputTrackerInstalled = false;
 
 function ensureInputModalityTracker() {
@@ -57,7 +57,7 @@ function ensureInputModalityTracker() {
     (event) => {
       lastInputWasKeyboard = false;
       lastPointerTarget = event.target;
-      lastPointer = { x: event.clientX, y: event.clientY };
+      lastPointer = { x: event.clientX, y: event.clientY, time: event.timeStamp };
     },
     { capture: true, passive: true },
   );
@@ -788,7 +788,7 @@ function runPillCloseMorph(
 type SheetExit = { velocity: number; fromSearch: boolean; bump: boolean };
 const sheetExits = new WeakMap<HTMLDialogElement, SheetExit>();
 
-/** A second tap this soon, on the same spot, belongs to the first. */
+/** A second tap this soon after the first, on the same spot, belongs to it. */
 const DOUBLE_TAP = { ms: 300, px: 16 };
 
 /**
@@ -798,18 +798,19 @@ const DOUBLE_TAP = { ms: 300, px: 16 };
  */
 function ignoreDoubleTap() {
   if (lastInputWasKeyboard || !lastPointer) return;
-  const { x, y } = lastPointer;
+  // Timed from the tap itself: a sheet that flashes before it closes, or a busy page, must not
+  // stretch this over a tap that was meant.
+  const { x, y, time } = lastPointer;
   const drop = (event: PointerEvent) => {
-    if (Math.hypot(event.clientX - x, event.clientY - y) > DOUBLE_TAP.px) {
-      stop();
+    const apart = Math.hypot(event.clientX - x, event.clientY - y);
+    if (apart > DOUBLE_TAP.px || lastPointer!.time - time > DOUBLE_TAP.ms) {
+      document.removeEventListener('click', drop, true);
       return;
     }
     event.preventDefault();
     event.stopPropagation();
   };
-  const stop = () => document.removeEventListener('click', drop, true);
   document.addEventListener('click', drop, true);
-  setTimeout(stop, DOUBLE_TAP.ms);
 }
 
 type SheetGhost = {
