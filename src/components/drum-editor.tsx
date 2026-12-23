@@ -218,7 +218,7 @@ const GRIDS: Record<number, Record<number, string>> = {
     7: 'Septuplets',
   },
   72: { 3: '1/8', 6: '1/16', 12: '1/32', 2: 'Duplet', 4: 'Quadruplet' },
-  24: { 1: '1/8', 2: '1/16', 4: '1/32', 3: '16th triplets', 6: '32nd sextuplets' },
+  24: { 1: '1/8', 2: '1/16', 4: '1/32', 3: '1/16 triplets', 6: '1/32 sextuplets' },
 };
 /** Spoken counts for a beat's steps after its number. */
 const HINTS: Record<number, Record<number, string>> = {
@@ -324,7 +324,7 @@ function count(beat: number, tick: number, length: number, cell: BeatCell) {
   return { 12: 'e', 24: '&', 36: 'a' }[tick] ?? (tick % 6 ? '·' : 'ta');
 }
 /** Name an eighth by its place in the beat. */
-const partName = (part: number) => `${PART_NAMES[part]} eighth`;
+const partName = (part: number) => `${PART_NAMES[part]} quaver`;
 
 /** A beamed pair with one beam per flag, or a numeral for a tuplet. */
 function BeamedPair({ beams }: { beams: number }) {
@@ -2542,7 +2542,7 @@ export function DrumEditor({
       return;
     }
     if (!fitsGrid(cellHits(beat, cell), cell.length, n, cell.start)) {
-      setNotice(`Move off-grid hits or clear this ${beat.split ? 'eighth' : 'beat'} first.`);
+      setNotice(`Move off-grid hits or clear this ${beat.split ? 'quaver' : 'beat'} first.`);
       selectedGrid.current?.focus({ preventScroll: true });
       return;
     }
@@ -2568,7 +2568,7 @@ export function DrumEditor({
     if (beat.split) {
       const joined = joinBeat(beat, length);
       if (!joined) {
-        setNotice('Eighths differ. Clear one to join.');
+        setNotice('Quavers differ. Clear one to join.');
         return;
       }
       edit((next) => {
@@ -2996,7 +2996,7 @@ export function DrumEditor({
     return (across / all.length >= PAD_MIN ? all : [{ beat: beatIndex, part }]).map(pad);
   })();
   const scopeHits = rhythm ? active : cellHits(beat, cell);
-  const clearLabel = rhythm ? 'Clear step' : beat.split ? 'Clear eighth' : 'Clear beat';
+  const clearLabel = rhythm ? 'Clear step' : beat.split ? 'Clear quaver' : 'Clear beat';
   const clearBeatBtn = (
     <button
       ref={clearBtn}
@@ -3017,7 +3017,7 @@ export function DrumEditor({
   );
   const splitTitle = beat.split
     ? 'Join this beat back together'
-    : `Split beat into ${length === 72 ? 'three' : 'two'} eighths`;
+    : `Split beat into ${length === 72 ? 'three' : 'two'} quavers`;
   const splitBtn = (
     <button
       ref={splitBtnRef}

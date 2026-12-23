@@ -23,6 +23,7 @@ import {
   type Point,
   type TempoUnit,
 } from '@/lib/drums';
+import { unitName } from '@/lib/tempo-unit';
 import { symbols } from './music-symbols';
 import styles from './drum-marks.module.css';
 
@@ -106,15 +107,9 @@ export function EndPicker({
 
 const FEEL_LABELS: Record<Feel, string> = {
   straight: 'Straight',
-  'swing-8': 'Swing 8ths',
-  'swing-16': 'Swing 16ths',
+  'swing-8': 'Swing quavers',
+  'swing-16': 'Swing semiquavers',
   shuffle: 'Shuffle',
-};
-const UNIT_LABELS: Record<TempoUnit, string> = {
-  eighth: 'Eighth note',
-  quarter: 'Quarter note',
-  'dotted-quarter': 'Dotted quarter note',
-  half: 'Half note',
 };
 function UnitGlyph({ unit }: { unit: TempoUnit }) {
   const dotted = unit === 'dotted-quarter';
@@ -203,8 +198,8 @@ export function TimeMarks({ sheet, at, write, remove }: MarkProps) {
           <button
             key={value}
             type="button"
-            aria-label={UNIT_LABELS[value]}
-            title={UNIT_LABELS[value]}
+            aria-label={capitalise(unitName(value))}
+            title={capitalise(unitName(value))}
             aria-pressed={unit === value}
             onClick={() => setUnit(value)}
           >
