@@ -198,6 +198,27 @@ describe('changes while playing', () => {
     expect(player.position()!.bar).toBe(2);
   });
 
+  it('starts at a bar chosen while its kit loads, the first time and after a pause', async () => {
+    browser.network.delay = 500;
+    const player = createPlayer();
+    player.play('a', { sheet: four, play, sound: { ...sound, kit: 'studio' } });
+    await browser.pass(0.1);
+    player.seek(2);
+    expect(player.state().status).toBe('loading');
+    await browser.pass(1);
+    expect(player.state().status).toBe('playing');
+    expect(player.position()!.bar).toBe(2);
+
+    player.pause();
+    player.update({ sound: { ...sound, kit: 'jazz' } });
+    player.resume();
+    player.seek(0);
+    expect(player.position()!.bar).toBe(0);
+    player.pause();
+    expect(player.state().status).toBe('paused');
+    expect(player.position()!.bar).toBe(0);
+  });
+
   it('goes back to the chosen speed when speeding up is turned off', async () => {
     const bar = writeBars('4/4', [quarters]);
     const climbing = { ...play, loop: true, climb: { by: 0.05, every: 1, to: 1.3 } };

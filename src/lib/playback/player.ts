@@ -447,6 +447,8 @@ export function createPlayer() {
         await new Promise((resolve) => setTimeout(resolve, 25));
       if (stale()) return;
     }
+    // Another bar can be chosen in that time as well.
+    from = pending!.from;
     pending = null;
     applySound(sound!);
     switchTo(kitNow());
@@ -570,11 +572,18 @@ export function createPlayer() {
   /** Go to a bar, playing on if it was playing. A bar played more than once needs its place among
    * the played bars. Without one it stays in the same time through if it can. */
   function seek(bar: number, index?: number) {
-    const music = heard()?.run.music ?? held?.music;
+    const at = heard();
+    const music = pending?.music ?? at?.run.music ?? held?.music;
     if (!music) return;
-    const here = placeAt(music, heard()?.time ?? held!.time);
+    const here = placeAt(music, pending?.from ?? at?.time ?? held!.time);
     const to = barOf(music, bar, index, here?.pass);
     if (!to) return;
+    if (pending) {
+      pending.from = to.time;
+      if (held) held = { music, time: to.time };
+      set({});
+      return;
+    }
     if (state.status === 'paused') {
       held = { music, time: to.time };
       set({});
