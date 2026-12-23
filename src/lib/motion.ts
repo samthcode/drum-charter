@@ -52,6 +52,18 @@ export const SHEET_SWAP = {
   swing: { k: 600, c: 49 },
 } as const;
 
+/** A closing sheet: its content leaves first, then the dock returns as the surface lands. */
+export const SHEET_LANDING = {
+  /** Time (ms) the body and actions take to fade, and how far (px) the actions move. */
+  contentOut: 100,
+  contentShift: 8,
+  /** How near (px) the surface is to the pill when the dock returns beneath it. */
+  gap: 10,
+  /** The surface's own fade (ms) over the returned dock. */
+  fade: 120,
+  ease: 'ease-out',
+} as const;
+
 /** Swipe-down-to-close thresholds for PillSheet (B2). */
 export const SHEET_CLOSE_DISTANCE_RATIO = 0.3;
 export const SHEET_CLOSE_VELOCITY_PX_MS = 0.5;
