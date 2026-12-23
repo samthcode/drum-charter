@@ -63,8 +63,9 @@ export function countInBeatLabel(length: CountInLength, index: number, meter?: s
 export function scheduleClick(
   audio: AudioContext,
   time: number,
-  options: { sound: ClickSound; accent: boolean; volume: number },
+  options: { sound: ClickSound; accent: boolean; volume: number; output?: AudioNode },
 ): () => void {
+  const output = options.output ?? audio.destination;
   if (options.sound === 'silent') return () => {};
   const level = Math.max(0.02, Math.min(1, options.volume / 100));
   const peak = level * (options.accent ? 0.55 : 0.34);
@@ -84,7 +85,7 @@ export function scheduleClick(
     gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.05);
 
     osc.connect(gain);
-    gain.connect(audio.destination);
+    gain.connect(output);
     osc.start(time);
     osc.stop(time + 0.055);
     return () => gain.disconnect();
@@ -100,7 +101,7 @@ export function scheduleClick(
     gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.03);
 
     osc.connect(gain);
-    gain.connect(audio.destination);
+    gain.connect(output);
     osc.start(time);
     osc.stop(time + 0.035);
     return () => gain.disconnect();
@@ -113,7 +114,7 @@ export function scheduleClick(
   gain.gain.exponentialRampToValueAtTime(peak * 0.72, time + 0.002);
   gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.028);
   osc.connect(gain);
-  gain.connect(audio.destination);
+  gain.connect(output);
   osc.start(time);
   osc.stop(time + 0.04);
   return () => gain.disconnect();

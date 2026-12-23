@@ -1,0 +1,627 @@
+import { scheduleClick, type ClickSound, type CountInLength } from '../count-in';
+import type { DrumSheet, Feel } from '../drums';
+import { createBank, type Bank } from './bank';
+import { type KitChoice, type KitId, type KitSound, type Part, type Source } from './kits';
+import { createMixer, type Mixer } from './mixer';
+import {
+  perform,
+  VOICES,
+  type Performance,
+  type PlayedBar,
+  type Sound,
+  type Stroke,
+  type Voice,
+} from './performance';
+import { randomFrom, realise, type Hit } from './realise';
+
+/** How the player sounds, from Settings and the player itself. */
+export type SoundSettings = {
+  kit: KitId;
+  kitParts?: Partial<Record<Part, KitId>>;
+  volume: number;
+  room: number;
+  levels?: Partial<Record<Part, number>>;
+  muted?: readonly Part[];
+  solo?: readonly Part[];
+  humanise: number;
+  clickSound: ClickSound;
+  /** From 10 to 100, as the other clicks are. */
+  clickVolume: number;
+  /** Sound even when an iPhone's silent switch is on. */
+  throughSilent: boolean;
+};
+
+/** How one score is played. */
+export type PlaySettings = {
+  /** Quarter notes a minute at the start of the score. */
+  tempo: number;
+  /** 1 is the written tempo, 0.5 half of it. */
+  speed: number;
+  loop: boolean;
+  /** An inclusive range of written bars to play. */
+  range?: readonly [number, number];
+  swing: number;
+  feel?: Feel;
+  click: boolean;
+  /** Whether the click also sounds halfway through each beat. */
+  clickHalves?: boolean;
+  countIn: CountInLength;
+  /** Raise the speed after every so many times through, up to a limit. */
+  climb?: { by: number; every: number; to: number };
+};
+
+export type PlayerStatus = 'stopped' | 'loading' | 'counting' | 'playing' | 'paused';
+export type PlayerState = {
+  status: PlayerStatus;
+  /** What is being played, as named by whoever started it. */
+  owner: string | null;
+  /** How many times a loop has come round, from 0. */
+  round: number;
+  /** The speed playing now, which a climb raises. */
+  speed: number;
+  /** Set when a kit could not be downloaded, and the built-in kit stepped in. */
+  fallback: boolean;
+};
+const STOPPED: PlayerState = {
+  status: 'stopped',
+  owner: null,
+  round: 0,
+  speed: 1,
+  fallback: false,
+};
+
+/** Where the music is at this instant, for drawing. */
+export type Position = {
+  time: number;
+  bar: number;
+  pass: number;
+  /** Place in the written score, in ticks, moving smoothly between notes. */
+  tick: number;
+  /** The place last struck or passed, which holds still until the next. */
+  at: number;
+  /** The number to show while counting in. */
+  count?: number;
+};
+
+/** One unbroken stretch of music on the audio clock. */
+type Run = {
+  music: Performance;
+  /** Audio time and music time it starts at, and the music time it ends at. */
+  start: number;
+  from: number;
+  to: number;
+  rate: number;
+  random: () => number;
+  /** The next stroke and beat to hand over. */
+  stroke: number;
+  beat: number;
+  beats: { time: number; weight: number }[];
+};
+type Count = { start: number; end: number; beats: { time: number; label: number }[] };
+
+/** Sounds are handed over this far ahead: enough to ride out a busy page, short enough that a
+ * change is heard at once. A hidden page is only woken once a second, so it needs longer. */
+const AHEAD = 0.18;
+const AHEAD_HIDDEN = 1.6;
+const PUMP_MS = 30;
+/** Time to get everything ready before the first note. */
+const LEAD = 0.1;
+/** A change made while playing takes hold this soon. */
+const SWITCH = 0.03;
+/** Let the last notes ring this long before the player counts as stopped. */
+const RING_OUT = 1.2;
+
+/** The place in the written score at a moment of the music. */
+export function placeAt(music: Performance, time: number): Omit<Position, 'time' | 'count'> | null {
+  const { bars, moments } = music;
+  if (!bars.length) return null;
+  const bar = bars[Math.max(0, lastBefore(bars, time))];
+  const i = lastBefore(moments, time);
+  const now = moments[Math.max(0, i)];
+  if (!now) return { bar: bar.bar, pass: bar.pass, tick: bar.ticks[0], at: bar.ticks[0] };
+  const next = moments[i + 1];
+  // A repeat or a jump leaps back. Run to the end of this bar rather than across the page.
+  const inBar = next && next.time < bar.end - 1e-6;
+  const to = inBar ? next : { time: bar.end, tick: bar.ticks[1] };
+  const from = now.time >= bar.time - 1e-6 ? now : { time: bar.time, tick: bar.ticks[0] };
+  const share = to.time > from.time ? (time - from.time) / (to.time - from.time) : 0;
+  const tick = from.tick + (to.tick - from.tick) * Math.max(0, Math.min(1, share));
+  return { bar: bar.bar, pass: bar.pass, tick, at: from.tick };
+}
+/** The last item at or before a time, or -1. */
+function lastBefore(items: readonly { time: number }[], time: number) {
+  let low = 0;
+  let high = items.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (items[middle].time <= time + 1e-6) low = middle + 1;
+    else high = middle;
+  }
+  return low - 1;
+}
+
+/** The same musical place in another version of the performance, or its start. */
+export function samePlace(before: Performance, time: number, after: Performance): number {
+  const bar = before.bars[Math.max(0, lastBefore(before.bars, time))];
+  if (!bar) return 0;
+  const match =
+    after.bars.find((b) => b.bar === bar.bar && b.pass === bar.pass) ??
+    after.bars.find((b) => b.bar === bar.bar);
+  if (!match) return 0;
+  const share = Math.min(0.9999, (time - bar.time) / (bar.end - bar.time));
+  return match.time + share * (match.end - match.time);
+}
+
+/** The beats of a count-in, in seconds before the music starts at this bar. */
+export function countIn(bar: PlayedBar, length: CountInLength, rate: number) {
+  if (length === 'none') return [];
+  let beats = bar.beats.filter((b) => b.weight < 3).map((b) => (b.time - bar.time) / rate);
+  let seconds = (bar.end - bar.time) / rate;
+  // One beat of warning is not enough to come in on.
+  while (beats.length < 3) {
+    beats = [...beats, ...beats.map((b) => b + seconds)];
+    seconds *= 2;
+  }
+  const one = beats.map((time, i) => ({ time: time - seconds, label: i + 1 }));
+  if (length === '1bar') return one;
+  const early = one.map((b) => ({ ...b, time: b.time - seconds }));
+  if (length === '2bars') return [...early, ...one];
+  // A called count-in: "one … two … one two three four".
+  const half = beats.length >= 4 && beats.length % 2 === 0 ? [0, beats.length / 2] : [0];
+  return [...half.map((i, n) => ({ time: early[i].time, label: n + 1 })), ...one];
+}
+
+const needed = (strokes: readonly Stroke[], mixer: Mixer): Source[] => {
+  const sources = new Map<string, Source>();
+  const want = (voice: Voice, sound: KitSound) => {
+    const source = mixer.sourceFor(voice, sound);
+    if (source) sources.set(source.id, source);
+  };
+  for (const { voice, sound, grace } of strokes) {
+    want(voice, sound === 'swell' ? (mixer.has(voice, 'mallet') ? 'mallet' : 'hit') : sound);
+    if (sound === 'buzz' && !mixer.has(voice, 'buzz')) want(voice, 'hit');
+    if (grace) want(grace.voice, 'hit');
+  }
+  return [...sources.values()];
+};
+
+type AudioSession = { type: string };
+const audioSession = () =>
+  (navigator as unknown as { audioSession?: AudioSession }).audioSession ?? null;
+
+/** Plays scores. There is one for the whole app, so two scores never sound at once. */
+export function createPlayer() {
+  let context: AudioContext | null = null;
+  let mixer: Mixer;
+  let bank: Bank;
+  let clicks: GainNode;
+  let state = STOPPED;
+  const listeners = new Set<() => void>();
+  const set = (patch: Partial<PlayerState>) => {
+    state = { ...state, ...patch };
+    for (const listener of listeners) listener();
+  };
+
+  let sound: SoundSettings | null = null;
+  let playing: PlaySettings | null = null;
+  let sheet: DrumSheet | null = null;
+  let runs: Run[] = [];
+  let count: Count | null = null;
+  /** Music time to carry on from after a pause. */
+  let held: { music: Performance; time: number } | null = null;
+  let timer = 0;
+  let resting = 0;
+  let cancelClicks: { time: number; cancel: () => void }[] = [];
+  let round = 0;
+  /** Bumped by every start and stop, so a slow download cannot start stale music. */
+  let ticket = 0;
+  let seeds = 1;
+
+  /** Must run inside a tap: phones only let sound start from one. */
+  function wake(): AudioContext | null {
+    if (!context) {
+      const Context =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Context) return null;
+      context = new Context({ latencyHint: 'interactive' });
+      bank = createBank(context);
+      mixer = createMixer(context, bank);
+      clicks = context.createGain();
+      clicks.connect(context.destination);
+      context.onstatechange = () => {
+        // A call, Siri or another app took the speaker. Wait to be asked again.
+        if (context!.state !== 'running' && (state.status === 'playing' || count)) pause();
+      };
+      if (sound) applySound(sound);
+    }
+    window.clearTimeout(resting);
+    if (context.state !== 'running') void context.resume().catch(() => undefined);
+    return context;
+  }
+  function claimSpeaker(on: boolean) {
+    const session = audioSession();
+    if (session) session.type = on && sound?.throughSilent ? 'playback' : 'auto';
+    if (!on) rest();
+  }
+  /** Let the audio hardware sleep once the last cymbal has died away. */
+  function rest() {
+    window.clearTimeout(resting);
+    resting = window.setTimeout(() => void context?.suspend().catch(() => undefined), 8000);
+  }
+
+  const kitOf = ({ kit, kitParts }: SoundSettings): KitChoice => ({ kit, parts: kitParts });
+  function applySound(next: SoundSettings, glide = 0) {
+    mixer.setKit(state.fallback ? { kit: 'modelled' } : kitOf(next));
+    const { volume, room, levels, muted, solo } = next;
+    mixer.setMix({ volume, room, levels, muted, solo }, glide);
+    clicks.gain.value = next.clickVolume / 100;
+  }
+
+  const make = (to: DrumSheet, { tempo, range, swing, feel }: PlaySettings) => {
+    const last = to.bars.length - 1;
+    const within =
+      range && ([Math.min(range[0], last), Math.min(range[1], last)] as [number, number]);
+    return perform(to, { tempo, range: within, swing, feel });
+  };
+  const rateOf = (music: Performance) => (playing!.tempo / music.tempo) * state.speed;
+
+  function addRun(music: Performance, start: number, from: number) {
+    const near = (items: readonly { time: number }[]) => {
+      const i = items.findIndex((item) => item.time >= from - 1e-6);
+      return i < 0 ? items.length : i;
+    };
+    const beats = music.bars.flatMap((bar) => bar.beats);
+    runs.push({
+      music,
+      start,
+      from,
+      to: music.duration,
+      rate: rateOf(music),
+      random: randomFrom(seeds++ * 7919),
+      stroke: near(music.strokes),
+      beat: near(beats),
+      beats,
+    });
+  }
+  const endOf = (run: Run) => run.start + (run.to - run.from) / run.rate;
+
+  /** Hand everything up to the horizon over to the audio clock. */
+  function pump() {
+    if (!context || !playing || !runs.length) return;
+    const now = context.currentTime;
+    const horizon = now + (document.hidden ? AHEAD_HIDDEN : AHEAD);
+    for (let i = 0; i < runs.length; i++) {
+      const run = runs[i];
+      const at = (time: number) => run.start + (time - run.from) / run.rate;
+      const { strokes } = run.music;
+      while (run.stroke < strokes.length && strokes[run.stroke].time < run.to - 1e-6) {
+        const stroke = strokes[run.stroke];
+        const time = at(stroke.time);
+        if (time > horizon) break;
+        run.stroke++;
+        // The page slept through this one. Skip it rather than play a burst.
+        if (time < now - 0.12) continue;
+        for (const hit of hitsOf(stroke, run))
+          mixer.strike(hit, Math.max(now, time + hit.offset), run.random);
+      }
+      while (run.beat < run.beats.length && run.beats[run.beat].time < run.to - 1e-6) {
+        const beat = run.beats[run.beat];
+        const time = at(beat.time);
+        if (time > horizon) break;
+        run.beat++;
+        if (playing.click && time > now - 0.05 && (beat.weight < 3 || playing.clickHalves))
+          click(Math.max(time, now + 0.004), beat.weight);
+      }
+      if (i === runs.length - 1 && endOf(run) < horizon + 0.1 && playing.loop) nextRound(run);
+    }
+    // Forget stretches that are over, keeping the one being heard.
+    while (runs.length > 1 && endOf(runs[0]) < now - 0.3) runs.shift();
+    cancelClicks = cancelClicks.filter((c) => c.time > now);
+    if (count && now >= count.end) {
+      count = null;
+      set({ status: 'playing' });
+    }
+    if (round !== state.round && now >= (runs.at(-1)?.start ?? 0))
+      set({ round, speed: state.speed });
+    if (now > endOf(runs.at(-1)!) + (playing.loop ? 0 : RING_OUT) && !playing.loop) finish();
+  }
+  const hitsOf = (stroke: Stroke, run: Run): Hit[] =>
+    realise(stroke, {
+      rate: run.rate,
+      humanise: sound!.humanise,
+      random: run.random,
+      has: mixer.has,
+    });
+  function click(time: number, weight: number) {
+    const cancel = scheduleClick(context!, time, {
+      sound: sound!.clickSound,
+      accent: weight === 0,
+      volume: weight === 3 ? 38 : weight === 2 ? 78 : 100,
+      output: clicks,
+    });
+    cancelClicks.push({ time, cancel });
+  }
+  function nextRound(run: Run) {
+    round++;
+    const climb = playing!.climb;
+    if (climb && round % climb.every === 0 && state.speed < climb.to)
+      state = { ...state, speed: Math.min(climb.to, state.speed + climb.by) };
+    addRun(run.music, endOf(run), 0);
+  }
+
+  function stopTimer() {
+    window.clearInterval(timer);
+    timer = 0;
+  }
+  function silence() {
+    for (const { cancel } of cancelClicks) cancel();
+    cancelClicks = [];
+    mixer?.hush();
+    runs = [];
+    count = null;
+    stopTimer();
+  }
+  function finish() {
+    stopTimer();
+    runs = [];
+    held = null;
+    claimSpeaker(false);
+    set({ status: 'stopped' });
+  }
+
+  async function begin(music: Performance, from: number, counting: CountInLength) {
+    const audio = context!;
+    const mine = ++ticket;
+    const stale = () => mine !== ticket;
+    const strokes = music.strokes;
+    // Load what this score plays first. The rest of the kit follows while it plays.
+    const load = () => Promise.all(needed(strokes, mixer).map(bank.load));
+    const waiting = needed(strokes, mixer).some((s) => !bank.takes(s));
+    if (waiting) set({ status: 'loading' });
+    try {
+      await load();
+    } catch {
+      if (stale()) return;
+      // Offline without this kit, most likely. The built-in one always works.
+      state = { ...state, fallback: true };
+      mixer.setKit({ kit: 'modelled' });
+      await load().catch(() => undefined);
+    }
+    // A phone's speaker can take a moment to wake.
+    for (let i = 0; i < 40 && audio.state !== 'running' && !stale(); i++)
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    if (stale()) return;
+    if (audio.state !== 'running') {
+      held = { music, time: from };
+      set({ status: 'paused' });
+      return;
+    }
+    let start = audio.currentTime + LEAD;
+    runs = [];
+    count = null;
+    const rate = rateOf(music);
+    const bar = music.bars[Math.max(0, lastBefore(music.bars, from))];
+    const beats = bar ? countIn(bar, counting, rate) : [];
+    if (beats.length) {
+      const zero = start - beats[0].time;
+      count = {
+        start,
+        end: zero,
+        beats: beats.map((b) => ({ time: zero + b.time, label: b.label })),
+      };
+      for (const b of count.beats) click(b.time, b.label === 1 ? 0 : 1);
+      start = zero;
+    }
+    addRun(music, start, from);
+    held = null;
+    set({ status: count ? 'counting' : 'playing' });
+    pump();
+    stopTimer();
+    timer = window.setInterval(pump, PUMP_MS);
+    warm();
+  }
+  /** Fetch the rest of the kit quietly, so an edit or another score plays at once. */
+  function warm() {
+    if (!context || !mixer) return;
+    const all: Source[] = [];
+    const sounds: Sound[] = ['hit', 'rimshot', 'cross', 'half', 'open', 'pedal', 'bell'];
+    for (const voice of VOICES)
+      for (const s of sounds) {
+        const source = mixer.sourceFor(voice, s);
+        if (source) all.push(source);
+      }
+    void all.reduce(
+      (chain, source) => chain.then(() => bank.load(source)).catch(() => undefined),
+      Promise.resolve(),
+    );
+  }
+
+  /** The sounding run and the music time in it, as heard from the speaker. */
+  function heard() {
+    if (!context || !runs.length) return null;
+    const { outputLatency = 0, baseLatency = 0 } = context;
+    const time = context.currentTime - Math.min(0.35, outputLatency || baseLatency);
+    const run = runs.findLast((r) => r.start <= time) ?? runs[0];
+    return {
+      run,
+      clock: time,
+      time: Math.min(run.to, run.from + Math.max(0, time - run.start) * run.rate),
+    };
+  }
+
+  function play(
+    owner: string,
+    next: { sheet: DrumSheet; play: PlaySettings; sound: SoundSettings; bar?: number },
+  ) {
+    if (!wake()) return;
+    if (state.status !== 'stopped') silence();
+    ({ sheet, play: playing, sound } = next);
+    round = 0;
+    state = { ...STOPPED, owner, speed: playing.speed };
+    applySound(sound);
+    claimSpeaker(true);
+    const music = make(sheet, playing);
+    const from =
+      next.bar === undefined ? 0 : (music.bars.find((b) => b.bar === next.bar)?.time ?? 0);
+    void begin(music, from, playing.countIn);
+  }
+  function pause() {
+    if (state.status !== 'playing' && state.status !== 'counting' && state.status !== 'loading')
+      return;
+    const at = heard();
+    ticket++;
+    // Stopped while counting in, it starts again from the same place.
+    if (at) held = { music: at.run.music, time: count ? at.run.from : at.time };
+    silence();
+    claimSpeaker(false);
+    set({ status: held ? 'paused' : 'stopped' });
+  }
+  function resume() {
+    if (state.status !== 'paused' || !held || !wake()) return;
+    claimSpeaker(true);
+    // Coming back in needs only one bar's warning, from the top of a bar.
+    const { music, time } = held;
+    const counting = playing!.countIn === 'none' ? 'none' : '1bar';
+    const bar = music.bars[Math.max(0, lastBefore(music.bars, time))];
+    void begin(music, counting === 'none' ? time : bar.time, counting);
+  }
+  function stop(owner?: string) {
+    if (owner && state.owner !== owner) return;
+    ticket++;
+    if (state.status === 'stopped') return;
+    silence();
+    held = null;
+    claimSpeaker(false);
+    set({ status: 'stopped', round: 0 });
+  }
+  /** Go to a bar, playing on if it was playing. */
+  function seek(bar: number) {
+    const music = heard()?.run.music ?? held?.music;
+    if (!music) return;
+    const here = placeAt(music, heard()?.time ?? held!.time);
+    const to =
+      music.bars.find((b) => b.bar === bar && b.pass === here?.pass) ??
+      music.bars.find((b) => b.bar === bar);
+    if (!to) return;
+    if (state.status === 'paused') {
+      held = { music, time: to.time };
+      set({});
+      return;
+    }
+    silence();
+    void begin(music, to.time, 'none');
+  }
+  /** Change the score or how it is played, without missing a beat. */
+  function update(next: { sheet?: DrumSheet; play?: PlaySettings; sound?: SoundSettings }) {
+    if (next.sound) {
+      const kits = (s: SoundSettings | null) => s && JSON.stringify([s.kit, s.kitParts]);
+      const changed = kits(sound) !== kits(next.sound);
+      if (changed) state = { ...state, fallback: false };
+      sound = next.sound;
+      if (context) {
+        applySound(sound, context.currentTime);
+        if (changed && state.status !== 'stopped') void swapKit();
+        if (state.status === 'playing') claimSpeaker(true);
+      }
+    }
+    if (!playing || !sheet || state.status === 'stopped') {
+      playing = next.play ?? playing;
+      return;
+    }
+    const before = playing;
+    const music = (next.sheet && next.sheet !== sheet) || next.play;
+    sheet = next.sheet ?? sheet;
+    playing = next.play ?? playing;
+    if (!music) return;
+    if (next.play && next.play.speed !== before.speed) state = { ...state, speed: playing.speed };
+    const fresh = make(sheet, playing);
+    if (state.status === 'paused' && held) {
+      held = { music: fresh, time: samePlace(held.music, held.time, fresh) };
+      set({});
+      return;
+    }
+    if (!context || !runs.length) {
+      if (state.status === 'loading') void begin(fresh, 0, playing.countIn);
+      return;
+    }
+    if (count) {
+      // Still counting in: start again with the new music.
+      silence();
+      void begin(fresh, 0, playing.countIn);
+      return;
+    }
+    const now = context.currentTime + SWITCH;
+    const run = runs.findLast((r) => r.start <= now) ?? runs[0];
+    const time = Math.max(run.from, run.from + (now - run.start) * run.rate);
+    const place =
+      time >= run.to - 1e-6 ? 0 : samePlace(run.music, Math.min(time, run.to - 1e-6), fresh);
+    mixer.cancelFrom(now);
+    for (const c of cancelClicks) if (c.time >= now) c.cancel();
+    run.to = Math.min(run.to, time);
+    run.stroke = run.music.strokes.length;
+    run.beat = run.beats.length;
+    runs = runs.filter((r) => r.start <= now);
+    addRun(fresh, now, place);
+    set({});
+    void Promise.all(needed(fresh.strokes, mixer).map(bank.load)).catch(() => undefined);
+    pump();
+  }
+  /** Bring in another kit while playing: the old one plays on until it is ready. */
+  async function swapKit() {
+    const strokes = runs.at(-1)?.music.strokes ?? held?.music.strokes ?? [];
+    await Promise.all(needed(strokes, mixer).map(bank.load)).catch(() => {
+      state = { ...state, fallback: true };
+      mixer.setKit({ kit: 'modelled' });
+      set({});
+      return Promise.all(needed(strokes, mixer).map(bank.load)).catch(() => undefined);
+    });
+    warm();
+  }
+
+  return {
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    state: () => state,
+    play,
+    pause,
+    resume,
+    stop,
+    seek,
+    update,
+    position(): Position | null {
+      const at = heard();
+      if (count && at && context) {
+        const place = placeAt(at.run.music, at.run.from);
+        const beat = count.beats.findLast((b) => b.time <= at.clock);
+        return place && { ...place, time: at.run.from, count: beat?.label ?? 0 };
+      }
+      const [music, time] = at ? [at.run.music, at.time] : held ? [held.music, held.time] : [];
+      const place = music && placeAt(music, time!);
+      return place ? { ...place, time: time! } : null;
+    },
+    /** The bars being played, in the order they sound. */
+    music: () => runs.at(-1)?.music ?? held?.music ?? null,
+    /** Play single strokes at once, to hear a drum or a chord as it is written. */
+    async audition(strokes: Stroke[], settings: SoundSettings) {
+      if (!wake() || state.status === 'playing' || state.status === 'counting') return;
+      sound = settings;
+      applySound(sound);
+      const load = () => Promise.all(needed(strokes, mixer).map(bank.load));
+      try {
+        await load();
+      } catch {
+        mixer.setKit({ kit: 'modelled' });
+        await load().catch(() => undefined);
+      }
+      const now = context!.currentTime + 0.005;
+      for (const stroke of strokes)
+        for (const hit of realise(stroke, { has: mixer.has }))
+          mixer.strike(hit, now + (stroke.grace ? 0.1 : 0) + stroke.time + hit.offset);
+      rest();
+    },
+  };
+}
+export type Player = ReturnType<typeof createPlayer>;

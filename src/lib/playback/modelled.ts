@@ -1,5 +1,5 @@
 import type { Sound, Voice } from './performance';
-import { drive, filter, finish, metal, mode, noise, patch, type Patch } from './synth';
+import { drive, filter, finish, loudness, metal, mode, noise, patch, type Patch } from './synth';
 
 /** Draws one stroke: `v` is how hard, from 0 to 1, and `seed` makes each take its own. */
 export type Draw = (v: number, seed: number, rate: number) => Float32Array;
@@ -488,3 +488,23 @@ export const ELECTRONIC: ModelledKit = {
   splash: { hit: machine(machineMetal(0.9, 0.17, 6100), 2) },
   cowbell: { hit: machine(machineCowbell) },
 };
+
+export type DrawnTake = { samples: Float32Array<ArrayBuffer>; strength: number; loudness: number };
+
+/** Draw every take of one sound. It can take a moment, so the player asks a worker for it. */
+export function drawTakes(
+  kit: 'modelled' | 'machine',
+  voice: Voice,
+  sound: Sound | 'mallet',
+  rate: number,
+): DrawnTake[] {
+  const model = (kit === 'machine' ? ELECTRONIC : ACOUSTIC)[voice]?.[sound];
+  if (!model) return [];
+  return model.layers.flatMap((strength, layer) =>
+    Array.from({ length: model.takes }, (_, take) => {
+      const seed = [...voice].reduce((n, c) => n * 31 + c.charCodeAt(0), layer * 97 + take + 1);
+      const samples = model.draw(strength, seed, rate) as Float32Array<ArrayBuffer>;
+      return { samples, strength, loudness: loudness(samples, rate) };
+    }),
+  );
+}

@@ -219,3 +219,45 @@ export function finish({ out, rate }: Patch, peak = 0.9) {
     out[i] *= (peak / top) * Math.min(1, (out.length - 1 - i) / fade);
   return out;
 }
+
+/** The loudest fifth of a second in decibels, weighted as ITU-R BS.1770 weights it, so that
+ * drums this makes sit level with the recorded ones. */
+export function loudness(samples: Float32Array, rate: number) {
+  const shelf = (x: Float32Array, b: number[], a: number[]) => {
+    let [x1, x2, y1, y2] = [0, 0, 0, 0];
+    return x.map((v) => {
+      const y = b[0] * v + b[1] * x1 + b[2] * x2 - a[0] * y1 - a[1] * y2;
+      [x2, x1, y2, y1] = [x1, v, y1, y];
+      return y;
+    });
+  };
+  const tan = (hz: number) => Math.tan((Math.PI * hz) / rate);
+  let k = tan(1681.974450955533);
+  let q = 0.7071752369554196;
+  const high = 10 ** (3.999843853973347 / 20);
+  const band = high ** 0.4996667741545416;
+  let a0 = 1 + k / q + k * k;
+  const bright = shelf(
+    samples,
+    [
+      (high + (band * k) / q + k * k) / a0,
+      (2 * (k * k - high)) / a0,
+      (high - (band * k) / q + k * k) / a0,
+    ],
+    [(2 * (k * k - 1)) / a0, (1 - k / q + k * k) / a0],
+  );
+  k = tan(38.13547087602444);
+  q = 0.5003270373238773;
+  a0 = 1 + k / q + k * k;
+  const heard = shelf(bright, [1, -2, 1], [(2 * (k * k - 1)) / a0, (1 - k / q + k * k) / a0]);
+  const window = Math.round(rate * 0.2);
+  let sum = 0;
+  let most = 0;
+  for (let i = 0; i < heard.length; i++) {
+    sum += heard[i] ** 2;
+    if (i >= window) sum -= heard[i - window] ** 2;
+    most = Math.max(most, sum);
+  }
+  // Heard from two speakers, as a stereo recording is.
+  return 10 * Math.log10((most * 2) / window + 1e-12);
+}
