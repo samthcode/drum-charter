@@ -54,11 +54,11 @@ const PAN: Partial<Record<Voice, number>> = {
   high: -0.28,
   mid: 0.05,
   floor: 0.32,
-  floor2: 0.45,
-  ride: 0.4,
-  crash: -0.45,
-  crash2: 0.45,
-  china: 0.6,
+  floor2: 0.42,
+  ride: 0.35,
+  crash: -0.38,
+  crash2: 0.38,
+  china: 0.45,
   splash: -0.12,
   cowbell: 0.15,
 };
@@ -208,6 +208,9 @@ export function createMixer(context: BaseAudioContext, bank: Bank) {
   };
 
   return {
+    /** For a click, which has its own level but must arrive exactly with the drums. The limiter
+     * looks 6 ms ahead, so anything that went around it would sound early. */
+    side: limiter as AudioNode,
     setKit(next: KitChoice) {
       choice = next;
     },
@@ -259,6 +262,8 @@ export function createMixer(context: BaseAudioContext, bank: Bank) {
       if (take.buffer.numberOfChannels === 1 && PAN[voice] && 'model' in source) {
         const pan = context.createStereoPanner();
         pan.pan.value = PAN[voice];
+        // A panned sound is shared between the speakers rather than doubled in both.
+        gain.gain.value *= Math.SQRT2;
         gain.connect(pan).connect(parts[part]);
       } else gain.connect(parts[part]);
       const length = take.length / source.pitch;

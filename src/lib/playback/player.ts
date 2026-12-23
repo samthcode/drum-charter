@@ -106,6 +106,8 @@ const AHEAD_HIDDEN = 1.6;
 const PUMP_MS = 30;
 /** Time to get everything ready before the first note. */
 const LEAD = 0.1;
+/** The limiter looks this far ahead, so everything is heard this much late. */
+const LIMITER = 0.006;
 /** A change made while playing takes hold this soon. */
 const SWITCH = 0.03;
 /** Let the last notes ring this long before the player counts as stopped. */
@@ -228,7 +230,7 @@ export function createPlayer() {
       bank = createBank(context);
       mixer = createMixer(context, bank);
       clicks = context.createGain();
-      clicks.connect(context.destination);
+      clicks.connect(mixer.side);
       context.onstatechange = () => {
         // A call, Siri or another app took the speaker. Wait to be asked again.
         if (context!.state !== 'running' && (state.status === 'playing' || count)) pause();
@@ -441,7 +443,7 @@ export function createPlayer() {
   function heard() {
     if (!context || !runs.length) return null;
     const { outputLatency = 0, baseLatency = 0 } = context;
-    const time = context.currentTime - Math.min(0.35, outputLatency || baseLatency);
+    const time = context.currentTime - LIMITER - Math.min(0.35, outputLatency || baseLatency);
     const run = runs.findLast((r) => r.start <= time) ?? runs[0];
     return {
       run,
