@@ -1053,8 +1053,22 @@ export function scoreMatches(sheet: DrumSheet, query: string) {
 }
 
 export const signSize = (s: BarSign) => (s.kind === 'two' ? 2 : s.kind === 'one' ? 1 : 0);
+/** Whether a player can jump into the music that a repeat sign stands for or refers to. They would
+ * reach the sign without having just played what it repeats. A jump to the first bar of that music
+ * does no harm. */
+export const jumpedInto = ({ jumps }: Pick<DrumSheet, 'jumps'>, bar: number, size: number) =>
+  size > 0 &&
+  !!jumps?.some(
+    (j) => (j.kind === 'segno' || j.kind === 'coda') && j.bar > bar - size && j.bar < bar + size,
+  );
+/** The sign that stands in for a bar. One that a jump could mislead is read as written out, which
+ * its bars always hold, until the next edit takes it away. */
 export const signAt = (sheet: DrumSheet, i: number) =>
-  sheet.signs?.find((s) => s.bar === i || (s.kind === 'two' && s.bar + 1 === i));
+  sheet.signs?.find(
+    (s) =>
+      (s.bar === i || (s.kind === 'two' && s.bar + 1 === i)) &&
+      !jumpedInto(sheet, s.bar, signSize(s)),
+  );
 export const passageAt = (sheet: DrumSheet, i: number) =>
   sheet.passages?.find((p) => p.start <= i && i <= p.end);
 /** Names the bars that always follow one another as written: outside any passage, in the bars before
@@ -1156,7 +1170,13 @@ export function barDirections(sheet: DrumSheet, i: number) {
     .map((x) => x + '. ')
     .join('');
 }
-export function canLink(sheet: DrumSheet, bar: number, size: number) {
+/** Whether a repeat sign may stand here: every time the player reaches it, they have just played the
+ * music it repeats. */
+export const canLink = (sheet: DrumSheet, bar: number, size: number) =>
+  linkable(sheet, bar, size) && !jumpedInto(sheet, bar, size);
+/** The part of the rule that saved scores must keep. A sign that only a jump makes wrong opens, and
+ * shows its music written out. */
+export function linkable(sheet: DrumSheet, bar: number, size: number) {
   if (bar < size || bar + size > sheet.bars.length) return false;
   // The sign stands for whole bars, so no polyrhythm may cross into or out of either side.
   for (const p of sheet.polyrhythms ?? []) {

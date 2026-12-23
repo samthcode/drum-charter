@@ -4,10 +4,12 @@ import {
   isReturn,
   joinedBars,
   jumpText,
+  jumpedInto,
   keptJumps,
   movePass,
   passesText,
   playOrder,
+  signSize,
   validJumps,
   withOneMoreEnding,
   withPlays,
@@ -203,6 +205,12 @@ export function JumpTools({
   const losing = signs.filter(
     (jump) => back && !validJumps({ ...sheet, jumps: after(jump) }) && validJumps(sheet),
   );
+  // A repeat sign cannot stand where a player jumps in, as they have not just played its music.
+  const writesOut = sheet.signs?.some(
+    (s) =>
+      !jumpedInto(sheet, s.bar, signSize(s)) &&
+      signs.some((jump) => jumpedInto({ jumps: after(jump) }, s.bar, signSize(s))),
+  );
   const returns = RETURNS.map(({ kind, until }): Jump => ({
     kind,
     bar,
@@ -245,6 +253,7 @@ export function JumpTools({
         {back && losing.length > 0
           ? ` Changing ${losing.map(jumpText).join(' or ')} here removes ${jumpText(back)} from bar ${back.bar + 1}.`
           : ''}
+        {writesOut ? ' A Segno or Coda here writes out the repeat sign.' : ''}
       </small>
       <h3>After bar {bar + 1}, go back</h3>
       <div className={styles.returns}>
