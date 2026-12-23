@@ -128,9 +128,7 @@ test('regrouping a bar keeps its hits, and undo brings the groups back', async (
   expect(text).toMatch(/1\+a2e\+a3e\+a\n *SD \|-{5}o-{5}\|/);
 });
 
-test('the cross-stick sign follows the setting in a score that is already open', async ({
-  page,
-}) => {
+test('the cross-stick sign follows the setting in a score written before it', async ({ page }) => {
   const editor = await newScore(page, 'Rim');
   await button(editor, 'Snare').tap();
   await button(editor, 'Focus').tap();
@@ -142,9 +140,13 @@ test('the cross-stick sign follows the setting in a score that is already open',
     .first();
   const drawn = () => preview.innerHTML();
   await expect(preview).toBeVisible();
+  // Leaving the page before the write lands would lose the score.
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   const before = await drawn();
   await page.goto('/settings/sheet');
-  await button(page.getByRole('region', { name: 'Cross-stick notehead' }), 'Circled x').tap();
+  const circled = button(page.getByRole('region', { name: 'Cross-stick notehead' }), 'Circled x');
+  await circled.tap();
+  await expect(circled).toHaveAttribute('aria-pressed', 'true');
   await page.goto('/sheet-music');
   await expect.poll(drawn).not.toBe(before);
 });
