@@ -14,7 +14,8 @@ import {
   type DrumSheet,
   type DrumHit,
 } from './drums';
-import { chordLayout, footShift, measureBeats, scoreLines } from './drum-notation';
+import { chordLayout, footShift, measureBeats } from './drum-notation';
+import { scoreLines } from './score-lines';
 import { engraveSheet, printLines, systemShapes } from './print/notation';
 import { measure } from './print/fonts';
 import { drumTab, repeatedBars } from './print/text';

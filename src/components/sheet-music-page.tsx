@@ -20,7 +20,7 @@ import {
   scoreFolders,
   scoreCopyName,
   scoreName,
-  scoreRange,
+  openingBars,
   METRES,
   scoreMeta,
   scoreMatches,
@@ -122,7 +122,7 @@ export function SheetMusicView() {
   function preview(sheet: DrumSheet) {
     return scorePreview === 'Full' || scorePreview >= sheet.bars.length
       ? sheet
-      : scoreRange(sheet, 0, scorePreview);
+      : openingBars(sheet, scorePreview);
   }
   const filtered = all.filter(
     (s) =>

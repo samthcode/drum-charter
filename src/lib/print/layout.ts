@@ -1,5 +1,5 @@
 import type { Role } from '../model-core';
-import { scoreRange, scoreName, type DrumSheet } from '../drums';
+import { openingBars, scoreName, type DrumSheet } from '../drums';
 import type { RenderDocument, RenderSection } from '../render';
 import { faceFor, type FaceId, type PrintFamily } from './faces';
 import { measure, segments } from './fonts';
@@ -295,7 +295,6 @@ function engraveCached(sheet: DrumSheet, options: EngraveOptions) {
   return systems;
 }
 
-const firstBarOf = (sheet: DrumSheet) => scoreRange(sheet, 0, 1);
 const firstBars = new WeakMap<DrumSheet, DrumSheet>();
 
 /** A sheet attached to a section: caption, then systems. Breaks fall between systems. */
@@ -310,7 +309,7 @@ function sheetBlock(
   const first = look.notation === 'first';
   let shown = sheet;
   if (first) {
-    shown = firstBars.get(sheet) ?? firstBarOf(sheet);
+    shown = firstBars.get(sheet) ?? openingBars(sheet);
     firstBars.set(sheet, shown);
   }
   // Staff space: 4.65 pt at 11 pt type and 100%, scaled gently with base size and placement.
@@ -327,7 +326,7 @@ function sheetBlock(
       1.3,
     );
   const systems = engraveCached(shown, {
-    width: first ? Math.min(width, space * 36) : width,
+    width: first ? Math.min(width, space * 36 * shown.bars.length) : width,
     space,
     perLine: 'auto',
     simile: look.simile,

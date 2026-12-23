@@ -23,13 +23,11 @@ import {
   chordLayout,
   secondaryBeams,
   graceChord,
-  measureWidths,
   spellBeat,
   stemLength,
   restSpans,
-  scoreLines,
-  staveLead,
 } from './drum-notation';
+import { measureWidths, scoreLines, staveLead } from './score-lines';
 import { DrumSheetSchema } from './drum-schema';
 import { emptyLibrary } from './model-core';
 import { createDemo } from './demo';
