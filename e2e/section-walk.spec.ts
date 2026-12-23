@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { newDrumSheet } from '../src/lib/drums';
 import { openChart } from './chart-fixture';
-import { openMoreOptions } from './pill-helpers';
+import { openMoreOptions, seeWhatIsThere } from './pill-helpers';
 
 test.use({ viewport: { width: 360, height: 780 } });
 
@@ -352,6 +352,7 @@ test('a score started in a 6/8 section takes its metre and its speed', async ({ 
   await editor.getByRole('button', { name: 'Snare', exact: true }).click();
   await editor.getByRole('button', { name: 'Insert + Save to Sheet Music', exact: true }).click();
   await expect(button(page, /^Jig/)).toContainText('6/8');
+  await seeWhatIsThere(page);
   await button(page, 'Save').click();
   await page.getByRole('button', { name: /^Preview Jig/ }).click();
   await button(page, /^Tempo/).click();

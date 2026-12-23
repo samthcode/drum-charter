@@ -3,6 +3,7 @@ import { createDemo } from '../src/lib/demo';
 import { linkedMusicCopy, newDrumSheet, type DrumSheet } from '../src/lib/drums';
 import { buildLocalBackup } from '../src/lib/library-store';
 import { emptyLibrary, type Library } from '../src/lib/model-core';
+import { seeWhatIsThere } from './pill-helpers';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -98,15 +99,18 @@ test('changes to a score are offered when it is next opened, and go back over it
   await openScore(page, 'Pocket');
   await expect(offerOf(page)).toContainText('closed just now');
   await button(offerOf(page), 'Not now').click();
+  await seeWhatIsThere(page);
   await sheet(page, 'Pocket').locator('.pill-sheet-dismiss').click();
 
   await openScore(page, 'Pocket');
   await button(offerOf(page), 'Restore').click();
+  await seeWhatIsThere(page);
   await expect(button(editorOf(page), 'Snare')).toHaveAttribute('aria-pressed', 'true');
   // Closed again before saving, they are still there.
   await page.reload();
   await openScore(page, 'Pocket');
   await button(offerOf(page), 'Restore').click();
+  await seeWhatIsThere(page);
   await button(editorOf(page), 'Save').click();
   // It is linked, so saving asks as it always does. Closing on that question loses nothing.
   const prompt = page.getByRole('dialog', { name: /^Update linked/ });
@@ -114,7 +118,9 @@ test('changes to a score are offered when it is next opened, and go back over it
   await page.reload();
   await openScore(page, 'Pocket');
   await button(offerOf(page), 'Restore').click();
+  await seeWhatIsThere(page);
   await button(editorOf(page), 'Save').click();
+  await seeWhatIsThere(page);
   await button(prompt, 'Update linked').click();
   await expect.poll(() => scoresOnDisk(page)).toEqual([{ name: 'Pocket', hits: 2 }]);
 
@@ -161,7 +167,9 @@ test('changes never replace a score that has moved on since', async ({ page, con
   await button(offerOf(other), 'Not now').click();
   await button(sheet(other, 'Pocket'), 'Edit').click();
   await editorOf(other).getByLabel('Sheet name').fill('Pocket two');
+  await seeWhatIsThere(other);
   await button(editorOf(other), 'Save').click();
+  await seeWhatIsThere(other);
   await other
     .getByRole('dialog', { name: /^Update linked/ })
     .getByRole('button', { name: 'Update linked', exact: true })
@@ -173,6 +181,7 @@ test('changes never replace a score that has moved on since', async ({ page, con
   await openScore(page, 'Pocket two');
   await expect(offerOf(page)).toContainText('changed since');
   await button(offerOf(page), 'Restore as a copy').click();
+  await seeWhatIsThere(page);
   await button(editorOf(page), 'Save').click();
   await expect
     .poll(() => scoresOnDisk(page))
@@ -198,6 +207,7 @@ test('a score placed in a section keeps its changes, whether or not its form was
   section = await openSection();
   await section.getByRole('button', { name: /^Edit Pocket/ }).click();
   await button(offerOf(page), 'Restore').click();
+  await seeWhatIsThere(page);
   await expect(button(editorOf(page), 'Snare')).toHaveAttribute('aria-pressed', 'true');
   await button(editorOf(page), 'Save').click();
   await expect.poll(() => scoresOnDisk(page)).toEqual([{ name: 'Pocket', hits: 2 }]);
@@ -213,6 +223,7 @@ test('a score placed in a section keeps its changes, whether or not its form was
   await page.goto('/sheet-music');
   await openScore(page, 'Fill');
   await button(offerOf(page), 'Restore').click();
+  await seeWhatIsThere(page);
   await button(editorOf(page), 'Save').click();
   await expect.poll(async () => (await scoresOnDisk(page))[0]).toEqual({ name: 'Fill', hits: 2 });
 });

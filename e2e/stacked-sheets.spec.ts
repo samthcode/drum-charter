@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { createDemo } from '../src/lib/demo';
 import { buildLocalBackup } from '../src/lib/library-store';
 import { emptyLibrary } from '../src/lib/model-core';
+import { seeWhatIsThere } from './pill-helpers';
 import { linkedMusicCopy, newDrumSheet } from '../src/lib/drums';
 
 const button = (scope: Page | Locator, name: string) =>
@@ -117,12 +118,14 @@ for (const { name, width, height, reducedMotion } of [
       await expect(repeats).toBeHidden();
       await expect(openSheets(page)).toHaveCount(2);
       await expect(editor).toBeVisible();
+      await seeWhatIsThere(page);
       await button(editor, 'Cancel sheet music').click();
       await expect(openSheets(page)).toHaveCount(1);
 
       // Discard closes both, and stops there: nothing on the page is pressed.
       const url = page.url();
       await atRest(section);
+      await seeWhatIsThere(page);
       await section.locator('.pill-sheet-dismiss').click();
       await atRest(discard);
       await twice(button(discard, 'Discard'));
