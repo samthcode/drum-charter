@@ -2350,12 +2350,15 @@ function ChartReader({
           onApplyReview={acceptTiming}
           onBpm={(value, remember = true) => {
             change((current) => {
+              const first = current.content.bpm === null;
               setSongBpm(current.content, value);
               current.content.bpmAuto = false;
               if (value) {
                 applyAutoTimingToChart(current, {
                   duration: song.duration,
                   allowTempoAdjustment: false,
+                  // Only a first tempo can find sections: ½× and 2× promise counts, not new rows.
+                  spotGaps: first,
                 });
               }
             }, remember);

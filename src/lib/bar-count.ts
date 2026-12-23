@@ -2,7 +2,7 @@ import type { Section } from './model-core';
 
 /** Words that change how long a count lasts, so the numbers alone would be a guess. */
 const COUNT_WORDS =
-  /\b(?:beats?|twice|thrice|times?|vamps?|loops?|open|until|till?|to|or|of|minus|less|about|approx|around|maybe|ish|half|halves|quarters?|extra|each|every|ad\s*lib)\b/;
+  /\b(?:beats?|twice|thrice|times?|vamps?|loops?|open|until|till?|to|or|of|minus|less|except|skip|without|about|approx|around|maybe|ish|half|halves|quarters?|extra|each|every|ad\s*lib|(?:double|triple)(?!\s*(?:kick|bass|pedal|stroke))|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|sixteen)\b/;
 
 type Token = number | '+' | '*' | '(' | ')';
 
@@ -19,7 +19,7 @@ function tokens(text: string): Token[] | null {
   if (/\+/.test(input.replace(/\([^)]*\)/g, '')) && /\d\s+x\s*\d/.test(input)) return null;
   const out: Token[] = [];
   const pattern =
-    /\s+|(\d+)\s*(?:bars?\b)?|\bx\s*(?=[\d(])|(?<=[\d)]\s*)x\s*(?=[\d(])|(\+|&|\band\b)|([()])|([a-z][a-z'’-]*(?!\d))|(.)/g;
+    /\s+|(\d+)\s*(?:bars?\b)?|\bx\s*(?=[\d(])|(?<=[\d)]\s*)x\s*(?=[\d(])|(\+|&|\band\b|\bplus\b)|([()])|([a-z][a-z'’-]*(?!\d))|(.)/g;
   for (const match of input.matchAll(pattern)) {
     const [whole, number, plus, paren, word, other] = match;
     if (number) {

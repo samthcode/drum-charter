@@ -3,14 +3,18 @@
 import { useCallback, type RefObject } from 'react';
 import {
   addSection,
+  changedTempos,
   duplicateSection,
   mergeWithNext,
   moveSection,
   removeSection,
+  sectionRuns,
   splitSection,
+  unplacedTempo,
 } from '@/lib/arrange';
 import type { Chart } from '@/lib/model-core';
 import { sheetLabel } from '@/lib/sheet';
+import { tempoText, type Tempo } from '@/lib/tempo-unit';
 import { useToast } from './toast';
 
 export type ArrangeAction =
@@ -21,8 +25,34 @@ export type ArrangeAction =
   | { type: 'merge' }
   | { type: 'delete' };
 
-/** Runs one arrangement edit. Returns the section to show next, or null when there is none. */
-export type Arrange = (id: string, action: ArrangeAction) => string | null;
+/**
+ * Runs one arrangement edit. Returns the section to show next, or null when there is none, and
+ * anything the edit could not leave as it was: an open sheet covers the toast that also says it.
+ */
+export type Arrange = (id: string, action: ArrangeAction) => { next: string | null; note: string };
+
+/** What an edit could not leave as it was: tempos that nothing written down can hold on to. */
+function sideEffects(chart: Chart, before: ReturnType<typeof sectionRuns>, left: Tempo | null) {
+  const { sections } = chart.content;
+  const taken = changedTempos(chart, before);
+  const now =
+    taken.length &&
+    sectionRuns(chart)
+      .get(taken[0].id)
+      ?.find((run) => run.bpm);
+  const name = taken[0]?.cue
+    ? 'A cue'
+    : taken[0] && (sheetLabel(taken[0], sections) ?? 'A section');
+  const others = taken.length > 1 ? ` and ${taken.length - 1} more` : '';
+  return [
+    left &&
+      `${left.meter}${left.bpm ? ` at ${tempoText(left)}` : ''} was left out, with no bar count to place it`,
+    now &&
+      `${name}${others} had no tempo and now ${others ? 'play' : 'plays'} at ${tempoText(now)}`,
+  ]
+    .filter(Boolean)
+    .join('. ');
+}
 
 /** Whole-section edits, one undo step each, the same from Chart and from Cut. */
 export function useArrange({
@@ -42,11 +72,15 @@ export function useArrange({
     (id, action) => {
       let next: string | null = null;
       let label = 'Section';
+      let done = '';
+      let note = '';
       change((chart) => {
         const { sections } = chart.content;
         const target = sections.find((section) => section.id === id);
         if (!target) return;
         label = target.cue ? 'Cue' : (sheetLabel(target, sections) ?? 'Section');
+        const before = sectionRuns(chart);
+        const left = action.type === 'merge' ? unplacedTempo(chart, id) : null;
         switch (action.type) {
           case 'add':
             next = addSection(chart, id, action.position);
@@ -61,18 +95,19 @@ export function useArrange({
             if (moveSection(chart, id, action.direction, duration)) next = id;
             break;
           case 'merge':
-            if (mergeWithNext(chart, id)) next = id;
+            if (!mergeWithNext(chart, id)) return;
+            next = id;
+            done = `Merged the next section into ${label}`;
             break;
           case 'delete':
-            removeSection(chart, id);
+            if (removeSection(chart, id)) done = `Deleted ${label}`;
         }
+        note = sideEffects(chart, before, left);
       });
-      if (action.type === 'delete' || action.type === 'merge')
-        undoToastRef.current = showToast(
-          action.type === 'delete' ? `Deleted ${label}` : `Merged the next section into ${label}`,
-          { action: { label: 'Undo', onClick: onUndo } },
-        );
-      return next;
+      const message = [done, note].filter(Boolean).join('. ');
+      if (message)
+        undoToastRef.current = showToast(message, { action: { label: 'Undo', onClick: onUndo } });
+      return { next, note };
     },
     [change, duration, onUndo, showToast, undoToastRef],
   );
