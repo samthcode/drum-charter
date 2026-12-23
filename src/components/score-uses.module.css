@@ -1,0 +1,97 @@
+.reuse {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex-basis: 100%;
+  padding-bottom: 10px;
+}
+.label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 560;
+}
+.reuse .label {
+  margin-right: 2px;
+}
+.chip,
+.more {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 36px;
+  max-width: 100%;
+  padding: 0 12px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--selection-radius, 999px);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 560;
+  overflow-wrap: anywhere;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-instant) ease,
+    border-color var(--dur-instant) ease;
+}
+.chip:hover {
+  background: var(--selection-fill);
+}
+.chip[aria-pressed='true'] {
+  border-color: var(--text);
+  background: var(--selection-fill);
+}
+.more {
+  padding-inline: 6px;
+  border-color: transparent;
+  color: var(--muted);
+}
+.more:hover {
+  color: var(--text);
+}
+
+.uses {
+  margin-top: 14px;
+}
+.uses ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.uses li + li {
+  border-top: 1px solid var(--border-subtle);
+}
+.use {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-height: 44px;
+  padding-block: 12px;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.4;
+  text-decoration: none;
+}
+.use strong {
+  flex: none;
+  max-width: 55%;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.use span {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+}
+.use svg {
+  flex: none;
+  align-self: center;
+  color: var(--muted);
+}
+a.use:hover svg {
+  color: var(--text);
+}

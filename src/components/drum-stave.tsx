@@ -6,7 +6,6 @@ import {
   describeScore,
   DRUMS,
   isFoot,
-  joinedBars,
   headOf,
   hasGrace,
   signAt,
@@ -847,12 +846,6 @@ export function staveNotes({ parts, regions }: BarLayout): StaveNote[] {
 
 type Selection = {
   sheet?: DrumSheet;
-  active?: number;
-  /** The selected eighth of a split beat. */
-  activeCell?: number;
-  /** A selection of any other width, drawn in place of `active`. */
-  highlight?: { left: number; width: number; range?: boolean };
-  selectBeat?: (index: number, cell?: number) => void;
   layout?: ReturnType<typeof computeSystem>;
   /** The polyrhythm being edited, by its place in the score, or -1 for the beats' own hits. */
   rhythm?: number;
@@ -867,23 +860,15 @@ export function DrumBar({
 }
 
 export function DrumSystem({
-  strip,
-  stripHalf,
   bars,
   meter,
   stave,
-  active,
-  activeCell,
-  highlight,
-  selectBeat,
   layout,
   repeats,
   numberAll,
   sheet,
   rhythm,
 }: {
-  strip?: 'start' | 'continue';
-  stripHalf?: 0 | 1;
   bars: DrumBeat[][];
   meter: DrumMeter;
   stave: StaveLine;
@@ -892,85 +877,26 @@ export function DrumSystem({
   numberAll?: boolean;
 } & Selection) {
   const [top, bottom] = signatureOf(meter).split('/');
-  const system = layout ?? computeSystem(bars, meter, stave, !!selectBeat, false, sheet);
-  const { parts, width, above, height, partBoxes, labelY, playsY, sticking } = system;
-  // Closing dots can make a paired sign's second cell slightly wider.
-  const seam = stripHalf === undefined ? 0 : parts[1].layouts[0].start - parts[1].lead;
-  // Thumbnails share one scale, unless a polyrhythm stands taller or hangs lower than that.
-  const [stripTop, stripBottom] = system.regions.length
-    ? [Math.max(96, above), Math.max(136, height - above)]
-    : [96, 136];
-  const stripFrame = (left: number, across: number) =>
-    `${left} ${-stripTop} ${across} ${stripTop + stripBottom}`;
+  const system = layout ?? computeSystem(bars, meter, stave, false, false, sheet);
+  const { parts, width, above, height, labelY, playsY, sticking } = system;
   return (
     <svg
       className={styles.bar}
-      viewBox={
-        stripHalf !== undefined
-          ? stripFrame(stripHalf ? seam : 0, stripHalf ? width - seam : seam)
-          : strip
-            ? stripFrame(0, width)
-            : `0 ${-above} ${width + 2} ${height}`
-      }
+      viewBox={`0 ${-above} ${width + 2} ${height}`}
       aria-hidden="true"
       fill="currentColor"
     >
-      {highlight && (
-        <rect
-          x={highlight.left}
-          y={-above + 1}
-          width={highlight.width}
-          height={height - 2}
-          rx={9}
-          fill="var(--hl-fill, var(--selection-fill, #1b1b20))"
-          stroke={highlight.range ? 'var(--hl-ink, currentColor)' : undefined}
-          strokeOpacity={0.4}
-        />
-      )}
-      {selectBeat &&
-        !highlight &&
-        partBoxes.map((boxes, part) =>
-          boxes.map((box, i) => {
-            const fill = 'var(--hl-fill, var(--selection-fill, #1b1b20))';
-            if (active !== i) return null;
-            const cell = box.cells?.[activeCell ?? 0];
-            // The chosen eighth takes the selection; the rest of its beat a quieter tint.
-            return (
-              <g key={`${part}-${i}`}>
-                <rect
-                  x={box.left}
-                  y={-above + 1}
-                  width={box.width}
-                  height={height - 2}
-                  rx={9}
-                  fill={fill}
-                  fillOpacity={cell ? 0.4 : 1}
-                />
-                {cell && (
-                  <rect
-                    x={cell.left}
-                    y={-above + 1}
-                    width={cell.width}
-                    height={height - 2}
-                    rx={9}
-                    fill={fill}
-                  />
-                )}
-              </g>
-            );
-          }),
-        )}
       <g opacity=".65">
         {[0, 10, 20, 30, 40].map((y) => (
-          <Fragment key={y}>{line(strip ? 0 : 1, y, width + 1, y, strip ? 2 : 1.1)}</Fragment>
+          <Fragment key={y}>{line(1, y, width + 1, y, 1.1)}</Fragment>
         ))}
       </g>
-      {strip !== 'continue' && !parts[0].from && line(1, 0, 1, 40, 1.8)}
-      {strip !== 'continue' && glyph('clef', 15, 20)}
+      {!parts[0].from && line(1, 0, 1, 40, 1.8)}
+      {glyph('clef', 15, 20)}
       {stave.showMeter && (
         <>
-          {metre(top, 10, strip === 'continue' ? 20 : 39)}
-          {metre(bottom, 30, (top.length === 2 ? 47 : 39) - (strip === 'continue' ? 19 : 0))}
+          {metre(top, 10, 39)}
+          {metre(bottom, 30, top.length === 2 ? 47 : 39)}
         </>
       )}
       {parts.map(
@@ -1032,7 +958,7 @@ export function DrumSystem({
                 complete &&
                 !(parts[part + 1]?.opening && !parts[part + 1]?.change) &&
                 !parts[part + 1]?.continued &&
-                line(strip ? end - 1.5 : end, 0, strip ? end - 1.5 : end, 40, strip ? 3 : 1.8)
+                line(end, 0, end, 40, 1.8)
               )}
               {pairFirst && (
                 <>
@@ -1044,7 +970,6 @@ export function DrumSystem({
               {!repeat && !hands && !feet && glyph('rest1', (layouts[0].start + end) / 2 - 12, 10)}
               {!repeat &&
                 layouts.map((layout, i) => {
-                  const box = selectBeat ? partBoxes[part]?.[i] : undefined;
                   return (
                     <g key={i}>
                       {layout.steps.map(({ at, accents }) =>
@@ -1085,21 +1010,6 @@ export function DrumSystem({
                       })}
                       {!layout.region && hands && voice(layout, i, false)}
                       {!layout.region && feet && voice(layout, i, true)}
-                      {selectBeat &&
-                        box &&
-                        (box.cells ?? [box]).map((target, cell) => (
-                          <rect
-                            key={cell}
-                            x={target.left}
-                            y={-above + 1}
-                            width={target.width}
-                            height={height - 2}
-                            rx={9}
-                            fill="transparent"
-                            onClick={() => selectBeat(i, box.cells ? cell : undefined)}
-                            style={{ cursor: 'pointer' }}
-                          />
-                        ))}
                     </g>
                   );
                 })}
@@ -1123,26 +1033,24 @@ export function DrumSystem({
           </Fragment>
         ))}
       {expressionShapes(system)}
-      {/* At thumbnail size these would only be specks above the notes. */}
-      {!strip &&
-        system.marks.map(({ parts }, i) => (
-          <g key={i}>
-            {parts.map((p, n) =>
-              'symbol' in p ? (
-                <Fragment key={n}>{glyph(p.symbol, p.x, p.y, p.scale)}</Fragment>
-              ) : (
-                <path
-                  key={n}
-                  transform={`translate(${p.x} ${p.y}) scale(${p.scale})`}
-                  d={p.d}
-                  {...(p.stroke
-                    ? { fill: 'none', stroke: 'currentColor', strokeWidth: p.stroke }
-                    : {})}
-                />
-              ),
-            )}
-          </g>
-        ))}
+      {system.marks.map(({ parts }, i) => (
+        <g key={i}>
+          {parts.map((p, n) =>
+            'symbol' in p ? (
+              <Fragment key={n}>{glyph(p.symbol, p.x, p.y, p.scale)}</Fragment>
+            ) : (
+              <path
+                key={n}
+                transform={`translate(${p.x} ${p.y}) scale(${p.scale})`}
+                d={p.d}
+                {...(p.stroke
+                  ? { fill: 'none', stroke: 'currentColor', strokeWidth: p.stroke }
+                  : {})}
+              />
+            ),
+          )}
+        </g>
+      ))}
     </svg>
   );
 }
@@ -1163,76 +1071,6 @@ export function singleRepeatX(
   const last = part.layouts.at(-1)!;
   const right = last.start + last.width - (part.closing ? 3 : 0);
   return (left + right) / 2;
-}
-
-/** A shared vertical origin keeps all five staff lines continuous across the buttons. */
-export const StripBar = memo(
-  function StripBar({
-    bar,
-    meter,
-    first,
-    change,
-    sheet,
-    index,
-  }: {
-    sheet: DrumSheet;
-    index: number;
-    bar: DrumBeat[];
-    meter: DrumMeter;
-    first: boolean;
-    change: boolean;
-  }) {
-    useCrossStick();
-    const { bars, offset, ranges } = editorBars(bar, sheet, index);
-    const stave = { ranges, showMeter: first || change, width: 410 * bars.length };
-    const layout = computeSystem(bars, meter, stave, false, !first, sheet, offset);
-    return (
-      <DrumSystem
-        sheet={sheet}
-        bars={bars}
-        stripHalf={bars.length === 2 ? (index === offset ? 0 : 1) : undefined}
-        meter={meter}
-        stave={stave}
-        layout={layout}
-        strip={first ? 'start' : 'continue'}
-      />
-    );
-  },
-  // The editor copies the sheet envelope on every tap. Unchanged measures
-  // retain their beat arrays and neighbours' directions are immaterial.
-  (a, b) =>
-    a.index === b.index &&
-    a.bar === b.bar &&
-    a.meter === b.meter &&
-    a.first === b.first &&
-    a.change === b.change &&
-    signAt(a.sheet, a.index) === signAt(b.sheet, b.index) &&
-    passageAt(a.sheet, a.index) === passageAt(b.sheet, b.index) &&
-    samePolyrhythms(a.sheet, b.sheet, a.index) &&
-    sameDirections(a.sheet, b.sheet, a.index),
-);
-/** A polyrhythm is engraved with all the music it shares beats with, up to four bars away. */
-function samePolyrhythms(a: DrumSheet, b: DrumSheet, i: number) {
-  if (a.polyrhythms === b.polyrhythms && !a.polyrhythms) return true;
-  const [from, to] = joinedBars(b, i, i);
-  if (joinedBars(a, i, i).join() !== [from, to].join()) return false;
-  const touching = (s: DrumSheet) => [
-    ...s.bars.slice(from, to + 1),
-    ...(s.polyrhythms ?? []).filter((p) => p.bar >= from && p.bar <= to),
-  ];
-  const left = touching(a);
-  const right = touching(b);
-  return left.length === right.length && left.every((item, n) => item === right[n]);
-}
-function sameDirections(a: DrumSheet, b: DrumSheet, i: number) {
-  // The taper of a continued hairpin depends on the metre at each end.
-  if (a.meters !== b.meters && b.expressions?.length) return false;
-  if (a.expressions === b.expressions) return true;
-  const touching = (s: DrumSheet) =>
-    s.expressions?.filter((e) => e.at.bar <= i && endOf(e).bar >= i) ?? [];
-  const left = touching(a),
-    right = touching(b);
-  return left.length === right.length && left.every((e, n) => e === right[n]);
 }
 
 export const DrumScore = memo(function DrumScore({

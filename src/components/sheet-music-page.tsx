@@ -778,6 +778,7 @@ export function SheetMusicView() {
           onClose={() => setPreviewing(null)}
           onEdit={(sheet) => saveEdit(previewing, sheet)}
           libraryActions={scoreActions(previewing)}
+          usedIn={linkedTargets(previewing.id).places}
         />
       )}
       {linkedPrompt}

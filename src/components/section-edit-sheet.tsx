@@ -38,6 +38,7 @@ import timingStyles from './tempo-controls.module.css';
 import { cueLabel, sectionMeter, sheetsDraft } from '@/lib/drums';
 import { SheetAttachments, useHoldChart } from './sheet-music';
 import { SAVE_FLASH_MS } from '@/lib/motion';
+import type { ReuseChoices } from '@/lib/score-reuse';
 import { usePreferences } from './preferences';
 import { PillHeroButton } from './pill-dock';
 import { focusInPlace } from './use-visual-viewport';
@@ -185,6 +186,7 @@ export function SectionEditSheet({
     setManualBars(value);
   }
   const [music, setMusic] = useState(() => sheetsDraft(section.sheets));
+  const [reuse, setReuse] = useState<ReuseChoices>({});
   const [notes, setNotes] = useState(noteText(section));
   const [highlightOverride, setHighlightOverride] = useState<Highlight | undefined>(
     section.highlight,
@@ -366,6 +368,7 @@ export function SectionEditSheet({
       notes,
       sheets: music.sheets,
       originalSheets: music.original,
+      reuse,
       highlight: highlightOverride,
       highlightTouched,
       updateIds: changes.filter((change) => updates.has(change.id)).map((change) => change.id),
@@ -746,6 +749,12 @@ export function SectionEditSheet({
               onChange={setMusic}
               meter={sectionMeter(meter, sections, section.id)}
               label={isCue ? cueLabel(notes) : liveLabel}
+              reuse={{
+                sections: previewSections,
+                open: previewSection,
+                choices: reuse,
+                onChange: setReuse,
+              }}
             />
             {estimateRows()}
           </form>

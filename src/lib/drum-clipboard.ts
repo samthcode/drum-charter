@@ -21,11 +21,13 @@ import {
   mapPassage,
   mapPoints,
   polyrhythmBars,
+  scoreBeats,
   scoreRange,
   setMeters,
   shiftBars,
   signAt,
   signSize,
+  slot,
   syncMusic,
   writeOut,
   type BarSign,
@@ -35,6 +37,7 @@ import {
   type DrumSheet,
   type Expression,
   type Passage,
+  type Point,
   type Polyrhythm,
 } from './drums';
 import { pluralize } from './format';
@@ -52,11 +55,12 @@ export type BarClipboard = {
   expressions?: Expression[];
   polyrhythms?: Polyrhythm[];
 };
-/** Steps of one beat, by their place in its grid. Only their own hits stay in the beat. */
+/** A run of steps with the beats they are in: from a step of the first beat to a step of the last.
+ * Only their own hits stay in the beats. */
 export type StepClipboard = {
   kind: 'steps';
-  beat: DrumBeat;
-  length: number;
+  beats: DrumBeat[];
+  lengths: number[];
   from: number;
   to: number;
 };
@@ -89,14 +93,14 @@ export const orderedRange = (a: number, b: number): Range => [Math.min(a, b), Ma
 
 const metersOf = (sheet: DrumSheet) => sheet.bars.map((_, i) => barMeter(sheet, i));
 /** A private copy of the lists that a paste changes. Untouched bars stay shared for undo. */
-const draftOf = (sheet: DrumSheet): DrumSheet => ({ ...sheet, bars: sheet.bars.slice() });
-const linkAt = (sheet: DrumSheet, bar: number) => {
+export const draftOf = (sheet: DrumSheet): DrumSheet => ({ ...sheet, bars: sheet.bars.slice() });
+export const linkAt = (sheet: DrumSheet, bar: number) => {
   const sign = signAt(sheet, bar);
   return sign && sign.kind !== 'written' ? sign : undefined;
 };
 
 /** Insert empty bars at `index`, or remove as many when `count` is negative. */
-function resizeBars(sheet: DrumSheet, index: number, count: number, meter: DrumMeter) {
+export function resizeBars(sheet: DrumSheet, index: number, count: number, meter: DrumMeter) {
   const meters = metersOf(sheet);
   for (let i = 0; i < Math.abs(count); i++) {
     shiftBars(sheet, index, count > 0 ? 1 : -1);
@@ -111,14 +115,20 @@ function resizeBars(sheet: DrumSheet, index: number, count: number, meter: DrumM
   setMeters(sheet, meters);
 }
 
-/** The score with a blank bar after this one, or a copy of it. Bars that share a polyrhythm are
+/** The score with a blank bar after this one, or a copy of it. A blank bar starts on this bar's
+ * grids, as a groove rarely changes its feel at a barline. Bars that share a polyrhythm are
  * copied together, and nothing goes in between them. `bar` is the first new one. */
 export function insertBars(sheet: DrumSheet, index: number, copy: boolean) {
   const next = draftOf(sheet);
   const [from, to] = copy ? joinedBars(sheet, index, index) : [index, index];
   const bar = gapAfter(sheet, index + 1);
   resizeBars(next, bar, to - from + 1, barMeter(sheet, index));
-  if (copy) {
+  if (!copy)
+    next.bars[bar] = next.bars[bar].map((beat, i) => ({
+      ...beat,
+      division: sheet.bars[index][i].division,
+    }));
+  else {
     const { bars, polyrhythms } = scoreRange(sheet, from, to + 1);
     next.bars.splice(bar, bars.length, ...structuredClone(bars));
     const meters = metersOf(next);
@@ -170,34 +180,28 @@ export function appendRepeatBar(sheet: DrumSheet, index: number): DrumSheet | un
 export const canAppendRepeatBar = (sheet: DrumSheet, barIndex: number) =>
   !!appendRepeatBar(sheet, barIndex);
 
-export function copyBeats(
-  sheet: DrumSheet,
-  barIndex: number,
-  startBeat: number,
-  endBeat: number,
-): BeatClipboard {
+/** Copy a run of beats, counted through the whole score. */
+export function copyBeats(sheet: DrumSheet, from: number, to: number): BeatClipboard {
+  const beats = scoreBeats(sheet).slice(from, to + 1);
   return {
     kind: 'beats',
-    beats: structuredClone(sheet.bars[barIndex].slice(startBeat, endBeat + 1)),
-    lengths: beatLengths(barMeter(sheet, barIndex)).slice(startBeat, endBeat + 1),
+    beats: beats.map(({ bar, beat }) => structuredClone(sheet.bars[bar][beat])),
+    lengths: beats.map((b) => b.length),
   };
 }
 
-/** Copy steps `from` to `to` of a beat, or of one eighth (`part`) of a split beat. */
-export function copySteps(
-  sheet: DrumSheet,
-  barIndex: number,
-  beatIndex: number,
-  part: number,
-  from: number,
-  to: number,
-): StepClipboard {
-  const beat = structuredClone(sheet.bars[barIndex][beatIndex]);
-  const length = beatLengths(barMeter(sheet, barIndex))[beatIndex];
-  const before = sum((beat.split ?? []).slice(0, part).map((cell) => cell.division));
-  const steps = gridTicks(beat, length).slice(before + from, before + to + 1);
-  beat.hits = beat.hits.filter((h) => steps.includes(h.tick));
-  return { kind: 'steps', beat, length, from: before + from, to: before + to };
+/** Copy a run of steps, counted through the whole score as `scoreSteps` does. */
+export function copySteps(sheet: DrumSheet, from: number, to: number): StepClipboard {
+  const all = scoreSteps(sheet);
+  const [first, last] = [all[from], all[to]];
+  const { beats, lengths } = copyBeats(sheet, first.index, last.index);
+  const place = ({ index }: ScoreStep, i: number) => i - all.findIndex((s) => s.index === index);
+  const chosen = (index: number, tick: number) =>
+    all.findIndex((s, i) => i >= from && i <= to && s.index === index && s.tick === tick) >= 0;
+  beats.forEach((beat, i) => {
+    beat.hits = beat.hits.filter((h) => chosen(first.index + i, h.tick));
+  });
+  return { kind: 'steps', beats, lengths, from: place(first, from), to: place(last, to) };
 }
 
 /** Copy steps `from` to `to` of a polyrhythm. */
@@ -235,16 +239,16 @@ export function describeClipboard(clip: DrumClipboard) {
   if (clip.kind === 'bars') return pluralize(clip.bars.length, 'bar');
   if (clip.kind === 'beats') return pluralize(clip.beats.length, 'beat');
   if (clip.kind === 'counts') return pluralize(clip.count, 'step');
-  return pluralize(clip.to - clip.from + 1, 'step');
+  return pluralize(stepsIn(clip).length, 'step');
 }
 
 /** Quintuplet and septuplet steps fall between ticks. Pasting works in 35ths of a tick, where
  * every grid is exact, so a hit either lands on a grid precisely or the paste is refused. */
-const FINE = 35;
+export const FINE = 35;
 const EIGHTH = PART_LENGTH * FINE;
 
 /** The part of a beat that is pasted, in 35ths of a tick. */
-type Source = { beat: DrumBeat; length: number; start: number; end: number };
+export type Source = { beat: DrumBeat; length: number; start: number; end: number };
 /** A source with its place in the pasted music. */
 type Laid = Source & { from: number; to: number };
 /** A hit, or a phrase mark, that needs a step on the new grid. */
@@ -261,7 +265,7 @@ type Note = {
 const isTriple = (length: number, division: number) => (length / division) % 3 !== 0;
 
 /** Every step of a beat, with its exact place. */
-const stepsOf = (beat: DrumBeat, length: number) =>
+export const stepsOf = (beat: DrumBeat, length: number) =>
   beatCells(beat, length).flatMap((cell) =>
     Array.from({ length: cell.division }, (_, i) => ({
       tick: cell.start + gridTick(i, cell.length, cell.division),
@@ -270,14 +274,37 @@ const stepsOf = (beat: DrumBeat, length: number) =>
     })),
   );
 
+/** A step of the score's own grids: its place, the beat it is in counted through the score, and
+ * when it starts in 35ths of a tick. */
+export type ScoreStep = Point & { index: number; at: number };
+export const scoreSteps = (sheet: DrumSheet): ScoreStep[] =>
+  scoreBeats(sheet).flatMap(({ bar, beat, start, length }, index) =>
+    stepsOf(sheet.bars[bar][beat], length).map(({ tick, at }) => ({
+      bar,
+      beat,
+      tick,
+      index,
+      at: start * FINE + at,
+    })),
+  );
+/** The copied steps, each with the beat of the clipboard it is in. */
+const stepsIn = ({ beats, lengths, from, to }: StepClipboard) =>
+  beats.flatMap((beat, i) =>
+    stepsOf(beat, lengths[i])
+      .filter((_, n) => (i > 0 || n >= from) && (i < beats.length - 1 || n <= to))
+      .map((step) => ({ ...step, beat })),
+  );
+
 /** The hits of copied steps by their place among them, for a grid with a length of its own. */
 function countsOf(clip: StepClipboard | CountClipboard): CountClipboard {
   if (clip.kind === 'counts') return clip;
-  const steps = stepsOf(clip.beat, clip.length).slice(clip.from, clip.to + 1);
+  const steps = stepsIn(clip);
   return {
     kind: 'counts',
     count: steps.length,
-    hits: clip.beat.hits.map((h) => ({ ...h, tick: steps.findIndex((s) => s.tick === h.tick) })),
+    hits: steps.flatMap(({ beat, tick }, i) =>
+      beat.hits.filter((h) => h.tick === tick).map((h) => ({ ...h, tick: i })),
+    ),
   };
 }
 /** Put copied steps on consecutive steps, replacing what is there, or nothing when they run past
@@ -313,9 +340,15 @@ const wholeBeat = (beat: DrumBeat, length: number): Source => ({
 });
 function sourcesOf(clip: Exclude<DrumClipboard, CountClipboard>): Source[] {
   if (clip.kind === 'steps') {
-    const { beat, length, from, to } = clip;
-    const steps = stepsOf(beat, length);
-    return [{ beat, length, start: steps[from].at, end: steps[to + 1]?.at ?? length * FINE }];
+    const { beats, lengths, from, to } = clip;
+    const at = (i: number, step: number) =>
+      stepsOf(beats[i], lengths[i])[step]?.at ?? lengths[i] * FINE;
+    return beats.map((beat, i) => ({
+      beat,
+      length: lengths[i],
+      start: i ? 0 : at(0, from),
+      end: i < beats.length - 1 ? lengths[i] * FINE : at(i, to + 1),
+    }));
   }
   if (clip.kind === 'beats') return clip.beats.map((beat, i) => wholeBeat(beat, clip.lengths[i]));
   return clip.bars.flatMap((beats, i) => {
@@ -356,6 +389,7 @@ function regrid(
   laid: Laid[],
   origin: number,
   span: number,
+  merge: boolean,
 ): DrumBeat | undefined {
   const hits = notes
     .flatMap(({ at, hit }) =>
@@ -366,7 +400,7 @@ function regrid(
 
   // A tuplet over the whole beat stays whole.
   const tuplets: number[] = [];
-  if ((origin < 0 || end > span) && !partDivision({ beat: old, length }, 0))
+  if ((merge || origin < 0 || end > span) && !partDivision({ beat: old, length }, 0))
     tuplets.push(old.division);
   for (const { source, plain } of notes)
     if (source && !plain && source.length === length && !partDivision(source, 0))
@@ -391,7 +425,7 @@ function regrid(
       const source = laid.find((s) => at >= s.from && at < s.to);
       return source && partDivision(source, Math.floor((at - source.from + source.start) / EIGHTH));
     });
-    const covered = origin + start >= 0 && origin + start + EIGHTH <= span;
+    const covered = !merge && origin + start >= 0 && origin + start + EIGHTH <= span;
     const n = [...(covered ? [] : [oldGrid]), ...pasted, ...PART_DIVISIONS].find(
       (n) => n && inside.every((note) => suits(note, PART_LENGTH, n)),
     );
@@ -411,8 +445,16 @@ const isCut = ({ source, plain }: Note, start: number, end: number) =>
 
 /** Lay music over the score from a step, replacing only what it covers. Every pasted hit keeps
  * its exact place in time, so the music may cross beats and barlines but its rhythm never
- * changes. Bars are added in the last metre when the music runs past the end. */
-function overwrite(sheet: DrumSheet, sources: Source[], bar: number, beat: number, tick: number) {
+ * changes. Bars are added in the last metre when the music runs past the end. `at` is where in
+ * the beat it starts, in 35ths of a tick. With `merge`, the music already there stays too. */
+export function overwrite(
+  sheet: DrumSheet,
+  sources: Source[],
+  bar: number,
+  beat: number,
+  at: number,
+  merge = false,
+) {
   let span = 0;
   const laid = sources.map((source): Laid => {
     const from = span;
@@ -420,9 +462,8 @@ function overwrite(sheet: DrumSheet, sources: Source[], bar: number, beat: numbe
     return { ...source, from, to: span };
   });
   const pasted = laid.flatMap(notesOf);
-  const first = stepsOf(sheet.bars[bar][beat], beatLengths(barMeter(sheet, bar))[beat]);
   // Where the beat being written starts, counted from the start of the pasted music.
-  let origin = -(first.find((s) => s.tick === tick)?.at ?? tick * FINE);
+  let origin = -at;
   for (; origin < span; bar++, beat = 0) {
     if (bar === sheet.bars.length) resizeBars(sheet, bar, 1, barMeter(sheet, bar - 1));
     const link = linkAt(sheet, bar);
@@ -436,21 +477,28 @@ function overwrite(sheet: DrumSheet, sources: Source[], bar: number, beat: numbe
       const same = laid.find(
         (s) => s.from === start && s.to === end && !s.start && s.length === length,
       );
-      if (same) {
+      if (same && !(merge && beats[beat].hits.length)) {
         beats[beat] = structuredClone(same.beat);
         continue;
       }
       const old = beats[beat];
+      const laidHere = pasted
+        .filter((n) => n.at >= start && n.at < end)
+        .map((n) => ({ ...n, at: n.at - start }));
       const kept = stepsOf(old, length)
-        .filter((s) => start + s.at < 0 || start + s.at >= span)
+        .filter((s) => merge || start + s.at < 0 || start + s.at >= span)
         .map((step) => ({ ...step, plain: step.at % EIGHTH === 0 }));
       const notes: Note[] = [
         ...kept.flatMap((step) =>
-          old.hits.filter((h) => h.tick === step.tick).map((hit) => ({ ...step, hit })),
+          old.hits
+            .filter(
+              (h) =>
+                h.tick === step.tick &&
+                !laidHere.some((n) => n.at === step.at && slot(n.hit!.drum) === slot(h.drum)),
+            )
+            .map((hit) => ({ ...step, hit })),
         ),
-        ...pasted
-          .filter((n) => n.at >= start && n.at < end)
-          .map((n) => ({ ...n, at: n.at - start })),
+        ...laidHere,
       ];
       // Phrase marks outside the paste keep their steps too, unless the music needs another grid.
       const marks = kept.filter((step) =>
@@ -459,8 +507,8 @@ function overwrite(sheet: DrumSheet, sources: Source[], bar: number, beat: numbe
         ),
       );
       const next =
-        regrid(old, length, [...notes, ...marks], laid, start, span) ??
-        regrid(old, length, notes, laid, start, span);
+        regrid(old, length, [...notes, ...marks], laid, start, span, merge) ??
+        regrid(old, length, notes, laid, start, span, merge);
       if (!next)
         return notes.some((n) => isCut(n, start, end))
           ? 'Can’t split this tuplet across beats.'
@@ -629,7 +677,9 @@ export function pasteClipboard(
     } else {
       beat = selectedBeats?.[0] ?? beatIndex;
       tick = selectedBeats ? 0 : stepTick;
-      problem = overwrite(next, sources, barIndex, beat, tick);
+      const steps = stepsOf(next.bars[bar][beat], beatLengths(barMeter(next, bar))[beat]);
+      const at = steps.find((s) => s.tick === tick)?.at ?? tick * FINE;
+      problem = overwrite(next, sources, barIndex, beat, at);
     }
   }
   if (problem) return { error: problem };
@@ -697,15 +747,31 @@ export function parseClipboard(input: unknown): DrumClipboard | null {
       return beats && { kind: 'beats', beats, lengths: [...raw.lengths] };
     }
     case 'steps': {
-      const { length, from, to } = raw;
-      const [beat] = parseBeats([raw.beat], [length]) ?? [];
-      if (!beat || !length || !Number.isInteger(from) || !Number.isInteger(to)) return null;
-      const range: Range = [from!, to!];
-      const ticks = gridTicks(beat, length);
-      if (range[0] < 0 || range[0] > range[1] || range[1] >= ticks.length) return null;
-      const steps = ticks.slice(range[0], range[1] + 1);
-      if (beat.hits.some((h) => !steps.includes(h.tick))) return null;
-      return { kind: 'steps', beat, length, from: range[0], to: range[1] };
+      const { from, to } = raw;
+      if (!Array.isArray(raw.beats) || !raw.beats.length || !Array.isArray(raw.lengths))
+        return null;
+      const beats = parseBeats(raw.beats, raw.lengths);
+      if (!beats || !Number.isInteger(from) || !Number.isInteger(to)) return null;
+      const clip: StepClipboard = {
+        kind: 'steps',
+        beats,
+        lengths: [...raw.lengths],
+        from: from!,
+        to: to!,
+      };
+      const last = beats.length - 1;
+      if (from! < 0 || to! < 0 || (!last && from! > to!)) return null;
+      if (
+        from! >= gridTicks(beats[0], clip.lengths[0]).length ||
+        to! >= gridTicks(beats[last], clip.lengths[last]).length
+      )
+        return null;
+      const steps = stepsIn(clip);
+      if (
+        beats.some((b) => b.hits.some((h) => !steps.some((s) => s.beat === b && s.tick === h.tick)))
+      )
+        return null;
+      return clip;
     }
     case 'counts': {
       const { hits, count } = raw;
