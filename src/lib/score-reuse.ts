@@ -1,5 +1,12 @@
 import { sectionBars } from './bar-count';
-import { musicCopy, sameScore, saveMusic, type DrumSheet, type LinkedPlace } from './drums';
+import {
+  musicCopy,
+  sameScore,
+  saveMusic,
+  type DrumSheet,
+  type LinkedPlace,
+  type PlaysFrom,
+} from './drums';
 import type { Library, Section } from './model-core';
 import { carryPlace } from './score-moves';
 
@@ -8,23 +15,92 @@ import { carryPlace } from './score-moves';
 export type ReuseChoices = Readonly<Record<string, Readonly<Record<string, boolean>>>>;
 
 /** Whether a placement holds this score: a link to it, or the same music in a copy. */
-const isScore = (sheet: DrumSheet) => (placed: DrumSheet) =>
+const isScore = (sheet: DrumSheet, placed: DrumSheet) =>
   (!!sheet.sourceId && placed.sourceId === sheet.sourceId) || sameScore(placed, sheet);
-const holds = (section: Section, sheet: DrumSheet) => !!section.sheets?.some(isScore(sheet));
+const samePlace = (a: PlaysFrom | undefined, b: PlaysFrom | undefined) =>
+  a?.bar === b?.bar && !a?.loop === !b?.loop;
 
-export const usesScore = (section: Section, sheet: DrumSheet, choices: ReuseChoices) =>
-  choices[sheet.id]?.[section.id] ?? holds(section, sheet);
+/**
+ * Which placement in another section stands for each score of the open one. A section can hold one
+ * score in several places, so they pair off one to one: first those that play in the same place,
+ * then the rest in order.
+ */
+export function reusePairs(
+  sections: readonly Section[],
+  openId: string,
+  sheets: readonly DrumSheet[],
+  open = sections.find((s) => s.id === openId),
+) {
+  const from = open ? sectionBars(open) : null;
+  const known = new Map<string, Map<string, DrumSheet>>();
+  return (section: Section, sheet: DrumSheet) => {
+    let pairs = known.get(section.id);
+    if (!pairs) {
+      known.set(section.id, (pairs = new Map()));
+      const placed = section.sheets ?? [];
+      const alike = sheets.map((s) => ({ s, held: placed.filter((p) => isScore(s, p)) }));
+      const to = sectionBars(section);
+      const left = new Set(placed);
+      for (const fits of [
+        (s: DrumSheet, p: DrumSheet) => samePlace(carryPlace(s, from, to), p.playsFrom),
+        (s: DrumSheet, p: DrumSheet) => samePlace(s.playsFrom, p.playsFrom),
+        () => true,
+      ])
+        for (const { s, held } of alike) {
+          const pair = pairs.has(s.id) ? undefined : held.find((p) => left.has(p) && fits(s, p));
+          if (!pair) continue;
+          pairs.set(s.id, pair);
+          left.delete(pair);
+        }
+    }
+    return pairs.get(sheet.id);
+  };
+}
+type Pairs = ReturnType<typeof reusePairs>;
+
+export const usesScore = (
+  pairs: Pairs,
+  section: Section,
+  sheet: DrumSheet,
+  choices: ReuseChoices,
+) => choices[sheet.id]?.[section.id] ?? !!pairs(section, sheet);
+
+/** The choices that would change another section. Choosing one and thinking better of it leaves
+ * none, and neither does a score since taken out of the form. */
+function changedReuse(
+  sections: readonly Section[],
+  openId: string,
+  sheets: readonly DrumSheet[],
+  choices: ReuseChoices,
+  open?: Section,
+) {
+  const pairs = reusePairs(sections, openId, sheets, open);
+  return sheets.flatMap((sheet) =>
+    sections.flatMap((section) => {
+      const on = choices[sheet.id]?.[section.id];
+      if (on === undefined || section.id === openId) return [];
+      const placed = pairs(section, sheet);
+      return !!placed === on ? [] : [{ sheet, section, placed }];
+    }),
+  );
+}
 
 /** Sections share one score from Sheet Music, so a copy that goes to others links to it there as
  * the form is saved: to the same music if that is there already, or else to a score of its own. */
 export function linkReused<T extends { sheets?: DrumSheet[]; reuse?: ReuseChoices }>(
   draft: T,
+  sections: readonly Section[],
+  openId: string,
   mutate: (fn: (library: Library) => void) => void,
 ): T {
-  const shared = (s: DrumSheet) =>
-    !s.sourceId && Object.values(draft.reuse?.[s.id] ?? {}).includes(true);
-  if (!draft.sheets?.some(shared)) return draft;
   let { sheets } = draft;
+  const added = new Set(
+    changedReuse(sections, openId, sheets ?? [], draft.reuse ?? {})
+      .filter(({ placed }) => !placed)
+      .map(({ sheet }) => sheet.id),
+  );
+  const shared = (s: DrumSheet) => !s.sourceId && added.has(s.id);
+  if (!sheets?.some(shared)) return draft;
   mutate((library) => {
     sheets = sheets!.map((s) => {
       if (!shared(s)) return s;
@@ -57,54 +133,44 @@ export function reusePlaces(
   return { same, others };
 }
 
-/** The choices that would change another section, as `score:section:on`. Choosing a section and
- * thinking better of it leaves none, and neither does a score since taken out of the form. */
-export function pendingReuse(
-  sections: readonly Section[],
-  openId: string,
-  sheets: readonly DrumSheet[],
-  choices: ReuseChoices,
-) {
-  return sheets.flatMap((sheet) =>
-    sections
-      .filter((section) => {
-        const on = choices[sheet.id]?.[section.id];
-        return section.id !== openId && on !== undefined && holds(section, sheet) !== on;
-      })
-      .map((section) => `${sheet.id}:${section.id}:${!holds(section, sheet)}`),
-  );
-}
+/** The choices that would change another section, as `score:section:on`. */
+export const pendingReuse = (...form: Parameters<typeof changedReuse>) =>
+  changedReuse(...form).map(({ sheet, section, placed }) => `${sheet.id}:${section.id}:${!placed}`);
 
 /** Add or remove linked placements in the other sections, as the form chose. Everything
- * happens in the same edit as the form, so one Undo takes it all back. */
+ * happens in the same edit as the form, so one Undo takes it all back. `before` is the open
+ * section as the form found it. */
 export function reuseSheets(
   sections: Section[],
   openId: string,
   sheets: readonly DrumSheet[],
   choices: ReuseChoices,
+  before?: Section,
 ) {
   const open = sections.find((s) => s.id === openId);
   const added = new Set<string>();
   const removed = new Set<string>();
-  for (const sheet of sheets) {
+  for (const { sheet, section, placed } of changedReuse(
+    sections,
+    openId,
+    sheets,
+    choices,
+    before,
+  )) {
     const { sourceId } = sheet;
-    for (const [id, on] of Object.entries(choices[sheet.id] ?? {})) {
-      const section = sections.find((s) => s.id === id);
-      if (!section || section.id === openId || holds(section, sheet) === on) continue;
-      if (on) {
-        if (!sourceId) continue;
-        const playsFrom = carryPlace(sheet, open ? sectionBars(open) : null, sectionBars(section));
-        section.sheets = [
-          ...(section.sheets ?? []),
-          { ...musicCopy(sheet), sourceId, ...(playsFrom && { playsFrom }) },
-        ];
-        added.add(id);
-      } else {
-        const kept = section.sheets!.filter((s) => !isScore(sheet)(s));
-        if (kept.length) section.sheets = kept;
-        else delete section.sheets;
-        removed.add(id);
-      }
+    if (!placed) {
+      if (!sourceId) continue;
+      const playsFrom = carryPlace(sheet, open ? sectionBars(open) : null, sectionBars(section));
+      section.sheets = [
+        ...(section.sheets ?? []),
+        { ...musicCopy(sheet), sourceId, ...(playsFrom && { playsFrom }) },
+      ];
+      added.add(section.id);
+    } else {
+      const kept = section.sheets!.filter((s) => s !== placed);
+      if (kept.length) section.sheets = kept;
+      else delete section.sheets;
+      removed.add(section.id);
     }
   }
   return { added: [...added], removed: [...removed] };

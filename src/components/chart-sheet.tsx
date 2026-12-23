@@ -1087,7 +1087,7 @@ function ChartReader({
 
   function saveSectionEdit(sectionId: string, draft: SectionEditDraft) {
     if (gig || snapshot) return;
-    const linked = linkReused(draft, mutate);
+    const linked = linkReused(draft, chart?.content.sections ?? [], sectionId, mutate);
     scaleSessionRef.current = null;
     setScalingSheetId(null);
     let followed: string | null = null;

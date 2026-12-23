@@ -722,6 +722,7 @@ export function applySectionEditDraft(
     sectionId,
     draft.sheets ?? [],
     draft.reuse ?? {},
+    beforeUserEdit.content.sections.find((s) => s.id === sectionId),
   );
 
   const userChanged = contentHash(chart.content.sections) !== beforeHash;

@@ -6,6 +6,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -65,7 +66,7 @@ import {
   type SheetsDraft,
 } from '@/lib/drums';
 import { chartPlaysText, inPlayOrder } from '@/lib/score-placement';
-import { reusePlaces, usesScore, type ReuseChoices, type ReusePlace } from '@/lib/score-reuse';
+import { reusePairs, reusePlaces, usesScore, type ReuseChoices, type ReusePlace } from '@/lib/score-reuse';
 import { pluralize } from '@/lib/format';
 import type { Library, LyricCue, Section } from '@/lib/model-core';
 import { guardDraftNavigation } from '@/lib/navigation';
@@ -1205,6 +1206,10 @@ export function SheetAttachments({
     reusePlaces(reuse.sections, reuse.open, (section) =>
       sheetLabel(section, reuse.sections, numbering),
     );
+  const reused = useMemo(
+    () => reusePairs(reuse?.sections ?? [], reuse?.open.id ?? '', sheets),
+    [reuse?.sections, reuse?.open.id, sheets],
+  );
   const { askLinked, linkedPrompt } = useLinkedSave();
   const [editing, setEditing] = useState<DrumSheet | null>(null);
   /** The placement whose score another tab changed. A toast would sit behind the open form. */
@@ -1419,7 +1424,7 @@ export function SheetAttachments({
             <AlsoUseIn
               name={scoreName(sheet)}
               {...reusable}
-              isUsed={({ section }) => usesScore(section, sheet, reuse.choices)}
+              isUsed={({ section }) => usesScore(reused, section, sheet, reuse.choices)}
               onChange={(places, on) => reuseIn(sheet, places, on)}
             />
           )}

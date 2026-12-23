@@ -443,7 +443,7 @@ export function CutPage({
     let followed: string | null = null;
     let conflicts: string[] = [];
     let removed = 0;
-    const linked = linkReused(draft, mutate);
+    const linked = linkReused(draft, chart.content.sections, sectionId, mutate);
     clearRecalcToast();
     editChart(chart.id, (current) => {
       const result = applySectionEditDraft(current, sectionId, linked, {
