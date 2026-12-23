@@ -4,6 +4,8 @@
 .page {
   --cut-spine-x: 16px;
   --cut-text-col: 42px;
+  /* Prompts and numbers that sit back from the lyrics, still at AA contrast. */
+  --cut-quiet: #8c8c98;
   --cut-head-offset: calc(64px + env(safe-area-inset-top, 0px));
 }
 
@@ -294,7 +296,7 @@
 .autoTag {
   font-size: 10.5px;
   font-weight: 500;
-  color: #7c7c88;
+  color: var(--cut-quiet);
   letter-spacing: 0;
 }
 
@@ -362,7 +364,7 @@
 }
 
 .sectionNotePlaceholder {
-  color: #5b5b66;
+  color: var(--cut-quiet);
 }
 
 /* 1A inline icon controls on each section header */
@@ -469,7 +471,7 @@
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: #6f6f7b;
+  color: var(--cut-quiet);
 }
 
 .lyricRow {
@@ -500,7 +502,7 @@
   padding: 0 4px;
   border-radius: 999px;
   background: var(--canvas);
-  color: #6c6c78;
+  color: var(--cut-quiet);
   font-size: 10.5px;
   font-weight: 560;
   font-variant-numeric: tabular-nums;
@@ -578,7 +580,7 @@
 .emptySectionNote {
   margin: 0;
   padding: 8px 0 12px var(--cut-text-col);
-  color: #6c6c78;
+  color: var(--cut-quiet);
   font-size: 13px;
   font-style: italic;
 }
@@ -641,7 +643,7 @@
   border-radius: 999px;
   background: var(--canvas);
   border: 1px solid transparent;
-  color: #8c8c98;
+  color: var(--cut-quiet);
   opacity: 0;
   transition:
     opacity var(--dur-instant) ease,

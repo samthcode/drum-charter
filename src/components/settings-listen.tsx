@@ -186,7 +186,7 @@ function ListenSettings() {
                     aria-label={`Reorder ${name}`}
                     {...reorder.handleProps(provider, () => startReorder(provider))}
                   >
-                    {position}
+                    <span aria-hidden="true">{position}</span>
                     <GripVertical size={12} aria-hidden="true" />
                   </button>
                 )}
