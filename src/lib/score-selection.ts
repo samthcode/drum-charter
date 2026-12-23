@@ -13,7 +13,15 @@ import {
   type ScoreStep,
   type Source,
 } from './drum-clipboard';
-import { brushHits, paintHit, sortHits, type Brush } from './drum-brush';
+import {
+  BRUSHES,
+  brushHits,
+  hasBrush,
+  paintHit,
+  sortHits,
+  suitsDrum,
+  type Brush,
+} from './drum-brush';
 import { DrumSheetSchema } from './drum-schema';
 import { stepTimes } from './polyrhythm-edit';
 import {
@@ -161,6 +169,20 @@ export const clearSelection = (sheet: DrumSheet, selection: Selection) =>
 /** Give every selected hit a brush, or take it off them. Nothing when none can take it. */
 export const brushSelection = (sheet: DrumSheet, selection: Selection, brush: Brush) =>
   editLayers(sheet, selection, (layers) => brushHits(layers, brush));
+
+/** The choices that every selected hit able to take them already has. */
+export function brushOf(sheet: DrumSheet, selection: Selection): Brush {
+  const own: Brush = {};
+  editLayers(sheet, selection, (layers) => {
+    const chosen = layers.flatMap(({ hits, choose }) => hits.filter(choose));
+    for (const { brush } of BRUSHES) {
+      const suited = chosen.filter((h) => suitsDrum(h.drum, brush));
+      if (suited.length && suited.every((h) => hasBrush(h, brush))) Object.assign(own, brush);
+    }
+    return undefined;
+  });
+  return own;
+}
 
 /** Put a drum on every selected step that has none of it. */
 export function fillSelection(sheet: DrumSheet, selection: Selection, drum: Drum, brush: Brush) {

@@ -60,9 +60,9 @@ export function setHands(
   const change = (hits: DrumHit[]) =>
     hits.map((hit) => {
       if (!hands.has(hit) || hands.get(hit) === hit.hand) return hit;
-      const { hand: _, ...rest } = hit;
-      const hand = hands.get(hit);
-      return hand ? { ...rest, hand } : rest;
+      const next = { ...hit, hand: hands.get(hit) };
+      if (!next.hand) delete next.hand;
+      return next;
     });
   const next = draftOf(sheet);
   for (const bar of new Set(strokes.map((s) => s.bar)))

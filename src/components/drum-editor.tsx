@@ -41,7 +41,6 @@ import {
 } from 'lucide-react';
 import { MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
 import {
-  slot,
   headOf,
   hasGrace,
   musicKey,
@@ -52,14 +51,11 @@ import {
   writeOut,
   scoreRange,
   signAt,
-  passageAt,
   KIT,
-  MARKS,
   barMeter,
   setMeters,
   METRES,
   endOf,
-  meterChanges,
   meterLabel,
   groupingOf,
   signatureOf,
@@ -70,17 +66,15 @@ import {
   beatCells,
   beatLengths,
   cellHits,
+  comparePoint,
   divisions,
   describeBeat,
   emptyBar,
   fitsGrid,
   gridStep,
   gridTick,
-  gridTicks,
-  isFoot,
   joinBeat,
   splitBeat,
-  toggleHit,
   describeSpan,
   joinedBars,
   polyrhythmBars,
@@ -114,7 +108,32 @@ import {
   writeDrumClipboard,
   type Range,
 } from '@/lib/drum-clipboard';
-import { beatIndexOf, stepIndexOf } from '@/lib/score-selection';
+import {
+  brushOf,
+  brushSelection,
+  clearSelection,
+  fillSelection,
+  gridSelection,
+  hairpinSelection,
+  hasSelectedHits,
+  moveSelection,
+  repeatSelection,
+  selectedSteps,
+  stepIndexOf,
+  swellSelection,
+  type Lift,
+  type Outcome,
+  type Selection,
+} from '@/lib/score-selection';
+import {
+  brushHits,
+  describeBrush,
+  paintHit,
+  toggleBrush,
+  type Brush,
+  type BrushChoice,
+} from '@/lib/drum-brush';
+import { handStrokes, setHands, stick, swapHands, type Hand } from '@/lib/sticking';
 import {
   beatAt,
   meterKeepsPolyrhythms,
@@ -138,14 +157,7 @@ import {
   focusHitCells,
   layoutBeatPad,
 } from '@/lib/beat-pad-layout';
-import {
-  BAR_OPS_GAP,
-  BAR_OPS_WIDTH,
-  barOpsBeside,
-  NON_PAD_DRUMS,
-  PAD_DRUMS,
-  slimPages,
-} from '@/lib/drum-editor-layout';
+import { NON_PAD_DRUMS, PAD_DRUMS, slimPages } from '@/lib/drum-editor-layout';
 import { pluralize } from '@/lib/format';
 import { guardDraftNavigation } from '@/lib/navigation';
 import { PillHeroButton } from './pill-dock';
@@ -158,7 +170,6 @@ import {
   DrumBar,
   staveInk,
   staveNotes,
-  StripBar,
   type StaveNote,
 } from './drum-stave';
 import {
@@ -173,6 +184,9 @@ import {
 import { GraceGroup, graceSlur } from './drum-curves';
 import { RepeatTools, PhraseTools } from './drum-directions';
 import { HitTools } from './drum-hit-tools';
+import { BrushTools, HandButtons, MarkButtons } from './brush-tools';
+import { BarTab, drumFamily, RangeTools, type RangeAction } from './score-bars';
+import { StickingTools } from './sticking-tools';
 import { symbols } from './music-symbols';
 import { ActionMenu } from './action-menu';
 import styles from './drum-editor.module.css';
@@ -265,12 +279,6 @@ const LANE_ANCHORS: readonly { label: string; y: number; drums: readonly Drum[] 
 
 const FUNDAMENTAL: ReadonlySet<Drum> = new Set(['hat', 'snare', 'kick']);
 const RIBBON_VIEWBOX_HEIGHT = 44;
-
-function drumFamily(drum: Drum): 'cymbal' | 'snare' | 'shell' | 'foot' {
-  if (drum === 'snare') return 'snare';
-  if (isFoot(drum)) return 'foot';
-  return KIT[drum].head === 'black' ? 'shell' : 'cymbal';
-}
 
 /** The spoken count at a tick: `1 e & a`, `1 ta e ta` for 32nds, `1 trip let`,
  * `1 la li & la li`, `1 ta & ta a ta` in compound time, `ka ta ki ta` for fives.
@@ -409,34 +417,6 @@ function MoreRhythms({
   );
 }
 
-function MarkGlyph({ mark }: { mark: (typeof MARKS)[number] }) {
-  if (mark === 'accent') {
-    return (
-      <svg width="14" height="14" viewBox="-9 -10 18 14" fill="currentColor" aria-hidden="true">
-        <path d={symbols.accent} />
-      </svg>
-    );
-  }
-  if (mark === 'ghost') {
-    return (
-      <svg width="17" height="14" viewBox="-12 -8 24 16" fill="currentColor" aria-hidden="true">
-        <path
-          d="M-7 -6Q-11 0 -7 6M7 -6Q11 0 7 6"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          fill="none"
-        />
-        <path d={symbols.black} transform="scale(.62)" />
-      </svg>
-    );
-  }
-  return (
-    <svg width="16" height="16" viewBox="-9 -9 18 18" fill="currentColor" aria-hidden="true">
-      <path d={symbols.marcato} />
-    </svg>
-  );
-}
-
 /** Small family-tinted SMuFL notehead glyph used on the Lock tool and side-kit legend. */
 function MiniNotehead({ drum }: { drum: Drum }) {
   return (
@@ -466,6 +446,8 @@ function MiniNotehead({ drum }: { drum: Drum }) {
 type Position = { step: number; drum: Drum };
 /** How the pad's notes arrive: sliding between beats or eighths, or zooming as a beat splits or joins. */
 type Motion = 'forward' | 'back' | 'split' | 'join';
+/** How long a finger rests on a note to open it in Focus. */
+const NOTE_HOLD_MS = 450;
 /** Enlarged beat (or one eighth of a split beat) for direct touch entry, paired with
  * stave-lane anchors, fused counts and side controls. */
 function BeatPad({
@@ -476,7 +458,8 @@ function BeatPad({
   index,
   length,
   step,
-  stepTo,
+  lit,
+  lanes = true,
   locked,
   empty,
   activeDrums,
@@ -506,9 +489,12 @@ function BeatPad({
   motion?: Motion;
   index: number;
   length: number;
-  step: number;
-  /** The other end of a selected run of steps. */
-  stepTo?: number;
+  /** The step new hits go to, where that is on this pad. */
+  step?: number;
+  /** The selected steps of this pad. */
+  lit?: Range;
+  /** Whether the names of the drums stand beside it. */
+  lanes?: boolean;
   locked?: Drum;
   empty: boolean;
   activeDrums: ReadonlySet<Drum>;
@@ -516,7 +502,7 @@ function BeatPad({
   onStep: (step: number) => void;
   onStepRange: (from: number, to: number) => void;
   onHit: (p: Position) => void;
-  rail: ReactNode;
+  rail?: ReactNode;
 }) {
   const [hover, setHover] = useState<Position | null>(null);
   const pointer = useRef<number | null>(null);
@@ -546,6 +532,7 @@ function BeatPad({
   function cancelPointer(e: PointerEvent<HTMLDivElement>) {
     if (pointer.current !== e.pointerId) return;
     pointer.current = null;
+    clearTimeout(hold.current);
     if (gracePointer.current) onDragGrace();
     gracePointer.current = null;
     setDragTo(undefined);
@@ -587,7 +574,8 @@ function BeatPad({
       );
     }
   }, [scopeKey, motion, cell.part, length]);
-  const [firstStep, lastStep] = orderedRange(step, stepTo ?? step);
+  const [firstStep, lastStep] = lit ?? [step, step];
+  const hold = useRef(0);
   const inset = counter?.inset ?? 0;
   // Each step's column starts a little before its note, but never beyond halfway to the last.
   const stepWidth = (padSize.width - inset) / n;
@@ -600,7 +588,7 @@ function BeatPad({
   const stepDrag = useRangeDrag({
     at: (x) => {
       const row = stepsRef.current?.getBoundingClientRect();
-      if (!row) return step;
+      if (!row) return step ?? 0;
       return stepUnder(x - row.left, row.width);
     },
     onRange: onStepRange,
@@ -685,8 +673,8 @@ function BeatPad({
     if (Math.abs(KIT[nearest].y - y) <= 0.52) return nearest;
   }
   return (
-    <div className={styles.padGrid} data-focus={!!focus || undefined}>
-      <div className={styles.lanes} aria-hidden="true">
+    <>
+      <div className={styles.lanes} hidden={!lanes} aria-hidden="true">
         {LANE_ANCHORS.map((lane) => {
           const lit = dragTo
             ? lane.drums.includes(dragTo.drum)
@@ -724,7 +712,19 @@ function BeatPad({
               // WebKit otherwise selects the intervening labels when dragging to the kit.
               e.preventDefault();
               gracePointer.current = { hit: h, x: e.clientX, y: e.clientY };
-            } else setHover(position(e));
+            } else {
+              setHover(position(e));
+              // Holding a note opens it. Anything else waits for the finger to lift.
+              const { currentTarget, pointerId } = e;
+              if (h && !locked)
+                hold.current = window.setTimeout(() => {
+                  if (!padRef.current || pointer.current !== pointerId) return;
+                  pointer.current = null;
+                  setHover(null);
+                  currentTarget.releasePointerCapture(pointerId);
+                  onFocusHit(h);
+                }, NOTE_HOLD_MS);
+            }
           }}
           onPointerMove={(e) => {
             if (pointer.current !== e.pointerId) return;
@@ -744,7 +744,11 @@ function BeatPad({
                     ? previous
                     : { hit: origin.hit, drum },
               );
-            } else if (!focus) setHover(position(e));
+            } else if (!focus) {
+              const to = position(e);
+              if (to?.step !== hover?.step || to?.drum !== hover?.drum) clearTimeout(hold.current);
+              setHover(to);
+            }
           }}
           onPointerCancel={cancelPointer}
           onLostPointerCapture={cancelPointer}
@@ -766,10 +770,10 @@ function BeatPad({
           <span
             ref={cursorRef}
             className={styles.cursor}
-            hidden={!!focus}
+            hidden={!!focus || (hover?.step ?? firstStep) === undefined}
             style={{
-              left: `calc(${columnStart(hover?.step ?? firstStep)})`,
-              right: `calc(100% - ${columnStart((hover?.step ?? lastStep) + 1)})`,
+              left: `calc(${columnStart(hover?.step ?? firstStep ?? 0)})`,
+              right: `calc(100% - ${columnStart((hover?.step ?? lastStep ?? 0) + 1)})`,
             }}
           />
           {[0, 1, 2, 3, 4].map((y) => (
@@ -961,17 +965,12 @@ function BeatPad({
             data-counter={!!counter || undefined}
             data-tight={(!!counter && stepWidth < 20) || undefined}
             {...stepDrag.row}
-            onKeyDown={(e) => {
-              const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-              if (!by || !e.shiftKey) return;
-              e.preventDefault();
-              const to = (stepTo ?? step) + by;
-              if (to >= 0 && to < n) onStepRange(step, to);
-            }}
           >
             {Array.from({ length: n }, (_, i) => {
               const hasHits = hits.some((h) => h.tick === tickAt(i));
-              const lit = hover ? hover.step === i : i >= firstStep && i <= lastStep;
+              const on = hover
+                ? hover.step === i
+                : firstStep !== undefined && i >= firstStep && i <= lastStep!;
               const said = counter ? `${i + 1}` : count(index, tickAt(i), length, cell);
               return (
                 <button
@@ -981,7 +980,7 @@ function BeatPad({
                     counter ? `Step ${i + 1}` : `Beat ${index + 1}${where} step ${i + 1} · ${said}`
                   }
                   aria-pressed={step === i}
-                  data-lit={lit || undefined}
+                  data-lit={on || undefined}
                   style={
                     counter &&
                     ({
@@ -989,9 +988,9 @@ function BeatPad({
                       '--note': `${i ? lead : inset}px`,
                     } as CSSProperties)
                   }
-                  {...(firstStep !== lastStep && !hover && rangeProps([firstStep, lastStep], i))}
+                  {...(lit && !hover && rangeProps(lit, i))}
                   onClick={(e) => {
-                    if (e.shiftKey) onStepRange(step, i);
+                    if (e.shiftKey) onStepRange(step ?? i, i);
                     else if (locked) onHit({ step: i, drum: locked });
                     else onStep(i);
                   }}
@@ -1007,7 +1006,7 @@ function BeatPad({
         )}
       </div>
       {rail}
-    </div>
+    </>
   );
 }
 
@@ -1188,15 +1187,21 @@ type RangeDrag = {
   active: boolean;
 };
 
+/** Resting this close to the end of the stave turns to the next bar, after this long. */
+const TURN_EDGE = 18;
+const TURN_MS = 600;
 /** Dragging along a row of handles selects a run of them. `at` finds the handle under an x
- * position, so the pointer can wander above or below the row. */
+ * position, so the pointer can wander above or below the row. `turn` brings what comes after the
+ * end of the row into view, and gives the first handle of it. */
 function useRangeDrag({
   at,
   onRange,
+  turn,
   scrolls = false,
 }: {
   at: (x: number) => number;
   onRange: (anchor: number, to: number) => void;
+  turn?: (by: -1 | 1) => number | undefined;
   scrolls?: boolean;
 }) {
   const drag = useRef<RangeDrag | null>(null);
@@ -1204,9 +1209,10 @@ function useRangeDrag({
   const timer = useRef(0);
   const frame = useRef(0);
   const [held, setHeld] = useState<number>();
-  const latest = useRef({ at, onRange });
+  const rested = useRef({ side: 0, since: 0 });
+  const latest = useRef({ at, onRange, turn });
   useLayoutEffect(() => {
-    latest.current = { at, onRange };
+    latest.current = { at, onRange, turn };
   });
   function follow(current: RangeDrag) {
     const to = latest.current.at(current.x);
@@ -1221,8 +1227,21 @@ function useRangeDrag({
     const past =
       Math.max(0, current.x - (right - SCROLL_EDGE)) - Math.max(0, left + SCROLL_EDGE - current.x);
     if (past) {
-      current.row.scrollLeft += Math.max(-10, Math.min(10, past / 4));
-      follow(current);
+      if (scrolls) {
+        current.row.scrollLeft += Math.max(-10, Math.min(10, past / 4));
+        follow(current);
+      }
+    }
+    const side = current.x > right - TURN_EDGE ? 1 : current.x < left + TURN_EDGE ? -1 : 0;
+    const now = performance.now();
+    if (side !== rested.current.side) rested.current = { side, since: now };
+    else if (side && now - rested.current.since > TURN_MS) {
+      rested.current.since = now;
+      const to = latest.current.turn?.(side);
+      if (to !== undefined) {
+        current.to = to;
+        latest.current.onRange(current.anchor, to);
+      }
     }
     frame.current = requestAnimationFrame(scroll);
   }
@@ -1248,7 +1267,8 @@ function useRangeDrag({
       current.active = true;
       swallowClick.current = true;
       current.row.setPointerCapture(event.pointerId);
-      if (scrolls) scroll();
+      rested.current = { side: 0, since: 0 };
+      if (scrolls || turn) scroll();
     }
     follow(current);
   });
@@ -1287,6 +1307,10 @@ function useRangeDrag({
       onPointerDown(event: PointerEvent<HTMLElement>) {
         swallowClick.current = false;
         if (!event.isPrimary || event.button !== 0 || event.shiftKey) return;
+        // A menu opened from the row is its React child, and a rhythm's label has a hold of its own.
+        const { target, currentTarget } = event;
+        if (!(target instanceof Element) || !currentTarget.contains(target)) return;
+        if (target.closest('[data-layer]')) return;
         end();
         const anchor = at(event.clientX);
         const waits = scrolls && event.pointerType === 'touch';
@@ -1319,9 +1343,10 @@ function useRangeDrag({
   };
 }
 
-/** What Copy takes: whole bars, beats of this bar or steps on the pad, from the current one
- * through `to`. */
-type Scope = { kind: 'bars' | 'beats' | 'steps'; to?: number };
+/** What Copy takes and the tools change: whole bars, beats or steps, from the current one. With
+ * `to` they are selected on purpose, up to that one. Beats and steps count through the whole
+ * score, or the steps through their polyrhythm. */
+type Scope = { kind: Selection['kind']; to?: number };
 const rangeText = ([from, to]: readonly [number, number]) =>
   from === to ? `${from + 1}` : `${from + 1}–${to + 1}`;
 /** Marks a handle inside the selected run, rounding the run's two outer ends. */
@@ -1361,15 +1386,49 @@ const beatPlace = (bar: number, beat: number, part = 0, step = 0) => ({
   step,
 });
 
-/** The next beat may start a different metre, or a new bar in the current one. */
-function repeatTarget({ sheet, bar, beat }: Draft) {
-  const meter = barMeter(sheet, bar);
-  const lengths = beatLengths(meter);
-  if (beat + 1 < lengths.length)
-    return lengths[beat + 1] === lengths[beat] ? { bar, beat: beat + 1 } : null;
-  const nextMeter = sheet.bars[bar + 1] ? barMeter(sheet, bar + 1) : meter;
-  return beatLengths(nextMeter)[0] === lengths[beat] ? { bar: bar + 1, beat: 0 } : null;
+/** The place of a point in the score, on the grid that its beat has there. */
+function pointPlace(sheet: DrumSheet, { bar, beat, tick }: Point) {
+  const cells = beatCells(sheet.bars[bar][beat], beatLengths(barMeter(sheet, bar))[beat]);
+  const part = cells.findLastIndex((c) => c.start <= tick);
+  const { start, length, division } = cells[part];
+  return beatPlace(bar, beat, part, gridStep(tick - start, length, division));
 }
+
+/** Bars side by side where the stave has the room, always split at the same places, so moving
+ * between the bars on show never shifts them. */
+function barsInView(
+  sheet: DrumSheet,
+  bar: number,
+  stage: { width: number; height: number },
+): Range {
+  if (stage.width < WIDE_STAGE) return [bar, bar];
+  // The stave's height sets its scale: 128 is about what a bar with stems both ways is drawn in.
+  const room = (stage.width * 128) / stage.height;
+  let from = 0;
+  while (from <= bar) {
+    let to = joinedBars(sheet, from, from)[1];
+    const width = (a: number, b: number) =>
+      sheet.bars.slice(a, b + 1).reduce((total, beats) => total + 34 + drawnWidth(beats), 64);
+    while (to + 1 < sheet.bars.length) {
+      const next = Math.max(joinedBars(sheet, to + 1, to + 1)[1], signEnd(sheet, to + 1));
+      if (width(from, next) > room) break;
+      to = next;
+    }
+    if (bar <= to) return [from, to];
+    from = to + 1;
+  }
+  return [bar, bar];
+}
+const WIDE_STAGE = 600;
+/** Narrower than this, a beat's steps stand too close together to tap. */
+const PAD_MIN = 118;
+const drawnWidth = (beats: DrumBeat[]) =>
+  beats.reduce((total, b) => total + Math.max(46, new Set(b.hits.map((h) => h.tick)).size * 24), 0);
+/** The last bar of the sign that starts at a bar. */
+const signEnd = (sheet: DrumSheet, bar: number) => {
+  const sign = signAt(sheet, bar);
+  return sign?.kind === 'two' ? sign.bar + 1 : bar;
+};
 
 export function DrumEditor({
   initial,
@@ -1414,7 +1473,11 @@ export function DrumEditor({
   const [picking, setPicking] = useState(false);
   const [panel, setPanel] = useState<'repeat' | 'phrase'>();
   const [locked, setLocked] = useState(false);
-  const [mark, setMark] = useState<DrumHit['mark']>();
+  /** How new hits are played, until it is put down. */
+  const [brush, setBrush] = useState<Brush>({});
+  /** Whether the tools write hands instead, from note to note. */
+  const [sticking, setSticking] = useState(false);
+  const lift = useRef<Lift>(undefined);
   const [notice, setNotice] = useState('');
   const { prefs } = usePreferences();
   // The whole bar until a beat is touched, as a score often opens at a chosen bar.
@@ -1442,7 +1505,6 @@ export function DrumEditor({
   const splitBtnRef = useRef<HTMLButtonElement>(null);
   const graceChoice = useRef<HTMLButtonElement>(null);
   const kitToggleBtn = useRef<HTMLButtonElement>(null);
-  const staveProbe = useRef<HTMLSpanElement>(null);
   const lastRail = useRef<HTMLElement | null>(null);
   const barTabs = useRef<(HTMLButtonElement | null)[]>([]);
   const beatBtns = useRef<(HTMLButtonElement | null)[]>([]);
@@ -1507,44 +1569,32 @@ export function DrumEditor({
     setExtra(false);
     writeSetting(KIT_SLIM_KEY, next ? 'slim' : 'full');
   }
-  /** Measured body width, stacked stave height, stacked bar-controls height, and the space the
-   * current bar is drawn in. */
-  const [room, setRoom] = useState({
-    width: 0,
-    staveHeight: 0,
-    opsHeight: 0,
-    stage: { width: 0, height: 0 },
-  });
+  /** Measured body width, and the space the current bar is drawn in. */
+  const [room, setRoom] = useState({ width: 0, stage: { width: 0, height: 0 } });
   const [moreBelow, setMoreBelow] = useState(false);
   useLayoutEffect(() => {
     const body = controls.current;
-    const probe = staveProbe.current;
     const scroller = body?.closest<HTMLElement>('.pill-sheet-body');
     const frame = preview.current;
-    if (!body || !probe || !scroller || !frame) return;
+    if (!body || !scroller || !frame) return;
     const measure = () => {
       if (body.closest('[data-closing="true"]')) return;
       setMoreBelow(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 12);
       const width = body.clientWidth;
-      const staveHeight = probe.offsetHeight;
-      const opsHeight = probe.offsetWidth;
       // Less the row of beats and the padding around both.
       const stage = { width: frame.clientWidth - 4, height: frame.clientHeight - 32 };
       setRoom((prev) =>
         prev.width === width &&
-        prev.staveHeight === staveHeight &&
-        prev.opsHeight === opsHeight &&
         prev.stage.width === stage.width &&
         prev.stage.height === stage.height
           ? prev
-          : { width, staveHeight, opsHeight, stage },
+          : { width, stage },
       );
     };
     measure();
     const resize = new ResizeObserver(measure);
     resize.observe(scroller);
     resize.observe(body);
-    resize.observe(probe);
     resize.observe(frame);
     scroller.addEventListener('scroll', measure);
     return () => {
@@ -1565,19 +1615,6 @@ export function DrumEditor({
         barTabs.current.findLastIndex((tab) => tab && tab.getBoundingClientRect().left <= x),
       ),
     onRange: extendBars,
-  });
-  const beatsRow = useRef<HTMLDivElement>(null);
-  const beatDrag = useRangeDrag({
-    at: (x) => {
-      const row = beatsRow.current?.getBoundingClientRect();
-      if (!row) return beatIndex;
-      const at = ((x - row.left) / row.width) * barLayout.viewBoxWidth;
-      return Math.max(
-        0,
-        barLayout.boxes.findLastIndex((box) => box.left <= at),
-      );
-    },
-    onRange: extendBeats,
   });
   const draggingBars = barDrag.drag;
   useLayoutEffect(() => {
@@ -1626,7 +1663,6 @@ export function DrumEditor({
   const active = beat.hits.filter((h) => h.tick === stepTick);
   const activeDrums = new Set(active.map((h) => h.drum));
   const sign = signAt(sheet, barIndex);
-  const passage = passageAt(sheet, barIndex);
   const linked = !!sign && sign.kind !== 'written';
   /** The music a linked bar stands for, without the marks around it. */
   const repeated = linked && {
@@ -1644,52 +1680,77 @@ export function DrumEditor({
   const layers = slimMode ? SLIM_PAGES.length : 2;
   const selecting = !!(focused && hasGrace(focused) && picking);
   const canRepeatBar = useMemo(() => canAppendRepeatBar(sheet, barIndex), [sheet, barIndex]);
+
+  // ---- What is selected
+  const steps = useMemo(() => scoreSteps(sheet), [sheet]);
+  const beatsOf = useMemo(() => scoreBeats(sheet), [sheet]);
+  const here = beatsOf.findIndex((b) => b.bar === barIndex && b.beat === beatIndex);
   // A linked bar has no beats of its own to choose.
   const scopeKind = linked ? 'bars' : scope.kind;
-  const scopeStart = { bars: barIndex, beats: beatIndex, steps: step }[scopeKind];
-  const range = orderedRange(
-    scopeStart,
-    (scope.kind === scopeKind ? scope.to : undefined) ?? scopeStart,
-  );
-  const ranged = range[0] !== range[1];
-  const barRange = ranged && scopeKind === 'bars' ? range : undefined;
-  const beatRange = ranged && scopeKind === 'beats' ? range : undefined;
-  const stepRange = ranged && scopeKind === 'steps' ? range : undefined;
-  const nameOf = (r: readonly [number, number]) =>
-    `${r[0] === r[1] ? scopeKind.slice(0, -1) : scopeKind} ${rangeText(r)}`;
-  const scopeName = nameOf(range);
+  const scopeStart = {
+    bars: barIndex,
+    beats: here,
+    steps: rhythm ? step : stepIndexOf(steps, { bar: barIndex, beat: beatIndex, tick: stepTick }),
+  }[scopeKind];
+  const scopeEnd = scope.kind === scopeKind ? scope.to : undefined;
+  const range = orderedRange(scopeStart, scopeEnd ?? scopeStart);
+  const place: Selection = {
+    kind: scopeKind,
+    from: range[0],
+    to: range[1],
+    ...(scopeKind === 'steps' && rhythm && { rhythm: draft.rhythm }),
+  };
+  const selection = !focused && !covering && scopeEnd !== undefined ? place : undefined;
+  const barRange = selection?.kind === 'bars' ? range : undefined;
+  /** The moving end of a selection, which the stave follows into other bars. */
+  const viewBar =
+    scopeEnd === undefined || scopeKind === 'bars' || rhythm
+      ? barIndex
+      : (scopeKind === 'beats' ? beatsOf : steps)[scopeEnd].bar;
+  const nameOf = ({ kind, from, to, rhythm }: Selection) => {
+    const noun = from === to ? kind.slice(0, -1) : kind;
+    if (kind === 'bars' || rhythm !== undefined) return `${noun} ${rangeText([from, to])}`;
+    // Beats and steps count from one in each bar, as the stave does.
+    const all = kind === 'beats' ? beatsOf : steps;
+    const [a, b] = [all[from], all[to]];
+    const count = ({ bar, beat }: Point | (typeof beatsOf)[number], i: number) =>
+      kind === 'beats' ? beat + 1 : i - steps.findIndex((s) => s.bar === bar) + 1;
+    return a.bar === b.bar
+      ? `${noun} ${rangeText([count(a, from) - 1, count(b, to) - 1])}`
+      : `bar ${a.bar + 1} ${noun.slice(0, 4)} ${count(a, from)} to bar ${b.bar + 1} ${noun.slice(0, 4)} ${count(b, to)}`;
+  };
+  const scopeName = nameOf(place);
   const barFilled = (from: number, to: number) =>
-    hasHits(sheet.bars.slice(from, to + 1).flat()) ||
-    rhythms.some((p) => p.hits.length && p.bar <= to && polyrhythmBars(sheet, p)[1] >= from);
+    hasSelectedHits({ ...sheet, signs: undefined }, { kind: 'bars', from, to });
   // Bars that share a polyrhythm go together.
   const joined = joinedBars(sheet, barIndex, barIndex);
   const joinedName = joined[0] === joined[1] ? 'bar' : `bars ${joined[0] + 1}–${joined[1] + 1}`;
-  const copyRange = scopeKind === 'bars' ? joinedBars(sheet, ...range) : range;
-  const copyName = nameOf(copyRange);
+  const copied: Selection =
+    scopeKind === 'bars'
+      ? (([from, to]) => ({ kind: 'bars', from, to }))(joinedBars(sheet, ...range))
+      : place;
+  const copyName = nameOf(copied);
   const scopeFilled =
-    scopeKind === 'steps'
-      ? active.length > 0
-      : scopeKind === 'bars'
-        ? barFilled(...copyRange)
-        : hasHits([beat]);
-  const canCopy = !focused && (ranged || scopeFilled);
+    scopeKind === 'bars' ? barFilled(copied.from, copied.to) : hasSelectedHits(sheet, place);
+  const canCopy = !focused && (!!selection || scopeFilled);
   const canPaste = !focused && !!clipboard;
-  const barLayout = computeBarLayout(bar, activeMeter, sheet, barIndex);
-  // A repeat sign is far narrower than the music it stands for. Measure that music, so a linked
-  // bar keeps the layout of the bar it repeats.
-  const written = repeated
-    ? computeBarLayout(bar, activeMeter, repeated, barIndex - sign.bar)
-    : barLayout;
-  // The cutoff depends on the layout already on show, so keep it as state and settle it here.
-  const [opsSide, setOpsSide] = useState(false);
-  const nextOpsSide =
-    !landscape &&
-    barOpsBeside({
-      ...room,
-      aspect: written.viewBoxWidth / written.viewBoxHeight,
-      beside: opsSide,
-    });
-  if (nextOpsSide !== opsSide) setOpsSide(nextOpsSide);
+  /** Where the strokes for the hands are, while sticking. */
+  const strokes = sticking && !focused ? handStrokes(sheet, draft.rhythm) : [];
+  const strokeAt = strokes.findIndex((s) =>
+    rhythm ? s.tick === step : !comparePoint(s, { bar: barIndex, beat: beatIndex, tick: stepTick }),
+  );
+  /** What a pattern goes over: the selection, or this bar from the note under the cursor. */
+  const stuck = (() => {
+    if (!sticking) return [];
+    if (selection && selection.rhythm === undefined) {
+      const chosen = selectedSteps(sheet, selection);
+      return strokes.filter((s) => chosen.some((c) => !comparePoint(c, s)));
+    }
+    if (selection) return strokes.filter((s) => s.tick >= range[0] && s.tick <= range[1]);
+    if (rhythm) return strokes.slice(Math.max(0, strokeAt));
+    const at = { bar: barIndex, beat: beatIndex, tick: stepTick };
+    return strokes.filter((s) => s.bar === barIndex && comparePoint(s, at) >= 0);
+  })();
   const allGrids = room.width >= 8 * 44 + 16 && !landscape;
   const group = new Set(lengths).size > 1 ? groupingOf(activeMeter) : '';
   const gridName = (n: number) => GRIDS[span][n];
@@ -1698,11 +1759,7 @@ export function DrumEditor({
   const moreGrids = allGrids ? [] : grids.slice(6);
 
   // ---- Polyrhythms on the score
-  const beatsOf = scoreBeats(sheet);
-  const now = rhythm
-    ? stepTimes(sheet, rhythm)[step]
-    : beatsOf.find((b) => b.bar === barIndex && b.beat === beatIndex)!.start + stepTick;
-  const here = spanEnds(beatsOf, { bar: barIndex, beat: beatIndex, beats: 1 })[0];
+  const now = rhythm ? stepTimes(sheet, rhythm)[step] : beatsOf[here].start + stepTick;
   const ends = rhythm && spanEnds(beatsOf, rhythm);
   const over = covering && rhythm ? (reach ?? rhythm) : undefined;
   const shown =
@@ -1710,21 +1767,26 @@ export function DrumEditor({
       ? { ...sheet, polyrhythms: rhythms.map((p) => (p === rhythm ? { ...p, ...reach } : p)) }
       : sheet;
   // Changing the beats it covers brings the neighbouring bars into view, until it is as long as
-  // it can be.
-  const windowBars = (() => {
-    if (!over || !rhythm) return;
+  // it can be. Otherwise the stave shows as many bars as it has the room for.
+  const windowBars = ((): Range => {
+    if (!over || !rhythm) return barsInView(sheet, viewBar, room.stage);
     const [from, to] = polyrhythmBars(sheet, rhythm);
     const more = to - from + 1 < POLYRHYTHM_BARS_MAX ? 1 : 0;
-    return [Math.max(0, from - more), Math.min(sheet.bars.length - 1, to + more)] as const;
+    return [Math.max(0, from - more), Math.min(sheet.bars.length - 1, to + more)];
   })();
-  const windowBeats = windowBars
-    ? beatsOf.filter((b) => b.bar >= windowBars[0] && b.bar <= windowBars[1])
-    : [];
-  const windowStart = windowBeats[0] ? beatsOf.indexOf(windowBeats[0]) : 0;
-  // Repeats are written out here, as the window can start or end halfway through one.
-  const music = windowBars
-    ? computeBarsLayout({ ...shown, signs: undefined }, ...windowBars)
-    : barLayout;
+  const windowBeats = beatsOf.filter((b) => b.bar >= windowBars[0] && b.bar <= windowBars[1]);
+  const windowStart = beatsOf.indexOf(windowBeats[0]);
+  // Repeats are written out while covering, as the window can start or end halfway through one.
+  const music =
+    windowBars[0] === windowBars[1]
+      ? computeBarLayout(
+          shown.bars[windowBars[0]],
+          barMeter(shown, windowBars[0]),
+          over ? { ...shown, signs: undefined } : shown,
+          windowBars[0],
+        )
+      : computeBarsLayout(over ? { ...shown, signs: undefined } : shown, ...windowBars);
+  const viewMeter = barMeter(sheet, windowBars[0]);
   const covered = over && spanEnds(beatsOf, over).map((i) => i - windowStart);
   // Several bars drawn small bring the first beat too near the edge for the tick beside it, and
   // the end of the last under the edge of its grip.
@@ -1749,7 +1811,7 @@ export function DrumEditor({
     return [-1, ...near].map((layer) => {
       const text = layer < 0 ? 'Beats' : polyrhythmName(sheet, rhythms[layer]);
       // Each label keeps to the side its notes' stems are on.
-      const [{ dir, y } = {}] = barLayout.regions.flatMap(({ dirs, source, brackets }) => {
+      const [{ dir, y } = {}] = music.regions.flatMap(({ dirs, source, brackets }) => {
         const voice = source.voices.findIndex((v) => (v.rhythm ?? -1) === layer);
         const bracket = layer < 0 ? undefined : brackets.find((b) => b.voices[0] === voice);
         return voice < 0 ? [] : [{ dir: dirs[voice], y: bracket?.y }];
@@ -1759,7 +1821,7 @@ export function DrumEditor({
   })();
   const labels = placeStaveLabels(
     music,
-    staveLayers.length ? staveInk(music, activeMeter) : [],
+    staveLayers.length ? staveInk(music, viewMeter) : [],
     staveLayers.map(({ text, up, y }) => ({
       width: labelWidth(text) * labelScale,
       height: LABEL_HEIGHT * labelScale,
@@ -1776,52 +1838,143 @@ export function DrumEditor({
     height: labels.height,
     viewBoxHeight: labels.height,
   };
-  const stage = useWindowZoom(
-    view,
-    windowBars ? windowBeats : beatsOf.filter((b) => b.bar === barIndex),
-    !!over,
-  );
-  const highlight = (() => {
+  const stage = useWindowZoom(view, windowBeats, !!over);
+  const barLinked = (i: number) => {
+    const sign = signAt(sheet, i);
+    return !!sign && sign.kind !== 'written';
+  };
+  type Lit = {
+    left: number;
+    width: number;
+    range?: boolean;
+    /** The chosen eighth of a split beat. */
+    cell?: { left: number; width: number };
+  };
+  const staveBox = ({ left, width }: Pick<Lit, 'left' | 'width'>) => ({
+    left: `${(left / view.viewBoxWidth) * 100}%`,
+    width: `${(width / view.viewBoxWidth) * 100}%`,
+  });
+  /** What is lit on the stave: the covered beats, the selection, or the chosen beat or step. */
+  const highlight = ((): Lit | undefined => {
     const { boxes } = music;
-    const run = (from: number, to: number) => ({
-      left: boxes[from].left,
-      width: boxes[to].left + boxes[to].width - boxes[from].left,
-      range: true,
-    });
-    if (covered) return run(covered[0], covered[1]);
-    if (beatRange) return run(...beatRange);
-    if (!rhythm) return;
-    // The time the chosen steps take, as far as this bar goes.
-    const times = stepTimes(sheet, rhythm);
-    const [from, to] = stepRange ?? [step, step];
-    const x = (time: number, otherwise: number) => {
-      const place = beatAt(beatsOf, time);
-      const at = beatLeft(music, { ...place, tick: time - place.start });
-      return at === undefined || time >= beatsOf.at(-1)!.start + beatsOf.at(-1)!.length
-        ? otherwise
-        : at;
-    };
     const end = boxes.at(-1)!.left + boxes.at(-1)!.width;
-    const left = x(times[from], boxes[0].left);
-    const right = Math.max(left + 22, Math.min(end, x(times[to + 1], end)));
-    return { left, width: right - left, range: !!stepRange };
-  })();
-  // A new polyrhythm covers the chosen beats or bars, or else the whole of this bar.
-  const target = beatRange
-    ? { bar: barIndex, beat: beatRange[0], beats: beatRange[1] - beatRange[0] + 1 }
-    : {
-        bar: barRange?.[0] ?? barIndex,
-        beat: 0,
-        beats: sheet.bars
-          .slice(barRange?.[0] ?? barIndex, (barRange?.[1] ?? barIndex) + 1)
-          .reduce((total, b) => total + b.length, 0),
+    const run = (from: number, to: number) => {
+      const [a, b] = [boxes[Math.max(0, from)], boxes[Math.min(boxes.length - 1, to)]];
+      return { left: a.left, width: b.left + b.width - a.left, range: true };
+    };
+    if (covered) return run(covered[0], covered[1]);
+    if (selection?.kind === 'bars' || linked) {
+      // One bar fills the stave already, and a whole selected bar shows as such on its tab.
+      if (windowBars[0] === windowBars[1]) return;
+      const [from, to] = selection ? range : [barIndex, barIndex];
+      const inside = windowBeats.flatMap((b, i) => (b.bar >= from && b.bar <= to ? [i] : []));
+      return inside.length ? { ...run(inside[0], inside.at(-1)!), range: !!selection } : undefined;
+    }
+    if (selection?.kind === 'beats')
+      return range[1] < windowStart || range[0] >= windowStart + boxes.length
+        ? undefined
+        : run(range[0] - windowStart, range[1] - windowStart);
+    if (rhythm) {
+      // The time the chosen steps take, as far as these bars go.
+      const times = stepTimes(sheet, rhythm);
+      const x = (time: number, otherwise: number) => {
+        const at = beatAt(beatsOf, time);
+        const left = beatLeft(music, { ...at, tick: time - at.start });
+        return left === undefined || time >= beatsOf.at(-1)!.start + beatsOf.at(-1)!.length
+          ? otherwise
+          : left;
       };
+      const left = x(times[range[0]], boxes[0].left);
+      const right = Math.max(left + 22, Math.min(end, x(times[range[1] + 1], end)));
+      return { left, width: right - left, range: !!selection };
+    }
+    if (selection || sticking) {
+      const left = steps[range[0]].bar < windowBars[0] ? boxes[0].left : stepLeft(range[0]);
+      const after = steps[range[1] + 1];
+      const closes = !after || after.bar > steps[range[1]].bar;
+      const last = steps[range[1]];
+      const box = boxes[last.index - windowStart];
+      const right = !box ? end : closes ? box.left + box.width : stepLeft(range[1] + 1);
+      return { left, width: right - left, range: !!selection };
+    }
+    const box = boxes[here - windowStart];
+    return { left: box.left, width: box.width, cell: box.cells?.[part] };
+  })();
+  /** Where the room for a step starts on the stave. */
+  function stepLeft(i: number) {
+    return beatLeft(music, steps[i]) ?? music.boxes[0].left;
+  }
+  const stave = useRef<HTMLDivElement>(null);
+  const windowSteps = steps.flatMap((s, i) =>
+    s.bar >= windowBars[0] && s.bar <= windowBars[1] ? [i] : [],
+  );
+  /** How far along the stave a pointer is, in the units it is drawn in. */
+  function alongStave(x: number) {
+    const row = stave.current!.getBoundingClientRect();
+    return ((x - row.left) / row.width) * music.viewBoxWidth;
+  }
+  const beatUnder = (x: number) =>
+    windowStart +
+    Math.max(
+      0,
+      music.boxes.findLastIndex((box) => box.left <= alongStave(x)),
+    );
+  /** Bring the bars before or after these into view, for a drag that rests at that end. */
+  function turnTo(by: -1 | 1) {
+    const bar = by > 0 ? windowBars[1] + 1 : windowBars[0] - 1;
+    return sheet.bars[bar] && !barLinked(bar) ? bar : undefined;
+  }
+  const beatsRow = useRef<HTMLDivElement>(null);
+  const beatDrag = useRangeDrag({
+    at: beatUnder,
+    turn: (by) => {
+      const bar = turnTo(by);
+      if (bar === undefined) return;
+      return by > 0
+        ? beatsOf.findIndex((b) => b.bar === bar)
+        : beatsOf.findLastIndex((b) => b.bar === bar);
+    },
+    onRange: extendBeats,
+  });
+  const staveDrag = useRangeDrag({
+    at: (x) => {
+      const at = alongStave(x);
+      if (!rhythm) return windowSteps.findLast((i) => stepLeft(i) <= at) ?? windowSteps[0];
+      const times = stepTimes(sheet, rhythm).slice(0, -1);
+      return Math.max(
+        0,
+        times.findLastIndex((time) => {
+          const place = beatAt(beatsOf, time);
+          const left = beatLeft(music, { ...place, tick: time - place.start });
+          return place.bar < windowBars[0] || (left !== undefined && left <= at);
+        }),
+      );
+    },
+    turn: (by) => {
+      const bar = rhythm ? undefined : turnTo(by);
+      if (bar === undefined) return;
+      return by > 0
+        ? steps.findIndex((s) => s.bar === bar)
+        : steps.findLastIndex((s) => s.bar === bar);
+    },
+    onRange: extendSteps,
+  });
+  // A new polyrhythm covers the chosen beats or bars, or else the whole of this bar.
+  const target =
+    selection?.kind === 'beats'
+      ? spanBetween(beatsOf, range[0], range[1])
+      : {
+          bar: barRange?.[0] ?? barIndex,
+          beat: 0,
+          beats: sheet.bars
+            .slice(barRange?.[0] ?? barIndex, (barRange?.[1] ?? barIndex) + 1)
+            .reduce((total, b) => total + b.length, 0),
+        };
   const canAdd = spanFits(sheet, target);
   // ---- and on the pad
   const padTimes: [number, number] = rhythm
     ? [beatsOf[ends![0]].start, stepTimes(sheet, rhythm).at(-1)!]
     : [now - stepTick + cell.start, now - stepTick + cell.start + cell.length];
-  const ghosts = rhythms.length ? otherHits(sheet, draft.rhythm ?? -1, ...padTimes) : [];
   const counter = rhythm && {
     inset: room.width >= 640 ? 30 : 18,
     barlines: beatsOf
@@ -1851,7 +2004,7 @@ export function DrumEditor({
       if (el?.isConnected && !el.closest('[data-closing]')) el.focus({ preventScroll: true });
     });
   }
-  /** Moving or editing drops any wider selection, and goes back from steps to the beat. */
+  /** Moving or editing drops any selection, and goes back from steps to the beat. */
   function select(
     change: Partial<Draft>,
     move?: Motion,
@@ -1885,11 +2038,11 @@ export function DrumEditor({
     setDraft({ ...draft, ...change });
   }
   /** Choose a beat, or one eighth of a split beat, sliding the pad in from that side. */
-  function choose(beatTo: number, partTo = 0) {
-    const order = (b: number, p: number) => b * 4 + p;
-    const delta = order(beatTo, partTo) - order(beatIndex, part);
+  function choose(barTo: number, beatTo: number, partTo = 0) {
+    const order = (bar: number, b: number, p: number) => (bar * 32 + b) * 4 + p;
+    const delta = order(barTo, beatTo, partTo) - order(barIndex, beatIndex, part);
     select(
-      beatPlace(barIndex, beatTo, partTo),
+      beatPlace(barTo, beatTo, partTo),
       delta > 0 ? 'forward' : delta < 0 ? 'back' : undefined,
       { kind: 'beats' },
     );
@@ -1905,6 +2058,13 @@ export function DrumEditor({
       kind: 'bars',
     });
     setCovering(false);
+  }
+  /** Go to the beat on the stave under a pointer, or to the bar where that one repeats another. */
+  function chooseUnder(x: number) {
+    const { bar, beat } = beatsOf[beatUnder(x)];
+    if (barLinked(bar)) return chooseBar(bar);
+    const { cells } = music.boxes[beatUnder(x) - windowStart];
+    choose(bar, beat, Math.max(0, cells?.findLastIndex((c) => c.left <= alongStave(x)) ?? 0));
   }
   /** Go to a step on the pad. The score follows one of a polyrhythm to its bar. */
   const stepOnPad = (i: number) => (rhythm ? stepPlace(sheet, draft.rhythm!, i) : { step: i });
@@ -1922,16 +2082,11 @@ export function DrumEditor({
   }
   function chooseNote({ bar, beat, players }: StaveNote, layer: number) {
     const tick = players.get(layer)!;
-    if (layer >= 0) {
-      select(stepPlace(sheet, layer, tick), undefined, { kind: 'steps' });
-      return;
-    }
-    const cells = beatCells(sheet.bars[bar][beat], lengths[beat]);
-    const part = cells.findLastIndex((c) => c.start <= tick);
-    const { start, length, division } = cells[part];
-    select(beatPlace(bar, beat, part, gridStep(tick - start, length, division)), undefined, {
-      kind: 'beats',
-    });
+    select(
+      layer < 0 ? pointPlace(sheet, { bar, beat, tick }) : stepPlace(sheet, layer, tick),
+      undefined,
+      { kind: layer < 0 ? 'beats' : 'steps' },
+    );
   }
   function addRhythm() {
     if (!canAdd) {
@@ -2003,44 +2158,173 @@ export function DrumEditor({
       { label: 'Remove rhythm', destructive: true, onClick: () => removeRhythm(layer) },
     ];
   };
-  /** Select every bar from `from` to `to`, leaving the editor on the first one touched. */
-  function extendBars(from: number, to: number) {
-    select(
-      from === barIndex && !rhythm ? {} : beatPlace(from, from === barIndex ? beatIndex : 0),
-      undefined,
-      { kind: 'bars', to },
-    );
+  /** Select from one place to another, both in the score's own count. The editor stays on the
+   * first one touched. */
+  function extend(change: Partial<Draft>, to: Scope) {
+    select(change, undefined, to);
     setEditing(undefined);
     setPicking(false);
+  }
+  function extendBars(from: number, to: number) {
+    extend(from === barIndex && !rhythm ? {} : beatPlace(from, from === barIndex ? beatIndex : 0), {
+      kind: 'bars',
+      to,
+    });
   }
   function extendBeats(from: number, to: number) {
-    const move = from === beatIndex && !rhythm ? {} : beatPlace(barIndex, from);
-    select(move, undefined, { kind: 'beats', to });
-    setEditing(undefined);
-    setPicking(false);
+    const { bar, beat } = beatsOf[from];
+    extend(from === here && !rhythm ? {} : beatPlace(bar, beat), { kind: 'beats', to });
   }
   function extendSteps(from: number, to: number) {
-    select(from === step ? {} : stepOnPad(from), undefined, { kind: 'steps', to });
-    setEditing(undefined);
-    setPicking(false);
+    extend(
+      from === (rhythm ? step : cursorStep())
+        ? {}
+        : rhythm
+          ? stepPlace(sheet, draft.rhythm!, from)
+          : pointPlace(sheet, steps[from]),
+      { kind: 'steps', to },
+    );
+  }
+  const cursorStep = () => stepIndexOf(steps, { bar: barIndex, beat: beatIndex, tick: stepTick });
+  /** The steps that a selection of beats or steps takes in. */
+  const stepsOfRange = ({ kind, from, to }: Selection): Range =>
+    kind === 'steps'
+      ? [from, to]
+      : [steps.findIndex((s) => s.index === from), steps.findLastIndex((s) => s.index === to)];
+  /** Put down any selection, and stay where the editor is. */
+  function deselect() {
+    select({}, undefined, { kind: rhythm ? 'steps' : scopeKind === 'bars' ? 'bars' : 'beats' });
+  }
+  /** Take on a changed score with a selection in it. */
+  function apply(outcome: Outcome & { lift?: Lift }) {
+    if ('error' in outcome) {
+      setNotice(outcome.error);
+      return;
+    }
+    const { kind, from, to } = outcome.selection;
+    const kept = edit((next) => {
+      next.sheet = outcome.sheet;
+      Object.assign(
+        next,
+        outcome.selection.rhythm !== undefined
+          ? stepPlace(next.sheet, outcome.selection.rhythm, from)
+          : kind === 'bars'
+            ? beatPlace(from, 0)
+            : pointPlace(
+                next.sheet,
+                kind === 'beats'
+                  ? { ...scoreBeats(next.sheet)[from], tick: 0 }
+                  : scoreSteps(next.sheet)[from],
+              ),
+      );
+    });
+    if (!kept) return;
+    setScope({ kind, to });
+    lift.current = outcome.lift;
+  }
+  function changeRange(action: RangeAction) {
+    if (!selection) return;
+    const keep = (next?: DrumSheet) => next && apply({ sheet: next, selection });
+    if (action === 'earlier' || action === 'later')
+      apply(moveSelection(sheet, selection, action === 'later' ? 1 : -1, lift.current));
+    else if (action === 'crescendo' || action === 'diminuendo')
+      keep(hairpinSelection(sheet, selection, action));
+    else if (action === 'swell') {
+      const swell = swellSelection(sheet, selection, drum);
+      if ('error' in swell) setNotice(swell.error);
+      else keep(swell.sheet);
+    } else if (action === 'repeat') apply(repeatSelection(sheet, selection));
+    else if (action === 'fill') keep(fillSelection(sheet, selection, drum, brush));
+    else if (action === 'clear') keep(clearSelection(sheet, selection));
+    else removeSelected();
+  }
+  /** A tap on a brush goes onto the note in Focus or the selected notes, or stays on for new hits. */
+  function pickBrush({ name, brush: choice }: BrushChoice) {
+    setNotice('');
+    if (focused) {
+      const next = brushHits([{ hits: beat.hits, choose: (h) => h === focused }], choice);
+      if (next)
+        edit((_, layer) => {
+          layer.hits = next[0];
+        });
+      else setNotice(`The other hand plays the graces here.`);
+    } else if (selection) {
+      const next = brushSelection(sheet, selection, choice);
+      if (next) apply({ sheet: next, selection });
+      else
+        setNotice(
+          `No notes there take ${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name.toLowerCase()}.`,
+        );
+    } else setBrush(toggleBrush(brush, choice));
+  }
+  // ---- Sticking
+  const strokePlace = (at: (typeof strokes)[number]) =>
+    rhythm ? stepPlace(sheet, draft.rhythm!, at.tick) : pointPlace(sheet, at);
+  function toggleSticking() {
+    setNotice('');
+    setSticking(!sticking);
+    if (sticking || selection) return;
+    // Start on a note, so that the first tap has one to go on.
+    const all = handStrokes(sheet, draft.rhythm);
+    const first =
+      all.find((s) =>
+        rhythm
+          ? s.tick >= step
+          : comparePoint(s, { bar: barIndex, beat: beatIndex, tick: stepTick }) >= 0,
+      ) ?? all[0];
+    if (first) select(strokePlace(first), undefined, { kind: 'steps' });
+  }
+  function toStroke(i: number, moved?: Motion) {
+    const to = strokes[i];
+    if (to) select(strokePlace(to), moved, { kind: 'steps' });
+  }
+  function writeHand(hand: Hand) {
+    const at = strokes[strokeAt] ? strokeAt : nextStroke(1);
+    if (at === undefined) return;
+    const after = strokes[at + 1] ?? strokes[at];
+    const next = setHands(sheet, [strokes[at]], () => hand);
+    if (
+      edit(
+        (d) => Object.assign(d, { sheet: next }, strokePlace(after)),
+        after.beat !== beatIndex || after.bar !== barIndex ? 'forward' : undefined,
+      )
+    )
+      setScope({ kind: 'steps' });
+  }
+  /** The stroke before or after the cursor. */
+  function nextStroke(by: -1 | 1) {
+    if (strokeAt >= 0) return strokes[strokeAt + by] && strokeAt + by;
+    const at = { bar: barIndex, beat: beatIndex, tick: stepTick };
+    const later = (s: (typeof strokes)[number]) => (rhythm ? s.tick - step : comparePoint(s, at));
+    const i =
+      by > 0 ? strokes.findIndex((s) => later(s) > 0) : strokes.findLastIndex((s) => later(s) < 0);
+    return i < 0 ? undefined : i;
+  }
+  function writeSticking(next: DrumSheet, on = false) {
+    if (selection) {
+      apply({ sheet: next, selection });
+      return;
+    }
+    // After a pattern the next bar is ready for the same again.
+    const after = on ? strokes[strokes.indexOf(stuck.at(-1)!) + 1] : undefined;
+    if (
+      edit(
+        (d) => Object.assign(d, { sheet: next }, after && strokePlace(after)),
+        after && 'forward',
+      )
+    )
+      setScope({ kind: 'steps' });
   }
   function copy() {
-    /** Beats of this bar, or steps on the pad, by their place in the whole score. */
-    const flat = (r: Range): Range => {
-      const from =
-        scopeKind === 'beats'
-          ? beatIndexOf(sheet, barIndex, 0)
-          : stepIndexOf(scoreSteps(sheet), { bar: barIndex, beat: beatIndex, tick: cell.start });
-      return [from + r[0], from + r[1]];
-    };
+    const [from, to] = range;
     const clip =
       scopeKind === 'bars'
-        ? copyBars(sheet, ...range)
+        ? copyBars(sheet, from, to)
         : scopeKind === 'beats'
-          ? copyBeats(sheet, ...flat(range))
+          ? copyBeats(sheet, from, to)
           : rhythm
-            ? copyCounts(rhythm, ...range)
-            : copySteps(sheet, ...flat(range));
+            ? copyCounts(rhythm, from, to)
+            : copySteps(sheet, from, to);
     writeDrumClipboard(clip);
     setClipboard(clip);
     setCopiedScope(scope);
@@ -2050,7 +2334,7 @@ export function DrumEditor({
   function paste() {
     if (!clipboard) return;
     if (rhythm && !barRange && (clipboard.kind === 'counts' || clipboard.kind === 'steps')) {
-      const hits = pasteCounts(rhythm, stepRange?.[0] ?? step, clipboard);
+      const hits = pasteCounts(rhythm, selection ? range[0] : step, clipboard);
       if (!hits) setNotice('Those steps don’t fit from here.');
       else if (JSON.stringify(hits) === JSON.stringify(rhythm.hits))
         setNotice('Already here. Choose where to paste it.');
@@ -2065,18 +2349,25 @@ export function DrumEditor({
     // Straight after a copy the same range is still selected. Pasting over it would do nothing,
     // so new bars go in after it instead.
     const again =
-      ranged &&
+      !!selection &&
       scope === copiedScope &&
       (scopeKind === 'bars' || prefs.drumPasteMode === 'new-bar');
+    // A selection dragged backwards starts before the place the editor is on.
+    const at =
+      scopeKind === 'bars' || rhythm
+        ? { bar: barIndex, beat: beatIndex, tick: rhythm ? 0 : stepTick }
+        : scopeKind === 'beats'
+          ? { ...beatsOf[range[0]], tick: selection ? 0 : stepTick }
+          : steps[range[0]];
     const result = pasteClipboard(sheet, clipboard, {
       mode: prefs.drumPasteMode,
-      barIndex: scopeKind === 'bars' ? range[1] : barIndex,
+      barIndex: scopeKind === 'bars' ? range[1] : at.bar,
       // A linked bar hides its beats, so it has no place of its own to start from.
-      beatIndex: linked ? 0 : beatIndex,
-      stepTick: linked || rhythm ? 0 : tickAt(stepRange?.[0] ?? step),
+      beatIndex: linked ? 0 : at.beat,
+      stepTick: linked ? 0 : at.tick,
       selectedBars: again ? undefined : barRange,
-      selectedBeats: again ? undefined : beatRange,
-      selectedSteps: !again && !!stepRange,
+      selectedBeats: !again && selection?.kind === 'beats' ? [at.beat, at.beat] : undefined,
+      selectedSteps: !again && selection?.kind === 'steps',
     });
     if ('error' in result) {
       setNotice(result.error);
@@ -2088,23 +2379,14 @@ export function DrumEditor({
     }
     edit((next) => {
       next.sheet = result.sheet;
-      next.rhythm = undefined;
-      next.bar = result.bar;
-      next.beat = result.beat;
       // The pasted music can bring another grid. Stay on the step where it starts.
-      const pasted = result.sheet.bars[result.bar][result.beat];
-      const cells = beatCells(pasted, beatLengths(barMeter(result.sheet, result.bar))[result.beat]);
-      next.part = cells.findLastIndex((c) => c.start <= result.tick);
-      const { start, length, division } = cells[next.part];
-      next.step = Array.from({ length: division }, (_, i) =>
-        gridTick(i, length, division),
-      ).findLastIndex((tick) => start + tick <= result.tick);
+      Object.assign(next, pointPlace(result.sheet, result));
     }, 'forward');
     if (result.notice) setNotice(result.notice);
     else setDone({ action: 'paste', text: `Pasted ${describeClipboard(clipboard)}` });
   }
   /** `layer` holds the hits on the pad: the chosen beat, or the chosen polyrhythm. */
-  function edit(fn: (next: Draft, layer: Pick<DrumBeat, 'hits'>) => void, move?: Motion) {
+  function edit(fn: (next: Draft, layer: Pick<DrumBeat, 'hits'>) => void, move?: Motion): boolean {
     // History shares untouched measures, even on a long score.
     const bars = sheet.bars.slice();
     bars[barIndex] = structuredClone(bar);
@@ -2120,7 +2402,7 @@ export function DrumEditor({
       sheet.expressions?.some((e) => !onGrid(next.sheet, e.at) || !onGrid(next.sheet, endOf(e)))
     ) {
       setNotice('That change would move a phrase mark.');
-      return;
+      return false;
     }
     syncMusic(next.sheet);
     // Repeats can drop, reorder or hide polyrhythms.
@@ -2139,6 +2421,7 @@ export function DrumEditor({
     const repeats = (s: DrumSheet) => s.signs?.filter((x) => x.kind !== 'written').length ?? 0;
     if (chosen && repeats(next.sheet) < repeats(sheet))
       setNotice('A repeat or phrase mark no longer fitted.');
+    return true;
   }
   function undo(redo = false, moveFocus = false) {
     const source = redo ? future : past;
@@ -2160,13 +2443,19 @@ export function DrumEditor({
       panel ||
       event.defaultPrevented ||
       event.altKey ||
-      !(event.metaKey || event.ctrlKey || (event.key === 'Escape' && covering))
+      !(
+        event.metaKey ||
+        event.ctrlKey ||
+        (event.key === 'Escape' && (covering || selection || (sticking && !focused)))
+      )
     )
       return;
     if (event.key === 'Escape') {
       // Back to the bar, not out of the sheet.
       event.preventDefault();
       event.stopPropagation();
+      if (selection) return deselect();
+      if (!covering) return setSticking(false);
       setCovering(false);
       setReach(undefined);
       focusSoon(() =>
@@ -2199,16 +2488,34 @@ export function DrumEditor({
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
 
-  function hit(p: Position) {
+  /** Tap a drum at a step of a beat in this bar, the chosen one unless `at` says otherwise. */
+  function hit(p: Position, at = { beat: beatIndex, part }) {
     setDrum(p.drum);
     edit((next, layer) => {
-      next.step = p.step;
-      const tick = cell.start + gridTick(p.step, cell.length, cell.division);
-      toggleHit(layer, { tick, drum: p.drum, mark });
+      Object.assign(next, { ...at, step: p.step });
+      const target = rhythm ? layer : next.sheet.bars[barIndex][at.beat];
+      const { start, length, division } = rhythm
+        ? cell
+        : beatCells(bar[at.beat], lengths[at.beat])[at.part];
+      const tick = start + gridTick(p.step, length, division);
+      paintHit(target, { tick, drum: p.drum }, brush);
     });
     setScope({ kind: rhythm ? 'steps' : 'beats' });
   }
   function grid(n: number) {
+    // A selection takes the grid wherever its notes allow it.
+    if (selection && selection.rhythm === undefined) {
+      const { sheet: next, kept } = gridSelection(sheet, selection, n);
+      const [from, to] = [
+        selectedSteps(sheet, selection)[0],
+        selectedSteps(sheet, selection).at(-1)!,
+      ];
+      const whole: Selection =
+        selection.kind === 'steps' ? { kind: 'beats', from: from.index, to: to.index } : selection;
+      apply({ sheet: next, selection: whole });
+      if (kept) setNotice(`${pluralize(kept, 'beat')} kept as written, to keep every note.`);
+      return;
+    }
     if (!fitsGrid(cellHits(beat, cell), cell.length, n, cell.start)) {
       setNotice(`Move off-grid hits or clear this ${beat.split ? 'eighth' : 'beat'} first.`);
       selectedGrid.current?.focus({ preventScroll: true });
@@ -2263,19 +2570,11 @@ export function DrumEditor({
     }, 'split');
   }
   function fill() {
-    edit((next, layer) => {
-      if (rhythm) {
-        for (let tick = 0; tick < rhythm.steps; tick++)
-          if (!rhythm.hits.some((h) => h.tick === tick && slot(h.drum) === slot(drum)))
-            toggleHit(layer, { tick, drum, mark });
-        return;
-      }
-      for (const [i, b] of next.sheet.bars[barIndex].entries()) {
-        for (const tick of gridTicks(b, lengths[i])) {
-          if (!b.hits.some((h) => h.tick === tick && slot(h.drum) === slot(drum)))
-            toggleHit(b, { tick, drum, mark });
-        }
-      }
+    const all: Selection = rhythm
+      ? { kind: 'steps', from: 0, to: rhythm.steps - 1, rhythm: draft.rhythm }
+      : { kind: 'bars', from: barIndex, to: barIndex };
+    edit((next) => {
+      next.sheet = fillSelection(sheet, all, drum, brush);
     });
   }
   function addBar(copy: boolean) {
@@ -2301,35 +2600,38 @@ export function DrumEditor({
     if (barsLeft === 1)
       focusSoon(() => controls.current?.querySelector<HTMLButtonElement>('[aria-label="Add bar"]'));
   }
-  const candidate = repeatTarget(draft);
-  const targetSign = candidate && signAt(sheet, candidate.bar);
-  const following = targetSign && targetSign.kind !== 'written' ? undefined : candidate;
-  const canRepeat = rhythm
-    ? active.length > 0 && step + 1 < rhythm.steps
-    : beat.hits.length > 0 && !!following;
+  function removeSelected() {
+    const [first, last] = [copied.from, copied.to];
+    edit((next) => {
+      let left = sheet;
+      for (let i = last; i >= first; i = joinedBars(sheet, i, i)[0] - 1) left = removeBars(left, i);
+      Object.assign(next, { sheet: left }, beatPlace(Math.min(first, left.bars.length - 1), 0));
+    });
+  }
+  const canRepeat = rhythm ? active.length > 0 && step + 1 < rhythm.steps : beat.hits.length > 0;
+  /** Play the beat, or the step of a rhythm, again straight after it, and go there. */
   function repeat() {
-    if (rhythm) {
-      edit((next, layer) => {
-        next.step = step + 1;
-        layer.hits = pasteCounts(rhythm, step + 1, copyCounts(rhythm, step, step))!;
-      });
-      if (step + 2 === rhythm.steps) focusSoon(() => clearBtn.current);
+    const next = repeatSelection(
+      sheet,
+      rhythm
+        ? { kind: 'steps', from: step, to: step, rhythm: draft.rhythm }
+        : { kind: 'beats', from: here, to: here },
+    );
+    if ('error' in next) {
+      setNotice(next.error);
       return;
     }
-    if (!following) return;
-    edit((next) => {
-      if (following.bar === sheet.bars.length)
-        next.sheet = insertBars(next.sheet, barIndex, false).sheet;
-      else if (following.bar !== barIndex) {
-        // Only the current bar was cloned by edit. Keep the undo snapshot intact.
-        next.sheet.bars[following.bar] = sheet.bars[following.bar].slice();
-      }
-      next.bar = following.bar;
-      next.beat = following.beat;
-      next.part = next.step = 0;
-      next.sheet.bars[next.bar][next.beat] = structuredClone(beat);
-      if (!repeatTarget(next)) focusSoon(() => beatBtns.current[following.beat]);
-    }, 'forward');
+    const to = scoreBeats(next.sheet)[next.selection.from];
+    edit(
+      (d) =>
+        Object.assign(
+          d,
+          { sheet: next.sheet },
+          rhythm ? { step: next.selection.from } : beatPlace(to.bar, to.beat),
+        ),
+      rhythm ? undefined : 'forward',
+    );
+    if (rhythm && step + 2 === rhythm.steps) focusSoon(() => clearBtn.current);
   }
   function updateHit(hit: DrumHit, patch: Partial<DrumHit>) {
     edit((_, b) => {
@@ -2390,7 +2692,11 @@ export function DrumEditor({
   }
 
   const fallback = `${sheet.bars.length}-bar ${meterLabel(sheet).replace('Mixed', 'mixed-metre')} groove`;
-  const statusTone = notice ? 'alert' : locked ? 'locked' : undefined;
+  const statusTone = notice
+    ? 'alert'
+    : locked || selection || describeBrush(brush)
+      ? 'locked'
+      : undefined;
   const statusText =
     notice ||
     (focused
@@ -2402,7 +2708,10 @@ export function DrumEditor({
       : '') ||
     done?.text ||
     (over ? 'Drag the ends over the beats it covers' : '') ||
-    (ranged ? `${capitalise(scopeName)} selected` : '') ||
+    (selection ? `${capitalise(scopeName)} selected` : '') ||
+    (sticking ? (strokes.length ? 'Tap L or R, or a pattern' : 'Write some notes first') : '') ||
+    (describeBrush(brush) &&
+      `${describeBrush(brush)} brush${locked ? ` · ${KIT[drum].name} locked` : ''}`) ||
     (locked
       ? `${KIT[drum].name} locked · tap counts`
       : cell.part !== undefined
@@ -2422,7 +2731,71 @@ export function DrumEditor({
       {statusText}
     </div>
   );
+  const rangeOff = new Set<RangeAction>();
+  if (selection) {
+    if (!hasSelectedHits(sheet, selection))
+      for (const action of ['earlier', 'later', 'repeat', 'clear'] as const) rangeOff.add(action);
+    if (selection.rhythm !== undefined || selectedSteps(sheet, selection).length < 2)
+      for (const action of ['crescendo', 'diminuendo', 'swell'] as const) rangeOff.add(action);
+    if (selection.kind === 'bars') {
+      rangeOff.delete('repeat');
+      if (range[0] === range[1] && linked) rangeOff.add('fill');
+      if (copied.to - copied.from + 1 === sheet.bars.length) rangeOff.add('remove');
+    }
+  }
   const barEmpty = rhythm ? !rhythm.hits.length : !barFilled(barIndex, barIndex);
+  /** One pad for the chosen beat, or one for each beat of the bar where they fit side by side. */
+  const pads = (() => {
+    const pad = (at: { beat: number; part: number }) => {
+      const beatHere = rhythm ? beat : bar[at.beat];
+      const cellHere = rhythm ? cell : beatCells(beatHere, lengths[at.beat])[at.part];
+      const chosen = at.beat === beatIndex && at.part === part;
+      const start = beatsOf[here - beatIndex + at.beat].start + cellHere.start;
+      const first = rhythm
+        ? 0
+        : stepIndexOf(steps, { bar: barIndex, beat: at.beat, tick: cellHere.start });
+      const last = first + cellHere.division - 1;
+      const on = selection && selection.kind !== 'bars' ? stepsOfRange(selection) : undefined;
+      return {
+        beat: beatHere,
+        cell: cellHere,
+        index: at.beat,
+        length: rhythm ? length : lengths[at.beat],
+        scopeKey: rhythm
+          ? `rhythm:${draft.rhythm}`
+          : `${barIndex}:${at.beat}:${beatHere.split ? at.part : 'beat'}`,
+        ghosts: rhythms.length
+          ? otherHits(
+              sheet,
+              draft.rhythm ?? -1,
+              ...(rhythm ? padTimes : ([start, start + cellHere.length] as const)),
+            )
+          : [],
+        step: chosen ? step : undefined,
+        lit:
+          on && on[0] <= last && on[1] >= first
+            ? ([Math.max(on[0], first) - first, Math.min(on[1], last) - first] as Range)
+            : undefined,
+        empty: barEmpty && !statusText && chosen,
+        onStep: (i: number) =>
+          select(
+            rhythm
+              ? stepPlace(sheet, draft.rhythm!, i)
+              : { ...beatPlace(barIndex, at.beat, at.part, i) },
+            undefined,
+            { kind: 'steps' },
+          ),
+        onStepRange: (a: number, b: number) => extendSteps(first + a, first + b),
+        onHit: (p: Position) => hit(p, at),
+      };
+    };
+    if (rhythm || focused || landscape || linked) return [pad({ beat: beatIndex, part })];
+    const all = bar.flatMap((b, i) =>
+      beatCells(b, lengths[i]).map((_, j) => ({ beat: i, part: j })),
+    );
+    const across = room.width - 72 - (sideMode ? (slimMode ? 110 : 170) : 0);
+    return (across / all.length >= PAD_MIN ? all : [{ beat: beatIndex, part }]).map(pad);
+  })();
   const scopeHits = rhythm ? active : cellHits(beat, cell);
   const clearLabel = rhythm ? 'Clear step' : beat.split ? 'Clear eighth' : 'Clear beat';
   const clearBeatBtn = (
@@ -2566,23 +2939,6 @@ export function DrumEditor({
     activeDrums,
     onPick: pickKitDrum,
   };
-  const positionLabel = (
-    <>
-      {barRange ? capitalise(scopeName) : `Bar ${barIndex + 1}`}{' '}
-      <span>
-        {beatRange
-          ? `· ${scopeName}`
-          : stepRange
-            ? `· beat ${beatIndex + 1}`
-            : `of ${sheet.bars.length}`}
-      </span>
-      {passage && (
-        <small>
-          {passage.start + 1}–{passage.end + 1} · {passage.plays}×
-        </small>
-      )}
-    </>
-  );
   const panelProps = {
     sheet,
     close: () => setPanel(undefined),
@@ -2740,136 +3096,14 @@ export function DrumEditor({
             </select>
           </div>
 
-          <div
-            className={styles.score}
-            data-ops-side={opsSide || undefined}
-            style={
-              {
-                '--ops-w': `${BAR_OPS_WIDTH}px`,
-                '--ops-gap': `${BAR_OPS_GAP}px`,
-              } as CSSProperties
-            }
-          >
-            <span ref={staveProbe} className={styles.staveProbe} aria-hidden="true" />
+          <div className={styles.score}>
             <div className={styles.barStrip}>
-              <div className={styles.barOps}>
-                <button
-                  type="button"
-                  id="bar-signature"
-                  className={styles.position}
-                  title={passage ? 'Repeats' : 'Select the whole bar'}
-                  aria-pressed={passage ? undefined : scopeKind === 'bars'}
-                  onClick={() => {
-                    select({}, undefined, { kind: 'bars' });
-                    if (passage) setPanel('repeat');
-                  }}
-                >
-                  {positionLabel}
-                </button>
-                <button
-                  type="button"
-                  className={`${styles.barIcon} ${styles.clipBtn}`}
-                  aria-label={`Copy ${copyName}`}
-                  title={`Copy ${copyName}`}
-                  data-ranged={ranged || undefined}
-                  disabled={!canCopy}
-                  onClick={copy}
-                >
-                  {done?.action === 'copy' ? <Check size={15} /> : <Copy size={15} />}
-                  <small aria-hidden="true">
-                    {copyRange[0] !== copyRange[1]
-                      ? pluralize(copyRange[1] - copyRange[0] + 1, scopeKind.slice(0, -1))
-                      : capitalise(scopeName.split(' ')[0])}
-                  </small>
-                </button>
-                <button
-                  type="button"
-                  className={`${styles.barIcon} ${styles.clipBtn}`}
-                  aria-label={clipboard ? `Paste ${describeClipboard(clipboard)}` : 'Paste'}
-                  title={
-                    clipboard
-                      ? `Paste ${describeClipboard(clipboard)}`
-                      : 'Copy steps, beats or bars to paste them'
-                  }
-                  disabled={!canPaste}
-                  onClick={paste}
-                >
-                  <ClipboardPaste size={15} />
-                  <small aria-hidden="true">
-                    {clipboard ? describeClipboard(clipboard) : 'Paste'}
-                  </small>
-                </button>
-                <button
-                  type="button"
-                  className={styles.barIcon}
-                  aria-label="Add repeat bar"
-                  title="Add repeat bar"
-                  disabled={!canRepeatBar}
-                  onClick={addRepeatBar}
-                >
-                  <svg
-                    width={16}
-                    height={16}
-                    viewBox="-16 -16 32 32"
-                    fill="currentColor"
-                    aria-hidden="true"
-                  >
-                    <path d={symbols.repeat1Bar} />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  className={styles.barIcon}
-                  aria-label="Other repeats"
-                  title="Other repeats"
-                  onClick={() => setPanel('repeat')}
-                >
-                  <RefreshCw size={15} />
-                </button>
-                <button
-                  type="button"
-                  className={styles.barIcon}
-                  aria-label="Add bar"
-                  title="Add bar"
-                  onClick={() => addBar(false)}
-                >
-                  <Plus size={16} />
-                </button>
-                <button
-                  type="button"
-                  className={styles.fillChip}
-                  data-fam={drumFamily(drum)}
-                  disabled={linked}
-                  onClick={fill}
-                  aria-label={`Fill ${rhythm ? 'steps' : 'bar'} · ${KIT[drum].name}`}
-                  title={`Fill ${rhythm ? 'steps' : 'bar'} with ${KIT[drum].name}`}
-                >
-                  <span className={styles.famDot} aria-hidden="true" />
-                  <span>Fill</span>
-                </button>
-                <button
-                  type="button"
-                  className={styles.barIcon}
-                  aria-label={`Duplicate ${joinedName}`}
-                  title={`Duplicate ${joinedName}`}
-                  onClick={() => addBar(true)}
-                >
-                  <CopyPlus size={15} />
-                </button>
-                <button
-                  type="button"
-                  className={styles.barIcon}
-                  aria-label={`Remove ${joinedName}`}
-                  title={`Remove ${joinedName}`}
-                  disabled={!barsLeft}
-                  onClick={removeBar}
-                >
-                  <Trash2 size={14} />
-                </button>
-              </div>
-              {sheet.bars.length > 1 && (
+              <div className={styles.barRow}>
+                <span id="bar-signature" className="sr-only">
+                  Bar {barIndex + 1} of {sheet.bars.length}
+                </span>
                 <div className={styles.barTabs} role="group" aria-label="Bars" {...barDrag.row}>
-                  {sheet.bars.map((measure, i) => (
+                  {sheet.bars.map((_, i) => (
                     <button
                       ref={(el) => {
                         barTabs.current[i] = el;
@@ -2881,7 +3115,12 @@ export function DrumEditor({
                       tabIndex={barIndex === i ? 0 : -1}
                       aria-pressed={barIndex === i}
                       {...rangeProps(barRange, i, barDrag.held)}
-                      onClick={(e) => (e.shiftKey ? extendBars(barIndex, i) : chooseBar(i))}
+                      onClick={(e) => {
+                        // The bar on show is there to select. Tapping it again puts it down.
+                        if (e.shiftKey || (i === barIndex && !barRange && e.detail))
+                          extendBars(barIndex, i);
+                        else chooseBar(i);
+                      }}
                       onKeyDown={(e) => {
                         const from = e.shiftKey && scope.kind === 'bars' ? (scope.to ?? i) : i;
                         const to = {
@@ -2905,24 +3144,121 @@ export function DrumEditor({
                         barTabs.current[to]?.click();
                       }}
                     >
-                      {i + 1}
-                      {passageAt(sheet, i) && (
-                        <span
-                          className={styles.bracket}
-                          data-start={passageAt(sheet, i)?.start === i}
-                          data-end={passageAt(sheet, i)?.end === i}
-                        />
-                      )}
-                      <StripBar
-                        sheet={sheet}
-                        index={i}
-                        bar={measure}
-                        meter={barMeter(sheet, i)}
-                        first={i === 0}
-                        change={i > 0 && meterChanges(sheet, i)}
-                      />
+                      <BarTab sheet={sheet} bar={i} />
                     </button>
                   ))}
+                </div>
+                <button
+                  type="button"
+                  className={`${styles.barIcon} ${styles.clipBtn}`}
+                  aria-label={`Copy ${copyName}`}
+                  title={`Copy ${copyName}`}
+                  data-ranged={!!selection || undefined}
+                  disabled={!canCopy}
+                  onClick={copy}
+                >
+                  {done?.action === 'copy' ? <Check size={15} /> : <Copy size={15} />}
+                  <small aria-hidden="true">
+                    {copied.from !== copied.to
+                      ? pluralize(copied.to - copied.from + 1, scopeKind.slice(0, -1))
+                      : capitalise(scopeKind.slice(0, -1))}
+                  </small>
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.barIcon} ${styles.clipBtn}`}
+                  aria-label={clipboard ? `Paste ${describeClipboard(clipboard)}` : 'Paste'}
+                  title={
+                    clipboard
+                      ? `Paste ${describeClipboard(clipboard)}`
+                      : 'Copy steps, beats or bars to paste them'
+                  }
+                  disabled={!canPaste}
+                  onClick={paste}
+                >
+                  <ClipboardPaste size={15} />
+                  <small aria-hidden="true">
+                    {clipboard ? describeClipboard(clipboard) : 'Paste'}
+                  </small>
+                </button>
+              </div>
+              {selection ? (
+                <RangeTools
+                  bars={selection.kind === 'bars'}
+                  name={scopeName}
+                  drum={drum}
+                  disabled={rangeOff}
+                  onAction={changeRange}
+                />
+              ) : (
+                <div className={styles.barOps} role="group" aria-label="Bar actions">
+                  <button
+                    type="button"
+                    className={styles.barIcon}
+                    aria-label="Add repeat bar"
+                    title="Add repeat bar"
+                    disabled={!canRepeatBar}
+                    onClick={addRepeatBar}
+                  >
+                    <svg
+                      width={16}
+                      height={16}
+                      viewBox="-16 -16 32 32"
+                      fill="currentColor"
+                      aria-hidden="true"
+                    >
+                      <path d={symbols.repeat1Bar} />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.barIcon}
+                    aria-label="Other repeats"
+                    title="Other repeats"
+                    onClick={() => setPanel('repeat')}
+                  >
+                    <RefreshCw size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.barIcon}
+                    aria-label="Add bar"
+                    title="Add bar"
+                    onClick={() => addBar(false)}
+                  >
+                    <Plus size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.fillChip}
+                    data-fam={drumFamily(drum)}
+                    disabled={linked}
+                    onClick={fill}
+                    aria-label={`Fill ${rhythm ? 'steps' : 'bar'} · ${KIT[drum].name}`}
+                    title={`Fill ${rhythm ? 'steps' : 'bar'} with ${KIT[drum].name}`}
+                  >
+                    <span className={styles.famDot} aria-hidden="true" />
+                    <span>Fill</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.barIcon}
+                    aria-label={`Duplicate ${joinedName}`}
+                    title={`Duplicate ${joinedName}`}
+                    onClick={() => addBar(true)}
+                  >
+                    <CopyPlus size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.barIcon}
+                    aria-label={`Remove ${joinedName}`}
+                    title={`Remove ${joinedName}`}
+                    disabled={!barsLeft}
+                    onClick={removeBar}
+                  >
+                    <Trash2 size={14} />
+                  </button>
                 </div>
               )}
             </div>
@@ -2948,33 +3284,43 @@ export function DrumEditor({
                   } as CSSProperties
                 }
               >
-                <StaveLayers
-                  view={view}
-                  layers={staveLayers.map(({ layer, text }, i) => ({
-                    layer,
-                    text,
-                    span: rhythms[layer] && describeSpan(sheet, rhythms[layer]),
-                    box: labels.labels[i],
-                  }))}
-                  notes={!linked && !over && barLayout.regions.length ? staveNotes(barLayout) : []}
-                  active={draft.rhythm ?? -1}
-                  menuFor={layerActions}
-                  onPick={chooseLayer}
-                  onNote={chooseNote}
-                >
-                  <DrumBar
-                    sheet={sheet}
-                    bar={bar}
-                    meter={windowBars ? barMeter(sheet, windowBars[0]) : activeMeter}
-                    layout={view}
-                    active={linked ? undefined : beatIndex}
-                    activeCell={part}
-                    highlight={highlight}
-                    rhythm={rhythms.length ? (draft.rhythm ?? -1) : undefined}
-                    selectBeat={linked || over ? undefined : (i, cellIndex) => choose(i, cellIndex)}
-                  />
-                </StaveLayers>
-                {!linked && (
+                <div ref={stave} className={styles.staveDrag} {...staveDrag.row}>
+                  <StaveLayers
+                    view={view}
+                    layers={staveLayers.map(({ layer, text }, i) => ({
+                      layer,
+                      text,
+                      span: rhythms[layer] && describeSpan(sheet, rhythms[layer]),
+                      box: labels.labels[i],
+                    }))}
+                    notes={over ? [] : staveNotes(music).filter((n) => !barLinked(n.bar))}
+                    active={draft.rhythm ?? -1}
+                    menuFor={layerActions}
+                    onPick={chooseLayer}
+                    onNote={chooseNote}
+                    onElsewhere={over ? undefined : chooseUnder}
+                  >
+                    {highlight && (
+                      <span
+                        className={styles.lit}
+                        data-range={highlight.range || undefined}
+                        data-parted={highlight.cell && true}
+                        style={staveBox(highlight)}
+                      />
+                    )}
+                    {highlight?.cell && (
+                      <span className={styles.lit} style={staveBox(highlight.cell)} />
+                    )}
+                    <DrumBar
+                      sheet={sheet}
+                      bar={bar}
+                      meter={viewMeter}
+                      layout={view}
+                      rhythm={rhythms.length ? (draft.rhythm ?? -1) : undefined}
+                    />
+                  </StaveLayers>
+                </div>
+                {!linked && !sticking && (
                   <button
                     type="button"
                     className={styles.addRhythm}
@@ -3011,73 +3357,52 @@ export function DrumEditor({
                 )}
                 <div
                   ref={beatsRow}
-                  hidden={linked || !!over}
+                  hidden={!!over || windowBeats.every((b) => barLinked(b.bar))}
                   className={styles.beats}
                   role="group"
                   aria-label="Select beat"
                   {...beatDrag.row}
-                  onKeyDown={(e) => {
-                    const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-                    if (!by || !e.shiftKey) return;
-                    e.preventDefault();
-                    const to = ((scope.kind === 'beats' ? scope.to : undefined) ?? beatIndex) + by;
-                    if (bar[to]) extendBeats(beatIndex, to);
-                  }}
                 >
-                  {bar.map((item, i) => {
-                    const box = barLayout.boxes[i];
-                    const at = (left: number, width: number) => ({
-                      left: `${(left / barLayout.viewBoxWidth) * 100}%`,
-                      width: `${(width / barLayout.viewBoxWidth) * 100}%`,
-                    });
-                    if (item.split && box.cells) {
-                      // A split beat offers each eighth as a joined segment under the stave.
-                      return beatCells(item, lengths[i]).map((c, j, all) => {
-                        const target = box.cells![j];
-                        const selected = !rhythm && beatIndex === i && part === j;
-                        return (
-                          <button
-                            ref={(el) => {
-                              if (!j) beatBtns.current[i] = el;
-                            }}
-                            type="button"
-                            key={`${i}-${j}`}
-                            className={styles.cellTab}
-                            data-edge={!j ? 'start' : j === all.length - 1 ? 'end' : 'middle'}
-                            data-current={(!rhythm && beatIndex === i) || undefined}
-                            style={at(target.left, target.width)}
-                            aria-label={`Beat ${i + 1}, ${partName(j)}`}
-                            aria-pressed={selected}
-                            {...rangeProps(beatRange, i)}
-                            onClick={(e) => (e.shiftKey ? extendBeats(beatIndex, i) : choose(i, j))}
-                          >
-                            <span>{count(i, c.start, lengths[i], c)}</span>
-                            {cellHits(item, c).length > 0 && (
-                              <span className={styles.beatDot} aria-hidden="true" />
-                            )}
-                          </button>
-                        );
-                      });
-                    }
-                    return (
+                  {windowBeats.map(({ bar: b, beat: i }, n) => {
+                    if (barLinked(b)) return null;
+                    const item = sheet.bars[b][i];
+                    const box = music.boxes[n];
+                    const current = !rhythm && b === barIndex && beatIndex === i;
+                    const named = b === barIndex ? `Beat ${i + 1}` : `Bar ${b + 1}, beat ${i + 1}`;
+                    const flat = windowStart + n;
+                    const run = selection?.kind === 'beats' ? rangeProps(range, flat) : undefined;
+                    // A split beat offers each eighth as a joined segment under the stave.
+                    const cells = beatCells(item, beatsOf[flat].length);
+                    return cells.map((c, j) => (
                       <button
                         ref={(el) => {
-                          beatBtns.current[i] = el;
+                          if (!j && b === barIndex) beatBtns.current[i] = el;
                         }}
                         type="button"
-                        key={i}
-                        style={at(box.left, box.width)}
-                        aria-label={`Beat ${i + 1}`}
-                        aria-pressed={!rhythm && beatIndex === i}
-                        {...rangeProps(beatRange, i)}
-                        onClick={(e) => (e.shiftKey ? extendBeats(beatIndex, i) : choose(i))}
+                        key={`${flat}-${j}`}
+                        className={box.cells && styles.cellTab}
+                        data-edge={
+                          !box.cells
+                            ? undefined
+                            : !j
+                              ? 'start'
+                              : j === cells.length - 1
+                                ? 'end'
+                                : 'middle'
+                        }
+                        data-current={(box.cells && current) || undefined}
+                        style={staveBox(box.cells?.[j] ?? box)}
+                        aria-label={box.cells ? `${named}, ${partName(j)}` : named}
+                        aria-pressed={current && part === j}
+                        {...run}
+                        onClick={(e) => (e.shiftKey ? extendBeats(here, flat) : choose(b, i, j))}
                       >
-                        <span>{i + 1}</span>
-                        {item.hits.length > 0 && (
+                        <span>{count(i, c.start, beatsOf[flat].length, c)}</span>
+                        {cellHits(item, c).length > 0 && (
                           <span className={styles.beatDot} aria-hidden="true" />
                         )}
                       </button>
-                    );
+                    ));
                   })}
                 </div>
               </div>
@@ -3117,222 +3442,260 @@ export function DrumEditor({
                 </button>
               </div>
             )}
-            {focused ? (
-              <div className={styles.focusNav}>
-                <button
-                  type="button"
-                  aria-label="Previous hit"
-                  disabled={!currentHit}
-                  onClick={() => focusHit(neighbours[currentHit - 1])}
-                >
-                  <ChevronLeft size={16} />
-                </button>
-                <strong aria-live="polite">{KIT[focused.drum].name}</strong>
-                <button
-                  type="button"
-                  aria-label="Next hit"
-                  disabled={currentHit === neighbours.length - 1}
-                  onClick={() => focusHit(neighbours[currentHit + 1])}
-                >
-                  <ChevronRight size={16} />
-                </button>
-                <button type="button" disabled={!!rhythm} onClick={() => setPanel('phrase')}>
-                  Phrase
-                </button>
-                <button type="button" aria-label="Finish focus" onClick={() => focusHit()}>
-                  <Check size={18} />
-                </button>
-              </div>
-            ) : (
-              <div className={styles.toolbar}>
-                <div
-                  className={styles.rhythm}
-                  role="group"
-                  aria-label={
-                    rhythm
-                      ? 'Equal steps'
-                      : cell.part === undefined
-                        ? 'Subdivision'
-                        : `Subdivision of ${partName(cell.part)}`
-                  }
-                  data-scope={cell.part === undefined ? 'beat' : 'eighth'}
-                >
-                  {rhythm && (
-                    <StepCounts
-                      value={rhythm.steps}
-                      perPage={allGrids ? 8 : 6}
-                      onPick={setSteps}
-                      selectedRef={(node) => {
-                        selectedGrid.current = node;
-                      }}
-                    />
-                  )}
-                  {(rhythm ? [] : inlineGrids).map((n) => {
-                    const label = gridName(n);
-                    return (
-                      <button
-                        key={`${span}-${n}`}
-                        type="button"
-                        aria-label={label}
-                        title={label}
-                        aria-pressed={cell.division === n}
-                        ref={cell.division === n ? selectedGrid : undefined}
-                        onClick={() => grid(n)}
-                      >
-                        <RhythmGlyph division={n} span={span} />
-                      </button>
-                    );
-                  })}
-                  {!rhythm && moreGrids.length > 0 && (
-                    <MoreRhythms
-                      options={moreGrids}
-                      active={cell.division}
-                      span={span}
-                      onPick={grid}
-                      triggerRef={(node) => {
-                        selectedGrid.current = node;
-                      }}
-                    />
-                  )}
-                </div>
-
-                <div className={styles.marks} role="group" aria-label="Articulation for new hits">
-                  {MARKS.filter((m) => m !== 'flam').map((m) => {
-                    const label = m[0].toUpperCase() + m.slice(1);
-                    return (
+            {/* The same two rows whatever they hold, so nothing below them moves. */}
+            <div className={styles.toolbar} data-focus={!!focused || undefined}>
+              {sticking && !focused ? (
+                <StickingTools
+                  hand={strokes[strokeAt]?.hits[0].hand}
+                  scope={selection ? scopeName : rhythm ? 'the rhythm' : `bar ${barIndex + 1}`}
+                  first={nextStroke(-1) === undefined}
+                  last={nextStroke(1) === undefined}
+                  empty={!stuck.length}
+                  onPattern={({ hands }) => writeSticking(stick(sheet, stuck, hands), true)}
+                  onHand={writeHand}
+                  onStep={(by) => toStroke(nextStroke(by)!, by > 0 ? 'forward' : 'back')}
+                  onSwap={() => writeSticking(swapHands(sheet, stuck))}
+                  onClear={() => writeSticking(setHands(sheet, stuck, () => undefined))}
+                  onDone={() => {
+                    toggleSticking();
+                    focusSoon(() => controls.current?.querySelector('[data-sticking-trigger]'));
+                  }}
+                />
+              ) : (
+                <>
+                  {focused ? (
+                    <div className={styles.focusNav}>
                       <button
                         type="button"
-                        key={m}
-                        aria-label={label}
-                        title={label}
-                        aria-pressed={mark === m}
-                        onClick={() => {
-                          setNotice('');
-                          setMark(mark === m ? undefined : m);
-                        }}
+                        aria-label="Previous hit"
+                        disabled={!currentHit}
+                        onClick={() => focusHit(neighbours[currentHit - 1])}
                       >
-                        <MarkGlyph mark={m} />
+                        <ChevronLeft size={16} />
                       </button>
-                    );
-                  })}
-                  <span className={styles.vdivSmall} aria-hidden="true" />
-                  <button
-                    ref={lockBtn}
-                    type="button"
-                    className={styles.lockTool}
-                    data-fam={drumFamily(drum)}
-                    aria-pressed={locked}
-                    aria-label={`Lock instrument · ${KIT[drum].name}`}
-                    title={
-                      locked ? `Unlock ${KIT[drum].name}` : `Lock ${KIT[drum].name} to tap counts`
-                    }
-                    onClick={() => {
-                      setNotice('');
-                      setLocked(!locked);
-                    }}
-                  >
-                    {locked ? <LockKeyhole size={13} /> : <Unlock size={13} />}
-                    <span className={styles.lockHead} aria-hidden="true">
-                      <MiniNotehead drum={drum} />
-                    </span>
-                  </button>
-                  <button type="button" disabled={!!rhythm} onClick={() => setPanel('phrase')}>
-                    Phrase
-                  </button>
-                  <button
-                    type="button"
-                    data-focus-trigger=""
-                    disabled={!neighbours.length}
-                    onClick={() =>
-                      focusHit(active.find((h) => h.drum === drum) ?? active[0] ?? neighbours[0])
-                    }
-                  >
-                    <Scan size={14} />
-                    Focus
-                  </button>
-                </div>
-              </div>
-            )}
+                      <strong aria-live="polite">{KIT[focused.drum].name}</strong>
+                      <button
+                        type="button"
+                        aria-label="Next hit"
+                        disabled={currentHit === neighbours.length - 1}
+                        onClick={() => focusHit(neighbours[currentHit + 1])}
+                      >
+                        <ChevronRight size={16} />
+                      </button>
+                      <button type="button" aria-label="Finish focus" onClick={() => focusHit()}>
+                        <Check size={18} />
+                      </button>
+                    </div>
+                  ) : (
+                    <div
+                      className={styles.rhythm}
+                      role="group"
+                      aria-label={
+                        rhythm
+                          ? 'Equal steps'
+                          : cell.part === undefined
+                            ? 'Subdivision'
+                            : `Subdivision of ${partName(cell.part)}`
+                      }
+                      data-scope={cell.part === undefined ? 'beat' : 'eighth'}
+                    >
+                      {rhythm && (
+                        <StepCounts
+                          value={rhythm.steps}
+                          perPage={allGrids ? 8 : 6}
+                          onPick={setSteps}
+                          selectedRef={(node) => {
+                            selectedGrid.current = node;
+                          }}
+                        />
+                      )}
+                      {(rhythm ? [] : inlineGrids).map((n) => {
+                        const label = gridName(n);
+                        return (
+                          <button
+                            key={`${span}-${n}`}
+                            type="button"
+                            aria-label={label}
+                            title={label}
+                            aria-pressed={cell.division === n}
+                            ref={cell.division === n ? selectedGrid : undefined}
+                            onClick={() => grid(n)}
+                          >
+                            <RhythmGlyph division={n} span={span} />
+                          </button>
+                        );
+                      })}
+                      {!rhythm && moreGrids.length > 0 && (
+                        <MoreRhythms
+                          options={moreGrids}
+                          active={cell.division}
+                          span={span}
+                          onPick={grid}
+                          triggerRef={(node) => {
+                            selectedGrid.current = node;
+                          }}
+                        />
+                      )}
+                    </div>
+                  )}
+                  <div className={styles.marks}>
+                    {focused ? (
+                      <>
+                        <MarkButtons value={focused} onPick={pickBrush} />
+                        <span className={styles.vdivSmall} aria-hidden="true" />
+                        <HandButtons
+                          value={focused}
+                          disabled={drumFamily(focused.drum) === 'foot'}
+                          onPick={pickBrush}
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <BrushTools
+                          value={selection ? brushOf(sheet, selection) : brush}
+                          sticky={!selection}
+                          onPick={pickBrush}
+                          onClear={() => {
+                            setNotice('');
+                            setBrush({});
+                          }}
+                        />
+                        <span className={styles.vdivSmall} aria-hidden="true" />
+                        <button
+                          ref={lockBtn}
+                          type="button"
+                          className={styles.lockTool}
+                          data-fam={drumFamily(drum)}
+                          aria-pressed={locked}
+                          aria-label={`Lock instrument · ${KIT[drum].name}`}
+                          title={
+                            locked
+                              ? `Unlock ${KIT[drum].name}`
+                              : `Lock ${KIT[drum].name} to tap counts`
+                          }
+                          onClick={() => {
+                            setNotice('');
+                            setLocked(!locked);
+                          }}
+                        >
+                          {locked ? <LockKeyhole size={13} /> : <Unlock size={13} />}
+                          <span className={styles.lockHead} aria-hidden="true">
+                            <MiniNotehead drum={drum} />
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.stickingTrigger}
+                          data-sticking-trigger=""
+                          aria-label="Sticking"
+                          title="Write the sticking"
+                          onClick={toggleSticking}
+                        >
+                          RL
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      className={styles.word}
+                      disabled={!!rhythm}
+                      onClick={() => setPanel('phrase')}
+                    >
+                      Phrase
+                    </button>
+                    {!focused && (
+                      <button
+                        type="button"
+                        className={styles.word}
+                        data-focus-trigger=""
+                        disabled={!neighbours.length}
+                        onClick={() =>
+                          focusHit(
+                            active.find((h) => h.drum === drum) ?? active[0] ?? neighbours[0],
+                          )
+                        }
+                      >
+                        <Scan size={14} />
+                        Focus
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
 
             <div className={styles.padZone}>
               {!linked && statusChip}
-              <BeatPad
-                focus={focused}
-                onFocusHit={focusHit}
-                onGrace={grace}
-                onDragGrace={setDragGrace}
-                beat={beat}
-                cell={cell}
-                scopeKey={
-                  rhythm
-                    ? `rhythm:${draft.rhythm}`
-                    : `${barIndex}:${beatIndex}:${beat.split ? part : 'beat'}`
-                }
-                counter={counter}
-                ghosts={ghosts}
-                motion={motion}
-                index={beatIndex}
-                length={length}
-                step={step}
-                stepTo={stepRange && scope.to}
-                locked={locked && !focused ? drum : undefined}
-                empty={barEmpty && !statusText}
-                activeDrums={activeDrums}
-                layoutKey={`${sideMode ? 'side' : 'bottom'}:${slimMode ? 'slim' : 'full'}:${landscape ? 'land' : 'port'}`}
-                onStep={(nextStep) => select(stepOnPad(nextStep), undefined, { kind: 'steps' })}
-                onStepRange={extendSteps}
-                onHit={hit}
-                rail={
-                  focused ? (
-                    <div className={styles.focusRail}>
-                      <HitTools
-                        hit={focused}
-                        hits={active}
-                        change={(patch) => updateHit(focused, patch)}
-                      />
-                      <div className={styles.focusBottom}>
-                        {hasGrace(focused) && (
-                          <button
-                            type="button"
-                            className={styles.graceChoice}
-                            ref={graceChoice}
-                            aria-pressed={selecting}
-                            onClick={() => {
-                              setNotice('');
-                              setPicking(!picking);
-                            }}
-                          >
-                            {selecting ? 'Cancel pick' : 'Grace drum'}
-                          </button>
-                        )}
-                        {bank}
-                      </div>
-                    </div>
-                  ) : sideMode ? (
-                    <div className={styles.sideCol}>
-                      <SideKit
-                        key={slimMode ? 'slim' : 'full'}
-                        drums={slimMode ? SLIM_PAGES[slimPage] : extra ? EXTRAS : SIDE_KIT_DRUMS}
-                        more={moreDrums}
-                        {...kitProps}
-                      />
-                      <div className={styles.sideActions}>
-                        {clearBeatBtn}
-                        {splitBtn}
-                        {!moreDrums && bank}
-                        {repeatBeatBtn}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className={styles.padRail}>
-                      {clearBeatBtn}
-                      {splitBtn}
-                      {repeatBeatBtn}
-                      {!moreDrums && bank}
-                    </div>
-                  )
-                }
-              />
+              <div
+                className={styles.padGrid}
+                data-focus={!!focused || undefined}
+                style={{ '--pads': pads.length } as CSSProperties}
+              >
+                {pads.map((pad, i) => (
+                  <BeatPad
+                    key={pads.length > 1 ? i : 0}
+                    {...pad}
+                    focus={focused}
+                    onFocusHit={focusHit}
+                    onGrace={grace}
+                    onDragGrace={setDragGrace}
+                    lanes={!i}
+                    counter={counter}
+                    motion={motion}
+                    locked={locked && !focused ? drum : undefined}
+                    activeDrums={activeDrums}
+                    layoutKey={`${sideMode ? 'side' : 'bottom'}:${slimMode ? 'slim' : 'full'}:${landscape ? 'land' : 'port'}:${pads.length}`}
+                    rail={
+                      i < pads.length - 1 ? undefined : focused ? (
+                        <div className={styles.focusRail}>
+                          <HitTools hit={focused} hits={active} onPick={pickBrush} />
+                          <div className={styles.focusBottom}>
+                            {hasGrace(focused) && (
+                              <button
+                                type="button"
+                                className={styles.graceChoice}
+                                ref={graceChoice}
+                                aria-pressed={selecting}
+                                onClick={() => {
+                                  setNotice('');
+                                  setPicking(!picking);
+                                }}
+                              >
+                                {selecting ? 'Cancel pick' : 'Grace drum'}
+                              </button>
+                            )}
+                            {bank}
+                          </div>
+                        </div>
+                      ) : sideMode ? (
+                        <div className={styles.sideCol}>
+                          <SideKit
+                            key={slimMode ? 'slim' : 'full'}
+                            drums={
+                              slimMode ? SLIM_PAGES[slimPage] : extra ? EXTRAS : SIDE_KIT_DRUMS
+                            }
+                            more={moreDrums}
+                            {...kitProps}
+                          />
+                          <div className={styles.sideActions}>
+                            {clearBeatBtn}
+                            {splitBtn}
+                            {!moreDrums && bank}
+                            {repeatBeatBtn}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className={styles.padRail}>
+                          {clearBeatBtn}
+                          {splitBtn}
+                          {repeatBeatBtn}
+                          {!moreDrums && bank}
+                        </div>
+                      )
+                    }
+                  />
+                ))}
+              </div>
             </div>
 
             {!sideMode && (

@@ -16,8 +16,7 @@ export type Brush = Pick<DrumHit, 'mark' | 'stroke' | 'technique' | 'hand'>;
 type Property = keyof Brush;
 const PROPERTIES: Property[] = ['mark', 'stroke', 'technique', 'hand'];
 
-/** Everything a brush can hold, in the order the palette offers it. */
-export const BRUSHES = [
+const CHOICES = [
   { id: 'accent', name: 'Accent', brush: { mark: 'accent' } },
   { id: 'ghost', name: 'Ghost', brush: { mark: 'ghost' } },
   { id: 'marcato', name: 'Marcato', brush: { mark: 'marcato' } },
@@ -33,7 +32,9 @@ export const BRUSHES = [
   { id: 'left', name: 'Left hand', brush: { hand: 'L' } },
   { id: 'right', name: 'Right hand', brush: { hand: 'R' } },
 ] as const satisfies { id: string; name: string; brush: Brush }[];
-export type BrushChoice = (typeof BRUSHES)[number];
+export type BrushChoice = { id: (typeof CHOICES)[number]['id']; name: string; brush: Brush };
+/** Everything a brush can hold, in the order the palette offers it. */
+export const BRUSHES: readonly BrushChoice[] = CHOICES;
 
 /** Which drums a choice suits, for the palette. The rest take the hit without it. */
 export const BRUSH_DRUMS: Partial<Record<BrushChoice['id'], string>> = {
@@ -72,7 +73,7 @@ export function brushFor(drum: Drum, brush: Brush): Brush {
       Object.assign(own, { [key]: brush[key] });
   return own;
 }
-const has = (hit: DrumHit, brush: Brush) =>
+export const hasBrush = (hit: DrumHit, brush: Brush) =>
   PROPERTIES.every(
     (key) => !brush[key] || (key === 'stroke' ? strokeOf(hit) : hit[key]) === brush[key],
   );
@@ -125,7 +126,7 @@ export function paintHit(
   const old = beat.hits[index];
   if (old) beat.hits.splice(index, 1);
   const painted = Object.keys(own).length > 0;
-  if (old?.drum === drum && (!painted || has(old, own))) return;
+  if (old?.drum === drum && (!painted || hasBrush(old, own))) return;
   const hit = dress(old?.drum === drum ? old : { tick, drum }, own);
   if (own.stroke && crowded(beat.hits, hit)) delete hit.stroke;
   beat.hits.push(hit);
@@ -141,7 +142,7 @@ export function brushHits(
   const suits = (hit: DrumHit) => Object.keys(brushFor(hit.drum, brush)).length > 0;
   const chosen = layers.flatMap(({ hits, choose }) => hits.filter((h) => choose(h) && suits(h)));
   if (!chosen.length) return;
-  const off = chosen.every((h) => has(h, brushFor(h.drum, brush)));
+  const off = chosen.every((h) => hasBrush(h, brushFor(h.drum, brush)));
   return layers.map(({ hits, choose }) => {
     let next = hits;
     for (const hit of hits) {
@@ -170,7 +171,7 @@ export function toggleBrush(brush: Brush, choice: Brush): Brush {
 /** The choices a brush holds, for its buttons and its name. */
 export const brushChoices = (brush: Brush) =>
   BRUSHES.filter(({ brush: own }) =>
-    PROPERTIES.some((key) => key in own && (own as Brush)[key] === brush[key]),
+    PROPERTIES.some((key) => own[key] && own[key] === brush[key]),
   );
 /** "Ghost drag", "Accent left hand". */
 export const describeBrush = (brush: Brush) => {
