@@ -20,6 +20,7 @@ export function ArrangementPreview({
           sections={sections}
           songBpm={chart.content.bpm}
           meter={chart.content.meter}
+          tempoUnit={chart.content.tempoUnit}
           source={chart.source}
           lyricCues={chart.content.lyricCues}
           compact

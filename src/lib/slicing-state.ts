@@ -13,6 +13,7 @@ export function isUntouchedLyricStart(chart: Chart): boolean {
     section.name === 'Section A' &&
     section.titleMode !== 'custom' &&
     section.bars === null &&
+    !section.expression &&
     section.bpm === null &&
     !section.meter &&
     !section.pickup &&

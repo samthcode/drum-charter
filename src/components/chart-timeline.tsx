@@ -34,6 +34,7 @@ import {
   type TimelineTempo,
   type SectionEditDraft,
 } from '@/lib/sheet';
+import { tempoText, tempoWords, type Tempo, type TempoUnit } from '@/lib/tempo-unit';
 import { InlineMusic, CueMusic } from './sheet-music';
 import { SectionLyrics } from './section-lyrics';
 import type { SectionEditField } from './section-edit-sheet';
@@ -72,6 +73,24 @@ export function TimelineNode({ section, ref }: { section: Section; ref?: Ref<HTM
         section.cue ? 'cue' : sheetDisplayRole(section.role) === 'chorus' ? 'chorus' : 'section'
       }
     />
+  );
+}
+
+function TimelineBpm({ tempo }: { tempo: Tempo }) {
+  const text = tempoText(tempo);
+  return (
+    <span className="timeline-bpm">
+      {text.endsWith(' BPM') ? (
+        <>
+          {text.slice(0, -4)} <small>BPM</small>
+        </>
+      ) : (
+        <>
+          <span aria-hidden="true">{text}</span>
+          <span className="sr-only">{tempoWords(tempo)}</span>
+        </>
+      )}
+    </span>
   );
 }
 
@@ -123,6 +142,7 @@ export function ChartTimeline({
   sections,
   meter,
   songBpm,
+  tempoUnit,
   duration,
   source,
   lyricCues,
@@ -144,6 +164,7 @@ export function ChartTimeline({
   sections: Section[];
   meter?: string;
   songBpm?: number | null;
+  tempoUnit?: TempoUnit;
   duration?: number | null;
   source?: LyricSource;
   lyricCues?: readonly LyricCue[];
@@ -173,21 +194,19 @@ export function ChartTimeline({
   const [notice, setNotice] = useState('');
 
   const tempos = useMemo(
-    () => timelineTempoChanges(sections, songBpm ?? null, meter),
-    [sections, songBpm, meter],
+    () => timelineTempoChanges(sections, songBpm ?? null, meter, tempoUnit),
+    [sections, songBpm, meter, tempoUnit],
   );
   const labelSignature = useMemo(
     () =>
-      compact
-        ? ''
-        : sections
-            .map((section) => sheetLabel(section, sections, prefs.sectionNumbering) ?? '')
-            .join('\u0000'),
-    [compact, prefs.sectionNumbering, sections],
+      sections
+        .map((section) => sheetLabel(section, sections, prefs.sectionNumbering) ?? '')
+        .join('\u0000'),
+    [prefs.sectionNumbering, sections],
   );
 
   useLayoutEffect(() => {
-    if (compact || !labelSignature) return;
+    if (!labelSignature) return;
     const timeline = listRef.current?.closest<HTMLElement>('.timeline');
     const labels = listRef.current?.querySelectorAll<HTMLElement>('.timeline-section');
     const canvas = getMeasureContext();
@@ -200,7 +219,7 @@ export function ChartTimeline({
       ...[...labels].map((label) => canvas.measureText(label.textContent ?? '').width),
     );
     timeline.style.setProperty('--section-width', `${Math.ceil(width) + 2}px`);
-  }, [compact, labelSignature, paired, chartSize, prefs.defaultChartScale]);
+  }, [labelSignature, paired, chartSize, prefs.defaultChartScale]);
 
   const activeEdit =
     editable && editingTarget
@@ -321,6 +340,7 @@ export function ChartTimeline({
                   lyricCues={lyricCues}
                   editable={editable}
                   gig={gig}
+                  showEstimates={!gig || prefs.gigShowEstimates}
                   compact={compact}
                   paired={paired}
                   showRowLyricButton={showRowLyricButton}
@@ -344,6 +364,7 @@ export function ChartTimeline({
             section={activeEdit.section}
             sections={sections}
             songBpm={songBpm}
+            tempoUnit={tempoUnit}
             duration={duration}
             source={source}
             meter={meter}
@@ -415,6 +436,7 @@ const TimelineRow = memo(function TimelineRow({
   lyricCues,
   editable,
   gig,
+  showEstimates,
   compact,
   paired,
   showRowLyricButton,
@@ -432,6 +454,7 @@ const TimelineRow = memo(function TimelineRow({
   lyricCues?: readonly LyricCue[];
   editable: boolean;
   gig: boolean;
+  showEstimates: boolean;
   compact: boolean;
   paired: boolean;
   showRowLyricButton: boolean;
@@ -454,12 +477,13 @@ const TimelineRow = memo(function TimelineRow({
     <>
       {tempos && (
         <span className="timeline-tempos" id={tempoId}>
-          {tempos.map(({ bar, bpm }) => (
+          {tempos.map(({ bar, tempo, meter, note }) => (
             <span className="timeline-tempo" key={bar}>
               {bar > 1 && `Bar ${bar} · `}
-              <span className="timeline-bpm">
-                {bpm} <small>BPM</small>
-              </span>{' '}
+              {meter && <span className="timeline-meter">{meter}</span>}
+              {meter && tempo && ' · '}
+              {tempo && <TimelineBpm tempo={tempo} />}
+              {note && `${meter || tempo ? ' · ' : ''}${note}`}{' '}
             </span>
           ))}
         </span>
@@ -467,7 +491,7 @@ const TimelineRow = memo(function TimelineRow({
       {notes}
     </>
   );
-  const showUncertain = !gig && isUncertainBars(section);
+  const showUncertain = showEstimates && isUncertainBars(section);
   const hasLyrics = !section.cue && section.lines.length > 0;
   const sectionLyricCues = source
     ? lyricCuesForSection(lyricCues, section, source, { pinnedOnly: true })

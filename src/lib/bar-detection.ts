@@ -1,3 +1,5 @@
+import { timingOptions } from './song-tempo';
+import { tempoBeats, tempoWords, writtenBeatSeconds, type TempoUnit } from './tempo-unit';
 import {
   barLength,
   barsInSeconds,
@@ -6,7 +8,7 @@ import {
   type SectionTiming,
   type Tempo,
 } from './section-tempo';
-import { beatsPerBar } from './count-in';
+import { sectionBars } from './bar-count';
 import {
   newSection,
   type Chart,
@@ -27,7 +29,8 @@ export type BarSnapResult = {
 export type TempoSuggestion = {
   baseBpm: number;
   suggestedBpm: number;
-  adjustment: 'none' | 'half' | 'double';
+  /** `third`: a compound metre's tempo that counted quavers rather than dotted crotchets. */
+  adjustment: 'none' | 'half' | 'double' | 'third';
   baseScore: number;
   suggestedScore: number;
 };
@@ -50,8 +53,17 @@ export type TimingGapSpot = {
 export type AutoTimingOptions = {
   bpm: number | null;
   meter?: string;
+  unit?: TempoUnit;
   duration?: number | null;
   allowTempoAdjustment?: boolean;
+};
+
+/** A song's tempo and length, as `timingOptions` reads them from a chart. */
+export type SongTiming = {
+  bpm: number | null;
+  meter?: string;
+  unit?: TempoUnit;
+  duration?: number | null;
 };
 
 export type AutoTimingResult = {
@@ -64,6 +76,9 @@ export type AutoTimingResult = {
 
 const MIN_BPM = 50;
 const MAX_BPM = 220;
+/** The same range felt in dotted crotchets. */
+const MIN_DOTTED_BPM = 33;
+const MAX_DOTTED_BPM = 150;
 const MIN_INTRO_OUTRO_RAW_BARS = 0.85;
 const MIN_INSTRUMENTAL_RAW_BARS = 3.5;
 const INSTRUMENTAL_GAP_FACTOR = 2.5;
@@ -74,7 +89,7 @@ function resolveBeatsPerBar(meterOrBeats?: string | number): number {
   if (typeof meterOrBeats === 'number') {
     return Number.isFinite(meterOrBeats) && meterOrBeats > 0 ? meterOrBeats : 4;
   }
-  return beatsPerBar(meterOrBeats);
+  return tempoBeats(meterOrBeats);
 }
 
 /**
@@ -132,10 +147,10 @@ function vocalStarts(
   for (const section of visibleStructuralSections(sections)) {
     const range = resolveRange(section, source);
     if (!range || range.start === range.end) continue;
-    const bpm = timings.get(section.id)!.runs[0].bpm;
+    const tempo = timings.get(section.id)!.runs[0];
     // Late singing puts the downbeat before the timestamp. Both neighbours use this boundary.
     const beats = section.vocalDelayBeats ? -section.vocalDelayBeats : (section.pickupBeats ?? 0);
-    const offset = bpm ? (beats * 60) / bpm : 0;
+    const offset = tempo.bpm ? beats * writtenBeatSeconds(tempo) : 0;
     starts.set(range.start, Math.max(0, source.lines[range.start].time! + offset));
   }
   return (line: number) => starts.get(line) ?? source.lines[line].time!;
@@ -189,8 +204,12 @@ export function suggestTempoAdjustment(
   sectionDurations: readonly number[],
   bpm: number,
   meterOrBeats: string | number = '4/4',
+  unit?: TempoUnit,
 ): TempoSuggestion {
   const bpb = resolveBeatsPerBar(meterOrBeats);
+  const dotted = unit === 'dotted-quarter';
+  const slowest = dotted ? MIN_DOTTED_BPM : MIN_BPM;
+  const fastest = dotted ? MAX_DOTTED_BPM : MAX_BPM;
   const baseEval = scoreTempoCandidate(sectionDurations, bpm, bpb);
   if (!baseEval) {
     return {
@@ -203,21 +222,27 @@ export function suggestTempoAdjustment(
   }
 
   const candidates: {
-    adjustment: 'half' | 'double';
+    adjustment: 'half' | 'double' | 'third';
     bpm: number;
     score: { meanPenalty: number; confidentRatio: number; validCount: number };
   }[] = [];
 
   const doubled = cleanTempo(bpm * 2);
-  if (doubled <= MAX_BPM) {
+  if (doubled <= fastest) {
     const score = scoreTempoCandidate(sectionDurations, doubled, bpb);
     if (score) candidates.push({ adjustment: 'double', bpm: doubled, score });
   }
 
   const halved = cleanTempo(bpm / 2);
-  if (halved >= MIN_BPM) {
+  if (halved >= slowest) {
     const score = scoreTempoCandidate(sectionDurations, halved, bpb);
     if (score) candidates.push({ adjustment: 'half', bpm: halved, score });
+  }
+
+  const third = cleanTempo(bpm / 3);
+  if (dotted && third >= slowest) {
+    const score = scoreTempoCandidate(sectionDurations, third, bpb);
+    if (score) candidates.push({ adjustment: 'third', bpm: third, score });
   }
 
   const qualifying = candidates.filter(
@@ -393,6 +418,7 @@ export function spotTimingGapsInSections(
   options: {
     bpm: number;
     meter?: string;
+    unit?: TempoUnit;
     duration?: number | null;
     dismissedSpots?: readonly string[];
     pinnedLines?: readonly number[];
@@ -405,9 +431,9 @@ export function spotTimingGapsInSections(
   };
   if (!hasValidLyricTiming(source) || !Number.isFinite(options.bpm) || options.bpm <= 0) return ctx;
 
-  const timings = sectionTimings(sections, options.bpm, options.meter);
+  const timings = sectionTimings(sections, options.bpm, options.meter, options.unit);
   const vocalStart = vocalStarts(sections, source, timings);
-  const songTempo = { bpm: options.bpm, meter: options.meter || '4/4' };
+  const opening = { bpm: options.bpm, meter: options.meter || '4/4', unit: options.unit };
   const dismissed = new Set(options.dismissedSpots ?? []);
   const duration = resolveDuration(source, options.duration);
   const { lines } = source;
@@ -415,7 +441,7 @@ export function spotTimingGapsInSections(
 
   // 1. Intro: 0:00 to first timestamped line, skipped if under ~1 bar.
   const firstTime = vocalStart(0);
-  const introRaw = firstTime / barLength(songTempo);
+  const introRaw = firstTime / barLength(opening);
   const visibleStart = visibleStructuralSections(sections);
   const existingIntro = visibleStart[0];
   const startsWithIntro =
@@ -438,7 +464,7 @@ export function spotTimingGapsInSections(
         'intro',
         0,
         snap,
-        `0.0–${firstTime.toFixed(1)}s before the first vocal line (~${snap.bars} bars at ${options.bpm} BPM).`,
+        `0.0–${firstTime.toFixed(1)}s before the first vocal line (~${snap.bars} bars at ${tempoWords(opening)}).`,
       );
       const insertAt = existingIntro ? sections.indexOf(existingIntro) : 0;
       sections.splice(Math.max(0, insertAt), 0, introSection);
@@ -525,7 +551,7 @@ export function spotTimingGapsInSections(
         spotKey,
         at,
         snap,
-        `${instStart.toFixed(1)}–${instEnd.toFixed(1)}s instrumental gap (~${snap.bars} bars at ${runs[0].bpm} BPM).`,
+        `${instStart.toFixed(1)}–${instEnd.toFixed(1)}s instrumental gap (~${snap.bars} bars at ${tempoWords(runs[0])}).`,
       );
       const ownerRawIndex = sections.indexOf(owner);
 
@@ -638,7 +664,7 @@ export function spotTimingGapsInSections(
           'outro',
           lines.length,
           outroSnap,
-          `${outroStart.toFixed(1)}–${duration.toFixed(1)}s after the final vocal line (~${outroSnap.bars} bars at ${runs[0].bpm} BPM).`,
+          `${outroStart.toFixed(1)}–${duration.toFixed(1)}s after the final vocal line (~${outroSnap.bars} bars at ${tempoWords(runs[0])}).`,
         );
         sections.push(outroSection);
         ctx.trimmedEndTimes.set(lastVocal.id, outroStart);
@@ -666,6 +692,7 @@ export function computeSectionSpans(
   options: {
     bpm?: number | null;
     meter?: string;
+    unit?: TempoUnit;
     duration?: number | null;
     trimmedEndTimes?: ReadonlyMap<string, number>;
     spottedSpans?: ReadonlyMap<string, { start: number; end: number }>;
@@ -677,7 +704,7 @@ export function computeSectionSpans(
   const visible = visibleStructuralSections(sections);
   const duration = resolveDuration(source, options.duration);
   const { median: songMedian } = computeSongMedianGap(source.lines);
-  const timings = sectionTimings(sections, options.bpm ?? null, options.meter);
+  const timings = sectionTimings(sections, options.bpm ?? null, options.meter, options.unit);
   const vocalStart = vocalStarts(sections, source, timings);
 
   const trimmedEndTimes = new Map<string, number>(options.trimmedEndTimes ?? []);
@@ -774,12 +801,13 @@ export function computeSectionSpans(
       after = timings.get(current.id)!.runs;
     if (!before[0].bpm || !after[0].bpm) continue;
     const raw = barsInSeconds(before, left.end - left.start);
-    const target = prev.bars && !prev.barsAuto ? prev.bars : Math.ceil(raw / 4) * 4;
+    const counted = sectionBars(prev);
+    const target = counted && !prev.barsAuto ? counted : Math.ceil(raw / 4) * 4;
     if (target - raw < 0.12 || target - raw > 0.75) continue;
     const boundary = left.start + secondsInBars(before, target);
     const remaining = barsInSeconds(after, right.end - boundary);
-    const expected =
-      current.bars && !current.barsAuto ? current.bars : Math.round(remaining / 4) * 4;
+    const written = sectionBars(current);
+    const expected = written && !current.barsAuto ? written : Math.round(remaining / 4) * 4;
     if (expected > 0 && Math.abs(remaining - expected) < 0.09) {
       spans.set(prev.id, { start: left.start, end: boundary });
       spans.set(current.id, { start: boundary, end: right.end });
@@ -819,7 +847,8 @@ function followCountedBars(
   for (let i = 0; i + 1 < visible.length; i++) {
     const section = visible[i],
       next = visible[i + 1];
-    if (!section.bars || section.barsAuto || section.expression) continue;
+    const count = sectionBars(section);
+    if (!count || section.barsAuto) continue;
     // An early or late vocal entry the drummer gave already places that downbeat.
     if (next.pickupBeats !== undefined || next.vocalDelayBeats !== undefined) continue;
     const left = spans.get(section.id),
@@ -830,13 +859,13 @@ function followCountedBars(
     if (!runs[0].bpm || !after[0].bpm) continue;
     const counted = barsInSeconds(runs, left.end - left.start);
     const shown = snapBarCount(counted)?.bars ?? Math.round(counted);
-    const shift = section.bars - shown;
+    const shift = count - shown;
     if (!shift || Math.abs(shift) > MAX_COUNT_SHIFT_BARS) continue;
     const boundary = left.start + secondsInBars(runs, counted + shift);
     const lyric = firstLyric(next);
     if (
       boundary >= right.end ||
-      (lyric !== undefined && boundary - lyric > (MAX_PICKUP_BEATS * 60) / after[0].bpm) ||
+      (lyric !== undefined && boundary - lyric > MAX_PICKUP_BEATS * writtenBeatSeconds(after[0])) ||
       barsInSeconds(after, right.end - boundary) < 1
     )
       continue;
@@ -849,7 +878,7 @@ export type TimingSpan = { id: string; start: number; end: number };
 export type TimingWindow = {
   /** The section's first sung line. */
   lyric: { time: number; text: string };
-  /** Seconds per beat at the section's downbeat. */
+  /** Seconds per written beat at the section's downbeat. */
   beat: number;
   current: TimingSpan;
   previous?: TimingSpan;
@@ -861,7 +890,7 @@ export type TimingWindow = {
 export function timingWindow(
   sections: readonly Section[],
   source: LyricSource,
-  options: { bpm: number | null; meter?: string; duration?: number | null },
+  options: SongTiming,
   sectionId: string,
 ): TimingWindow | null {
   if (!hasValidLyricTiming(source)) return null;
@@ -870,18 +899,19 @@ export function timingWindow(
   const section = visible[index];
   const range = section && resolveRange(section, source);
   if (!range || range.end <= range.start) return null;
-  const bpm = sectionTimings(sections, options.bpm, options.meter).get(sectionId)?.runs[0].bpm;
+  const tempo = sectionTimings(sections, options.bpm, options.meter, options.unit).get(sectionId)
+    ?.runs[0];
   const spans = computeSectionSpans(sections, source, options);
   const span = (other?: Section) => {
     const found = other && spans.get(other.id);
     return found && other ? { id: other.id, start: found.start, end: found.end } : undefined;
   };
   const current = span(section);
-  if (!bpm || !current) return null;
+  if (!tempo?.bpm || !current) return null;
   const line = source.lines[range.start];
   return {
     lyric: { time: line.time!, text: line.text },
-    beat: 60 / bpm,
+    beat: writtenBeatSeconds(tempo),
     current,
     previous: span(visible[index - 1]),
     next: span(visible[index + 1]),
@@ -897,6 +927,7 @@ export function computeSectionBarSuggestions(
   options: {
     bpm: number | null;
     meter?: string;
+    unit?: TempoUnit;
     duration?: number | null;
     trimmedEndTimes?: ReadonlyMap<string, number>;
     spottedSpans?: ReadonlyMap<string, { start: number; end: number }>;
@@ -904,7 +935,7 @@ export function computeSectionBarSuggestions(
 ): SectionBarSuggestion[] {
   if (options.bpm !== null && (!Number.isFinite(options.bpm) || options.bpm <= 0)) return [];
   const spans = computeSectionSpans(sections, source, options);
-  const timings = sectionTimings(sections, options.bpm, options.meter);
+  const timings = sectionTimings(sections, options.bpm, options.meter, options.unit);
   const results: SectionBarSuggestion[] = [];
   for (const section of visibleStructuralSections(sections)) {
     const span = spans.get(section.id);
@@ -941,17 +972,19 @@ function chartTempoFit(chart: Chart, duration?: number | null) {
     )
   )
     return null;
-  const spans = computeSectionSpans(chart.content.sections, chart.source, {
-    bpm,
-    meter: chart.content.meter,
-    duration,
-  });
+  const spans = computeSectionSpans(
+    chart.content.sections,
+    chart.source,
+    timingOptions(chart.content, duration),
+  );
   const durations = [...spans.values()].map((span) => span.end - span.start);
   if (durations.length < 2) return null;
-  const suggestion = suggestTempoAdjustment(durations, bpm, chart.content.meter);
+  const { meter, tempoUnit } = chart.content;
+  const beats = tempoBeats(meter, tempoUnit);
+  const suggestion = suggestTempoAdjustment(durations, bpm, beats, tempoUnit);
   // A preference for regular phrases alone is too weak to change the song.
   const confident = durations.filter((seconds) => {
-    const raw = calculateRawBars(seconds, suggestion.suggestedBpm, chart.content.meter);
+    const raw = calculateRawBars(seconds, suggestion.suggestedBpm, beats);
     return raw && snapBarCount(raw)?.confident;
   }).length;
   return {
@@ -984,9 +1017,9 @@ export function suggestBarsForSection(
     const next = sections.findIndex((s) => (resolveRange(s, source)?.start ?? -1) >= range.start);
     sections.splice(next < 0 ? sections.length : next, 0, section);
   }
-  const options = { bpm, meter: chart.content.meter, duration: fallbackDuration };
+  const options = timingOptions(chart.content, fallbackDuration);
   const span = computeSectionSpans(sections, source, options).get(section.id);
-  const timings = sectionTimings(sections, bpm, options.meter);
+  const timings = sectionTimings(sections, bpm, options.meter, options.unit);
   const timing = timings.get(section.id);
   if (!timing?.runs[0].bpm) return null;
   const vocalStart = vocalStarts(sections, source, timings);
@@ -1053,18 +1086,16 @@ export function applyAutoTimingToChart(
   const spotting =
     effectiveBpm && options.spotGaps !== false && sectioned
       ? spotTimingGapsInSections(chart.content.sections, chart.source, {
+          ...timingOptions(chart.content, options.duration),
           bpm: effectiveBpm,
-          meter: chart.content.meter,
-          duration: options.duration,
           dismissedSpots: chart.content.dismissedSpots,
           pinnedLines: chart.content.pinnedLines,
         })
       : { trimmedEndTimes: new Map(), spottedSpans: new Map(), spotsAdded: [] };
 
   const barSuggestions = computeSectionBarSuggestions(chart.content.sections, chart.source, {
+    ...timingOptions(chart.content, options.duration),
     bpm: effectiveBpm,
-    meter: chart.content.meter,
-    duration: options.duration,
     trimmedEndTimes: spotting.trimmedEndTimes,
     spottedSpans: spotting.spottedSpans,
   });

@@ -95,8 +95,11 @@ describe('one canonical export model', () => {
       note: 'Half-time',
     });
     const doc = buildRenderDocument(song, chart.content);
-    expect(doc.sections[0].changes[0]).toEqual({ bar: 'Bar 4', text: '90 BPM · 7/8 · Half-time' });
-    expect(doc.sections[1].musical).toBe('90 BPM · 7/8');
+    expect(doc.sections[0].changes[0]).toEqual({
+      bar: 'Bar 4',
+      text: 'quaver = 90 · 7/8 · Half-time',
+    });
+    expect(doc.sections[1].musical).toBe('quaver = 90 · 7/8');
     const hidden = buildRenderDocument(song, chart.content, { look: look({ showChanges: false }) });
     expect(hidden.sections[0].changes).toEqual([]);
   });

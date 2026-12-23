@@ -97,6 +97,7 @@ const PreferencesFields = z.object({
   keepAwake: KeepAwakeModeSchema.default('gig'),
   gigStartFocus: z.boolean().default(false),
   gigSwipeNav: z.boolean().default(true),
+  gigShowEstimates: z.boolean().default(true),
   gigUniformScale: z.boolean().default(false),
   gigShowUpNext: z.boolean().default(true),
   pedalNext: z.string().max(32).default('PageDown'),
