@@ -1,8 +1,5 @@
 import {
-  barMeter,
-  beatLengths,
   coveredBeats,
-  polyrhythmBars,
   polyrhythmsFit,
   POLYRHYTHM_STEPS,
   scoreBeats,
@@ -10,7 +7,6 @@ import {
   type BeatPlace,
   type BeatSpan,
   type DrumHit,
-  type DrumMeter,
   type DrumSheet,
   type Polyrhythm,
 } from './drums';
