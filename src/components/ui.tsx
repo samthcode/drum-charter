@@ -847,6 +847,17 @@ function cloneAsSeen(part: HTMLElement): HTMLElement {
   return copy;
 }
 
+/** Rails scrolled sideways, each with its twin in the copy. A copy starts every rail afresh. */
+function scrolledRails(part: HTMLElement, copy: HTMLElement) {
+  return [...part.children].flatMap((child, index) => {
+    const twins = copy.children[index].querySelectorAll('*');
+    if (!twins.length) return [];
+    return [...child.querySelectorAll('*')].flatMap(({ scrollLeft }, at) =>
+      scrollLeft ? [{ twin: twins[at], scrollLeft }] : [],
+    );
+  });
+}
+
 /**
  * A static, inert copy of an open sheet, drawn where the sheet was, above the page and
  * with its own backdrop, so the sheet can leave the top layer without vanishing.
@@ -871,10 +882,12 @@ function copySheet(dialog: HTMLDialogElement): SheetGhost | null {
   // Pin the copy where the sheet was drawn; the dialog's own rules position it by its
   // bottom edge, which a top-layer dialog and a fixed div share.
   ghost.style.height = `${rect.height}px`;
+  const rails: ReturnType<typeof scrolledRails> = [];
   for (const child of dialog.children) {
     // A previous sheet still fading out would come back at full opacity in the copy.
     if (child.classList.contains('pill-sheet-swap-out')) continue;
     const copy = cloneAsSeen(child as HTMLElement);
+    rails.push(...scrolledRails(child as HTMLElement, copy));
     copy.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'));
     ghost.append(copy);
   }
@@ -891,6 +904,7 @@ function copySheet(dialog: HTMLDialogElement): SheetGhost | null {
   // The pill tokens (width, radius, bottom inset) live on the persistent app shell.
   (document.querySelector('.app-shell') ?? document.body).append(backdrop, ghost);
   if (ghostBody && body) ghostBody.scrollTop = body.scrollTop;
+  for (const { twin, scrollLeft } of rails) twin.scrollLeft = scrollLeft;
   // Fresh elements replay their entrance animations (the bar's actions sliding in, and
   // so on). Skip each to its end so the copy starts exactly as the sheet looked.
   for (const animation of ghost.getAnimations({ subtree: true })) {

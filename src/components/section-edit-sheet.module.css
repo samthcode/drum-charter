@@ -513,6 +513,10 @@
 }
 
 @media (max-width: 420px) {
+  /* The count is in the field below; the name needs the room. */
+  .liveBars {
+    display: none;
+  }
   .sheetBarAction {
     padding: 0 9px;
   }

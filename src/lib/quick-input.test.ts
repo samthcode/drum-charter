@@ -150,6 +150,15 @@ describe('tempo and time signature', () => {
     ]);
   });
 
+  it('starts a section that has a time signature but no count', () => {
+    const { entries } = parseScript('Ch 4, Br 7/8, Outro at 90bpm');
+    expect(entries.map(({ role, own }) => [role, own])).toEqual([
+      ['chorus', {}],
+      ['bridge', { meter: '7/8' }],
+      ['outro', { bpm: 90 }],
+    ]);
+  });
+
   it('carries on from one written between sections', () => {
     expect(changes('120bpm\nV 8\n90bpm\nCh 8\nOutro 4')).toEqual([
       undefined,

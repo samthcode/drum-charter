@@ -147,12 +147,13 @@ function readHeading(text: string, seen: Map<string, number>): Heading | null {
   return { role, title, length: open + at };
 }
 
-/** Whether a new section starts here, part-way along a line: a name with a count or nothing else. */
+/** Whether a new section starts here, part-way along a line: a name with a count, a tempo or nothing else. */
 function startsSection(text: string, seen: Map<string, number>) {
   const heading = readHeading(text, new Map(seen));
   if (!heading || heading.cue) return false;
   const rest = text.slice(heading.length);
-  return /^\s*(?:[|,;]|$)/.test(rest) || COUNT.test(rest.replace(GAP, ''));
+  const next = rest.replace(GAP, '');
+  return /^\s*(?:[|,;]|$)/.test(rest) || COUNT.test(next) || readTiming(next) !== null;
 }
 
 type Item = { entry: ScriptEntry } | { timing: ScriptTiming };

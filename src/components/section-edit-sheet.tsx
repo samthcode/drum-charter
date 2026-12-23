@@ -470,14 +470,18 @@ export function SectionEditSheet({
   /** The page behind holds still while a form is open: show it what was just saved. */
   const refresh = () => hold?.(getLibrary());
   function slide(direction: 1 | -1) {
-    if (prefersReducedMotion()) return;
-    body.current?.animate(
-      [
-        { opacity: 0, transform: `translateX(${direction * 16}px)` },
-        { opacity: 1, transform: 'translateX(0)' },
-      ],
-      { duration: DUR_MED, easing: MOTION_EASE },
-    );
+    if (prefersReducedMotion() || !body.current) return;
+    for (const part of body.current.children) {
+      // How far through stays put while the sections go by.
+      if (part.classList.contains(styles.progress)) continue;
+      part.animate(
+        [
+          { opacity: 0.3, transform: `translateX(${direction * 16}px)` },
+          { opacity: 1, transform: 'translateX(0)' },
+        ],
+        { duration: DUR_MED, easing: MOTION_EASE },
+      );
+    }
   }
   function go(id: string, direction: 1 | -1) {
     setNeedsBars(false);
