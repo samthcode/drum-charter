@@ -302,14 +302,8 @@
 
 .kits {
   display: flex;
+  flex-wrap: wrap;
   gap: 2px;
-  margin-inline: -18px;
-  padding-inline: 18px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.kits::-webkit-scrollbar {
-  display: none;
 }
 :is(.player, .options) .kits button {
   flex: none;
@@ -391,6 +385,9 @@
   line-height: 1.2;
   color: var(--muted);
   white-space: nowrap;
+}
+.mixed {
+  color: var(--accent);
 }
 .options {
   display: grid;

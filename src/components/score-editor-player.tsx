@@ -9,7 +9,7 @@ import { BeatNote, ClickPanel, MixPanel, TempoPanel } from './score-player';
 import styles from './score-player.module.css';
 import { usePlayReadout } from './score-progress';
 import { PillSheet } from './ui';
-import { countedBeat, useScorePlayer, useSpaceToPlay } from './use-score-player';
+import { countedBeat, mixLabel, useScorePlayer, useSpaceToPlay } from './use-score-player';
 
 const LOOPS = ['off', 'all', 'here'] as const;
 
@@ -75,6 +75,7 @@ export function EditorTransport({
 }) {
   const beat = countedBeat(sheet);
   const tempo = Math.round((player.tempo * player.speedNow) / beat.quarters);
+  const mix = mixLabel(player.balance);
   const LoopIcon = player.loop === 'here' ? Repeat1 : Repeat;
   return (
     <>
@@ -100,14 +101,17 @@ export function EditorTransport({
         type="button"
         className={styles.readout}
         aria-haspopup="dialog"
-        aria-label={`Playback options, ${tempo} ${beat.name} a minute`}
+        aria-label={`Playback options, ${tempo} ${beat.name} a minute${mix ? `, ${mix.long}` : ''}`}
         title="Playback options"
         onClick={onOptions}
       >
         <strong>
           <BeatNote dotted={beat.dotted} /> {tempo}
         </strong>
-        <small>Bar {player.bar + 1}</small>
+        <small>
+          Bar {player.bar + 1}
+          {mix && <span className={styles.mixed}> · {mix.short}</span>}
+        </small>
       </button>
     </>
   );
@@ -171,7 +175,7 @@ export function PlaybackSheet({
           <ClickPanel player={player} countIn={false} />
         </section>
         <section>
-          <MixPanel player={player} sheet={sheet} link={false} />
+          <MixPanel player={player} link={false} />
         </section>
       </div>
     </PillSheet>
