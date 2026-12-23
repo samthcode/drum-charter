@@ -352,6 +352,10 @@ export function placeMarks(at: MarkSpace): PlacedMark[] {
       const drawn = row(...JUMP_MARKS[jump.kind](jump));
       return [block(jump.kind, opens ? home.left + 4 : home.right - 4 - drawn.box[2], drawn)];
     }),
+    -1,
+    true,
+    // A coda right after `D.C. al Coda` would read as part of it.
+    20,
   );
 
   settle([

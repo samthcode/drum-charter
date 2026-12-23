@@ -127,7 +127,7 @@ export function EndingTools({
       {endings && (
         <>
           {(range.plays > endings.length || endings.length > 2) && (
-            <div>
+            <div className={styles.pairs}>
               <button type="button" disabled={!more} onClick={() => more && onChange(more)}>
                 <Plus size={15} /> Ending
               </button>
@@ -226,7 +226,7 @@ export function JumpTools({
                 <svg
                   width="18"
                   height="22"
-                  viewBox={jump.kind === 'segno' ? '-2 -32 24 34' : '-14 -32 28 34'}
+                  viewBox="-16 -36 32 42"
                   fill="currentColor"
                   aria-hidden="true"
                   className={styles.sign}
@@ -235,7 +235,7 @@ export function JumpTools({
                 </svg>
               )}
               {jumpText(jump)}
-              {elsewhere && <small>from bar {elsewhere.bar + 1}</small>}
+              {elsewhere && <small>in bar {elsewhere.bar + 1}</small>}
             </button>
           );
         })}
