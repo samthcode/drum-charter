@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Request } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
 import { duplicateChart, newSong, uid, type Library } from '../src/lib/model';
@@ -243,13 +243,14 @@ test('choosing songs gives up on a recording that is still opening', async ({ pa
   const search = await openPillSearch(page);
   await search.fill('Northern');
   const results = page.getByRole('region', { name: 'Search matches', exact: true });
+  const isLyrics = (request: Request) => request.url().includes('action=lyrics');
+  const asked = page.waitForRequest(isLyrics);
   await results.getByRole('button', { name: /Northern Lights/ }).click();
+  await asked;
   await expect(
     results.locator('small', { hasText: 'Preparing lyrics and sections…' }),
   ).toBeVisible();
-  const cancelled = page.waitForEvent('requestfailed', (request) =>
-    request.url().includes('action=lyrics'),
-  );
+  const cancelled = page.waitForEvent('requestfailed', isLyrics);
   await page.getByRole('button', { name: 'Select songs', exact: true }).click();
   await cancelled;
   release();
