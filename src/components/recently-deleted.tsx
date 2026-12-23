@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { Circle, CircleCheck, Search, Trash2 } from 'lucide-react';
+import { dateLabel } from '@/lib/dates';
 import { scoreMeta, scoreName } from '@/lib/drums';
 import { pluralize } from '@/lib/format';
 import { type DeletedItem } from '@/lib/model-core';
@@ -80,13 +81,7 @@ export function RecentlyDeleted() {
                     <strong>{title}</strong>
                     <small>{detail}</small>
                   </span>
-                  <time dateTime={item.deletedAt}>
-                    {new Date(item.deletedAt).toLocaleDateString('en-GB', {
-                      day: 'numeric',
-                      month: 'short',
-                      year: 'numeric',
-                    })}
-                  </time>
+                  <time dateTime={item.deletedAt}>{dateLabel(item.deletedAt)}</time>
                 </button>
               </li>
             );
