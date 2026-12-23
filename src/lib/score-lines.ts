@@ -1,6 +1,8 @@
 import {
   barMeter,
   beatLengths,
+  closesRepeat,
+  meterChanges,
   passageAt,
   signAt,
   signSize,
@@ -28,9 +30,12 @@ export function repeatSpace(sheet: DrumSheet, bar: number, from: number, to: num
   const passage = passageAt(sheet, bar);
   return (
     (passage?.start === bar && !from ? 17 : 0) +
-    (passage?.end === bar && to === sheet.bars[bar].length ? 13 : 0)
+    (passage && closesRepeat(passage, bar) && to === sheet.bars[bar].length ? 13 : 0)
   );
 }
+
+/** Whether a time signature takes two figures side by side. */
+export const isWide = (meter: string) => meter.indexOf('/') === 2;
 
 export function measureWidths(measure: Measure) {
   return measureBeats(measure).map((b) => b.width);
@@ -43,7 +48,7 @@ export function staveLead(
   prefix: DrumMeter | 'clef' | 'barline',
   left = onsetEdges(beat.hits.filter((h) => h.tick === 0)).left,
 ) {
-  const base = prefix === 'barline' ? 20 : prefix === 'clef' ? 40 : prefix === '12/8' ? 90 : 72;
+  const base = prefix === 'barline' ? 20 : prefix === 'clef' ? 40 : isWide(prefix) ? 90 : 72;
   return base + Math.max(0, left - 11);
 }
 
@@ -54,7 +59,7 @@ export function measureBar(sheet: DrumSheet, bar: number) {
   const regions = regionBeats(sheet, bar);
   return {
     meter,
-    change: bar === 0 || meter !== barMeter(sheet, bar - 1),
+    change: meterChanges(sheet, bar),
     widths: measureWidths({
       beats,
       lengths: beatLengths(meter),

@@ -22,6 +22,7 @@ import {
   type BackupHealth,
   type Preferences,
 } from '@/lib/preferences-core';
+import { setCrossStick } from '@/lib/drum-style';
 import { useWorkspaceHasData } from './workspace';
 
 type PreferencesContextValue = {
@@ -53,6 +54,7 @@ export const BACKUP_EDIT_EVENT = 'drumcharter:library-edit';
 
 function applyDocumentAttributes(prefs: Preferences) {
   if (typeof document === 'undefined') return;
+  setCrossStick(prefs.crossStick);
   const root = document.documentElement;
   if (prefs.oledBlack) root.dataset.oled = 'true';
   else delete root.dataset.oled;

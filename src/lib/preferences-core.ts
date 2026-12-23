@@ -1,4 +1,5 @@
 import { COLLECTION_SORTS, type CollectionSort } from './collection-sort';
+import { CROSS_STICKS, type CrossStick } from './drum-style';
 import { DEFAULT_SHEET_MUSIC_SCALE, SHEET_MUSIC_SCALE_MAX, SHEET_MUSIC_SCALE_MIN } from './drums';
 import {
   DEFAULT_LISTEN_PROVIDER,
@@ -29,6 +30,8 @@ export type Preferences = {
   chartDensity: 'standard' | 'compact';
   /** Where the drum editor pastes when no range is selected. */
   drumPasteMode: 'overwrite' | 'new-bar';
+  /** How every score on this device writes a cross-stick. */
+  crossStick: CrossStick;
   defaultHighlights: 'chorus-bridge' | 'chorus-only' | 'none';
   highlightPalette: 'orchid' | 'highvis' | 'minimal';
   showPinnedCues: boolean;
@@ -126,6 +129,7 @@ export const SETTINGS_GROUP_KEYS: Record<SettingsGroup, readonly PresetKey[]> = 
     'defaultSheetMusicScale',
     'chartDensity',
     'drumPasteMode',
+    'crossStick',
     'wideLayout',
     'showPinnedCues',
     'sectionNumbering',
@@ -181,6 +185,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   defaultSheetMusicScale: DEFAULT_SHEET_MUSIC_SCALE,
   chartDensity: 'standard',
   drumPasteMode: 'overwrite',
+  crossStick: 'cross',
   defaultHighlights: 'chorus-bridge',
   highlightPalette: 'orchid',
   showPinnedCues: true,
@@ -271,6 +276,7 @@ export function parsePreferences(input: unknown): Preferences {
     ),
     chartDensity: oneOf(raw.chartDensity, ['standard', 'compact'] as const, 'standard'),
     drumPasteMode: oneOf(raw.drumPasteMode, ['overwrite', 'new-bar'] as const, 'overwrite'),
+    crossStick: oneOf(raw.crossStick, CROSS_STICKS, 'cross'),
     defaultHighlights: oneOf(
       raw.defaultHighlights,
       ['chorus-bridge', 'chorus-only', 'none'] as const,

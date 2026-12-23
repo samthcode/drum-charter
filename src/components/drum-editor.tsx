@@ -58,6 +58,11 @@ import {
   barMeter,
   setMeters,
   METRES,
+  endOf,
+  meterChanges,
+  meterLabel,
+  groupingOf,
+  signatureOf,
   PART_DIVISIONS,
   PART_LENGTH,
   PART_NAMES,
@@ -165,6 +170,7 @@ import {
 import { GraceGroup, graceSlur } from './drum-curves';
 import { RepeatTools, PhraseTools } from './drum-directions';
 import { HitTools } from './drum-hit-tools';
+import { GroupingSelect } from './meter-grouping';
 import { symbols } from './music-symbols';
 import { ActionMenu } from './action-menu';
 import styles from './drum-editor.module.css';
@@ -1683,7 +1689,7 @@ export function DrumEditor({
     });
   if (nextOpsSide !== opsSide) setOpsSide(nextOpsSide);
   const allGrids = room.width >= 8 * 44 + 16 && !landscape;
-  const group = activeMeter === '5/8' ? '2+3' : activeMeter === '7/8' ? '2+2+3' : '';
+  const group = new Set(lengths).size > 1 ? groupingOf(activeMeter) : '';
   const gridName = (n: number) => GRIDS[span][n];
   const grids = cell.part === undefined ? divisions(length) : [...PART_DIVISIONS];
   const inlineGrids = allGrids ? grids : grids.slice(0, 6);
@@ -2101,9 +2107,7 @@ export function DrumEditor({
     // even on an otherwise empty beat that follows the selected grid.
     if (
       next.sheet.expressions === sheet.expressions &&
-      sheet.expressions?.some(
-        (e) => !onGrid(next.sheet, e.at) || (e.kind !== 'dynamic' && !onGrid(next.sheet, e.end)),
-      )
+      sheet.expressions?.some((e) => !onGrid(next.sheet, e.at) || !onGrid(next.sheet, endOf(e)))
     ) {
       setNotice('That change would move a phrase mark.');
       return;
@@ -2207,9 +2211,7 @@ export function DrumEditor({
       else
         next.sheet.bars[barIndex].forEach((item, i) => {
           const here = (p: Point) => p.bar === barIndex && p.beat === i;
-          const marked = sheet.expressions?.some(
-            (e) => here(e.at) || (e.kind !== 'dynamic' && here(e.end)),
-          );
+          const marked = sheet.expressions?.some((e) => here(e.at) || here(endOf(e)));
           if (
             item === current ||
             (!marked && !item.hits.length && !item.split && lengths[i] === length)
@@ -2377,7 +2379,7 @@ export function DrumEditor({
     } else hit({ step, drum: d });
   }
 
-  const fallback = `${sheet.bars.length}-bar ${sheet.meters ? 'mixed-metre' : sheet.meter} groove`;
+  const fallback = `${sheet.bars.length}-bar ${meterLabel(sheet).replace('Mixed', 'mixed-metre')} groove`;
   const statusTone = notice ? 'alert' : locked ? 'locked' : undefined;
   const statusText =
     notice ||
@@ -2691,7 +2693,7 @@ export function DrumEditor({
               onChange={(e) => setName(e.target.value)}
             />
             <select
-              value={activeMeter}
+              value={signatureOf(activeMeter)}
               title={`Time signature for bar ${barIndex + 1}`}
               aria-label="Time signature for this bar"
               aria-describedby="bar-signature"
@@ -2726,6 +2728,17 @@ export function DrumEditor({
                 <option key={m}>{m}</option>
               ))}
             </select>
+            <GroupingSelect
+              sheet={sheet}
+              bar={barIndex}
+              onBlocked={setNotice}
+              change={(fn) =>
+                edit((next) => {
+                  fn(next.sheet);
+                  if (!rhythm) next.beat = next.part = next.step = 0;
+                })
+              }
+            />
           </div>
 
           <div
@@ -2907,7 +2920,7 @@ export function DrumEditor({
                         bar={measure}
                         meter={barMeter(sheet, i)}
                         first={i === 0}
-                        change={i > 0 && barMeter(sheet, i) !== barMeter(sheet, i - 1)}
+                        change={i > 0 && meterChanges(sheet, i)}
                       />
                     </button>
                   ))}

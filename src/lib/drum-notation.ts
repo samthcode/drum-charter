@@ -1,9 +1,14 @@
 import {
+  beatGroups,
+  signatureOf,
+  type DrumMeter,
   type Expression,
   PART_LENGTH,
   fitsGrid,
   gridTick,
   isFoot,
+  isPhrase,
+  isSpan,
   hasGrace,
   headOf,
   KIT,
@@ -304,6 +309,10 @@ export function graceChord(hits: DrumHit[]) {
 export function emphasis(h: DrumHit) {
   return h.mark === 'accent' || h.mark === 'marcato' ? h.mark : undefined;
 }
+/** The emphasis that every head on a stem shares. It goes beyond the stem, and any other is tucked
+ * against its own head. */
+export const chordEmphasis = (hits: DrumHit[]) =>
+  hits.length && hits.every((h) => h.mark === hits[0].mark) ? emphasis(hits[0]) : undefined;
 export function footShift(hits: DrumHit[]) {
   const feet = hits.filter((h) => isFoot(h.drum));
   if (!feet.length || !hits.some((h) => h.drum === 'floor2')) return 0;
@@ -550,8 +559,8 @@ export function measureBeats(
     // Preserve the rhythm inside a beat while allocating room for expression
     // endpoints, even where an editor step itself contains no note.
     const anchors = new Set<number>();
-    for (const e of expressions ?? []) {
-      for (const p of e.kind === 'dynamic' ? [e.at] : [e.at, e.end]) {
+    for (const e of (expressions ?? []).filter(isPhrase)) {
+      for (const p of isSpan(e) ? [e.at, e.end] : [e.at]) {
         if (p.bar === bar && p.beat === i)
           anchors.add(steps.find((s) => Math.round(s.at) === p.tick)?.at ?? p.tick);
       }
@@ -572,14 +581,22 @@ export function restSpans(
   feet: boolean | undefined,
   from: number,
   to: number,
-  meter: string,
+  meter: DrumMeter,
   regions?: readonly (RegionBeat | undefined)[],
 ) {
   const spans = beats.map(() => 1);
-  if (!['2/4', '4/4', '6/4'].includes(meter)) return spans;
+  if (!signatureOf(meter).endsWith('/4')) return spans;
   const silent = (b: DrumBeat) =>
     !b.hits.some((h) => feet === undefined || isFoot(h.drum) === feet);
-  for (let i = from + (from % 2); i + 1 < to; i += 2) {
+  // Pairs start at each group, and none may be cut by a line that starts at an odd beat.
+  let start = 0;
+  const pairs = beatGroups(meter).flatMap((size) => {
+    const first = start;
+    start += size;
+    return size % 2 ? [] : Array.from({ length: size / 2 }, (_, i) => first + 2 * i);
+  });
+  for (const i of pairs) {
+    if (i < from || i + 1 >= to) continue;
     if (silent(beats[i]) && silent(beats[i + 1]) && !regions?.[i] && !regions?.[i + 1]) {
       spans[i] = 2;
       spans[i + 1] = 0;

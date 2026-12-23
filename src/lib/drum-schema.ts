@@ -21,7 +21,16 @@ import {
   validExpression,
   MARKS,
   barMeter,
-  METRES,
+  FEELS,
+  isMeter,
+  TEMPO_RANGE,
+  TEMPO_UNITS,
+  TEXT_MAX,
+  TEXT_PATTERN,
+  validEndings,
+  validJumps,
+  type DrumMeter,
+  type TempoUnit,
   PART_DIVISIONS,
   PART_LENGTH,
   SCORE_NAME_MAX,
@@ -30,11 +39,33 @@ import {
 } from './drums';
 
 const index = z.int().nonnegative();
-const point = z.object({ bar: index, beat: index.max(5), tick: index.max(71) });
+const beatIndex = index.max(7);
+const point = z.object({ bar: index, beat: beatIndex, tick: index.max(71) });
+const meter = z.custom<DrumMeter>(isMeter, 'Unknown time signature.');
 const expression = z.discriminatedUnion('kind', [
   z.object({ at: point, kind: z.literal('dynamic'), value: z.enum(DYNAMICS) }),
   z.object({ at: point, kind: z.enum(['crescendo', 'diminuendo']), end: point }),
   z.object({ at: point, kind: z.literal('swell'), end: point, drum: z.enum(DRUMS) }),
+  z.object({
+    at: point,
+    kind: z.literal('text'),
+    text: z.string().trim().min(1).max(TEXT_MAX).regex(TEXT_PATTERN),
+    below: z.boolean().optional(),
+  }),
+  z.object({ at: point, kind: z.literal('feel'), value: z.enum(FEELS) }),
+  z.object({
+    at: point,
+    kind: z.literal('tempo'),
+    bpm: z.int().min(TEMPO_RANGE[0]).max(TEMPO_RANGE[1]),
+    unit: z.enum(Object.keys(TEMPO_UNITS) as TempoUnit[]),
+  }),
+  z.object({ at: point, kind: z.enum(['rit', 'accel']), end: point }),
+  z.object({ at: point, kind: z.enum(['a-tempo', 'fermata']) }),
+]);
+const until = z.enum(['fine', 'coda']).optional();
+const jump = z.discriminatedUnion('kind', [
+  z.object({ bar: index, kind: z.enum(['segno', 'coda', 'to-coda', 'fine']) }),
+  z.object({ bar: index, kind: z.enum(['da-capo', 'dal-segno']), until }),
 ]);
 const hit = z
   .object({
@@ -44,7 +75,9 @@ const hit = z
     stroke: z.enum(['flam', 'drag', 'buzz']).optional(),
     graceFrom: z.enum(DRUMS).optional(),
     hand: z.enum(['L', 'R']).optional(),
-    technique: z.enum(['cross-stick', 'rimshot', 'bark', 'half-open', 'choke']).optional(),
+    technique: z
+      .enum(['cross-stick', 'rimshot', 'bark', 'half-open', 'choke', 'splash'])
+      .optional(),
   })
   .refine((h) => {
     if (h.hand && isFoot(h.drum)) return false;
@@ -64,6 +97,8 @@ const hit = z
         return h.drum === 'snare' && h.stroke !== 'buzz';
       case 'choke':
         return isCymbal(h.drum);
+      case 'splash':
+        return h.drum === 'pedal';
       default:
         return true;
     }
@@ -99,28 +134,38 @@ export const DrumSheetSchema = z
         sourceId: scoreId,
       })
       .optional(),
-    meter: z.enum(METRES),
-    meters: z.array(z.enum(METRES)).optional(),
+    meter,
+    meters: z.array(meter).optional(),
     folder: ScoreFolderSchema.optional(),
     hidden: z.boolean().optional(),
     scale: z.int().min(SHEET_MUSIC_SCALE_MIN).max(SHEET_MUSIC_SCALE_MAX).optional(),
     signs: z.array(z.object({ bar: index, kind: z.enum(['one', 'two', 'written']) })).optional(),
     passages: z
-      .array(z.object({ start: index, end: index, plays: z.int().min(2).max(999) }))
+      .array(
+        z.object({
+          start: index,
+          end: index,
+          plays: z.int().min(2).max(999),
+          endings: z
+            .array(z.object({ bar: index, passes: z.array(z.int().min(1).max(999)).min(1) }))
+            .optional(),
+        }),
+      )
       .optional(),
+    jumps: z.array(jump).optional(),
     expressions: z.array(expression).optional(),
     polyrhythms: z
       .array(
         z.object({
           bar: index,
-          beat: index.max(5),
-          beats: z.int().min(1).max(24),
+          beat: beatIndex,
+          beats: z.int().min(1).max(32),
           steps: z.int().min(POLYRHYTHM_STEPS[0]).max(POLYRHYTHM_STEPS[1]),
           hits: z.array(hit).max(POLYRHYTHM_STEPS[1] * DRUMS.length),
         }),
       )
       .optional(),
-    bars: z.array(z.array(beat).min(1).max(6)).min(1),
+    bars: z.array(z.array(beat).min(1).max(8)).min(1),
   })
   .refine((sheet) => {
     if (
@@ -156,6 +201,7 @@ export const DrumSheetSchema = z
       if (
         p.start > p.end ||
         p.end >= sheet.bars.length ||
+        !validEndings(p) ||
         sheet.passages!.slice(0, i).some((q) => q.start <= p.end && q.end >= p.start)
       )
         return false;
@@ -170,10 +216,12 @@ export const DrumSheetSchema = z
       }
     }
     return (
-      sheet.expressions?.every(
+      validJumps(sheet) &&
+      (sheet.expressions?.every(
         (e, i) =>
           validExpression(sheet, e) && !sheet.expressions!.slice(0, i).some((f) => conflicts(e, f)),
-      ) ?? true
+      ) ??
+        true)
     );
   }, 'Invalid repeat or expression.')
   .refine(

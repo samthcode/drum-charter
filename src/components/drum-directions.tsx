@@ -11,6 +11,7 @@ import {
   conflicts,
   gridTicks,
   isCymbal,
+  isSpan,
   joinedBars,
   nextCymbal,
   passageAt,
@@ -19,9 +20,22 @@ import {
   signSize,
   type DrumSheet,
   type Expression,
+  type Passage,
   type Point,
   type BarSign,
 } from '@/lib/drums';
+import { EndingTools, JumpTools, cutByEnding, resized } from './drum-form-tools';
+import {
+  EndPicker,
+  MarksInBar,
+  TextMarks,
+  TimeMarks,
+  blockedBy,
+  pageOf,
+  type MarkPage,
+  type MarkProps,
+} from './drum-marks';
+import { PillChoiceStrip } from './pill-dock';
 import { PillSheet, type PillSheetHandle } from './ui';
 import styles from './drum-editor.module.css';
 
@@ -42,7 +56,8 @@ export function RepeatTools({
   const sign = signAt(sheet, bar);
   const linked = sign && sign.kind !== 'written';
   const passage = passageAt(sheet, bar);
-  const [range, setRange] = useState(passage ?? { start: bar, end: bar, plays: 2 });
+  const [page, setPage] = useState<'repeats' | 'jumps'>('repeats');
+  const [range, setRange] = useState<Passage>(passage ?? { start: bar, end: bar, plays: 2 });
   const [replace, setReplace] = useState<BarSign>();
   const overlap = sheet.passages?.some(
     (p) => p !== passage && p.start <= range.end && p.end >= range.start,
@@ -50,6 +65,10 @@ export function RepeatTools({
   // Playing a passage again would start or end in the middle of a polyrhythm that crosses it.
   const whole = joinedBars(sheet, range.start, range.end);
   const cuts = whole[0] < range.start || whole[1] > range.end;
+  const cut = cutByEnding(sheet, range);
+  const following = sheet.passages?.filter((p) => p !== passage && p.start > range.end) ?? [];
+  const room = Math.min(sheet.bars.length, ...following.map((p) => p.start)) - 1;
+  const resize = (next: Partial<Passage>) => setRange(resized(range, next, room));
   function save(fn: (draft: DrumSheet) => void) {
     change(fn);
     modal.current?.close();
@@ -86,6 +105,21 @@ export function RepeatTools({
       sheetRef={modal}
       closeLabel="Close repeats"
       onClose={close}
+      morphKey={page}
+      actions={
+        !replace && (
+          <PillChoiceStrip
+            ariaLabel="Repeats"
+            value={page}
+            options={[
+              { value: 'repeats', label: 'Repeats' },
+              { value: 'jumps', label: 'D.C. and D.S.' },
+            ]}
+            onSelect={setPage}
+            showCheck={false}
+          />
+        )
+      }
     >
       <div className={styles.directions}>
         {replace ? (
@@ -101,6 +135,8 @@ export function RepeatTools({
               Replace and link
             </button>
           </>
+        ) : page === 'jumps' ? (
+          <JumpTools sheet={sheet} bar={bar} change={save} />
         ) : (
           <>
             {linked ? (
@@ -151,8 +187,7 @@ export function RepeatTools({
                 <select
                   value={range.start}
                   onChange={(e) =>
-                    setRange({
-                      ...range,
+                    resize({
                       start: +e.target.value,
                       end: Math.max(range.end, +e.target.value),
                     })
@@ -166,8 +201,7 @@ export function RepeatTools({
                 <select
                   value={range.end}
                   onChange={(e) =>
-                    setRange({
-                      ...range,
+                    resize({
                       end: +e.target.value,
                       start: Math.min(range.start, +e.target.value),
                     })
@@ -183,7 +217,7 @@ export function RepeatTools({
                 type="button"
                 aria-label="One fewer play"
                 disabled={range.plays <= 2}
-                onClick={() => setRange({ ...range, plays: range.plays - 1 })}
+                onClick={() => resize({ plays: range.plays - 1 })}
               >
                 <Minus size={16} />
               </button>
@@ -193,21 +227,29 @@ export function RepeatTools({
                 max={999}
                 aria-label="Total plays"
                 value={range.plays || ''}
-                onChange={(e) => setRange({ ...range, plays: +e.target.value })}
+                onChange={(e) => resize({ plays: +e.target.value })}
               />
               <button
                 type="button"
                 aria-label="One more play"
                 disabled={range.plays >= 999}
-                onClick={() => setRange({ ...range, plays: range.plays + 1 })}
+                onClick={() => resize({ plays: range.plays + 1 })}
               >
                 <Plus size={16} />
               </button>
             </div>
+            {!overlap && range.plays > 1 && range.plays <= 999 && (
+              <EndingTools sheet={sheet} range={range} room={room} onChange={setRange} />
+            )}
             {overlap && <small role="alert">Choose bars outside the other repeat passage.</small>}
             {!overlap && cuts && (
               <small role="alert">
                 A rhythm joins bars {whole[0] + 1}–{whole[1] + 1}. Repeat them together.
+              </small>
+            )}
+            {!overlap && !cuts && cut && (
+              <small role="alert">
+                A rhythm joins bars {cut[0] + 1}–{cut[1] + 1}. Keep them in one ending.
               </small>
             )}
             {passage && (
@@ -220,6 +262,7 @@ export function RepeatTools({
               disabled={
                 overlap ||
                 cuts ||
+                !!cut ||
                 !Number.isInteger(range.plays) ||
                 range.plays < 2 ||
                 range.plays > 999
@@ -236,6 +279,9 @@ export function RepeatTools({
   );
 }
 
+/** The page the Phrase sheet was last left on, so that the same mark is quick to write again. */
+let lastPage: MarkPage = 'volume';
+
 export function PhraseTools({
   sheet,
   at,
@@ -249,11 +295,74 @@ export function PhraseTools({
 }) {
   const modal = useRef<PillSheetHandle>(null);
   const here = (sheet.expressions ?? []).filter((e) => !comparePoint(e.at, at));
+  const [page, setPage] = useState<MarkPage>(() =>
+    !here.length || here.some((e) => pageOf(e) === lastPage) ? lastPage : pageOf(here[0]),
+  );
+  const [notice, setNotice] = useState('');
+  const step = gridTicks(
+    sheet.bars[at.bar][at.beat],
+    beatLengths(barMeter(sheet, at.bar))[at.beat],
+  ).indexOf(at.tick);
+  function save(expressions: Expression[]) {
+    change((draft) => {
+      draft.expressions = expressions;
+    });
+    modal.current?.close();
+  }
+  const others = (gone?: Expression) => (sheet.expressions ?? []).filter((e) => e !== gone);
+  const marks: MarkProps = {
+    sheet,
+    at,
+    write(mark, instead) {
+      const blocked = blockedBy(sheet, mark);
+      if (blocked) setNotice(blocked);
+      else save([...others(instead).filter((e) => !conflicts(e, mark)), mark]);
+    },
+    remove: (mark) => save(others(mark)),
+  };
+  return (
+    <PillSheet
+      title="Phrase"
+      subtitle={`Bar ${at.bar + 1} · Beat ${at.beat + 1} · Step ${step + 1}`}
+      sheetRef={modal}
+      closeLabel="Close phrase"
+      onClose={close}
+      morphKey={page}
+      actions={
+        <PillChoiceStrip
+          ariaLabel="Marks"
+          value={page}
+          options={[
+            { value: 'volume', label: 'Volume' },
+            { value: 'time', label: 'Tempo' },
+            { value: 'text', label: 'Text' },
+          ]}
+          onSelect={(next) => {
+            setNotice('');
+            setPage((lastPage = next));
+          }}
+          showCheck={false}
+        />
+      }
+    >
+      <div className={styles.directions}>
+        {page === 'volume' && <VolumeMarks {...marks} />}
+        {page === 'time' && <TimeMarks {...marks} />}
+        {page === 'text' && <TextMarks {...marks} />}
+        {notice && <small role="alert">{notice}</small>}
+        <MarksInBar {...marks} page={page} />
+      </div>
+    </PillSheet>
+  );
+}
+
+function VolumeMarks({ sheet, at, write, remove }: MarkProps) {
+  const here = (sheet.expressions ?? []).filter((e) => !comparePoint(e.at, at));
   const hairpin = here.find((e) => e.kind === 'crescendo' || e.kind === 'diminuendo');
-  const ticks = (bar: number, beat: number) =>
-    gridTicks(sheet.bars[bar][beat], beatLengths(barMeter(sheet, bar))[beat]);
-  const current = ticks(at.bar, at.beat);
-  const nextTick = current.find((t) => t > at.tick);
+  const nextTick = gridTicks(
+    sheet.bars[at.bar][at.beat],
+    beatLengths(barMeter(sheet, at.bar))[at.beat],
+  ).find((t) => t > at.tick);
   const firstEnd =
     nextTick !== undefined
       ? { ...at, tick: nextTick }
@@ -262,129 +371,69 @@ export function PhraseTools({
         : at.bar + 1 < sheet.bars.length
           ? { bar: at.bar + 1, beat: 0, tick: 0 }
           : at;
-  const [end, setEnd] = useState(hairpin && hairpin.kind !== 'dynamic' ? hairpin.end : firstEnd);
-  const [notice, setNotice] = useState('');
-  function apply(next: Expression, remove?: Expression) {
-    if (
-      !remove &&
-      sheet.expressions?.some(
-        (e) => e !== hairpin && conflicts(next, e) && comparePoint(e.at, at) !== 0,
-      )
-    ) {
-      setNotice('Choose an end before the next hairpin.');
-      return;
-    }
-    change((draft) => {
-      draft.expressions = (sheet.expressions ?? []).filter(
-        (e) => e !== remove && !(!remove && conflicts(e, next)),
-      );
-      if (!remove) draft.expressions.push(next);
-    });
-    modal.current?.close();
-  }
+  const [end, setEnd] = useState(hairpin && isSpan(hairpin) ? hairpin.end : firstEnd);
   const cymbals = sheet.bars[at.bar][at.beat].hits.filter(
     (h) => h.tick === at.tick && isCymbal(h.drum) && h.technique !== 'choke',
   );
-  const options = (n: number) =>
-    Array.from({ length: n }, (_, i) => (
-      <option key={i} value={i}>
-        {i + 1}
-      </option>
-    ));
   return (
-    <PillSheet
-      title="Phrase"
-      subtitle={`Bar ${at.bar + 1} · Beat ${at.beat + 1} · Step ${current.indexOf(at.tick) + 1}`}
-      sheetRef={modal}
-      closeLabel="Close phrase"
-      onClose={close}
-    >
-      <div className={styles.directions}>
-        <h3>Volume</h3>
-        <div>
-          {DYNAMICS.map((value) => {
-            const active = here.find((e) => e.kind === 'dynamic' && e.value === value);
-            return (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={!!active}
-                onClick={() => apply({ kind: 'dynamic', value, at }, active)}
-              >
-                <i>{value}</i>
-              </button>
-            );
-          })}
-        </div>
-        <h3>Hairpin ends at</h3>
-        <div>
-          <label>
-            Bar
-            <select
-              value={end.bar}
-              onChange={(e) => setEnd({ bar: +e.target.value, beat: 0, tick: 0 })}
-            >
-              {options(sheet.bars.length)}
-            </select>
-          </label>
-          <label>
-            Beat
-            <select
-              value={end.beat}
-              onChange={(e) => setEnd({ ...end, beat: +e.target.value, tick: 0 })}
-            >
-              {options(sheet.bars[end.bar].length)}
-            </select>
-          </label>
-          <label>
-            Step
-            <select value={end.tick} onChange={(e) => setEnd({ ...end, tick: +e.target.value })}>
-              {ticks(end.bar, end.beat).map((t, i) => (
-                <option key={t} value={t}>
-                  {i + 1}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <div>
-          {(['crescendo', 'diminuendo'] as const).map((kind) => (
-            <button
-              key={kind}
-              type="button"
-              aria-pressed={hairpin?.kind === kind}
-              disabled={comparePoint(at, end) >= 0}
-              onClick={() => apply({ kind, at, end })}
-            >
-              {kind === 'crescendo' ? 'Crescendo' : 'Diminuendo'}
-            </button>
-          ))}
-        </div>
-        {hairpin && (
-          <button type="button" onClick={() => apply(hairpin, hairpin)}>
-            Remove hairpin
-          </button>
-        )}
-        {comparePoint(at, end) >= 0 && <small>Choose a later step.</small>}
-        <h3>Cymbal swell</h3>
-        {cymbals.map(({ drum }) => {
-          const to = nextCymbal(sheet, at, drum);
-          const active = here.find((e) => e.kind === 'swell' && e.drum === drum);
+    <>
+      <h3>Volume</h3>
+      <div>
+        {DYNAMICS.map((value) => {
+          const active = here.find((e) => e.kind === 'dynamic' && e.value === value);
           return (
             <button
+              key={value}
               type="button"
-              key={drum}
-              disabled={!to}
               aria-pressed={!!active}
-              onClick={() => to && apply({ kind: 'swell', drum, at, end: to }, active)}
+              onClick={() => (active ? remove(active) : write({ kind: 'dynamic', value, at }))}
             >
-              {active ? 'Remove tie from' : 'Tie to next'} {KIT[drum].name}
+              <i>{value}</i>
             </button>
           );
         })}
-        <small>Enter two hits on the same cymbal, then tie from the first hit.</small>
-        {notice && <small role="alert">{notice}</small>}
       </div>
-    </PillSheet>
+      <h3>Hairpin ends at</h3>
+      <EndPicker sheet={sheet} end={end} onChange={setEnd} />
+      <div>
+        {(['crescendo', 'diminuendo'] as const).map((kind) => (
+          <button
+            key={kind}
+            type="button"
+            aria-pressed={hairpin?.kind === kind}
+            disabled={comparePoint(at, end) >= 0}
+            onClick={() => write({ kind, at, end })}
+          >
+            {kind === 'crescendo' ? 'Crescendo' : 'Diminuendo'}
+          </button>
+        ))}
+      </div>
+      {hairpin && (
+        <button type="button" onClick={() => remove(hairpin)}>
+          Remove hairpin
+        </button>
+      )}
+      {comparePoint(at, end) >= 0 && <small>Choose a later step.</small>}
+      <h3>Cymbal swell</h3>
+      {cymbals.map(({ drum }) => {
+        const to = nextCymbal(sheet, at, drum);
+        const active = here.find((e) => e.kind === 'swell' && e.drum === drum);
+        return (
+          <button
+            type="button"
+            key={drum}
+            disabled={!to}
+            aria-pressed={!!active}
+            onClick={() => {
+              if (active) remove(active);
+              else if (to) write({ kind: 'swell', drum, at, end: to });
+            }}
+          >
+            {active ? 'Remove tie from' : 'Tie to next'} {KIT[drum].name}
+          </button>
+        );
+      })}
+      <small>Enter two hits on the same cymbal, then tie from the first hit.</small>
+    </>
   );
 }
