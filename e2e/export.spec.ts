@@ -99,6 +99,33 @@ test('a look saves as a preset that can be renamed, made the default, deleted an
   await expect(mine).toHaveAttribute('aria-pressed', 'true');
 });
 
+for (const reducedMotion of ['no-preference', 'reduce'] as const)
+  test(`a sheet reopens from a tap the moment it closes (motion: ${reducedMotion})`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion });
+    const fixture = setlistFixture();
+    await importLibrary(page, fixture.library);
+    await page.goto(`/charts/${fixture.first.chart.id}/export`);
+    const manage = page.getByRole('button', { name: /^Manage preset/ });
+    await manage.click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    // Tap as soon as the page can be tapped, before anything else can run.
+    await manage.evaluate((button: HTMLElement) => {
+      const open = document.querySelector('dialog[open]')!;
+      new MutationObserver((_, observer) => {
+        if (open.hasAttribute('open')) return;
+        observer.disconnect();
+        button.dataset.tapped = 'true';
+        button.click();
+      }).observe(open, { attributes: true });
+    });
+    await page.keyboard.press('Escape');
+    await expect(manage).toHaveAttribute('data-tapped', 'true');
+    await expect(dialog).toBeVisible();
+  });
+
 test('on a phone the pages go by one at a time and the settings fold away', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   const fixture = setlistFixture();
