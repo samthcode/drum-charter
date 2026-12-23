@@ -122,6 +122,10 @@ export function usePillSearch({
       setWaiting(false);
     }
   }
+  // Leaving search gives up on the recording it was opening.
+  useEffect(() => {
+    if (!active) cancelOpening();
+  }, [active, cancelOpening]);
 
   const trimmed = query.trim();
   const showResults = active && Boolean(trimmed);
@@ -374,6 +378,7 @@ export function usePillSearch({
     results,
     submit,
     clear: () => setQuery(''),
+    cancelOpening,
     /** The field's part in moving the highlight. */
     inputProps: {
       type: 'search',

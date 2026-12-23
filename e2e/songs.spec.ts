@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Request } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
 import { duplicateChart, newSong, uid, type Library } from '../src/lib/model';
@@ -227,6 +227,39 @@ test('Enter while searching waits for the first recording, and typing on cancels
   await expect(page.getByRole('heading', { name: 'Northern Lights', exact: true })).toBeVisible();
 });
 
+test('choosing songs gives up on a recording that is still opening', async ({ page }) => {
+  const recording = newSong('Northern Lights', 'Mira Vale');
+  recording.provider = 'itunes';
+  recording.providerId = '1234567';
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/api/music?**', async (route) => {
+    const action = new URL(route.request().url()).searchParams.get('action');
+    if (action === 'lyrics') await held;
+    await route.fulfill({ json: { data: action === 'search' ? [recording] : [] } }).catch(() => {});
+  });
+  await importLibrary(page, songsFixture().library);
+  await page.goto('/songs');
+  const search = await openPillSearch(page);
+  await search.fill('Northern');
+  const results = page.getByRole('region', { name: 'Search matches', exact: true });
+  const isLyrics = (request: Request) => request.url().includes('action=lyrics');
+  const asked = page.waitForRequest(isLyrics);
+  await results.getByRole('button', { name: /Northern Lights/ }).click();
+  await asked;
+  await expect(
+    results.locator('small', { hasText: 'Preparing lyrics and sections…' }),
+  ).toBeVisible();
+  const cancelled = page.waitForEvent('requestfailed', isLyrics);
+  await page.getByRole('button', { name: 'Select songs', exact: true }).click();
+  await cancelled;
+  release();
+  await page.getByRole('checkbox').first().check();
+  await expect(page.getByText('1 selected')).toBeVisible();
+  await expect(page).toHaveURL(/\/songs$/);
+  await expect(page.getByRole('article', { name: 'Northern Lights', exact: true })).toHaveCount(0);
+});
+
 test('Enter with nothing found opens nothing and makes nothing', async ({ page }) => {
   await page.route('**/api/music?**', (route) => route.fulfill({ json: { data: [] } }));
   await page.goto('/songs');
@@ -363,6 +396,12 @@ test('chosen songs go into a new or existing setlist in the order they were pick
   await pillAtRest(page);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await sheet.getByRole('textbox', { name: 'New setlist' }).fill('Sunday');
+  // A typed name is never thrown away without asking.
+  await page.keyboard.press('Escape');
+  const warning = page.getByRole('dialog', { name: 'Discard changes?', exact: true });
+  await warning.getByRole('button', { name: 'Keep editing', exact: true }).click();
+  await expect(warning).toHaveCount(0);
+  await expect(sheet.getByRole('textbox', { name: 'New setlist' })).toHaveValue('Sunday');
   await sheet.getByRole('button', { name: 'Create setlist', exact: true }).click();
   await page.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Sunday', exact: true })).toBeVisible();
@@ -456,6 +495,14 @@ test('shared sorting applies to Songs, Setlists and arrangements and leaves Rece
   await expect(page.getByRole('article').first()).toHaveAttribute('aria-label', 'Paper Satellites');
   await page.reload();
   await expect(page.getByRole('article').first()).toHaveAttribute('aria-label', 'Paper Satellites');
+  await page.getByRole('button', { name: /^Sort and filter/ }).click();
+  await songSort.getByRole('button', { name: /^Artist/ }).click();
+  await page.reload();
+  await page.getByRole('button', { name: /^Sort and filter/ }).click();
+  await expect(songSort.getByRole('button', { name: /^Artist/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await page.goto('/setlists');
   await page.getByRole('button', { name: /Sort setlists:/ }).click();
   await page

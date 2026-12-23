@@ -1,7 +1,12 @@
 'use client';
 
-import { COLLECTION_SORTS, type CollectionSort, type SongSort } from '@/lib/collection-sort';
-import { syncSortPreference } from '@/lib/preferences-core';
+import {
+  COLLECTION_SORTS,
+  EXTRA_SONG_SORTS,
+  type CollectionSort,
+  type SongSort,
+} from '@/lib/collection-sort';
+import { syncSortPreference, type Preferences } from '@/lib/preferences-core';
 import { usePreferences } from './preferences';
 
 export function useCollectionSort(
@@ -28,10 +33,14 @@ export function useCollectionSort(
 }
 
 export function useSongSort() {
-  const { prefs, setPref } = usePreferences();
+  const { prefs, updatePrefs } = usePreferences();
   function choose(next: SongSort) {
-    syncSortPreference('songs', next);
-    setPref('songsSort', next);
+    const extra = EXTRA_SONG_SORTS.find((order) => order === next) ?? null;
+    if (!extra) syncSortPreference('songs', next as CollectionSort);
+    updatePrefs({
+      songsExtraSort: extra,
+      ...(extra ? {} : { songsSort: next as Preferences['songsSort'] }),
+    });
   }
-  return [prefs.songsSort, choose] as const;
+  return [prefs.songsExtraSort ?? prefs.songsSort, choose] as const;
 }

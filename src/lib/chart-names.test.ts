@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  chartsForSong,
   deleteChart,
   emptyLibrary,
   newChart,
   newSection,
   newSong,
   renumberChartNames,
+  type Library,
 } from './model';
-import { moveToDeleted, undoDelete } from './recently-deleted';
+import { moveToDeleted, restoreDeleted, undoDelete } from './recently-deleted';
 import { parseLyrics } from './sectioning';
 import {
   blankArrangement,
@@ -208,6 +210,89 @@ describe('chart names', () => {
     undoDelete(lib, [deleted]);
     expect(song.mainChartId).toBe(charts[1].id);
     expect(lib.deleted).toBeUndefined();
+  });
+
+  /** As the app changes a library: in place, then named and settled. */
+  function change(lib: Library, edit: () => void) {
+    const before = structuredClone(lib);
+    edit();
+    renumberChartNames(lib.charts);
+    settleMainCharts(lib, before);
+  }
+  const addArrangement = (lib: Library, songId: string) =>
+    change(lib, () => lib.charts.unshift(newChartForSong(songId, lib.charts)));
+  const ofSong = (lib: Library, songId: string) =>
+    chartsForSong(lib.charts, songId).map((chart) => [chart.id, chart.content.name]);
+
+  it.each([0, 1, 2])(
+    'puts arrangement %i back in order, under its own name and as main, after others are added',
+    (deleting) => {
+      const { lib, song } = library('Studio');
+      const mainId = lib.charts[0].id;
+      addArrangement(lib, song.id);
+      addArrangement(lib, song.id);
+      const before = ofSong(lib, song.id);
+      let deleted = '';
+      change(lib, () => {
+        deleted = moveToDeleted(lib, 'chart', before[deleting][0])!;
+      });
+      addArrangement(lib, song.id);
+      const other = newSong('Unrelated');
+      change(lib, () => {
+        lib.songs.unshift(other);
+        lib.charts.unshift(newChartForSong(other.id, lib.charts));
+      });
+      change(lib, () => undoDelete(lib, [deleted]));
+      expect(ofSong(lib, song.id).slice(0, 3)).toEqual(before);
+      expect(ofSong(lib, song.id)[3][1]).toBe('Arrangement 4');
+      expect(song.mainChartId).toBe(mainId);
+    },
+  );
+
+  it('makes a song’s only arrangement main again on Undo, though another took its place', () => {
+    const { lib, song, charts } = library('Studio');
+    let deleted = '';
+    change(lib, () => {
+      deleted = moveToDeleted(lib, 'chart', charts[0].id)!;
+    });
+    addArrangement(lib, song.id);
+    change(lib, () => undoDelete(lib, [deleted]));
+    expect(ofSong(lib, song.id)[0]).toEqual([charts[0].id, 'Studio']);
+    expect(mainChart(lib.charts, song)?.id).toBe(charts[0].id);
+  });
+
+  it('puts several deleted arrangements back in order, whichever returns first', () => {
+    for (const first of [0, 1]) {
+      const { lib, song, charts } = library('Studio', 'Live', 'Acoustic');
+      renumberChartNames(lib.charts);
+      const before = ofSong(lib, song.id);
+      const deleted = [charts[0], charts[1]].map((chart) => moveToDeleted(lib, 'chart', chart.id)!);
+      restoreDeleted(lib, deleted[first]);
+      restoreDeleted(lib, deleted[1 - first]);
+      expect(ofSong(lib, song.id)).toEqual(before);
+    }
+  });
+
+  it('leaves a lone arrangement main when an older main one is restored', () => {
+    const { lib, song, charts } = library('Studio', 'Live');
+    song.mainChartId = charts[0].id;
+    let deleted = '';
+    change(lib, () => {
+      deleted = moveToDeleted(lib, 'chart', charts[0].id)!;
+    });
+    expect(mainChart(lib.charts, song)?.id).toBe(charts[1].id);
+    change(lib, () => restoreDeleted(lib, deleted));
+    expect(mainChart(lib.charts, song)?.id).toBe(charts[1].id);
+  });
+
+  it('leaves a lone arrangement main when a backup brings one marked main', () => {
+    const { lib, song, charts } = library('Studio');
+    const other = structuredClone(lib);
+    addArrangement(other, song.id);
+    other.songs[0].mainChartId = other.charts[0].id;
+    const merged = mergeBackup(lib, createBackup(other));
+    expect(merged.charts).toHaveLength(2);
+    expect(mainChart(merged.charts, merged.songs[0])?.id).toBe(charts[0].id);
   });
 
   it('starts a blank arrangement at the tempo and time signature the song already has', () => {

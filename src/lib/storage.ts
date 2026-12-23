@@ -1,3 +1,4 @@
+import { mainChart } from './chart-names';
 import { importMusic } from './drums';
 import {
   BackupSchema,
@@ -165,7 +166,11 @@ export function mergeBackupWithIds(
     );
   for (const song of incoming.songs) {
     const stored = merged.songs.find((item) => item.id === songMap.get(song.id))!;
-    const preferredId = song.mainChartId && chartMap.get(song.mainChartId);
+    const local = current.songs.find((item) => item.id === stored.id);
+    // Even a lone arrangement here is already the main one, so an import never replaces it.
+    const preferredId =
+      song.mainChartId &&
+      ((local && mainChart(current.charts, local)?.id) ?? chartMap.get(song.mainChartId));
     if (
       !stored.mainChartId &&
       preferredId &&
@@ -286,6 +291,7 @@ export function mergeBackupWithIds(
       } else {
         item.song.id = songMap.get(item.song.id) ?? item.song.id;
         if (item.song.mainChartId) item.song.mainChartId = importedChartId(item.song.mainChartId);
+        if (item.siblings) item.siblings = item.siblings.map(importedChartId);
         for (const chart of item.charts) {
           chart.songId = item.song.id;
           chart.id = importedChartId(chart.id);
