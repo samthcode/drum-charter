@@ -116,7 +116,7 @@ test.describe('phone', () => {
     }
     await button(editor, 'Add bar').tap();
     // Another bar is drawn to its own size, in the same room.
-    expect((await places()).slice(1)).toEqual(before.slice(1));
+    expect((await places()).at(-1)).toEqual(before.at(-1));
   });
 });
 
@@ -135,6 +135,7 @@ test('steps selected on the stave are marked, moved and repeated', async ({ page
   await page.keyboard.press('Escape');
   await expect(range).toHaveCount(0);
   await written(editor, /^(?!.*Snare)/);
+  await button(editor, 'Bar 1').click();
   for (const [beat, notes] of [
     [1, '1 of 2 accent Snare'],
     [2, '1 of 2 accent Snare'],

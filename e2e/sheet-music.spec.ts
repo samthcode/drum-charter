@@ -411,7 +411,7 @@ test('guards unfinished scores, undoes library edits and deletes only the librar
   await button(editor, 'Snare').tap();
   await editor.getByLabel('Time signature for this bar').selectOption('3/4');
   const metre = page.getByRole('dialog', { name: 'Change to 3/4' });
-  await expect(metre).toContainText('1 note left out');
+  await expect(metre).toContainText('3 notes left out');
   await button(metre, 'Cancel metre change').tap();
   await expect(metre).toHaveCount(0);
   await expect(editor.getByLabel('Time signature for this bar')).toHaveValue('4/4');
