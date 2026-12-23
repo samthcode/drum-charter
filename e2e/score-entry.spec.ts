@@ -258,5 +258,8 @@ test('a score written for one verse goes to the others and says where it is used
   const uses = preview.getByRole('region', { name: 'Used in', exact: true });
   await expect(uses).toContainText('Verse 1, Verse 2, Verse 3');
   await uses.getByRole('link', { name: new RegExp(song.title) }).click();
-  await expect(page).toHaveURL(new RegExp(`/charts/${chart.id}`));
+  // The chart itself opens, with the score in its first section.
+  await expect(page.getByRole('heading', { name: song.title, exact: true })).toBeVisible();
+  await expect(page.locator('.timeline-row').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Preview Verse groove/ })).toHaveCount(3);
 });
