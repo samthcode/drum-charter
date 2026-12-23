@@ -7,6 +7,7 @@ import {
   now,
   uid,
   renumberChartNames,
+  setMainChart,
   type Library,
   type DeletedItem,
 } from './model-core';
@@ -127,4 +128,17 @@ export function restoreDeleted(lib: Library, id: string) {
     }
   }
   forgetDeleted(lib, id);
+}
+
+/** Undo a deletion just made: everything returns, including which arrangement was main.
+ * Restoring later from Recently deleted leaves the song's main arrangement as it is by then. */
+export function undoDelete(lib: Library, ids: readonly string[]) {
+  for (const id of [...ids].reverse()) {
+    const item = lib.deleted?.find((entry) => entry.id === id);
+    if (!item) continue;
+    const main = item.kind === 'chart' ? item.song.mainChartId : undefined;
+    const wasMain = item.kind === 'chart' && item.charts.some((chart) => chart.id === main);
+    restoreDeleted(lib, id);
+    if (wasMain && item.kind === 'chart') setMainChart(lib, item.song.id, main!);
+  }
 }
