@@ -11,6 +11,8 @@ import { downloadLibraryBackup } from '@/lib/backup';
 import { useRecoveryFiles } from './recovery-files';
 import { pluralize } from '@/lib/format';
 import { backupMusic } from '@/lib/drums';
+import { hasScoreDrafts } from '@/lib/kept';
+import { clearScoreDrafts } from '@/lib/score-drafts';
 import { MAX_PRESETS, mergePresets, parsePreferences } from '@/lib/preferences-core';
 import { AppLink } from './app-link';
 import { useWorkspace, useWorkspaceStatus } from './workspace';
@@ -80,8 +82,8 @@ function OfflineStatus() {
 }
 
 export function BackupPage() {
-  const { library, mutate, retry } = useWorkspace();
-  const { status, error } = useWorkspaceStatus();
+  const { library, mutate, retry, forgetUnsaved } = useWorkspace();
+  const { status, error, leftBehind } = useWorkspaceStatus();
   const { prefs, setPref, replacePrefs } = usePreferences();
   const { backupHealth, markBackupDone, forgetLibraryEdits } = useBackupHealth();
   const { showToast } = useToast();
@@ -453,6 +455,9 @@ export function BackupPage() {
             This clears all songs, arrangements, saved versions, sheet music and setlists in this
             browser, including Recently deleted. This is permanent. Close other tabs first.
           </p>
+          {(leftBehind.length > 0 || hasScoreDrafts()) && (
+            <p>The unsaved edits and scores kept from earlier are deleted too.</p>
+          )}
           <form
             id={deleteFormId}
             className="delete-chart-confirm"
@@ -469,6 +474,8 @@ export function BackupPage() {
                 delete lib.deleted;
                 delete lib.looks;
               });
+              forgetUnsaved();
+              clearScoreDrafts();
               forgetLibraryEdits();
               closeDelete();
               showToast('Local library cleared');
