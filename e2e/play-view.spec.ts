@@ -81,7 +81,7 @@ async function library(page: Page, player: Record<string, unknown> = {}) {
 async function watch(page: Page, order: number[], seconds: number) {
   return page.evaluate(
     async ({ order, seconds }) => {
-      const stage = document.querySelector('[data-mode]')!;
+      const stage = document.querySelector('dialog[open] [data-mode]')!;
       const head = stage.querySelector<HTMLElement>('[class*="playhead"]')!;
       const slides = stage.getAttribute('data-mode') === 'slide';
       const seen: number[] = [];
@@ -194,7 +194,9 @@ test.describe('desktop', () => {
 
   test('an unsaved draft plays full screen and is left as it was', async ({ page }) => {
     await library(page);
-    await page.goto('/sheet-music');
+    await page.goto('/');
+    await button(page, 'Open menu').click();
+    await page.getByRole('link', { name: 'Sheet Music', exact: true }).click();
     await button(page, /^Road map/).click();
     await button(page.getByRole('dialog', { name: 'Road map', exact: true }), 'Edit').click();
     const editor = editorOf(page);
@@ -235,6 +237,7 @@ test.describe('desktop', () => {
     await page.goto(`/sheet-music/${sheet}/play`);
     const view = fullScreen(page);
     const chosen = view.locator('[aria-current="true"]');
+    await expect(view).toBeVisible();
     await page.keyboard.press('ArrowRight');
     await expect(chosen).toHaveAccessibleName('Start from bar 2');
     await page.keyboard.press('ArrowRight');
@@ -295,7 +298,9 @@ test.describe('without motion', () => {
     await page.goto(`/sheet-music/${sheet}/play`);
     await button(fullScreen(page), 'Play').click();
     const places = await page.evaluate(async () => {
-      const track = document.querySelector<HTMLElement>('[data-mode] [class*="track"]')!;
+      const track = document.querySelector<HTMLElement>(
+        'dialog[open] [data-mode] [class*="track"]',
+      )!;
       const found = new Set<string>();
       const until = performance.now() + 6500;
       while (performance.now() < until) {
