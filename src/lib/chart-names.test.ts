@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { deleteChart, emptyLibrary, newChart, newSong, renumberChartNames } from './model';
+import {
+  deleteChart,
+  emptyLibrary,
+  newChart,
+  newSection,
+  newSong,
+  renumberChartNames,
+} from './model';
+import { moveToDeleted, undoDelete } from './recently-deleted';
 import { parseLyrics } from './sectioning';
 import {
   chartDisplayNames,
@@ -7,6 +15,7 @@ import {
   newChartForSong,
   primaryChart,
   recentSongs,
+  settleMainCharts,
 } from './chart-names';
 import { createBackup, mergeBackup } from './storage';
 
@@ -139,5 +148,64 @@ describe('chart names', () => {
     song.mainChartId = unrelated.id;
     expect(mainChart([unrelated, chart], song)?.id).toBe(chart.id);
     expect(mainChart([], song)).toBeUndefined();
+  });
+
+  function library(...names: string[]) {
+    const lib = emptyLibrary();
+    const song = newSong('Northbound');
+    lib.songs.push(song);
+    const charts = names.map((name, index) => {
+      const chart = newChartForSong(song.id, lib.charts);
+      chart.content.name = name;
+      chart.updatedAt = `2020-01-0${index + 1}T00:00:00.000Z`;
+      lib.charts.unshift(chart);
+      return chart;
+    });
+    return { lib, song, charts };
+  }
+
+  it('never lets an empty arrangement stand in for a fuller one', () => {
+    const { lib, song, charts } = library('Finished', 'Lyrics', 'Empty');
+    const [finished, lyrics] = charts;
+    finished.content.sections = [newSection('Verse 1', 'verse')];
+    lyrics.source.raw = 'We drive into the morning';
+    expect(mainChart(lib.charts, song)?.id).toBe(finished.id);
+    lib.charts = lib.charts.filter((chart) => chart !== finished);
+    expect(mainChart(lib.charts, song)?.id).toBe(lyrics.id);
+  });
+
+  it('keeps the first arrangement as main when more are added and edited', () => {
+    const { lib, song, charts } = library('First');
+    const before = structuredClone(lib);
+    settleMainCharts(lib);
+    expect(song.mainChartId).toBeUndefined();
+    const second = newChartForSong(song.id, lib.charts);
+    second.content.sections = [newSection('Verse 1', 'verse')];
+    second.updatedAt = '2030-01-01T00:00:00.000Z';
+    lib.charts.unshift(second);
+    settleMainCharts(lib, before);
+    expect(song.mainChartId).toBe(charts[0].id);
+    second.updatedAt = '2031-01-01T00:00:00.000Z';
+    settleMainCharts(lib, structuredClone(lib));
+    expect(mainChart(lib.charts, song)?.id).toBe(charts[0].id);
+  });
+
+  it('settles an older library once, and again only when the main arrangement goes', () => {
+    const { lib, song, charts } = library('Studio', 'Live', 'Empty');
+    for (const chart of charts.slice(0, 2))
+      chart.content.sections = [newSection('Verse 1', 'verse')];
+    settleMainCharts(lib);
+    expect(song.mainChartId).toBe(charts[1].id);
+    charts[0].updatedAt = '2030-01-01T00:00:00.000Z';
+    settleMainCharts(lib);
+    expect(song.mainChartId).toBe(charts[1].id);
+
+    const before = structuredClone(lib);
+    const deleted = moveToDeleted(lib, 'chart', charts[1].id)!;
+    settleMainCharts(lib, before);
+    expect(song.mainChartId).toBe(charts[0].id);
+    undoDelete(lib, [deleted]);
+    expect(song.mainChartId).toBe(charts[1].id);
+    expect(lib.deleted).toBeUndefined();
   });
 });

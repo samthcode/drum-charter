@@ -578,6 +578,28 @@ export function duplicateChart(chart: Chart, name = `${chart.content.name} (copy
   };
 }
 
+/** Freeze a working arrangement as its next saved version, ready to add to `library.versions`. */
+export function newVersion(library: Library, chartId: string): ChartVersion | undefined {
+  const chart = library.charts.find((item) => item.id === chartId);
+  const song = chart && library.songs.find((item) => item.id === chart.songId);
+  if (!chart || !song) return undefined;
+  const numbers = library.versions
+    .filter((version) => version.chartId === chartId)
+    .map((version) => version.number);
+  return {
+    id: uid(),
+    chartId,
+    song: structuredClone(song),
+    number: Math.max(0, ...numbers) + 1,
+    createdAt: now(),
+    content: structuredClone(chart.content),
+    lyricsPermitted: chart.source.permitted,
+    attribution: chart.source.attribution,
+    sourceWarnings: structuredClone(chart.source.warnings),
+    source: structuredClone(chart.source),
+  };
+}
+
 /** Caption a music-only lyric cue, so older readers' required text stays valid. */
 export const MUSIC_CUE_TEXT = 'Drum fill';
 

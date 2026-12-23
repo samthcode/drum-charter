@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAppRouter } from '@/lib/navigation';
-import { primaryChart, newChartForSong } from '@/lib/chart-names';
+import { mainChart, newChartForSong } from '@/lib/chart-names';
 import {
   contentHash,
   newSection,
@@ -85,13 +85,13 @@ export function useOpenChart() {
   const openSong = useCallback(
     (songId: string) => {
       const current = getLibrary();
-      const existing = primaryChart(current.charts, songId);
+      const existingSong = current.songs.find((item) => item.id === songId);
+      const existing = existingSong && mainChart(current.charts, existingSong);
       if (existing) {
         router.push(`/charts/${existing.id}/edit`);
         return;
       }
       const chart = createChart(songId, current);
-      const existingSong = current.songs.find((item) => item.id === songId);
       if (existingSong?.bpm != null) {
         chart.content.bpm = existingSong.bpm;
         chart.content.bpmAuto = true;
@@ -113,7 +113,7 @@ export function useOpenChart() {
           )
         : undefined;
       const songId = existing?.id ?? song.id;
-      const primary = existing ? primaryChart(current.charts, existing.id) : undefined;
+      const primary = existing ? mainChart(current.charts, existing) : undefined;
       const chart = primary ? null : createChart(songId, current);
       const targetSong = existing ?? song;
       if ((!existing || chart) && prefsRef.current.autoFetchPreview) {
