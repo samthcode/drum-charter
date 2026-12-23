@@ -10,6 +10,7 @@ import {
 import { moveToDeleted, undoDelete } from './recently-deleted';
 import { parseLyrics } from './sectioning';
 import {
+  blankArrangement,
   chartDisplayNames,
   mainChart,
   newChartForSong,
@@ -207,5 +208,30 @@ describe('chart names', () => {
     undoDelete(lib, [deleted]);
     expect(song.mainChartId).toBe(charts[1].id);
     expect(lib.deleted).toBeUndefined();
+  });
+
+  it('starts a blank arrangement at the tempo and time signature the song already has', () => {
+    const { lib, song, charts } = library('Studio');
+    Object.assign(charts[0].content, { bpm: 92, bpmAuto: true, meter: '6/8', notes: 'Brushes' });
+    charts[0].content.sections = [newSection('Verse 1', 'verse')];
+    const blank = blankArrangement(lib, song, true);
+    expect(blank.content).toMatchObject({ bpm: 92, bpmAuto: true, meter: '6/8', notes: '' });
+    expect(blank.content.sections).toEqual([]);
+    expect(blank.initialTimingPending).toBeUndefined();
+
+    charts[0].content.bpm = null;
+    expect(blankArrangement(lib, song, true).initialTimingPending).toBe(true);
+    expect(blankArrangement(lib, song, false).initialTimingPending).toBeUndefined();
+  });
+
+  it('undoes a deletion without leaving the scores it saved behind', () => {
+    const { lib, charts } = library('Studio', 'Live');
+    lib.sheetMusic = [];
+    const before = structuredClone(lib);
+    const deleted = moveToDeleted(lib, 'chart', charts[1].id)!;
+    lib.sheetMusic = [{ id: 'kept', bars: [] } as never];
+    undoDelete(lib, [deleted], ['kept']);
+    expect(lib.sheetMusic).toEqual([]);
+    expect(lib.charts.map((chart) => chart.id)).toEqual(before.charts.map((chart) => chart.id));
   });
 });

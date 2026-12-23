@@ -25,7 +25,7 @@ export function primaryChart(charts: readonly Chart[], songId: string): Chart | 
 }
 
 /** How much there is to play from: sections, then lyrics alone, then an empty chart. */
-function chartSubstance(chart: Chart) {
+export function chartSubstance(chart: Chart) {
   if (!isUntouchedLyricStart(chart) && chart.content.sections.some((item) => !item.candidate))
     return 2;
   return chart.source.lines.length || chart.source.raw.trim() ? 1 : 0;
@@ -82,12 +82,6 @@ export function recentSongs(songs: readonly Song[], charts: readonly Chart[], li
     .map((chart) => ({ song: songById.get(chart.songId)!, chart }));
 }
 
-export function songMatches(song: Song, query: string) {
-  const q = query.trim().toLowerCase();
-  if (!q) return false;
-  return `${song.title} ${song.artist} ${song.album} ${song.version}`.toLowerCase().includes(q);
-}
-
 /** Number each duplicate-name group in creation order, independent of other chart names. */
 export function chartDisplayNames(charts: readonly Chart[]): Map<string, string> {
   const counts = new Map<string, number>();
@@ -107,7 +101,10 @@ export function chartDisplayNames(charts: readonly Chart[]): Map<string, string>
   return labels;
 }
 
-/** Additional blank/imported variants get their own musical name without renaming existing work. */
+/** Names the app gave out ("Main chart", "Arrangement 2") say nothing about the music. */
+export const isAppGivenName = (name: string) => /^(?:Main chart|Arrangement \d+|)$/.test(name);
+
+/** Additional blank/imported arrangements get their own musical name without renaming existing work. */
 export function newChartForSong(
   songId: string,
   charts: readonly Chart[],
@@ -120,5 +117,29 @@ export function newChartForSong(
   if (siblings.length) {
     chart.content.name = `Arrangement ${siblings.length + 1}`;
   }
+  return chart;
+}
+
+/** An empty arrangement that keeps what the song already knows: its tempo and time signature. */
+export function blankArrangement(library: Library, song: Song, lookUpTiming: boolean): Chart {
+  const chart = newChartForSong(
+    song.id,
+    library.charts,
+    undefined,
+    library.looks?.defaultProfile ?? undefined,
+  );
+  const main = mainChart(library.charts, song);
+  if (main) {
+    const { bpm, bpmAuto, beatUnit, meter } = main.content;
+    Object.assign(
+      chart.content,
+      { bpm, beatUnit, meter },
+      bpmAuto === undefined ? {} : { bpmAuto },
+    );
+  } else if (song.bpm != null) {
+    chart.content.bpm = song.bpm;
+    chart.content.bpmAuto = true;
+  }
+  if (lookUpTiming && chart.content.bpm == null) chart.initialTimingPending = true;
   return chart;
 }

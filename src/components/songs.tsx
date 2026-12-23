@@ -1,29 +1,50 @@
 'use client';
 
 import { AppLink as Link } from './app-link';
-import { Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { flushSync } from 'react-dom';
 import {
-  ArrowUpDown,
   ArrowUpRight,
-  Check,
   ChevronDown,
+  CopyCheck,
   Crown,
+  Download,
   Layers,
-  Pencil,
+  ListFilter,
+  ListPlus,
   Plus,
+  Printer,
+  Share,
   Trash2,
+  X,
 } from 'lucide-react';
-import {
-  chartDisplayNames,
-  mainChart,
-  primaryChart,
-  songHubHref,
-  songMatches,
-} from '@/lib/chart-names';
-import { sortCollection } from '@/lib/collection-sort';
+import { BACKUP_TOO_LARGE, downloadProjectBackup } from '@/lib/backup';
+import { chartDisplayNames, songHubHref } from '@/lib/chart-names';
+import { SELECTED_SONGS_EXPORT, rememberExportSelection } from '@/lib/export-selection';
 import { artistLabel, bpmLabel, pluralize } from '@/lib/format';
 import { setMainChart, type Chart, type Song } from '@/lib/model-core';
+import { useAppRouter as useRouter } from '@/lib/navigation';
+import {
+  chosenFilters,
+  filterSongs,
+  liveFilters,
+  songDetail,
+  songList,
+  sortSongs,
+  type SongFacts,
+  type SongFilters,
+} from '@/lib/song-list';
+import { ActionMenu } from './action-menu';
 import { ArrangementPreview } from './arrangement-preview';
 import { SongArt } from './song-art';
 import { CoverWash } from './cover-wash';
@@ -31,66 +52,94 @@ import { coverWashSongs } from '@/lib/setlists';
 import { PillSearchBar, usePillSearch } from './song-search';
 import { FIND_SONG, requestNewChart } from '@/lib/new-chart-events';
 import { lazyView } from '@/lib/lazy-view';
-import { useCollectionSort } from './collection-sort';
+import { useSongSort } from './collection-sort';
+import { SongFilterChips, SongFilterSheet, songSortLabel } from './song-filters';
 import { useToast } from './toast';
-import { Button, EmptyState, IconButton } from './ui';
-import { PillDock, PillHeroButton, PillIconCell, PillSortStrip, sortLongLabel } from './pill-dock';
+import { Button, EmptyState } from './ui';
+import { PillCell, PillDock, PillHeroButton, PillIconCell } from './pill-dock';
 import { PillMenuButton } from './shell';
 import { useWorkspace, useWorkspaceActions } from './workspace';
 import { focusInPlace } from './use-visual-viewport';
+import checkbox from './checkbox.module.css';
+import styles from './songs.module.css';
 
 const DeleteItemDialog = lazyView(() => import('./delete-item').then((m) => m.DeleteItemDialog));
+const AddToSetlistSheet = lazyView(() =>
+  import('./add-to-setlist-sheet').then((m) => m.AddToSetlistSheet),
+);
+
+/** Kept while the app is open, so opening a chart and coming back finds the list as it was. */
+const kept: { filters: SongFilters; scroll: number } = { filters: {}, scroll: 0 };
 
 export function SongsView() {
   const { library } = useWorkspace();
   const { showToast } = useToast();
-  const [query, setQuery] = useState('');
+  const router = useRouter();
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [deleting, setDeleting] = useState<string | null>(null);
-  const [panel, setPanel] = useState<'idle' | 'sort'>('idle');
-  const [order, setOrder] = useCollectionSort('songs', 'name-asc');
-  const editButton = useRef<HTMLButtonElement>(null);
+  /** Song ids in the order they were chosen, or null when not choosing. */
+  const [chosen, setChosen] = useState<readonly string[] | null>(null);
+  const [sheet, setSheet] = useState<'filter' | 'setlist' | 'delete' | null>(null);
+  const [order, setOrder] = useSongSort();
+  const [storedFilters, setStoredFilters] = useState(kept.filters);
+  const selectButton = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const names = useMemo(() => chartDisplayNames(library.charts), [library.charts]);
-  const bySong = useMemo(() => {
-    const groups = new Map<string, Chart[]>();
-    for (let index = library.charts.length - 1; index >= 0; index--) {
-      const chart = library.charts[index];
-      const group = groups.get(chart.songId);
-      if (group) group.push(chart);
-      else groups.set(chart.songId, [chart]);
-    }
-    return groups;
-  }, [library.charts]);
-  const trimmed = query.trim().toLowerCase();
-  const workingSongs = library.songs.filter((song) => bySong.has(song.id));
-  const sortedSongs = sortCollection(workingSongs, order, (song) => ({
-    name: song.title,
-    updatedAt: primaryChart(bySong.get(song.id)!, song.id)?.updatedAt ?? '',
-  }));
-  const songs = sortedSongs.filter(
-    (song) =>
-      !trimmed ||
-      songMatches(song, trimmed) ||
-      bySong.get(song.id)?.some((chart) => names.get(chart.id)?.toLowerCase().includes(trimmed)),
-  );
+  const scroller = useRef<HTMLDivElement>(null);
 
-  const search = usePillSearch({
-    active: !editing && panel === 'idle',
-    librarySearch: {
-      query,
-      onQueryChange: setQuery,
-      firstChartId: songs[0] ? mainChart(bySong.get(songs[0].id)!, songs[0])?.id : undefined,
-    },
-  });
+  const names = useMemo(() => chartDisplayNames(library.charts), [library.charts]);
+  const all = useMemo(
+    () => sortSongs(songList({ songs: library.songs, charts: library.charts }), order),
+    [library.songs, library.charts, order],
+  );
+  const filters = useMemo(() => liveFilters(all, storedFilters), [all, storedFilters]);
+  const songs = useMemo(() => filterSongs(all, filters), [all, filters]);
+  const wash = useMemo(() => coverWashSongs(all.map(({ song }) => song)), [all]);
+  const filtering = chosenFilters(all, filters).length;
+
+  const selecting = chosen !== null;
+  const bySong = useMemo(() => new Map(all.map((facts) => [facts.song.id, facts])), [all]);
+  const picked = (chosen ?? []).flatMap((id) => bySong.get(id) ?? []);
+  const allPicked = songs.length > 0 && songs.every(({ song }) => chosen?.includes(song.id));
+
+  const search = usePillSearch({ active: !selecting });
+
+  useLayoutEffect(() => {
+    const list = scroller.current;
+    if (!list) return;
+    list.scrollTop = kept.scroll;
+    return () => {
+      kept.scroll = list.scrollTop;
+    };
+  }, []);
+
+  function changeFilters(next: SongFilters) {
+    kept.filters = next;
+    setStoredFilters(next);
+    scroller.current?.scrollTo({ top: 0 });
+  }
+
+  const stopSelecting = useCallback(() => {
+    setChosen(null);
+    requestAnimationFrame(() => (selectButton.current ?? heading.current)?.focus());
+  }, []);
+
+  useEffect(() => {
+    if (!selecting) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
+      if (document.querySelector('dialog[open], [role="menu"]')) return;
+      event.preventDefault();
+      stopSelecting();
+    };
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, [selecting, stopSelecting]);
 
   useEffect(() => {
     const open = () => {
       flushSync(() => {
-        setEditing(false);
-        setPanel('idle');
+        setChosen(null);
+        setSheet(null);
       });
       focusInPlace(searchInputRef.current);
     };
@@ -98,67 +147,176 @@ export function SongsView() {
     return () => window.removeEventListener(FIND_SONG, open);
   }, []);
 
+  // Shift-click takes everything between the last choice and this one, as shown.
+  const lastChoice = useRef<string | null>(null);
+  const shownIds = useRef<string[]>([]);
+  useEffect(() => {
+    shownIds.current = songs.map(({ song }) => song.id);
+  }, [songs]);
+  const choose = useCallback((id: string, checked: boolean, range: boolean) => {
+    const ids = shownIds.current;
+    const from = range && lastChoice.current ? ids.indexOf(lastChoice.current) : -1;
+    const to = ids.indexOf(id);
+    lastChoice.current = id;
+    let changed = [id];
+    if (from >= 0 && to >= 0) {
+      changed = ids.slice(Math.min(from, to), Math.max(from, to) + 1);
+      if (to < from) changed.reverse();
+    }
+    setChosen((current) =>
+      checked
+        ? [...(current ?? []), ...changed.filter((item) => !current?.includes(item))]
+        : (current ?? []).filter((item) => !changed.includes(item)),
+    );
+  }, []);
+  const toggleExpanded = useCallback(
+    (id: string) => setExpandedId((current) => (current === id ? null : id)),
+    [],
+  );
+
   return (
     <div className="setlists-page songs-page" data-select-scope>
-      {/* Blends the top of the list as sorted, so it holds still while a search filters rows. */}
-      <CoverWash songs={coverWashSongs(sortedSongs)} />
+      {/* Blends the top of the whole list as sorted, so it holds still while filters change. */}
+      <CoverWash songs={wash} />
       <header className="setlists-heading">
         <div>
           <h1 ref={heading} tabIndex={-1}>
             Songs
           </h1>
-          <p className="muted">
-            {pluralize(workingSongs.length, 'song')} ·{' '}
-            {pluralize(library.charts.length, 'arrangement')}
+          <p className="muted" role={filtering ? 'status' : undefined}>
+            {filtering
+              ? `${songs.length} of ${pluralize(all.length, 'song')}`
+              : `${pluralize(all.length, 'song')} · ${pluralize(library.charts.length, 'arrangement')}`}
           </p>
         </div>
       </header>
-      <div className="songs-scroll">
+      {filtering > 0 && <SongFilterChips songs={all} filters={filters} onFilters={changeFilters} />}
+      <div className="songs-scroll" ref={scroller}>
         <div className="songs-body">
-          {songs.map((song) => (
+          {songs.map((facts) => (
             <SongRow
-              key={song.id}
-              song={song}
-              charts={bySong.get(song.id) ?? []}
+              key={facts.song.id}
+              facts={facts}
               names={names}
-              expanded={expandedId === song.id}
-              onToggle={() => setExpandedId(expandedId === song.id ? null : song.id)}
-              editing={editing}
-              onDelete={() => setDeleting(song.id)}
+              expanded={!selecting && expandedId === facts.song.id}
+              onToggle={toggleExpanded}
+              position={chosen ? chosen.indexOf(facts.song.id) + 1 : null}
+              onChoose={choose}
             />
           ))}
-          {!songs.length && (
-            <EmptyState
-              title={trimmed ? 'No saved songs found' : 'Your songs start here'}
-              action={
-                !trimmed && (
+          {!songs.length &&
+            (all.length ? (
+              <EmptyState
+                title="No songs match these filters"
+                action={
+                  <Button kind="secondary" onClick={() => changeFilters({})}>
+                    Clear filters
+                  </Button>
+                }
+              >
+                Take one off above, or clear them all.
+              </EmptyState>
+            ) : (
+              <EmptyState
+                title="Your songs start here"
+                action={
                   <Button kind="primary" onClick={requestNewChart}>
                     <Plus size={16} aria-hidden="true" /> New chart
                   </Button>
-                )
-              }
-            >
-              {trimmed
-                ? 'Choose a search result below, or start a blank chart.'
-                : 'Search below to find a song, or use New chart to start from scratch.'}
-            </EmptyState>
-          )}
+                }
+              >
+                Search below to find a song, or use New chart to start from scratch.
+              </EmptyState>
+            ))}
         </div>
       </div>
       <PillDock
         above={search.results}
         anchor={<PillMenuButton />}
-        activePanel={panel}
-        onClosePanel={() => setPanel('idle')}
-        backLabel="Close sort"
         modeBar={
-          editing ? (
+          selecting ? (
             <>
-              <span className="pill-mode-hint">Tap trash to remove songs</span>
-              <PillHeroButton ref={editButton} onClick={() => setEditing(false)}>
-                <Check size={15} aria-hidden="true" />
-                Done
-              </PillHeroButton>
+              <PillIconCell label="Stop selecting" onClick={stopSelecting}>
+                <X size={18} aria-hidden="true" />
+              </PillIconCell>
+              <PillCell
+                flex
+                className={styles.selectCell}
+                kicker={`${picked.length} selected`}
+                value={allPicked ? 'Select none' : 'Select all'}
+                disabled={!songs.length}
+                onClick={() =>
+                  setChosen((current) =>
+                    allPicked
+                      ? []
+                      : [
+                          ...(current ?? []),
+                          ...songs
+                            .map(({ song }) => song.id)
+                            .filter((id) => !current?.includes(id)),
+                        ],
+                  )
+                }
+              />
+              {picked.length > 0 && (
+                <>
+                  <ActionMenu
+                    label="Export the selected songs"
+                    triggerClassName="pill-icon-cell pill-tight"
+                    trigger={<Share size={17} aria-hidden="true" />}
+                    groups={[
+                      {
+                        items: [
+                          {
+                            label: 'Print / Export',
+                            description: 'One PDF, Markdown or text file',
+                            icon: <Printer size={16} aria-hidden="true" />,
+                            onClick: () => {
+                              rememberExportSelection(picked.map(({ main }) => main.id));
+                              router.push(SELECTED_SONGS_EXPORT);
+                            },
+                          },
+                          {
+                            label: 'Download project',
+                            description: 'Every arrangement, to open in DrumCharter',
+                            icon: <Download size={16} aria-hidden="true" />,
+                            onClick: () => {
+                              const downloaded = downloadProjectBackup(
+                                library,
+                                picked.length === 1
+                                  ? picked[0].song.title
+                                  : pluralize(picked.length, 'song'),
+                                {
+                                  chartIds: picked.flatMap(({ charts }) =>
+                                    charts.map((chart) => chart.id),
+                                  ),
+                                },
+                              );
+                              if (downloaded) showToast('Project backup downloaded');
+                              else showToast(BACKUP_TOO_LARGE, { tone: 'notice', duration: 7000 });
+                            },
+                          },
+                        ],
+                      },
+                    ]}
+                  />
+                  <PillIconCell
+                    label={`Delete ${pluralize(picked.length, 'song')}`}
+                    tight
+                    divided={false}
+                    onClick={() => setSheet('delete')}
+                  >
+                    <Trash2 size={17} aria-hidden="true" />
+                  </PillIconCell>
+                  <PillHeroButton
+                    aria-label={`Add ${pluralize(picked.length, 'song')} to a setlist`}
+                    onClick={() => setSheet('setlist')}
+                  >
+                    <ListPlus size={16} aria-hidden="true" />
+                    Setlist
+                  </PillHeroButton>
+                </>
+              )}
             </>
           ) : undefined
         }
@@ -167,63 +325,75 @@ export function SongsView() {
             <PillSearchBar
               search={search}
               inputRef={searchInputRef}
-              divided={workingSongs.length > 0}
+              divided={all.length > 0}
               onEscape={() => {
-                setQuery('');
+                search.clear();
                 searchInputRef.current?.blur();
               }}
             />
-            {workingSongs.length > 1 && (
+            {all.length > 1 && (
               <PillIconCell
-                label={`Sort songs: ${sortLongLabel(order)}`}
-                divided={workingSongs.length > 0}
+                label={`Sort and filter: ${songSortLabel(order)}${filtering ? `, ${pluralize(filtering, 'filter')}` : ''}`}
                 tight
-                onClick={() => setPanel('sort')}
+                className={filtering ? styles.filtering : ''}
+                aria-haspopup="dialog"
+                aria-expanded={sheet === 'filter'}
+                onClick={() => setSheet('filter')}
               >
-                <ArrowUpDown size={16} aria-hidden="true" />
+                <ListFilter size={17} aria-hidden="true" />
               </PillIconCell>
             )}
-            {workingSongs.length > 0 && (
+            {all.length > 0 && (
               <PillIconCell
-                ref={editButton}
-                label="Edit songs"
+                ref={selectButton}
+                label="Select songs"
                 divided={false}
                 onClick={() => {
                   setExpandedId(null);
-                  setEditing(true);
+                  lastChoice.current = null;
+                  setChosen([]);
                 }}
               >
-                <Pencil size={17} aria-hidden="true" />
+                <CopyCheck size={17} aria-hidden="true" />
               </PillIconCell>
             )}
           </>
         }
-        panels={[
-          {
-            id: 'sort',
-            content: (
-              <PillSortStrip
-                noun="songs"
-                value={order}
-                onChange={setOrder}
-                onDone={() => setPanel('idle')}
-              />
-            ),
-          },
-        ]}
       />
-      <span className="sr-only" role="status">
-        {trimmed ? pluralize(songs.length, 'matching song') : ''}
-      </span>
-      {deleting && (
+      {sheet === 'filter' && (
+        <SongFilterSheet
+          songs={all}
+          filters={filters}
+          onFilters={changeFilters}
+          order={order}
+          onOrder={(next) => {
+            setOrder(next);
+            scroller.current?.scrollTo({ top: 0 });
+          }}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {sheet === 'setlist' && (
+        <Suspense fallback={null}>
+          <AddToSetlistSheet
+            chartIds={picked.map(({ main }) => main.id)}
+            onClose={() => setSheet(null)}
+            onAdded={stopSelecting}
+          />
+        </Suspense>
+      )}
+      {sheet === 'delete' && (
         <Suspense fallback={null}>
           <DeleteItemDialog
-            target={{ kind: 'song', id: deleting }}
-            onClose={() => setDeleting(null)}
-            onDeleted={() => {
-              setDeleting(null);
-              showToast('Moved to Recently deleted');
-              requestAnimationFrame(() => (editButton.current ?? heading.current)?.focus());
+            target={{ kind: 'songs', ids: chosen ?? [] }}
+            onClose={() => setSheet(null)}
+            onDeleted={(undo) => {
+              const count = picked.length;
+              setSheet(null);
+              stopSelecting();
+              showToast(`${pluralize(count, 'song')} moved to Recently deleted`, {
+                action: { label: 'Undo', onClick: undo },
+              });
             }}
           />
         </Suspense>
@@ -232,26 +402,26 @@ export function SongsView() {
   );
 }
 
-function SongRow({
-  song,
-  charts,
+const SongRow = memo(function SongRow({
+  facts,
   names,
   expanded,
   onToggle,
-  editing,
-  onDelete,
+  position,
+  onChoose,
 }: {
-  song: Song;
-  charts: Chart[];
+  facts: SongFacts;
   names: Map<string, string>;
   expanded: boolean;
-  onToggle: () => void;
-  editing: boolean;
-  onDelete: () => void;
+  onToggle: (id: string) => void;
+  /** Its place in the selection, 0 when not chosen, or null when not choosing. */
+  position: number | null;
+  onChoose: (id: string, checked: boolean, range: boolean) => void;
 }) {
   const panelId = useId();
-  const main = mainChart(charts, song);
-  const alternatives = charts.filter((chart) => chart.id !== main?.id);
+  const { song, main, charts } = facts;
+  const alternatives = charts.filter((chart) => chart.id !== main.id);
+  const several = alternatives.length > 0;
   const identity = (
     <>
       <SongArt song={song} />
@@ -259,67 +429,76 @@ function SongRow({
         <strong>{song.title}</strong>
         <span>{artistLabel(song.artist)}</span>
         <small>
-          {main ? (
-            alternatives.length ? (
-              <>
-                <Crown size={11} aria-hidden="true" />
-                <span className="sr-only">Main chart: </span>
-                {names.get(main.id)}
-              </>
-            ) : (
-              'Open chart'
-            )
-          ) : (
-            'No arrangements'
+          {several && (
+            <>
+              <Crown size={11} aria-hidden="true" />
+              <span className="sr-only">Main arrangement: </span>
+              {names.get(main.id)} ·{' '}
+            </>
           )}
+          {songDetail(facts)}
         </small>
       </span>
     </>
   );
+  if (position !== null)
+    return (
+      <article className={`library-song ${styles.row}`} aria-label={song.title}>
+        <label
+          className={`library-song-row ${styles.choice}`}
+          data-chosen={position > 0 || undefined}
+        >
+          <span className="library-song-main">{identity}</span>
+          <span className={styles.check}>
+            {position > 0 && <span aria-hidden="true">{position}</span>}
+            <input
+              type="checkbox"
+              className={checkbox.checkbox}
+              aria-label={`Select ${song.title}`}
+              checked={position > 0}
+              onChange={(event) =>
+                onChoose(
+                  song.id,
+                  event.target.checked,
+                  (event.nativeEvent as MouseEvent).shiftKey === true,
+                )
+              }
+            />
+          </span>
+        </label>
+      </article>
+    );
   return (
-    <article className="library-song" aria-label={song.title} data-editing={editing || undefined}>
+    <article className={`library-song ${styles.row}`} aria-label={song.title}>
       <div className="library-song-row">
-        {editing ? (
-          <div className="library-song-main">{identity}</div>
-        ) : (
-          <Link
-            className="library-song-main"
-            href={main ? `/charts/${main.id}/edit` : songHubHref(song.id)}
-          >
-            <span className="sr-only">{main ? 'Open main chart. ' : 'Browse arrangements. '}</span>
-            {identity}
-          </Link>
-        )}
-        {editing && (
-          <IconButton label={`Delete ${song.title}`} onClick={onDelete}>
-            <Trash2 size={16} aria-hidden="true" />
-          </IconButton>
-        )}
-        {!editing && alternatives.length === 0 && (
-          <Link
-            href={songHubHref(song.id, main?.id)}
-            className="icon-button song-hub-shortcut"
-            aria-label={`Arrangements for ${song.title}`}
-            title="Song page & arrangements"
-          >
-            <Layers size={16} aria-hidden="true" />
-          </Link>
-        )}
-        {!editing && alternatives.length > 0 && (
+        <Link className="library-song-main" href={`/charts/${main.id}/edit`}>
+          <span className="sr-only">Open main arrangement. </span>
+          {identity}
+        </Link>
+        {several ? (
           <button
             type="button"
             className="song-alternatives"
             aria-expanded={expanded}
             aria-controls={panelId}
-            aria-label={`${pluralize(alternatives.length, 'alternative')} for ${song.title}`}
-            onClick={onToggle}
+            aria-label={`${pluralize(charts.length, 'arrangement')} of ${song.title}`}
+            onClick={() => onToggle(song.id)}
           >
-            <span>{pluralize(alternatives.length, 'alternative')}</span>
+            <span>{pluralize(charts.length, 'arrangement')}</span>
             <ChevronDown size={14} aria-hidden="true" />
           </button>
+        ) : (
+          <Link
+            href={songHubHref(song.id, main.id)}
+            className="icon-button song-hub-shortcut"
+            aria-label={`Arrangements for ${song.title}`}
+            title="Song page and arrangements"
+          >
+            <Layers size={16} aria-hidden="true" />
+          </Link>
         )}
       </div>
-      {!editing && alternatives.length > 0 && (
+      {several && (
         <div
           id={panelId}
           className="song-inline-arrangements"
@@ -327,7 +506,7 @@ function SongRow({
           aria-hidden={!expanded}
         >
           <div className="song-inline-inner">
-            {expanded && main && (
+            {expanded && (
               <InlineArrangements
                 song={song}
                 main={main}
@@ -340,7 +519,7 @@ function SongRow({
       )}
     </article>
   );
-}
+});
 
 function InlineArrangements({
   song,
@@ -408,7 +587,7 @@ function InlineArrangements({
               >
                 {index === 0 && <Crown size={12} aria-hidden="true" />}
                 <span>{names.get(chart.id)}</span>
-                {index === 0 && <span className="sr-only"> Main chart</span>}
+                {index === 0 && <span className="sr-only"> Main arrangement</span>}
               </button>
             );
           })}

@@ -66,7 +66,7 @@ function ChartActionRow({ item, className = '' }: { item: ChartActionItem; class
 /**
  * Two-sheet upward-morphing More menu for Chart/Lyrics sheets:
  * Sheet 1 holds quick tiles + common actions ending in "More options ›";
- * Sheet 2 holds the remaining grouped actions with "Delete chart" last,
+ * Sheet 2 holds the remaining grouped actions with "Delete arrangement" last,
  * morphing height on the B2 open spring.
  */
 export function ChartActionsSheet({
@@ -193,7 +193,7 @@ export function ChartActionsSheet({
     },
   ];
 
-  // Sheet 2: remaining actions grouped, with Delete chart last.
+  // Sheet 2: remaining actions grouped, with Delete arrangement last.
   const secondaryGroups: ChartActionGroup[] = [
     {
       label: 'Song',
@@ -245,7 +245,7 @@ export function ChartActionsSheet({
           onClick: wrapClose(onDownload),
         },
         {
-          label: 'Delete chart',
+          label: 'Delete arrangement',
           icon: <Trash2 size={15} aria-hidden="true" />,
           destructive: true,
           onClick: wrapClose(onDelete),

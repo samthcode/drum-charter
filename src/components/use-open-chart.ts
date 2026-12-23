@@ -82,28 +82,6 @@ export function useOpenChart() {
     [bpmDiscovery, createChart, discovery, getLibrary, mutate, router],
   );
 
-  const openSong = useCallback(
-    (songId: string) => {
-      const current = getLibrary();
-      const existingSong = current.songs.find((item) => item.id === songId);
-      const existing = existingSong && mainChart(current.charts, existingSong);
-      if (existing) {
-        router.push(`/charts/${existing.id}/edit`);
-        return;
-      }
-      const chart = createChart(songId, current);
-      if (existingSong?.bpm != null) {
-        chart.content.bpm = existingSong.bpm;
-        chart.content.bpmAuto = true;
-      }
-      mutate((lib) => {
-        lib.charts.unshift(chart);
-      });
-      router.push(`/charts/${chart.id}/edit`);
-    },
-    [createChart, getLibrary, mutate, router],
-  );
-
   const openRecordingWithSignal = useCallback(
     async (song: Song, signal: AbortSignal) => {
       const current = getLibrary();
@@ -232,6 +210,9 @@ export function useOpenChart() {
     [openRecordingWithSignal],
   );
 
+  /** Give up on the recording being opened, leaving the library untouched. */
+  const cancelOpening = useCallback(() => requestRef.current?.abort(), []);
+
   const trySampleSong = useCallback(async () => {
     if (openingRef.current) return;
     openingRef.current = true;
@@ -290,5 +271,5 @@ export function useOpenChart() {
     router.push(`/charts/${chart.id}/edit`);
   }, [getLibrary, mutate, router]);
 
-  return { blank, openSong, openRecording, trySampleSong, demo, opening };
+  return { blank, openRecording, cancelOpening, trySampleSong, demo, opening };
 }
