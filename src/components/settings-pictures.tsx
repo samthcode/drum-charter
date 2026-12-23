@@ -1,4 +1,5 @@
 import type { Preferences } from '@/lib/preferences-core';
+import { symbols } from './music-symbols';
 
 /* Small pictures of what a choice does. Colours follow the sheet's role and cue tones. */
 
@@ -375,6 +376,33 @@ export function NewSongPicture({ kind }: { kind: Preferences['newChartFlow'] }) 
         fill="currentColor"
         fillOpacity="0.45"
       />
+    </svg>
+  );
+}
+
+/** A backbeat under the hi-hat, with the snare hit written each way. */
+export function CrossStickPicture({ kind }: { kind: Preferences['crossStick'] }) {
+  const notes = [16, 40, 64, 88];
+  return (
+    <svg viewBox="0 -32 104 80" className="settings-art-svg" fill="currentColor" aria-hidden="true">
+      {[0, 10, 20, 30, 40].map((y) => (
+        <rect key={y} y={y - 0.5} width="104" height="1" opacity="0.45" />
+      ))}
+      {notes.map((x, i) => (
+        <g key={x}>
+          <path d={symbols.cross} transform={`translate(${x} -5)`} />
+          {i % 2 === 1 && (
+            <path
+              d={symbols[kind === 'circled' ? 'open' : 'cross']}
+              transform={`translate(${x} 15)`}
+            />
+          )}
+          <rect x={x + 4.9} y="-28" width="1.2" height={i % 2 ? 40 : 20} />
+        </g>
+      ))}
+      {[notes[0], notes[2]].map((x) => (
+        <rect key={x} x={x + 4.9} y="-28" width="25.2" height="5" />
+      ))}
     </svg>
   );
 }

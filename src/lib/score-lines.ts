@@ -1,6 +1,7 @@
 import {
   barMeter,
   beatLengths,
+  closesRepeat,
   meterChanges,
   passageAt,
   signAt,
@@ -29,7 +30,7 @@ export function repeatSpace(sheet: DrumSheet, bar: number, from: number, to: num
   const passage = passageAt(sheet, bar);
   return (
     (passage?.start === bar && !from ? 17 : 0) +
-    (passage?.end === bar && to === sheet.bars[bar].length ? 13 : 0)
+    (passage && closesRepeat(passage, bar) && to === sheet.bars[bar].length ? 13 : 0)
   );
 }
 

@@ -31,6 +31,7 @@ import {
 } from './settings-controls';
 import {
   ClickSoundPictogram,
+  CrossStickPicture,
   HomeOrderDiagram,
   NewSongPicture,
   PaletteSwatch,
@@ -197,6 +198,21 @@ export function SheetPage() {
           onChange={(value) => setPref('wideLayout', value ? 'both' : 'single')}
         />
       </SettingsGroup>
+      <PictureChoice
+        id="cross-stick"
+        title="Cross-stick notehead"
+        value={prefs.crossStick}
+        options={[
+          { value: 'cross', label: 'X', picture: <CrossStickPicture kind="cross" /> },
+          {
+            value: 'circled',
+            label: 'Circled x',
+            picture: <CrossStickPicture kind="circled" />,
+          },
+        ]}
+        onChange={(value) => setPref('crossStick', value)}
+        footer="Used in every score and PDF. A circled x also marks an open hi-hat, above the stave."
+      />
       <SettingsGroup title="Drum editor">
         <ChoiceSetting
           id="sheet-music-paste"

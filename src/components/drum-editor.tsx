@@ -187,6 +187,7 @@ import { HitTools } from './drum-hit-tools';
 import { BrushTools, HandButtons, MarkButtons } from './brush-tools';
 import { BarTab, drumFamily, RangeTools, type RangeAction } from './score-bars';
 import { StickingTools } from './sticking-tools';
+import { GroupingSelect } from './meter-grouping';
 import { symbols } from './music-symbols';
 import { ActionMenu } from './action-menu';
 import styles from './drum-editor.module.css';
@@ -3095,6 +3096,17 @@ export function DrumEditor({
                 <option key={m}>{m}</option>
               ))}
             </select>
+            <GroupingSelect
+              sheet={sheet}
+              bar={barIndex}
+              onBlocked={setNotice}
+              change={(fn) =>
+                edit((next) => {
+                  fn(next.sheet);
+                  if (!rhythm) next.beat = next.part = next.step = 0;
+                })
+              }
+            />
           </div>
 
           <div className={styles.score}>

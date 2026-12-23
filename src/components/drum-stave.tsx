@@ -15,6 +15,10 @@ import {
   comparePoint,
   endOf,
   isPhrase,
+  isSpan,
+  closesRepeat,
+  type BarSign,
+  type Passage,
   meterChanges,
   signatureOf,
   type Point,
@@ -46,10 +50,12 @@ import {
   type PlacedRegion,
 } from '@/lib/polyrhythm-notation';
 import { isWide, scoreLines, SIGN_SPAN, staveLead, type StaveLine } from '@/lib/score-lines';
+import { hasMarks, placeMarks } from '@/lib/score-marks';
 import { curve } from './drum-curves';
 import { beamOffset, glyph, heads, line } from './drum-glyphs';
 import type { symbols } from './music-symbols';
 import { PolyrhythmStave, strokeLabels } from './polyrhythm-stave';
+import { useCrossStick } from './use-cross-stick';
 import styles from './drum-stave.module.css';
 
 function metre(value: string, y: number, start = 39) {
@@ -299,6 +305,9 @@ export function beatVisualSpan(layout: SystemBeat, from = 0, to = layout.length)
   return { left, right };
 }
 
+/** How often a passage is played, where no ending says so. */
+const showsPlays = (p?: Passage) => !!p && p.plays > 2 && !p.endings;
+
 type MusicPart = { indexBar: number; from: number; layouts: SystemBeat[] };
 function anchor(parts: MusicPart[], p: Point) {
   const part = parts.find((b) => b.indexBar === p.bar);
@@ -372,6 +381,8 @@ function swellTie(parts: MusicPart[], width: number, e: Extract<Expression, { ki
     }
   if (lower)
     return {
+      left: start,
+      right: end,
       top: y,
       shape: curve(start + 4, y + 7, end - 5, y + 7, Math.min(9, (end - start) / 7)),
     };
@@ -425,7 +436,7 @@ function swellTie(parts: MusicPart[], width: number, e: Extract<Expression, { ki
     side(left, from, peak - 1.6, shoulder, true),
     'Z',
   ].join(' ');
-  return { top: peak - 3, shape: <path d={d} /> };
+  return { left, right, top: peak - 3, shape: <path d={d} /> };
 }
 
 export function computeSystem(
@@ -449,7 +460,8 @@ export function computeSystem(
     const beats = linked ? emptyBar(currentMeter) : bars[bar];
     const passage = sheet && passageAt(sheet, indexBar);
     const opening = passage?.start === indexBar && !from;
-    const closing = passage?.end === indexBar && to === beats.length ? passage : undefined;
+    const closing =
+      passage && closesRepeat(passage, indexBar) && to === beats.length ? passage : undefined;
     // Width of the clef/metre alone, independent of a written first
     // note's grace group. Joined filmstrip cells omit the clef.
     const prefix = change
@@ -581,14 +593,49 @@ export function computeSystem(
   const sticking = hits.some((h) => h.hand);
   const choke = hits.some((h) => h.technique === 'choke');
   const labelY = -inkAbove - 7;
-  const above =
+  let above =
     inkAbove +
     (sticking ? 15 : 0) +
     (choke ? 15 : 0) +
-    (parts.some((p) => p.closing && p.closing.plays > 2) ? 16 : 0);
-  const below = inkBelow + (expressions.some((e) => isPhrase(e) && e.kind !== 'swell') ? 26 : 0);
-  const height = above + 40 + below;
+    (parts.some((p) => showsPlays(p.closing)) ? 16 : 0);
+  let below = inkBelow + (expressions.some((e) => isPhrase(e) && e.kind !== 'swell') ? 26 : 0);
   const baseline = 27 + below;
+  const playsY = 8 - above;
+  const marks =
+    sheet && hasMarks(sheet)
+      ? placeMarks({
+          sheet,
+          width,
+          ink: musicInk({ parts, regions, labelY, sticking, ties, expressions, baseline, playsY }),
+          bars: parts.map((p, i) => {
+            const last = p.layouts.at(-1)!;
+            const left = p.layouts[0].start - p.lead;
+            return {
+              bar: p.indexBar,
+              left,
+              right: last.start + last.width + (p.closing ? 13 : 0),
+              starts: !p.from,
+              ends: p.complete,
+              signature: p.change ? left + 13 : !i && stave.showMeter ? 32 : undefined,
+            };
+          }),
+          expressions,
+          start: startPoint,
+          xAt: (p) => anchor(parts, p)?.x,
+          heldAt: (p) => {
+            const part = parts.find((b) => b.indexBar === p.bar);
+            const last = part?.layouts.at(-1);
+            return part && last && !part.hands && !part.feet && !part.sign
+              ? (part.layouts[0].start + last.start + last.width) / 2 - 12
+              : anchor(parts, p)?.x;
+          },
+        })
+      : [];
+  for (const { box } of marks) {
+    above = Math.max(above, 4 - box[1]);
+    below = Math.max(below, box[3] - 36);
+  }
+  const height = above + 40 + below;
   const meterRight = wide ? 64 : 50;
   const partBoxes = interactive
     ? parts.map(({ layouts: partLayouts }) => {
@@ -641,7 +688,8 @@ export function computeSystem(
     height,
     partBoxes,
     labelY,
-    playsY: 8 - above,
+    playsY,
+    marks,
     baseline,
     sticking,
     expressions,
@@ -702,12 +750,45 @@ export function beatLeft({ parts }: BarLayout, { bar, beat, tick }: Point) {
 /** Boxes around everything drawn, for controls that share the space around the music. Beats
  * without a polyrhythm count as one block for each voice. */
 export function staveInk(layout: BarLayout, meter: DrumMeter): Box[] {
-  const { parts, regions, width, labelY, sticking, baseline, ties, expressions } = layout;
+  const { width } = layout;
   const ink: Box[] = [[0, -1, width, 41], glyphInk('clef', 15, 20)];
   const [top, bottom] = signatureOf(meter).split('/');
   ink.push([33, -2, top.length === 2 ? 64 : 48, 42]);
   if (bottom.length === 2) ink.push([33, 18, 64, 42]);
-  for (const { layouts, hands, feet } of parts)
+  return [...ink, ...musicInk(layout), ...layout.marks.map((m) => m.box)];
+}
+/** Boxes around the music itself, by beat, with the letters and lines that go with it. */
+function musicInk({
+  parts,
+  regions,
+  labelY,
+  sticking,
+  ties,
+  expressions,
+  baseline,
+  playsY,
+}: {
+  parts: (MusicPart & {
+    hands: boolean;
+    feet: boolean;
+    sign?: BarSign;
+    closing?: Passage;
+  })[];
+  regions: PlacedRegion[];
+  labelY: number;
+  sticking: boolean;
+  ties: ReturnType<typeof swellTie>[];
+  expressions: Expression[];
+  baseline: number;
+  playsY: number;
+}): Box[] {
+  const ink: Box[] = [];
+  for (const { layouts, hands, feet, sign, indexBar, closing } of parts) {
+    const last = layouts.at(-1)!;
+    const end = last.start + last.width + (closing ? 13 : 0);
+    if (sign?.kind === 'two' && sign.bar === indexBar) ink.push([end - 6, -14, end + 6, -2]);
+    if (showsPlays(closing))
+      ink.push([end - 12 - 8 * `${closing!.plays}`.length, playsY - 7, end, 0]);
     for (const l of layouts) {
       if (l.region) continue;
       const { left, right } = beatVisualSpan(l);
@@ -717,16 +798,20 @@ export function staveInk(layout: BarLayout, meter: DrumMeter): Box[] {
       if (l.beat.hits.some((h) => h.hand || h.technique === 'choke'))
         ink.push([left - 4, labelY - (sticking ? 24 : 9), right + 4, labelY + 9]);
     }
+  }
   for (const { ink: boxes, columns } of regions) {
     ink.push(...boxes);
     for (const { x, hits } of columns)
       if (hits.some((h) => h.hand || h.technique === 'choke'))
         ink.push([x - 18, labelY - (sticking ? 24 : 9), x + 18, labelY + 9]);
   }
-  if (ties.length) ink.push([0, Math.min(...ties.map((t) => t.top)), width, 0]);
-  if (expressions.some((e) => isPhrase(e) && e.kind !== 'swell'))
-    ink.push([parts[0].layouts[0].start - 20, baseline - 13, width, baseline + 9]);
-  if (parts.some((p) => p.closing)) ink.push([width - 44, -layout.above, width, 0]);
+  for (const { left, right, top } of ties) ink.push([left, top, right, 0]);
+  for (const e of expressions.filter(isPhrase)) {
+    if (e.kind === 'swell') continue;
+    const from = anchor(parts, e.at)?.x ?? parts[0].layouts[0].start;
+    const to = (isSpan(e) ? anchor(parts, e.end)?.x : from) ?? Infinity;
+    ink.push([from - 18, baseline - 13, to + 18, baseline + 9]);
+  }
   return ink;
 }
 
@@ -934,7 +1019,7 @@ export function DrumSystem({
                   {line(end - 2, 0, end - 2, 40, 4)}
                   {line(end - 7.5, 0, end - 7.5, 40)}
                   {glyph('repeatDots', end - 13, 20)}
-                  {closing.plays > 2 &&
+                  {showsPlays(closing) &&
                     [...(closing.plays + '×')]
                       .reverse()
                       .map((c, i) => (
@@ -1038,6 +1123,26 @@ export function DrumSystem({
           </Fragment>
         ))}
       {expressionShapes(system)}
+      {/* At thumbnail size these would only be specks above the notes. */}
+      {!strip &&
+        system.marks.map(({ parts }, i) => (
+          <g key={i}>
+            {parts.map((p, n) =>
+              'symbol' in p ? (
+                <Fragment key={n}>{glyph(p.symbol, p.x, p.y, p.scale)}</Fragment>
+              ) : (
+                <path
+                  key={n}
+                  transform={`translate(${p.x} ${p.y}) scale(${p.scale})`}
+                  d={p.d}
+                  {...(p.stroke
+                    ? { fill: 'none', stroke: 'currentColor', strokeWidth: p.stroke }
+                    : {})}
+                />
+              ),
+            )}
+          </g>
+        ))}
     </svg>
   );
 }
@@ -1077,6 +1182,7 @@ export const StripBar = memo(
     first: boolean;
     change: boolean;
   }) {
+    useCrossStick();
     const { bars, offset, ranges } = editorBars(bar, sheet, index);
     const stave = { ranges, showMeter: first || change, width: 410 * bars.length };
     const layout = computeSystem(bars, meter, stave, false, !first, sheet, offset);
@@ -1152,6 +1258,7 @@ export const DrumScore = memo(function DrumScore({
   frameClassName?: string;
   frameOverlay?: ReactNode;
 }) {
+  useCrossStick();
   const container = useRef<HTMLSpanElement>(null);
   const labelId = useId();
   // PillSheet measures its natural height immediately on showModal, before
