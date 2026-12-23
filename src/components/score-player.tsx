@@ -7,7 +7,6 @@ import {
   KIT_IDS,
   KIT_NAMES,
   PART_NAMES,
-  PARTS,
   type Part,
   type PlayerMemory,
 } from '@/lib/playback/settings';
@@ -18,7 +17,7 @@ import { usePreferences } from './preferences';
 import styles from './score-player.module.css';
 import { Segmented } from './settings-controls';
 import { MetronomeIcon } from './ui';
-import { countedBeat, useSpaceToPlay, type ScorePlayer } from './use-score-player';
+import { countedBeat, mixLabel, useSpaceToPlay, type ScorePlayer } from './use-score-player';
 import { PlayProgress, usePlayReadout } from './score-progress';
 
 export type PlayerPanel = 'tempo' | 'loop' | 'click' | 'mix';
@@ -45,29 +44,6 @@ export function BeatNote({ dotted }: { dotted: boolean }) {
   );
 }
 
-/** The parts a score uses, so the mixer only shows what can be heard. */
-export function partsIn(sheet: DrumSheet): Part[] {
-  const used = new Set<string>();
-  const add = (hits: readonly { drum: string; graceFrom?: string }[]) => {
-    for (const h of hits) {
-      used.add(h.drum);
-      if (h.graceFrom) used.add(h.graceFrom);
-    }
-  };
-  for (const bar of sheet.bars) for (const beat of bar) add(beat.hits);
-  for (const rhythm of sheet.polyrhythms ?? []) add(rhythm.hits);
-  const drums: Record<Part, string[]> = {
-    kick: ['kick', 'kick2'],
-    snare: ['snare'],
-    hat: ['hat', 'open', 'pedal'],
-    toms: ['high', 'mid', 'floor', 'floor2'],
-    ride: ['ride', 'bell'],
-    cymbals: ['crash', 'crash2', 'china', 'splash'],
-    cowbell: ['cowbell'],
-  };
-  return PARTS.filter((part) => drums[part].some((d) => used.has(d)));
-}
-
 /** Tap a first and a last bar: one tap starts again, the next one stretches to it. */
 export function pickBars(range: readonly [number, number] | null, bar: number): [number, number] {
   if (!range || range[0] !== range[1] || range[0] === bar) return [bar, bar];
@@ -91,6 +67,7 @@ export function ScorePlayerBar({
   const beat = countedBeat(sheet);
   const shown = Math.round((player.tempo * player.speedNow) / beat.quarters);
   const looping = memory.loop || !!climb;
+  const mix = mixLabel(player.balance);
   const toggle = (id: PlayerPanel) => onPanel(panel === id ? null : id);
   const playing = player.running || status === 'loading';
   const root = useRef<HTMLDivElement>(null);
@@ -102,7 +79,7 @@ export function ScorePlayerBar({
           {panel === 'tempo' && <TempoPanel player={player} sheet={sheet} />}
           {panel === 'loop' && <LoopPanel player={player} bars={sheet.bars.length} />}
           {panel === 'click' && <ClickPanel player={player} />}
-          {panel === 'mix' && <MixPanel player={player} sheet={sheet} />}
+          {panel === 'mix' && <MixPanel player={player} />}
         </div>
       )}
       <div className={styles.bar} role="group" aria-label="Playback">
@@ -185,14 +162,19 @@ export function ScorePlayerBar({
         <button
           type="button"
           className={styles.icon}
-          data-on={player.balance.muted.length + player.balance.solo.length ? true : undefined}
+          data-on={mix ? true : undefined}
           aria-expanded={panel === 'mix'}
           aria-controls="score-player-panel"
-          aria-label="Kit and mix"
+          aria-label={mix ? `Kit and mix, ${mix.long}` : 'Kit and mix'}
           title="Kit and mix"
           onClick={() => toggle('mix')}
         >
           <SlidersVertical size={17} />
+          {mix && (
+            <span className={styles.badge} aria-hidden="true">
+              {mix.short}
+            </span>
+          )}
         </button>
       </div>
       <span className="sr-only" role="status">
@@ -476,11 +458,9 @@ export function ClickPanel({
 
 export function MixPanel({
   player,
-  sheet,
   link = true,
 }: {
   player: ScorePlayer;
-  sheet: DrumSheet;
   /** Off where following a link would leave unsaved work behind. */
   link?: boolean;
 }) {
@@ -504,7 +484,7 @@ export function MixPanel({
         ))}
       </div>
       <div className={styles.parts}>
-        {partsIn(sheet).map((part) => {
+        {player.parts.map((part) => {
           const silent = solo.length ? !solo.includes(part) : muted.includes(part);
           return (
             <div

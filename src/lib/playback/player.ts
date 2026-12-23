@@ -107,6 +107,8 @@ const LEAD = 0.1;
 const LIMITER = 0.006;
 /** A change made while playing takes hold this soon. */
 const SWITCH = 0.03;
+/** How long the sounds stay in memory after the speaker goes to sleep, in milliseconds. */
+const FORGET = 50_000;
 /** Let the last notes ring this long before the player counts as stopped. */
 const RING_OUT = 1.2;
 
@@ -158,10 +160,10 @@ export function samePlace(before: Performance, time: number, after: Performance)
 }
 
 /** The beats of a count-in, in seconds before the music starts at this bar. */
-export function countIn(bar: PlayedBar, length: CountInLength, rate: number) {
+export function countIn({ count }: PlayedBar, length: CountInLength, rate: number) {
   if (length === 'none') return [];
-  let beats = bar.beats.filter((b) => b.weight < 3).map((b) => (b.time - bar.time) / rate);
-  let seconds = (bar.end - bar.time) / rate;
+  let beats = count.beats.map((time) => time / rate);
+  let seconds = count.length / rate;
   // One beat of warning is not enough to come in on.
   while (beats.length < 3) {
     beats = [...beats, ...beats.map((b) => b + seconds)];
@@ -175,6 +177,10 @@ export function countIn(bar: PlayedBar, length: CountInLength, rate: number) {
   const half = beats.length >= 4 && beats.length % 2 === 0 ? [0, beats.length / 2] : [0];
   return [...half.map((i, n) => ({ time: early[i].time, label: n + 1 })), ...one];
 }
+
+/** What decides where the strokes fall. */
+const shapeOf = ({ tempo, range, swing, feel }: PlaySettings) =>
+  JSON.stringify([tempo, range, swing, feel]);
 
 type AudioSession = { type: string };
 const audioSession = () =>
@@ -210,13 +216,17 @@ export function createPlayer() {
   let held: { music: Performance; time: number } | null = null;
   let timer = 0;
   let resting = 0;
-  let cancelClicks: { time: number; cancel: () => void }[] = [];
+  let cancelClicks: { time: number; counted: boolean; cancel: () => void }[] = [];
   let round = 0;
+  /** Music on its way: its sounds are still loading, or the speaker is still waking. */
+  let pending: { music: Performance; from: number; counting: CountInLength } | null = null;
+  /** How the count under way is counted. */
+  let counted: CountInLength = 'none';
   /** Bumped by every start and stop, so a slow download cannot start stale music. */
   let ticket = 0;
   let seeds = 1;
   let swaps = 0;
-  /** The kit whose every sound has been asked for. */
+  /** The kit auditioning has got ready. */
   let prepared = '';
 
   function open(): AudioContext | null {
@@ -250,21 +260,31 @@ export function createPlayer() {
     if (session) session.type = on && sound?.throughSilent ? 'playback' : 'auto';
     if (!on) rest();
   }
-  /** Let the audio hardware sleep once the last cymbal has died away. */
+  /** Let the audio hardware sleep once the last cymbal has died away, then give back the memory
+   * the sounds take. They are decoded again from the saved files when next needed. */
   function rest() {
     window.clearTimeout(resting);
-    resting = window.setTimeout(() => void context?.suspend().catch(() => undefined), 8000);
+    resting = window.setTimeout(() => {
+      void context?.suspend().catch(() => undefined);
+      resting = window.setTimeout(() => {
+        if (runs.length || pending) return;
+        mixer.clear();
+        bank.keep([]);
+        prepared = '';
+      }, FORGET);
+    }, 8000);
   }
 
   const kitOf = ({ kit, kitParts }: SoundSettings): KitChoice => ({ kit, parts: kitParts });
   const kitNow = () => (state.fallback ? BUILT_IN : kitOf(sound!));
   const load = (strokes: readonly Stroke[], kit: KitChoice) =>
     Promise.all(soundsFor(strokes, kit).map(bank.load));
+  const lacks = (strokes: readonly Stroke[], kit: KitChoice) =>
+    soundsFor(strokes, kit).some((source) => !bank.takes(source));
   /** Change to a kit, and let go of the sounds of the one before. */
   function switchTo(kit: KitChoice) {
     mixer.setKit(kit);
     bank.keep(sourcesOf(kit));
-    if (prepared !== JSON.stringify(kit)) prepared = '';
   }
   function applySound(next: SoundSettings, glide = 0) {
     const { volume, room, levels, muted, solo } = next;
@@ -286,7 +306,7 @@ export function createPlayer() {
       return i < 0 ? items.length : i;
     };
     const beats = music.bars.flatMap((bar) => bar.beats);
-    runs.push({
+    const run: Run = {
       music,
       start,
       from,
@@ -296,7 +316,16 @@ export function createPlayer() {
       stroke: near(music.strokes),
       beat: near(beats),
       beats,
-    });
+    };
+    runs.push(run);
+    // Come in partway through a roll that has already begun.
+    for (const stroke of music.strokes.slice(0, run.stroke)) {
+      if (!stroke.length || stroke.time + stroke.length <= from) continue;
+      for (const hit of hitsOf(stroke, run)) {
+        const time = start + (stroke.time - from) / run.rate + hit.offset;
+        if (time >= start) mixer.strike(hit, time, run.random);
+      }
+    }
   }
   const endOf = (run: Run) => run.start + (run.to - run.from) / run.rate;
 
@@ -347,14 +376,14 @@ export function createPlayer() {
       random: run.random,
       has: mixer.has,
     });
-  function click(time: number, weight: number) {
+  function click(time: number, weight: number, counted = false) {
     const cancel = scheduleClick(context!, time, {
       sound: sound!.clickSound,
       accent: weight === 0,
       volume: weight === 3 ? 38 : weight === 2 ? 78 : 100,
       output: clicks,
     });
-    cancelClicks.push({ time, cancel });
+    cancelClicks.push({ time, counted, cancel });
   }
   function nextRound(run: Run) {
     round++;
@@ -374,6 +403,7 @@ export function createPlayer() {
     mixer?.hush();
     runs = [];
     count = null;
+    pending = null;
     stopTimer();
   }
   function finish() {
@@ -389,26 +419,27 @@ export function createPlayer() {
     const mine = ++ticket;
     const stale = () => mine !== ticket;
     const { strokes } = music;
-    if (soundsFor(strokes, kitNow()).some((s) => !bank.takes(s))) set({ status: 'loading' });
-    try {
-      // Another kit can be chosen while this one is still on its way.
-      for (let kit; kit !== JSON.stringify(kitNow());) {
-        kit = JSON.stringify(kitNow());
-        await load(strokes, kitNow());
+    pending = { music, from, counting };
+    // Another kit can be chosen while this one is still on its way.
+    for (let kit; kit !== JSON.stringify(kitNow());) {
+      const choice = kitNow();
+      kit = JSON.stringify(choice);
+      if (lacks(strokes, choice) && state.status !== 'loading') set({ status: 'loading' });
+      try {
+        await load(strokes, choice);
+      } catch {
         if (stale()) return;
+        // Offline without this kit, most likely. The built-in one always works.
+        if (kit === JSON.stringify(kitNow())) state = { ...state, fallback: true };
       }
-    } catch {
+      // A phone's speaker can take a moment to wake.
+      for (let i = 0; i < 40 && audio.state !== 'running' && !stale(); i++)
+        await new Promise((resolve) => setTimeout(resolve, 25));
       if (stale()) return;
-      // Offline without this kit, most likely. The built-in one always works.
-      state = { ...state, fallback: true };
-      await load(strokes, BUILT_IN).catch(() => undefined);
     }
-    if (stale()) return;
+    pending = null;
+    applySound(sound!);
     switchTo(kitNow());
-    // A phone's speaker can take a moment to wake.
-    for (let i = 0; i < 40 && audio.state !== 'running' && !stale(); i++)
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    if (stale()) return;
     if (audio.state !== 'running') {
       held = { music, time: from };
       set({ status: 'paused' });
@@ -420,6 +451,7 @@ export function createPlayer() {
     const rate = rateOf(music);
     const bar = music.bars[Math.max(0, lastBefore(music.bars, from))];
     const beats = bar ? countIn(bar, counting, rate) : [];
+    counted = counting;
     if (beats.length) {
       const zero = start - beats[0].time;
       count = {
@@ -427,7 +459,7 @@ export function createPlayer() {
         end: zero,
         beats: beats.map((b) => ({ time: zero + b.time, label: b.label })),
       };
-      for (const b of count.beats) click(b.time, b.label === 1 ? 0 : 1);
+      for (const b of count.beats) click(b.time, b.label === 1 ? 0 : 1, true);
       start = zero;
     }
     addRun(music, start, from);
@@ -436,25 +468,27 @@ export function createPlayer() {
     pump();
     stopTimer();
     timer = window.setInterval(pump, PUMP_MS);
-    keep();
+    if (!state.fallback) keep(kitNow());
   }
   /** Save the rest of the kit quietly, so another score plays with no signal. */
-  function keep() {
+  function keep(kit: KitChoice) {
     const saving = (navigator as unknown as { connection?: { saveData?: boolean } }).connection;
-    if (sound && !state.fallback && !saving?.saveData)
-      void saveKit(kitOf(sound)).catch(() => undefined);
+    if (!saving?.saveData) void saveKit(kit).catch(() => undefined);
   }
 
-  /** Get the rest of a kit ready, so each drum after the first answers at once. */
+  /** Get the rest of a kit ready to answer quickly. A recorded one is only saved on the device: a
+   * file takes a moment to decode when its drum is first struck, and a whole kit takes a lot of
+   * memory. A kit drawn here takes little, but longer to draw. */
   function prepare(kit: KitChoice) {
     const key = JSON.stringify(kit);
     if (key === prepared) return;
     prepared = key;
+    keep(kit);
     void (async () => {
       for (const source of sourcesOf(kit)) {
         if (prepared !== key) return;
-        // Offline, a stroke finds its own way to the built-in kit.
-        if (!source.id.endsWith(':mallet')) await bank.load(source).catch(() => undefined);
+        if ('model' in source && !source.id.endsWith(':mallet'))
+          await bank.load(source).catch(() => undefined);
       }
     })();
   }
@@ -495,6 +529,7 @@ export function createPlayer() {
     ticket++;
     // Stopped while counting in, it starts again from the same place.
     if (at) held = { music: at.run.music, time: count ? at.run.from : at.time };
+    else if (pending?.from) held = { music: pending.music, time: pending.from };
     silence();
     claimSpeaker(false);
     set({ status: held ? 'paused' : 'stopped' });
@@ -511,7 +546,7 @@ export function createPlayer() {
   function stop(owner?: string) {
     if (owner && state.owner !== owner) return;
     ticket++;
-    if (state.status === 'stopped') return;
+    if (state.status === 'stopped' && !pending) return;
     silence();
     held = null;
     claimSpeaker(false);
@@ -543,36 +578,47 @@ export function createPlayer() {
       sound = next.sound;
       if (context) {
         applySound(sound, context.currentTime);
-        if (changed && state.status !== 'stopped' && state.status !== 'loading') void swapKit();
+        // Music on its way looks at the kit again before it starts.
+        if (changed && state.status !== 'stopped' && !pending) void swapKit();
         if (state.status === 'playing') claimSpeaker(true);
       }
     }
-    if (!playing || !sheet || state.status === 'stopped') {
+    if (!playing || !sheet || (state.status === 'stopped' && !pending)) {
       playing = next.play ?? playing;
       return;
     }
     const before = playing;
-    const music = (next.sheet && next.sheet !== sheet) || next.play;
+    let changed = !!next.sheet && next.sheet !== sheet;
     sheet = next.sheet ?? sheet;
     playing = next.play ?? playing;
-    if (!music) return;
-    if (next.play && next.play.speed !== before.speed) state = { ...state, speed: playing.speed };
+    if (before.click && !playing.click) for (const c of cancelClicks) if (!c.counted) c.cancel();
+    // Speeding up leaves the speed raised. Turned off, it goes back to the one chosen.
+    if (playing.speed !== before.speed || (before.climb && !playing.climb)) {
+      changed ||= state.speed !== playing.speed;
+      state = { ...state, speed: playing.speed };
+    }
+    changed ||= shapeOf(playing) !== shapeOf(before);
+    // A click or the next count-in leaves the music as it is, and so does a loop until it ends.
+    const looped = playing.loop !== before.loop && !count && runs.length > 0;
+    if (!changed && !looped) return;
     const fresh = make(sheet, playing);
+    if (pending || count) {
+      // Not started yet: count in again with the new music, to the same place.
+      const { music, from, counting } = pending ?? {
+        music: runs[0].music,
+        from: runs[0].from,
+        counting: counted,
+      };
+      silence();
+      void begin(fresh, samePlace(music, from, fresh), counting);
+      return;
+    }
     if (state.status === 'paused' && held) {
       held = { music: fresh, time: samePlace(held.music, held.time, fresh) };
       set({});
       return;
     }
-    if (!context || !runs.length) {
-      if (state.status === 'loading') void begin(fresh, 0, playing.countIn);
-      return;
-    }
-    if (count) {
-      // Still counting in: start again with the new music.
-      silence();
-      void begin(fresh, 0, playing.countIn);
-      return;
-    }
+    if (!context || !runs.length) return;
     const now = context.currentTime + SWITCH;
     const run = runs.findLast((r) => r.start <= now) ?? runs[0];
     const time = Math.max(run.from, run.from + (now - run.start) * run.rate);
@@ -586,10 +632,11 @@ export function createPlayer() {
     runs = runs.filter((r) => r.start <= now);
     addRun(fresh, now, place);
     set({});
-    void load(fresh.strokes, kitNow()).catch(() => undefined);
+    if (lacks(fresh.strokes, kitNow())) void swapKit();
     pump();
   }
-  /** Bring in another kit while playing. The old one plays on until it is ready. */
+  /** Bring in another kit, or more of this one, while playing. The old one plays on until it is
+   * ready. If it cannot be had, the built-in kit steps in. */
   async function swapKit() {
     const mine = ++swaps;
     const strokes = runs.at(-1)?.music.strokes ?? held?.music.strokes ?? [];
@@ -603,7 +650,7 @@ export function createPlayer() {
     }
     if (mine !== swaps) return;
     switchTo(kitNow());
-    keep();
+    if (!state.fallback) keep(kitNow());
   }
 
   // Leave enough queued to last until a hidden page is next woken.
@@ -635,11 +682,11 @@ export function createPlayer() {
     music: () => runs.at(-1)?.music ?? held?.music ?? null,
     /** Play single hits at once, to hear a drum as it is written. */
     async audition(hits: readonly DrumHit[], settings: SoundSettings) {
-      if (!wake() || state.status === 'playing' || state.status === 'counting') return;
+      if (!wake() || pending || state.status === 'playing' || state.status === 'counting') return;
       const asked = context!.currentTime;
-      sound = settings;
-      applySound(sound);
-      const kit = kitOf(sound);
+      sound ??= settings;
+      applySound(settings);
+      const kit = kitOf(settings);
       const strokes = soundsOf(hits);
       const ready = await load(strokes, kit).then(
         () => true,
@@ -647,13 +694,16 @@ export function createPlayer() {
       );
       prepare(kit);
       // Something else began while this loaded, or it would answer too late to make sense.
-      if (runs.length || context!.currentTime - asked > 0.35) return;
-      switchTo(ready ? kit : BUILT_IN);
+      if (runs.length || pending) return;
+      rest();
+      if (context!.currentTime - asked > 0.35) return;
+      mixer.setKit(ready ? kit : BUILT_IN);
+      // Keep what stood in for a missing sound, or it would be made afresh every time.
+      bank.keep([...sourcesOf(kit), ...sourcesOf(BUILT_IN)]);
       const now = context!.currentTime + 0.005;
       for (const stroke of strokes)
         for (const hit of realise(stroke, { has: mixer.has }))
           mixer.strike(hit, now + (stroke.grace ? 0.09 : 0) + hit.offset);
-      rest();
     },
   };
 }

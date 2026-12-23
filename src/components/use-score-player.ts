@@ -9,10 +9,19 @@ import {
   useSyncExternalStore,
   type RefObject,
 } from 'react';
-import { barMeter, TEMPO_UNITS, type DrumHit, type DrumSheet, type Feel } from '@/lib/drums';
+import {
+  barMeter,
+  TEMPO_UNITS,
+  type Drum,
+  type DrumHit,
+  type DrumSheet,
+  type Feel,
+} from '@/lib/drums';
 import type { Player, PlayerState, PlaySettings, SoundSettings } from '@/lib/playback/player';
 import {
   DEFAULT_PLAYER,
+  PART_NAMES,
+  PARTS,
   TEMPO_LIMITS,
   type KitId,
   type Part,
@@ -63,27 +72,35 @@ const idle: PlayerState = {
 };
 const read = () => player?.state() ?? idle;
 
-/** Mute and solo last until the app is closed. A part left muted for good would only puzzle. */
-type Balance = { muted: readonly Part[]; solo: readonly Part[] };
-let balance: Balance = { muted: [], solo: [] };
-const balanceListeners = new Set<() => void>();
-function setBalance(next: Balance) {
-  balance = next;
-  for (const listener of balanceListeners) listener();
+/** The parts a score uses, so the mixer only shows and changes what can be heard. */
+function partsIn(sheet: DrumSheet): Part[] {
+  const used = new Set<string>();
+  const add = (hits: readonly DrumHit[]) => {
+    for (const h of hits) {
+      used.add(h.drum);
+      if (h.graceFrom) used.add(h.graceFrom);
+    }
+  };
+  for (const bar of sheet.bars) for (const beat of bar) add(beat.hits);
+  for (const rhythm of sheet.polyrhythms ?? []) add(rhythm.hits);
+  const drums: Record<Part, Drum[]> = {
+    kick: ['kick', 'kick2'],
+    snare: ['snare'],
+    hat: ['hat', 'open', 'pedal'],
+    toms: ['high', 'mid', 'floor', 'floor2'],
+    ride: ['ride', 'bell'],
+    cymbals: ['crash', 'crash2', 'china', 'splash'],
+    cowbell: ['cowbell'],
+  };
+  return PARTS.filter((part) => drums[part].some((d) => used.has(d)));
 }
-const watchBalance = (listener: () => void) => {
-  balanceListeners.add(listener);
-  return () => void balanceListeners.delete(listener);
-};
 
-/** The sound settings as the player takes them. */
+type Balance = { muted: readonly Part[]; solo: readonly Part[] };
+const EVEN: Balance = { muted: [], solo: [] };
+
+/** The sound settings as the player takes them. Mute and solo belong to one open score. */
 export function useSoundSettings(): SoundSettings {
   const { prefs } = usePreferences();
-  const { muted, solo } = useSyncExternalStore(
-    watchBalance,
-    () => balance,
-    () => balance,
-  );
   const { playback, clickSound } = prefs;
   return useMemo(
     () => ({
@@ -92,15 +109,20 @@ export function useSoundSettings(): SoundSettings {
       volume: playback.volume / 100,
       room: playback.room / 100,
       levels: playback.levels,
-      muted,
-      solo,
       humanise: playback.humanise / 100,
       clickSound,
       clickVolume: playback.clickVolume,
       throughSilent: playback.throughSilent,
     }),
-    [playback, clickSound, muted, solo],
+    [playback, clickSound],
   );
+}
+
+/** Says what a mix leaves out, so a missing drum is never a puzzle. */
+export function mixLabel({ muted, solo }: Balance) {
+  const name = (list: readonly Part[]) => list.map((part) => PART_NAMES[part]).join(' and ');
+  if (solo.length) return { short: 'Solo', long: `${name(solo)} soloed` };
+  return muted.length ? { short: 'Mute', long: `${name(muted)} muted` } : null;
 }
 
 /** Quarter notes in the beat a drummer counts, and its name. */
@@ -198,9 +220,16 @@ export function useScorePlayer({
   const audio = useAudioActions();
   const usual = useSoundSettings();
   const tryKit = trying?.kit;
+  const [chosenBalance, setBalance] = useState(EVEN);
+  const parts = useMemo(() => partsIn(sheet), [sheet]);
+  // A solo whose drums have been taken out would leave silence with nothing to turn off.
+  const balance = useMemo<Balance>(() => {
+    const here = (list: readonly Part[]) => list.filter((part) => parts.includes(part));
+    return { muted: here(chosenBalance.muted), solo: here(chosenBalance.solo) };
+  }, [chosenBalance, parts]);
   const sound = useMemo(
-    () => (tryKit ? { ...usual, kit: tryKit, kitParts: {} } : usual),
-    [usual, tryKit],
+    () => ({ ...usual, ...balance, ...(tryKit && { kit: tryKit, kitParts: {} }) }),
+    [usual, balance, tryKit],
   );
   const shared = useSyncExternalStore(subscribe, read, () => idle);
   const memory = trying ? TRYING : prefs.player;
@@ -311,7 +340,9 @@ export function useScorePlayer({
     setClimb,
     memory,
     remember: (patch: Partial<PlayerMemory>) => setPref('player', { ...memory, ...patch }),
-    balance: { muted: sound.muted ?? [], solo: sound.solo ?? [] },
+    /** The parts that can be heard, and which are muted or soloed while this score is open. */
+    parts,
+    balance,
     setBalance,
   };
 }

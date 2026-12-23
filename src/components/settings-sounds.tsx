@@ -177,11 +177,13 @@ export function SoundsPage() {
             <div>
               <strong>{KIT_NAMES[heard]}</strong>
               <span>
-                {trying
-                  ? 'Trying this kit'
-                  : Object.keys(playback.parts).length
-                    ? 'With parts from other kits'
-                    : 'Your kit'}
+                {status === 'loading'
+                  ? 'Getting the kit ready…'
+                  : trying
+                    ? 'Trying this kit'
+                    : Object.keys(playback.parts).length
+                      ? 'With parts from other kits'
+                      : 'Your kit'}
               </span>
             </div>
             <button

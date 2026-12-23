@@ -73,6 +73,17 @@ describe('countIn', () => {
     const [two] = perform(writeBars('2/4', [{}]), { tempo: 120 }).bars;
     expect(countIn(two, '1bar', 1).length).toBeGreaterThanOrEqual(3);
   });
+  it('counts steadily into a bar with a held note or a change of tempo inside it', () => {
+    const at = (beat: number, tick = 0) => ({ bar: 0, beat, tick });
+    for (const expression of [
+      { kind: 'fermata', at: at(0) },
+      { kind: 'fermata', at: at(3) },
+      { kind: 'rit', at: at(0), end: at(3) },
+    ] as const) {
+      const [held] = perform({ ...sheet, expressions: [expression] }, { tempo: 120 }).bars;
+      expect(countIn(held, '1bar', 1).map((b) => b.time)).toEqual([-2, -1.5, -1, -0.5]);
+    }
+  });
   it('counts at the speed being played', () => {
     expect(countIn(first, '1bar', 0.5)[0].time).toBe(-4);
   });
