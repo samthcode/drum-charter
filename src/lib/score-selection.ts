@@ -458,7 +458,8 @@ export function repeatSelection(sheet: DrumSheet, selection: Selection): Outcome
     return {
       sheet: result.sheet,
       selection: { kind, from: result.bar - clip.bars.length + 1, to: result.bar },
-      notice: result.notice,
+      // A mark that the copy could not take is still where it was.
+      ...(result.loses && { notice: LOST_MARKS }),
     };
   }
   const stretch = stretchOf(sheet, selection);

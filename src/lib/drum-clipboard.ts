@@ -84,9 +84,17 @@ export type PasteOptions = {
   /** Whether the user selected a run of steps from `stepTick`, to overwrite in either mode. */
   selectedSteps?: boolean;
 };
-/** Where the pasted music starts, or the last new bar. */
+/** Where the pasted music starts, or the last new bar. `loses` says that the score lost a mark of its
+ * own, and `notice` speaks up for the copied marks too. */
 export type PasteResult =
-  | { sheet: DrumSheet; bar: number; beat: number; tick: number; notice?: string }
+  | {
+      sheet: DrumSheet;
+      bar: number;
+      beat: number;
+      tick: number;
+      loses: boolean;
+      notice?: string;
+    }
   | { error: string };
 
 export const hasHits = (beats: readonly DrumBeat[]) => beats.some((b) => b.hits.length > 0);
@@ -522,14 +530,17 @@ export function overwrite(
 
 const pointsOf = (e: Expression) => (isSpan(e) ? [e.at, e.end] : [e.at]);
 
-/** Replace `count` bars from `start` with copied bars. A count of zero inserts them. Returns
- * how many repeat and phrase marks could not be kept. */
+/** Replace `count` bars from `start` with copied bars. A count of zero inserts them. Returns how
+ * many repeat and phrase marks of the score could not be kept, how many copied ones were left out,
+ * and those that went in. */
 function replaceBars(sheet: DrumSheet, start: number, count: number, clip: BarClipboard) {
   const total = clip.bars.length;
   const inside = (n: number) => n >= start && n < start + total;
   const replaced = (n: number) => n >= start && n < start + count;
   // Marks inside the replaced bars go with them. One that reaches outside is a loss to report.
   let lost = 0;
+  let left = 0;
+  const copied = new Set<Expression | BarSign>();
   const feel = feelAt(sheet, start + count);
   // A feel or tempo set where the new bars start still holds for them, unless they bring their own.
   const opens = (e: Expression) =>
@@ -564,10 +575,9 @@ function replaceBars(sheet: DrumSheet, start: number, count: number, clip: BarCl
   const afterLinks = (sheet.signs ?? []).filter((s) => linkOutside(s, inside)).length;
   lost += Math.max(0, beforeLinks - afterLinks);
 
-  sheet.signs = [
-    ...(sheet.signs ?? []).filter((s) => !inside(s.bar)),
-    ...(clip.signs ?? []).map((s) => ({ ...s, bar: s.bar + start })),
-  ];
+  const signs = (clip.signs ?? []).map((s) => ({ ...s, bar: s.bar + start }));
+  for (const sign of signs) copied.add(sign);
+  sheet.signs = [...(sheet.signs ?? []).filter((s) => !inside(s.bar)), ...signs];
   if (clip.polyrhythms)
     sheet.polyrhythms = [
       ...(sheet.polyrhythms ?? []),
@@ -578,7 +588,7 @@ function replaceBars(sheet: DrumSheet, start: number, count: number, clip: BarCl
     const added = clip.passages
       .map((p) => mapPassage(p, (n) => n + start))
       .filter((p) => !kept.some((q) => q.start <= p.end && q.end >= p.start));
-    lost += clip.passages.length - added.length;
+    left += clip.passages.length - added.length;
     sheet.passages = [...kept, ...added];
   }
   if (clip.expressions) {
@@ -586,13 +596,14 @@ function replaceBars(sheet: DrumSheet, start: number, count: number, clip: BarCl
     const added = clip.expressions
       .map((e) => mapPoints(e, (n) => n + start))
       .filter((e) => !kept.some((other) => conflicts(e, other)));
-    lost += clip.expressions.length - added.length;
+    left += clip.expressions.length - added.length;
+    for (const e of added) copied.add(e);
     sheet.expressions = [...kept, ...added];
     // Bars often come from under the same feel or tempo, which needs no second mark.
     for (const e of added) if (isRestated(sheet, e)) dropExpression(sheet, e);
   }
   if (start + total < sheet.bars.length) keepFeel(sheet, start + total, feel);
-  return lost;
+  return { lost, left, copied };
 }
 
 /** Whether a feel or tempo mark says only what is in force before it. */
@@ -637,14 +648,14 @@ export function pasteClipboard(
   let beat = 0;
   let tick = 0;
   /** Counted where whole bars go in, as replaced bars take their phrase marks and signs along. */
-  let lost: number | undefined;
+  let marks: ReturnType<typeof replaceBars> | undefined;
   let problem: string | undefined;
 
   if (clip.kind === 'bars' && selectedBars) {
     bar = selectedBars[0];
-    lost = replaceBars(next, bar, selectedBars[1] - bar + 1, clip);
+    marks = replaceBars(next, bar, selectedBars[1] - bar + 1, clip);
   } else if (clip.kind === 'bars') {
-    lost = replaceBars(next, after, 0, clip);
+    marks = replaceBars(next, after, 0, clip);
     // The last new bar, so that pasting again carries on after it.
     bar = after + clip.bars.length - 1;
   } else if (clip.kind === 'counts') {
@@ -673,7 +684,7 @@ export function pasteClipboard(
         meters: Array(count).fill(meter),
       };
       const start = selectedBars?.[0] ?? after;
-      lost = replaceBars(next, start, selectedBars ? selectedBars[1] - start + 1 : 0, blank);
+      marks = replaceBars(next, start, selectedBars ? selectedBars[1] - start + 1 : 0, blank);
       problem = overwrite(next, sources, start, 0, 0);
       bar = selectedBars ? start : after + count - 1;
     } else {
@@ -686,13 +697,20 @@ export function pasteClipboard(
   }
   if (problem) return { error: problem };
 
-  const laid = { ...next };
+  const laid = [...(next.expressions ?? []), ...(next.signs ?? []).filter((s) => signSize(s))];
   syncMusic(next);
   const { passages, jumps } = sheet;
-  const loose =
-    lost === undefined
-      ? losesMarks(sheet, next)
-      : lost > 0 || losesMarks(laid, next) || losesMarks({ passages, jumps }, next);
+  let loses = losesMarks(marks ? { passages, jumps } : sheet, next);
+  let left = false;
+  if (marks) {
+    const held = new Set<Expression | BarSign>([
+      ...(next.expressions ?? []),
+      ...(next.signs ?? []),
+    ]);
+    const gone = laid.filter((mark) => !held.has(mark));
+    loses ||= marks.lost > 0 || gone.some((mark) => !marks.copied.has(mark));
+    left = marks.left > 0 || gone.length > 0;
+  }
   if (!DrumSheetSchema.safeParse(next).success)
     return {
       error:
@@ -705,7 +723,8 @@ export function pasteClipboard(
     bar,
     beat,
     tick,
-    ...(loose ? { notice: LOST_MARKS } : {}),
+    loses,
+    ...(loses || left ? { notice: LOST_MARKS } : {}),
   };
 }
 
