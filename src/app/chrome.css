@@ -2080,10 +2080,14 @@ html[data-scroll-locked='true'] .sheet-head {
 }
 .timeline-add {
   display: flex;
+  gap: 18px;
+}
+.timeline-add button {
+  display: flex;
   align-items: center;
   gap: 6px;
   min-height: 44px;
-  padding: 0 8px 0 0;
+  padding: 0;
   border: 0;
   background: none;
   color: var(--muted);
@@ -2091,7 +2095,7 @@ html[data-scroll-locked='true'] .sheet-head {
   font-size: 13px;
   font-weight: 560;
 }
-.timeline-add:hover {
+.timeline-add button:hover {
   color: var(--text);
 }
 .timeline-spine {

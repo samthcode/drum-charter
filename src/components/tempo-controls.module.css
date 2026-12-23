@@ -150,8 +150,10 @@
   width: 100%;
   flex-direction: column;
   min-height: 52px;
+  padding: 0 6px;
   border: 0;
   gap: 1px;
+  white-space: nowrap;
   font-size: 15px;
   touch-action: manipulation;
 }

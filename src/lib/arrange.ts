@@ -33,7 +33,7 @@ function settle(chart: Chart) {
 }
 
 /** Restate the tempo a later section had, if an edit above it took that tempo away. */
-function keepTempo(chart: Chart, id: string | undefined, before: Tempo | undefined) {
+export function keepTempo(chart: Chart, id: string | undefined, before: Tempo | undefined) {
   const section = id && find(chart, id);
   if (!section || !before) return;
   const now = sectionStart(chart.content.sections, section.id, songTempo(chart.content));

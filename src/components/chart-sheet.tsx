@@ -40,6 +40,7 @@ import {
   Scissors,
   Search,
   Sun,
+  TextCursorInput,
   Type,
   Undo2,
   X,
@@ -106,6 +107,7 @@ import {
   type SectionEditDraft,
 } from '@/lib/sheet';
 import { countInBeatLabel, countInBeats, startClickLoop, type ClickOptions } from '@/lib/count-in';
+import { takeAdded } from '@/lib/just-added';
 import { buildLyricTimeline, buildSectionTimeline, isFollowSection } from '@/lib/play-follow';
 import { usePlayFollow } from './use-play-follow';
 import { usePlayClick, type PlayCount } from './use-play-click';
@@ -419,6 +421,17 @@ function ChartReader({
     onUndo: () => undoRef.current(false),
     undoToastRef: recalcToastIdRef,
   });
+  useEffect(() => {
+    if (quick || gig || snapshot) return;
+    const ids = takeAdded(id);
+    if (!ids.length) return;
+    recalcToastIdRef.current = showToast(`Added ${pluralize(ids.length, 'section')}`, {
+      action: { label: 'Undo', onClick: () => undoRef.current(false) },
+    });
+    document
+      .querySelector(`[data-section-id="${CSS.escape(ids[0])}"]`)
+      ?.scrollIntoView({ block: 'center', behavior: 'instant' });
+  }, [quick, gig, snapshot, id, showToast]);
   const tempoToast = useRef<number | null>(null);
   const dismissTempoToast = useCallback(() => {
     if (tempoToast.current !== null) dismissToast(tempoToast.current);
@@ -1644,6 +1657,22 @@ function ChartReader({
               },
             ]
           : []),
+        ...(gig || snapshot
+          ? []
+          : [
+              {
+                label: 'Chart notes',
+                icon: <NotebookPen size={15} aria-hidden="true" />,
+                value: chart.content.notes.trim() ? undefined : 'Add',
+                onClick: () => setNotesOpen(true),
+              },
+              {
+                label: 'Quick input',
+                icon: <TextCursorInput size={15} aria-hidden="true" />,
+                value: 'Add sections',
+                onClick: () => router.push(`/charts/${id}/quick`),
+              },
+            ]),
         ...(uncertainBarCount > 0
           ? [
               {
@@ -2158,6 +2187,9 @@ function ChartReader({
                 onEditLyrics={gig || snapshot ? undefined : setLyricEditingId}
                 onOpenLyrics={hasLinkedLyrics ? openSectionLyrics : undefined}
                 onCue={gig || snapshot ? undefined : pinCue}
+                onQuickInput={
+                  gig || snapshot ? undefined : () => router.push(`/charts/${id}/quick`)
+                }
                 onAddLyrics={
                   gig || snapshot || chartHasLyrics(chart) ? undefined : () => setSourceOpen(true)
                 }

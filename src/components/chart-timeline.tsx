@@ -14,7 +14,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
-import { FileText, Plus } from 'lucide-react';
+import { FileText, Plus, TextCursorInput } from 'lucide-react';
 import type { Chart, LyricCue, LyricSource, Section } from '@/lib/model';
 import type { Preferences } from '@/lib/preferences';
 import { lyricCuesForSection } from '@/lib/cut';
@@ -141,6 +141,7 @@ export function TimelineLyricCues({
  */
 export function ChartTimeline({
   sections,
+  only,
   meter,
   songBpm,
   tempoUnit,
@@ -162,10 +163,13 @@ export function ChartTimeline({
   onCue,
   onEditLyrics,
   onAddLyrics,
+  onQuickInput,
   lyricControls,
   playheadRef,
 }: {
   sections: Section[];
+  /** Show only these rows, numbered and timed as part of the whole chart. */
+  only?: readonly string[];
   meter?: string;
   songBpm?: number | null;
   tempoUnit?: TempoUnit;
@@ -188,6 +192,7 @@ export function ChartTimeline({
   onCue?: (sectionId: string, lineId: string) => void;
   onEditLyrics?: (id: string) => void;
   onAddLyrics?: () => void;
+  onQuickInput?: () => void;
   lyricControls?: ReactNode;
   /** Play and follow's spine playhead layer, moved by `usePlayFollow`. */
   playheadRef?: Ref<HTMLSpanElement>;
@@ -313,6 +318,7 @@ export function ChartTimeline({
                 Add first section
               </Button>
               {showAddLyrics && <Button onClick={onAddLyrics}>Add lyrics</Button>}
+              {onQuickInput && <Button onClick={onQuickInput}>Quick input</Button>}
             </div>
           )}
         </div>
@@ -344,7 +350,7 @@ export function ChartTimeline({
               </span>
             )}
             <ol ref={listRef} className="timeline-rows" aria-label="Chart sections">
-              {sections.map((section) => (
+              {(only ? sections.filter(({ id }) => only.includes(id)) : sections).map((section) => (
                 <TimelineRow
                   key={section.id}
                   section={section}
@@ -368,10 +374,18 @@ export function ChartTimeline({
             </ol>
           </div>
           {editable && (
-            <button type="button" className="timeline-add" onClick={addSectionAtEnd}>
-              <Plus size={14} aria-hidden="true" />
-              Add section
-            </button>
+            <div className="timeline-add">
+              <button type="button" onClick={addSectionAtEnd}>
+                <Plus size={14} aria-hidden="true" />
+                Add section
+              </button>
+              {onQuickInput && (
+                <button type="button" onClick={onQuickInput}>
+                  <TextCursorInput size={14} aria-hidden="true" />
+                  Quick input
+                </button>
+              )}
+            </div>
           )}
         </>
       )}
