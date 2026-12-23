@@ -51,7 +51,7 @@ Types and Zod schemas live in `src/lib/model-core.ts` and `src/lib/model.ts`. Sc
 | [Chrome, sheets and keyboards](areas/chrome-and-sheets.md)                     | `PillDock`, Shape-shifter, `PillSheet`, Focus, iOS keyboard handling, `CoverWash`.                            |
 | [Chart, cut, lyrics and cues](areas/chart-and-lyrics.md)                       | `ChartTimeline`, `SectionEditSheet`, Cut page, section copies, pinned lines, written cues, section detection. |
 | [Timing, audio and playback](areas/timing-and-playback.md)                     | Auto BPM, bar counts, vocal entry ruler, AcousticBrainz review, audio ribbon, Click, Play & follow.           |
-| [Score playback](areas/playback.md)                                            | Playing drum scores: engine, kits, players, sound settings and **Play scores with the chart**.                |
+| [Score playback](areas/playback.md)                                            | Playing drum scores: the sound engine, kits, players and sound settings.                                      |
 | [Sheet music and drum notation](areas/sheet-music.md)                          | `/sheet-music`, `DrumEditor`, `BeatPad`, SVG engraving, inline scaling and printed notation.                  |
 | [Setlists, gig mode and export](areas/setlists-gig-export.md)                  | Running order, immutable fallbacks, gig mode, `buildRenderDocument`, looks and in-app PDF.                    |
 | [Home, library, Listen on and Settings](areas/home-library-settings.md)        | Home layout, Songs library, Song hub, sorting, Listen on links, cover preview, Settings and presets.          |
