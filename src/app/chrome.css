@@ -2055,6 +2055,29 @@ html[data-scroll-locked='true'] .sheet-head {
 .timeline-body {
   position: relative;
 }
+/* Words about the whole song, over its first section. */
+.chart-notes {
+  display: block;
+  width: 100%;
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: calc(14px * var(--reading-scale, 1));
+  line-height: 1.45;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chart-notes-input {
+  width: 100%;
+  min-height: 96px;
+  font-size: 16px;
+  line-height: 1.4;
+  resize: vertical;
+}
 .timeline-add {
   display: flex;
   align-items: center;
@@ -7127,6 +7150,13 @@ html[data-scroll-locked='true'] .sheet-head {
   .play-transport-quiet strong {
     color: #c2c2cc;
     font-weight: 520;
+  }
+  /* Only in a song that changes time signature. It stays at every fit. */
+  .play-transport-meter {
+    flex: none;
+    min-width: 3.5ch;
+    font-weight: 620;
+    text-align: center;
   }
   .play-transport-time {
     flex: none;

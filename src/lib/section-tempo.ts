@@ -88,7 +88,14 @@ export function tempoPieces(runs: readonly Run[], bars: number) {
   return runs.flatMap((run, i) => {
     const count = Math.min(bars, runs[i + 1]?.offset ?? Infinity) - run.offset;
     return count > 0
-      ? [{ bars: count, secondsPerBar: barLength(run), beats: clicksPerBar(run.meter, run.unit) }]
+      ? [
+          {
+            bars: count,
+            secondsPerBar: barLength(run),
+            beats: clicksPerBar(run.meter, run.unit),
+            meter: run.meter,
+          },
+        ]
       : [];
   });
 }

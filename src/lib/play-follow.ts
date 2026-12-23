@@ -15,7 +15,13 @@ export type { Tempo } from './section-tempo';
  */
 
 /** A stretch of the bar count played at one tempo and meter. */
-type TempoPiece = { bars: number; secondsPerBar: number; /** Beats in each bar. */ beats: number };
+type TempoPiece = {
+  bars: number;
+  secondsPerBar: number;
+  /** Beats in each bar. */
+  beats: number;
+  meter: string;
+};
 
 export type FollowSegment = {
   /** Section ID, or `line:<index>` for a lyrics-only song. */
@@ -54,6 +60,16 @@ export type FollowPosition = {
 
 /** Length assumed for a section with no bar count and no lyric timestamps. */
 export const ASSUMED_SECTION_BARS = 8;
+
+/** The time signature at a bar, or null in a song that keeps one throughout. */
+export function meterAt(timeline: FollowTimeline, index: number, bar: number): string | null {
+  const meters = timeline.segments.flatMap(({ pieces }) => pieces.map((piece) => piece.meter));
+  if (new Set(meters).size < 2) return null;
+  let end = 0;
+  return (
+    timeline.segments[index]?.pieces.find((piece) => bar <= (end += piece.bars))?.meter ?? null
+  );
+}
 
 /** Sections the timer plays through: cue rows and undecided candidates take no time. */
 export function isFollowSection(section: Section): boolean {

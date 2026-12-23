@@ -28,6 +28,7 @@ import {
   Minimize2,
   MoreHorizontal,
   Music2,
+  NotebookPen,
   Pause,
   Pencil,
   PinOff,
@@ -110,6 +111,7 @@ import { usePlayFollow } from './use-play-follow';
 import { usePlayClick, type PlayCount } from './use-play-click';
 import { PlayTransport } from './play-transport';
 import { useArrange } from './use-arrange';
+import { ChartNotes, ChartNotesSheet } from './chart-notes';
 import { useWakeLock } from '@/lib/wake-lock';
 import { useChartHistory, useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
@@ -333,6 +335,7 @@ function ChartReader({
   const [cutPromptDismissed, setCutPromptDismissed] = useState(false);
   const [barsPromptDismissed, setBarsPromptDismissed] = useState(false);
   const [checking, setChecking] = useState<string[] | null>(null);
+  const [notesOpen, setNotesOpen] = useState(false);
   const [error, setError] = useState('');
   // The click on its own (Click in the Audio ribbon and Preview & tempo, the gig BPM chip,
   // the pedal): a steady beat until stopped. `clickBeat` is the beat it last counted.
@@ -2129,6 +2132,10 @@ function ChartReader({
                   </button>
                 </div>
               )}
+              <ChartNotes
+                notes={chart.content.notes}
+                onEdit={gig || snapshot ? undefined : () => setNotesOpen(true)}
+              />
               <ChartTimeline
                 sections={lines}
                 songBpm={chart.content.bpm}
@@ -2451,6 +2458,17 @@ function ChartReader({
             onClose={() => setCueDraftTarget(null)}
           />
         </ChartMusic>
+      )}
+      {notesOpen && !gig && !snapshot && (
+        <ChartNotesSheet
+          notes={chart.content.notes}
+          onSave={(notes) =>
+            change((current) => {
+              current.content.notes = notes;
+            })
+          }
+          onClose={() => setNotesOpen(false)}
+        />
       )}
       {lyricEditingSection && !gig && !snapshot && (
         <Suspense fallback={null}>

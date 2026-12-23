@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { chartDisplayNames, chartsForSong, mainChart, songHubHref } from '@/lib/chart-names';
 import { bpmLabel } from '@/lib/format';
-import { setMainChart, validMeter, type Chart } from '@/lib/model-core';
+import { setMainChart, type Chart } from '@/lib/model-core';
 import { useToast } from './toast';
 import { Field, PillSheet, type PillSheetHandle } from './ui';
 import { PillHeroButton } from './pill-dock';
@@ -31,6 +31,8 @@ import { useWorkspace } from './workspace';
 import { LyricSizeSlider } from './lyric-size-slider';
 import { ListenSheet } from './listen-on';
 import { usePreferences } from './preferences';
+import { useDiscardGuard } from './discard-guard';
+import { SongMeterSheet } from './song-meter-sheet';
 import { LISTEN_PROVIDER_NAMES } from '@/lib/listen';
 
 export type ChartActionItem = {
@@ -108,12 +110,19 @@ export function ChartActionsSheet({
   const [draft, setDraft] = useState('');
   const [titleDraft, setTitleDraft] = useState('');
   const [artistDraft, setArtistDraft] = useState('');
-  const meterFormId = useId();
   const lyricsFormId = useId();
   const songFormId = useId();
   const tileIdBase = useId();
   const detailSheetRef = useRef<PillSheetHandle>(null);
-  const valid = validMeter(draft);
+  const songDirty =
+    detail === 'song' &&
+    (titleDraft.trim() !== (song?.title ?? songTitle) ||
+      artistDraft.trim() !== (song?.artist ?? ''));
+  const discard = useDiscardGuard({
+    dirty: songDirty,
+    sheet: detailSheetRef,
+    what: 'Your changes to the song’s name have not been saved.',
+  });
 
   function goToPage(next: 'main' | 'more') {
     setCameBack(next === 'main');
@@ -131,9 +140,7 @@ export function ChartActionsSheet({
     if (value === 'song') {
       setTitleDraft(song?.title ?? songTitle);
       setArtistDraft(song?.artist ?? '');
-    } else {
-      setDraft(value === 'lyrics' ? String(chart.content.lyricSize ?? 18) : chart.content.meter);
-    }
+    } else if (value === 'lyrics') setDraft(String(chart.content.lyricSize ?? 18));
     setDetail(value);
   }
 
@@ -376,46 +383,17 @@ export function ChartActionsSheet({
         </PillSheet>
       )}
       {detail === 'meter' && (
-        <PillSheet
-          sheetRef={detailSheetRef}
-          title="Time signature"
+        <SongMeterSheet
+          content={chart.content}
+          onSave={onMeterChange}
           onClose={() => setDetail(null)}
-          closeLabel="Cancel"
-          initialFocus="input"
-          actions={
-            <>
-              <span className="pill-sheet-context">{draft || 'Unset'}</span>
-              <PillHeroButton type="submit" form={meterFormId} disabled={!valid}>
-                Save
-              </PillHeroButton>
-            </>
-          }
-        >
-          <form
-            id={meterFormId}
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!valid) return;
-              onMeterChange(draft);
-              detailSheetRef.current?.close({ bump: true });
-            }}
-          >
-            <Field label="Time signature" hint="For example, 4/4 or 6/8. Leave empty to clear.">
-              <input
-                value={draft}
-                maxLength={12}
-                placeholder="4/4"
-                aria-invalid={!valid}
-                onChange={(event) => setDraft(event.target.value)}
-              />
-            </Field>
-          </form>
-        </PillSheet>
+        />
       )}
       {detail === 'song' && (
         <PillSheet
           sheetRef={detailSheetRef}
           title="Song details"
+          onBeforeDismiss={discard.onBeforeDismiss}
           onClose={() => setDetail(null)}
           closeLabel="Cancel"
           initialFocus="input"
@@ -460,6 +438,7 @@ export function ChartActionsSheet({
           </form>
         </PillSheet>
       )}
+      {discard.prompt}
     </>
   );
 }
