@@ -280,6 +280,7 @@ test('lyrics-only and empty songs have honest previews and explicit creation', a
     .getByRole('button', { name: 'Create', exact: true })
     .click();
   await expect(page).toHaveURL(/\/charts\/[\w-]+\/edit$/);
+  await saved(page);
   await page.goto(`/songs/${fixture.emptySong.id}`);
   await expect(page.getByRole('article')).toContainText('Empty chart · open to add sections');
   await page.getByRole('button', { name: 'Manage First pass', exact: true }).click();

@@ -22,10 +22,13 @@ import {
   Check,
   ChevronLeft,
   FileText,
+  Gauge,
+  ListChecks,
   Maximize2,
   Minimize2,
   MoreHorizontal,
   Music2,
+  NotebookPen,
   Pause,
   Pencil,
   PinOff,
@@ -37,6 +40,7 @@ import {
   Scissors,
   Search,
   Sun,
+  TextCursorInput,
   Type,
   Undo2,
   X,
@@ -95,18 +99,22 @@ import {
   chartHasLyrics,
   chartRowPaddingPx,
   confirmAllUncertainBars,
-  isUncertainBars,
   preferredView,
   resolvedSheetLines,
+  sectionDoubt,
+  sectionsToCheck,
   sheetLabel,
   showAutoDetect,
   type SectionEditDraft,
 } from '@/lib/sheet';
 import { countInBeatLabel, countInBeats, startClickLoop, type ClickOptions } from '@/lib/count-in';
+import { takeAdded } from '@/lib/just-added';
 import { buildLyricTimeline, buildSectionTimeline, isFollowSection } from '@/lib/play-follow';
 import { usePlayFollow } from './use-play-follow';
 import { usePlayClick, type PlayCount } from './use-play-click';
 import { PlayTransport } from './play-transport';
+import { useArrange } from './use-arrange';
+import { ChartNotes, ChartNotesSheet } from './chart-notes';
 import { useWakeLock } from '@/lib/wake-lock';
 import { useChartHistory, useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
@@ -119,7 +127,13 @@ import { useSheetAudio } from './sheet-audio';
 import { useAudioActions } from './audio';
 import { analyzeChartTempoSuggestion, applyAutoTimingToChart } from '@/lib/bar-detection';
 import { sectionStart } from '@/lib/section-tempo';
-import { setSongBpm, setSongMeter, songTempo } from '@/lib/song-tempo';
+import {
+  applyTempoReading,
+  setSongBpm,
+  setSongMeter,
+  songTempo,
+  type TempoReading,
+} from '@/lib/song-tempo';
 import { clickSeconds, tempoText, tempoWords, type Tempo, type TempoUnit } from '@/lib/tempo-unit';
 import { TextSizeScrub } from './text-size-scrub';
 import { PillMenuButton } from './shell';
@@ -324,6 +338,9 @@ function ChartReader({
   const [lyricEditingId, setLyricEditingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [cutPromptDismissed, setCutPromptDismissed] = useState(false);
+  const [barsPromptDismissed, setBarsPromptDismissed] = useState(false);
+  const [checking, setChecking] = useState<string[] | null>(null);
+  const [notesOpen, setNotesOpen] = useState(false);
   const [error, setError] = useState('');
   // The click on its own (Click in the Audio ribbon and Preview & tempo, the gig BPM chip,
   // the pedal): a steady beat until stopped. `clickBeat` is the beat it last counted.
@@ -399,6 +416,28 @@ function ChartReader({
       return applied;
     };
   });
+  const arrange = useArrange({
+    change,
+    duration: song?.duration,
+    onUndo: () => undoRef.current(false),
+    undoToastRef: recalcToastIdRef,
+  });
+  useEffect(() => {
+    if (quick || gig || snapshot) return;
+    const ids = takeAdded(id);
+    if (!ids.length) return;
+    recalcToastIdRef.current = showToast(`Added ${pluralize(ids.length, 'section')}`, {
+      action: { label: 'Undo', onClick: () => undoRef.current(false) },
+    });
+    document
+      .querySelector(`[data-section-id="${CSS.escape(ids[0])}"]`)
+      ?.scrollIntoView({ block: 'center', behavior: 'instant' });
+  }, [quick, gig, snapshot, id, showToast]);
+  const tempoToast = useRef<number | null>(null);
+  const dismissTempoToast = useCallback(() => {
+    if (tempoToast.current !== null) dismissToast(tempoToast.current);
+    tempoToast.current = null;
+  }, [dismissToast]);
   // When every tempo source comes back empty, say so once a session and offer the
   // quickest way in. Without sections there are no counts to estimate.
   const unavailableId =
@@ -406,12 +445,14 @@ function ChartReader({
   useEffect(() => {
     if (!unavailableId || tempoNoticeShown.has(unavailableId)) return;
     tempoNoticeShown.add(unavailableId);
-    showToast('Couldn’t find this song’s tempo', {
+    tempoToast.current = showToast('Couldn’t find this song’s tempo', {
       tone: 'notice',
       duration: 8000,
       action: { label: 'Tap tempo', onClick: () => setAudioDetails(true) },
     });
   }, [unavailableId, showToast]);
+  // A saved tempo or leaving the chart answers it; so does pressing Play.
+  useEffect(() => dismissTempoToast, [unavailableId, dismissTempoToast]);
 
   const sourceKey = chart ? sourceAnalysisKey(chart.source) : '';
   // Only Automatically detects on its own; Ask leaves it to the Auto-detect chip.
@@ -1078,6 +1119,13 @@ function ChartReader({
   }
   undoRef.current = undo;
 
+  function endCheck() {
+    setChecking(null);
+    const current = getLibrary().charts.find((item) => item.id === id);
+    if (current && !sectionsToCheck(current.content.sections).length)
+      showToast('Every section checked');
+  }
+
   function saveLyrics(raw: string) {
     if (gig || snapshot) return;
     if (raw === plainLyrics(chart!.source.raw)) {
@@ -1339,6 +1387,7 @@ function ChartReader({
     toggleClick();
   }
   function startPlay() {
+    dismissTempoToast();
     if (!followTimeline) {
       if (chart!.content.bpm) return;
       showToast('No BPM', {
@@ -1449,7 +1498,13 @@ function ChartReader({
   const standalonePlayHref = standaloneGigHref(id, undefined, prefs.gigStartFocus);
   const offerCutPrompt =
     !gig && !snapshot && !focused && !cutPromptDismissed && shouldOfferCutPrompt(chart);
-  const uncertainBarCount = lines.filter(isUncertainBars).length;
+  const toCheck = gig || snapshot ? [] : sectionsToCheck(lines);
+  // Sections added by hand are known about; the prompt is for what the app guessed.
+  const offerCheck = toCheck.some((section) => section.provenance !== 'manual');
+  const startCheck = () => setChecking(toCheck.map((section) => section.id));
+  // The menu and prompts below the title hold still while the song plays or something else is asked.
+  const quiet = !!gig || !!snapshot || focused || transportActive || !!timing.review;
+  const uncertainBarCount = toCheck.filter((s) => sectionDoubt(s) === 'bars').length;
   const cueDraft =
     cueDraftTarget &&
     writtenCues.find((item) => {
@@ -1515,6 +1570,22 @@ function ChartReader({
       : chart.content.meter || '4/4';
   };
   const cueSection = sectionAtLine(cueDraftTarget?.line);
+  // Why the Bars column is empty, or which of its counts are guesses, with the way to fix it.
+  const needsTempo =
+    !chart.content.bpm &&
+    !timing.loadingTempo &&
+    toCheck.some((section) => sectionDoubt(section) === 'missing');
+  const barsPrompt = needsTempo ? (
+    <button type="button" className="detect-chip" onClick={() => setAudioDetails(true)}>
+      <Gauge size={14} aria-hidden="true" />
+      <span>Tap the tempo to estimate bars</span>
+    </button>
+  ) : offerCheck && chart.content.bpm ? (
+    <button type="button" className="detect-chip" onClick={startCheck}>
+      <ListChecks size={14} aria-hidden="true" />
+      <span>Check {pluralize(toCheck.length, 'section')}</span>
+    </button>
+  ) : null;
   const menuGroups = [
     {
       label: 'Chart',
@@ -1553,6 +1624,36 @@ function ChartReader({
               },
             ]
           : []),
+        ...(toCheck.length > 0
+          ? [
+              {
+                label: 'Check sections',
+                icon: <ListChecks size={15} aria-hidden="true" />,
+                value: toCheck.length,
+                placement: 'primary' as const,
+                onClick: () => {
+                  if (view !== 'chart' && !paired) chooseView('chart');
+                  startCheck();
+                },
+              },
+            ]
+          : []),
+        ...(gig || snapshot
+          ? []
+          : [
+              {
+                label: 'Chart notes',
+                icon: <NotebookPen size={15} aria-hidden="true" />,
+                value: chart.content.notes.trim() ? undefined : 'Add',
+                onClick: () => setNotesOpen(true),
+              },
+              {
+                label: 'Quick input',
+                icon: <TextCursorInput size={15} aria-hidden="true" />,
+                value: 'Add sections',
+                onClick: () => router.push(`/charts/${id}/quick`),
+              },
+            ]),
         ...(uncertainBarCount > 0
           ? [
               {
@@ -2013,6 +2114,23 @@ function ChartReader({
                   </button>
                 </div>
               )}
+              {!detectChip && !offerCutPrompt && !quiet && !barsPromptDismissed && barsPrompt && (
+                <div className="cut-prompt-row" role="region" aria-label="Bar counts">
+                  {barsPrompt}
+                  <button
+                    type="button"
+                    className="cut-prompt-dismiss"
+                    aria-label="Dismiss bar count suggestion"
+                    onClick={() => setBarsPromptDismissed(true)}
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+              <ChartNotes
+                notes={chart.content.notes}
+                onEdit={gig || snapshot ? undefined : () => setNotesOpen(true)}
+              />
               <ChartTimeline
                 sections={lines}
                 songBpm={chart.content.bpm}
@@ -2026,12 +2144,18 @@ function ChartReader({
                 chartSize={chartSize}
                 onChange={change}
                 onSaveSection={saveSectionEdit}
+                arrange={arrange}
+                checking={checking}
+                onCheckEnd={endCheck}
                 paired={paired}
                 lyricControls={paired ? pairedSizeControl : undefined}
                 playheadRef={followTimeline ? playheadRef : undefined}
                 onEditLyrics={gig || snapshot ? undefined : setLyricEditingId}
                 onOpenLyrics={hasLinkedLyrics ? openSectionLyrics : undefined}
                 onCue={gig || snapshot ? undefined : pinCue}
+                onQuickInput={
+                  gig || snapshot ? undefined : () => router.push(`/charts/${id}/quick`)
+                }
                 onAddLyrics={
                   gig || snapshot || chartHasLyrics(chart) ? undefined : () => setSourceOpen(true)
                 }
@@ -2237,6 +2361,14 @@ function ChartReader({
             }, remember);
             if (!value) stopClick();
           }}
+          onReading={(reading) =>
+            change((current) => {
+              applyTempoReading(current.content, reading);
+              // The same speed in another unit leaves every count alone.
+              if (!reading.sameSpeed)
+                applyAutoTimingToChart(current, { duration: song.duration, spotGaps: false });
+            })
+          }
           onPreviewStart={stopClick}
           onToggleClick={toggleClick}
           onStopClick={stopClick}
@@ -2326,6 +2458,17 @@ function ChartReader({
             onClose={() => setCueDraftTarget(null)}
           />
         </ChartMusic>
+      )}
+      {notesOpen && !gig && !snapshot && (
+        <ChartNotesSheet
+          notes={chart.content.notes}
+          onSave={(notes) =>
+            change((current) => {
+              current.content.notes = notes;
+            })
+          }
+          onClose={() => setNotesOpen(false)}
+        />
       )}
       {lyricEditingSection && !gig && !snapshot && (
         <Suspense fallback={null}>
@@ -2499,6 +2642,7 @@ function SheetDock({
   clicking,
   clickBeat,
   onBpm,
+  onReading,
   onApplyReview,
   onPreviewStart,
   onToggleClick,
@@ -2534,6 +2678,7 @@ function SheetDock({
   clicking: boolean;
   clickBeat: number | null;
   onBpm: (value: number | null, remember?: boolean) => void;
+  onReading: (reading: TempoReading) => void;
   onApplyReview: (review: TimingReview) => void;
   onPreviewStart: () => void;
   onToggleClick: () => void;
@@ -2564,6 +2709,7 @@ function SheetDock({
     onDetails: onOpenAudioDetails,
     onCloseDetails: onCloseAudioDetails,
     onBpm,
+    onReading,
     onPreviewStart,
     onToggleClick,
     onStopClick,
@@ -2862,6 +3008,8 @@ function LyricsSheet({
   }
 
   const beforeFirstCue = cueBySlot.get('0:before');
+  // Only the line being worked on shows its + Cue buttons. The first shows where they appear.
+  const [activeLine, setActiveLine] = useState(0);
   const hasText = stanzas.length > 0 || Boolean(saved.trim());
 
   return (
@@ -2872,7 +3020,8 @@ function LyricsSheet({
             <div className="lyric-sheet-actions">
               {editing ? (
                 <p className="lyric-sheet-edit-hint">
-                  Tap + Cue on a line for an end note, or tap between lines for a beat divider.
+                  Tap a line, then + Cue beside it for a note at its end, or above or below it for a
+                  cue between lines.
                 </p>
               ) : (
                 <>
@@ -2905,6 +3054,7 @@ function LyricsSheet({
               <LyricCueGapButton
                 label="Add cue before line 1"
                 edge
+                shown={activeLine === 0}
                 onClick={() => onEditCue(0, 'before')}
               />
             )
@@ -2920,7 +3070,11 @@ function LyricsSheet({
                 return (
                   <Fragment key={line.id}>
                     <div className="lyric-line-block" data-line-index={index}>
-                      <div className="lyric-line-row">
+                      <div
+                        className="lyric-line-row"
+                        data-active={editing && activeLine === index ? 'true' : undefined}
+                        onClick={editing ? () => setActiveLine(index) : undefined}
+                      >
                         <span className="lyric-line-text">{line.text}</span>
                         {editing && !endCue && onEditCue && (
                           <button
@@ -2960,6 +3114,7 @@ function LyricsSheet({
                           }
                           stanzaBreak={nextStanzaBreak}
                           edge={isLast}
+                          shown={activeLine === index || activeLine === index + 1}
                           onClick={() => onEditCue(index, 'after')}
                         />
                       )
@@ -2997,11 +3152,14 @@ function LyricCueGapButton({
   label,
   stanzaBreak = false,
   edge = false,
+  shown = false,
   onClick,
 }: {
   label: string;
   stanzaBreak?: boolean;
   edge?: boolean;
+  /** Beside the line being worked on. The others answer a tap without showing a button. */
+  shown?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -3010,6 +3168,7 @@ function LyricCueGapButton({
       className="lyric-cue-gap"
       data-stanza-break={stanzaBreak ? 'true' : undefined}
       data-edge={edge ? 'true' : undefined}
+      data-shown={shown ? 'true' : undefined}
       aria-label={label}
       onClick={onClick}
     >

@@ -13,8 +13,8 @@ import {
 import type { Chart, Song } from '@/lib/model';
 import type { TempoSuggestion } from '@/lib/bar-detection';
 import { safeExternalUrl } from '@/lib/library-store';
-import { songTempo } from '@/lib/song-tempo';
-import { tempoText } from '@/lib/tempo-unit';
+import { lookedUpBpm, setSongBpm, songTempo, type TempoReading } from '@/lib/song-tempo';
+import { tempoText, tempoUnitText } from '@/lib/tempo-unit';
 import { lazyView } from '@/lib/lazy-view';
 import { useSongPreview, type SongPreviewController } from './audio';
 
@@ -23,6 +23,7 @@ import { TimingSummary } from './timing-prompt';
 import type { TimingReview } from '@/lib/timing-review';
 import type { TimingController } from './timing-prompt';
 import { TempoControls } from './tempo-controls';
+import { barsAfter, TempoReadings } from './tempo-readings';
 import timingStyles from './tempo-controls.module.css';
 import { usePreferences } from './preferences';
 import { TempoTapButton, useTapTempo } from './tap-tempo';
@@ -129,6 +130,7 @@ export function useSheetAudio({
   onDetails,
   onCloseDetails,
   onBpm,
+  onReading,
   onPreviewStart,
   onToggleClick,
   onStopClick,
@@ -147,6 +149,8 @@ export function useSheetAudio({
   onDetails: () => void;
   onCloseDetails: () => void;
   onBpm: (value: number | null, remember?: boolean) => void;
+  /** Count the tempo in another beat, or read its number as another speed. */
+  onReading: (reading: TempoReading) => void;
   onPreviewStart: () => void;
   onToggleClick: () => void;
   onStopClick: () => void;
@@ -202,6 +206,11 @@ export function useSheetAudio({
     }
   }
 
+  const barsAt = (value: number) =>
+    barsAfter(chart, song.duration, ({ content }) => setSongBpm(content, value));
+  const tapped = tempoUnitText(chart.content.meter, chart.content.tempoUnit, true);
+  // The lookup's other pulse, in the beat this chart counts.
+  const alternative = lookup.bpmAlt ? Math.round(lookedUpBpm(chart.content, lookup.bpmAlt)) : null;
   const unavailable = !preview.selected && !preview.finding;
   const clickTempo = timing.editingTempo ? numeric(draft) : bpm;
   const scrubberFill =
@@ -361,7 +370,9 @@ export function useSheetAudio({
             </Button>
           )}
           <div className={timingStyles.line}>
-            <span>Song tempo · BPM</span>
+            <span>
+              Song tempo · {tempoUnitText(chart.content.meter, chart.content.tempoUnit, true)}
+            </span>
             <button
               type="button"
               disabled={!draft}
@@ -382,6 +393,16 @@ export function useSheetAudio({
             }}
             tap={tap}
             onCommit={commit}
+            barsAt={barsAt}
+            counting={tapped === 'BPM' ? undefined : tapped}
+          />
+          <TempoReadings
+            chart={chart}
+            duration={song.duration}
+            onReading={(reading) => {
+              tap.reset();
+              onReading(reading);
+            }}
           />
           {review ? (
             <button
@@ -414,26 +435,25 @@ export function useSheetAudio({
             )}
           {!review &&
             chart.content.bpmAuto &&
-            lookup.bpmAlt &&
-            Math.abs(lookup.bpmAlt - (bpm ?? 0)) > 3 && (
+            alternative &&
+            Math.abs(alternative - (bpm ?? 0)) > 3 && (
               <div className="audio-tempo-suggestion">
                 <span>Alternative pulse · FreqBlog</span>
                 <Button
                   kind="ghost"
                   onClick={() => {
                     tap.reset();
-                    onBpm(Math.round(lookup.bpmAlt!));
+                    onBpm(alternative);
                   }}
                 >
-                  Use {Math.round(lookup.bpmAlt)} BPM
+                  Use {say(alternative)}
                 </Button>
               </div>
             )}
           {!review &&
             tempoSuggestion &&
             tempoSuggestion.adjustment !== 'none' &&
-            (!chart.content.bpmAuto ||
-              Math.round(lookup.bpmAlt ?? 0) !== tempoSuggestion.suggestedBpm) && (
+            (!chart.content.bpmAuto || alternative !== tempoSuggestion.suggestedBpm) && (
               <div className="audio-tempo-suggestion" role="status">
                 <span>
                   Sections align cleaner at <strong>{say(tempoSuggestion.suggestedBpm)}</strong> (

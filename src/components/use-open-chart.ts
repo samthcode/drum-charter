@@ -40,7 +40,6 @@ export function useOpenChart() {
   const openingRef = useRef(false);
   const requestRef = useRef<AbortController | null>(null);
   useEffect(() => () => requestRef.current?.abort(), []);
-  // The recording being opened, so its own row can say so.
   const [opening, setOpening] = useState(false);
   const { showToast } = useToast();
   useEffect(() => {
@@ -318,12 +317,5 @@ export function useOpenChart() {
     router.push(`/charts/${chart.id}/edit`);
   }, [getLibrary, mutate, router]);
 
-  return {
-    blank,
-    openRecording,
-    cancelOpening,
-    trySampleSong,
-    demo,
-    opening,
-  };
+  return { blank, openRecording, cancelOpening, trySampleSong, demo, opening };
 }

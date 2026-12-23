@@ -14,7 +14,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
-import { FileText, Plus } from 'lucide-react';
+import { FileText, Plus, TextCursorInput } from 'lucide-react';
 import type { Chart, LyricCue, LyricSource, Section } from '@/lib/model';
 import type { Preferences } from '@/lib/preferences';
 import { lyricCuesForSection } from '@/lib/cut';
@@ -38,6 +38,7 @@ import { tempoText, tempoWords, type Tempo, type TempoUnit } from '@/lib/tempo-u
 import { InlineMusic, CueMusic } from './sheet-music';
 import { SectionLyrics } from './section-lyrics';
 import type { SectionEditField } from './section-edit-sheet';
+import type { Arrange } from './use-arrange';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
 import { Button } from './ui';
@@ -140,6 +141,7 @@ export function TimelineLyricCues({
  */
 export function ChartTimeline({
   sections,
+  only,
   meter,
   songBpm,
   tempoUnit,
@@ -154,14 +156,20 @@ export function ChartTimeline({
   chartSize,
   onChange,
   onSaveSection,
+  arrange,
+  checking,
+  onCheckEnd,
   onOpenLyrics,
   onCue,
   onEditLyrics,
   onAddLyrics,
+  onQuickInput,
   lyricControls,
   playheadRef,
 }: {
   sections: Section[];
+  /** Show only these rows, numbered and timed as part of the whole chart. */
+  only?: readonly string[];
   meter?: string;
   songBpm?: number | null;
   tempoUnit?: TempoUnit;
@@ -176,10 +184,15 @@ export function ChartTimeline({
   chartSize?: number;
   onChange?: Change;
   onSaveSection?: (sectionId: string, draft: SectionEditDraft) => void;
+  arrange?: Arrange;
+  /** The Check sections pass: these sections, one after another in the section sheet. */
+  checking?: readonly string[] | null;
+  onCheckEnd?: () => void;
   onOpenLyrics?: (id: string) => void;
   onCue?: (sectionId: string, lineId: string) => void;
   onEditLyrics?: (id: string) => void;
   onAddLyrics?: () => void;
+  onQuickInput?: () => void;
   lyricControls?: ReactNode;
   /** Play and follow's spine playhead layer, moved by `usePlayFollow`. */
   playheadRef?: Ref<HTMLSpanElement>;
@@ -221,15 +234,19 @@ export function ChartTimeline({
     timeline.style.setProperty('--section-width', `${Math.ceil(width) + 2}px`);
   }, [labelSignature, paired, chartSize, prefs.defaultChartScale]);
 
+  const target =
+    editingTarget ?? (checking?.length ? { id: checking[0], field: 'type' as const } : null);
   const activeEdit =
-    editable && editingTarget
-      ? {
-          section: sections.find((item) => item.id === editingTarget.id),
-          field: editingTarget.field,
-        }
+    editable && target
+      ? { section: sections.find((item) => item.id === target.id), field: target.field }
       : null;
 
-  function addFirstSection() {
+  function closeEdit() {
+    setEditingTarget(null);
+    if (checking) onCheckEnd?.();
+  }
+
+  function addSectionAtEnd() {
     if (!editable || !onChange) return;
     if (sections.length >= 300) {
       setNotice('A chart can contain up to 300 sections.');
@@ -294,11 +311,12 @@ export function ChartTimeline({
           </p>
           {editable && (
             <div className="button-row">
-              <Button id="add-first-section" kind="primary" onClick={addFirstSection}>
+              <Button id="add-first-section" kind="primary" onClick={addSectionAtEnd}>
                 <Plus size={16} aria-hidden="true" />
                 Add first section
               </Button>
               {showAddLyrics && <Button onClick={onAddLyrics}>Add lyrics</Button>}
+              {onQuickInput && <Button onClick={onQuickInput}>Quick input</Button>}
             </div>
           )}
         </div>
@@ -330,7 +348,7 @@ export function ChartTimeline({
               </span>
             )}
             <ol ref={listRef} className="timeline-rows" aria-label="Chart sections">
-              {sections.map((section) => (
+              {(only ? sections.filter(({ id }) => only.includes(id)) : sections).map((section) => (
                 <TimelineRow
                   key={section.id}
                   section={section}
@@ -354,13 +372,26 @@ export function ChartTimeline({
               ))}
             </ol>
           </div>
+          {editable && (
+            <div className="timeline-add">
+              <button type="button" onClick={addSectionAtEnd}>
+                <Plus size={14} aria-hidden="true" />
+                Add section
+              </button>
+              {onQuickInput && (
+                <button type="button" onClick={onQuickInput}>
+                  <TextCursorInput size={14} aria-hidden="true" />
+                  Quick input
+                </button>
+              )}
+            </div>
+          )}
         </>
       )}
 
       {activeEdit?.section && onSaveSection && (
         <Suspense fallback={null}>
           <SectionEditSheet
-            key={`${activeEdit.section.id}:${activeEdit.field}`}
             section={activeEdit.section}
             sections={sections}
             songBpm={songBpm}
@@ -376,16 +407,26 @@ export function ChartTimeline({
             onSave={(draft) => {
               onSaveSection(activeEdit.section!.id, draft);
             }}
+            walk={{
+              ids:
+                checking ??
+                sections
+                  .filter((row) => !row.cue || row.id === activeEdit.section!.id)
+                  .map((row) => row.id),
+              checking: !!checking,
+              onGo: (id) => setEditingTarget({ id, field: activeEdit.field }),
+            }}
+            arrange={arrange}
             onEditLyrics={
               onEditLyrics && !activeEdit.section.cue
                 ? () => {
                     const targetId = activeEdit.section!.id;
-                    setEditingTarget(null);
+                    closeEdit();
                     onEditLyrics(targetId);
                   }
                 : undefined
             }
-            onClose={() => setEditingTarget(null)}
+            onClose={closeEdit}
           />
         </Suspense>
       )}

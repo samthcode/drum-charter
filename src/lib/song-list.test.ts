@@ -105,7 +105,7 @@ describe('song filters', () => {
     library(
       { title: 'Slow', artist: 'Mira', bpm: 79 },
       { title: 'Eighty', artist: 'mira ', bpm: 80, sectionMeter: '6/8' },
-      { title: 'Fast', artist: 'Otto', bpm: 180, meter: '6/8', uncertain: true },
+      { title: 'Fast', artist: 'Otto', bpm: 450, meter: '6/8', uncertain: true },
       { title: 'Unknown' },
     ),
   );

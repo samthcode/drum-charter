@@ -277,6 +277,7 @@ test('phone lyric sheet selects across boundaries, keeps multiple cues and saves
   await sheet.getByRole('tab', { name: 'Edit copy', exact: true }).click();
   await copy.fill('Discard this draft');
   await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Discard', exact: true }).click();
   await expect(sheet).toHaveCount(0);
   await expect(
     page.getByRole('button', { name: 'Edit section lyrics', exact: true }),
@@ -349,6 +350,7 @@ test('a narrow phone edits and clears a section without a song source, and Escap
     .click();
   await copy.fill('Discard this draft');
   await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Discard', exact: true }).click();
   await expect(sheet).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Exit focus view', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Exit focus view', exact: true }).click();

@@ -5,11 +5,13 @@ import {
   defaultTempoUnit,
   isCompound,
   tempoBeats,
+  tempoUnitChoices,
+  writtenUnit,
   type Tempo,
   type TempoUnit,
 } from './tempo-unit';
 
-type SongTempo = Pick<ChartContent, 'bpm' | 'meter' | 'tempoUnit'>;
+type SongTempo = Pick<ChartContent, 'bpm' | 'meter' | 'tempoUnit' | 'bpmAuto'>;
 
 /** The tempo the song starts at, with 0 for an unknown BPM. */
 export function songTempo({ bpm, meter, tempoUnit }: SongTempo): Tempo {
@@ -125,4 +127,43 @@ export function convertTempoUnit(content: ChartContent, unit: TempoUnit) {
       if (was?.bpm && now && !near(speed(now), speed(was))) change.bpm = convertBpm(was, now.unit);
     }
   }
+}
+
+export type TempoReading = {
+  unit: TempoUnit;
+  bpm: number;
+  /** The same speed in another unit, or the number read as a different speed. */
+  sameSpeed: boolean;
+};
+
+/**
+ * Other ways to write or read this chart's tempo. A chart from before units were stored may hold a
+ * dotted-crotchet number that has been counted as quavers, so both are offered: say the same speed
+ * in dotted crotchets, or keep the number and let it count them.
+ */
+export function tempoReadings(content: SongTempo): TempoReading[] {
+  const { bpm, meter } = content;
+  if (!bpm) return [];
+  const own = content.tempoUnit ?? writtenUnit(meter);
+  const readings: TempoReading[] = tempoUnitChoices(meter)
+    .filter((unit) => unit !== own)
+    .map((unit) => ({ unit, bpm: convertBpm(songTempo(content), unit), sameSpeed: true }))
+    .filter(({ unit, bpm }) => unit !== 'dotted-quarter' || dottedInRange(bpm));
+  if (own === 'eighth' && isCompound(meter) && dottedInRange(bpm))
+    readings.push({ unit: 'dotted-quarter', bpm, sameSpeed: false });
+  if (content.bpmAuto)
+    for (const { bpm: other } of otherReadings(content, bpm))
+      readings.push({ unit: 'dotted-quarter', bpm: other, sameSpeed: false });
+  return readings;
+}
+
+/** Take one of `tempoReadings`. Counts follow only when the speed changes. */
+export function applyTempoReading(content: ChartContent, { unit, bpm, sameSpeed }: TempoReading) {
+  if (sameSpeed) {
+    convertTempoUnit(content, unit);
+    return;
+  }
+  content.tempoUnit = unit;
+  content.bpm = bpm;
+  content.bpmAuto = false;
 }

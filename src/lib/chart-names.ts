@@ -8,6 +8,7 @@ import {
   type Song,
 } from './model-core';
 import { isUntouchedLyricStart } from './slicing-state';
+import { setLookedUpBpm } from './song-tempo';
 export { chartsForSong } from './model-core';
 
 export function songHubHref(songId: string, currentChartId?: string) {
@@ -130,16 +131,15 @@ export function blankArrangement(library: Library, song: Song, lookUpTiming: boo
   );
   const main = mainChart(library.charts, song);
   if (main) {
-    const { bpm, bpmAuto, beatUnit, tempoUnit, meter } = main.content;
+    const { bpm, bpmAuto, beatUnit, meter, tempoUnit } = main.content;
     Object.assign(
       chart.content,
       { bpm, beatUnit, meter },
       bpmAuto === undefined ? {} : { bpmAuto },
-      tempoUnit === undefined ? {} : { tempoUnit },
+      tempoUnit && { tempoUnit },
     );
   } else if (song.bpm != null) {
-    chart.content.bpm = song.bpm;
-    chart.content.bpmAuto = true;
+    setLookedUpBpm(chart.content, song.bpm);
   }
   if (lookUpTiming && chart.content.bpm == null) chart.initialTimingPending = true;
   return chart;

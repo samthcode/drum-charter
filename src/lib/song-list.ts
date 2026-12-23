@@ -3,7 +3,9 @@ import type { SongSort, SongSortKey } from './collection-sort';
 import { dayLabel } from './dates';
 import { bpmLabel } from './format';
 import type { Chart, Library, Song } from './model-core';
-import { isUncertainBars } from './sheet';
+import { sectionsToCheck } from './sheet';
+import { songTempo } from './song-tempo';
+import { pulseBpm } from './tempo-unit';
 
 /** What the Songs list shows, sorts and filters by. Tempo and metre are the main arrangement's. */
 export type SongFacts = {
@@ -13,11 +15,12 @@ export type SongFacts = {
   charts: Chart[];
   /** The latest edit of any arrangement. */
   editedAt: string;
+  /** The beat as felt, so a 6/8 counted in quavers sorts beside one counted in dotted crotchets. */
   bpm: number | null;
   /** Every metre the main arrangement uses, its own first. */
   metres: string[];
   empty: boolean;
-  /** Bar counts Auto was unsure of. */
+  /** Sections with something left to check, as the chart counts them. */
   uncertain: number;
 };
 
@@ -33,10 +36,10 @@ function describe(song: Song, charts: Chart[]): SongFacts {
     main,
     charts,
     editedAt: charts.reduce((last, chart) => (chart.updatedAt > last ? chart.updatedAt : last), ''),
-    bpm: main.content.bpm,
+    bpm: main.content.bpm && pulseBpm(songTempo(main.content)),
     metres: [...new Set(metres.filter(Boolean))],
     empty: chartSubstance(main) === 0,
-    uncertain: sections.filter(isUncertainBars).length,
+    uncertain: sectionsToCheck(sections).length,
   };
 }
 

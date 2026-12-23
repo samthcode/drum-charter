@@ -24,9 +24,10 @@ describe('shared formatting helpers', () => {
   });
 
   it('formats BPM and song durations', () => {
-    expect(bpmLabel(124)).toBe('124 BPM');
-    expect(bpmLabel(null)).toBe('BPM not set');
-    expect(bpmLabel(null, 'Not set')).toBe('Not set');
+    expect(bpmLabel({ bpm: 124, meter: '4/4' })).toBe('124 BPM');
+    expect(bpmLabel({ bpm: 60, meter: '6/8', tempoUnit: 'dotted-quarter' })).toBe('♩. = 60');
+    expect(bpmLabel({ bpm: null, meter: '4/4' })).toBe('BPM not set');
+    expect(bpmLabel({ bpm: null, meter: '4/4' }, 'Not set')).toBe('Not set');
     expect(durationLabel(null)).toBe('Duration unknown');
     expect(durationLabel(205)).toBe('3:25');
     expect(compactDuration(0)).toBeNull();

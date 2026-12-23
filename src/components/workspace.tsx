@@ -5,10 +5,13 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
+  type SetStateAction,
 } from 'react';
 import {
   emptyLibrary,
@@ -19,6 +22,13 @@ import {
   type ChartVersion,
   type Library,
 } from '@/lib/model-core';
+import {
+  closeHistory,
+  openHistory,
+  readHistory,
+  subscribeHistory,
+  writeHistory,
+} from '@/lib/chart-history';
 import { settleMainCharts } from '@/lib/chart-names';
 import { preserveRemovedMusic, relinkMusic } from '@/lib/drums';
 import {
@@ -385,8 +395,25 @@ export function useWorkspaceActions() {
 /** Undo restores a whole chart. Once a different version arrives from another
  * tab, neither stack nor its Undo toast can safely replay a local snapshot. */
 export function useChartHistory(id: string, clearToast: () => void) {
-  const [past, setPast] = useState<Chart[]>([]);
-  const [future, setFuture] = useState<Chart[]>([]);
+  const { getLibrary } = useWorkspaceActions();
+  const { past, future } = useSyncExternalStore(
+    subscribeHistory,
+    () => readHistory(id),
+    () => readHistory(id),
+  );
+  const { setPast, setFuture } = useMemo(() => {
+    const set = (key: 'past' | 'future') => (update: SetStateAction<Chart[]>) => {
+      const history = readHistory(id);
+      const next = typeof update === 'function' ? update(history[key]) : update;
+      writeHistory(id, { ...history, [key]: next });
+    };
+    return { setPast: set('past'), setFuture: set('future') };
+  }, [id]);
+  useLayoutEffect(() => {
+    const current = () => getLibrary().charts.find((c) => c.id === id);
+    openHistory(id, current());
+    return () => closeHistory(id, current());
+  }, [id, getLibrary]);
   useEffect(() => {
     function invalidate(event: Event) {
       const { before, after } = (event as CustomEvent<{ before: Library; after: Library }>).detail;
@@ -398,6 +425,6 @@ export function useChartHistory(id: string, clearToast: () => void) {
     }
     window.addEventListener('drumcharter:reload', invalidate);
     return () => window.removeEventListener('drumcharter:reload', invalidate);
-  }, [id, clearToast]);
+  }, [id, clearToast, setPast, setFuture]);
   return { past, setPast, future, setFuture };
 }

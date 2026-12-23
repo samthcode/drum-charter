@@ -6,6 +6,7 @@ import {
   clicksPerBar,
   convertBpm,
   defaultTempoUnit,
+  pulseBpm,
   relatedUnit,
   shownTempo,
   tempoText,
@@ -63,6 +64,14 @@ describe('what a BPM counts', () => {
       bpm: 80,
       unit: 'dotted-quarter',
     });
+  });
+
+  it('compares songs by the beat a drummer feels, whatever unit was written', () => {
+    expect(pulseBpm({ bpm: 120, meter: '4/4' })).toBe(120);
+    expect(pulseBpm({ bpm: 180, meter: '6/8' })).toBe(60);
+    expect(pulseBpm({ bpm: 60, meter: '6/8', unit: 'dotted-quarter' })).toBe(60);
+    expect(pulseBpm({ bpm: 280, meter: '7/8' })).toBe(140);
+    expect(pulseBpm({ bpm: 90, meter: '2/2' })).toBe(90);
   });
 
   it('describes pickups between dotted-crotchet beats in quavers', () => {
