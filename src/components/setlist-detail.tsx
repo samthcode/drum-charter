@@ -306,11 +306,13 @@ export function SetlistView({ id }: { id: string }) {
                       : (arrangementCounts.get(resolved.song.id) ?? 0) > 1
                         ? (chartLabels.get(resolved.chart.id) ?? resolved.chart.content.name)
                         : '',
-                    // The tempo and time stay whole, and carry their separator, when a line wraps.
-                    resolved.chart.content.bpm
-                      ? bpmLabel(resolved.chart.content.bpm).replace(' ', '\u00a0')
-                      : '',
-                    dur ?? '',
+                    // One part, so the tempo and time wrap together.
+                    [
+                      resolved.chart.content.bpm ? bpmLabel(resolved.chart.content.bpm) : '',
+                      dur ?? '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · '),
                   ].filter(Boolean)
                 : [];
               return (
@@ -340,17 +342,20 @@ export function SetlistView({ id }: { id: string }) {
                       <span>
                         <strong>{resolved.song.title}</strong>
                         <small>
-                          {metaParts.join(' ·\u00a0')}
-                          {entry.pinnedView && (
-                            <>
-                              {metaParts.length > 0 ? ' ·\u00a0' : ''}
-                              <span className="running-view-pin">
-                                <Pin size={10} aria-hidden="true" />
-                                <span>{entry.pinnedView === 'lyrics' ? 'Lyrics' : 'Chart'}</span>
-                                <span className="sr-only"> pinned</span>
+                          <span className="running-meta">
+                            {metaParts.map((part, position) => (
+                              <span key={position}>{part}</span>
+                            ))}
+                            {entry.pinnedView && (
+                              <span>
+                                <span className="running-view-pin">
+                                  <Pin size={10} aria-hidden="true" />
+                                  <span>{entry.pinnedView === 'lyrics' ? 'Lyrics' : 'Chart'}</span>
+                                  <span className="sr-only"> pinned</span>
+                                </span>
                               </span>
-                            </>
-                          )}
+                            )}
+                          </span>
                         </small>
                         {entry.note && <small className="running-transition">{entry.note}</small>}
                       </span>
@@ -823,6 +828,7 @@ export function SetlistView({ id }: { id: string }) {
           </form>
         </PillSheet>
       )}
+      {discardEntry.prompt}
     </div>
   );
 }

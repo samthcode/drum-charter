@@ -183,6 +183,8 @@ export function useDragReorder({
     const rows = rowsNow();
     const from = order.indexOf(current.id);
     if (from < 0 || rows.length !== order.length) return;
+    // Caught while still gliding home from the last move: measure where the rows rest.
+    for (const row of rows) for (const animation of row.getAnimations()) animation.cancel();
     current.lifted = {
       rows,
       from,
