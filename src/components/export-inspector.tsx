@@ -19,6 +19,7 @@ import {
 } from '@/lib/print/look';
 import { PillHeroButton } from './pill-dock';
 import { PrintPage } from './print-page';
+import { useDiscardGuard } from './discard-guard';
 import { Field, PillSheet, Switch, type PillSheetHandle } from './ui';
 import styles from './export-page.module.css';
 
@@ -273,48 +274,57 @@ export function CreatePresetSheet({
       : duplicate
         ? 'A preset with that name already exists.'
         : undefined;
+  const discard = useDiscardGuard({
+    dirty: trimmed !== initialName.slice(0, MAX_PRESET_NAME).trim(),
+    sheet: sheetRef,
+    what: 'This preset has not been saved yet.',
+  });
   return (
-    <PillSheet
-      sheetRef={sheetRef}
-      title="Save as new preset"
-      subtitle={subtitle}
-      onClose={onClose}
-      closeLabel="Cancel"
-      initialFocus="input"
-      actions={
-        <PillHeroButton
-          type="submit"
-          form={formId}
-          disabled={atLimit || !trimmed || tooLong || duplicate}
-        >
-          Save preset
-        </PillHeroButton>
-      }
-    >
-      <form
-        id={formId}
-        className={styles.presetForm}
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (atLimit || !trimmed || tooLong || duplicate) return;
-          sheetRef.current?.close({
-            bump: true,
-            onAfterClose: () => onCreate(trimmed),
-          });
-        }}
+    <>
+      <PillSheet
+        sheetRef={sheetRef}
+        title="Save as new preset"
+        subtitle={subtitle}
+        onClose={onClose}
+        onBeforeDismiss={discard.onBeforeDismiss}
+        closeLabel="Cancel"
+        initialFocus="input"
+        actions={
+          <PillHeroButton
+            type="submit"
+            form={formId}
+            disabled={atLimit || !trimmed || tooLong || duplicate}
+          >
+            Save preset
+          </PillHeroButton>
+        }
       >
-        <Field label="Name" hint={hint}>
-          <input
-            value={name}
-            maxLength={MAX_PRESET_NAME}
-            autoComplete="off"
-            aria-invalid={atLimit || tooLong || duplicate || undefined}
-            onFocus={(event) => event.currentTarget.select()}
-            onChange={(event) => setName(event.target.value)}
-          />
-        </Field>
-      </form>
-    </PillSheet>
+        <form
+          id={formId}
+          className={styles.presetForm}
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (atLimit || !trimmed || tooLong || duplicate) return;
+            sheetRef.current?.close({
+              bump: true,
+              onAfterClose: () => onCreate(trimmed),
+            });
+          }}
+        >
+          <Field label="Name" hint={hint}>
+            <input
+              value={name}
+              maxLength={MAX_PRESET_NAME}
+              autoComplete="off"
+              aria-invalid={atLimit || tooLong || duplicate || undefined}
+              onFocus={(event) => event.currentTarget.select()}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </Field>
+        </form>
+      </PillSheet>
+      {discard.prompt}
+    </>
   );
 }
 
@@ -360,148 +370,157 @@ export function PresetSheet({
   const customPresets = presets.filter((item) => item.mine);
   const subjectNoun = kind === 'score' ? 'scores' : 'charts and setlists';
 
+  const discard = useDiscardGuard({
+    dirty: preset.mine && trimmed !== preset.name,
+    sheet: sheetRef,
+    what: 'The new name will be lost.',
+  });
   return (
-    <PillSheet
-      sheetRef={sheetRef}
-      title={preset.mine ? 'Preset' : preset.name}
-      subtitle={preset.mine ? 'Custom preset' : 'Built-in preset'}
-      onClose={onClose}
-      closeLabel="Close"
-      initialFocus=".pill-sheet-dismiss"
-      actions={
-        preset.mine ? (
-          <PillHeroButton type="submit" form={formId} disabled={!trimmed || tooLong || duplicate}>
-            Save
-          </PillHeroButton>
-        ) : undefined
-      }
-    >
-      <form
-        id={formId}
-        className={styles.presetForm}
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!trimmed || tooLong || duplicate) return;
-          if (trimmed !== preset.name) onRename(trimmed);
-          sheetRef.current?.close({ bump: true });
-        }}
+    <>
+      <PillSheet
+        sheetRef={sheetRef}
+        title={preset.mine ? 'Preset' : preset.name}
+        subtitle={preset.mine ? 'Custom preset' : 'Built-in preset'}
+        onClose={onClose}
+        onBeforeDismiss={discard.onBeforeDismiss}
+        closeLabel="Close"
+        initialFocus=".pill-sheet-dismiss"
+        actions={
+          preset.mine ? (
+            <PillHeroButton type="submit" form={formId} disabled={!trimmed || tooLong || duplicate}>
+              Save
+            </PillHeroButton>
+          ) : undefined
+        }
       >
-        {preset.mine && (
-          <Field
-            label="Name"
-            hint={
-              tooLong
-                ? `Names must be ${MAX_PRESET_NAME} characters or fewer.`
-                : duplicate
-                  ? 'A preset with that name already exists.'
-                  : undefined
-            }
-          >
-            <input
-              value={name}
-              maxLength={MAX_PRESET_NAME}
-              autoComplete="off"
-              aria-invalid={tooLong || duplicate || undefined}
-              onChange={(event) => setName(event.target.value)}
+        <form
+          id={formId}
+          className={styles.presetForm}
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!trimmed || tooLong || duplicate) return;
+            if (trimmed !== preset.name) onRename(trimmed);
+            sheetRef.current?.close({ bump: true });
+          }}
+        >
+          {preset.mine && (
+            <Field
+              label="Name"
+              hint={
+                tooLong
+                  ? `Names must be ${MAX_PRESET_NAME} characters or fewer.`
+                  : duplicate
+                    ? 'A preset with that name already exists.'
+                    : undefined
+              }
+            >
+              <input
+                value={name}
+                maxLength={MAX_PRESET_NAME}
+                autoComplete="off"
+                aria-invalid={tooLong || duplicate || undefined}
+                onChange={(event) => setName(event.target.value)}
+              />
+            </Field>
+          )}
+          <div className={styles.control}>
+            <span id={defaultToggleId} className={styles.controlLabel}>
+              Use for new exports
+              <small>
+                {canDefault === 'fallback'
+                  ? `Unless you choose another preset, ${subjectNoun} start from it.`
+                  : `${kind === 'score' ? 'Scores' : 'Charts and setlists'} you haven’t styled yet start from it.`}
+              </small>
+            </span>
+            <Switch
+              checked={isDefault}
+              disabled={canDefault === 'fallback'}
+              aria-labelledby={defaultToggleId}
+              onChange={onDefault}
             />
-          </Field>
-        )}
-        <div className={styles.control}>
-          <span id={defaultToggleId} className={styles.controlLabel}>
-            Use for new exports
-            <small>
-              {canDefault === 'fallback'
-                ? `Unless you choose another preset, ${subjectNoun} start from it.`
-                : `${kind === 'score' ? 'Scores' : 'Charts and setlists'} you haven’t styled yet start from it.`}
-            </small>
-          </span>
-          <Switch
-            checked={isDefault}
-            disabled={canDefault === 'fallback'}
-            aria-labelledby={defaultToggleId}
-            onChange={onDefault}
-          />
-        </div>
-        <div className={styles.presetSheetActions}>
-          {preset.mine && dirty && (
+          </div>
+          <div className={styles.presetSheetActions}>
+            {preset.mine && dirty && (
+              <button
+                type="button"
+                className={styles.sheetAction}
+                onClick={() => sheetRef.current?.close({ bump: true, onAfterClose: onUpdate })}
+              >
+                Update “{preset.name}” with current edits
+              </button>
+            )}
             <button
               type="button"
               className={styles.sheetAction}
-              onClick={() => sheetRef.current?.close({ bump: true, onAfterClose: onUpdate })}
+              onClick={() => sheetRef.current?.close({ swap: true, onAfterClose: onStartCreate })}
             >
-              Update “{preset.name}” with current edits
+              <CopyPlus size={16} aria-hidden="true" />
+              {dirty ? 'Save current look as new preset…' : 'Duplicate as custom preset…'}
+            </button>
+          </div>
+          {preset.mine && (
+            <button
+              type="button"
+              className={styles.danger}
+              onClick={() =>
+                sheetRef.current?.close({ bump: true, onAfterClose: () => onDelete(preset.id) })
+              }
+            >
+              Delete preset
             </button>
           )}
-          <button
-            type="button"
-            className={styles.sheetAction}
-            onClick={() => sheetRef.current?.close({ swap: true, onAfterClose: onStartCreate })}
-          >
-            <CopyPlus size={16} aria-hidden="true" />
-            {dirty ? 'Save current look as new preset…' : 'Duplicate as custom preset…'}
-          </button>
-        </div>
-        {preset.mine && (
-          <button
-            type="button"
-            className={styles.danger}
-            onClick={() =>
-              sheetRef.current?.close({ bump: true, onAfterClose: () => onDelete(preset.id) })
-            }
-          >
-            Delete preset
-          </button>
-        )}
-        {customPresets.length > 0 && (
-          <div className={styles.presetList}>
-            <h3>Saved presets</h3>
-            <ul>
-              {customPresets.map((item) => {
-                const active = item.id === preset.id;
-                const def = item.id === defaultId;
-                return (
-                  <li key={item.id} className={styles.presetListItem}>
-                    <button
-                      type="button"
-                      className={styles.presetListPick}
-                      disabled={active}
-                      onClick={() =>
-                        sheetRef.current?.close({
-                          bump: true,
-                          onAfterClose: () => onPick(item.id),
-                        })
-                      }
-                    >
-                      <span>{item.name}</span>
-                      {(active || def) && (
-                        <small>
-                          {[active && 'In use', def && 'Default'].filter(Boolean).join(' · ')}
-                        </small>
-                      )}
-                    </button>
-                    {!active && (
+          {customPresets.length > 0 && (
+            <div className={styles.presetList}>
+              <h3>Saved presets</h3>
+              <ul>
+                {customPresets.map((item) => {
+                  const active = item.id === preset.id;
+                  const def = item.id === defaultId;
+                  return (
+                    <li key={item.id} className={styles.presetListItem}>
                       <button
                         type="button"
-                        className={styles.presetListDelete}
-                        aria-label={`Delete preset ${item.name}`}
+                        className={styles.presetListPick}
+                        disabled={active}
                         onClick={() =>
                           sheetRef.current?.close({
                             bump: true,
-                            onAfterClose: () => onDelete(item.id),
+                            onAfterClose: () => onPick(item.id),
                           })
                         }
                       >
-                        <Trash2 size={15} aria-hidden="true" />
+                        <span>{item.name}</span>
+                        {(active || def) && (
+                          <small>
+                            {[active && 'In use', def && 'Default'].filter(Boolean).join(' · ')}
+                          </small>
+                        )}
                       </button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
-      </form>
-    </PillSheet>
+                      {!active && (
+                        <button
+                          type="button"
+                          className={styles.presetListDelete}
+                          aria-label={`Delete preset ${item.name}`}
+                          onClick={() =>
+                            sheetRef.current?.close({
+                              bump: true,
+                              onAfterClose: () => onDelete(item.id),
+                            })
+                          }
+                        >
+                          <Trash2 size={15} aria-hidden="true" />
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+        </form>
+      </PillSheet>
+      {discard.prompt}
+    </>
   );
 }
 
