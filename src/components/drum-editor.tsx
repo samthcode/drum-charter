@@ -170,6 +170,7 @@ import {
 import { GraceGroup, graceSlur } from './drum-curves';
 import { RepeatTools, PhraseTools } from './drum-directions';
 import { HitTools } from './drum-hit-tools';
+import { GroupingSelect } from './meter-grouping';
 import { symbols } from './music-symbols';
 import { ActionMenu } from './action-menu';
 import styles from './drum-editor.module.css';
@@ -2727,6 +2728,17 @@ export function DrumEditor({
                 <option key={m}>{m}</option>
               ))}
             </select>
+            <GroupingSelect
+              sheet={sheet}
+              bar={barIndex}
+              onBlocked={setNotice}
+              change={(fn) =>
+                edit((next) => {
+                  fn(next.sheet);
+                  if (!rhythm) next.beat = next.part = next.step = 0;
+                })
+              }
+            />
           </div>
 
           <div

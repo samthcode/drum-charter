@@ -1114,7 +1114,7 @@ export function describeSpan(sheet: DrumSheet, span: BeatSpan) {
   if (bar !== to) return `bar ${bar + 1} beat ${beat + 1} to bar ${to + 1} beat ${last + 1}`;
   return beat === last ? `beat ${beat + 1}` : `beats ${beat + 1}–${last + 1}`;
 }
-const capitalise = (text: string) => text[0].toUpperCase() + text.slice(1);
+export const capitalise = (text: string) => text[0].toUpperCase() + text.slice(1);
 export function barDirections(sheet: DrumSheet, i: number) {
   const sign = signAt(sheet, i),
     p = passageAt(sheet, i);
