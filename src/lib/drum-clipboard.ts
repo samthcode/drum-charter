@@ -7,13 +7,19 @@ import {
   beatCells,
   beatLengths,
   canLink,
+  comparePoint,
   conflicts,
   divisions,
   emptyBar,
+  feelAt,
   gapAfter,
   gridTick,
   gridTicks,
+  isSpan,
   joinedBars,
+  keepFeel,
+  mapPassage,
+  mapPoints,
   polyrhythmBars,
   scoreRange,
   setMeters,
@@ -465,7 +471,7 @@ function overwrite(sheet: DrumSheet, sources: Source[], bar: number, beat: numbe
   }
 }
 
-const pointsOf = (e: Expression) => (e.kind === 'dynamic' ? [e.at] : [e.at, e.end]);
+const pointsOf = (e: Expression) => (isSpan(e) ? [e.at, e.end] : [e.at]);
 
 /** Replace `count` bars from `start` with copied bars. A count of zero inserts them. Returns
  * how many repeat and phrase marks could not be kept. */
@@ -475,8 +481,15 @@ function replaceBars(sheet: DrumSheet, start: number, count: number, clip: BarCl
   const replaced = (n: number) => n >= start && n < start + count;
   // Marks inside the replaced bars go with them. One that reaches outside is a loss to report.
   let lost = 0;
+  const feel = feelAt(sheet, start + count);
+  // A feel or tempo set where the new bars start still holds for them, unless they bring their own.
+  const opens = (e: Expression) =>
+    (e.kind === 'feel' || e.kind === 'tempo') &&
+    !comparePoint(e.at, { bar: start, beat: 0, tick: 0 }) &&
+    !clip.expressions?.some((other) => other.kind === e.kind && !other.at.bar);
   if (count)
     sheet.expressions = sheet.expressions?.filter((e) => {
+      if (opens(e)) return true;
       const gone = pointsOf(e).filter((p) => replaced(p.bar)).length;
       if (gone && gone < pointsOf(e).length) lost++;
       return !gone;
@@ -514,25 +527,38 @@ function replaceBars(sheet: DrumSheet, start: number, count: number, clip: BarCl
   if (clip.passages) {
     const kept = (sheet.passages ?? []).filter((p) => !inside(p.start) || !inside(p.end));
     const added = clip.passages
-      .map((p) => ({ ...p, start: p.start + start, end: p.end + start }))
+      .map((p) => mapPassage(p, (n) => n + start))
       .filter((p) => !kept.some((q) => q.start <= p.end && q.end >= p.start));
     lost += clip.passages.length - added.length;
     sheet.passages = [...kept, ...added];
   }
   if (clip.expressions) {
     const kept = sheet.expressions ?? [];
-    const move = <T extends { bar: number }>(p: T) => ({ ...p, bar: p.bar + start });
     const added = clip.expressions
-      .map((e): Expression =>
-        e.kind === 'dynamic'
-          ? { ...e, at: move(e.at) }
-          : { ...e, at: move(e.at), end: move(e.end) },
-      )
+      .map((e) => mapPoints(e, (n) => n + start))
       .filter((e) => !kept.some((other) => conflicts(e, other)));
     lost += clip.expressions.length - added.length;
     sheet.expressions = [...kept, ...added];
+    // Bars often come from under the same feel or tempo, which needs no second mark.
+    for (const e of added) if (isRestated(sheet, e)) dropExpression(sheet, e);
   }
+  if (start + total < sheet.bars.length) keepFeel(sheet, start + total, feel);
   return lost;
+}
+
+/** Whether a feel or tempo mark says only what is in force before it. */
+function isRestated(sheet: DrumSheet, mark: Expression) {
+  if (mark.kind !== 'feel' && mark.kind !== 'tempo') return false;
+  const before = (sheet.expressions ?? [])
+    .filter((e) => e !== mark && comparePoint(e.at, mark.at) <= 0)
+    .toSorted((a, b) => comparePoint(a.at, b.at));
+  if (mark.kind === 'feel')
+    return (before.findLast((e) => e.kind === 'feel')?.value ?? 'straight') === mark.value;
+  const last = before.findLast((e) => ['tempo', 'a-tempo', 'rit', 'accel'].includes(e.kind));
+  return last?.kind === 'tempo' && last.bpm === mark.bpm && last.unit === mark.unit;
+}
+function dropExpression(sheet: DrumSheet, mark: Expression) {
+  sheet.expressions = sheet.expressions!.filter((e) => e !== mark);
 }
 
 const sum = (values: number[]) => values.reduce((total, n) => total + n, 0);

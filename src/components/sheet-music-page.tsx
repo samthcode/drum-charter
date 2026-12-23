@@ -22,6 +22,7 @@ import {
   scoreName,
   openingBars,
   METRES,
+  signatures,
   scoreMeta,
   scoreMatches,
   newDrumSheet,
@@ -127,7 +128,7 @@ export function SheetMusicView() {
   const filtered = all.filter(
     (s) =>
       (currentFolder === null || (s.folder ?? '') === currentFolder) &&
-      (!meter || (s.meters ?? [s.meter]).some((m) => m === meter)) &&
+      (!meter || signatures(s).some((m) => m === meter)) &&
       (!length || (length === 'short' ? s.bars.length <= 4 : s.bars.length > 4)),
   );
   if (scoreSort === 'Name')
@@ -250,7 +251,7 @@ export function SheetMusicView() {
 
   /** Drop only the filters that would hide a score just saved. */
   function keepInView(sheet: DrumSheet) {
-    if (meter && !(sheet.meters ?? [sheet.meter]).some((m) => m === meter)) setMeter('');
+    if (meter && !signatures(sheet).some((m) => m === meter)) setMeter('');
     const newLength = sheet.bars.length <= 4 ? 'short' : 'long';
     if (length && length !== newLength) setLength('');
     if (!scoreMatches(sheet, query)) setQuery('');

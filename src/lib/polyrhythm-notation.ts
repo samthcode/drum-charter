@@ -5,6 +5,8 @@ import {
   hasGrace,
   headOf,
   isFoot,
+  isPhrase,
+  isSpan,
   KIT,
   scoreBeats,
   type BeatPlace,
@@ -203,8 +205,8 @@ export function polyrhythmRegions(sheet: DrumSheet): Region[] {
     };
     const rolls = new Map<number, Drum>();
     const anchors = new Set<number>();
-    for (const e of sheet.expressions ?? [])
-      for (const p of e.kind === 'dynamic' ? [e.at] : [e.at, e.end]) {
+    for (const e of (sheet.expressions ?? []).filter(isPhrase))
+      for (const p of isSpan(e) ? [e.at, e.end] : [e.at]) {
         const at = time(p);
         if (at === undefined) continue;
         anchors.add(at);

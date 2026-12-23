@@ -1,5 +1,5 @@
 import type { Role } from '../model-core';
-import { openingBars, scoreName, type DrumSheet } from '../drums';
+import { meterLabel, openingBars, scoreName, type DrumSheet } from '../drums';
 import type { RenderDocument, RenderSection } from '../render';
 import { faceFor, type FaceId, type PrintFamily } from './faces';
 import { measure, segments } from './fonts';
@@ -1719,7 +1719,7 @@ export function layoutScore(sheet: DrumSheet, look: ScoreLook): Page[] {
     // A score has no tempo of its own: time and bars only.
     meta: look.showMeta
       ? [
-          [sheet.meters ? 'Mixed' : sheet.meter, 'TIME'],
+          [meterLabel(sheet), 'TIME'],
           [String(sheet.bars.length), 'BARS'],
         ]
       : [],

@@ -1,6 +1,8 @@
 import {
   gridTicks,
   barMeter,
+  meterLabel,
+  meterText,
   openingBars,
   barDirections,
   signAt,
@@ -102,7 +104,7 @@ const inOrder = (hits: DrumHit[]) =>
         (a.mark ?? '').localeCompare(b.mark ?? ''),
     );
 const barKey = (sheet: DrumSheet, index: number) =>
-  barMeter(sheet, index) +
+  meterText(barMeter(sheet, index)) +
   JSON.stringify([
     sheet.bars[index].map((beat) => ({
       division: beat.division,
@@ -346,7 +348,7 @@ export function setlistText(
 
 export function scoreText(sheet: DrumSheet, look: ScoreLook, md: boolean): string {
   const e = md ? escapeMarkdown : (t: string) => t;
-  const meta = `Drums · ${sheet.meters ? 'Mixed metre' : sheet.meter} · ${sheet.bars.length} bar${sheet.bars.length === 1 ? '' : 's'}`;
+  const meta = `Drums · ${meterLabel(sheet).replace('Mixed', 'Mixed metre')} · ${sheet.bars.length} bar${sheet.bars.length === 1 ? '' : 's'}`;
   const parts = [md ? `# ${e(scoreName(sheet))}` : scoreName(sheet)];
   if (look.showMeta) parts.push(md ? `*${e(meta)}*` : meta);
   const tabs = { used: look.tabText };

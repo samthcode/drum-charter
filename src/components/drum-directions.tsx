@@ -11,6 +11,7 @@ import {
   conflicts,
   gridTicks,
   isCymbal,
+  isSpan,
   joinedBars,
   nextCymbal,
   passageAt,
@@ -262,7 +263,7 @@ export function PhraseTools({
         : at.bar + 1 < sheet.bars.length
           ? { bar: at.bar + 1, beat: 0, tick: 0 }
           : at;
-  const [end, setEnd] = useState(hairpin && hairpin.kind !== 'dynamic' ? hairpin.end : firstEnd);
+  const [end, setEnd] = useState(hairpin && isSpan(hairpin) ? hairpin.end : firstEnd);
   const [notice, setNotice] = useState('');
   function apply(next: Expression, remove?: Expression) {
     if (

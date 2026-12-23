@@ -1,6 +1,25 @@
 import type { ChartContent, Library, Section } from './model-core';
+import {
+  endingAt,
+  endingEnd,
+  jumpText,
+  keptJumps,
+  passesText,
+  type Jump,
+  type Passage,
+} from './drum-form';
+import {
+  beatLengths,
+  meterText,
+  signatureOf,
+  supportedMeter,
+  type DrumMeter,
+} from './drum-metres';
 import { pluralize } from './format';
 import { uid } from './uid';
+
+export * from './drum-form';
+export * from './drum-metres';
 
 // Positions in staff spaces down from the top line. Variants share a position.
 export const KIT = {
@@ -25,20 +44,6 @@ export const KIT = {
 
 export type Drum = keyof typeof KIT;
 export const DRUMS = Object.keys(KIT) as Drum[];
-export const METRES = [
-  '2/4',
-  '3/4',
-  '4/4',
-  '5/4',
-  '6/4',
-  '5/8',
-  '6/8',
-  '7/8',
-  '9/8',
-  '12/8',
-] as const;
-export type DrumMeter = (typeof METRES)[number];
-
 export const SCORE_NAME_MAX = 80;
 export const SHEET_MUSIC_SCALE_MIN = 40;
 export const SHEET_MUSIC_SCALE_MAX = 120;
@@ -56,7 +61,9 @@ export type DrumHit = {
   stroke?: 'flam' | 'drag' | 'buzz';
   graceFrom?: Drum;
   hand?: 'L' | 'R';
-  technique?: 'cross-stick' | 'rimshot' | 'half-open' | 'bark' | 'choke';
+  /** A foot splash claps the pedalled hats together and lets them ring, until the hats are next
+   * played or pedalled. */
+  technique?: 'cross-stick' | 'rimshot' | 'half-open' | 'bark' | 'choke' | 'splash';
 };
 export const slot = (d: Drum) => (d === 'open' ? 'hat' : d === 'bell' ? 'ride' : d);
 export const isCymbal = (d: Drum) =>
@@ -67,20 +74,58 @@ export const graceSources: Drum[] = ['snare', 'high', 'mid', 'floor', 'floor2'];
 export const headOf = (h: DrumHit) =>
   h.technique === 'rimshot'
     ? 'slashed'
-    : h.technique === 'cross-stick' || h.technique === 'bark'
+    : h.technique === 'cross-stick' || h.technique === 'bark' || h.technique === 'splash'
       ? 'open'
       : h.technique === 'half-open'
         ? 'cross'
         : KIT[h.drum].head;
 export const DYNAMICS = ['pp', 'p', 'mp', 'mf', 'f', 'ff'] as const;
 export type Point = { bar: number; beat: number; tick: number };
+/** How straight notes are played. The score never changes how they are written.
+ * - `swing-8` and `shuffle`: each pair of eighths in a simple beat sounds as a triplet quarter and
+ *   eighth. Sixteenths inside keep their place in each half, so `1 e & a` falls on 0, 1/3, 2/3 and
+ *   5/6 of the beat. The two differ in name and character only.
+ * - `swing-16`: the same for each pair of sixteenths in every eighth, in any metre.
+ * Beats on a triplet, quintuplet or septuplet grid, and polyrhythms, are played as written. */
+export const FEELS = ['straight', 'swing-8', 'swing-16', 'shuffle'] as const;
+export type Feel = (typeof FEELS)[number];
+/** The note that a tempo counts, in ticks. */
+export const TEMPO_UNITS = { eighth: 24, quarter: 48, 'dotted-quarter': 72, half: 96 } as const;
+export type TempoUnit = keyof typeof TEMPO_UNITS;
+export const TEMPO_RANGE = [20, 400] as const;
+export const TEXT_MAX = 40;
+/** Text that the score's own lettering can draw. */
+export const TEXT_PATTERN = /^[ -~\u00a1-\u00ac\u00ae-\u00ffŴŵŶŷ–—‘’“”…]+$/;
 export type Expression = { at: Point } & (
   | { kind: 'dynamic'; value: (typeof DYNAMICS)[number] }
   | { kind: 'crescendo' | 'diminuendo'; end: Point }
   | { kind: 'swell'; end: Point; drum: Drum }
+  /** Words for the player, above the stave unless `below`. They change nothing that sounds. */
+  | { kind: 'text'; text: string; below?: boolean }
+  /** Holds from the start of its bar until the next one. A score starts straight. */
+  | { kind: 'feel'; value: Feel }
+  /** Holds until the next tempo. */
+  | { kind: 'tempo'; bpm: number; unit: TempoUnit }
+  /** Back to the last written tempo, or the one the score started at. */
+  | { kind: 'a-tempo' }
+  /** Slow down or speed up evenly from `at` to `end`, then hold the speed reached until a tempo or
+   * an a tempo. When a faster or slower tempo stands at `end`, arrive at that one. */
+  | { kind: 'rit' | 'accel'; end: Point }
+  /** Hold what sounds or rests here, for about twice its written length, before going on. */
+  | { kind: 'fermata' }
 );
+export type Spanning = Extract<Expression, { end: Point }>;
+export const isSpan = (e: Expression): e is Spanning => 'end' in e;
+/** Where an expression stops. */
+export const endOf = (e: Expression) => (isSpan(e) ? e.end : e.at);
+/** Whether an expression says how loud to play, or rolls a cymbal. */
+export type Phrase = Extract<
+  Expression,
+  { kind: 'dynamic' | 'crescendo' | 'diminuendo' | 'swell' }
+>;
+export const isPhrase = (e: Expression): e is Phrase =>
+  e.kind === 'dynamic' || e.kind === 'crescendo' || e.kind === 'diminuendo' || e.kind === 'swell';
 export type BarSign = { bar: number; kind: 'one' | 'two' | 'written' };
-export type Passage = { start: number; end: number; plays: number };
 /** One eighth of a split beat, with its own grid. */
 export type DrumCell = { division: number };
 /** `division` is the whole-beat grid. A split beat keeps it to restore on Join,
@@ -109,6 +154,7 @@ export type DrumSheet = {
   bars: DrumBeat[][];
   signs?: BarSign[];
   passages?: Passage[];
+  jumps?: Jump[];
   expressions?: Expression[];
   polyrhythms?: Polyrhythm[];
   /** Present for mixed metre only. The first entry always matches meter. */
@@ -126,13 +172,6 @@ export type DrumSheet = {
   sourceId?: string;
 };
 
-// Beat-local offsets in ticks. 48 per quarter represents all our grids exactly.
-export function beatLengths(meter: DrumMeter): number[] {
-  if (meter === '5/8') return [48, 72];
-  if (meter === '7/8') return [48, 48, 72];
-  const n = parseInt(meter);
-  return meter.endsWith('/8') ? Array(n / 3).fill(72) : Array(n).fill(48);
-}
 /** Whole-beat grids. The first six sit on the toolbar; the rest open from More. */
 export function divisions(length: number) {
   return length === 72 ? [3, 6, 12, 2, 4] : [1, 2, 4, 3, 6, 8, 5, 7];
@@ -207,7 +246,6 @@ export function joinBeat(beat: DrumBeat, length: number): DrumBeat | undefined {
 }
 export const emptyBar = (meter: DrumMeter): DrumBeat[] =>
   beatLengths(meter).map((length) => ({ division: length / 24, hits: [] }));
-export const supportedMeter = (meter: string) => METRES.find((m) => m === meter);
 export function newDrumSheet(meter: string): DrumSheet {
   const chosen = supportedMeter(meter) ?? '4/4';
   return { revision: 1, id: uid(), meter: chosen, bars: [emptyBar(chosen)] };
@@ -359,6 +397,10 @@ export function barMeter(sheet: DrumSheet, index: number) {
   return sheet.meters?.[index] ?? sheet.meter;
 }
 
+/** Whether a bar shows a time signature of its own. */
+export const meterChanges = (sheet: DrumSheet, index: number) =>
+  !index || signatureOf(barMeter(sheet, index)) !== signatureOf(barMeter(sheet, index - 1));
+
 export function setMeters(sheet: DrumSheet, meters: DrumMeter[]) {
   sheet.meter = meters[0];
   if (meters.every((m) => m === sheet.meter)) delete sheet.meters;
@@ -376,14 +418,44 @@ export function scoreRange(sheet: DrumSheet, start: number, end: number) {
   if (sheet.passages)
     range.passages = sheet.passages
       .filter((p) => p.start >= start && p.end < end)
-      .map((p) => ({ ...p, start: p.start - start, end: p.end - start }));
+      .map((p) => mapPassage(p, (i) => i - start));
+  if (sheet.jumps)
+    range.jumps = keptJumps({
+      bars: range.bars,
+      jumps: sheet.jumps
+        .filter((j) => j.bar >= start && j.bar < end)
+        .map((j) => ({ ...j, bar: j.bar - start })),
+    });
   if (sheet.expressions)
     range.expressions = sheet.expressions
-      .filter((e) => e.at.bar >= start && (e.kind === 'dynamic' ? e.at : e.end).bar < end)
+      .filter((e) => e.at.bar >= start && endOf(e).bar < end)
       .map((e) => mapPoints(e, (i) => i - start));
   if (sheet.polyrhythms) range.polyrhythms = polyrhythmsWithin(sheet, start, end);
   return range;
 }
+
+/** Bars taken out as a score of their own, which keep the feel they are played with. */
+export function excerpt(sheet: DrumSheet, start: number, end: number) {
+  const range = scoreRange(sheet, start, end);
+  const feel = feelAt(sheet, start);
+  if (feel !== feelAt(range, 0))
+    range.expressions = [
+      { kind: 'feel', at: { bar: 0, beat: 0, tick: 0 }, value: feel },
+      ...(range.expressions ?? []),
+    ];
+  return range;
+}
+const lastBefore = <K extends Expression['kind']>(sheet: DrumSheet, bar: number, kinds: K[]) =>
+  (sheet.expressions ?? [])
+    .filter(
+      (e): e is Extract<Expression, { kind: K }> =>
+        (kinds as string[]).includes(e.kind) && e.at.bar <= bar,
+    )
+    .toSorted((a, b) => comparePoint(a.at, b.at))
+    .at(-1);
+/** The feel a bar is played with, from the last mark at or before it as written. */
+export const feelAt = (sheet: DrumSheet, bar: number): Feel =>
+  lastBefore(sheet, bar, ['feel'])?.value ?? 'straight';
 
 /** The first and last bar a polyrhythm touches. The last is past the end of the score when the
  * polyrhythm does not fit. */
@@ -442,9 +514,9 @@ export function validPolyrhythm(sheet: DrumSheet, p: Polyrhythm) {
     beats <= longest &&
     steps >= POLYRHYTHM_STEPS[0] &&
     steps <= POLYRHYTHM_STEPS[1] &&
-    // Playing a passage again would start or end in the middle of it.
+    // Playing a passage again, or going to another ending, would start or end in the middle of it.
     Array.from({ length: end - bar }, (_, i) => bar + i + 1).every(
-      (i) => passageAt(sheet, i) === passageAt(sheet, bar),
+      (i) => stretchAt(sheet, i) === stretchAt(sheet, bar),
     ) &&
     hits.every((h) => h.tick < steps) &&
     distinctHits(hits)
@@ -533,6 +605,7 @@ export function musicKey(sheet: DrumSheet) {
     sheet.bars,
     sheet.signs?.length ? sheet.signs : null,
     sheet.passages?.length ? sheet.passages : null,
+    sheet.jumps?.length ? sheet.jumps : null,
     sheet.expressions?.length ? sheet.expressions : null,
     sheet.polyrhythms?.length ? sheet.polyrhythms : null,
   ]);
@@ -957,17 +1030,24 @@ export function describeBar(sheet: DrumSheet, i: number) {
   return (
     `Bar ${i + 1}. ` +
     barDirections(sheet, i) +
-    (sheet.meters ? meter + ' · ' : '') +
+    (sheet.meters ? meterText(meter) + ' · ' : '') +
     sheet.bars[i].map((b, j) => `Beat ${j + 1}, ${describeBeat(b, lengths[j])}.`).join(' ')
   );
 }
 export function describeScore(sheet: DrumSheet) {
-  return sheet.meter + ' · ' + sheet.bars.map((_, i) => describeBar(sheet, i)).join(' ');
+  return meterText(sheet.meter) + ' · ' + sheet.bars.map((_, i) => describeBar(sheet, i)).join(' ');
 }
 export const scoreMeta = (sheet: DrumSheet) =>
-  `${sheet.meters ? 'Mixed' : sheet.meter} · ${pluralize(sheet.bars.length, 'bar')}`;
+  `${meterLabel(sheet)} · ${pluralize(sheet.bars.length, 'bar')}`;
+/** The score's one time signature, or `Mixed`. */
+export const meterLabel = (sheet: DrumSheet) =>
+  signatures(sheet).length > 1 ? 'Mixed' : signatureOf(sheet.meter);
+/** Each time signature in the score once, whatever the grouping. */
+export const signatures = (sheet: DrumSheet) => [
+  ...new Set((sheet.meters ?? [sheet.meter]).map(signatureOf)),
+];
 export function scoreMatches(sheet: DrumSheet, query: string) {
-  return [scoreName(sheet), ...(sheet.meters ?? [sheet.meter]), sheet.folder]
+  return [scoreName(sheet), ...signatures(sheet), sheet.folder]
     .join(' ')
     .toLowerCase()
     .includes(query.trim().toLowerCase());
@@ -978,13 +1058,51 @@ export const signAt = (sheet: DrumSheet, i: number) =>
   sheet.signs?.find((s) => s.bar === i || (s.kind === 'two' && s.bar + 1 === i));
 export const passageAt = (sheet: DrumSheet, i: number) =>
   sheet.passages?.find((p) => p.start <= i && i <= p.end);
+/** Names the bars that always follow one another as written: outside any passage, in the bars before
+ * a passage's endings, or in one ending. */
+export function stretchAt(sheet: DrumSheet, i: number) {
+  const p = passageAt(sheet, i);
+  return p ? `${p.start}:${endingAt(p, i)}` : '';
+}
+export function mapPassage(p: Passage, map: (bar: number) => number): Passage {
+  const next = { ...p, start: map(p.start), end: map(p.end) };
+  if (p.endings) next.endings = p.endings.map((e) => ({ ...e, bar: map(e.bar) }));
+  return next;
+}
 export const comparePoint = (a: Point, b: Point) =>
   a.bar - b.bar || a.beat - b.beat || a.tick - b.tick;
-function mapPoints(e: Expression, map: (bar: number) => number): Expression {
+export function mapPoints(e: Expression, map: (bar: number) => number): Expression {
   const shift = (p: Point) => ({ ...p, bar: map(p.bar) });
-  return e.kind === 'dynamic'
-    ? { ...e, at: shift(e.at) }
-    : { ...e, at: shift(e.at), end: shift(e.end) };
+  return isSpan(e) ? { ...e, at: shift(e.at), end: shift(e.end) } : { ...e, at: shift(e.at) };
+}
+const FEEL_NAMES: Record<Feel, string> = {
+  straight: 'straight',
+  'swing-8': 'swung eighths',
+  'swing-16': 'swung sixteenths',
+  shuffle: 'shuffle',
+};
+/** What an expression asks for, without its place. */
+export function expressionText(e: Expression) {
+  switch (e.kind) {
+    case 'dynamic':
+      return e.value;
+    case 'swell':
+      return `${KIT[e.drum].name} swell`;
+    case 'text':
+      return `“${e.text}”`;
+    case 'feel':
+      return `feel: ${FEEL_NAMES[e.value]}`;
+    case 'tempo':
+      return `tempo: ${e.unit.replace('-', ' ')} = ${e.bpm}`;
+    case 'a-tempo':
+      return 'a tempo';
+    case 'rit':
+      return 'rit.';
+    case 'accel':
+      return 'accel.';
+    default:
+      return e.kind;
+  }
 }
 /** The beats a polyrhythm covers, in words: "beats 1–3", "bar 2" or "bar 1 beat 3 to bar 2 beat 1". */
 export function describeSpan(sheet: DrumSheet, span: BeatSpan) {
@@ -997,6 +1115,7 @@ export function describeSpan(sheet: DrumSheet, span: BeatSpan) {
   if (bar !== to) return `bar ${bar + 1} beat ${beat + 1} to bar ${to + 1} beat ${last + 1}`;
   return beat === last ? `beat ${beat + 1}` : `beats ${beat + 1}–${last + 1}`;
 }
+const capitalise = (text: string) => text[0].toUpperCase() + text.slice(1);
 export function barDirections(sheet: DrumSheet, i: number) {
   const sign = signAt(sheet, i),
     p = passageAt(sheet, i);
@@ -1011,6 +1130,12 @@ export function barDirections(sheet: DrumSheet, i: number) {
           `${r.steps} equal steps continue from bar ${r.bar + 1}`,
     ),
     p && p.start === i && `Repeat bars ${i + 1}–${p.end + 1} ×${p.plays}`,
+    ...(p?.endings ?? []).map(
+      (e, n) =>
+        e.bar === i &&
+        `Ending ${passesText(e.passes).slice(0, -1)}${endingEnd(p!, n) > i ? ` to bar ${endingEnd(p!, n) + 1}` : ''}`,
+    ),
+    ...(sheet.jumps ?? []).filter((j) => j.bar === i).map((j) => jumpText(j).replace(/\.$/, '')),
     sign?.bar === i &&
       (sign.kind === 'one'
         ? 'Repeat previous bar'
@@ -1020,9 +1145,11 @@ export function barDirections(sheet: DrumSheet, i: number) {
     ...(sheet.expressions ?? [])
       .filter((e) => e.at.bar === i)
       .map((e) =>
-        e.kind === 'dynamic'
-          ? `${e.value} at ${label(e.at)}`
-          : `${e.kind === 'swell' ? KIT[e.drum].name + ' ' : ''}${e.kind} from ${label(e.at)} to ${label(e.end)}`,
+        isSpan(e)
+          ? `${expressionText(e)} from ${label(e.at)} to ${label(e.end)}`
+          : e.kind === 'feel'
+            ? capitalise(expressionText(e))
+            : `${expressionText(e)} at ${label(e.at)}`,
       ),
   ];
   return parts
@@ -1042,26 +1169,31 @@ export function canLink(sheet: DrumSheet, bar: number, size: number) {
     )
       return false;
   }
+  const passage = passageAt(sheet, bar);
+  const source = stretchAt(sheet, bar - size);
   for (let i = bar - size; i < bar + size; i++) {
     if (
       barMeter(sheet, i) !== barMeter(sheet, bar) ||
-      passageAt(sheet, i) !== passageAt(sheet, bar)
+      passageAt(sheet, i) !== passage ||
+      stretchAt(sheet, i) !== (i < bar ? source : stretchAt(sheet, bar))
     )
       return false;
-    if (
-      i >= bar &&
-      sheet.expressions?.some((e) =>
-        e.kind === 'dynamic' ? e.at.bar === i : e.at.bar <= i && e.end.bar >= i,
-      )
-    )
-      return false;
+    if (i >= bar && sheet.expressions?.some((e) => !leavesRepeat(e, i))) return false;
   }
-  return true;
+  // The bar before a later ending is not the one heard before it.
+  return source === stretchAt(sheet, bar) || endingAt(passage!, bar) === 0;
+}
+/** Whether a repeat sign can stand for this bar under an expression. One that only speaks of time
+ * or carries words may start or end with the bar, as the sign has no place to show inside it. */
+function leavesRepeat(e: Expression, bar: number) {
+  if (e.at.bar > bar || endOf(e).bar < bar) return true;
+  if (!['text', 'tempo', 'a-tempo', 'rit', 'accel'].includes(e.kind)) return false;
+  return [e.at, endOf(e)].every((p) => p.bar !== bar || (!p.beat && !p.tick));
 }
 
 export function nextCymbal(sheet: DrumSheet, at: Point, drum: Drum) {
   for (let bar = at.bar; bar < sheet.bars.length; bar++) {
-    if (passageAt(sheet, bar) !== passageAt(sheet, at.bar)) break;
+    if (stretchAt(sheet, bar) !== stretchAt(sheet, at.bar)) break;
     for (const [beat, b] of sheet.bars[bar].entries()) {
       const ticks = b.hits.filter(
         (h) => slot(h.drum) === slot(drum) && comparePoint({ bar, beat, tick: h.tick }, at) > 0,
@@ -1083,7 +1215,8 @@ export function writeOut(sheet: DrumSheet, sign: BarSign) {
 }
 export function validExpression(sheet: DrumSheet, e: Expression) {
   if (!onGrid(sheet, e.at)) return false;
-  if (e.kind === 'dynamic') return true;
+  if (e.kind === 'feel') return !e.at.beat && !e.at.tick;
+  if (!isSpan(e)) return true;
   if (!onGrid(sheet, e.end) || comparePoint(e.at, e.end) >= 0) return false;
   if (e.kind !== 'swell') return true;
   const next = nextCymbal(sheet, e.at, e.drum);
@@ -1096,12 +1229,33 @@ export function validExpression(sheet: DrumSheet, e: Expression) {
     comparePoint(next, e.end) === 0
   );
 }
+/** Expressions of one sort share a line above or below the stave, or a meaning. */
+const LANES: Record<Expression['kind'], string> = {
+  dynamic: 'volume',
+  crescendo: 'hairpin',
+  diminuendo: 'hairpin',
+  swell: 'swell',
+  text: 'text',
+  feel: 'feel',
+  tempo: 'tempo',
+  'a-tempo': 'tempo',
+  rit: 'tempo',
+  accel: 'tempo',
+  fermata: 'fermata',
+};
 export function conflicts(a: Expression, b: Expression) {
-  if (a.kind === 'dynamic' || b.kind === 'dynamic')
-    return a.kind === b.kind && !comparePoint(a.at, b.at);
-  if (a.kind === 'swell' || b.kind === 'swell')
-    return a.kind === b.kind && !comparePoint(a.at, b.at);
-  return comparePoint(a.at, b.end) < 0 && comparePoint(b.at, a.end) < 0;
+  if (LANES[a.kind] !== LANES[b.kind]) return false;
+  if (a.kind === 'text' && b.kind === 'text' && !a.below !== !b.below) return false;
+  const together = !comparePoint(a.at, b.at);
+  if (a.kind === 'swell') return together;
+  const spans = [a, b].filter(isSpan);
+  if (!spans.length) return together;
+  if (spans.length === 2)
+    return comparePoint(a.at, spans[1].end) < 0 && comparePoint(b.at, spans[0].end) < 0;
+  // A new tempo inside a rit. would end it there. It may open one, or come where it arrives.
+  const [span] = spans;
+  const { at } = span === a ? b : a;
+  return comparePoint(at, span.at) > 0 && comparePoint(at, span.end) < 0;
 }
 /** Everything played in `size` bars, to compare them with others. */
 export const barsKey = (sheet: DrumSheet, bar: number, size: number) =>
@@ -1132,7 +1286,8 @@ export function syncMusic(sheet: DrumSheet) {
         for (let i = s.bar; i < s.bar + size; i++) sheet.bars[i] = sheet.bars[i - size];
         return true;
       });
-  for (const key of ['expressions', 'signs', 'passages', 'polyrhythms'] as const)
+  if (sheet.jumps) sheet.jumps = keptJumps(sheet);
+  for (const key of ['expressions', 'signs', 'passages', 'jumps', 'polyrhythms'] as const)
     if (!sheet[key]?.length) delete sheet[key];
 }
 /** Insert before index, or delete at index. Never retarget a link. Call before the bars
@@ -1158,16 +1313,50 @@ export function shiftBars(sheet: DrumSheet, index: number, delta: 1 | -1) {
       .map((s) => ({ ...s, bar: shift(s.bar) }));
   if (sheet.passages)
     sheet.passages = sheet.passages
+      .flatMap((p) => (delta < 0 && p.endings ? withoutBar(p, index) : [p]))
       .map((p) => ({
-        ...p,
+        ...mapPassage(p, shift),
         start: delta < 0 && p.start === index ? index : shift(p.start),
-        end: shift(p.end),
       }))
       .filter((p) => p.end >= p.start);
-  if (sheet.expressions)
+  if (sheet.jumps)
+    sheet.jumps = sheet.jumps
+      .filter((j) => delta > 0 || j.bar !== index)
+      .map((j) => ({ ...j, bar: shift(j.bar) }));
+  if (delta < 0 && sheet.jumps) sheet.jumps = keptJumps(sheet);
+  if (sheet.expressions) {
+    const feel = feelAt(sheet, index + 1);
     sheet.expressions = sheet.expressions
-      .filter(
-        (e) => delta > 0 || (e.at.bar !== index && (e.kind === 'dynamic' || e.end.bar !== index)),
-      )
+      .filter((e) => delta > 0 || (e.at.bar !== index && endOf(e).bar !== index))
       .map((e) => mapPoints(e, shift));
+    if (delta < 0 && index < sheet.bars.length - 1) keepFeel(sheet, index, feel);
+  }
+}
+/** Mark a bar with the feel it had, when an edit before it has changed what is in force there. */
+export function keepFeel(sheet: DrumSheet, bar: number, feel: Feel) {
+  if (feelAt(sheet, bar) === feel) return;
+  const at = { bar, beat: 0, tick: 0 };
+  sheet.expressions = [
+    ...(sheet.expressions ?? []).filter((e) => e.kind !== 'feel' || e.at.bar !== bar),
+    { kind: 'feel', at, value: feel },
+  ];
+}
+/** A passage's endings as they will be once one of its bars goes, still counted with that bar. An
+ * ending that loses its only bar gives its passes to its neighbour. */
+function withoutBar(p: Passage, bar: number): Passage[] {
+  const { endings, ...plain } = p;
+  // Without bars to come back to, the endings simply follow one another.
+  if (p.start === bar && endings![0].bar === bar + 1) return [];
+  const index = endings!.findIndex((e, i) => e.bar === bar && endingEnd(p, i) === bar);
+  if (index < 0)
+    return [{ ...p, endings: endings!.map((e) => (e.bar === bar ? { ...e, bar: bar + 1 } : e)) }];
+  const heir = index + 1 < endings!.length ? index + 1 : index - 1;
+  const kept = endings!
+    .map((e, i) =>
+      i === heir
+        ? { ...e, passes: [...e.passes, ...endings![index].passes].sort((a, b) => a - b) }
+        : e,
+    )
+    .filter((_, i) => i !== index);
+  return [kept.length > 1 ? { ...plain, endings: kept } : plain];
 }
