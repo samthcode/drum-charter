@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { createDemo } from '../src/lib/demo';
 import { buildLocalBackup } from '../src/lib/library-store';
 import { emptyLibrary } from '../src/lib/model-core';
+import { seeWhatIsThere } from './pill-helpers';
 import { linkedMusicCopy, newDrumSheet } from '../src/lib/drums';
 
 const button = (scope: Page | Locator, name: string) =>
@@ -36,6 +37,19 @@ async function openSection(page: Page) {
   await page.locator('.timeline-row').first().locator('[data-field="notes"]').click();
   await expect(openSheets(page)).toHaveCount(1);
   return page.getByRole('dialog').filter({ has: page.getByLabel('Section notes') });
+}
+
+/** Wait for a sheet to stop moving, so that its place on the screen can be read. */
+async function atRest(dialog: Locator) {
+  await expect(dialog).toBeVisible();
+  let last = '';
+  await expect
+    .poll(async () => {
+      const before = last;
+      last = JSON.stringify(await dialog.boundingBox());
+      return last === before;
+    })
+    .toBe(true);
 }
 
 /** Count the times the hidden dock plays its return while a sheet is still open. */
@@ -75,6 +89,51 @@ for (const { name, width, height, reducedMotion } of [
       });
       expect(target).toBe('reachable');
       await expect(openSheets(page)).toHaveCount(0);
+    });
+
+    test('a double tap never reaches the sheet beneath the one it closes', async ({ page }) => {
+      const section = await openSection(page);
+      const discard = sheet(page, 'Discard changes?');
+      const twice = async (target: Locator) => {
+        const box = (await target.boundingBox())!;
+        await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+      };
+
+      // Keep editing goes back to the form, and × beneath it is not pressed again.
+      await section.getByLabel('Section notes').fill('Half-time feel');
+      await section.locator('.pill-sheet-dismiss').click();
+      await atRest(discard);
+      await twice(button(discard, 'Keep editing'));
+      await expect(discard).toBeHidden();
+      await expect(openSheets(page)).toHaveCount(1);
+      await expect(section.getByLabel('Section notes')).toHaveValue('Half-time feel');
+
+      // A sheet over the score editor closes alone.
+      await button(section, 'Add sheet music').click();
+      const editor = sheet(page, 'Write sheet music');
+      await button(editor, 'Other repeats').click();
+      const repeats = sheet(page, 'Repeats');
+      await atRest(repeats);
+      await twice(repeats.locator('.pill-sheet-dismiss'));
+      await expect(repeats).toBeHidden();
+      await expect(openSheets(page)).toHaveCount(2);
+      await expect(editor).toBeVisible();
+      await seeWhatIsThere(page);
+      await button(editor, 'Cancel sheet music').click();
+      await expect(openSheets(page)).toHaveCount(1);
+
+      // Discard closes both, and stops there: nothing on the page is pressed.
+      const url = page.url();
+      await atRest(section);
+      await seeWhatIsThere(page);
+      await section.locator('.pill-sheet-dismiss').click();
+      await atRest(discard);
+      await twice(button(discard, 'Discard'));
+      await expect(openSheets(page)).toHaveCount(0);
+      expect(page.url()).toBe(url);
+      // The next tap is taken as meant.
+      await page.locator('.timeline-row').first().locator('[data-field="notes"]').click();
+      await expect(openSheets(page)).toHaveCount(1);
     });
 
     test('sheets three deep each close onto the one beneath, then the dock', async ({ page }) => {

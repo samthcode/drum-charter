@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { emptyLibrary, newChart, newSong, type Library } from '../src/lib/model';
 import { analyzeStructure, parseLyrics } from '../src/lib/sectioning';
-import { moreAction, switchSheetView } from './pill-helpers';
+import { moreAction, seeWhatIsThere, switchSheetView } from './pill-helpers';
 
 async function importLibrary(page: Page, library: Library) {
   await page.goto('/settings/backup');
@@ -81,7 +81,8 @@ test('authors, edits, deletes, renders, and remaps lyric cues while keeping gig 
   // Done takes Save's place: tapped before the sheet has gone, it counts as a double tap on Save.
   await expect(page.locator('.pill-sheet-ghost')).toHaveCount(0);
 
-  // Exit edit mode via Done hero button.
+  // Exit edit mode via Done hero button, which is where Save cue was.
+  await seeWhatIsThere(page);
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page.locator('.lyric-sheet')).toContainText('Cross-stick on 4');
   await expect(page.locator('.lyric-sheet')).toContainText('2-bar tom build');

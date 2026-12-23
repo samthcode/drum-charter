@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
 import { newChart, newSong, type Library } from '../src/lib/model';
-import { moreAction } from './pill-helpers';
+import { moreAction, seeWhatIsThere } from './pill-helpers';
 import { setlistFixture } from './setlist-fixture';
 
 async function importLibrary(page: Page, library: Library) {
@@ -151,6 +151,7 @@ test('Home searches setlists and hides songs with no working arrangements while 
   await expect(page).toHaveURL(new RegExp(`/charts/${fixture.first.chart.id}/edit$`));
   await page.goto(`/charts/${fixture.first.chart.id}/edit`);
   await moreAction(page, 'Delete arrangement');
+  await seeWhatIsThere(page);
   await page
     .getByRole('dialog', { name: 'Delete arrangement?', exact: true })
     .getByRole('button', { name: 'Delete arrangement', exact: true })

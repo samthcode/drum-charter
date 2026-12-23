@@ -825,9 +825,10 @@ const sheetExits = new WeakMap<HTMLDialogElement, SheetExit>();
 const DOUBLE_TAP = { ms: 300, px: 16 };
 
 /**
- * The page takes taps as soon as a sheet starts closing. A double tap on Save or × must not
- * reach whatever the dock shows there, so a repeat on the same spot is dropped. A tap anywhere
- * else ends that: the next one is meant, even where the first was (Add in the next sheet).
+ * What is beneath a sheet takes taps as soon as it starts closing. A double tap on Save or ×
+ * must not reach whatever the dock, or the sheet it was over, shows there, so a repeat on the
+ * same spot is dropped. A tap anywhere else ends that: the next one is meant, even where the
+ * first was (Add in the next sheet).
  */
 function ignoreDoubleTap() {
   if (lastInputWasKeyboard || !lastPointer) return;
@@ -1330,7 +1331,6 @@ function useDialogLifecycle({
           fromSearch: fromSearchRef.current,
           bump: options?.bump !== false,
         });
-        ignoreDoubleTap();
       }
       leave();
     };
@@ -1989,6 +1989,8 @@ function useDialogLifecycle({
       }
       const wasClosing = closingRef.current;
       closingRef.current = false;
+      // Here, where every sheet leaves: alone, from over another, or for the next one.
+      ignoreDoubleTap();
       const active = document.activeElement;
       const shouldRestore = !active || active === document.body || Boolean(d?.contains(active));
       if (d) untrackSheet(d);

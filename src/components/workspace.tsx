@@ -40,7 +40,7 @@ import {
 } from '@/lib/library-store';
 import { onPageLeave } from '@/lib/page-leave';
 import { uid } from '@/lib/uid';
-import { dropUnsaved, keepUnsaved, type Unsaved } from '@/lib/unsaved';
+import { clearUnsaved, dropUnsaved, keepUnsaved, type Unsaved } from '@/lib/unsaved';
 import { recoverUnsaved } from '@/lib/unsaved-recovery';
 
 // Overlap IndexedDB open + read with JS execution and React hydration on page load.
@@ -67,7 +67,8 @@ type WorkspaceActions = {
   retry: () => void;
   getLibrary: () => Library;
   /** Let go of edits an earlier page left behind. */
-  forgetUnsaved: (page: string) => void;
+  /** Let go of the edits one earlier page left behind, or of all of them. */
+  forgetUnsaved: (page?: string) => void;
 };
 type WorkspaceValue = WorkspaceActions & {
   library: Library;
@@ -354,9 +355,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const getLibrary = useCallback(() => current.current, []);
 
-  const forgetUnsaved = useCallback((page: string) => {
-    dropUnsaved(page);
-    setLeftBehind((items) => items.filter((item) => item.page !== page));
+  const forgetUnsaved = useCallback((page?: string) => {
+    if (page) dropUnsaved(page);
+    else clearUnsaved();
+    setLeftBehind((items) => (page ? items.filter((item) => item.page !== page) : []));
   }, []);
 
   const actions = useMemo<WorkspaceActions>(

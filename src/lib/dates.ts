@@ -1,3 +1,5 @@
+import { pluralize } from './format';
+
 /** The app's one date style: UK order, short month, whatever the browser's locale. */
 const DAY_MONTH: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' };
 
@@ -23,4 +25,16 @@ export function dayLabel(iso: string, today = new Date()): string {
   return date.getFullYear() === today.getFullYear()
     ? date.toLocaleDateString('en-GB', DAY_MONTH)
     : dateLabel(iso);
+}
+
+/** How long ago, for something just left: "12 minutes ago", "3 hours ago", "yesterday", "on 3 Dec". */
+export function agoLabel(iso: string, now = new Date()): string {
+  const date = validDate(iso);
+  if (!date) return '';
+  const minutes = Math.floor((now.getTime() - date.getTime()) / 60_000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${pluralize(minutes, 'minute')} ago`;
+  if (minutes < 24 * 60) return `${pluralize(Math.floor(minutes / 60), 'hour')} ago`;
+  const day = dayLabel(iso, now);
+  return day === 'yesterday' ? day : `on ${day}`;
 }

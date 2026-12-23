@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { openChart } from './chart-fixture';
-import { moreAction } from './pill-helpers';
+import { moreAction, seeWhatIsThere } from './pill-helpers';
 
 test('Verse 2 returns to 156 BPM inline, and vocal entries stay off the chart and gig sheet', async ({
   page,
@@ -190,6 +190,7 @@ test('one bar late moves the downbeat and survives re-detection and reopening Cu
   await expect(counts).toContainText(/^Verse 1 · 8 → 9 bars/);
   await expect(counts.getByRole('switch', { name: /^Verse 1/ })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await seeWhatIsThere(page);
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Verse 1 · 1-bar delay')).toBeVisible();
   await moreAction(page, 'Re-detect with edits');
