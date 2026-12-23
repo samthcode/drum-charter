@@ -1,6 +1,15 @@
 'use client';
 
-import { useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { Minus, Pause, Play, Plus, Repeat, SlidersVertical, Square } from 'lucide-react';
 import type { DrumSheet, Feel } from '@/lib/drums';
 import {
@@ -75,6 +84,7 @@ export function ScorePlayerBar({
   const playing = player.running || status === 'loading';
   const root = useRef<HTMLDivElement>(null);
   useSpaceToPlay(player.toggle, root);
+  useEscape(!!panel, () => onPanel(null), root);
   return (
     <div ref={root} className={styles.player} data-score-player="">
       {panel && (
@@ -534,6 +544,24 @@ export function MixPanel({
 }
 
 /** Which panel is open, as a key for the sheet to animate its height by. */
+/** Escape puts an open panel away. Only the next press closes what the player is in. */
+function useEscape(open: boolean, close: () => void, within: RefObject<HTMLElement | null>) {
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    const top = [...document.querySelectorAll('dialog[open]')].at(-1);
+    if (event.key !== 'Escape' || !top?.contains(within.current)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    within.current!.querySelector<HTMLElement>('[aria-expanded="true"]')?.focus();
+    close();
+  });
+  useEffect(() => {
+    if (!open) return;
+    const listen = (event: KeyboardEvent) => onKey(event);
+    window.addEventListener('keydown', listen, true);
+    return () => window.removeEventListener('keydown', listen, true);
+  }, [open]);
+}
+
 export function usePlayerPanel() {
   const [panel, setPanel] = useState<PlayerPanel | null>(null);
   return { panel, setPanel };
