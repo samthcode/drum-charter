@@ -28,6 +28,7 @@ import {
   stemLength,
   restSpans,
 } from './drum-notation';
+import { computeBarLayout } from '@/components/drum-stave';
 import { measureWidths, scoreLines, staveLead } from './score-lines';
 import { DrumSheetSchema } from './drum-schema';
 import { emptyLibrary, newSection } from './model-core';
@@ -191,6 +192,23 @@ describe('drum notation', () => {
       expect(mixed.width).toBeLessThanOrEqual(1.5 * plain.width);
       expect(mixed.place(24)).toBeLessThan(0.5);
     }
+  });
+  it('leaves room beyond a beam only for an accent that is drawn there', () => {
+    const sheet = newDrumSheet('4/4');
+    const numberY = (...marked: ('hat' | 'snare')[]) => {
+      sheet.bars[0][0] = {
+        division: 3,
+        hits: (['hat', 'snare'] as const).map((drum) => ({
+          tick: 0,
+          drum,
+          ...(marked.includes(drum) ? { mark: 'accent' as const } : {}),
+        })),
+      };
+      sheet.bars[0][0].hits.push({ tick: 16, drum: 'hat' }, { tick: 32, drum: 'hat' });
+      return computeBarLayout(sheet.bars[0], '4/4').parts[0].layouts[0].geometry[0].numberY;
+    };
+    expect(numberY('snare')).toBe(numberY());
+    expect(numberY('hat', 'snare')).toBeLessThan(numberY());
   });
   it('keeps a snare accent below the hat chord without stretching the preceding kick run', () => {
     const run: DrumBeat = {

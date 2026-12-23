@@ -1,4 +1,5 @@
 import type { Role } from '../model-core';
+import { crossStick } from '../drum-style';
 import { meterLabel, openingBars, scoreName, type DrumSheet } from '../drums';
 import type { RenderDocument, RenderSection } from '../render';
 import { faceFor, type FaceId, type PrintFamily } from './faces';
@@ -289,7 +290,7 @@ const engraved = new WeakMap<DrumSheet, Map<string, EngravedSystem[]>>();
 function engraveCached(sheet: DrumSheet, options: EngraveOptions) {
   let cache = engraved.get(sheet);
   if (!cache) engraved.set(sheet, (cache = new Map()));
-  const key = JSON.stringify(options);
+  const key = crossStick() + JSON.stringify(options);
   let systems = cache.get(key);
   if (!systems) cache.set(key, (systems = engraveSheet(sheet, options)));
   return systems;

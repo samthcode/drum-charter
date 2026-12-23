@@ -8,13 +8,8 @@ import {
   type Jump,
   type Passage,
 } from './drum-form';
-import {
-  beatLengths,
-  meterText,
-  signatureOf,
-  supportedMeter,
-  type DrumMeter,
-} from './drum-metres';
+import { beatLengths, meterText, signatureOf, supportedMeter, type DrumMeter } from './drum-metres';
+import { crossStick } from './drum-style';
 import { pluralize } from './format';
 import { uid } from './uid';
 
@@ -74,11 +69,15 @@ export const graceSources: Drum[] = ['snare', 'high', 'mid', 'floor', 'floor2'];
 export const headOf = (h: DrumHit) =>
   h.technique === 'rimshot'
     ? 'slashed'
-    : h.technique === 'cross-stick' || h.technique === 'bark' || h.technique === 'splash'
-      ? 'open'
-      : h.technique === 'half-open'
-        ? 'cross'
-        : KIT[h.drum].head;
+    : h.technique === 'cross-stick'
+      ? crossStick() === 'circled'
+        ? 'open'
+        : 'cross'
+      : h.technique === 'bark' || h.technique === 'splash'
+        ? 'open'
+        : h.technique === 'half-open'
+          ? 'cross'
+          : KIT[h.drum].head;
 export const DYNAMICS = ['pp', 'p', 'mp', 'mf', 'f', 'ff'] as const;
 export type Point = { bar: number; beat: number; tick: number };
 /** How straight notes are played. The score never changes how they are written.
@@ -1115,7 +1114,7 @@ export function describeSpan(sheet: DrumSheet, span: BeatSpan) {
   if (bar !== to) return `bar ${bar + 1} beat ${beat + 1} to bar ${to + 1} beat ${last + 1}`;
   return beat === last ? `beat ${beat + 1}` : `beats ${beat + 1}–${last + 1}`;
 }
-const capitalise = (text: string) => text[0].toUpperCase() + text.slice(1);
+export const capitalise = (text: string) => text[0].toUpperCase() + text.slice(1);
 export function barDirections(sheet: DrumSheet, i: number) {
   const sign = signAt(sheet, i),
     p = passageAt(sheet, i);
