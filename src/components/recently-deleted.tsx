@@ -2,8 +2,8 @@
 
 import { useRef, useState } from 'react';
 import { Circle, CircleCheck, Search, Trash2 } from 'lucide-react';
-import { scoreMeta, scoreName } from '@/lib/drums';
 import { dateLabel } from '@/lib/dates';
+import { scoreMeta, scoreName } from '@/lib/drums';
 import { pluralize } from '@/lib/format';
 import { type DeletedItem } from '@/lib/model-core';
 import { forgetDeleted, restoreDeleted } from '@/lib/recently-deleted';

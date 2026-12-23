@@ -36,20 +36,26 @@ import {
 } from '@/lib/format';
 import { now, uid, type Setlist } from '@/lib/model-core';
 import {
+  addChartsToSetlist,
   availableSongViews,
   coverWashSongs,
   gigHref,
+  removeSetlistEntry,
   reorderSetlist,
   resolveSetlistEntry,
+  restoreSetlistEntry,
   setlistCoverSongs,
+  type RemovedEntry,
   type SongView,
 } from '@/lib/setlists';
+import { checkSetlist } from '@/lib/pre-gig';
 import { lazyView } from '@/lib/lazy-view';
 import { useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
 import { useDragReorder } from './use-drag-reorder';
 import { usePinToHome } from './use-pin-to-home';
 import { useToast } from './toast';
+import { useDiscardGuard } from './discard-guard';
 import { Button, EmptyState, ErrorMessage, Field, PillSheet, type PillSheetHandle } from './ui';
 import {
   PillAnchorLink,
@@ -70,6 +76,7 @@ const DeleteItemDialog = lazyView(() => import('./delete-item').then((m) => m.De
 const SetlistSongPicker = lazyView(() =>
   import('./setlist-song-picker').then((m) => m.SetlistSongPicker),
 );
+const PreGigSheet = lazyView(() => import('./pre-gig-sheet').then((m) => m.PreGigSheet));
 const SelectField = lazyView(() => import('./select').then((m) => m.SelectField));
 
 export function SetlistView({ id }: { id: string }) {
@@ -84,6 +91,7 @@ export function SetlistView({ id }: { id: string }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const [dockPanel, setDockPanel] = useState<'idle' | 'search'>('idle');
   const [options, setOptions] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [notesDraft, setNotesDraft] = useState('');
   const [deletingSetlist, setDeletingSetlist] = useState(false);
@@ -105,6 +113,7 @@ export function SetlistView({ id }: { id: string }) {
   const search = usePillSearch({ prioritizeSetlists: true });
   const detailsFormId = useId();
   const detailsSheetRef = useRef<PillSheetHandle>(null);
+  const entrySheetRef = useRef<PillSheetHandle>(null);
   const hasEntries = (setlist?.entries.length ?? 0) > 0;
 
   useEffect(() => {
@@ -127,10 +136,26 @@ export function SetlistView({ id }: { id: string }) {
     order: setlist?.entries.map((entry) => entry.id) ?? [],
     onMove: (from, to) => {
       edit((set) => reorderSetlist(set, from, to));
-      const entry = setlist?.entries.find((item) => item.id === from);
+      const entries = setlist?.entries ?? [];
+      const entry = entries.find((item) => item.id === from);
       const title = (entry && resolveSetlistEntry(library, entry)?.song.title) ?? 'Song';
-      setNotice(`${title} moved in the running order.`);
+      const position = entries.findIndex((item) => item.id === to) + 1;
+      setNotice(`${title} moved to ${position} of ${entries.length}.`);
     },
+  });
+
+  const discardDetails = useDiscardGuard({
+    dirty:
+      options &&
+      (nameDraft.trim() !== setlist?.name || notesDraft.trim() !== setlist?.notes.trim()),
+    sheet: detailsSheetRef,
+    what: 'Your changes to the name and notes will be lost.',
+  });
+  const openedEntry = setlist?.entries.find((entry) => entry.id === entryOptions);
+  const discardEntry = useDiscardGuard({
+    dirty: Boolean(openedEntry) && entryNoteDraft.trim() !== openedEntry?.note.trim(),
+    sheet: entrySheetRef,
+    what: 'Your transition notes will be lost.',
   });
 
   if (!setlist)
@@ -154,8 +179,13 @@ export function SetlistView({ id }: { id: string }) {
     resolved: resolveSetlistEntry(library, entry),
   }));
   const missing = items.some((item) => !item.resolved);
+  const checks = checkSetlist(library, actual);
+  // An arrangement is worth naming only when the song has more than one.
+  const arrangementCounts = new Map<string, number>();
+  for (const { songId } of library.charts)
+    arrangementCounts.set(songId, (arrangementCounts.get(songId) ?? 0) + 1);
   const totalTime = totalDurationLabel(items.map((item) => item.resolved?.song.duration));
-  const selected = actual.entries.find((entry) => entry.id === entryOptions);
+  const selected = openedEntry;
   const selectedChart = selected && resolveSetlistEntry(library, selected);
   const selectedSongCharts = selectedChart
     ? chartsForSong(library.charts, selectedChart.song.id)
@@ -178,21 +208,12 @@ export function SetlistView({ id }: { id: string }) {
   }
 
   function add(chartIds: string[]) {
-    if (!chartIds.length) return;
-    if (actual.entries.length + chartIds.length > 300) {
-      setNotice('A setlist can contain up to 300 songs.');
-      return;
-    }
-    const entries = chartIds.flatMap((chartId) => {
-      const version = saveVersion(chartId);
-      return version ? [{ id: uid(), chartId, versionId: version.id, note: '' }] : [];
+    let added = 0;
+    mutate((lib) => {
+      added = addChartsToSetlist(lib, id, chartIds);
     });
-    edit((set) => set.entries.push(...entries));
     setAdding(false);
-    setNotice(
-      `${pluralize(entries.length, 'song')} added. Changes to these arrangements stay in sync.`,
-    );
-    showToast(`${pluralize(entries.length, 'song')} added`);
+    if (added) showToast(`${pluralize(added, 'song')} added`);
   }
 
   function openSetlistOptions() {
@@ -263,8 +284,27 @@ export function SetlistView({ id }: { id: string }) {
         {actual.notes && <p className="running-notes">{actual.notes}</p>}
         <div className="running-actions">
           <h2>{organising ? 'Reordering running order' : 'Running order'}</h2>
+          {!organising && items.length > 0 && (
+            <Button
+              kind="ghost"
+              className="running-check"
+              aria-haspopup="dialog"
+              aria-expanded={checking}
+              onPointerDown={() => void PreGigSheet.preload()}
+              onClick={() => setChecking(true)}
+            >
+              {checks.length ? (
+                `${checks.length} to check`
+              ) : (
+                <>
+                  <Check size={14} aria-hidden="true" />
+                  Ready to play
+                </>
+              )}
+            </Button>
+          )}
         </div>
-        <p className="running-notice" role="status">
+        <p className="sr-only" role="status">
           {notice}
         </p>
         {missing && (
@@ -279,9 +319,13 @@ export function SetlistView({ id }: { id: string }) {
               const metaParts = resolved
                 ? [
                     artistLabel(resolved.song.artist),
-                    resolved.archived ? 'Saved copy' : resolved.chart.content.name,
-                    bpmLabel(resolved.chart.content, ''),
-                    dur ?? '',
+                    resolved.archived
+                      ? 'Saved copy'
+                      : (arrangementCounts.get(resolved.song.id) ?? 0) > 1
+                        ? (chartLabels.get(resolved.chart.id) ?? resolved.chart.content.name)
+                        : '',
+                    // One part, so the tempo and time wrap together.
+                    [bpmLabel(resolved.chart.content, ''), dur ?? ''].filter(Boolean).join(' · '),
                   ].filter(Boolean)
                 : [];
               return (
@@ -289,7 +333,6 @@ export function SetlistView({ id }: { id: string }) {
                   key={entry.id}
                   className="running-entry"
                   data-entry={entry.id}
-                  data-drop={reorder.dropEdge(entry.id)}
                   data-dragging={reorder.draggingId === entry.id || undefined}
                 >
                   <button
@@ -312,17 +355,20 @@ export function SetlistView({ id }: { id: string }) {
                       <span>
                         <strong>{resolved.song.title}</strong>
                         <small>
-                          {metaParts.join(' · ')}
-                          {entry.pinnedView && (
-                            <>
-                              {metaParts.length > 0 ? ' · ' : ''}
-                              <span className="running-view-pin">
-                                <Pin size={10} aria-hidden="true" />
-                                <span>{entry.pinnedView === 'lyrics' ? 'Lyrics' : 'Chart'}</span>
-                                <span className="sr-only"> pinned</span>
+                          <span className="running-meta">
+                            {metaParts.map((part, position) => (
+                              <span key={position}>{part}</span>
+                            ))}
+                            {entry.pinnedView && (
+                              <span>
+                                <span className="running-view-pin">
+                                  <Pin size={10} aria-hidden="true" />
+                                  <span>{entry.pinnedView === 'lyrics' ? 'Lyrics' : 'Chart'}</span>
+                                  <span className="sr-only"> pinned</span>
+                                </span>
                               </span>
-                            </>
-                          )}
+                            )}
+                          </span>
                         </small>
                         {entry.note && <small className="running-transition">{entry.note}</small>}
                       </span>
@@ -589,11 +635,24 @@ export function SetlistView({ id }: { id: string }) {
           />
         </Suspense>
       )}
+      {checking && (
+        <Suspense fallback={null}>
+          <PreGigSheet
+            setlist={actual}
+            checks={checks}
+            startHref={
+              actual.entries[0] && gigHref(id, actual.entries[0].id, undefined, prefs.gigStartFocus)
+            }
+            onClose={() => setChecking(false)}
+          />
+        </Suspense>
+      )}
       {options && (
         <PillSheet
           sheetRef={detailsSheetRef}
           title="Setlist details"
           onClose={() => setOptions(false)}
+          onBeforeDismiss={discardDetails.onBeforeDismiss}
           closeLabel="Cancel"
           initialFocus="input"
           actions={
@@ -638,14 +697,15 @@ export function SetlistView({ id }: { id: string }) {
           </form>
         </PillSheet>
       )}
+      {discardDetails.prompt}
       {deletingSetlist && (
         <Suspense fallback={null}>
           <DeleteItemDialog
             target={{ kind: 'setlist', id }}
             onClose={() => setDeletingSetlist(false)}
-            onDeleted={() => {
+            onDeleted={(undo) => {
               setDeletingSetlist(false);
-              showToast('Moved to Recently deleted');
+              showToast('Moved to Recently deleted', { action: { label: 'Undo', onClick: undo } });
               router.push('/setlists');
             }}
           />
@@ -653,8 +713,10 @@ export function SetlistView({ id }: { id: string }) {
       )}
       {selected && (
         <PillSheet
+          sheetRef={entrySheetRef}
           title={selectedChart ? selectedChart.song.title : 'Song options'}
           onClose={() => setEntryOptions(null)}
+          onBeforeDismiss={discardEntry.onBeforeDismiss}
           closeLabel="Cancel"
           actions={
             <>
@@ -673,18 +735,29 @@ export function SetlistView({ id }: { id: string }) {
                 divided
                 className="pill-sheet-item-danger"
                 onClick={() => {
-                  edit((set) => {
-                    set.entries = set.entries.filter((item) => item.id !== selected.id);
+                  const title = selectedChart?.song.title ?? 'Song';
+                  let removed: RemovedEntry | undefined;
+                  mutate((lib) => {
+                    removed = removeSetlistEntry(lib, id, selected.id);
                   });
                   setEntryOptions(null);
-                  setNotice('Song removed from this setlist.');
-                  showToast('Removed from setlist');
+                  showToast(`Removed ${title}`, {
+                    action: {
+                      label: 'Undo',
+                      onClick: () =>
+                        mutate((lib) => {
+                          if (removed) restoreSetlistEntry(lib, removed);
+                        }),
+                    },
+                  });
                   requestAnimationFrame(() => headingRef.current?.focus());
                 }}
               >
                 <Trash2 size={16} aria-hidden="true" />
               </PillIconCell>
-              <span className="pill-sheet-context">Entry</span>
+              <span className="pill-sheet-context">
+                Song {actual.entries.indexOf(selected) + 1} of {actual.entries.length}
+              </span>
               <PillHeroButton type="submit" form={entryFormId}>
                 Save
               </PillHeroButton>
@@ -780,6 +853,7 @@ export function SetlistView({ id }: { id: string }) {
           </form>
         </PillSheet>
       )}
+      {discardEntry.prompt}
     </div>
   );
 }
