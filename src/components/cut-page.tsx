@@ -251,6 +251,7 @@ export function CutPage({
     change,
     duration: song.duration,
     onUndo: () => undoRef.current(false),
+    undoToastRef: recalcToastIdRef,
   });
   const chartMusic = useChartMusic(
     chart.id,

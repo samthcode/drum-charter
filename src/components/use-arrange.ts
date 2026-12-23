@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, type RefObject } from 'react';
 import {
   addSection,
   duplicateSection,
@@ -29,10 +29,13 @@ export function useArrange({
   change,
   duration,
   onUndo,
+  undoToastRef,
 }: {
   change: (fn: (chart: Chart) => void) => void;
   duration?: number | null;
   onUndo: () => void;
+  /** The editor's Undo toast, which goes at its next edit so it never undoes something else. */
+  undoToastRef: RefObject<number | null>;
 }): Arrange {
   const { showToast } = useToast();
   return useCallback(
@@ -65,12 +68,12 @@ export function useArrange({
         }
       });
       if (action.type === 'delete' || action.type === 'merge')
-        showToast(
+        undoToastRef.current = showToast(
           action.type === 'delete' ? `Deleted ${label}` : `Merged the next section into ${label}`,
           { action: { label: 'Undo', onClick: onUndo } },
         );
       return next;
     },
-    [change, duration, onUndo, showToast],
+    [change, duration, onUndo, showToast, undoToastRef],
   );
 }

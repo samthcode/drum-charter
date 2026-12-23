@@ -414,6 +414,7 @@ function ChartReader({
     change,
     duration: song?.duration,
     onUndo: () => undoRef.current(false),
+    undoToastRef: recalcToastIdRef,
   });
   const tempoToast = useRef<number | null>(null);
   const dismissTempoToast = useCallback(() => {
