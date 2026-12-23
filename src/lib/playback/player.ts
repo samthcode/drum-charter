@@ -606,6 +606,9 @@ export function createPlayer() {
     keep();
   }
 
+  // Leave enough queued to last until a hidden page is next woken.
+  document.addEventListener('visibilitychange', pump);
+
   return {
     subscribe(listener: () => void) {
       listeners.add(listener);

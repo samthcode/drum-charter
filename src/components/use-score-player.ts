@@ -18,6 +18,7 @@ import {
   type Part,
   type PlayerMemory,
 } from '@/lib/playback/settings';
+import { useWakeLock } from '@/lib/wake-lock';
 import { useAudioActions } from './audio';
 import { usePreferences } from './preferences';
 import { usedKeyboardLast } from './ui';
@@ -238,6 +239,9 @@ export function useScorePlayer({
 
   const mine = shared.owner === owner;
   const status = mine ? shared.status : 'stopped';
+  const running = status === 'playing' || status === 'counting';
+  // Hands are on sticks, so nobody can touch the screen to keep it on.
+  useWakeLock(running);
 
   // Have the engine ready, so the first tap can start sound at once as iPhones require.
   useEffect(() => void loadPlayer().catch(() => undefined), []);
@@ -269,7 +273,7 @@ export function useScorePlayer({
     owner,
     status,
     active: status !== 'stopped',
-    running: status === 'playing' || status === 'counting',
+    running,
     round: mine ? shared.round : 0,
     /** The speed heard now, which speeding up raises. */
     speedNow: mine && status !== 'stopped' ? shared.speed : speed,
