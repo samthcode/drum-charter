@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { barMeter, beatLengths, type DrumSheet } from '@/lib/drums';
 import { prefersReducedMotion } from '@/lib/motion';
 import type { Position } from '@/lib/playback/player';
@@ -21,9 +21,9 @@ type Line = {
   notes: Note[];
 };
 
-type Beats = { at: number; layout: BarLayout['parts'][number]['layouts'][number] }[];
+export type Beats = { at: number; layout: BarLayout['parts'][number]['layouts'][number] }[];
 /** Where each beat of a score starts, in ticks. */
-function beatStarts(sheet: DrumSheet) {
+export function beatStarts(sheet: DrumSheet) {
   const starts: number[][] = [];
   let tick = 0;
   sheet.bars.forEach((_, bar) => {
@@ -36,7 +36,7 @@ function beatStarts(sheet: DrumSheet) {
   });
   return (bar: number, beat: number) => starts[bar][beat] ?? starts[bar + 1]?.[0] ?? tick;
 }
-const drawnBeats = (
+export const drawnBeats = (
   { parts }: Pick<BarLayout, 'parts'>,
   starts: ReturnType<typeof beatStarts>,
 ): Beats =>
@@ -44,7 +44,7 @@ const drawnBeats = (
     part.layouts.map((layout, i) => ({ at: starts(part.indexBar, part.from + i), layout })),
   );
 /** Where a tick is drawn on a line made of these beats. */
-function drawnAt(beats: Beats, at: number) {
+export function drawnAt(beats: Beats, at: number) {
   const beat = beats.findLast((b) => b.at <= at + 1e-6) ?? beats[0];
   const { layout } = beat;
   const inside = Math.min(layout.length, at - beat.at);
@@ -132,6 +132,40 @@ export function StavePlayhead({
 }
 
 const HALOS = 8;
+/** Rings that light the notes being struck. They sit over the engraving, out of its way. */
+export function NoteLights({ ref }: { ref: RefObject<HTMLSpanElement | null> }) {
+  return (
+    <span ref={ref} className={styles.halos} aria-hidden="true">
+      {Array.from({ length: HALOS }, (_, i) => (
+        <span key={i}>
+          <i />
+        </span>
+      ))}
+    </span>
+  );
+}
+export function lightNotes(
+  { children }: HTMLElement,
+  notes: { x: number; y: number }[],
+  size: number,
+) {
+  const still = prefersReducedMotion();
+  notes.slice(0, HALOS).forEach((note, i) => {
+    const spot = children[i] as HTMLElement;
+    spot.style.width = spot.style.height = `${size}px`;
+    spot.style.transform = `translate(${note.x - size / 2}px, ${note.y - size / 2}px)`;
+    spot.firstElementChild!.animate(
+      still
+        ? [{ opacity: 0.5 }, { opacity: 0 }]
+        : [
+            { opacity: 0.62, transform: 'scale(0.8)' },
+            { opacity: 0, transform: 'scale(1.3)' },
+          ],
+      { duration: 420, easing: 'ease-out' },
+    );
+  });
+}
+
 /** How long scrolling by hand holds the music back from scrolling itself. */
 const HANDS_OFF = 4000;
 
@@ -193,26 +227,14 @@ export function ScoreStage({
       lit = '';
     };
     const glow = (line: Line, box: (typeof boxes)[number], tick: number) => {
-      const spots = halos.current?.children;
-      if (!spots) return;
-      const notes = line.notes.filter((n) => Math.abs(n.tick - tick) < 0.51).slice(0, HALOS);
-      notes.forEach((note, i) => {
-        const spot = spots[i] as HTMLElement;
-        const size = 26 * box.scale;
-        const x = box.left + note.x * box.scale - size / 2;
-        const y = box.top + (note.y + line.above) * box.scale - size / 2;
-        spot.style.width = spot.style.height = `${size}px`;
-        spot.style.transform = `translate(${x}px, ${y}px)`;
-        spot.firstElementChild!.animate(
-          still
-            ? [{ opacity: 0.5 }, { opacity: 0 }]
-            : [
-                { opacity: 0.62, transform: 'scale(0.8)' },
-                { opacity: 0, transform: 'scale(1.3)' },
-              ],
-          { duration: 420, easing: 'ease-out' },
-        );
-      });
+      if (!halos.current) return;
+      const notes = line.notes
+        .filter((n) => Math.abs(n.tick - tick) < 0.51)
+        .map((n) => ({
+          x: box.left + n.x * box.scale,
+          y: box.top + (n.y + line.above) * box.scale,
+        }));
+      lightNotes(halos.current, notes, 26 * box.scale);
     };
     const reveal = (i: number) => {
       const box = boxes[i];
@@ -288,13 +310,7 @@ export function ScoreStage({
   return (
     <div ref={stage} className={styles.stage}>
       {children}
-      <span ref={halos} className={styles.halos} aria-hidden="true">
-        {Array.from({ length: HALOS }, (_, i) => (
-          <span key={i}>
-            <i />
-          </span>
-        ))}
-      </span>
+      <NoteLights ref={halos} />
       <span ref={head} className={styles.playhead} aria-hidden="true" />
     </div>
   );

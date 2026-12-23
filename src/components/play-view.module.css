@@ -1,0 +1,307 @@
+.view {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: var(--canvas);
+  color: var(--text);
+  outline: none;
+  overscroll-behavior: contain;
+  -webkit-tap-highlight-color: transparent;
+}
+.view::backdrop {
+  background: var(--canvas);
+}
+.missing {
+  height: 100%;
+  overflow-y: auto;
+}
+
+/* The music keeps the whole screen. The controls come and go over it, so nothing it shows ever
+   moves to make room for them. */
+.room {
+  position: absolute;
+  top: max(10px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  bottom: calc(30px + env(safe-area-inset-bottom));
+  left: max(12px, env(safe-area-inset-left));
+}
+.stage {
+  position: absolute;
+  /* Lines leave by the edges of the screen, not of the room they are measured in. */
+  inset: 0;
+  touch-action: pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: default;
+}
+.across {
+  position: relative;
+  height: 100%;
+}
+.stage[data-mode='slide'] .across {
+  top: 50%;
+  translate: 0 -50%;
+}
+.track {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+.item {
+  position: absolute;
+  contain: layout style;
+}
+.stage[data-mode='lines'] .item {
+  left: 0;
+  transition: opacity 320ms ease;
+}
+.item[data-past] {
+  opacity: 0.34;
+}
+.music {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  pointer-events: none;
+}
+.music svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.spot {
+  position: absolute;
+  inset-block: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  -webkit-tap-highlight-color: transparent;
+}
+.spot > span {
+  position: absolute;
+  top: 1px;
+  left: 6px;
+  white-space: nowrap;
+}
+.spot small {
+  font-size: inherit;
+  color: var(--accent);
+}
+.spot:is([aria-pressed='true'], [aria-current]) {
+  background: var(--selection-fill);
+  color: var(--selection-ink);
+}
+.spot:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .spot:hover {
+    background: rgba(255, 255, 255, 0.045);
+  }
+}
+.playhead {
+  position: absolute;
+  top: 0;
+  left: -1px;
+  width: 2.5px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.count {
+  position: absolute;
+  inset: auto 0 calc(14% + env(safe-area-inset-bottom));
+  margin: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  font-size: min(42vmin, 260px);
+  font-weight: 680;
+  line-height: 0.9;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+.count span {
+  animation: count 380ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes count {
+  from {
+    transform: scale(1.14);
+  }
+}
+
+.controls {
+  position: absolute;
+  z-index: 3;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  left: 50%;
+  width: min(100% - 20px, 940px);
+  translate: -50% 0;
+  transition:
+    transform 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease,
+    visibility 0s;
+}
+.controls[data-hidden] {
+  transform: translateY(calc(100% + 24px));
+  opacity: 0;
+  visibility: hidden;
+  transition-delay: 0s, 0s, 340ms;
+}
+.surface {
+  display: grid;
+  overflow: hidden;
+  border: 1px solid var(--border-control);
+  border-radius: 24px 24px 27px 27px;
+  background: var(--drawer-surface);
+}
+/* The player brings the look it has at the foot of a sheet. Here it is the sheet. */
+.surface > :first-child {
+  position: relative;
+  bottom: auto;
+  margin: 0;
+  border-top: 0;
+}
+.actions.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 54px;
+  padding-right: 6px;
+  border-top: 1px solid var(--border-subtle);
+}
+.actions h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+}
+.size {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+.actions .resize {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 44px;
+  padding: 0;
+}
+.actions .auto {
+  height: 44px;
+  padding: 0 4px;
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--muted);
+}
+.actions .auto[aria-pressed='true'] {
+  color: var(--text);
+}
+@media (max-width: 479px) {
+  .actions h2 {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+  }
+  .actions {
+    justify-content: space-between;
+  }
+}
+/* Wide enough for one row, which leaves more of a screen on its side for the music. */
+@media (min-width: 640px) and (max-height: 520px) {
+  .surface {
+    grid-template-columns: minmax(0, 1fr) auto;
+    border-radius: 27px;
+  }
+  .actions.actions {
+    border-top: 0;
+    align-self: end;
+  }
+  .surface h2 {
+    display: none;
+  }
+}
+.note {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--drawer-surface);
+  border: 1px solid var(--border-subtle);
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.handle {
+  position: absolute;
+  z-index: 2;
+  bottom: env(safe-area-inset-bottom);
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 120px;
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: opacity 220ms ease;
+}
+/* A larger target than it looks, over the empty edge around it. */
+.handle::before {
+  content: '';
+  position: absolute;
+  inset: -14px -20px 0;
+}
+.handle[data-hidden] {
+  opacity: 0;
+}
+.handle:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+  border-radius: 10px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .controls,
+  .handle,
+  .stage[data-mode='lines'] .item {
+    transition: none;
+  }
+  .count span {
+    animation: none;
+  }
+}

@@ -160,7 +160,7 @@ import {
 import { NON_PAD_DRUMS, PAD_DRUMS, slimPages } from '@/lib/drum-editor-layout';
 import { pluralize } from '@/lib/format';
 import { changeMetre, type MetreChange } from '@/lib/metre-change';
-import { guardDraftNavigation } from '@/lib/navigation';
+import { guardDraftNavigation, playingPath } from '@/lib/navigation';
 import { PillHeroButton } from './pill-dock';
 import { usePreferences } from './preferences';
 import { PillSheet, type PillSheetHandle } from './ui';
@@ -196,6 +196,7 @@ import {
   PlaybackSheet,
   useEditorPlayer,
 } from './score-editor-player';
+import { PlayFullScreen } from './play-full-screen';
 import { StavePlayhead } from './score-stage';
 import { useAudition } from './use-score-player';
 import { GroupingSelect } from './meter-grouping';
@@ -1466,6 +1467,7 @@ export function DrumEditor({
   insert = false,
   sourceMeter,
   tempo,
+  chartId,
 }: {
   initial: DrumSheet;
   dirtyBaseline?: DrumSheet;
@@ -1476,6 +1478,8 @@ export function DrumEditor({
   sourceMeter?: string;
   /** The chart's, in quarter notes a minute. */
   tempo?: number;
+  /** The chart it is in, if it is in one. */
+  chartId?: string;
 }) {
   const modal = useRef<PillSheetHandle>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -2867,6 +2871,8 @@ export function DrumEditor({
   });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // Playing full screen, the keys belong to the player over this one.
+      if (playingPath()) return;
       handleHistory(event);
       handleKeys(event);
     };
@@ -2875,6 +2881,11 @@ export function DrumEditor({
   }, []);
 
   const fallback = `${sheet.bars.length}-bar ${meterLabel(sheet).replace('Mixed', 'mixed-metre')} groove`;
+  /** The draft as it would be saved, to play or to keep. */
+  const named = useMemo(
+    () => ({ ...sheet, name: name.trim() || fallback }),
+    [sheet, name, fallback],
+  );
   const statusTone = notice
     ? 'alert'
     : locked || selection || describeBrush(brush)
@@ -3300,6 +3311,15 @@ export function DrumEditor({
                   if (!rhythm) next.beat = next.part = next.step = 0;
                 })
               }
+            />
+            <PlayFullScreen
+              sheet={named}
+              tempo={tempo}
+              chartId={chartId}
+              player={player}
+              bar={selection?.kind === 'bars' ? range[0] : barIndex}
+              className={styles.fullScreen}
+              disabled={!hasNotes}
             />
           </div>
 

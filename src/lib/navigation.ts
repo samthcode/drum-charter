@@ -2,11 +2,20 @@
 
 import { usePathname as useNextPathname } from 'next/navigation';
 import { useMemo, useSyncExternalStore } from 'react';
+import {
+  parsePlayPath,
+  playPath,
+  setPlayStart,
+  type PlayRoute,
+  type PlayStart,
+} from './play-route';
 import type { NavigationKind } from './route-transition';
 
 type LocationSnapshot = {
   pathname: string;
   search: string;
+  /** The score open over that page, if one is being played full screen. */
+  playing: string | null;
 };
 
 type NavigateOptions = {
@@ -20,7 +29,8 @@ let listening = false;
 let routePreloader: ((href: string) => void) | null = null;
 let lastNavigationKind: NavigationKind = 'push';
 let historyIndex = 0;
-let onDraftDismiss: (() => void) | undefined;
+/** The open draft's way of asking before it is lost, and the history entry it lives in. */
+let draft: { onDismiss: () => void; index: number } | undefined;
 
 function readHistoryIndex(state: unknown): number | null {
   if (state && typeof state === 'object' && '__dcIdx' in state) {
@@ -38,7 +48,8 @@ export function getLastNavigationKind(): NavigationKind {
  * routes. Return to the existing entry without pushing a duplicate or
  * discarding the forward stack. Native document navigations use beforeunload. */
 export function guardDraftNavigation(onDismiss: () => void) {
-  onDraftDismiss = onDismiss;
+  const mine = { onDismiss, index: historyIndex };
+  draft = mine;
   const warn = (event: BeforeUnloadEvent) => {
     event.preventDefault();
     event.returnValue = '';
@@ -46,17 +57,34 @@ export function guardDraftNavigation(onDismiss: () => void) {
   window.addEventListener('beforeunload', warn);
   return () => {
     window.removeEventListener('beforeunload', warn);
-    if (onDraftDismiss === onDismiss) onDraftDismiss = undefined;
+    if (draft === mine) draft = undefined;
   };
 }
 
+/** The page an entry was opened over, which stays as it was beneath it. */
+function readUnder(state: unknown): string | null {
+  const under = state && typeof state === 'object' && (state as { __dcUnder?: unknown }).__dcUnder;
+  return typeof under === 'string' && under.startsWith('/') ? under : null;
+}
+
 function readBrowserLocation(): LocationSnapshot {
-  const pathname = window.location.pathname || '/';
-  const search = window.location.search || '';
-  if (snapshot && snapshot.pathname === pathname && snapshot.search === search) {
+  let pathname = window.location.pathname || '/';
+  let search = window.location.search || '';
+  const play = parsePlayPath(pathname);
+  const playing = play ? pathname : null;
+  if (play) {
+    const under = new URL(readUnder(window.history.state) ?? play.under, window.location.origin);
+    ({ pathname, search } = under);
+  }
+  if (
+    snapshot &&
+    snapshot.pathname === pathname &&
+    snapshot.search === search &&
+    snapshot.playing === playing
+  ) {
     return snapshot;
   }
-  snapshot = { pathname, search };
+  snapshot = { pathname, search, playing };
   return snapshot;
 }
 
@@ -69,10 +97,13 @@ function handlePopstate(event: PopStateEvent) {
   const targetIdx = readHistoryIndex(event.state);
   // Guard here, before notifying subscribers. A separate window listener can
   // run after React has already unmounted the editor and its draft.
-  if (onDraftDismiss && targetIdx !== null && targetIdx !== historyIndex) {
+  // Playing a draft full screen is a step within its page, so going there and back loses nothing.
+  const page = snapshot && snapshot.pathname + snapshot.search;
+  const kept = targetIdx === draft?.index || (page && readUnder(event.state) === page);
+  if (draft && !kept && targetIdx !== null && targetIdx !== historyIndex) {
     event.stopImmediatePropagation();
-    window.history.go(historyIndex - targetIdx);
-    onDraftDismiss();
+    window.history.go(draft.index - targetIdx);
+    draft.onDismiss();
     return;
   }
   if (targetIdx !== null) {
@@ -171,6 +202,24 @@ export function replaceUrl(href: string, options?: { scroll?: boolean }): void {
   navigate(href, { replace: true, scroll: options?.scroll });
 }
 
+/** Open a score to play full screen, over the page as it stands. */
+export function openToPlay(route: PlayRoute, start: PlayStart): void {
+  ensurePopstateListener();
+  const path = playPath(route);
+  setPlayStart(start);
+  const { pathname, search } = readBrowserLocation();
+  lastNavigationKind = 'push';
+  historyIndex++;
+  window.history.pushState({ __dcIdx: historyIndex, __dcUnder: pathname + search }, '', path);
+  notify();
+}
+
+/** Leave the full-screen score for the page it was opened over, or the one it belongs to. */
+export function leavePlay(): void {
+  if (readUnder(window.history.state) !== null) window.history.back();
+  else navigate(readBrowserLocation().pathname, { replace: true, scroll: false });
+}
+
 export type AppRouter = {
   push: (href: string, options?: { scroll?: boolean }) => void;
   replace: (href: string, options?: { scroll?: boolean }) => void;
@@ -194,6 +243,12 @@ export function useAppRouter(): AppRouter {
 export function useAppPathname(): string {
   const nextPathname = useNextPathname() || '/';
   return useSyncExternalStore(subscribe, getPathnameSnapshot, () => nextPathname);
+}
+
+/** The address of the score being played full screen, if one is. */
+export const playingPath = () => readBrowserLocation().playing;
+export function usePlayingPath(): string | null {
+  return useSyncExternalStore(subscribe, playingPath, () => null);
 }
 
 export function useAppSearchParams(): URLSearchParams {
