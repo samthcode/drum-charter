@@ -1031,6 +1031,9 @@ function dropLeftSheet() {
   if (left && !left.closing) closeSheetCopy(left.copy);
 }
 
+/** What had focus when each sheet opened, for a sheet above that closes along with it. */
+const sheetOpeners = new WeakMap<Element, Element>();
+
 /** Where a sheet that replaced another started, for an open that runs again at once. */
 const swapStarts = new WeakMap<HTMLDialogElement, DOMRect>();
 
@@ -1273,6 +1276,7 @@ function useDialogLifecycle({
     fromSearchRef.current = openingFromSearchStack();
     const origin = measurePillOrigin(fromSearchRef.current);
     previousFocusRef.current = document.activeElement;
+    if (d && previousFocusRef.current) sheetOpeners.set(d, previousFocusRef.current);
     const openedPath = window.location.pathname;
     lockBodyScroll();
     if (d && !d.open) {
@@ -1922,7 +1926,16 @@ function useDialogLifecycle({
       stopOpenMorphRef.current = null;
       clearOpenMorphRef.current = null;
       unlockBodyScroll();
-      const prev = previousFocusRef.current;
+      let prev = previousFocusRef.current;
+      // Closed together with the sheet beneath, as Discard does: go back to what opened that one.
+      for (
+        let below = prev?.closest('dialog');
+        below && !below.open;
+        below = prev?.closest('dialog')
+      ) {
+        prev = sheetOpeners.get(below) ?? null;
+        sheetOpeners.delete(below);
+      }
       if (shouldRestore && prev instanceof HTMLElement && prev.isConnected) {
         if (isTextEntryElement(prev)) focusInPlace(prev);
         else prev.focus({ preventScroll: true });

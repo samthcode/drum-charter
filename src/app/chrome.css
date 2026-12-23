@@ -6440,6 +6440,8 @@ html[data-scroll-locked='true'] .sheet-head {
     will-change: opacity, transform;
   }
   .modal.pill-sheet[data-morphing='true'] .pill-sheet-body {
+    /* The browser would otherwise nudge a scrolled form while its height springs. */
+    overflow-anchor: none;
     animation: pill-sheet-body-in 160ms var(--ease-out) 50ms both;
   }
   .modal.pill-sheet[data-morphing='true'] .pill-sheet-bar {
