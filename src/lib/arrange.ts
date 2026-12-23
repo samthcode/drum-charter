@@ -7,7 +7,8 @@ import {
 } from './bar-detection';
 import { sectionBars } from './bar-count';
 import { cutSections, migrateChartPinnedLines, sectionLineRange, syncChartRanges } from './cut';
-import { copySheets, mergeSheetLists, uid, type Chart, type Section } from './model-core';
+import { copySheets, uid, type Chart, type Section } from './model-core';
+import { mergeScores, splitScores } from './score-placement';
 import { sectionStart, sectionTimings, secondsInBars } from './section-tempo';
 import { barText, insertSheetLine, sheetLines } from './sheet';
 import { songTempo, timingOptions } from './song-tempo';
@@ -218,6 +219,12 @@ export function splitSection(
   Object.assign(second, { bars: total - bars, barsAuto: false });
   for (const half of [first, second]) half.barsConfident = undefined;
   delete first.expression;
+  if (first.sheets) {
+    const scores = splitScores(first.sheets, bars);
+    if (scores.first.length) first.sheets = scores.first;
+    else delete first.sheets;
+    if (scores.second.length) second.sheets = scores.second;
+  }
   first.lines = first.lines.slice(0, words);
   first.cueIds = first.cueIds.filter((cue) => !second.cueIds.includes(cue));
   if (range) {
@@ -286,7 +293,7 @@ export function mergeWithNext(chart: Chart, id: string): boolean {
   first.notes = [first.notes.trim(), second.notes.trim()]
     .filter((note, i, all) => note && all.indexOf(note) === i)
     .join('\n');
-  first.sheets = mergeSheetLists(first.sheets, second.sheets);
+  first.sheets = mergeScores(first.sheets, second.sheets, bars);
   if (!first.sheets) delete first.sheets;
   first.highlight ??= second.highlight;
 

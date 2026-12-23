@@ -29,7 +29,7 @@ const WIDTH = 48;
 const HEIGHT = 21;
 
 /** A bar at a glance: where its cymbals, drums and feet fall, not how they are written. */
-const BarThumb = memo(
+export const BarThumb = memo(
   function BarThumb({ sheet, bar }: { sheet: DrumSheet; bar: number }) {
     const lengths = beatLengths(barMeter(sheet, bar));
     const total = lengths.reduce((a, b) => a + b, 0);

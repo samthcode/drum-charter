@@ -261,7 +261,7 @@ test('a score started in a 6/8 section takes its metre and its speed', async ({ 
   await editor.getByLabel('Sheet name').fill('Jig');
   await editor.getByRole('button', { name: 'Snare', exact: true }).click();
   await editor.getByRole('button', { name: 'Insert + Save to Sheet Music', exact: true }).click();
-  await expect(button(page, /^Edit Jig/)).toContainText('6/8');
+  await expect(button(page, /^Jig/)).toContainText('6/8');
   await button(page, 'Save').click();
   await page.getByRole('button', { name: /^Preview Jig/ }).click();
   await button(page, /^Tempo/).click();

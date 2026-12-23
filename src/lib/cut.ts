@@ -1,5 +1,7 @@
+import { sectionBars } from './bar-count';
 import {
   applyAutoTimingToChart,
+  canAutoUpdateBars,
   recordDismissedSpot,
   suggestBarsForSection,
 } from './bar-detection';
@@ -24,6 +26,7 @@ import {
   type Section,
 } from './model-core';
 import { normalizeLine, suggestSectionRoles } from './sectioning';
+import { mergeScores, shiftPlaces, splitScores } from './score-placement';
 import {
   captureAnalysis,
   hasAnalysisBaseline,
@@ -519,6 +522,7 @@ export function cutAtLine(
     const range = section.lyricRange!;
     if (range.start < lineIndex && lineIndex < range.end) {
       const oldEnd = range.end;
+      const bars = sectionBars(section) ?? 0;
       range.end = lineIndex;
       section.boundaryLocked = true;
       const created = makeCutSection(chart.source, lineIndex, oldEnd, suggester, chart);
@@ -527,6 +531,14 @@ export function cutAtLine(
       applySuggestedRoles(chart, new Set([created.id]));
       syncChartRanges(chart);
       if (!options?.barSuggester) applyAutoTimingToChart(chart, { spotGaps: false });
+      // A shorter count has given its last bars to the new section, and their scores go too.
+      const left = sectionBars(section);
+      if (section.sheets && left && left < bars) {
+        const { first, second } = splitScores(section.sheets, left, false);
+        if (second.length) created.sheets = second;
+        if (first.length) section.sheets = first;
+        else delete section.sheets;
+      }
       return created.id;
     }
   }
@@ -598,7 +610,8 @@ export function removeSectionHeading(chart: Chart, sectionId: string): boolean {
   if (index > 0) {
     const upper = visible[index - 1];
     const uRange = upper.lyricRange!;
-    if (target.sheets?.length) upper.sheets = mergeSheetLists(upper.sheets, target.sheets);
+    if (target.sheets?.length)
+      upper.sheets = mergeScores(upper.sheets, target.sheets, sectionBars(upper));
     if (hasLyrics) {
       upper.lyricRange =
         uRange.start === uRange.end
@@ -612,7 +625,12 @@ export function removeSectionHeading(chart: Chart, sectionId: string): boolean {
   } else if (visible.length > 1) {
     const next = visible[1];
     const nRange = next.lyricRange!;
-    if (target.sheets?.length) next.sheets = mergeSheetLists(target.sheets, next.sheets);
+    // A count set by hand does not grow to take in the heading's bars, so nothing can keep its
+    // place there except the scores the count was made for.
+    if (target.sheets?.length)
+      next.sheets = canAutoUpdateBars(next)
+        ? mergeScores(target.sheets, next.sheets, sectionBars(target))
+        : mergeSheetLists(shiftPlaces(target.sheets, null), next.sheets);
     if (hasLyrics) {
       next.lyricRange =
         nRange.start === nRange.end

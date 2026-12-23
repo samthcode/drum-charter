@@ -145,6 +145,9 @@ export const POLYRHYTHM_STEPS = [2, 16] as const;
 export const POLYRHYTHM_BARS_MAX = 4;
 /** Polyrhythms that may sound over one beat, on top of the beat's own hits. */
 export const POLYRHYTHM_LAYERS = 2;
+/** Where a score plays in its section: from the start of `bar`, counted from 1, and round and
+ * round until the section ends if it loops. */
+export type PlaysFrom = { bar: number; loop?: boolean };
 export type DrumSheet = {
   revision: 1;
   id: string;
@@ -163,6 +166,8 @@ export type DrumSheet = {
   hidden?: boolean;
   /** Per-placement scale percentage (40–120). Omitted to inherit the Settings default. */
   scale?: number;
+  /** Section placements only. Absent while the score is only there to read. */
+  playsFrom?: PlaysFrom;
   /** Only collection recovery parts carry their source identity and order.
    * Independent placements and new edits never inherit these fields. */
   recovery?: { batch: string; index: number; sourceId: string };
@@ -534,13 +539,14 @@ export function polyrhythmsFit(sheet: DrumSheet) {
   return [...load.values()].every((n) => n <= POLYRHYTHM_LAYERS);
 }
 
-/** An independent copy. Visibility, size and any link belong to one placement alone. */
+/** An independent copy. Visibility, size, where it plays and any link belong to one placement alone. */
 export function musicCopy(sheet: DrumSheet, id = uid()): DrumSheet {
   const copy = structuredClone(sheet);
   copy.id = id;
   delete copy.folder;
   delete copy.hidden;
   delete copy.scale;
+  delete copy.playsFrom;
   delete copy.recovery;
   delete copy.sourceId;
   return copy;
@@ -557,7 +563,7 @@ export function unlinkedMusic(sheet: DrumSheet): DrumSheet {
   return next;
 }
 
-/** Put new music in a placement, keeping the placement's identity, visibility and size. */
+/** Put new music in a placement, keeping its identity, visibility, size and where it plays. */
 export function placeMusic(
   placement: DrumSheet,
   music: DrumSheet,
@@ -581,7 +587,7 @@ export function musicKey(sheet: DrumSheet) {
 
 export const sameScore = (a: DrumSheet, b: DrumSheet) => musicKey(a) === musicKey(b);
 
-type PlacementMeta = Pick<DrumSheet, 'hidden' | 'scale' | 'sourceId'>;
+type PlacementMeta = Pick<DrumSheet, 'hidden' | 'scale' | 'playsFrom' | 'sourceId'>;
 
 function withPlacementMeta(sheet: DrumSheet, meta: PlacementMeta): DrumSheet {
   const next: DrumSheet = { ...sheet };
@@ -589,10 +595,15 @@ function withPlacementMeta(sheet: DrumSheet, meta: PlacementMeta): DrumSheet {
   else delete next.hidden;
   if (meta.scale !== undefined) next.scale = meta.scale;
   else delete next.scale;
+  if (meta.playsFrom !== undefined) next.playsFrom = meta.playsFrom;
+  else delete next.playsFrom;
   if (meta.sourceId !== undefined) next.sourceId = meta.sourceId;
   else delete next.sourceId;
   return next;
 }
+
+const samePlace = ({ playsFrom: a }: DrumSheet, { playsFrom: b }: DrumSheet) =>
+  a?.bar === b?.bar && !!a?.loop === !!b?.loop;
 
 /** The placements in an open section or cue form, and as they were before its own changes.
  * A linked edit made in the form reaches the stored chart at once, so it moves `original` on
@@ -614,8 +625,8 @@ export function updateLinkedDraft(
   return { sheets: sheets.map(follow), original: original.map(follow) };
 }
 
-/** Reconcile a section or cue draft with the placements now on disk. A hide or scale changes
- * only the placement itself. A copy made in the form keeps its own music, as the linked take is
+/** Reconcile a section or cue draft with the placements now on disk. A hide, scale or
+ * place changes only the placement itself. A copy made in the form keeps its own music, as the linked take is
  * still in Sheet Music. Other concurrent musical edits keep both takes.
  * A removed placement is never resurrected by a stale parent form. */
 export function reconcileSheets(
@@ -634,6 +645,7 @@ export function reconcileSheets(
       const meta: PlacementMeta = {
         hidden: !!edit.hidden !== !!before.hidden ? edit.hidden : current.hidden,
         scale: edit.scale !== before.scale ? edit.scale : current.scale,
+        playsFrom: samePlace(edit, before) ? current.playsFrom : edit.playsFrom,
         sourceId: edit.sourceId !== before.sourceId ? edit.sourceId : current.sourceId,
       };
       if (before.sourceId && !edit.sourceId && current.sourceId)

@@ -6,6 +6,7 @@ import type { ChartContent, LyricSource, Role, Section, SectionChange, Song } fr
 import { newSection, resolveSectionTitles, validMeter } from './model-core';
 import type { DrumSheet } from './drums';
 import { lyricCuesForSection } from './cut';
+import { inPlayOrder } from './score-placement';
 import { parseLyrics } from './sectioning';
 import { STAND, sectionLook, type ChartLook, type SectionException } from './print/look';
 
@@ -252,7 +253,7 @@ function stanzaLines(lines: Section['lines']) {
 
 function visibleSheets(sheets: DrumSheet[] | undefined, look: ChartLook) {
   if (look.notation === 'none' || !sheets) return [];
-  return sheets.filter((sheet) => !sheet.hidden && sheet.bars.length);
+  return inPlayOrder(sheets.filter((sheet) => !sheet.hidden && sheet.bars.length));
 }
 
 /** A section's printed lyrics. Its own exception wins, then a lyric mode saved on the section

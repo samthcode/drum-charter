@@ -68,6 +68,19 @@ export function sectionStart(
   return sectionTimings(sections, song.bpm, song.meter, unit).get(id)?.runs[0] ?? song;
 }
 
+/** The metre of every bar in a section, or null if its length is unknown. */
+export function barMeters(
+  sections: readonly Section[],
+  id: string,
+  { bpm, meter, unit }: { bpm?: number | null; meter?: string; unit?: TempoUnit },
+): string[] | null {
+  const section = sections.find((s) => s.id === id);
+  const bars = section && sectionBars(section);
+  const runs = sectionTimings(sections, bpm ?? 0, meter || '4/4', unit).get(id)?.runs;
+  if (!bars || !runs) return null;
+  return tempoPieces(runs, bars).flatMap((piece) => Array<string>(piece.bars).fill(piece.meter));
+}
+
 export function barLength(tempo: Tempo) {
   return (60 * tempoBeats(tempo.meter, tempo.unit)) / tempo.bpm;
 }
