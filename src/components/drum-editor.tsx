@@ -2752,7 +2752,8 @@ export function DrumEditor({
     }
     if (sheet.bars[barIndex + by]) chooseBar(barIndex + by);
   }
-  /** Notes and moves from a keyboard. Says whether the key did anything. */
+  /** Notes and moves from a keyboard. Says whether the key did anything. Only moves repeat while
+   * a key is held: writing would add bar after bar, or put a note in and take it out again. */
   function type(event: KeyboardEvent) {
     const key = event.altKey && event.code.startsWith('Key') ? event.code[3] : event.key;
     const letter = key.toLowerCase();
@@ -2781,6 +2782,7 @@ export function DrumEditor({
     else if (letter === 'e') {
       if (neighbours.length) focusHit(focused ? undefined : (active[0] ?? neighbours[0]));
     } else if (letter === 'd') {
+    else if (event.repeat) return /^(\S|Backspace|Delete)$/.test(key);
       if (selection) changeRange('repeat');
       else if (canRepeat) repeat();
     } else if (/^[1-8]$/.test(key) && !rhythm) {
