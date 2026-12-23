@@ -8,7 +8,6 @@ import {
   gridTick,
   newDrumSheet,
   polyrhythmsFit,
-  toggleHit,
   validPolyrhythm,
   type Drum,
   type DrumHit,
@@ -16,6 +15,7 @@ import {
   type DrumSheet,
   type Polyrhythm,
 } from './drums';
+import { paintHit } from './drum-brush';
 import { spellSteps } from './polyrhythm-notation';
 import { printLines, systemShapes } from './print/notation';
 import { scoreLines } from './score-lines';
@@ -234,7 +234,7 @@ describe('how polyrhythms are engraved', () => {
       const sheet = score('4/4', 2, []);
       for (const beat of sheet.bars.flat()) {
         beat.division = 2;
-        for (const tick of [0, 24]) toggleHit(beat, { tick, drum: 'hat' });
+        for (const tick of [0, 24]) paintHit(beat, { tick, drum: 'hat' }, {});
       }
       const hits: DrumHit[] = Array.from({ length: 5 }, (_, tick) => ({ tick, drum: 'snare' }));
       if (flam) hits[2].stroke = 'flam';
@@ -327,7 +327,7 @@ describe('how polyrhythms are engraved', () => {
       const mark = random() < 0.15 ? pick(['accent', 'ghost', 'marcato'] as const) : undefined;
       const drum = pick(drums);
       if (!target.hits.some((h) => h.tick === tick && h.drum === drum))
-        toggleHit(target, { tick, drum, ...(mark && { mark }) });
+        paintHit(target, { tick, drum }, mark ? { mark } : {});
     };
     let checked = 0;
     for (let i = 0; i < 120; i++) {

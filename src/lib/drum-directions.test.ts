@@ -10,10 +10,10 @@ import {
   scoreRange,
   shiftBars,
   syncMusic,
-  toggleHit,
   type DrumSheet,
   type DrumHit,
 } from './drums';
+import { paintHit } from './drum-brush';
 import { chordLayout, footShift, measureBeats } from './drum-notation';
 import { scoreLines } from './score-lines';
 import { engraveSheet, printLines, systemShapes } from './print/notation';
@@ -259,7 +259,7 @@ describe('engraved drum directions', () => {
       'ride',
       'bell',
     ] as const)
-      toggleHit(b, { drum, tick: 0 });
+      paintHit(b, { drum, tick: 0 }, {});
     expect(b.hits).toHaveLength(7);
     expect(b.hits.some((h) => h.drum === 'ride')).toBe(false);
     expect(footShift(b.hits)).toBeGreaterThan(0);
@@ -282,7 +282,7 @@ describe('engraved drum directions', () => {
       { drum: 'snare', tick: 0, mark: 'flam' },
     ];
     expect(DrumSheetSchema.parse(s)).toEqual(s);
-    toggleHit(b, { drum: 'high', tick: 0, mark: 'accent' });
+    paintHit(b, { drum: 'high', tick: 0 }, { mark: 'accent' });
     expect(b.hits[0]).toMatchObject({ stroke: 'flam', mark: 'accent' });
     expect(DrumSheetSchema.parse(s)).toEqual(s);
     const drag: DrumHit = {

@@ -15,9 +15,9 @@ import {
   newDrumSheet,
   saveMusic,
   sectionMeter,
-  toggleHit,
   type DrumBeat,
 } from './drums';
+import { paintHit } from './drum-brush';
 import {
   beamRuns,
   measureBeats,
@@ -310,11 +310,11 @@ describe('drum notation', () => {
   });
   it('separates hands and feet, toggles individual heads and replaces hat variants', () => {
     const beat: DrumBeat = { division: 4, hits: [] };
-    for (const tick of [0, 12, 24, 36]) toggleHit(beat, { tick, drum: 'hat' });
-    toggleHit(beat, { tick: 0, drum: 'kick' });
-    toggleHit(beat, { tick: 0, drum: 'snare' });
-    toggleHit(beat, { tick: 0, drum: 'snare' });
-    toggleHit(beat, { tick: 36, drum: 'open' });
+    for (const tick of [0, 12, 24, 36]) paintHit(beat, { tick, drum: 'hat' }, {});
+    paintHit(beat, { tick: 0, drum: 'kick' }, {});
+    paintHit(beat, { tick: 0, drum: 'snare' }, {});
+    paintHit(beat, { tick: 0, drum: 'snare' }, {});
+    paintHit(beat, { tick: 36, drum: 'open' }, {});
     expect(beat.hits.map((h) => h.drum)).toEqual(['hat', 'kick', 'hat', 'hat', 'open']);
     expect(spellBeat(beat, 48, true).events.map((e) => e.value)).toEqual([4]);
     const hands = spellBeat(beat, 48, false);
@@ -563,7 +563,7 @@ it('clears a marked hit with an ordinary tap while keeping the rest of the chord
       { tick: 0, drum: 'kick' },
     ],
   };
-  toggleHit(beat, { tick: 0, drum: 'snare' });
+  paintHit(beat, { tick: 0, drum: 'snare' }, {});
   expect(beat.hits).toEqual([{ tick: 0, drum: 'kick' }]);
 });
 
