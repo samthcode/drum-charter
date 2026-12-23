@@ -605,7 +605,21 @@ export function computeSystem(
       ? placeMarks({
           sheet,
           width,
-          ink: musicInk({ parts, regions, labelY, sticking, ties, expressions, baseline, playsY }),
+          ink: musicInk({
+            parts,
+            // The ink of a polyrhythm is its bare outline. Marks keep the room around it that they
+            // have above ordinary beams.
+            regions: regions.map((r) => ({
+              ...r,
+              ink: r.ink.map(([l, t, right, b]): Box => [l, t - 6, right, b + 6]),
+            })),
+            labelY,
+            sticking,
+            ties,
+            expressions,
+            baseline,
+            playsY,
+          }),
           bars: parts.map((p, i) => {
             const last = p.layouts.at(-1)!;
             const left = p.layouts[0].start - p.lead;
