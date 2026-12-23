@@ -289,7 +289,6 @@ export function SetlistView({ id }: { id: string }) {
                   key={entry.id}
                   className="running-entry"
                   data-entry={entry.id}
-                  data-drop={reorder.dropEdge(entry.id)}
                   data-dragging={reorder.draggingId === entry.id || undefined}
                 >
                   <button

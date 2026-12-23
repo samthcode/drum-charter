@@ -3981,13 +3981,6 @@ html[data-scroll-locked='true'] .sheet-head {
     min-height: 44px;
     font-size: 13px;
   }
-  .running-notice {
-    font-size: 13px;
-    color: var(--muted);
-  }
-  .running-notice:empty {
-    display: none;
-  }
   .running-entries {
     list-style: none;
     padding: 0;
@@ -4013,13 +4006,16 @@ html[data-scroll-locked='true'] .sheet-head {
     pointer-events: none;
   }
   /* Reordering (a setlist's running order, Settings → Sheet's Listen on services): the row
-     in hand takes the standard selection plate, a little wider than the row so its handle
-     clears the curve, and the drop line marks the gap it will slot into, above every row's
-     fill. */
-  :is(.running-entry, .listen-order-row)[data-dragging='true'] {
-    isolation: isolate;
+     in hand follows the pointer on the standard (opaque) selection plate, a little wider than the
+     row so its handle clears the curve. Its neighbours move aside to open the place it will land in. */
+  [data-reordering] > :is(.running-entry, .listen-order-row):not([data-dragging='true']) {
+    transition: transform var(--dur-fast) var(--ease-out);
   }
-  :is(.running-entry, .listen-order-row)[data-dragging='true']::before {
+  :is(.running-entry, .listen-order-row):is([data-dragging='true'], [data-settling]) {
+    isolation: isolate;
+    z-index: 2;
+  }
+  :is(.running-entry, .listen-order-row):is([data-dragging='true'], [data-settling])::before {
     content: '';
     position: absolute;
     inset: 0 -8px;
@@ -4028,37 +4024,13 @@ html[data-scroll-locked='true'] .sheet-head {
     background: var(--selection-fill);
     pointer-events: none;
   }
-  .running-entry[data-dragging='true']::after,
-  .running-entry:has(+ .running-entry[data-dragging='true'])::after {
+  .running-entry:is([data-dragging='true'], [data-settling])::after {
     opacity: 0;
   }
-  :is(.running-entry, .listen-order-row)[data-drop]::before,
-  :is(.running-entry, .listen-order-row)[data-drop]::after {
-    content: '';
-    position: absolute;
-    right: 0;
-    left: var(--drop-inset, 0);
-    z-index: 1;
-    height: 1px;
-    pointer-events: none;
-  }
-  .running-entry[data-drop] {
-    --drop-inset: 96px;
-  }
-  .listen-order-row[data-drop] {
-    --drop-inset: 40px;
-  }
-  :is(.running-entry, .listen-order-row)[data-drop='before']::before {
-    top: -1px;
-    background: var(--accent);
-  }
-  /* The gap above the first row sits inside the list, clear of the heading over it. */
-  :is(.running-entry, .listen-order-row):first-child[data-drop='before']::before {
-    top: 0;
-  }
-  :is(.running-entry, .listen-order-row)[data-drop='after']::after {
-    bottom: -1px;
-    background: var(--accent);
+  @media (prefers-reduced-motion: reduce) {
+    [data-reordering] > :is(.running-entry, .listen-order-row) {
+      transition: none !important;
+    }
   }
   .running-position {
     text-align: center;
