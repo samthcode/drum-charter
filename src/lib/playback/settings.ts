@@ -63,6 +63,10 @@ export type PlayerMemory = {
   click: boolean;
   clickHalves: boolean;
   countIn: 'none' | 'call' | '1bar' | '2bars';
+  /** How a full-screen score follows the music: line by line, or one line sliding past. */
+  follow: 'lines' | 'slide';
+  /** How large it is drawn, as a percentage of the engraver's own units. 0 suits the screen. */
+  size: number;
 };
 
 export const DEFAULT_PLAYBACK: PlaybackSettings = {
@@ -84,7 +88,10 @@ export const DEFAULT_PLAYER: PlayerMemory = {
   click: false,
   clickHalves: false,
   countIn: '1bar',
+  follow: 'lines',
+  size: 0,
 };
+export const SIZE_LIMITS = [70, 500] as const;
 /** Quarter notes a minute the player can be set to. */
 export const TEMPO_LIMITS = [20, 400] as const;
 
@@ -137,6 +144,8 @@ export function parsePlayer(input: unknown): PlayerMemory {
     click: flag(raw.click, d.click),
     clickHalves: flag(raw.clickHalves, d.clickHalves),
     countIn: countIns.find((c) => c === raw.countIn) ?? d.countIn,
+    follow: raw.follow === 'slide' ? 'slide' : d.follow,
+    size: whole(raw.size, SIZE_LIMITS[0], SIZE_LIMITS[1], d.size),
   };
 }
 

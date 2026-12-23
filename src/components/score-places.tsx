@@ -76,7 +76,7 @@ export function ScoreRow({
             {meters !== undefined && (
               <>
                 <b data-trouble={trouble}>
-                  {playsText(sheet) ?? 'Silent'}
+                  {playsText(sheet, meters?.length) ?? 'Silent'}
                   {trouble && ', not heard'}
                 </b>
                 {!trouble && ' · '}

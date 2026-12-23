@@ -1,6 +1,5 @@
 'use client';
 
-import '../app/settings.css';
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import {

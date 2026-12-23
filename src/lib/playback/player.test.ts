@@ -93,6 +93,11 @@ describe('stored settings', () => {
   it('fills anything missing or unknown with its default', () => {
     expect(parsePlayback(undefined)).toEqual(DEFAULT_PLAYBACK);
     expect(parsePlayer('nonsense')).toEqual(DEFAULT_PLAYER);
+    expect(parsePlayer({ follow: 'spin', size: 9000 })).toEqual(DEFAULT_PLAYER);
+    expect(parsePlayer({ follow: 'slide', size: 180 })).toMatchObject({
+      follow: 'slide',
+      size: 180,
+    });
     expect(
       parsePlayback({
         kit: 'from-a-later-version',

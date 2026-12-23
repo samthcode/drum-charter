@@ -2091,6 +2091,7 @@ export function PillSheet({
   closeLabel = 'Close dialog',
   ariaLabel,
   hideTitle = false,
+  headAction,
   morphKey,
   pageKey = morphKey,
   sheetRef,
@@ -2109,6 +2110,8 @@ export function PillSheet({
   closeLabel?: string;
   ariaLabel?: string;
   hideTitle?: boolean;
+  /** One quiet control at the end of the title's line, for the content as a whole. */
+  headAction?: ReactNode;
   /** Change this value to morph the sheet height smoothly on the B2 open spring. */
   morphKey?: string | number;
   /** Keep this stable during in-page resizes to preserve scroll and focus. */
@@ -2352,9 +2355,10 @@ export function PillSheet({
               {title}
             </h2>
           ) : (
-            <div className="pill-sheet-head">
+            <div className="pill-sheet-head" data-action={headAction ? '' : undefined}>
               <h2 id={titleId}>{title}</h2>
               {subtitle && <p className="pill-sheet-subtitle">{subtitle}</p>}
+              {headAction}
             </div>
           )}
           {children}

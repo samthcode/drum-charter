@@ -86,10 +86,11 @@ import {
   type Song,
 } from '@/lib/model-core';
 import { plainLyrics } from '@/lib/lyrics';
+import { scorePlaces, silencedNote } from '@/lib/score-moves';
 import { linkReused } from '@/lib/score-reuse';
 import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
 import { hasAnalysisBaseline, isUntouchedLyricStart } from '@/lib/slicing-state';
-import { BACKUP_TOO_LARGE, downloadProjectBackup } from '@/lib/backup';
+import { downloadProjectBackup } from '@/lib/backup';
 import { artistLabel, bpmLabel, pluralize, removedCueMessage } from '@/lib/format';
 import { prefersReducedMotion } from '@/lib/motion';
 import { fadeViews, holdView } from '@/lib/view-fade';
@@ -122,6 +123,7 @@ import { useWakeLock } from '@/lib/wake-lock';
 import { useChartHistory, useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
+import { useBackupCheck } from './use-backup-check';
 import { chartDisplayNames, chartsForSong, songHubHref } from '@/lib/chart-names';
 import { applyTimingReview, type TimingReview } from '@/lib/timing-review';
 import { useTimingReview } from './use-timing-review';
@@ -257,7 +259,14 @@ function ChartReader({
   const { mutate, editChart, getLibrary } = useWorkspace();
   const { prefs } = usePreferences();
   const { showToast, dismissToast } = useToast();
+  const { reportBackup } = useBackupCheck();
   const recalcToastIdRef = useRef<number | null>(null);
+  /** Where scores played before the open tempo sheet's first edit, which it says as it closes. */
+  const placesRef = useRef<ReturnType<typeof scorePlaces> | null>(null);
+  /** What the last change kept from playing, for the one toast that follows it. */
+  const silencedRef = useRef('');
+  const withSilenced = (message: string) =>
+    [message, silencedRef.current].filter(Boolean).join('. ');
   const clearRecalcToast = useCallback(() => {
     if (recalcToastIdRef.current !== null) {
       dismissToast(recalcToastIdRef.current);
@@ -413,7 +422,7 @@ function ChartReader({
         applied = applyTimingReview(current, review, duration, true);
       });
       if (applied)
-        showToast('Added timing from the recording', {
+        showToast(withSilenced('Added timing from the recording'), {
           action: { label: 'Undo', onClick: () => undoRef.current(false) },
         });
       return applied;
@@ -942,7 +951,9 @@ function ChartReader({
     editChart(id, (current) => {
       const previous = remember ? structuredClone(current) : null;
       const before = contentHash(current.content.sections);
+      const places = scorePlaces(current.content.sections);
       fn(current);
+      silencedRef.current = silencedNote(places, current.content.sections);
       if (before !== contentHash(current.content.sections)) current.reviewed = true;
       else if (options?.onlySectionChanges) return;
       if (previous) {
@@ -950,7 +961,7 @@ function ChartReader({
         setPast((history) => [...history.slice(-29), previous]);
       }
       setFuture([]);
-      if (previous) announceRemovedMusic(previous, current);
+      announceRemovedMusic(previous, current, silencedRef.current);
     });
     return captured;
   }
@@ -1052,12 +1063,29 @@ function ChartReader({
     }
   }
 
-  function announceRemovedMusic(before: Chart, after: Chart) {
-    const count = lostSheetIds(before.content, after.content).length;
-    if (!count) return;
-    recalcToastIdRef.current = showToast(`${pluralize(count, 'sheet')} removed from chart`, {
+  function announceRemovedMusic(before: Chart | null, after: Chart, silenced = '') {
+    const count = before ? lostSheetIds(before.content, after.content).length : 0;
+    const said = [count && `${pluralize(count, 'sheet')} removed from chart`, silenced]
+      .filter(Boolean)
+      .join('. ');
+    if (!said) return;
+    recalcToastIdRef.current = showToast(said, {
       action: { label: 'Undo', onClick: () => undoRef.current(false) },
     });
+  }
+
+  function holdPlaces() {
+    if (audioDetails && chart) placesRef.current ??= scorePlaces(chart.content.sections);
+  }
+  /** A toast would run out behind the tempo sheet, so what its edits came to is said after it. */
+  function closeTempo() {
+    setAudioDetails(false);
+    const said = placesRef.current && silencedNote(placesRef.current, chart!.content.sections);
+    placesRef.current = null;
+    if (said)
+      recalcToastIdRef.current = showToast(said, {
+        action: { label: 'Undo', onClick: () => undoRef.current(false) },
+      });
   }
 
   function acceptTiming(review: TimingReview) {
@@ -1069,7 +1097,8 @@ function ChartReader({
     if (applied) {
       stopClick();
       setAudioDetails(false);
-      showToast('Timing updated', {
+      placesRef.current = null;
+      showToast(withSilenced('Timing updated'), {
         action: { label: 'Undo', onClick: () => undoRef.current(false) },
       });
     } else showToast('Chart changed. Review timing again.', { tone: 'notice' });
@@ -1077,7 +1106,7 @@ function ChartReader({
 
   function saveSectionEdit(sectionId: string, draft: SectionEditDraft) {
     if (gig || snapshot) return;
-    const linked = linkReused(draft, mutate);
+    const linked = linkReused(draft, chart?.content.sections ?? [], sectionId, mutate);
     scaleSessionRef.current = null;
     setScalingSheetId(null);
     let followed: string | null = null;
@@ -1291,7 +1320,7 @@ function ChartReader({
       showToast('No changes to section labels or bar estimates');
       return;
     }
-    showToast('Updated estimates · kept your edits', {
+    showToast(withSilenced('Updated estimates · kept your edits'), {
       action: { label: 'Undo', onClick: () => undoRef.current(false) },
     });
   }
@@ -2359,12 +2388,13 @@ function ChartReader({
           shelfHidden={scalingSheet ? false : !readingToolsVisible}
           audioDetails={audioDetails}
           onOpenAudioDetails={() => setAudioDetails(true)}
-          onCloseAudioDetails={() => setAudioDetails(false)}
+          onCloseAudioDetails={closeTempo}
           clicking={clicking}
           clickBeat={clickBeat}
           timing={timing}
           onApplyReview={acceptTiming}
           onBpm={(value, remember = true) => {
+            holdPlaces();
             change((current) => {
               const first = current.content.bpm === null;
               setSongBpm(current.content, value);
@@ -2380,14 +2410,15 @@ function ChartReader({
             }, remember);
             if (!value) stopClick();
           }}
-          onReading={(reading) =>
+          onReading={(reading) => {
+            holdPlaces();
             change((current) => {
               applyTempoReading(current.content, reading);
               // The same speed in another unit leaves every count alone.
               if (!reading.sameSpeed)
                 applyAutoTimingToChart(current, { duration: song.duration, spotGaps: false });
-            })
-          }
+            });
+          }}
           onPreviewStart={stopClick}
           onToggleClick={toggleClick}
           onStopClick={stopClick}
@@ -2424,9 +2455,10 @@ function ChartReader({
               })
             }
             onDownload={() => {
-              const downloaded = downloadProjectBackup(library, song.title, { chartIds: [id] });
-              if (downloaded) showToast('Project backup downloaded');
-              else showToast(BACKUP_TOO_LARGE, { tone: 'notice', duration: 7000 });
+              void reportBackup(
+                downloadProjectBackup(library, song.title, { chartIds: [id] }),
+                'Project backup downloaded',
+              );
             }}
             onDelete={() => setDeleting(true)}
             groups={menuGroups}

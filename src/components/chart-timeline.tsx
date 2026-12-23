@@ -17,6 +17,7 @@ import {
 import { FileText, Plus, TextCursorInput } from 'lucide-react';
 import type { Chart, LyricCue, LyricSource, Section } from '@/lib/model';
 import type { Preferences } from '@/lib/preferences';
+import { sectionBars } from '@/lib/bar-count';
 import { lyricCuesForSection } from '@/lib/cut';
 import { cueLyrics } from '@/lib/lyric-links';
 import { SectionEditSheetLazy as SectionEditSheet } from './chart-subviews';
@@ -691,6 +692,7 @@ const TimelineRow = memo(function TimelineRow({
 
         <InlineMusic
           sheets={section.sheets}
+          bars={section.cue ? undefined : sectionBars(section)}
           owner={`${displayLabel}, row ${sections.indexOf(section) + 1}`}
         />
         <TimelineCueLyrics section={section} />

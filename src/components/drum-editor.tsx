@@ -162,7 +162,7 @@ import { NON_PAD_DRUMS, PAD_DRUMS, slimPages } from '@/lib/drum-editor-layout';
 import { pluralize } from '@/lib/format';
 import { LOST_MARKS, losesMarks } from '@/lib/lost-marks';
 import { changeMetre, plainChange, type MetreChange } from '@/lib/metre-change';
-import { guardDraftNavigation } from '@/lib/navigation';
+import { guardDraftNavigation, playingPath } from '@/lib/navigation';
 import { uid } from '@/lib/uid';
 import { KeepScore } from './keep-score';
 import { PillHeroButton } from './pill-dock';
@@ -200,6 +200,7 @@ import {
   PlaybackSheet,
   useEditorPlayer,
 } from './score-editor-player';
+import { PlayFullScreen } from './play-full-screen';
 import { StavePlayhead } from './score-stage';
 import { useAudition } from './use-score-player';
 import { GroupingSelect } from './meter-grouping';
@@ -1469,6 +1470,7 @@ export function DrumEditor({
   insert = false,
   sourceMeter,
   tempo,
+  chartId,
   draftOf,
   draftId,
 }: {
@@ -1481,6 +1483,8 @@ export function DrumEditor({
   sourceMeter?: string;
   /** The chart's, in quarter notes a minute. */
   tempo?: number;
+  /** The chart it is in, if it is in one. */
+  chartId?: string;
   /** The stored score this changes, so that a copy left behind goes back to it. */
   draftOf?: DrumSheet;
   /** The kept copy this carries on from. */
@@ -2892,6 +2896,8 @@ export function DrumEditor({
   });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // Playing full screen, the keys belong to the player over this one.
+      if (playingPath()) return;
       handleHistory(event);
       handleKeys(event);
     };
@@ -3319,6 +3325,15 @@ export function DrumEditor({
               ))}
             </select>
             <GroupingSelect meter={activeMeter} bar={barIndex} onPick={pickMetre} />
+            <PlayFullScreen
+              sheet={named}
+              tempo={tempo}
+              chartId={chartId}
+              player={player}
+              bar={selection?.kind === 'bars' ? range[0] : barIndex}
+              className={styles.fullScreen}
+              disabled={!hasNotes}
+            />
           </div>
 
           <div className={styles.score}>

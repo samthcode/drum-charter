@@ -1,5 +1,7 @@
+import { sectionBars } from './bar-count';
 import { applyAutoTimingToChart, computeSectionSpans, snapBarCount } from './bar-detection';
 import { contentHash, sourceAnalysisKey, type Chart } from './model-core';
+import { followCount } from './score-moves';
 import { sectionTimings } from './section-tempo';
 import { lookedUpBpm, setSongBpm, timingOptions } from './song-tempo';
 import { isCompound, tempoBeats } from './tempo-unit';
@@ -251,7 +253,9 @@ export function applyTimingReview(
     }
     const snap = snapBarCount(beats / tempoBeats(run.meter, run.unit));
     if (!snap) continue;
+    const was = sectionBars(section);
     section.bars = snap.bars;
+    followCount(section, was);
     section.barsConfident =
       snap.confident &&
       !selected.get(section.id)?.uncertain &&

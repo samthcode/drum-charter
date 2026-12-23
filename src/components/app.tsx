@@ -8,12 +8,14 @@ import {
   registerRoutePreloader,
   useAppPathname,
   useAppRouter,
+  usePlayingPath,
 } from '@/lib/navigation';
 import {
   resolvePageTransitionDirection,
   routeTransitionKey,
   setLastRouteDirection,
 } from '@/lib/route-transition';
+import { parsePlayPath } from '@/lib/play-route';
 import { isSettingsPageId } from '@/lib/settings-catalogue';
 import { useWorkspaceReady } from './workspace';
 import { Busy } from './ui';
@@ -38,6 +40,7 @@ export const StandaloneGigViewLazy = lazyView(() =>
   import('./gig').then((m) => m.StandaloneGigView),
 );
 export const ExportPageLazy = lazyView(() => import('./export-page').then((m) => m.ExportPage));
+const PlayViewLazy = lazyView(() => import('./play-view').then((m) => m.PlayView));
 export const NotFoundPageLazy = lazyView(() => import('./not-found').then((m) => m.NotFoundPage));
 
 import { CutPageLazy, GigDockLazy, QuickInputLazy, SectionEditSheetLazy } from './chart-subviews';
@@ -59,6 +62,10 @@ function preloadRouteForHref(href: string) {
   }
   if (pathname === '/recently-deleted') {
     void RecentlyDeletedLazy.preload();
+    return;
+  }
+  if (parsePlayPath(pathname)) {
+    void PlayViewLazy.preload();
     return;
   }
   if (pathname.startsWith('/sheet-music/')) {
@@ -229,6 +236,7 @@ function useIdleRouteWarmup(ready: boolean) {
 export function DrumCharterApp({ hasMusicProviders = false }: { hasMusicProviders?: boolean }) {
   const ready = useWorkspaceReady();
   const path = useAppPathname();
+  const playing = usePlayingPath();
   useIdleRouteWarmup(ready);
 
   const incomingRef = useRef<HTMLDivElement>(null);
@@ -304,6 +312,12 @@ export function DrumCharterApp({ hasMusicProviders = false }: { hasMusicProvider
           <ActiveRoute path={path} hasMusicProviders={hasMusicProviders} />
         </Suspense>
       </div>
+      {/* Over the page, which stays as it is beneath, with any draft it holds. */}
+      {playing && (
+        <Suspense>
+          <PlayViewLazy key={playing} path={playing} />
+        </Suspense>
+      )}
     </div>
   );
 }

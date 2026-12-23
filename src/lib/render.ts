@@ -8,6 +8,7 @@ import type { DrumSheet } from './drums';
 import { lyricCuesForSection } from './cut';
 import { inPlayOrder } from './score-placement';
 import { parseLyrics } from './sectioning';
+import { noteText } from './sheet';
 import { STAND, sectionLook, type ChartLook, type SectionException } from './print/look';
 
 export interface RenderSection {
@@ -205,7 +206,7 @@ export function buildRenderDocument(
       id: s.id,
       role: s.role,
       // A cue row reads as its own words, as on the chart.
-      name: s.cue ? s.notes.trim() || 'Cue' : s.name || 'Unnamed section',
+      name: s.cue ? noteText(s).trim() || 'Cue' : s.name || 'Unnamed section',
       cue: !!s.cue,
       mark: s.cue || lyricsOnly ? '' : markFor(markIndex++, look.marks),
       bars,
@@ -222,7 +223,8 @@ export function buildRenderDocument(
       notes: own.showNotes && !s.cue ? s.notes.trim() : '',
       changes: own.showChanges ? changes : [],
       cues: cues.filter((cue) => cue.text.trim() || cue.sheets.length),
-      sheets: visibleSheets(s.sheets, own),
+      // A cue takes no time, so its scores keep the order they were added in.
+      sheets: s.cue ? visibleSheets(s.sheets, own) : inPlayOrder(visibleSheets(s.sheets, own)),
       look: own,
       excepted: !!exception && Object.keys(exception).length > 0,
     };
@@ -255,7 +257,7 @@ function stanzaLines(lines: Section['lines']) {
 
 function visibleSheets(sheets: DrumSheet[] | undefined, look: ChartLook) {
   if (look.notation === 'none' || !sheets) return [];
-  return inPlayOrder(sheets.filter((sheet) => !sheet.hidden && sheet.bars.length));
+  return sheets.filter((sheet) => !sheet.hidden && sheet.bars.length);
 }
 
 /** A section's printed lyrics. Its own exception wins, then a lyric mode saved on the section

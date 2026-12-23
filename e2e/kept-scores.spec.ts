@@ -223,9 +223,18 @@ test('a new score waits on the next page, out of the way of anyone playing', asy
   await button(page, 'New score').first().click();
   await editorOf(page).getByLabel('Sheet name').fill('Shuffle');
   await button(editorOf(page), 'Snare').click();
+  const notice = noticeOf(page);
+  // The app goes while the draft is playing full screen, which had not let go of it.
+  await button(editorOf(page), 'Play full screen').click();
+  await expect(sheet(page, 'Shuffle')).toBeVisible();
+  await page.reload();
+  await expect(page).toHaveURL(/\/play$/);
+  await expect(sheet(page, 'Score not found')).toBeVisible();
+  await expect(notice).toBeHidden();
+  await button(sheet(page, 'Score not found'), 'Go back').click();
+  await expect(notice).toBeVisible();
 
   await page.goto(`/charts/${id}/play/chart`);
-  const notice = noticeOf(page);
   await expect(page.locator('.timeline-row').first()).toBeVisible();
   await expect(notice).toBeHidden();
   await page.goto(`/charts/${id}/edit`);

@@ -56,11 +56,14 @@ export function ScorePlayerBar({
   sheet,
   panel,
   onPanel,
+  links = true,
 }: {
   player: ScorePlayer;
   sheet: DrumSheet;
   panel: PlayerPanel | null;
   onPanel: (panel: PlayerPanel | null) => void;
+  /** Off where following a link would leave unsaved work behind. */
+  links?: boolean;
 }) {
   const { status, memory, range, climb } = player;
   const readout = usePlayReadout(player);
@@ -79,7 +82,7 @@ export function ScorePlayerBar({
           {panel === 'tempo' && <TempoPanel player={player} sheet={sheet} />}
           {panel === 'loop' && <LoopPanel player={player} bars={sheet.bars.length} />}
           {panel === 'click' && <ClickPanel player={player} />}
-          {panel === 'mix' && <MixPanel player={player} />}
+          {panel === 'mix' && <MixPanel player={player} link={links} />}
         </div>
       )}
       <div className={styles.bar} role="group" aria-label="Playback">

@@ -20,7 +20,7 @@ import {
 import { chartDisplayNames, chartsForSong, mainChart, primaryChart } from '@/lib/chart-names';
 import { setMainChart } from '@/lib/model-core';
 import { sortCollection } from '@/lib/collection-sort';
-import { BACKUP_TOO_LARGE, downloadProjectBackup } from '@/lib/backup';
+import { downloadProjectBackup } from '@/lib/backup';
 import { dayLabel } from '@/lib/dates';
 import { artistLabel, bpmLabel } from '@/lib/format';
 import { ActionMenu } from './action-menu';
@@ -32,6 +32,7 @@ import { NotFoundPage } from './not-found';
 import { useShellMenu } from './shell';
 import { ListenCover } from './listen-on';
 import { useToast } from './toast';
+import { useBackupCheck } from './use-backup-check';
 import { EmptyState } from './ui';
 import { NewArrangementSheet, RenameArrangementSheet } from './arrangement-sheet';
 import {
@@ -53,6 +54,7 @@ const DeleteItemDialog = lazyView(() => import('./delete-item').then((m) => m.De
 export function SongHub({ id }: { id: string }) {
   const { library, mutate } = useWorkspace();
   const { showToast } = useToast();
+  const { reportBackup } = useBackupCheck();
   const menu = useShellMenu();
   const router = useRouter();
   const params = useSearchParams();
@@ -186,16 +188,12 @@ export function SongHub({ id }: { id: string }) {
                                 label: 'Download project',
                                 icon: <Download size={16} aria-hidden="true" />,
                                 onClick: () => {
-                                  const downloaded = downloadProjectBackup(
-                                    library,
-                                    `${song.title}-${name}`,
-                                    {
+                                  void reportBackup(
+                                    downloadProjectBackup(library, `${song.title}-${name}`, {
                                       chartIds: [chart.id],
-                                    },
+                                    }),
+                                    'Project backup downloaded',
                                   );
-                                  if (downloaded) showToast('Project backup downloaded');
-                                  else
-                                    showToast(BACKUP_TOO_LARGE, { tone: 'notice', duration: 7000 });
                                 },
                               },
                               {

@@ -9,6 +9,7 @@ import {
   type Tempo,
 } from './section-tempo';
 import { sectionBars } from './bar-count';
+import { followCount } from './score-moves';
 import {
   newSection,
   type Chart,
@@ -1112,9 +1113,11 @@ export function applyAutoTimingToChart(
       section.barsAuto !== true ||
       section.barsConfident !== suggestion.snap.confident
     ) {
+      const was = sectionBars(section);
       section.bars = suggestion.snap.bars;
       section.barsAuto = true;
       section.barsConfident = suggestion.snap.confident;
+      followCount(section, was);
       applied = true;
     }
   }

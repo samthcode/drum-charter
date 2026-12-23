@@ -194,6 +194,15 @@ export function useSpaceToPlay(toggle: () => void, within: RefObject<HTMLElement
 }
 
 export type Climb = { by: number; every: number };
+/** What is chosen for one open score, and forgotten when it closes. */
+export type PlaySession = {
+  tempo: number | null;
+  speed: number;
+  range: readonly [number, number] | null;
+  feel?: Feel;
+  climb: Climb | null;
+  balance: Balance;
+};
 export type ScorePlayer = ReturnType<typeof useScorePlayer>;
 
 /** Play one score. `tempo` is the chart's, in quarter notes a minute. Without it the score's own
@@ -205,6 +214,7 @@ export function useScorePlayer({
   trying,
   loop: loops,
   countIn = true,
+  session,
 }: {
   owner: string;
   sheet: DrumSheet;
@@ -215,12 +225,14 @@ export function useScorePlayer({
   loop?: { on: boolean; range?: readonly [number, number] };
   /** Off, it starts at once whatever is remembered. */
   countIn?: boolean;
+  /** What another view of the score had chosen, to begin with. */
+  session?: PlaySession;
 }) {
   const { prefs, setPref } = usePreferences();
   const audio = useAudioActions();
   const usual = useSoundSettings();
   const tryKit = trying?.kit;
-  const [chosenBalance, setBalance] = useState(EVEN);
+  const [chosenBalance, setBalance] = useState(session?.balance ?? EVEN);
   const parts = useMemo(() => partsIn(sheet), [sheet]);
   // A solo whose drums have been taken out would leave silence with nothing to turn off.
   const balance = useMemo<Balance>(() => {
@@ -233,9 +245,9 @@ export function useScorePlayer({
   );
   const shared = useSyncExternalStore(subscribe, read, () => idle);
   const memory = trying ? TRYING : prefs.player;
-  const [chosen, setChosen] = useState<number | null>(null);
-  const [speed, setSpeed] = useState(1);
-  const [ownRange, setRange] = useState<readonly [number, number] | null>(null);
+  const [chosen, setChosen] = useState(session?.tempo ?? null);
+  const [speed, setSpeed] = useState(session?.speed ?? 1);
+  const [ownRange, setRange] = useState(session?.range ?? null);
   const [from, to] = (loops ? loops.range : ownRange) ?? [];
   // The same bars must stay the same object, or every render would change the music.
   const range = useMemo(
@@ -243,8 +255,8 @@ export function useScorePlayer({
     [from, to],
   );
   const looping = loops ? loops.on : memory.loop;
-  const [feel, setFeel] = useState<Feel | undefined>(undefined);
-  const [climb, setClimb] = useState<Climb | null>(null);
+  const [feel, setFeel] = useState(session?.feel);
+  const [climb, setClimb] = useState(session?.climb ?? null);
   const natural = chartTempo ?? ownTempo(sheet) ?? memory.tempo;
   const tempo = chosen ?? natural;
   const { swing } = prefs.playback;
@@ -289,12 +301,12 @@ export function useScorePlayer({
       });
   }, [owner, sheet, play, sound]);
 
-  function start(bar?: number) {
+  function start(bar?: number, index?: number) {
     audio.stop();
-    if (player) player.play(owner, { sheet, play, sound, bar });
+    if (player) player.play(owner, { sheet, play, sound, bar, index });
     else
       void loadPlayer().then(
-        (ready) => ready.play(owner, { ...latest.current, bar }),
+        (ready) => ready.play(owner, { ...latest.current, bar, index }),
         () => undefined,
       );
   }
@@ -314,10 +326,13 @@ export function useScorePlayer({
       else player?.pause();
     },
     stop: () => player?.stop(owner),
-    /** Go to a bar. It carries on from there if it is playing. */
-    seek: (bar: number) => player?.seek(bar),
+    /** Go to a bar, or to one of the times it is played. It carries on from there if it is
+     * playing. */
+    seek: (bar: number, index?: number) => player?.seek(bar, index),
     position: () => (player?.state().owner === owner ? player.position() : null),
-    /** Everything that is struck in one time through. */
+    /** The music being played, one time through. */
+    music: () => (player?.state().owner === owner ? player.music() : null),
+    /** Everything that is struck in it. */
     strokes: () => (player?.state().owner === owner && player.music()?.strokes) || [],
     tempo,
     /** The tempo it would have without a change here, and where that comes from. */
@@ -344,5 +359,15 @@ export function useScorePlayer({
     parts,
     balance,
     setBalance,
+    /** Everything chosen here, for another view of the same score to take on. */
+    session: { tempo: chosen, speed, range: ownRange, feel, climb, balance } as PlaySession,
+    adopt(next: PlaySession) {
+      setChosen(next.tempo);
+      setSpeed(next.speed);
+      setRange(next.range);
+      setFeel(next.feel);
+      setClimb(next.climb);
+      setBalance(next.balance);
+    },
   };
 }

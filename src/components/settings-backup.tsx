@@ -18,6 +18,7 @@ import { AppLink } from './app-link';
 import { useWorkspace, useWorkspaceStatus } from './workspace';
 import { useBackupHealth, usePreferences } from './preferences';
 import { useToast } from './toast';
+import { useBackupCheck } from './use-backup-check';
 import { Button, Busy, ErrorMessage, Field, PillSheet } from './ui';
 import { PillHeroButton, PillIconCell } from './pill-dock';
 import { ChoiceSetting, PageLayout, SettingsGroup, SwitchSetting } from './settings-controls';
@@ -87,6 +88,7 @@ export function BackupPage() {
   const { prefs, setPref, replacePrefs } = usePreferences();
   const { backupHealth, markBackupDone, forgetLibraryEdits } = useBackupHealth();
   const { showToast } = useToast();
+  const { reportBackup, outcome } = useBackupCheck();
 
   const input = useRef<HTMLInputElement>(null);
   const [backup, setBackup] = useState<Backup | null>(null);
@@ -119,8 +121,11 @@ export function BackupPage() {
       recovery.offer(library, prefs.includePrefsInBackup ? prefs : undefined);
       return;
     }
-    markBackupDone();
-    showToast('Backup downloaded. Keep the file somewhere safe.');
+    void reportBackup(
+      downloaded,
+      'Backup downloaded. Keep the file somewhere safe.',
+      markBackupDone,
+    );
   }
 
   async function readFile(file?: File) {
@@ -458,6 +463,7 @@ export function BackupPage() {
           {(leftBehind.length > 0 || hasScoreDrafts()) && (
             <p>The unsaved edits and scores kept from earlier are deleted too.</p>
           )}
+          {outcome}
           <form
             id={deleteFormId}
             className="delete-chart-confirm"
