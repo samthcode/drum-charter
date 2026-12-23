@@ -5319,7 +5319,8 @@ html[data-scroll-locked='true'] .sheet-head {
     background: linear-gradient(to top, var(--canvas) var(--scrim-solid), transparent);
   }
   /* This zero-height anchor sits immediately before the shelf, below search
-     results and page dots. The edge follows every frame of the toast spring. */
+     results and page dots. The edge follows every frame of the toast spring: solid for
+     20px above the shelf, then a short fade, so a list never ends in a cut line. */
   .pill-backdrop {
     display: var(--dock-backdrop-display, none);
     position: relative;
@@ -5331,9 +5332,9 @@ html[data-scroll-locked='true'] .sheet-head {
   .pill-backdrop::before {
     content: '';
     position: absolute;
-    inset: -20px 0 auto;
+    inset: -42px 0 auto;
     height: 100dvh;
-    background: var(--canvas);
+    background: linear-gradient(to bottom, transparent, var(--canvas) 22px);
   }
   @media (prefers-color-scheme: light) {
     .app-shell {
@@ -8206,6 +8207,9 @@ html[data-scroll-locked='true'] .sheet-head {
   .route-stage {
     position: relative;
     min-height: 100%;
+    /* The glide starts a page a little to the right. Left to overflow, it widens the document,
+       and mobile Chromium then grows its layout viewport and drops the fixed dock off screen. */
+    overflow-x: clip;
   }
   .route-layer {
     position: relative;
