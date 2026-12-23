@@ -8,6 +8,7 @@ High-level structure of DrumCharter: application boundary, routes, core records 
 - A client workspace (`WorkspaceProvider` in `src/components/workspace.tsx`) owns the entire library in browser IndexedDB. There are no accounts, chart endpoints or server database.
 - The only server route is `/api/music`, which mediates bounded provider requests (catalogue search, lyrics, previews, BPM and beat positions). See [docs/providers.md](providers.md).
 - The catch-all page (`src/app/[...route]`) renders `DrumCharterApp` (`src/components/app.tsx`), which picks a lazily loaded client view from the path. `src/lib/route-transition.ts` derives transition direction from route depth.
+- A score played full screen has an address of its own but opens **over** the page it came from. `src/lib/navigation.ts` keeps that page's address in the history entry, so `useAppPathname` still names the page beneath and nothing in it is unmounted, an unsaved draft included. Opened from its address alone, the page beneath is the library or the chart it belongs to.
 
 ## Routes
 
@@ -23,6 +24,8 @@ High-level structure of DrumCharter: application boundary, routes, core records 
 | `/charts/:id/play/:view?`                    | Standalone read-only gig mode for one song.                                                            |
 | `/sheet-music`                               | Search, create, preview and edit reusable drum scores.                                                 |
 | `/sheet-music/:id/export`                    | Score export: the shared export page for one score.                                                    |
+| `/sheet-music/:id/play`                      | A score playing full screen, over the page beneath.                                                    |
+| `/charts/:id/scores/:scoreId/play`           | The same for a chart's own copy of a score, at the chart's tempo.                                      |
 | `/setlists`, `/setlists/:id`                 | Setlist library and running order.                                                                     |
 | `/setlists/:id/play/:entryId/:view?`         | Setlist gig mode for one entry.                                                                        |
 | `/charts/:id/export`, `/setlists/:id/export` | Shared PDF/Markdown/text export page (`?hub=` returns Back to the song hub).                           |

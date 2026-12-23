@@ -19,6 +19,7 @@ Plays drum scores with recorded and built-in kits: the player in the score previ
 - `src/components/use-score-player.ts` — the React side: settings, tempo, loop, Space and auditioning.
 - `src/components/score-player.tsx`, `score-stage.tsx`, `score-progress.tsx` — the preview's player, playhead and readout.
 - `src/components/score-editor-player.tsx` — the editor's player.
+- `src/components/play-view.tsx`, `play-stage.tsx`, `play-layout.ts` — the full-screen player: its controls, how it moves and where everything goes. `src/lib/play-route.ts` has its addresses and what the page hands over to it.
 - `src/components/settings-sounds.tsx` — Settings → Drum sounds, with the credits.
 - `scripts/build-sounds.py` — makes `public/sounds` and `recorded.json` from the original sample libraries.
 
@@ -28,6 +29,9 @@ Plays drum scores with recorded and built-in kits: the player in the score previ
 - **Every kit covers every sound:** a recorded kit borrows what it lacks (`LENDERS`, the `shared` files, then `STAND_INS`). `kits.test.ts` fails if a drum or technique has no source. Only a buzz and a mallet roll may be missing, as hands make those from other strokes.
 - **Levels live in one place:** recordings are stored near full scale with their measured loudness. `LEVELS` in `kits.ts` says how loud each sound is beside a full snare stroke, so kits can be mixed freely. Never balance a kit by editing its files.
 - **The playhead reads the engraver's layout:** `score-stage.tsx` lays a score out with the same `scoreLines` and `computeSystem` as `DrumScore`, and draws over it. `DrumSystem` stays unaware of playback.
+- **Full screen lays music out as it is played:** `play-layout.ts` puts bars in the order of `playOrder`, so what comes after a repeat, a D.C. or a loop is always the next thing along. A page that fits keeps still, as it is written. At any size, a line shows all of the next bar and a sliding line shows a bar's length past the playhead. When a bar is too wide for that, `ahead` is false and the player says so. `play-layout.test.ts` checks this on every size of screen.
+- **Full screen never changes the engraving:** lines come from `scoreLines`, cut where the music jumps. A sliding line is one long `computeSystem`, drawn a bar at a time through `systemPieces`. The one thing written differently is a repeat sign that would now follow another bar: its music is written out.
+- **The page beneath stays as it was:** an open draft guards Back and hears every key, so anything that listens on `window` must ignore keys while `playingPath()` is set.
 - **Nothing sounds without a tap:** the context opens inside a tap, as phones require. Load the player ahead of time so the first tap can start it. Auditioning never claims the speaker from other apps.
 - **Mute and solo belong to one open score:** they live in `useScorePlayer`, end when the score closes, and are ignored for a part the score does not use. Anything muted or soloed shows on the button that opens the mix. Single hits and Settings never use them.
 - **Leaving stops it:** each view plays under its own `owner`, and stops it when it unmounts. Starting one score, a song preview or Play stops the last.
@@ -45,11 +49,13 @@ Plays drum scores with recorded and built-in kits: the player in the score previ
 - **A roll is handed over whole:** a stroke with a `length` may already be under way when the music starts, seeks or changes. `addRun` plays what is left of it.
 - **Accents go past full strength:** a stroke's `velocity` can reach 1.5, so an accent in _ff_ still stands out. That needs the room `HEADROOM` leaves under the limiter. Raise either and accents flatten first.
 - **Loop ranges must keep their identity:** a new `play` object is a change to the music. Memoise anything passed into it.
+- **A sliding line is eased:** notes are not evenly spaced in time, so following each one would make the line lurch. `slideTrack` averages its place over a beat, and the playhead moves a few pixels to stay on the notes.
+- **A bar can be played twice in the same pass** after a D.C., so say which with its `index` among the played bars, not its number and pass.
 - **Tempo units:** the engine counts quarter notes a minute. `quarterTempo` converts from the beat of a chart's metre and `countedBeat` converts for display.
 - **iPhone silent switch:** `navigator.audioSession.type = 'playback'` lets a score sound with the switch on, if Settings allows it.
 
 ## Verification checklist
 
 - Unit tests: `src/lib/playback/*.test.ts`. `test-audio.ts` stands in for the speaker, network and worker, so the player's timing can be tested.
-- Browser tests: `e2e/playback.spec.ts`.
+- Browser tests: `e2e/playback.spec.ts` and `e2e/play-view.spec.ts`.
 - Nobody can review a sound in a diff. After changing levels, sounds or the mixer, render through `OfflineAudioContext` and compare loudness, peak, onset, DC and balance before and after.
