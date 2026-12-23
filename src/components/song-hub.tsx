@@ -144,7 +144,7 @@ export function SongHub({ id }: { id: string }) {
                           )}
                         </div>
                         <p className="arrangement-meta">
-                          {bpmLabel(chart.content.bpm)}
+                          {bpmLabel(chart.content)}
                           {chart.content.meter ? ` · ${chart.content.meter}` : ''}
                         </p>
                       </Link>

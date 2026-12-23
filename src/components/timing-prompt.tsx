@@ -3,7 +3,10 @@
 import { useRef, useState } from 'react';
 import { ChevronRight, LoaderCircle } from 'lucide-react';
 import type { Chart } from '@/lib/model-core';
+import { sectionStart } from '@/lib/section-tempo';
 import { sheetLabel } from '@/lib/sheet';
+import { songTempo } from '@/lib/song-tempo';
+import { tempoText } from '@/lib/tempo-unit';
 import type { TimingReview } from '@/lib/timing-review';
 import { usePreferences } from './preferences';
 import { PillSheet, type PillSheetHandle } from './ui';
@@ -23,14 +26,15 @@ export function TempoLoading() {
 
 export function TimingSummary({ chart, review }: { chart: Chart; review: TimingReview }) {
   const { prefs } = usePreferences();
-  const { bpm } = chart.content;
+  const { content } = chart;
+  const song = songTempo({ ...content, bpm: review.bpm });
   return (
     <>
       <div className={timingStyles.line}>
         Song tempo{' '}
         <strong>
-          {bpm !== review.bpm && bpm ? `${bpm} → ` : ''}
-          {review.bpm} BPM
+          {content.bpm !== review.bpm && content.bpm ? `${content.bpm} → ` : ''}
+          {tempoText(song)}
         </strong>
       </div>
       {review.sections.map((row) => {
@@ -40,7 +44,7 @@ export function TimingSummary({ chart, review }: { chart: Chart; review: TimingR
             {sheetLabel(section, chart.content.sections, prefs.sectionNumbering) || 'Section'}
             <strong>
               {row.uncertain ? '~' : ''}
-              {row.bpm} BPM
+              {tempoText({ ...sectionStart(content.sections, row.id, song), bpm: row.bpm })}
             </strong>
           </div>
         );
@@ -73,7 +77,7 @@ export function TimingPrompt({
   const label =
     review &&
     (bpm !== review.bpm
-      ? `${bpm ? bpm + ' → ' : ''}${review.bpm} BPM`
+      ? `${bpm ? bpm + ' → ' : ''}${tempoText(songTempo({ ...chart.content, bpm: review.bpm }))}`
       : `${review.sections.length} tempo change${review.sections.length === 1 ? '' : 's'}`);
   // Keep only the text for the closing transition. Actions always use the live review.
   const [lastLabel, setLastLabel] = useState(label);

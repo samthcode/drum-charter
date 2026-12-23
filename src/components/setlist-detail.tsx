@@ -307,12 +307,7 @@ export function SetlistView({ id }: { id: string }) {
                         ? (chartLabels.get(resolved.chart.id) ?? resolved.chart.content.name)
                         : '',
                     // One part, so the tempo and time wrap together.
-                    [
-                      resolved.chart.content.bpm ? bpmLabel(resolved.chart.content.bpm) : '',
-                      dur ?? '',
-                    ]
-                      .filter(Boolean)
-                      .join(' · '),
+                    [bpmLabel(resolved.chart.content, ''), dur ?? ''].filter(Boolean).join(' · '),
                   ].filter(Boolean)
                 : [];
               return (
