@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CROSS_STICKS } from './drum-style';
 import { DEFAULT_LISTEN_PROVIDER, LISTEN_PROVIDERS, parseListenProviders } from './listen';
 import { DEFAULT_SHEET_MUSIC_SCALE, SHEET_MUSIC_SCALE_MAX, SHEET_MUSIC_SCALE_MIN } from './drums';
 import { legacyRecentRows, parsePresets } from './preferences-core';
@@ -53,6 +54,7 @@ const PreferencesFields = z.object({
     .default(DEFAULT_SHEET_MUSIC_SCALE),
   chartDensity: ChartDensitySchema.default('standard'),
   drumPasteMode: DrumPasteModeSchema.default('overwrite'),
+  crossStick: z.enum(CROSS_STICKS).default('cross'),
   defaultHighlights: DefaultHighlightsSchema.default('chorus-bridge'),
   highlightPalette: HighlightPaletteSchema.default('orchid'),
   showPinnedCues: z.boolean().default(true),

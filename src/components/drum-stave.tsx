@@ -55,6 +55,7 @@ import { curve } from './drum-curves';
 import { beamOffset, glyph, heads, line } from './drum-glyphs';
 import type { symbols } from './music-symbols';
 import { PolyrhythmStave, strokeLabels } from './polyrhythm-stave';
+import { useCrossStick } from './use-cross-stick';
 import styles from './drum-stave.module.css';
 
 function metre(value: string, y: number, start = 39) {
@@ -1181,6 +1182,7 @@ export const StripBar = memo(
     first: boolean;
     change: boolean;
   }) {
+    useCrossStick();
     const { bars, offset, ranges } = editorBars(bar, sheet, index);
     const stave = { ranges, showMeter: first || change, width: 410 * bars.length };
     const layout = computeSystem(bars, meter, stave, false, !first, sheet, offset);
@@ -1256,6 +1258,7 @@ export const DrumScore = memo(function DrumScore({
   frameClassName?: string;
   frameOverlay?: ReactNode;
 }) {
+  useCrossStick();
   const container = useRef<HTMLSpanElement>(null);
   const labelId = useId();
   // PillSheet measures its natural height immediately on showModal, before

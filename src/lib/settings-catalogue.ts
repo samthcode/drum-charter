@@ -94,6 +94,12 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
       'copy clipboard drum editor score notation steps subdivisions beats bars new bar overwrite replace',
   },
   {
+    id: 'cross-stick',
+    page: 'sheet',
+    label: 'Cross-stick notehead',
+    keywords: 'rim click side stick snare drum notation symbol x circled sheet music score',
+  },
+  {
     id: 'listen',
     page: 'sheet',
     label: 'Tap to listen on',

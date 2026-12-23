@@ -54,6 +54,7 @@ export function HitTools({
           Flam
         </button>
       )}
+      {drum === 'pedal' && option('splash', 'Splash')}
       {!isFoot(drum) && (
         <>
           {(['flam', 'drag', 'buzz'] as const).map((s) =>

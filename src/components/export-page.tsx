@@ -68,6 +68,7 @@ import { NotFoundPage } from './not-found';
 import { PillAnchorLink, PillDock, PillHeroButton, PillIconCell } from './pill-dock';
 import { PRINT_FONT_CSS, PrintPage, type HitHandlers } from './print-page';
 import { useToast } from './toast';
+import { useCrossStick } from './use-cross-stick';
 import { EmptyState } from './ui';
 import { useWorkspace } from './workspace';
 import styles from './export-page.module.css';
@@ -381,9 +382,11 @@ function ExportEditor({ subject }: { subject: Subject }) {
   // Layout follows the controls a beat behind, so sliders and drags stay smooth on long charts.
   const deferredLook = useDeferredValue(look);
   const deferredSections = useDeferredValue(choice.sections);
+  const crossStick = useCrossStick();
   const output = useMemo(
     () => subject.produce(deferredLook, deferredSections),
-    [subject, deferredLook, deferredSections],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the engraving reads the cross-stick style
+    [subject, deferredLook, deferredSections, crossStick],
   );
   const pages = useMemo(() => (format === 'pdf' ? output.pages() : []), [output, format]);
   const text = useMemo(
@@ -397,7 +400,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
   const thumbs = useMemo(
     () =>
       options.map((option): Preset => {
-        const key = `${subject.contentKey}|${option.id}|${JSON.stringify(option.look)}`;
+        const key = `${crossStick}|${subject.contentKey}|${option.id}|${JSON.stringify(option.look)}`;
         return {
           id: option.id,
           name: option.name,
@@ -405,7 +408,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
           thumb: cachedThumb(key, () => subject.thumb(option.look, {})),
         };
       }),
-    [options, subject],
+    [options, subject, crossStick],
   );
   const currentPreset = thumbs.find((item) => item.id === preset.id) ?? thumbs[0];
 
