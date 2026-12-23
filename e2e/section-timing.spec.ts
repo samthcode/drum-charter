@@ -234,6 +234,45 @@ test('a neighbouring estimate changes only when the drummer chooses to update it
   await expect(page.getByRole('button', { name: /^Edit Verse 1 bars: 9/ })).toBeVisible();
 });
 
+test('looking at Timing changes nothing, even where an automatic count is out of date', async ({
+  page,
+}) => {
+  await openChart(page, false, (chart) => {
+    chart.content.bpmAuto = false;
+    // 20 seconds at 100 BPM is 8 bars.
+    for (const section of chart.content.sections) Object.assign(section, { bars: 8 });
+    Object.assign(chart.content.sections[0], { bars: 4, barsAuto: true });
+  });
+  const dialog = page.getByRole('dialog');
+  const button = (name: string | RegExp) =>
+    dialog.getByRole('button', { name, exact: typeof name === 'string' });
+  const estimates = dialog.getByRole('group', { name: 'Bar counts this changes' });
+  const bars = page.getByRole('button', { name: 'Edit Intro bars: 4' });
+  await bars.click();
+  await button(/^Timing/).click();
+  await expect(page.getByLabel('Section BPM')).toBeVisible();
+  await expect(estimates).toHaveCount(0);
+  await button('Done').click();
+  await expect(page.getByLabel('Bar count or expression')).toHaveValue('4');
+  await button('Cancel').click();
+  await expect(dialog).toHaveCount(0);
+
+  await bars.click();
+  await button(/^Timing/).click();
+  await button('Done').click();
+  await button('Save').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(bars).toBeVisible();
+
+  // A change to the timing brings the estimate up to date, and says so.
+  await bars.click();
+  await button(/^Timing/).click();
+  await page.getByLabel('Section BPM').fill('200');
+  await expect(estimates).toContainText('Intro · 4 →');
+  await page.getByLabel('Section BPM').fill('');
+  await expect(estimates).toHaveCount(0);
+});
+
 test('a count the drummer set does not follow the timing, so no change is stated', async ({
   page,
 }) => {

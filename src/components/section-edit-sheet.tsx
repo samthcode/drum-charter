@@ -31,6 +31,7 @@ import {
   isUncertainBars,
   noteText,
   sectionDoubt,
+  sectionTimingDraft,
   sheetDisplayRole,
   sheetHighlight,
   sheetLabel,
@@ -414,9 +415,10 @@ export function SectionEditSheet({
     const to = ownCountFollows ? ownEstimate(nextTiming) : undefined;
     return to === undefined || to === section.bars ? null : { from: section.bars, to };
   }
-  function estimateRows(nextTiming?: SectionTimingDraft) {
+  /** `changed` is false on a Timing page where nothing has been, whatever its estimates say now. */
+  function estimateRows(nextTiming?: SectionTimingDraft, changed = true) {
     const list = nextTiming ? changesFor(nextTiming) : changes;
-    const own = nextTiming && !isCue ? ownChange(nextTiming) : null;
+    const own = nextTiming && changed && !isCue ? ownChange(nextTiming) : null;
     if (!list.length && !own) return null;
     return (
       <div
@@ -688,13 +690,13 @@ export function SectionEditSheet({
           <SectionTiming
             initial={timing ?? section}
             preview={preview}
-            aside={(next) => estimateRows(next)}
+            aside={(next = timing) => estimateRows(next ?? sectionTimingDraft(section), !!next)}
             before={before}
             bars={count}
             barsAt={followsEstimates || automatic ? ownEstimate : undefined}
             formId={formId}
             onDone={(next) => {
-              patch({ timing: next });
+              if (next) patch({ timing: next });
               backToSection();
             }}
           />
