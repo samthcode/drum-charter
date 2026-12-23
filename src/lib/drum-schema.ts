@@ -139,6 +139,7 @@ export const DrumSheetSchema = z
     folder: ScoreFolderSchema.optional(),
     hidden: z.boolean().optional(),
     scale: z.int().min(SHEET_MUSIC_SCALE_MIN).max(SHEET_MUSIC_SCALE_MAX).optional(),
+    playsFrom: z.object({ bar: z.int().min(1).max(9999), loop: z.boolean().optional() }).optional(),
     signs: z.array(z.object({ bar: index, kind: z.enum(['one', 'two', 'written']) })).optional(),
     passages: z
       .array(

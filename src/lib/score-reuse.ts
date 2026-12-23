@@ -1,5 +1,7 @@
+import { sectionBars } from './bar-count';
 import { musicCopy, type DrumSheet, type LinkedPlace } from './drums';
 import type { Section } from './model-core';
+import { carryPlace } from './score-placement';
 
 /** Where an open form wants its scores as well, by placement and then by section.
  * Anything not chosen stays as the chart has it. */
@@ -63,6 +65,7 @@ export function reuseSheets(
   sheets: readonly DrumSheet[],
   choices: ReuseChoices,
 ) {
+  const open = sections.find((s) => s.id === openId);
   const added = new Set<string>();
   const removed = new Set<string>();
   for (const sheet of sheets) {
@@ -72,7 +75,11 @@ export function reuseSheets(
       const section = sections.find((s) => s.id === id);
       if (!section || section.id === openId || holds(section, sourceId) === on) continue;
       if (on) {
-        section.sheets = [...(section.sheets ?? []), { ...musicCopy(sheet), sourceId }];
+        const playsFrom = carryPlace(sheet, open ? sectionBars(open) : null, sectionBars(section));
+        section.sheets = [
+          ...(section.sheets ?? []),
+          { ...musicCopy(sheet), sourceId, ...(playsFrom && { playsFrom }) },
+        ];
         added.add(id);
       } else {
         const kept = section.sheets!.filter((s) => s.sourceId !== sourceId);
