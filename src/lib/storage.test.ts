@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { openDB } from 'idb';
 import { moveToDeleted, restoreDeleted } from './recently-deleted';
 import { resolveSetlistEntry } from './setlists';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDemo } from './demo';
 import { newDrumSheet } from './drums';
 import { backupJson } from './backup';
@@ -160,13 +160,18 @@ describe('local transactional repository', () => {
     await db.put('library', { ...library, revision: 1 }, 'root');
     const opened = await readLibrary();
     opened.charts[0].content.notes = 'Brushes';
-    expect(await saveLibrary(opened, 1)).toBe(2);
+    // Telling a filled-in version from a changed one starts the save over: once, not every time.
+    const abort = vi.spyOn(IDBTransaction.prototype, 'abort');
+    expect(await saveLibrary(structuredClone(opened), 1)).toBe(2);
+    expect(await saveLibrary(structuredClone(opened), 2)).toBe(3);
+    expect(abort).toHaveBeenCalledTimes(1);
+    abort.mockRestore();
     const after = (await db.get('library', 'root')) as Library;
     db.close();
     expect(after.charts[0].content.notes).toBe('Brushes');
     expect(JSON.stringify(after.versions[0])).toBe(JSON.stringify(stored));
     opened.versions[0].content.notes = 'Unexpected version rewrite';
-    await expect(saveLibrary(opened, 2)).rejects.toThrow('immutable');
+    await expect(saveLibrary(opened, 3)).rejects.toThrow('immutable');
   });
   it('can still save after importing beside a frozen version containing named sheet music', async () => {
     const library = fixture();
