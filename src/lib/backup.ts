@@ -72,12 +72,12 @@ export function downloadLibraryBackup(
   return saveBackupFile(filename, buildLocalBackup(library, undefined, undefined, preferences));
 }
 
-/** Download a single chart or setlist project backup with a consistent dated filename. */
+/** Download some arrangements, or a setlist, as a project backup with a dated filename. */
 export function downloadProjectBackup(
   library: Library,
   name: string,
-  scope: { chartId?: string; setlistId?: string },
+  scope: { chartIds?: readonly string[]; setlistId?: string },
 ): string | null {
   const filename = `${fileSlug(name)}-project-${dateStamp()}.json`;
-  return saveBackupFile(filename, buildLocalBackup(library, scope.chartId, scope.setlistId));
+  return saveBackupFile(filename, buildLocalBackup(library, scope.chartIds, scope.setlistId));
 }

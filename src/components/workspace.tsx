@@ -15,9 +15,9 @@ import {
 } from 'react';
 import {
   emptyLibrary,
+  newVersion,
   now,
   renumberChartNames,
-  uid,
   type Chart,
   type ChartVersion,
   type Library,
@@ -29,6 +29,7 @@ import {
   subscribeHistory,
   writeHistory,
 } from '@/lib/chart-history';
+import { settleMainCharts } from '@/lib/chart-names';
 import { preserveRemovedMusic, relinkMusic } from '@/lib/drums';
 import {
   ConflictError,
@@ -122,6 +123,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       return;
     }
     renumberChartNames(value.charts);
+    settleMainCharts(value);
     revision.current = value.revision;
     dirty.current = false;
     paused.current = false;
@@ -143,6 +145,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       .then((value) => {
         if (cancelled) return;
         renumberChartNames(value.charts);
+        settleMainCharts(value);
         revision.current = value.revision;
         publish(value);
         updateStatus('saved');
@@ -241,6 +244,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       const next = structuredClone(current.current);
       fn(next);
       renumberChartNames(next.charts);
+      settleMainCharts(next, current.current);
       generation.current++;
       dirty.current = true;
       publish(next);
@@ -276,26 +280,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const saveVersion = useCallback(
     (id: string) => {
-      const chart = current.current.charts.find((c) => c.id === id);
-      if (!chart) return;
-      const song = current.current.songs.find((s) => s.id === chart.songId);
-      if (!song) return;
-      const version: ChartVersion = {
-        id: uid(),
-        chartId: id,
-        song: structuredClone(song),
-        number:
-          Math.max(
-            0,
-            ...current.current.versions.filter((v) => v.chartId === id).map((v) => v.number),
-          ) + 1,
-        createdAt: now(),
-        content: structuredClone(chart.content),
-        lyricsPermitted: chart.source.permitted,
-        attribution: chart.source.attribution,
-        sourceWarnings: structuredClone(chart.source.warnings),
-        source: structuredClone(chart.source),
-      };
+      const version = newVersion(current.current, id);
+      if (!version) return;
       mutate((lib) => {
         lib.versions.push(version);
       });

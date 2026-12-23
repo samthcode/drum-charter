@@ -11,14 +11,12 @@ export function pluralize(count: number, singular: string, plural = `${singular}
   return `${count} ${count === 1 ? singular : plural}`;
 }
 
-/** A tempo as read in a list. Pass a chart's content so 6/8 says which beat it counts. */
+/** A chart's tempo as read in a list. 6/8 says which beat it counts. */
 export function bpmLabel(
-  tempo: number | Pick<ChartContent, 'bpm' | 'meter' | 'tempoUnit'> | null | undefined,
+  content: Pick<ChartContent, 'bpm' | 'meter' | 'tempoUnit'>,
   fallback = 'BPM not set',
 ): string {
-  if (!tempo) return fallback;
-  if (typeof tempo === 'number') return `${tempo} BPM`;
-  return tempo.bpm ? tempoText(songTempo(tempo)) : fallback;
+  return content.bpm ? tempoText(songTempo(content)) : fallback;
 }
 
 export function durationLabel(seconds: number | null | undefined): string {

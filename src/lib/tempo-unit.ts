@@ -148,6 +148,18 @@ export function shownTempo(tempo: Tempo): { bpm: number; unit: TempoUnit | undef
   return { bpm: convertBpm(tempo, choices[0]), unit: choices[0] };
 }
 
+/**
+ * How fast the beat a drummer feels goes by, whatever unit the number was written in: dotted
+ * crotchets in 6/8, minims in 2/2, crotchets elsewhere. Songs are compared by this.
+ */
+export function pulseBpm(tempo: Tempo) {
+  const { bottom } = parts(tempo.meter);
+  return convertBpm(
+    tempo,
+    isCompound(tempo.meter) ? 'dotted-quarter' : bottom === 2 ? 'half' : 'quarter',
+  );
+}
+
 /** Whether a bare BPM would leave its unit in doubt. */
 function saysUnit(meter?: string, unit?: TempoUnit) {
   const written = writtenUnit(meter);

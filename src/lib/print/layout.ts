@@ -1567,6 +1567,8 @@ function layoutUnit(look: ChartLook, build: (c: Ctx, width: number) => Unit) {
 }
 
 export type SetlistCover = {
+  /** What the cover calls the collection, unless it is a setlist. */
+  kind?: string;
   name: string;
   notes: string;
   entries: { title: string; detail: string; tempo: string; bars: string; note: string }[];
@@ -1589,7 +1591,7 @@ function coverBlocks(c: Ctx, cover: SetlistCover, width: number): Block[] {
       head.paragraph(
         [
           {
-            text: `Setlist · ${cover.entries.length} song${cover.entries.length === 1 ? '' : 's'}`,
+            text: `${cover.kind ?? 'Setlist'} · ${cover.entries.length} song${cover.entries.length === 1 ? '' : 's'}`,
             style: c.style(0.9, { color: SUB }),
           },
         ],
@@ -1681,7 +1683,7 @@ export function layoutSet(
     const c = context(look, 1);
     const unit: Unit = {
       label: cover.name,
-      footer: 'Setlist',
+      footer: cover.kind ?? 'Setlist',
       blocks: coverBlocks(c, cover, frame.width - 2 * frame.margin),
       cols: 1,
       colGap: 0,

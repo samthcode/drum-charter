@@ -2,8 +2,9 @@
 
 import { useRef, useState } from 'react';
 import { Crown, Plus, Search } from 'lucide-react';
-import { chartDisplayNames, chartsForSong, mainChart, songMatches } from '@/lib/chart-names';
+import { chartDisplayNames, chartsForSong, mainChart } from '@/lib/chart-names';
 import { artistLabel, pluralize } from '@/lib/format';
+import { songMatches } from '@/lib/search';
 import { requestNewChart } from './new-chart';
 import { useWorkspace } from './workspace';
 import { Button, EmptyState, PillSheet, type PillSheetHandle } from './ui';

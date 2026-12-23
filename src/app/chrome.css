@@ -434,7 +434,8 @@
     position: relative;
     transition: background-color var(--dur-instant) ease;
   }
-  .search-hit:not(:last-child)::after {
+  .search-hit:not(:last-child)::after,
+  li:not(:last-child) > .search-hit::after {
     content: '';
     position: absolute;
     right: 4px;
@@ -447,6 +448,55 @@
   .search-hit:focus-visible,
   .search-hit:active {
     background: rgba(255, 255, 255, 0.04);
+  }
+  .search-hit:disabled {
+    cursor: default;
+  }
+  .search-hit:disabled:not([aria-busy]) {
+    opacity: 0.5;
+  }
+  /* What Enter opens. Arrow keys move it. */
+  .search-hit[data-highlighted] {
+    border-radius: var(--selection-radius);
+    background: var(--selection-fill);
+  }
+  .search-hit[data-highlighted]::after,
+  .search-hit:has(+ [data-highlighted])::after {
+    opacity: 0;
+  }
+  .search-hit-end {
+    flex: none;
+    margin-left: auto;
+    color: var(--muted);
+  }
+  .search-more {
+    min-height: 44px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .search-error {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 10px 4px;
+  }
+  .search-error > :first-child {
+    flex: 1;
+    margin: 0;
+  }
+  .search-error > button {
+    min-height: 44px;
+    flex: none;
+    padding: 0 10px;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .search-status[data-waiting] {
+    color: var(--text);
   }
   .search-hit .song-art {
     width: 44px;
@@ -3053,9 +3103,6 @@ html[data-scroll-locked='true'] .sheet-head {
   overflow-wrap: anywhere;
 }
 .library-song-copy > small {
-  display: flex;
-  align-items: center;
-  gap: 4px;
   margin-top: 1px;
   font-size: 11px;
   color: var(--muted);
@@ -3079,14 +3126,14 @@ html[data-scroll-locked='true'] .sheet-head {
     background-color var(--dur-instant) ease,
     color var(--dur-instant) ease;
 }
-.song-alternatives > svg {
+.song-alternatives > svg:last-child {
   transition: transform var(--dur-fast) var(--ease-out);
 }
 .song-alternatives[aria-expanded='true'] {
   color: var(--selection-ink);
   background: var(--selection-fill);
 }
-.song-alternatives[aria-expanded='true'] > svg {
+.song-alternatives[aria-expanded='true'] > svg:last-child {
   transform: rotate(180deg);
 }
 .song-hub-shortcut {
@@ -3259,6 +3306,7 @@ html[data-scroll-locked='true'] .sheet-head {
 }
 .choice-drawer-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
 }
 .choice-drawer-option {
