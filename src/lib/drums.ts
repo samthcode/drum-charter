@@ -8,13 +8,7 @@ import {
   type Jump,
   type Passage,
 } from './drum-form';
-import {
-  beatLengths,
-  meterText,
-  signatureOf,
-  supportedMeter,
-  type DrumMeter,
-} from './drum-metres';
+import { beatLengths, meterText, signatureOf, supportedMeter, type DrumMeter } from './drum-metres';
 import { pluralize } from './format';
 import { uid } from './uid';
 
