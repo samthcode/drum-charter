@@ -5218,6 +5218,31 @@ html[data-scroll-locked='true'] .sheet-head {
   padding-top: max(12px, env(safe-area-inset-top, 0px));
 }
 
+/* A row that folds away while music is read, at the pace of the header above it. */
+.fold {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease,
+    visibility 320ms;
+}
+.fold > * {
+  min-height: 0;
+  overflow: hidden;
+}
+.fold[data-away='true'],
+.app-shell:has(.sheet-page:is([data-focused='true'], [data-gig='true'])) .kept-work {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+}
+.sheet-prompt > * {
+  /* Room for the focus ring, which the fold would otherwise cut. */
+  margin: -4px;
+  padding: 4px;
+}
+
 /* Shared transient confirmation toast pill. */
 .toast-pill {
   position: fixed;

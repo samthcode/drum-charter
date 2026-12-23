@@ -1510,7 +1510,7 @@ function ChartReader({
   const cutHref = `/charts/${id}/cut`;
   const standalonePlayHref = standaloneGigHref(id, undefined, prefs.gigStartFocus);
   const offerCutPrompt =
-    !gig && !snapshot && !focused && !cutPromptDismissed && shouldOfferCutPrompt(chart);
+    !gig && !snapshot && !detectChip && !cutPromptDismissed && shouldOfferCutPrompt(chart);
   const toCheck = gig || snapshot ? [] : sectionsToCheck(lines);
   // Sections added by hand are known about; the prompt is for what the app guessed.
   const offerCheck = toCheck.some((section) => section.provenance !== 'manual');
@@ -1599,6 +1599,8 @@ function ChartReader({
       <span>Check {pluralize(toCheck.length, 'section')}</span>
     </button>
   ) : null;
+  const offerBarsPrompt =
+    barsPrompt && !gig && !snapshot && !detectChip && !offerCutPrompt && !barsPromptDismissed;
   const menuGroups = [
     {
       label: 'Chart',
@@ -2118,34 +2120,28 @@ function ChartReader({
                   Auto-detect from lyrics
                 </button>
               )}
-              {offerCutPrompt && !detectChip && (
-                <div className="cut-prompt-row" role="region" aria-label="Restructure sections">
+              {offerCutPrompt && (
+                <SheetPrompt
+                  label="Restructure sections"
+                  away={focused}
+                  dismissLabel="Dismiss cut suggestion"
+                  onDismiss={() => setCutPromptDismissed(true)}
+                >
                   <Link href={cutHref} className="detect-chip">
                     <Scissors size={14} aria-hidden="true" />
                     <span>Cut lyrics into sections</span>
                   </Link>
-                  <button
-                    type="button"
-                    className="cut-prompt-dismiss"
-                    aria-label="Dismiss cut suggestion"
-                    onClick={() => setCutPromptDismissed(true)}
-                  >
-                    <X size={14} aria-hidden="true" />
-                  </button>
-                </div>
+                </SheetPrompt>
               )}
-              {!detectChip && !offerCutPrompt && !quiet && !barsPromptDismissed && barsPrompt && (
-                <div className="cut-prompt-row" role="region" aria-label="Bar counts">
+              {offerBarsPrompt && (
+                <SheetPrompt
+                  label="Bar counts"
+                  away={quiet}
+                  dismissLabel="Dismiss bar count suggestion"
+                  onDismiss={() => setBarsPromptDismissed(true)}
+                >
                   {barsPrompt}
-                  <button
-                    type="button"
-                    className="cut-prompt-dismiss"
-                    aria-label="Dismiss bar count suggestion"
-                    onClick={() => setBarsPromptDismissed(true)}
-                  >
-                    <X size={14} aria-hidden="true" />
-                  </button>
-                </div>
+                </SheetPrompt>
               )}
               <ChartNotes
                 notes={chart.content.notes}
@@ -2634,6 +2630,39 @@ function useClick({
       stopLoop?.();
     };
   }, [accentBeatOne, audioRef, bpm, meter, unit, sound, volume]);
+}
+
+/** A suggestion above the chart. It folds away, rather than vanishing, while the chart is read. */
+function SheetPrompt({
+  label,
+  away,
+  dismissLabel,
+  onDismiss,
+  children,
+}: {
+  label: string;
+  away: boolean;
+  dismissLabel: string;
+  onDismiss: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="sheet-prompt fold" data-away={away}>
+      <div>
+        <div className="cut-prompt-row" role="region" aria-label={label}>
+          {children}
+          <button
+            type="button"
+            className="cut-prompt-dismiss"
+            aria-label={dismissLabel}
+            onClick={onDismiss}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function SheetDock({
