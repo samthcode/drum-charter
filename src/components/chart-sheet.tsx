@@ -667,8 +667,9 @@ function ChartReader({
         target?.closest('[role="menu"], [role="listbox"]')
       )
         return;
-      const onInteractive = Boolean(
-        target?.closest('button, a, [role="tab"], [role="slider"], [role="menuitem"]'),
+      const onControl = Boolean(target?.closest('button, a'));
+      const takesArrows = Boolean(
+        target?.closest('[role="tab"], [role="slider"], [role="menuitem"]'),
       );
       const isActivationKey = event.code === 'Space' || event.code === 'Enter';
       const isArrowKey =
@@ -676,7 +677,9 @@ function ChartReader({
         event.code === 'ArrowRight' ||
         event.code === 'ArrowUp' ||
         event.code === 'ArrowDown';
-      const allowKey = (!isActivationKey && !isArrowKey) || !onInteractive;
+      // The dock keeps focus from song to song, and arrow keys mean nothing to its buttons.
+      const allowKey =
+        !(isActivationKey && onControl) && !((isActivationKey || isArrowKey) && takesArrows);
 
       if (gig && allowKey) {
         if (hasSetlistGig && prefs.pedalNext && event.code === prefs.pedalNext) {
@@ -702,7 +705,7 @@ function ChartReader({
           return;
         }
       }
-      if (hasSetlistGig && !event.shiftKey && !onInteractive) {
+      if (hasSetlistGig && !event.shiftKey && !takesArrows) {
         if (event.key === 'ArrowLeft') {
           event.preventDefault();
           navigateGigRef.current(-1);

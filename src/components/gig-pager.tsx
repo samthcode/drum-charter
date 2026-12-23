@@ -170,6 +170,9 @@ export function GigPager({
     }
     window.scrollTo({ top: 0, behavior: 'instant' });
     scrolled.current = 0;
+    // A tapped dock button gives up focus, or it would answer a foot pedal sending Space or Enter.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && !focused.matches(':focus-visible')) focused.blur();
     if (offset !== null) {
       const far = direction * width();
       const at = (x: number) => ({ transform: `translateX(${x}px)` });
