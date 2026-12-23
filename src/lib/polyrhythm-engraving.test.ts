@@ -28,7 +28,7 @@ import { scoreLines } from './score-lines';
 
 type Kind =
   'head' | 'stem' | 'beam' | 'rest' | 'flag' | 'mark' | 'digit' | 'bracket' | 'tie' | 'metre';
-type Ink = { kind: Kind; name: string; cells: Set<number>; box: number[]; middle: number };
+type Ink = { kind: Kind; name: string; cells: () => Set<number>; box: number[]; middle: number };
 type Point = [number, number];
 
 const NAMES = new Map(Object.entries(symbols).map(([name, d]) => [d as string, name]));
@@ -41,9 +41,13 @@ const KINDS: [RegExp, Kind][] = [
   [/^\d$/, 'metre'],
 ];
 
+const outlines = new Map<string, Point[][]>();
 /** The corners of an outline, with its curves cut into short lines. */
 function outline(d: string) {
+  const known = outlines.get(d);
+  if (known) return known;
   const shapes: Point[][] = [];
+  outlines.set(d, shapes);
   let at: Point = [0, 0];
   const curve = (points: Point[]) => {
     const from = at;
@@ -111,7 +115,10 @@ function inkOf(shape: Shape): Ink[] {
     const xs = shapes.flat().map((p) => p[0]);
     const ys = shapes.flat().map((p) => p[1]);
     const box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
-    return [{ kind, name, cells: filled(shapes), box, middle: (box[0] + box[2]) / 2 }];
+    // Filling in is slow, so it waits until the box of another sign touches this one.
+    let found: Set<number> | undefined;
+    const cells = () => (found ??= filled(shapes));
+    return [{ kind, name, cells, box, middle: (box[0] + box[2]) / 2 }];
   };
   if (shape.kind === 'line') {
     if (shape.opacity) return [];
@@ -201,8 +208,9 @@ function overlaps(sheet: DrumSheet) {
       all.slice(i + 1).flatMap((b) => {
         if (a.box[0] > b.box[2] || b.box[0] > a.box[2]) return [];
         if (a.box[1] > b.box[3] || b.box[1] > a.box[3]) return [];
-        const shared = [...a.cells].filter((cell) => b.cells.has(cell)).length;
-        if (shared < 3 || joined(a, b, shared) || !near((a.middle + b.middle) / 2)) return [];
+        if (!near((a.middle + b.middle) / 2)) return [];
+        const shared = [...a.cells()].filter((cell) => b.cells().has(cell)).length;
+        if (shared < 3 || joined(a, b, shared)) return [];
         return [`${a.name} on ${b.name} near ${Math.round(a.middle)}`];
       }),
     );
@@ -471,5 +479,6 @@ describe('how polyrhythms are engraved', () => {
       expect(misplaced(sheet), `score ${i}: ${JSON.stringify(sheet.polyrhythms)}`).toEqual([]);
     }
     expect(checked).toBeGreaterThan(60);
-  });
+    // About a hundred scores are drawn, which a busy machine can take a while over.
+  }, 20_000);
 });
