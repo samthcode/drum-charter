@@ -29,8 +29,8 @@ export type Mix = {
 };
 
 /** What a full snare stroke comes to before the overall volume. It leaves room for a whole kit
- * struck together, and the limiter only touches the very loudest moments. */
-const HEADROOM = -15;
+ * struck together, and for an accent over that: any less, and the limiter flattens accents in *ff*. */
+const HEADROOM = -17;
 /** The volume setting that leaves the level as it is. */
 const UNITY = 0.8;
 const LIMIT = -2.5;
@@ -121,8 +121,8 @@ type Playing = {
   end: number;
   /** When it would end if nothing stopped it. */
   rings: number;
-  /** When it is asked to stop early, if it is. */
-  fade?: { at: number; length: number };
+  /** When it is asked to stop early, if it is, and when the stroke that asked for it starts. */
+  fade?: { at: number; length: number; by: number };
 };
 
 /** A cymbal opens up as a roll grows, but the mallet recordings hold single strokes, which stay
@@ -154,7 +154,7 @@ export function createMixer(context: BaseAudioContext, bank: Bank) {
   limiter.knee.value = 0;
   limiter.ratio.value = RATIO;
   limiter.attack.value = 0.002;
-  limiter.release.value = 0.09;
+  limiter.release.value = 0.05;
   const trim = context.createGain();
   trim.gain.value = 1 / MAKE_UP / 2;
   const clip = context.createWaveShaper();
@@ -180,20 +180,20 @@ export function createMixer(context: BaseAudioContext, bank: Bank) {
 
   let choice: KitChoice = { kit: 'modelled' };
   let playing: Playing[] = [];
-  /** The strokes last used for each sound, so the same recording never plays twice running. */
-  const recent = new Map<string, Take[]>();
+  /** Which strokes were last used for each sound, so the same recording never plays twice running. */
+  const recent = new Map<string, number[]>();
 
   const sourceFor = (voice: Voice, sound: KitSound): Source | undefined =>
     sourceOf(kitFor(choice, voice), voice, sound);
 
-  /** Ask a sounding stroke to give way. The earliest request wins. */
-  const fadeVoice = (voice: Playing, at: number, length: number) => {
+  /** Ask a sounding stroke to give way. The request that ends it soonest wins. */
+  const fadeVoice = (voice: Playing, at: number, length: number, by = at) => {
     const from = Math.max(at, voice.start);
-    if (voice.fade && voice.fade.at <= from) return;
+    if (voice.fade && voice.fade.at + voice.fade.length * 2 <= from + length * 2) return;
     const { gain } = voice.gain;
     gain.cancelScheduledValues(from);
     gain.setTargetAtTime(0, from, length / 3);
-    voice.fade = { at: from, length };
+    voice.fade = { at: from, length, by };
     voice.end = Math.min(voice.end, from + length * 2);
     voice.source.stop(voice.end);
   };
@@ -207,10 +207,10 @@ export function createMixer(context: BaseAudioContext, bank: Bank) {
     const close = near.filter((n) => n.miss <= reach).slice(0, 5);
     // Take the next nearest when only the last one played is close enough.
     if (close.length < 3) close.push(...near.slice(close.length, 3));
-    const fresh = close.filter((n) => !used.includes(n.take));
-    const pool = fresh.length ? fresh : close.filter((n) => n.take !== used[0]);
+    const fresh = close.filter((n) => !used.includes(takes.indexOf(n.take)));
+    const pool = fresh.length ? fresh : close.filter((n) => takes.indexOf(n.take) !== used[0]);
     const { take } = pool[Math.floor(random() * random() * pool.length)] ?? near[0];
-    recent.set(id, [take, ...used].slice(0, 2));
+    recent.set(id, [takes.indexOf(take), ...used].slice(0, 2));
     return take;
   };
 
@@ -295,8 +295,13 @@ export function createMixer(context: BaseAudioContext, bank: Bank) {
 
       const loudness = HEADROOM + loudnessFor(voice, sound, velocity);
       const now = sounding(voice, source, take, start, loudness);
-      if (damp && damp < now.end - start)
-        fadeVoice(now, start + damp, part === 'hat' ? 0.05 : 0.11);
+      if (damp) {
+        // A hand on a cymbal stops all of it, whatever set it ringing.
+        const stopped = part === 'hat' || sound === 'buzz' ? [now] : playing;
+        for (const p of stopped)
+          if (p.voice === voice && p.start <= start && p.end > start + damp)
+            fadeVoice(p, start + damp, part === 'hat' ? 0.05 : 0.11, start);
+      }
       if (sound !== 'mallet' || 'model' in source) return true;
       const wash = sourceFor(voice, 'hit');
       const washes = wash && bank.takes(wash);
@@ -317,7 +322,7 @@ export function createMixer(context: BaseAudioContext, bank: Bank) {
         if (p.start >= time) {
           p.source.stop();
           p.gain.disconnect();
-        } else if (p.fade && p.fade.at >= time) {
+        } else if (p.fade && p.fade.by >= time) {
           // It was closing for a stroke that will not come.
           p.gain.gain.cancelScheduledValues(time);
           p.fade = undefined;
@@ -325,6 +330,14 @@ export function createMixer(context: BaseAudioContext, bank: Bank) {
           p.source.stop(p.end);
         }
       playing = playing.filter((p) => p.start < time);
+    },
+    /** Forget everything that was playing, and with it the sounds it held on to. */
+    clear() {
+      for (const p of playing) {
+        p.source.stop();
+        p.gain.disconnect();
+      }
+      playing = [];
     },
     /** Let everything die away at once. */
     hush(length = 0.09) {
