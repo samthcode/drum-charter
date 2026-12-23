@@ -51,8 +51,12 @@
   flex-direction: column;
   width: 100%;
 }
+.stickingTools {
+  gap: 1px;
+}
 .patterns,
 .hands {
+  height: var(--tool-h);
   display: flex;
   align-items: center;
   gap: 4px;

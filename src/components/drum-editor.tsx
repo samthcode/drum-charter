@@ -2442,6 +2442,7 @@ export function DrumEditor({
       confirmDiscard ||
       panel ||
       event.defaultPrevented ||
+      (event.target instanceof Element && event.target.closest('[role="menu"]')) ||
       event.altKey ||
       !(
         event.metaKey ||
@@ -3615,7 +3616,7 @@ export function DrumEditor({
                           )
                         }
                       >
-                        <Scan size={14} />
+                        <Scan size={14} aria-hidden="true" />
                         Focus
                       </button>
                     )}

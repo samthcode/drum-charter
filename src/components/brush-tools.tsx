@@ -18,7 +18,7 @@ const SHOWN_ON: Partial<Record<BrushChoice['id'], Drum>> = {
 function BrushGlyph({ id, brush }: Pick<BrushChoice, 'id' | 'brush'>) {
   if (id === 'left' || id === 'right')
     return (
-      <svg width="15" height="16" viewBox="-8 -13 16 16" fill="currentColor" aria-hidden="true">
+      <svg width="15" height="16" viewBox="-7.5 -8 15 16" fill="currentColor" aria-hidden="true">
         <path d={symbols[id === 'left' ? 'labelL' : 'labelR']} />
       </svg>
     );
@@ -50,7 +50,7 @@ function BrushGlyph({ id, brush }: Pick<BrushChoice, 'id' | 'brush'>) {
       {id === 'buzz' && <path d={symbols.buzz} transform="translate(5.4 -10) scale(.8)" />}
       {id === 'half-open' && <path d={symbols.half} transform="translate(-6 -12) scale(.8)" />}
       {id === 'bark' && <path d={symbols.closed} transform="translate(-6 -11) scale(.7)" />}
-      {id === 'choke' && <path d={symbols.labelchoke} transform="translate(-1 -9) scale(.62)" />}
+      {id === 'choke' && <path d={symbols.labelchoke} transform="translate(-1 -12) scale(.56)" />}
       <path
         d={symbols[id === 'ghost' ? KIT.snare.head : headOf(hit)]}
         transform={id === 'ghost' ? 'scale(.72)' : 'scale(.9)'}
@@ -151,7 +151,7 @@ export function BrushTools({
         <ActionMenu
           label="More brushes"
           className={styles.slot}
-          triggerClassName={styles.more}
+          triggerClassName=""
           panelClassName={styles.palette}
           placement="bottom-start"
           minWidth={286}
@@ -166,7 +166,7 @@ export function BrushTools({
             label,
             items: items.map((choice) => ({
               label: choice.name,
-              value: BRUSH_DRUMS[choice.id],
+              description: BRUSH_DRUMS[choice.id],
               checked: chosen.includes(choice),
               icon: (
                 <span className={styles.paletteGlyph}>
