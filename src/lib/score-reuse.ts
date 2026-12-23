@@ -1,7 +1,7 @@
 import { sectionBars } from './bar-count';
 import { musicCopy, sameScore, saveMusic, type DrumSheet, type LinkedPlace } from './drums';
 import type { Library, Section } from './model-core';
-import { carryPlace } from './score-placement';
+import { carryPlace } from './score-moves';
 
 /** Where an open form wants its scores as well, by placement and then by section.
  * Anything not chosen stays as the chart has it. */

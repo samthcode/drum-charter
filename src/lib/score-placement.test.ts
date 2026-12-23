@@ -295,13 +295,13 @@ describe('cutting and joining sections', () => {
     expect(join(null)).toEqual([1, undefined]);
   });
 
-  it('shifts them when a heading is taken away in Cut', () => {
+  it('silences them when a heading goes in Cut and the count above stays as it was typed', () => {
     const chart = chartOf(
       { bars: 8, sheets: [at(groove, 1, true)] },
       { bars: 4, sheets: [at(fill, 4)] },
     );
     removeSectionHeading(chart, chart.content.sections[1].id);
-    expect(chart.content.sections[0].sheets!.map((s) => s.playsFrom?.bar)).toEqual([1, 12]);
+    expect(chart.content.sections[0].sheets!.map((s) => s.playsFrom?.bar)).toEqual([1, undefined]);
   });
 
   it('gives a new section in Cut the scores of the bars it takes', () => {

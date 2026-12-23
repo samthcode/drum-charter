@@ -86,6 +86,7 @@ import {
   type Song,
 } from '@/lib/model-core';
 import { plainLyrics } from '@/lib/lyrics';
+import { scorePlaces, silencedNote } from '@/lib/score-moves';
 import { linkReused } from '@/lib/score-reuse';
 import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
 import { hasAnalysisBaseline, isUntouchedLyricStart } from '@/lib/slicing-state';
@@ -258,6 +259,10 @@ function ChartReader({
   const { prefs } = usePreferences();
   const { showToast, dismissToast } = useToast();
   const recalcToastIdRef = useRef<number | null>(null);
+  /** What the last change kept from playing, for the one toast that follows it. */
+  const silencedRef = useRef('');
+  const withSilenced = (message: string) =>
+    [message, silencedRef.current].filter(Boolean).join('. ');
   const clearRecalcToast = useCallback(() => {
     if (recalcToastIdRef.current !== null) {
       dismissToast(recalcToastIdRef.current);
@@ -413,7 +418,7 @@ function ChartReader({
         applied = applyTimingReview(current, review, duration, true);
       });
       if (applied)
-        showToast('Added timing from the recording', {
+        showToast(withSilenced('Added timing from the recording'), {
           action: { label: 'Undo', onClick: () => undoRef.current(false) },
         });
       return applied;
@@ -942,7 +947,9 @@ function ChartReader({
     editChart(id, (current) => {
       const previous = remember ? structuredClone(current) : null;
       const before = contentHash(current.content.sections);
+      const places = scorePlaces(current.content.sections);
       fn(current);
+      silencedRef.current = silencedNote(places, current.content.sections);
       if (before !== contentHash(current.content.sections)) current.reviewed = true;
       else if (options?.onlySectionChanges) return;
       if (previous) {
@@ -950,7 +957,7 @@ function ChartReader({
         setPast((history) => [...history.slice(-29), previous]);
       }
       setFuture([]);
-      if (previous) announceRemovedMusic(previous, current);
+      announceRemovedMusic(previous, current, silencedRef.current);
     });
     return captured;
   }
@@ -1052,10 +1059,13 @@ function ChartReader({
     }
   }
 
-  function announceRemovedMusic(before: Chart, after: Chart) {
-    const count = lostSheetIds(before.content, after.content).length;
-    if (!count) return;
-    recalcToastIdRef.current = showToast(`${pluralize(count, 'sheet')} removed from chart`, {
+  function announceRemovedMusic(before: Chart | null, after: Chart, silenced = '') {
+    const count = before ? lostSheetIds(before.content, after.content).length : 0;
+    const said = [count && `${pluralize(count, 'sheet')} removed from chart`, silenced]
+      .filter(Boolean)
+      .join('. ');
+    if (!said) return;
+    recalcToastIdRef.current = showToast(said, {
       action: { label: 'Undo', onClick: () => undoRef.current(false) },
     });
   }
@@ -1069,7 +1079,7 @@ function ChartReader({
     if (applied) {
       stopClick();
       setAudioDetails(false);
-      showToast('Timing updated', {
+      showToast(withSilenced('Timing updated'), {
         action: { label: 'Undo', onClick: () => undoRef.current(false) },
       });
     } else showToast('Chart changed. Review timing again.', { tone: 'notice' });
@@ -1291,7 +1301,7 @@ function ChartReader({
       showToast('No changes to section labels or bar estimates');
       return;
     }
-    showToast('Updated estimates · kept your edits', {
+    showToast(withSilenced('Updated estimates · kept your edits'), {
       action: { label: 'Undo', onClick: () => undoRef.current(false) },
     });
   }

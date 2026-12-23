@@ -7,9 +7,17 @@ import {
 } from './bar-detection';
 import { parseBarCount, sectionBars } from './bar-count';
 import { cutSections, migrateChartPinnedLines, sectionLineRange, syncChartRanges } from './cut';
+import type { DrumSheet } from './drums';
 import { copySheets, uid, type Chart, type LyricSource, type Section } from './model-core';
-import { mergeScores, splitScores } from './score-placement';
-import { sectionTimings, secondsInBars, type SectionTiming } from './section-tempo';
+import { followCount, LAST_BAR, mergeScores, splitScores, type ScoreSplit } from './score-moves';
+import { scoreLength } from './score-placement';
+import {
+  barMeters,
+  sectionTimings,
+  secondsInBars,
+  tempoPieces,
+  type SectionTiming,
+} from './section-tempo';
 import { barText, insertSheetLine, sheetLines } from './sheet';
 import { timingOptions } from './song-tempo';
 import { writtenUnit, type Tempo } from './tempo-unit';
@@ -55,6 +63,7 @@ export function sectionRuns(chart: Chart): SectionRuns {
 const runAt = (runs: Runs, offset: number) => runs.findLast((run) => run.offset <= offset)!;
 /** What a tempo counts. No unit changes the speed of a metre in semiquavers. */
 const counts = ({ meter, unit }: Tempo) => writtenUnit(meter) && (unit ?? writtenUnit(meter));
+const lastBar = (sheet: DrumSheet) => (sheet.playsFrom?.bar ?? 0) + scoreLength(sheet);
 const matches = (a: Tempo, b: Tempo) =>
   a.bpm === b.bpm && a.meter === b.meter && counts(a) === counts(b);
 
@@ -133,9 +142,11 @@ function estimate(chart: Chart, ids: string[], duration?: number | null) {
   )) {
     const section = ids.includes(sectionId) && find(chart, sectionId);
     if (!section || !canAutoUpdateBars(section)) continue;
+    const was = sectionBars(section);
     section.bars = snap.bars;
     section.barsAuto = true;
     section.barsConfident = snap.confident;
+    followCount(section, was);
   }
 }
 
@@ -246,6 +257,13 @@ const runsWithin = (runs: Runs, from: number, to: number): Runs => [
     .map((run) => ({ ...run, offset: run.offset - from })),
 ];
 
+/** What a split would give each half of a section's scores. */
+export function splitMusic(chart: Chart, id: string, bars: number): ScoreSplit | null {
+  const meters = barMeters(chart.content.sections, id, chart.content);
+  const sheets = find(chart, id)?.sheets;
+  return sheets && meters ? splitScores(sheets, bars, meters) : null;
+}
+
 /** Make two sections of one, the first `bars` long. Returns the second. */
 export function splitSection(
   chart: Chart,
@@ -264,6 +282,7 @@ export function splitSection(
   const wanted = sectionRuns(chart);
   const { runs, following } = timingsOf(chart).get(id)!;
   const at = runAt(runs, bars);
+  const scores = splitMusic(chart, id, bars);
   const second: Section = {
     ...structuredClone(first),
     id: uid(),
@@ -305,8 +324,7 @@ export function splitSection(
   Object.assign(second, { bars: total - bars, barsAuto: false });
   for (const half of [first, second]) half.barsConfident = undefined;
   delete first.expression;
-  if (first.sheets) {
-    const scores = splitScores(first.sheets, bars);
+  if (scores) {
     if (scores.first.length) first.sheets = scores.first;
     else delete first.sheets;
     if (scores.second.length) second.sheets = scores.second;
@@ -381,6 +399,7 @@ function joinNotes(first: Section, second: Section) {
 
 /** Whether two sections fit in one. Nothing is cut short to make them. */
 export const canMerge = (first: Section, second: Section) =>
+  (sectionBars(first) ?? 0) + (sectionBars(second) ?? 0) <= LAST_BAR &&
   first.changes.length + second.changes.length < 100 &&
   first.lines.length + second.lines.length <= 800 &&
   joinNotes(first, second).length <= 10_000;
@@ -406,13 +425,15 @@ export function mergeWithNext(chart: Chart, id: string): boolean {
     if (!matches(end, start))
       first.changes.push({
         id: uid(),
-        bar: bars + 1,
+        bar: Math.min(LAST_BAR, bars + 1),
         bpm: start.bpm && start.bpm !== end.bpm ? start.bpm : null,
         meter: start.meter === end.meter ? '' : start.meter,
         note: '',
         ...(start.unit && { tempoUnit: start.unit }),
       });
-    first.changes.push(...changes[1].map((item) => ({ ...item, bar: item.bar + bars })));
+    first.changes.push(
+      ...changes[1].map((item) => ({ ...item, bar: Math.min(LAST_BAR, item.bar + bars) })),
+    );
     wanted.set(first.id, [...own, ...taken.map((run) => ({ ...run, offset: run.offset + bars }))]);
   }
   const written = first.expression || second.expression || bars === null || total === null;
@@ -439,7 +460,14 @@ export function mergeWithNext(chart: Chart, id: string): boolean {
     Object.assign(first, { role, name, titleMode });
   }
   first.notes = notes;
-  first.sheets = mergeScores(first.sheets, second.sheets, bars);
+  // With no count for the second section, its metres go as far as its scores do.
+  const reach = total ?? Math.max(1, ...(second.sheets ?? []).map(lastBar));
+  const metres = (runs: Runs, count: number) =>
+    tempoPieces(runs, count).flatMap((run) => Array<string>(run.bars).fill(run.meter));
+  first.sheets = mergeScores(first.sheets, second.sheets, {
+    bars,
+    meters: [...metres(own, bars ?? 0), ...metres(taken, reach)],
+  });
   if (!first.sheets) delete first.sheets;
   first.highlight ??= second.highlight;
 
