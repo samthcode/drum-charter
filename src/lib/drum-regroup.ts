@@ -51,6 +51,14 @@ function regroupBar(bar: DrumBeat[], from: number[], to: number[]): DrumBeat[] |
   return next;
 }
 
+/** The same time in a bar whose beats have other lengths, or nothing past its end. */
+export function samePlace(p: Point, from: number[], to: number[]): Point | undefined {
+  let tick = p.tick + from.slice(0, p.beat).reduce((a, b) => a + b, 0);
+  let beat = 0;
+  while (tick >= to[beat]) tick -= to[beat++];
+  return beat < to.length ? { bar: p.bar, beat, tick } : undefined;
+}
+
 /** A score with the beats of one bar in other groups: its hits and marks stay where they sound.
  * Nothing where one of them would have to move. */
 export function regrouped(
@@ -64,13 +72,8 @@ export function regrouped(
   const bar = regroupBar(sheet.bars[index], from, to);
   if (!bar) return;
   const bars = sheet.bars.map((b, i) => (i === index ? bar : b));
-  const place = (p: Point): Point => {
-    if (p.bar !== index) return p;
-    let tick = p.tick + from.slice(0, p.beat).reduce((a, b) => a + b, 0);
-    let beat = 0;
-    while (tick >= to[beat]) tick -= to[beat++];
-    return { bar: index, beat, tick };
-  };
+  // Both groupings fill the bar, so every mark has a place in it.
+  const place = (p: Point) => (p.bar === index ? samePlace(p, from, to)! : p);
   const expressions = sheet.expressions?.map((e): Expression =>
     'end' in e ? { ...e, at: place(e.at), end: place(e.end) } : { ...e, at: place(e.at) },
   );

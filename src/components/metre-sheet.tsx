@@ -22,7 +22,7 @@ import { PillSheet, type PillSheetHandle } from './ui';
 import styles from './score-entry.module.css';
 
 /** What a new metre or grouping covers, and what a metre keeps, when there is more than one
- * answer. New groups keep every note. */
+ * answer. New groups keep every note, but for a polyrhythm that no beat starts with any more. */
 export function MetreSheet({
   sheet,
   bar,
@@ -143,6 +143,11 @@ export function MetreSheet({
               </button>
             ))}
           </div>
+        )}
+        {regroups && !!result?.lost && (
+          <p role="status">
+            {`A rhythm has no beat to start on: ${pluralize(result.lost, 'note')} left out.`}
+          </p>
         )}
         {!result && (
           <p role="alert">

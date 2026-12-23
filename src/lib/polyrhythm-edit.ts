@@ -66,17 +66,25 @@ export function newPolyrhythm(sheet: DrumSheet, span: BeatSpan): Polyrhythm {
   const free = (n: number) => !taken.includes(n) && span.beats % n !== 0;
   return { ...span, steps: [3, 5, 7, 2].find(free) ?? 3, hits: [] };
 }
-/** Whether a new metre for one bar leaves every polyrhythm over the beats it covers now. */
-export function meterKeepsPolyrhythms(sheet: DrumSheet, bar: number, meter: DrumMeter) {
-  const before = beatLengths(barMeter(sheet, bar));
-  const after = beatLengths(meter);
-  return (sheet.polyrhythms ?? []).every((p) => {
-    const [from, to] = polyrhythmBars(sheet, p);
-    if (bar < from || bar > to) return true;
-    if (bar < to && before.length !== after.length) return false;
-    return coveredBeats(sheet, p)
-      .filter((b) => b.bar === bar)
-      .every((b) => after[b.beat] === b.length);
+/** The polyrhythms of a score that still start, cross barlines and end when they did once its bars
+ * have other metres, each on the beat that now starts there. The others have no place left. */
+export function keptPolyrhythms(before: DrumSheet, after: DrumSheet) {
+  const [old, all] = [scoreBeats(before), scoreBeats(after)];
+  const inBar = (beats: BeatPlace[], { bar, start }: BeatPlace) =>
+    start - beats.find((b) => b.bar === bar)!.start;
+  /** Its length, and where the barlines inside it fall. */
+  const shape = (beats: BeatPlace[]) => {
+    const [first, last] = [beats[0], beats.at(-1)!];
+    const barlines = beats.filter((b) => b !== first && !b.beat).map((b) => b.start);
+    return [...barlines, last.start + last.length].map((time) => time - first.start).join();
+  };
+  return before.polyrhythms?.flatMap((p) => {
+    const was = coveredBeats(before, p, old);
+    const at = all.find((b) => b.bar === p.bar && inBar(all, b) === inBar(old, was[0]));
+    if (!at) return [];
+    const span = { ...p, beat: at.beat };
+    const now = coveredBeats(after, span, all);
+    return now.length === p.beats && shape(now) === shape(was) ? [span] : [];
   });
 }
 

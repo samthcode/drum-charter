@@ -2605,8 +2605,8 @@ export function DrumEditor({
   function takeMetre({ sheet: next, bar, loose }: MetreChange) {
     const kept = edit((d) => {
       d.sheet = next;
-      // New groups leave a rhythm where it is, and new metres can take it away.
-      if (rhythm && next.polyrhythms === sheet.polyrhythms) return;
+      // A rhythm on show stays there, on whichever beat now starts with it, unless one had to go.
+      if (rhythm && next.polyrhythms?.length === rhythms.length) return;
       const same = !!next.bars[bar][beatIndex] && !rhythm;
       Object.assign(d, beatPlace(bar, same ? beatIndex : 0));
     });
