@@ -258,9 +258,12 @@ export function useScorePlayer({
 
   function start(bar?: number) {
     audio.stop();
-    const go = (ready: Player) => ready.play(owner, { sheet, play, sound, bar });
-    if (player) go(player);
-    else void loadPlayer().then(go, () => undefined);
+    if (player) player.play(owner, { sheet, play, sound, bar });
+    else
+      void loadPlayer().then(
+        (ready) => ready.play(owner, { ...latest.current, bar }),
+        () => undefined,
+      );
   }
   return {
     owner,

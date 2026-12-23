@@ -83,15 +83,15 @@ export const DEMOS: readonly Demo[] = [
           floor: '.... .... .... Xxxx',
           kick: 'x... x... x... x...',
         },
-        { crash: 'x...', crash2: '..x.', kick: 'x...', snare: '.f..' },
+        { crash: 'x...', crash2: '.x.x', kick: 'x..x', snare: '.f..' },
       ]),
       expressions: [
         { kind: 'crescendo', at: { bar: 0, beat: 0, tick: 0 }, end: { bar: 1, beat: 0, tick: 0 } },
         {
           kind: 'swell',
           drum: 'crash2',
-          at: { bar: 1, beat: 2, tick: 0 },
-          end: { bar: 1, beat: 3, tick: 36 },
+          at: { bar: 1, beat: 1, tick: 0 },
+          end: { bar: 1, beat: 3, tick: 0 },
         },
       ],
     },

@@ -391,7 +391,12 @@ export function createPlayer() {
     const { strokes } = music;
     if (soundsFor(strokes, kitNow()).some((s) => !bank.takes(s))) set({ status: 'loading' });
     try {
-      await load(strokes, kitNow());
+      // Another kit can be chosen while this one is still on its way.
+      for (let kit; kit !== JSON.stringify(kitNow());) {
+        kit = JSON.stringify(kitNow());
+        await load(strokes, kitNow());
+        if (stale()) return;
+      }
     } catch {
       if (stale()) return;
       // Offline without this kit, most likely. The built-in one always works.
@@ -538,7 +543,7 @@ export function createPlayer() {
       sound = next.sound;
       if (context) {
         applySound(sound, context.currentTime);
-        if (changed && state.status !== 'stopped') void swapKit();
+        if (changed && state.status !== 'stopped' && state.status !== 'loading') void swapKit();
         if (state.status === 'playing') claimSpeaker(true);
       }
     }

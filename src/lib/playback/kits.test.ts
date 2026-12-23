@@ -11,6 +11,8 @@ import {
   type KitSound,
 } from './kits';
 import { VOICES, type Voice } from './performance';
+import { DrumSheetSchema } from '../drum-schema';
+import { DEMOS } from './demos';
 import recorded from './recorded.json';
 import { KIT_IDS } from './settings';
 
@@ -60,5 +62,12 @@ describe('kits', () => {
   it('credits every recorded kit', () => {
     const credits = readFileSync('public/sounds/CREDITS.md', 'utf8');
     for (const kit of KIT_IDS) if (KITS[kit].recorded) expect(credits).toContain(`\`${kit}\``);
+  });
+});
+
+describe('the grooves in Settings', () => {
+  it('are scores the app could have written', () => {
+    for (const { id, sheet } of DEMOS)
+      expect(DrumSheetSchema.safeParse(sheet).error, id).toBe(undefined);
   });
 });

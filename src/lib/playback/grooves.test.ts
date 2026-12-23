@@ -9,7 +9,16 @@ const beat = writeBars('4/4', [
   { kick: 'x.x.', snare: '.x.X' },
 ]);
 const section = (id: string, over: Partial<Section>): Section =>
-  ({ id, name: id, bars: 4, lines: [], cueIds: [], changes: [], sheets: [beat], ...over }) as Section;
+  ({
+    id,
+    name: id,
+    bars: 4,
+    lines: [],
+    cueIds: [],
+    changes: [],
+    sheets: [beat],
+    ...over,
+  }) as Section;
 const play = (sections: Section[], from = 0, to = 1000) => {
   const timeline = buildSectionTimeline(sections, { bpm: 120, meter: '4/4' })!;
   return {

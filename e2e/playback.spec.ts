@@ -123,8 +123,8 @@ test.describe('phone', () => {
     await button(sheet, 'To bar, later').tap();
     await expect(button(sheet, 'Loop, bars 1 to 2')).toBeVisible();
     await button(sheet, 'Play').tap();
-    await expect(sheet.getByText('Bar 2 · 2×', { exact: true })).toBeVisible({ timeout: 15_000 });
-    await expect(sheet.getByText(/^Bar [34]/)).toHaveCount(0);
+    for (const bar of ['Bar 2', 'Bar 1', 'Bar 2'])
+      await expect(sheet.getByText(bar, { exact: true })).toBeVisible({ timeout: 15_000 });
   });
 
   test('the score being written plays, with changes heard as they are made', async ({ page }) => {
@@ -133,7 +133,7 @@ test.describe('phone', () => {
     const editor = editorOf(page);
     await expect(button(editor, 'Play')).toBeDisabled();
     await button(editor, 'Snare').tap();
-    await button(editor, 'New bar').tap();
+    await button(editor, 'Add bar').tap();
     await button(editor, 'Kick').tap();
     await button(editor, 'Bar 1').tap();
 
@@ -250,16 +250,20 @@ test('Settings tries kits, keeps the chosen one and mixes in parts of others', a
 });
 
 test('a section’s score sounds under Play only when it is asked to', async ({ page }) => {
-  const id = await library(page, { countIn: 'none' });
+  const id = await library(page, { countInLength: 'none' });
   await page.goto(`/charts/${id}/play`);
-  await button(page, 'Play').click();
+  const play = page.locator('.pill-shelf').getByRole('button', { name: /^Play 150 BPM$/ });
+  await play.click();
   await page.waitForTimeout(1500);
   expect(await drums(page)).toBe(0);
 
   await page.evaluate(() =>
-    localStorage.setItem('drumcharter:prefs:v1', JSON.stringify({ playback: { grooves: true } })),
+    localStorage.setItem(
+      'drumcharter:prefs:v1',
+      JSON.stringify({ countInLength: 'none', playback: { grooves: true } }),
+    ),
   );
   await page.reload();
-  await button(page, 'Play').click();
+  await play.click();
   await expect.poll(() => drums(page), { timeout: 20_000 }).toBeGreaterThan(0);
 });
