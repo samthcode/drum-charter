@@ -29,7 +29,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { BACKUP_TOO_LARGE, downloadProjectBackup } from '@/lib/backup';
+import { downloadProjectBackup } from '@/lib/backup';
 import { chartDisplayNames, songHubHref } from '@/lib/chart-names';
 import { SELECTED_SONGS_EXPORT, rememberExportSelection } from '@/lib/export-selection';
 import { artistLabel, bpmLabel, pluralize } from '@/lib/format';
@@ -56,6 +56,7 @@ import { lazyView } from '@/lib/lazy-view';
 import { useSongSort } from './collection-sort';
 import { SongFilterChips, SongFilterSheet, songSortLabel } from './song-filters';
 import { useToast } from './toast';
+import { useBackupCheck } from './use-backup-check';
 import { Button, EmptyState } from './ui';
 import { PillCell, PillDock, PillHeroButton, PillIconCell } from './pill-dock';
 import { PillMenuButton } from './shell';
@@ -79,6 +80,7 @@ const findRow = (id: string) =>
 export function SongsView() {
   const { library } = useWorkspace();
   const { showToast } = useToast();
+  const { reportBackup } = useBackupCheck();
   const router = useRouter();
   const [expandedId, setExpandedId] = useState<string | null>(null);
   /** Song ids in the order they were chosen, or null when not choosing. */
@@ -302,19 +304,20 @@ export function SongsView() {
                             description: 'Every arrangement, as a backup',
                             icon: <Download size={16} aria-hidden="true" />,
                             onClick: () => {
-                              const downloaded = downloadProjectBackup(
-                                library,
-                                picked.length === 1
-                                  ? picked[0].song.title
-                                  : pluralize(picked.length, 'song'),
-                                {
-                                  chartIds: picked.flatMap(({ charts }) =>
-                                    charts.map((chart) => chart.id),
-                                  ),
-                                },
+                              void reportBackup(
+                                downloadProjectBackup(
+                                  library,
+                                  picked.length === 1
+                                    ? picked[0].song.title
+                                    : pluralize(picked.length, 'song'),
+                                  {
+                                    chartIds: picked.flatMap(({ charts }) =>
+                                      charts.map((chart) => chart.id),
+                                    ),
+                                  },
+                                ),
+                                'Project backup downloaded',
                               );
-                              if (downloaded) showToast('Project backup downloaded');
-                              else showToast(BACKUP_TOO_LARGE, { tone: 'notice', duration: 7000 });
                             },
                           },
                         ],
