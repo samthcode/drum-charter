@@ -33,10 +33,11 @@
 /* One row above the sheet's own actions. It stays put while the music scrolls behind it. */
 .player {
   position: sticky;
-  bottom: -1px;
+  /* Over the sheet's own padding, or the music would show through below. */
+  bottom: calc(-1 * var(--pill-sheet-pad-end));
   z-index: 5;
-  margin: 6px -14px 0;
-  padding: 0 8px;
+  margin: 6px -18px calc(-1 * var(--pill-sheet-pad-end));
+  padding: 0 12px;
   background: var(--drawer-surface);
   border-top: 1px solid var(--border-subtle);
 }
@@ -49,7 +50,7 @@
 }
 .progress {
   position: absolute;
-  inset: -1px -8px auto;
+  inset: -1px -12px auto;
   height: 2px;
   background: var(--accent);
   transform: scaleX(0);
@@ -151,6 +152,11 @@
   font-size: 16px;
   font-weight: 620;
   line-height: 1.2;
+}
+.beatNote {
+  height: 1.05em;
+  margin-right: 2px;
+  vertical-align: -0.1em;
 }
 .tempo small {
   font-size: 12px;
@@ -272,8 +278,8 @@
 .kits {
   display: flex;
   gap: 2px;
-  margin-inline: -14px;
-  padding-inline: 14px;
+  margin-inline: -18px;
+  padding-inline: 18px;
   overflow-x: auto;
   scrollbar-width: none;
 }

@@ -13,6 +13,7 @@ import {
 } from '@/lib/playback/settings';
 import { COUNT_IN_LABELS } from '@/lib/settings-catalogue';
 import { AppLink } from './app-link';
+import { symbols } from './music-symbols';
 import { usePreferences } from './preferences';
 import styles from './score-player.module.css';
 import { Segmented } from './settings-controls';
@@ -24,11 +25,25 @@ export type PlayerPanel = 'tempo' | 'loop' | 'click' | 'mix';
 
 const SPEEDS = [0.5, 0.75, 1];
 const FEELS: { value: Feel | 'written'; label: string }[] = [
-  { value: 'written', label: 'As written' },
+  { value: 'written', label: 'Written' },
   { value: 'straight', label: 'Straight' },
   { value: 'swing-8', label: 'Swing' },
-  { value: 'swing-16', label: 'Swing 16s' },
+  { value: 'swing-16', label: 'Swing 16' },
 ];
+
+function BeatNote({ dotted }: { dotted: boolean }) {
+  return (
+    <svg
+      className={styles.beatNote}
+      viewBox={`-9 -35 ${dotted ? 28 : 19} 43`}
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      <path d={symbols.noteQuarter} />
+      {dotted && <path d={symbols.noteDot} transform="translate(15 0)" />}
+    </svg>
+  );
+}
 
 /** The parts a score uses, so the mixer only shows what can be heard. */
 export function partsIn(sheet: DrumSheet): Part[] {
@@ -124,7 +139,7 @@ export function ScorePlayerBar({
           ) : (
             <>
               <strong>
-                <span aria-hidden="true">{beat.symbol}</span> {shown}
+                <BeatNote dotted={beat.dotted} /> {shown}
               </strong>
               <small>
                 {player.active
@@ -280,7 +295,7 @@ function TempoPanel({ player, sheet }: { player: ScorePlayer; sheet: DrumSheet }
           <Plus size={18} />
         </button>
         <output>
-          <span aria-hidden="true">{beat.symbol}</span> {value}
+          <BeatNote dotted={beat.dotted} /> {value}
         </output>
       </div>
       <Row label="Speed">

@@ -93,14 +93,14 @@ export function useSoundSettings(): SoundSettings {
   );
 }
 
-/** Quarter notes in the beat a drummer counts, and how to write it. */
+/** Quarter notes in the beat a drummer counts, and its name. */
 export function countedBeat(sheet: DrumSheet) {
   const [top, bottom] = barMeter(sheet, 0)
     .split('/')
     .map((n) => parseInt(n, 10));
   if (bottom === 8 && top > 3 && top % 3 === 0)
-    return { quarters: 1.5, symbol: '♩.', name: 'dotted crotchets' };
-  return { quarters: 1, symbol: '♩', name: 'crotchets' };
+    return { quarters: 1.5, dotted: true, name: 'dotted crotchets' };
+  return { quarters: 1, dotted: false, name: 'crotchets' };
 }
 /** The tempo a score asks for at its start, if it does. */
 function ownTempo(sheet: DrumSheet) {
@@ -209,6 +209,8 @@ export function useScorePlayer({
     /** Go to a bar. It carries on from there if it is playing. */
     seek: (bar: number) => player?.seek(bar),
     position: () => (player?.state().owner === owner ? player.position() : null),
+    /** Everything that is struck in one time through. */
+    strokes: () => (player?.state().owner === owner && player.music()?.strokes) || [],
     tempo,
     /** The tempo it would have without a change here, and where that comes from. */
     natural,

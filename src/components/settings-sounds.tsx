@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Check, ChevronDown, Play, RotateCcw, Square } from 'lucide-react';
 import { SOUND_CREDITS } from '@/lib/playback/credits';
 import { DEMOS } from '@/lib/playback/demos';
-import { filesOf, KITS, megabytes, sourceOf, type KitChoice } from '@/lib/playback/kits';
+import { filesOf, KITS, megabytes, partOf, sourceOf, type KitChoice } from '@/lib/playback/kits';
 import { isSaved, savedSounds, saveKit } from '@/lib/playback/offline';
 import type { Voice } from '@/lib/playback/performance';
 import {
@@ -18,10 +18,8 @@ import {
   type PlaybackSettings,
 } from '@/lib/playback/settings';
 import { ChoiceDrawer } from './choice-drawer';
-import { DrumScore } from './drum-stave';
 import { usePreferences } from './preferences';
 import { swingLabel } from './score-player';
-import { ScoreStage } from './score-stage';
 import {
   PageLayout,
   RangeSetting,
@@ -30,7 +28,7 @@ import {
   SwitchSetting,
 } from './settings-controls';
 import styles from './settings-sounds.module.css';
-import { useScorePlayer } from './use-score-player';
+import { useScorePlayer, type ScorePlayer } from './use-score-player';
 
 /** The drum that shows whether two kits really differ in a part. */
 const LEAD: Record<Part, Voice> = {
@@ -51,6 +49,47 @@ function kitsFor(part: Part): KitId[] {
     seen.add(id);
     return true;
   });
+}
+
+/** Names each part as it sounds, to tell which one to change. */
+function PartLights({ player }: { player: ScorePlayer }) {
+  const row = useRef<HTMLDivElement>(null);
+  const { running, position, strokes } = player;
+  const read = useRef({ position, strokes });
+  useEffect(() => {
+    read.current = { position, strokes };
+  });
+  useEffect(() => {
+    if (!running) return;
+    let frame = 0;
+    let last = -1;
+    const tick = () => {
+      frame = requestAnimationFrame(tick);
+      const now = read.current.position()?.time;
+      if (now === undefined) return;
+      if (now < last) last = -1;
+      for (const stroke of read.current.strokes()) {
+        if (stroke.time <= last || stroke.time > now) continue;
+        row.current?.children[PARTS.indexOf(partOf(stroke.voice))]?.animate(
+          [
+            { color: 'var(--text)', opacity: 1 },
+            { color: 'var(--muted)', opacity: 0.6 },
+          ],
+          { duration: 260, easing: 'ease-out' },
+        );
+      }
+      last = now;
+    };
+    tick();
+    return () => cancelAnimationFrame(frame);
+  }, [running]);
+  return (
+    <div ref={row} className={styles.lights} aria-hidden="true">
+      {PARTS.filter((part) => part !== 'cowbell').map((part) => (
+        <span key={part}>{PART_NAMES[part]}</span>
+      ))}
+    </div>
+  );
 }
 
 type Download = { kit: KitId; failed: boolean } | null;
@@ -159,20 +198,7 @@ export function SoundsPage() {
               {on ? 'Stop' : 'Play'}
             </button>
           </div>
-          <div className={styles.demos}>
-            {DEMOS.map((d) => (
-              <div key={d.id} data-shown={d.id === demoId || undefined}>
-                <ScoreStage
-                  sheet={d.sheet}
-                  moving={player.running && d.id === demoId}
-                  shown={on && d.id === demoId}
-                  position={player.position}
-                >
-                  <DrumScore sheet={d.sheet} large />
-                </ScoreStage>
-              </div>
-            ))}
-          </div>
+          <PartLights player={player} />
           <Segmented
             label="What to play"
             wide
