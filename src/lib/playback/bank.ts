@@ -1,6 +1,6 @@
-import type { DrawnTake } from './modelled';
-import type { drawTakes } from './modelled';
-import { soundUrl, type Source } from './kits';
+import type { DrawnTake, drawTakes } from './modelled';
+import type { Source } from './kits';
+import { readSound } from './offline';
 
 /** One recorded or drawn stroke, ready to play. */
 export type Take = {
@@ -54,11 +54,7 @@ export function createBank(
   context: BaseAudioContext,
   {
     draw = drawInWorker,
-    read = async (file: string) => {
-      const response = await fetch(soundUrl(file));
-      if (!response.ok) throw new Error(`Sound ${file}: ${response.status}`);
-      return response.arrayBuffer();
-    },
+    read = readSound,
   }: { draw?: Draw; read?: (file: string) => Promise<ArrayBuffer> } = {},
 ) {
   const files = new Map<string, Promise<{ buffer: AudioBuffer; shift: number }>>();

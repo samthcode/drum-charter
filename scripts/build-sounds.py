@@ -12,6 +12,7 @@ instrument are joined into a single MP3. The manifest says where each stroke is 
 measures, so the player can move smoothly from a whisper to a full stroke.
 """
 import concurrent.futures as cf
+import hashlib
 import json
 import re
 import subprocess
@@ -514,10 +515,21 @@ def shared(source):
 
 KITS = {'studio': studio, 'heavy': heavy, 'jazz': jazz, 'vintage': vintage, 'brushes': brushes, 'shared': shared}
 
+def index():
+    """Each file's fingerprint and size. The fingerprint is part of its address, so a device that
+    saved an older recording fetches the new one."""
+    files = {}
+    for path in sorted(OUT.glob('*/*.mp3')):
+        data = path.read_bytes()
+        files[f'{path.parent.name}/{path.stem}'] = [hashlib.sha256(data).hexdigest()[:8], len(data)]
+    return files
+
+
 if __name__ == '__main__':
     source = Path(sys.argv[1])
-    manifest = json.loads(MANIFEST.read_text()) if MANIFEST.exists() else {}
     for kit in sys.argv[2:] or KITS:
         print(kit, flush=True)
-        manifest[kit] = build(kit, KITS[kit](source))
+        sounds = build(kit, KITS[kit](source))
+        manifest = json.loads(MANIFEST.read_text()) if MANIFEST.exists() else {}
+        manifest |= {kit: sounds, 'files': index()}
         MANIFEST.write_text(json.dumps(manifest, separators=(',', ':'), ensure_ascii=False) + '\n')

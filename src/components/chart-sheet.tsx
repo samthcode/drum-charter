@@ -104,6 +104,7 @@ import {
 } from '@/lib/sheet';
 import { countInBeatLabel, countInBeats, startClickLoop, type ClickOptions } from '@/lib/count-in';
 import { buildLyricTimeline, buildSectionTimeline, isFollowSection } from '@/lib/play-follow';
+import { scoreTempo } from '@/lib/playback/chart-tempo';
 import { usePlayFollow } from './use-play-follow';
 import { usePlayClick, type PlayCount } from './use-play-click';
 import { PlayTransport } from './play-transport';
@@ -1829,6 +1830,11 @@ function ChartReader({
           if (owner) return sectionMeter(chart.content.meter, lines, owner.id);
           const cue = writtenCues.find((cue) => cue.sheets?.some((s) => s.id === id));
           return meterAtLine(cue?.line);
+        }}
+        tempoForSheet={(id) => {
+          const has = ({ sheets }: { sheets?: { id: string }[] }) => sheets?.some((s) => s.id === id);
+          const owner = lines.find(has) ?? sectionAtLine(writtenCues.find(has)?.line);
+          return scoreTempo(chart.content, lines, owner?.id);
         }}
         onUpdate={
           gig || snapshot

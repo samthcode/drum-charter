@@ -1,0 +1,336 @@
+/* The playhead and halos sit over the engraving and never take a tap. */
+.stage {
+  position: relative;
+}
+.playhead {
+  position: absolute;
+  top: 0;
+  left: -1px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform;
+  z-index: 2;
+}
+.halos > span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+.halos i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0;
+}
+
+/* One row above the sheet's own actions. It stays put while the music scrolls behind it. */
+.player {
+  position: sticky;
+  bottom: -1px;
+  z-index: 5;
+  margin: 6px -14px 0;
+  padding: 0 8px;
+  background: var(--drawer-surface);
+  border-top: 1px solid var(--border-subtle);
+}
+.bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 52px;
+  gap: 2px;
+}
+.progress {
+  position: absolute;
+  inset: -1px -8px auto;
+  height: 2px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+.player button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.player button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+.player button:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+.play,
+.icon {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 44px;
+  padding: 0;
+  border-radius: 10px;
+}
+.play {
+  width: 48px;
+}
+.play svg {
+  fill: currentColor;
+}
+.play[data-loading]::after {
+  content: '';
+  position: absolute;
+  inset: 5px 7px;
+  border: 2px solid var(--border-control);
+  border-top-color: var(--text);
+  border-radius: 50%;
+  animation: turn 800ms linear infinite;
+}
+.play[data-loading] svg {
+  opacity: 0.4;
+  width: 13px;
+}
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .play[data-loading]::after {
+    animation: none;
+  }
+}
+.player .icon {
+  color: var(--muted);
+}
+.player .icon[data-on] {
+  color: var(--accent);
+}
+.player .icon[aria-expanded='true'],
+.player .tempo[aria-expanded='true'] {
+  background: var(--selection-fill);
+  color: var(--selection-ink);
+}
+.badge {
+  position: absolute;
+  bottom: 0;
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.icon:has(.badge) svg {
+  translate: 0 -4px;
+}
+.player .tempo {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  display: grid;
+  align-content: center;
+  padding: 0 10px;
+  border-radius: 10px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.tempo strong {
+  font-size: 16px;
+  font-weight: 620;
+  line-height: 1.2;
+}
+.tempo small {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tempo .count {
+  font-size: 24px;
+  line-height: 1;
+}
+
+.panel {
+  display: grid;
+  gap: 8px;
+  padding: 12px 6px 6px;
+  max-height: min(300px, 42dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.row {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+.label,
+.slider label {
+  font-size: 13px;
+  color: var(--muted);
+}
+.row > :last-child {
+  display: flex;
+  width: 100%;
+}
+.player .row button {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.player .row button[aria-pressed='true'] {
+  background: var(--selection-fill);
+  color: var(--selection-ink);
+}
+.slider.slider {
+  display: grid;
+  grid-template: none / 92px minmax(0, 1fr) 52px;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  min-height: 40px;
+}
+.slider.slider > *,
+.stepper.stepper > * {
+  grid-area: auto;
+}
+.slider output,
+.stepper output {
+  text-align: right;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.stepper.stepper {
+  display: grid;
+  grid-template: none / 44px minmax(0, 1fr) 44px 58px;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+}
+.stepper output {
+  font-size: 16px;
+}
+.stepper button,
+.barStep button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 40px;
+  padding: 0;
+  border-radius: 10px;
+}
+.bars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.barStep {
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+.barStep strong {
+  min-width: 26px;
+  text-align: center;
+  font-size: 15px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.hint,
+.note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.hint {
+  flex-basis: 100%;
+}
+.note {
+  padding: 0 8px 10px;
+}
+
+.kits {
+  display: flex;
+  gap: 2px;
+  margin-inline: -14px;
+  padding-inline: 14px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.kits::-webkit-scrollbar {
+  display: none;
+}
+.player .kits button {
+  flex: none;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: var(--selection-radius);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 560;
+}
+.player .kits button[aria-pressed='true'] {
+  background: var(--selection-fill);
+  color: var(--selection-ink);
+}
+.parts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 0 24px;
+}
+.parts > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 2px;
+  font-size: 14px;
+}
+.parts > div[data-silent] > span {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+.player .parts button {
+  min-width: 54px;
+  height: 38px;
+  padding: 0 8px;
+  border-radius: var(--selection-radius);
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--muted);
+}
+.player .parts button[aria-pressed='true'] {
+  background: var(--selection-fill);
+  color: var(--accent);
+}
+.more {
+  justify-self: start;
+  padding: 8px 0;
+  font-size: 13px;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.more:hover {
+  color: var(--text);
+}

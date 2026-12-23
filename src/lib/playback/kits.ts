@@ -1,86 +1,50 @@
 import type { Sound, Voice } from './performance';
 import { ACOUSTIC, ELECTRONIC, type ModelledKit } from './modelled';
 import recorded from './recorded.json';
+import { type KitId, type Part } from './settings';
+
+export { PARTS, type KitId, type Part } from './settings';
 
 /** A sound a kit can have, including the soft mallets that roll a cymbal. */
 export type KitSound = Sound | 'mallet';
 export type SoundKey = `${Voice}:${KitSound}`;
 
-export const KIT_IDS = [
-  'studio',
-  'heavy',
-  'jazz',
-  'vintage',
-  'brushes',
-  'modelled',
-  'machine',
-] as const;
-export type KitId = (typeof KIT_IDS)[number];
-
 export type KitInfo = {
-  id: KitId;
-  name: string;
   about: string;
   /** A recorded kit is downloaded the first time it plays. The others are made on the device. */
   recorded: boolean;
 };
 export const KITS: Record<KitId, KitInfo> = {
   studio: {
-    id: 'studio',
-    name: 'Studio',
     about: 'Clear and even. Suits most music.',
     recorded: true,
   },
   heavy: {
-    id: 'heavy',
-    name: 'Heavy',
     about: 'Hard-hitting, with two kick drums and big cymbals.',
     recorded: true,
   },
   jazz: {
-    id: 'jazz',
-    name: 'Jazz',
     about: 'Small, open drums heard from above.',
     recorded: true,
   },
   vintage: {
-    id: 'vintage',
-    name: 'Vintage',
     about: 'A big old kit with a deep kick.',
     recorded: true,
   },
   brushes: {
-    id: 'brushes',
-    name: 'Brushes',
     about: 'A quiet kit played with brushes.',
     recorded: true,
   },
   modelled: {
-    id: 'modelled',
-    name: 'Modelled',
     about: 'An acoustic kit made by the app. No download.',
     recorded: false,
   },
   machine: {
-    id: 'machine',
-    name: 'Drum machine',
     about: 'Early 1980s electronic drums. No download.',
     recorded: false,
   },
 };
 
-/** Groups of instruments with their own level, mute and kit. */
-export const PARTS = ['kick', 'snare', 'hat', 'toms', 'ride', 'cymbals', 'cowbell'] as const;
-export type Part = (typeof PARTS)[number];
-export const PART_NAMES: Record<Part, string> = {
-  kick: 'Kick',
-  snare: 'Snare',
-  hat: 'Hi-hat',
-  toms: 'Toms',
-  ride: 'Ride',
-  cymbals: 'Cymbals',
-  cowbell: 'Cowbell',
-};
 const PART_OF: Record<Voice, Part> = {
   kick: 'kick',
   kick2: 'kick',
@@ -103,7 +67,10 @@ export const partOf = (voice: Voice) => PART_OF[voice];
  * 0 to 1 and how loud it measures in decibels. */
 export type RecordedStroke = [start: number, length: number, strength: number, loudness: number];
 type Recorded = Partial<Record<SoundKey, { file: string; strokes: RecordedStroke[] }>>;
-const RECORDED = recorded as unknown as Record<string, Recorded>;
+const { files: FILES, ...RECORDED } = recorded as unknown as {
+  /** Each file's fingerprint and its size in bytes. */
+  files: Record<string, [version: string, bytes: number]>;
+} & Record<string, Recorded>;
 const MODELLED: Partial<Record<KitId, ModelledKit>> = { modelled: ACOUSTIC, machine: ELECTRONIC };
 
 /** Where one sound of a kit really comes from. */
@@ -117,6 +84,8 @@ export type Source = {
   | { model: { kit: 'modelled' | 'machine'; voice: Voice; sound: KitSound } }
 );
 
+/** The kit that lends a sound to recorded kits without one. */
+const LENDERS: Partial<Record<SoundKey, KitId>> = { 'snare:cross': 'jazz', 'china:hit': 'vintage' };
 /** What stands in for a sound a kit does not have, nearest first, and the speed to play it at. */
 const STAND_INS: Partial<Record<SoundKey, [SoundKey, number?][]>> = {
   'kick2:hit': [['kick:hit']],
@@ -149,10 +118,7 @@ function own(kit: string, key: SoundKey): Source | undefined {
 export function sourceOf(kit: KitId, voice: Voice, sound: KitSound): Source | undefined {
   const key: SoundKey = `${voice}:${sound}`;
   const search = (k: SoundKey) =>
-    own(kit, k) ??
-    (KITS[kit].recorded
-      ? (own('shared', k) ?? (k === 'snare:cross' ? own('jazz', k) : undefined))
-      : undefined);
+    own(kit, k) ?? (KITS[kit].recorded ? own(LENDERS[k] ?? 'shared', k) : undefined);
   const direct = search(key);
   if (direct) return direct;
   for (const [stand, pitch = 1] of STAND_INS[key] ?? []) {
@@ -233,4 +199,6 @@ export function filesOf(choice: KitChoice): string[] {
     }
   return [...files];
 }
-export const soundUrl = (file: string) => `/sounds/${file}.mp3`;
+export const soundUrl = (file: string) => `/sounds/${file}.mp3?v=${FILES[file]?.[0] ?? 0}`;
+export const megabytes = (files: readonly string[]) =>
+  files.reduce((sum, file) => sum + (FILES[file]?.[1] ?? 0), 0) / 1e6;

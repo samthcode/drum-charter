@@ -1,0 +1,232 @@
+'use client';
+
+import { useEffect, useRef, type ReactNode } from 'react';
+import { barMeter, beatLengths, type DrumSheet } from '@/lib/drums';
+import { prefersReducedMotion } from '@/lib/motion';
+import type { Position } from '@/lib/playback/player';
+import { scoreLines } from '@/lib/score-lines';
+import { computeSystem, staveNotes, type BarLayout } from './drum-stave';
+import styles from './score-player.module.css';
+
+type Note = { tick: number; x: number; y: number };
+type Line = {
+  /** Score ticks this line covers. */
+  from: number;
+  to: number;
+  width: number;
+  above: number;
+  height: number;
+  /** Where a tick of this line is drawn. */
+  x: (tick: number) => number;
+  notes: Note[];
+};
+
+/** Where everything is on a score drawn `width` pixels wide, in ticks from its start. This reads
+ * the engraving's own layout, so the playhead can never drift from the notes. */
+export function stageLines(sheet: DrumSheet, width: number): Line[] {
+  const starts: number[][] = [];
+  let tick = 0;
+  sheet.bars.forEach((_, bar) => {
+    starts.push(
+      beatLengths(barMeter(sheet, bar)).map((length) => {
+        tick += length;
+        return tick - length;
+      }),
+    );
+  });
+  const placed = (bar: number, beat: number) => starts[bar][beat] ?? starts[bar + 1]?.[0] ?? tick;
+  return scoreLines(sheet, width, true).map((stave) => {
+    const meter = barMeter(sheet, stave.ranges[0].bar);
+    const system = computeSystem(sheet.bars, meter, stave, false, false, sheet);
+    const beats = system.parts.flatMap((part) =>
+      part.layouts.map((layout, i) => ({ at: placed(part.indexBar, part.from + i), layout })),
+    );
+    const last = beats.at(-1)!;
+    return {
+      from: beats[0].at,
+      to: last.at + last.layout.length,
+      width: system.width + 2,
+      above: system.above,
+      height: system.height,
+      x: (at) => {
+        const beat = beats.findLast((b) => b.at <= at + 1e-6) ?? beats[0];
+        const { layout } = beat;
+        const inside = Math.min(layout.length, at - beat.at);
+        return layout.region
+          ? layout.region.xAt(layout.at + inside)
+          : layout.start + layout.width * layout.place(inside);
+      },
+      notes: staveNotes(system as unknown as BarLayout).map((n) => ({
+        tick: placed(n.bar, n.beat) + n.tick,
+        x: n.x,
+        y: n.y,
+      })),
+    };
+  });
+}
+
+const HALOS = 8;
+/** How long scrolling by hand holds the music back from scrolling itself. */
+const HANDS_OFF = 4000;
+
+/** Draws the playhead over a full-size score and keeps the line being played in view. */
+export function ScoreStage({
+  sheet,
+  moving,
+  shown,
+  position,
+  children,
+}: {
+  sheet: DrumSheet;
+  /** Whether the music is running. */
+  moving: boolean;
+  /** Whether there is a place to show, playing or paused. */
+  shown: boolean;
+  position: () => Position | null;
+  /** The score itself, as `DrumScore` draws it large. */
+  children: ReactNode;
+}) {
+  const stage = useRef<HTMLDivElement>(null);
+  const head = useRef<HTMLSpanElement>(null);
+  const halos = useRef<HTMLSpanElement>(null);
+  const read = useRef(position);
+  const redraw = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    read.current = position;
+    // Paused, the place only changes when something is pressed.
+    if (!moving) redraw.current?.();
+  });
+
+  useEffect(() => {
+    const root = stage.current;
+    const marker = head.current;
+    const score = root?.firstElementChild;
+    if (!shown || !root || !marker || !(score instanceof HTMLElement)) return;
+    const scroller = root.closest<HTMLElement>('.pill-sheet-body');
+    const still = prefersReducedMotion();
+    let lines: Line[] = [];
+    let boxes: { left: number; top: number; width: number; scale: number }[] = [];
+    let frame = 0;
+    let lit = '';
+    let lineShown = -1;
+    let touched = -Infinity;
+
+    const measure = () => {
+      if (!score.clientWidth) return;
+      lines = stageLines(sheet, score.clientWidth);
+      const base = root.getBoundingClientRect();
+      boxes = [...score.querySelectorAll('svg')].map((svg, i) => {
+        const box = svg.getBoundingClientRect();
+        return {
+          left: box.left - base.left,
+          top: box.top - base.top,
+          width: box.width,
+          scale: box.width / (lines[i]?.width ?? 1),
+        };
+      });
+      lit = '';
+    };
+    const glow = (line: Line, box: (typeof boxes)[number], tick: number) => {
+      const spots = halos.current?.children;
+      if (!spots) return;
+      const notes = line.notes.filter((n) => Math.abs(n.tick - tick) < 0.51).slice(0, HALOS);
+      notes.forEach((note, i) => {
+        const spot = spots[i] as HTMLElement;
+        const size = 26 * box.scale;
+        const x = box.left + note.x * box.scale - size / 2;
+        const y = box.top + (note.y + line.above) * box.scale - size / 2;
+        spot.style.width = spot.style.height = `${size}px`;
+        spot.style.transform = `translate(${x}px, ${y}px)`;
+        spot.firstElementChild!.animate(
+          still
+            ? [{ opacity: 0.5 }, { opacity: 0 }]
+            : [
+                { opacity: 0.62, transform: 'scale(0.8)' },
+                { opacity: 0, transform: 'scale(1.3)' },
+              ],
+          { duration: 420, easing: 'ease-out' },
+        );
+      });
+    };
+    const reveal = (box: (typeof boxes)[number], line: Line) => {
+      if (!scroller || performance.now() - touched < HANDS_OFF) return;
+      const view = scroller.getBoundingClientRect();
+      const top = root.getBoundingClientRect().top + box.top - view.top;
+      const height = line.height * box.scale;
+      const dock = root.parentElement?.querySelector<HTMLElement>('[data-score-player]');
+      const room = view.height - (dock?.offsetHeight ?? 0);
+      // Leave a line that already has room for the next one below it.
+      if (top >= 4 && top + height * 1.6 <= room) return;
+      const rest = Math.max(8, Math.min(room * 0.2, (room - height) / 2));
+      scroller.scrollTo({
+        top: scroller.scrollTop + top - rest,
+        behavior: still ? 'auto' : 'smooth',
+      });
+    };
+    const draw = () => {
+      const at = read.current();
+      const i = at ? lines.findIndex((l) => at.from >= l.from - 1e-6 && at.from < l.to - 1e-6) : -1;
+      const line = lines[i];
+      const box = boxes[i];
+      if (!at || !line || !box) {
+        marker.style.opacity = '0';
+        return;
+      }
+      const from = line.x(at.from);
+      const to = at.to < line.to - 1e-6 ? line.x(at.to) : line.width - 3;
+      // Without motion it steps from note to note.
+      const x = still ? from : from + (Math.max(from, to) - from) * at.share;
+      marker.style.opacity = at.count === undefined ? '1' : '0.5';
+      marker.style.height = `${line.height * box.scale}px`;
+      marker.style.transform = `translate(${box.left + x * box.scale}px, ${box.top}px)`;
+      const key = `${at.pass}:${at.from}:${at.time < 0.02}`;
+      if (key !== lit && at.count === undefined) {
+        if (moving) glow(line, box, at.from);
+        lit = key;
+      }
+      if (i !== lineShown) {
+        lineShown = i;
+        reveal(box, line);
+      }
+    };
+    const tick = () => {
+      draw();
+      if (moving) frame = requestAnimationFrame(tick);
+    };
+    measure();
+    tick();
+    redraw.current = draw;
+    const observer = new ResizeObserver(() => {
+      measure();
+      if (!moving) draw();
+    });
+    observer.observe(score);
+    const byHand = () => {
+      touched = performance.now();
+    };
+    scroller?.addEventListener('wheel', byHand, { passive: true });
+    scroller?.addEventListener('touchmove', byHand, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      redraw.current = null;
+      observer.disconnect();
+      scroller?.removeEventListener('wheel', byHand);
+      scroller?.removeEventListener('touchmove', byHand);
+      marker.style.opacity = '0';
+    };
+  }, [sheet, moving, shown]);
+
+  return (
+    <div ref={stage} className={styles.stage}>
+      {children}
+      <span ref={halos} className={styles.halos} aria-hidden="true">
+        {Array.from({ length: HALOS }, (_, i) => (
+          <span key={i}>
+            <i />
+          </span>
+        ))}
+      </span>
+      <span ref={head} className={styles.playhead} aria-hidden="true" />
+    </div>
+  );
+}

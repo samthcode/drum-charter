@@ -1,5 +1,13 @@
 import { COLLECTION_SORTS, type CollectionSort } from './collection-sort';
 import { CROSS_STICKS, type CrossStick } from './drum-style';
+import {
+  DEFAULT_PLAYBACK,
+  DEFAULT_PLAYER,
+  parsePlayback,
+  parsePlayer,
+  type PlaybackSettings,
+  type PlayerMemory,
+} from './playback/settings';
 import { DEFAULT_SHEET_MUSIC_SCALE, SHEET_MUSIC_SCALE_MAX, SHEET_MUSIC_SCALE_MIN } from './drums';
 import {
   DEFAULT_LISTEN_PROVIDER,
@@ -75,6 +83,9 @@ export type Preferences = {
   listenDrumCams: boolean;
   timingInspector: boolean;
   visualBeatFlash: boolean;
+  /** How scores sound, and the score player as it was last left. */
+  playback: PlaybackSettings;
+  player: PlayerMemory;
 
   // Gig & Stage
   keepAwake: 'gig' | 'sheets' | 'off';
@@ -99,7 +110,15 @@ export type Preferences = {
 };
 
 /** The Settings pages a preset can cover. Backup, sorting and print settings never belong to one. */
-export const SETTINGS_GROUPS = ['sheet', 'colours', 'click', 'gig', 'new-songs', 'home'] as const;
+export const SETTINGS_GROUPS = [
+  'sheet',
+  'colours',
+  'click',
+  'sounds',
+  'gig',
+  'new-songs',
+  'home',
+] as const;
 export type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
 
 type PresetKey = Exclude<
@@ -111,6 +130,7 @@ type PresetKey = Exclude<
   | 'listenDrumCovers'
   | 'listenDrumCams'
   | 'timingInspector'
+  | 'player'
   | 'songsSort'
   | 'setlistsSort'
   | 'arrangementsSort'
@@ -145,6 +165,7 @@ export const SETTINGS_GROUP_KEYS: Record<SettingsGroup, readonly PresetKey[]> = 
     'tapCount',
     'stopAudioOnCollapse',
   ],
+  sounds: ['playback'],
   gig: [
     'keepAwake',
     'gigStartFocus',
@@ -220,6 +241,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   listenDrumCams: true,
   timingInspector: false,
   visualBeatFlash: true,
+  playback: DEFAULT_PLAYBACK,
+  player: DEFAULT_PLAYER,
 
   keepAwake: 'gig',
   gigStartFocus: false,
@@ -343,6 +366,8 @@ export function parsePreferences(input: unknown): Preferences {
     listenDrumCams: boolVal(raw.listenDrumCams, true),
     timingInspector: boolVal(raw.timingInspector, false),
     visualBeatFlash: boolVal(raw.visualBeatFlash, true),
+    playback: parsePlayback(raw.playback),
+    player: parsePlayer(raw.player),
 
     keepAwake: oneOf(raw.keepAwake, ['gig', 'sheets', 'off'] as const, 'gig'),
     gigStartFocus: boolVal(raw.gigStartFocus, false),
@@ -401,6 +426,8 @@ export function parsePresets(input: unknown): SettingsPreset[] {
         const kept =
           JSON.stringify(parsed[key]) === JSON.stringify(stored[key]) ||
           (key === 'defaultView' && stored[key] === 'last') ||
+          // Its fields are checked one by one, so a preset outlives new ones.
+          key === 'playback' ||
           (key === 'countInLength' && stored[key] === 'continuous');
         if (kept) values[key] = parsed[key];
       }

@@ -1,7 +1,7 @@
 import { scheduleClick, type ClickSound, type CountInLength } from '../count-in';
 import type { DrumSheet, Feel } from '../drums';
 import { createBank, type Bank } from './bank';
-import { type KitChoice, type KitId, type KitSound, type Part, type Source } from './kits';
+import { type KitChoice, type KitSound, type Source } from './kits';
 import { createMixer, type Mixer } from './mixer';
 import {
   perform,
@@ -13,6 +13,7 @@ import {
   type Voice,
 } from './performance';
 import { randomFrom, realise, type Hit } from './realise';
+import type { KitId, Part } from './settings';
 
 /** How the player sounds, from Settings and the player itself. */
 export type SoundSettings = {
@@ -75,10 +76,13 @@ export type Position = {
   time: number;
   bar: number;
   pass: number;
-  /** Place in the written score, in ticks, moving smoothly between notes. */
-  tick: number;
-  /** The place last struck or passed, which holds still until the next. */
-  at: number;
+  /** The place last passed and the one being moved towards, in ticks from the start of the
+   * written score, and how far along the way it is from 0 to 1. */
+  from: number;
+  to: number;
+  share: number;
+  /** How far through the whole performance, from 0 to 1. */
+  progress: number;
   /** The number to show while counting in. */
   count?: number;
 };
@@ -114,21 +118,27 @@ const SWITCH = 0.03;
 const RING_OUT = 1.2;
 
 /** The place in the written score at a moment of the music. */
-export function placeAt(music: Performance, time: number): Omit<Position, 'time' | 'count'> | null {
-  const { bars, moments } = music;
-  if (!bars.length) return null;
+export function placeAt(music: Performance, time: number): Position | null {
+  const { bars, moments, duration } = music;
   const bar = bars[Math.max(0, lastBefore(bars, time))];
+  if (!bar) return null;
   const i = lastBefore(moments, time);
-  const now = moments[Math.max(0, i)];
-  if (!now) return { bar: bar.bar, pass: bar.pass, tick: bar.ticks[0], at: bar.ticks[0] };
+  const start = { time: bar.time, tick: bar.ticks[0] };
+  const last = moments[i];
+  const from = last && last.time >= bar.time - 1e-6 ? last : start;
   const next = moments[i + 1];
   // A repeat or a jump leaps back. Run to the end of this bar rather than across the page.
-  const inBar = next && next.time < bar.end - 1e-6;
-  const to = inBar ? next : { time: bar.end, tick: bar.ticks[1] };
-  const from = now.time >= bar.time - 1e-6 ? now : { time: bar.time, tick: bar.ticks[0] };
+  const to = next && next.time < bar.end - 1e-6 ? next : { time: bar.end, tick: bar.ticks[1] };
   const share = to.time > from.time ? (time - from.time) / (to.time - from.time) : 0;
-  const tick = from.tick + (to.tick - from.tick) * Math.max(0, Math.min(1, share));
-  return { bar: bar.bar, pass: bar.pass, tick, at: from.tick };
+  return {
+    time,
+    bar: bar.bar,
+    pass: bar.pass,
+    from: from.tick,
+    to: to.tick,
+    share: Math.max(0, Math.min(1, share)),
+    progress: duration ? Math.min(1, time / duration) : 0,
+  };
 }
 /** The last item at or before a time, or -1. */
 function lastBefore(items: readonly { time: number }[], time: number) {
@@ -598,11 +608,10 @@ export function createPlayer() {
       if (count && at && context) {
         const place = placeAt(at.run.music, at.run.from);
         const beat = count.beats.findLast((b) => b.time <= at.clock);
-        return place && { ...place, time: at.run.from, count: beat?.label ?? 0 };
+        return place && { ...place, count: beat?.label ?? 0 };
       }
       const [music, time] = at ? [at.run.music, at.time] : held ? [held.music, held.time] : [];
-      const place = music && placeAt(music, time!);
-      return place ? { ...place, time: time! } : null;
+      return music ? placeAt(music, time!) : null;
     },
     /** The bars being played, in the order they sound. */
     music: () => runs.at(-1)?.music ?? held?.music ?? null,

@@ -1,3 +1,4 @@
+import { KIT_NAMES } from './playback/settings';
 import type { Preferences, SettingsGroup } from './preferences-core';
 
 /** Settings pages in the order the root lists them. Each preset group is one page. */
@@ -5,6 +6,7 @@ export const SETTINGS_PAGES = [
   { id: 'sheet', title: 'Sheet' },
   { id: 'colours', title: 'Colours' },
   { id: 'click', title: 'Click' },
+  { id: 'sounds', title: 'Drum sounds' },
   { id: 'gig', title: 'Gig' },
   { id: 'new-songs', title: 'New songs' },
   { id: 'home', title: 'Home' },
@@ -186,6 +188,69 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     page: 'click',
     label: 'Stop when Audio closes',
     keywords: 'preview recording ribbon playback',
+  },
+  {
+    id: 'kit',
+    page: 'sounds',
+    label: 'Drum kit',
+    keywords:
+      'playback play score sheet music audio samples studio heavy jazz vintage brushes modelled electronic machine 808',
+  },
+  {
+    id: 'kit-parts',
+    page: 'sounds',
+    label: 'Mix kits and levels',
+    keywords:
+      'instrument swap snare kick cymbals hi-hat toms ride cowbell mixer balance quieter louder',
+  },
+  {
+    id: 'score-volume',
+    page: 'sounds',
+    label: 'Playback volume',
+    keywords: 'loud quiet level drums score',
+  },
+  { id: 'room', page: 'sounds', label: 'Room', keywords: 'reverb ambience echo space dry wet' },
+  {
+    id: 'humanise',
+    page: 'sounds',
+    label: 'Human feel',
+    keywords: 'humanise humanize timing loose robotic machine tight groove',
+  },
+  {
+    id: 'swing',
+    page: 'sounds',
+    label: 'Swing amount',
+    keywords: 'shuffle triplet feel jazz straight',
+  },
+  {
+    id: 'score-click-volume',
+    page: 'sounds',
+    label: 'Click volume with scores',
+    keywords: 'metronome level loud quiet count-in',
+  },
+  {
+    id: 'audition',
+    page: 'sounds',
+    label: 'Hear notes as you write',
+    keywords: 'audition preview tap drum pad editor sound mute silent',
+  },
+  {
+    id: 'play-grooves',
+    page: 'sounds',
+    label: 'Play scores with the chart',
+    keywords: 'grooves play and follow sections backing attached sheet music',
+  },
+  {
+    id: 'through-silent',
+    page: 'sounds',
+    label: 'Play when the phone is silent',
+    keywords: 'iphone ipad mute ring switch silent mode',
+  },
+  {
+    id: 'sound-credits',
+    page: 'sounds',
+    label: 'Sound credits',
+    keywords: 'licence license samples recordings attribution drumgizmo karoryfer',
   },
   {
     id: 'screen-awake',
@@ -424,6 +489,14 @@ export function groupSummary(group: SettingsGroup, prefs: Preferences): string {
       return prefs.clickSound === 'silent'
         ? 'Silent'
         : `${SOUND_LABELS[prefs.clickSound]} · ${prefs.clickVolume}%`;
+    case 'sounds':
+      return [
+        KIT_NAMES[prefs.playback.kit],
+        Object.keys(prefs.playback.parts).length ? 'Mixed' : '',
+        `${prefs.playback.volume}%`,
+      ]
+        .filter(Boolean)
+        .join(' · ');
     case 'gig':
       return [
         prefs.keepAwake === 'off'

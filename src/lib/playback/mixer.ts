@@ -268,7 +268,14 @@ export function createMixer(context: BaseAudioContext, bank: Bank) {
       } else gain.connect(parts[part]);
       const length = take.length / source.pitch;
       node.start(start, Math.max(0, take.offset), take.length);
-      const now: Playing = { source: node, gain, voice, start, end: start + length, rings: start + length };
+      const now: Playing = {
+        source: node,
+        gain,
+        voice,
+        start,
+        end: start + length,
+        rings: start + length,
+      };
       playing.push(now);
       if (damp && damp < length) fadeVoice(now, start + damp, part === 'hat' ? 0.05 : 0.11);
       return true;
