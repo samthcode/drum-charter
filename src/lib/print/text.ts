@@ -16,6 +16,7 @@ import {
   type DrumHit,
   type DrumSheet,
 } from '../drums';
+import { shownGrouping } from '../score-marks';
 import type { RenderDocument, RenderSection } from '../render';
 import type { ChartLook, ScoreLook } from './look';
 
@@ -159,7 +160,8 @@ export function drumTab(sheet: DrumSheet, simile = true): string {
   const lines: string[] = [];
   for (let g = 0; g < groups.length; g += 2) {
     for (const { index } of groups.slice(g, g + 2)) {
-      const label = barDirections(sheet, index);
+      const grouping = shownGrouping(sheet, index);
+      const label = (grouping ? `Grouped ${grouping}. ` : '') + barDirections(sheet, index);
       if (label) lines.push('Bar ' + (index + 1) + ' · ' + label.trim());
       for (const [b, beat] of sheet.bars[index].entries())
         for (const h of beat.hits)
