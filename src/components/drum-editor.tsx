@@ -160,6 +160,7 @@ import {
 } from '@/lib/beat-pad-layout';
 import { NON_PAD_DRUMS, PAD_DRUMS, slimPages } from '@/lib/drum-editor-layout';
 import { pluralize } from '@/lib/format';
+import { LOST_MARKS, losesMarks } from '@/lib/lost-marks';
 import { changeMetre, type MetreChange } from '@/lib/metre-change';
 import { guardDraftNavigation } from '@/lib/navigation';
 import { PillHeroButton } from './pill-dock';
@@ -2287,6 +2288,7 @@ export function DrumEditor({
     if (!kept) return;
     setScope({ kind, to });
     lift.current = outcome.lift;
+    if (outcome.notice) setNotice(outcome.notice);
   }
   function removeSelected() {
     const [first, last] = [copied.from, copied.to];
@@ -2492,9 +2494,8 @@ export function DrumEditor({
     }
     select(next, move);
     // A rhythm that reaches into a repeat, or out of what it repeats, leaves it written out.
-    const repeats = (s: DrumSheet) => s.signs?.filter((x) => x.kind !== 'written').length ?? 0;
-    if (chosen && repeats(next.sheet) < repeats(sheet))
-      setNotice('A repeat or phrase mark no longer fitted.');
+    if (chosen && losesMarks({ signs: sheet.signs }, { signs: next.sheet.signs }))
+      setNotice(LOST_MARKS);
     return true;
   }
   function undo(redo = false, moveFocus = false) {
@@ -2667,6 +2668,7 @@ export function DrumEditor({
       }
       Object.assign(h, patch);
     });
+    if (next.notice) setNotice(next.notice);
     setPicking(false);
   }
   function focusHit(hit?: DrumHit) {
