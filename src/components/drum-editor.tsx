@@ -161,7 +161,7 @@ import {
 import { NON_PAD_DRUMS, PAD_DRUMS, slimPages } from '@/lib/drum-editor-layout';
 import { pluralize } from '@/lib/format';
 import { LOST_MARKS, losesMarks } from '@/lib/lost-marks';
-import { changeMetre, type MetreChange } from '@/lib/metre-change';
+import { changeMetre, plainChange, type MetreChange } from '@/lib/metre-change';
 import { guardDraftNavigation } from '@/lib/navigation';
 import { PillHeroButton } from './pill-dock';
 import { usePreferences } from './preferences';
@@ -2605,10 +2605,22 @@ export function DrumEditor({
   function takeMetre({ sheet: next, bar, loose }: MetreChange) {
     const kept = edit((d) => {
       d.sheet = next;
+      // New groups leave a rhythm where it is, and new metres can take it away.
+      if (rhythm && next.polyrhythms === sheet.polyrhythms) return;
       const same = !!next.bars[bar][beatIndex] && !rhythm;
       Object.assign(d, beatPlace(bar, same ? beatIndex : 0));
     });
-    if (kept && loose) setNotice('A repeat or phrase mark no longer fitted.');
+    if (kept && loose) setNotice(LOST_MARKS);
+  }
+  function pickMetre(meter: DrumMeter) {
+    const plain = plainChange(sheet, barIndex, meter);
+    if (plain) takeMetre(plain);
+    else if (
+      signatureOf(meter) === signatureOf(activeMeter) &&
+      !changeMetre(sheet, barIndex, meter, 'bar', 'fit')
+    )
+      setNotice('A rhythm in this bar runs across those groups.');
+    else setMetre(meter);
   }
   function addBar(copy: boolean) {
     edit((next) => {
@@ -2656,6 +2668,7 @@ export function DrumEditor({
         ),
       rhythm ? undefined : 'forward',
     );
+    if (next.notice) setNotice(next.notice);
     if (rhythm && step + 2 === rhythm.steps) focusSoon(() => clearBtn.current);
   }
   function updateHit(hit: DrumHit, patch: Partial<DrumHit>) {
@@ -2668,7 +2681,6 @@ export function DrumEditor({
       }
       Object.assign(h, patch);
     });
-    if (next.notice) setNotice(next.notice);
     setPicking(false);
   }
   function focusHit(hit?: DrumHit) {
@@ -2770,6 +2782,7 @@ export function DrumEditor({
     if (event.ctrlKey || event.metaKey) return false;
     const bars = { '[': -1, ']': 1, PageUp: -1, PageDown: 1 }[event.key] as -1 | 1 | undefined;
     if (bars) travel('bars', bars);
+    else if (event.repeat) return /^(\S|Backspace|Delete)$/.test(key);
     else if (key === '?') setPanel('keys');
     else if (letter === 'n') addBar(false);
     else if (linked) return false;
@@ -2784,7 +2797,6 @@ export function DrumEditor({
     else if (letter === 'e') {
       if (neighbours.length) focusHit(focused ? undefined : (active[0] ?? neighbours[0]));
     } else if (letter === 'd') {
-    else if (event.repeat) return /^(\S|Backspace|Delete)$/.test(key);
       if (selection) changeRange('repeat');
       else if (canRepeat) repeat();
     } else if (/^[1-8]$/.test(key) && !rhythm) {
@@ -3282,29 +3294,14 @@ export function DrumEditor({
               aria-describedby="bar-signature"
               onChange={(e) => {
                 const meter = METRES.find((m) => m === e.target.value);
-                if (!meter) return;
-                // One bar that loses nothing leaves nothing to ask.
-                const simple = changeMetre(sheet, barIndex, meter, 'bar', 'fit');
-                if (sheet.bars.length === 1 && simple && !simple.lost && !simple.loose)
-                  takeMetre(simple);
-                else setMetre(meter);
+                if (meter) pickMetre(meter);
               }}
             >
               {METRES.map((m) => (
                 <option key={m}>{m}</option>
               ))}
             </select>
-            <GroupingSelect
-              sheet={sheet}
-              bar={barIndex}
-              onBlocked={setNotice}
-              change={(fn) =>
-                edit((next) => {
-                  fn(next.sheet);
-                  if (!rhythm) next.beat = next.part = next.step = 0;
-                })
-              }
-            />
+            <GroupingSelect meter={activeMeter} bar={barIndex} onPick={pickMetre} />
           </div>
 
           <div className={styles.score}>
