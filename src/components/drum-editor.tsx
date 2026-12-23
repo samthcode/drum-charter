@@ -110,8 +110,11 @@ import {
   copyCounts,
   pasteCounts,
   readDrumClipboard,
+  scoreSteps,
   writeDrumClipboard,
+  type Range,
 } from '@/lib/drum-clipboard';
+import { beatIndexOf, stepIndexOf } from '@/lib/score-selection';
 import {
   beatAt,
   meterKeepsPolyrhythms,
@@ -2022,14 +2025,22 @@ export function DrumEditor({
     setPicking(false);
   }
   function copy() {
+    /** Beats of this bar, or steps on the pad, by their place in the whole score. */
+    const flat = (r: Range): Range => {
+      const from =
+        scopeKind === 'beats'
+          ? beatIndexOf(sheet, barIndex, 0)
+          : stepIndexOf(scoreSteps(sheet), { bar: barIndex, beat: beatIndex, tick: cell.start });
+      return [from + r[0], from + r[1]];
+    };
     const clip =
       scopeKind === 'bars'
         ? copyBars(sheet, ...range)
         : scopeKind === 'beats'
-          ? copyBeats(sheet, barIndex, ...range)
+          ? copyBeats(sheet, ...flat(range))
           : rhythm
             ? copyCounts(rhythm, ...range)
-            : copySteps(sheet, barIndex, beatIndex, part, ...range);
+            : copySteps(sheet, ...flat(range));
     writeDrumClipboard(clip);
     setClipboard(clip);
     setCopiedScope(scope);

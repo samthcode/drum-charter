@@ -3,12 +3,13 @@ import {
   appendRepeatBar,
   canAppendRepeatBar,
   copyBars,
-  copyBeats,
-  copySteps,
+  copyBeats as copyBeatRun,
+  copySteps as copyStepRun,
   describeClipboard,
   insertBars,
   parseClipboard,
   pasteClipboard,
+  scoreSteps,
   type DrumClipboard,
   type PasteOptions,
 } from './drum-clipboard';
@@ -48,6 +49,26 @@ function score(...meters: DrumMeter[]): DrumSheet {
   return sheet;
 }
 const four = (n: number) => score(...Array<DrumMeter>(n).fill('4/4'));
+/** Beats of one bar, and steps of one beat or of one eighth of it, by their place there. */
+const copyBeats = (sheet: DrumSheet, bar: number, from: number, to: number) => {
+  const before = sheet.bars.slice(0, bar).flat().length;
+  return copyBeatRun(sheet, before + from, before + to);
+};
+const copySteps = (
+  sheet: DrumSheet,
+  bar: number,
+  beat: number,
+  part: number,
+  from: number,
+  to: number,
+) => {
+  const start = beatCells(sheet.bars[bar][beat], beatLengths(barMeter(sheet, bar))[beat])[part]
+    .start;
+  const before = scoreSteps(sheet).findIndex(
+    (s) => s.bar === bar && s.beat === beat && s.tick === start,
+  );
+  return copyStepRun(sheet, before + from, before + to);
+};
 const voices = (sheet: DrumSheet) => sheet.bars.map((bar) => bar[0].hits[0]?.drum);
 const point = (bar: number, beat = 0, tick = 0) => ({ bar, beat, tick });
 
@@ -660,7 +681,14 @@ describe('pasting from inside a beat', () => {
     const marked = sixteenths();
     marked.bars[1][0] = beat(4, [0]);
     marked.expressions = [{ kind: 'dynamic', value: 'p', at: point(1, 0, 36) }];
-    const eighth = copySteps({ ...marked, bars: [[beat(2, [0])]] }, 0, 0, 0, 0, 0);
+    const eighth = copySteps(
+      { ...marked, bars: [[beat(2, [0]), ...emptyBar('4/4').slice(1)]] },
+      0,
+      0,
+      0,
+      0,
+      0,
+    );
     const kept = over(marked, eighth, { barIndex: 1 });
     expect(kept.sheet.expressions).toEqual(marked.expressions);
     expect(kept.notice).toBeUndefined();
@@ -743,7 +771,7 @@ describe('copying steps', () => {
       [copySteps(sheet, 1, 0, 0, 4, 5), [48, 60], '2 steps'],
     ];
     for (const [clip, ticks, name] of cases) {
-      expect(clip.beat.hits.map((h) => h.tick)).toEqual(ticks);
+      expect(clip.beats[0].hits.map((h) => h.tick)).toEqual(ticks);
       expect(describeClipboard(clip)).toBe(name);
       expect(parseClipboard(JSON.parse(JSON.stringify(clip)))).toEqual(clip);
       // The first copied step lands where the paste starts.
@@ -765,11 +793,12 @@ describe('copying steps', () => {
       { ...clip, to: 0 },
       { ...clip, to: 4 },
       { ...clip, to: '2' },
-      { ...clip, length: 24 },
-      { ...clip, length: 72 },
-      { ...clip, length: undefined },
-      { ...clip, beat: undefined },
-      { ...clip, beat: beat(4, [13]) },
+      { ...clip, lengths: [24] },
+      { ...clip, lengths: [72] },
+      { ...clip, lengths: undefined },
+      { ...clip, beats: undefined },
+      { ...clip, beats: [] },
+      { ...clip, beats: [beat(4, [13])] },
     ])
       expect(parseClipboard(broken)).toBeNull();
   });
