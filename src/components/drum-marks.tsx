@@ -171,7 +171,7 @@ export function TimeMarks({ sheet, at, write, remove }: MarkProps) {
   return (
     <>
       <h3>Feel from bar {at.bar + 1}</h3>
-      <div>
+      <div className={styles.pairs}>
         {FEELS.map((value) => {
           const on = feel?.kind === 'feel' && feel.value === value;
           return (
