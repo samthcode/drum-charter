@@ -153,7 +153,7 @@ test('joining a section with no bar count says that scores will not play', async
     withScores(score('Groove', { bar: 1, loop: true }), score('Fill', { bar: 8 }))!(chart, song);
     chart.content.sections[0].bars = null;
   });
-  await page.getByRole('button', { name: /^Edit Intro bars/ }).click();
+  await page.getByRole('button', { name: 'Add bars for Intro', exact: true }).click();
   await button(page, /^Arrange/).click();
   await button(page, /^Merge/).click();
   await expect(
@@ -209,5 +209,5 @@ test('half the tempo keeps a fill at the end, and says what no longer plays', as
   await expect(said).toBeVisible();
   await expect(onChart(page).first()).toHaveAccessibleName(/^Preview Fill .*plays bar 4/);
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(onChart(page).last()).toHaveAccessibleName(/^Preview Fill .*plays bar 8/);
+  await expect(onChart(page).nth(1)).toHaveAccessibleName(/^Preview Fill .*plays bar 8/);
 });
