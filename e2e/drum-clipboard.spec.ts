@@ -199,7 +199,7 @@ test('steps on the pad select like beats do, to copy and paste', async ({ page }
 
   // One eighth of a split beat has steps of its own.
   await button(editor, 'Split beat').click();
-  await button(editor, 'Beat 1, second eighth').click();
+  await button(editor, 'Beat 1, second quaver').click();
   await drag(page, count(editor, 1, '&'), count(editor, 1, 'a'));
   await expect(selected(editor, 'Count')).toHaveCount(3);
   // Steps count through the bar, so the second eighth starts at the fifth.

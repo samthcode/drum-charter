@@ -10,6 +10,7 @@ import {
   removeBars,
 } from './drum-clipboard';
 import {
+  emptyBar,
   joinedBars,
   newDrumSheet,
   openingBars,
@@ -21,7 +22,7 @@ import {
   type Polyrhythm,
 } from './drums';
 import {
-  meterKeepsPolyrhythms,
+  keptPolyrhythms,
   nearestStep,
   newPolyrhythm,
   otherHits,
@@ -175,11 +176,19 @@ describe('editing a polyrhythm', () => {
     expect(spanFits(sheet, { bar: 1, beat: 0, beats: 4 })).toBe(true);
   });
 
-  it('refuses a metre that would move it', () => {
-    const sheet = score('4/4', 2, [{ ...whole(0, 3), beats: 3 }]);
-    expect(meterKeepsPolyrhythms(sheet, 0, '3/4')).toBe(true);
-    expect(meterKeepsPolyrhythms(sheet, 0, '2/4')).toBe(false);
-    expect(meterKeepsPolyrhythms(sheet, 1, '6/8')).toBe(true);
+  it('keeps its time under another metre, or goes', () => {
+    const bar = (meter: DrumMeter) => ({ ...score('4/4', 1), meter, bars: [emptyBar(meter)] });
+    const kept = (before: DrumMeter, after: DrumMeter, beat: number, beats: number) =>
+      keptPolyrhythms(
+        { ...bar(before), polyrhythms: [{ bar: 0, beat, beats, steps: 5, hits: [] }] },
+        bar(after),
+      )!.map((p) => [p.beat, p.beats]);
+    expect(kept('4/4', '3/4', 0, 3)).toEqual([[0, 3]]);
+    expect(kept('4/4', '2/4', 0, 3)).toEqual([]);
+    // The same beat by number starts at another time.
+    expect(kept('9/8 3+2+2+2', '9/8 2+2+2+3', 1, 2)).toEqual([]);
+    // The same time is another beat by number: the seventh eighth.
+    expect(kept('10/8 2+2+2+2+2', '10/8 3+3+2+2', 3, 2)).toEqual([[2, 2]]);
   });
 
   it('pastes steps by their place, and only where they fit', () => {

@@ -1,5 +1,5 @@
 import { draftOf, FINE, linkAt, overwrite, resizeBars, type Source } from './drum-clipboard';
-import { regrouped } from './drum-regroup';
+import { regrouped, samePlace } from './drum-regroup';
 import { DrumSheetSchema } from './drum-schema';
 import {
   barMeter,
@@ -18,9 +18,12 @@ import {
   type DrumBeat,
   type DrumMeter,
   type DrumSheet,
+  type Expression,
+  type Point,
+  type Polyrhythm,
 } from './drums';
 import { losesMarks } from './lost-marks';
-import { meterKeepsPolyrhythms } from './polyrhythm-edit';
+import { keptPolyrhythms } from './polyrhythm-edit';
 
 /** Which bars take the new metre: the one on show, that one and all after it, or every bar. */
 export type MetreScope = 'bar' | 'on' | 'all';
@@ -33,7 +36,7 @@ export type MetreChange = {
   bar: number;
   /** Notes the new bars have no room for. */
   lost: number;
-  /** Whether a repeat or a phrase mark had to go. */
+  /** Whether a repeat, a phrase mark or a rhythm had to go. */
   loose: boolean;
 };
 
@@ -82,7 +85,7 @@ function layBar(draft: DrumSheet, music: Source[], bar: number) {
 }
 
 /** The score with bars of one time signature counted in other groups. Bars that repeat a changed
- * one follow it. */
+ * one follow it. A polyrhythm goes where no beat starts with it any more. */
 function regroupBars(
   sheet: DrumSheet,
   [from, to]: [number, number],
@@ -104,7 +107,7 @@ function regroupBars(
   let result = draftOf(sheet);
   for (const [i, m] of next.entries()) {
     if (m === meters[i]) continue;
-    const music = meterKeepsPolyrhythms(result, i, m) && regrouped(result, i, m);
+    const music = regrouped(result, i, m);
     if (!music) return;
     result = { ...result, ...music, bars: music.bars.slice() };
     setMeters(
@@ -112,6 +115,7 @@ function regroupBars(
       next.map((n, j) => (j <= i ? n : meters[j])),
     );
   }
+  result.polyrhythms = keptPolyrhythms(sheet, result);
   return result;
 }
 
@@ -122,7 +126,8 @@ export function metreBars(sheet: DrumSheet, bar: number, scope: MetreScope): [nu
 
 /** The score in another metre, for one bar or more. Nothing where that cannot be done, as when
  * the barlines would have to cross a polyrhythm or a tuplet. Where the bar on show is in that time
- * signature already, its beats are grouped anew and every hit still sounds when it did. */
+ * signature already, its beats are grouped anew. Notes, marks and polyrhythms that stay all keep
+ * their time in the bar. */
 export function changeMetre(
   sheet: DrumSheet,
   bar: number,
@@ -169,16 +174,20 @@ export function changeMetre(
       next,
       meters.map((m, i) => (changed(i) ? meter : m)),
     );
-    // A rhythm over beats that change goes, and takes its notes with it.
-    next.polyrhythms = sheet.polyrhythms?.filter((p) => {
+    // Bars that start empty lose their polyrhythms too.
+    const emptied = (p: Polyrhythm) => {
       const [a, b] = polyrhythmBars(sheet, p);
-      for (let i = a; i <= b; i++)
-        if (
-          changed(i) &&
-          (keep === 'empty' || !meterKeepsPolyrhythms({ ...sheet, polyrhythms: [p] }, i, meter))
-        )
-          return false;
-      return true;
+      return keep === 'empty' && meters.some((_, i) => i >= a && i <= b && changed(i));
+    };
+    next.polyrhythms = sheet.polyrhythms?.filter((p) => !emptied(p));
+    const place = (p: Point) =>
+      changed(p.bar) ? samePlace(p, beatLengths(meters[p.bar]), beatLengths(meter)) : p;
+    next.expressions = sheet.expressions?.flatMap((e): Expression[] => {
+      const at = place(e.at);
+      if (!at) return [];
+      if (!('end' in e)) return [{ ...e, at }];
+      const end = place(e.end);
+      return end ? [{ ...e, at, end }] : [];
     });
     // A repeat bar has its music too, in case the bar it repeats keeps its metre. Where they
     // change alike, the repeat holds and takes its music from there.
@@ -188,10 +197,14 @@ export function changeMetre(
       next.bars[i] = blankLike(sheet.bars[i], beatLengths(meters[i]), meter);
       if (keep !== 'empty') layBar(loose, musicOf(sheet, i, i, total(beatLengths(meter))), i);
     }
+    next.polyrhythms = keptPolyrhythms({ ...sheet, polyrhythms: next.polyrhythms }, next);
     if (feel) keepFeel(next, to + 1, feel);
   }
   const change = settled(sheet, next, bar);
-  return change && keep === 'empty' ? { ...change, lost: 0 } : change;
+  // What a bar holds is meant to go where it starts empty.
+  return change && keep === 'empty'
+    ? { ...change, lost: 0, loose: losesMarks(sheet, change.sheet) }
+    : change;
 }
 function settled(sheet: DrumSheet, next: DrumSheet, bar: number): MetreChange | undefined {
   syncMusic(next);
@@ -199,7 +212,8 @@ function settled(sheet: DrumSheet, next: DrumSheet, bar: number): MetreChange | 
   return {
     sheet: next,
     lost: Math.max(0, notes(sheet) - notes(next)),
-    loose: losesMarks(sheet, next),
+    loose:
+      losesMarks(sheet, next) || (next.polyrhythms?.length ?? 0) < (sheet.polyrhythms?.length ?? 0),
     bar: Math.min(bar, next.bars.length - 1),
   };
 }
@@ -211,5 +225,5 @@ export function plainChange(sheet: DrumSheet, bar: number, meter: DrumMeter) {
   if (signatureOf(barMeter(sheet, bar)) !== signatureOf(meter))
     return sheet.bars.length === 1 && !one.lost && !one.loose ? one : undefined;
   const every = changeMetre(sheet, bar, meter, 'all', 'fit');
-  return every && sameScore(every.sheet, one.sheet) ? one : undefined;
+  return !one.lost && every && sameScore(every.sheet, one.sheet) ? one : undefined;
 }

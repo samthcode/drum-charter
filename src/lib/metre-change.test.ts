@@ -2,12 +2,26 @@ import { describe, expect, it } from 'vitest';
 import {
   barMeter,
   beatLengths,
+  comparePoint,
+  coveredBeats,
+  divisions,
   emptyBar,
+  endOf,
+  gridTicks,
+  grouped,
+  groupings,
+  METRES,
+  scoreBeats,
+  setMeters,
+  signatureOf,
   syncMusic,
+  validPolyrhythm,
   type DrumMeter,
   type DrumSheet,
+  type Point,
 } from './drums';
 import { scoreSteps } from './drum-clipboard';
+import { DrumSheetSchema } from './drum-schema';
 import { changeMetre, plainChange, type MetreKeep, type MetreScope } from './metre-change';
 
 /** A snare on every eighth. */
@@ -200,5 +214,108 @@ describe('counting bars in other groups', () => {
     sheet.bars[1][0] = { division: 5, hits: [{ tick: 10, drum: 'snare' }] };
     expect(changeMetre(sheet, 0, groups, 'bar', 'fit')).toBeDefined();
     expect(changeMetre(sheet, 0, groups, 'all', 'fit')).toBeUndefined();
+  });
+});
+
+describe('what stays in time under another metre', () => {
+  const point = (bar: number, beat: number, tick = 0) => ({ bar, beat, tick });
+  it('moves marks with their notes, and says when one has nowhere to stand', () => {
+    const sheet = eighths(1);
+    sheet.expressions = [{ kind: 'dynamic', value: 'f', at: point(0, 1) }];
+    const { sheet: next, loose } = change(sheet, '6/8', 'bar');
+    expect(next.expressions).toEqual([{ kind: 'dynamic', value: 'f', at: point(0, 0, 48) }]);
+    expect(loose).toBe(false);
+    sheet.expressions.push({ kind: 'crescendo', at: point(0, 2), end: point(0, 3, 24) });
+    const cut = change(sheet, '6/8', 'bar');
+    expect([cut.sheet.expressions!.length, cut.loose]).toEqual([1, true]);
+  });
+
+  it('moves a polyrhythm to the beat that now starts with it, or leaves it out and says so', () => {
+    const sheet = eighths(1, '9/8 3+2+2+2');
+    const hits = [0, 1, 2].map((tick) => ({ tick, drum: 'snare' as const }));
+    sheet.polyrhythms = [{ bar: 0, beat: 1, beats: 2, steps: 3, hits }];
+    const gone = change(sheet, '9/8 2+2+2+3', 'bar');
+    expect(gone.sheet.polyrhythms).toBeUndefined();
+    expect([gone.lost, gone.loose]).toEqual([3, true]);
+    expect(plainChange(sheet, 0, '9/8 2+2+2+3')).toBeUndefined();
+    const kept = change({ ...sheet, meter: '9/8 3+2+2+2' }, '9/8 3+2+2+2', 'bar');
+    expect(kept.sheet.polyrhythms).toEqual(sheet.polyrhythms);
+  });
+
+  // The same scores on every run.
+  let seed = 5;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const pick = <T>(all: readonly T[]) => all[Math.floor(random() * all.length)];
+  const anyMeter = (signature = pick(METRES)) =>
+    grouped(signature, pick(['', ...groupings(signature)]));
+  function randomScore(): DrumSheet {
+    const meters = Array.from({ length: 1 + Math.floor(random() * 3) }, () => anyMeter());
+    const sheet: DrumSheet = {
+      revision: 1,
+      id: 'random',
+      meter: meters[0],
+      bars: meters.map((meter) =>
+        emptyBar(meter).map((_, i) => {
+          const length = beatLengths(meter)[i];
+          const beat = { division: pick(divisions(length)), hits: [] };
+          const ticks = gridTicks(beat, length).filter(() => random() < 0.7);
+          return { ...beat, hits: ticks.map((tick) => ({ tick, drum: 'snare' as const })) };
+        }),
+      ),
+    };
+    setMeters(sheet, meters);
+    const span = pick(scoreBeats(sheet));
+    const rhythm = {
+      bar: span.bar,
+      beat: span.beat,
+      beats: pick([1, 2, 3]),
+      steps: 5,
+      hits: [{ tick: 1, drum: 'kick' as const }],
+    };
+    if (validPolyrhythm(sheet, rhythm)) sheet.polyrhythms = [rhythm];
+    const steps = scoreSteps(sheet).map(({ bar, beat, tick }) => point(bar, beat, tick));
+    const [at, end] = [pick(steps), pick(steps)];
+    sheet.expressions = [{ kind: 'fermata', at: pick(steps) }];
+    if (comparePoint(at, end) < 0) sheet.expressions.push({ kind: 'crescendo', at, end });
+    return sheet;
+  }
+  /** A time in its bar, whatever the beats are called. */
+  const heard = (sheet: DrumSheet, { bar, beat, tick }: Point) => {
+    const lengths = beatLengths(barMeter(sheet, bar)).slice(0, beat);
+    return `${bar}:${lengths.reduce((a, b) => a + b, 0) + tick}`;
+  };
+  const marksOf = (sheet: DrumSheet) =>
+    (sheet.expressions ?? [])
+      .filter((e) => e.kind !== 'feel')
+      .map((e) => [e.kind, heard(sheet, e.at), heard(sheet, endOf(e))].join(' '));
+  const rhythmsOf = (sheet: DrumSheet) =>
+    (sheet.polyrhythms ?? []).map((p) => {
+      const last = coveredBeats(sheet, p).at(-1)!;
+      return [heard(sheet, { ...p, tick: 0 }), heard(sheet, { ...last, tick: last.length })].join();
+    });
+
+  it('never moves a mark or a polyrhythm, and says when one goes', () => {
+    const seen = { marks: 0, renamed: 0, rhythms: 0, gone: 0 };
+    for (let i = 0; i < 400; i++) {
+      const sheet = randomScore();
+      const bar = Math.floor(random() * sheet.bars.length);
+      const own = signatureOf(barMeter(sheet, bar));
+      const meter = anyMeter(random() < 0.5 ? own : undefined);
+      const result = changeMetre(sheet, bar, meter, pick(['bar', 'on', 'all']), 'fit');
+      if (!result) continue;
+      const { sheet: next, loose } = result;
+      expect(DrumSheetSchema.safeParse(next).success).toBe(true);
+      const [marks, rhythms] = [marksOf(next), rhythmsOf(next)];
+      expect(marksOf(sheet)).toEqual(expect.arrayContaining(marks));
+      expect(rhythmsOf(sheet)).toEqual(expect.arrayContaining(rhythms));
+      const gone = marks.length + rhythms.length < marksOf(sheet).length + rhythmsOf(sheet).length;
+      expect(loose).toBe(gone);
+      seen.marks += marks.length;
+      seen.rhythms += rhythms.length;
+      seen.gone += +gone;
+      seen.renamed += +(next.polyrhythms?.[0].beat !== sheet.polyrhythms?.[0].beat && !gone);
+    }
+    // Every outcome came up, so none of it passed for want of a case.
+    for (const count of Object.values(seen)) expect(count).toBeGreaterThan(0);
   });
 });

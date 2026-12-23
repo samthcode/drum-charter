@@ -350,24 +350,24 @@ test('a split beat holds a 16th triplet beside 16ths, and quintuplets fill a who
   const split = button(editor, 'Split beat');
   await split.tap();
   await expect(split).toHaveAttribute('aria-pressed', 'true');
-  await expect(button(editor, 'Beat 1, first eighth')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(editor, 'Beat 1, first quaver')).toHaveAttribute('aria-pressed', 'true');
   await expect(
-    editor.getByRole('status').filter({ hasText: 'Beat 1 · first eighth' }),
+    editor.getByRole('status').filter({ hasText: 'Beat 1 · first quaver' }),
   ).toBeVisible();
-  await button(editor, '16th triplets').tap();
+  await button(editor, '1/16 triplets').tap();
   for (const step of [1, 2, 3]) {
     await editor
-      .getByRole('button', { name: new RegExp(`^Beat 1, first eighth, step ${step} `) })
+      .getByRole('button', { name: new RegExp(`^Beat 1, first quaver, step ${step} `) })
       .tap();
     await button(editor, 'Snare').tap();
   }
-  await button(editor, 'Beat 1, second eighth').tap();
+  await button(editor, 'Beat 1, second quaver').tap();
   await button(editor, '1/16').tap();
-  await editor.getByRole('button', { name: 'Beat 1, second eighth, step 2 · a' }).tap();
+  await editor.getByRole('button', { name: 'Beat 1, second quaver, step 2 · a' }).tap();
   await button(editor, 'Snare').tap();
   // Different rhythms in each eighth cannot share one grid.
   await split.tap();
-  await expect(editor.getByText(/Eighths differ. Clear one to join/)).toBeVisible();
+  await expect(editor.getByText(/Quavers differ. Clear one to join/)).toBeVisible();
   await expect(split).toHaveAttribute('aria-pressed', 'true');
 
   await button(editor, 'Beat 2').tap();
@@ -388,13 +388,13 @@ test('a split beat holds a 16th triplet beside 16ths, and quintuplets fill a who
     .getByRole('list', { name: 'Scores' })
     .getByRole('button', { name: /^Triplet fill/ });
   await expect(score.getByRole('img')).toHaveAccessibleName(
-    /Beat 1, first eighth 1 of 3 Snare, 2 of 3 Snare, 3 of 3 Snare; second eighth 2 of 2 Snare\. Beat 2, 3 of 5 Floor tom/,
+    /Beat 1, first quaver 1 of 3 Snare, 2 of 3 Snare, 3 of 3 Snare; second quaver 2 of 2 Snare\. Beat 2, 3 of 5 Floor tom/,
   );
   await score.tap();
   await button(page.getByRole('dialog', { name: 'Triplet fill', exact: true }), 'Edit').tap();
   const reopened = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
-  await expect(button(reopened, 'Beat 1, second eighth')).toBeVisible();
-  await button(reopened, 'Beat 1, second eighth').tap();
+  await expect(button(reopened, 'Beat 1, second quaver')).toBeVisible();
+  await button(reopened, 'Beat 1, second quaver').tap();
   await expect(button(reopened, '1/16')).toHaveAttribute('aria-pressed', 'true');
 });
 
