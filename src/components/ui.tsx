@@ -19,6 +19,7 @@ import {
   type Ref,
   type RefObject,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { LoaderCircle, X } from 'lucide-react';
 import { durationLabel } from '@/lib/format';
 import {
@@ -1238,7 +1239,7 @@ function useDialogLifecycle({
               closeTimerRef.current = null;
             }
             setPillDockReturning(false);
-            finishImmediate();
+            flushSync(finishImmediate);
           };
           const onReducedEnd = (event: AnimationEvent) => {
             if (event.target === d) finishReduced();
@@ -1262,8 +1263,12 @@ function useDialogLifecycle({
             if (d.open) d.close();
             setPillDockReturning(true, { bump: options?.bump !== false });
             resetInlineStyles();
-            onCloseRef.current();
-            options?.onAfterClose?.();
+            // The page takes taps again once the dialog closes. Unmount before the next one, or
+            // a tap that reopens this sheet is lost and its button stays dead.
+            flushSync(() => {
+              onCloseRef.current();
+              options?.onAfterClose?.();
+            });
           },
         });
       };
