@@ -255,6 +255,8 @@ function ToastBody({
       ref={bodyRef}
       className={variant === 'shelf' ? cls : 'toast-pill'}
       data-closing={closing ? 'true' : undefined}
+      // On its way out it has been answered: a second Enter must not undo another edit.
+      inert={closing}
       data-has-action={toast.action ? 'true' : undefined}
       onMouseEnter={pauseTimer}
       onMouseLeave={resumeTimer}
