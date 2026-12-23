@@ -5374,8 +5374,10 @@ html[data-scroll-locked='true'] .sheet-head {
      so background inputs never become visible or focusable mid-close. */
   .app-shell:has(dialog.pill-sheet[open]) .pill-dock-stage .pill-dock,
   .app-shell:has(dialog.pill-sheet[open]) .pill-dock-stage .pill-shelf,
-  .app-shell:has(> .pill-sheet-ghost:not([data-left])) .pill-dock-stage .pill-dock,
-  .app-shell:has(> .pill-sheet-ghost:not([data-left])) .pill-dock-stage .pill-shelf {
+  .app-shell:has(> .pill-sheet-ghost:not([data-left], [data-landing])) .pill-dock-stage .pill-dock,
+  .app-shell:has(> .pill-sheet-ghost:not([data-left], [data-landing]))
+    .pill-dock-stage
+    .pill-shelf {
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
@@ -5383,13 +5385,14 @@ html[data-scroll-locked='true'] .sheet-head {
   }
   /* A sheet left for the next one may have handed focus to the dock (Search for a song):
      hide the dock without taking that focus away. */
-  .app-shell:has(> .pill-sheet-ghost[data-left]) .pill-dock-stage .pill-dock,
-  .app-shell:has(> .pill-sheet-ghost[data-left]) .pill-dock-stage .pill-shelf {
+  .app-shell:has(> .pill-sheet-ghost[data-left]:not([data-landing])) .pill-dock-stage .pill-dock,
+  .app-shell:has(> .pill-sheet-ghost[data-left]:not([data-landing])) .pill-dock-stage .pill-shelf {
     opacity: 0;
     pointer-events: none;
     transition: none;
   }
-  .app-shell:has(dialog.pill-sheet[open]) .pill-dock-stage .pill-results {
+  .app-shell:has(dialog.pill-sheet[open]) .pill-dock-stage .pill-results,
+  .app-shell:has(> .pill-sheet-ghost:not([data-landing])) .pill-dock-stage .pill-results {
     /* The entrance animation's fill would otherwise hold the results visible. Dropping it
        also means the results replay that entrance once when the sheet closes; a separate
        return animation would restart it again when the pill stops returning (a blink). */
@@ -5402,7 +5405,7 @@ html[data-scroll-locked='true'] .sheet-head {
       transform 200ms var(--pill-ease);
   }
   .app-shell:has(dialog.pill-sheet[open]) .pill-dock-stage *,
-  .app-shell:has(> .pill-sheet-ghost) .pill-dock-stage * {
+  .app-shell:has(> .pill-sheet-ghost:not([data-landing])) .pill-dock-stage * {
     pointer-events: none;
   }
   .pill-dock-stage[data-returning='true'] .pill-dock > .pill-anchor svg {
@@ -5441,7 +5444,7 @@ html[data-scroll-locked='true'] .sheet-head {
   @keyframes pill-content-return {
     from {
       opacity: 0;
-      transform: translateX(-28px);
+      transform: translateX(-8px);
     }
     to {
       opacity: 1;
@@ -6348,17 +6351,13 @@ html[data-scroll-locked='true'] .sheet-head {
   .modal.pill-sheet[data-morphing='true'] .pill-sheet-bar {
     animation: pill-sheet-bar-in 150ms var(--ease-out) 50ms both;
   }
-  .modal.pill-sheet[data-closing='true'] .pill-sheet-body {
-    opacity: 0;
-    transition: opacity 100ms var(--ease-exit);
-  }
   .modal.pill-sheet[data-closing='true'],
   .modal.pill-sheet[data-closing='reduced'] {
     pointer-events: none;
   }
   .modal.pill-sheet[data-closing='true'] {
     /* Compositor-clock safety guard so close completes even if JS timers are paused. */
-    animation: pill-close-clock 420ms linear forwards;
+    animation: pill-close-clock 600ms linear forwards;
   }
   @keyframes pill-close-clock {
     from {
@@ -6540,25 +6539,17 @@ html[data-scroll-locked='true'] .sheet-head {
   .pill-sheet-dismiss svg {
     animation: pill-dismiss-in 240ms var(--pill-ease) both;
   }
+  /* Closing (ui.tsx fades the content): the × stays until the surface reaches the pill
+     (data-landing), where the dock's own anchor turns in to take its place. */
   .modal.pill-sheet[data-closing='true'] .pill-sheet-bar {
-    opacity: 0;
     border-top-color: transparent;
-    transition:
-      opacity 110ms var(--ease-exit) 90ms,
-      border-top-color 110ms ease;
+    transition: border-top-color 110ms ease;
   }
   .modal.pill-sheet[data-closing='true'] .pill-anchor {
     background: transparent;
   }
-  .modal.pill-sheet[data-closing='true'] .pill-sheet-dismiss svg {
-    animation: pill-dismiss-out 210ms var(--pill-ease) both;
-  }
-  .modal.pill-sheet[data-closing='true'] .pill-sheet-actions {
-    opacity: 0;
-    transform: translateX(36px);
-    transition:
-      transform 230ms var(--pill-ease),
-      opacity 170ms ease 50ms;
+  .modal.pill-sheet[data-closing='true'][data-landing] .pill-sheet-dismiss svg {
+    animation: pill-dismiss-out 120ms var(--pill-ease) both;
   }
   @keyframes pill-dismiss-in {
     from {
@@ -8242,7 +8233,6 @@ html[data-scroll-locked='true'] .sheet-head {
     .pill-sheet-dismiss svg,
     .modal.pill-sheet[open] .pill-sheet-actions > *,
     .modal.pill-sheet[open] .pill-sheet-bar .pill-hero,
-    .modal.pill-sheet[data-closing='true'] .pill-sheet-actions,
     .modal.pill-sheet[open],
     .modal.pill-sheet[open]::backdrop {
       transition: none !important;

@@ -3,8 +3,8 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * Whether any PillSheet / modal dialog currently holds the body scroll lock. The
- * resting dock is hidden meanwhile, so shelf notifications wait until it returns.
+ * Whether a PillSheet is open or still closing over the dock. The resting dock is hidden
+ * meanwhile, so shelf notifications wait until it returns.
  */
 let modalOpen = false;
 const listeners = new Set<() => void>();
