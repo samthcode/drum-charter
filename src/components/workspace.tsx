@@ -28,6 +28,7 @@ import {
   readLibrary,
   saveLibrary,
 } from '@/lib/library-store';
+import { onPageLeave } from '@/lib/page-leave';
 
 // Overlap IndexedDB open + read with JS execution and React hydration on page load.
 if (typeof window !== 'undefined') {
@@ -77,6 +78,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const mounted = useRef(false);
   const flush = useRef<() => Promise<void>>(async () => {});
 
+  // Edits made close together share a save, except once the page is hidden: a phone may never
+  // run the timer.
+  const saveSoon = useCallback((delay: number) => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    if (document.visibilityState === 'hidden') void flush.current();
+    else timer.current = setTimeout(() => void flush.current(), delay);
+  }, []);
+
   const updateStatus = useCallback((next: SaveStatus) => {
     statusRef.current = next;
     setStatus(next);
@@ -93,10 +103,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }
     if (!paused.current) {
       updateStatus('saving');
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => void flush.current(), 400);
+      saveSoon(400);
     }
-  }, [updateStatus]);
+  }, [saveSoon, updateStatus]);
 
   const reload = useCallback(async () => {
     if (saving.current) throw new Error('Wait for the current local save before reloading.');
@@ -187,11 +196,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }
       } finally {
         saving.current = false;
-        if (dirty.current && !paused.current && mounted.current)
-          timer.current = setTimeout(() => void flush.current(), 100);
+        if (dirty.current && !paused.current && mounted.current) saveSoon(100);
       }
     };
-  }, [updateStatus]);
+  }, [saveSoon, updateStatus]);
+
+  useEffect(() => onPageLeave(() => void flush.current()), []);
 
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
@@ -221,6 +231,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (dirty.current) {
+        // Started now, the save is often over by the time the question is answered.
+        void flush.current();
         event.preventDefault();
         event.returnValue = '';
       }
