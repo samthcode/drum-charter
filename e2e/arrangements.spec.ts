@@ -109,7 +109,7 @@ test('phone hub shows complete timelines and switches the current arrangement wi
   await expect(page.locator('.song-hub input, .song-hub .timeline-marker button')).toHaveCount(0);
   await pillAtRest(page);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-  await studio.getByText('112 BPM · 4/4', { exact: true }).click();
+  await studio.getByText(/^112 BPM · 4\/4 · Edited/).click();
   await expect(page).toHaveURL(new RegExp(`/charts/${fixture.studio.id}/edit$`));
   await page.getByRole('heading', { name: 'Night Drive', exact: true }).getByRole('link').click();
   await expect(studio).toContainText('Current');
@@ -137,6 +137,10 @@ test('copies and renames stay local, cancel is inert, and copied section edits p
     .getByRole('textbox', { name: 'Arrangement name', exact: true })
     .fill('Discarded arrangement');
   await page.keyboard.press('Escape');
+  await page
+    .getByRole('dialog', { name: 'Discard changes?', exact: true })
+    .getByRole('button', { name: 'Discard', exact: true })
+    .click();
   await expect(page.getByRole('article')).toHaveCount(3);
   const trigger = page.getByRole('button', { name: 'Manage Studio', exact: true });
   await trigger.click();
@@ -154,12 +158,13 @@ test('copies and renames stay local, cancel is inert, and copied section edits p
   await page.getByRole('button', { name: 'Manage Live set', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Make a copy', exact: true }).click();
   await page.getByRole('textbox', { name: 'Arrangement name', exact: true }).fill('Live rehearsal');
-  await page
-    .getByRole('dialog', { name: 'Make a copy', exact: true })
-    .getByRole('button', { name: 'Save', exact: true })
-    .click();
-  await expect(page.getByRole('article')).toHaveCount(4);
-  await page.getByRole('link', { name: /^Open Live rehearsal chart/ }).click();
+  const copying = page.getByRole('dialog', { name: 'New arrangement', exact: true });
+  await expect(copying.getByRole('button', { name: /^Copy of Live set/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await copying.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page).toHaveURL(/\/charts\/[\w-]+\/edit$/);
   await page.getByRole('button', { name: 'Edit Verse 1 type', exact: true }).click();
   await page
     .getByRole('dialog')
@@ -187,6 +192,42 @@ test('copies and renames stay local, cancel is inert, and copied section edits p
   expect(exported.library.versions).toEqual(fixture.library.versions);
 });
 
+test('a blank arrangement opens at the song’s tempo and leaves the main arrangement where it was', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  const fixture = arrangementFixture();
+  const { chart, song } = fixture.first;
+  song.mainChartId = chart.id;
+  await importLibrary(page, fixture.library);
+  await page.goto(`/songs/${song.id}`);
+  await page.getByRole('button', { name: 'New arrangement', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'New arrangement', exact: true });
+  await expect(sheet.getByRole('button', { name: /^Copy of Live set/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await pillAtRest(page);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await sheet.getByRole('button', { name: /^Blank/ }).click();
+  await expect(sheet.getByRole('textbox', { name: 'Arrangement name' })).toHaveValue(
+    'Arrangement 4',
+  );
+  await sheet.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page).toHaveURL(/\/charts\/[\w-]+\/edit$/);
+  await expect(page).not.toHaveURL(new RegExp(chart.id));
+  await saved(page);
+  await page.goto('/songs');
+  await page
+    .getByRole('article', { name: song.title, exact: true })
+    .getByRole('link', { name: /^Open main arrangement/ })
+    .click();
+  await expect(page).toHaveURL(new RegExp(`/charts/${chart.id}/edit$`));
+  const exported = await backup(page);
+  const blank = exported.library.charts.find((item) => item.content.name === 'Arrangement 4')!;
+  expect(blank.content).toMatchObject({ bpm: 112, meter: chart.content.meter, sections: [] });
+});
+
 test('deleting the current arrangement preserves its setlist snapshot and never selects a replacement', async ({
   page,
 }) => {
@@ -199,7 +240,7 @@ test('deleting the current arrangement preserves its setlist snapshot and never 
   await page.getByRole('button', { name: 'Manage Live set', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Delete arrangement', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Delete arrangement?', exact: true });
-  await expect(dialog).toContainText('Saved versions used by 1 setlist will be kept');
+  await expect(dialog).toContainText('Used in 1 setlist');
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await dialog.getByRole('button', { name: 'Delete arrangement', exact: true }).click();
   await expect(page.getByRole('article')).toHaveCount(2);
@@ -236,8 +277,11 @@ test('lyrics-only and empty songs have honest previews and explicit creation', a
   await page.getByRole('textbox', { name: 'Arrangement name', exact: true }).fill('First pass');
   await page
     .getByRole('dialog', { name: 'New arrangement', exact: true })
-    .getByRole('button', { name: 'Save', exact: true })
+    .getByRole('button', { name: 'Create', exact: true })
     .click();
+  await expect(page).toHaveURL(/\/charts\/[\w-]+\/edit$/);
+  await saved(page);
+  await page.goto(`/songs/${fixture.emptySong.id}`);
   await expect(page.getByRole('article')).toContainText('Empty chart · open to add sections');
   await page.getByRole('button', { name: 'Manage First pass', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Delete arrangement', exact: true }).click();

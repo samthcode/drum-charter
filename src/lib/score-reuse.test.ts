@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { linkedMusicCopy, newDrumSheet, type DrumSheet } from './drums';
 import { newChart, newSection, newSong, type Role, type Section } from './model';
-import { reusePlaces, reuseSheets, usesBySong, usesScore } from './score-reuse';
+import { pendingReuse, reusePlaces, reuseSheets, usesBySong, usesScore } from './score-reuse';
 import { applySectionEditDraft, followedEditSummary, sheetLabel } from './sheet';
 
 function setup() {
@@ -68,6 +68,24 @@ describe('using a score in other sections', () => {
     expect(result.snapshots).toHaveLength(1);
     expect(result.snapshots[0].content.sections[4].sheets).toBeUndefined();
     expect(followedEditSummary(chart, verse.id, result)).toBe('Score added to Verse 2, Verse 3');
+  });
+
+  it('counts a choice as unsaved only while it would change something', () => {
+    const { chart, verse, second, third, placed, save } = setup();
+    const pending = (sheets: DrumSheet[], choices: Record<string, Record<string, boolean>>) =>
+      pendingReuse(chart.content.sections, verse.id, sheets, choices);
+    const choose = (on: boolean) => ({ [placed.id]: { [second.id]: on } });
+    expect(pending([placed], {})).toEqual([]);
+    expect(pending([placed], choose(true))).toHaveLength(1);
+    // Chosen and thought better of, or for a score since taken out of the form.
+    expect(pending([placed], choose(false))).toEqual([]);
+    expect(pending([], choose(true))).toEqual([]);
+    save([placed], choose(true));
+    expect(pending([placed], choose(true))).toEqual([]);
+    expect(pending([placed], choose(false))).toHaveLength(1);
+    expect(
+      pending([placed], { [placed.id]: { [second.id]: false, [third.id]: true } }),
+    ).toHaveLength(2);
   });
 
   it('does nothing twice, and removes only the placements of that score', () => {

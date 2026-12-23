@@ -19,8 +19,13 @@ const section = (id: string, over: Partial<Section>): Section =>
     sheets: [beat],
     ...over,
   }) as Section;
-const play = (sections: Section[], from = 0, to = 1000) => {
-  const timeline = buildSectionTimeline(sections, { bpm: 120, meter: '4/4' })!;
+const play = (
+  sections: Section[],
+  from = 0,
+  to = 1000,
+  song: Parameters<typeof buildSectionTimeline>[1] = { bpm: 120, meter: '4/4' },
+) => {
+  const timeline = buildSectionTimeline(sections, song)!;
   return {
     timeline,
     strokes: grooveStrokes(timeline, sectionGrooves(sections, 2 / 3), from, to),
@@ -55,5 +60,23 @@ describe('scores under a chart', () => {
     expect(play([section('a', { sheets: [{ ...beat, hidden: true }] })]).strokes).toEqual([]);
     const waltz = writeBars('3/4', [{ kick: 'x..' }]);
     expect(play([section('a', { sheets: [waltz] })]).strokes).toEqual([]);
+  });
+
+  it('plays a 6/8 score at the same speed whether the chart counts dotted crotchets or quavers', () => {
+    const jig = writeBars('6/8', [{ kick: 'x.....', snare: '...x..' }]);
+    const sections = [section('a', { bars: 2, sheets: [jig] })];
+    const times = (song: Parameters<typeof buildSectionTimeline>[1]) =>
+      play(sections, 0, 1000, song).strokes.map((s) => Number(s.time.toFixed(6)));
+    expect(times({ bpm: 60, meter: '6/8', unit: 'dotted-quarter' })).toEqual([0, 1, 2, 3]);
+    expect(times({ bpm: 180, meter: '6/8' })).toEqual([0, 1, 2, 3]);
+  });
+
+  it('reads the metre of each bar: a section’s own, and a change inside it', () => {
+    const waltz = writeBars('3/4', [{ kick: 'x..' }]);
+    const own = section('a', { bars: 2, meter: '3/4', sheets: [waltz] } as Partial<Section>);
+    expect(play([own]).strokes.map((s) => s.time)).toEqual([0, 1.5]);
+    const changes = [{ bar: 3, meter: '3/4' }] as Section['changes'];
+    const inside = section('a', { bars: 4, sheets: [waltz], changes });
+    expect(play([inside]).strokes.map((s) => s.time)).toEqual([4, 5.5]);
   });
 });

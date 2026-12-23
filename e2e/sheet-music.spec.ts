@@ -129,8 +129,11 @@ test('a music-only cue follows its words and its score survives deleting the son
   await expect(line.getByRole('button', { name: /^Preview Turnaround · 1 bar · / })).toBeVisible();
   await saved(page);
 
-  await moreAction(page, 'Delete chart');
-  await button(page.getByRole('dialog', { name: 'Delete chart?' }), 'Delete chart').tap();
+  await moreAction(page, 'Delete arrangement');
+  await button(
+    page.getByRole('dialog', { name: 'Delete arrangement?' }),
+    'Delete arrangement',
+  ).tap();
   await expect(page).toHaveURL(/\/$/);
   await saved(page);
   await button(page, 'Open menu').tap();
@@ -210,6 +213,7 @@ test('a saved fill survives an incompatible subdivision and cancelling the secti
   await button(editor, 'Insert + Save to Sheet Music').tap();
   await expect(button(page, 'Edit Loose triplet 4/4 · 1 bar')).toBeVisible();
   await button(page, 'Cancel').tap();
+  await button(page, 'Discard').tap();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await saved(page);
   await page.reload();
@@ -863,6 +867,9 @@ test('empty folders persist, and deleting a renamed folder includes scores hidde
   await expect(folderName).toBeFocused();
   await showKeyboard(page, 400);
   await folderName.fill('Practice');
+  await page.keyboard.press('Escape');
+  await button(page.getByRole('dialog', { name: 'Discard changes?' }), 'Keep editing').tap();
+  await expect(folderName).toHaveValue('Practice');
   await button(page, 'Rename').tap();
   await showKeyboard(page, null);
   await expect(button(page, 'Practice')).toHaveAttribute('aria-pressed', 'true');
@@ -1173,6 +1180,7 @@ test.describe('linked scores edited from an open form', () => {
     await button(prompt(page), 'Update linked').tap();
     await expect(prompt(page)).toBeHidden();
     await button(page, 'Cancel').tap();
+    await button(page, 'Discard').tap();
     await expect(previews(page, 'Louder')).toHaveCount(2);
     await notes(page).tap();
     await expect(page.getByRole('button', { name: 'Make a copy · Louder' })).toHaveCount(2);

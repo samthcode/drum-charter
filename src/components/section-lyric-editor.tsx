@@ -15,6 +15,7 @@ import { pluralize } from '@/lib/format';
 import { prefersReducedMotion } from '@/lib/motion';
 import { barText, noteText } from '@/lib/sheet';
 import { Button, ErrorMessage, IconButton, PillSheet, type PillSheetHandle } from './ui';
+import { useDiscardGuard } from './discard-guard';
 import { PillHeroButton } from './pill-dock';
 import { focusInPlace } from './use-visual-viewport';
 import checkboxStyles from './checkbox.module.css';
@@ -236,336 +237,354 @@ export function SectionLyricEditor({
 
   const formId = `${id}-form`;
   const sheetRef = useRef<PillSheetHandle>(null);
+  const words = ({ lines, cueIds }: LyricCopy) => JSON.stringify([lines, cueIds]);
+  const discard = useDiscardGuard({
+    dirty: textDirty || words(draft) !== words(section),
+    sheet: sheetRef,
+    what: 'Your changes to these lyrics have not been saved.',
+  });
 
   return (
-    <PillSheet
-      sheetRef={sheetRef}
-      title={label}
-      subtitle={meta || undefined}
-      size="tall"
-      onClose={onClose}
-      closeLabel="Cancel"
-      initialFocus={source.lines.length ? '[data-lyric-mode="choose"]' : '.pill-sheet-dismiss'}
-      className="section-lyric-modal"
-      actions={
-        <>
-          {sizeControl && <div className="pill-sheet-size">{sizeControl}</div>}
-          <span className="pill-sheet-context">
-            {manualCopy ? 'Local copy' : `${pluralize(draft.lines.length, 'line')}`}
-          </span>
-          <PillHeroButton
-            type="submit"
-            form={formId}
-            className="section-lyric-save"
-            disabled={empty && !section.lines.length}
-          >
-            {empty
-              ? 'Clear section lyrics'
-              : mode === 'edit' || manualCopy
-                ? 'Save section'
-                : `Use ${pluralize(draft.lines.length, 'line')}`}
-          </PillHeroButton>
-        </>
-      }
-    >
-      <form
-        id={formId}
-        ref={body}
-        className="section-lyric-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          try {
-            onSave(prepared());
-            sheetRef.current?.close({ bump: true });
-          } catch (reason) {
-            setError(reason instanceof Error ? reason.message : 'The section could not be saved.');
-          }
-        }}
-      >
-        {source.lines.length > 0 && (
-          <div
-            ref={tabs}
-            className="dock-segment section-lyric-mode"
-            role="tablist"
-            aria-label="Lyric editing mode"
-            style={
-              { '--view-index': mode === 'choose' ? 0 : 1, '--view-count': 2 } as CSSProperties
-            }
-            onKeyDown={(event) => {
-              if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-              event.preventDefault();
-              const next =
-                event.key === 'Home'
-                  ? 'choose'
-                  : event.key === 'End'
-                    ? 'edit'
-                    : mode === 'choose'
-                      ? 'edit'
-                      : 'choose';
-              changeMode(next);
-            }}
-          >
-            <span className="dock-view-plate" aria-hidden="true" />
-            {(['choose', 'edit'] as const).map((item) => (
-              <button
-                key={item}
-                id={`${id}-${item}-tab`}
-                type="button"
-                role="tab"
-                data-lyric-mode={item}
-                aria-selected={mode === item}
-                aria-controls={`${id}-${item}-panel`}
-                tabIndex={mode === item ? 0 : -1}
-                onClick={() => changeMode(item)}
-              >
-                {item === 'choose' ? 'Choose lines' : 'Edit copy'}
-              </button>
-            ))}
-          </div>
-        )}
-        <div
-          id={`${id}-choose-panel`}
-          className="section-lyric-choose"
-          role="tabpanel"
-          aria-labelledby={`${id}-choose-tab`}
-          hidden={mode !== 'choose'}
-        >
-          <div className="section-lyric-find">
-            <Search size={15} aria-hidden="true" />
-            <input
-              type="search"
-              aria-label="Find in full song"
-              placeholder="Find in full song…"
-              value={query}
-              maxLength={300}
-              onChange={(event) => {
-                setQuery(event.target.value);
-                setMatch(0);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-                  event.preventDefault();
-                  setMatch((current) => current + (event.shiftKey ? -1 : 1));
-                }
-              }}
-            />
-            <output aria-live="polite">
-              {term ? (matches.length ? `${matchIndex + 1}/${matches.length}` : 'No matches') : ''}
-            </output>
-            {matches.length > 1 && (
-              <>
-                <IconButton
-                  label="Previous match"
-                  onClick={() => setMatch((current) => current - 1)}
-                >
-                  <ChevronUp size={16} aria-hidden="true" />
-                </IconButton>
-                <IconButton label="Next match" onClick={() => setMatch((current) => current + 1)}>
-                  <ChevronDown size={16} aria-hidden="true" />
-                </IconButton>
-              </>
-            )}
-          </div>
-          <div className="section-lyric-selection">
-            <span>
-              {anchor === null ? 'Tap first + last for a range' : 'Now tap the last line'}
+    <>
+      <PillSheet
+        sheetRef={sheetRef}
+        title={label}
+        subtitle={meta || undefined}
+        size="tall"
+        onBeforeDismiss={discard.onBeforeDismiss}
+        onClose={onClose}
+        closeLabel="Cancel"
+        initialFocus={source.lines.length ? '[data-lyric-mode="choose"]' : '.pill-sheet-dismiss'}
+        className="section-lyric-modal"
+        actions={
+          <>
+            {sizeControl && <div className="pill-sheet-size">{sizeControl}</div>}
+            <span className="pill-sheet-context">
+              {manualCopy ? 'Local copy' : `${pluralize(draft.lines.length, 'line')}`}
             </span>
-            <div>
-              <output aria-live="polite">{chosen.size} selected</output>
-              <IconButton
-                label="Clear selected lines"
-                disabled={!chosen.size}
-                onClick={() => {
-                  setAnchor(null);
-                  select(new Set());
+            <PillHeroButton
+              type="submit"
+              form={formId}
+              className="section-lyric-save"
+              disabled={empty && !section.lines.length}
+            >
+              {empty
+                ? 'Clear section lyrics'
+                : mode === 'edit' || manualCopy
+                  ? 'Save section'
+                  : `Use ${pluralize(draft.lines.length, 'line')}`}
+            </PillHeroButton>
+          </>
+        }
+      >
+        <form
+          id={formId}
+          ref={body}
+          className="section-lyric-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            try {
+              onSave(prepared());
+              sheetRef.current?.close({ bump: true });
+            } catch (reason) {
+              setError(
+                reason instanceof Error ? reason.message : 'The section could not be saved.',
+              );
+            }
+          }}
+        >
+          {source.lines.length > 0 && (
+            <div
+              ref={tabs}
+              className="dock-segment section-lyric-mode"
+              role="tablist"
+              aria-label="Lyric editing mode"
+              style={
+                { '--view-index': mode === 'choose' ? 0 : 1, '--view-count': 2 } as CSSProperties
+              }
+              onKeyDown={(event) => {
+                if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+                event.preventDefault();
+                const next =
+                  event.key === 'Home'
+                    ? 'choose'
+                    : event.key === 'End'
+                      ? 'edit'
+                      : mode === 'choose'
+                        ? 'edit'
+                        : 'choose';
+                changeMode(next);
+              }}
+            >
+              <span className="dock-view-plate" aria-hidden="true" />
+              {(['choose', 'edit'] as const).map((item) => (
+                <button
+                  key={item}
+                  id={`${id}-${item}-tab`}
+                  type="button"
+                  role="tab"
+                  data-lyric-mode={item}
+                  aria-selected={mode === item}
+                  aria-controls={`${id}-${item}-panel`}
+                  tabIndex={mode === item ? 0 : -1}
+                  onClick={() => changeMode(item)}
+                >
+                  {item === 'choose' ? 'Choose lines' : 'Edit copy'}
+                </button>
+              ))}
+            </div>
+          )}
+          <div
+            id={`${id}-choose-panel`}
+            className="section-lyric-choose"
+            role="tabpanel"
+            aria-labelledby={`${id}-choose-tab`}
+            hidden={mode !== 'choose'}
+          >
+            <div className="section-lyric-find">
+              <Search size={15} aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="Find in full song"
+                placeholder="Find in full song…"
+                value={query}
+                maxLength={300}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setMatch(0);
                 }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    setMatch((current) => current + (event.shiftKey ? -1 : 1));
+                  }
+                }}
+              />
+              <output aria-live="polite">
+                {term
+                  ? matches.length
+                    ? `${matchIndex + 1}/${matches.length}`
+                    : 'No matches'
+                  : ''}
+              </output>
+              {matches.length > 1 && (
+                <>
+                  <IconButton
+                    label="Previous match"
+                    onClick={() => setMatch((current) => current - 1)}
+                  >
+                    <ChevronUp size={16} aria-hidden="true" />
+                  </IconButton>
+                  <IconButton label="Next match" onClick={() => setMatch((current) => current + 1)}>
+                    <ChevronDown size={16} aria-hidden="true" />
+                  </IconButton>
+                </>
+              )}
+            </div>
+            <div className="section-lyric-selection">
+              <span>
+                {anchor === null ? 'Tap first + last for a range' : 'Now tap the last line'}
+              </span>
+              <div>
+                <output aria-live="polite">{chosen.size} selected</output>
+                <IconButton
+                  label="Clear selected lines"
+                  disabled={!chosen.size}
+                  onClick={() => {
+                    setAnchor(null);
+                    select(new Set());
+                  }}
+                >
+                  <X size={14} aria-hidden="true" />
+                </IconButton>
+              </div>
+            </div>
+            <div ref={scroll} className="section-lyric-source" aria-label="Full song text">
+              <div className="section-lyric-source-lines">
+                {source.lines.map((line, index) => {
+                  const selected = chosen.has(line.id);
+                  return (
+                    <div
+                      key={line.id}
+                      ref={(node) => {
+                        if (node) rows.current.set(line.id, node);
+                        else rows.current.delete(line.id);
+                      }}
+                      className="section-lyric-source-line"
+                      data-break={index > 0 && line.stanza !== source.lines[index - 1].stanza}
+                      data-selected={selected}
+                      data-head={
+                        selected &&
+                        (!chosen.has(source.lines[index - 1]?.id) ||
+                          line.stanza !== source.lines[index - 1]?.stanza)
+                      }
+                      data-tail={
+                        selected &&
+                        (!chosen.has(source.lines[index + 1]?.id) ||
+                          line.stanza !== source.lines[index + 1]?.stanza)
+                      }
+                      data-anchor={index === anchor}
+                      data-current-match={index === activeMatch}
+                    >
+                      <label>
+                        <input
+                          type="checkbox"
+                          className={checkboxStyles.checkbox}
+                          checked={selected}
+                          aria-label={`Include line ${index + 1}: ${line.text}`}
+                          onChange={(event) => {
+                            const ids = new Set(chosen);
+                            if (event.target.checked) ids.add(line.id);
+                            else ids.delete(line.id);
+                            setAnchor(null);
+                            select(ids);
+                          }}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        className="section-lyric-range"
+                        aria-label={`${anchor === null ? 'Start' : 'End'} range at line ${index + 1}: ${line.text}`}
+                        onClick={(event) => range(index, event.shiftKey)}
+                      >
+                        <HighlightedLyric text={line.text} query={term} />
+                      </button>
+                      <IconButton
+                        label={`Pin cue line ${index + 1}: ${line.text}`}
+                        className="section-lyric-pin"
+                        disabled={!selected}
+                        aria-pressed={draft.cueIds.includes(line.id)}
+                        onClick={() => toggleCueLine(line.id)}
+                      >
+                        <Pin size={15} aria-hidden="true" />
+                      </IconButton>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+          <div
+            id={`${id}-edit-panel`}
+            className="section-lyric-edit"
+            role={source.lines.length ? 'tabpanel' : undefined}
+            aria-labelledby={source.lines.length ? `${id}-edit-tab` : undefined}
+            hidden={mode !== 'edit'}
+          >
+            <div className="section-lyric-edit-tools">
+              <p>Only this section changes. Pin lines for cues.</p>
+              <IconButton
+                label="Clear section copy"
+                disabled={!raw.trim()}
+                onClick={() => commitText({ ...draft, lines: [], cueIds: [] })}
               >
                 <X size={14} aria-hidden="true" />
               </IconButton>
             </div>
-          </div>
-          <div ref={scroll} className="section-lyric-source" aria-label="Full song text">
-            <div className="section-lyric-source-lines">
-              {source.lines.map((line, index) => {
-                const selected = chosen.has(line.id);
-                return (
-                  <div
-                    key={line.id}
-                    ref={(node) => {
-                      if (node) rows.current.set(line.id, node);
-                      else rows.current.delete(line.id);
-                    }}
-                    className="section-lyric-source-line"
-                    data-break={index > 0 && line.stanza !== source.lines[index - 1].stanza}
-                    data-selected={selected}
-                    data-head={
-                      selected &&
-                      (!chosen.has(source.lines[index - 1]?.id) ||
-                        line.stanza !== source.lines[index - 1]?.stanza)
-                    }
-                    data-tail={
-                      selected &&
-                      (!chosen.has(source.lines[index + 1]?.id) ||
-                        line.stanza !== source.lines[index + 1]?.stanza)
-                    }
-                    data-anchor={index === anchor}
-                    data-current-match={index === activeMatch}
-                  >
-                    <label>
-                      <input
-                        type="checkbox"
-                        className={checkboxStyles.checkbox}
-                        checked={selected}
-                        aria-label={`Include line ${index + 1}: ${line.text}`}
-                        onChange={(event) => {
-                          const ids = new Set(chosen);
-                          if (event.target.checked) ids.add(line.id);
-                          else ids.delete(line.id);
-                          setAnchor(null);
-                          select(ids);
-                        }}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      className="section-lyric-range"
-                      aria-label={`${anchor === null ? 'Start' : 'End'} range at line ${index + 1}: ${line.text}`}
-                      onClick={(event) => range(index, event.shiftKey)}
-                    >
-                      <HighlightedLyric text={line.text} query={term} />
-                    </button>
-                    <IconButton
-                      label={`Pin cue line ${index + 1}: ${line.text}`}
-                      className="section-lyric-pin"
-                      disabled={!selected}
-                      aria-pressed={draft.cueIds.includes(line.id)}
-                      onClick={() => toggleCueLine(line.id)}
-                    >
-                      <Pin size={15} aria-hidden="true" />
-                    </IconButton>
+            <div
+              ref={copyScroll}
+              className="section-lyric-copy-lines"
+              role="group"
+              aria-label={`${label} lyric copy`}
+            >
+              {editableLines.map((line, index) => (
+                <div
+                  key={line.id}
+                  className="section-lyric-copy-line"
+                  data-break={index > 0 && line.stanza !== editableLines[index - 1].stanza}
+                >
+                  <div className="section-lyric-copy-field" data-copy-text={line.text || ' '}>
+                    <textarea
+                      ref={(node) => {
+                        if (node) inputs.current.set(line.id, node);
+                        else inputs.current.delete(line.id);
+                      }}
+                      rows={1}
+                      aria-label={`${label} lyric line ${index + 1}`}
+                      value={line.text}
+                      maxLength={60_000}
+                      placeholder="Write a lyric line…"
+                      onChange={(event) => editLine(line.id, event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.nativeEvent.isComposing) return;
+                        const field = event.currentTarget;
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          editLine(
+                            line.id,
+                            `${line.text.slice(0, field.selectionStart)}\n${line.text.slice(field.selectionEnd)}`,
+                            0,
+                          );
+                        } else if (
+                          event.key === 'Backspace' &&
+                          field.selectionStart === 0 &&
+                          field.selectionEnd === 0 &&
+                          index > 0
+                        ) {
+                          event.preventDefault();
+                          const previous = editableLines[index - 1];
+                          try {
+                            const next = editLyricCopyLine(
+                              {
+                                ...draft,
+                                lines: draft.lines.filter((item) => item.id !== line.id),
+                                cueIds: [
+                                  ...new Set(
+                                    draft.cueIds.map((cue) =>
+                                      cue === line.id ? previous.id : cue,
+                                    ),
+                                  ),
+                                ],
+                              },
+                              previous.id,
+                              previous.text + line.text,
+                            );
+                            flushSync(() => commitText(next));
+                            const target = inputs.current.get(previous.id);
+                            focusInPlace(target);
+                            target?.setSelectionRange(previous.text.length, previous.text.length);
+                          } catch (reason) {
+                            setError(
+                              reason instanceof Error ? reason.message : 'Check the lyric line.',
+                            );
+                          }
+                        }
+                      }}
+                    />
                   </div>
-                );
-              })}
+                  <IconButton
+                    label={`Pin copy line ${index + 1}: ${line.text}`}
+                    className="section-lyric-pin"
+                    disabled={!line.text.trim()}
+                    aria-pressed={draft.cueIds.includes(line.id)}
+                    onClick={() => toggleCueLine(line.id)}
+                  >
+                    <Pin size={15} aria-hidden="true" />
+                  </IconButton>
+                </div>
+              ))}
+              <Button
+                kind="ghost"
+                className="section-lyric-add-line"
+                onClick={() => {
+                  const last = editableLines.at(-1)!;
+                  editLine(last.id, `${last.text}\n`, 0);
+                }}
+              >
+                <Plus size={14} aria-hidden="true" /> Add line
+              </Button>
             </div>
           </div>
-        </div>
-        <div
-          id={`${id}-edit-panel`}
-          className="section-lyric-edit"
-          role={source.lines.length ? 'tabpanel' : undefined}
-          aria-labelledby={source.lines.length ? `${id}-edit-tab` : undefined}
-          hidden={mode !== 'edit'}
-        >
-          <div className="section-lyric-edit-tools">
-            <p>Only this section changes. Pin lines for cues.</p>
-            <IconButton
-              label="Clear section copy"
-              disabled={!raw.trim()}
-              onClick={() => commitText({ ...draft, lines: [], cueIds: [] })}
-            >
-              <X size={14} aria-hidden="true" />
-            </IconButton>
-          </div>
-          <div
-            ref={copyScroll}
-            className="section-lyric-copy-lines"
-            role="group"
-            aria-label={`${label} lyric copy`}
-          >
-            {editableLines.map((line, index) => (
-              <div
-                key={line.id}
-                className="section-lyric-copy-line"
-                data-break={index > 0 && line.stanza !== editableLines[index - 1].stanza}
-              >
-                <div className="section-lyric-copy-field" data-copy-text={line.text || ' '}>
-                  <textarea
-                    ref={(node) => {
-                      if (node) inputs.current.set(line.id, node);
-                      else inputs.current.delete(line.id);
-                    }}
-                    rows={1}
-                    aria-label={`${label} lyric line ${index + 1}`}
-                    value={line.text}
-                    maxLength={60_000}
-                    placeholder="Write a lyric line…"
-                    onChange={(event) => editLine(line.id, event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.nativeEvent.isComposing) return;
-                      const field = event.currentTarget;
-                      if (event.key === 'Enter') {
-                        event.preventDefault();
-                        editLine(
-                          line.id,
-                          `${line.text.slice(0, field.selectionStart)}\n${line.text.slice(field.selectionEnd)}`,
-                          0,
-                        );
-                      } else if (
-                        event.key === 'Backspace' &&
-                        field.selectionStart === 0 &&
-                        field.selectionEnd === 0 &&
-                        index > 0
-                      ) {
-                        event.preventDefault();
-                        const previous = editableLines[index - 1];
-                        try {
-                          const next = editLyricCopyLine(
-                            {
-                              ...draft,
-                              lines: draft.lines.filter((item) => item.id !== line.id),
-                              cueIds: [
-                                ...new Set(
-                                  draft.cueIds.map((cue) => (cue === line.id ? previous.id : cue)),
-                                ),
-                              ],
-                            },
-                            previous.id,
-                            previous.text + line.text,
-                          );
-                          flushSync(() => commitText(next));
-                          const target = inputs.current.get(previous.id);
-                          focusInPlace(target);
-                          target?.setSelectionRange(previous.text.length, previous.text.length);
-                        } catch (reason) {
-                          setError(
-                            reason instanceof Error ? reason.message : 'Check the lyric line.',
-                          );
-                        }
-                      }
-                    }}
-                  />
-                </div>
-                <IconButton
-                  label={`Pin copy line ${index + 1}: ${line.text}`}
-                  className="section-lyric-pin"
-                  disabled={!line.text.trim()}
-                  aria-pressed={draft.cueIds.includes(line.id)}
-                  onClick={() => toggleCueLine(line.id)}
-                >
-                  <Pin size={15} aria-hidden="true" />
-                </IconButton>
-              </div>
-            ))}
-            <Button
-              kind="ghost"
-              className="section-lyric-add-line"
-              onClick={() => {
-                const last = editableLines.at(-1)!;
-                editLine(last.id, `${last.text}\n`, 0);
-              }}
-            >
-              <Plus size={14} aria-hidden="true" /> Add line
-            </Button>
-          </div>
-        </div>
-        <ErrorMessage>{error}</ErrorMessage>
-        <p className="sr-only">
-          {manualCopy
-            ? 'Copy edited · song text stays unchanged'
-            : `Copies to ${label} · song text stays unchanged`}
-        </p>
-      </form>
-    </PillSheet>
+          <ErrorMessage>{error}</ErrorMessage>
+          <p className="sr-only">
+            {manualCopy
+              ? 'Copy edited · song text stays unchanged'
+              : `Copies to ${label} · song text stays unchanged`}
+          </p>
+        </form>
+      </PillSheet>
+      {discard.prompt}
+    </>
   );
 }
 

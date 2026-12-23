@@ -58,6 +58,25 @@ for (const { name, width, height, reducedMotion } of [
   test.describe(name, () => {
     test.use({ viewport: { width, height }, contextOptions: { reducedMotion } });
 
+    test('the page takes the next tap while a sheet is still closing', async ({ page }) => {
+      await openSection(page);
+      // Close, then straight away press another row: both in one task, so no animation has run.
+      const target = await page.evaluate(() => {
+        const row = document.querySelectorAll<HTMLElement>('.timeline-row')[1];
+        document.querySelector<HTMLElement>('dialog.pill-sheet[open] .pill-sheet-dismiss')!.click();
+        return new Promise<string>((resolve) =>
+          requestAnimationFrame(() => {
+            const cell = row.querySelector<HTMLElement>('[data-field="bars"]')!;
+            const { left, top, width, height } = cell.getBoundingClientRect();
+            const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+            resolve(cell.contains(hit) ? 'reachable' : (hit?.tagName ?? 'nothing'));
+          }),
+        );
+      });
+      expect(target).toBe('reachable');
+      await expect(openSheets(page)).toHaveCount(0);
+    });
+
     test('sheets three deep each close onto the one beneath, then the dock', async ({ page }) => {
       const section = await openSection(page);
       await watchDock(page);

@@ -98,11 +98,62 @@
   background: var(--selection-fill);
   color: var(--selection-ink);
 }
+.tapRow {
+  display: grid;
+  grid-template-columns: minmax(76px, auto) minmax(0, 1fr) minmax(76px, auto);
+  gap: 8px;
+}
+.scale,
+.readings button {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
+  min-height: 52px;
+  padding: 0 10px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--selection-radius);
+  background: none;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  touch-action: manipulation;
+}
+.scale small,
+.readings small {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.scale:disabled {
+  opacity: 0.4;
+}
+.readings {
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.readings > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.readings button {
+  flex: 1;
+  min-height: 48px;
+  font-size: 14px;
+}
 .tap {
   width: 100%;
+  flex-direction: column;
   min-height: 52px;
+  padding: 0 6px;
   border: 0;
-  gap: 10px;
+  gap: 1px;
+  white-space: nowrap;
   font-size: 15px;
   touch-action: manipulation;
 }
@@ -110,7 +161,8 @@
   background: var(--accent-soft);
 }
 .tap span {
-  font-size: 12px;
+  font-size: 11px;
+  font-weight: 500;
   color: var(--muted);
 }
 .scope button[aria-pressed='true'] {
@@ -166,6 +218,12 @@
   vertical-align: -2px;
 }
 
+.block {
+  display: grid;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+}
 .vocal {
   display: grid;
   gap: 10px;

@@ -313,43 +313,12 @@ export function visibleChartSheets({
   return [...sectionSheets, ...visible(cues.filter((cue) => pinned.has(cue.line)))];
 }
 
-/** Default to the metre at the section's start, carrying earlier changes as in print. */
-export function sectionMeter(meter: string, sections: readonly Section[], id: string) {
-  for (const section of sections) {
-    if (section.candidate) {
-      if (section.id === id) break;
-      continue;
-    }
-    meter = section.meter || meter;
-    for (const change of [...section.changes].sort((a, b) => a.bar - b.bar)) {
-      if (change.bar > (section.id === id ? 1 : (section.bars ?? Infinity))) break;
-      meter = change.meter || meter;
-    }
-    if (section.id === id) break;
-  }
-  return meter || '4/4';
-}
-
 /** Whether every hit sits on an n-step grid spanning `length` ticks from `start`. */
 export function fitsGrid(hits: DrumHit[], length: number, division: number, start = 0) {
   return hits.every((hit) => {
     const tick = hit.tick - start;
     return tick === gridTick(gridStep(tick, length, division), length, division);
   });
-}
-
-/** Only mutate a private draft. A second tap removes one head, never the whole chord. */
-export function toggleHit(beat: Pick<DrumBeat, 'hits'>, hit: DrumHit) {
-  const index = beat.hits.findIndex((h) => h.tick === hit.tick && slot(h.drum) === slot(hit.drum));
-  if (index >= 0) {
-    const [old] = beat.hits.splice(index, 1);
-    if (old.drum === hit.drum) {
-      if (!hit.mark || old.mark === hit.mark) return;
-      hit = { ...old, stroke: strokeOf(old), mark: hit.mark };
-    }
-  }
-  beat.hits.push(hit);
-  beat.hits.sort((a, b) => a.tick - b.tick || KIT[a.drum].y - KIT[b.drum].y);
 }
 
 const describeHit = (h: DrumHit) =>
@@ -1053,8 +1022,22 @@ export function scoreMatches(sheet: DrumSheet, query: string) {
 }
 
 export const signSize = (s: BarSign) => (s.kind === 'two' ? 2 : s.kind === 'one' ? 1 : 0);
+/** Whether a player can jump into the music that a repeat sign stands for or refers to. They would
+ * reach the sign without having just played what it repeats. A jump to the first bar of that music
+ * does no harm. */
+export const jumpedInto = ({ jumps }: Pick<DrumSheet, 'jumps'>, bar: number, size: number) =>
+  size > 0 &&
+  !!jumps?.some(
+    (j) => (j.kind === 'segno' || j.kind === 'coda') && j.bar > bar - size && j.bar < bar + size,
+  );
+/** The sign that stands in for a bar. One that a jump could mislead is read as written out, which
+ * its bars always hold, until the next edit takes it away. */
 export const signAt = (sheet: DrumSheet, i: number) =>
-  sheet.signs?.find((s) => s.bar === i || (s.kind === 'two' && s.bar + 1 === i));
+  sheet.signs?.find(
+    (s) =>
+      (s.bar === i || (s.kind === 'two' && s.bar + 1 === i)) &&
+      !jumpedInto(sheet, s.bar, signSize(s)),
+  );
 export const passageAt = (sheet: DrumSheet, i: number) =>
   sheet.passages?.find((p) => p.start <= i && i <= p.end);
 /** Names the bars that always follow one another as written: outside any passage, in the bars before
@@ -1156,7 +1139,13 @@ export function barDirections(sheet: DrumSheet, i: number) {
     .map((x) => x + '. ')
     .join('');
 }
-export function canLink(sheet: DrumSheet, bar: number, size: number) {
+/** Whether a repeat sign may stand here: every time the player reaches it, they have just played the
+ * music it repeats. */
+export const canLink = (sheet: DrumSheet, bar: number, size: number) =>
+  linkable(sheet, bar, size) && !jumpedInto(sheet, bar, size);
+/** The part of the rule that saved scores must keep. A sign that only a jump makes wrong opens, and
+ * shows its music written out. */
+export function linkable(sheet: DrumSheet, bar: number, size: number) {
   if (bar < size || bar + size > sheet.bars.length) return false;
   // The sign stands for whole bars, so no polyrhythm may cross into or out of either side.
   for (const p of sheet.polyrhythms ?? []) {

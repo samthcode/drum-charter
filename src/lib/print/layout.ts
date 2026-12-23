@@ -910,11 +910,11 @@ function chartHead(c: Ctx, doc: RenderDocument): Head {
   const meta: [string, string][] = [];
   if (c.look.showMeta && !doc.lyricsOnly)
     meta.push(
-      [doc.bpm ? String(doc.bpm) : '—', 'BPM'],
+      [doc.bpm ? String(doc.bpm) : '—', doc.bpmUnit.toUpperCase()],
       [doc.meter || '—', 'TIME'],
       [doc.totalBars === null ? '?' : String(doc.totalBars), 'BARS'],
     );
-  else if (c.look.showMeta && doc.bpm) meta.push([String(doc.bpm), 'BPM']);
+  else if (c.look.showMeta && doc.bpm) meta.push([String(doc.bpm), doc.bpmUnit.toUpperCase()]);
   return {
     title: doc.title,
     by: c.look.showBy ? [doc.artist, doc.arrangement].filter(Boolean).join(' · ') : '',
@@ -1073,11 +1073,12 @@ function formBlock(c: Ctx, doc: RenderDocument, width: number): Block | null {
     const bandTop = label.size * 1.35;
     const bandHeight = 0.48 * em;
     const numY = bandTop + bandHeight + 0.35 * em + num.size;
-    const endLabel = String(total);
-    const endLeft = width - measure(endLabel, num.face, num.size) - 0.35 * em;
+    const endLabel = doc.totalBars !== null && doc.totalBars > 1 ? String(doc.totalBars) : '';
+    const endLeft = width - (endLabel ? measure(endLabel, num.face, num.size) + 0.35 * em : 0);
     let lastNumRight = -Infinity;
     let x = 0;
-    let at = 1;
+    // Bar numbers are only true up to the first section whose length nobody knows.
+    let at: number | null = 1;
     for (const { s, bars } of items) {
       if (s.cue) {
         d.line(x + 0.1 * em, bandTop - 2, x + 0.1 * em, bandTop + bandHeight + 2, c.ink.accent, 2);
@@ -1113,17 +1114,17 @@ function formBlock(c: Ctx, doc: RenderDocument, width: number): Block | null {
         fill ?? INK,
         0.75,
       );
-      const numText = String(at);
+      const numText = at === null ? '' : String(at);
       const numX = x + 0.2 * em;
       const numW = measure(numText, num.face, num.size);
-      if (numX >= lastNumRight + 0.35 * em && numX + numW <= endLeft) {
+      if (numText && numX >= lastNumRight + 0.35 * em && numX + numW <= endLeft) {
         d.text(numX, numY, numText, num);
         lastNumRight = numX + numW;
       }
-      at += bars;
+      if (at !== null) at = s.bars === null ? null : at + bars;
       x += w;
     }
-    if (total > 1) d.textRight(width, numY, endLabel, num);
+    if (endLabel) d.textRight(width, numY, endLabel, num);
     height = bandTop + bandHeight + 0.35 * em + num.size * 1.3;
   } else if (look.form === 'lanes') {
     const allLanes: [string, Role[]][] = [
@@ -1566,6 +1567,8 @@ function layoutUnit(look: ChartLook, build: (c: Ctx, width: number) => Unit) {
 }
 
 export type SetlistCover = {
+  /** What the cover calls the collection, unless it is a setlist. */
+  kind?: string;
   name: string;
   notes: string;
   entries: { title: string; detail: string; tempo: string; bars: string; note: string }[];
@@ -1588,7 +1591,7 @@ function coverBlocks(c: Ctx, cover: SetlistCover, width: number): Block[] {
       head.paragraph(
         [
           {
-            text: `Setlist · ${cover.entries.length} song${cover.entries.length === 1 ? '' : 's'}`,
+            text: `${cover.kind ?? 'Setlist'} · ${cover.entries.length} song${cover.entries.length === 1 ? '' : 's'}`,
             style: c.style(0.9, { color: SUB }),
           },
         ],
@@ -1680,7 +1683,7 @@ export function layoutSet(
     const c = context(look, 1);
     const unit: Unit = {
       label: cover.name,
-      footer: 'Setlist',
+      footer: cover.kind ?? 'Setlist',
       blocks: coverBlocks(c, cover, frame.width - 2 * frame.margin),
       cols: 1,
       colGap: 0,
@@ -1717,7 +1720,7 @@ export function layoutScore(sheet: DrumSheet, look: ScoreLook): Page[] {
   const head: Head = {
     title,
     by: 'Drums',
-    // A score has no tempo of its own: time and bars only.
+    // A tempo is a mark in the music, and may change on the way: time and bars only.
     meta: look.showMeta
       ? [
           [meterLabel(sheet), 'TIME'],

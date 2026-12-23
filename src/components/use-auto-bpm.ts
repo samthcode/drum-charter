@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Chart, Song } from '@/lib/model';
 import { canLookupBpm, idleBpm } from '@/lib/bpm-discovery';
 import { applyAutoTimingToChart } from '@/lib/bar-detection';
+import { setLookedUpBpm } from '@/lib/song-tempo';
 import { usePreferences } from './preferences';
 import { useWorkspaceActions } from './workspace';
 import { useBpmDiscovery } from './audio';
@@ -90,8 +91,7 @@ export function useAutoBpm(song: Song | undefined, chart: Chart | undefined, def
       }
       const storedChart = current.charts.find((item) => item.id === chartId);
       if (storedChart && storedChart.content.bpm == null && storedChart.content.bpmAuto !== false) {
-        storedChart.content.bpm = resolvedBpm;
-        storedChart.content.bpmAuto = true;
+        setLookedUpBpm(storedChart.content, resolvedBpm);
         applyAutoTimingToChart(storedChart, {
           duration: storedSong?.duration ?? null,
           allowTempoAdjustment: true,

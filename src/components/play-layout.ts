@@ -222,8 +222,8 @@ function breaksFor(sheet: DrumSheet, units: number): Breaks {
   return breaks;
 }
 
-/** Repeat signs stand for the bar before them on the page. After a jump that is another bar, so
- * the music is written out instead. */
+/** Repeat signs stand for the bar before them on the page. After a jump that is another bar, and
+ * at the start of a loop there is none, so the music is written out instead. */
 function afterJump(sheet: DrumSheet, bar: number): DrumSheet {
   const sign = signAt(sheet, bar);
   if (!sign || sign.kind === 'written') return sheet;
@@ -264,7 +264,7 @@ function playedLines(sheet: DrumSheet, lines: StaveLine[], order: readonly Order
     open = undefined;
   };
   order.forEach(({ bar }, index) => {
-    const jumped = index > 0 && order[index - 1].bar !== bar - 1;
+    const jumped = order[index - 1]?.bar !== bar - 1;
     for (const line of linesOf.get(bar)!) {
       if (open && open.line === line && !jumped) open.last = index;
       else {
@@ -468,7 +468,7 @@ export function laySlide(
   const drawn = new Map<string, ReturnType<typeof draw>>();
   function draw(first: number, last: number) {
     const [from, to] = [order[first].bar, order[last].bar];
-    const music = first ? afterJump(sheet, from) : sheet;
+    const music = afterJump(sheet, from);
     const ranges = sheet.bars.slice(from, to + 1).map((beats, i) => {
       const bar = from + i;
       const change = i > 0 && meterChanges(sheet, bar) ? barMeter(sheet, bar) : undefined;

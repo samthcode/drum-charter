@@ -2,78 +2,72 @@
 
 import { useRef, useState } from 'react';
 import { Download, Trash2 } from 'lucide-react';
-import { moveToDeleted } from '@/lib/recently-deleted';
+import { moveToDeleted, undoDelete } from '@/lib/recently-deleted';
 import { chartDisplayNames } from '@/lib/chart-names';
 import { useRecoveryFiles } from './recovery-files';
 import { BACKUP_TOO_LARGE, downloadLibraryBackup, downloadProjectBackup } from '@/lib/backup';
 import { pluralize } from '@/lib/format';
+import type { Library } from '@/lib/model-core';
 import { useWorkspace } from './workspace';
 import { useToast } from './toast';
 import { PillSheet, type PillSheetHandle } from './ui';
 import { PillHeroButton, PillIconCell } from './pill-dock';
 
-export type DeleteTarget = { kind: 'chart' | 'song' | 'setlist'; id: string };
+export type DeleteTarget =
+  { kind: 'chart' | 'song' | 'setlist'; id: string } | { kind: 'songs'; ids: readonly string[] };
 
 export function DeleteItemDialog({
   target,
   onClose,
   onDeleted,
-  chartNoun = 'chart',
 }: {
   target: DeleteTarget;
   onClose: () => void;
-  onDeleted: () => void;
-  chartNoun?: 'chart' | 'arrangement';
+  /** `undo` puts everything back exactly as it was; offer it in the message that follows. */
+  onDeleted: (undo: () => void) => void;
 }) {
-  const { library, mutate } = useWorkspace();
+  const { library: live, mutate } = useWorkspace();
+  /** Held from the tap, so the sheet still says what it deleted as it closes. */
+  const [deletedFrom, setDeletedFrom] = useState<Library | null>(null);
+  const library = deletedFrom ?? live;
   const recovery = useRecoveryFiles();
   const { showToast } = useToast();
   const [tooLarge, setTooLarge] = useState(false);
-  const removingSong = target.kind === 'song';
-  const removingSetlist = target.kind === 'setlist';
-  const setlist = removingSetlist
-    ? library.setlists.find((item) => item.id === target.id)
-    : undefined;
-  const chart =
-    target.kind === 'chart' ? library.charts.find((item) => item.id === target.id) : undefined;
-  const chartName = chart ? chartDisplayNames(library.charts).get(chart.id) : '';
-  const song = removingSetlist
-    ? undefined
-    : library.songs.find((item) => item.id === (removingSong ? target.id : chart?.songId));
+  const ids = target.kind === 'songs' ? target.ids : [target.id];
+  const kind = target.kind === 'songs' ? 'song' : target.kind;
+  const songs = library.songs.filter((item) => kind === 'song' && ids.includes(item.id));
+  const setlist = library.setlists.find((item) => kind === 'setlist' && item.id === ids[0]);
+  const chart = library.charts.find((item) => kind === 'chart' && item.id === ids[0]);
+  const chartName = chart && chartDisplayNames(library.charts).get(chart.id);
+  const chartSong = chart && library.songs.find((item) => item.id === chart.songId);
   const charts = new Set(
-    removingSetlist
-      ? []
-      : library.charts
-          .filter((item) => (removingSong ? item.songId === target.id : item.id === target.id))
-          .map((item) => item.id),
+    library.charts
+      .filter((item) => (kind === 'song' ? ids.includes(item.songId) : item === chart))
+      .map((item) => item.id),
   );
   const workingCharts = new Set(library.charts.map((item) => item.id));
   const versions = new Set(
-    removingSetlist
-      ? []
-      : library.versions
-          .filter(
-            (version) =>
-              charts.has(version.chartId) ||
-              (removingSong &&
-                !workingCharts.has(version.chartId) &&
-                version.song.id === target.id),
-          )
-          .map((version) => version.id),
+    library.versions
+      .filter(
+        (version) =>
+          charts.has(version.chartId) ||
+          (kind === 'song' && !workingCharts.has(version.chartId) && ids.includes(version.song.id)),
+      )
+      .map((version) => version.id),
   );
-  const setlists = removingSetlist
-    ? []
-    : library.setlists.filter((item) =>
-        item.entries.some(
-          (entry) => charts.has(entry.chartId ?? '') || versions.has(entry.versionId),
-        ),
-      );
-  const exists = removingSetlist ? Boolean(setlist) : Boolean(song && (removingSong || chart));
-  const action = removingSetlist
-    ? 'Delete setlist'
-    : removingSong
-      ? 'Remove song'
-      : `Delete ${chartNoun}`;
+  const setlists = library.setlists.filter((item) =>
+    item.entries.some((entry) => charts.has(entry.chartId ?? '') || versions.has(entry.versionId)),
+  );
+  const exists = Boolean(setlist || songs.length || chartSong);
+  const several = songs.length > 1;
+  const action =
+    kind === 'setlist'
+      ? 'Delete setlist'
+      : kind === 'chart'
+        ? 'Delete arrangement'
+        : several
+          ? `Delete ${songs.length} songs`
+          : 'Delete song';
 
   const sheetRef = useRef<PillSheetHandle>(null);
 
@@ -88,15 +82,15 @@ export function DeleteItemDialog({
         exists ? (
           <>
             <PillIconCell
-              label={`Download ${removingSong ? 'library' : 'project'} backup`}
+              label={`Download ${kind === 'song' ? 'library' : 'project'} backup`}
               divided
               onClick={() => {
-                const downloaded = removingSong
-                  ? downloadLibraryBackup(library)
-                  : removingSetlist
-                    ? downloadProjectBackup(library, setlist!.name, { setlistId: setlist!.id })
-                    : downloadProjectBackup(library, song!.title, { chartId: target.id });
-                if (!downloaded && removingSong) return recovery.offer(library);
+                const downloaded = setlist
+                  ? downloadProjectBackup(library, setlist.name, { setlistId: setlist.id })
+                  : chart
+                    ? downloadProjectBackup(library, chartSong!.title, { chartIds: [chart.id] })
+                    : downloadLibraryBackup(library);
+                if (!downloaded && kind === 'song') return recovery.offer(library);
                 setTooLarge(!downloaded);
                 if (downloaded) showToast('Backup downloaded');
               }}
@@ -107,25 +101,28 @@ export function DeleteItemDialog({
             <PillHeroButton
               kind="danger"
               onClick={() => {
+                const path = window.location.pathname;
                 const deletingCurrentPage =
-                  typeof window !== 'undefined' &&
-                  ((removingSetlist &&
-                    window.location.pathname.includes(`/setlists/${target.id}`)) ||
-                    (!removingSetlist &&
-                      !removingSong &&
-                      window.location.pathname.includes(`/charts/${target.id}`)));
+                  (setlist && path.includes(`/setlists/${setlist.id}`)) ||
+                  (chart && path.includes(`/charts/${chart.id}`));
+                setDeletedFrom(library);
+                let deleted: string[] = [];
+                let keptMusic: string[] = [];
                 mutate((current) => {
-                  moveToDeleted(current, target.kind, target.id);
+                  const scores = new Set(current.sheetMusic?.map((score) => score.id));
+                  deleted = ids.flatMap((id) => moveToDeleted(current, kind, id) ?? []);
+                  keptMusic = (current.sheetMusic ?? [])
+                    .map((score) => score.id)
+                    .filter((id) => !scores.has(id));
                 });
-                if (deletingCurrentPage) {
-                  onDeleted();
-                } else {
-                  sheetRef.current?.close({ bump: false, onAfterClose: onDeleted });
-                }
+                const done = () =>
+                  onDeleted(() => mutate((current) => undoDelete(current, deleted, keptMusic)));
+                if (deletingCurrentPage) done();
+                else sheetRef.current?.close({ bump: false, onAfterClose: done });
               }}
             >
               <Trash2 size={15} aria-hidden="true" />
-              {action}
+              {several ? 'Delete' : action}
             </PillHeroButton>
           </>
         ) : undefined
@@ -134,31 +131,39 @@ export function DeleteItemDialog({
       {exists ? (
         <>
           <p>
-            {removingSetlist ? (
+            {setlist ? (
               <>
-                Delete <strong>{setlist!.name}</strong>?
+                Delete <strong>{setlist.name}</strong>?
               </>
-            ) : removingSong ? (
+            ) : chart ? (
               <>
-                Remove <strong>{song!.title}</strong> from your library?
+                Delete <strong>{chartName}</strong> for <strong>{chartSong!.title}</strong>?
+              </>
+            ) : several ? (
+              <>
+                Delete <strong>{listed(songs.map((song) => song.title))}</strong> from your library?
               </>
             ) : (
               <>
-                Delete <strong>{chartName}</strong> for <strong>{song!.title}</strong>?
+                Delete <strong>{songs[0].title}</strong> from your library?
               </>
             )}
           </p>
           <p className="muted small">
-            {removingSetlist
-              ? 'This removes only the setlist. Your songs and charts stay in your library.'
-              : removingSong
-                ? `This moves the song, all ${pluralize(charts.size, 'chart variant')}, and saved versions that are not used by a setlist to Recently deleted.`
-                : `This moves the working ${chartNoun} and saved versions that are not used by a setlist to Recently deleted. The song and its other arrangements stay in your library.`}
+            {setlist
+              ? 'This deletes only the setlist. Its songs stay in your library.'
+              : chart
+                ? 'The arrangement moves to Recently deleted. The song and its other arrangements stay in your library.'
+                : several
+                  ? `The songs and their ${pluralize(charts.size, 'arrangement')} move to Recently deleted.`
+                  : charts.size === 1
+                    ? 'The song and its arrangement move to Recently deleted.'
+                    : `The song and all ${charts.size} of its arrangements move to Recently deleted.`}
           </p>
           {setlists.length > 0 && (
             <p className="callout">
-              Saved versions used by {pluralize(setlists.length, 'setlist')} will be kept. Setlists
-              will use those saved charts after deletion.
+              Used in {pluralize(setlists.length, 'setlist')}.{' '}
+              {setlists.length === 1 ? 'It keeps' : 'They keep'} playing from the last saved copy.
             </p>
           )}
           {tooLarge && (
@@ -172,11 +177,18 @@ export function DeleteItemDialog({
         </>
       ) : (
         <p>
-          This {removingSetlist ? 'setlist' : removingSong ? 'song' : 'chart'} is no longer in your
-          library. It may have been deleted in another tab.
+          This {kind === 'chart' ? 'arrangement' : kind} is no longer in your library. It may have
+          been deleted in another tab.
         </p>
       )}
       {recovery.dialog}
     </PillSheet>
   );
+}
+
+/** "A, B and 4 more". */
+function listed(names: readonly string[]) {
+  const shown = names.slice(0, names.length > 3 ? 2 : names.length - 1);
+  const rest = names.length > 3 ? `${names.length - 2} more` : names[names.length - 1];
+  return `${shown.join(', ')} and ${rest}`;
 }

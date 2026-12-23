@@ -29,8 +29,9 @@ let listening = false;
 let routePreloader: ((href: string) => void) | null = null;
 let lastNavigationKind: NavigationKind = 'push';
 let historyIndex = 0;
-/** The open draft's way of asking before it is lost, and the history entry it lives in. */
-let draft: { onDismiss: () => void; index: number } | undefined;
+/** Open drafts, the one on top last: how each asks before it is lost, and the history entry it
+ * lives in. */
+const openDrafts: { onDismiss: () => void; index: number }[] = [];
 
 function readHistoryIndex(state: unknown): number | null {
   if (state && typeof state === 'object' && '__dcIdx' in state) {
@@ -46,10 +47,11 @@ export function getLastNavigationKind(): NavigationKind {
 
 /** Protect a modal draft from a reload and from Back/Forward between app
  * routes. Return to the existing entry without pushing a duplicate or
- * discarding the forward stack. Native document navigations use beforeunload. */
+ * discarding the forward stack. Native document navigations use beforeunload.
+ * A draft opened over another asks first, and leaves the one below guarded. */
 export function guardDraftNavigation(onDismiss: () => void) {
   const mine = { onDismiss, index: historyIndex };
-  draft = mine;
+  openDrafts.push(mine);
   const warn = (event: BeforeUnloadEvent) => {
     event.preventDefault();
     event.returnValue = '';
@@ -57,7 +59,7 @@ export function guardDraftNavigation(onDismiss: () => void) {
   window.addEventListener('beforeunload', warn);
   return () => {
     window.removeEventListener('beforeunload', warn);
-    if (draft === mine) draft = undefined;
+    openDrafts.splice(openDrafts.lastIndexOf(mine), 1);
   };
 }
 
@@ -97,6 +99,7 @@ function handlePopstate(event: PopStateEvent) {
   const targetIdx = readHistoryIndex(event.state);
   // Guard here, before notifying subscribers. A separate window listener can
   // run after React has already unmounted the editor and its draft.
+  const draft = openDrafts.at(-1);
   // Playing a draft full screen is a step within its page, so going there and back loses nothing.
   const page = snapshot && snapshot.pathname + snapshot.search;
   const kept = targetIdx === draft?.index || (page && readUnder(event.state) === page);

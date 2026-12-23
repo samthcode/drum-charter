@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { recordingId } from '@/lib/bpm-metadata';
 import type { Chart, Song } from '@/lib/model-core';
 import { api } from '@/lib/music-api';
+import { lookedUpBpm } from '@/lib/song-tempo';
 import {
   applyTimingReview,
   hasManualTempo,
@@ -104,7 +105,8 @@ export function useTimingReview(
     if (!chart || checking || editingTempo) return null;
     if (recordingReview) return recordingReview;
     // A typed tempo can also beat a slower scalar lookup when no beat map is available.
-    const fallback = song?.bpm ?? lookup.bpm;
+    const found = song?.bpm ?? lookup.bpm;
+    const fallback = found && lookedUpBpm(chart.content, found);
     return initial && manual && fallback && fallback !== chart.content.bpm
       ? { key: reviewKey(chart), bpm: fallback, sections: [] }
       : null;

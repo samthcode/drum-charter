@@ -313,23 +313,67 @@ export async function saveLibrary(library: Library, expectedRevision: number): P
   return revision;
 }
 
+const UNSAVED_KEY = 'drumcharter:unsaved:v1';
+
+/**
+ * A page that is closed or reloaded takes its unfinished IndexedDB transaction with it, so
+ * edits still being saved as it goes are left here too: localStorage is written before the
+ * page can go. A library too big for it is simply not kept, as before.
+ */
+export function keepUnsaved(library: Library, revision: number) {
+  try {
+    localStorage.setItem(UNSAVED_KEY, JSON.stringify({ ...library, revision }));
+  } catch {
+    dropUnsaved();
+  }
+}
+
+export function dropUnsaved() {
+  try {
+    localStorage.removeItem(UNSAVED_KEY);
+  } catch {
+    /* Nothing was kept where storage is blocked. */
+  }
+}
+
+/**
+ * The edits the last page left behind, once. Only over the very library they were made on: a
+ * later revision means that their save finished, or that another tab has saved since.
+ */
+export async function takeUnsaved(saved: Library): Promise<Library | undefined> {
+  try {
+    const kept = localStorage.getItem(UNSAVED_KEY);
+    if (!kept) return undefined;
+    dropUnsaved();
+    const library = JSON.parse(kept) as Partial<Library>;
+    if (library.revision !== saved.revision) return undefined;
+    const { validateLibrary } = await import('./storage');
+    return validateLibrary(library);
+  } catch {
+    return undefined;
+  }
+}
+
 export async function eraseLibrary(): Promise<void> {
   initialLoadPromise = undefined;
+  dropUnsaved();
   const db = await database();
   await db.delete('library', 'root');
 }
 
 export function selectBackupLibrary(
   library: Library,
-  chartId?: string,
+  only?: readonly string[],
   setlistId?: string,
 ): Library {
-  if (!chartId && !setlistId) return library;
+  if (!only && !setlistId) return library;
   const setlists = setlistId ? library.setlists.filter((s) => s.id === setlistId) : [];
   const versionIds = new Set(setlists.flatMap((s) => s.entries.map((e) => e.versionId)));
-  const versions = library.versions.filter((v) => v.chartId === chartId || versionIds.has(v.id));
+  const versions = library.versions.filter(
+    (v) => only?.includes(v.chartId) || versionIds.has(v.id),
+  );
   const chartIds = new Set([
-    ...(chartId ? [chartId] : []),
+    ...(only ?? []),
     ...versions.map((v) => v.chartId),
     ...setlists.flatMap((s) => s.entries.flatMap((e) => (e.chartId ? [e.chartId] : []))),
   ]);
@@ -352,11 +396,11 @@ export function selectBackupLibrary(
 /** Build a v1 backup from an already-trusted local library without pulling Zod into initial bundles. */
 export function buildLocalBackup(
   library: Library,
-  chartId?: string,
+  chartIds?: readonly string[],
   setlistId?: string,
   preferences?: Backup['preferences'],
 ): Backup {
-  const selected = checkLibraryIntegrity(selectBackupLibrary(library, chartId, setlistId));
+  const selected = checkLibraryIntegrity(selectBackupLibrary(library, chartIds, setlistId));
   return {
     format: 'drumcharter-project',
     schemaVersion: 1,

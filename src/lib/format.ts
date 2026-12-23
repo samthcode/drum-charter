@@ -1,4 +1,7 @@
 /** Consistent human-readable labels for songs, charts, and setlists. */
+import type { ChartContent } from './model-core';
+import { songTempo } from './song-tempo';
+import { tempoText } from './tempo-unit';
 
 export function artistLabel(artist: string | null | undefined): string {
   return artist?.trim() || 'Artist not set';
@@ -8,8 +11,12 @@ export function pluralize(count: number, singular: string, plural = `${singular}
   return `${count} ${count === 1 ? singular : plural}`;
 }
 
-export function bpmLabel(bpm: number | null | undefined, fallback = 'BPM not set'): string {
-  return bpm ? `${bpm} BPM` : fallback;
+/** A chart's tempo as read in a list. 6/8 says which beat it counts. */
+export function bpmLabel(
+  content: Pick<ChartContent, 'bpm' | 'meter' | 'tempoUnit'>,
+  fallback = 'BPM not set',
+): string {
+  return content.bpm ? tempoText(songTempo(content)) : fallback;
 }
 
 export function durationLabel(seconds: number | null | undefined): string {

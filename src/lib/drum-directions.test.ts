@@ -10,7 +10,6 @@ import {
   scoreRange,
   shiftBars,
   syncMusic,
-  toggleHit,
   type DrumSheet,
   type DrumHit,
 } from './drums';
@@ -248,20 +247,9 @@ describe('engraved drum directions', () => {
   it('separates physical unisons, seconds and the opposing foot stem', () => {
     const s = study(1),
       b = s.bars[0][0];
-    b.hits = [];
-    for (const drum of [
-      'cowbell',
-      'high',
-      'crash2',
-      'splash',
-      'floor2',
-      'kick',
-      'ride',
-      'bell',
-    ] as const)
-      toggleHit(b, { drum, tick: 0 });
-    expect(b.hits).toHaveLength(7);
-    expect(b.hits.some((h) => h.drum === 'ride')).toBe(false);
+    b.hits = (['crash2', 'splash', 'cowbell', 'bell', 'high', 'floor2', 'kick'] as const).map(
+      (drum) => ({ drum, tick: 0 }),
+    );
     expect(footShift(b.hits)).toBeGreaterThan(0);
     const feet = chordLayout(
       (['kick', 'kick2', 'pedal'] as const).map((drum) => ({ tick: 0, drum })),
@@ -282,8 +270,7 @@ describe('engraved drum directions', () => {
       { drum: 'snare', tick: 0, mark: 'flam' },
     ];
     expect(DrumSheetSchema.parse(s)).toEqual(s);
-    toggleHit(b, { drum: 'high', tick: 0, mark: 'accent' });
-    expect(b.hits[0]).toMatchObject({ stroke: 'flam', mark: 'accent' });
+    b.hits[0] = { drum: 'high', tick: 0, stroke: 'flam', mark: 'accent' };
     expect(DrumSheetSchema.parse(s)).toEqual(s);
     const drag: DrumHit = {
       drum: 'snare',

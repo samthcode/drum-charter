@@ -200,6 +200,37 @@ describe('page layout', () => {
     expect(hitAt(page.hits, 1, page.height - 1, 8)?.el).toBe('page');
   });
 
+  it('numbers the form strip only as far as the bars are known', () => {
+    const { song, chart } = demo();
+    chart.content.sections = [4, 8, null, 8].map((bars, i) => ({
+      ...newSection(`Part ${i + 1}`, 'custom'),
+      titleMode: 'custom' as const,
+      bars,
+    }));
+    const strip = () => {
+      const [page] = layoutChart(chartDocument(chart, song, { ...STAND, form: 'timeline' }));
+      const form = page.hits.find((hit) => hit.el === 'form')!;
+      return page.items
+        .filter((item) => item.kind === 'text')
+        .filter((item) => item.y >= form.y && item.y <= form.y + form.h && /^\d+$/.test(item.text))
+        .map((item) => Number(item.text));
+    };
+    // The third section starts at a known bar; nothing after it does, nor the end.
+    expect(strip()).toEqual([1, 5, 13]);
+    chart.content.sections[2].expression = '2 x 4 (rpt)';
+    expect(strip()).toEqual([1, 5, 13, 21, 28]);
+  });
+
+  it('prints a note beside a written count, and totals the count', () => {
+    const { song, chart } = demo();
+    const section = { ...newSection('Verse', 'verse'), notes: 'Tight hats', bars: 8 };
+    chart.content.sections = [{ ...section, expression: '8+8+4' }];
+    const doc = chartDocument(chart, song);
+    expect(doc.totalBars).toBe(20);
+    expect(texts(layoutChart(doc)[0])).toContain('Tight hats');
+    expect(chartText(doc, true)).toContain('**Notes:** Tight hats');
+  });
+
   it('prints sheet music inline with repeat signs, and leaves it out when hidden', () => {
     const music = (page: Page) => page.items.filter((item) => item.kind === 'music');
     const { song, chart, doc } = demo();

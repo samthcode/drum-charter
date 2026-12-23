@@ -1,5 +1,4 @@
 import type { DrumSheet } from '../drums';
-import { beatsPerBar } from '../count-in';
 import type { FollowTimeline } from '../play-follow';
 import { perform, QUARTER, type Stroke } from './performance';
 
@@ -59,17 +58,16 @@ export function grooveStrokes(
     const end = segment.start + segment.duration;
     if (segment.start >= to) break;
     const bars = grooves.get(segment.id);
-    if (end <= from || !bars?.length || !segment.tempo) continue;
-    const quarters = quartersIn(segment.tempo.meter);
-    const beats = beatsPerBar(segment.tempo.meter);
+    if (end <= from || !bars?.length) continue;
     let at = segment.start;
     let played = 0;
     for (const piece of segment.pieces) {
+      const quarters = quartersIn(piece.meter);
       for (let i = 0; i < piece.bars - 1e-6; i++, played++) {
         const start = at + i * piece.secondsPerBar;
         if (start >= to) break;
         const bar = bars[played % bars.length];
-        const fits = piece.beats === beats && Math.abs(bar.quarters - quarters) < 1e-6;
+        const fits = Math.abs(bar.quarters - quarters) < 1e-6;
         if (!fits || start + piece.secondsPerBar <= from) continue;
         const rate = bar.seconds / piece.secondsPerBar;
         for (const stroke of bar.strokes) {
