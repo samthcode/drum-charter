@@ -280,7 +280,7 @@ describe('drum notation', () => {
     wholeGrid.bars[0][0].split = [{ division: 5 }, { division: 4 }];
     expect(DrumSheetSchema.safeParse(wholeGrid).success).toBe(false);
     expect(describeBeat(sheet.bars[0][0], 48)).toBe(
-      'first eighth 2 of 3 Snare; second eighth 2 of 4 Snare',
+      'first quaver 2 of 3 Snare; second quaver 2 of 4 Snare',
     );
   });
   it('writes a chosen compound quadruplet with a 4, not as 32nds', () => {

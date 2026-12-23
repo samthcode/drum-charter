@@ -355,24 +355,24 @@ test('a split beat holds a 16th triplet beside 16ths, and quintuplets fill a who
   const split = button(editor, 'Split beat');
   await split.tap();
   await expect(split).toHaveAttribute('aria-pressed', 'true');
-  await expect(button(editor, 'Beat 1, first eighth')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(editor, 'Beat 1, first quaver')).toHaveAttribute('aria-pressed', 'true');
   await expect(
-    editor.getByRole('status').filter({ hasText: 'Beat 1 · first eighth' }),
+    editor.getByRole('status').filter({ hasText: 'Beat 1 · first quaver' }),
   ).toBeVisible();
-  await button(editor, '16th triplets').tap();
+  await button(editor, '1/16 triplets').tap();
   for (const step of [1, 2, 3]) {
     await editor
-      .getByRole('button', { name: new RegExp(`^Beat 1, first eighth, step ${step} `) })
+      .getByRole('button', { name: new RegExp(`^Beat 1, first quaver, step ${step} `) })
       .tap();
     await button(editor, 'Snare').tap();
   }
-  await button(editor, 'Beat 1, second eighth').tap();
+  await button(editor, 'Beat 1, second quaver').tap();
   await button(editor, '1/16').tap();
-  await editor.getByRole('button', { name: 'Beat 1, second eighth, step 2 · a' }).tap();
+  await editor.getByRole('button', { name: 'Beat 1, second quaver, step 2 · a' }).tap();
   await button(editor, 'Snare').tap();
   // Different rhythms in each eighth cannot share one grid.
   await split.tap();
-  await expect(editor.getByText(/Eighths differ. Clear one to join/)).toBeVisible();
+  await expect(editor.getByText(/Quavers differ. Clear one to join/)).toBeVisible();
   await expect(split).toHaveAttribute('aria-pressed', 'true');
 
   await button(editor, 'Beat 2').tap();
@@ -393,13 +393,13 @@ test('a split beat holds a 16th triplet beside 16ths, and quintuplets fill a who
     .getByRole('list', { name: 'Scores' })
     .getByRole('button', { name: /^Triplet fill/ });
   await expect(score.getByRole('img')).toHaveAccessibleName(
-    /Beat 1, first eighth 1 of 3 Snare, 2 of 3 Snare, 3 of 3 Snare; second eighth 2 of 2 Snare\. Beat 2, 3 of 5 Floor tom/,
+    /Beat 1, first quaver 1 of 3 Snare, 2 of 3 Snare, 3 of 3 Snare; second quaver 2 of 2 Snare\. Beat 2, 3 of 5 Floor tom/,
   );
   await score.tap();
   await button(page.getByRole('dialog', { name: 'Triplet fill', exact: true }), 'Edit').tap();
   const reopened = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
-  await expect(button(reopened, 'Beat 1, second eighth')).toBeVisible();
-  await button(reopened, 'Beat 1, second eighth').tap();
+  await expect(button(reopened, 'Beat 1, second quaver')).toBeVisible();
+  await button(reopened, 'Beat 1, second quaver').tap();
   await expect(button(reopened, '1/16')).toHaveAttribute('aria-pressed', 'true');
 });
 
@@ -1265,6 +1265,55 @@ test.describe('linked scores edited from an open form', () => {
     await details.nth(2).tap();
     await expect(form.getByRole('button', { name: /^Edit Pocket\b/ })).toBeVisible();
     await expect(form.getByRole('button', { name: /^Make a copy/ })).toHaveCount(0);
+  });
+
+  test('a form asks about its own changes, not a linked score that is already stored', async ({
+    page,
+  }) => {
+    const score = pocket();
+    await openSong(
+      page,
+      (chart) => {
+        chart.content.sections[0].sheets = [linkedMusicCopy(score)];
+        chart.content.lyricCues = [
+          { line: 0, placement: 'end', text: 'Fill', sheets: [linkedMusicCopy(score)] },
+        ];
+      },
+      [score],
+    );
+    const form = page.getByRole('dialog');
+    const update = async (from: string, to: string) => {
+      await rename(page, from, to);
+      await button(prompt(page), 'Update linked').tap();
+      await expect(prompt(page)).toBeHidden();
+    };
+    await notes(page).tap();
+    await update('Pocket', 'Louder');
+    // Stepping away and back shows the score as it now is.
+    await button(form, 'Save and next section').tap();
+    await button(form, 'Save and previous section').tap();
+    await expect(form.getByRole('button', { name: /^Edit Louder\b/ })).toBeVisible();
+    await update('Louder', 'Loudest');
+    await button(form, 'Cancel').tap();
+    await expect(form).toHaveCount(0);
+    await expect(previews(page, 'Loudest').first()).toBeVisible();
+
+    // Anything else in the form is still asked about, and is all that Discard drops.
+    await notes(page).tap();
+    await update('Loudest', 'Pocket');
+    await page.getByLabel('Section notes').fill('Not this');
+    await button(form, 'Cancel').tap();
+    await button(page, 'Discard').tap();
+    await expect(form).toHaveCount(0);
+    await expect(previews(page, 'Pocket').first()).toBeVisible();
+    await expect(page.locator('.timeline-reading').first()).not.toContainText('Not this');
+
+    await switchSheetView(page, 'Lyrics');
+    await button(page, 'Edit cues').tap();
+    await page.getByRole('button', { name: /^Edit cue.*Fill/ }).tap();
+    await update('Pocket', 'Louder');
+    await button(form, 'Cancel').tap();
+    await expect(form).toHaveCount(0);
   });
 
   test('a lyric cue can still be deleted after a linked update', async ({ page }) => {

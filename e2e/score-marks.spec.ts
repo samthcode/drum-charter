@@ -38,9 +38,9 @@ test('feel, tempo, text and a fermata are written, edited, undone and exported',
   const editor = await newScore(page, 'Brushes');
   await button(editor, 'Snare').tap();
   let phrase = await open(page, editor, 'Phrase', 'Tempo');
-  await button(phrase, 'Swing 8ths').tap();
+  await button(phrase, 'Swing quavers').tap();
   phrase = await open(page, editor, 'Phrase', 'Tempo');
-  await expect(button(phrase, 'Swing 8ths')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(phrase, 'Swing quavers')).toHaveAttribute('aria-pressed', 'true');
   await phrase.getByLabel('Beats per minute').fill('900');
   await expect(button(phrase, 'Write tempo')).toBeDisabled();
   await phrase.getByLabel('Beats per minute').fill('132');
@@ -73,8 +73,8 @@ test('feel, tempo, text and a fermata are written, edited, undone and exported',
 
   await button(editor, 'Save').tap();
   const text = await exported(page, 'Brushes');
-  expect(text).toContain('Feel: swung eighths');
-  expect(text).toContain('Tempo: quarter = 132');
+  expect(text).toContain('Feel: swung quavers');
+  expect(text).toContain('Tempo: crotchet = 132');
   expect(text).toContain('“Light sticks” at bar 1 beat 3');
   expect(text).not.toContain('Fermata');
 });

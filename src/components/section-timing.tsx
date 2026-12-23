@@ -79,9 +79,10 @@ export function SectionTiming({
   barsAt?: (timing: SectionTimingDraft) => number | undefined;
   /** Where the section would sit with this timing, or null without a tempo or timed lyrics. */
   preview: (timing: SectionTimingDraft) => TimingPreview | null;
-  /** Shown under the controls for the timing as it stands, such as estimates it would change. */
-  aside?: (timing: SectionTimingDraft) => ReactNode;
-  onDone: (timing: SectionTimingDraft) => void;
+  /** Shown above the controls, such as estimates this timing would change. Like `onDone`, it is
+   * given nothing until something here changes: looking at the page must not alter a count. */
+  aside?: (timing?: SectionTimingDraft) => ReactNode;
+  onDone: (timing?: SectionTimingDraft) => void;
   formId: string;
 }) {
   const [value, setValue] = useState(String(initial.bpm ?? ''));
@@ -102,7 +103,7 @@ export function SectionTiming({
   const [offset, setOffset] = useState(vocalOffset(initial));
   // While the vocal entry is held, the estimates listed below wait for the release, so
   // the sheet never changes height under the finger.
-  const [heldTiming, setHeldTiming] = useState<SectionTimingDraft | null>(null);
+  const [held, setHeld] = useState<{ changed?: SectionTimingDraft } | null>(null);
   const tap = useTapTempo((next) => setValue(String(next)));
   const bpm = numeric(value);
   const { inherited } = stateTempo(before, { meter, bpm, relation });
@@ -123,6 +124,8 @@ export function SectionTiming({
   });
   const tempo = statedTempo(bpm);
   const timing: SectionTimingDraft = { ...tempo, ...withVocalOffset(offset) };
+  const [opened] = useState(() => JSON.stringify(timing));
+  const changed = JSON.stringify(timing) === opened ? undefined : timing;
   const shown = preview(timing);
   const auto = offset === undefined ? shown : preview({ ...tempo, ...withVocalOffset(undefined) });
   // Automatic timing places the downbeat itself: read back where it landed.
@@ -178,12 +181,12 @@ export function SectionTiming({
           event.currentTarget.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus();
           return;
         }
-        onDone(timing);
+        onDone(changed);
       }}
     >
       {/* The sheet grows upwards from the bar, so the list goes first: when it appears,
           the steppers and ruler below it stay under the finger. */}
-      {aside?.(heldTiming ?? timing)}
+      {aside?.(held ? held.changed : changed)}
       <div ref={firstControl} className={styles.line}>
         <span>Tempo · {counting}</span>
         <button
@@ -254,7 +257,7 @@ export function SectionTiming({
             entry={entry}
             value={effective}
             onOffset={setOffset}
-            onHold={(held) => setHeldTiming(held ? timing : null)}
+            onHold={(down) => setHeld(down ? { changed } : null)}
           />
         )}
         <div className={styles.readout}>

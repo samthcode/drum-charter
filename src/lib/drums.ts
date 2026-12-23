@@ -11,6 +11,7 @@ import {
 import { beatLengths, meterText, signatureOf, supportedMeter, type DrumMeter } from './drum-metres';
 import { crossStick } from './drum-style';
 import { pluralize } from './format';
+import { unitName } from './tempo-unit';
 import { uid } from './uid';
 
 export * from './drum-form';
@@ -363,7 +364,7 @@ export function describeBeat(beat: DrumBeat, length: number) {
     return steps.join(', ') || 'rest';
   });
   if (!beat.split) return parts[0];
-  return parts.map((text, i) => `${PART_NAMES[i]} eighth ${text}`).join('; ');
+  return parts.map((text, i) => `${PART_NAMES[i]} quaver ${text}`).join('; ');
 }
 
 export function barMeter(sheet: DrumSheet, index: number) {
@@ -1071,8 +1072,8 @@ export function mapPoints(e: Expression, map: (bar: number) => number): Expressi
 }
 const FEEL_NAMES: Record<Feel, string> = {
   straight: 'straight',
-  'swing-8': 'swung eighths',
-  'swing-16': 'swung sixteenths',
+  'swing-8': 'swung quavers',
+  'swing-16': 'swung semiquavers',
   shuffle: 'shuffle',
 };
 /** What an expression asks for, without its place. */
@@ -1087,7 +1088,7 @@ export function expressionText(e: Expression) {
     case 'feel':
       return `feel: ${FEEL_NAMES[e.value]}`;
     case 'tempo':
-      return `tempo: ${e.unit.replace('-', ' ')} = ${e.bpm}`;
+      return `tempo: ${unitName(e.unit)} = ${e.bpm}`;
     case 'a-tempo':
       return 'a tempo';
     case 'rit':

@@ -400,8 +400,8 @@ describe('feel, tempo and words', () => {
   });
   it('says them aloud', () => {
     const text = describeBar(score(4, { expressions: marks }), 0);
-    expect(text).toContain('Feel: swung eighths');
-    expect(text).toContain('Tempo: dotted quarter = 96');
+    expect(text).toContain('Feel: swung quavers');
+    expect(text).toContain('Tempo: dotted crotchet = 96');
     expect(text).toContain('“Half-time”');
   });
   it('holds a feel until the next one', () => {
@@ -483,7 +483,7 @@ describe('the text of a score', () => {
     const text = drumTab(sheet);
     for (const mark of ['Bar 2 · To Coda', 'Bar 3 · “Light”', 'Bar 4 · D.C. al Coda'])
       expect(text).toContain(mark);
-    expect(text).toContain('Bar 5 · Tempo: quarter = 90');
+    expect(text).toContain('Bar 5 · Tempo: crotchet = 90');
     expect(text).toContain('Bar 6 · Coda');
     // Nothing is folded into a bar that a sign ends.
     expect(text).not.toContain('×');

@@ -1441,6 +1441,7 @@ export function SheetAttachments({
               onChange={(playsFrom) => replace({ ...sheet, playsFrom })}
             />
           )}
+          {meters !== undefined && sheet.playsFrom && <PlayScoresSwitch />}
           <button
             type="button"
             className={styles.pick}
@@ -1497,7 +1498,6 @@ export function SheetAttachments({
           )}
         </ScoreRow>
       ))}
-      {meters !== undefined && sheets.some((s) => s.playsFrom) && <PlayScoresSwitch />}
       {(editing || picking || choosingMeter || linkedPrompt) &&
         createPortal(
           <>

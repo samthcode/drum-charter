@@ -6,6 +6,7 @@ import {
   beatLengths,
   emptyBar,
   setMeters,
+  syncMusic,
   type DrumHit,
   type DrumMeter,
   type DrumSheet,
@@ -270,6 +271,25 @@ describe('marks that an edit costs the score', () => {
     expect(done(repeatSelection(swell, bars(0, 0))).notice).toBe(LOST_MARKS);
     expect(done(repeatSelection(swell, beats(2, 2))).notice).toBe(LOST_MARKS);
     expect(done(repeatSelection(swell, beats(4, 4))).notice).toBeUndefined();
+  });
+  it('says nothing when only the copy goes without a mark, and speaks up when the score does', () => {
+    const under = put(blank('4/4', '4/4'), [0, 'kick']);
+    // The hairpin stretches over the copy, which leaves no room for one of its own.
+    under.expressions = [
+      { kind: 'crescendo', at: at(0, 1), end: at(1) },
+      { kind: 'diminuendo', at: at(0), end: at(0, 1) },
+    ];
+    expect(done(repeatSelection(under, bars(0, 0))).notice).toBeUndefined();
+    // Bar 3 repeats bar 2, and the copy in between brings a repeat sign of its own.
+    const chain = put(blank('4/4', '4/4', '4/4'), [0, 'kick']);
+    chain.signs = [
+      { bar: 1, kind: 'one' },
+      { bar: 2, kind: 'one' },
+    ];
+    syncMusic(chain);
+    const next = done(repeatSelection(chain, bars(0, 1)));
+    expect(next.sheet.signs).toHaveLength(2);
+    expect(next.notice).toBe(LOST_MARKS);
   });
   it('leaves the bars of the score before the edit alone', () => {
     const sheet = put(blank('4/4', '4/4'), [0, 'kick']);
