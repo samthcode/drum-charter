@@ -192,3 +192,22 @@ test('one fill goes to another section in two places', async ({ page }) => {
   await expect(onChart(page).nth(2)).toHaveAccessibleName(/plays bar 4 · Verse 2/);
   await expect(onChart(page).nth(3)).toHaveAccessibleName(/plays bar 8 · Verse 2/);
 });
+
+test('half the tempo keeps a fill at the end, and says what no longer plays', async ({ page }) => {
+  await openChart(page, false, (chart) => {
+    chart.content.bpmAuto = false;
+    chart.content.sections.forEach((section) =>
+      Object.assign(section, { bars: 8, barsAuto: true }),
+    );
+    chart.content.sections[1].sheets = [score('Stop', { bar: 6 }), score('Fill', { bar: 8 })];
+  });
+  await page.getByRole('button', { name: /show preview and tap tempo/i }).click();
+  await page.getByRole('button', { name: /^Preview and tempo details/ }).click();
+  await button(page, /^Half the tempo/).click();
+  await button(page, 'Close dialog').click();
+  const said = page.getByText('1 score now starts past the end of its section, so it won’t play');
+  await expect(said).toBeVisible();
+  await expect(onChart(page).first()).toHaveAccessibleName(/^Preview Fill .*plays bar 4/);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(onChart(page).last()).toHaveAccessibleName(/^Preview Fill .*plays bar 8/);
+});

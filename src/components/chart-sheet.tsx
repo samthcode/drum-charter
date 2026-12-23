@@ -259,6 +259,8 @@ function ChartReader({
   const { prefs } = usePreferences();
   const { showToast, dismissToast } = useToast();
   const recalcToastIdRef = useRef<number | null>(null);
+  /** Where scores played before the open tempo sheet's first edit, which it says as it closes. */
+  const placesRef = useRef<ReturnType<typeof scorePlaces> | null>(null);
   /** What the last change kept from playing, for the one toast that follows it. */
   const silencedRef = useRef('');
   const withSilenced = (message: string) =>
@@ -1070,6 +1072,20 @@ function ChartReader({
     });
   }
 
+  function holdPlaces() {
+    if (audioDetails && chart) placesRef.current ??= scorePlaces(chart.content.sections);
+  }
+  /** A toast would run out behind the tempo sheet, so what its edits came to is said after it. */
+  function closeTempo() {
+    setAudioDetails(false);
+    const said = placesRef.current && silencedNote(placesRef.current, chart!.content.sections);
+    placesRef.current = null;
+    if (said)
+      recalcToastIdRef.current = showToast(said, {
+        action: { label: 'Undo', onClick: () => undoRef.current(false) },
+      });
+  }
+
   function acceptTiming(review: TimingReview) {
     const duration = song?.duration ?? null;
     let applied = false;
@@ -1079,6 +1095,7 @@ function ChartReader({
     if (applied) {
       stopClick();
       setAudioDetails(false);
+      placesRef.current = null;
       showToast(withSilenced('Timing updated'), {
         action: { label: 'Undo', onClick: () => undoRef.current(false) },
       });
@@ -2373,12 +2390,13 @@ function ChartReader({
           shelfHidden={scalingSheet ? false : !readingToolsVisible}
           audioDetails={audioDetails}
           onOpenAudioDetails={() => setAudioDetails(true)}
-          onCloseAudioDetails={() => setAudioDetails(false)}
+          onCloseAudioDetails={closeTempo}
           clicking={clicking}
           clickBeat={clickBeat}
           timing={timing}
           onApplyReview={acceptTiming}
           onBpm={(value, remember = true) => {
+            holdPlaces();
             change((current) => {
               const first = current.content.bpm === null;
               setSongBpm(current.content, value);
@@ -2394,14 +2412,15 @@ function ChartReader({
             }, remember);
             if (!value) stopClick();
           }}
-          onReading={(reading) =>
+          onReading={(reading) => {
+            holdPlaces();
             change((current) => {
               applyTempoReading(current.content, reading);
               // The same speed in another unit leaves every count alone.
               if (!reading.sameSpeed)
                 applyAutoTimingToChart(current, { duration: song.duration, spotGaps: false });
-            })
-          }
+            });
+          }}
           onPreviewStart={stopClick}
           onToggleClick={toggleClick}
           onStopClick={stopClick}
