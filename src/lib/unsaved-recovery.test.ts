@@ -137,6 +137,14 @@ describe('edits a closing page could not finish saving', () => {
     expect(await saveLibrary(withNote(library, 'Working on'), library.revision)).toBe(2);
   });
 
+  it('are still found beside a copy that cannot be read', async () => {
+    const revision = await saveLibrary(fixture(), 0);
+    keepUnsaved(withNote(await readLibrary(), 'Brushes'), { page: 'a', edit: 1, revision });
+    localStorage.setItem('drumcharter:unsaved:v1:b', '{"page":"b","edi');
+    localStorage.setItem('drumcharter:unsaved:v1:c', 'null');
+    expect(notes((await recover()).library)).toBe('Brushes');
+  });
+
   it('wait for room when the device is full, and go back once there is some', async () => {
     const revision = await saveLibrary(fixture(), 0);
     const saved = await readLibrary();
