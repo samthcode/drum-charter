@@ -156,8 +156,10 @@ test('a reusable score and its edited chart copy are both kept in Sheet Music', 
   await editor.getByLabel('Time signature for this bar').selectOption('5/8');
   await button(editor, 'Beat 2').tap();
   await button(editor, 'Kick').tap();
-  // The second group still lasts three eighths in 6/8, but starts an eighth later.
+  // Every note of the only bar fits the new metre, so there is nothing to ask.
   await editor.getByLabel('Time signature for this bar').selectOption('6/8');
+  await expect(editor.getByLabel('Time signature for this bar')).toHaveValue('6/8');
+  await button(editor, 'Undo hit or change').tap();
   await expect(editor.getByLabel('Time signature for this bar')).toHaveValue('5/8');
   await button(editor, 'Duplicate bar').tap();
   await button(editor, 'Save').tap();
@@ -408,8 +410,11 @@ test('guards unfinished scores, undoes library edits and deletes only the librar
   await button(editor, 'Beat 4').tap();
   await button(editor, 'Snare').tap();
   await editor.getByLabel('Time signature for this bar').selectOption('3/4');
+  const metre = page.getByRole('dialog', { name: 'Change to 3/4' });
+  await expect(metre).toContainText('1 note left out');
+  await button(metre, 'Cancel metre change').tap();
+  await expect(metre).toHaveCount(0);
   await expect(editor.getByLabel('Time signature for this bar')).toHaveValue('4/4');
-  await expect(editor.getByText(/would move or remove hits/)).toBeVisible();
   await page.keyboard.press('Escape');
   const confirm = page.getByRole('dialog', { name: 'Discard changes?' });
   await button(confirm, 'Keep editing').tap();
@@ -561,17 +566,17 @@ test('a tab saves its draft as a copy when another tab edits or deletes the scor
 
 test('a chart in an unsupported metre asks for a local time signature', async ({ page }) => {
   await openSong(page, (chart) => {
-    chart.content.meter = '11/8';
+    chart.content.meter = '13/8';
     chart.content.sections[0].meter = '';
   });
   await page.locator('.timeline-row').first().locator('[data-field="notes"]').tap();
   await button(page, 'Add sheet music').tap();
   const choose = page.getByRole('dialog', { name: 'Choose a time signature' });
-  await expect(choose).toContainText('11/8');
+  await expect(choose).toContainText('13/8');
   await button(choose, '7/8').tap();
   const editor = await nameScore(page, 'Short fill');
   await expect(editor.getByLabel('Time signature for this bar')).toHaveValue('7/8');
-  await expect(editor).toContainText('Chart in 11/8');
+  await expect(editor).toContainText('Chart in 13/8');
 });
 
 test('adding a score keeps newer section fields and a later remote edit clears local Undo', async ({
@@ -721,6 +726,13 @@ test('a full score opens at a tapped bar, prints and lends only a chosen range t
   const editor = page.getByRole('dialog', { name: 'Write sheet music' });
   await expect(button(editor, 'Bar 17')).toHaveAttribute('aria-pressed', 'true');
   await editor.getByLabel('Time signature for this bar').selectOption('3/4');
+  const metre = page.getByRole('dialog', { name: 'Change to 3/4' });
+  await expect(metre.getByRole('button', { name: /^This bar/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await button(metre, 'Change').tap();
+  await expect(metre).toHaveCount(0);
   await button(editor, 'Snare').tap();
   await button(editor, 'Duplicate bar').tap();
   await button(editor, 'Save').tap();

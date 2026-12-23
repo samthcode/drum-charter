@@ -23,6 +23,7 @@ import {
   type Section,
 } from './model-core';
 import type { Preferences } from './preferences-core';
+import { reuseSheets, type ReuseChoices } from './score-reuse';
 import { recalculateSectionRoles } from './sectioning';
 import { hasAnalysisBaseline, isUntouchedLyricStart } from './slicing-state';
 
@@ -383,6 +384,8 @@ export type SectionEditDraft = {
   sheets?: DrumSheet[];
   /** The placements these started from, including any linked edit the form has saved. */
   originalSheets?: DrumSheet[];
+  /** Other sections to give these scores to, or take them from. */
+  reuse?: ReuseChoices;
   /** Other sections whose out-of-date estimates the drummer chose to update. */
   updateIds?: string[];
 };
@@ -395,6 +398,8 @@ export type SectionEditResult = {
   recountedIds?: string[];
   /** The edited section's vocal entry changed. */
   vocalChanged?: boolean;
+  /** Other sections given one of the section's scores, or relieved of one. */
+  reused?: { added: string[]; removed: string[] };
   snapshots: Chart[];
   conflicts?: string[];
 };
@@ -408,7 +413,28 @@ export function followedEditSummary(
   // Undo on the toast steps back once: past the role update when there was one.
   if (result.updatedIds.length)
     return `Updated ${pluralize(result.updatedIds.length, 'other section')}`;
-  const section = chart.content.sections.find((s) => s.id === sectionId);
+  const { sections } = chart.content;
+  const listed = (ids: string[]) =>
+    ids.length > 3
+      ? pluralize(ids.length, 'section')
+      : ids
+          .map(
+            (id) =>
+              sheetLabel(
+                sections.find((s) => s.id === id)!,
+                sections,
+              ) ?? 'Section',
+          )
+          .join(', ');
+  const { added = [], removed = [] } = result.reused ?? {};
+  if (added.length || removed.length)
+    return [
+      added.length && `Score added to ${listed(added)}`,
+      removed.length && `${added.length ? 'removed' : 'Score removed'} from ${listed(removed)}`,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  const section = sections.find((s) => s.id === sectionId);
   if (!result.vocalChanged || !section) return null;
   const label = sheetLabel(section, chart.content.sections) ?? 'Section';
   const offset = vocalOffset(section);
@@ -593,6 +619,12 @@ export function applySectionEditDraft(
       ensureUniqueSheetIds({ sections: [target] }, others);
     } else delete target.sheets;
   }
+  const reused = reuseSheets(
+    chart.content.sections,
+    sectionId,
+    draft.sheets ?? [],
+    draft.reuse ?? {},
+  );
 
   const userChanged = contentHash(chart.content.sections) !== beforeHash;
   if (!userChanged && !shouldRecalculate) {
@@ -627,6 +659,7 @@ export function applySectionEditDraft(
     updatedIds,
     ...(recountedIds.length && { recountedIds }),
     ...(vocalChanged && { vocalChanged }),
+    ...((reused.added.length || reused.removed.length) && { reused }),
     snapshots: changed ? snapshots : [],
     ...(conflicts.length && { conflicts }),
   };

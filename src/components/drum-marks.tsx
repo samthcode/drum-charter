@@ -121,15 +121,15 @@ function UnitGlyph({ unit }: { unit: TempoUnit }) {
   const note = unit === 'eighth' ? 'note8' : unit === 'half' ? 'noteHalf' : 'noteQuarter';
   return (
     <svg
-      width="22"
-      height="30"
-      viewBox="-3 -33 24 40"
+      width="24"
+      height="32"
+      viewBox="-17 -38 36 48"
       fill="currentColor"
       aria-hidden="true"
       className={styles.unit}
     >
       <path d={symbols[note]} />
-      {dotted && <path d={symbols.noteDot} transform="translate(15 0)" />}
+      {dotted && <path d={symbols.noteDot} transform="translate(14 0)" />}
     </svg>
   );
 }
@@ -176,7 +176,7 @@ export function TimeMarks({ sheet, at, write, remove }: MarkProps) {
   return (
     <>
       <h3>Feel from bar {at.bar + 1}</h3>
-      <div className={styles.pairs}>
+      <div>
         {FEELS.map((value) => {
           const on = feel?.kind === 'feel' && feel.value === value;
           return (
@@ -320,7 +320,8 @@ export function TextMarks({ sheet, at, write, remove }: MarkProps) {
     write({ kind: 'text', at, text: value, ...(below ? { below: true } : {}) });
   return (
     <>
-      <div role="group" aria-label="Place">
+      <h3>Text at this step</h3>
+      <div role="group" aria-label="Place" className={styles.pairs}>
         {[false, true].map((side) => (
           <button
             key={String(side)}
@@ -332,7 +333,7 @@ export function TextMarks({ sheet, at, write, remove }: MarkProps) {
             }}
           >
             {side ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
-            {side ? 'Below the stave' : 'Above the stave'}
+            {side ? 'Below stave' : 'Above stave'}
           </button>
         ))}
       </div>

@@ -1,0 +1,259 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { buildLocalBackup } from '../src/lib/library-store';
+import { createDemo } from '../src/lib/demo';
+import { emptyLibrary, newSection } from '../src/lib/model';
+
+const button = (scope: Page | Locator, name: string) =>
+  scope.getByRole('button', { name, exact: true });
+const editorOf = (page: Page) =>
+  page.getByRole('dialog', { name: 'Write sheet music', exact: true });
+
+async function newScore(page: Page) {
+  await page.goto('/sheet-music');
+  await button(page, 'New score').first().click();
+  return editorOf(page);
+}
+const stave = (editor: Locator) => editor.getByRole('group', { name: 'Stave', exact: true });
+/** The notes of the current beat, as a screen reader hears them. */
+const written = (editor: Locator, notes: string | RegExp) =>
+  expect(editor.getByText(/^Bar \d+, beat/)).toHaveText(notes);
+/** The left of a beat and the middle of the stave, where the drummer would point. */
+async function onStave(editor: Locator, beat: number, along: number) {
+  const beats = (await button(editor, `Beat ${beat}`).boundingBox())!;
+  const lines = (await stave(editor).boundingBox())!;
+  return { x: beats.x + beats.width * along, y: lines.y + lines.height / 2 };
+}
+async function dragStave(
+  page: Page,
+  editor: Locator,
+  from: [number, number],
+  to: [number, number],
+) {
+  const a = await onStave(editor, ...from);
+  const b = await onStave(editor, ...to);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 8 });
+  await page.mouse.up();
+}
+
+test.describe('phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('a brush stays on for new hits until it is tapped again', async ({ page }) => {
+    const editor = await newScore(page);
+    await button(editor, 'Accent').tap();
+    await button(editor, 'Snare').tap();
+    await button(editor, 'Beat 2').tap();
+    await button(editor, 'Snare').tap();
+    await written(editor, 'Bar 1, beat 2, 1 of 2 accent Snare');
+    await button(editor, 'Accent').tap();
+    await button(editor, 'Beat 3').tap();
+    await button(editor, 'Snare').tap();
+    await written(editor, 'Bar 1, beat 3, 1 of 2 Snare');
+
+    // A technique from the palette takes its place in the row while it is on.
+    await button(editor, 'More brushes').tap();
+    await page.getByRole('menu').getByText('Flam', { exact: true }).tap();
+    await expect(button(editor, 'Flam')).toHaveAttribute('aria-pressed', 'true');
+    await button(editor, 'Beat 4').tap();
+    await button(editor, 'Snare').tap();
+    await written(editor, /beat 4, .*flam.*Snare|beat 4, .*Snare.*flam/i);
+    await button(editor, 'Flam').tap();
+    await expect(button(editor, 'More brushes')).toBeVisible();
+  });
+
+  test('sticking walks from note to note, and a pattern covers the bar', async ({ page }) => {
+    const editor = await newScore(page);
+    await button(editor, '1/16').tap();
+    await button(editor, 'Snare').tap();
+    await button(editor, 'Bar 1').tap();
+    await button(editor, 'Fill bar 1 · Snare').tap();
+    await button(editor, 'Bar 1').tap();
+    await button(editor, 'Sticking').tap();
+    const tools = editor.getByRole('group', { name: 'Sticking', exact: true });
+    await tools.getByRole('button', { name: /^Right hand/ }).tap();
+    await tools.getByRole('button', { name: /^Left hand/ }).tap();
+    await written(editor, /1 of 4 Snare R, 2 of 4 Snare L, 3 of 4 Snare, 4 of 4 Snare$/);
+    await tools.getByRole('button', { name: /^Paradiddle over/ }).tap();
+    await button(editor, 'Finish sticking').tap();
+    await button(editor, 'Beat 1').tap();
+    await written(editor, /3 of 4 Snare [RL], 4 of 4 Snare [RL]$/);
+    await button(editor, 'Undo hit or change').tap();
+    await written(editor, /1 of 4 Snare R, 2 of 4 Snare L, 3 of 4 Snare, 4 of 4 Snare$/);
+  });
+
+  test('the stave and the pad keep their places as tools open', async ({ page }) => {
+    const editor = await newScore(page);
+    await button(editor, 'Snare').tap();
+    const places = async () =>
+      Promise.all(
+        [stave(editor), editor.getByRole('group', { name: 'Drum kit' })].map(async (part) => {
+          const { y, height } = (await part.boundingBox())!;
+          return [Math.round(y), Math.round(height)];
+        }),
+      );
+    // The sheet settles after its entrance.
+    await expect
+      .poll(async () => {
+        const before = await places();
+        await page.waitForTimeout(100);
+        return JSON.stringify(before) === JSON.stringify(await places());
+      })
+      .toBe(true);
+    const before = await places();
+    const steps: [open: string, close: string][] = [
+      ['Focus', 'Finish focus'],
+      ['Sticking', 'Finish sticking'],
+      ['Bar 1', 'Bar 1'],
+    ];
+    for (const [open, close] of steps) {
+      await button(editor, open).tap();
+      expect(await places(), open).toEqual(before);
+      await button(editor, close).tap();
+      expect(await places(), close).toEqual(before);
+    }
+    await button(editor, 'Add bar').tap();
+    expect(await places()).toEqual(before);
+  });
+});
+
+test('steps selected on the stave are marked, moved and repeated', async ({ page }) => {
+  const editor = await newScore(page);
+  await button(editor, 'Snare').click();
+  await button(editor, 'Repeat beat').click();
+  await dragStave(page, editor, [1, 0.3], [2, 0.7]);
+  const range = editor.getByRole('group', { name: /^Change / });
+  await expect(range).toBeVisible();
+  await button(editor, 'Accent').click();
+  await range.getByRole('button', { name: /^Repeat / }).click();
+  // The repeat stays selected, so it can go on or be cleared.
+  await range.getByRole('button', { name: /^Repeat / }).click();
+  await range.getByRole('button', { name: /^Clear / }).click();
+  await page.keyboard.press('Escape');
+  await expect(range).toHaveCount(0);
+  await written(editor, /^(?!.*Snare)/);
+  for (const [beat, notes] of [
+    [1, '1 of 2 accent Snare'],
+    [2, '1 of 2 accent Snare'],
+  ] as const) {
+    await button(editor, `Beat ${beat}`).click();
+    await written(editor, `Bar 1, beat ${beat}, ${notes}`);
+  }
+});
+
+test('a new metre keeps what the drummer chooses, over the bars they choose', async ({ page }) => {
+  const editor = await newScore(page);
+  await button(editor, 'Kick').click();
+  await button(editor, 'Beat 4').click();
+  await button(editor, 'Snare').click();
+  await button(editor, 'Duplicate bar').click();
+  const metre = editor.getByLabel('Time signature for this bar');
+  await metre.selectOption('3/4');
+  const sheet = page.getByRole('dialog', { name: 'Change to 3/4' });
+  await sheet.getByRole('button', { name: /^Every bar/ }).click();
+  await expect(sheet.getByRole('button', { name: /^Keep the notes that fit/ })).toContainText(
+    '2 notes left out',
+  );
+  await sheet.getByRole('button', { name: /^Move the barlines/ }).click();
+  await button(sheet, 'Change').click();
+  await expect(sheet).toHaveCount(0);
+  // Eight beats fill three bars of three, with every note kept.
+  await expect(button(editor, 'Bar 3')).toBeVisible();
+  await expect(metre).toHaveValue('3/4');
+  await button(editor, 'Undo hit or change').click();
+  await expect(button(editor, 'Bar 3')).toHaveCount(0);
+  await expect(metre).toHaveValue('4/4');
+});
+
+test('a groove can be written from the keyboard', async ({ page }) => {
+  const editor = await newScore(page);
+  await button(editor, 'Beat 1').focus();
+  await page.keyboard.press('k');
+  await page.keyboard.press('h');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('h');
+  await page.keyboard.press('Control+ArrowRight');
+  await page.keyboard.press('Shift+S');
+  await written(editor, 'Bar 1, beat 2, 1 of 2 accent Snare');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await expect(editor.getByRole('group', { name: /^Change / })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Backspace');
+  await written(editor, /^(?!.*Snare)/);
+  // Typing a name writes no notes.
+  await editor.getByLabel('Sheet name').click();
+  await page.keyboard.type('Shuffle sketch');
+  await written(editor, /^(?!.*Snare)/);
+  await button(editor, 'Keyboard shortcuts').click();
+  await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toContainText('Hi-hat');
+});
+
+test('a score written for one verse goes to the others and says where it is used', async ({
+  page,
+}) => {
+  const { song, chart } = createDemo();
+  chart.view = 'chart';
+  const { sections } = chart.content;
+  sections.forEach((s) => (s.sheets = undefined));
+  const [verse] = sections;
+  const others = [1, 2].map(() => ({ ...newSection('verse'), role: 'verse' as const }));
+  verse.role = 'verse';
+  verse.titleMode = 'auto';
+  chart.content.sections = [
+    verse,
+    ...sections.slice(1).filter((s) => s.role !== 'verse'),
+    ...others,
+  ];
+  await page.goto('/settings/backup');
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'rehearsal.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify(buildLocalBackup({ ...emptyLibrary(), songs: [song], charts: [chart] })),
+    ),
+  });
+  await button(page, 'Import safely').click();
+  await expect(page.getByText('Saved on this device').first()).toBeAttached();
+  await page.goto(`/charts/${chart.id}/edit`);
+  const open = () => page.locator('.timeline-row').first().locator('[data-field="notes"]').click();
+  await open();
+  await button(page, 'Add sheet music').click();
+  const editor = editorOf(page);
+  await editor.getByLabel('Sheet name').fill('Verse groove');
+  await button(editor, 'Snare').click();
+  await button(editor, 'Insert + Save to Sheet Music').click();
+  const reuse = page.getByRole('group', { name: 'Also use Verse groove in' });
+  await button(reuse, 'All 2 others of this type').click();
+  await expect(button(reuse, 'Verse 3')).toHaveAttribute('aria-pressed', 'true');
+  await button(page, 'Save').click();
+  await expect(page.getByText('Score added to Verse 2, Verse 3')).toBeVisible();
+  const placed = page.getByRole('button', { name: /^Preview Verse groove/ });
+  await expect(placed).toHaveCount(3);
+
+  // The form shows where the score already is, and can take it back.
+  await open();
+  await expect(button(reuse, 'Verse 2')).toHaveAttribute('aria-pressed', 'true');
+  await button(reuse, 'Verse 2').click();
+  await button(page, 'Save').click();
+  await expect(placed).toHaveCount(2);
+  await button(page, 'Undo').first().click();
+  await expect(placed).toHaveCount(3);
+
+  await expect(page.getByText('Saved on this device').first()).toBeAttached();
+
+  await placed.first().click();
+  const preview = page.getByRole('dialog', { name: 'Verse groove', exact: true });
+  await expect(preview.getByRole('region', { name: 'Also used in' })).toContainText(
+    'Verse 2, Verse 3',
+  );
+  await page.goto('/sheet-music');
+  await page
+    .getByRole('list', { name: 'Scores' })
+    .getByRole('button', { name: /^Verse groove/ })
+    .click();
+  const uses = preview.getByRole('region', { name: 'Used in', exact: true });
+  await expect(uses).toContainText('Verse 1, Verse 2, Verse 3');
+  await uses.getByRole('link', { name: new RegExp(song.title) }).click();
+  await expect(page).toHaveURL(new RegExp(`/charts/${chart.id}`));
+});
