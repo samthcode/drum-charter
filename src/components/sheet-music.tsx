@@ -501,6 +501,7 @@ export function MusicReader({
   scale,
   defaultMusicScale = DEFAULT_SHEET_MUSIC_SCALE,
   hidden,
+  standby = false,
   meterForSheet,
   tempoForSheet,
   onUpdate,
@@ -512,6 +513,8 @@ export function MusicReader({
 }: {
   chartMusic: ChartMusicHost;
   hidden?: boolean;
+  /** A gig song that is not on stage: its open score closes, and stops playing. */
+  standby?: boolean;
   scale: number;
   defaultMusicScale?: number;
   meterForSheet: (id: string) => string;
@@ -526,6 +529,7 @@ export function MusicReader({
   children: ReactNode;
 }) {
   const [sheet, open] = useState<DrumSheet | null>(null);
+  if (standby && sheet) open(null);
   const { library, mutate } = useWorkspace();
   const linkedTargets = useLinkedTargets();
   const { askLinked, linkedPrompt } = useLinkedSave();

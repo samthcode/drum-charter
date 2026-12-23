@@ -1,7 +1,8 @@
 import { applyAutoTimingToChart, computeSectionSpans, snapBarCount } from './bar-detection';
-import { beatsPerBar } from './count-in';
 import { contentHash, sourceAnalysisKey, type Chart } from './model-core';
 import { sectionTimings } from './section-tempo';
+import { lookedUpBpm, setSongBpm, timingOptions } from './song-tempo';
+import { isCompound, tempoBeats } from './tempo-unit';
 
 export type BeatRecording = { mbid: string; sequences: number[][] };
 type Window = { at: number; bpm: number };
@@ -9,6 +10,8 @@ export type TimingReview = {
   key: string;
   bpm: number;
   sections: { id: string; bpm: number; uncertain: boolean }[];
+  /** Chart beats per tracked beat, when the tracker followed another pulse of a compound metre. */
+  pulse?: number;
   recording?: BeatRecording;
 };
 
@@ -79,13 +82,14 @@ export function recordingTempo(sequences: number[][], duration: number) {
 }
 
 export function reviewKey(chart: Chart) {
-  const { bpm, bpmAuto, meter, sections, dismissedSpots } = chart.content;
+  const { bpm, bpmAuto, meter, tempoUnit, sections, dismissedSpots } = chart.content;
   return JSON.stringify([
     chart.id,
     sourceAnalysisKey(chart.source),
     bpm,
     bpmAuto,
     meter,
+    tempoUnit,
     contentHash(sections),
     dismissedSpots,
   ]);
@@ -104,7 +108,7 @@ function hasUserTiming(chart: Chart) {
       (section) =>
         section.bpm ||
         section.changes.length ||
-        (section.bars !== null && !section.barsAuto) ||
+        ((section.bars !== null || section.expression) && !section.cue && !section.barsAuto) ||
         section.vocalDelayBeats !== undefined ||
         section.pickupBeats !== undefined,
     )
@@ -115,6 +119,18 @@ function hasUserTiming(chart: Chart) {
  * without asking. A tempo the drummer cleared (`bpmAuto: false`) is their choice. */
 export function isUntimed(chart: Chart) {
   return chart.content.bpm === null && !hasUserTiming(chart);
+}
+
+/**
+ * How many of the chart's beats one tracked beat is worth. In 6/8, 9/8 and 12/8 a tracker may
+ * follow the quavers or a crotchet across the beat; the reading nearest the chart's own tempo
+ * wins, or a sensible dotted crotchet when it has none.
+ */
+function trackedPulse({ bpm, meter, tempoUnit }: Chart['content'], tracked: number) {
+  if (tempoUnit !== 'dotted-quarter' || !isCompound(meter)) return 1;
+  if (!bpm) return lookedUpBpm({ bpm, meter, tempoUnit }, tracked) === tracked ? 1 : 1 / 3;
+  const off = (pulse: number) => Math.abs(tracked * pulse - bpm);
+  return [1, 1 / 3, 2 / 3].reduce((best, pulse) => (off(pulse) < off(best) ? pulse : best));
 }
 
 export function proposeTiming(
@@ -130,25 +146,34 @@ export function proposeTiming(
     Math.abs(source.timing.duration - duration) > Math.max(2, duration * 0.01)
   )
     return null;
-  const map = recordingTempo(recording.sequences, duration);
-  if (!map) return null;
+  const tracked = recordingTempo(recording.sequences, duration);
+  if (!tracked) return null;
   const { bpm, sections } = content;
+  const pulse = trackedPulse(content, tracked.bpm);
+  const map = {
+    bpm: Math.round(tracked.bpm * pulse),
+    windows: tracked.windows.map((window) => ({ ...window, bpm: window.bpm * pulse })),
+  };
   const changeSong =
     !bpm ||
     Math.abs(map.bpm - bpm) > (initial && hasManualTempo(chart) ? 0 : Math.max(3, bpm * 0.04));
   // Only a lookup already under way when the drummer chose a BPM can offer to replace it.
   if (!initial && changeSong && hasManualTempo(chart)) return null;
   const main = changeSong ? map.bpm : bpm;
-  const review: TimingReview = { key: reviewKey(chart), bpm: main, sections: [], recording };
-  const spans = computeSectionSpans(sections, source, {
+  const review: TimingReview = {
+    key: reviewKey(chart),
     bpm: main,
-    meter: content.meter,
-    duration,
-  });
-  const timings = sectionTimings(sections, main, content.meter);
+    sections: [],
+    recording,
+    ...(pulse !== 1 && { pulse }),
+  };
+  const options = { ...timingOptions(content, duration), bpm: main };
+  const spans = computeSectionSpans(sections, source, options);
+  const timings = sectionTimings(sections, main, content.meter, content.tempoUnit);
   for (const section of sections) {
     const span = spans.get(section.id);
     const timing = timings.get(section.id);
+    // A section in another metre counts another beat, so its windows can't be compared.
     if (!span || !timing || section.bpm || section.changes.length || timing.runs[0].bpm !== main)
       continue;
     const local = map.windows.filter((w) => w.at >= span.start && w.at < span.end);
@@ -188,7 +213,7 @@ export function applyTimingReview(
   const { content } = chart;
   const firstTempo = !content.bpm;
   if (content.bpm !== review.bpm) {
-    content.bpm = review.bpm;
+    setSongBpm(content, review.bpm);
     content.bpmAuto = automatic;
   }
   const selected = new Map(review.sections.map((row) => [row.id, row]));
@@ -203,7 +228,7 @@ export function applyTimingReview(
     spotGaps: automatic || firstTempo,
   });
   if (!review.recording) return true;
-  const timings = sectionTimings(content.sections, content.bpm, content.meter);
+  const timings = sectionTimings(content.sections, content.bpm, content.meter, content.tempoUnit);
   for (const suggestion of barSuggestions) {
     const section = content.sections.find((s) => s.id === suggestion.sectionId);
     if (
@@ -215,15 +240,16 @@ export function applyTimingReview(
       continue;
     const { startSeconds: start, endSeconds: end } = suggestion;
     const run = timings.get(section.id)!.runs[0];
-    const beats = agree(
+    const tracked = agree(
       intervals(review.recording.sequences, start, end),
       review.recording.sequences.length,
     );
+    const beats = tracked && tracked * (review.pulse ?? 1);
     if (!beats || Math.abs((beats * 60) / (end - start) - run.bpm) > run.bpm * 0.08) {
       section.barsConfident = false;
       continue;
     }
-    const snap = snapBarCount(beats / beatsPerBar(run.meter));
+    const snap = snapBarCount(beats / tempoBeats(run.meter, run.unit));
     if (!snap) continue;
     section.bars = snap.bars;
     section.barsConfident =

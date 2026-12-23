@@ -313,23 +313,6 @@ export function visibleChartSheets({
   return [...sectionSheets, ...visible(cues.filter((cue) => pinned.has(cue.line)))];
 }
 
-/** Default to the metre at the section's start, carrying earlier changes as in print. */
-export function sectionMeter(meter: string, sections: readonly Section[], id: string) {
-  for (const section of sections) {
-    if (section.candidate) {
-      if (section.id === id) break;
-      continue;
-    }
-    meter = section.meter || meter;
-    for (const change of [...section.changes].sort((a, b) => a.bar - b.bar)) {
-      if (change.bar > (section.id === id ? 1 : (section.bars ?? Infinity))) break;
-      meter = change.meter || meter;
-    }
-    if (section.id === id) break;
-  }
-  return meter || '4/4';
-}
-
 /** Whether every hit sits on an n-step grid spanning `length` ticks from `start`. */
 export function fitsGrid(hits: DrumHit[], length: number, division: number, start = 0) {
   return hits.every((hit) => {

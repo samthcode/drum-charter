@@ -14,7 +14,6 @@ import {
   METRES,
   newDrumSheet,
   saveMusic,
-  sectionMeter,
   type DrumBeat,
 } from './drums';
 import {
@@ -30,7 +29,7 @@ import {
 import { computeBarLayout } from '@/components/drum-stave';
 import { measureWidths, scoreLines, staveLead } from './score-lines';
 import { DrumSheetSchema } from './drum-schema';
-import { emptyLibrary, newSection } from './model-core';
+import { emptyLibrary } from './model-core';
 import { createDemo } from './demo';
 import { createBackup, mergeBackup, parseBackup } from './storage';
 
@@ -332,14 +331,6 @@ describe('drum notation', () => {
       expect(beatLengths(meter).reduce((a, b) => a + b)).toBe((n * 192) / d);
       expect(DrumSheetSchema.parse(sheet)).toEqual(sheet);
     }
-    const [one, two] = [newSection(), newSection()];
-    one.changes = [{ id: 'change', bar: 3, bpm: null, meter: '6/8', note: '' }];
-    expect(sectionMeter('4/4', [one, two], one.id)).toBe('4/4');
-    expect(sectionMeter('4/4', [one, two], two.id)).toBe('6/8');
-    one.cue = true;
-    expect(sectionMeter('4/4', [one, two], two.id)).toBe('6/8');
-    one.bars = 2;
-    expect(sectionMeter('4/4', [one, two], two.id)).toBe('4/4');
     expect(beatLengths('7/8')).toEqual([48, 48, 72]);
   });
   it('rejects malformed or colliding hits, oversized bars and off-grid positions', () => {

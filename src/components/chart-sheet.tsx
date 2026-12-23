@@ -22,10 +22,13 @@ import {
   Check,
   ChevronLeft,
   FileText,
+  Gauge,
+  ListChecks,
   Maximize2,
   Minimize2,
   MoreHorizontal,
   Music2,
+  NotebookPen,
   Pause,
   Pencil,
   PinOff,
@@ -37,6 +40,7 @@ import {
   Scissors,
   Search,
   Sun,
+  TextCursorInput,
   Type,
   Undo2,
   X,
@@ -59,7 +63,6 @@ import {
   placeMusic,
   reconcileSheets,
   sameScore,
-  sectionMeter,
   unlinkedMusic,
   visibleChartSheets,
   type DrumSheet,
@@ -87,7 +90,8 @@ import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
 import { hasAnalysisBaseline, isUntouchedLyricStart } from '@/lib/slicing-state';
 import { BACKUP_TOO_LARGE, downloadProjectBackup } from '@/lib/backup';
 import { artistLabel, bpmLabel, pluralize, removedCueMessage } from '@/lib/format';
-import { DUR_MED, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
+import { prefersReducedMotion } from '@/lib/motion';
+import { fadeViews, holdView } from '@/lib/view-fade';
 import {
   applySectionEditDraft,
   followedEditSummary,
@@ -95,20 +99,24 @@ import {
   chartHasLyrics,
   chartRowPaddingPx,
   confirmAllUncertainBars,
-  isUncertainBars,
   preferredView,
   resolvedSheetLines,
+  sectionDoubt,
+  sectionsToCheck,
   sheetLabel,
   showAutoDetect,
   type SectionEditDraft,
 } from '@/lib/sheet';
 import { countInBeatLabel, countInBeats, startClickLoop, type ClickOptions } from '@/lib/count-in';
+import { takeAdded } from '@/lib/just-added';
 import { buildLyricTimeline, buildSectionTimeline, isFollowSection } from '@/lib/play-follow';
 import { scoreTempo } from '@/lib/playback/chart-tempo';
 import { usePlayFollow } from './use-play-follow';
 import { usePlayClick, type PlayCount } from './use-play-click';
 import { usePlayGrooves } from './use-play-grooves';
 import { PlayTransport } from './play-transport';
+import { useArrange } from './use-arrange';
+import { ChartNotes, ChartNotesSheet } from './chart-notes';
 import { useWakeLock } from '@/lib/wake-lock';
 import { useChartHistory, useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
@@ -120,6 +128,15 @@ import { TempoLoading, TimingPrompt, type TimingController } from './timing-prom
 import { useSheetAudio } from './sheet-audio';
 import { useAudioActions } from './audio';
 import { analyzeChartTempoSuggestion, applyAutoTimingToChart } from '@/lib/bar-detection';
+import { sectionStart } from '@/lib/section-tempo';
+import {
+  applyTempoReading,
+  setSongBpm,
+  setSongMeter,
+  songTempo,
+  type TempoReading,
+} from '@/lib/song-tempo';
+import { clickSeconds, tempoText, tempoWords, type Tempo, type TempoUnit } from '@/lib/tempo-unit';
 import { TextSizeScrub } from './text-size-scrub';
 import { PillMenuButton } from './shell';
 import { ChartNotFound } from './not-found';
@@ -150,6 +167,7 @@ import {
   swipeDirection,
 } from '@/lib/setlists';
 import type { GigContext } from './gig';
+import { GigDockSlot } from './gig-pager';
 import { ChartTimeline } from './chart-timeline';
 
 import {
@@ -282,6 +300,7 @@ function ChartReader({
     : 'chart';
   const scrollRef = useRef<HTMLDivElement>(null);
   const previousView = useRef<ReaderView>(view);
+  const leavingView = useRef<HTMLElement | null>(null);
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const suppressSwipeClick = useRef(false);
   const wide = useSyncExternalStore(subscribeWidth, wideReader, narrowReader);
@@ -321,6 +340,9 @@ function ChartReader({
   const [lyricEditingId, setLyricEditingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [cutPromptDismissed, setCutPromptDismissed] = useState(false);
+  const [barsPromptDismissed, setBarsPromptDismissed] = useState(false);
+  const [checking, setChecking] = useState<string[] | null>(null);
+  const [notesOpen, setNotesOpen] = useState(false);
   const [error, setError] = useState('');
   // The click on its own (Click in the Audio ribbon and Preview & tempo, the gig BPM chip,
   // the pedal): a steady beat until stopped. `clickBeat` is the beat it last counted.
@@ -368,10 +390,8 @@ function ChartReader({
   }, [clearBeatPulse]);
   useEffect(() => clearBeatPulse, [clearBeatPulse]);
 
-  const wakeLockActive =
-    Boolean(chart) &&
-    ((Boolean(gig) && prefs.keepAwake !== 'off') || (!gig && prefs.keepAwake === 'sheets'));
-  const wakeLocked = useWakeLock(wakeLockActive);
+  const sheetAwake = useWakeLock(Boolean(chart) && !gig && prefs.keepAwake === 'sheets');
+  const wakeLocked = gig?.awake ?? sheetAwake;
 
   // Applies timing the recording gave a chart with none of its own, as one undoable edit.
   const autoTimingRef = useRef<(review: TimingReview) => boolean>(() => false);
@@ -398,6 +418,28 @@ function ChartReader({
       return applied;
     };
   });
+  const arrange = useArrange({
+    change,
+    duration: song?.duration,
+    onUndo: () => undoRef.current(false),
+    undoToastRef: recalcToastIdRef,
+  });
+  useEffect(() => {
+    if (quick || gig || snapshot) return;
+    const ids = takeAdded(id);
+    if (!ids.length) return;
+    recalcToastIdRef.current = showToast(`Added ${pluralize(ids.length, 'section')}`, {
+      action: { label: 'Undo', onClick: () => undoRef.current(false) },
+    });
+    document
+      .querySelector(`[data-section-id="${CSS.escape(ids[0])}"]`)
+      ?.scrollIntoView({ block: 'center', behavior: 'instant' });
+  }, [quick, gig, snapshot, id, showToast]);
+  const tempoToast = useRef<number | null>(null);
+  const dismissTempoToast = useCallback(() => {
+    if (tempoToast.current !== null) dismissToast(tempoToast.current);
+    tempoToast.current = null;
+  }, [dismissToast]);
   // When every tempo source comes back empty, say so once a session and offer the
   // quickest way in. Without sections there are no counts to estimate.
   const unavailableId =
@@ -405,12 +447,14 @@ function ChartReader({
   useEffect(() => {
     if (!unavailableId || tempoNoticeShown.has(unavailableId)) return;
     tempoNoticeShown.add(unavailableId);
-    showToast('Couldn’t find this song’s tempo', {
+    tempoToast.current = showToast('Couldn’t find this song’s tempo', {
       tone: 'notice',
       duration: 8000,
       action: { label: 'Tap tempo', onClick: () => setAudioDetails(true) },
     });
   }, [unavailableId, showToast]);
+  // A saved tempo or leaving the chart answers it; so does pressing Play.
+  useEffect(() => dismissTempoToast, [unavailableId, dismissTempoToast]);
 
   const sourceKey = chart ? sourceAnalysisKey(chart.source) : '';
   // Only Automatically detects on its own; Ask leaves it to the Auto-detect chip.
@@ -471,13 +515,15 @@ function ChartReader({
   const paired = !gig && wide && combined && hasLinkedLyrics && view === 'chart';
   const readerView: ReaderView = paired ? 'both' : view;
 
+  const standby = Boolean(gig?.standby);
   useClick({
-    bpm: clicking ? (chart?.content.bpm ?? null) : null,
+    bpm: clicking && !standby ? (chart?.content.bpm ?? null) : null,
     audioRef,
     sound: prefs.clickSound,
     accentBeatOne: prefs.accentBeatOne,
     volume: prefs.clickVolume,
     meter: chart?.content.meter,
+    unit: chart?.content.tempoUnit,
     onBeat: (isDownbeat, label) => {
       triggerBeatPulse(isDownbeat);
       setClickBeat(label);
@@ -486,6 +532,7 @@ function ChartReader({
 
   const chartBpm = chart?.content.bpm ?? null;
   const chartMeter = chart?.content.meter;
+  const chartUnit = chart?.content.tempoUnit;
   const chartSource = chart?.source;
   const songDuration = song?.duration ?? null;
   const followTimeline = useMemo(() => {
@@ -494,12 +541,13 @@ function ChartReader({
       return buildSectionTimeline(lines, {
         bpm: chartBpm,
         meter: chartMeter,
+        unit: chartUnit,
         source: chartSource,
         duration: songDuration,
         labelOf: (section) => sheetLabel(section, lines, prefs.sectionNumbering) ?? section.name,
       });
     return buildLyricTimeline(chartSource, songDuration);
-  }, [chartBpm, chartMeter, chartSource, lines, prefs.sectionNumbering, songDuration]);
+  }, [chartBpm, chartMeter, chartUnit, chartSource, lines, prefs.sectionNumbering, songDuration]);
   // Play is offered for any chart with sections (pointing to Tempo when there is no BPM) and
   // for lyrics-only songs whose lyrics carry timestamps.
   const playAvailable = lines.some(isFollowSection) || followTimeline !== null;
@@ -527,7 +575,8 @@ function ChartReader({
     onBeat: triggerBeatPulse,
   });
   const grooves = usePlayGrooves({
-    status: follow.status,
+    // Two songs are here while a gig turns the page. Only the one on stage sounds.
+    status: standby ? 'idle' : follow.status,
     run: follow.run,
     elapsed: follow.elapsed,
     timeline: followTimeline,
@@ -535,40 +584,27 @@ function ChartReader({
     audioRef,
   });
 
-  // Entrance directional slide when stepping between songs in setlist Gig View.
-  const gigDirection = gig?.transitionDirection ?? 0;
-  const gigEntryId = gig?.entry?.id;
+  // A song on its way out of the gig stage stops with it. Before paint, so its follow never
+  // scrolls the page under the next song.
+  const pauseFollow = follow.pause;
   useLayoutEffect(() => {
-    const sheet = scrollRef.current;
-    if (gigEntryId) window.scrollTo({ top: 0, behavior: 'instant' });
-    if (!gigDirection || !sheet || prefersReducedMotion()) return;
-    const animation = sheet.animate(
-      [
-        { opacity: 0, transform: `translateX(${gigDirection * 16}px)` },
-        { opacity: 1, transform: 'translateX(0)' },
-      ],
-      { duration: DUR_MED, easing: MOTION_EASE },
-    );
-    return () => animation.cancel();
-  }, [gigDirection, gigEntryId]);
+    if (!standby) return;
+    playWaitingRef.current = false;
+    pauseFollow();
+  }, [standby, pauseFollow]);
 
-  // Directional view slide between Chart, Lyrics, and Both.
+  // Cross-fade between Chart, Lyrics, and Both, over a still of the view being left.
   useLayoutEffect(() => {
     const prev = previousView.current;
     previousView.current = readerView;
     const sheet = scrollRef.current;
+    const held = leavingView.current;
+    leavingView.current = null;
     if (prev === readerView || !sheet) return;
     window.scrollTo({ top: 0, behavior: 'instant' });
     if (prefersReducedMotion()) return;
-    const keyframes =
-      prev === 'both' || readerView === 'both'
-        ? [{ opacity: 0 }, { opacity: 1 }]
-        : [
-            { opacity: 0, transform: `translateX(${readerView === 'lyrics' ? 12 : -12}px)` },
-            { opacity: 1, transform: 'translateX(0)' },
-          ];
-    const animation = sheet.animate(keyframes, { duration: DUR_MED, easing: MOTION_EASE });
-    return () => animation.cancel();
+    const beside = prev === 'both' || readerView === 'both';
+    return fadeViews(sheet, held, beside ? 0 : readerView === 'lyrics' ? 12 : -12);
   }, [readerView]);
 
   useEffect(
@@ -580,7 +616,7 @@ function ChartReader({
 
   // Escape in Focus mode closes open popovers/menus/dialogs and the inline size slider first.
   useEffect(() => {
-    if (!focused) return;
+    if (!focused || standby) return;
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       const target = event.target instanceof Element ? event.target : null;
@@ -604,13 +640,16 @@ function ChartReader({
     };
     window.addEventListener('keydown', escape);
     return () => window.removeEventListener('keydown', escape);
-  }, [focused, focusSizeOpen, setFocused]);
+  }, [focused, focusSizeOpen, setFocused, standby]);
 
   useEffect(() => {
     if (!focused || !focusSizeOpen) return;
-    readingToolsRef.current
-      ?.querySelector<HTMLElement>('[role="slider"], input[type="range"]')
-      ?.focus({ preventScroll: true });
+    // The gig dock takes its new shelf a moment after this renders.
+    const frame = requestAnimationFrame(() =>
+      readingToolsRef.current
+        ?.querySelector<HTMLElement>('[role="slider"], input[type="range"]')
+        ?.focus({ preventScroll: true }),
+    );
     const dismiss = (event: PointerEvent) => {
       if (!(event.target instanceof Element)) return;
       if (
@@ -621,7 +660,10 @@ function ChartReader({
       setFocusSizeOpen(false);
     };
     document.addEventListener('pointerdown', dismiss);
-    return () => document.removeEventListener('pointerdown', dismiss);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('pointerdown', dismiss);
+    };
   }, [focused, focusSizeOpen]);
 
   useEffect(() => {
@@ -653,6 +695,7 @@ function ChartReader({
 
   // Session undo/redo (Cmd/Ctrl+Z), Bluetooth foot-pedal bindings, and setlist Gig arrow-key navigation.
   useEffect(() => {
+    if (standby) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       const target = event.target instanceof Element ? event.target : null;
@@ -676,8 +719,9 @@ function ChartReader({
         target?.closest('[role="menu"], [role="listbox"]')
       )
         return;
-      const onInteractive = Boolean(
-        target?.closest('button, a, [role="tab"], [role="slider"], [role="menuitem"]'),
+      const onControl = Boolean(target?.closest('button, a'));
+      const takesArrows = Boolean(
+        target?.closest('[role="tab"], [role="slider"], [role="menuitem"]'),
       );
       const isActivationKey = event.code === 'Space' || event.code === 'Enter';
       const isArrowKey =
@@ -685,7 +729,9 @@ function ChartReader({
         event.code === 'ArrowRight' ||
         event.code === 'ArrowUp' ||
         event.code === 'ArrowDown';
-      const allowKey = (!isActivationKey && !isArrowKey) || !onInteractive;
+      // The dock keeps focus from song to song, and arrow keys mean nothing to its buttons.
+      const allowKey =
+        !(isActivationKey && onControl) && !((isActivationKey || isArrowKey) && takesArrows);
 
       if (gig && allowKey) {
         if (hasSetlistGig && prefs.pedalNext && event.code === prefs.pedalNext) {
@@ -711,7 +757,7 @@ function ChartReader({
           return;
         }
       }
-      if (hasSetlistGig && !event.shiftKey && !onInteractive) {
+      if (hasSetlistGig && !event.shiftKey && !takesArrows) {
         if (event.key === 'ArrowLeft') {
           event.preventDefault();
           navigateGigRef.current(-1);
@@ -731,6 +777,7 @@ function ChartReader({
     prefs.pedalPrev,
     prefs.pedalToggleView,
     snapshot,
+    standby,
   ]);
 
   if (!chart || !song) return <ChartNotFound />;
@@ -741,26 +788,10 @@ function ChartReader({
   const nextEntry = setlistGig ? setlistGig.setlist.entries[setlistGig.index + 1] : undefined;
   const nextResolved = nextEntry ? resolveSetlistEntry(library, nextEntry) : undefined;
   const nextSong = nextResolved?.song;
-  const nextBpm = nextResolved?.chart.content.bpm ?? null;
+  const nextTempo = nextResolved && bpmLabel(nextResolved.chart.content, '');
   function navigateGig(direction: -1 | 1) {
-    if (!setlistGig || !gig) return;
-    const target = setlistGig.setlist.entries[setlistGig.index + direction];
-    if (target)
-      router.replace(
-        gigHref(setlistGig.setlist.id, target.id, undefined, focused, gig.lyricSize, gig.chartSize),
-        {
-          scroll: false,
-        },
-      );
-  }
-  function jumpToGigEntry(entryId: string) {
-    if (!setlistGig || !gig) return;
-    router.replace(
-      gigHref(setlistGig.setlist.id, entryId, undefined, focused, gig.lyricSize, gig.chartSize),
-      {
-        scroll: false,
-      },
-    );
+    const target = setlistGig?.setlist.entries[setlistGig.index + direction];
+    if (target) gig?.onJump?.(target.id);
   }
   navigateGigRef.current = navigateGig;
   const detectChip = prefs.autoDetectLyrics !== 'manual' && showAutoDetect(chart);
@@ -1099,6 +1130,13 @@ function ChartReader({
   }
   undoRef.current = undo;
 
+  function endCheck() {
+    setChecking(null);
+    const current = getLibrary().charts.find((item) => item.id === id);
+    if (current && !sectionsToCheck(current.content.sections).length)
+      showToast('Every section checked');
+  }
+
   function saveLyrics(raw: string) {
     if (gig || snapshot) return;
     if (raw === plainLyrics(chart!.source.raw)) {
@@ -1124,6 +1162,7 @@ function ChartReader({
   }
 
   function chooseView(next: 'chart' | 'lyrics', sectionId = 'song') {
+    if (next !== view && !prefersReducedMotion()) leavingView.current = holdView(scrollRef.current);
     setFocusSizeOpen(false);
     setActiveSection(sectionId);
     setManualCombined(false);
@@ -1359,6 +1398,7 @@ function ChartReader({
     toggleClick();
   }
   function startPlay() {
+    dismissTempoToast();
     if (!followTimeline) {
       if (chart!.content.bpm) return;
       showToast('No BPM', {
@@ -1383,15 +1423,15 @@ function ChartReader({
         return;
       }
       // The count-in preference at the first bar's tempo, then the timer starts on beat one.
-      const tempo = followTimeline.startTempo ?? { bpm, meter: chart!.content.meter || '4/4' };
+      const tempo = followTimeline.startTempo ?? songTempo(chart!.content);
       setPlayCount({ ...tempo, length });
       follow.play(
         length === 'none'
           ? undefined
           : {
-              beats: countInBeats(length, tempo.meter),
-              beatSeconds: 60 / tempo.bpm,
-              labelOf: (index) => countInBeatLabel(length, index, tempo.meter),
+              beats: countInBeats(length, tempo.meter, tempo.unit),
+              beatSeconds: clickSeconds(tempo),
+              labelOf: (index) => countInBeatLabel(length, index, tempo.meter, tempo.unit),
             },
       );
     };
@@ -1431,7 +1471,7 @@ function ChartReader({
       key="play"
       follow={follow}
       timeline={followTimeline}
-      bpm={chart.content.bpm}
+      tempo={bpmLabel(chart.content, '')}
       showBpm={Boolean(gig)}
       onPlay={startPlay}
       onPause={pausePlay}
@@ -1450,10 +1490,6 @@ function ChartReader({
     const avail = availableSongViews(chart);
     if (!avail.chart || !avail.lyrics) return;
     const nextView: 'chart' | 'lyrics' = view === 'chart' ? 'lyrics' : 'chart';
-    if (nextView === 'lyrics') {
-      setActiveSection('song');
-      window.scrollTo({ top: 0, behavior: 'instant' });
-    }
     chooseView(nextView);
   };
 
@@ -1473,7 +1509,13 @@ function ChartReader({
   const standalonePlayHref = standaloneGigHref(id, undefined, prefs.gigStartFocus);
   const offerCutPrompt =
     !gig && !snapshot && !focused && !cutPromptDismissed && shouldOfferCutPrompt(chart);
-  const uncertainBarCount = lines.filter(isUncertainBars).length;
+  const toCheck = gig || snapshot ? [] : sectionsToCheck(lines);
+  // Sections added by hand are known about; the prompt is for what the app guessed.
+  const offerCheck = toCheck.some((section) => section.provenance !== 'manual');
+  const startCheck = () => setChecking(toCheck.map((section) => section.id));
+  // The menu and prompts below the title hold still while the song plays or something else is asked.
+  const quiet = !!gig || !!snapshot || focused || transportActive || !!timing.review;
+  const uncertainBarCount = toCheck.filter((s) => sectionDoubt(s) === 'bars').length;
   const cueDraft =
     cueDraftTarget &&
     writtenCues.find((item) => {
@@ -1535,10 +1577,26 @@ function ChartReader({
   const meterAtLine = (index: number | undefined) => {
     const owner = sectionAtLine(index);
     return owner
-      ? sectionMeter(chart.content.meter, lines, owner.id)
+      ? sectionStart(lines, owner.id, songTempo(chart.content)).meter
       : chart.content.meter || '4/4';
   };
   const cueSection = sectionAtLine(cueDraftTarget?.line);
+  // Why the Bars column is empty, or which of its counts are guesses, with the way to fix it.
+  const needsTempo =
+    !chart.content.bpm &&
+    !timing.loadingTempo &&
+    toCheck.some((section) => sectionDoubt(section) === 'missing');
+  const barsPrompt = needsTempo ? (
+    <button type="button" className="detect-chip" onClick={() => setAudioDetails(true)}>
+      <Gauge size={14} aria-hidden="true" />
+      <span>Tap the tempo to estimate bars</span>
+    </button>
+  ) : offerCheck && chart.content.bpm ? (
+    <button type="button" className="detect-chip" onClick={startCheck}>
+      <ListChecks size={14} aria-hidden="true" />
+      <span>Check {pluralize(toCheck.length, 'section')}</span>
+    </button>
+  ) : null;
   const menuGroups = [
     {
       label: 'Chart',
@@ -1577,6 +1635,36 @@ function ChartReader({
               },
             ]
           : []),
+        ...(toCheck.length > 0
+          ? [
+              {
+                label: 'Check sections',
+                icon: <ListChecks size={15} aria-hidden="true" />,
+                value: toCheck.length,
+                placement: 'primary' as const,
+                onClick: () => {
+                  if (view !== 'chart' && !paired) chooseView('chart');
+                  startCheck();
+                },
+              },
+            ]
+          : []),
+        ...(gig || snapshot
+          ? []
+          : [
+              {
+                label: 'Chart notes',
+                icon: <NotebookPen size={15} aria-hidden="true" />,
+                value: chart.content.notes.trim() ? undefined : 'Add',
+                onClick: () => setNotesOpen(true),
+              },
+              {
+                label: 'Quick input',
+                icon: <TextCursorInput size={15} aria-hidden="true" />,
+                value: 'Add sections',
+                onClick: () => router.push(`/charts/${id}/quick`),
+              },
+            ]),
         ...(uncertainBarCount > 0
           ? [
               {
@@ -1800,9 +1888,7 @@ function ChartReader({
                   <TempoLoading />{' '}
                 </>
               )}
-              {[chart.content.bpm ? bpmLabel(chart.content.bpm) : '', chart.content.meter]
-                .filter(Boolean)
-                .join(' · ')}
+              {[bpmLabel(chart.content, ''), chart.content.meter].filter(Boolean).join(' · ')}
             </span>
           )
         )}
@@ -1830,13 +1916,14 @@ function ChartReader({
         scale={(view === 'lyrics' ? lyricSize : chartSize) / 18}
         defaultMusicScale={prefs.defaultSheetMusicScale}
         hidden={song.hideSheetMusic}
+        standby={standby}
         scalingId={scalingSheet?.id ?? null}
         onStartScaling={gig || snapshot ? undefined : startScaling}
         onSelectScaling={gig || snapshot ? undefined : selectScaling}
         onScaleSheet={gig || snapshot ? undefined : scaleSheet}
         meterForSheet={(id) => {
           const owner = lines.find((section) => section.sheets?.some((s) => s.id === id));
-          if (owner) return sectionMeter(chart.content.meter, lines, owner.id);
+          if (owner) return sectionStart(lines, owner.id, songTempo(chart.content)).meter;
           const cue = writtenCues.find((cue) => cue.sheets?.some((s) => s.id === id));
           return meterAtLine(cue?.line);
         }}
@@ -1921,12 +2008,6 @@ function ChartReader({
             const target = event.target as Element;
             // Ignore screen-edge swipes so the browser's back/forward navigation stays intact.
             if (isEdgeSwipeStart(event.clientX, window.innerWidth)) return;
-            if (setlistGig) {
-              if (!prefs.gigSwipeNav) return;
-              if (target.closest('button,a,input,textarea,select,[contenteditable]')) return;
-              swipe.current = { x: event.clientX, y: event.clientY };
-              return;
-            }
             if (!singleViewSwipe || scalingSheet) return;
             if (
               target.closest(
@@ -1951,15 +2032,6 @@ function ChartReader({
             const start = swipe.current;
             swipe.current = null;
             if (!start) return;
-            if (setlistGig) {
-              if (!prefs.gigSwipeNav) return;
-              const direction = swipeDirection(event.clientX - start.x, event.clientY - start.y, {
-                startX: start.x,
-                viewportWidth: window.innerWidth,
-              });
-              if (direction) navigateGig(direction);
-              return;
-            }
             if (!singleViewSwipe || scalingSheet) return;
             const direction = swipeDirection(event.clientX - start.x, event.clientY - start.y, {
               startX: start.x,
@@ -2060,11 +2132,29 @@ function ChartReader({
                   </button>
                 </div>
               )}
+              {!detectChip && !offerCutPrompt && !quiet && !barsPromptDismissed && barsPrompt && (
+                <div className="cut-prompt-row" role="region" aria-label="Bar counts">
+                  {barsPrompt}
+                  <button
+                    type="button"
+                    className="cut-prompt-dismiss"
+                    aria-label="Dismiss bar count suggestion"
+                    onClick={() => setBarsPromptDismissed(true)}
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+              <ChartNotes
+                notes={chart.content.notes}
+                onEdit={gig || snapshot ? undefined : () => setNotesOpen(true)}
+              />
               <ChartTimeline
                 sections={lines}
                 songBpm={chart.content.bpm}
                 duration={song.duration}
                 meter={chart.content.meter}
+                tempoUnit={chart.content.tempoUnit}
                 source={chart.source}
                 lyricCues={writtenCues}
                 editable={!gig && !snapshot}
@@ -2072,12 +2162,18 @@ function ChartReader({
                 chartSize={chartSize}
                 onChange={change}
                 onSaveSection={saveSectionEdit}
+                arrange={arrange}
+                checking={checking}
+                onCheckEnd={endCheck}
                 paired={paired}
                 lyricControls={paired ? pairedSizeControl : undefined}
                 playheadRef={followTimeline ? playheadRef : undefined}
                 onEditLyrics={gig || snapshot ? undefined : setLyricEditingId}
                 onOpenLyrics={hasLinkedLyrics ? openSectionLyrics : undefined}
                 onCue={gig || snapshot ? undefined : pinCue}
+                onQuickInput={
+                  gig || snapshot ? undefined : () => router.push(`/charts/${id}/quick`)
+                }
                 onAddLyrics={
                   gig || snapshot || chartHasLyrics(chart) ? undefined : () => setSourceOpen(true)
                 }
@@ -2087,98 +2183,102 @@ function ChartReader({
         </div>
       </MusicReader>
       {gig ? (
-        <Suspense fallback={null}>
-          <GigDock
-            setlist={setlistGig?.setlist}
-            currentEntryId={setlistGig?.entry.id}
-            exitHref={gig.exitHref}
-            focused={focused}
-            onFocus={toggleFocus}
-            sizeControl={dockSizeControl}
-            shelf={
-              <ReadingShelf
-                toolsRef={readingToolsRef}
-                controls={[
-                  playAvailable
-                    ? (!focused || transportActive) && transport
-                    : !focused && (
-                        <ClickChip
-                          key="count"
-                          bpm={chart.content.bpm}
-                          playing={clicking}
-                          onToggle={toggleClick}
-                        />
-                      ),
-                  showDockSize && !transportActive && (
-                    <TextSizeScrub
-                      key="size"
-                      value={dockSizeIsChart ? chartSize : lyricSize}
-                      onChange={dockSizeIsChart ? changeChartSize : changeLyricSize}
-                      relative={dockSizeIsChart}
-                    />
-                  ),
-                ]}
-                statuses={[
-                  !focused && !transportActive && wakeLocked && <ScreenAwakeStatus key="awake" />,
-                  !focused &&
-                    !transportActive &&
-                    setlistGig &&
-                    prefs.gigShowUpNext &&
-                    nextSong &&
-                    nextBpm && (
-                      <span key="next" className="shelf-status gig-up-next-peek">
-                        <span>Next</span>
-                        <strong>
-                          {nextBpm}
-                          <span className="shelf-bpm-unit"> BPM</span>
-                        </strong>
-                      </span>
+        <GigDockSlot idle={standby}>
+          <Suspense fallback={null}>
+            <GigDock
+              setlist={setlistGig?.setlist}
+              currentEntryId={setlistGig?.entry.id}
+              exitHref={gig.exitHref}
+              focused={focused}
+              onFocus={toggleFocus}
+              sizeControl={dockSizeControl}
+              shelf={
+                <ReadingShelf
+                  toolsRef={readingToolsRef}
+                  controls={[
+                    playAvailable
+                      ? (!focused || transportActive) && transport
+                      : !focused && (
+                          <ClickChip
+                            key="count"
+                            tempo={songTempo(chart.content)}
+                            playing={clicking}
+                            onToggle={toggleClick}
+                          />
+                        ),
+                    showDockSize && !transportActive && (
+                      <TextSizeScrub
+                        key="size"
+                        value={dockSizeIsChart ? chartSize : lyricSize}
+                        onChange={dockSizeIsChart ? changeChartSize : changeLyricSize}
+                        relative={dockSizeIsChart}
+                      />
                     ),
-                ]}
-              />
-            }
-            shelfHidden={!readingToolsVisible}
-            view={view}
-            pinnedView={setlistGig ? setlistGig.entry.pinnedView : chart.gigPinnedView}
-            available={availableViews}
-            previous={setlistGig ? setlistGig.index > 0 : false}
-            next={Boolean(nextEntry)}
-            nextTitle={nextSong?.title}
-            showUpNext={prefs.gigShowUpNext}
-            onView={(next) => {
-              if (next === 'lyrics') {
-                setActiveSection('song');
-                window.scrollTo({ top: 0, behavior: 'instant' });
+                  ]}
+                  statuses={[
+                    !focused && !transportActive && wakeLocked && <ScreenAwakeStatus key="awake" />,
+                    !focused &&
+                      !transportActive &&
+                      setlistGig &&
+                      prefs.gigShowUpNext &&
+                      nextSong &&
+                      nextTempo && (
+                        <span key="next" className="shelf-status gig-up-next-peek">
+                          <span>Next</span>
+                          <strong>
+                            {nextTempo.replace(/ BPM$/, '')}
+                            {nextTempo.endsWith(' BPM') && (
+                              <span className="shelf-bpm-unit"> BPM</span>
+                            )}
+                          </strong>
+                        </span>
+                      ),
+                  ]}
+                />
               }
-              chooseView(next);
-            }}
-            onPinView={
-              setlistGig
-                ? (nextPin) => {
-                    mutate((lib) => {
-                      setSetlistEntryPinnedView(
-                        lib,
-                        setlistGig.setlist.id,
-                        setlistGig.entry.id,
-                        nextPin,
-                      );
-                    });
-                    showToast(nextPin ? `Pinned ${nextPin} for this setlist` : 'View pin cleared');
-                  }
-                : !snapshot
+              shelfHidden={!readingToolsVisible}
+              view={view}
+              pinnedView={setlistGig ? setlistGig.entry.pinnedView : chart.gigPinnedView}
+              available={availableViews}
+              previous={setlistGig ? setlistGig.index > 0 : false}
+              next={Boolean(nextEntry)}
+              nextTitle={nextSong?.title}
+              showUpNext={prefs.gigShowUpNext}
+              onView={(next) => {
+                chooseView(next);
+                // From one section's lyrics to the whole song, which starts at its top.
+                if (next === view) window.scrollTo({ top: 0, behavior: 'instant' });
+              }}
+              onPinView={
+                setlistGig
                   ? (nextPin) => {
                       mutate((lib) => {
-                        setChartGigPinnedView(lib, chart.id, nextPin);
+                        setSetlistEntryPinnedView(
+                          lib,
+                          setlistGig.setlist.id,
+                          setlistGig.entry.id,
+                          nextPin,
+                        );
                       });
-                      showToast(nextPin ? `Pinned ${nextPin} for gig mode` : 'View pin cleared');
+                      showToast(
+                        nextPin ? `Pinned ${nextPin} for this setlist` : 'View pin cleared',
+                      );
                     }
-                  : undefined
-            }
-            onPrevious={() => navigateGig(-1)}
-            onNext={() => navigateGig(1)}
-            onJump={jumpToGigEntry}
-          />
-        </Suspense>
+                  : !snapshot
+                    ? (nextPin) => {
+                        mutate((lib) => {
+                          setChartGigPinnedView(lib, chart.id, nextPin);
+                        });
+                        showToast(nextPin ? `Pinned ${nextPin} for gig mode` : 'View pin cleared');
+                      }
+                    : undefined
+              }
+              onPrevious={() => navigateGig(-1)}
+              onNext={() => navigateGig(1)}
+              onJump={gig.onJump}
+            />
+          </Suspense>
+        </GigDockSlot>
       ) : (
         <SheetDock
           chart={chart}
@@ -2268,7 +2368,7 @@ function ChartReader({
           onApplyReview={acceptTiming}
           onBpm={(value, remember = true) => {
             change((current) => {
-              current.content.bpm = value;
+              setSongBpm(current.content, value);
               current.content.bpmAuto = false;
               if (value) {
                 applyAutoTimingToChart(current, {
@@ -2279,6 +2379,14 @@ function ChartReader({
             }, remember);
             if (!value) stopClick();
           }}
+          onReading={(reading) =>
+            change((current) => {
+              applyTempoReading(current.content, reading);
+              // The same speed in another unit leaves every count alone.
+              if (!reading.sameSpeed)
+                applyAutoTimingToChart(current, { duration: song.duration, spotGaps: false });
+            })
+          }
           onPreviewStart={stopClick}
           onToggleClick={toggleClick}
           onStopClick={stopClick}
@@ -2305,7 +2413,7 @@ function ChartReader({
             onLyricSizeChange={changeLyricSize}
             onMeterChange={(value) =>
               change((current) => {
-                current.content.meter = value;
+                setSongMeter(current.content, value);
                 if (current.content.bpm != null) {
                   applyAutoTimingToChart(current, {
                     duration: song.duration,
@@ -2315,7 +2423,7 @@ function ChartReader({
               })
             }
             onDownload={() => {
-              const downloaded = downloadProjectBackup(library, song.title, { chartId: id });
+              const downloaded = downloadProjectBackup(library, song.title, { chartIds: [id] });
               if (downloaded) showToast('Project backup downloaded');
               else showToast(BACKUP_TOO_LARGE, { tone: 'notice', duration: 7000 });
             }}
@@ -2370,6 +2478,17 @@ function ChartReader({
           />
         </ChartMusic>
       )}
+      {notesOpen && !gig && !snapshot && (
+        <ChartNotesSheet
+          notes={chart.content.notes}
+          onSave={(notes) =>
+            change((current) => {
+              current.content.notes = notes;
+            })
+          }
+          onClose={() => setNotesOpen(false)}
+        />
+      )}
       {lyricEditingSection && !gig && !snapshot && (
         <Suspense fallback={null}>
           <SectionLyricEditor
@@ -2411,8 +2530,8 @@ function ChartReader({
           <DeleteItemDialog
             target={{ kind: 'chart', id }}
             onClose={() => setDeleting(false)}
-            onDeleted={() => {
-              showToast('Moved to Recently deleted');
+            onDeleted={(undo) => {
+              showToast('Moved to Recently deleted', { action: { label: 'Undo', onClick: undo } });
               router.push(songCharts.length > 1 ? songHubHref(song.id) : '/');
             }}
           />
@@ -2423,31 +2542,32 @@ function ChartReader({
 }
 
 function ClickChip({
-  bpm,
+  tempo,
   playing,
   onToggle,
 }: {
-  bpm: number | null;
+  /** The song's tempo; a BPM of 0 is unset. */
+  tempo: Tempo;
   playing: boolean;
   onToggle: () => void;
 }) {
-  const label = `${bpm} BPM`;
+  const { bpm } = tempo;
   return (
     <div
       className="bpm-float"
       data-playing={playing}
-      style={bpm ? ({ '--beat': `${60 / bpm}s` } as CSSProperties) : undefined}
+      style={bpm ? ({ '--beat': `${clickSeconds(tempo)}s` } as CSSProperties) : undefined}
     >
       {bpm ? (
         <button
           type="button"
           className="bpm-trigger"
           aria-pressed={playing}
-          aria-label={playing ? `Stop click, ${label}` : `Start click, ${label}`}
+          aria-label={`${playing ? 'Stop' : 'Start'} click, ${tempoWords(tempo)}`}
           onClick={onToggle}
         >
           {playing ? <Pause size={12} aria-hidden="true" /> : <MetronomeIcon size={13} />}
-          <span>{label}</span>
+          <span>{tempoText(tempo)}</span>
         </button>
       ) : (
         <span aria-label="BPM not set">— BPM</span>
@@ -2464,6 +2584,7 @@ function useClick({
   accentBeatOne,
   volume,
   meter,
+  unit,
   onBeat,
 }: {
   bpm: number | null;
@@ -2472,6 +2593,7 @@ function useClick({
   accentBeatOne: boolean;
   volume: number;
   meter: string | undefined;
+  unit: TempoUnit | undefined;
   onBeat: (isDownbeat: boolean, label: number) => void;
 }) {
   const onBeatRef = useRef(onBeat);
@@ -2491,7 +2613,7 @@ function useClick({
         // A context the browser won't start leaves the flash to keep time.
         audio: context?.state === 'running' ? context : null,
         bpm,
-        options: { sound, accentBeatOne, countIn: 'none', volume, meter },
+        options: { sound, accentBeatOne, countIn: 'none', volume, meter, unit },
         onBeat: (_beatInBar, isDownbeat, label) => onBeatRef.current(isDownbeat, label),
       });
     };
@@ -2506,7 +2628,7 @@ function useClick({
       cancelled = true;
       stopLoop?.();
     };
-  }, [accentBeatOne, audioRef, bpm, meter, sound, volume]);
+  }, [accentBeatOne, audioRef, bpm, meter, unit, sound, volume]);
 }
 
 function SheetDock({
@@ -2539,6 +2661,7 @@ function SheetDock({
   clicking,
   clickBeat,
   onBpm,
+  onReading,
   onApplyReview,
   onPreviewStart,
   onToggleClick,
@@ -2574,6 +2697,7 @@ function SheetDock({
   clicking: boolean;
   clickBeat: number | null;
   onBpm: (value: number | null, remember?: boolean) => void;
+  onReading: (reading: TempoReading) => void;
   onApplyReview: (review: TimingReview) => void;
   onPreviewStart: () => void;
   onToggleClick: () => void;
@@ -2604,6 +2728,7 @@ function SheetDock({
     onDetails: onOpenAudioDetails,
     onCloseDetails: onCloseAudioDetails,
     onBpm,
+    onReading,
     onPreviewStart,
     onToggleClick,
     onStopClick,
@@ -2902,6 +3027,8 @@ function LyricsSheet({
   }
 
   const beforeFirstCue = cueBySlot.get('0:before');
+  // Only the line being worked on shows its + Cue buttons. The first shows where they appear.
+  const [activeLine, setActiveLine] = useState(0);
   const hasText = stanzas.length > 0 || Boolean(saved.trim());
 
   return (
@@ -2912,7 +3039,8 @@ function LyricsSheet({
             <div className="lyric-sheet-actions">
               {editing ? (
                 <p className="lyric-sheet-edit-hint">
-                  Tap + Cue on a line for an end note, or tap between lines for a beat divider.
+                  Tap a line, then + Cue beside it for a note at its end, or above or below it for a
+                  cue between lines.
                 </p>
               ) : (
                 <>
@@ -2945,6 +3073,7 @@ function LyricsSheet({
               <LyricCueGapButton
                 label="Add cue before line 1"
                 edge
+                shown={activeLine === 0}
                 onClick={() => onEditCue(0, 'before')}
               />
             )
@@ -2960,7 +3089,11 @@ function LyricsSheet({
                 return (
                   <Fragment key={line.id}>
                     <div className="lyric-line-block" data-line-index={index}>
-                      <div className="lyric-line-row">
+                      <div
+                        className="lyric-line-row"
+                        data-active={editing && activeLine === index ? 'true' : undefined}
+                        onClick={editing ? () => setActiveLine(index) : undefined}
+                      >
                         <span className="lyric-line-text">{line.text}</span>
                         {editing && !endCue && onEditCue && (
                           <button
@@ -3000,6 +3133,7 @@ function LyricsSheet({
                           }
                           stanzaBreak={nextStanzaBreak}
                           edge={isLast}
+                          shown={activeLine === index || activeLine === index + 1}
                           onClick={() => onEditCue(index, 'after')}
                         />
                       )
@@ -3037,11 +3171,14 @@ function LyricCueGapButton({
   label,
   stanzaBreak = false,
   edge = false,
+  shown = false,
   onClick,
 }: {
   label: string;
   stanzaBreak?: boolean;
   edge?: boolean;
+  /** Beside the line being worked on. The others answer a tap without showing a button. */
+  shown?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -3050,6 +3187,7 @@ function LyricCueGapButton({
       className="lyric-cue-gap"
       data-stanza-break={stanzaBreak ? 'true' : undefined}
       data-edge={edge ? 'true' : undefined}
+      data-shown={shown ? 'true' : undefined}
       aria-label={label}
       onClick={onClick}
     >

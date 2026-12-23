@@ -35,6 +35,26 @@ export function reusePlaces(
   return { same, others };
 }
 
+/** The choices that would change another section, as `score:section:on`. Choosing a section and
+ * thinking better of it leaves none, and neither does a score since taken out of the form. */
+export function pendingReuse(
+  sections: readonly Section[],
+  openId: string,
+  sheets: readonly DrumSheet[],
+  choices: ReuseChoices,
+) {
+  return sheets.flatMap(({ id, sourceId }) =>
+    sections
+      .filter((section) => {
+        const on = choices[id]?.[section.id];
+        return (
+          section.id !== openId && !!sourceId && on !== undefined && holds(section, sourceId) !== on
+        );
+      })
+      .map((section) => `${sourceId}:${section.id}:${!holds(section, sourceId)}`),
+  );
+}
+
 /** Add or remove linked placements in the other sections, as the form chose. Everything
  * happens in the same edit as the form, so one Undo takes it all back. */
 export function reuseSheets(

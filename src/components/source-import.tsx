@@ -23,7 +23,16 @@ import {
   rankLyrics,
   type LyricsMatch,
 } from '@/lib/lyrics';
-import { Button, Busy, durationLabel, ErrorMessage, Field, PillSheet } from './ui';
+import {
+  Button,
+  Busy,
+  durationLabel,
+  ErrorMessage,
+  Field,
+  PillSheet,
+  type PillSheetHandle,
+} from './ui';
+import { useDiscardGuard } from './discard-guard';
 import { PillHeroButton } from './pill-dock';
 import { focusInPlace } from './use-visual-viewport';
 import checkboxStyles from './checkbox.module.css';
@@ -141,6 +150,14 @@ export function SourceImport({
   const problem = error || (raw.trim() && !usable ? INSTRUCTION_ONLY : '');
   const listedSelection = matches.find((match) => match.id === selected?.id);
   const optionId = (match: LyricsMatch) => `${id}-edition-${match.id}`;
+  const sheet = useRef<PillSheetHandle>(null);
+  // Found lyrics can be found again. Only words typed or pasted here would be lost.
+  const offered = selected ? selected.lyrics || selected.timedLyrics : chart.source.raw;
+  const discard = useDiscardGuard({
+    dirty: !applying && !!raw.trim() && !sameText(raw, plainLyrics(offered)),
+    sheet,
+    what: 'The lyrics you typed have not been used.',
+  });
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
@@ -211,235 +228,242 @@ export function SourceImport({
   }
 
   return (
-    <PillSheet
-      title="Choose lyrics"
-      subtitle={
-        sectioned ? (
-          <span className="lyric-command-note">
-            {(Object.keys(SECTIONS_NOTES) as (keyof typeof SECTIONS_NOTES)[]).map((key) => (
-              <span
-                key={key}
-                id={key === sectionsNote ? `${id}-replaces` : undefined}
-                aria-hidden={key === sectionsNote ? undefined : true}
-              >
-                {SECTIONS_NOTES[key].replace('{sheets}', sheetsGo)}
-              </span>
-            ))}
-          </span>
-        ) : undefined
-      }
-      size="tall"
-      onClose={onClose}
-      closeLabel="Cancel"
-      initialFocus="[data-lyric-search]"
-      className="lyric-command"
-      actions={
-        <>
-          {sizeControl && <div className="pill-sheet-size">{sizeControl}</div>}
-          <span id={`${id}-keyboard`} className="pill-sheet-context lyric-command-keys">
-            ↑↓ Browse · ↵ Preview
-          </span>
-          <PillHeroButton
-            disabled={applying || unchanged || (!usable && !keepsSections)}
-            aria-describedby={sectioned ? `${id}-replaces` : undefined}
-            onClick={() => void apply()}
-          >
-            {applying ? (
-              <Busy>Using lyrics…</Busy>
-            ) : (
-              <>
-                Use these lyrics
-                <ArrowRight size={15} aria-hidden="true" />
-              </>
-            )}
-          </PillHeroButton>
-        </>
-      }
-    >
-      <div className="lyric-command-body">
-        <div className="lyric-command-search">
-          <Search size={18} aria-hidden="true" />
-          <input
-            ref={titleInput}
-            data-lyric-search
-            type="search"
-            role="combobox"
-            aria-label="Song title"
-            aria-autocomplete="list"
-            aria-expanded={matches.length > 0}
-            aria-controls={`${id}-editions`}
-            aria-activedescendant={listedSelection ? optionId(listedSelection) : undefined}
-            aria-describedby={`${id}-keyboard`}
-            value={title}
-            maxLength={160}
-            placeholder="Search a song title…"
-            onChange={(event) => setTitle(event.target.value)}
-            onKeyDown={browse}
-          />
-        </div>
-        <div className="lyric-command-context">
-          {artistOpen ? (
-            <label className="lyric-command-artist">
-              <span>Artist</span>
-              <input
-                ref={artistInput}
-                aria-label="Artist"
-                value={artist}
-                maxLength={160}
-                placeholder="Any artist"
-                onChange={(event) => setArtist(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.nativeEvent.isComposing) return;
-                  if (event.key === 'Enter' || event.key === 'Escape') {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    finishArtist();
-                  }
-                }}
-              />
-            </label>
-          ) : (
-            <span>{artist || 'Any artist'}</span>
-          )}
-          <Button
-            kind="ghost"
-            className="lyric-command-quiet"
-            aria-expanded={artistOpen}
-            onClick={artistOpen ? finishArtist : changeArtist}
-          >
-            {artistOpen ? 'Done' : 'Change artist'}
-          </Button>
-        </div>
-        <div className="lyric-command-list-heading">
-          <span>Recordings</span>
-          <span role="status" aria-live="polite">
-            {busy ? <Busy>Finding lyrics…</Busy> : `${matches.length} results`}
-          </span>
-        </div>
-        <div
-          id={`${id}-editions`}
-          className="lyric-command-results"
-          role="listbox"
-          aria-label="Lyric editions"
-          aria-busy={busy}
-          onKeyDown={browse}
-        >
-          {matches.map((match) => (
-            <button
-              key={match.id}
-              id={optionId(match)}
-              type="button"
-              role="option"
-              tabIndex={-1}
-              aria-selected={selected?.id === match.id}
-              className="lyric-command-option"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => choose(match)}
+    <>
+      <PillSheet
+        sheetRef={sheet}
+        title="Choose lyrics"
+        subtitle={
+          sectioned ? (
+            <span className="lyric-command-note">
+              {(Object.keys(SECTIONS_NOTES) as (keyof typeof SECTIONS_NOTES)[]).map((key) => (
+                <span
+                  key={key}
+                  id={key === sectionsNote ? `${id}-replaces` : undefined}
+                  aria-hidden={key === sectionsNote ? undefined : true}
+                >
+                  {SECTIONS_NOTES[key].replace('{sheets}', sheetsGo)}
+                </span>
+              ))}
+            </span>
+          ) : undefined
+        }
+        size="tall"
+        onBeforeDismiss={discard.onBeforeDismiss}
+        onClose={onClose}
+        closeLabel="Cancel"
+        initialFocus="[data-lyric-search]"
+        className="lyric-command"
+        actions={
+          <>
+            {sizeControl && <div className="pill-sheet-size">{sizeControl}</div>}
+            <span id={`${id}-keyboard`} className="pill-sheet-context lyric-command-keys">
+              ↑↓ Browse · ↵ Preview
+            </span>
+            <PillHeroButton
+              disabled={applying || unchanged || (!usable && !keepsSections)}
+              aria-describedby={sectioned ? `${id}-replaces` : undefined}
+              onClick={() => void apply()}
             >
-              <span className="lyric-command-copy">
-                <strong>{match.title}</strong>
-                <span>{match.artist || 'Artist not set'}</span>
-                <small>
-                  {match.album ? `${match.album} · ` : ''}
-                  {durationLabel(match.duration)}
-                  {hasTimedLyrics(match) && (
-                    <>
-                      {' · '}
-                      <span className="lyric-command-timed">Timed</span>
-                    </>
-                  )}
-                  {match.instrumental ? ' · Instrumental' : ''}
-                  {song.duration !== null && Math.abs(match.duration - song.duration) > 3
-                    ? ' · Different duration'
-                    : ''}
-                </small>
-              </span>
-              <Check size={16} aria-hidden="true" />
-            </button>
-          ))}
-        </div>
-        {!busy && !matches.length && (
-          <p className="lyric-command-empty">
-            {queryTitle
-              ? 'No matches. Try another title or artist, or paste lyrics below.'
-              : 'Enter a song title to find lyrics.'}
-          </p>
-        )}
-        {currentResult?.error && (
-          <div className="lyric-command-retry">
-            <ErrorMessage>{currentResult.error}</ErrorMessage>
-            <Button kind="ghost" onClick={() => setAttempt((value) => value + 1)}>
-              Retry search
-            </Button>
+              {applying ? (
+                <Busy>Using lyrics…</Busy>
+              ) : (
+                <>
+                  Use these lyrics
+                  <ArrowRight size={15} aria-hidden="true" />
+                </>
+              )}
+            </PillHeroButton>
+          </>
+        }
+      >
+        <div className="lyric-command-body">
+          <div className="lyric-command-search">
+            <Search size={18} aria-hidden="true" />
+            <input
+              ref={titleInput}
+              data-lyric-search
+              type="search"
+              role="combobox"
+              aria-label="Song title"
+              aria-autocomplete="list"
+              aria-expanded={matches.length > 0}
+              aria-controls={`${id}-editions`}
+              aria-activedescendant={listedSelection ? optionId(listedSelection) : undefined}
+              aria-describedby={`${id}-keyboard`}
+              value={title}
+              maxLength={160}
+              placeholder="Search a song title…"
+              onChange={(event) => setTitle(event.target.value)}
+              onKeyDown={browse}
+            />
           </div>
-        )}
-        <section className="lyric-command-preview" aria-labelledby={`${id}-preview-heading`}>
-          <div className="lyric-command-preview-heading">
-            <h3 id={`${id}-preview-heading`}>Lyric preview</h3>
+          <div className="lyric-command-context">
+            {artistOpen ? (
+              <label className="lyric-command-artist">
+                <span>Artist</span>
+                <input
+                  ref={artistInput}
+                  aria-label="Artist"
+                  value={artist}
+                  maxLength={160}
+                  placeholder="Any artist"
+                  onChange={(event) => setArtist(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing) return;
+                    if (event.key === 'Enter' || event.key === 'Escape') {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      finishArtist();
+                    }
+                  }}
+                />
+              </label>
+            ) : (
+              <span>{artist || 'Any artist'}</span>
+            )}
             <Button
               kind="ghost"
               className="lyric-command-quiet"
-              onClick={() => setEditingLyrics((value) => !value)}
+              aria-expanded={artistOpen}
+              onClick={artistOpen ? finishArtist : changeArtist}
             >
-              {editingLyrics ? 'Done editing' : 'Edit lyrics'}
+              {artistOpen ? 'Done' : 'Change artist'}
             </Button>
           </div>
-          {selected && (
-            <p className="lyric-command-version">
-              {selected.title} · {selected.artist} · {durationLabel(selected.duration)}
-              {hasTimedLyrics(selected) ? ' · Timed' : ''}
+          <div className="lyric-command-list-heading">
+            <span>Recordings</span>
+            <span role="status" aria-live="polite">
+              {busy ? <Busy>Finding lyrics…</Busy> : `${matches.length} results`}
+            </span>
+          </div>
+          <div
+            id={`${id}-editions`}
+            className="lyric-command-results"
+            role="listbox"
+            aria-label="Lyric editions"
+            aria-busy={busy}
+            onKeyDown={browse}
+          >
+            {matches.map((match) => (
+              <button
+                key={match.id}
+                id={optionId(match)}
+                type="button"
+                role="option"
+                tabIndex={-1}
+                aria-selected={selected?.id === match.id}
+                className="lyric-command-option"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => choose(match)}
+              >
+                <span className="lyric-command-copy">
+                  <strong>{match.title}</strong>
+                  <span>{match.artist || 'Artist not set'}</span>
+                  <small>
+                    {match.album ? `${match.album} · ` : ''}
+                    {durationLabel(match.duration)}
+                    {hasTimedLyrics(match) && (
+                      <>
+                        {' · '}
+                        <span className="lyric-command-timed">Timed</span>
+                      </>
+                    )}
+                    {match.instrumental ? ' · Instrumental' : ''}
+                    {song.duration !== null && Math.abs(match.duration - song.duration) > 3
+                      ? ' · Different duration'
+                      : ''}
+                  </small>
+                </span>
+                <Check size={16} aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+          {!busy && !matches.length && (
+            <p className="lyric-command-empty">
+              {queryTitle
+                ? 'No matches. Try another title or artist, or paste lyrics below.'
+                : 'Enter a song title to find lyrics.'}
             </p>
           )}
-          {/* While editing, the message's room is kept, so it never pushes the line being typed. */}
-          <div className="lyric-command-problem">
-            {editingLyrics && (
-              <span className="error-text" aria-hidden="true">
-                {INSTRUCTION_ONLY}
-              </span>
-            )}
-            <ErrorMessage>{problem}</ErrorMessage>
-          </div>
-          {editingLyrics ? (
-            <Field label="Lyrics / outline">
-              <textarea
-                maxLength={60_000}
-                rows={6}
-                value={raw}
-                onChange={(event) => {
-                  setRaw(event.target.value);
-                  setError('');
-                }}
-                placeholder="Paste lyrics here…"
-              />
-            </Field>
-          ) : (
-            <div
-              className="lyric-command-text"
-              role="region"
-              aria-label="Selected lyrics"
-              tabIndex={0}
-            >
-              {plainLyrics(raw) ||
-                (selected?.instrumental ? 'This recording is instrumental.' : 'No lyrics yet.')}
+          {currentResult?.error && (
+            <div className="lyric-command-retry">
+              <ErrorMessage>{currentResult.error}</ErrorMessage>
+              <Button kind="ghost" onClick={() => setAttempt((value) => value + 1)}>
+                Retry search
+              </Button>
             </div>
           )}
-        </section>
-        {chart.content.sections.length > 0 && (
-          <details className="lyric-command-options">
-            <summary>Import options</summary>
-            <label className="check-field">
-              <input
-                type="checkbox"
-                className={checkboxStyles.checkbox}
-                checked={asCopy}
-                onChange={(event) => setAsCopy(event.target.checked)}
-              />
-              Import into a new arrangement
-            </label>
-          </details>
-        )}
-        <p className="lyric-command-notice">Lyrics from LRCLIB. Use material you have rights to.</p>
-      </div>
-    </PillSheet>
+          <section className="lyric-command-preview" aria-labelledby={`${id}-preview-heading`}>
+            <div className="lyric-command-preview-heading">
+              <h3 id={`${id}-preview-heading`}>Lyric preview</h3>
+              <Button
+                kind="ghost"
+                className="lyric-command-quiet"
+                onClick={() => setEditingLyrics((value) => !value)}
+              >
+                {editingLyrics ? 'Done editing' : 'Edit lyrics'}
+              </Button>
+            </div>
+            {selected && (
+              <p className="lyric-command-version">
+                {selected.title} · {selected.artist} · {durationLabel(selected.duration)}
+                {hasTimedLyrics(selected) ? ' · Timed' : ''}
+              </p>
+            )}
+            {/* While editing, the message's room is kept, so it never pushes the line being typed. */}
+            <div className="lyric-command-problem">
+              {editingLyrics && (
+                <span className="error-text" aria-hidden="true">
+                  {INSTRUCTION_ONLY}
+                </span>
+              )}
+              <ErrorMessage>{problem}</ErrorMessage>
+            </div>
+            {editingLyrics ? (
+              <Field label="Lyrics / outline">
+                <textarea
+                  maxLength={60_000}
+                  rows={6}
+                  value={raw}
+                  onChange={(event) => {
+                    setRaw(event.target.value);
+                    setError('');
+                  }}
+                  placeholder="Paste lyrics here…"
+                />
+              </Field>
+            ) : (
+              <div
+                className="lyric-command-text"
+                role="region"
+                aria-label="Selected lyrics"
+                tabIndex={0}
+              >
+                {plainLyrics(raw) ||
+                  (selected?.instrumental ? 'This recording is instrumental.' : 'No lyrics yet.')}
+              </div>
+            )}
+          </section>
+          {chart.content.sections.length > 0 && (
+            <details className="lyric-command-options">
+              <summary>Import options</summary>
+              <label className="check-field">
+                <input
+                  type="checkbox"
+                  className={checkboxStyles.checkbox}
+                  checked={asCopy}
+                  onChange={(event) => setAsCopy(event.target.checked)}
+                />
+                Import into a new arrangement
+              </label>
+            </details>
+          )}
+          <p className="lyric-command-notice">
+            Lyrics from LRCLIB. Use material you have rights to.
+          </p>
+        </div>
+      </PillSheet>
+      {discard.prompt}
+    </>
   );
 }

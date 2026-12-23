@@ -1,6 +1,14 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { newDrumSheet, type DrumSheet } from '../src/lib/drums';
-import { emptyLibrary, newChart, newSection, newSong } from '../src/lib/model';
+import {
+  emptyLibrary,
+  newChart,
+  newSection,
+  newSong,
+  now,
+  uid,
+  type SetlistEntryRecord as Entry,
+} from '../src/lib/model';
 
 const button = (scope: Page | Locator, name: string | RegExp) =>
   scope.getByRole('button', { name, exact: true });
@@ -67,7 +75,8 @@ function groove(name: string): DrumSheet {
   );
   return sheet;
 }
-async function library(page: Page, prefs: Record<string, unknown> = {}) {
+/** One song with a groove in it. As a set, it is played twice. */
+async function library(page: Page, prefs: Record<string, unknown> = {}, asSet = false) {
   const library = emptyLibrary();
   const song = newSong('Northern Lines', 'The Tempos');
   const chart = newChart(song.id);
@@ -83,6 +92,33 @@ async function library(page: Page, prefs: Record<string, unknown> = {}) {
   const plain = { ...newDrumSheet('4/4'), name: 'Backbeat' };
   plain.bars = [plain.bars[0].map((beat) => ({ ...beat, hits: [{ tick: 0, drum: 'snare' }] }))];
   library.sheetMusic = [sheet, plain];
+  const setlist = {
+    id: uid(),
+    name: 'Friday',
+    notes: '',
+    updatedAt: now(),
+    entries: [] as Entry[],
+  };
+  if (asSet) {
+    setlist.entries = [0, 1].map(() => ({
+      id: uid(),
+      versionId: uid(),
+      chartId: chart.id,
+      note: '',
+    }));
+    library.versions = setlist.entries.map(({ versionId }, i) => ({
+      id: versionId,
+      chartId: chart.id,
+      song: structuredClone(song),
+      number: i + 1,
+      createdAt: now(),
+      content: structuredClone(chart.content),
+      lyricsPermitted: true,
+      attribution: '',
+      sourceWarnings: [],
+    }));
+    library.setlists.push(setlist);
+  }
   await page.goto('/settings/backup');
   await page.evaluate(
     (prefs) => localStorage.setItem('drumcharter:prefs:v1', JSON.stringify(prefs)),
@@ -103,7 +139,7 @@ async function library(page: Page, prefs: Record<string, unknown> = {}) {
   });
   await button(page, 'Import safely').click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
-  return chart.id;
+  return asSet ? setlist.id : chart.id;
 }
 async function preview(page: Page, name = 'Pocket') {
   await page.goto('/sheet-music');
@@ -328,4 +364,16 @@ test('a section’s score sounds under Play only when it is asked to', async ({ 
   await page.reload();
   await play.click();
   await expect.poll(() => drums(page), { timeout: 20_000 }).toBeGreaterThan(0);
+});
+
+test('a song’s scores go quiet as the gig moves to the next song', async ({ page }) => {
+  const id = await library(page, { countInLength: 'none', playback: { grooves: true } }, true);
+  await page.goto(`/setlists/${id}`);
+  await page.getByRole('link', { name: 'Start set' }).click();
+  await page.getByRole('button', { name: /^Play 150 BPM$/ }).click();
+  await expect.poll(() => drums(page), { timeout: 20_000 }).toBeGreaterThan(0);
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('status').filter({ hasText: 'song 2 of 2' })).toBeAttached();
+  await page.waitForTimeout(300);
+  expect(await sounding(page)).toBe(false);
 });

@@ -1,16 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
-import {
-  duplicateChart,
-  emptyLibrary,
-  newChart,
-  newSong,
-  uid,
-  type Library,
-} from '../src/lib/model';
+import { duplicateChart, newSong, uid, type Library } from '../src/lib/model';
 import { setlistFixture } from './setlist-fixture';
-import { expectSheetView, openPillSearch } from './pill-helpers';
+import { expectSheetView, openPillSearch, pillAtRest } from './pill-helpers';
 
 function songsFixture() {
   const fixture = setlistFixture();
@@ -55,7 +48,7 @@ async function saved(page: Page) {
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
 }
 
-test('phone library opens main charts directly and compares the main tab with the first alternative', async ({
+test('phone library opens main arrangements directly and compares them with the others', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 740 });
@@ -65,10 +58,10 @@ test('phone library opens main charts directly and compares the main tab with th
   await page.getByRole('link', { name: 'All songs', exact: true }).first().click();
   await expect(page.getByRole('heading', { name: 'Songs', exact: true })).toBeVisible();
   const song = page.getByRole('article', { name: fixture.first.song.title, exact: true });
-  await song.getByRole('link', { name: /^Open main chart/ }).click();
+  await song.getByRole('link', { name: /^Open main arrangement/ }).click();
   await expect(page).toHaveURL(new RegExp(`/charts/${fixture.first.chart.id}/edit$`));
   await page.goBack();
-  await song.getByRole('button', { name: /^2 alternatives for/ }).click();
+  await song.getByRole('button', { name: /^3 arrangements of/ }).click();
   await expect(song.getByRole('tab', { name: 'Live', exact: true })).toHaveAttribute(
     'aria-selected',
     'true',
@@ -76,14 +69,14 @@ test('phone library opens main charts directly and compares the main tab with th
   await expect(song.getByRole('tabpanel')).toContainText('Live count in');
   await expect(song.getByRole('tabpanel')).toContainText('Instrumental');
   await expect(song.getByRole('tabpanel')).toContainText('32');
-  await song.getByRole('tab', { name: 'Studio Main chart', exact: true }).click();
+  await song.getByRole('tab', { name: 'Studio Main arrangement', exact: true }).click();
   await expect(song.getByRole('tabpanel')).toContainText('Original note');
   await expect(song.getByRole('tabpanel')).not.toContainText('Live count in');
   await song.getByRole('tab', { name: 'Acoustic', exact: true }).click();
   await expect(song.getByRole('tabpanel')).toContainText('Brushes');
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-  await song.getByRole('button', { name: /^2 alternatives for/ }).click();
-  await song.getByRole('button', { name: /^2 alternatives for/ }).click();
+  await song.getByRole('button', { name: /^3 arrangements of/ }).click();
+  await song.getByRole('button', { name: /^3 arrangements of/ }).click();
   await expect(song.getByRole('tab', { name: 'Live', exact: true })).toHaveAttribute(
     'aria-selected',
     'true',
@@ -102,10 +95,10 @@ test('crown preferences persist without changing recents, chart data or prepared
   await importLibrary(page, fixture.library);
   await page.goto(`/songs/${fixture.first.song.id}?current=${fixture.live.id}`);
   const crown = page.getByRole('button', {
-    name: new RegExp(`Change main chart for ${fixture.first.song.title}`),
+    name: new RegExp(`Change the main arrangement of ${fixture.first.song.title}`),
   });
   await crown.click();
-  const chooser = page.getByRole('dialog', { name: 'Main chart', exact: true });
+  const chooser = page.getByRole('dialog', { name: 'Main arrangement', exact: true });
   await expect(chooser.getByRole('button', { name: 'Studio', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -125,7 +118,7 @@ test('crown preferences persist without changing recents, chart data or prepared
   await page.goto('/songs');
   await page
     .getByRole('article', { name: fixture.first.song.title, exact: true })
-    .getByRole('link', { name: /^Open main chart/ })
+    .getByRole('link', { name: /^Open main arrangement/ })
     .click();
   await expect(page).toHaveURL(new RegExp(`/charts/${fixture.acoustic.id}/edit$`));
   await page.goto('/');
@@ -154,30 +147,99 @@ test('single-arrangement lyrics open immediately and retained records without ch
   await page.setViewportSize({ width: 320, height: 640 });
   const fixture = songsFixture();
   await importLibrary(page, fixture.library);
-  let catalogRequests = 0;
-  await page.route('**/api/music*', async (route) => {
-    catalogRequests++;
-    await route.fulfill({ json: { data: [] } });
-  });
   await page.goto('/library');
-  let search = await openPillSearch(page);
-  await search.fill('Paper');
-  await expect(page.getByRole('article')).toHaveCount(1);
-  await expect(page.getByRole('button', { name: /alternative arrangement/ })).toHaveCount(0);
-  expect(catalogRequests).toBe(0);
-  await page.getByRole('link', { name: /^Open main chart/ }).click();
-  await expectSheetView(page, 'Lyrics');
-  await page.goto('/songs');
-  search = await openPillSearch(page);
-  await search.fill('zznothing');
-  await expect(
-    page.getByRole('heading', { name: 'No saved songs found', exact: true }),
-  ).toBeVisible();
-  await search.fill('Uncharted');
-  await expect(page.getByRole('article')).toHaveCount(0);
-  await search.fill('');
   await expect(page.getByRole('article')).toHaveCount(3);
   await expect(page.locator('.setlists-heading')).toContainText('3 songs · 5 arrangements');
+  const lyrics = page.getByRole('article', { name: 'Paper Satellites', exact: true });
+  await expect(lyrics.getByRole('button')).toHaveCount(0);
+  await lyrics.getByRole('link', { name: /^Open main arrangement/ }).click();
+  await expectSheetView(page, 'Lyrics');
+});
+
+test('Songs searches like Home: the closest name is highlighted, Enter opens it and arrows move', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fixture = songsFixture();
+  const recording = newSong('Northbound Nights', 'Guest artist');
+  recording.provider = 'itunes';
+  recording.providerId = '42';
+  await page.route('**/api/music?**', async (route) => {
+    const action = new URL(route.request().url()).searchParams.get('action');
+    await route.fulfill({ json: { data: action === 'search' ? [recording] : [] } });
+  });
+  await importLibrary(page, fixture.library);
+  await page.goto('/songs');
+  const search = await openPillSearch(page);
+  await search.fill('northbound');
+  const results = page.getByRole('region', { name: 'Search matches', exact: true });
+  const highlighted = results.locator('[data-highlighted]');
+  await expect(highlighted).toContainText('Northbound');
+  // Online recordings are offered beside the library match, and the list behind keeps still.
+  await expect(results.getByRole('button', { name: /Northbound Nights/ })).toBeVisible();
+  await expect(page.getByRole('article')).toHaveCount(3);
+  await pillAtRest(page);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await search.press('ArrowUp');
+  await expect(highlighted).toContainText('Create setlist "northbound"');
+  await search.press('ArrowUp');
+  await expect(highlighted).toContainText('Create empty chart "northbound"');
+  await search.press('ArrowDown');
+  await search.press('ArrowDown');
+  await expect(highlighted).toHaveCount(1);
+  await expect(highlighted).toContainText('Northbound');
+  await search.press('Enter');
+  await expect(page).toHaveURL(new RegExp(`/charts/${fixture.first.chart.id}/edit$`));
+});
+
+test('Enter while searching waits for the first recording, and typing on cancels it', async ({
+  page,
+}) => {
+  const recording = newSong('Northern Lights', 'Mira Vale');
+  recording.provider = 'itunes';
+  recording.providerId = '1234567';
+  const release: (() => void)[] = [];
+  await page.route('**/api/music?**', async (route) => {
+    const action = new URL(route.request().url()).searchParams.get('action');
+    if (action !== 'search') return route.fulfill({ json: { data: [] } });
+    await new Promise<void>((resolve) => release.push(resolve));
+    await route.fulfill({ json: { data: [recording] } }).catch(() => {});
+  });
+  await page.goto('/songs');
+  const search = await openPillSearch(page);
+  const results = page.getByRole('region', { name: 'Search matches', exact: true });
+
+  await search.fill('Northern');
+  await search.press('Enter');
+  await expect(results.getByText('Opening the first recording found…')).toBeVisible();
+  await search.pressSequentially(' li');
+  await expect(results.getByText('Searching recordings…')).toBeVisible();
+  await expect.poll(() => release.length).toBeGreaterThan(0);
+  release.splice(0).forEach((go) => go());
+  await expect(results.getByRole('button', { name: /Northern Lights/ })).toBeVisible();
+  await expect(page).toHaveURL(/\/songs$/);
+
+  await search.pressSequentially('g');
+  await search.press('Enter');
+  await expect(results.getByText('Opening the first recording found…')).toBeVisible();
+  await expect.poll(() => release.length).toBeGreaterThan(0);
+  release.splice(0).forEach((go) => go());
+  await expect(page.getByRole('heading', { name: 'Northern Lights', exact: true })).toBeVisible();
+});
+
+test('Enter with nothing found opens nothing and makes nothing', async ({ page }) => {
+  await page.route('**/api/music?**', (route) => route.fulfill({ json: { data: [] } }));
+  await page.goto('/songs');
+  const search = await openPillSearch(page);
+  await search.fill('zznothing');
+  const results = page.getByRole('region', { name: 'Search matches', exact: true });
+  await expect(results.getByText('No catalogue matches.')).toBeVisible();
+  await expect(results.locator('[data-highlighted]')).toHaveCount(0);
+  await search.press('Enter');
+  await expect(search).toHaveValue('zznothing');
+  await expect(page).toHaveURL(/\/songs$/);
+  await results.getByRole('button', { name: 'Create empty chart "zznothing"' }).click();
+  await expect(page.getByRole('heading', { name: 'zznothing', exact: true })).toBeVisible();
 });
 
 test('empty Songs offers new charts and catalog discovery via the bottom pill', async ({
@@ -239,28 +301,41 @@ test('deleting every arrangement removes the song from Songs after reload and re
   ).toBeVisible();
 });
 
-test('song edit mode confirms deletion, supports cancellation, and keeps setlist snapshots usable', async ({
+test('several songs can be deleted at once, undone, and leave setlist snapshots usable', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 360, height: 780 });
   const fixture = songsFixture();
   await importLibrary(page, fixture.library);
   await page.goto('/songs');
-  await page.getByRole('button', { name: 'Edit songs', exact: true }).click();
-  const remove = page.getByRole('button', {
-    name: `Delete ${fixture.first.song.title}`,
-    exact: true,
-  });
+  await page.getByRole('button', { name: 'Select songs', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Select songs', exact: true })).toBeFocused();
+  await page.getByRole('button', { name: 'Select songs', exact: true }).click();
+  await page.getByRole('checkbox', { name: `Select ${fixture.first.song.title}` }).check();
+  await page.getByRole('checkbox', { name: 'Select Paper Satellites' }).check();
+  const remove = page.getByRole('button', { name: 'Delete 2 songs', exact: true });
   await remove.click();
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(remove).toBeFocused();
+  await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(2);
   await remove.click();
-  const dialog = page.getByRole('dialog', { name: 'Remove song?', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Delete 2 songs?', exact: true });
+  await expect(dialog).toContainText('4 arrangements');
   await expect(dialog).toContainText('setlist');
-  await dialog.getByRole('button', { name: 'Remove song', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeFocused();
+  await pillAtRest(page);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByRole('article')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(page.getByRole('article')).toHaveCount(3);
+  await saved(page);
+
+  await page.getByRole('button', { name: 'Select songs', exact: true }).click();
+  await page.getByRole('checkbox', { name: `Select ${fixture.first.song.title}` }).check();
+  await page.getByRole('button', { name: 'Delete 1 song', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete song', exact: true }).click();
   await expect(page.getByRole('article')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
   await saved(page);
   await page.reload();
   await expect(page.getByRole('article')).toHaveCount(2);
@@ -268,6 +343,97 @@ test('song edit mode confirms deletion, supports cancellation, and keeps setlist
   await expect(
     page.getByRole('heading', { name: fixture.first.song.title, exact: true }),
   ).toBeVisible();
+});
+
+test('chosen songs go into a new or existing setlist in the order they were picked', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  const fixture = songsFixture();
+  await importLibrary(page, fixture.library);
+  await page.goto('/songs');
+  const choose = async (...titles: string[]) => {
+    await page.getByRole('button', { name: 'Select songs', exact: true }).click();
+    for (const title of titles)
+      await page.getByRole('checkbox', { name: `Select ${title}` }).check();
+    await page.getByRole('button', { name: /^Add .* to a setlist$/ }).click();
+  };
+  await choose('Paper Satellites', fixture.first.song.title);
+  const sheet = page.getByRole('dialog', { name: 'Add 2 songs to a setlist', exact: true });
+  await pillAtRest(page);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await sheet.getByRole('textbox', { name: 'New setlist' }).fill('Sunday');
+  await sheet.getByRole('button', { name: 'Create setlist', exact: true }).click();
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Sunday', exact: true })).toBeVisible();
+  await expect(page.locator('.running-song').first()).toContainText('Paper Satellites');
+  await expect(page.locator('.running-song').nth(1)).toContainText(fixture.first.song.title);
+
+  await page.goto('/songs');
+  await choose(fixture.chartSong.title, fixture.first.song.title);
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /Sunday/ })
+    .click();
+  await expect(page.getByText('1 song added to Sunday')).toBeVisible();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await choose(fixture.first.song.title);
+  await expect(page.getByRole('dialog').getByRole('button', { name: /Sunday/ })).toContainText(
+    '2 songs · Already in',
+  );
+});
+
+test('chosen songs export together as one document and as one project', async ({ page }) => {
+  const fixture = songsFixture();
+  await importLibrary(page, fixture.library);
+  await page.goto('/songs');
+  await page.getByRole('button', { name: 'Select songs', exact: true }).click();
+  await page.getByRole('button', { name: /Select all/ }).click();
+  await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(3);
+  const exportMenu = page.getByRole('button', { name: 'Export the selected songs', exact: true });
+  await exportMenu.click();
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('menuitem', { name: /^Download project/ }).click();
+  const project = JSON.parse(await readFile((await (await downloading).path())!, 'utf8')) as {
+    library: Library;
+  };
+  expect(project.library.songs).toHaveLength(3);
+  expect(project.library.charts).toHaveLength(5);
+  expect(project.library.setlists).toEqual([]);
+  await exportMenu.click();
+  await page.getByRole('menuitem', { name: /^Print \/ Export/ }).click();
+  await expect(page).toHaveURL(/\/songs\/export$/);
+  await expect(
+    page.getByRole('paragraph').filter({ hasText: 'Selection · 3 songs' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: /Plain text/ }).click();
+  const text = page.getByLabel('Plain text output');
+  for (const song of project.library.songs) await expect(text).toContainText(song.title);
+  await page.reload();
+  await expect(
+    page.getByRole('paragraph').filter({ hasText: 'Selection · 3 songs' }),
+  ).toBeVisible();
+});
+
+test('filters narrow Songs, survive a visit to a chart, and clear', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  const fixture = songsFixture();
+  await importLibrary(page, fixture.library);
+  await page.goto('/songs');
+  await page.getByRole('button', { name: /^Sort and filter/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Sort and filter', exact: true });
+  await pillAtRest(page);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await sheet.getByRole('button', { name: /^Several arrangements/ }).click();
+  await expect(sheet.getByRole('status')).toHaveText('1 of 3 songs');
+  await sheet.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.getByRole('article')).toHaveCount(1);
+  await page.getByRole('link', { name: /^Open main arrangement/ }).click();
+  await expect(page).toHaveURL(/\/edit$/);
+  await page.goBack();
+  await expect(page.getByRole('article')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Remove filter: Several arrangements' }).click();
+  await expect(page.getByRole('article')).toHaveCount(3);
 });
 
 test('shared sorting applies to Songs, Setlists and arrangements and leaves Recents and gig order alone', async ({
@@ -282,11 +448,11 @@ test('shared sorting applies to Songs, Setlists and arrangements and leaves Rece
   });
   await importLibrary(page, fixture.library);
   await page.goto('/songs');
-  await page.getByRole('button', { name: /Sort songs:/ }).click();
-  await page
-    .getByRole('group', { name: 'Sort songs', exact: true })
-    .getByRole('button', { name: 'Name Z–A', exact: true })
-    .click();
+  await page.getByRole('button', { name: /^Sort and filter/ }).click();
+  const songSort = page.getByRole('group', { name: 'Sort by', exact: true });
+  await songSort.getByRole('button', { name: /^A–Z/ }).click();
+  await expect(songSort.getByRole('button', { name: /^Z–A/ })).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page.getByRole('article').first()).toHaveAttribute('aria-label', 'Paper Satellites');
   await page.reload();
   await expect(page.getByRole('article').first()).toHaveAttribute('aria-label', 'Paper Satellites');

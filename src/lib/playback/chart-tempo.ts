@@ -1,15 +1,19 @@
 import type { Section } from '../model-core';
-import { sectionTimings, type Tempo } from '../section-tempo';
+import { sectionStart } from '../section-tempo';
+import { songTempo } from '../song-tempo';
+import type { Tempo } from '../tempo-unit';
 import { quarterTempo } from './settings';
+
+/** Quarter notes a minute at one of a chart's tempos. Nothing if no tempo is set. */
+export const playedTempo = ({ bpm, meter, unit }: Tempo): number | undefined =>
+  bpm ? quarterTempo(bpm, meter || '4/4', unit) : undefined;
 
 /** The tempo a chart gives a score that sits in one of its sections, in quarter notes a minute.
  * Nothing if the chart has no tempo there. */
 export function scoreTempo(
-  { bpm, meter }: { bpm: number | null; meter: string },
+  content: Parameters<typeof songTempo>[0],
   sections: readonly Section[],
-  sectionId?: string,
+  sectionId = '',
 ): number | undefined {
-  const timings = sectionTimings(sections, bpm, meter || '4/4');
-  const at: Tempo = timings.get(sectionId ?? '')?.runs[0] ?? { bpm: bpm ?? 0, meter };
-  return at.bpm ? quarterTempo(at.bpm, at.meter || '4/4') : undefined;
+  return playedTempo(sectionStart(sections, sectionId, songTempo(content)));
 }

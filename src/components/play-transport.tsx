@@ -2,7 +2,7 @@
 
 import { useRef } from 'react';
 import { LocateFixed, Pause, Play, RotateCcw, X } from 'lucide-react';
-import { formatElapsed, type FollowTimeline } from '@/lib/play-follow';
+import { formatElapsed, meterAt, type FollowTimeline } from '@/lib/play-follow';
 import { usePlayReadout, type PlayFollowState, type PlayReadoutStore } from './use-play-follow';
 
 /**
@@ -14,7 +14,7 @@ import { usePlayReadout, type PlayFollowState, type PlayReadoutStore } from './u
 export function PlayTransport({
   follow,
   timeline,
-  bpm,
+  tempo,
   showBpm,
   onPlay,
   onPause,
@@ -24,7 +24,8 @@ export function PlayTransport({
 }: {
   follow: PlayFollowState & { readout: PlayReadoutStore };
   timeline: FollowTimeline | null;
-  bpm: number | null;
+  /** The song tempo as read, or empty without one. */
+  tempo: string;
   /** Gig mode shows the tempo on the idle button, which replaces the count-in chip. */
   showBpm: boolean;
   onPlay: () => void;
@@ -38,6 +39,7 @@ export function PlayTransport({
   const primaryRef = useRef<HTMLButtonElement>(null);
   const segment = timeline?.segments[readout.index];
   const here = timeline?.segments[readout.hereIndex]?.label ?? '';
+  const meter = timeline && readout.bar !== null && meterAt(timeline, readout.index, readout.bar);
   const held = status === 'playing' && !following;
   const time = formatElapsed(readout.seconds);
 
@@ -63,7 +65,7 @@ export function PlayTransport({
   switch (phase) {
     case 'idle':
       primary = {
-        label: `Play${showBpm && bpm ? ` ${bpm} BPM` : ''}${timeline ? '' : ' (needs a tempo)'}`,
+        label: `Play${showBpm && tempo ? ` ${tempo}` : ''}${timeline ? '' : ' (needs a tempo)'}`,
         icon: 'play',
         word: '',
       };
@@ -105,7 +107,7 @@ export function PlayTransport({
     follow: LocateFixed,
   }[primary.icon];
   // A lyric-timed song plays without a BPM, so only a missing tempo shows "— BPM".
-  const idleBpm = showBpm && (bpm || !timeline) ? (bpm ? `${bpm} BPM` : '— BPM') : null;
+  const idleBpm = showBpm && (tempo || !timeline) ? tempo || '— BPM' : null;
 
   return (
     <span className="play-transport" data-status={phase}>
@@ -151,13 +153,21 @@ export function PlayTransport({
                 <span className="play-transport-dot" aria-hidden="true">
                   ·
                 </span>
-                {segment.estimated && '~'}
+                {segment.estimated && !segment.assumed && '~'}
                 <span className="play-transport-barword">bar </span>
                 {readout.bar}
-                <span className="play-transport-of"> of {segment.bars}</span>
+                {segment.assumed ? (
+                  <>
+                    <span aria-hidden="true"> of ?</span>
+                    <span className="sr-only"> of an unknown count</span>
+                  </>
+                ) : (
+                  <span className="play-transport-of"> of {segment.bars}</span>
+                )}
               </span>
             )}
           </span>
+          {meter && <strong className="play-transport-meter">{meter}</strong>}
           <span className="play-transport-time">{time}</span>
         </>
       )}

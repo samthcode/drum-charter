@@ -303,18 +303,28 @@ export function TimeMarks({ sheet, at, write, remove }: MarkProps) {
 
 const QUICK_TEXT = ['Fill', 'Half-time', 'Double-time', 'Stop'];
 /** Text as a score keeps it: one line, with accents joined to their letters. */
-const tidy = (text: string) => text.normalize('NFC').replace(/\s+/g, ' ').trim();
+export const tidyText = (text: string) => text.normalize('NFC').replace(/\s+/g, ' ').trim();
 
-export function TextMarks({ sheet, at, write, remove }: MarkProps) {
+export function TextMarks({
+  sheet,
+  at,
+  write,
+  remove,
+  draft,
+  onDraft,
+}: MarkProps & {
+  /** Text typed and not yet written, kept by the sheet so that it can ask before losing it. */
+  draft: string | undefined;
+  onDraft: (next: string | undefined) => void;
+}) {
   const texts = (sheet.expressions ?? []).filter(
     (e) => e.kind === 'text' && !comparePoint(e.at, at),
   ) as Extract<Expression, { kind: 'text' }>[];
   const [below, setBelow] = useState(!!texts[0]?.below);
-  const [draft, setDraft] = useState<string>();
   const own = texts.find((e) => !!e.below === below);
   const other = texts.find((e) => !!e.below !== below);
   const typed = draft ?? own?.text ?? '';
-  const text = tidy(typed);
+  const text = tidyText(typed);
   const odd = !!text && !TEXT_PATTERN.test(text);
   const save = (value: string) =>
     write({ kind: 'text', at, text: value, ...(below ? { below: true } : {}) });
@@ -329,7 +339,7 @@ export function TextMarks({ sheet, at, write, remove }: MarkProps) {
             aria-pressed={below === side}
             onClick={() => {
               setBelow(side);
-              if (own && draft === own.text) setDraft(undefined);
+              if (own && draft === own.text) onDraft(undefined);
             }}
           >
             {side ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
@@ -367,7 +377,7 @@ export function TextMarks({ sheet, at, write, remove }: MarkProps) {
           placeholder="Your own text"
           maxLength={TEXT_MAX}
           value={typed}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => onDraft(e.target.value)}
         />
         <button type="submit" disabled={!text || odd || text === own?.text}>
           {own ? 'Update text' : 'Write text'}

@@ -843,6 +843,13 @@ export function GigPage() {
           onChange={(value) => setPref('gigShowUpNext', value)}
         />
         <SwitchSetting
+          id="estimates"
+          label="Mark estimated bars"
+          detail="Shows “?” beside bar counts you haven’t confirmed"
+          checked={prefs.gigShowEstimates}
+          onChange={(value) => setPref('gigShowEstimates', value)}
+        />
+        <SwitchSetting
           id="same-size"
           label="Same text size for every song"
           detail="Uses your Sheet sizes instead of each song’s own"

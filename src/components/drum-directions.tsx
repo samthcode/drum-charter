@@ -32,10 +32,12 @@ import {
   TimeMarks,
   blockedBy,
   pageOf,
+  tidyText,
   type MarkPage,
   type MarkProps,
 } from './drum-marks';
 import { PillChoiceStrip } from './pill-dock';
+import { useDiscardGuard } from './discard-guard';
 import { PillSheet, type PillSheetHandle } from './ui';
 import styles from './drum-editor.module.css';
 
@@ -299,6 +301,12 @@ export function PhraseTools({
     !here.length || here.some((e) => pageOf(e) === lastPage) ? lastPage : pageOf(here[0]),
   );
   const [notice, setNotice] = useState('');
+  const [typed, setTyped] = useState<string>();
+  const unwritten = tidyText(typed ?? '');
+  const discard = useDiscardGuard({
+    dirty: !!unwritten && !here.some((e) => e.kind === 'text' && e.text === unwritten),
+    sheet: modal,
+  });
   const step = gridTicks(
     sheet.bars[at.bar][at.beat],
     beatLengths(barMeter(sheet, at.bar))[at.beat],
@@ -321,38 +329,42 @@ export function PhraseTools({
     remove: (mark) => save(others(mark)),
   };
   return (
-    <PillSheet
-      title="Phrase"
-      subtitle={`Bar ${at.bar + 1} · Beat ${at.beat + 1} · Step ${step + 1}`}
-      sheetRef={modal}
-      closeLabel="Close phrase"
-      onClose={close}
-      morphKey={page}
-      actions={
-        <PillChoiceStrip
-          ariaLabel="Marks"
-          value={page}
-          options={[
-            { value: 'volume', label: 'Volume' },
-            { value: 'time', label: 'Tempo' },
-            { value: 'text', label: 'Text' },
-          ]}
-          onSelect={(next) => {
-            setNotice('');
-            setPage((lastPage = next));
-          }}
-          showCheck={false}
-        />
-      }
-    >
-      <div className={styles.directions}>
-        {page === 'volume' && <VolumeMarks {...marks} />}
-        {page === 'time' && <TimeMarks {...marks} />}
-        {page === 'text' && <TextMarks {...marks} />}
-        {notice && <small role="alert">{notice}</small>}
-        <MarksInBar {...marks} page={page} />
-      </div>
-    </PillSheet>
+    <>
+      <PillSheet
+        title="Phrase"
+        subtitle={`Bar ${at.bar + 1} · Beat ${at.beat + 1} · Step ${step + 1}`}
+        sheetRef={modal}
+        closeLabel="Close phrase"
+        onBeforeDismiss={discard.onBeforeDismiss}
+        onClose={close}
+        morphKey={page}
+        actions={
+          <PillChoiceStrip
+            ariaLabel="Marks"
+            value={page}
+            options={[
+              { value: 'volume', label: 'Volume' },
+              { value: 'time', label: 'Tempo' },
+              { value: 'text', label: 'Text' },
+            ]}
+            onSelect={(next) => {
+              setNotice('');
+              setPage((lastPage = next));
+            }}
+            showCheck={false}
+          />
+        }
+      >
+        <div className={styles.directions}>
+          {page === 'volume' && <VolumeMarks {...marks} />}
+          {page === 'time' && <TimeMarks {...marks} />}
+          {page === 'text' && <TextMarks {...marks} draft={typed} onDraft={setTyped} />}
+          {notice && <small role="alert">{notice}</small>}
+          <MarksInBar {...marks} page={page} />
+        </div>
+      </PillSheet>
+      {discard.prompt}
+    </>
   );
 }
 
