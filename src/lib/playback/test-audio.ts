@@ -54,7 +54,7 @@ export class FakeContext {
         if (to.disconnect) to.disconnect = () => (heard.cancelled = heard.at >= this.currentTime);
         return to;
       },
-      start: (at: number, _from = 0, length = Infinity) => {
+      start: (at: number, ...[, length = Infinity]: number[]) => {
         heard.buffer = (node as unknown as { buffer?: { name: string } }).buffer ?? heard.buffer;
         heard.at = at;
         heard.ends = at + length;
