@@ -1,5 +1,6 @@
 import type { Bank, Take } from './bank';
 import {
+  hasOwn,
   kitFor,
   loudnessFor,
   partOf,
@@ -226,12 +227,7 @@ export function createMixer(context: BaseAudioContext, bank: Bank) {
         glide(parts[part].gain, heard ? gainOf(levels[part] ?? 0) : 0);
       }
     },
-    has: (voice: Voice, sound: KitSound) => {
-      const source = sourceFor(voice, sound);
-      // A sound that fell back to another of the same drum is not its own.
-      return !!source && (sound === 'mallet' || source.id.endsWith(`${voice}:${sound}`));
-    },
-    sourceFor,
+    has: (voice: Voice, sound: KitSound) => hasOwn(choice, voice, sound),
     /** Start one sound. Returns whether anything was ready to play. */
     strike(hit: Hit, time: number, random: () => number = Math.random): boolean {
       const { voice, sound, velocity, damp } = hit;

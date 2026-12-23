@@ -7,6 +7,18 @@ export { PARTS, type KitId, type Part } from './settings';
 
 /** A sound a kit can have, including the soft mallets that roll a cymbal. */
 export type KitSound = Sound | 'mallet';
+const SOUNDS: readonly KitSound[] = [
+  'hit',
+  'rimshot',
+  'cross',
+  'buzz',
+  'half',
+  'open',
+  'pedal',
+  'foot',
+  'bell',
+  'mallet',
+];
 export type SoundKey = `${Voice}:${KitSound}`;
 
 export type KitInfo = {
@@ -177,28 +189,27 @@ export type KitChoice = { kit: KitId; parts?: Partial<Record<Part, KitId>> };
 export const kitFor = ({ kit, parts }: KitChoice, voice: Voice): KitId =>
   parts?.[partOf(voice)] ?? kit;
 
-/** The recorded files a kit can need, shared ones included. */
-export function filesOf(choice: KitChoice): string[] {
-  const files = new Set<string>();
+/** Whether a kit has its own version of a sound, not another stroke standing in for it. */
+export function hasOwn(choice: KitChoice, voice: Voice, sound: KitSound) {
+  const source = sourceOf(kitFor(choice, voice), voice, sound);
+  return !!source && (sound === 'mallet' || source.id.endsWith(`/${voice}:${sound}`));
+}
+
+/** Every sound a kit can play, borrowed ones included. */
+export function sourcesOf(choice: KitChoice): Source[] {
+  const sources = new Map<string, Source>();
   for (const voice of Object.keys(PART_OF) as Voice[])
-    for (const sound of [
-      'hit',
-      'rimshot',
-      'cross',
-      'buzz',
-      'half',
-      'open',
-      'pedal',
-      'foot',
-      'bell',
-      'mallet',
-    ] as const) {
+    for (const sound of SOUNDS) {
       if (sound !== 'hit' && !LEVELS[`${voice}:${sound}`]) continue;
       const source = sourceOf(kitFor(choice, voice), voice, sound);
-      if (source && 'file' in source) files.add(source.file);
+      if (source) sources.set(source.id, source);
     }
-  return [...files];
+  return [...sources.values()];
 }
+/** The recorded files a kit can need. */
+export const filesOf = (choice: KitChoice) => [
+  ...new Set(sourcesOf(choice).flatMap((source) => ('file' in source ? [source.file] : []))),
+];
 export const soundUrl = (file: string) => `/sounds/${file}.mp3?v=${FILES[file]?.[0] ?? 0}`;
 export const megabytes = (files: readonly string[]) =>
   files.reduce((sum, file) => sum + (FILES[file]?.[1] ?? 0), 0) / 1e6;

@@ -1,18 +1,19 @@
 import { scheduleClick, type ClickSound, type CountInLength } from '../count-in';
 import type { DrumSheet, Feel } from '../drums';
 import { createBank, type Bank } from './bank';
-import { type KitChoice, type KitSound, type Source } from './kits';
-import { createMixer, type Mixer } from './mixer';
 import {
-  perform,
-  VOICES,
-  type Performance,
-  type PlayedBar,
-  type Sound,
-  type Stroke,
-  type Voice,
-} from './performance';
+  hasOwn,
+  kitFor,
+  sourceOf,
+  sourcesOf,
+  type KitChoice,
+  type KitSound,
+  type Source,
+} from './kits';
+import { createMixer, type Mixer } from './mixer';
+import { perform, type Performance, type PlayedBar, type Stroke, type Voice } from './performance';
 import { randomFrom, realise, type Hit } from './realise';
+import { saveKit } from './offline';
 import type { KitId, Part } from './settings';
 
 /** How the player sounds, from Settings and the player itself. */
@@ -183,19 +184,21 @@ export function countIn(bar: PlayedBar, length: CountInLength, rate: number) {
   return [...half.map((i, n) => ({ time: early[i].time, label: n + 1 })), ...one];
 }
 
-const needed = (strokes: readonly Stroke[], mixer: Mixer): Source[] => {
+/** The sounds these strokes need from a kit. */
+const needed = (strokes: readonly Stroke[], kit: KitChoice): Source[] => {
   const sources = new Map<string, Source>();
   const want = (voice: Voice, sound: KitSound) => {
-    const source = mixer.sourceFor(voice, sound);
+    const source = sourceOf(kitFor(kit, voice), voice, sound);
     if (source) sources.set(source.id, source);
   };
   for (const { voice, sound, grace } of strokes) {
-    want(voice, sound === 'swell' ? (mixer.has(voice, 'mallet') ? 'mallet' : 'hit') : sound);
-    if (sound === 'buzz' && !mixer.has(voice, 'buzz')) want(voice, 'hit');
+    want(voice, sound === 'swell' ? (hasOwn(kit, voice, 'mallet') ? 'mallet' : 'hit') : sound);
+    if (sound === 'buzz' && !hasOwn(kit, voice, 'buzz')) want(voice, 'hit');
     if (grace) want(grace.voice, 'hit');
   }
   return [...sources.values()];
 };
+const BUILT_IN: KitChoice = { kit: 'modelled' };
 
 type AudioSession = { type: string };
 const audioSession = () =>
@@ -228,9 +231,9 @@ export function createPlayer() {
   /** Bumped by every start and stop, so a slow download cannot start stale music. */
   let ticket = 0;
   let seeds = 1;
+  let swaps = 0;
 
-  /** Must run inside a tap: phones only let sound start from one. */
-  function wake(): AudioContext | null {
+  function open(): AudioContext | null {
     if (!context) {
       const Context =
         window.AudioContext ||
@@ -247,8 +250,13 @@ export function createPlayer() {
       };
       if (sound) applySound(sound);
     }
+    return context;
+  }
+  /** Must run inside a tap: phones only let sound start from one. */
+  function wake(): AudioContext | null {
+    if (!open()) return null;
     window.clearTimeout(resting);
-    if (context.state !== 'running') void context.resume().catch(() => undefined);
+    if (context!.state !== 'running') void context!.resume().catch(() => undefined);
     return context;
   }
   function claimSpeaker(on: boolean) {
@@ -263,8 +271,15 @@ export function createPlayer() {
   }
 
   const kitOf = ({ kit, kitParts }: SoundSettings): KitChoice => ({ kit, parts: kitParts });
+  const kitNow = () => (state.fallback ? BUILT_IN : kitOf(sound!));
+  const load = (strokes: readonly Stroke[], kit: KitChoice) =>
+    Promise.all(needed(strokes, kit).map(bank.load));
+  /** Change to a kit, and let go of the sounds of the one before. */
+  function switchTo(kit: KitChoice) {
+    mixer.setKit(kit);
+    bank.keep(sourcesOf(kit));
+  }
   function applySound(next: SoundSettings, glide = 0) {
-    mixer.setKit(state.fallback ? { kit: 'modelled' } : kitOf(next));
     const { volume, room, levels, muted, solo } = next;
     mixer.setMix({ volume, room, levels, muted, solo }, glide);
     clicks.gain.value = next.clickVolume / 100;
@@ -386,20 +401,18 @@ export function createPlayer() {
     const audio = context!;
     const mine = ++ticket;
     const stale = () => mine !== ticket;
-    const strokes = music.strokes;
-    // Load what this score plays first. The rest of the kit follows while it plays.
-    const load = () => Promise.all(needed(strokes, mixer).map(bank.load));
-    const waiting = needed(strokes, mixer).some((s) => !bank.takes(s));
-    if (waiting) set({ status: 'loading' });
+    const { strokes } = music;
+    if (needed(strokes, kitNow()).some((s) => !bank.takes(s))) set({ status: 'loading' });
     try {
-      await load();
+      await load(strokes, kitNow());
     } catch {
       if (stale()) return;
       // Offline without this kit, most likely. The built-in one always works.
       state = { ...state, fallback: true };
-      mixer.setKit({ kit: 'modelled' });
-      await load().catch(() => undefined);
+      await load(strokes, BUILT_IN).catch(() => undefined);
     }
+    if (stale()) return;
+    switchTo(kitNow());
     // A phone's speaker can take a moment to wake.
     for (let i = 0; i < 40 && audio.state !== 'running' && !stale(); i++)
       await new Promise((resolve) => setTimeout(resolve, 25));
@@ -431,22 +444,13 @@ export function createPlayer() {
     pump();
     stopTimer();
     timer = window.setInterval(pump, PUMP_MS);
-    warm();
+    keep();
   }
-  /** Fetch the rest of the kit quietly, so an edit or another score plays at once. */
-  function warm() {
-    if (!context || !mixer) return;
-    const all: Source[] = [];
-    const sounds: Sound[] = ['hit', 'rimshot', 'cross', 'half', 'open', 'pedal', 'bell'];
-    for (const voice of VOICES)
-      for (const s of sounds) {
-        const source = mixer.sourceFor(voice, s);
-        if (source) all.push(source);
-      }
-    void all.reduce(
-      (chain, source) => chain.then(() => bank.load(source)).catch(() => undefined),
-      Promise.resolve(),
-    );
+  /** Save the rest of the kit quietly, so another score plays with no signal. */
+  function keep() {
+    const saving = (navigator as unknown as { connection?: { saveData?: boolean } }).connection;
+    if (sound && !state.fallback && !saving?.saveData)
+      void saveKit(kitOf(sound)).catch(() => undefined);
   }
 
   /** The sounding run and the music time in it, as heard from the speaker. */
@@ -576,19 +580,24 @@ export function createPlayer() {
     runs = runs.filter((r) => r.start <= now);
     addRun(fresh, now, place);
     set({});
-    void Promise.all(needed(fresh.strokes, mixer).map(bank.load)).catch(() => undefined);
+    void load(fresh.strokes, kitNow()).catch(() => undefined);
     pump();
   }
-  /** Bring in another kit while playing: the old one plays on until it is ready. */
+  /** Bring in another kit while playing. The old one plays on until it is ready. */
   async function swapKit() {
+    const mine = ++swaps;
     const strokes = runs.at(-1)?.music.strokes ?? held?.music.strokes ?? [];
-    await Promise.all(needed(strokes, mixer).map(bank.load)).catch(() => {
+    try {
+      await load(strokes, kitNow());
+    } catch {
+      if (mine !== swaps) return;
       state = { ...state, fallback: true };
-      mixer.setKit({ kit: 'modelled' });
       set({});
-      return Promise.all(needed(strokes, mixer).map(bank.load)).catch(() => undefined);
-    });
-    warm();
+      await load(strokes, BUILT_IN).catch(() => undefined);
+    }
+    if (mine !== swaps) return;
+    switchTo(kitNow());
+    keep();
   }
 
   return {
@@ -615,18 +624,31 @@ export function createPlayer() {
     },
     /** The bars being played, in the order they sound. */
     music: () => runs.at(-1)?.music ?? held?.music ?? null,
+    /** Get a whole kit ready before anything is tapped, so each drum answers at once. */
+    async prepare(settings: SoundSettings) {
+      if (!open()) return;
+      if (state.status === 'stopped') {
+        sound = settings;
+        applySound(sound);
+        switchTo(kitOf(sound));
+      }
+      for (const source of sourcesOf(kitOf(settings)))
+        // Offline, a stroke finds its own way to the built-in kit.
+        if (!source.id.endsWith(':mallet')) await bank.load(source).catch(() => undefined);
+    },
     /** Play single strokes at once, to hear a drum or a chord as it is written. */
     async audition(strokes: Stroke[], settings: SoundSettings) {
       if (!wake() || state.status === 'playing' || state.status === 'counting') return;
       sound = settings;
       applySound(sound);
-      const load = () => Promise.all(needed(strokes, mixer).map(bank.load));
-      try {
-        await load();
-      } catch {
-        mixer.setKit({ kit: 'modelled' });
-        await load().catch(() => undefined);
-      }
+      const kit = kitOf(sound);
+      const ready = await load(strokes, kit).then(
+        () => true,
+        () => load(strokes, BUILT_IN).then(() => false),
+      );
+      // Something else began while this loaded.
+      if (runs.length) return;
+      switchTo(ready ? kit : BUILT_IN);
       const now = context!.currentTime + 0.005;
       for (const stroke of strokes)
         for (const hit of realise(stroke, { has: mixer.has }))

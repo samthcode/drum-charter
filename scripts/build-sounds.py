@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from scipy import signal
+from scipy import ndimage, signal
 
 RATE = 44100
 OUT = Path(__file__).resolve().parent.parent / 'public' / 'sounds'
@@ -103,6 +103,20 @@ def shift_pitch(x, ratio):
 def first_arrival(x, below=-26):
     level = np.max(np.abs(x), axis=1)
     return int(np.argmax(level > level.max() * db(below)))
+
+
+METAL = ('hat', 'ride', 'crash', 'crash2', 'china', 'splash')
+
+
+def tame(x, over=5):
+    """Hold the tick of the stick to a few decibels above the cymbal it strikes. A close microphone
+    catches a spike that lasts a tenth of a millisecond and would sound like a click."""
+    level = np.max(np.abs(x), axis=1)
+    ceiling = level[int(0.005 * RATE) : int(0.08 * RATE)].max() * db(over)
+    gain = np.minimum(1, ceiling / np.maximum(level, 1e-9))
+    n = int(0.0008 * RATE) | 1
+    gain = ndimage.uniform_filter1d(ndimage.minimum_filter1d(gain, 2 * n + 1), n)
+    return x * gain[:, None]
 
 
 def add(a, b):
@@ -226,6 +240,8 @@ def build(kit, sounds, quality=4):
             for strength, key, x in sound.choose():
                 if x.shape[1] < width:
                     x = np.repeat(x, width, axis=1)
+                if name.split(':')[0] in METAL:
+                    x = tame(x)
                 peak = np.abs(x).max()
                 x = x * (0.8 / peak)
                 strokes.append([round(at / RATE, 5), round(len(x) / RATE, 3), round(strength, 3),
