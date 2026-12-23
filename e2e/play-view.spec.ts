@@ -42,11 +42,21 @@ function roadMap(): DrumSheet {
   ];
   return sheet;
 }
-async function library(page: Page, player: Record<string, unknown> = {}) {
+/** Four of its bars, which fit on any screen. */
+function short(): DrumSheet {
+  const { bars } = roadMap();
+  return { ...newDrumSheet('4/4'), name: 'Short', bars: bars.slice(0, 4) };
+}
+async function library(
+  page: Page,
+  player: Record<string, unknown> = {},
+  prefs: Record<string, unknown> = {},
+) {
   const library = emptyLibrary();
   const song = newSong('Northern Lines', 'The Tempos');
   const chart = newChart(song.id);
   const sheet = roadMap();
+  const small = short();
   chart.content.bpm = 150;
   chart.content.sections = [
     { ...newSection('Verse', 'verse'), bars: 8, sheets: [{ ...sheet, id: `${sheet.id}-placed` }] },
@@ -54,11 +64,11 @@ async function library(page: Page, player: Record<string, unknown> = {}) {
   chart.reviewed = true;
   library.songs.push(song);
   library.charts.push(chart);
-  library.sheetMusic = [sheet];
+  library.sheetMusic = [sheet, small];
   await page.goto('/settings/backup');
   await page.evaluate(
     (prefs) => localStorage.setItem('drumcharter:prefs:v1', JSON.stringify(prefs)),
-    { player: { tempo: 160, countIn: 'none', ...player } },
+    { ...prefs, player: { tempo: 160, countIn: 'none', ...player } },
   );
   await page.reload();
   await page.locator('input[type=file]').setInputFiles({
@@ -75,7 +85,7 @@ async function library(page: Page, player: Record<string, unknown> = {}) {
   });
   await button(page, 'Import safely').click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
-  return { chart: chart.id, sheet: sheet.id };
+  return { chart: chart.id, sheet: sheet.id, small: small.id };
 }
 /** The number on the bar the playhead is over, and whether the next one played is all in view. */
 async function watch(page: Page, order: number[], seconds: number) {
@@ -189,8 +199,196 @@ test.describe('phone', () => {
   });
 });
 
+test.describe('phone on its side', () => {
+  test.use({ viewport: { width: 667, height: 375 }, hasTouch: true });
+
+  test('a score that fits can be moved out from under an open panel', async ({ page }) => {
+    const { small } = await library(page);
+    await page.goto(`/sheet-music/${small}/play`);
+    const view = fullScreen(page, 'Short');
+    await expect(view.locator('[data-still]')).toBeVisible();
+    await button(view, /^Loop/).tap();
+    await button(view, 'Bars').tap();
+    await button(view, 'Loop bar 1').tap({ position: { x: 20, y: 20 } });
+    await page.mouse.move(300, 60);
+    await page.mouse.wheel(0, 600);
+    const last = button(view, 'Loop bar 4');
+    await expect(async () => {
+      const box = (await last.boundingBox())!;
+      const panel = (await view.locator('#score-player-panel').boundingBox())!;
+      expect(box.y + 20).toBeLessThan(panel.y);
+    }).toPass();
+    await last.tap({ position: { x: 20, y: 10 } });
+    await expect(button(view, /^Loop, bars 1 to 4/)).toBeVisible();
+  });
+});
+
 test.describe('desktop', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('the controls leave after a cold start, by tap or by key', async ({ page }) => {
+    const { sheet } = await library(page, { loop: true });
+    for (const start of ['tap', 'key']) {
+      await page.goto(`/sheet-music/${sheet}/play`);
+      const view = fullScreen(page);
+      await expect(button(view, 'Play')).toBeFocused();
+      if (start === 'tap') await button(view, 'Play').click();
+      else await page.keyboard.press('Space');
+      await expect(button(view, 'Show controls')).toBeVisible();
+      await expect(view.locator('[data-play-controls]')).toBeHidden({ timeout: 8000 });
+    }
+    // Going through them by keyboard keeps them.
+    const view = fullScreen(page);
+    await button(view, 'Show controls').click();
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(4500);
+    await expect(view.locator('[data-play-controls]')).toBeVisible();
+  });
+
+  test('back goes on past the start of a bar, and a paused move is shown', async ({ page }) => {
+    const { small } = await library(page, { tempo: 100, loop: false });
+    await page.goto(`/sheet-music/${small}/play`);
+    const view = fullScreen(page, 'Short');
+    await expect(view).toBeVisible();
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Space');
+    await expect(button(view, /^Tempo/)).toContainText('Bar 4');
+    for (let i = 0; i < 3; i++) {
+      await page.waitForTimeout(400);
+      await page.keyboard.press('ArrowLeft');
+    }
+    await expect(button(view, /^Tempo/)).toContainText('Bar 1');
+    await page.keyboard.press('Space');
+    await expect(button(view, 'Play')).toBeVisible();
+    for (const bar of [2, 3]) {
+      await page.keyboard.press('ArrowRight');
+      await expect(button(view, /^Tempo/)).toContainText(`Bar ${bar}`);
+    }
+  });
+
+  for (const follow of ['lines', 'slide'])
+    test(`pausing after a loop leaves the music where it is: ${follow}`, async ({ page }) => {
+      const { small } = await library(page, { tempo: 300, loop: true, follow, size: 400 });
+      await page.goto(`/sheet-music/${small}/play`);
+      const view = fullScreen(page, 'Short');
+      await expect(view.locator('[data-still]')).toHaveCount(0);
+      await button(view, 'Play').click();
+      // Once round and a little more.
+      await page.waitForTimeout(4600);
+      const strayed = await view.evaluate(async (dialog) => {
+        const head = dialog.querySelector('[class*="playhead"]')!;
+        const place = () => {
+          const { left, top } = head.getBoundingClientRect();
+          return [left, top];
+        };
+        const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+        dialog.querySelector<HTMLElement>('[data-play]')!.click();
+        await frame();
+        const [x, y] = place();
+        let most = 0;
+        for (let i = 0; i < 45; i++) {
+          await frame();
+          const [left, top] = place();
+          most = Math.max(most, Math.abs(left - x), Math.abs(top - y));
+        }
+        return most;
+      });
+      await expect(button(view, 'Play')).toBeVisible();
+      // A glide to the next line may have been under way.
+      expect(strayed).toBeLessThan(200);
+    });
+
+  test('Escape closes an open panel before the view or the preview', async ({ page }) => {
+    await library(page);
+    await page.goto('/sheet-music');
+    await button(page, /^Road map/).click();
+    const preview = page.getByRole('dialog', { name: 'Road map', exact: true });
+    await button(preview, 'Play full screen').click();
+    const view = fullScreen(page);
+    for (const [within, name] of [
+      [view, /^Kit and mix/],
+      [preview, /^Tempo/],
+    ] as const) {
+      const panel = within.locator('#score-player-panel');
+      await button(within, name).click();
+      await expect(panel).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(panel).toBeHidden();
+      await expect(within).toBeVisible();
+      await expect(button(within, name)).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(within).toBeHidden();
+    }
+  });
+
+  test('what was chosen comes along by Forward too, and the time through with it', async ({
+    page,
+  }) => {
+    await library(page, { tempo: 300 });
+    await page.goto('/sheet-music');
+    await button(page, /^Road map/).click();
+    const preview = page.getByRole('dialog', { name: 'Road map', exact: true });
+    await button(preview, /^Tempo/).click();
+    await button(preview, '75%').click();
+    await button(preview, 'Play').click();
+    await expect(button(preview, /^Tempo/)).toContainText('2×', { timeout: 10_000 });
+    await button(preview, 'Play full screen').click();
+    const view = fullScreen(page);
+    await expect(button(view, /^Tempo .*75% speed/)).toContainText('2×');
+    await page.goBack();
+    await expect(view).toBeHidden();
+    await page.goForward();
+    await expect(button(view, /^Tempo .*75% speed/)).toBeVisible();
+    await button(view, /^Tempo/).click();
+    await button(view, '50%').click();
+    await page.goBack();
+    await expect(view).toBeHidden();
+    await expect(button(preview, /^Tempo .*50% speed/)).toBeVisible();
+  });
+
+  test('the bars going round in the editor go round full screen', async ({ page }) => {
+    await library(page, { loop: false });
+    await page.goto('/sheet-music');
+    await button(page, /^Road map/).click();
+    await button(page.getByRole('dialog', { name: 'Road map', exact: true }), 'Edit').click();
+    const editor = editorOf(page);
+    await button(editor, 'Play').click();
+    await button(editor, 'Loop, whole score').click();
+    await expect(button(editor, 'Loop, this bar')).toBeVisible();
+    await button(editor, 'Play full screen').click();
+    const view = fullScreen(page);
+    await expect(button(view, /^Loop, bar/)).toBeVisible();
+    await button(view, /^Loop/).click();
+    await button(view, 'Off').click();
+    await page.goBack();
+    await expect(view).toBeHidden();
+    await button(editor, 'Play').click();
+    await expect(button(editor, 'Loop, off')).toBeVisible();
+  });
+
+  for (const keepAwake of ['off', 'gig'])
+    test(`the screen is asked to stay awake unless Settings says not to: ${keepAwake}`, async ({
+      page,
+    }) => {
+      await page.addInitScript(() => {
+        const asked = { times: 0 };
+        const request = async () => {
+          asked.times++;
+          return { release: async () => {}, addEventListener: () => {} };
+        };
+        Object.assign(window, { asked });
+        Object.defineProperty(navigator, 'wakeLock', { value: { request } });
+      });
+      const { sheet } = await library(page, {}, { keepAwake });
+      await page.goto(`/sheet-music/${sheet}/play`);
+      const view = fullScreen(page);
+      await button(view, 'Play').click();
+      await expect(button(view, /^Tempo/)).toContainText('Bar 2');
+      const times = await page.evaluate(
+        () => (window as unknown as { asked: { times: number } }).asked.times,
+      );
+      expect(times > 0).toBe(keepAwake !== 'off');
+    });
 
   test('an unsaved draft plays full screen and is left as it was', async ({ page }) => {
     await library(page);
