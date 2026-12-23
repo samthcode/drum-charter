@@ -446,10 +446,13 @@ export function roleLabel(role: Role): string {
 export function resolveSectionTitles(sections: Section[]): Section[] {
   const totals = new Map<Role, number>();
   for (const section of sections) {
-    if (!section.candidate) totals.set(section.role, (totals.get(section.role) ?? 0) + 1);
+    // A cue row keeps the type it had as a section, but is not one of the song's sections.
+    if (!section.candidate && !section.cue)
+      totals.set(section.role, (totals.get(section.role) ?? 0) + 1);
   }
   const counts = new Map<Role, number>();
   return sections.map((section) => {
+    if (section.cue) return section;
     const count = section.candidate ? 0 : (counts.get(section.role) ?? 0) + 1;
     if (!section.candidate) counts.set(section.role, count);
     if (section.titleMode !== 'auto') return section;

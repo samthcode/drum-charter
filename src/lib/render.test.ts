@@ -3,6 +3,7 @@ import { createDemo } from './demo';
 import { buildRenderDocument } from './render';
 import { newSection, uid } from './model';
 import { parseLyrics } from './sectioning';
+import { applyCue, applyNoteText, resolvedSheetLines, sheetLabel } from './sheet';
 import { STAND, type ChartLook } from './print/look';
 import { chartText } from './print/text';
 
@@ -59,7 +60,9 @@ describe('one canonical export model', () => {
   });
   it('drops a cue row unless cues show for it', () => {
     const { song, chart } = createDemo();
-    const cue = { ...newSection('Cue', 'custom'), cue: true, notes: 'Watch the stop' };
+    const cue = newSection('Cue', 'custom');
+    applyCue(cue);
+    applyNoteText(cue, 'Watch the stop');
     chart.content.sections.splice(1, 0, cue);
     const shown = buildRenderDocument(song, chart.content);
     expect(shown.sections[1]).toMatchObject({ cue: true, name: 'Watch the stop', mark: '' });
@@ -70,6 +73,39 @@ describe('one canonical export model', () => {
       exceptions: { [cue.id]: { showCues: true } },
     });
     expect(excepted.sections[1].name).toBe('Watch the stop');
+  });
+  it('prints a cue row’s words wherever they are stored', () => {
+    const { song, chart } = createDemo();
+    const long = 'Hold the last chord until the singer turns round. '.repeat(10).trim();
+    // Short words, words too long for the bar column, an older cue's notes, and no words.
+    const cues = ['Stop on beat 1', long, 'From an older chart', ''].map((words, i) => {
+      const cue = { ...newSection('Cue', 'custom'), cue: true };
+      if (i === 2) cue.notes = words;
+      else applyNoteText(cue, words);
+      return cue;
+    });
+    chart.content.sections = [...cues, ...chart.content.sections];
+    const doc = buildRenderDocument(song, chart.content);
+    expect(doc.sections.slice(0, 4).map((section) => section.name)).toEqual([
+      'Stop on beat 1',
+      long,
+      'From an older chart',
+      'Cue',
+    ]);
+  });
+  it('numbers sections as the chart does when one of them became a cue', () => {
+    const { song, chart } = createDemo();
+    const { sections } = chart.content;
+    applyCue(sections.find((section) => section.role === 'verse')!);
+    const printed = buildRenderDocument(song, chart.content).sections;
+    const lines = resolvedSheetLines(sections);
+    // The two spell "Pre-chorus" with different capitals; the numbers are what must agree.
+    for (const [i, section] of printed.entries())
+      if (!section.cue)
+        expect(section.name.toLowerCase()).toBe(sheetLabel(lines[i], lines)!.toLowerCase());
+    expect(printed.filter((s) => s.role === 'verse' && !s.cue).map((s) => s.name)).toEqual([
+      'Verse 1',
+    ]);
   });
   it('hides lyrics and reports the restriction when permission is absent', () => {
     const { song, chart } = createDemo();

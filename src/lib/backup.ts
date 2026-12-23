@@ -1,4 +1,10 @@
-import { MAX_BACKUP_BYTES, buildLocalBackup, downloadFile, fileSlug } from './library-store';
+import {
+  MAX_BACKUP_BYTES,
+  buildLocalBackup,
+  downloadFile,
+  fileSlug,
+  selectBackupLibrary,
+} from './library-store';
 import { emptyLibrary, uid, type Backup, type Library } from './model-core';
 
 function dateStamp(date = new Date()): string {
@@ -6,6 +12,47 @@ function dateStamp(date = new Date()): string {
 }
 
 export const BACKUP_TOO_LARGE = 'Backup exceeds 20 MB. Try a smaller project.';
+
+type BackupScope = { chartIds?: readonly string[]; setlistId?: string };
+
+/** A library that fails its own checks still goes into a file: a damaged copy beats none. */
+function backupOf(
+  library: Library,
+  { chartIds, setlistId }: BackupScope,
+  preferences?: Backup['preferences'],
+): Backup {
+  try {
+    return buildLocalBackup(library, chartIds, setlistId, preferences);
+  } catch {
+    const envelope = buildLocalBackup(emptyLibrary(), undefined, undefined, preferences);
+    return { ...envelope, library: selectBackupLibrary(library, chartIds, setlistId) };
+  }
+}
+
+/**
+ * Whether a file just made opens again, by the same rules as Import. In a worker, because a
+ * large library takes seconds on a phone. Undefined if the check itself could not run.
+ */
+export function canRestore(json: string): Promise<boolean | undefined> {
+  return new Promise((resolve) => {
+    let worker: Worker;
+    try {
+      worker = new Worker(new URL('../workers/backup-check.worker.ts', import.meta.url));
+    } catch {
+      resolve(undefined);
+      return;
+    }
+    const finish = (restorable?: boolean) => {
+      clearTimeout(timer);
+      worker.terminate();
+      resolve(restorable);
+    };
+    const timer = setTimeout(finish, 60_000);
+    worker.onerror = () => finish();
+    worker.onmessage = (event: MessageEvent<boolean>) => finish(event.data);
+    worker.postMessage(json);
+  });
+}
 
 /** On a full-library overflow, expose independently restorable v1 files.
  * Never divide a score between files. Use real byte counts including the
@@ -43,7 +90,7 @@ export function recoveryFiles(
     part.push(sheet);
   }
   finish();
-  const rest = buildLocalBackup({ ...library, sheetMusic: [] }, undefined, undefined, preferences);
+  const rest = backupOf({ ...library, sheetMusic: [] }, {}, preferences);
   const json = JSON.stringify(rest);
   const songs = encoder.encode(json).length <= limit ? json : null;
   return { scores, songs, oversized, date: dateStamp(new Date()) };
@@ -55,11 +102,12 @@ export function backupJson(backup: Backup): string | null {
   return new TextEncoder().encode(json).byteLength <= MAX_BACKUP_BYTES ? json : null;
 }
 
+/** Returns what was saved, for `canRestore`, or null if it was too large to save. */
 function saveBackupFile(filename: string, backup: Backup) {
   const json = backupJson(backup);
   if (json === null) return null;
   downloadFile(filename, json, 'application/json');
-  return filename;
+  return json;
 }
 
 /** Download a full library backup with a consistent dated filename. */
@@ -69,17 +117,17 @@ export function downloadLibraryBackup(
   preferences?: Backup['preferences'],
 ): string | null {
   const filename = `${prefix}-${dateStamp()}.json`;
-  return saveBackupFile(filename, buildLocalBackup(library, undefined, undefined, preferences));
+  return saveBackupFile(filename, backupOf(library, {}, preferences));
 }
 
 /** Download some arrangements, or a setlist, as a project backup with a dated filename. */
 export function downloadProjectBackup(
   library: Library,
   name: string,
-  scope: { chartIds?: readonly string[]; setlistId?: string },
+  scope: BackupScope,
 ): string | null {
   const filename = `${fileSlug(name)}-project-${dateStamp()}.json`;
-  return saveBackupFile(filename, buildLocalBackup(library, scope.chartIds, scope.setlistId));
+  return saveBackupFile(filename, backupOf(library, scope));
 }
 
 /**
