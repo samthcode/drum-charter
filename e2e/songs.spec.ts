@@ -1,14 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
-import {
-  duplicateChart,
-  emptyLibrary,
-  newChart,
-  newSong,
-  uid,
-  type Library,
-} from '../src/lib/model';
+import { duplicateChart, newSong, uid, type Library } from '../src/lib/model';
 import { setlistFixture } from './setlist-fixture';
 import { expectSheetView, openPillSearch, pillAtRest } from './pill-helpers';
 
@@ -410,12 +403,16 @@ test('chosen songs export together as one document and as one project', async ({
   await exportMenu.click();
   await page.getByRole('menuitem', { name: /^Print \/ Export/ }).click();
   await expect(page).toHaveURL(/\/songs\/export$/);
-  await expect(page.getByText('Selection · 3 songs')).toBeVisible();
+  await expect(
+    page.getByRole('paragraph').filter({ hasText: 'Selection · 3 songs' }),
+  ).toBeVisible();
   await page.getByRole('button', { name: /Plain text/ }).click();
   const text = page.getByLabel('Plain text output');
   for (const song of project.library.songs) await expect(text).toContainText(song.title);
   await page.reload();
-  await expect(page.getByText('Selection · 3 songs')).toBeVisible();
+  await expect(
+    page.getByRole('paragraph').filter({ hasText: 'Selection · 3 songs' }),
+  ).toBeVisible();
 });
 
 test('filters narrow Songs, survive a visit to a chart, and clear', async ({ page }) => {
