@@ -25,6 +25,9 @@ async function importSetlist(page: Page, fixture = setlistFixture()) {
   return fixture;
 }
 
+/** The song a gig is showing, apart from one still on its way out. */
+const onStage = (page: Page) => page.locator('.gig-page:not([data-standby])');
+
 test('gig focus stays compact across songs, with BPM restored when focus exits', async ({
   page,
 }) => {
@@ -51,7 +54,7 @@ test('gig focus stays compact across songs, with BPM restored when focus exits',
   await dock
     .getByRole('button', { name: 'Next song: Up next Paper Satellites', exact: true })
     .click();
-  await expect(page.locator('.lyric-sheet')).toContainText('Lanterns over empty streets');
+  await expect(onStage(page).locator('.lyric-sheet')).toContainText('Lanterns over empty streets');
   await expect(dock.getByRole('button', { name: 'Exit focus view', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dock.getByRole('button', { name: 'Focus view', exact: true })).toBeFocused();
@@ -88,17 +91,17 @@ test('a v1 setlist opens live songs, switches views and navigates through lyrics
     'The streetlights count the miles behind',
   );
   await page.getByRole('button', { name: 'Next song: Up next Paper Satellites' }).click();
-  await expect(page.locator('.lyric-sheet')).toContainText('Lanterns over empty streets');
+  await expect(onStage(page).locator('.lyric-sheet')).toContainText('Lanterns over empty streets');
   await expect(
     page.getByRole('button', { name: /Chart unavailable for this song/ }),
   ).toBeDisabled();
   await page.getByRole('button', { name: 'Previous song' }).click();
-  await expect(page.locator('.lyric-sheet')).toContainText(
+  await expect(onStage(page).locator('.lyric-sheet')).toContainText(
     'The streetlights count the miles behind',
   );
   await page.getByRole('button', { name: 'Next song: Up next Paper Satellites' }).click();
   await page.getByRole('button', { name: 'Next song: Up next Afterglow' }).click();
-  await expect(page.locator('.timeline')).toContainText('Open hats');
+  await expect(onStage(page).locator('.timeline')).toContainText('Open hats');
   await expect(
     page.getByRole('button', { name: /Lyrics unavailable for this song/ }),
   ).toBeDisabled();
@@ -400,7 +403,7 @@ test('multiple arrangements can be selected across searches and added in selecti
   await page.reload();
   await expect(page.locator('.running-entry')).toHaveCount(5);
   await page.locator('.running-song').last().click();
-  await expect(page.locator('.lyric-sheet')).toContainText('Lanterns over empty streets');
+  await expect(onStage(page).locator('.lyric-sheet')).toContainText('Lanterns over empty streets');
   await expect(page.getByRole('button', { name: 'End of set' })).toBeDisabled();
   await expect(page).toHaveURL(new RegExp(`/setlists/${fixture.setlist.id}/play/`));
 });
@@ -482,7 +485,9 @@ for (const mode of ['live arrangement', 'section copies only', 'saved copy']) {
     await dock
       .getByRole('button', { name: 'Next song: Up next Paper Satellites', exact: true })
       .click();
-    await expect(page.locator('.lyric-sheet')).toContainText('Lanterns over empty streets');
+    await expect(onStage(page).locator('.lyric-sheet')).toContainText(
+      'Lanterns over empty streets',
+    );
     await page.getByRole('button', { name: 'Lyric text size', exact: true }).click();
     await expect(slider).toHaveAttribute('aria-valuenow', '29');
     await slider.press('Escape');
@@ -818,7 +823,7 @@ test.describe('gig pages under a finger', () => {
     await importSetlist(page, fixture);
     await page.getByRole('link', { name: 'Start set' }).click();
     const [first, second] = fixture.setlist.entries;
-    const stage = page.locator('.gig-page:not([data-standby])');
+    const stage = onStage(page);
     const passing = page.locator('.gig-page[data-standby]');
     const dock = await page.locator('.gig-dock').elementHandle();
     await expect(stage.getByRole('heading', { name: 'Northbound', exact: true })).toBeVisible();
@@ -844,7 +849,7 @@ test.describe('gig pages under a finger', () => {
     await touch('touchEnd');
     await expect(passing).toHaveCount(0);
     await expect(page).toHaveURL(new RegExp(`/play/${first.id}`));
-    expect(await left()).toBe(0);
+    await expect.poll(left).toBe(0);
 
     // There is nothing before the first song: the page gives a little and returns.
     await drag(100, 300);

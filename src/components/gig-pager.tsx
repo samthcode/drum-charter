@@ -57,7 +57,8 @@ type Drag = {
   pointerId: number;
   x: number;
   y: number;
-  locked: boolean;
+  /** Which way it first went sideways, or 0 while it may still be a scroll or a tap. */
+  locked: -1 | 0 | 1;
   offset: number;
   samples: { x: number; at: number }[];
 };
@@ -260,7 +261,7 @@ export function GigPager({
       pointerId: event.pointerId,
       x: event.clientX,
       y: event.clientY,
-      locked: false,
+      locked: 0,
       offset: 0,
       samples: [],
     };
@@ -279,7 +280,7 @@ export function GigPager({
         return;
       }
       if (prefersReducedMotion()) return;
-      at.locked = true;
+      at.locked = dx < 0 ? -1 : 1;
       stopAnimations();
       event.currentTarget.setPointerCapture(event.pointerId);
     }
@@ -287,7 +288,9 @@ export function GigPager({
       ...at.samples.filter((s) => event.timeStamp - s.at < 100),
       { x: dx, at: event.timeStamp },
     ];
-    at.offset = dragOffset(dx - Math.sign(dx) * LOCK_PX, Boolean(neighbour(dx)));
+    // Counted from where it locked, so the page never jumps as the finger passes its start.
+    const moved = dx - at.locked * LOCK_PX;
+    at.offset = dragOffset(moved, Boolean(neighbour(moved)));
     const peek = neighbour(at.offset) ?? null;
     if (peek !== standby) startTransition(() => setStandby(peek));
     place(at);
