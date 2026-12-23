@@ -4,12 +4,14 @@ import {
   DYNAMICS,
   KIT,
   barMeter,
+  barsKey,
   beatLengths,
   canLink,
   comparePoint,
   conflicts,
   gridTicks,
   isCymbal,
+  joinedBars,
   nextCymbal,
   passageAt,
   signAt,
@@ -45,6 +47,9 @@ export function RepeatTools({
   const overlap = sheet.passages?.some(
     (p) => p !== passage && p.start <= range.end && p.end >= range.start,
   );
+  // Playing a passage again would start or end in the middle of a polyrhythm that crosses it.
+  const whole = joinedBars(sheet, range.start, range.end);
+  const cuts = whole[0] < range.start || whole[1] > range.end;
   function save(fn: (draft: DrumSheet) => void) {
     change(fn);
     modal.current?.close();
@@ -59,12 +64,8 @@ export function RepeatTools({
   }
   function link(s: BarSign) {
     const n = signSize(s);
-    const existing = sheet.bars.slice(bar, bar + n);
-    if (
-      existing.some((b) => b.some((beat) => beat.hits.length)) &&
-      JSON.stringify(existing) !== JSON.stringify(sheet.bars.slice(bar - n, bar))
-    )
-      setReplace(s);
+    const existing = barsKey(sheet, bar, n);
+    if (existing !== barsKey(sheet, bar - n, n) && /"drum"/.test(existing)) setReplace(s);
     else setSign(s);
   }
   function saveRange(remove = false) {
@@ -204,6 +205,11 @@ export function RepeatTools({
               </button>
             </div>
             {overlap && <small role="alert">Choose bars outside the other repeat passage.</small>}
+            {!overlap && cuts && (
+              <small role="alert">
+                A rhythm joins bars {whole[0] + 1}–{whole[1] + 1}. Repeat them together.
+              </small>
+            )}
             {passage && (
               <button type="button" onClick={() => saveRange(true)}>
                 Remove passage repeat
@@ -212,7 +218,11 @@ export function RepeatTools({
             <button
               type="button"
               disabled={
-                overlap || !Number.isInteger(range.plays) || range.plays < 2 || range.plays > 999
+                overlap ||
+                cuts ||
+                !Number.isInteger(range.plays) ||
+                range.plays < 2 ||
+                range.plays > 999
               }
               className={styles.apply}
               onClick={() => saveRange()}

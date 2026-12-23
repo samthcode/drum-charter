@@ -6,6 +6,7 @@ Reusable drum scores at `/sheet-music`, chart and cue attachments, `DrumEditor`,
 
 - `src/lib/drums.ts`, `src/lib/drum-schema.ts` — drum key, beat grid, 48-tick resolution, split beats, validation and schema.
 - `src/lib/drum-notation.ts`, `src/lib/beat-pad-layout.ts` — rhythm spelling (`spellBeat`), beaming, spacing (`measureBeats`, `voiceGeometry`) and `BeatPad` stagger layout.
+- `src/lib/polyrhythm-notation.ts`, `src/lib/polyrhythm-edit.ts`, `src/components/polyrhythm-*.tsx` — polyrhythm engraving, editing rules and the editor's layer labels.
 - `src/components/sheet-music-page.tsx`, `src/components/sheet-music.tsx` — `/sheet-music` library, folders, filters, previews, `MusicReader` and inline `SheetScaleBar` / `SheetScaleShelf`.
 - `src/components/drum-editor.tsx`, `src/components/drum-stave.tsx`, `src/components/music-symbols.ts` — touch/kit editor, filmstrip, SVG score renderer and embedded Leland outlines.
 - Score export (`/sheet-music/:id/export`) uses the shared export page; see [setlists-gig-export.md](setlists-gig-export.md).
@@ -22,6 +23,8 @@ Reusable drum scores at `/sheet-music`, chart and cue attachments, `DrumEditor`,
 - **No runtime notation fonts:** `music-symbols.ts` embeds outlines derived from Leland 0.77 (SIL OFL 1.1 in `public/music-OFL.txt`) and Edwin Bold for short labels (see `public/fonts/Edwin-OFL.txt`). Never fetch notation fonts or renderers at runtime.
 - **Isolation from playback:** Sheet music placements never affect Play & follow timing. Gig mode and frozen setlist versions allow read-only previews only (no editing or scaling).
 - **One engraver, in print too:** Chart and setlist exports print `Section.sheets` and `LyricCue.sheets` inline, skipping `hidden` placements and honouring each placement's `scale`. Print engraving walks `DrumSystem`'s element tree into shapes (`src/lib/print/notation.tsx`), so `DrumSystem` must stay a pure function of its props (no hooks). Repeat signs are Leland's own glyph (`repeat1Bar`); add a notation symbol only from the font, never as a hand-drawn shape.
+- **Polyrhythms are extra layers over whole beats:** `DrumSheet.polyrhythms` holds equal steps over a run of up to four bars' worth of beats, at most two over any beat, and a hit's `tick` there is its step. Ordinary hits stay in `bars`. The beats a polyrhythm covers are engraved together as one region (`polyrhythmRegions`), where nothing may overlap: widen a little, then nudge a notehead, and never move a bar to another line for a nudge.
+- **Never cut a polyrhythm:** bars that share one move, copy, repeat and export as a unit. Take ranges with `joinedBars` or `openingBars`, and insert at a `gapAfter`.
 - **Backup rules:** Full library backups preserve `sheetMusic`, empty folders and explicit deletions. Scoped (project/setlist) backups omit library lists and extract unique attached scores from live and frozen charts on export/import.
 
 ## Non-obvious gotchas
@@ -37,6 +40,6 @@ Reusable drum scores at `/sheet-music`, chart and cue attachments, `DrumEditor`,
 ## Verification checklist
 
 - Unit tests: `src/lib/drum-notation.test.ts` (grids, split beats, tuplets, 32nd beams) and `src/lib/sheet-music-model.test.ts` (identity, remapping, Cut, backup round trips).
-- Engraving collision tests: assert non-overlap and clearance invariants only (never exact coordinates or glyph dimensions), paired with visual spot-checks.
-- Browser tests: `e2e/sheet-music.spec.ts` and production `e2e/pwa.spec.ts` (cold offline launch of `/sheet-music` and gig view).
+- Engraving collision tests: assert non-overlap and clearance invariants only (never exact coordinates or glyph dimensions), paired with visual spot-checks. `src/lib/polyrhythm-engraving.test.ts` compares the real outlines of polyrhythms.
+- Browser tests: `e2e/sheet-music.spec.ts`, `e2e/polyrhythm.spec.ts` and production `e2e/pwa.spec.ts` (cold offline launch of `/sheet-music` and gig view).
 - Visual spot-checks: compare against [docs/score-spacing.png](../score-spacing.png) for mixed beats, accents, tuplets, flams and ghost notes; verify sliding off the entry stave cancels a hit; verify exported PDFs match the export preview (including time-signature changes and long titles).

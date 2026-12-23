@@ -6,6 +6,7 @@ import {
   describeScore,
   DRUMS,
   isFoot,
+  joinedBars,
   headOf,
   hasGrace,
   signAt,
@@ -29,25 +30,23 @@ import {
   measureBeats,
   chordLayout,
   secondaryBeams,
-  graceChord,
   restSpans,
-  scoreLines,
-  SIGN_SPAN,
-  staveLead,
   stemLength,
-  type StaveLine,
 } from '@/lib/drum-notation';
-import { curve, graceSlur, GraceGroup } from './drum-curves';
-import { symbols } from './music-symbols';
+import {
+  continues,
+  engraveRegions,
+  glyphInk,
+  regionBeats,
+  type Box,
+  type PlacedRegion,
+} from '@/lib/polyrhythm-notation';
+import { scoreLines, SIGN_SPAN, staveLead, type StaveLine } from '@/lib/score-lines';
+import { curve } from './drum-curves';
+import { beamOffset, glyph, heads, line } from './drum-glyphs';
+import type { symbols } from './music-symbols';
+import { PolyrhythmStave, strokeLabels } from './polyrhythm-stave';
 import styles from './drum-stave.module.css';
-
-// All geometry uses ten units per staff space. x is the centre of a notehead.
-function glyph(symbol: keyof typeof symbols, x: number, y: number, scale = 1) {
-  return <path transform={`translate(${x} ${y}) scale(${scale})`} d={symbols[symbol]} />;
-}
-function line(x: number, y: number, x2: number, y2: number, width = 1.2) {
-  return <line x1={x} y1={y} x2={x2} y2={y2} stroke="currentColor" strokeWidth={width} />;
-}
 
 function metre(value: string, y: number, start = 39) {
   return [...value].map((digit, i) => (
@@ -55,107 +54,7 @@ function metre(value: string, y: number, start = 39) {
   ));
 }
 
-function heads(
-  hits: DrumHit[],
-  x: number,
-  feet: boolean,
-  dotted: boolean,
-  beat?: DrumBeat,
-  marks?: { buzzY?: number; rollY?: number },
-) {
-  const chord = chordLayout(hits, feet);
-  const left = x + Math.min(...chord.map((head) => head.left));
-  const grace = graceChord(hits);
-  const top = Math.min(...chord.map((h) => h.y));
-  const bottom = Math.max(...chord.map((h) => h.y));
-  // On a ghosted floor tom over a ghosted kick, the two voices share
-  // only one space. Shorten their facing curves to leave a gap.
-  const closeGhosts =
-    hits.some((h) => h.mark === 'ghost' && h.drum === (feet ? 'kick' : 'floor')) &&
-    beat?.hits.some(
-      (h) => h.tick === hits[0].tick && h.mark === 'ghost' && h.drum === (feet ? 'floor' : 'kick'),
-    );
-  const upper = closeGhosts && feet ? 3.7 : 8;
-  const lower = closeGhosts && !feet ? 3.7 : 8;
-  const right = x + Math.max(...chord.map((h) => h.right));
-  const owner = chord.find((h) => hasGrace(h.hit));
-  const graceX = left - 12;
-  const feetHere =
-    feet || !owner
-      ? []
-      : (beat?.hits.filter((h) => isFoot(h.drum) && h.tick === owner?.hit.tick) ?? []);
-  return (
-    <>
-      {grace.length > 0 && (
-        <>
-          <g transform={`translate(${graceX} 0)`}>
-            <GraceGroup notes={grace} drag={owner?.hit.stroke === 'drag'} />
-          </g>
-          {owner &&
-            grace.length === 1 &&
-            graceSlur({
-              stem: graceX,
-              source: grace[0].y,
-              x: x + owner.offset,
-              y: owner.y,
-              rising: grace[0].y - owner.y >= 10,
-              ghost: owner.hit.mark === 'ghost',
-              drag: owner.hit.stroke === 'drag',
-              blocked: (px, py) =>
-                (!feet && px >= x + 5 && py < bottom) ||
-                (Math.abs(px - x - 6) < 6 &&
-                  ((marks?.buzzY !== undefined && Math.abs(py - marks.buzzY) < 6) ||
-                    (marks?.rollY !== undefined && Math.abs(py - marks.rollY) < 11))) ||
-                chord.some(
-                  (h) =>
-                    h !== owner &&
-                    px >= x + h.left - 1 &&
-                    px <= x + h.right + 1 &&
-                    Math.abs(py - h.y) < (h.hit.mark === 'ghost' ? 9 : 6.5),
-                ) ||
-                feetHere.some(
-                  (h) => px >= x - 14 && py > KIT[h.drum].y * 10 - (h.mark === 'ghost' ? 9 : 7),
-                ) ||
-                (owner.y <= -10 && px >= x + owner.offset - 11 && Math.abs(py + 10) < 2),
-            })}
-        </>
-      )}
-      {chord[0].groupedGhost && (
-        <path
-          d={`M${left + 3} ${top - upper} Q${left - 3} ${(top + bottom) / 2} ${left + 3} ${bottom + lower} M${right - 3} ${top - upper} Q${right + 3} ${(top + bottom) / 2} ${right - 3} ${bottom + lower}`}
-          stroke="currentColor"
-          strokeWidth="1.4"
-          fill="none"
-        />
-      )}
-      {chord.map(({ hit, y, offset, dotX, dotY, groupedGhost }) => {
-        const space = KIT[hit.drum].y;
-        const head = headOf(hit);
-        const centre = x + offset;
-        return (
-          <g key={hit.drum}>
-            {space <= -1 && line(centre - 10, -10, centre + 10, -10, 1.5)}
-            {glyph(head, centre, y)}
-            {hit.mark === 'ghost' && !groupedGhost && (
-              <path
-                transform={`translate(${centre} ${y})`}
-                d={`M-8 -${upper}Q-14 0 -8 ${lower}M8 -${upper}Q14 0 8 ${lower}`}
-                stroke="currentColor"
-                strokeWidth="1.4"
-                fill="none"
-              />
-            )}
-            {dotted && <circle cx={x + dotX} cy={dotY} r={1.65} />}
-          </g>
-        );
-      })}
-    </>
-  );
-}
-
 type BeatLayout = ReturnType<typeof measureBeats>[number];
-// Beams are 5 units thick, 2.5 apart, stacked from the stem tip towards the heads.
-const beamOffset = (level: number) => 2.5 + 7.5 * (level - 1);
 // Distance above and below the centre of each Leland rest.
 const restBounds = { 4: [17, 14], 8: [9, 11], 16: [9, 21], 32: [19, 21] };
 
@@ -234,7 +133,12 @@ function voiceGeometry(layout: BeatLayout, feet: boolean, both: boolean) {
   return { runs, positions, padding, numberY: edge + dir * 11 };
 }
 
-type SystemBeat = BeatLayout & { geometry: ReturnType<typeof voiceGeometry>[] };
+type SystemBeat = BeatLayout & {
+  geometry: ReturnType<typeof voiceGeometry>[];
+  /** The polyrhythms that engrave this beat, and its start on their clock. */
+  region?: PlacedRegion;
+  at: number;
+};
 
 function Voice({ layout, feet }: { layout: SystemBeat; feet: boolean }) {
   const { beat, start, width, place } = layout;
@@ -364,10 +268,25 @@ export type BarLayout = ReturnType<typeof computeSystem> & {
 };
 
 /** Ink either side of a selection boundary, including flags and grace notes. */
-export function beatVisualSpan(layout: BeatLayout, from = 0, to = layout.length) {
+export function beatVisualSpan(layout: SystemBeat, from = 0, to = layout.length) {
   const { start, width, place, steps } = layout;
   let left = Infinity;
   let right = -Infinity;
+  if (layout.region) {
+    // A polyrhythm can leave a whole beat without an onset, so start from the beat itself.
+    left = start + width * place(from) - 7;
+    right = left + 14;
+    for (const c of layout.region.columns) {
+      if (c.at < layout.at + from || c.at >= layout.at + to) continue;
+      left = Math.min(left, c.x - c.left);
+      right = Math.max(right, c.x + c.right);
+    }
+    for (const r of layout.region.rests) {
+      if (r.at < layout.at + from || r.at >= layout.at + to) continue;
+      left = Math.min(left, r.x - 6);
+      right = Math.max(right, r.x + 6);
+    }
+  }
   for (const step of steps) {
     if (step.at < from || step.at >= to || (step.empty && !step.rests.some(Boolean))) continue;
     const x = start + width * place(step.at);
@@ -382,8 +301,17 @@ function anchor(parts: MusicPart[], p: Point) {
   const part = parts.find((b) => b.indexBar === p.bar);
   const l = part?.layouts[p.beat - part.from];
   if (!l) return;
+  if (l.region) {
+    const column = l.region.columns.find((c) => Math.round(c.at) === l.at + p.tick);
+    const x = column?.x ?? l.region.xAt(l.at + p.tick);
+    return { x, hands: column?.hits ?? [], column };
+  }
   const step = l.steps.find((s) => Math.round(s.at) === p.tick);
-  return { x: l.start + l.width * l.place(step?.at ?? p.tick), hands: step?.hands ?? [] };
+  return {
+    x: l.start + l.width * l.place(step?.at ?? p.tick),
+    hands: step?.hands ?? [],
+    column: undefined,
+  };
 }
 
 // Plan ties after horizontal justification but before measuring the margins.
@@ -395,6 +323,11 @@ function swellTie(parts: MusicPart[], width: number, e: Extract<Expression, { ki
   const y = KIT[e.drum].y * 10;
   function endpoint(p: typeof a) {
     if (!p) return;
+    const stem = p.column?.stems.find((s) => s.hits.some((h) => h.drum === e.drum));
+    if (stem) {
+      const head = chordLayout(stem.hits, stem.dir > 0).find((h) => h.hit.drum === e.drum)!;
+      return p.x + stem.shift + head.offset;
+    }
     const head = chordLayout(p.hands, false).find((h) => h.hit.drum === e.drum);
     if (head) return p.x + head.offset;
   }
@@ -405,9 +338,17 @@ function swellTie(parts: MusicPart[], width: number, e: Extract<Expression, { ki
   let leftTip = y - 7,
     rightTip = y - 7;
   const higher = (h: DrumHit) => KIT[h.drum].y * 10 <= y && !hasGrace(h);
-  let lower = !!a && !!b && [a, b].every((p) => p.hands.every(higher));
+  let lower = !!a && !!b && [a, b].every((p) => !p.column && p.hands.every(higher));
   for (const part of parts)
     for (const l of part.layouts) {
+      // Rise over everything the polyrhythms put in the way.
+      for (const [left, top, right] of l.region?.ink ?? []) {
+        if (right < start + 9 || left > end - 4) continue;
+        lower = false;
+        clearance = Math.min(clearance, top - 5);
+        if (left < start + 15) leftTip = Math.min(leftTip, top - 3);
+        if (right > end - 9) rightTip = Math.min(rightTip, top - 3);
+      }
       const { runs, positions } = l.geometry[0];
       for (const [i, run] of runs.entries()) {
         const xs = run.map((r) => l.start + l.width * l.place(r.at));
@@ -433,17 +374,41 @@ function swellTie(parts: MusicPart[], width: number, e: Extract<Expression, { ki
     };
   const left = start + (a ? 12 : 0),
     right = b ? Math.min(end - 6, b.x + 2) : end;
-  const peak = Math.min(
-    leftTip - 7,
-    rightTip - 7,
-    clearance,
-    y - 10 - Math.min(14, (right - left) / 7),
-  );
-  const shoulder = Math.min(26, (right - left) * 0.29);
-  const from = a ? leftTip : peak + 3,
-    to = b ? rightTip : peak + 3;
-  // Two joined cubics keep a smooth, tapered edge over long holds.
   const mid = (left + right) / 2;
+  const shoulder = Math.min(26, (right - left) * 0.29);
+  const heights = () => {
+    const peak = Math.min(
+      leftTip - 7,
+      rightTip - 7,
+      clearance,
+      y - 10 - Math.min(14, (right - left) / 7),
+    );
+    return { peak, from: a ? leftTip : peak + 3, to: b ? rightTip : peak + 3 };
+  };
+  // The ends fall towards their notes, so lift whichever one meets a polyrhythm on the way.
+  const obstacles = parts
+    .flatMap((p) => p.layouts.flatMap((l) => l.region?.ink ?? []))
+    .filter(([l, , r]) => r >= start + 9 && l <= end - 4);
+  for (let lifts = 0; lifts < 80; lifts++) {
+    const { peak, from, to } = heights();
+    const meets = (x: number, tip: number, dx: number) =>
+      Array.from({ length: 21 }, (_, i) => i / 20).some((t) => {
+        const u = 1 - t;
+        const at =
+          u ** 3 * x + 3 * u * u * t * (x + dx * 0.36) + 3 * u * t * t * (x + dx) + t ** 3 * mid;
+        const bow = peak + (tip - peak) * (u ** 3 + 0.66 * u * u * t);
+        return obstacles.some(
+          ([l, top, r, bottom]) =>
+            at > l - 2 && at < r + 2 && bow > top - 2.5 && bow < bottom + 2.5,
+        );
+      });
+    const [atLeft, atRight] = [meets(left, from, shoulder), meets(right, to, -shoulder)];
+    if (atLeft) leftTip -= 3;
+    if (atRight) rightTip -= 3;
+    if (!atLeft && !atRight) break;
+  }
+  const { peak, from, to } = heights();
+  // Two joined cubics keep a smooth, tapered edge over long holds.
   const side = (x: number, tip: number, h: number, dx: number, reverse = false) => {
     const near = `${x + dx * 0.36} ${h + (tip - h) * 0.22}`,
       far = `${x + dx} ${h}`;
@@ -494,30 +459,36 @@ export function computeSystem(
           : joined
             ? 0
             : 23;
-    const lead =
-      (opening ? 17 : 0) +
-      staveLead(
-        beats[from],
-        change ??
-          (index || (joined && !stave.showMeter) ? 'barline' : stave.showMeter ? meter : 'clef'),
-      );
-    const hits = beats.flatMap((b) => b.hits);
-    const hands = hits.some((h) => !isFoot(h.drum));
+    const regions = sheet && !linked ? regionBeats(sheet, indexBar, interactive) : [];
+    // A polyrhythm that crosses the barline keeps its steps even, and draws the barline itself.
+    const continued = !!index && !change && !!regions[from] && continues(sheet!, indexBar, from);
+    const lead = continued
+      ? 0
+      : (opening ? 17 : 0) +
+        staveLead(
+          beats[from],
+          change ??
+            (index || (joined && !stave.showMeter) ? 'barline' : stave.showMeter ? meter : 'clef'),
+          regions[from]?.left,
+        );
+    const hits = beats.flatMap((b, i) => (regions[i] ? [] : b.hits));
     const feet = hits.some((h) => isFoot(h.drum));
-    const spans = [
-      restSpans(beats, false, from, to, currentMeter),
-      restSpans(beats, true, from, to, currentMeter),
-    ];
-    const layouts = measureBeats(
-      { beats, lengths, bar: indexBar, expressions: sheet?.expressions },
+    // Silent beats beside a polyrhythm still need their rests.
+    const hands = hits.some((h) => !isFoot(h.drum)) || (!feet && regions.some(Boolean));
+    const spans = [false, true].map((foot) =>
+      restSpans(beats, foot, from, to, currentMeter, regions),
+    );
+    const measured = measureBeats(
+      { beats, lengths, bar: indexBar, expressions: sheet?.expressions, regions },
       interactive,
-    )
-      .slice(from, to)
-      .map((l) => ({
-        ...l,
-        width: linked ? SIGN_SPAN / beats.length : l.width,
-        geometry: [false, true].map((foot) => voiceGeometry(l, foot, hands && feet)),
-      }));
+    );
+    const layouts = measured.slice(from, to).map((l): SystemBeat => ({
+      ...l,
+      width: linked ? SIGN_SPAN / beats.length : l.width,
+      geometry: [false, true].map((foot) => voiceGeometry(l, foot, hands && feet)),
+      region: undefined,
+      at: 0,
+    }));
     return {
       indexBar,
       prefix,
@@ -531,6 +502,7 @@ export function computeSystem(
       from,
       lead,
       change,
+      continued,
       complete: to === beats.length,
     };
   });
@@ -549,6 +521,32 @@ export function computeSystem(
     }
     if (part.closing) x += 13;
   }
+  const regions = sheet
+    ? engraveRegions(
+        sheet,
+        parts.flatMap((p) =>
+          p.sign
+            ? []
+            : p.layouts.map((l, i) => ({
+                bar: p.indexBar,
+                beat: p.from + i,
+                start: l.start,
+                width: l.width,
+              })),
+        ),
+        width,
+        interactive,
+        parts.flatMap(({ change, indexBar, lead, prefix, layouts: [{ start }] }, i) =>
+          i && change ? [{ bar: indexBar, left: start - lead, right: start - lead + prefix }] : [],
+        ),
+      )
+    : [];
+  for (const region of regions)
+    for (const { bar, beat, start } of region.source.beats) {
+      const part = parts.find((p) => p.indexBar === bar);
+      const layout = part?.layouts[beat - part.from];
+      if (layout) Object.assign(layout, { region, at: start });
+    }
   const first = parts[0],
     last = parts.at(-1)!;
   const startPoint = { bar: first.indexBar, beat: first.from, tick: 0 };
@@ -566,13 +564,18 @@ export function computeSystem(
       14,
       ...ties.map((t) => -t.top),
       ...parts.flatMap((p) => (p.hands ? p.layouts.map((l) => l.geometry[0].padding) : [])),
+      ...regions.map((r) => 6 - r.top),
     ) + cushion;
   const inkBelow =
     Math.max(
       12,
       ...parts.flatMap((p) => (p.feet ? p.layouts.map((l) => l.geometry[1].padding) : [])),
+      ...regions.map((r) => r.bottom - 34),
     ) + cushion;
-  const hits = layouts.flatMap((l) => l.beat.hits);
+  const hits = [
+    ...layouts.flatMap((l) => (l.region ? [] : l.beat.hits)),
+    ...regions.flatMap((r) => r.columns.flatMap((c) => c.hits)),
+  ];
   const sticking = hits.some((h) => h.hand);
   const choke = hits.some((h) => h.technique === 'choke');
   const labelY = -inkAbove - 7;
@@ -583,6 +586,7 @@ export function computeSystem(
     (parts.some((p) => p.closing && p.closing.plays > 2) ? 16 : 0);
   const below = inkBelow + (expressions.some((e) => e.kind !== 'swell') ? 26 : 0);
   const height = above + 40 + below;
+  const baseline = 27 + below;
   const meterRight = top.length === 2 ? 64 : 50;
   const partBoxes = interactive
     ? parts.map(({ layouts: partLayouts }) => {
@@ -590,6 +594,8 @@ export function computeSystem(
         // Beats meet halfway between their notes. A split beat keeps the room up to the next
         // beat's first note, so an eighth with nothing written still gets its share.
         const seam = (i: number) => {
+          const next = partLayouts[i + 1];
+          if (next.region) return next.region.seam(next.at);
           const middle = (spans[i].right + spans[i + 1].left) / 2;
           return partLayouts[i].beat.split || !partLayouts[i].beat.hits.length
             ? Math.max(middle, spans[i + 1].left - 6)
@@ -627,11 +633,14 @@ export function computeSystem(
     : [];
   return {
     parts,
+    regions,
     width,
     above,
     height,
     partBoxes,
     labelY,
+    playsY: 8 - above,
+    baseline,
     sticking,
     expressions,
     startPoint,
@@ -662,13 +671,91 @@ export function computeBarLayout(
 ): BarLayout {
   const group = editorBars(bar, sheet, offset);
   const stave = { ranges: group.ranges, showMeter: true, width: group.linked ? 320 : 0 };
-  const computed = computeSystem(group.bars, meter, stave, true, false, sheet, group.offset);
-  return {
-    ...computed,
-    viewBoxWidth: computed.width + 2,
-    viewBoxHeight: computed.height,
-    boxes: computed.partBoxes[0],
-  };
+  return framed(computeSystem(group.bars, meter, stave, true, false, sheet, group.offset));
+}
+/** The same for a run of bars, with the boxes of all their beats in order. */
+export function computeBarsLayout(sheet: DrumSheet, from: number, to: number): BarLayout {
+  const bars = sheet.bars.slice(from, to + 1);
+  const ranges = bars.map((beats, i) => {
+    const meter = barMeter(sheet, from + i);
+    const change = i > 0 && meter !== barMeter(sheet, from + i - 1) ? meter : undefined;
+    return { bar: i, from: 0, to: beats.length, change };
+  });
+  const stave = { ranges, showMeter: true, width: 0 };
+  return framed(computeSystem(bars, barMeter(sheet, from), stave, true, false, sheet, from));
+}
+const framed = (system: ReturnType<typeof computeSystem>): BarLayout => ({
+  ...system,
+  viewBoxWidth: system.width + 2,
+  viewBoxHeight: system.height,
+  boxes: system.partBoxes.flat(),
+});
+
+/** Where the room for a tick of a beat starts, or nothing for a beat on another line. */
+export function beatLeft({ parts }: BarLayout, { bar, beat, tick }: Point) {
+  const part = parts.find((p) => p.indexBar === bar);
+  const l = part?.layouts[beat - part.from];
+  return l && (l.region ? l.region.seam(l.at + tick) : l.start + l.width * l.place(tick) - 12);
+}
+/** Boxes around everything drawn, for controls that share the space around the music. Beats
+ * without a polyrhythm count as one block for each voice. */
+export function staveInk(layout: BarLayout, meter: string): Box[] {
+  const { parts, regions, width, labelY, sticking, baseline, ties, expressions } = layout;
+  const ink: Box[] = [[0, -1, width, 41], glyphInk('clef', 15, 20)];
+  const [top, bottom] = meter.split('/');
+  ink.push([33, -2, top.length === 2 ? 64 : 48, 42]);
+  if (bottom.length === 2) ink.push([33, 18, 64, 42]);
+  for (const { layouts, hands, feet } of parts)
+    for (const l of layouts) {
+      if (l.region) continue;
+      const { left, right } = beatVisualSpan(l);
+      if (left > right) continue;
+      if (hands) ink.push([left, -l.geometry[0].padding, right, 0]);
+      if (feet) ink.push([left, 40, right, 40 + l.geometry[1].padding]);
+      if (l.beat.hits.some((h) => h.hand || h.technique === 'choke'))
+        ink.push([left - 4, labelY - (sticking ? 24 : 9), right + 4, labelY + 9]);
+    }
+  for (const { ink: boxes, columns } of regions) {
+    ink.push(...boxes);
+    for (const { x, hits } of columns)
+      if (hits.some((h) => h.hand || h.technique === 'choke'))
+        ink.push([x - 18, labelY - (sticking ? 24 : 9), x + 18, labelY + 9]);
+  }
+  if (ties.length) ink.push([0, Math.min(...ties.map((t) => t.top)), width, 0]);
+  if (expressions.some((e) => e.kind !== 'swell'))
+    ink.push([parts[0].layouts[0].start - 20, baseline - 13, width, baseline + 9]);
+  if (parts.some((p) => p.closing)) ink.push([width - 44, -layout.above, width, 0]);
+  return ink;
+}
+
+/** A notehead on the stave and the layers that play it: a polyrhythm's place in the score, or
+ * -1 for the beats' own hits, each with its step or tick. */
+export type StaveNote = Point & { x: number; y: number; players: Map<number, number> };
+export function staveNotes({ parts, regions }: BarLayout): StaveNote[] {
+  const notes = regions.flatMap(({ source, columns }) =>
+    columns.flatMap(({ x, at, stems, hits, players }) => {
+      const { bar, beat, start } = source.beats.findLast((b) => b.start <= at + 1e-6)!;
+      return hits.map((hit) => {
+        const stem = stems.find((s) => s.hits.some((h) => h.drum === hit.drum));
+        const layers = players.get(hit.drum)!.map((v): [number, number] => {
+          const { rhythm, events } = source.voices[v];
+          return [rhythm ?? -1, events.find((e) => Math.abs(e.at - at) < 0.5)!.tick];
+        });
+        const y = KIT[hit.drum].y * 10;
+        const tick = Math.round(at - start);
+        return { bar, beat, tick, x: x + (stem?.shift ?? 0), y, players: new Map(layers) };
+      });
+    }),
+  );
+  for (const { indexBar, from, layouts, sign } of parts)
+    for (const [i, l] of sign ? [] : layouts.entries())
+      for (const { drum, tick } of l.region ? [] : l.beat.hits) {
+        const at = l.steps.find((s) => Math.round(s.at) === tick)?.at ?? tick;
+        const place = { bar: indexBar, beat: from + i, tick };
+        const x = l.start + l.width * l.place(at);
+        notes.push({ ...place, x, y: KIT[drum].y * 10, players: new Map([[-1, tick]]) });
+      }
+  return notes;
 }
 
 type Selection = {
@@ -676,10 +763,12 @@ type Selection = {
   active?: number;
   /** The selected eighth of a split beat. */
   activeCell?: number;
-  /** A run of selected beats, first to last, drawn as one highlight in place of `active`. */
-  activeRange?: readonly [number, number];
+  /** A selection of any other width, drawn in place of `active`. */
+  highlight?: { left: number; width: number; range?: boolean };
   selectBeat?: (index: number, cell?: number) => void;
   layout?: ReturnType<typeof computeSystem>;
+  /** The polyrhythm being edited, by its place in the score, or -1 for the beats' own hits. */
+  rhythm?: number;
 };
 export function DrumBar({
   bar,
@@ -698,12 +787,13 @@ export function DrumSystem({
   stave,
   active,
   activeCell,
-  activeRange,
+  highlight,
   selectBeat,
   layout,
   repeats,
   numberAll,
   sheet,
+  rhythm,
 }: {
   strip?: 'start' | 'continue';
   stripHalf?: 0 | 1;
@@ -716,43 +806,45 @@ export function DrumSystem({
 } & Selection) {
   const [top, bottom] = meter.split('/');
   const system = layout ?? computeSystem(bars, meter, stave, !!selectBeat, false, sheet);
-  const { parts, width, above, height, partBoxes, labelY, sticking } = system;
+  const { parts, width, above, height, partBoxes, labelY, playsY, sticking } = system;
   // Closing dots can make a paired sign's second cell slightly wider.
   const seam = stripHalf === undefined ? 0 : parts[1].layouts[0].start - parts[1].lead;
+  // Thumbnails share one scale, unless a polyrhythm stands taller or hangs lower than that.
+  const [stripTop, stripBottom] = system.regions.length
+    ? [Math.max(96, above), Math.max(136, height - above)]
+    : [96, 136];
+  const stripFrame = (left: number, across: number) =>
+    `${left} ${-stripTop} ${across} ${stripTop + stripBottom}`;
   return (
     <svg
       className={styles.bar}
       viewBox={
         stripHalf !== undefined
-          ? `${stripHalf ? seam : 0} -96 ${stripHalf ? width - seam : seam} 232`
+          ? stripFrame(stripHalf ? seam : 0, stripHalf ? width - seam : seam)
           : strip
-            ? `0 -96 ${width} 232`
+            ? stripFrame(0, width)
             : `0 ${-above} ${width + 2} ${height}`
       }
       aria-hidden="true"
       fill="currentColor"
     >
+      {highlight && (
+        <rect
+          x={highlight.left}
+          y={-above + 1}
+          width={highlight.width}
+          height={height - 2}
+          rx={9}
+          fill="var(--hl-fill, var(--selection-fill, #1b1b20))"
+          stroke={highlight.range ? 'var(--hl-ink, currentColor)' : undefined}
+          strokeOpacity={0.4}
+        />
+      )}
       {selectBeat &&
+        !highlight &&
         partBoxes.map((boxes, part) =>
           boxes.map((box, i) => {
             const fill = 'var(--hl-fill, var(--selection-fill, #1b1b20))';
-            if (activeRange) {
-              if (activeRange[0] !== i) return null;
-              const last = boxes[activeRange[1]];
-              return (
-                <rect
-                  key={`${part}-range`}
-                  x={box.left}
-                  y={-above + 1}
-                  width={last.left + last.width - box.left}
-                  height={height - 2}
-                  rx={9}
-                  fill={fill}
-                  stroke="var(--hl-ink, currentColor)"
-                  strokeOpacity={0.4}
-                />
-              );
-            }
             if (active !== i) return null;
             const cell = box.cells?.[activeCell ?? 0];
             // The chosen eighth takes the selection; the rest of its beat a quieter tint.
@@ -841,17 +933,14 @@ export function DrumSystem({
                       .reverse()
                       .map((c, i) => (
                         <Fragment key={i}>
-                          {glyph(
-                            ('label' + c) as keyof typeof symbols,
-                            end - 7 - 8 * i,
-                            -above + 8,
-                          )}
+                          {glyph(('label' + c) as keyof typeof symbols, end - 7 - 8 * i, playsY)}
                         </Fragment>
                       ))}
                 </>
               ) : (
                 complete &&
                 !(parts[part + 1]?.opening && !parts[part + 1]?.change) &&
+                !parts[part + 1]?.continued &&
                 line(strip ? end - 1.5 : end, 0, strip ? end - 1.5 : end, 40, strip ? 3 : 1.8)
               )}
               {pairFirst && (
@@ -879,7 +968,7 @@ export function DrumSystem({
                           </Fragment>
                         )),
                       )}
-                      {layout.beat.hits.map((h) => {
+                      {(layout.region ? [] : layout.beat.hits).map((h) => {
                         const at =
                           layout.steps.find((s) => Math.round(s.at) === h.tick)?.at ?? h.tick;
                         const x = layout.start + layout.width * layout.place(at);
@@ -903,8 +992,8 @@ export function DrumSystem({
                           </Fragment>
                         );
                       })}
-                      {hands && voice(layout, i, false)}
-                      {feet && voice(layout, i, true)}
+                      {!layout.region && hands && voice(layout, i, false)}
+                      {!layout.region && feet && voice(layout, i, true)}
                       {selectBeat &&
                         box &&
                         (box.cells ?? [box]).map((target, cell) => (
@@ -927,6 +1016,21 @@ export function DrumSystem({
           );
         },
       )}
+      {system.regions
+        .filter(({ bar }) => {
+          const part = parts.findIndex((p) => p.indexBar === bar);
+          return singleRepeatX(parts[part], part, repeats) === undefined;
+        })
+        .map((region, i) => (
+          <Fragment key={i}>
+            <PolyrhythmStave region={region} active={rhythm} />
+            {region.columns.map((c) => (
+              <Fragment key={c.at}>
+                {strokeLabels(c.hits, c.x, labelY, labelY - (sticking ? 15 : 0))}
+              </Fragment>
+            ))}
+          </Fragment>
+        ))}
       {expressionShapes(system)}
     </svg>
   );
@@ -992,8 +1096,22 @@ export const StripBar = memo(
     a.change === b.change &&
     signAt(a.sheet, a.index) === signAt(b.sheet, b.index) &&
     passageAt(a.sheet, a.index) === passageAt(b.sheet, b.index) &&
+    samePolyrhythms(a.sheet, b.sheet, a.index) &&
     sameDirections(a.sheet, b.sheet, a.index),
 );
+/** A polyrhythm is engraved with all the music it shares beats with, up to four bars away. */
+function samePolyrhythms(a: DrumSheet, b: DrumSheet, i: number) {
+  if (a.polyrhythms === b.polyrhythms && !a.polyrhythms) return true;
+  const [from, to] = joinedBars(b, i, i);
+  if (joinedBars(a, i, i).join() !== [from, to].join()) return false;
+  const touching = (s: DrumSheet) => [
+    ...s.bars.slice(from, to + 1),
+    ...(s.polyrhythms ?? []).filter((p) => p.bar >= from && p.bar <= to),
+  ];
+  const left = touching(a);
+  const right = touching(b);
+  return left.length === right.length && left.every((item, n) => item === right[n]);
+}
 function sameDirections(a: DrumSheet, b: DrumSheet, i: number) {
   // The taper of a continued hairpin depends on the metre at each end.
   if (a.meters !== b.meters && b.expressions?.length) return false;
@@ -1165,9 +1283,8 @@ export function DrumKey() {
 }
 
 function expressionShapes(system: ReturnType<typeof computeSystem>) {
-  const { parts, width, height, above, expressions, startPoint, finishPoint } = system;
+  const { parts, width, baseline, expressions, startPoint, finishPoint } = system;
   const position = (p: Point) => anchor(parts, p);
-  const baseline = height - above - 13;
   const dynamic = (p: Point) =>
     expressions.some((e) => e.kind === 'dynamic' && !comparePoint(e.at, p));
   return (

@@ -86,6 +86,21 @@ export type DrumCell = { division: number };
 /** `division` is the whole-beat grid. A split beat keeps it to restore on Join,
  * while each eighth in `split` carries its own grid. */
 export type DrumBeat = { division: number; hits: DrumHit[]; split?: DrumCell[] };
+/** Equal steps over a run of whole beats, sounding against the beats' own hits. A hit's `tick`
+ * is its step, so any count stays exact. The run may cross barlines. */
+export type Polyrhythm = {
+  bar: number;
+  beat: number;
+  beats: number;
+  steps: number;
+  hits: DrumHit[];
+};
+/** A run of whole beats from one place in the score. */
+export type BeatSpan = Pick<Polyrhythm, 'bar' | 'beat' | 'beats'>;
+export const POLYRHYTHM_STEPS = [2, 16] as const;
+export const POLYRHYTHM_BARS_MAX = 4;
+/** Polyrhythms that may sound over one beat, on top of the beat's own hits. */
+export const POLYRHYTHM_LAYERS = 2;
 export type DrumSheet = {
   revision: 1;
   id: string;
@@ -95,6 +110,7 @@ export type DrumSheet = {
   signs?: BarSign[];
   passages?: Passage[];
   expressions?: Expression[];
+  polyrhythms?: Polyrhythm[];
   /** Present for mixed metre only. The first entry always matches meter. */
   meters?: DrumMeter[];
   /** Collection only, stripped from independent chart copies. */
@@ -286,7 +302,7 @@ export function fitsGrid(hits: DrumHit[], length: number, division: number, star
 }
 
 /** Only mutate a private draft. A second tap removes one head, never the whole chord. */
-export function toggleHit(beat: DrumBeat, hit: DrumHit) {
+export function toggleHit(beat: Pick<DrumBeat, 'hits'>, hit: DrumHit) {
   const index = beat.hits.findIndex((h) => h.tick === hit.tick && slot(h.drum) === slot(hit.drum));
   if (index >= 0) {
     const [old] = beat.hits.splice(index, 1);
@@ -299,25 +315,38 @@ export function toggleHit(beat: DrumBeat, hit: DrumHit) {
   beat.hits.sort((a, b) => a.tick - b.tick || KIT[a.drum].y - KIT[b.drum].y);
 }
 
+const describeHit = (h: DrumHit) =>
+  [
+    h.mark,
+    h.stroke,
+    h.graceFrom && 'from ' + KIT[h.graceFrom].name,
+    h.technique,
+    KIT[h.drum].name,
+    h.hand,
+  ]
+    .filter(Boolean)
+    .join(' ');
+/** The steps each sound of a polyrhythm falls on: "Ride 1–3, 5; accent Snare 4". */
+export function describeSteps(hits: DrumHit[]) {
+  const steps = new Map<string, number[]>();
+  for (const h of hits.toSorted((a, b) => KIT[a.drum].y - KIT[b.drum].y || a.tick - b.tick))
+    steps.set(describeHit(h), [...(steps.get(describeHit(h)) ?? []), h.tick + 1]);
+  const runs = (all: number[]) =>
+    all.flatMap((n, i) => {
+      if (all[i - 1] === n - 1) return [];
+      let end = i;
+      while (all[end + 1] === all[end] + 1) end++;
+      return end === i ? `${n}` : `${n}–${all[end]}`;
+    });
+  return [...steps].map(([name, all]) => `${name} ${runs(all).join(', ')}`).join('; ') || 'rest';
+}
+
 export function describeBeat(beat: DrumBeat, length: number) {
   const parts = beatCells(beat, length).map((cell) => {
     const steps: string[] = [];
     for (let i = 0; i < cell.division; i++) {
       const tick = cell.start + gridTick(i, cell.length, cell.division);
-      const names = beat.hits
-        .filter((h) => h.tick === tick)
-        .map((h) =>
-          [
-            h.mark,
-            h.stroke,
-            h.graceFrom && 'from ' + KIT[h.graceFrom].name,
-            h.technique,
-            KIT[h.drum].name,
-            h.hand,
-          ]
-            .filter(Boolean)
-            .join(' '),
-        );
+      const names = beat.hits.filter((h) => h.tick === tick).map(describeHit);
       if (names.length) steps.push(`${i + 1} of ${cell.division} ${names.join(' and ')}`);
     }
     return steps.join(', ') || 'rest';
@@ -352,7 +381,117 @@ export function scoreRange(sheet: DrumSheet, start: number, end: number) {
     range.expressions = sheet.expressions
       .filter((e) => e.at.bar >= start && (e.kind === 'dynamic' ? e.at : e.end).bar < end)
       .map((e) => mapPoints(e, (i) => i - start));
+  if (sheet.polyrhythms) range.polyrhythms = polyrhythmsWithin(sheet, start, end);
   return range;
+}
+
+/** The first and last bar a polyrhythm touches. The last is past the end of the score when the
+ * polyrhythm does not fit. */
+export function polyrhythmBars(
+  sheet: Pick<DrumSheet, 'bars'>,
+  { bar, beat, beats }: BeatSpan,
+): readonly [number, number] {
+  let end = bar;
+  for (
+    let left = beat + beats - (sheet.bars[bar]?.length ?? 0);
+    left > 0;
+    left -= sheet.bars[end]?.length ?? left
+  )
+    end++;
+  return [bar, end];
+}
+/** The polyrhythms that lie wholly inside a half-open range of bars, counted from its start. */
+function polyrhythmsWithin(sheet: DrumSheet, start: number, end: number) {
+  return (sheet.polyrhythms ?? [])
+    .filter((p) => p.bar >= start && polyrhythmBars(sheet, p)[1] < end)
+    .map((p) => ({ ...p, bar: p.bar - start }));
+}
+/** An inclusive range of bars, grown to hold every polyrhythm that crosses either end of it. */
+export function joinedBars(sheet: DrumSheet, from: number, to: number): [number, number] {
+  const range: [number, number] = [from, to];
+  const spans = (sheet.polyrhythms ?? []).map((p) => polyrhythmBars(sheet, p));
+  for (let grown = true; grown;) {
+    grown = false;
+    for (const [a, b] of spans)
+      if (a <= range[1] && b >= range[0] && (a < range[0] || b > range[1])) {
+        range[0] = Math.min(range[0], a);
+        range[1] = Math.max(range[1], b);
+        grown = true;
+      }
+  }
+  return range;
+}
+/** The first gap between bars, at or after `index`, that no polyrhythm crosses. */
+export const gapAfter = (sheet: DrumSheet, index: number) =>
+  index > 0 && index < sheet.bars.length ? joinedBars(sheet, index - 1, index - 1)[1] + 1 : index;
+/** The first bars of a score, as a score of their own. A polyrhythm is never cut. */
+export const openingBars = (sheet: DrumSheet, bars = 1) =>
+  scoreRange(sheet, 0, joinedBars(sheet, 0, Math.min(bars, sheet.bars.length) - 1)[1] + 1);
+
+/** Whether a polyrhythm's place, count and hits suit the score, leaving out what else is there. */
+export function validPolyrhythm(sheet: DrumSheet, p: Polyrhythm) {
+  const { bar, beat, beats, steps, hits } = p;
+  const [, end] = polyrhythmBars(sheet, p);
+  const longest = sheet.bars
+    .slice(bar, bar + POLYRHYTHM_BARS_MAX)
+    .reduce((total, b) => total + b.length, 0);
+  return (
+    beat < (sheet.bars[bar]?.length ?? 0) &&
+    end < sheet.bars.length &&
+    beats >= 1 &&
+    beats <= longest &&
+    steps >= POLYRHYTHM_STEPS[0] &&
+    steps <= POLYRHYTHM_STEPS[1] &&
+    // Playing a passage again would start or end in the middle of it.
+    Array.from({ length: end - bar }, (_, i) => bar + i + 1).every(
+      (i) => passageAt(sheet, i) === passageAt(sheet, bar),
+    ) &&
+    hits.every((h) => h.tick < steps) &&
+    distinctHits(hits)
+  );
+}
+/** Whether each onset holds one stroke per instrument, and a drag without other hand graces. */
+export const distinctHits = (hits: DrumHit[]) =>
+  hits.every(
+    (h) =>
+      // Legacy flams can share an onset, including after adding emphasis.
+      h.stroke !== 'drag' ||
+      hits.every(
+        (other) => h === other || h.tick !== other.tick || !hasGrace(other) || isFoot(other.drum),
+      ),
+  ) && new Set(hits.map((h) => `${h.tick}:${slot(h.drum)}`)).size === hits.length;
+
+/** Every beat of the score in order, with its place and its start and length in ticks. */
+export function scoreBeats(sheet: DrumSheet) {
+  let start = 0;
+  return sheet.bars.flatMap((_, bar) =>
+    beatLengths(barMeter(sheet, bar)).map((length, beat) => {
+      const place = { bar, beat, start, length };
+      start += length;
+      return place;
+    }),
+  );
+}
+export type BeatPlace = ReturnType<typeof scoreBeats>[number];
+/** The beats a polyrhythm covers. */
+export function coveredBeats(
+  sheet: DrumSheet,
+  { bar, beat, beats }: BeatSpan,
+  all = scoreBeats(sheet),
+): BeatPlace[] {
+  const first = all.findIndex((b) => b.bar === bar && b.beat === beat);
+  return first < 0 ? [] : all.slice(first, first + beats);
+}
+/** Whether no beat holds more polyrhythms than can be read together. */
+export function polyrhythmsFit(sheet: DrumSheet) {
+  const load = new Map<string, number>();
+  const all = scoreBeats(sheet);
+  for (const p of sheet.polyrhythms ?? [])
+    for (const { bar, beat } of coveredBeats(sheet, p, all)) {
+      const key = `${bar}:${beat}`;
+      load.set(key, (load.get(key) ?? 0) + 1);
+    }
+  return [...load.values()].every((n) => n <= POLYRHYTHM_LAYERS);
 }
 
 /** An independent copy. Visibility, size and any link belong to one placement alone. */
@@ -395,6 +534,7 @@ export function musicKey(sheet: DrumSheet) {
     sheet.signs?.length ? sheet.signs : null,
     sheet.passages?.length ? sheet.passages : null,
     sheet.expressions?.length ? sheet.expressions : null,
+    sheet.polyrhythms?.length ? sheet.polyrhythms : null,
   ]);
 }
 
@@ -846,12 +986,30 @@ function mapPoints(e: Expression, map: (bar: number) => number): Expression {
     ? { ...e, at: shift(e.at) }
     : { ...e, at: shift(e.at), end: shift(e.end) };
 }
+/** The beats a polyrhythm covers, in words: "beats 1–3", "bar 2" or "bar 1 beat 3 to bar 2 beat 1". */
+export function describeSpan(sheet: DrumSheet, span: BeatSpan) {
+  const { bar, beat, beats } = span;
+  const [, to] = polyrhythmBars(sheet, span);
+  let last = beat + beats - 1;
+  for (let i = bar; i < to; i++) last -= sheet.bars[i].length;
+  if (!beat && last === sheet.bars[to].length - 1)
+    return bar === to ? `bar ${bar + 1}` : `bars ${bar + 1}–${to + 1}`;
+  if (bar !== to) return `bar ${bar + 1} beat ${beat + 1} to bar ${to + 1} beat ${last + 1}`;
+  return beat === last ? `beat ${beat + 1}` : `beats ${beat + 1}–${last + 1}`;
+}
 export function barDirections(sheet: DrumSheet, i: number) {
   const sign = signAt(sheet, i),
     p = passageAt(sheet, i);
   const label = (a: Point) =>
     `bar ${a.bar + 1} beat ${a.beat + 1} step ${gridTicks(sheet.bars[a.bar][a.beat], beatLengths(barMeter(sheet, a.bar))[a.beat]).indexOf(a.tick) + 1}`;
   const parts = [
+    ...(sheet.polyrhythms ?? []).map((r) =>
+      r.bar === i
+        ? `${r.steps} equal steps over ${describeSpan(sheet, r)}: ${describeSteps(r.hits)}`
+        : r.bar < i &&
+          i <= polyrhythmBars(sheet, r)[1] &&
+          `${r.steps} equal steps continue from bar ${r.bar + 1}`,
+    ),
     p && p.start === i && `Repeat bars ${i + 1}–${p.end + 1} ×${p.plays}`,
     sign?.bar === i &&
       (sign.kind === 'one'
@@ -874,6 +1032,16 @@ export function barDirections(sheet: DrumSheet, i: number) {
 }
 export function canLink(sheet: DrumSheet, bar: number, size: number) {
   if (bar < size || bar + size > sheet.bars.length) return false;
+  // The sign stands for whole bars, so no polyrhythm may cross into or out of either side.
+  for (const p of sheet.polyrhythms ?? []) {
+    const [a, b] = polyrhythmBars(sheet, p);
+    if (
+      a < bar + size &&
+      b >= bar - size &&
+      (a < bar - size || b >= bar + size || (a < bar && b >= bar))
+    )
+      return false;
+  }
   for (let i = bar - size; i < bar + size; i++) {
     if (
       barMeter(sheet, i) !== barMeter(sheet, bar) ||
@@ -935,6 +1103,10 @@ export function conflicts(a: Expression, b: Expression) {
     return a.kind === b.kind && !comparePoint(a.at, b.at);
   return comparePoint(a.at, b.end) < 0 && comparePoint(b.at, a.end) < 0;
 }
+/** Everything played in `size` bars, to compare them with others. */
+export const barsKey = (sheet: DrumSheet, bar: number, size: number) =>
+  JSON.stringify([sheet.bars.slice(bar, bar + size), polyrhythmsWithin(sheet, bar, bar + size)]);
+
 /** The beats of a linked bar are always its resolved music. Copy on write
  * lets structural edits detach a link without losing the previous sound. */
 export function syncMusic(sheet: DrumSheet) {
@@ -947,15 +1119,33 @@ export function syncMusic(sheet: DrumSheet) {
         const size = signSize(s);
         if (!size) return true;
         if (!canLink(sheet, s.bar, size)) return false;
+        if (sheet.polyrhythms) {
+          const source = polyrhythmsWithin(sheet, s.bar - size, s.bar);
+          if (
+            JSON.stringify(source) !== JSON.stringify(polyrhythmsWithin(sheet, s.bar, s.bar + size))
+          )
+            sheet.polyrhythms = [
+              ...sheet.polyrhythms.filter((p) => p.bar < s.bar || p.bar >= s.bar + size),
+              ...source.map((p) => ({ ...p, bar: p.bar + s.bar })),
+            ];
+        }
         for (let i = s.bar; i < s.bar + size; i++) sheet.bars[i] = sheet.bars[i - size];
         return true;
       });
-  for (const key of ['expressions', 'signs', 'passages'] as const)
+  for (const key of ['expressions', 'signs', 'passages', 'polyrhythms'] as const)
     if (!sheet[key]?.length) delete sheet[key];
 }
-/** Insert before index, or delete at index. Never retarget a link. */
+/** Insert before index, or delete at index. Never retarget a link. Call before the bars
+ * themselves change, and insert at a `gapAfter`: a polyrhythm that would be cut goes. */
 export function shiftBars(sheet: DrumSheet, index: number, delta: 1 | -1) {
   const shift = (n: number) => (n >= index ? n + delta : n);
+  if (sheet.polyrhythms)
+    sheet.polyrhythms = sheet.polyrhythms
+      .filter((p) => {
+        const [a, b] = polyrhythmBars(sheet, p);
+        return delta > 0 ? a >= index || b < index : a > index || b < index;
+      })
+      .map((p) => ({ ...p, bar: shift(p.bar) }));
   if (sheet.signs)
     sheet.signs = sheet.signs
       .filter((s) => {
