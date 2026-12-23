@@ -1,0 +1,72 @@
+.arrange {
+  display: grid;
+  gap: 4px;
+}
+.place {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding-inline: 12px;
+}
+.place p {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+  margin: 0;
+}
+.place strong {
+  font-size: 14px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.place span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  color: var(--muted);
+}
+.place button,
+.confirm {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--border-control);
+  border-radius: var(--selection-radius);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  touch-action: manipulation;
+}
+.place button:disabled,
+.arrange :global(.pill-sheet-item):disabled {
+  opacity: 0.4;
+}
+.split {
+  display: grid;
+  gap: 4px;
+  padding: 0 12px 12px 25px;
+}
+.split .place {
+  padding-inline: 0;
+}
+.confirm {
+  width: auto;
+  background: var(--selection-fill);
+  border-color: transparent;
+}
+.place button:focus-visible,
+.confirm:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
