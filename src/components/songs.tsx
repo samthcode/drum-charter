@@ -457,7 +457,8 @@ const SongRow = memo(function SongRow({
               {names.get(main.id)} ·{' '}
             </>
           )}
-          {songDetail(facts)}
+          {/* A phrase such as "8 to check" moves to the next line whole. */}
+          {songDetail(facts).replace(/(?<!·) (?!·)/g, '\u00a0')}
         </small>
       </span>
     </>
