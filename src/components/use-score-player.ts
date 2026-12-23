@@ -206,7 +206,12 @@ export function useScorePlayer({
   const [chosen, setChosen] = useState<number | null>(null);
   const [speed, setSpeed] = useState(1);
   const [ownRange, setRange] = useState<readonly [number, number] | null>(null);
-  const range = loops ? (loops.range ?? null) : ownRange;
+  const [from, to] = (loops ? loops.range : ownRange) ?? [];
+  // The same bars must stay the same object, or every render would change the music.
+  const range = useMemo(
+    () => (from === undefined || to === undefined ? null : ([from, to] as const)),
+    [from, to],
+  );
   const looping = loops ? loops.on : memory.loop;
   const [feel, setFeel] = useState<Feel | undefined>(undefined);
   const [climb, setClimb] = useState<Climb | null>(null);

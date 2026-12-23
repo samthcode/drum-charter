@@ -3153,14 +3153,7 @@ export function DrumEditor({
             >
               <Undo2 size={17} />
             </button>
-            {player.active ? (
-              <EditorTransport
-                player={player}
-                sheet={sheet}
-                className={styles.tool}
-                onOptions={() => setPanel('play')}
-              />
-            ) : (
+            {!(player.active && room.width < 640) && (
               <>
                 <button
                   ref={redoBtn}
@@ -3186,6 +3179,14 @@ export function DrumEditor({
               >
                 <Keyboard size={17} />
               </button>
+            )}
+            {player.active && (
+              <EditorTransport
+                player={player}
+                sheet={sheet}
+                className={styles.tool}
+                onOptions={() => setPanel('play')}
+              />
             )}
             <span className={styles.space} />
             {moreBelow && (

@@ -23,6 +23,7 @@ Client-side persistence, schema v1 compatibility, backup export/import, soft del
 - `next.config.ts` (`runAfterProductionCompile`) generates `public/sw.js` from `scripts/service-worker.js` with a unique cache version, every emitted client JS/CSS chunk (including lazy views, the sectioning worker and the PDF writer) and every print font in `public/fonts`.
 - Controlled app navigations serve the cached Home document so a deployment cannot mix new HTML with old chunks, while preserving the URL fragment for Turbopack bootstrap data.
 - Both the build hook and worker must support `/_next/static/chunks/` and Vercel's `/_next/static/immutable/chunks/` layout.
+- Drum sounds are not part of the install. The page keeps the kits it has used in a cache of its own ([playback.md](playback.md)).
 - The service worker leaves `/api/music`, third-party media and IndexedDB untouched, validates/repairs cached files when online, and waits for old tabs to close before purging previous caches. Local save errors always take precedence over a healthy cache status.
 
 ## Non-obvious gotchas
