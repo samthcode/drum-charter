@@ -32,6 +32,7 @@ import { pluralize } from '@/lib/format';
 import { downloadFile } from '@/lib/library-store';
 import type { Library } from '@/lib/model-core';
 import { useAppSearchParams as useSearchParams } from '@/lib/navigation';
+import { onPageLeave } from '@/lib/page-leave';
 import type { Hit, Page } from '@/lib/print/display';
 import { unprintable } from '@/lib/print/fonts';
 import { layoutChart, layoutScore, layoutSet } from '@/lib/print/layout';
@@ -371,9 +372,9 @@ function ExportEditor({ subject }: { subject: Subject }) {
   }, [choice, flush]);
   useEffect(() => {
     // Leaving the page (or the tab) saves at once.
-    window.addEventListener('pagehide', flush);
+    const stop = onPageLeave(flush, { first: true });
     return () => {
-      window.removeEventListener('pagehide', flush);
+      stop();
       flush();
     };
   }, [flush]);
