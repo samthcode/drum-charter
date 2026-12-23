@@ -2360,6 +2360,7 @@ function ChartReader({
             isLastLine={cueDraftTarget.line === chart.source.lines.length - 1}
             initial={cueDraft || undefined}
             meter={meterAtLine(cueDraftTarget.line)}
+            tempo={scoreTempo(chart.content, lines, sectionAtLine(cueDraftTarget.line)?.id)}
             sectionLabel={
               cueSection && (sheetLabel(cueSection, lines, prefs.sectionNumbering) ?? 'Section')
             }

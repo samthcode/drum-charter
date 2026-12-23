@@ -102,6 +102,7 @@ export function LyricCueSheet({
   isLastLine = false,
   initial,
   meter,
+  tempo,
   sectionLabel,
   onSave,
   onDelete,
@@ -112,6 +113,7 @@ export function LyricCueSheet({
   isLastLine?: boolean;
   initial?: LyricCue;
   meter: string;
+  tempo?: number;
   /** The section holding this line, when it has one. */
   sectionLabel?: string;
   onSave: (text: string, music: SheetsDraft) => void;
@@ -204,6 +206,7 @@ export function LyricCueSheet({
           draft={music}
           onChange={setMusic}
           meter={meter}
+          tempo={tempo}
           label={sectionLabel ?? 'Cue'}
         />
         <p className="field-hint">

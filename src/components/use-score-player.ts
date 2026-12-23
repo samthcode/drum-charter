@@ -1,7 +1,15 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { barMeter, TEMPO_UNITS, type DrumSheet, type Feel } from '@/lib/drums';
+import {
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from 'react';
+import { barMeter, TEMPO_UNITS, type DrumHit, type DrumSheet, type Feel } from '@/lib/drums';
 import type { Player, PlayerState, PlaySettings, SoundSettings } from '@/lib/playback/player';
 import {
   DEFAULT_PLAYER,
@@ -12,6 +20,7 @@ import {
 } from '@/lib/playback/settings';
 import { useAudioActions } from './audio';
 import { usePreferences } from './preferences';
+import { usedKeyboardLast } from './ui';
 
 /* The player and its kits stay out of the first page load. */
 
@@ -111,6 +120,56 @@ function ownTempo(sheet: DrumSheet) {
 
 const TRYING: PlayerMemory = { ...DEFAULT_PLAYER, loop: true, countIn: 'none' };
 
+/** Sound single hits as they are written, if Settings asks for it. Call it inside the tap: phones
+ * only let sound start from one. */
+export function useAudition() {
+  const { prefs } = usePreferences();
+  const sound = useSoundSettings();
+  const on = prefs.playback.audition;
+  useEffect(() => {
+    if (on) void loadPlayer().catch(() => undefined);
+  }, [on]);
+  return (hits: readonly DrumHit[]) => {
+    if (on && hits.length) void player?.audition(hits, sound);
+  };
+}
+
+/** Space plays and pauses, unless the keyboard has been moved to a control it would press. */
+export function useSpaceToPlay(toggle: () => void, within: RefObject<HTMLElement | null>) {
+  const tabbed = useRef(false);
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key === 'Tab') tabbed.current = true;
+    if (event.key !== ' ' || event.ctrlKey || event.metaKey || event.altKey) return;
+    const top = [...document.querySelectorAll('dialog[open]')].at(-1);
+    const target = event.target instanceof Element ? event.target : null;
+    if (
+      !top?.contains(within.current) ||
+      target?.closest('input:not([type="range"]), textarea, select, [contenteditable]') ||
+      (tabbed.current && target?.closest('button, a, summary'))
+    )
+      return;
+    // The button last tapped would otherwise be pressed again.
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.type === 'keydown' && !event.repeat) toggle();
+  });
+  useEffect(() => {
+    tabbed.current = usedKeyboardLast();
+    const listen = (event: KeyboardEvent) => onKey(event);
+    const press = () => {
+      tabbed.current = false;
+    };
+    window.addEventListener('pointerdown', press, true);
+    window.addEventListener('keydown', listen, true);
+    window.addEventListener('keyup', listen, true);
+    return () => {
+      window.removeEventListener('pointerdown', press, true);
+      window.removeEventListener('keydown', listen, true);
+      window.removeEventListener('keyup', listen, true);
+    };
+  }, []);
+}
+
 export type Climb = { by: number; every: number };
 export type ScorePlayer = ReturnType<typeof useScorePlayer>;
 
@@ -121,12 +180,18 @@ export function useScorePlayer({
   sheet,
   tempo: chartTempo,
   trying,
+  loop: loops,
+  countIn = true,
 }: {
   owner: string;
   sheet: DrumSheet;
   tempo?: number;
   /** For trying out sounds: it goes round and round with no count-in, on this kit if one is named. */
   trying?: { kit?: KitId };
+  /** Decides what goes round in place of the player's own loop: a range of bars or everything. */
+  loop?: { on: boolean; range?: readonly [number, number] };
+  /** Off, it starts at once whatever is remembered. */
+  countIn?: boolean;
 }) {
   const { prefs, setPref } = usePreferences();
   const audio = useAudioActions();
@@ -140,7 +205,9 @@ export function useScorePlayer({
   const memory = trying ? TRYING : prefs.player;
   const [chosen, setChosen] = useState<number | null>(null);
   const [speed, setSpeed] = useState(1);
-  const [range, setRange] = useState<readonly [number, number] | null>(null);
+  const [ownRange, setRange] = useState<readonly [number, number] | null>(null);
+  const range = loops ? (loops.range ?? null) : ownRange;
+  const looping = loops ? loops.on : memory.loop;
   const [feel, setFeel] = useState<Feel | undefined>(undefined);
   const [climb, setClimb] = useState<Climb | null>(null);
   const natural = chartTempo ?? ownTempo(sheet) ?? memory.tempo;
@@ -151,17 +218,17 @@ export function useScorePlayer({
     () => ({
       tempo,
       speed,
-      loop: memory.loop || !!climb,
+      loop: looping || !!climb,
       range: range ?? undefined,
       swing: swing / 100,
       feel,
       click: memory.click,
       clickHalves: memory.clickHalves,
-      countIn: memory.countIn,
+      countIn: countIn ? memory.countIn : 'none',
       // From a slow start it works up to the written tempo, then beyond it.
       climb: climb ? { ...climb, to: speed < 1 ? 1 : speed + 0.3 } : undefined,
     }),
-    [tempo, speed, memory, climb, range, swing, feel],
+    [tempo, speed, memory, looping, climb, range, swing, feel, countIn],
   );
 
   const mine = shared.owner === owner;

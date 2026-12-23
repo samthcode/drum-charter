@@ -190,6 +190,14 @@ import { BarTab, drumFamily, RangeTools, type RangeAction } from './score-bars';
 import { StickingTools } from './sticking-tools';
 import { MetreSheet } from './metre-sheet';
 import { ShortcutsSheet } from './shortcuts-sheet';
+import {
+  EditorPlayButton,
+  EditorTransport,
+  PlaybackSheet,
+  useEditorPlayer,
+} from './score-editor-player';
+import { StavePlayhead } from './score-stage';
+import { useAudition } from './use-score-player';
 import { GroupingSelect } from './meter-grouping';
 import { symbols } from './music-symbols';
 import { ActionMenu } from './action-menu';
@@ -1457,6 +1465,7 @@ export function DrumEditor({
   onClose,
   insert = false,
   sourceMeter,
+  tempo,
 }: {
   initial: DrumSheet;
   dirtyBaseline?: DrumSheet;
@@ -1465,6 +1474,8 @@ export function DrumEditor({
   onClose: () => void;
   insert?: boolean;
   sourceMeter?: string;
+  /** The chart's, in quarter notes a minute. */
+  tempo?: number;
 }) {
   const modal = useRef<PillSheetHandle>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -1490,7 +1501,7 @@ export function DrumEditor({
   const [editing, setEditing] = useState<Drum>();
   const [dragGrace, setDragGrace] = useState<DrumHit>();
   const [picking, setPicking] = useState(false);
-  const [panel, setPanel] = useState<'repeat' | 'phrase' | 'keys'>();
+  const [panel, setPanel] = useState<'repeat' | 'phrase' | 'keys' | 'play'>();
   /** A metre picked for this bar, until it is clear what it covers and keeps. */
   const [metre, setMetre] = useState<DrumMeter>();
   const [locked, setLocked] = useState(false);
@@ -1725,6 +1736,16 @@ export function DrumEditor({
   };
   const selection = !focused && !covering && scopeEnd !== undefined ? place : undefined;
   const barRange = selection?.kind === 'bars' ? range : undefined;
+  const player = useEditorPlayer({
+    sheet,
+    tempo,
+    bar: barIndex,
+    selected: barRange,
+    onBar: followMusic,
+  });
+  const audition = useAudition();
+  /** The bar to come back to when the music stops, while the stave follows it. */
+  const [followed, setFollowed] = useState<number>();
   /** The moving end of a selection, which the stave follows into other bars. */
   const viewBar =
     scopeEnd === undefined || scopeKind === 'bars' || rhythm
@@ -2040,6 +2061,7 @@ export function DrumEditor({
             : 'steps',
     },
   ) {
+    setFollowed(undefined);
     setNotice('');
     setDone(undefined);
     setScope(to);
@@ -2081,6 +2103,23 @@ export function DrumEditor({
       kind: 'bars',
     });
     setCovering(false);
+  }
+  /** Bring the bar being played into view, until something is chosen or changed. */
+  function followMusic(playing: number | null) {
+    for (const [i, tab] of barTabs.current.entries())
+      tab?.toggleAttribute('data-playing', i === playing);
+    if (playing === null) {
+      if (followed !== undefined && followed !== barIndex && sheet.bars[followed])
+        chooseBar(followed);
+      setFollowed(undefined);
+    } else if (followed !== undefined && (playing < windowBars[0] || playing > windowBars[1])) {
+      chooseBar(playing);
+      setFollowed(followed);
+    }
+  }
+  function togglePlay() {
+    if (!player.active && !selection && !focused && !covering && !sticking) setFollowed(barIndex);
+    player.toggle();
   }
   /** Go to the beat on the stave under a pointer, or to the bar where that one repeats another. */
   function chooseUnder(x: number) {
@@ -2469,6 +2508,7 @@ export function DrumEditor({
   /** Tap a drum at a step of a beat in this bar, the chosen one unless `at` says otherwise. */
   function hit(p: Position, at = { beat: beatIndex, part }, played = brush) {
     setDrum(p.drum);
+    let written: DrumHit | undefined;
     edit((next, layer) => {
       Object.assign(next, { ...at, step: p.step });
       const target = rhythm ? layer : next.sheet.bars[barIndex][at.beat];
@@ -2477,7 +2517,9 @@ export function DrumEditor({
         : beatCells(bar[at.beat], lengths[at.beat])[at.part];
       const tick = start + gridTick(p.step, length, division);
       paintHit(target, { tick, drum: p.drum }, played);
+      written = target.hits.find((h) => h.tick === tick && h.drum === p.drum);
     });
+    if (written) audition([written]);
     setScope({ kind: rhythm ? 'steps' : 'beats' });
   }
   function grid(n: number) {
@@ -2612,6 +2654,7 @@ export function DrumEditor({
     if (rhythm && step + 2 === rhythm.steps) focusSoon(() => clearBtn.current);
   }
   function updateHit(hit: DrumHit, patch: Partial<DrumHit>) {
+    audition([{ ...hit, ...patch }]);
     edit((_, b) => {
       const h = b.hits.find((n) => n.drum === hit.drum && n.tick === hit.tick)!;
       if (h.mark === 'flam') {
@@ -2666,6 +2709,7 @@ export function DrumEditor({
     if (locked) {
       setNotice('');
       setDrum(d);
+      audition([{ tick: 0, drum: d }]);
     } else hit({ step, drum: d });
   }
 
@@ -3109,18 +3153,29 @@ export function DrumEditor({
             >
               <Undo2 size={17} />
             </button>
-            <button
-              ref={redoBtn}
-              type="button"
-              className={styles.tool}
-              aria-label="Redo hit or change"
-              disabled={!future.length}
-              onClick={() => undo(true, true)}
-            >
-              <Redo2 size={17} />
-            </button>
-            {!landscape && !focused && !linked && kitDockToggleBtn}
-            {!focused && !linked && kitSlimToggleBtn}
+            {player.active ? (
+              <EditorTransport
+                player={player}
+                sheet={sheet}
+                className={styles.tool}
+                onOptions={() => setPanel('play')}
+              />
+            ) : (
+              <>
+                <button
+                  ref={redoBtn}
+                  type="button"
+                  className={styles.tool}
+                  aria-label="Redo hit or change"
+                  disabled={!future.length}
+                  onClick={() => undo(true, true)}
+                >
+                  <Redo2 size={17} />
+                </button>
+                {!landscape && !focused && !linked && kitDockToggleBtn}
+                {!focused && !linked && kitSlimToggleBtn}
+              </>
+            )}
             {room.width >= 640 && !landscape && (
               <button
                 type="button"
@@ -3151,6 +3206,12 @@ export function DrumEditor({
                 <ChevronDown size={17} />
               </button>
             )}
+            <EditorPlayButton
+              player={player}
+              className={styles.tool}
+              disabled={!hasNotes}
+              onToggle={togglePlay}
+            />
             <PillHeroButton
               className={insert ? styles.insert : undefined}
               disabled={!hasNotes}
@@ -3184,6 +3245,8 @@ export function DrumEditor({
         <div
           className={styles.body}
           ref={controls}
+          // Hold still under a finger, so a hit goes where it was aimed.
+          onPointerDownCapture={() => setFollowed(undefined)}
           data-kit-side={sideMode || undefined}
           data-kit-slim={slimMode || undefined}
         >
@@ -3463,6 +3526,14 @@ export function DrumEditor({
                       layout={view}
                       rhythm={rhythms.length ? (draft.rhythm ?? -1) : undefined}
                     />
+                    {player.active && (
+                      <StavePlayhead
+                        sheet={sheet}
+                        view={view}
+                        moving={player.running}
+                        position={player.position}
+                      />
+                    )}
                   </StaveLayers>
                 </div>
                 {!linked && !sticking && (
@@ -3873,6 +3944,9 @@ export function DrumEditor({
         />
       )}
       {panel === 'repeat' && <RepeatTools {...panelProps} bar={barIndex} />}
+      {panel === 'play' && (
+        <PlaybackSheet player={player} sheet={sheet} close={() => setPanel(undefined)} />
+      )}
       {panel === 'keys' && <ShortcutsSheet close={() => setPanel(undefined)} />}
       {panel === 'phrase' && (
         <PhraseTools {...panelProps} at={{ bar: barIndex, beat: beatIndex, tick: stepTick }} />

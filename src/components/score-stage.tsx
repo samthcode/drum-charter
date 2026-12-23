@@ -21,9 +21,9 @@ type Line = {
   notes: Note[];
 };
 
-/** Where everything is on a score drawn `width` pixels wide, in ticks from its start. This reads
- * the engraving's own layout, so the playhead can never drift from the notes. */
-export function stageLines(sheet: DrumSheet, width: number): Line[] {
+type Beats = { at: number; layout: BarLayout['parts'][number]['layouts'][number] }[];
+/** Where each beat of a score starts, in ticks. */
+function beatStarts(sheet: DrumSheet) {
   const starts: number[][] = [];
   let tick = 0;
   sheet.bars.forEach((_, bar) => {
@@ -34,13 +34,33 @@ export function stageLines(sheet: DrumSheet, width: number): Line[] {
       }),
     );
   });
-  const placed = (bar: number, beat: number) => starts[bar][beat] ?? starts[bar + 1]?.[0] ?? tick;
+  return (bar: number, beat: number) => starts[bar][beat] ?? starts[bar + 1]?.[0] ?? tick;
+}
+const drawnBeats = (
+  { parts }: Pick<BarLayout, 'parts'>,
+  starts: ReturnType<typeof beatStarts>,
+): Beats =>
+  parts.flatMap((part) =>
+    part.layouts.map((layout, i) => ({ at: starts(part.indexBar, part.from + i), layout })),
+  );
+/** Where a tick is drawn on a line made of these beats. */
+function drawnAt(beats: Beats, at: number) {
+  const beat = beats.findLast((b) => b.at <= at + 1e-6) ?? beats[0];
+  const { layout } = beat;
+  const inside = Math.min(layout.length, at - beat.at);
+  return layout.region
+    ? layout.region.xAt(layout.at + inside)
+    : layout.start + layout.width * layout.place(inside);
+}
+
+/** Where everything is on a score drawn `width` pixels wide, in ticks from its start. This reads
+ * the engraving's own layout, so the playhead can never drift from the notes. */
+export function stageLines(sheet: DrumSheet, width: number): Line[] {
+  const starts = beatStarts(sheet);
   return scoreLines(sheet, width, true).map((stave) => {
     const meter = barMeter(sheet, stave.ranges[0].bar);
     const system = computeSystem(sheet.bars, meter, stave, false, false, sheet);
-    const beats = system.parts.flatMap((part) =>
-      part.layouts.map((layout, i) => ({ at: placed(part.indexBar, part.from + i), layout })),
-    );
+    const beats = drawnBeats(system, starts);
     const last = beats.at(-1)!;
     return {
       from: beats[0].at,
@@ -48,21 +68,67 @@ export function stageLines(sheet: DrumSheet, width: number): Line[] {
       width: system.width + 2,
       above: system.above,
       height: system.height,
-      x: (at) => {
-        const beat = beats.findLast((b) => b.at <= at + 1e-6) ?? beats[0];
-        const { layout } = beat;
-        const inside = Math.min(layout.length, at - beat.at);
-        return layout.region
-          ? layout.region.xAt(layout.at + inside)
-          : layout.start + layout.width * layout.place(inside);
-      },
+      x: (at) => drawnAt(beats, at),
       notes: staveNotes(system as unknown as BarLayout).map((n) => ({
-        tick: placed(n.bar, n.beat) + n.tick,
+        tick: starts(n.bar, n.beat) + n.tick,
         x: n.x,
         y: n.y,
       })),
     };
   });
+}
+
+/** The playhead over the one stave the score editor draws. */
+export function StavePlayhead({
+  sheet,
+  view,
+  moving,
+  position,
+}: {
+  sheet: DrumSheet;
+  view: Pick<BarLayout, 'parts' | 'viewBoxWidth'>;
+  moving: boolean;
+  position: () => Position | null;
+}) {
+  const head = useRef<HTMLSpanElement>(null);
+  const read = useRef({ sheet, view, position });
+  const draw = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    read.current = { sheet, view, position };
+    draw.current();
+  });
+  useEffect(() => {
+    const marker = head.current!;
+    const still = prefersReducedMotion();
+    let drawn: DrumSheet | undefined;
+    let parts: unknown;
+    let beats: Beats = [];
+    draw.current = () => {
+      const { sheet, view, position } = read.current;
+      if (sheet !== drawn || view.parts !== parts) {
+        drawn = sheet;
+        parts = view.parts;
+        beats = drawnBeats(view, beatStarts(sheet));
+      }
+      const at = position();
+      const end = beats.at(-1)!.at + beats.at(-1)!.layout.length;
+      const shown = at && at.from >= beats[0].at - 1e-6 && at.from < end - 1e-6;
+      marker.style.opacity = shown ? '1' : '0';
+      if (!shown) return;
+      const from = drawnAt(beats, at.from);
+      const to = at.to < end - 1e-6 ? drawnAt(beats, at.to) : view.viewBoxWidth - 3;
+      const x = still ? from : from + (Math.max(from, to) - from) * at.share;
+      marker.style.transform = `translateX(${(x / view.viewBoxWidth) * 100}%)`;
+    };
+    let frame = 0;
+    const tick = () => {
+      draw.current();
+      if (moving) frame = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => cancelAnimationFrame(frame);
+  }, [moving]);
+  return <span ref={head} className={styles.staveHead} aria-hidden="true" />;
 }
 
 const HALOS = 8;

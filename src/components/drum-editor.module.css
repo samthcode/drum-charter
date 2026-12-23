@@ -228,6 +228,14 @@
   background: var(--selection-fill);
   color: var(--hl-ink);
 }
+.barTab[data-playing]::after {
+  content: '';
+  position: absolute;
+  inset: auto 14px 1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
 /* Selected runs join up: tinted throughout and rounded only at the outer ends. */
 .barTabs .barTab[data-selected-range],
 .beats button[data-selected-range] {

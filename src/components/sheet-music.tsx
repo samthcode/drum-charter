@@ -318,6 +318,7 @@ export function DrumPreview({
   const transitioning = useRef(false);
   const firstBar = useRef(0);
   function editBar(index: number) {
+    player.stop();
     firstBar.current = index;
     transitioning.current = true;
     modal.current?.close({ swap: true });
@@ -339,6 +340,7 @@ export function DrumPreview({
         initial={sheet}
         initialBar={editing}
         sourceMeter={sourceMeter}
+        tempo={tempo}
         onSave={onEdit}
         onClose={onClose}
       />
@@ -1148,12 +1150,15 @@ export function SheetAttachments({
   draft: { sheets, original },
   onChange,
   meter,
+  tempo,
   label,
   reuse,
 }: {
   draft: SheetsDraft;
   onChange: Dispatch<SetStateAction<SheetsDraft>>;
   meter: string;
+  /** The tempo a new score plays at here, in quarter notes a minute. */
+  tempo?: number;
   /** The section or cue being edited, as its open form names it. */
   label: string;
   /** The chart's other sections, and which of them the form will give each score to. */
@@ -1403,6 +1408,7 @@ export function SheetAttachments({
                 initial={editing}
                 insert={!existing}
                 sourceMeter={meter}
+                tempo={tempo}
                 onSave={save}
                 onClose={() => setEditing(null)}
               />

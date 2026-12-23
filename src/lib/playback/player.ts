@@ -1,5 +1,5 @@
 import { scheduleClick, type ClickSound, type CountInLength } from '../count-in';
-import type { DrumSheet, Feel } from '../drums';
+import { newDrumSheet, type DrumHit, type DrumSheet, type Feel } from '../drums';
 import { createBank, type Bank } from './bank';
 import { BUILT_IN, soundsFor, sourcesOf, type KitChoice } from './kits';
 import { createMixer, type Mixer } from './mixer';
@@ -180,6 +180,14 @@ type AudioSession = { type: string };
 const audioSession = () =>
   (navigator as unknown as { audioSession?: AudioSession }).audioSession ?? null;
 
+/** What single hits sound like on their own, at the start of a quiet bar. */
+const soundsOf = (hits: readonly DrumHit[]): Stroke[] => {
+  const sheet = newDrumSheet('4/4');
+  const [first, ...rest] = sheet.bars[0];
+  sheet.bars[0] = [{ ...first, hits: hits.map((h) => ({ ...h, tick: 0 })) }, ...rest];
+  return perform(sheet, { tempo: 120 }).strokes;
+};
+
 /** Plays scores. There is one for the whole app, so two scores never sound at once. */
 export function createPlayer() {
   let context: AudioContext | null = null;
@@ -208,6 +216,8 @@ export function createPlayer() {
   let ticket = 0;
   let seeds = 1;
   let swaps = 0;
+  /** The kit whose every sound has been asked for. */
+  let prepared = '';
 
   function open(): AudioContext | null {
     if (!context) {
@@ -254,6 +264,7 @@ export function createPlayer() {
   function switchTo(kit: KitChoice) {
     mixer.setKit(kit);
     bank.keep(sourcesOf(kit));
+    if (prepared !== JSON.stringify(kit)) prepared = '';
   }
   function applySound(next: SoundSettings, glide = 0) {
     const { volume, room, levels, muted, solo } = next;
@@ -429,6 +440,20 @@ export function createPlayer() {
       void saveKit(kitOf(sound)).catch(() => undefined);
   }
 
+  /** Get the rest of a kit ready, so each drum after the first answers at once. */
+  function prepare(kit: KitChoice) {
+    const key = JSON.stringify(kit);
+    if (key === prepared) return;
+    prepared = key;
+    void (async () => {
+      for (const source of sourcesOf(kit)) {
+        if (prepared !== key) return;
+        // Offline, a stroke finds its own way to the built-in kit.
+        if (!source.id.endsWith(':mallet')) await bank.load(source).catch(() => undefined);
+      }
+    })();
+  }
+
   /** The sounding run and the music time in it, as heard from the speaker. */
   function heard() {
     if (!context || !runs.length) return null;
@@ -600,35 +625,26 @@ export function createPlayer() {
     },
     /** The bars being played, in the order they sound. */
     music: () => runs.at(-1)?.music ?? held?.music ?? null,
-    /** Get a whole kit ready before anything is tapped, so each drum answers at once. */
-    async prepare(settings: SoundSettings) {
-      if (!open()) return;
-      if (state.status === 'stopped') {
-        sound = settings;
-        applySound(sound);
-        switchTo(kitOf(sound));
-      }
-      for (const source of sourcesOf(kitOf(settings)))
-        // Offline, a stroke finds its own way to the built-in kit.
-        if (!source.id.endsWith(':mallet')) await bank.load(source).catch(() => undefined);
-    },
-    /** Play single strokes at once, to hear a drum or a chord as it is written. */
-    async audition(strokes: Stroke[], settings: SoundSettings) {
+    /** Play single hits at once, to hear a drum as it is written. */
+    async audition(hits: readonly DrumHit[], settings: SoundSettings) {
       if (!wake() || state.status === 'playing' || state.status === 'counting') return;
+      const asked = context!.currentTime;
       sound = settings;
       applySound(sound);
       const kit = kitOf(sound);
+      const strokes = soundsOf(hits);
       const ready = await load(strokes, kit).then(
         () => true,
         () => load(strokes, BUILT_IN).then(() => false),
       );
-      // Something else began while this loaded.
-      if (runs.length) return;
+      prepare(kit);
+      // Something else began while this loaded, or it would answer too late to make sense.
+      if (runs.length || context!.currentTime - asked > 0.35) return;
       switchTo(ready ? kit : BUILT_IN);
       const now = context!.currentTime + 0.005;
       for (const stroke of strokes)
         for (const hit of realise(stroke, { has: mixer.has }))
-          mixer.strike(hit, now + (stroke.grace ? 0.1 : 0) + stroke.time + hit.offset);
+          mixer.strike(hit, now + (stroke.grace ? 0.09 : 0) + hit.offset);
       rest();
     },
   };

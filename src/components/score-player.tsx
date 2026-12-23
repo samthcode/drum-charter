@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState, type CSSProperties, type ReactNode } from 'react';
+import { useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Minus, Pause, Play, Plus, Repeat, SlidersVertical, Square } from 'lucide-react';
 import type { DrumSheet, Feel } from '@/lib/drums';
 import {
@@ -18,7 +18,7 @@ import { usePreferences } from './preferences';
 import styles from './score-player.module.css';
 import { Segmented } from './settings-controls';
 import { MetronomeIcon } from './ui';
-import { countedBeat, type ScorePlayer } from './use-score-player';
+import { countedBeat, useSpaceToPlay, type ScorePlayer } from './use-score-player';
 import { PlayProgress, usePlayReadout } from './score-progress';
 
 export type PlayerPanel = 'tempo' | 'loop' | 'click' | 'mix';
@@ -31,7 +31,7 @@ const FEELS: { value: Feel | 'written'; label: string }[] = [
   { value: 'swing-16', label: 'Swing 16' },
 ];
 
-function BeatNote({ dotted }: { dotted: boolean }) {
+export function BeatNote({ dotted }: { dotted: boolean }) {
   return (
     <svg
       className={styles.beatNote}
@@ -93,8 +93,10 @@ export function ScorePlayerBar({
   const looping = memory.loop || !!climb;
   const toggle = (id: PlayerPanel) => onPanel(panel === id ? null : id);
   const playing = player.running || status === 'loading';
+  const root = useRef<HTMLDivElement>(null);
+  useSpaceToPlay(player.toggle, root);
   return (
-    <div className={styles.player} data-score-player="">
+    <div ref={root} className={styles.player} data-score-player="">
       {panel && (
         <div className={styles.panel} id="score-player-panel">
           {panel === 'tempo' && <TempoPanel player={player} sheet={sheet} />}
@@ -262,7 +264,7 @@ function Slider({
   );
 }
 
-function TempoPanel({ player, sheet }: { player: ScorePlayer; sheet: DrumSheet }) {
+export function TempoPanel({ player, sheet }: { player: ScorePlayer; sheet: DrumSheet }) {
   const { prefs, setPref } = usePreferences();
   const beat = countedBeat(sheet);
   const value = Math.round(player.tempo / beat.quarters);
@@ -425,7 +427,14 @@ function BarStep({
   );
 }
 
-function ClickPanel({ player }: { player: ScorePlayer }) {
+export function ClickPanel({
+  player,
+  countIn = true,
+}: {
+  player: ScorePlayer;
+  /** Whether this player counts in at all. */
+  countIn?: boolean;
+}) {
   const { prefs, setPref } = usePreferences();
   const { memory, remember } = player;
   return (
@@ -442,17 +451,19 @@ function ClickPanel({ player }: { player: ScorePlayer }) {
           onChange={(next) => remember({ click: next !== 'off', clickHalves: next === 'halves' })}
         />
       </Row>
-      <Row label="Count-in">
-        <Segmented<PlayerMemory['countIn']>
-          label="Count-in"
-          value={memory.countIn}
-          options={(['none', 'call', '1bar', '2bars'] as const).map((value) => ({
-            value,
-            label: COUNT_IN_LABELS[value],
-          }))}
-          onChange={(countIn) => remember({ countIn })}
-        />
-      </Row>
+      {countIn && (
+        <Row label="Count-in">
+          <Segmented<PlayerMemory['countIn']>
+            label="Count-in"
+            value={memory.countIn}
+            options={(['none', 'call', '1bar', '2bars'] as const).map((value) => ({
+              value,
+              label: COUNT_IN_LABELS[value],
+            }))}
+            onChange={(countIn) => remember({ countIn })}
+          />
+        </Row>
+      )}
       <Slider
         label="Click volume"
         min={10}
@@ -465,7 +476,16 @@ function ClickPanel({ player }: { player: ScorePlayer }) {
   );
 }
 
-function MixPanel({ player, sheet }: { player: ScorePlayer; sheet: DrumSheet }) {
+export function MixPanel({
+  player,
+  sheet,
+  link = true,
+}: {
+  player: ScorePlayer;
+  sheet: DrumSheet;
+  /** Off where following a link would leave unsaved work behind. */
+  link?: boolean;
+}) {
   const { prefs, setPref } = usePreferences();
   const { playback } = prefs;
   const { muted, solo } = player.balance;
@@ -523,9 +543,11 @@ function MixPanel({ player, sheet }: { player: ScorePlayer; sheet: DrumSheet }) 
         display={`${playback.volume}%`}
         onChange={(volume) => setPref('playback', { ...playback, volume })}
       />
-      <AppLink href="/settings/sounds" className={styles.more}>
-        More drum sound settings
-      </AppLink>
+      {link && (
+        <AppLink href="/settings/sounds" className={styles.more}>
+          More drum sound settings
+        </AppLink>
+      )}
     </>
   );
 }
