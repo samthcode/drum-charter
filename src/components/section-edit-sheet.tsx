@@ -38,7 +38,7 @@ import timingStyles from './tempo-controls.module.css';
 import { cueLabel, sectionMeter, sheetsDraft } from '@/lib/drums';
 import { SheetAttachments, useHoldChart } from './sheet-music';
 import { SAVE_FLASH_MS } from '@/lib/motion';
-import { reusePlaces, type ReuseChoices } from '@/lib/score-reuse';
+import type { ReuseChoices } from '@/lib/score-reuse';
 import { usePreferences } from './preferences';
 import { PillHeroButton } from './pill-dock';
 import { focusInPlace } from './use-visual-viewport';
@@ -750,14 +750,8 @@ export function SectionEditSheet({
               meter={sectionMeter(meter, sections, section.id)}
               label={isCue ? cueLabel(notes) : liveLabel}
               reuse={{
-                ...reusePlaces(previewSections, previewSection, (item) =>
-                  // Without numbers, sections of a type would all share one name.
-                  sheetLabel(
-                    item,
-                    previewSections,
-                    prefs.sectionNumbering === 'never' ? 'auto' : prefs.sectionNumbering,
-                  ),
-                ),
+                sections: previewSections,
+                open: previewSection,
                 choices: reuse,
                 onChange: setReuse,
               }}

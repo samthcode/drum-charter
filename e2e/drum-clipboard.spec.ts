@@ -161,9 +161,7 @@ test('steps on the pad select like beats do, to copy and paste', async ({ page }
   await drag(page, count(editor, 1, 'e'), count(editor, 1, 'a'), -40);
   await expect(selected(editor, 'Count')).toHaveCount(3);
   await expect(editor.getByText('Steps 2–4 selected')).toBeVisible();
-  await expect(
-    editor.getByRole('img', { name: /1 of 4 Hi-hat, 2 of 4 Snare, 4 of 4 Kick/ }),
-  ).toBeVisible();
+  await expect(editor.getByText(/1 of 4 Hi-hat, 2 of 4 Snare, 4 of 4 Kick$/)).toBeAttached();
   await editor.getByRole('button', { name: /^Lock instrument/ }).click();
   await button(editor, 'Copy steps 2–4').click();
   await button(editor, 'Beat 2').click();

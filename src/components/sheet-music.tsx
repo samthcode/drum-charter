@@ -65,9 +65,9 @@ import {
   type LinkedPlace,
   type SheetsDraft,
 } from '@/lib/drums';
-import { usesScore, type ReuseChoices, type ReusePlace } from '@/lib/score-reuse';
+import { reusePlaces, usesScore, type ReuseChoices, type ReusePlace } from '@/lib/score-reuse';
 import { pluralize } from '@/lib/format';
-import type { Library, LyricCue } from '@/lib/model-core';
+import type { Library, LyricCue, Section } from '@/lib/model-core';
 import { guardDraftNavigation } from '@/lib/navigation';
 import { noteText, sheetLabel } from '@/lib/sheet';
 import { useScoreLabels, useScoreList } from './score-list';
@@ -1120,8 +1120,8 @@ export function SheetAttachments({
   label: string;
   /** The chart's other sections, and which of them the form will give each score to. */
   reuse?: {
-    same: ReusePlace[];
-    others: ReusePlace[];
+    sections: readonly Section[];
+    open: Section;
     choices: ReuseChoices;
     onChange: Dispatch<SetStateAction<ReuseChoices>>;
   };
@@ -1131,6 +1131,16 @@ export function SheetAttachments({
   if (!host) throw new Error('Chart music host missing');
   const { chartId, title, updateLinked } = host;
   const linkedTargets = useLinkedTargets();
+  const {
+    prefs: { sectionNumbering },
+  } = usePreferences();
+  // Without numbers, sections of a type would all share one name.
+  const numbering = sectionNumbering === 'never' ? 'auto' : sectionNumbering;
+  const reusable =
+    reuse &&
+    reusePlaces(reuse.sections, reuse.open, (section) =>
+      sheetLabel(section, reuse.sections, numbering),
+    );
   const { askLinked, linkedPrompt } = useLinkedSave();
   const [editing, setEditing] = useState<DrumSheet | null>(null);
   /** The placement whose score another tab changed. A toast would sit behind the open form. */
@@ -1325,11 +1335,10 @@ export function SheetAttachments({
               }}
             />
           )}
-          {reuse && (
+          {reuse && reusable && (
             <AlsoUseIn
               name={scoreName(sheet)}
-              same={reuse.same}
-              others={reuse.others}
+              {...reusable}
               isUsed={({ section }) => usesScore(section, sheet, reuse.choices)}
               onChange={(places, on) => reuseIn(sheet, places, on)}
             />

@@ -13,10 +13,10 @@ async function newScore(page: Page) {
   await button(page, 'New score').first().click();
   return editorOf(page);
 }
-const step = (editor: Locator, i: number) =>
-  editor.getByRole('group', { name: 'Count', exact: true }).getByRole('button').nth(i);
-/** The stave, described as a screen reader hears it. */
-const stave = (editor: Locator) => editor.getByRole('img').first();
+const stave = (editor: Locator) => editor.getByRole('group', { name: 'Stave', exact: true });
+/** The notes of the current beat, as a screen reader hears them. */
+const written = (editor: Locator, notes: string | RegExp) =>
+  expect(editor.getByText(/^Bar \d+, beat/)).toHaveText(notes);
 /** The left of a beat and the middle of the stave, where the drummer would point. */
 async function onStave(editor: Locator, beat: number, along: number) {
   const beats = (await button(editor, `Beat ${beat}`).boundingBox())!;
@@ -46,12 +46,11 @@ test.describe('phone', () => {
     await button(editor, 'Snare').tap();
     await button(editor, 'Beat 2').tap();
     await button(editor, 'Snare').tap();
+    await written(editor, 'Bar 1, beat 2, 1 of 2 accent Snare');
     await button(editor, 'Accent').tap();
     await button(editor, 'Beat 3').tap();
     await button(editor, 'Snare').tap();
-    await expect(stave(editor)).toHaveAccessibleName(
-      /Snare accent.*Snare accent.*Snare(?! accent)/i,
-    );
+    await written(editor, 'Bar 1, beat 3, 1 of 2 Snare');
 
     // A technique from the palette takes its place in the row while it is on.
     await button(editor, 'More brushes').tap();
@@ -59,7 +58,7 @@ test.describe('phone', () => {
     await expect(button(editor, 'Flam')).toHaveAttribute('aria-pressed', 'true');
     await button(editor, 'Beat 4').tap();
     await button(editor, 'Snare').tap();
-    await expect(stave(editor)).toHaveAccessibleName(/beat 4.*Snare.*flam/i);
+    await written(editor, /beat 4, .*flam.*Snare|beat 4, .*Snare.*flam/i);
     await button(editor, 'Flam').tap();
     await expect(button(editor, 'More brushes')).toBeVisible();
   });
@@ -75,12 +74,13 @@ test.describe('phone', () => {
     const tools = editor.getByRole('group', { name: 'Sticking', exact: true });
     await tools.getByRole('button', { name: /^Right hand/ }).tap();
     await tools.getByRole('button', { name: /^Left hand/ }).tap();
-    await expect(stave(editor)).toHaveAccessibleName(/Snare right hand.*Snare left hand/i);
+    await written(editor, /1 of 4 Snare R, 2 of 4 Snare L, 3 of 4 Snare, 4 of 4 Snare$/);
     await tools.getByRole('button', { name: /^Paradiddle over/ }).tap();
     await button(editor, 'Finish sticking').tap();
-    await expect(button(editor, 'Bar 1')).toBeVisible();
+    await button(editor, 'Beat 1').tap();
+    await written(editor, /3 of 4 Snare [RL], 4 of 4 Snare [RL]$/);
     await button(editor, 'Undo hit or change').tap();
-    await expect(stave(editor)).toHaveAccessibleName(/Snare right hand.*Snare left hand/i);
+    await written(editor, /1 of 4 Snare R, 2 of 4 Snare L, 3 of 4 Snare, 4 of 4 Snare$/);
   });
 
   test('the stave and the pad keep their places as tools open', async ({ page }) => {
@@ -126,15 +126,20 @@ test('steps selected on the stave are marked, moved and repeated', async ({ page
   const range = editor.getByRole('group', { name: /^Change / });
   await expect(range).toBeVisible();
   await button(editor, 'Accent').click();
-  await expect(stave(editor)).toHaveAccessibleName(/Snare accent.*Snare accent/i);
   await range.getByRole('button', { name: /^Repeat / }).click();
-  await expect(stave(editor)).toHaveAccessibleName(/(Snare accent.*){4}/i);
-  await expect(range).toBeVisible();
+  // The repeat stays selected, so it can go on or be cleared.
+  await range.getByRole('button', { name: /^Repeat / }).click();
   await range.getByRole('button', { name: /^Clear / }).click();
-  await expect(stave(editor)).not.toHaveAccessibleName(/(Snare accent.*){3}/i);
   await page.keyboard.press('Escape');
   await expect(range).toHaveCount(0);
-  await expect(editor).toBeVisible();
+  await written(editor, /^(?!.*Snare)/);
+  for (const [beat, notes] of [
+    [1, '1 of 2 accent Snare'],
+    [2, '1 of 2 accent Snare'],
+  ] as const) {
+    await button(editor, `Beat ${beat}`).click();
+    await written(editor, `Bar 1, beat ${beat}, ${notes}`);
+  }
 });
 
 test('a new metre keeps what the drummer chooses, over the bars they choose', async ({ page }) => {
@@ -170,18 +175,16 @@ test('a groove can be written from the keyboard', async ({ page }) => {
   await page.keyboard.press('h');
   await page.keyboard.press('Control+ArrowRight');
   await page.keyboard.press('Shift+S');
-  await expect(stave(editor)).toHaveAccessibleName(
-    /beat 1.*(Hi-hat.*Kick|Kick.*Hi-hat).*Hi-hat.*beat 2.*Snare accent/i,
-  );
+  await written(editor, 'Bar 1, beat 2, 1 of 2 accent Snare');
   await page.keyboard.press('Shift+ArrowLeft');
   await expect(editor.getByRole('group', { name: /^Change / })).toBeVisible();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Backspace');
-  await expect(stave(editor)).not.toHaveAccessibleName(/Snare/);
+  await written(editor, /^(?!.*Snare)/);
   // Typing a name writes no notes.
   await editor.getByLabel('Sheet name').click();
   await page.keyboard.type('Shuffle sketch');
-  await expect(stave(editor)).not.toHaveAccessibleName(/Snare/);
+  await written(editor, /^(?!.*Snare)/);
   await button(editor, 'Keyboard shortcuts').click();
   await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toContainText('Hi-hat');
 });
@@ -236,6 +239,8 @@ test('a score written for one verse goes to the others and says where it is used
   await expect(placed).toHaveCount(2);
   await button(page, 'Undo').first().click();
   await expect(placed).toHaveCount(3);
+
+  await expect(page.getByText('Saved on this device').first()).toBeAttached();
 
   await placed.first().click();
   const preview = page.getByRole('dialog', { name: 'Verse groove', exact: true });

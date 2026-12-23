@@ -3423,7 +3423,13 @@ export function DrumEditor({
                   } as CSSProperties
                 }
               >
-                <div ref={stave} className={styles.staveDrag} {...staveDrag.row}>
+                <div
+                  ref={stave}
+                  className={styles.staveDrag}
+                  role="group"
+                  aria-label="Stave"
+                  {...staveDrag.row}
+                >
                   <StaveLayers
                     view={view}
                     layers={staveLayers.map(({ layer, text }, i) => ({
