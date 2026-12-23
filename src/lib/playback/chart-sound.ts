@@ -13,19 +13,22 @@ export function createChartSound(context: AudioContext) {
   const bank = createBank(context);
   const mixer = createMixer(context, bank);
   const random = randomFrom(1);
+  let uses = 0;
   return {
     /** Load what these strokes need. Until it is ready the song simply plays without them. */
     async use(strokes: readonly Stroke[], kit: KitChoice, mix: Mix) {
       mixer.setMix(mix);
-      const load = (choice: KitChoice) => Promise.all(soundsFor(strokes, choice).map(bank.load));
-      try {
-        await load(kit);
-        mixer.setKit(kit);
-      } catch {
-        // With no signal the built-in kit steps in.
-        mixer.setKit(BUILT_IN);
-        await load(BUILT_IN).catch(() => undefined);
-      }
+      const mine = ++uses;
+      const change = async (choice: KitChoice) => {
+        const sounds = soundsFor(strokes, choice);
+        await Promise.all(sounds.map(bank.load));
+        if (mine !== uses) return;
+        mixer.setKit(choice);
+        // Another chart or kit may have needed others.
+        bank.keep(sounds);
+      };
+      // With no signal the built-in kit steps in.
+      await change(kit).catch(() => change(BUILT_IN));
     },
     strike({ stroke, rate }: GrooveStroke, at: number, humanise: number) {
       for (const hit of realise(stroke, { rate, humanise, random, has: mixer.has })) {

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { DRUMS, KIT, METRES, newDrumSheet, type DrumHit, type DrumSheet } from '../drums';
+import { DRUMS, DYNAMICS, KIT, METRES, newDrumSheet, type DrumHit, type DrumSheet } from '../drums';
 import { emptyBar } from '../drums';
 import { DrumSheetSchema } from '../drum-schema';
+import { loudnessFor } from './kits';
 import { dynamicLevels, perform, VOICES, voiceOf, writtenTempo } from './performance';
 import { randomFrom, realise } from './realise';
 
+type Dynamic = (typeof DYNAMICS)[number];
 const at = (bar: number, beat = 0, tick = 0) => ({ bar, beat, tick });
 /** Bars of 4/4 with the given hits on each beat's grid. */
 function score(...bars: { division?: number; hits?: DrumHit[] }[][]): DrumSheet {
@@ -138,6 +140,15 @@ describe('timing', () => {
     expect(held.strokes.at(-1)!.time).toBeCloseTo(15);
   });
 
+  it('holds a swung note from where it sounds', () => {
+    const sheet = score([{ division: 2, hits: [0, 24].map((tick) => ({ tick, drum: 'ride' })) }]);
+    sheet.expressions = [{ kind: 'feel', at: at(0), value: 'swing-8' }];
+    const plain = times(sheet);
+    sheet.expressions.push({ kind: 'fermata', at: at(0, 0, 24) });
+    expect(times(sheet)).toEqual(plain);
+    expect(perform(sheet, { tempo: 60 }).duration).toBeGreaterThan(4.5);
+  });
+
   it('returns to the tempo that belongs to a repeated bar', () => {
     const sheet = score(...quarters(2));
     sheet.passages = [{ start: 0, end: 1, plays: 2 }];
@@ -179,6 +190,46 @@ describe('strokes', () => {
       const played = perform(sheet, { tempo: 60 }).strokes.map((s) => s.velocity);
       expect(played).toEqual([...new Set(played)].sort((a, b) => a - b));
     }
+  });
+
+  it('makes an accent plainly louder at every dynamic, on every drum', () => {
+    const marks = [undefined, 'accent', 'marcato'] as const;
+    for (const value of DYNAMICS)
+      for (const drum of DRUMS) {
+        const sheet = score(marks.map((mark) => ({ hits: [{ tick: 0, drum, mark }] })));
+        sheet.expressions = [{ kind: 'dynamic', at: at(0), value }];
+        const [plain, accent, marcato] = perform(sheet, { tempo: 60 }).strokes.flatMap((s) =>
+          realise(s).map((h) => loudnessFor(h.voice, h.sound, h.velocity)),
+        );
+        expect(accent - plain, `${drum} ${value}`).toBeGreaterThan(3);
+        expect(marcato - accent, `${drum} ${value}`).toBeGreaterThan(1);
+      }
+  });
+
+  it('leads a hairpin to a dynamic written on the next beat or stroke', () => {
+    const run = (from: Dynamic, to: Dynamic, kind: 'crescendo' | 'diminuendo') => {
+      const sheet = score(...quarters(2));
+      sheet.expressions = [
+        { kind: 'dynamic', at: at(0), value: from },
+        { kind, at: at(0), end: at(0, 3, 24) },
+        { kind: 'dynamic', at: at(1), value: to },
+      ];
+      const level = dynamicLevels(sheet);
+      return [level(0), level(3 * 48 + 24), level(4 * 48)];
+    };
+    for (const [from, to, kind] of [
+      ['p', 'ff', 'crescendo'],
+      ['f', 'ff', 'crescendo'],
+      ['f', 'mf', 'diminuendo'],
+    ] as const) {
+      const [start, end, next] = run(from, to, kind);
+      expect(start).not.toBe(end);
+      expect(end).toBe(next);
+    }
+    // A sudden drop after a crescendo is a surprise, not where it was going.
+    const [start, end, next] = run('mf', 'p', 'crescendo');
+    expect(end).toBeGreaterThan(start);
+    expect(next).toBeLessThan(start);
   });
 
   it('ramps through hairpins to the dynamic they lead to', () => {
