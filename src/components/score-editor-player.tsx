@@ -9,7 +9,13 @@ import { BeatNote, ClickPanel, MixPanel, TempoPanel } from './score-player';
 import styles from './score-player.module.css';
 import { usePlayReadout } from './score-progress';
 import { PillSheet } from './ui';
-import { countedBeat, mixLabel, useScorePlayer, useSpaceToPlay } from './use-score-player';
+import {
+  countedBeat,
+  mixLabel,
+  useScorePlayer,
+  useSpaceToPlay,
+  type PlaySession,
+} from './use-score-player';
 
 const LOOPS = ['off', 'all', 'here'] as const;
 
@@ -30,13 +36,14 @@ export function useEditorPlayer({
   onBar: (bar: number | null) => void;
 }) {
   const [loop, setLoop] = useState<(typeof LOOPS)[number]>('all');
+  const here: Range = selected ?? [bar, bar];
   const player = useScorePlayer({
     owner: `editor${useId()}`,
     sheet,
     tempo,
     // Writing is a matter of trying things out, so it answers at once.
     countIn: false,
-    loop: { on: loop !== 'off', range: loop === 'here' ? (selected ?? [bar, bar]) : undefined },
+    loop: { on: loop !== 'off', range: loop === 'here' ? here : undefined },
   });
   const readout = usePlayReadout(player);
   const playing = player.active ? readout.bar : null;
@@ -56,6 +63,15 @@ export function useEditorPlayer({
           : selected
             ? 'selected bars'
             : 'this bar',
+    session: { ...player.session, loop: loop !== 'off', range: loop === 'here' ? here : null },
+    /** Bars chosen elsewhere are not a choice here, so then the loop stays as it was. */
+    adopt(next: PlaySession) {
+      player.adopt({ ...next, range: null });
+      const { range } = next;
+      if (!next.loop) setLoop('off');
+      else if (!range) setLoop('all');
+      else if (range[0] === here[0] && range[1] === here[1]) setLoop('here');
+    },
     nextLoop: () => setLoop(LOOPS[(LOOPS.indexOf(loop) + 1) % LOOPS.length]),
   };
 }
