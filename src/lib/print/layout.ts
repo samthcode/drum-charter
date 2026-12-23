@@ -783,7 +783,14 @@ function cueRow(c: Ctx, s: RenderSection, width: number): Block {
   d.items.unshift({ kind: 'rect', x: 0, y: top, w: width, h: h + 2 * pad, fill: SOFT });
   d.rect(0, top, 3, h + 2 * pad, c.ink.accent);
   d.hit('cue', 0, top, width, h + 2 * pad, s);
-  return { height: top * 2 + h + 2 * pad, items: d.items, hits: d.hits };
+  const box: Block = { height: top * 2 + h + 2 * pad, items: d.items, hits: d.hits };
+  const sheets = sheetsOf(s).map((sheet, i) => ({
+    block: sheetBlock(c, sheet, width, s.look, s),
+    gap: i === 0 ? 0 : 0.38 * em,
+  }));
+  if (!sheets.length) return box;
+  const row = stack([{ block: box }, ...sheets]);
+  return { ...row, height: row.height + 0.55 * em };
 }
 
 function buildGridTile(c: Ctx, s: RenderSection, tileWidth: number): Block {
