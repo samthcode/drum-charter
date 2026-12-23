@@ -61,7 +61,7 @@ export function realise(
   const { voice, sound, hand, grace } = stroke;
   // Hands wander a few milliseconds and a shade in strength. Feet and ghosts wander less.
   const loose = humanise * (stroke.ghost ? 0.7 : 1);
-  const drift = spread(random) * 0.0036 * loose;
+  const drift = loose && spread(random) * 0.0036 * loose;
   const lean = KEEPS_TIME.has(voice) && sound !== 'pedal' ? LEAN[stroke.weight] * humanise : 0;
   const strength = (v: number, amount = 0.03) => clamp(v + spread(random) * amount * loose);
   const velocity = strength(stroke.velocity + lean);

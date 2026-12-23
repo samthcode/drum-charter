@@ -4,18 +4,22 @@ import {
   beatLengths,
   coveredBeats,
   DYNAMICS,
+  feelAt,
   gridStep,
   hasGrace,
   isFoot,
-  passageAt,
   scoreBeats,
   slot,
   strokeOf,
   type Drum,
   type DrumHit,
   type DrumSheet,
+  type Feel,
   type Point,
+  TEMPO_UNITS,
 } from '../drums';
+import { playOrder } from '../drum-form';
+import { beatGroups } from '../drum-metres';
 
 /** Ticks in a quarter note, as the score stores them. */
 export const QUARTER = 48;
@@ -70,12 +74,19 @@ export type Stroke = {
 };
 /** A moment to show on the stave: `tick` counts from the start of the written score. */
 export type Moment = { time: number; tick: number; onset: boolean };
-export type Beat = { time: number; index: number; half?: boolean };
+export type Beat = {
+  time: number;
+  /** 0 the first beat of the bar, 1 the first of another group of beats, 2 any other beat and 3
+   * halfway through one. */
+  weight: 0 | 1 | 2 | 3;
+};
 /** A bar as played. A repeated bar comes up once for each time through. */
 export type PlayedBar = {
   bar: number;
   /** Which time through this bar is, from 1. */
   pass: number;
+  /** Where the bar starts and ends in the written score, in ticks. */
+  ticks: readonly [number, number];
   time: number;
   end: number;
   /** Beats of the click, with the halfway points between them. */
@@ -90,9 +101,17 @@ export type Performance = {
   tempo: number;
 };
 
+/** How far a swung pair leans: the first note's share of the two. */
+export const SWING_RANGE = [0.5, 0.75] as const;
+export const TRIPLET_SWING = 2 / 3;
+
 export type PerformOptions = {
-  /** Quarter notes a minute. */
+  /** Quarter notes a minute, for a score that does not say. */
   tempo: number;
+  /** The long note's share of a swung pair. */
+  swing?: number;
+  /** Play everything with this feel, whatever the score says. */
+  feel?: Feel;
   /** An inclusive range of written bars to play once through, in place of the whole score. */
   range?: readonly [number, number];
 };
@@ -118,6 +137,7 @@ function scoreClock(sheet: DrumSheet) {
     beats,
     end: last.start + last.length,
     barStart: (bar: number) => beats[starts[bar]].start,
+    barEnd: (bar: number) => beats[starts[bar + 1]]?.start ?? last.start + last.length,
     at: (p: Point) => beats[starts[p.bar] + p.beat].start + p.tick,
   };
 }
@@ -176,24 +196,48 @@ function soundOf({ drum, technique, stroke }: DrumHit): Sound {
   if (technique === 'rimshot') return 'rimshot';
   if (technique === 'half-open') return 'half';
   if (technique === 'bark' || drum === 'open') return 'open';
-  if (drum === 'pedal') return 'pedal';
+  if (drum === 'pedal') return technique === 'splash' ? 'foot' : 'pedal';
   return drum === 'bell' ? 'bell' : 'hit';
 }
 
-type Written = Omit<Stroke, 'time' | 'length'> & { tick: number; until?: number };
+type Written = Omit<Stroke, 'time' | 'length'> & {
+  /** Its place in the written score, and where swing moves it to. */
+  tick: number;
+  swung: number;
+  until?: number;
+};
+
+/** Where swing moves a place in a pair of notes `length` ticks long. */
+function lean(tick: number, length: number, share: number) {
+  const half = length / 2;
+  return tick < half ? tick * share * 2 : length * share + (tick - half) * (1 - share) * 2;
+}
+/** Where a place in a beat falls once swung. Triplets and other tuplets already have a lilt. */
+function swungTick(tick: number, length: number, feel: Feel, share: number) {
+  if (feel === 'straight') return tick;
+  if (feel === 'swing-16') return tick - (tick % 24) + lean(tick % 24, 24, share);
+  return length === QUARTER ? lean(tick, QUARTER, share) : tick;
+}
 
 /** Every stroke of the score at its exact place, in ticks from the first bar. */
-function writtenStrokes(sheet: DrumSheet): Written[] {
+function writtenStrokes(sheet: DrumSheet, swing: (bar: number) => SwingAt): Written[] {
   const clock = scoreClock(sheet);
   const level = dynamicLevels(sheet);
   const swells = (sheet.expressions ?? []).flatMap((e) =>
     e.kind === 'swell' ? [{ from: clock.at(e.at), to: clock.at(e.end), drum: e.drum }] : [],
   );
   const strokes: Written[] = [];
-  const add = (hit: DrumHit, tick: number, weight: Stroke['weight'], until: () => number) => {
+  const add = (
+    hit: DrumHit,
+    tick: number,
+    swung: number,
+    weight: Stroke['weight'],
+    until: () => number,
+  ) => {
     const at = level(tick);
     const stroke: Written = {
       tick,
+      swung,
       voice: voiceOf(hit.drum),
       sound: soundOf(hit),
       velocity: velocityOf(hit, at),
@@ -222,19 +266,24 @@ function writtenStrokes(sheet: DrumSheet): Written[] {
   for (const { bar, beat, start, length } of clock.beats) {
     const music = sheet.bars[bar][beat];
     const cells = beatCells(music, length);
+    const { feel, share } = swing(bar);
     const placed = music.hits.map((hit) => {
       const cell = cells.findLast((c) => c.start <= hit.tick)!;
       const step = gridStep(hit.tick - cell.start, cell.length, cell.division);
-      return { hit, tick: cell.start + (step * cell.length) / cell.division };
+      const tick = cell.start + (step * cell.length) / cell.division;
+      // Only plain halves, quarters and eighths of a beat lean.
+      const plain = Number.isInteger(tick / 3) && !(cell.division % 3 && cell.length === 72);
+      const tuplet = cell.length === 72 ? !plain : ![1, 2, 4, 8].includes(cell.division);
+      return { hit, tick, swung: tuplet ? tick : swungTick(tick, length, feel, share) };
     });
-    for (const { hit, tick } of placed) {
+    for (const { hit, tick, swung } of placed) {
       const next = () =>
         Math.min(
           length,
-          ...placed.flatMap((p) => (p.tick > tick && !isFoot(p.hit.drum) ? [p.tick] : [])),
+          ...placed.flatMap((p) => (p.tick > tick && !isFoot(p.hit.drum) ? [p.swung] : [])),
         );
       const weight = !tick ? (beat ? 1 : 0) : tick % 24 && tick % 16 ? 3 : 2;
-      add(hit, start + tick, weight, () => start + next());
+      add(hit, start + tick, start + swung, weight, () => start + next());
     }
   }
   for (const rhythm of sheet.polyrhythms ?? []) {
@@ -248,78 +297,181 @@ function writtenStrokes(sheet: DrumSheet): Written[] {
         rhythm.steps,
         ...rhythm.hits.flatMap((h) => (h.tick > hit.tick && !isFoot(h.drum) ? [h.tick] : [])),
       );
-      add(hit, at(hit.tick), hit.tick ? 2 : rhythm.beat ? 1 : 0, () => at(next));
+      const tick = at(hit.tick);
+      add(hit, tick, tick, hit.tick ? 2 : rhythm.beat ? 1 : 0, () => at(next));
     }
   }
   return strokes.sort((a, b) => a.tick - b.tick);
 }
+type SwingAt = { feel: Feel; share: number };
 
-/** A score marked to repeat for hours still has to end somewhere. */
-const PLAYED_BARS_MAX = 2000;
+/** How far a rit. or accel. goes when nothing written says where it arrives. */
+const RIT = 0.72;
+const ACCEL = 1.32;
+/** A fermata never adds more than this many ticks of waiting. */
+const HOLD_MAX = 4 * QUARTER;
 
-/** The bars in the order they are played, following every repeat. */
-export function playOrder(sheet: DrumSheet): { bar: number; pass: number }[] {
-  const order: { bar: number; pass: number }[] = [];
-  for (let bar = 0; bar < sheet.bars.length && order.length < PLAYED_BARS_MAX;) {
-    const passage = passageAt(sheet, bar);
-    const end = passage?.end ?? bar;
-    for (let pass = 1; pass <= (passage?.plays ?? 1); pass++)
-      for (let i = bar; i <= end && order.length < PLAYED_BARS_MAX; i++)
-        order.push({ bar: i, pass });
-    bar = end + 1;
+/** The tempo written at the very start, in quarter notes a minute. */
+export function writtenTempo(sheet: DrumSheet): number | undefined {
+  for (const e of sheet.expressions ?? [])
+    if (e.kind === 'tempo' && !e.at.bar && !e.at.beat && !e.at.tick)
+      return (e.bpm * TEMPO_UNITS[e.unit]) / QUARTER;
+}
+
+type TempoMark = {
+  kind: 'tempo' | 'a-tempo' | 'rit' | 'accel';
+  from: number;
+  to: number;
+  tempo: number;
+};
+type Slope = { from: number; to: number; start: number; end: number };
+/** Seconds from the start of the written score to any tick, through every change of tempo. It
+ * follows written order, so a repeat comes back at the tempo that belongs there. */
+function scoreTime(sheet: DrumSheet, base: number, onsets: number[]) {
+  const clock = scoreClock(sheet);
+  const marks = (sheet.expressions ?? [])
+    .flatMap((e): TempoMark[] => {
+      const from = clock.at(e.at);
+      if (e.kind === 'tempo')
+        return [{ kind: e.kind, from, to: from, tempo: (e.bpm * TEMPO_UNITS[e.unit]) / QUARTER }];
+      if (e.kind === 'a-tempo') return [{ kind: e.kind, from, to: from, tempo: 0 }];
+      if (e.kind === 'rit' || e.kind === 'accel')
+        return [{ kind: e.kind, from, to: clock.at(e.end), tempo: 0 }];
+      return [];
+    })
+    .sort((a, b) => a.from - b.from || a.to - b.to);
+  let tempo = base;
+  let own = base;
+  let at = 0;
+  const slopes: Slope[] = [];
+  const hold = (to: number) => {
+    if (to > at) slopes.push({ from: at, to, start: tempo, end: tempo });
+    at = Math.max(at, to);
+  };
+  for (const mark of marks) {
+    hold(mark.from);
+    if (mark.kind === 'tempo') tempo = own = mark.tempo;
+    else if (mark.kind === 'a-tempo') tempo = own;
+    else {
+      const slowing = mark.kind === 'rit';
+      const goal = marks.find((m) => m.kind === 'tempo' && m.from === mark.to)?.tempo;
+      const arrives = goal && (slowing ? goal < tempo : goal > tempo);
+      const end = arrives ? goal : tempo * (slowing ? RIT : ACCEL);
+      slopes.push({ from: at, to: mark.to, start: tempo, end });
+      at = mark.to;
+      tempo = end;
+    }
   }
-  return order;
+  hold(clock.end);
+  const holds = (sheet.expressions ?? []).flatMap((e) => {
+    if (e.kind !== 'fermata') return [];
+    const from = clock.at(e.at);
+    const to = onsets.find((t) => t > from + 0.01) ?? clock.barEnd(e.at.bar);
+    return [{ from, to, extra: Math.min(HOLD_MAX, to - from) }];
+  });
+
+  /** Seconds along part of a slope. The tempo changes evenly along the notes. */
+  const along = ({ from, to, start, end }: Slope, tick: number) => {
+    const ticks = Math.min(tick, to) - from;
+    if (ticks <= 0) return 0;
+    const gain = (end - start) / (to - from);
+    const quarters =
+      Math.abs(gain) < 1e-9 ? ticks / start : Math.log1p((gain * ticks) / start) / gain;
+    return (quarters * 60) / QUARTER;
+  };
+  const tempoAt = (tick: number) => {
+    const s = slopes.find((slope) => tick < slope.to) ?? slopes.at(-1)!;
+    return s.start + ((s.end - s.start) * (tick - s.from)) / (s.to - s.from);
+  };
+  const waits = holds.map((h) => ({ ...h, seconds: (h.extra * 60) / (tempoAt(h.from) * QUARTER) }));
+  return {
+    at: (tick: number) =>
+      slopes.reduce((sum, slope) => sum + along(slope, tick), 0) +
+      waits.reduce(
+        (sum, { from, to, seconds }) =>
+          sum + seconds * Math.max(0, Math.min(1, (tick - from) / (to - from))),
+        0,
+      ),
+    /** Whether a held note has stopped the beat. */
+    held: (tick: number) => waits.some((w) => tick > w.from + 0.01 && tick < w.to - 0.01),
+  };
 }
 
 /** Turn a score into everything a player needs: what to strike and when, the beats of the click
  * and the moments to show. It never changes the score. */
-export function perform(sheet: DrumSheet, { tempo, range }: PerformOptions): Performance {
+export function perform(
+  sheet: DrumSheet,
+  { tempo, range, swing = TRIPLET_SWING, feel }: PerformOptions,
+): Performance {
   const clock = scoreClock(sheet);
-  const written = writtenStrokes(sheet);
+  const swingAt = (bar: number): SwingAt => ({ feel: feel ?? feelAt(sheet, bar), share: swing });
+  const written = writtenStrokes(sheet, swingAt);
+  const own = writtenTempo(sheet) ?? tempo;
+  const seconds = scoreTime(sheet, own, [...new Set(written.map((s) => s.tick))]);
   const order = range
     ? Array.from({ length: range[1] - range[0] + 1 }, (_, i) => ({ bar: range[0] + i, pass: 1 }))
-    : playOrder(sheet);
-  const second = 60 / (tempo * QUARTER);
-  const result: Performance = { strokes: [], moments: [], bars: [], duration: 0, tempo };
-  const byBar = sheet.bars.map((_, bar) => {
+    : playOrder(sheet).slice(0, PLAYED_BARS_MAX);
+  /** A bar's music timed from its own barline, the same each time it comes round. */
+  const bars = new Map<number, Omit<Performance, 'bars' | 'tempo'> & { beats: Beat[] }>();
+  const barMusic = (bar: number) => {
     const start = clock.barStart(bar);
-    const lengths = beatLengths(barMeter(sheet, bar));
-    const end = start + lengths.reduce((sum, n) => sum + n, 0);
-    return {
-      start,
-      end,
-      lengths,
-      strokes: written.filter((s) => s.tick >= start - 1e-6 && s.tick < end - 1e-6),
-    };
-  });
-  let played = 0;
-  for (const { bar, pass } of order) {
-    const { start, end, lengths, strokes } = byBar[bar];
-    const offset = played - start;
-    const time = (tick: number) => (tick + offset) * second;
-    const onsets = new Set<number>();
-    for (const { tick, until, ...stroke } of strokes) {
-      onsets.add(tick);
-      result.strokes.push({
-        ...stroke,
-        time: time(tick),
-        ...(until === undefined ? {} : { length: time(until) - time(tick) }),
+    const end = clock.barEnd(bar);
+    const zero = seconds.at(start);
+    const time = (tick: number) => seconds.at(tick) - zero;
+    const meter = barMeter(sheet, bar);
+    const share = swingAt(bar);
+    const moments = new Map<number, Moment>();
+    const strokes = written
+      .filter((s) => s.tick >= start - 1e-6 && s.tick < end - 1e-6)
+      .map(({ tick, swung, until, ...stroke }): Stroke => {
+        moments.set(tick, { time: time(swung), tick, onset: true });
+        const at = time(swung);
+        return { ...stroke, time: at, ...(until !== undefined && { length: time(until) - at }) };
       });
-    }
-    let beat = start;
+    const stressed = new Set<number>();
+    beatGroups(meter).reduce((beat, size) => (stressed.add(beat), beat + size), 0);
     const beats: Beat[] = [];
-    for (const [index, length] of lengths.entries()) {
-      beats.push({ time: time(beat), index });
-      for (let part = 24; part < length; part += 24)
-        beats.push({ time: time(beat + part), index, half: true });
-      if (!onsets.has(beat)) result.moments.push({ time: time(beat), tick: beat, onset: false });
+    let beat = start;
+    for (const [index, length] of beatLengths(meter).entries()) {
+      const weight = !index ? 0 : stressed.has(index) ? 1 : 2;
+      if (!seconds.held(beat)) beats.push({ time: time(beat), weight });
+      for (let part = 24; part < length; part += 24) {
+        const tick = beat + swungTick(part, length, share.feel, share.share);
+        if (!seconds.held(tick)) beats.push({ time: time(tick), weight: 3 });
+      }
+      if (!moments.has(beat)) moments.set(beat, { time: time(beat), tick: beat, onset: false });
       beat += length;
     }
-    for (const tick of onsets) result.moments.push({ time: time(tick), tick, onset: true });
-    result.bars.push({ bar, pass, time: time(start), end: time(end), beats });
-    played += end - start;
+    const music = {
+      strokes,
+      beats,
+      moments: [...moments.values()].sort((a, b) => a.time - b.time),
+      duration: time(end),
+    };
+    bars.set(bar, music);
+    return music;
+  };
+  const result: Performance = { strokes: [], moments: [], bars: [], duration: 0, tempo: own };
+  let played = 0;
+  for (const { bar, pass } of order) {
+    const music = bars.get(bar) ?? barMusic(bar);
+    const later = <T extends { time: number }>(items: T[]) =>
+      items.map((item) => ({ ...item, time: item.time + played }));
+    result.strokes.push(...later(music.strokes));
+    result.moments.push(...later(music.moments));
+    result.bars.push({
+      bar,
+      pass,
+      ticks: [clock.barStart(bar), clock.barEnd(bar)],
+      time: played,
+      end: played + music.duration,
+      beats: later(music.beats),
+    });
+    played += music.duration;
   }
-  result.moments.sort((a, b) => a.time - b.time);
-  result.duration = played * second;
+  result.duration = played;
   return result;
 }
+
+/** A score marked to repeat for hours still has to end somewhere. */
+const PLAYED_BARS_MAX = 2000;
