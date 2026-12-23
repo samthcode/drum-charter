@@ -11,24 +11,24 @@ High-level structure of DrumCharter: application boundary, routes, core records 
 
 ## Routes
 
-| Route                                        | View                                                                                         |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `/`, `/search`                               | Home: wordmark, ambient Latest header, setlists, recent covers and pill search.              |
-| `/songs`, `/library`                         | Songs library with main-chart links and inline arrangement comparison.                       |
-| `/songs/:id`                                 | Song hub: every arrangement's timeline (`?current=:chartId` marks origin).                   |
-| `/new`                                       | Creates a blank chart and opens it.                                                          |
-| `/charts/:id/edit`                           | Chart sheet and lyrics view (in-place editing).                                              |
-| `/charts/:id/cut`                            | Cut page: restructure sections against the lyrics.                                           |
-| `/charts/:id/quick`                          | Create-only Quick input; redirects to the chart once it has sections.                        |
-| `/charts/:id/play/:view?`                    | Standalone read-only gig mode for one song.                                                  |
-| `/sheet-music`                               | Search, create, preview and edit reusable drum scores.                                       |
-| `/sheet-music/:id/export`                    | Score export: the shared export page for one score.                                          |
-| `/setlists`, `/setlists/:id`                 | Setlist library and running order.                                                           |
-| `/setlists/:id/play/:entryId/:view?`         | Setlist gig mode for one entry.                                                              |
-| `/charts/:id/export`, `/setlists/:id/export` | Shared PDF/Markdown/text export page (`?hub=` returns Back to the song hub).                 |
-| `/recently-deleted`                          | Search, select, restore or permanently remove deleted items.                                 |
-| `/settings`, `/settings/:page`               | Settings root and pages (`sheet`, `colours`, `click`, `gig`, `new-songs`, `home`, `backup`). |
-| `/charts/:id/look`, `/settings/look`         | Legacy bookmarks redirecting to the chart or Settings.                                       |
+| Route                                        | View                                                                                                   |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `/`, `/search`                               | Home: wordmark, ambient Latest header, setlists, recent covers and pill search.                        |
+| `/songs`, `/library`                         | Songs library with main-chart links and inline arrangement comparison.                                 |
+| `/songs/:id`                                 | Song hub: every arrangement's timeline (`?current=:chartId` marks origin).                             |
+| `/new`                                       | Creates a blank chart and opens it.                                                                    |
+| `/charts/:id/edit`                           | Chart sheet and lyrics view (in-place editing).                                                        |
+| `/charts/:id/cut`                            | Cut page: restructure sections against the lyrics.                                                     |
+| `/charts/:id/quick`                          | Create-only Quick input; redirects to the chart once it has sections.                                  |
+| `/charts/:id/play/:view?`                    | Standalone read-only gig mode for one song.                                                            |
+| `/sheet-music`                               | Search, create, preview and edit reusable drum scores.                                                 |
+| `/sheet-music/:id/export`                    | Score export: the shared export page for one score.                                                    |
+| `/setlists`, `/setlists/:id`                 | Setlist library and running order.                                                                     |
+| `/setlists/:id/play/:entryId/:view?`         | Setlist gig mode for one entry.                                                                        |
+| `/charts/:id/export`, `/setlists/:id/export` | Shared PDF/Markdown/text export page (`?hub=` returns Back to the song hub).                           |
+| `/recently-deleted`                          | Search, select, restore or permanently remove deleted items.                                           |
+| `/settings`, `/settings/:page`               | Settings root and pages (`sheet`, `colours`, `click`, `sounds`, `gig`, `new-songs`, `home`, `backup`). |
+| `/charts/:id/look`, `/settings/look`         | Legacy bookmarks redirecting to the chart or Settings.                                                 |
 
 Unknown paths render the not-found page.
 
@@ -51,6 +51,7 @@ Types and Zod schemas live in `src/lib/model-core.ts` and `src/lib/model.ts`. Sc
 | [Chrome, sheets and keyboards](areas/chrome-and-sheets.md)                     | `PillDock`, Shape-shifter, `PillSheet`, Focus, iOS keyboard handling, `CoverWash`.                            |
 | [Chart, cut, lyrics and cues](areas/chart-and-lyrics.md)                       | `ChartTimeline`, `SectionEditSheet`, Cut page, section copies, pinned lines, written cues, section detection. |
 | [Timing, audio and playback](areas/timing-and-playback.md)                     | Auto BPM, bar counts, vocal entry ruler, AcousticBrainz review, audio ribbon, Click, Play & follow.           |
+| [Score playback](areas/playback.md)                                            | Playing drum scores: the sound engine, kits, players and sound settings.                                      |
 | [Sheet music and drum notation](areas/sheet-music.md)                          | `/sheet-music`, `DrumEditor`, `BeatPad`, SVG engraving, inline scaling and printed notation.                  |
 | [Setlists, gig mode and export](areas/setlists-gig-export.md)                  | Running order, immutable fallbacks, gig mode, `buildRenderDocument`, looks and in-app PDF.                    |
 | [Home, library, Listen on and Settings](areas/home-library-settings.md)        | Home layout, Songs library, Song hub, sorting, Listen on links, cover preview, Settings and presets.          |

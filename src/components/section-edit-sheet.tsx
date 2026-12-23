@@ -36,6 +36,7 @@ import {
 import { SectionTiming, type TimingLabel, type TimingPreview } from './section-timing';
 import timingStyles from './tempo-controls.module.css';
 import { cueLabel, sectionMeter, sheetsDraft } from '@/lib/drums';
+import { scoreTempo } from '@/lib/playback/chart-tempo';
 import { SheetAttachments, useHoldChart } from './sheet-music';
 import { SAVE_FLASH_MS } from '@/lib/motion';
 import type { ReuseChoices } from '@/lib/score-reuse';
@@ -748,6 +749,7 @@ export function SectionEditSheet({
               draft={music}
               onChange={setMusic}
               meter={sectionMeter(meter, sections, section.id)}
+              tempo={scoreTempo({ bpm: songBpm, meter }, sections, section.id)}
               label={isCue ? cueLabel(notes) : liveLabel}
               reuse={{
                 sections: previewSections,

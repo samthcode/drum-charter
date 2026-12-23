@@ -1082,9 +1082,12 @@ export const DrumScore = memo(function DrumScore({
   frameClassName,
   frameOverlay,
   onBar,
+  barAction,
   selection,
 }: {
   onBar?: (index: number) => void;
+  /** What tapping a bar does, for its label. */
+  barAction?: string;
   selection?: [number, number];
   sheet: DrumSheet;
   large?: boolean;
@@ -1155,7 +1158,7 @@ export const DrumScore = memo(function DrumScore({
               type="button"
               key={bar}
               className={styles.target}
-              aria-label={`${selection ? 'Select' : 'Edit'} bar ${bar + 1}${from ? ', beat ' + (from + 1) : ''}`}
+              aria-label={`${barAction ?? (selection ? 'Select' : 'Edit')} bar ${bar + 1}${from ? ', beat ' + (from + 1) : ''}`}
               aria-describedby={labelId + i + '-' + bar}
               aria-pressed={selection ? bar >= selection[0] && bar <= selection[1] : undefined}
               style={{

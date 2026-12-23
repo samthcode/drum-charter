@@ -16,6 +16,7 @@ import {
   RotateCcw,
   Rows3,
   Search,
+  Volume2,
   X,
 } from 'lucide-react';
 import { pushUrl, replaceUrl } from '@/lib/navigation';
@@ -55,12 +56,14 @@ import {
   SheetPage,
 } from './settings-pages';
 import { BackupPage, backupDateLabel } from './settings-backup';
+import { SoundsPage } from './settings-sounds';
 import { focusInPlace } from './use-visual-viewport';
 
 const PAGE_ICONS: Record<SettingsPageId, ReactNode> = {
   sheet: <Rows3 size={18} aria-hidden="true" />,
   colours: <Palette size={18} aria-hidden="true" />,
   click: <Drum size={18} aria-hidden="true" />,
+  sounds: <Volume2 size={18} aria-hidden="true" />,
   gig: <Footprints size={18} aria-hidden="true" />,
   'new-songs': <FilePlus2 size={18} aria-hidden="true" />,
   home: <House size={18} aria-hidden="true" />,
@@ -71,6 +74,7 @@ const PAGE_BODIES: Record<SettingsPageId, () => ReactNode> = {
   sheet: SheetPage,
   colours: ColoursPage,
   click: ClickPage,
+  sounds: SoundsPage,
   gig: GigPage,
   'new-songs': NewSongsPage,
   home: HomePage,
@@ -153,6 +157,7 @@ function SettingsHome({ onReset }: { onReset: () => void }) {
     sheet: groupSummary('sheet', prefs),
     colours: groupSummary('colours', prefs),
     click: groupSummary('click', prefs),
+    sounds: groupSummary('sounds', prefs),
     gig: groupSummary('gig', prefs),
     'new-songs': groupSummary('new-songs', prefs),
     home: groupSummary('home', prefs),

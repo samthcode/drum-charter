@@ -20,6 +20,7 @@ const GROUPS: { title: string; keys: [keys: string, does: string][] }[] = [
   {
     title: 'Moving',
     keys: [
+      ['Space', 'Play or pause'],
       ['← →', 'Step'],
       ['Ctrl + ← →', 'Beat'],
       ['[ ]', 'Bar'],

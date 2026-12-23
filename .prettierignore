@@ -4,3 +4,5 @@ next-env.d.ts
 package-lock.json
 playwright-report/
 test-results/
+# Written by scripts/build-sounds.py
+src/lib/playback/recorded.json

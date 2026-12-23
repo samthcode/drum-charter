@@ -20,7 +20,7 @@ test('Settings drills into pages, saves and switches presets, and searches to a 
   const sheet = page.getByRole('dialog', { name: 'Save as preset', exact: true });
   await sheet.getByRole('textbox', { name: 'Name', exact: true }).fill('Quiet room');
   await sheet.getByRole('checkbox', { name: /^Sheet/ }).uncheck();
-  await expect(sheet.getByText('3 of 6 pages', { exact: true })).toBeVisible();
+  await expect(sheet.getByText('3 of 7 pages', { exact: true })).toBeVisible();
   await sheet.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(sheet).toHaveCount(0);
   const editPreset = page.getByRole('button', { name: 'Edit preset Quiet room', exact: true });

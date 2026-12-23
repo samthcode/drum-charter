@@ -1,0 +1,52 @@
+# Score playback
+
+Plays drum scores with recorded and built-in kits: the player in the score preview and the editor, single hits as they are written, scores under Play & follow, and Settings → Drum sounds.
+
+## How a score becomes sound
+
+1. `performance.ts` reads a `DrumSheet` and gives every stroke, beat and bar in the order it is played, with its exact time, strength and technique. No audio and no randomness.
+2. `realise.ts` turns one stroke into what the hands do: flams, drags, buzzes, mallet rolls, chokes, the lean of the time-keeping hand and human variation from a seed.
+3. `kits.ts` chooses a source for each sound and says how loud it should be.
+4. `mixer.ts` plays it on any `BaseAudioContext`, live or offline.
+
+## Key files
+
+- `src/lib/playback/player.ts` — one player for the whole app: look-ahead scheduling, loops, count-in, changes while playing, pausing and the position on show.
+- `src/lib/playback/bank.ts`, `offline.ts` — loading, decoding and keeping sound files.
+- `src/lib/playback/modelled.ts`, `synth.ts`, `modelled.worker.ts` — the two kits drawn on the device, off the main thread.
+- `src/lib/playback/grooves.ts`, `chart-sound.ts`, `src/components/use-play-grooves.ts` — scores under Play & follow.
+- `src/lib/playback/settings.ts` — stored settings and names. It is in the first page load, so it must never import the kits.
+- `src/components/use-score-player.ts` — the React side: settings, tempo, loop, Space and auditioning.
+- `src/components/score-player.tsx`, `score-stage.tsx`, `score-progress.tsx` — the preview's player, playhead and readout.
+- `src/components/score-editor-player.tsx` — the editor's player.
+- `src/components/settings-sounds.tsx` — Settings → Drum sounds, with the credits.
+- `scripts/build-sounds.py` — makes `public/sounds` and `recorded.json` from the original sample libraries.
+
+## Invariants
+
+- **Everything written is heard:** a new mark or technique in the schema needs a sound in `performance.ts` or `realise.ts`, and a test. Bars are played in the order `playOrder` gives.
+- **Every kit covers every sound:** a recorded kit borrows what it lacks (`LENDERS`, the `shared` files, then `STAND_INS`). `kits.test.ts` fails if a drum or technique has no source. Only a buzz and a mallet roll may be missing, as hands make those from other strokes.
+- **Levels live in one place:** recordings are stored near full scale with their measured loudness. `LEVELS` in `kits.ts` says how loud each sound is beside a full snare stroke, so kits can be mixed freely. Never balance a kit by editing its files.
+- **The playhead reads the engraver's layout:** `score-stage.tsx` lays a score out with the same `scoreLines` and `computeSystem` as `DrumScore`, and draws over it. `DrumSystem` stays unaware of playback.
+- **Nothing sounds without a tap:** the context opens inside a tap, as phones require. Load the player ahead of time so the first tap can start it. Auditioning never claims the speaker from other apps.
+- **Leaving stops it:** each view plays under its own `owner`, and stops it when it unmounts. Starting one score, a song preview or Play stops the last.
+- **Grooves follow, never lead:** **Play scores with the chart** is off by default, reads the song clock through `songOffset` as the click does, and fits each bar between the click's own barlines. It must never change when Play starts, scrolls or ends. A bar in another metre stays silent.
+- **Sounds stay out of the app install:** the service worker does not list `public/sounds`, and installing must not wait for them. `readSound` keeps each file it fetches in the `drumcharter-sounds` cache under its version, and `saveKit` fetches the rest of a kit after it starts. The service worker's clean-up only touches `drumcharter-shell-*`.
+- **A kit that cannot be fetched is replaced, not silent:** the player falls back to the built-in acoustic kit and says so.
+- **Licences:** use only recordings whose licence allows them in the app (CC0, public domain or CC BY). Check it at the source, add it to `public/sounds/CREDITS.md`, `public/sounds/licences/` and `credits.ts`.
+
+## Non-obvious gotchas
+
+- **MP3 timing:** decoders start a file a few milliseconds apart. Each file has a click at 0.1 seconds, which `bank.ts` finds and measures from. Rebuild with the script rather than cutting files by hand.
+- **Changing a sound file** needs its new version and size in `recorded.json`, which the build script writes. Files are cached for a year under that version.
+- **The limiter looks ahead 6 ms**, so drums leave it later than they enter. The click goes round it through `mixer.side`, and chart grooves are handed over 6 ms early.
+- **Memory:** a whole decoded kit is about 100 MB, so the player only decodes what the score needs, and drops a kit when another is chosen.
+- **Loop ranges must keep their identity:** a new `play` object is a change to the music. Memoise anything passed into it.
+- **Tempo units:** the engine counts quarter notes a minute. `quarterTempo` converts from the beat of a chart's metre and `countedBeat` converts for display.
+- **iPhone silent switch:** `navigator.audioSession.type = 'playback'` lets a score sound with the switch on, if Settings allows it.
+
+## Verification checklist
+
+- Unit tests: `src/lib/playback/*.test.ts`.
+- Browser tests: `e2e/playback.spec.ts`.
+- Nobody can review a sound in a diff. After changing levels, sounds or the mixer, render through `OfflineAudioContext` and compare loudness, peak, onset, DC and balance before and after.

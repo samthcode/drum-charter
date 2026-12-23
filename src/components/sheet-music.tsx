@@ -74,10 +74,13 @@ import { useScoreLabels, useScoreList } from './score-list';
 import { DrumKey, DrumScore } from './drum-stave';
 import { AlsoUseIn, WhereUsed } from './score-uses';
 import { PillHeroButton, PillIconCell } from './pill-dock';
+import { pickBars, ScorePlayerBar, usePlayerPanel } from './score-player';
+import { ScoreStage } from './score-stage';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
 import { PillSheet, type PillSheetHandle } from './ui';
 import { useHoldPress } from './use-hold-press';
+import { useScorePlayer } from './use-score-player';
 import { useWorkspace, useWorkspaceActions, type useChartHistory } from './workspace';
 import styles from './sheet-music.module.css';
 
@@ -286,6 +289,7 @@ const OpenMusic = createContext<((sheet: DrumSheet) => void) | null | undefined>
 export function DrumPreview({
   sheet,
   sourceMeter,
+  tempo,
   onClose,
   onEdit,
   onVisibility,
@@ -296,6 +300,8 @@ export function DrumPreview({
 }: {
   sheet: DrumSheet;
   sourceMeter?: string;
+  /** The chart's tempo here, in quarter notes a minute. */
+  tempo?: number;
   onClose: () => void;
   onEdit?: (sheet: DrumSheet) => void;
   onVisibility?: () => void;
@@ -312,17 +318,29 @@ export function DrumPreview({
   const transitioning = useRef(false);
   const firstBar = useRef(0);
   function editBar(index: number) {
+    player.stop();
     firstBar.current = index;
     transitioning.current = true;
     modal.current?.close({ swap: true });
   }
   const modal = useRef<PillSheetHandle>(null);
+  const player = useScorePlayer({ owner: `preview:${sheet.id}`, sheet, tempo });
+  const { panel, setPanel } = usePlayerPanel();
+  // With the loop panel open the music chooses bars. While it plays, a bar is somewhere to go.
+  const picking = panel === 'loop' && !!player.range;
+  const barsAct = picking || player.active || !!onEdit;
+  function onBar(bar: number) {
+    if (picking) player.setRange(pickBars(player.range, bar));
+    else if (player.active) player.seek(bar);
+    else editBar(bar);
+  }
   if (editing !== null && onEdit)
     return (
       <DrumEditor
         initial={sheet}
         initialBar={editing}
         sourceMeter={sourceMeter}
+        tempo={tempo}
         onSave={onEdit}
         onClose={onClose}
       />
@@ -333,7 +351,9 @@ export function DrumPreview({
       sheetRef={modal}
       title={scoreName(sheet)}
       subtitle={scoreMeta(sheet)}
-      initialFocus=".pill-sheet-dismiss"
+      initialFocus="[data-play]"
+      morphKey={`${panel}${picking}`}
+      pageKey="score"
       onClose={() => {
         if (transitioning.current) flushSync(() => setEditing(firstBar.current));
         else onClose();
@@ -404,7 +424,9 @@ export function DrumPreview({
             </PillHeroButton>
           </>
         ) : (
-          <span className={styles.readOnly}>Tap the music to close</span>
+          <span className={styles.readOnly}>
+            {barsAct ? 'Tap a bar to play from it' : 'Tap the music to close'}
+          </span>
         )
       }
     >
@@ -414,21 +436,35 @@ export function DrumPreview({
           onUnlink={() => modal.current?.close({ onAfterClose: onUnlink })}
         />
       )}
-      {onEdit ? (
-        <DrumScore sheet={sheet} large onBar={editBar} />
-      ) : (
-        <button
-          type="button"
-          aria-label="Close preview"
-          aria-describedby={description}
-          className={styles.full}
-          onClick={() => modal.current?.close()}
-        >
-          <DrumScore sheet={sheet} large id={description} />
-        </button>
-      )}
+      <ScoreStage
+        sheet={sheet}
+        moving={player.running}
+        shown={player.active}
+        position={player.position}
+      >
+        {barsAct ? (
+          <DrumScore
+            sheet={sheet}
+            large
+            onBar={onBar}
+            barAction={picking ? 'Loop' : player.active ? 'Play from' : undefined}
+            selection={player.range ? [...player.range] : undefined}
+          />
+        ) : (
+          <button
+            type="button"
+            aria-label="Close preview"
+            aria-describedby={description}
+            className={styles.full}
+            onClick={() => modal.current?.close()}
+          >
+            <DrumScore sheet={sheet} large id={description} />
+          </button>
+        )}
+      </ScoreStage>
       <WhereUsed places={usedIn} title={libraryActions ? 'Used in' : 'Also used in'} />
       <DrumKey />
+      <ScorePlayerBar player={player} sheet={sheet} panel={panel} onPanel={setPanel} />
     </PillSheet>
   );
 }
@@ -466,6 +502,7 @@ export function MusicReader({
   defaultMusicScale = DEFAULT_SHEET_MUSIC_SCALE,
   hidden,
   meterForSheet,
+  tempoForSheet,
   onUpdate,
   scalingId = null,
   onStartScaling,
@@ -478,6 +515,8 @@ export function MusicReader({
   scale: number;
   defaultMusicScale?: number;
   meterForSheet: (id: string) => string;
+  /** The tempo where a score sits, in quarter notes a minute, if the chart has one. */
+  tempoForSheet?: (id: string) => number | undefined;
   /** Returns false when the placement changed elsewhere and was left alone. */
   onUpdate?: (sheet: DrumSheet, original: DrumSheet, linked?: boolean) => boolean;
   scalingId?: string | null;
@@ -537,6 +576,7 @@ export function MusicReader({
         <DrumPreview
           sheet={sheet}
           sourceMeter={meterForSheet(sheet.id)}
+          tempo={tempoForSheet?.(sheet.id)}
           onClose={() => open(null)}
           onScale={onStartScaling ? () => onStartScaling(sheet) : undefined}
           onVisibility={
@@ -1110,12 +1150,15 @@ export function SheetAttachments({
   draft: { sheets, original },
   onChange,
   meter,
+  tempo,
   label,
   reuse,
 }: {
   draft: SheetsDraft;
   onChange: Dispatch<SetStateAction<SheetsDraft>>;
   meter: string;
+  /** The tempo a new score plays at here, in quarter notes a minute. */
+  tempo?: number;
   /** The section or cue being edited, as its open form names it. */
   label: string;
   /** The chart's other sections, and which of them the form will give each score to. */
@@ -1365,6 +1408,7 @@ export function SheetAttachments({
                 initial={editing}
                 insert={!existing}
                 sourceMeter={meter}
+                tempo={tempo}
                 onSave={save}
                 onClose={() => setEditing(null)}
               />
