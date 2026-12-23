@@ -121,6 +121,11 @@ describe('single-song export shares the setlist render path', () => {
       expect(output).toMatch(/Lone$/m);
     }
     expect(chartText(chartDocument(chart, song, STAND), false)).toMatch(/^Bar 8$/m);
+    // A cue takes no time to play them in, so there they are only listed.
+    applyCue(chart.content.sections[0]);
+    const cue = chartDocument(chart, song, STAND);
+    expect(cue.sections[0].sheets.map((s) => s.name)).toEqual(['Fill', 'Groove']);
+    expect(chartText(cue, false)).not.toMatch(/^(Bar 8|From bar 1)$/m);
   });
 
   it('prints a lyrics-only arrangement as readable lyrics, whatever the lyric setting', () => {
