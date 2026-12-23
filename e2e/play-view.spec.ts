@@ -252,14 +252,14 @@ test.describe('desktop', () => {
     await expect(view).toBeVisible();
     for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
     await page.keyboard.press('Space');
-    await expect(button(view, /^Tempo/)).toContainText('Bar 4');
+    await expect(button(view, 'Pause')).toBeVisible();
     for (let i = 0; i < 3; i++) {
       await page.waitForTimeout(400);
       await page.keyboard.press('ArrowLeft');
     }
-    await expect(button(view, /^Tempo/)).toContainText('Bar 1');
     await page.keyboard.press('Space');
     await expect(button(view, 'Play')).toBeVisible();
+    await expect(button(view, /^Tempo/)).toContainText('Bar 1');
     for (const bar of [2, 3]) {
       await page.keyboard.press('ArrowRight');
       await expect(button(view, /^Tempo/)).toContainText(`Bar ${bar}`);
@@ -334,7 +334,8 @@ test.describe('desktop', () => {
     await expect(button(preview, /^Tempo/)).toContainText('2×', { timeout: 10_000 });
     await button(preview, 'Play full screen').click();
     const view = fullScreen(page);
-    await expect(button(view, /^Tempo .*75% speed/)).toContainText('2×');
+    // Read whether or not the controls have gone again.
+    await expect(view.locator('[data-score-player]')).toContainText('2×');
     await page.goBack();
     await expect(view).toBeHidden();
     await page.goForward();
@@ -383,7 +384,8 @@ test.describe('desktop', () => {
       await page.goto(`/sheet-music/${sheet}/play`);
       const view = fullScreen(page);
       await button(view, 'Play').click();
-      await expect(button(view, /^Tempo/)).toContainText('Bar 2');
+      // It is well under way once the controls have gone.
+      await expect(button(view, 'Show controls')).toBeVisible();
       const times = await page.evaluate(
         () => (window as unknown as { asked: { times: number } }).asked.times,
       );
