@@ -56,6 +56,8 @@ export function SongFilterSheet({
   const [artist, setArtist] = useState('');
   const shown = filterSongs(songs, filters).length;
   const [sortKey, direction] = readSort(order);
+  const Arrow = direction === 'asc' ? ArrowUp : ArrowDown;
+  const reverse = () => onOrder(`${sortKey}-${direction === 'asc' ? 'desc' : 'asc'}`);
   const options = useMemo(() => {
     const of = (key: SongFilter) => filterOptions(songs, filters, key);
     return {
@@ -135,38 +137,35 @@ export function SongFilterSheet({
     >
       <div className={styles.groups}>
         <section role="group" aria-labelledby={`${baseId}-sort`}>
-          <h3 id={`${baseId}-sort`}>Sort by</h3>
+          <div className={styles.heading}>
+            <h3 id={`${baseId}-sort`}>Sort by</h3>
+            <button
+              type="button"
+              className={styles.direction}
+              aria-label={`${SORT_NAMES[sortKey][direction]}. Reverse the order`}
+              onClick={reverse}
+            >
+              {SORT_NAMES[sortKey][direction]}
+              <Arrow size={14} aria-hidden="true" />
+            </button>
+          </div>
           <div className={styles.chips}>
-            {SONG_SORT_KEYS.map((key) => {
-              const chosen = key === sortKey;
-              // A first tap reads A–Z, slowest or newest first; another tap turns it round.
-              const next = chosen
-                ? direction === 'asc'
-                  ? 'desc'
-                  : 'asc'
-                : key === 'edited'
-                  ? 'desc'
-                  : 'asc';
-              const Arrow = direction === 'asc' ? ArrowUp : ArrowDown;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  className={styles.chip}
-                  aria-pressed={chosen}
-                  aria-label={chosen ? songSortLabel(order) : SORT_NAMES[key].label}
-                  onClick={() => onOrder(`${key}-${next}`)}
-                >
-                  {SORT_NAMES[key].label}
-                  {chosen && (
-                    <>
-                      <small>{SORT_NAMES[key][direction]}</small>
-                      <Arrow size={13} aria-hidden="true" />
-                    </>
-                  )}
-                </button>
-              );
-            })}
+            {SONG_SORT_KEYS.map((key) => (
+              <button
+                key={key}
+                type="button"
+                className={styles.chip}
+                aria-pressed={key === sortKey}
+                // Choosing it again turns it round, as in the other sort strips.
+                onClick={() =>
+                  key === sortKey
+                    ? reverse()
+                    : onOrder(key === 'edited' ? 'edited-desc' : `${key}-asc`)
+                }
+              >
+                {SORT_NAMES[key].label}
+              </button>
+            ))}
           </div>
         </section>
         {options.show.length > 0 && (

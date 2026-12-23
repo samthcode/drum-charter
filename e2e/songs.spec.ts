@@ -453,8 +453,8 @@ test('shared sorting applies to Songs, Setlists and arrangements and leaves Rece
   await page.goto('/songs');
   await page.getByRole('button', { name: /^Sort and filter/ }).click();
   const songSort = page.getByRole('group', { name: 'Sort by', exact: true });
-  await songSort.getByRole('button', { name: 'Name, A–Z', exact: true }).click();
-  await expect(songSort.getByRole('button', { name: 'Name, Z–A', exact: true })).toBeVisible();
+  await songSort.getByRole('button', { name: /^A–Z/ }).click();
+  await expect(songSort.getByRole('button', { name: /^Z–A/ })).toBeVisible();
   await page.getByRole('dialog').getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page.getByRole('article').first()).toHaveAttribute('aria-label', 'Paper Satellites');
   await page.reload();

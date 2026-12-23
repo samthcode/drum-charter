@@ -58,9 +58,7 @@ describe('the Songs list', () => {
       ),
     );
     expect(songDetail(plain, today)).toBe('117 BPM · 4/4 · Edited today');
-    expect(songDetail(mixed, today)).toBe(
-      '90 BPM · 4/4, 3/4 · Edited 3 May · 1 bar count to check',
-    );
+    expect(songDetail(mixed, today)).toBe('90 BPM · 4/4, 3/4 · Edited 3 May · 1 to check');
     expect(songDetail(blank, today)).toBe('Empty chart · No tempo · Edited 3 May 2025');
   });
 

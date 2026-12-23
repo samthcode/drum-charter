@@ -15,6 +15,7 @@ import { CoverStack } from './song-art';
 import { useToast } from './toast';
 import { Field, PillSheet, type PillSheetHandle } from './ui';
 import { useWorkspace } from './workspace';
+import styles from './songs.module.css';
 
 /** Put chosen arrangements at the end of a setlist, or start a new one with them. */
 export function AddToSetlistSheet({
@@ -141,8 +142,8 @@ export function AddToSetlistSheet({
         </Field>
       </form>
       {setlists.length > 0 && (
-        <>
-          <h3 className="search-label">Your setlists</h3>
+        <section className={styles.setlists}>
+          <h3>Your setlists</h3>
           <ul className="surface-list" aria-label="Your setlists">
             {setlists.map((setlist) => {
               const missing = missingFrom(setlist).length;
@@ -169,7 +170,7 @@ export function AddToSetlistSheet({
               );
             })}
           </ul>
-        </>
+        </section>
       )}
     </PillSheet>
   );

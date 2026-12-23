@@ -10,6 +10,40 @@
     font-weight: 600;
     color: var(--muted);
   }
+  .heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+    margin: -13px 0 -5px;
+  }
+  .heading h3 {
+    margin: 0;
+  }
+  .direction {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 44px;
+    padding: 0 0 0 14px;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+  }
+  .setlists {
+    margin-top: 18px;
+  }
+  .setlists h3 {
+    margin: 0 0 4px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .setlists :global(.surface-list) {
+    margin: 0 -10px;
+  }
   .chips,
   .active {
     display: flex;
@@ -115,28 +149,10 @@
     -webkit-user-select: none;
     cursor: pointer;
   }
-  .choice::after {
-    content: '';
-    position: absolute;
-    inset: 2px -10px;
-    z-index: -1;
-    border-radius: var(--selection-radius);
-    opacity: 0;
-    background: var(--selection-fill);
-    transition: opacity var(--dur-instant) ease;
-  }
-  .row:has(.choice) {
-    position: relative;
-    isolation: isolate;
-    contain-intrinsic-size: auto 85px;
-  }
-  .choice[data-chosen]::after {
-    opacity: 1;
-  }
   .choice:has(:focus-visible) {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
-    border-radius: var(--selection-radius);
+    border-radius: 6px;
   }
   .check {
     display: flex;

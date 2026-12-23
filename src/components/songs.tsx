@@ -431,7 +431,7 @@ const SongRow = memo(function SongRow({
         <small>
           {several && (
             <>
-              <Crown size={11} aria-hidden="true" />
+              <Crown size={11} className="inline-crown" aria-hidden="true" />{' '}
               <span className="sr-only">Main arrangement: </span>
               {names.get(main.id)} ·{' '}
             </>
@@ -482,9 +482,11 @@ const SongRow = memo(function SongRow({
             aria-expanded={expanded}
             aria-controls={panelId}
             aria-label={`${pluralize(charts.length, 'arrangement')} of ${song.title}`}
+            title={pluralize(charts.length, 'arrangement')}
             onClick={() => onToggle(song.id)}
           >
-            <span>{pluralize(charts.length, 'arrangement')}</span>
+            <Layers size={16} aria-hidden="true" />
+            <span>{charts.length}</span>
             <ChevronDown size={14} aria-hidden="true" />
           </button>
         ) : (

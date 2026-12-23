@@ -3053,9 +3053,6 @@ html[data-scroll-locked='true'] .sheet-head {
   overflow-wrap: anywhere;
 }
 .library-song-copy > small {
-  display: flex;
-  align-items: center;
-  gap: 4px;
   margin-top: 1px;
   font-size: 11px;
   color: var(--muted);
@@ -3079,14 +3076,14 @@ html[data-scroll-locked='true'] .sheet-head {
     background-color var(--dur-instant) ease,
     color var(--dur-instant) ease;
 }
-.song-alternatives > svg {
+.song-alternatives > svg:last-child {
   transition: transform var(--dur-fast) var(--ease-out);
 }
 .song-alternatives[aria-expanded='true'] {
   color: var(--selection-ink);
   background: var(--selection-fill);
 }
-.song-alternatives[aria-expanded='true'] > svg {
+.song-alternatives[aria-expanded='true'] > svg:last-child {
   transform: rotate(180deg);
 }
 .song-hub-shortcut {
@@ -3259,6 +3256,7 @@ html[data-scroll-locked='true'] .sheet-head {
 }
 .choice-drawer-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
 }
 .choice-drawer-option {

@@ -1,7 +1,7 @@
 import { chartSubstance, mainChart } from './chart-names';
 import type { SongSort, SongSortKey } from './collection-sort';
 import { dayLabel } from './dates';
-import { bpmLabel, pluralize } from './format';
+import { bpmLabel } from './format';
 import type { Chart, Library, Song } from './model-core';
 import { isUncertainBars } from './sheet';
 
@@ -57,7 +57,7 @@ export function songList(library: Pick<Library, 'songs' | 'charts'>): SongFacts[
 
 const needsChecking = (facts: SongFacts) => facts.empty || !facts.bpm || facts.uncertain > 0;
 
-/** A row's last line: "117 BPM · 4/4 · Edited 3 Dec · 2 bar counts to check". */
+/** A row's last line: "117 BPM · 4/4 · Edited 3 Dec · 2 to check". */
 export function songDetail(facts: SongFacts, today?: Date): string {
   const { metres } = facts;
   return [
@@ -65,7 +65,7 @@ export function songDetail(facts: SongFacts, today?: Date): string {
     bpmLabel(facts.bpm, 'No tempo'),
     metres.length > 2 ? `${metres[0]} and ${metres.length - 1} more metres` : metres.join(', '),
     `Edited ${dayLabel(facts.editedAt, today)}`,
-    facts.uncertain ? `${pluralize(facts.uncertain, 'bar count')} to check` : '',
+    facts.uncertain ? `${facts.uncertain} to check` : '',
   ]
     .filter(Boolean)
     .join(' · ');

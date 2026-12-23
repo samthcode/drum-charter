@@ -116,7 +116,7 @@ export function NewArrangementSheet({
     {
       value: BLANK,
       label: 'Blank',
-      detail: main ? 'Keeps the song’s tempo and time signature' : '',
+      detail: main ? 'Keeps the tempo and time signature' : '',
       icon: <FilePlus2 size={16} aria-hidden="true" />,
     },
     ...charts.map((chart) => ({

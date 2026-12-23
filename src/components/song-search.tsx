@@ -323,6 +323,9 @@ export function usePillSearch({
       role="region"
       aria-label="Search matches"
     >
+      <span className="sr-only" role="status">
+        {opening ? 'Preparing lyrics and sections…' : ''}
+      </span>
       {libraryGroups.map((group) => (
         <div key={group.label} role="group" aria-label={group.label}>
           <p className="search-label" aria-hidden="true">
@@ -360,9 +363,6 @@ export function usePillSearch({
         </div>
       )}
       {createRows.map(renderRow)}
-      <span className="sr-only" role="status">
-        {opening ? 'Preparing lyrics and sections…' : ''}
-      </span>
     </div>
   ) : null;
 
