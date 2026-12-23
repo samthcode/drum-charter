@@ -140,8 +140,16 @@ test('arrangement edits flow into gig view and print, and drag reordering persis
   await expect(pages.filter({ hasText: 'Lanterns over empty streets' })).toHaveCount(1);
   // The setlist remembers the look it was exported with.
   const compact = page.getByRole('button', { name: 'Compact', exact: true });
+  // The look is stored just after the page redraws, so "Saved" may still mean the save before it.
+  const stored = page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        window.addEventListener('drumcharter:library-edit', () => resolve(), { once: true }),
+      ),
+  );
   await compact.click();
   await expect(compact).toHaveAttribute('aria-pressed', 'true');
+  await stored;
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
   await page.reload();
   await expect(compact).toHaveAttribute('aria-pressed', 'true');
