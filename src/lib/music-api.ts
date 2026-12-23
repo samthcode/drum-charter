@@ -35,6 +35,13 @@ async function request(params: Params, signal?: AbortSignal): Promise<unknown> {
     const response = await fetch(`/api/music?${new URLSearchParams(params)}`, {
       signal,
       cache: 'no-store',
+    }).catch((reason) => {
+      if (signal?.aborted) throw reason;
+      throw new Error(
+        navigator.onLine === false
+          ? 'You’re offline. Your own songs and setlists still work.'
+          : 'Couldn’t reach the music service. Check your connection and try again.',
+      );
     });
     const body = await response.json().catch(() => ({}));
     if (response.ok) return body.data;

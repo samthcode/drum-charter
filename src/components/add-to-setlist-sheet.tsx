@@ -10,6 +10,7 @@ import {
   MAX_SETLIST_SONGS,
   setlistCoverSongs,
 } from '@/lib/setlists';
+import { useDiscardGuard } from './discard-guard';
 import { PillHeroButton } from './pill-dock';
 import { CoverStack } from './song-art';
 import { useToast } from './toast';
@@ -36,6 +37,11 @@ export function AddToSetlistSheet({
   const formId = useId();
   const sheetRef = useRef<PillSheetHandle>(null);
   const [name, setName] = useState('');
+  const discard = useDiscardGuard({
+    dirty: Boolean(name.trim()),
+    sheet: sheetRef,
+    what: 'The new setlist’s name will be lost.',
+  });
   const songs = pluralize(chartIds.length, 'song');
   const setlists = [...library.setlists].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const atLimit = library.setlists.length >= MAX_SETLISTS;
@@ -101,78 +107,82 @@ export function AddToSetlistSheet({
   }
 
   return (
-    <PillSheet
-      sheetRef={sheetRef}
-      title={`Add ${songs} to a setlist`}
-      onClose={onClose}
-      closeLabel="Cancel"
-      initialFocus={setlists.length ? '.pill-sheet-dismiss' : 'input'}
-      actions={
-        <>
-          <span className="pill-sheet-context">{name.trim() ? 'New setlist' : songs}</span>
-          <PillHeroButton type="submit" form={formId} disabled={!name.trim() || atLimit}>
-            Create setlist
-          </PillHeroButton>
-        </>
-      }
-    >
-      <form
-        id={formId}
-        onSubmit={(event) => {
-          event.preventDefault();
-          create();
-        }}
+    <>
+      <PillSheet
+        sheetRef={sheetRef}
+        title={`Add ${songs} to a setlist`}
+        onClose={onClose}
+        onBeforeDismiss={discard.onBeforeDismiss}
+        closeLabel="Cancel"
+        initialFocus={setlists.length ? '.pill-sheet-dismiss' : 'input'}
+        actions={
+          <>
+            <span className="pill-sheet-context">{name.trim() ? 'New setlist' : songs}</span>
+            <PillHeroButton type="submit" form={formId} disabled={!name.trim() || atLimit}>
+              Create setlist
+            </PillHeroButton>
+          </>
+        }
       >
-        <Field
-          label="New setlist"
-          hint={
-            atLimit
-              ? `You have ${MAX_SETLISTS} setlists, the most there can be.`
-              : chartIds.length > MAX_SETLIST_SONGS
-                ? `A setlist holds ${MAX_SETLIST_SONGS} songs, so the first ${MAX_SETLIST_SONGS} go in.`
-                : undefined
-          }
+        <form
+          id={formId}
+          onSubmit={(event) => {
+            event.preventDefault();
+            create();
+          }}
         >
-          <input
-            value={name}
-            maxLength={300}
-            disabled={atLimit}
-            placeholder="Friday night"
-            onChange={(event) => setName(event.target.value)}
-          />
-        </Field>
-      </form>
-      {setlists.length > 0 && (
-        <section className={styles.setlists}>
-          <h3>Your setlists</h3>
-          <ul className="surface-list" aria-label="Your setlists">
-            {setlists.map((setlist) => {
-              const missing = missingFrom(setlist).length;
-              const room = MAX_SETLIST_SONGS - setlist.entries.length;
-              return (
-                <li key={setlist.id}>
-                  <button
-                    type="button"
-                    className="search-hit"
-                    disabled={!missing || missing > room}
-                    onClick={() => addTo(setlist)}
-                  >
-                    <CoverStack songs={setlistCoverSongs(library, setlist)} />
-                    <span className="surface-copy">
-                      <strong>{setlist.name}</strong>
-                      <small>
-                        {[pluralize(setlist.entries.length, 'song'), note(missing, room)]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </small>
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
-    </PillSheet>
+          <Field
+            label="New setlist"
+            hint={
+              atLimit
+                ? `You have ${MAX_SETLISTS} setlists, the most there can be.`
+                : chartIds.length > MAX_SETLIST_SONGS
+                  ? `A setlist holds ${MAX_SETLIST_SONGS} songs, so the first ${MAX_SETLIST_SONGS} go in.`
+                  : undefined
+            }
+          >
+            <input
+              value={name}
+              maxLength={300}
+              disabled={atLimit}
+              placeholder="Friday night"
+              onChange={(event) => setName(event.target.value)}
+            />
+          </Field>
+        </form>
+        {setlists.length > 0 && (
+          <section className={styles.setlists}>
+            <h3>Your setlists</h3>
+            <ul className="surface-list" aria-label="Your setlists">
+              {setlists.map((setlist) => {
+                const missing = missingFrom(setlist).length;
+                const room = MAX_SETLIST_SONGS - setlist.entries.length;
+                return (
+                  <li key={setlist.id}>
+                    <button
+                      type="button"
+                      className="search-hit"
+                      disabled={!missing || missing > room}
+                      onClick={() => addTo(setlist)}
+                    >
+                      <CoverStack songs={setlistCoverSongs(library, setlist)} />
+                      <span className="surface-copy">
+                        <strong>{setlist.name}</strong>
+                        <small>
+                          {[pluralize(setlist.entries.length, 'song'), note(missing, room)]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </small>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
+      </PillSheet>
+      {discard.prompt}
+    </>
   );
 }
