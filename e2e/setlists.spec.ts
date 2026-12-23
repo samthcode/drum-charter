@@ -274,6 +274,43 @@ test('gig view keeps the question mark on estimated bars until it is turned off'
   await expect(verse.locator('.timeline-bars')).toHaveText('8');
 });
 
+test('the pre-gig check fixes gaps in place, undoes them and ends ready', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  const fixture = setlistFixture();
+  const { first, setlist, library } = fixture;
+  setlist.entries[0].chartId = first.chart.id;
+  Object.assign(first.chart.content.sections[1], { barsAuto: true, barsConfident: false });
+  library.charts[1].content.bpm = null;
+  await importSetlist(page, fixture);
+  await page.getByRole('button', { name: '2 to check' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Before the gig' });
+  const songs = page.getByRole('list', { name: 'Songs to check' });
+  await expect(sheet).toBeVisible();
+  await expect(songs.getByRole('listitem')).toHaveCount(2);
+  await expect(songs).toContainText('1 bar count is an estimate');
+
+  const confirm = songs.getByRole('button', { name: 'It’s right' });
+  await confirm.click();
+  await expect(songs).toContainText('1 bar count confirmed');
+  await songs.getByRole('button', { name: 'Undo' }).click();
+  await confirm.click();
+
+  await songs.getByRole('button', { name: 'Fine as it is' }).click();
+  await songs.getByRole('listitem').nth(1).getByRole('button', { name: 'Undo' }).click();
+  await songs.getByRole('textbox', { name: 'Tempo for Paper Satellites, BPM' }).fill('96');
+  await page.keyboard.press('Enter');
+  await expect(songs).toContainText('Tempo set');
+  await expect(songs.getByRole('listitem')).toHaveCount(2);
+  await page.getByRole('dialog').getByRole('button', { name: 'Close dialog' }).click();
+  await expect(page.getByRole('button', { name: 'Ready to play' })).toBeVisible();
+  await expect(page.locator('.running-entry').nth(1)).toContainText('96 BPM');
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: 'Ready to play' }).click();
+  await expect(page.getByRole('dialog', { name: 'Ready to play' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Start set' }).last()).toBeVisible();
+});
+
 test('setlist search prioritizes sets, searches their contents, and still opens songs and catalog recordings', async ({
   page,
 }) => {

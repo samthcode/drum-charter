@@ -279,6 +279,10 @@ export const SetlistSchema = z.object({
         // Optional v1 per-entry view preferences; live on the setlist entry, never on ChartVersion.
         pinnedView: SetlistEntryViewSchema.optional(),
         lastView: SetlistEntryViewSchema.optional(),
+        gigOkay: z
+          .array(z.enum(['copy', 'empty', 'tempo', 'bars']))
+          .max(4)
+          .optional(),
       }),
     )
     .max(300),

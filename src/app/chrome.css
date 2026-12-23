@@ -3976,6 +3976,11 @@ html[data-scroll-locked='true'] .sheet-head {
     min-height: 44px;
     font-size: 13px;
   }
+  .running-actions .running-check {
+    margin: -13px -8px;
+    color: var(--muted);
+    font-weight: 500;
+  }
   .running-entries {
     list-style: none;
     padding: 0;

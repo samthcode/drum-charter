@@ -47,6 +47,7 @@ import {
   type RemovedEntry,
   type SongView,
 } from '@/lib/setlists';
+import { checkSetlist } from '@/lib/pre-gig';
 import { lazyView } from '@/lib/lazy-view';
 import { useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
@@ -74,6 +75,7 @@ const DeleteItemDialog = lazyView(() => import('./delete-item').then((m) => m.De
 const SetlistSongPicker = lazyView(() =>
   import('./setlist-song-picker').then((m) => m.SetlistSongPicker),
 );
+const PreGigSheet = lazyView(() => import('./pre-gig-sheet').then((m) => m.PreGigSheet));
 const SelectField = lazyView(() => import('./select').then((m) => m.SelectField));
 
 export function SetlistView({ id }: { id: string }) {
@@ -88,6 +90,7 @@ export function SetlistView({ id }: { id: string }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const [dockPanel, setDockPanel] = useState<'idle' | 'search'>('idle');
   const [options, setOptions] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [notesDraft, setNotesDraft] = useState('');
   const [deletingSetlist, setDeletingSetlist] = useState(false);
@@ -175,6 +178,7 @@ export function SetlistView({ id }: { id: string }) {
     resolved: resolveSetlistEntry(library, entry),
   }));
   const missing = items.some((item) => !item.resolved);
+  const checks = checkSetlist(library, actual);
   // An arrangement is worth naming only when the song has more than one.
   const arrangementCounts = new Map<string, number>();
   for (const { songId } of library.charts)
@@ -285,6 +289,25 @@ export function SetlistView({ id }: { id: string }) {
         {actual.notes && <p className="running-notes">{actual.notes}</p>}
         <div className="running-actions">
           <h2>{organising ? 'Reordering running order' : 'Running order'}</h2>
+          {!organising && items.length > 0 && (
+            <Button
+              kind="ghost"
+              className="running-check"
+              aria-haspopup="dialog"
+              aria-expanded={checking}
+              onPointerDown={() => void PreGigSheet.preload()}
+              onClick={() => setChecking(true)}
+            >
+              {checks.length ? (
+                `${checks.length} to check`
+              ) : (
+                <>
+                  <Check size={14} aria-hidden="true" />
+                  Ready to play
+                </>
+              )}
+            </Button>
+          )}
         </div>
         <p className="sr-only" role="status">
           {notice}
@@ -614,6 +637,18 @@ export function SetlistView({ id }: { id: string }) {
             existingChartIds={existingChartIds}
             onAdd={add}
             onClose={() => setAdding(false)}
+          />
+        </Suspense>
+      )}
+      {checking && (
+        <Suspense fallback={null}>
+          <PreGigSheet
+            setlist={actual}
+            checks={checks}
+            startHref={
+              actual.entries[0] && gigHref(id, actual.entries[0].id, undefined, prefs.gigStartFocus)
+            }
+            onClose={() => setChecking(false)}
           />
         </Suspense>
       )}
