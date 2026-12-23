@@ -32,7 +32,6 @@ The song sheet, section editing, Cut page, whole-song lyrics, section copies, pi
 - **Section detection boundaries:** Do not rewrite `analyzeStructure` heuristics casually; detection research belongs in [docs/structure-lab.md](../structure-lab.md). Lyrics-only songs never auto-detect sections. `Settings → New songs → Find sections` (`Automatically` / `Ask` / `Never`) governs automatic detection; `captureAnalysis` refuses stale worker results that would overwrite user edits.
 - **View & sizing rules:** Songs may be chart-only, lyrics-only or both. Choosing Chart, Lyrics or Both clears an open section reader; choosing Lyrics in gig mode always opens the whole song. Normal `lyricSize` / `chartSize` save in chart content (one drag or held key = one undo step); gig sizing stays in URL query params (`?lyricSize=&chartSize=`) and never mutates chart data.
 - **Quick input only adds:** On an existing chart it inserts sections after the one chosen and never edits, renames or removes what is there. Its preview is the real timeline of the chart as it would be, so numbering and tempo match what is added.
-- **Unsaved words are asked about:** Sheets with typed content use `useDiscardGuard` for every way out, including links that leave for another sheet.
 
 ## Non-obvious gotchas
 

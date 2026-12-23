@@ -82,6 +82,8 @@ export type Preferences = {
   keepAwake: 'gig' | 'sheets' | 'off';
   gigStartFocus: boolean;
   gigSwipeNav: boolean;
+  /** Keep the “?” on estimated bar counts in Gig view. */
+  gigShowEstimates: boolean;
   gigUniformScale: boolean;
   gigShowUpNext: boolean;
   pedalNext: string;
@@ -150,6 +152,7 @@ export const SETTINGS_GROUP_KEYS: Record<SettingsGroup, readonly PresetKey[]> = 
     'keepAwake',
     'gigStartFocus',
     'gigSwipeNav',
+    'gigShowEstimates',
     'gigUniformScale',
     'gigShowUpNext',
     'pedalNext',
@@ -224,6 +227,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   keepAwake: 'gig',
   gigStartFocus: false,
   gigSwipeNav: true,
+  gigShowEstimates: true,
   gigUniformScale: false,
   gigShowUpNext: true,
   pedalNext: 'PageDown',
@@ -342,6 +346,7 @@ export function parsePreferences(input: unknown): Preferences {
     keepAwake: oneOf(raw.keepAwake, ['gig', 'sheets', 'off'] as const, 'gig'),
     gigStartFocus: boolVal(raw.gigStartFocus, false),
     gigSwipeNav: boolVal(raw.gigSwipeNav, true),
+    gigShowEstimates: boolVal(raw.gigShowEstimates, true),
     gigUniformScale: boolVal(raw.gigUniformScale, false),
     gigShowUpNext: boolVal(raw.gigShowUpNext, true),
     pedalNext: shortStr(raw.pedalNext, 32, 'PageDown'),

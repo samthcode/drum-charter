@@ -253,6 +253,8 @@ export type SetlistEntryRecord = {
   pinnedView?: 'chart' | 'lyrics';
   // Optional v1 last-opened view for this entry in this setlist.
   lastView?: 'chart' | 'lyrics';
+  // Optional v1: gaps the pre-gig check was told are fine for this entry.
+  gigOkay?: ('copy' | 'empty' | 'tempo' | 'bars')[];
 };
 
 export type Setlist = {

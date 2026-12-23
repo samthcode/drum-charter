@@ -145,7 +145,6 @@ export function ListenSettings() {
                 key={provider}
                 className="listen-order-row"
                 data-listen={provider}
-                data-drop={reorder.dropEdge(provider)}
                 data-dragging={reorder.draggingId === provider || undefined}
               >
                 {isDefault || !canReorder ? (

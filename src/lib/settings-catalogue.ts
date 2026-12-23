@@ -207,6 +207,12 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   },
   { id: 'up-next', page: 'gig', label: 'Show up next', keywords: 'next song peek' },
   {
+    id: 'estimates',
+    page: 'gig',
+    label: 'Mark estimated bars',
+    keywords: 'question mark uncertain guess bar count',
+  },
+  {
     id: 'pedals',
     page: 'gig',
     label: 'Pedals and keys',

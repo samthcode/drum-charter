@@ -34,10 +34,14 @@ import { preserveRemovedMusic, relinkMusic } from '@/lib/drums';
 import {
   ConflictError,
   consumePreloadedLibrary,
+  dropUnsaved,
+  keepUnsaved,
   preloadLibrary,
   readLibrary,
   saveLibrary,
+  takeUnsaved,
 } from '@/lib/library-store';
+import { onPageLeave } from '@/lib/page-leave';
 
 // Overlap IndexedDB open + read with JS execution and React hydration on page load.
 if (typeof window !== 'undefined') {
@@ -86,6 +90,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const channel = useRef<BroadcastChannel | null>(null);
   const mounted = useRef(false);
   const flush = useRef<() => Promise<void>>(async () => {});
+  const kept = useRef(false);
+
+  // Edits made close together share a save, except once the page is hidden: a phone may never
+  // run the timer.
+  const saveSoon = useCallback((delay: number) => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    if (document.visibilityState === 'hidden') void flush.current();
+    else timer.current = setTimeout(() => void flush.current(), delay);
+  }, []);
 
   const updateStatus = useCallback((next: SaveStatus) => {
     statusRef.current = next;
@@ -103,10 +117,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }
     if (!paused.current) {
       updateStatus('saving');
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => void flush.current(), 400);
+      saveSoon(400);
     }
-  }, [updateStatus]);
+  }, [saveSoon, updateStatus]);
 
   const reload = useCallback(async () => {
     if (saving.current) throw new Error('Wait for the current local save before reloading.');
@@ -142,14 +155,22 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     mounted.current = true;
     consumePreloadedLibrary()
-      .then((value) => {
+      .then(async (value) => {
         if (cancelled) return;
-        renumberChartNames(value.charts);
-        settleMainCharts(value);
+        const unsaved = await takeUnsaved(value);
+        if (cancelled) return;
+        const library = unsaved ?? value;
+        renumberChartNames(library.charts);
+        settleMainCharts(library);
         revision.current = value.revision;
-        publish(value);
-        updateStatus('saved');
+        publish(library);
+        updateStatus(unsaved ? 'saving' : 'saved');
         setReady(true);
+        if (unsaved) {
+          generation.current++;
+          dirty.current = true;
+          saveSoon(0);
+        }
       })
       .catch(() => {
         if (cancelled) return;
@@ -165,7 +186,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       mounted.current = false;
       if (timer.current) clearTimeout(timer.current);
     };
-  }, [publish, updateStatus]);
+  }, [publish, saveSoon, updateStatus]);
 
   useEffect(() => {
     flush.current = async () => {
@@ -176,6 +197,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       try {
         const nextRevision = await saveLibrary(snapshot, revision.current);
         revision.current = nextRevision;
+        if (kept.current) dropUnsaved();
+        kept.current = false;
         channel.current?.postMessage({ revision: nextRevision });
         if (!mounted.current) return;
         // Keep revision updated on the ref without triggering a full-tree library re-render.
@@ -197,11 +220,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }
       } finally {
         saving.current = false;
-        if (dirty.current && !paused.current && mounted.current)
-          timer.current = setTimeout(() => void flush.current(), 100);
+        if (dirty.current && !paused.current && mounted.current) saveSoon(100);
       }
     };
-  }, [updateStatus]);
+  }, [saveSoon, updateStatus]);
+
+  useEffect(
+    () =>
+      onPageLeave((gone) => {
+        void flush.current();
+        if (!gone || !dirty.current || statusRef.current === 'conflict') return;
+        keepUnsaved(current.current, revision.current);
+        kept.current = true;
+      }),
+    [],
+  );
 
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
@@ -231,6 +264,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (dirty.current) {
+        // Started now, the save is often over by the time the question is answered.
+        void flush.current();
         event.preventDefault();
         event.returnValue = '';
       }

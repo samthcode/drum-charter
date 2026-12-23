@@ -327,6 +327,49 @@ export function reorderSetlist(setlist: Setlist, entryId: string, targetId: stri
   setlist.entries.splice(to, 0, entry);
 }
 
+/** A song taken out of a running order, with what it takes to put it back exactly. */
+export type RemovedEntry = {
+  setlistId: string;
+  entry: SetlistEntry;
+  index: number;
+  /** The entry it followed, so it returns beside that song if the order changes meanwhile. */
+  after?: string;
+  /** Its saved copy, which goes too if the arrangement is deleted before the Undo. */
+  version?: ChartVersion;
+};
+
+export function removeSetlistEntry(
+  library: Library,
+  setlistId: string,
+  entryId: string,
+): RemovedEntry | undefined {
+  const setlist = library.setlists.find((item) => item.id === setlistId);
+  const index = setlist?.entries.findIndex((entry) => entry.id === entryId) ?? -1;
+  if (!setlist || index < 0) return undefined;
+  const [entry] = setlist.entries.splice(index, 1);
+  setlist.updatedAt = now();
+  return {
+    setlistId,
+    entry,
+    index,
+    after: setlist.entries[index - 1]?.id,
+    version: library.versions.find((version) => version.id === entry.versionId),
+  };
+}
+
+/** Put a removed song back in its place, with its note, view pin and saved copy. */
+export function restoreSetlistEntry(library: Library, removed: RemovedEntry): boolean {
+  const { entry, version, after } = removed;
+  const setlist = library.setlists.find((item) => item.id === removed.setlistId);
+  if (!setlist || setlist.entries.some((item) => item.id === entry.id)) return false;
+  const previous = after ? setlist.entries.findIndex((item) => item.id === after) : -1;
+  setlist.entries.splice(previous < 0 ? removed.index : previous + 1, 0, entry);
+  if (version && !library.versions.some((item) => item.id === version.id))
+    library.versions.push(version);
+  setlist.updatedAt = now();
+  return true;
+}
+
 /**
  * Horizontal inset (px) ignored at both viewport edges so iOS Safari's
  * back/forward edge-swipe navigation is never hijacked.
@@ -341,6 +384,20 @@ export function isEdgeSwipeStart(
 ): boolean {
   if (viewportWidth <= 0) return false;
   return startX <= edgeMargin || startX >= viewportWidth - edgeMargin;
+}
+
+/** How far a song moves with the finger. With no song beyond it, it gives a little and holds. */
+export function dragOffset(dx: number, hasSong: boolean): number {
+  return hasSong ? dx : Math.sign(dx) * 48 * (1 - Math.exp(-Math.abs(dx) / 160));
+}
+
+/** Whether letting go turns the page: 1 for the next song, -1 for the previous, 0 to go back.
+ * `velocity` is in px/ms. A flick decides by its own direction, so a drag can be taken back. */
+export function pageTurn(dx: number, velocity: number): -1 | 0 | 1 {
+  const direction = dx < 0 ? 1 : -1;
+  if (Math.abs(velocity) >= 0.35)
+    return Math.abs(dx) >= 24 && Math.sign(velocity) === Math.sign(dx) ? direction : 0;
+  return Math.abs(dx) >= 72 ? direction : 0;
 }
 
 /**
