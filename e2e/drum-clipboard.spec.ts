@@ -202,7 +202,8 @@ test('steps on the pad select like beats do, to copy and paste', async ({ page }
   await button(editor, 'Beat 1, second eighth').click();
   await drag(page, count(editor, 1, '&'), count(editor, 1, 'a'));
   await expect(selected(editor, 'Count')).toHaveCount(3);
-  await button(editor, 'Copy steps 1–3').click();
+  // Steps count through the bar, so the second eighth starts at the fifth.
+  await button(editor, 'Copy steps 5–7').click();
   await button(editor, 'Beat 4').click();
   await button(editor, 'Paste 3 steps').click();
   await count(editor, 4, 'e').click();
@@ -262,6 +263,14 @@ test.describe('touch', () => {
     await expect.poll(left).toBeGreaterThan(40);
     await expect(selected(editor, 'Bars')).toHaveCount(0);
 
+    // A touch that lands on a moving row only stops it, so let the flick run out.
+    await expect
+      .poll(async () => {
+        const before = await left();
+        await page.waitForTimeout(100);
+        return (await left()) - before;
+      })
+      .toBe(0);
     await rail.evaluate((el) => el.scrollTo({ left: 0, behavior: 'instant' }));
     const start = await middle(button(editor, 'Bar 3'));
     await touch('touchStart', start.x, start.y);
