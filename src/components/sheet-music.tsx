@@ -6,6 +6,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -65,7 +66,13 @@ import {
   type SheetsDraft,
 } from '@/lib/drums';
 import { chartPlaysText, inPlayOrder } from '@/lib/score-placement';
-import { reusePlaces, usesScore, type ReuseChoices, type ReusePlace } from '@/lib/score-reuse';
+import {
+  reusePairs,
+  reusePlaces,
+  usesScore,
+  type ReuseChoices,
+  type ReusePlace,
+} from '@/lib/score-reuse';
 import { pluralize } from '@/lib/format';
 import type { Library, LyricCue, Section } from '@/lib/model-core';
 import { guardDraftNavigation } from '@/lib/navigation';
@@ -744,8 +751,18 @@ function InlineScoreButton({
   );
 }
 
-export function InlineMusic({ sheets: placed, owner }: { sheets?: DrumSheet[]; owner: string }) {
-  const sheets = inPlayOrder(placed);
+export function InlineMusic({
+  sheets: placed,
+  bars,
+  owner,
+}: {
+  sheets?: DrumSheet[];
+  /** The section's length, or null if it is unknown. Left out for a cue, which takes no time, so
+   * it says nothing of when its scores play. */
+  bars?: number | null;
+  owner: string;
+}) {
+  const sheets = bars === undefined ? placed : inPlayOrder(placed);
   const specimen = useContext(SpecimenMusic);
   const open = useContext(OpenMusic);
   const scale = useContext(MusicScale);
@@ -783,7 +800,7 @@ export function InlineMusic({ sheets: placed, owner }: { sheets?: DrumSheet[]; o
   return (
     <span className={styles.inline}>
       {sheets.map((sheet, index) => {
-        const plays = chartPlaysText(sheet, sheets);
+        const plays = bars === undefined ? undefined : chartPlaysText(sheet, sheets, bars);
         return (
           <InlineScoreButton
             key={sheet.id}
@@ -1205,6 +1222,10 @@ export function SheetAttachments({
     reusePlaces(reuse.sections, reuse.open, (section) =>
       sheetLabel(section, reuse.sections, numbering),
     );
+  const reused = useMemo(
+    () => reusePairs(reuse?.sections ?? [], reuse?.open.id ?? '', sheets),
+    [reuse?.sections, reuse?.open.id, sheets],
+  );
   const { askLinked, linkedPrompt } = useLinkedSave();
   const [editing, setEditing] = useState<DrumSheet | null>(null);
   /** The placement whose score another tab changed. A toast would sit behind the open form. */
@@ -1419,7 +1440,7 @@ export function SheetAttachments({
             <AlsoUseIn
               name={scoreName(sheet)}
               {...reusable}
-              isUsed={({ section }) => usesScore(section, sheet, reuse.choices)}
+              isUsed={({ section }) => usesScore(reused, section, sheet, reuse.choices)}
               onChange={(places, on) => reuseIn(sheet, places, on)}
             />
           )}

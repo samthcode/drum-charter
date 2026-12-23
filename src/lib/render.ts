@@ -223,7 +223,8 @@ export function buildRenderDocument(
       notes: own.showNotes && !s.cue ? s.notes.trim() : '',
       changes: own.showChanges ? changes : [],
       cues: cues.filter((cue) => cue.text.trim() || cue.sheets.length),
-      sheets: visibleSheets(s.sheets, own),
+      // A cue takes no time, so its scores keep the order they were added in.
+      sheets: s.cue ? visibleSheets(s.sheets, own) : inPlayOrder(visibleSheets(s.sheets, own)),
       look: own,
       excepted: !!exception && Object.keys(exception).length > 0,
     };
@@ -256,7 +257,7 @@ function stanzaLines(lines: Section['lines']) {
 
 function visibleSheets(sheets: DrumSheet[] | undefined, look: ChartLook) {
   if (look.notation === 'none' || !sheets) return [];
-  return inPlayOrder(sheets.filter((sheet) => !sheet.hidden && sheet.bars.length));
+  return sheets.filter((sheet) => !sheet.hidden && sheet.bars.length);
 }
 
 /** A section's printed lyrics. Its own exception wins, then a lyric mode saved on the section

@@ -1,7 +1,6 @@
-import { barMeter, sameScore, scoreName, type DrumSheet, type PlaysFrom } from './drums';
+import { barMeter, scoreName, type DrumSheet, type PlaysFrom } from './drums';
 import { playOrder } from './drum-form';
 import { signatureOf } from './drum-metres';
-import { copySheets, mergeSheetLists } from './model-core';
 import { isCompound } from './tempo-unit';
 
 /**
@@ -116,20 +115,26 @@ function barRuns(bars: readonly number[]) {
 const barsText = (bars: readonly number[]) =>
   `${bars.length > 1 ? 'bars' : 'bar'} ${barRuns(bars)}`;
 
-/** When a score plays: `From bar 5`, `Bar 8`, `Bars 7–8`. Nothing for a silent one. */
-export function playsText(sheet: DrumSheet): string | undefined {
+/** When a score plays: `From bar 5`, `Bar 8`, `Bars 7–8`. Nothing for a silent one. In a section
+ * of so many `bars` it stops at the last of them. */
+export function playsText(sheet: DrumSheet, bars?: number | null): string | undefined {
   const place = placeOf(sheet);
   if (!place) return undefined;
-  const { bar, loop, length } = place;
+  const { bar, loop, end } = place;
   if (loop) return `From bar ${bar}`;
-  return length > 1 ? `Bars ${bar}–${bar + length - 1}` : `Bar ${bar}`;
+  const last = bars && bar <= bars ? Math.min(end - 1, bars) : end - 1;
+  return last > bar ? `Bars ${bar}–${last}` : `Bar ${bar}`;
 }
 /** The same for reading a chart, where one loop through the whole section needs no words. */
-export function chartPlaysText(sheet: DrumSheet, sheets: readonly DrumSheet[]) {
+export function chartPlaysText(
+  sheet: DrumSheet,
+  sheets: readonly DrumSheet[],
+  bars?: number | null,
+) {
   const { playsFrom } = sheet;
   const whole = playsFrom?.loop && playsFrom.bar === 1;
   if (whole && sheets.every((s) => s === sheet || !s.playsFrom)) return undefined;
-  return playsText(sheet);
+  return playsText(sheet, bars);
 }
 
 /** Anything that keeps a placed score from being heard as written. `trouble` means it is not
@@ -169,79 +174,4 @@ export function placeNote(
   if (!place.loop && place.end - 1 > total)
     return { text: `Cut off when the section ends at bar ${total}.` };
   return null;
-}
-
-const without = (sheet: DrumSheet) => {
-  const next = { ...sheet };
-  delete next.playsFrom;
-  return next;
-};
-/** Move starts later by `bars`. Where that is unknown they cannot be kept, so the scores fall
- * silent rather than play in the wrong bar. */
-export const shiftPlaces = (sheets: readonly DrumSheet[], bars: number | null) =>
-  sheets.map((sheet) => {
-    if (!sheet.playsFrom) return sheet;
-    if (bars === null) return without(sheet);
-    return { ...sheet, playsFrom: { ...sheet.playsFrom, bar: sheet.playsFrom.bar + bars } };
-  });
-
-/** The loop still going when a section reaches its end. */
-const lastLoop = (sheets: readonly DrumSheet[]) =>
-  sheets.reduce<DrumSheet | undefined>(
-    (last, sheet) =>
-      sheet.playsFrom?.loop && sheet.playsFrom.bar >= (last?.playsFrom?.bar ?? 0) ? sheet : last,
-    undefined,
-  );
-
-/** Share out a section's scores as it is split after `bars`. Those that start later go to the
- * second part. With `keepLoop`, a loop still going there is copied into it, so the same bars sound
- * the same. */
-export function splitScores(sheets: readonly DrumSheet[], bars: number, keepLoop = true) {
-  const later = (sheet: DrumSheet) => !!sheet.playsFrom && sheet.playsFrom.bar > bars;
-  const first = sheets.filter((sheet) => !later(sheet));
-  const second = shiftPlaces(sheets.filter(later), -bars);
-  const loop = keepLoop && lastLoop(first);
-  if (loop && !second.some((s) => s.playsFrom?.loop && s.playsFrom.bar === 1))
-    second.unshift({ ...copySheets([loop])[0], playsFrom: { bar: 1, loop: true } });
-  return { first, second };
-}
-
-/** Join the scores of two sections, the first `bars` long. A loop that both have, and that would
- * carry on through the join, is kept once. */
-export function mergeScores(
-  first: readonly DrumSheet[] | undefined,
-  second: readonly DrumSheet[] | undefined,
-  bars: number | null,
-) {
-  const loop = bars !== null && lastLoop(first ?? []);
-  const carriesOn = (sheet: DrumSheet) =>
-    !!loop &&
-    !!sheet.playsFrom?.loop &&
-    sheet.playsFrom.bar === 1 &&
-    (bars! + 1 - loop.playsFrom!.bar) % scoreLength(loop) === 0 &&
-    sheet.sourceId === loop.sourceId &&
-    !!sheet.hidden === !!loop.hidden &&
-    sheet.scale === loop.scale &&
-    sameScore(sheet, loop);
-  return mergeSheetLists(
-    first,
-    second &&
-      shiftPlaces(
-        second.filter((sheet) => !carriesOn(sheet)),
-        bars,
-      ),
-  );
-}
-
-/** A score's place carried into another section. One that finishes with this section finishes
- * with the other, however long that is. */
-export function carryPlace(
-  sheet: DrumSheet,
-  from: number | null,
-  to: number | null,
-): PlaysFrom | undefined {
-  const { playsFrom } = sheet;
-  if (!playsFrom || playsFrom.loop || !from || !to) return playsFrom;
-  const length = scoreLength(sheet);
-  return playsFrom.bar + length - 1 === from ? { bar: Math.max(1, to - length + 1) } : playsFrom;
 }

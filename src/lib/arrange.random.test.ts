@@ -24,22 +24,7 @@ import {
 import { ChartSchema } from './model';
 import { barText } from './sheet';
 import { tempoBeats, type Tempo, type TempoUnit } from './tempo-unit';
-
-/** The same numbers every run, so a failure can be found again by its seed. */
-function dice(seed: number) {
-  let state = seed;
-  const next = () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  return {
-    chance: (p: number) => next() < p,
-    pick: <T>(list: readonly T[]) => list[Math.floor(next() * list.length)],
-    upTo: (n: number) => Math.floor(next() * (n + 1)),
-  };
-}
+import { dice } from './test-dice';
 
 const METERS = ['4/4', '3/4', '6/8', '2/4', '7/8', '12/8', '2/2', '5/16'];
 const UNITS: TempoUnit[] = ['dotted-quarter', 'quarter', 'eighth', 'half'];

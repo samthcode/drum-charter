@@ -9,10 +9,12 @@ import {
   moveSection,
   removeSection,
   sectionRuns,
+  splitMusic,
   splitSection,
   unplacedTempo,
 } from '@/lib/arrange';
 import type { Chart } from '@/lib/model-core';
+import { scorePlaces, silencedNote, splitNote, type ScoreSplit } from '@/lib/score-moves';
 import { sheetLabel } from '@/lib/sheet';
 import { tempoText, type Tempo } from '@/lib/tempo-unit';
 import { useToast } from './toast';
@@ -31,10 +33,16 @@ export type ArrangeAction =
  */
 export type Arrange = (id: string, action: ArrangeAction) => { next: string | null; note: string };
 
-/** What an edit could not leave as it was: tempos that nothing written down can hold on to. */
-function sideEffects(chart: Chart, before: ReturnType<typeof sectionRuns>, left: Tempo | null) {
+/** What an edit could not leave as it was: tempos that nothing written down can hold on to, and
+ * scores with no bars to play in, or cut in the middle. */
+function sideEffects(
+  chart: Chart,
+  before: { runs: ReturnType<typeof sectionRuns>; places: ReturnType<typeof scorePlaces> },
+  left: Tempo | null,
+  split: { music: ScoreSplit; into: string } | null,
+) {
   const { sections } = chart.content;
-  const taken = changedTempos(chart, before);
+  const taken = changedTempos(chart, before.runs);
   const now =
     taken.length &&
     sectionRuns(chart)
@@ -49,6 +57,15 @@ function sideEffects(chart: Chart, before: ReturnType<typeof sectionRuns>, left:
       `${left.meter}${left.bpm ? ` at ${tempoText(left)}` : ''} was left out, with no bar count to place it`,
     now &&
       `${name}${others} had no tempo and now ${others ? 'play' : 'plays'} at ${tempoText(now)}`,
+    split &&
+      splitNote(
+        split.music,
+        sheetLabel(
+          sections.find((section) => section.id === split.into)!,
+          sections,
+        ) ?? 'the new section',
+      ),
+    silencedNote(before.places, sections),
   ]
     .filter(Boolean)
     .join('. ');
@@ -79,8 +96,9 @@ export function useArrange({
         const target = sections.find((section) => section.id === id);
         if (!target) return;
         label = target.cue ? 'Cue' : (sheetLabel(target, sections) ?? 'Section');
-        const before = sectionRuns(chart);
+        const before = { runs: sectionRuns(chart), places: scorePlaces(sections) };
         const left = action.type === 'merge' ? unplacedTempo(chart, id) : null;
+        const music = action.type === 'split' ? splitMusic(chart, id, action.bars) : null;
         switch (action.type) {
           case 'add':
             next = addSection(chart, id, action.position);
@@ -102,7 +120,7 @@ export function useArrange({
           case 'delete':
             if (removeSection(chart, id)) done = `Deleted ${label}`;
         }
-        note = sideEffects(chart, before, left);
+        note = sideEffects(chart, before, left, music && next ? { music, into: next } : null);
       });
       const message = [done, note].filter(Boolean).join('. ');
       if (message)

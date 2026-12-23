@@ -1,7 +1,6 @@
 import { sectionBars } from './bar-count';
 import {
   applyAutoTimingToChart,
-  canAutoUpdateBars,
   recordDismissedSpot,
   suggestBarsForSection,
 } from './bar-detection';
@@ -26,7 +25,8 @@ import {
   type Section,
 } from './model-core';
 import { normalizeLine, suggestSectionRoles } from './sectioning';
-import { mergeScores, shiftPlaces, splitScores } from './score-placement';
+import { carryPlace, cutScores, mergeScores, moveScores, shiftPlaces } from './score-moves';
+import { barMeters } from './section-tempo';
 import {
   captureAnalysis,
   hasAnalysisBaseline,
@@ -580,6 +580,59 @@ function applySuggestedRoles(chart: Chart, targetIds: Set<string>): void {
   }
 }
 
+function setSheets(section: Section, sheets: DrumSheet[] | undefined) {
+  if (sheets?.length) section.sheets = sheets;
+  else delete section.sheets;
+}
+/** A section's length and scores, to work from once new counts have moved them. */
+const musicOf = (section: Section) => ({ bars: sectionBars(section), sheets: section.sheets });
+
+/** Join a heading's scores with those of the section that has taken its words. The count has to
+ * have grown to take in the heading's bars too, or there is nowhere to place them. */
+function joinScores(
+  chart: Chart,
+  receiver: Section,
+  own: ReturnType<typeof musicOf>,
+  heading: ReturnType<typeof musicOf>,
+  headingFirst: boolean,
+) {
+  const now = sectionBars(receiver);
+  if (now === null || now <= (own.bars ?? 0)) {
+    const silent = shiftPlaces(heading.sheets ?? [], null);
+    setSheets(
+      receiver,
+      headingFirst ? mergeSheetLists(silent, own.sheets) : mergeSheetLists(own.sheets, silent),
+    );
+    return;
+  }
+  const [first, second] = headingFirst ? [heading, own] : [own, heading];
+  // Rounding can leave the new count a bar out, so the second part is placed from the end.
+  const shift = second.bars === null ? first.bars : Math.max(0, now - second.bars);
+  const meters = barMeters(chart.content.sections, receiver.id, chart.content) ?? [];
+  setSheets(
+    receiver,
+    mergeScores(first.sheets, second.sheets, { bars: first.bars, shift, meters }),
+  );
+}
+
+/** Scores go with the bars that a heading's move has taken from one section to the other. */
+function carryScores(
+  upper: { section: Section; was: ReturnType<typeof musicOf> } | null,
+  lower: { section: Section; was: ReturnType<typeof musicOf> },
+) {
+  const now = sectionBars(lower.section);
+  const { bars } = lower.was;
+  if (!bars || !now || bars === now) return;
+  const moved = moveScores(
+    upper?.was.sheets ?? [],
+    lower.was.sheets ?? [],
+    { upper: upper?.was.bars ?? 0, lower: bars },
+    { upper: (upper?.was.bars && sectionBars(upper.section)) || 0, lower: now },
+  );
+  if (upper) setSheets(upper.section, moved.upper);
+  setSheets(lower.section, moved.lower);
+}
+
 /**
  * Cut the lyrics at `lineIndex` (0..source.lines.length - 1) to start a new section.
  * - Inside an existing section: splits it into [start, lineIndex) and [lineIndex, end).
@@ -613,6 +666,7 @@ function cutAtLineInRanges(
     if (range.start < lineIndex && lineIndex < range.end) {
       const oldEnd = range.end;
       const bars = sectionBars(section) ?? 0;
+      const { sheets } = section;
       range.end = lineIndex;
       section.boundaryLocked = true;
       const created = makeCutSection(chart.source, lineIndex, oldEnd, suggester, chart);
@@ -623,11 +677,14 @@ function cutAtLineInRanges(
       if (!options?.barSuggester) applyAutoTimingToChart(chart, { spotGaps: false });
       // A shorter count has given its last bars to the new section, and their scores go too.
       const left = sectionBars(section);
-      if (section.sheets && left && left < bars) {
-        const { first, second } = splitScores(section.sheets, left, false);
-        if (second.length) created.sheets = second;
-        if (first.length) section.sheets = first;
-        else delete section.sheets;
+      if (sheets && left && left < bars) {
+        const { first, second } = cutScores(sheets, left);
+        const count = sectionBars(created);
+        setSheets(section, first);
+        setSheets(
+          created,
+          second.map((s) => ({ ...s, playsFrom: carryPlace(s, bars - left, count) })),
+        );
       }
       return created.id;
     }
@@ -698,13 +755,12 @@ function removeSectionHeadingInRanges(chart: Chart, sectionId: string): boolean 
   const target = visible[index];
   const tRange = target.lyricRange!;
   const hasLyrics = tRange.end > tRange.start;
+  const receiver = visible[index > 0 ? index - 1 : 1];
+  const own = receiver && musicOf(receiver);
 
-  // The section absorbing the lyrics takes the heading's music too, in reading order.
   if (index > 0) {
-    const upper = visible[index - 1];
+    const upper = receiver;
     const uRange = upper.lyricRange!;
-    if (target.sheets?.length)
-      upper.sheets = mergeScores(upper.sheets, target.sheets, sectionBars(upper));
     if (hasLyrics) {
       upper.lyricRange =
         uRange.start === uRange.end
@@ -716,14 +772,8 @@ function removeSectionHeadingInRanges(chart: Chart, sectionId: string): boolean 
     }
     upper.boundaryLocked = true;
   } else if (visible.length > 1) {
-    const next = visible[1];
+    const next = receiver;
     const nRange = next.lyricRange!;
-    // A count set by hand does not grow to take in the heading's bars, so nothing can keep its
-    // place there except the scores the count was made for.
-    if (target.sheets?.length)
-      next.sheets = canAutoUpdateBars(next)
-        ? mergeScores(target.sheets, next.sheets, sectionBars(target))
-        : mergeSheetLists(shiftPlaces(target.sheets, null), next.sheets);
     if (hasLyrics) {
       next.lyricRange =
         nRange.start === nRange.end
@@ -744,6 +794,8 @@ function removeSectionHeadingInRanges(chart: Chart, sectionId: string): boolean 
   if (rawIndex >= 0) chart.content.sections.splice(rawIndex, 1);
   syncChartRanges(chart);
   applyAutoTimingToChart(chart, { spotGaps: false });
+  // The section absorbing the lyrics takes the heading's music too, in reading order.
+  if (receiver) joinScores(chart, receiver, own, musicOf(target), index === 0);
   return true;
 }
 
@@ -820,6 +872,10 @@ function moveBoundaryInRanges(chart: Chart, sectionId: string, direction: 'up' |
   const lower = index < visible.length - 1 ? visible[index + 1] : undefined;
   const curRange = current.lyricRange!;
   const curEmpty = curRange.end <= curRange.start;
+  const before = {
+    upper: upper ? { section: upper, was: musicOf(upper) } : null,
+    lower: { section: current, was: musicOf(current) },
+  };
 
   if (direction === 'down') {
     if (curEmpty && lower && lower.lyricRange!.end <= lower.lyricRange!.start) {
@@ -845,6 +901,7 @@ function moveBoundaryInRanges(chart: Chart, sectionId: string, direction: 'up' |
     current.boundaryLocked = true;
     syncChartRanges(chart);
     applyAutoTimingToChart(chart, { spotGaps: false });
+    carryScores(before.upper, before.lower);
     return true;
   }
 
@@ -869,6 +926,7 @@ function moveBoundaryInRanges(chart: Chart, sectionId: string, direction: 'up' |
     current.boundaryLocked = true;
     syncChartRanges(chart);
     applyAutoTimingToChart(chart, { spotGaps: false });
+    carryScores(before.upper, before.lower);
     return true;
   }
 
@@ -885,6 +943,7 @@ function moveBoundaryInRanges(chart: Chart, sectionId: string, direction: 'up' |
   current.boundaryLocked = true;
   syncChartRanges(chart);
   applyAutoTimingToChart(chart, { spotGaps: false });
+  carryScores(before.upper, before.lower);
   return true;
 }
 
