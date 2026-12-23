@@ -807,3 +807,73 @@ test('left-edge swipes are left to the browser while gig song swipes work from t
   });
   await expect(page).toHaveURL(new RegExp(`/play/${fixture.setlist.entries[0].id}`));
 });
+
+test.describe('gig pages under a finger', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('songs follow the finger, turn or go back, and never leave the stage empty', async ({
+    page,
+  }) => {
+    const fixture = setlistFixture();
+    await importSetlist(page, fixture);
+    await page.getByRole('link', { name: 'Start set' }).click();
+    const [first, second] = fixture.setlist.entries;
+    const stage = page.locator('.gig-page:not([data-standby])');
+    const passing = page.locator('.gig-page[data-standby]');
+    const dock = await page.locator('.gig-dock').elementHandle();
+    await expect(stage.getByRole('heading', { name: 'Northbound', exact: true })).toBeVisible();
+
+    const session = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x?: number, y = 400) =>
+      session.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: x === undefined ? [] : [{ x, y }],
+      });
+    const drag = async (from: number, to: number) => {
+      await touch('touchStart', from);
+      for (let step = 1; step <= 6; step++)
+        await touch('touchMove', from + ((to - from) * step) / 6);
+    };
+    const left = () => stage.evaluate((element) => element.getBoundingClientRect().left);
+
+    // The next song comes in beside the finger, and goes back when the finger does.
+    await drag(300, 180);
+    await expect(passing).toContainText('Paper Satellites');
+    expect(await left()).toBeLessThan(-80);
+    await touch('touchMove', 295);
+    await touch('touchEnd');
+    await expect(passing).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/play/${first.id}`));
+    expect(await left()).toBe(0);
+
+    // There is nothing before the first song: the page gives a little and returns.
+    await drag(100, 300);
+    expect(await left()).toBeLessThan(150);
+    await touch('touchEnd');
+    await expect.poll(left).toBe(0);
+    await expect(page).toHaveURL(new RegExp(`/play/${first.id}`));
+
+    // Far enough turns the page. The dock is the same one throughout.
+    await drag(320, 120);
+    await touch('touchEnd');
+    await expect(page).toHaveURL(new RegExp(`/play/${second.id}`));
+    await expect(
+      stage.getByRole('heading', { name: 'Paper Satellites', exact: true }),
+    ).toBeVisible();
+    await expect(passing).toHaveCount(0);
+    expect(
+      await page.locator('.gig-dock').evaluate((element, before) => element === before, dock),
+    ).toBe(true);
+  });
+
+  test('a keyboard keeps its place in the dock from song to song', async ({ page }) => {
+    const fixture = setlistFixture();
+    await importSetlist(page, fixture);
+    await page.getByRole('link', { name: 'Start set' }).click();
+    await page.getByRole('button', { name: 'Next song: Up next Paper Satellites' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Next song: Up next Afterglow' })).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
+    await expect(page).toHaveURL(new RegExp(`/play/${fixture.setlist.entries[0].id}`));
+  });
+});
