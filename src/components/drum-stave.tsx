@@ -29,7 +29,7 @@ import {
 } from '@/lib/drums';
 import {
   beamRuns,
-  emphasis,
+  chordEmphasis,
   footShift,
   measureBeats,
   chordLayout,
@@ -129,7 +129,7 @@ function voiceGeometry(layout: BeatLayout, feet: boolean, both: boolean) {
     );
     if (hatState) edge = outer(edge, stateY + dir * 6);
     const accentY = (hatState ? stateY + dir * 6 : outer(tip, feet ? 40 : 0)) + dir * 7;
-    const accented = run.some((e) => e.hits.some((h) => emphasis(h)));
+    const accented = run.some((e) => chordEmphasis(e.hits));
     edge = outer(edge, accented ? accentY + dir * 10 : tip);
     return { y, accentY, stateY };
   });
@@ -216,8 +216,7 @@ function Voice({ layout, feet }: { layout: SystemBeat; feet: boolean }) {
                 value !== 4 &&
                 glyph(`${feet ? 'down' : 'up'}${value}`, stem - 0.55, beamY)}
               {heads(hits, x, feet, dotted, beat, step)}
-              {hits.every((h) => h.mark === hits[0].mark) &&
-                emphasis(hits[0]) &&
+              {chordEmphasis(hits) &&
                 (hits[0].mark === 'marcato'
                   ? glyph(feet ? 'marcatoBelow' : 'marcato', x, accentY + dir * 2)
                   : glyph('accent', x, accentY + (feet ? 9 : 0)))}

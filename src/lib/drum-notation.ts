@@ -306,6 +306,10 @@ export function graceChord(hits: DrumHit[]) {
 export function emphasis(h: DrumHit) {
   return h.mark === 'accent' || h.mark === 'marcato' ? h.mark : undefined;
 }
+/** The emphasis that every head on a stem shares. It goes beyond the stem, and any other is tucked
+ * against its own head. */
+export const chordEmphasis = (hits: DrumHit[]) =>
+  hits.length && hits.every((h) => h.mark === hits[0].mark) ? emphasis(hits[0]) : undefined;
 export function footShift(hits: DrumHit[]) {
   const feet = hits.filter((h) => isFoot(h.drum));
   if (!feet.length || !hits.some((h) => h.drum === 'floor2')) return 0;
