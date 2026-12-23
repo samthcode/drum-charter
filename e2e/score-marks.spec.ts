@@ -56,6 +56,10 @@ test('feel, tempo, text and a fermata are written, edited, undone and exported',
   await phrase.getByLabel('Your own text').fill('No 🥁 here');
   await expect(phrase.getByRole('alert')).toBeVisible();
   await phrase.getByLabel('Your own text').fill('Light  sticks');
+  await button(phrase, 'Volume').tap();
+  await page.keyboard.press('Escape');
+  await button(page.getByRole('dialog', { name: 'Discard changes?' }), 'Keep editing').tap();
+  await button(phrase, 'Text').tap();
   await phrase.getByLabel('Your own text').press('Enter');
   phrase = await open(page, editor, 'Phrase', 'Text');
   await expect(phrase.getByLabel('Your own text')).toHaveValue('Light sticks');

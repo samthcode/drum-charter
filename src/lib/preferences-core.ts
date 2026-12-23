@@ -1,4 +1,9 @@
-import { COLLECTION_SORTS, type CollectionSort } from './collection-sort';
+import {
+  COLLECTION_SORTS,
+  SONG_SORTS,
+  type CollectionSort,
+  type SongSort,
+} from './collection-sort';
 import { CROSS_STICKS, type CrossStick } from './drum-style';
 import {
   DEFAULT_PLAYBACK,
@@ -58,7 +63,7 @@ export type Preferences = {
   /** Rows of covers in Recent Songs; Home fills each row, less one cell for All songs. */
   recentRows: RecentRows;
   homeSongTarget: 'latest' | 'main';
-  songsSort: 'name-asc' | 'name-desc' | 'edited-desc' | 'edited-asc';
+  songsSort: SongSort;
   setlistsSort: 'name-asc' | 'name-desc' | 'edited-desc' | 'edited-asc';
   arrangementsSort: 'original' | 'name-asc' | 'name-desc' | 'edited-desc' | 'edited-asc';
   searchProvider: 'itunes' | 'musicbrainz';
@@ -91,6 +96,8 @@ export type Preferences = {
   keepAwake: 'gig' | 'sheets' | 'off';
   gigStartFocus: boolean;
   gigSwipeNav: boolean;
+  /** Keep the “?” on estimated bar counts in Gig view. */
+  gigShowEstimates: boolean;
   gigUniformScale: boolean;
   gigShowUpNext: boolean;
   pedalNext: string;
@@ -170,6 +177,7 @@ export const SETTINGS_GROUP_KEYS: Record<SettingsGroup, readonly PresetKey[]> = 
     'keepAwake',
     'gigStartFocus',
     'gigSwipeNav',
+    'gigShowEstimates',
     'gigUniformScale',
     'gigShowUpNext',
     'pedalNext',
@@ -247,6 +255,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   keepAwake: 'gig',
   gigStartFocus: false,
   gigSwipeNav: true,
+  gigShowEstimates: true,
   gigUniformScale: false,
   gigShowUpNext: true,
   pedalNext: 'PageDown',
@@ -335,11 +344,7 @@ export function parsePreferences(input: unknown): Preferences {
         : null,
     recentRows: oneOf(raw.recentRows, RECENT_ROWS, legacyRecentRows(raw.recentLimit)),
     homeSongTarget: oneOf(raw.homeSongTarget, ['latest', 'main'] as const, 'latest'),
-    songsSort: oneOf(
-      raw.songsSort,
-      ['name-asc', 'name-desc', 'edited-desc', 'edited-asc'] as const,
-      'name-asc',
-    ),
+    songsSort: oneOf(raw.songsSort, SONG_SORTS, 'name-asc'),
     setlistsSort: oneOf(
       raw.setlistsSort,
       ['name-asc', 'name-desc', 'edited-desc', 'edited-asc'] as const,
@@ -372,6 +377,7 @@ export function parsePreferences(input: unknown): Preferences {
     keepAwake: oneOf(raw.keepAwake, ['gig', 'sheets', 'off'] as const, 'gig'),
     gigStartFocus: boolVal(raw.gigStartFocus, false),
     gigSwipeNav: boolVal(raw.gigSwipeNav, true),
+    gigShowEstimates: boolVal(raw.gigShowEstimates, true),
     gigUniformScale: boolVal(raw.gigUniformScale, false),
     gigShowUpNext: boolVal(raw.gigShowUpNext, true),
     pedalNext: shortStr(raw.pedalNext, 32, 'PageDown'),
@@ -589,9 +595,7 @@ export function readPreferences(): Preferences {
     }
     // Sync legacy collection sort keys so existing per-page sort choices are respected.
     const songsSort = window.localStorage.getItem('drumcharter:sort:v1:songs');
-    if (songsSort && COLLECTION_SORTS.some((o) => o.value === songsSort)) {
-      base.songsSort = songsSort as Preferences['songsSort'];
-    }
+    base.songsSort = oneOf(songsSort, SONG_SORTS, base.songsSort);
     const setlistsSort = window.localStorage.getItem('drumcharter:sort:v1:setlists');
     if (setlistsSort && COLLECTION_SORTS.some((o) => o.value === setlistsSort)) {
       base.setlistsSort = setlistsSort as Preferences['setlistsSort'];
@@ -620,15 +624,12 @@ export function writePreferences(prefs: Preferences): void {
 
 export function syncSortPreference(
   collection: 'songs' | 'setlists' | 'arrangements',
-  order: CollectionSort,
+  order: CollectionSort | SongSort,
 ): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(`drumcharter:sort:v1:${collection}`, order);
     const current = readPreferences();
-    if (collection === 'songs' && order !== 'original') current.songsSort = order;
-    if (collection === 'setlists' && order !== 'original') current.setlistsSort = order;
-    if (collection === 'arrangements') current.arrangementsSort = order;
     window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(current));
   } catch {
     /* Ignore storage errors. */

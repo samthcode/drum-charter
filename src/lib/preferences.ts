@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CROSS_STICKS } from './drum-style';
+import { SONG_SORTS } from './collection-sort';
 import { DEFAULT_LISTEN_PROVIDER, LISTEN_PROVIDERS, parseListenProviders } from './listen';
 import { DEFAULT_SHEET_MUSIC_SCALE, SHEET_MUSIC_SCALE_MAX, SHEET_MUSIC_SCALE_MIN } from './drums';
 import { parsePlayback, parsePlayer } from './playback/settings';
@@ -73,7 +74,7 @@ const PreferencesFields = z.object({
   pinnedSetlistId: z.string().max(120).nullable().default(null),
   recentRows: RecentRowsSchema.default(2),
   homeSongTarget: HomeSongTargetSchema.default('latest'),
-  songsSort: CollectionSortValueSchema.default('name-asc'),
+  songsSort: z.enum(SONG_SORTS).default('name-asc'),
   setlistsSort: CollectionSortValueSchema.default('edited-desc'),
   arrangementsSort: ArrangementSortValueSchema.default('original'),
   searchProvider: SearchProviderSchema.default('itunes'),
@@ -101,6 +102,7 @@ const PreferencesFields = z.object({
   keepAwake: KeepAwakeModeSchema.default('gig'),
   gigStartFocus: z.boolean().default(false),
   gigSwipeNav: z.boolean().default(true),
+  gigShowEstimates: z.boolean().default(true),
   gigUniformScale: z.boolean().default(false),
   gigShowUpNext: z.boolean().default(true),
   pedalNext: z.string().max(32).default('PageDown'),

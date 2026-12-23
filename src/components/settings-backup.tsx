@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Download, ShieldCheck, Trash2, Upload } from 'lucide-react';
+import { dateLabel } from '@/lib/dates';
 import { checkOffline, serviceWorkers } from '@/lib/offline';
 import { type Backup } from '@/lib/model';
 import { MAX_BACKUP_BYTES } from '@/lib/library-store';
@@ -22,14 +23,7 @@ import checkbox from './checkbox.module.css';
 
 /** "12 Dec 2026", or null before the first backup on this device. */
 export function backupDateLabel(iso: string | null): string | null {
-  if (!iso) return null;
-  const parsed = Date.parse(iso);
-  if (!Number.isFinite(parsed)) return null;
-  try {
-    return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(parsed));
-  } catch {
-    return iso.slice(0, 10);
-  }
+  return (iso && dateLabel(iso)) || null;
 }
 
 function OfflineStatus() {

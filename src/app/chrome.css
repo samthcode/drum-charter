@@ -434,7 +434,8 @@
     position: relative;
     transition: background-color var(--dur-instant) ease;
   }
-  .search-hit:not(:last-child)::after {
+  .search-hit:not(:last-child)::after,
+  li:not(:last-child) > .search-hit::after {
     content: '';
     position: absolute;
     right: 4px;
@@ -447,6 +448,55 @@
   .search-hit:focus-visible,
   .search-hit:active {
     background: rgba(255, 255, 255, 0.04);
+  }
+  .search-hit:disabled {
+    cursor: default;
+  }
+  .search-hit:disabled:not([aria-busy]) {
+    opacity: 0.5;
+  }
+  /* What Enter opens. Arrow keys move it. */
+  .search-hit[data-highlighted] {
+    border-radius: var(--selection-radius);
+    background: var(--selection-fill);
+  }
+  .search-hit[data-highlighted]::after,
+  .search-hit:has(+ [data-highlighted])::after {
+    opacity: 0;
+  }
+  .search-hit-end {
+    flex: none;
+    margin-left: auto;
+    color: var(--muted);
+  }
+  .search-more {
+    min-height: 44px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .search-error {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 10px 4px;
+  }
+  .search-error > :first-child {
+    flex: 1;
+    margin: 0;
+  }
+  .search-error > button {
+    min-height: 44px;
+    flex: none;
+    padding: 0 10px;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .search-status[data-waiting] {
+    color: var(--text);
   }
   .search-hit .song-art {
     width: 44px;
@@ -981,12 +1031,20 @@ html[data-scroll-locked='true'] .sheet-head {
   font-weight: 600;
   letter-spacing: 0;
   white-space: nowrap;
-  opacity: 0.72;
+  opacity: 0;
   cursor: pointer;
   transition:
     opacity var(--dur-instant) ease,
     background-color var(--dur-instant) ease,
     border-color var(--dur-instant) ease;
+}
+.lyric-line-row[data-active='true'] .lyric-cue-add-end {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .lyric-line-row:hover .lyric-cue-add-end {
+    opacity: 1;
+  }
 }
 .lyric-cue-add-end:hover,
 .lyric-cue-add-end:focus-visible {
@@ -1046,9 +1104,8 @@ html[data-scroll-locked='true'] .sheet-head {
 .lyric-cue-gap[data-edge='true'] .lyric-cue-gap-line {
   border-top-color: rgba(236, 141, 166, 0.16);
 }
-.lyric-cue-gap[data-stanza-break='true'] .lyric-cue-gap-chip,
-.lyric-cue-gap[data-edge='true'] .lyric-cue-gap-chip {
-  opacity: 0.62;
+.lyric-cue-gap[data-shown='true'] .lyric-cue-gap-chip {
+  opacity: 1;
 }
 .lyric-cue-gap:hover .lyric-cue-gap-line,
 .lyric-cue-gap:focus-visible .lyric-cue-gap-line,
@@ -1068,10 +1125,6 @@ html[data-scroll-locked='true'] .sheet-head {
 @media (hover: none) {
   .lyric-cue-gap .lyric-cue-gap-line {
     border-top-color: rgba(236, 141, 166, 0.12);
-  }
-  .lyric-cue-gap[data-stanza-break='true'] .lyric-cue-gap-chip,
-  .lyric-cue-gap[data-edge='true'] .lyric-cue-gap-chip {
-    opacity: 0.78;
   }
 }
 
@@ -1832,6 +1885,7 @@ html[data-scroll-locked='true'] .sheet-head {
   border-radius: 4px;
   background: transparent;
   font: inherit;
+  letter-spacing: inherit;
   text-align: left;
   overflow-wrap: anywhere;
   pointer-events: auto;
@@ -2051,6 +2105,49 @@ html[data-scroll-locked='true'] .sheet-head {
 }
 .timeline-body {
   position: relative;
+}
+/* Words about the whole song, over its first section. */
+.chart-notes {
+  display: block;
+  width: 100%;
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: calc(14px * var(--reading-scale, 1));
+  line-height: 1.45;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chart-notes-input {
+  width: 100%;
+  min-height: 96px;
+  font-size: 16px;
+  line-height: 1.4;
+  resize: vertical;
+}
+.timeline-add {
+  display: flex;
+  gap: 18px;
+}
+.timeline-add button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 560;
+}
+.timeline-add button:hover {
+  color: var(--text);
 }
 .timeline-spine {
   position: absolute;
@@ -2352,7 +2449,6 @@ html[data-scroll-locked='true'] .sheet-head {
   color: var(--node-tone);
 }
 .timeline-bars {
-  font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace;
   font-variant-numeric: tabular-nums;
   text-align: center;
   white-space: nowrap;
@@ -2365,8 +2461,6 @@ html[data-scroll-locked='true'] .sheet-head {
 }
 .timeline-bars-uncertain {
   margin-left: 1px;
-  font-size: 0.85em;
-  opacity: 0.85;
 }
 .timeline-notes,
 .timeline-bars {
@@ -2380,6 +2474,10 @@ html[data-scroll-locked='true'] .sheet-head {
   margin-inline-end: 0.25em;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
+}
+/* One line for each place the tempo or metre changes. */
+.timeline-tempo:not(:only-child) {
+  display: block;
 }
 .timeline-bpm {
   white-space: nowrap;
@@ -2899,8 +2997,6 @@ html[data-scroll-locked='true'] .sheet-head {
   border-radius: 0;
 }
 .arrangement-timeline .timeline-reading {
-  grid-template-columns: minmax(86px, 1fr) 44px minmax(0, 1.1fr);
-  column-gap: 8px;
   min-height: 22px;
 }
 .arrangement-timeline .timeline-marker {
@@ -3003,9 +3099,6 @@ html[data-scroll-locked='true'] .sheet-head {
   overflow-wrap: anywhere;
 }
 .library-song-copy > small {
-  display: flex;
-  align-items: center;
-  gap: 4px;
   margin-top: 1px;
   font-size: 11px;
   color: var(--muted);
@@ -3029,14 +3122,14 @@ html[data-scroll-locked='true'] .sheet-head {
     background-color var(--dur-instant) ease,
     color var(--dur-instant) ease;
 }
-.song-alternatives > svg {
+.song-alternatives > svg:last-child {
   transition: transform var(--dur-fast) var(--ease-out);
 }
 .song-alternatives[aria-expanded='true'] {
   color: var(--selection-ink);
   background: var(--selection-fill);
 }
-.song-alternatives[aria-expanded='true'] > svg {
+.song-alternatives[aria-expanded='true'] > svg:last-child {
   transform: rotate(180deg);
 }
 .song-hub-shortcut {
@@ -3209,6 +3302,7 @@ html[data-scroll-locked='true'] .sheet-head {
 }
 .choice-drawer-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
 }
 .choice-drawer-option {
@@ -3981,12 +4075,10 @@ html[data-scroll-locked='true'] .sheet-head {
     min-height: 44px;
     font-size: 13px;
   }
-  .running-notice {
-    font-size: 13px;
+  .running-actions .running-check {
+    margin: -13px -8px;
     color: var(--muted);
-  }
-  .running-notice:empty {
-    display: none;
+    font-weight: 500;
   }
   .running-entries {
     list-style: none;
@@ -4013,13 +4105,16 @@ html[data-scroll-locked='true'] .sheet-head {
     pointer-events: none;
   }
   /* Reordering (a setlist's running order, Settings → Sheet's Listen on services): the row
-     in hand takes the standard selection plate, a little wider than the row so its handle
-     clears the curve, and the drop line marks the gap it will slot into, above every row's
-     fill. */
-  :is(.running-entry, .listen-order-row)[data-dragging='true'] {
-    isolation: isolate;
+     in hand follows the pointer on the standard (opaque) selection plate, a little wider than the
+     row so its handle clears the curve. Its neighbours move aside to open the place it will land in. */
+  [data-reordering] > :is(.running-entry, .listen-order-row):not([data-dragging='true']) {
+    transition: transform var(--dur-fast) var(--ease-out);
   }
-  :is(.running-entry, .listen-order-row)[data-dragging='true']::before {
+  :is(.running-entry, .listen-order-row):is([data-dragging='true'], [data-settling]) {
+    isolation: isolate;
+    z-index: 2;
+  }
+  :is(.running-entry, .listen-order-row):is([data-dragging='true'], [data-settling])::before {
     content: '';
     position: absolute;
     inset: 0 -8px;
@@ -4028,37 +4123,13 @@ html[data-scroll-locked='true'] .sheet-head {
     background: var(--selection-fill);
     pointer-events: none;
   }
-  .running-entry[data-dragging='true']::after,
-  .running-entry:has(+ .running-entry[data-dragging='true'])::after {
+  .running-entry:is([data-dragging='true'], [data-settling])::after {
     opacity: 0;
   }
-  :is(.running-entry, .listen-order-row)[data-drop]::before,
-  :is(.running-entry, .listen-order-row)[data-drop]::after {
-    content: '';
-    position: absolute;
-    right: 0;
-    left: var(--drop-inset, 0);
-    z-index: 1;
-    height: 1px;
-    pointer-events: none;
-  }
-  .running-entry[data-drop] {
-    --drop-inset: 96px;
-  }
-  .listen-order-row[data-drop] {
-    --drop-inset: 40px;
-  }
-  :is(.running-entry, .listen-order-row)[data-drop='before']::before {
-    top: -1px;
-    background: var(--accent);
-  }
-  /* The gap above the first row sits inside the list, clear of the heading over it. */
-  :is(.running-entry, .listen-order-row):first-child[data-drop='before']::before {
-    top: 0;
-  }
-  :is(.running-entry, .listen-order-row)[data-drop='after']::after {
-    bottom: -1px;
-    background: var(--accent);
+  @media (prefers-reduced-motion: reduce) {
+    [data-reordering] > :is(.running-entry, .listen-order-row) {
+      transition: none !important;
+    }
   }
   .running-position {
     text-align: center;
@@ -4094,6 +4165,26 @@ html[data-scroll-locked='true'] .sheet-head {
   }
   .running-song .running-transition {
     color: #d6cadc;
+  }
+  /* Parts wrap whole. Each carries its separator in its left padding, which the clip hides at
+     the start of a line, so no line begins with a stray dot. */
+  .running-song small:has(> .running-meta) {
+    overflow: hidden;
+  }
+  .running-meta {
+    display: flex;
+    flex-wrap: wrap;
+    margin-left: -11px;
+  }
+  .running-meta > span {
+    position: relative;
+    min-width: 0;
+    padding-left: 11px;
+  }
+  .running-meta > span::before {
+    content: '·' / '';
+    position: absolute;
+    left: 4px;
   }
   .running-more,
   .running-grip,
@@ -4197,6 +4288,19 @@ html[data-scroll-locked='true'] .sheet-head {
   }
   .sheet-page[data-gig='true'] .sheet-scroll {
     touch-action: pan-y;
+  }
+  /* A set's songs side by side. Only the song on stage is in the flow; the other waits over it,
+     hidden until the pager has put it somewhere. */
+  .gig-stage {
+    position: relative;
+    overflow: clip;
+    touch-action: pan-y;
+  }
+  .gig-page[data-standby] {
+    position: absolute;
+    top: 0;
+    inset-inline: 0;
+    visibility: hidden;
   }
   .sheet-page[data-view-swipe='true'] .sheet-scroll,
   .sheet-page[data-view-swipe='true'] .timeline-edit-cell {
@@ -6342,6 +6446,8 @@ html[data-scroll-locked='true'] .sheet-head {
     will-change: opacity, transform;
   }
   .modal.pill-sheet[data-morphing='true'] .pill-sheet-body {
+    /* The browser would otherwise nudge a scrolled form while its height springs. */
+    overflow-anchor: none;
     animation: pill-sheet-body-in 160ms var(--ease-out) 50ms both;
   }
   .modal.pill-sheet[data-morphing='true'] .pill-sheet-bar {
@@ -7104,6 +7210,13 @@ html[data-scroll-locked='true'] .sheet-head {
   .play-transport-quiet strong {
     color: #c2c2cc;
     font-weight: 520;
+  }
+  /* Only in a song that changes time signature. It stays at every fit. */
+  .play-transport-meter {
+    flex: none;
+    min-width: 3.5ch;
+    font-weight: 620;
+    text-align: center;
   }
   .play-transport-time {
     flex: none;

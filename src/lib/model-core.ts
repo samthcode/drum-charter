@@ -2,6 +2,7 @@ import { uid } from './uid';
 import type { ChartAppearance } from './appearance-core';
 import { preserveRemovedMusic, restoreLinkedMusic, type DrumSheet } from './drums';
 import type { Preferences } from './preferences-core';
+import type { TempoUnit } from './tempo-unit';
 import type { ChartEdits, ChartLook, ScoreEdits, ScoreLook, SectionException } from './print/look';
 
 export const DEFAULT_SEARCH_PROVIDER = 'itunes' as const;
@@ -57,6 +58,7 @@ export type SectionChange = {
   bar: number;
   bpm: number | null;
   meter: string;
+  tempoUnit?: TempoUnit;
   note: string;
 };
 
@@ -80,6 +82,10 @@ export type Section = {
   meter: string;
   /** Absent on older charts, which carry tempo changes forward. */
   bpmScope?: 'section' | 'following';
+  /** Absent on older charts, whose metre changes carry on. */
+  meterScope?: 'section';
+  /** What this section's tempo counts from here on, when that differs from the one before it. */
+  tempoUnit?: TempoUnit;
   /** Early and late are mutually exclusive. Zero beats means no automatic correction. */
   pickupBeats?: number;
   vocalDelayBeats?: number;
@@ -191,7 +197,10 @@ export type ChartContent = {
   lyricCues?: LyricCue[];
   bpm: number | null;
   bpmAuto?: boolean;
+  /** Never shown or read: every chart has 'quarter' here, whatever its metre. See tempoUnit. */
   beatUnit: 'quarter' | 'dotted-quarter' | 'eighth' | 'half';
+  /** What the BPM counts. Absent on older charts, which count the metre's written beat. */
+  tempoUnit?: TempoUnit;
   meter: string;
   notes: string;
   sections: Section[];
@@ -244,6 +253,8 @@ export type SetlistEntryRecord = {
   pinnedView?: 'chart' | 'lyrics';
   // Optional v1 last-opened view for this entry in this setlist.
   lastView?: 'chart' | 'lyrics';
+  // Optional v1: gaps the pre-gig check was told are fine for this entry.
+  gigOkay?: ('copy' | 'empty' | 'tempo' | 'bars')[];
 };
 
 export type Setlist = {
@@ -575,6 +586,28 @@ export function duplicateChart(chart: Chart, name = `${chart.content.name} (copy
     updatedAt: now(),
     automaticName: 'custom',
     content: { ...copy.content, name },
+  };
+}
+
+/** Freeze a working arrangement as its next saved version, ready to add to `library.versions`. */
+export function newVersion(library: Library, chartId: string): ChartVersion | undefined {
+  const chart = library.charts.find((item) => item.id === chartId);
+  const song = chart && library.songs.find((item) => item.id === chart.songId);
+  if (!chart || !song) return undefined;
+  const numbers = library.versions
+    .filter((version) => version.chartId === chartId)
+    .map((version) => version.number);
+  return {
+    id: uid(),
+    chartId,
+    song: structuredClone(song),
+    number: Math.max(0, ...numbers) + 1,
+    createdAt: now(),
+    content: structuredClone(chart.content),
+    lyricsPermitted: chart.source.permitted,
+    attribution: chart.source.attribution,
+    sourceWarnings: structuredClone(chart.source.warnings),
+    source: structuredClone(chart.source),
   };
 }
 

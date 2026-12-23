@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createDemo } from './demo';
 import {
   deleteChart,
+  duplicateChart,
   emptyLibrary,
   newChart,
   newSong,
@@ -17,11 +18,16 @@ import { parseLyrics } from './sectioning';
 import { STAND } from './print/look';
 import { createBackup, mergeBackup, parseBackup, validateLibrary } from './storage';
 import {
+  MAX_SETLIST_SONGS,
   SWIPE_EDGE_MARGIN,
+  addChartsToSetlist,
   availableSongViews,
   gigHref,
   gigSongView,
   isEdgeSwipeStart,
+  dragOffset,
+  pageTurn,
+  removeSetlistEntry,
   reorderSetlist,
   resolveSetlistEntry,
   resolveSetlistEntryView,
@@ -31,6 +37,7 @@ import {
   setlistCoverSongs,
   setlistsWashSongs,
   coverWashSongs,
+  restoreSetlistEntry,
   setlistDocument,
   setlistEntrySong,
   standaloneGigHref,
@@ -191,6 +198,56 @@ describe('live setlists', () => {
     ]);
     reorderSetlist(setlist, 'missing', entry.id);
     expect(setlist.entries).toEqual(restored.entries);
+  });
+
+  it('turns the page on a long drag or a flick, and lets either be taken back', () => {
+    expect(pageTurn(-80, 0)).toBe(1);
+    expect(pageTurn(80, 0)).toBe(-1);
+    expect(pageTurn(-60, 0)).toBe(0);
+    expect(pageTurn(-40, -0.6)).toBe(1);
+    expect(pageTurn(-10, -0.9)).toBe(0);
+    // Dragged a long way, then flicked back.
+    expect(pageTurn(-200, 0.6)).toBe(0);
+    expect(dragOffset(-150, true)).toBe(-150);
+    expect(Math.abs(dragOffset(-150, false))).toBeLessThan(48);
+    expect(dragOffset(300, false)).toBeGreaterThan(dragOffset(150, false));
+  });
+
+  it('puts a removed song back in its place with its note, pin and saved copy', () => {
+    const { library, setlist, entry } = fixture();
+    setlist.entries = ['a', 'b', 'c', 'd'].map((id) => ({
+      ...entry,
+      id,
+      note: `Note ${id}`,
+      pinnedView: 'lyrics' as const,
+    }));
+    const before = structuredClone(setlist.entries);
+    const versions = structuredClone(library.versions);
+    const removed = removeSetlistEntry(library, setlist.id, 'c')!;
+    expect(setlist.entries.map((item) => item.id)).toEqual(['a', 'b', 'd']);
+    // Its saved copy can be pruned with the arrangement while the Undo is still on offer.
+    library.versions = [];
+    expect(restoreSetlistEntry(library, removed)).toBe(true);
+    expect(setlist.entries).toEqual(before);
+    expect(library.versions).toEqual(versions);
+    // A second Undo never adds it twice.
+    expect(restoreSetlistEntry(library, removed)).toBe(false);
+    expect(setlist.entries).toHaveLength(4);
+  });
+
+  it('returns a removed song beside the one it followed when the order has changed', () => {
+    const { library, setlist, entry } = fixture();
+    setlist.entries = ['a', 'b', 'c', 'd'].map((id) => ({ ...entry, id }));
+    const removed = removeSetlistEntry(library, setlist.id, 'b')!;
+    reorderSetlist(setlist, 'a', 'd');
+    restoreSetlistEntry(library, removed);
+    expect(setlist.entries.map((item) => item.id)).toEqual(['c', 'd', 'a', 'b']);
+    const first = removeSetlistEntry(library, setlist.id, 'c')!;
+    restoreSetlistEntry(library, first);
+    expect(setlist.entries[0].id).toBe('c');
+    expect(removeSetlistEntry(library, setlist.id, 'gone')).toBeUndefined();
+    library.setlists = [];
+    expect(restoreSetlistEntry(library, first)).toBe(false);
   });
 });
 
@@ -542,5 +599,24 @@ describe('cover wash', () => {
       'B',
     ]);
     expect(setlistsWashSongs(library, [])).toEqual([]);
+  });
+});
+
+describe('adding songs to a setlist', () => {
+  it('keeps the order given, saves a copy of each and stops at the limit', () => {
+    const { library, chart, setlist } = fixture();
+    const second = duplicateChart(chart, 'Live');
+    library.charts.push(second);
+    const start = setlist.entries.length;
+    expect(addChartsToSetlist(library, setlist.id, [second.id, 'gone', chart.id])).toBe(2);
+    const added = setlist.entries.slice(start);
+    expect(added.map((entry) => entry.chartId)).toEqual([second.id, chart.id]);
+    for (const entry of added)
+      expect(library.versions.find((version) => version.id === entry.versionId)?.chartId).toBe(
+        entry.chartId,
+      );
+    const many = Array.from({ length: MAX_SETLIST_SONGS }, () => chart.id);
+    addChartsToSetlist(library, setlist.id, many);
+    expect(setlist.entries).toHaveLength(MAX_SETLIST_SONGS);
   });
 });

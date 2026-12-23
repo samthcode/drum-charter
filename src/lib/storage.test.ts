@@ -1,16 +1,21 @@
 import 'fake-indexeddb/auto';
 import { moveToDeleted, restoreDeleted } from './recently-deleted';
 import { resolveSetlistEntry } from './setlists';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDemo } from './demo';
 import { newDrumSheet } from './drums';
 import { backupJson } from './backup';
-import { MAX_BACKUP_BYTES } from './library-store';
+import {
+  MAX_BACKUP_BYTES,
+  dropUnsaved,
+  keepUnsaved,
+  selectBackupLibrary,
+  takeUnsaved,
+} from './library-store';
 import {
   deleteChart,
   deleteSong,
   duplicateChart,
-  newSection,
   emptyLibrary,
   now,
   uid,
@@ -236,6 +241,22 @@ describe('deleting working charts', () => {
     deleteChart(library, chart.id);
     const restored = mergeBackup(library, parseBackup(JSON.stringify(project)));
     expect(restored).toEqual(previous);
+  });
+  it('packs several chosen songs into one project and nothing else', () => {
+    const library = fixture();
+    const copies = ['One', 'Two', 'Three'].map((title) => {
+      const song = { ...structuredClone(library.songs[0]), id: `song-${title}`, title };
+      const chart = duplicateChart(library.charts[0], 'Main chart');
+      chart.songId = song.id;
+      library.songs.push(song);
+      library.charts.push(chart);
+      return chart;
+    });
+    const chosen = selectBackupLibrary(library, [copies[0].id, copies[2].id]);
+    expect(chosen.songs.map((song) => song.title)).toEqual(['One', 'Three']);
+    expect(chosen.charts).toHaveLength(2);
+    expect(chosen.setlists).toEqual([]);
+    expect(selectBackupLibrary(library, []).songs).toEqual([]);
   });
   it('exports and restores setlist dependencies even when the source chart has been deleted', () => {
     const library = fixture();
@@ -518,5 +539,38 @@ describe('Recently deleted', () => {
     expect(library.charts).toHaveLength(2);
     expect(library.charts.find((c) => c.id === chart.id)?.content.notes).toBe('A later edit');
     expect(library.charts.find((c) => c.id !== chart.id)?.content.notes).toBe(chart.content.notes);
+  });
+});
+
+describe('edits a closing page could not finish saving', () => {
+  beforeEach(() => {
+    const items = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => items.get(key) ?? null,
+      setItem: (key: string, value: string) => void items.set(key, value),
+      removeItem: (key: string) => void items.delete(key),
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('come back once, over the library they were made on', async () => {
+    const saved = { ...fixture(), revision: 4 };
+    const edited = structuredClone(saved);
+    edited.charts[0].content.sections[0].notes = 'Half-time feel';
+    keepUnsaved(edited, 4);
+    const kept = await takeUnsaved(saved);
+    expect(kept?.charts[0].content.sections[0].notes).toBe('Half-time feel');
+    expect(await takeUnsaved(saved)).toBeUndefined();
+  });
+
+  it('never replace a library saved since, by this tab or another', async () => {
+    const saved = { ...fixture(), revision: 5 };
+    keepUnsaved(saved, 4);
+    expect(await takeUnsaved(saved)).toBeUndefined();
+    keepUnsaved({ ...saved, charts: 'broken' } as unknown as Library, 5);
+    expect(await takeUnsaved(saved)).toBeUndefined();
+    keepUnsaved(saved, 5);
+    dropUnsaved();
+    expect(await takeUnsaved(saved)).toBeUndefined();
   });
 });

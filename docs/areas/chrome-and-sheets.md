@@ -6,6 +6,8 @@ Screen chrome, bottom navigation, dialogs, focus mode, visual viewport handling 
 
 - `src/components/pill-dock.tsx` — universal 54 px bottom pill, Shape-shifter inline panels (`Search`, `Sort`, `View`, `Audio`), inset shelf and active mode bars.
 - `src/components/ui.tsx` — `PillSheet` native `<dialog>`, shared controls and icons.
+- `src/components/discard-guard.tsx` — asks before a sheet with typed text is dismissed.
+- `src/components/use-drag-reorder.ts`, `src/lib/reorder.ts` — drag and keyboard reordering for any list (setlists, Settings).
 - `src/components/toast.tsx` — shelf toast renderer (`ShelfToastContent`) and floating fallback.
 - `src/components/use-visual-viewport.ts` — shared visual-viewport tracking and keyboard glide.
 - `src/components/cover-wash.tsx`, `src/lib/cover-colours.ts` — sampled ambient colour washes.
@@ -21,6 +23,8 @@ Screen chrome, bottom navigation, dialogs, focus mode, visual viewport handling 
 - **Inset shelf:** Holds secondary controls and status only (Gig link, Play transport / gig count-in, `Aa` text-size scrub, `Screen awake`, `Next` status) plus toasts. Never place primary actions in the shelf.
 - **Living pill (`PillSheet`):** All modals and drawers use `PillSheet` (`<dialog>`). Top content holds read-only headers, inputs or lists; the bottom 54 px bar holds the bottom-left dismiss (`×`) anchor and all sheet actions. Resting `PillDock` hides automatically while any sheet is open.
 - **Stacked sheets:** One sheet surface shows at a time. A sheet opened over another morphs out of it and, on closing, back into it with the same hand-off as a replacement. The sheet beneath stays mounted but unseen (`data-covered`), so its draft, focus and scroll survive. Closing a stacked sheet calls `onClose` and `onAfterClose` at once, so anything they open or close joins the same morph. The dock returns only after the last sheet closes.
+- **Closing:** Every sheet leaves at once: `onClose` and `onAfterClose` run as the close starts, and an inert copy plays the animation (`closeSheetCopy`), so the page takes the next tap straight away. An open modal dialog makes the page inert, so never hold one open for its own exit. A repeat tap on the same spot within 300 ms is dropped.
+- **Nothing typed is lost silently:** A sheet that holds unsaved text uses `useDiscardGuard`, and anything a tap removes offers Undo that puts it back in its place with its notes.
 - **Sheet-to-sheet & cross-route morphs:** Replacing one open sheet with another on the same page hands off via an inert ghost so the backdrop, `×` and bar never replay their entrances; unmount the outgoing sheet in the same render (or call `close({ swap: true })`) and preload lazy target sheets when a menu opens. Route changes close an open sheet over the incoming page into its dock.
 - **Focus mode:** Collapses the header, hides Search/audio/BPM, keeps the focus toggle reachable in Chart and Gig pills, and persists across gig navigation via `?focus=1`. `Escape` closes an open selector or dialog before leaving focus.
 

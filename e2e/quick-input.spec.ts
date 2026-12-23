@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { keyboardFixture, showKeyboard } from './keyboard-fixture';
+import { openChart } from './chart-fixture';
 import { openMoreOptions } from './pill-helpers';
 
-test('quick input is create-only, hands off scripted sections to the cut page, and edits metadata in the unified PillSheet', async ({
+test('quick input starts a chart, hands off scripted sections to the cut page, and edits metadata in the unified PillSheet', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -36,23 +37,33 @@ test('quick input is create-only, hands off scripted sections to the cut page, a
   await expect(page).toHaveURL(/\/edit$/);
   await expect(page.locator('.timeline-row')).toHaveCount(4);
   await expect(page.getByText('Open hats', { exact: true })).toBeVisible();
+});
 
-  // Quick input is create-only: absent from More and /quick redirects back to /edit
+test('quick input adds to a chart that has sections, leaves them alone, and undoes in one step', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openChart(page, false, (chart) => {
+    chart.content.bpmAuto = false;
+    for (const section of chart.content.sections)
+      Object.assign(section, { bars: 8, barsAuto: false });
+  });
+  const names = page.locator('.timeline-reading .timeline-section');
+  await expect(names).toHaveText(['Intro', 'Verse 1', 'Verse 2']);
   const more = await openMoreOptions(page);
-  for (const name of ['Quick input', 'Cut sections']) {
-    // Absent from page 2 and, after going back, page 1.
-    await expect(more.getByRole('button', { name })).toHaveCount(0);
-  }
-  await more.getByRole('button', { name: 'Back', exact: true }).click();
-  await expect(more.getByRole('button', { name: 'More options', exact: true })).toBeVisible();
-  for (const name of ['Quick input', 'Cut sections']) {
-    await expect(more.getByRole('button', { name })).toHaveCount(0);
-  }
-  await page.keyboard.press('Escape');
-
-  const quickUrl = page.url().replace(/\/edit$/, '/quick');
-  await page.goto(quickUrl);
+  await more.getByRole('button', { name: /^Quick input/ }).click();
+  await expect(page).toHaveURL(/\/quick$/);
+  await page.getByLabel('Add after').selectOption({ label: 'Intro' });
+  await page.getByLabel('Arrangement script').fill('Ch 16, Br 8 7/8 toms');
+  // The preview numbers the sections as the chart will.
+  await expect(names).toHaveText(['Chorus 1', 'Bridge']);
+  await page.getByRole('button', { name: 'Add 2 sections' }).click();
   await expect(page).toHaveURL(/\/edit$/);
+  await expect(names).toHaveText(['Intro', 'Chorus 1', 'Bridge', 'Verse 1', 'Verse 2']);
+  await expect(page.locator('.timeline-reading').nth(2)).toContainText('7/8');
+  await expect(page.locator('.timeline-reading').nth(3)).toContainText('4/4');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(names).toHaveText(['Intro', 'Verse 1', 'Verse 2']);
 });
 
 test('cut page supports freeform cutting, boundary moves, heading removal and copy/paste via repurposed pencil', async ({

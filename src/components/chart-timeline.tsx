@@ -14,7 +14,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
-import { FileText, Plus } from 'lucide-react';
+import { FileText, Plus, TextCursorInput } from 'lucide-react';
 import type { Chart, LyricCue, LyricSource, Section } from '@/lib/model';
 import type { Preferences } from '@/lib/preferences';
 import { lyricCuesForSection } from '@/lib/cut';
@@ -34,9 +34,11 @@ import {
   type TimelineTempo,
   type SectionEditDraft,
 } from '@/lib/sheet';
+import { tempoText, tempoWords, type Tempo, type TempoUnit } from '@/lib/tempo-unit';
 import { InlineMusic, CueMusic } from './sheet-music';
 import { SectionLyrics } from './section-lyrics';
 import type { SectionEditField } from './section-edit-sheet';
+import type { Arrange } from './use-arrange';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
 import { Button } from './ui';
@@ -72,6 +74,24 @@ export function TimelineNode({ section, ref }: { section: Section; ref?: Ref<HTM
         section.cue ? 'cue' : sheetDisplayRole(section.role) === 'chorus' ? 'chorus' : 'section'
       }
     />
+  );
+}
+
+function TimelineBpm({ tempo }: { tempo: Tempo }) {
+  const text = tempoText(tempo);
+  return (
+    <span className="timeline-bpm">
+      {text.endsWith(' BPM') ? (
+        <>
+          {text.slice(0, -4)} <small>BPM</small>
+        </>
+      ) : (
+        <>
+          <span aria-hidden="true">{text}</span>
+          <span className="sr-only">{tempoWords(tempo)}</span>
+        </>
+      )}
+    </span>
   );
 }
 
@@ -121,8 +141,10 @@ export function TimelineLyricCues({
  */
 export function ChartTimeline({
   sections,
+  only,
   meter,
   songBpm,
+  tempoUnit,
   duration,
   source,
   lyricCues,
@@ -134,16 +156,23 @@ export function ChartTimeline({
   chartSize,
   onChange,
   onSaveSection,
+  arrange,
+  checking,
+  onCheckEnd,
   onOpenLyrics,
   onCue,
   onEditLyrics,
   onAddLyrics,
+  onQuickInput,
   lyricControls,
   playheadRef,
 }: {
   sections: Section[];
+  /** Show only these rows, numbered and timed as part of the whole chart. */
+  only?: readonly string[];
   meter?: string;
   songBpm?: number | null;
+  tempoUnit?: TempoUnit;
   duration?: number | null;
   source?: LyricSource;
   lyricCues?: readonly LyricCue[];
@@ -155,10 +184,15 @@ export function ChartTimeline({
   chartSize?: number;
   onChange?: Change;
   onSaveSection?: (sectionId: string, draft: SectionEditDraft) => void;
+  arrange?: Arrange;
+  /** The Check sections pass: these sections, one after another in the section sheet. */
+  checking?: readonly string[] | null;
+  onCheckEnd?: () => void;
   onOpenLyrics?: (id: string) => void;
   onCue?: (sectionId: string, lineId: string) => void;
   onEditLyrics?: (id: string) => void;
   onAddLyrics?: () => void;
+  onQuickInput?: () => void;
   lyricControls?: ReactNode;
   /** Play and follow's spine playhead layer, moved by `usePlayFollow`. */
   playheadRef?: Ref<HTMLSpanElement>;
@@ -173,21 +207,19 @@ export function ChartTimeline({
   const [notice, setNotice] = useState('');
 
   const tempos = useMemo(
-    () => timelineTempoChanges(sections, songBpm ?? null, meter),
-    [sections, songBpm, meter],
+    () => timelineTempoChanges(sections, songBpm ?? null, meter, tempoUnit),
+    [sections, songBpm, meter, tempoUnit],
   );
   const labelSignature = useMemo(
     () =>
-      compact
-        ? ''
-        : sections
-            .map((section) => sheetLabel(section, sections, prefs.sectionNumbering) ?? '')
-            .join('\u0000'),
-    [compact, prefs.sectionNumbering, sections],
+      sections
+        .map((section) => sheetLabel(section, sections, prefs.sectionNumbering) ?? '')
+        .join('\u0000'),
+    [prefs.sectionNumbering, sections],
   );
 
   useLayoutEffect(() => {
-    if (compact || !labelSignature) return;
+    if (!labelSignature) return;
     const timeline = listRef.current?.closest<HTMLElement>('.timeline');
     const labels = listRef.current?.querySelectorAll<HTMLElement>('.timeline-section');
     const canvas = getMeasureContext();
@@ -200,17 +232,21 @@ export function ChartTimeline({
       ...[...labels].map((label) => canvas.measureText(label.textContent ?? '').width),
     );
     timeline.style.setProperty('--section-width', `${Math.ceil(width) + 2}px`);
-  }, [compact, labelSignature, paired, chartSize, prefs.defaultChartScale]);
+  }, [labelSignature, paired, chartSize, prefs.defaultChartScale]);
 
+  const target =
+    editingTarget ?? (checking?.length ? { id: checking[0], field: 'type' as const } : null);
   const activeEdit =
-    editable && editingTarget
-      ? {
-          section: sections.find((item) => item.id === editingTarget.id),
-          field: editingTarget.field,
-        }
+    editable && target
+      ? { section: sections.find((item) => item.id === target.id), field: target.field }
       : null;
 
-  function addFirstSection() {
+  function closeEdit() {
+    setEditingTarget(null);
+    if (checking) onCheckEnd?.();
+  }
+
+  function addSectionAtEnd() {
     if (!editable || !onChange) return;
     if (sections.length >= 300) {
       setNotice('A chart can contain up to 300 sections.');
@@ -275,11 +311,12 @@ export function ChartTimeline({
           </p>
           {editable && (
             <div className="button-row">
-              <Button id="add-first-section" kind="primary" onClick={addFirstSection}>
+              <Button id="add-first-section" kind="primary" onClick={addSectionAtEnd}>
                 <Plus size={16} aria-hidden="true" />
                 Add first section
               </Button>
               {showAddLyrics && <Button onClick={onAddLyrics}>Add lyrics</Button>}
+              {onQuickInput && <Button onClick={onQuickInput}>Quick input</Button>}
             </div>
           )}
         </div>
@@ -311,7 +348,7 @@ export function ChartTimeline({
               </span>
             )}
             <ol ref={listRef} className="timeline-rows" aria-label="Chart sections">
-              {sections.map((section) => (
+              {(only ? sections.filter(({ id }) => only.includes(id)) : sections).map((section) => (
                 <TimelineRow
                   key={section.id}
                   section={section}
@@ -321,6 +358,7 @@ export function ChartTimeline({
                   lyricCues={lyricCues}
                   editable={editable}
                   gig={gig}
+                  showEstimates={!gig || prefs.gigShowEstimates}
                   compact={compact}
                   paired={paired}
                   showRowLyricButton={showRowLyricButton}
@@ -334,16 +372,30 @@ export function ChartTimeline({
               ))}
             </ol>
           </div>
+          {editable && (
+            <div className="timeline-add">
+              <button type="button" onClick={addSectionAtEnd}>
+                <Plus size={14} aria-hidden="true" />
+                Add section
+              </button>
+              {onQuickInput && (
+                <button type="button" onClick={onQuickInput}>
+                  <TextCursorInput size={14} aria-hidden="true" />
+                  Quick input
+                </button>
+              )}
+            </div>
+          )}
         </>
       )}
 
       {activeEdit?.section && onSaveSection && (
         <Suspense fallback={null}>
           <SectionEditSheet
-            key={`${activeEdit.section.id}:${activeEdit.field}`}
             section={activeEdit.section}
             sections={sections}
             songBpm={songBpm}
+            tempoUnit={tempoUnit}
             duration={duration}
             source={source}
             meter={meter}
@@ -355,16 +407,26 @@ export function ChartTimeline({
             onSave={(draft) => {
               onSaveSection(activeEdit.section!.id, draft);
             }}
+            walk={{
+              ids:
+                checking ??
+                sections
+                  .filter((row) => !row.cue || row.id === activeEdit.section!.id)
+                  .map((row) => row.id),
+              checking: !!checking,
+              onGo: (id) => setEditingTarget({ id, field: activeEdit.field }),
+            }}
+            arrange={arrange}
             onEditLyrics={
               onEditLyrics && !activeEdit.section.cue
                 ? () => {
                     const targetId = activeEdit.section!.id;
-                    setEditingTarget(null);
+                    closeEdit();
                     onEditLyrics(targetId);
                   }
                 : undefined
             }
-            onClose={() => setEditingTarget(null)}
+            onClose={closeEdit}
           />
         </Suspense>
       )}
@@ -415,6 +477,7 @@ const TimelineRow = memo(function TimelineRow({
   lyricCues,
   editable,
   gig,
+  showEstimates,
   compact,
   paired,
   showRowLyricButton,
@@ -432,6 +495,7 @@ const TimelineRow = memo(function TimelineRow({
   lyricCues?: readonly LyricCue[];
   editable: boolean;
   gig: boolean;
+  showEstimates: boolean;
   compact: boolean;
   paired: boolean;
   showRowLyricButton: boolean;
@@ -454,12 +518,13 @@ const TimelineRow = memo(function TimelineRow({
     <>
       {tempos && (
         <span className="timeline-tempos" id={tempoId}>
-          {tempos.map(({ bar, bpm }) => (
+          {tempos.map(({ bar, tempo, meter, note }) => (
             <span className="timeline-tempo" key={bar}>
               {bar > 1 && `Bar ${bar} · `}
-              <span className="timeline-bpm">
-                {bpm} <small>BPM</small>
-              </span>{' '}
+              {meter && <span className="timeline-meter">{meter}</span>}
+              {meter && tempo && ' · '}
+              {tempo && <TimelineBpm tempo={tempo} />}
+              {note && `${meter || tempo ? ' · ' : ''}${note}`}{' '}
             </span>
           ))}
         </span>
@@ -467,7 +532,7 @@ const TimelineRow = memo(function TimelineRow({
       {notes}
     </>
   );
-  const showUncertain = !gig && isUncertainBars(section);
+  const showUncertain = showEstimates && isUncertainBars(section);
   const hasLyrics = !section.cue && section.lines.length > 0;
   const sectionLyricCues = source
     ? lyricCuesForSection(lyricCues, section, source, { pinnedOnly: true })

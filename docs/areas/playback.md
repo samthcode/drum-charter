@@ -30,7 +30,7 @@ Plays drum scores with recorded and built-in kits: the player in the score previ
 - **The playhead reads the engraver's layout:** `score-stage.tsx` lays a score out with the same `scoreLines` and `computeSystem` as `DrumScore`, and draws over it. `DrumSystem` stays unaware of playback.
 - **Nothing sounds without a tap:** the context opens inside a tap, as phones require. Load the player ahead of time so the first tap can start it. Auditioning never claims the speaker from other apps.
 - **Leaving stops it:** each view plays under its own `owner`, and stops it when it unmounts. Starting one score, a song preview or Play stops the last.
-- **Grooves follow, never lead:** **Play scores with the chart** is off by default, reads the song clock through `songOffset` as the click does, and fits each bar between the click's own barlines. It must never change when Play starts, scrolls or ends. A bar in another metre stays silent.
+- **Grooves follow, never lead:** **Play scores with the chart** is off by default, reads the song clock through `songOffset` as the click does, and fits each bar between the click's own barlines. It must never change when Play starts, scrolls or ends. A bar of the score sounds only where the song's bar is the same length, whichever unit the tempo counts, so compare the metre and never the number of clicks. In a gig, the song in standby is silent.
 - **Sounds stay out of the app install:** the service worker does not list `public/sounds`, and installing must not wait for them. `readSound` keeps each file it fetches in the `drumcharter-sounds` cache under its version, and `saveKit` fetches the rest of a kit after it starts. The service worker's clean-up only touches `drumcharter-shell-*`.
 - **A kit that cannot be fetched is replaced, not silent:** the player falls back to the built-in acoustic kit and says so.
 - **Licences:** use only recordings whose licence allows them in the app (CC0, public domain or CC BY). Check it at the source, add it to `public/sounds/CREDITS.md`, `public/sounds/licences/` and `credits.ts`.
@@ -42,7 +42,7 @@ Plays drum scores with recorded and built-in kits: the player in the score previ
 - **The limiter looks ahead 6 ms**, so drums leave it later than they enter. The click goes round it through `mixer.side`, and chart grooves are handed over 6 ms early.
 - **Memory:** a whole decoded kit is about 100 MB, so the player only decodes what the score needs, and drops a kit when another is chosen.
 - **Loop ranges must keep their identity:** a new `play` object is a change to the music. Memoise anything passed into it.
-- **Tempo units:** the engine counts quarter notes a minute. `quarterTempo` converts from the beat of a chart's metre and `countedBeat` converts for display.
+- **Tempo units:** the engine counts quarter notes a minute. `quarterTempo` converts from what a chart's tempo counts (`tempoUnit`, or its metre's written beat). Use `scoreTempo` for a score in a section and `playedTempo` where the tempo in force is already known, so that a section's own tempo, metre and unit are all followed. `countedBeat` converts for display.
 - **iPhone silent switch:** `navigator.audioSession.type = 'playback'` lets a score sound with the switch on, if Settings allows it.
 
 ## Verification checklist

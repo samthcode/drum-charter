@@ -231,10 +231,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  /* Room for a summary of two lines, so typing a tempo never moves the script. */
+  min-height: 36px;
 }
 
 .page .scriptHead label {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 8px;
   font-size: 16px;
@@ -251,6 +254,11 @@
   font-size: 12px;
 }
 
+.scriptHead > span {
+  text-align: right;
+  text-wrap: balance;
+}
+
 .scriptEditor {
   padding-block: 12px;
   border: 1px solid var(--border);
@@ -262,7 +270,8 @@
   border-color: var(--accent);
 }
 .scriptScroll {
-  height: 224px;
+  /* Grows with the script, then scrolls, so the preview stays near while typing. */
+  max-height: 224px;
   overflow: auto;
   scrollbar-width: thin;
 }
@@ -322,6 +331,9 @@
 }
 .script [data-part='bars'] {
   --part-tone: var(--muted);
+}
+.script [data-part='tempo'] {
+  --part-tone: #8fb8de;
 }
 .script [data-part='notes'] {
   --part-tone: var(--warning);
@@ -389,4 +401,24 @@
   .page .scriptEditor textarea {
     color: CanvasText;
   }
+}
+
+.page .place {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.place span {
+  flex: none;
+  color: var(--muted);
+}
+.place select {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  font-size: 16px;
+}
+.preview {
+  padding-bottom: 20px;
 }

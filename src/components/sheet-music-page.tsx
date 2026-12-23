@@ -35,6 +35,7 @@ import {
 import { useScoreList, useScoreLabels } from './score-list';
 import { DrumScore } from './drum-stave';
 import { CoverWash } from './cover-wash';
+import { useDiscardGuard } from './discard-guard';
 import { usePreferences } from './preferences';
 import { moveToDeleted, restoreDeleted } from '@/lib/recently-deleted';
 import { ActionMenu } from './action-menu';
@@ -96,6 +97,11 @@ export function SheetMusicView() {
   const currentFolder = folder && !folders.includes(folder) ? null : folder;
   const moving = folderEdit && 'score' in folderEdit ? folderEdit.score : null;
   const renaming = folderEdit && 'name' in folderEdit ? folderEdit.name : null;
+  const discardFolder = useDiscardGuard({
+    dirty: !!folderEdit && destination.trim() !== (renaming ?? moving?.folder ?? ''),
+    sheet: dialog,
+    what: moving ? 'The score will stay where it is.' : 'The folder will keep its name.',
+  });
   const duplicate =
     !!renaming && destination.trim() !== renaming && folders.includes(destination.trim());
   const invalidName =
@@ -672,6 +678,7 @@ export function SheetMusicView() {
           title={moving ? 'Move to folder' : 'Rename folder'}
           subtitle={moving ? scoreName(moving) : undefined}
           sheetRef={dialog}
+          onBeforeDismiss={discardFolder.onBeforeDismiss}
           onClose={() => setFolderEdit(null)}
           initialFocus="input"
           actions={
@@ -719,6 +726,7 @@ export function SheetMusicView() {
           </form>
         </PillSheet>
       )}
+      {discardFolder.prompt}
       {deletingFolder && (
         <PillSheet
           title="Delete folder?"
