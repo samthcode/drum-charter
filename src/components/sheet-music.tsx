@@ -48,7 +48,7 @@ import {
   sameScore,
   saveMusic,
   scoreMeta,
-  scoreRange,
+  excerpt,
   openingBars,
   joinedBars,
   scoreName,
@@ -933,7 +933,7 @@ function RangePicker({
                 onPick(
                   whole && linked
                     ? linkedMusicCopy(sheet)
-                    : musicCopy(scoreRange(sheet, start - 1, end)),
+                    : musicCopy(excerpt(sheet, start - 1, end)),
                 ),
             })
           }

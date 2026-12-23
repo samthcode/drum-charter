@@ -4,6 +4,8 @@ import {
   fitsGrid,
   gridTick,
   isFoot,
+  isPhrase,
+  isSpan,
   hasGrace,
   headOf,
   KIT,
@@ -550,8 +552,8 @@ export function measureBeats(
     // Preserve the rhythm inside a beat while allocating room for expression
     // endpoints, even where an editor step itself contains no note.
     const anchors = new Set<number>();
-    for (const e of expressions ?? []) {
-      for (const p of e.kind === 'dynamic' ? [e.at] : [e.at, e.end]) {
+    for (const e of (expressions ?? []).filter(isPhrase)) {
+      for (const p of isSpan(e) ? [e.at, e.end] : [e.at]) {
         if (p.bar === bar && p.beat === i)
           anchors.add(steps.find((s) => Math.round(s.at) === p.tick)?.at ?? p.tick);
       }

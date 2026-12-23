@@ -13,6 +13,10 @@ import {
   emptyBar,
   passageAt,
   comparePoint,
+  endOf,
+  isPhrase,
+  meterChanges,
+  signatureOf,
   type Point,
   type Expression,
   KIT,
@@ -41,7 +45,7 @@ import {
   type Box,
   type PlacedRegion,
 } from '@/lib/polyrhythm-notation';
-import { scoreLines, SIGN_SPAN, staveLead, type StaveLine } from '@/lib/score-lines';
+import { isWide, scoreLines, SIGN_SPAN, staveLead, type StaveLine } from '@/lib/score-lines';
 import { curve } from './drum-curves';
 import { beamOffset, glyph, heads, line } from './drum-glyphs';
 import type { symbols } from './music-symbols';
@@ -434,10 +438,11 @@ export function computeSystem(
   sheet?: DrumSheet,
   offset = 0,
 ) {
-  const [top] = meter.split('/');
+  const wide = isWide(meter);
   let currentMeter = meter;
   const parts = stave.ranges.map(({ bar, from, to, change }, index) => {
-    if (change) currentMeter = change;
+    if (sheet) currentMeter = barMeter(sheet, bar + offset);
+    else if (change) currentMeter = change;
     const lengths = beatLengths(currentMeter);
     const indexBar = bar + offset;
     const sign = sheet && signAt(sheet, indexBar);
@@ -449,13 +454,13 @@ export function computeSystem(
     // Width of the clef/metre alone, independent of a written first
     // note's grace group. Joined filmstrip cells omit the clef.
     const prefix = change
-      ? change === '12/8'
+      ? isWide(change)
         ? 65
         : 47
       : index
         ? 0
         : stave.showMeter
-          ? (top.length === 2 ? 68 : 53) - (joined ? 19 : 0)
+          ? (wide ? 68 : 53) - (joined ? 19 : 0)
           : joined
             ? 0
             : 23;
@@ -553,9 +558,7 @@ export function computeSystem(
   const finishPoint = { bar: last.indexBar, beat: last.from + last.layouts.length, tick: 0 };
   const expressions =
     sheet?.expressions?.filter(
-      (e) =>
-        comparePoint(e.at, finishPoint) < 0 &&
-        comparePoint(e.kind === 'dynamic' ? e.at : e.end, startPoint) >= 0,
+      (e) => comparePoint(e.at, finishPoint) < 0 && comparePoint(endOf(e), startPoint) >= 0,
     ) ?? [];
   const ties = expressions.flatMap((e) => (e.kind === 'swell' ? [swellTie(parts, width, e)] : []));
   const cushion = interactive ? 6 : 0;
@@ -584,10 +587,10 @@ export function computeSystem(
     (sticking ? 15 : 0) +
     (choke ? 15 : 0) +
     (parts.some((p) => p.closing && p.closing.plays > 2) ? 16 : 0);
-  const below = inkBelow + (expressions.some((e) => e.kind !== 'swell') ? 26 : 0);
+  const below = inkBelow + (expressions.some((e) => isPhrase(e) && e.kind !== 'swell') ? 26 : 0);
   const height = above + 40 + below;
   const baseline = 27 + below;
-  const meterRight = top.length === 2 ? 64 : 50;
+  const meterRight = wide ? 64 : 50;
   const partBoxes = interactive
     ? parts.map(({ layouts: partLayouts }) => {
         const spans = partLayouts.map((l) => beatVisualSpan(l));
@@ -678,7 +681,7 @@ export function computeBarsLayout(sheet: DrumSheet, from: number, to: number): B
   const bars = sheet.bars.slice(from, to + 1);
   const ranges = bars.map((beats, i) => {
     const meter = barMeter(sheet, from + i);
-    const change = i > 0 && meter !== barMeter(sheet, from + i - 1) ? meter : undefined;
+    const change = i > 0 && meterChanges(sheet, from + i) ? meter : undefined;
     return { bar: i, from: 0, to: beats.length, change };
   });
   const stave = { ranges, showMeter: true, width: 0 };
@@ -699,10 +702,10 @@ export function beatLeft({ parts }: BarLayout, { bar, beat, tick }: Point) {
 }
 /** Boxes around everything drawn, for controls that share the space around the music. Beats
  * without a polyrhythm count as one block for each voice. */
-export function staveInk(layout: BarLayout, meter: string): Box[] {
+export function staveInk(layout: BarLayout, meter: DrumMeter): Box[] {
   const { parts, regions, width, labelY, sticking, baseline, ties, expressions } = layout;
   const ink: Box[] = [[0, -1, width, 41], glyphInk('clef', 15, 20)];
-  const [top, bottom] = meter.split('/');
+  const [top, bottom] = signatureOf(meter).split('/');
   ink.push([33, -2, top.length === 2 ? 64 : 48, 42]);
   if (bottom.length === 2) ink.push([33, 18, 64, 42]);
   for (const { layouts, hands, feet } of parts)
@@ -722,7 +725,7 @@ export function staveInk(layout: BarLayout, meter: string): Box[] {
         ink.push([x - 18, labelY - (sticking ? 24 : 9), x + 18, labelY + 9]);
   }
   if (ties.length) ink.push([0, Math.min(...ties.map((t) => t.top)), width, 0]);
-  if (expressions.some((e) => e.kind !== 'swell'))
+  if (expressions.some((e) => isPhrase(e) && e.kind !== 'swell'))
     ink.push([parts[0].layouts[0].start - 20, baseline - 13, width, baseline + 9]);
   if (parts.some((p) => p.closing)) ink.push([width - 44, -layout.above, width, 0]);
   return ink;
@@ -804,7 +807,7 @@ export function DrumSystem({
   repeats?: ReadonlySet<number>;
   numberAll?: boolean;
 } & Selection) {
-  const [top, bottom] = meter.split('/');
+  const [top, bottom] = signatureOf(meter).split('/');
   const system = layout ?? computeSystem(bars, meter, stave, !!selectBeat, false, sheet);
   const { parts, width, above, height, partBoxes, labelY, playsY, sticking } = system;
   // Closing dots can make a paired sign's second cell slightly wider.
@@ -913,9 +916,13 @@ export function DrumSystem({
           const openX = leftBarline + parts[part].prefix + (join ? -2 : 3);
           return (
             <g key={part}>
-              {change && metre(change.split('/')[0], 10, leftBarline + 21)}
+              {change && metre(signatureOf(change).split('/')[0], 10, leftBarline + 21)}
               {change &&
-                metre(change.split('/')[1], 30, leftBarline + (change === '12/8' ? 29 : 21))}
+                metre(
+                  signatureOf(change).split('/')[1],
+                  30,
+                  leftBarline + (isWide(change) ? 29 : 21),
+                )}
               {opening && (
                 <>
                   {!join && line(openX, 0, openX, 40, 4)}
@@ -1117,8 +1124,7 @@ function sameDirections(a: DrumSheet, b: DrumSheet, i: number) {
   if (a.meters !== b.meters && b.expressions?.length) return false;
   if (a.expressions === b.expressions) return true;
   const touching = (s: DrumSheet) =>
-    s.expressions?.filter((e) => e.at.bar <= i && (e.kind === 'dynamic' ? e.at : e.end).bar >= i) ??
-    [];
+    s.expressions?.filter((e) => e.at.bar <= i && endOf(e).bar >= i) ?? [];
   const left = touching(a),
     right = touching(b);
   return left.length === right.length && left.every((e, n) => e === right[n]);
@@ -1283,7 +1289,8 @@ export function DrumKey() {
 }
 
 function expressionShapes(system: ReturnType<typeof computeSystem>) {
-  const { parts, width, baseline, expressions, startPoint, finishPoint } = system;
+  const { parts, width, baseline, startPoint, finishPoint } = system;
+  const expressions = system.expressions.filter(isPhrase);
   const position = (p: Point) => anchor(parts, p);
   const dynamic = (p: Point) =>
     expressions.some((e) => e.kind === 'dynamic' && !comparePoint(e.at, p));
