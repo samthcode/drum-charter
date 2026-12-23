@@ -34,25 +34,32 @@ import { createDemo } from './demo';
 import { createBackup, mergeBackup, parseBackup } from './storage';
 
 describe('drum notation', () => {
-  // Walk the spelt events, checking each starts where the previous one ends.
-  function spelledLength(beat: DrumBeat, length: number) {
+  /** What is wrong with the spelling of a beat, if anything: each event has to start where the
+   * one before it ends, and together they fill the beat. Thousands of beats go through here, so
+   * it only compares, and leaves a single `expect` to each test. */
+  function misspelt(beat: DrumBeat, length: number) {
     const { events, tuplets } = spellBeat(beat, length, false);
+    const close = (a: number, b: number) => Math.abs(a - b) < 5e-7;
     let tick = 0;
     for (const event of events) {
-      expect(event.at).toBeCloseTo(tick, 6);
+      if (!close(event.at, tick)) return `starts at ${event.at}, not ${tick}`;
       const ratio = event.group === undefined ? 1 : tuplets[event.group].ratio;
       tick += (192 / event.value) * (event.dotted ? 1.5 : 1) * ratio;
     }
-    expect(events.flatMap((event) => event.hits)).toEqual(beat.hits);
-    for (const group of tuplets)
-      expect(
-        events
-          .slice(group.first, group.last + 1)
-          .every((e) => e.group === events[group.first].group),
-      ).toBe(true);
-    return tick;
+    const hits = events.flatMap((event) => event.hits);
+    if (hits.length !== beat.hits.length || hits.some((h, i) => h !== beat.hits[i]))
+      return 'loses or moves a hit';
+    for (const { first, last } of tuplets)
+      for (let i = first; i <= last; i++)
+        if (events[i].group !== events[first].group) return 'breaks a tuplet';
+    if (!close(tick, length)) return `lasts ${tick}, not ${length}`;
   }
+  const spelling = (beat: DrumBeat, length: number) => {
+    const fault = misspelt(beat, length);
+    return fault ? [`${JSON.stringify(beat)} over ${length} ${fault}`] : [];
+  };
   it('spells every possible single-beat rhythm exactly, including sparse tuplets', () => {
+    const faults: string[] = [];
     for (const length of [48, 72]) {
       for (const division of divisions(length)) {
         for (let mask = 0; mask < 2 ** division; mask++) {
@@ -60,12 +67,14 @@ describe('drum notation', () => {
           for (let i = 0; i < division; i++)
             if (mask & (1 << i))
               beat.hits.push({ drum: 'snare', tick: gridTick(i, length, division) });
-          expect(spelledLength(beat, length)).toBeCloseTo(length, 6);
+          faults.push(...spelling(beat, length));
         }
       }
     }
+    expect(faults).toEqual([]);
   });
   it('spells every rhythm of a beat split into eighths with different grids', () => {
+    const faults: string[] = [];
     for (const length of [48, 72]) {
       const parts = length / PART_LENGTH;
       const combos: number[][] = [[]];
@@ -94,11 +103,12 @@ describe('drum notation', () => {
                   tick: p * PART_LENGTH + gridTick(i, PART_LENGTH, n),
                 });
           });
-          expect(fitsBeat(beat, length)).toBe(true);
-          expect(spelledLength(beat, length)).toBeCloseTo(length, 6);
+          if (!fitsBeat(beat, length)) faults.push(`${JSON.stringify(beat)} does not fit`);
+          faults.push(...spelling(beat, length));
         }
       }
     }
+    expect(faults).toEqual([]);
   }, 30_000);
   const snares = (...ticks: number[]) => ticks.map((tick) => ({ tick, drum: 'snare' as const }));
   it('writes a 16th triplet beside two 16ths under one beam, numbering only the triplet', () => {
