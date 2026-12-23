@@ -214,15 +214,18 @@ export function ScoreStage({
         );
       });
     };
-    const reveal = (box: (typeof boxes)[number], line: Line) => {
-      if (!scroller || performance.now() - touched < HANDS_OFF) return;
+    const reveal = (i: number) => {
+      const box = boxes[i];
+      if (!scroller || !box || performance.now() - touched < HANDS_OFF) return;
       const view = scroller.getBoundingClientRect();
       const top = root.getBoundingClientRect().top + box.top - view.top;
-      const height = line.height * box.scale;
+      const bottomOf = (n: number) => boxes[n].top + lines[n].height * boxes[n].scale;
       const dock = root.parentElement?.querySelector<HTMLElement>('[data-score-player]');
       const room = view.height - (dock?.offsetHeight ?? 0);
-      // Leave a line that already has room for the next one below it.
-      if (top >= 4 && top + height * 1.6 <= room) return;
+      // Eyes read ahead of the playhead, so keep the next line in view too where both fit.
+      const pair = boxes[i + 1] ? bottomOf(i + 1) - box.top : Infinity;
+      const height = pair + 16 <= room ? pair : bottomOf(i) - box.top;
+      if (top >= 4 && top + height <= room) return;
       const rest = Math.max(8, Math.min(room * 0.2, (room - height) / 2));
       scroller.scrollTo({
         top: scroller.scrollTop + top - rest,
@@ -252,7 +255,7 @@ export function ScoreStage({
       }
       if (i !== lineShown) {
         lineShown = i;
-        reveal(box, line);
+        reveal(i);
       }
     };
     const tick = () => {
