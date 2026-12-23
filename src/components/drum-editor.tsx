@@ -2194,9 +2194,13 @@ export function DrumEditor({
       to,
     });
   }
+  // Coming back to where it began puts a selection of beats or steps down.
   function extendBeats(from: number, to: number) {
     const { bar, beat } = beatsOf[from];
-    extend(from === here && !rhythm ? {} : beatPlace(bar, beat), { kind: 'beats', to });
+    extend(from === here && !rhythm ? {} : beatPlace(bar, beat), {
+      kind: 'beats',
+      to: to === from ? undefined : to,
+    });
   }
   function extendSteps(from: number, to: number) {
     extend(
@@ -2205,7 +2209,7 @@ export function DrumEditor({
         : rhythm
           ? stepPlace(sheet, draft.rhythm!, from)
           : pointPlace(sheet, steps[from]),
-      { kind: 'steps', to },
+      { kind: 'steps', to: to === from ? undefined : to },
     );
   }
   const cursorStep = () => stepIndexOf(steps, { bar: barIndex, beat: beatIndex, tick: stepTick });
