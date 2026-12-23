@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { copyBars, insertBars, pasteClipboard, removeBars } from './drum-clipboard';
 import { DrumSheetSchema } from './drum-schema';
+import { drumTab } from './print/text';
 import {
   METRES,
   beatGroups,
@@ -257,7 +258,7 @@ describe('feel, tempo and words', () => {
   it('says them aloud', () => {
     const text = describeBar(score(4, { expressions: marks }), 0);
     expect(text).toContain('Feel: swung eighths');
-    expect(text).toContain('tempo: dotted quarter = 96');
+    expect(text).toContain('Tempo: dotted quarter = 96');
     expect(text).toContain('“Half-time”');
   });
   it('holds a feel until the next one', () => {
@@ -320,6 +321,29 @@ describe('feel, tempo and words', () => {
     expect(valid(sheet)).toBe(true);
     sheet.bars[0][1].hits = [{ tick: 0, drum: 'hat', technique: 'splash' }];
     expect(valid(sheet)).toBe(false);
+  });
+});
+
+describe('the text of a score', () => {
+  it('writes out a repeated bar that carries a mark, so that none is lost', () => {
+    const sheet = score(6);
+    sheet.bars = sheet.bars.map(() => structuredClone(sheet.bars[0]));
+    sheet.jumps = [
+      { bar: 1, kind: 'to-coda' },
+      { bar: 3, kind: 'da-capo', until: 'coda' },
+      { bar: 5, kind: 'coda' },
+    ];
+    sheet.expressions = [
+      { kind: 'text', at: start(2), text: 'Light' },
+      { kind: 'tempo', at: start(4), bpm: 90, unit: 'quarter' },
+    ];
+    const text = drumTab(sheet);
+    for (const mark of ['Bar 2 · To Coda', 'Bar 3 · “Light”', 'Bar 4 · D.C. al Coda'])
+      expect(text).toContain(mark);
+    expect(text).toContain('Bar 5 · Tempo: quarter = 90');
+    expect(text).toContain('Bar 6 · Coda');
+    // Nothing is folded into a bar that a sign ends.
+    expect(text).not.toContain('×');
   });
 });
 

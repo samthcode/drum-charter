@@ -136,6 +136,14 @@ export function repeatedBars(sheet: DrumSheet, auto = true): Set<number> {
   return repeated;
 }
 
+/** Whether a bar has directions of its own to print, or follows a sign that ends the bar before. */
+const standsAlone = (sheet: DrumSheet, bar: number) =>
+  !!sheet.expressions?.some((e) => e.at.bar === bar) ||
+  !!sheet.passages?.some((p) => p.endings?.some((e) => e.bar === bar)) ||
+  !!sheet.jumps?.some(
+    (j) => j.bar === bar || (j.bar === bar - 1 && j.kind !== 'segno' && j.kind !== 'coda'),
+  );
+
 /**
  * Plain-text drum tab, two bars to a line so it stays readable on a phone. With `simile`, a
  * run of identical non-empty bars collapses to one bar marked ×N, as the printed repeat signs do.
@@ -145,7 +153,7 @@ export function drumTab(sheet: DrumSheet, simile = true): string {
   const groups: { index: number; times: number }[] = [];
   for (let i = 0; i < sheet.bars.length; i++) {
     const last = groups.at(-1);
-    if (last && repeats.has(i)) last.times++;
+    if (last && repeats.has(i) && !standsAlone(sheet, i)) last.times++;
     else groups.push({ index: i, times: 1 });
   }
   const lines: string[] = [];

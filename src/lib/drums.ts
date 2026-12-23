@@ -1148,7 +1148,7 @@ export function barDirections(sheet: DrumSheet, i: number) {
           ? `${expressionText(e)} from ${label(e.at)} to ${label(e.end)}`
           : e.kind === 'feel'
             ? capitalise(expressionText(e))
-            : `${expressionText(e)} at ${label(e.at)}`,
+            : `${e.kind === 'tempo' || e.kind === 'fermata' ? capitalise(expressionText(e)) : expressionText(e)} at ${label(e.at)}`,
       ),
   ];
   return parts

@@ -343,6 +343,9 @@ export function placeMarks(at: MarkSpace): PlacedMark[] {
     );
   }
 
+  const opened = new Set(
+    sheet.jumps?.flatMap((j) => (j.kind === 'segno' || j.kind === 'coda' ? [j.bar] : [])),
+  );
   settle(
     (sheet.jumps ?? []).flatMap((jump): Block[] => {
       const at = bars.find((b) => b.bar === jump.bar);
@@ -350,12 +353,11 @@ export function placeMarks(at: MarkSpace): PlacedMark[] {
       const home = opens ? at?.starts && at : bars.find((b) => b.bar === jump.bar && b.ends);
       if (!home) return [];
       const drawn = row(...JUMP_MARKS[jump.kind](jump));
-      return [block(jump.kind, opens ? home.left + 4 : home.right - 4 - drawn.box[2], drawn)];
+      // Right beside `D.C. al Coda`, the coda of the next bar would read as part of the words.
+      const next = opened.has(jump.bar + 1) && bars.some((b) => b.bar === jump.bar + 1);
+      const right = home.right - (next ? 22 : 4);
+      return [block(jump.kind, opens ? home.left + 4 : right - drawn.box[2], drawn)];
     }),
-    -1,
-    true,
-    // A coda right after `D.C. al Coda` would read as part of it.
-    20,
   );
 
   settle([
