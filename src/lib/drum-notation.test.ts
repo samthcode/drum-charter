@@ -15,7 +15,6 @@ import {
   newDrumSheet,
   saveMusic,
   sectionMeter,
-  toggleHit,
   type DrumBeat,
 } from './drums';
 import {
@@ -308,14 +307,17 @@ describe('drum notation', () => {
     expect(events.map((e) => e.value)).toEqual([8, 8]);
     expect(beamRuns(events)).toHaveLength(1);
   });
-  it('separates hands and feet, toggles individual heads and replaces hat variants', () => {
-    const beat: DrumBeat = { division: 4, hits: [] };
-    for (const tick of [0, 12, 24, 36]) toggleHit(beat, { tick, drum: 'hat' });
-    toggleHit(beat, { tick: 0, drum: 'kick' });
-    toggleHit(beat, { tick: 0, drum: 'snare' });
-    toggleHit(beat, { tick: 0, drum: 'snare' });
-    toggleHit(beat, { tick: 36, drum: 'open' });
-    expect(beat.hits.map((h) => h.drum)).toEqual(['hat', 'kick', 'hat', 'hat', 'open']);
+  it('separates hands and feet', () => {
+    const beat: DrumBeat = {
+      division: 4,
+      hits: [
+        { tick: 0, drum: 'hat' },
+        { tick: 0, drum: 'kick' },
+        { tick: 12, drum: 'hat' },
+        { tick: 24, drum: 'hat' },
+        { tick: 36, drum: 'open' },
+      ],
+    };
     expect(spellBeat(beat, 48, true).events.map((e) => e.value)).toEqual([4]);
     const hands = spellBeat(beat, 48, false);
     expect(hands.events.map((e) => e.value)).toEqual([16, 16, 16, 16]);
@@ -553,18 +555,6 @@ it('reserves horizontal clearance for either ghost head in a mixed pair', () => 
       expect(left.right).toBeLessThan(right.left);
     }
   }
-});
-
-it('clears a marked hit with an ordinary tap while keeping the rest of the chord', () => {
-  const beat: DrumBeat = {
-    division: 2,
-    hits: [
-      { tick: 0, drum: 'snare', mark: 'accent' },
-      { tick: 0, drum: 'kick' },
-    ],
-  };
-  toggleHit(beat, { tick: 0, drum: 'snare' });
-  expect(beat.hits).toEqual([{ tick: 0, drum: 'kick' }]);
 });
 
 it('reserves more space at the beat boundary for an isolated flag than a beamed note', () => {

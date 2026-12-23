@@ -338,20 +338,6 @@ export function fitsGrid(hits: DrumHit[], length: number, division: number, star
   });
 }
 
-/** Only mutate a private draft. A second tap removes one head, never the whole chord. */
-export function toggleHit(beat: Pick<DrumBeat, 'hits'>, hit: DrumHit) {
-  const index = beat.hits.findIndex((h) => h.tick === hit.tick && slot(h.drum) === slot(hit.drum));
-  if (index >= 0) {
-    const [old] = beat.hits.splice(index, 1);
-    if (old.drum === hit.drum) {
-      if (!hit.mark || old.mark === hit.mark) return;
-      hit = { ...old, stroke: strokeOf(old), mark: hit.mark };
-    }
-  }
-  beat.hits.push(hit);
-  beat.hits.sort((a, b) => a.tick - b.tick || KIT[a.drum].y - KIT[b.drum].y);
-}
-
 const describeHit = (h: DrumHit) =>
   [
     h.mark,
