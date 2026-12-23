@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAppRouter } from '@/lib/navigation';
-import { primaryChart, newChartForSong } from '@/lib/chart-names';
+import { mainChart, newChartForSong } from '@/lib/chart-names';
 import {
   contentHash,
   newSection,
@@ -82,28 +82,6 @@ export function useOpenChart() {
     [bpmDiscovery, createChart, discovery, getLibrary, mutate, router],
   );
 
-  const openSong = useCallback(
-    (songId: string) => {
-      const current = getLibrary();
-      const existing = primaryChart(current.charts, songId);
-      if (existing) {
-        router.push(`/charts/${existing.id}/edit`);
-        return;
-      }
-      const chart = createChart(songId, current);
-      const existingSong = current.songs.find((item) => item.id === songId);
-      if (existingSong?.bpm != null) {
-        chart.content.bpm = existingSong.bpm;
-        chart.content.bpmAuto = true;
-      }
-      mutate((lib) => {
-        lib.charts.unshift(chart);
-      });
-      router.push(`/charts/${chart.id}/edit`);
-    },
-    [createChart, getLibrary, mutate, router],
-  );
-
   const openRecordingWithSignal = useCallback(
     async (song: Song, signal: AbortSignal) => {
       const current = getLibrary();
@@ -113,7 +91,7 @@ export function useOpenChart() {
           )
         : undefined;
       const songId = existing?.id ?? song.id;
-      const primary = existing ? primaryChart(current.charts, existing.id) : undefined;
+      const primary = existing ? mainChart(current.charts, existing) : undefined;
       const chart = primary ? null : createChart(songId, current);
       const targetSong = existing ?? song;
       if ((!existing || chart) && prefsRef.current.autoFetchPreview) {
@@ -232,6 +210,9 @@ export function useOpenChart() {
     [openRecordingWithSignal],
   );
 
+  /** Give up on the recording being opened, leaving the library untouched. */
+  const cancelOpening = useCallback(() => requestRef.current?.abort(), []);
+
   const trySampleSong = useCallback(async () => {
     if (openingRef.current) return;
     openingRef.current = true;
@@ -290,5 +271,5 @@ export function useOpenChart() {
     router.push(`/charts/${chart.id}/edit`);
   }, [getLibrary, mutate, router]);
 
-  return { blank, openSong, openRecording, trySampleSong, demo, opening };
+  return { blank, openRecording, cancelOpening, trySampleSong, demo, opening };
 }

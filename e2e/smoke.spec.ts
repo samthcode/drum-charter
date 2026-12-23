@@ -53,9 +53,8 @@ test('blank chart opens in the editor and the song hub switches arrangements', a
   await page.getByRole('button', { name: 'New arrangement' }).click();
   await page
     .getByRole('dialog', { name: 'New arrangement' })
-    .getByRole('button', { name: 'Save', exact: true })
+    .getByRole('button', { name: 'Create', exact: true })
     .click();
-  await page.getByRole('link', { name: /^Open Arrangement 2 chart/ }).click();
   await expect(page).not.toHaveURL(mainChartUrl);
   await moreAction(page, /^Browse arrangements/);
   await expect(
@@ -105,7 +104,7 @@ test('search opens a saved or catalog song and can create an empty chart or setl
   const matches = page.getByRole('region', { name: 'Search matches' });
   await expect(matches.getByText('Your songs')).toBeVisible();
   await expect(matches.getByRole('button', { name: /Original Provider Song/ })).toHaveCount(1);
-  await expect(matches.getByText('No catalog matches.')).toBeVisible();
+  await expect(matches.getByText('No catalogue matches.')).toBeVisible();
   await matches.getByRole('button', { name: /Original Provider Song/ }).click();
   await expect(page).toHaveURL(chartUrl);
   await page.goto('/');

@@ -2299,7 +2299,7 @@ function ChartReader({
               })
             }
             onDownload={() => {
-              const downloaded = downloadProjectBackup(library, song.title, { chartId: id });
+              const downloaded = downloadProjectBackup(library, song.title, { chartIds: [id] });
               if (downloaded) showToast('Project backup downloaded');
               else showToast(BACKUP_TOO_LARGE, { tone: 'notice', duration: 7000 });
             }}
@@ -2394,8 +2394,8 @@ function ChartReader({
           <DeleteItemDialog
             target={{ kind: 'chart', id }}
             onClose={() => setDeleting(false)}
-            onDeleted={() => {
-              showToast('Moved to Recently deleted');
+            onDeleted={(undo) => {
+              showToast('Moved to Recently deleted', { action: { label: 'Undo', onClick: undo } });
               router.push(songCharts.length > 1 ? songHubHref(song.id) : '/');
             }}
           />

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SONG_SORTS } from './collection-sort';
 import { DEFAULT_LISTEN_PROVIDER, LISTEN_PROVIDERS, parseListenProviders } from './listen';
 import { DEFAULT_SHEET_MUSIC_SCALE, SHEET_MUSIC_SCALE_MAX, SHEET_MUSIC_SCALE_MIN } from './drums';
 import { legacyRecentRows, parsePresets } from './preferences-core';
@@ -70,7 +71,7 @@ const PreferencesFields = z.object({
   pinnedSetlistId: z.string().max(120).nullable().default(null),
   recentRows: RecentRowsSchema.default(2),
   homeSongTarget: HomeSongTargetSchema.default('latest'),
-  songsSort: CollectionSortValueSchema.default('name-asc'),
+  songsSort: z.enum(SONG_SORTS).default('name-asc'),
   setlistsSort: CollectionSortValueSchema.default('edited-desc'),
   arrangementsSort: ArrangementSortValueSchema.default('original'),
   searchProvider: SearchProviderSchema.default('itunes'),

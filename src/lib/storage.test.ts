@@ -5,12 +5,11 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createDemo } from './demo';
 import { newDrumSheet } from './drums';
 import { backupJson } from './backup';
-import { MAX_BACKUP_BYTES } from './library-store';
+import { MAX_BACKUP_BYTES, selectBackupLibrary } from './library-store';
 import {
   deleteChart,
   deleteSong,
   duplicateChart,
-  newSection,
   emptyLibrary,
   now,
   uid,
@@ -236,6 +235,22 @@ describe('deleting working charts', () => {
     deleteChart(library, chart.id);
     const restored = mergeBackup(library, parseBackup(JSON.stringify(project)));
     expect(restored).toEqual(previous);
+  });
+  it('packs several chosen songs into one project and nothing else', () => {
+    const library = fixture();
+    const copies = ['One', 'Two', 'Three'].map((title) => {
+      const song = { ...structuredClone(library.songs[0]), id: `song-${title}`, title };
+      const chart = duplicateChart(library.charts[0], 'Main chart');
+      chart.songId = song.id;
+      library.songs.push(song);
+      library.charts.push(chart);
+      return chart;
+    });
+    const chosen = selectBackupLibrary(library, [copies[0].id, copies[2].id]);
+    expect(chosen.songs.map((song) => song.title)).toEqual(['One', 'Three']);
+    expect(chosen.charts).toHaveLength(2);
+    expect(chosen.setlists).toEqual([]);
+    expect(selectBackupLibrary(library, []).songs).toEqual([]);
   });
   it('exports and restores setlist dependencies even when the source chart has been deleted', () => {
     const library = fixture();
