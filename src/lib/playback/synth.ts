@@ -76,7 +76,7 @@ function partial(out: Float32Array, step: number, phase: number, level: number, 
     const next = x * c - y * s;
     y = x * s + y * c;
     x = next;
-    if (!(i & 2047) && x * x + y * y < 1e-11) return;
+    if (!(i & 2047) && x * x + y * y < 1e-9) return;
   }
 }
 

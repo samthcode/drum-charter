@@ -42,10 +42,12 @@ const SNARE_MODES = [
   [186, 0.62, 0.075],
   [281, 0.3, 0.05],
   [332, 0.36, 0.06],
-  [418, 0.17, 0.045],
-  [527, 0.13, 0.04],
-  [664, 0.1, 0.034],
-  [812, 0.07, 0.028],
+  [418, 0.2, 0.05],
+  [527, 0.18, 0.046],
+  [664, 0.16, 0.04],
+  [812, 0.13, 0.034],
+  [1090, 0.09, 0.026],
+  [1420, 0.06, 0.02],
 ] as const;
 /** The head and shell of a snare, struck at `edge` (0 the middle, 1 the rim). */
 function snareHead(p: Patch, v: number, edge: number, level = 1) {
@@ -65,17 +67,19 @@ function wires(p: Patch, v: number, level: number, length = 1) {
     tail: (0.065 + v * 0.03) * length,
     tailLevel: 0.42,
     attack: 0.0016,
-    low: 1500,
-    high: 11500,
+    low: 900,
+    high: 6200,
     at: 0.0008,
   });
-  noise(p, { level: level * 0.42, decay: 0.045 * length, low: 3600, high: 7600, at: 0.0014 });
+  noise(p, { level: level * 0.3, decay: 0.045 * length, low: 3600, high: 8200, at: 0.0014 });
 }
 const snare: Draw = (v, seed, rate) => {
   const p = patch(0.5, rate, seed);
   snareHead(p, v, 0.15 + (1 - v) * 0.5);
-  wires(p, v, 0.85 - v * 0.2);
-  noise(p, { level: 0.2 + v * 0.65, decay: 0.0024, low: 1800, high: 9000 });
+  wires(p, v, 0.5 - v * 0.12);
+  // The stick: a crack across the head, then its edge.
+  noise(p, { level: 0.3 + v * 0.9, decay: 0.004, low: 450, high: 3000 });
+  noise(p, { level: 0.15 + v * 0.45, decay: 0.0018, low: 1800, high: 9000 });
   drive(p, 1 + v * 0.6);
   return finish(p);
 };
@@ -90,7 +94,7 @@ const rimshot: Draw = (v, seed, rate) => {
     [2480, 0.17, 0.018],
   ])
     mode(p, { hz: hz * vary(p, 0.008), level: amp, decay, bend: 0.02, settle: 0.01 });
-  wires(p, v, 0.7);
+  wires(p, v, 0.42);
   noise(p, { level: 0.9, decay: 0.002, low: 2000, high: 12000 });
   drive(p, 1.6);
   return finish(p);
@@ -142,9 +146,11 @@ const tom =
     for (const [ratio, amp, life] of [
       [1, 1, 1],
       [1.51, 0.34, 0.5],
-      [1.98, 0.2, 0.36],
-      [2.44, 0.12, 0.27],
-      [2.91, 0.075, 0.2],
+      [1.98, 0.24, 0.4],
+      [2.44, 0.18, 0.32],
+      [2.91, 0.15, 0.26],
+      [3.6, 0.12, 0.2],
+      [4.7, 0.09, 0.15],
     ])
       mode(p, {
         hz: hz * ratio * vary(p, 0.004),
@@ -153,8 +159,10 @@ const tom =
         bend,
         settle: 0.05,
       });
-    noise(p, { level: 0.16 + v * 0.34, decay: 0.005, low: 700, high: 3200 + v * 3200 });
-    noise(p, { level: 0.09, decay: 0.05, low: 180, high: 1400 });
+    // The stick on the head, then the shell and the wires across the kit answering.
+    noise(p, { level: 0.6 + v * 1.7, decay: 0.0045, low: 450, high: 2600 + v * 2600 });
+    noise(p, { level: 0.3, decay: 0.045, low: 320, high: 2600 });
+    noise(p, { level: 0.03, decay: 0.09, low: 900, high: 5200 });
     drive(p, 1 + v * 0.35);
     return finish(p);
   };
@@ -166,17 +174,17 @@ const crash =
     const p = patch(seconds, rate, seed);
     const hard = v ** 1.4;
     metal(p, {
-      from: 280 / size,
+      from: 262 / size,
       to: 15500,
       count: 190,
       level: 1,
       decay: seconds * 0.5,
       damping: 0.42,
-      tilt: -0.35 + hard * 0.5 * bright,
+      tilt: -0.2 + hard * 0.45 * bright,
       bloom: 0.012 + hard * 0.012,
     });
     noise(p, {
-      level: 0.55 * hard * bright,
+      level: 0.3 + 0.6 * hard * bright,
       decay: 0.09,
       tail: seconds * 0.2,
       tailLevel: 0.34,
@@ -184,7 +192,7 @@ const crash =
       low: 4200,
       high: 15000,
     });
-    noise(p, { level: 0.35 * v, decay: 0.003, low: 1500, high: 9000 });
+    noise(p, { level: 0.2 + 0.9 * v, decay: 0.004, low: 700, high: 8000 });
     return finish(p);
   };
 const china: Draw = (v, seed, rate) => {
@@ -224,7 +232,7 @@ const ride: Draw = (v, seed, rate) => {
   ])
     mode(p, { hz: hz * vary(p, 0.01), level: amp * vary(p, 0.25), decay, attack: 0.0003 });
   metal(p, {
-    from: 340,
+    from: 275,
     to: 12500,
     count: 110,
     level: 0.34 + v * 0.3,
@@ -286,6 +294,14 @@ const hats =
         high: 13500,
       });
     noise(p, { level: 0.5, decay: 0.0012, low: 2500, high: 10000 });
+    // The body of the bronze, under the sizzle.
+    for (const [hz, amp] of [
+      [342, 0.07],
+      [468, 0.1],
+      [655, 0.11],
+      [871, 0.1],
+    ])
+      mode(p, { hz: hz * vary(p, 0.02), level: amp * vary(p, 0.3), decay: 0.03 + open * 0.3 });
     return finish(p);
   };
 const chick: Draw = (v, seed, rate) => {
@@ -364,10 +380,10 @@ export const ACOUSTIC: ModelledKit = {
     pedal: { layers: [0.3, 0.75], takes: 3, draw: chick },
     foot: { layers: [0.6], takes: 3, draw: footSplash },
   },
-  high: { hit: drums(tom(168, 0.17), 2) },
-  mid: { hit: drums(tom(128, 0.21), 2) },
-  floor: { hit: drums(tom(92, 0.28), 2) },
-  floor2: { hit: drums(tom(73, 0.33), 2) },
+  high: { hit: drums(tom(168, 0.133), 2) },
+  mid: { hit: drums(tom(128, 0.164), 2) },
+  floor: { hit: drums(tom(92, 0.218), 2) },
+  floor2: { hit: drums(tom(73, 0.257), 2) },
   ride: { hit: bronze(ride, 4), bell: { layers: [0.35, 0.85], takes: 3, draw: bell } },
   crash: { hit: bronze(crash(CRASH)), mallet: bronze(mallet(CRASH)) },
   crash2: { hit: bronze(crash(CRASH_2)), mallet: bronze(mallet(CRASH_2)) },
