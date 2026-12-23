@@ -49,7 +49,9 @@ export function NewArrangementSheet({
   copyOf?: string;
   onClose: () => void;
 }) {
-  const { library, mutate } = useWorkspace();
+  const { library: live, mutate } = useWorkspace();
+  // As it was on opening, so the sheet holds still while it closes on what it just added.
+  const [library] = useState(live);
   const { prefs } = usePreferences();
   const router = useRouter();
   const formId = useId();

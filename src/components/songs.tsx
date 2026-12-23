@@ -5,6 +5,7 @@ import {
   memo,
   Suspense,
   useCallback,
+  useDeferredValue,
   useEffect,
   useId,
   useLayoutEffect,
@@ -33,7 +34,7 @@ import { chartDisplayNames, songHubHref } from '@/lib/chart-names';
 import { SELECTED_SONGS_EXPORT, rememberExportSelection } from '@/lib/export-selection';
 import { artistLabel, bpmLabel, pluralize } from '@/lib/format';
 import { setMainChart, type Chart, type Song } from '@/lib/model-core';
-import { useAppRouter as useRouter } from '@/lib/navigation';
+import { getLastNavigationKind, useAppRouter as useRouter } from '@/lib/navigation';
 import {
   chosenFilters,
   filterSongs,
@@ -68,8 +69,12 @@ const AddToSetlistSheet = lazyView(() =>
   import('./add-to-setlist-sheet').then((m) => m.AddToSetlistSheet),
 );
 
-/** Kept while the app is open, so opening a chart and coming back finds the list as it was. */
-const kept: { filters: SongFilters; scroll: number } = { filters: {}, scroll: 0 };
+/** Kept while the app is open, so opening a chart and going back finds the list as it was: its
+ * filters, and the row that was opened where it stood on screen. */
+const kept: { filters: SongFilters; row?: { id: string; top: number } } = { filters: {} };
+
+const findRow = (id: string) =>
+  document.querySelector<HTMLElement>(`[data-song-id="${CSS.escape(id)}"]`);
 
 export function SongsView() {
   const { library } = useWorkspace();
@@ -84,7 +89,6 @@ export function SongsView() {
   const selectButton = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const scroller = useRef<HTMLDivElement>(null);
 
   const names = useMemo(() => chartDisplayNames(library.charts), [library.charts]);
   const all = useMemo(
@@ -97,25 +101,35 @@ export function SongsView() {
   const filtering = chosenFilters(all, filters).length;
 
   const selecting = chosen !== null;
+  // The dock answers at once; a long list of rows changes over just behind it.
+  const rowsSelecting = useDeferredValue(selecting);
   const bySong = useMemo(() => new Map(all.map((facts) => [facts.song.id, facts])), [all]);
   const picked = (chosen ?? []).flatMap((id) => bySong.get(id) ?? []);
   const allPicked = songs.length > 0 && songs.every(({ song }) => chosen?.includes(song.id));
 
   const search = usePillSearch({ active: !selecting });
 
+  // The browser puts the page back by distance, but rows off screen only have a guessed height
+  // until they are shown, so settle on the row itself.
   useLayoutEffect(() => {
-    const list = scroller.current;
-    if (!list) return;
-    list.scrollTop = kept.scroll;
-    return () => {
-      kept.scroll = list.scrollTop;
+    const row = kept.row;
+    if (!row || !getLastNavigationKind().startsWith('pop')) return;
+    let frame = 0;
+    let left = 4;
+    const settle = () => {
+      const element = findRow(row.id);
+      if (element) window.scrollBy(0, element.getBoundingClientRect().top - row.top);
+      if (element && --left) frame = requestAnimationFrame(settle);
     };
+    settle();
+    return () => cancelAnimationFrame(frame);
   }, []);
 
+  const toTop = () => window.scrollTo({ top: 0, behavior: 'instant' });
   function changeFilters(next: SongFilters) {
     kept.filters = next;
     setStoredFilters(next);
-    scroller.current?.scrollTo({ top: 0 });
+    toTop();
   }
 
   const stopSelecting = useCallback(() => {
@@ -191,16 +205,22 @@ export function SongsView() {
         </div>
       </header>
       {filtering > 0 && <SongFilterChips songs={all} filters={filters} onFilters={changeFilters} />}
-      <div className="songs-scroll" ref={scroller}>
-        <div className="songs-body">
+      <div className="songs-scroll">
+        <div
+          className="songs-body"
+          onClickCapture={(event) => {
+            const row = (event.target as Element).closest<HTMLElement>('[data-song-id]');
+            if (row) kept.row = { id: row.dataset.songId!, top: row.getBoundingClientRect().top };
+          }}
+        >
           {songs.map((facts) => (
             <SongRow
               key={facts.song.id}
               facts={facts}
               names={names}
-              expanded={!selecting && expandedId === facts.song.id}
+              expanded={!rowsSelecting && expandedId === facts.song.id}
               onToggle={toggleExpanded}
-              position={chosen ? chosen.indexOf(facts.song.id) + 1 : null}
+              position={rowsSelecting ? (chosen?.indexOf(facts.song.id) ?? -1) + 1 : null}
               onChoose={choose}
             />
           ))}
@@ -262,6 +282,7 @@ export function SongsView() {
                 <>
                   <ActionMenu
                     label="Export the selected songs"
+                    className={styles.menu}
                     triggerClassName="pill-icon-cell pill-tight"
                     trigger={<Share size={17} aria-hidden="true" />}
                     groups={[
@@ -278,7 +299,7 @@ export function SongsView() {
                           },
                           {
                             label: 'Download project',
-                            description: 'Every arrangement, to open in DrumCharter',
+                            description: 'Every arrangement, as a backup',
                             icon: <Download size={16} aria-hidden="true" />,
                             onClick: () => {
                               const downloaded = downloadProjectBackup(
@@ -368,7 +389,7 @@ export function SongsView() {
           order={order}
           onOrder={(next) => {
             setOrder(next);
-            scroller.current?.scrollTo({ top: 0 });
+            toTop();
           }}
           onClose={() => setSheet(null)}
         />
@@ -391,7 +412,7 @@ export function SongsView() {
               const count = picked.length;
               setSheet(null);
               stopSelecting();
-              showToast(`${pluralize(count, 'song')} moved to Recently deleted`, {
+              showToast(`${pluralize(count, 'song')} deleted`, {
                 action: { label: 'Undo', onClick: undo },
               });
             }}
@@ -443,7 +464,11 @@ const SongRow = memo(function SongRow({
   );
   if (position !== null)
     return (
-      <article className={`library-song ${styles.row}`} aria-label={song.title}>
+      <article
+        className={`library-song ${styles.row}`}
+        aria-label={song.title}
+        data-song-id={song.id}
+      >
         <label
           className={`library-song-row ${styles.choice}`}
           data-chosen={position > 0 || undefined}
@@ -469,7 +494,11 @@ const SongRow = memo(function SongRow({
       </article>
     );
   return (
-    <article className={`library-song ${styles.row}`} aria-label={song.title}>
+    <article
+      className={`library-song ${styles.row}`}
+      aria-label={song.title}
+      data-song-id={song.id}
+    >
       <div className="library-song-row">
         <Link className="library-song-main" href={`/charts/${main.id}/edit`}>
           <span className="sr-only">Open main arrangement. </span>

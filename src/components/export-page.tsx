@@ -192,7 +192,12 @@ function useSubject(target: ExportTarget): Subject | null {
         produce: (look) => {
           const { cover, entries } = build(look);
           return {
-            pages: () => layoutSet(cover, entries, look as ChartLook),
+            pages: () =>
+              layoutSet(
+                selection ? { ...cover, kind: 'Selection' } : cover,
+                entries,
+                look as ChartLook,
+              ),
             text: (md) => setlistText(setlist, entries, look as ChartLook, md),
           };
         },

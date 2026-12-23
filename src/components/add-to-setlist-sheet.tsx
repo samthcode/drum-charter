@@ -28,7 +28,9 @@ export function AddToSetlistSheet({
   onAdded: () => void;
   onClose: () => void;
 }) {
-  const { library, mutate } = useWorkspace();
+  const { library: live, mutate } = useWorkspace();
+  // As it was on opening, so the sheet holds still while it closes on what it just added.
+  const [library] = useState(live);
   const { showToast } = useToast();
   const router = useRouter();
   const formId = useId();
@@ -80,9 +82,8 @@ export function AddToSetlistSheet({
     let versions: string[] = [];
     mutate((lib) => {
       addChartsToSetlist(lib, setlist.id, missingFrom(setlist));
-      const added = lib.setlists
-        .find((item) => item.id === setlist.id)!
-        .entries.filter((entry) => !before.has(entry.id));
+      const stored = lib.setlists.find((item) => item.id === setlist.id);
+      const added = stored?.entries.filter((entry) => !before.has(entry.id)) ?? [];
       entries = added.map((entry) => entry.id);
       versions = added.map((entry) => entry.versionId);
     });
