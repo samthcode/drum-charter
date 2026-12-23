@@ -981,12 +981,20 @@ html[data-scroll-locked='true'] .sheet-head {
   font-weight: 600;
   letter-spacing: 0;
   white-space: nowrap;
-  opacity: 0.72;
+  opacity: 0;
   cursor: pointer;
   transition:
     opacity var(--dur-instant) ease,
     background-color var(--dur-instant) ease,
     border-color var(--dur-instant) ease;
+}
+.lyric-line-row[data-active='true'] .lyric-cue-add-end {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .lyric-line-row:hover .lyric-cue-add-end {
+    opacity: 1;
+  }
 }
 .lyric-cue-add-end:hover,
 .lyric-cue-add-end:focus-visible {
@@ -1046,9 +1054,8 @@ html[data-scroll-locked='true'] .sheet-head {
 .lyric-cue-gap[data-edge='true'] .lyric-cue-gap-line {
   border-top-color: rgba(236, 141, 166, 0.16);
 }
-.lyric-cue-gap[data-stanza-break='true'] .lyric-cue-gap-chip,
-.lyric-cue-gap[data-edge='true'] .lyric-cue-gap-chip {
-  opacity: 0.62;
+.lyric-cue-gap[data-shown='true'] .lyric-cue-gap-chip {
+  opacity: 1;
 }
 .lyric-cue-gap:hover .lyric-cue-gap-line,
 .lyric-cue-gap:focus-visible .lyric-cue-gap-line,
@@ -1068,10 +1075,6 @@ html[data-scroll-locked='true'] .sheet-head {
 @media (hover: none) {
   .lyric-cue-gap .lyric-cue-gap-line {
     border-top-color: rgba(236, 141, 166, 0.12);
-  }
-  .lyric-cue-gap[data-stanza-break='true'] .lyric-cue-gap-chip,
-  .lyric-cue-gap[data-edge='true'] .lyric-cue-gap-chip {
-    opacity: 0.78;
   }
 }
 
@@ -2052,6 +2055,22 @@ html[data-scroll-locked='true'] .sheet-head {
 .timeline-body {
   position: relative;
 }
+.timeline-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 8px 0 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 560;
+}
+.timeline-add:hover {
+  color: var(--text);
+}
 .timeline-spine {
   position: absolute;
   width: 1px;
@@ -2380,6 +2399,10 @@ html[data-scroll-locked='true'] .sheet-head {
   margin-inline-end: 0.25em;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
+}
+/* One line for each place the tempo or metre changes. */
+.timeline-tempo:not(:only-child) {
+  display: block;
 }
 .timeline-bpm {
   white-space: nowrap;

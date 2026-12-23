@@ -410,8 +410,18 @@ function ChartReader({
     timing.tempoUnavailable && chart?.content.sections.length ? chart.id : undefined;
   useEffect(() => {
     if (!unavailableId || tempoNoticeShown.has(unavailableId)) return;
+  const arrange = useArrange({
+    change,
+    duration: song?.duration,
+    onUndo: () => undoRef.current(false),
+  });
+  const tempoToast = useRef<number | null>(null);
+  const dismissTempoToast = useCallback(() => {
+    if (tempoToast.current !== null) dismissToast(tempoToast.current);
+    tempoToast.current = null;
+  }, [dismissToast]);
     tempoNoticeShown.add(unavailableId);
-    showToast('Couldn’t find this song’s tempo', {
+    tempoToast.current = showToast('Couldn’t find this song’s tempo', {
       tone: 'notice',
       duration: 8000,
       action: { label: 'Tap tempo', onClick: () => setAudioDetails(true) },
@@ -423,6 +433,8 @@ function ChartReader({
   const canDetect = Boolean(
     prefs.autoDetectLyrics === 'auto' &&
     !gig &&
+  // A saved tempo or leaving the chart answers it; so does pressing Play.
+  useEffect(() => dismissTempoToast, [unavailableId, dismissTempoToast]);
     !quick &&
     !cut &&
     chart &&
@@ -1373,6 +1385,7 @@ function ChartReader({
     }
     // A single section's lyrics can't be followed; play over the whole song.
     if (readingSection) setActiveSection('song');
+    dismissTempoToast();
     // Play takes over from the click on its own.
     if (clicking) stopClick();
     const bpm = chart!.content.bpm;
@@ -2969,13 +2982,19 @@ function LyricsSheet({
                 return (
                   <Fragment key={line.id}>
                     <div className="lyric-line-block" data-line-index={index}>
-                      <div className="lyric-line-row">
+                      <div
+                        className="lyric-line-row"
+                        data-active={editing && activeLine === index ? 'true' : undefined}
+                        onClick={editing ? () => setActiveLine(index) : undefined}
+                      >
                         <span className="lyric-line-text">{line.text}</span>
                         {editing && !endCue && onEditCue && (
                           <button
                             type="button"
                             className="lyric-cue-add-end"
                             aria-label={`Add cue to line ${index + 1}: ${line.text}`}
+  // Only the line being worked on shows its + Cue buttons. The first shows where they appear.
+  const [activeLine, setActiveLine] = useState(0);
                             onClick={() => onEditCue(index, 'end')}
                           >
                             <Plus size={11} aria-hidden="true" />
@@ -3020,6 +3039,7 @@ function LyricsSheet({
             </div>
           ))}
         </>
+                shown={activeLine === 0}
       ) : saved.trim() ? (
         <p className="lyric-raw">{saved}</p>
       ) : (
@@ -3075,6 +3095,7 @@ const SHELF_FIT_LEVELS = ['full', 'short', 'tight', 'icon'] as const;
 
 /**
  * Inset shelf content: one centred line of secondary controls followed by quieter
+                          shown={activeLine === index || activeLine === index + 1}
  * status items, separated by hairlines. The shelf never wraps: when the line does
  * not fit it steps down through `data-fit` levels (shorter status labels, then no
  * next tempo, then the awake icon alone); see `.sheet-reading-tools[data-fit]`.
@@ -3112,11 +3133,14 @@ function ReadingShelf({
             fit();
           });
     resize?.observe(el);
+  shown = false,
     // Mutation callbacks run as microtasks before paint, so a refit never flashes.
     const content = new MutationObserver(fit);
     content.observe(el, { childList: true, subtree: true, characterData: true });
     return () => {
       resize?.disconnect();
+  /** Beside the line being worked on. The others answer a tap without showing a button. */
+  shown?: boolean;
       content.disconnect();
     };
   }, [toolsRef]);
@@ -3125,6 +3149,7 @@ function ReadingShelf({
     <div ref={toolsRef} className="sheet-reading-tools sheet-reading-tools-inner">
       {items.map((item, index) => (
         <Fragment key={isValidElement(item) && item.key !== null ? item.key : index}>
+      data-shown={shown ? 'true' : undefined}
           {index > 0 && <span className="shelf-sep" aria-hidden="true" />}
           {item}
         </Fragment>
