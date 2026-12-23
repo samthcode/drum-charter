@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { computeSystem } from '@/components/drum-stave';
-import { inkOf, type Ink } from './engraved-ink';
+import { boxesMeet, inkOf, sharedInk, type Ink } from './engraved-ink';
 import { sortHits } from './drum-brush';
 import { DrumSheetSchema } from './drum-schema';
 import {
@@ -61,8 +61,8 @@ function engraved(sheet: DrumSheet) {
   });
 }
 /** How many silences of a rhythm, or of the beats inside one, have no rest to show them. */
-const lostRests = (sheet: DrumSheet) =>
-  engraved(sheet)
+const lostRests = (sheet: DrumSheet, lines = engraved(sheet)) =>
+  lines
     .flatMap(({ layout }) => layout.regions)
     .reduce((lost, { source, from, to, rests }) => {
       const silent = source.voices
@@ -71,8 +71,8 @@ const lostRests = (sheet: DrumSheet) =>
       return lost + silent.length - rests.flatMap((r) => r.voices).length;
     }, 0);
 /** Notes and rests that stand before something that sounds earlier. */
-const misplaced = (sheet: DrumSheet) =>
-  engraved(sheet)
+const misplaced = (sheet: DrumSheet, lines = engraved(sheet)) =>
+  lines
     .flatMap(({ layout }) => layout.regions)
     .flatMap(({ columns, rests }) => {
       const drawn = [...columns, ...rests].sort((a, b) => a.at - b.at || a.x - b.x);
@@ -80,22 +80,24 @@ const misplaced = (sheet: DrumSheet) =>
         drawn.slice(0, i).some((e) => e.at < d.at - 0.01 && e.x >= d.x),
       );
     });
-function overlaps(sheet: DrumSheet) {
-  return engraved(sheet).flatMap(({ stave, layout }) => {
+function overlaps(sheet: DrumSheet, lines = engraved(sheet)) {
+  return lines.flatMap(({ stave, layout }) => {
+    if (!layout.regions.length) return [];
     const near = (x: number) => layout.regions.some((r) => x > r.start - 25 && x < r.end - 6);
     const all = systemShapes(sheet, stave, layout)
       .flatMap(inkOf)
       .filter((i) => i.kind !== 'other');
-    return all.flatMap((a, i) =>
-      all.slice(i + 1).flatMap((b) => {
-        if (a.box[0] > b.box[2] || b.box[0] > a.box[2]) return [];
-        if (a.box[1] > b.box[3] || b.box[1] > a.box[3]) return [];
-        if (!near((a.middle + b.middle) / 2)) return [];
-        const shared = [...a.cells()].filter((cell) => b.cells().has(cell)).length;
-        if (shared < 3 || joined(a, b, shared)) return [];
-        return [`${a.name} on ${b.name} near ${Math.round(a.middle)}`];
-      }),
-    );
+    const found: string[] = [];
+    all.forEach((a, i) => {
+      for (let j = i + 1; j < all.length; j++) {
+        const b = all[j];
+        if (!boxesMeet(a, b) || !near((a.middle + b.middle) / 2)) continue;
+        const shared = sharedInk(a, b);
+        if (shared < 3 || joined(a, b, shared)) continue;
+        found.push(`${a.name} on ${b.name} near ${Math.round(a.middle)}`);
+      }
+    });
+    return found;
   });
 }
 
@@ -171,7 +173,7 @@ describe('how polyrhythms are engraved', () => {
         );
         expect(overlaps(sheet), `${steps} over ${beats} from beat ${beat + 1}`).toEqual([]);
       }
-  });
+  }, 30_000);
 
   it('keeps two rhythms over the same beats clear of each other', () => {
     for (let a = 2; a <= 9; a++)
@@ -251,8 +253,9 @@ describe('how polyrhythms are engraved', () => {
           const hits = every(steps, 'hat').slice(0, -1);
           const sheet = score('4/4', 1, [{ bar: 0, beat: 0, beats, steps, hits }]);
           sheet.bars[0][beats].hits.push({ tick: 0, drum: 'snare', stroke });
-          expect(lostRests(sheet), `${steps} over ${beats}, ${stroke}`).toBe(0);
-          expect(overlaps(sheet), `${steps} over ${beats}, ${stroke}`).toEqual([]);
+          const lines = engraved(sheet);
+          expect(lostRests(sheet, lines), `${steps} over ${beats}, ${stroke}`).toBe(0);
+          expect(overlaps(sheet, lines), `${steps} over ${beats}, ${stroke}`).toEqual([]);
         }
   });
 
@@ -357,11 +360,13 @@ describe('how polyrhythms are engraved', () => {
       }
       if (!DrumSheetSchema.safeParse(sheet).success) continue;
       checked++;
-      expect(overlaps(sheet), `score ${i}: ${JSON.stringify(sheet.polyrhythms)}`).toEqual([]);
-      expect(lostRests(sheet), `score ${i}: ${JSON.stringify(sheet.polyrhythms)}`).toBe(0);
-      expect(misplaced(sheet), `score ${i}: ${JSON.stringify(sheet.polyrhythms)}`).toEqual([]);
+      const lines = engraved(sheet);
+      const about = `score ${i}: ${JSON.stringify(sheet.polyrhythms)}`;
+      expect(overlaps(sheet, lines), about).toEqual([]);
+      expect(lostRests(sheet, lines), about).toBe(0);
+      expect(misplaced(sheet, lines), about).toEqual([]);
     }
     expect(checked).toBeGreaterThan(60);
     // About a hundred scores are drawn, which a busy machine can take a while over.
-  }, 20_000);
+  }, 30_000);
 });

@@ -21,7 +21,8 @@ export type Kind =
 export type Ink = {
   kind: Kind;
   name: string;
-  cells: () => Set<number>;
+  /** The half-unit squares inside along one row, as runs. */
+  runs: (row: number) => Point[];
   box: number[];
   middle: number;
 };
@@ -72,28 +73,37 @@ function outline(d: string) {
   }
   return shapes;
 }
-/** The half-unit squares inside some outlines. */
-function filled(shapes: Point[][]) {
-  const cells = new Set<number>();
-  const ys = shapes.flat().map((p) => p[1]);
-  for (let row = Math.floor(Math.min(...ys) * 2); row <= Math.max(...ys) * 2; row++) {
-    const y = (row + 0.5) / 2;
-    const edges: Point[] = [];
-    for (const shape of shapes)
-      shape.forEach(([ax, ay], i) => {
-        const [bx, by] = shape[(i + 1) % shape.length];
-        if (ay <= y !== by <= y)
-          edges.push([ax + ((y - ay) / (by - ay)) * (bx - ax), by > ay ? 1 : -1]);
-      });
-    edges.sort((a, b) => a[0] - b[0]);
-    edges.reduce((winding, [x, turn], i) => {
-      if (winding)
-        for (let c = Math.round(edges[i - 1][0] * 2); c < Math.round(x * 2); c++)
-          cells.add(c * 10000 + row);
-      return winding + turn;
-    }, 0);
-  }
-  return cells;
+/** The half-unit squares inside some outlines along one row, as runs: where each starts and ends. */
+function filled(shapes: Point[][], row: number) {
+  const y = (row + 0.5) / 2;
+  const edges: Point[] = [];
+  for (const shape of shapes)
+    shape.forEach(([ax, ay], i) => {
+      const [bx, by] = shape[(i + 1) % shape.length];
+      if (ay <= y !== by <= y)
+        edges.push([ax + ((y - ay) / (by - ay)) * (bx - ax), by > ay ? 1 : -1]);
+    });
+  edges.sort((a, b) => a[0] - b[0]);
+  const runs: Point[] = [];
+  edges.reduce((winding, [x, turn], i) => {
+    if (winding) runs.push([Math.round(edges[i - 1][0] * 2), Math.round(x * 2)]);
+    return winding + turn;
+  }, 0);
+  return runs;
+}
+/** Whether the boxes around two signs meet. */
+export const boxesMeet = ({ box: a }: Ink, { box: b }: Ink) =>
+  a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
+/** How many half-unit squares two signs share. */
+export function sharedInk(a: Ink, b: Ink) {
+  if (!boxesMeet(a, b)) return 0;
+  let shared = 0;
+  const last = Math.min(a.box[3], b.box[3]) * 2;
+  for (let row = Math.floor(Math.max(a.box[1], b.box[1]) * 2); row <= last; row++)
+    for (const [from, to] of a.runs(row))
+      for (const [start, end] of b.runs(row))
+        shared += Math.max(0, Math.min(to, end) - Math.max(from, start));
+  return shared;
 }
 const thick = ([ax, ay]: Point, [bx, by]: Point, width: number): Point[] => {
   const length = Math.hypot(bx - ax, by - ay) || 1;
@@ -108,13 +118,22 @@ const thick = ([ax, ay]: Point, [bx, by]: Point, width: number): Point[] => {
 /** What each shape of a drawn system is, leaving out the lines of the stave. */
 export function inkOf(shape: Shape): Ink[] {
   const ink = (kind: Kind, name: string, shapes: Point[][]): Ink[] => {
-    const xs = shapes.flat().map((p) => p[0]);
-    const ys = shapes.flat().map((p) => p[1]);
-    const box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
-    // Filling in is slow, so it waits until the box of another sign touches this one.
-    let found: Set<number> | undefined;
-    const cells = () => (found ??= filled(shapes));
-    return [{ kind, name, cells, box, middle: (box[0] + box[2]) / 2 }];
+    const box = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const points of shapes)
+      for (const [x, y] of points) {
+        if (x < box[0]) box[0] = x;
+        if (y < box[1]) box[1] = y;
+        if (x > box[2]) box[2] = x;
+        if (y > box[3]) box[3] = y;
+      }
+    // Filling in is slow, so it is only done for rows where another sign comes near.
+    const found = new Map<number, Point[]>();
+    const runs = (row: number) => {
+      const known = found.get(row) ?? filled(shapes, row);
+      found.set(row, known);
+      return known;
+    };
+    return [{ kind, name, runs, box, middle: (box[0] + box[2]) / 2 }];
   };
   if (shape.kind === 'line') {
     if (shape.opacity) return [];

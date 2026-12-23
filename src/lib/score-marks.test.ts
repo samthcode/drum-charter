@@ -21,11 +21,10 @@ import {
   type Ending,
   type Expression,
 } from './drums';
-import { inkOf } from './engraved-ink';
+import { inkOf, sharedInk } from './engraved-ink';
 import { printLines, systemShapes } from './print/notation';
 import { lettering } from './score-lettering';
 import { scoreLines } from './score-lines';
-import type { PlacedMark } from './score-marks';
 
 /** Numbers that are the same on every run. */
 function dice(seed: number) {
@@ -133,16 +132,16 @@ const views = (sheet: DrumSheet) =>
   ].map((stave) => {
     const meter = barMeter(sheet, stave.ranges[0].bar);
     const layout = computeSystem(sheet.bars, meter, stave, 'editing' in stave, false, sheet);
-    const draw = (marks: PlacedMark[]) =>
-      systemShapes(sheet, stave, { ...layout, marks }).flatMap(inkOf);
-    const music = draw([]);
-    return {
-      layout,
-      music,
-      marks: layout.marks.map((mark) => ({ mark, ink: draw([mark]).slice(music.length) })),
-    };
+    const drawn = systemShapes(sheet, stave, layout).flatMap(inkOf);
+    // Marks come after the music, one shape for each of their parts.
+    let at = drawn.length - layout.marks.reduce((sum, mark) => sum + mark.parts.length, 0);
+    const music = drawn.slice(0, at);
+    const marks = layout.marks.map((mark) => ({
+      mark,
+      ink: drawn.slice(at, (at += mark.parts.length)),
+    }));
+    return { layout, music, marks };
   });
-const meet = (a: number[], b: number[]) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 
 describe('marks around the stave', () => {
   it('keeps every mark clear of the music, of the others and inside its line', () => {
@@ -154,8 +153,7 @@ describe('marks around the stave', () => {
         const clashes = marks.flatMap(({ mark, ink }, i) => [
           ...ink.flatMap((a) =>
             [...music, ...marks.slice(i + 1).flatMap((m) => m.ink)]
-              .filter((b) => meet(a.box, b.box))
-              .filter((b) => [...a.cells()].some((cell) => b.cells().has(cell)))
+              .filter((b) => sharedInk(a, b) > 0)
               .map((b) => `${mark.kind} on ${b.name || b.kind} near ${Math.round(b.middle)}`),
           ),
           ...ink

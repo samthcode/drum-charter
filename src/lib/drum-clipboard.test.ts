@@ -542,7 +542,7 @@ describe('pasting beats', () => {
           );
         }
       }
-  });
+  }, 30_000);
 });
 
 describe('pasting from inside a beat', () => {

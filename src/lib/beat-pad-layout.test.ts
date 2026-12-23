@@ -444,17 +444,22 @@ describe('focusHitCells', () => {
         [468, 288],
       ]) {
         const { cells, centres } = cellsFor(stack, width, height);
+        const wrong: string[] = [];
         for (let x = 0.37; x < width; x += 3) {
           for (let y = 0.41 - FOCUS_REACH_ABOVE; y < height; y += 3) {
-            const [nearest, next] = centres
-              .map((c) => ({ ...c, d: Math.hypot(c.x - x, c.y - y) }))
-              .sort((a, b) => a.d - b.d);
+            const distances = centres.map((c) => Math.hypot(c.x - x, c.y - y));
+            const least = Math.min(...distances);
+            const nearest = centres[distances.indexOf(least)];
+            // Points on the line between two notes belong to neither.
+            if (distances.filter((d) => d - least < 0.01).length > 1) continue;
             const reachable =
               Math.abs(nearest.x - x) < FOCUS_REACH_X && Math.abs(nearest.y - y) < FOCUS_REACH_Y;
-            if (next.d - nearest.d < 0.01) continue;
-            expect(hitAt(cells, x, y)).toEqual(reachable ? [nearest.drum] : []);
+            const got = hitAt(cells, x, y).join();
+            const due = reachable ? nearest.drum : '';
+            if (got !== due) wrong.push(`${x},${y} goes to ${got || 'none'}, not ${due || 'none'}`);
           }
         }
+        expect(wrong, `${width}×${height}`).toEqual([]);
       }
     }
   });
