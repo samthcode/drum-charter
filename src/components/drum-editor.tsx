@@ -57,7 +57,7 @@ import {
   capitalise,
   METRES,
   endOf,
-  meterLabel,
+  standInName,
   groupingOf,
   signatureOf,
   PART_DIVISIONS,
@@ -2905,8 +2905,8 @@ export function DrumEditor({
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
 
-  const fallback = `${sheet.bars.length}-bar ${meterLabel(sheet).replace('Mixed', 'mixed-metre')} groove`;
-  /** The draft as it would be saved, to play or to keep. */
+  const fallback = standInName(sheet);
+  /** The draft as it would be saved, to play. */
   const named = useMemo(
     () => ({ ...sheet, name: name.trim() || fallback }),
     [sheet, name, fallback],
@@ -3169,7 +3169,12 @@ export function DrumEditor({
   return (
     <>
       {dirty && (draftOf || hasNotes) && (
-        <KeepScore id={keepId} sheet={named} bar={barIndex} original={draftOf} />
+        <KeepScore
+          id={keepId}
+          sheet={{ ...sheet, name: name.trim() || undefined }}
+          bar={barIndex}
+          original={draftOf}
+        />
       )}
       <PillSheet
         title="Write sheet music"
