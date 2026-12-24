@@ -121,6 +121,7 @@ const PreferencesFields = z.object({
   scoreSort: z.enum(['Latest first', 'Name', 'Most bars']).default('Latest first'),
   backupReminder: BackupReminderSchema.default('quarterly'),
   includePrefsInBackup: z.boolean().default(true),
+  lyricsNoticeSeen: z.boolean().default(false),
 
   // Presets are tidied as they parse (`parsePresets`), so one odd preset never blocks a backup.
   presets: z.unknown().default([]).transform(parsePresets),

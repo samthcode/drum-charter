@@ -51,7 +51,7 @@ The [offline app](areas/storage-and-pwa.md#offline-pwa) caches local tools only.
 
 ## Content and access decisions
 
-The current app records a user acknowledgement of permission and hides unpermitted lyrics in rendered documents with a warning. This is not a provider-specific licensing engine or a grant of rights.
+The app shows one short note about lyric rights the first time an export that includes lyrics is made (sharing is to use the same note, `src/components/lyric-notice.tsx`). Continuing records that it was seen (`lyricsNoticeSeen`) and it does not show again; exporting without lyrics instead leaves it for next time. Older records saved with `permitted: false` still have their lyrics hidden, with a warning, wherever they are rendered. This is not a provider-specific licensing engine or a grant of rights.
 
 Before public deployment, review current terms for the selected providers and operating scope. Historical research identified separate questions around MusicBrainz hosted commercial access, Apple promotional assets, Deezer use/application/branding and noncommercial default terms, and LRCLIB lyric display/retention/export permissions. Free API access and an API server’s software licence do not establish rights in returned lyrics or scores. Excerpts, printing, copying, saved projects, and territory-specific use need consideration in that policy.
 

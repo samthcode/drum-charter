@@ -248,6 +248,33 @@ export function buildRenderDocument(
   };
 }
 
+export type LyricUse = {
+  /** Some lyrics print. A cue row never prints its own. */
+  included: boolean;
+  /** Something else is left without them: false when every song is lyrics only. */
+  omittable: boolean;
+};
+
+/** What a chart's or setlist's documents do with lyrics, whatever setting put them there. */
+export function lyricUse(documents: readonly RenderDocument[]): LyricUse {
+  return {
+    included: documents.some((doc) =>
+      doc.sections.some((s) => !s.cue && s.lyrics.some((line) => line.trim())),
+    ),
+    omittable: documents.some((doc) => !doc.lyricsOnly),
+  };
+}
+
+/** The same document with no lyrics at all. Turning the look's lyrics off is not enough: section
+ * exceptions, older sections' own lyric modes and lyrics-only songs all print theirs regardless. */
+export function withoutLyrics(doc: RenderDocument): RenderDocument {
+  return {
+    ...doc,
+    attribution: '',
+    sections: doc.sections.map((section) => ({ ...section, lyrics: [] })),
+  };
+}
+
 /** Every line, with an empty line between stanzas. */
 function stanzaLines(lines: Section['lines']) {
   return lines.flatMap((line, i) =>
