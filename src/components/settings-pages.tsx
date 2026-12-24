@@ -31,12 +31,12 @@ import {
 } from './settings-controls';
 import {
   ClickSoundPictogram,
+  CrossStickPicture,
   HomeOrderDiagram,
   NewSongPicture,
   PaletteSwatch,
   ViewWireframe,
 } from './settings-pictures';
-import { ListenSettings } from './settings-listen';
 import { SettingsSpecimen, useSpecimen, type SpecimenMode } from './settings-specimen';
 import { ChoiceDrawer } from './choice-drawer';
 import { usePreferences } from './preferences';
@@ -197,6 +197,21 @@ export function SheetPage() {
           onChange={(value) => setPref('wideLayout', value ? 'both' : 'single')}
         />
       </SettingsGroup>
+      <PictureChoice
+        id="cross-stick"
+        title="Cross-stick notehead"
+        value={prefs.crossStick}
+        options={[
+          { value: 'cross', label: 'X', picture: <CrossStickPicture kind="cross" /> },
+          {
+            value: 'circled',
+            label: 'Circled x',
+            picture: <CrossStickPicture kind="circled" />,
+          },
+        ]}
+        onChange={(value) => setPref('crossStick', value)}
+        footer="Used in every score and PDF. A circled x also marks an open hi-hat, above the stave."
+      />
       <SettingsGroup title="Drum editor">
         <ChoiceSetting
           id="sheet-music-paste"
@@ -211,7 +226,6 @@ export function SheetPage() {
           onChange={(value) => setPref('drumPasteMode', value)}
         />
       </SettingsGroup>
-      <ListenSettings />
       <SettingsGroup title="Diagnostics">
         <SwitchSetting
           id="timing-inspector"
@@ -225,7 +239,7 @@ export function SheetPage() {
   );
 }
 
-/* ── Colours ───────────────────────────────────────────────────────── */
+/* ── Colours & motion ─────────────────────────────────────────────────── */
 
 const PALETTE_CAPTIONS: Record<Preferences['highlightPalette'], string> = {
   orchid: 'Editorial',
@@ -535,6 +549,8 @@ export function ClickPage() {
           ]}
           onChange={(value) => setPref('tapCount', value)}
         />
+      </SettingsGroup>
+      <SettingsGroup title="Audio">
         <SwitchSetting
           id="stop-audio"
           label="Stop when Audio closes"
@@ -825,6 +841,13 @@ export function GigPage() {
           label="Show up next"
           checked={prefs.gigShowUpNext}
           onChange={(value) => setPref('gigShowUpNext', value)}
+        />
+        <SwitchSetting
+          id="estimates"
+          label="Mark estimated bars"
+          detail="Shows “?” beside bar counts you haven’t confirmed"
+          checked={prefs.gigShowEstimates}
+          onChange={(value) => setPref('gigShowEstimates', value)}
         />
         <SwitchSetting
           id="same-size"

@@ -19,12 +19,12 @@ import {
   type Ref,
   type RefObject,
 } from 'react';
-import { flushSync } from 'react-dom';
 import { LoaderCircle, X } from 'lucide-react';
 import { durationLabel } from '@/lib/format';
 import {
   B2_SPRINGS,
   DUR_INSTANT,
+  SHEET_LANDING,
   SHEET_SWAP,
   prefersReducedMotion,
   rubberBandUpward,
@@ -34,12 +34,13 @@ import {
   stepSpring,
 } from '@/lib/motion';
 import { focusInPlace, isTextEntryElement, useVisualViewport } from './use-visual-viewport';
-import { setModalOpen } from '@/lib/modal-open';
+import { setModalOpen, SHEET_DRAG } from '@/lib/modal-open';
 
 export { durationLabel };
 
 let lastInputWasKeyboard = false;
 let lastPointerTarget: EventTarget | null = null;
+let lastPointer: { x: number; y: number; time: number } | null = null;
 let inputTrackerInstalled = false;
 
 function ensureInputModalityTracker() {
@@ -57,6 +58,7 @@ function ensureInputModalityTracker() {
     (event) => {
       lastInputWasKeyboard = false;
       lastPointerTarget = event.target;
+      lastPointer = { x: event.clientX, y: event.clientY, time: event.timeStamp };
     },
     { capture: true, passive: true },
   );
@@ -83,8 +85,15 @@ let savedBodyStyle: {
 
 let savedStickyLocks: HTMLElement[] = [];
 
+/** Copies of closing sheets that still cover the dock. */
+const copiesHidingDock = new Set<HTMLElement>();
+
+/** The dock is hidden behind open sheets, and until the last one's copy lands on it. */
+function syncModalOpen() {
+  setModalOpen(bodyLockCount > 0 || copiesHidingDock.size > 0);
+}
+
 function lockBodyScroll() {
-  setModalOpen(true);
   if (bodyLockCount === 0) {
     const html = document.documentElement;
     const style = document.body.style;
@@ -128,11 +137,12 @@ function lockBodyScroll() {
     });
   }
   bodyLockCount++;
+  syncModalOpen();
 }
 
 function unlockBodyScroll() {
   bodyLockCount = Math.max(0, bodyLockCount - 1);
-  if (bodyLockCount === 0) setModalOpen(false);
+  syncModalOpen();
   if (bodyLockCount === 0 && savedBodyStyle) {
     const html = document.documentElement;
     html.style.overflow = savedHtmlOverflow;
@@ -629,6 +639,8 @@ function runPillCloseMorph(
     velocity = 0,
     trackDock = false,
     fromSearch = false,
+    raised = 0,
+    onLanding,
     onFinish,
   }: {
     /** Initial height velocity in px/s (negative shrinks). */
@@ -636,6 +648,10 @@ function runPillCloseMorph(
     trackDock?: boolean;
     /** Land on the search stack the sheet opened from instead of the resting pill. */
     fromSearch?: boolean;
+    /** How far above its resting place the surface starts, in px. */
+    raised?: number;
+    /** Called once, when the surface is about to meet the pill (`SHEET_LANDING.gap`). */
+    onLanding?: () => void;
     onFinish: () => void;
   },
 ): { cancel: () => void } {
@@ -653,13 +669,22 @@ function runPillCloseMorph(
     ? Math.max(20, Math.min(27, computedRadius))
     : 24;
 
-  // Flush the body's current inline opacity (if faded during a pull-down drag) before
-  // clearing inline overrides so CSS fades smoothly from that opacity to 0 instead of flashing.
-  if (body && (body.style.opacity || body.style.transition)) {
-    void getComputedStyle(body).opacity;
-    body.style.transition = '';
-    body.style.opacity = '';
-  }
+  // The content fades on the surface's own clock, so a slow frame never leaves the sheet
+  // standing tall and empty. The body starts from wherever a pull-down drag had faded it.
+  const actions = el.querySelector<HTMLElement>('.pill-sheet-actions');
+  const footer = el.querySelector<HTMLElement>(':scope > .pill-sheet-footer');
+  const bodyOpacity = body ? parseFloat(getComputedStyle(body).opacity) : 1;
+  let faded = 0;
+  const fadeContent = (dt: number) => {
+    if (faded === 1) return;
+    faded = Math.min(1, faded + (dt * 1000) / SHEET_LANDING.contentOut);
+    const eased = faded * faded * (3 - 2 * faded);
+    for (const part of [body, footer])
+      if (part) part.style.opacity = `${(bodyOpacity * (1 - eased)).toFixed(3)}`;
+    if (!actions) return;
+    actions.style.opacity = `${(1 - eased).toFixed(3)}`;
+    actions.style.transform = `translateX(${(SHEET_LANDING.contentShift * eased).toFixed(2)}px)`;
+  };
 
   lockMorphSections(body);
   el.dataset.closing = 'true';
@@ -675,9 +700,19 @@ function runPillCloseMorph(
   let vr = velocity < 0 ? ((targetRadiusOf() - startRadius) / initialSpan) * -velocity : 0;
   let w = startWidth;
   let vw = 0;
-  let lastTime = performance.now();
+  let up = raised > 1 ? raised : 0;
+  let vUp = 0;
+  const restBottom = parseFloat(getComputedStyle(el).bottom) || 0;
+  const place = () => {
+    el.style.bottom = `${(restBottom + up).toFixed(2)}px`;
+  };
+  if (up) place();
+  // As in the open morph: the first frame paints the start, and a late one (the page was
+  // busy taking the sheet away) slows the spring rather than making it leap.
+  let lastTime = 0;
   let frame = 0;
   let finished = false;
+  let landing = false;
 
   const stop = () => {
     finished = true;
@@ -701,9 +736,11 @@ function runPillCloseMorph(
 
   const tick = (now: number) => {
     if (finished) return;
-    const dt = (now - lastTime) / 1000;
+    const dt = lastTime ? Math.min((now - lastTime) / 1000, 1 / 30) : 0;
     lastTime = now;
-    if (trackDock) origin = measurePillOrigin(landOnSearch);
+    fadeContent(dt);
+    // The returning dock bumps, so its size stops being a guide once it shows.
+    if (trackDock && !landing) origin = measurePillOrigin(landOnSearch);
     const targetHeight = targetHeightOf();
     const targetRadius = targetRadiusOf();
 
@@ -742,6 +779,13 @@ function runPillCloseMorph(
       widthDone = nextW.done;
     }
 
+    if (up) {
+      const nextUp = stepSpring(up, 0, vUp, B2_SPRINGS.close, dt, 0.35);
+      up = nextUp.done ? 0 : Math.max(0, nextUp.value);
+      vUp = nextUp.velocity;
+      place();
+    }
+
     if (heightDone && widthDone && Math.abs(r - targetRadius) <= 0.5) {
       r = targetRadius;
       radiusDone = true;
@@ -753,7 +797,16 @@ function runPillCloseMorph(
     if (animateWidth) el.style.width = `${Math.max(54, w).toFixed(2)}px`;
     el.style.borderRadius = `${clampedR.toFixed(2)}px ${clampedR.toFixed(2)}px var(--pill-radius) var(--pill-radius)`;
 
-    if (heightDone && radiusDone && widthDone) {
+    if (
+      !landing &&
+      Math.max(h - targetHeight, up, animateWidth ? Math.abs(w - targetWidthOf()) : 0) <=
+        SHEET_LANDING.gap
+    ) {
+      landing = true;
+      onLanding?.();
+    }
+
+    if (heightDone && radiusDone && widthDone && !up) {
       finish();
       return;
     }
@@ -762,8 +815,48 @@ function runPillCloseMorph(
 
   frame = requestAnimationFrame(tick);
   // Safety fallback so a backgrounded tab still completes cleanly.
-  const fallback = setTimeout(finish, 460);
+  const fallback = setTimeout(finish, 640);
   return { cancel: stop };
+}
+
+/** How a sheet asked to close: read from it by the copy that plays the close. */
+type SheetExit = { velocity: number; fromSearch: boolean; bump: boolean };
+const sheetExits = new WeakMap<HTMLDialogElement, SheetExit>();
+
+/** A second tap this soon after the first, on the same spot, belongs to it. */
+const DOUBLE_TAP = { ms: 300, px: 16 };
+
+/**
+ * What is beneath a sheet takes taps as soon as it starts closing. A double tap on Save or ×
+ * must not reach whatever the dock, or the sheet it was over, shows there, so a repeat on the
+ * same spot is dropped. A tap anywhere else ends that: the next one is meant, even where the
+ * first was (Add in the next sheet). A sheet that turns to another page of its own is the same:
+ * Save can be where Done was. Only a tap is ever a repeat: a key, a screen reader or the app
+ * pressing something here means it, and Safari puts a key's click in the middle of the button.
+ */
+function ignoreDoubleTap() {
+  if (lastInputWasKeyboard || !lastPointer) return;
+  // Timed from the tap itself: a sheet that flashes before it closes, or a busy page, must not
+  // stretch this over a tap that was meant.
+  const { x, y, time } = lastPointer;
+  const from = performance.now();
+  const drop = (event: PointerEvent) => {
+    const apart = Math.hypot(event.clientX - x, event.clientY - y);
+    // With no press of its own since, it is the first tap's own click, if it comes at once.
+    const since = lastPointer!.time > time ? lastPointer!.time - time : event.timeStamp - from;
+    if (
+      lastInputWasKeyboard ||
+      event.detail === 0 ||
+      apart > DOUBLE_TAP.px ||
+      since > DOUBLE_TAP.ms
+    ) {
+      document.removeEventListener('click', drop, true);
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  document.addEventListener('click', drop, true);
 }
 
 type SheetGhost = {
@@ -772,8 +865,10 @@ type SheetGhost = {
   ghost: HTMLElement;
   ghostBody: HTMLElement | null;
   backdrop: HTMLElement;
-  /** Take the copy and its backdrop away (optionally handing back to the pill). */
-  remove: (returnToPill?: { bump: boolean }) => void;
+  /** Show the dock again beneath the copy, and let waiting notifications into it. */
+  land: (returnToPill: { bump: boolean }) => void;
+  /** Take the copy and its backdrop away. */
+  remove: () => void;
 };
 
 /**
@@ -806,6 +901,17 @@ function cloneAsSeen(part: HTMLElement): HTMLElement {
   return copy;
 }
 
+/** Rails scrolled sideways, each with its twin in the copy. A copy starts every rail afresh. */
+function scrolledRails(part: HTMLElement, copy: HTMLElement) {
+  return [...part.children].flatMap((child, index) => {
+    const twins = copy.children[index].querySelectorAll('*');
+    if (!twins.length) return [];
+    return [...child.querySelectorAll('*')].flatMap(({ scrollLeft }, at) =>
+      scrollLeft ? [{ twin: twins[at], scrollLeft }] : [],
+    );
+  });
+}
+
 /**
  * A static, inert copy of an open sheet, drawn where the sheet was, above the page and
  * with its own backdrop, so the sheet can leave the top layer without vanishing.
@@ -830,10 +936,12 @@ function copySheet(dialog: HTMLDialogElement): SheetGhost | null {
   // Pin the copy where the sheet was drawn; the dialog's own rules position it by its
   // bottom edge, which a top-layer dialog and a fixed div share.
   ghost.style.height = `${rect.height}px`;
+  const rails: ReturnType<typeof scrolledRails> = [];
   for (const child of dialog.children) {
     // A previous sheet still fading out would come back at full opacity in the copy.
     if (child.classList.contains('pill-sheet-swap-out')) continue;
     const copy = cloneAsSeen(child as HTMLElement);
+    rails.push(...scrolledRails(child as HTMLElement, copy));
     copy.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'));
     ghost.append(copy);
   }
@@ -842,11 +950,15 @@ function copySheet(dialog: HTMLDialogElement): SheetGhost | null {
   const backdrop = document.createElement('div');
   backdrop.className = 'pill-sheet-ghost-backdrop';
   backdrop.setAttribute('aria-hidden', 'true');
-  if (wasClosing) backdrop.style.opacity = '0';
+  // A sheet let go part-way through a pull has already let some of the page through.
+  backdrop.style.opacity = wasClosing
+    ? '0'
+    : dialog.style.getPropertyValue('--sheet-backdrop') || '1';
 
   // The pill tokens (width, radius, bottom inset) live on the persistent app shell.
   (document.querySelector('.app-shell') ?? document.body).append(backdrop, ghost);
   if (ghostBody && body) ghostBody.scrollTop = body.scrollTop;
+  for (const { twin, scrollLeft } of rails) twin.scrollLeft = scrollLeft;
   // Fresh elements replay their entrance animations (the bar's actions sliding in, and
   // so on). Skip each to its end so the copy starts exactly as the sheet looked.
   for (const animation of ghost.getAnimations({ subtree: true })) {
@@ -860,60 +972,94 @@ function copySheet(dialog: HTMLDialogElement): SheetGhost | null {
     }
   }
 
-  let removed = false;
+  copiesHidingDock.add(ghost);
+  syncModalOpen();
+  const showDock = () => {
+    copiesHidingDock.delete(ghost);
+    syncModalOpen();
+  };
   return {
     source: dialog,
     ghost,
     ghostBody,
     backdrop,
-    remove: (returnToPill) => {
-      if (removed) return;
-      removed = true;
+    land: (returnToPill) => {
+      if (ghost.dataset.landing) return;
+      ghost.dataset.landing = 'true';
+      setPillDockReturning(true, returnToPill);
+      showDock();
+    },
+    remove: () => {
       ghost.remove();
       backdrop.remove();
-      if (returnToPill) setPillDockReturning(true, returnToPill);
+      showDock();
     },
   };
 }
 
-/** Play the close morph on a sheet's copy, from where it stands into the pill. */
+/**
+ * Play the close morph on a sheet's copy, from where it stands into the pill. Just before
+ * the two meet, the dock comes back beneath the copy, which fades away over it.
+ */
 function closeSheetCopy(copy: SheetGhost, onFinish?: () => void): { cancel: () => void } {
   const { ghost, ghostBody, backdrop } = copy;
-  const done = () => {
-    copy.remove({ bump: true });
-    onFinish?.();
-  };
+  const exit = sheetExits.get(copy.source);
+  sheetExits.delete(copy.source);
+  const reduced = prefersReducedMotion();
   const fade = backdrop.animate([{ opacity: backdrop.style.opacity || 1 }, { opacity: 0 }], {
-    duration: prefersReducedMotion() ? DUR_INSTANT : 220,
+    duration: reduced ? DUR_INSTANT : 220,
     easing: 'ease',
     fill: 'forwards',
   });
 
-  if (prefersReducedMotion()) {
-    const out = ghost.animate([{ opacity: 1 }, { opacity: 0 }], {
-      duration: DUR_INSTANT,
-      easing: 'ease',
+  let out: Animation | null = null;
+  let fallback: ReturnType<typeof setTimeout> | undefined;
+  const land = () => {
+    if (out) return;
+    copy.land({ bump: exit?.bump !== false });
+    const done = () => {
+      clearTimeout(fallback);
+      copy.remove();
+      onFinish?.();
+    };
+    const duration = reduced ? DUR_INSTANT : SHEET_LANDING.fade;
+    out = ghost.animate([{ opacity: 1 }, { opacity: 0 }], {
+      duration,
+      easing: reduced ? 'ease' : SHEET_LANDING.ease,
       fill: 'forwards',
     });
     out.onfinish = done;
-    const fallback = setTimeout(done, DUR_INSTANT + 80);
-    return {
-      cancel: () => {
-        clearTimeout(fallback);
-        out.onfinish = null;
-        out.cancel();
-        fade.cancel();
-      },
-    };
+    fallback = setTimeout(done, duration + 80);
+  };
+  const cancel = () => {
+    clearTimeout(fallback);
+    if (out) out.onfinish = null;
+    out?.cancel();
+    fade.cancel();
+  };
+
+  if (reduced) {
+    land();
+    return { cancel };
   }
 
-  // Reflow first so the body and bar fade out from where they were, as in a normal close.
-  void ghost.offsetWidth;
-  const morph = runPillCloseMorph(ghost, ghostBody, { trackDock: true, onFinish: done });
+  const { bottom } = ghost.getBoundingClientRect();
+  // Held up by a keyboard that is now leaving: come down to rest while closing. The copy
+  // took the sheet's own measure of the space above it, which nothing updates any more.
+  delete ghost.dataset.keyboard;
+  ghost.style.removeProperty('--viewport-bottom');
+  const morph = runPillCloseMorph(ghost, ghostBody, {
+    velocity: exit?.velocity,
+    trackDock: true,
+    fromSearch: exit?.fromSearch,
+    raised: ghost.getBoundingClientRect().bottom - bottom,
+    onLanding: land,
+    onFinish: land,
+  });
   return {
     cancel: () => {
       morph.cancel();
-      fade.cancel();
+      cancel();
     },
   };
 }
@@ -977,13 +1123,16 @@ function dropLeftSheet() {
   if (left && !left.closing) closeSheetCopy(left.copy);
 }
 
+/** What had focus when each sheet opened, for a sheet above that closes along with it. */
+const sheetOpeners = new WeakMap<Element, Element>();
+
 /** Where a sheet that replaced another started, for an open that runs again at once. */
 const swapStarts = new WeakMap<HTMLDialogElement, DOMRect>();
 
 /**
  * The copy of the sheet the opening dialog replaces, if one is waiting. A dialog never
- * morphs from its own copy: that comes from its open running again at once (React's
- * development remount), so the copy just goes and `'again'` says to carry on as before.
+ * morphs from its own copy before that starts closing: it comes from its open running again
+ * at once (React's development remount), so the copy just goes and `'again'` says to carry on.
  */
 function claimLeftSheet(
   dialog: HTMLDialogElement,
@@ -991,7 +1140,7 @@ function claimLeftSheet(
   const left = takeLeftSheet();
   if (!left) return null;
   left.closing?.cancel();
-  if (left.copy.source === dialog) {
+  if (left.copy.source === dialog && !left.closing) {
     left.copy.remove();
     return 'again';
   }
@@ -1021,6 +1170,7 @@ function swapSheetContent(
   const inDuration = reduced ? DUR_INSTANT + 40 : SHEET_SWAP.in;
   const ghostRect = copy.ghost.getBoundingClientRect();
   const oldBody = copy.ghostBody;
+  const oldFooter = copy.ghost.querySelector<HTMLElement>(':scope > .pill-sheet-footer');
   const oldBar = copy.ghost.querySelector<HTMLElement>('.pill-sheet-bar');
   const held = (['h2', '.pill-sheet-subtitle'] as const).filter((selector) => {
     const before = oldBody ? headText(oldBody, selector) : null;
@@ -1031,7 +1181,7 @@ function swapSheetContent(
   // The body rides the top edge and is clipped at the new bar's hairline; the actions
   // keep their width, anchored right, so they never reflow as the sheet narrows.
   const barHeight = dialog.querySelector<HTMLElement>('.pill-sheet-bar')?.offsetHeight ?? 54;
-  const layer = (part: HTMLElement, edge: 'top' | 'bottom') => {
+  const layer = (part: HTMLElement, edge: 'top' | 'footer' | 'bottom') => {
     const rect = part.getBoundingClientRect();
     const scrollTop = part.scrollTop;
     const wrap = document.createElement('div');
@@ -1049,8 +1199,11 @@ function swapSheetContent(
       part.style.marginInline = `calc(50% - ${rect.width / 2}px)`;
     } else {
       // Clipped at the × divider, so outgoing actions never slide over the ×.
-      wrap.style.left = `${dialog.querySelector<HTMLElement>('.pill-sheet-dismiss')?.offsetWidth ?? 54}px`;
-      wrap.style.bottom = '0';
+      wrap.style.left =
+        edge === 'footer'
+          ? '0'
+          : `${dialog.querySelector<HTMLElement>('.pill-sheet-dismiss')?.offsetWidth ?? 54}px`;
+      wrap.style.bottom = edge === 'footer' ? `${barHeight}px` : '0';
       wrap.style.height = `${rect.height}px`;
       part.style.position = 'absolute';
       part.style.right = '0';
@@ -1072,6 +1225,7 @@ function swapSheetContent(
     }
     layers.push(layer(oldBody, 'top'));
   }
+  if (!closing && oldFooter) layers.push(layer(oldFooter, 'footer'));
   if (!closing && oldBar) {
     oldBar
       .querySelector<HTMLElement>('.pill-sheet-dismiss')
@@ -1102,8 +1256,11 @@ function swapSheetContent(
       }
     }
   }
-  const actions = dialog.querySelector('.pill-sheet-actions');
-  if (actions) incoming.push(actions);
+  incoming.push(
+    ...dialog.querySelectorAll(
+      ':scope > .pill-sheet-footer, :scope > .pill-sheet-bar > .pill-sheet-actions',
+    ),
+  );
   for (const element of incoming) {
     fades.push(
       element.animate([{ opacity: 0 }, { opacity: 1 }], {
@@ -1144,7 +1301,6 @@ function useDialogLifecycle({
   const previousFocusRef = useRef<Element | null>(null);
   const closingRef = useRef(false);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const closeMorphRef = useRef<{ cancel: () => void } | null>(null);
   const fromSearchRef = useRef(false);
   const stopOpenMorphRef = useRef<(() => void) | null>(null);
   const clearOpenMorphRef = useRef<(() => void) | null>(null);
@@ -1154,144 +1310,70 @@ function useDialogLifecycle({
   }, [onClose]);
   const keyboardInteractions = useVisualViewport(ref);
 
-  const requestClose = useCallback(
-    (options?: PillSheetCloseOptions) => {
-      if (closingRef.current) return;
-      const d = ref.current;
-      const body = bodyRef.current;
-      const resetInlineStyles = () => {
-        if (d) {
-          delete d.dataset.closing;
-          delete d.dataset.morphing;
-          delete d.dataset.dragging;
-          d.style.transition = '';
-          d.style.height = '';
-          d.style.maxHeight = '';
-          d.style.width = '';
-          d.style.maxWidth = '';
-          d.style.bottom = '';
-          d.style.overflow = '';
-          d.style.borderRadius = '';
-          d.style.transform = '';
-          d.style.removeProperty('--sheet-backdrop');
-        }
-        if (body) {
-          unlockMorphSections(body);
-          body.style.transition = '';
-          body.style.opacity = '';
-          body.style.transform = '';
-        }
-      };
-      const finishImmediate = () => {
-        closingRef.current = false;
-        if (d) untrackSheet(d);
-        if (d?.open) d.close();
-        resetInlineStyles();
-        onCloseRef.current();
-        options?.onAfterClose?.();
-      };
+  const requestClose = useCallback((options?: PillSheetCloseOptions) => {
+    if (closingRef.current) return;
+    const d = ref.current;
 
-      if (!d || !d.open) {
-        finishImmediate();
-        return;
-      }
+    // The owner takes the sheet away now, and a copy plays the close (see the open effect's
+    // cleanup). A modal dialog makes the page inert for as long as it is open, so holding it
+    // for its own animation would swallow the next tap.
+    const leave = () => {
+      closingRef.current = false;
+      onCloseRef.current();
+      options?.onAfterClose?.();
+    };
+    if (!d?.open) {
+      leave();
+      return;
+    }
+    if (options?.swap || d.hasAttribute('data-covered')) {
+      if (options?.swap !== true) closeOutright = true;
+      leave();
+      return;
+    }
 
-      // Leave the dialog open: unmounting it hands a copy to the next sheet or the one beneath.
-      const leave = () => {
-        closingRef.current = false;
-        onCloseRef.current();
-        options?.onAfterClose?.();
-      };
-      const covered = d.hasAttribute('data-covered');
-      if (options?.swap || covered) {
-        if (options?.swap !== true) closeOutright = true;
-        leave();
-        return;
-      }
+    closingRef.current = true;
+    // Release editing as the close starts, so the sheet can meet the resting dock.
+    if (d.contains(document.activeElement) && isTextEntryElement(document.activeElement))
+      d.focus({ preventScroll: true });
+    cancelSnapRef.current?.();
+    // Stop any running open spring without clearing inline height/radius/opacity so
+    // closing from a pull-down drag, snap-back, or mid-open morph continues seamlessly.
+    stopOpenMorphRef.current?.();
 
-      closingRef.current = true;
-      // Release editing as the close starts, so the sheet can meet the resting dock.
-      if (d.contains(document.activeElement) && isTextEntryElement(document.activeElement))
-        d.focus({ preventScroll: true });
-      cancelSnapRef.current?.();
-      // Stop any running open spring without clearing inline height/radius/opacity so
-      // closing from a pull-down drag, snap-back, or mid-open morph continues seamlessly.
-      stopOpenMorphRef.current?.();
-
-      const startClose = () => {
-        if (!d.open) {
-          finishImmediate();
-          return;
-        }
-        if (sheetBelow(d)) {
-          leave();
-          return;
-        }
-        if (prefersReducedMotion()) {
-          d.dataset.closing = 'reduced';
-          let reducedDone = false;
-          const finishReduced = () => {
-            if (reducedDone) return;
-            reducedDone = true;
-            d.removeEventListener('animationend', onReducedEnd);
-            if (closeTimerRef.current) {
-              clearTimeout(closeTimerRef.current);
-              closeTimerRef.current = null;
-            }
-            setPillDockReturning(false);
-            flushSync(finishImmediate);
-          };
-          const onReducedEnd = (event: AnimationEvent) => {
-            if (event.target === d) finishReduced();
-          };
-          d.addEventListener('animationend', onReducedEnd);
-          closeTimerRef.current = setTimeout(finishReduced, DUR_INSTANT);
-          return;
-        }
-
-        // Feed downward swipe velocity (px/ms) into the height-shrinking close spring (px/s).
-        const velocity = -Math.min(3200, Math.max(0, (options?.initialVelocityPxMs ?? 0) * 1000));
-        closeMorphRef.current = runPillCloseMorph(d, body, {
-          velocity,
+    const startClose = () => {
+      closeTimerRef.current = null;
+      if (d.open && !sheetBelow(d)) {
+        closeOutright = true;
+        sheetExits.set(d, {
+          // Feed downward swipe velocity (px/ms) into the height-shrinking close spring (px/s).
+          velocity: -Math.min(3200, Math.max(0, (options?.initialVelocityPxMs ?? 0) * 1000)),
           fromSearch: fromSearchRef.current,
-          onFinish: () => {
-            closeMorphRef.current = null;
-            closingRef.current = false;
-            // Close the native dialog BEFORE clearing collapsed styles so it never
-            // flashes back to full height at the top before React unmounts it.
-            untrackSheet(d);
-            if (d.open) d.close();
-            setPillDockReturning(true, { bump: options?.bump !== false });
-            resetInlineStyles();
-            // The page takes taps again once the dialog closes. Unmount before the next one, or
-            // a tap that reopens this sheet is lost and its button stays dead.
-            flushSync(() => {
-              onCloseRef.current();
-              options?.onAfterClose?.();
-            });
-          },
+          bump: options?.bump !== false,
         });
-      };
-
-      const flashDelay = prefersReducedMotion() ? 0 : (options?.flashDelayMs ?? 0);
-      if (flashDelay > 0) {
-        closeTimerRef.current = setTimeout(() => {
-          closeTimerRef.current = null;
-          startClose();
-        }, flashDelay);
-      } else {
-        startClose();
       }
-    },
-    [bodyRef],
-  );
+      leave();
+    };
+
+    const flashDelay = prefersReducedMotion() ? 0 : (options?.flashDelayMs ?? 0);
+    if (flashDelay > 0) closeTimerRef.current = setTimeout(startClose, flashDelay);
+    else startClose();
+  }, []);
 
   useEffect(() => {
     ensureInputModalityTracker();
   }, []);
 
+  // Read only as the sheet opens. A later change (what was saved often decides it) must not
+  // open the sheet again, which would also cancel a close already under way.
+  const initialFocusRef = useRef(initialFocus);
+  useLayoutEffect(() => {
+    initialFocusRef.current = initialFocus;
+  }, [initialFocus]);
+
   useLayoutEffect(() => {
     if (!open) return;
+    const initialFocus = initialFocusRef.current;
     ensureInputModalityTracker();
     setPillDockReturning(false);
     closingRef.current = false;
@@ -1301,6 +1383,7 @@ function useDialogLifecycle({
     fromSearchRef.current = openingFromSearchStack();
     const origin = measurePillOrigin(fromSearchRef.current);
     previousFocusRef.current = document.activeElement;
+    if (d && previousFocusRef.current) sheetOpeners.set(d, previousFocusRef.current);
     const openedPath = window.location.pathname;
     lockBodyScroll();
     if (d && !d.open) {
@@ -1348,7 +1431,7 @@ function useDialogLifecycle({
           : (d?.querySelector<HTMLElement>(initialFocus) ?? null);
       if (target && isTextEntryElement(target)) {
         focusInPlace(target);
-      } else if (target && body?.contains(target)) {
+      } else if (target?.closest('.pill-sheet-body, .pill-sheet-footer')) {
         landingFocus = target;
         d?.focus({ preventScroll: true });
       } else if (target) {
@@ -1423,8 +1506,15 @@ function useDialogLifecycle({
       landingFocus = null;
       if (!d?.open || d.dataset.closing) return;
       if (target && document.activeElement === d) {
+        // Safari rings what a tap led to as if a key had. The ring would look like a warning.
+        if (!lastInputWasKeyboard) {
+          const unmark = () => delete target.dataset.pointerFocus;
+          target.dataset.pointerFocus = 'true';
+          target.addEventListener('blur', unmark, { once: true });
+          target.addEventListener('keydown', unmark, { once: true });
+        }
         target.focus({ preventScroll: true });
-        if (body) revealLandedFocus(body, target);
+        if (body?.contains(target)) revealLandedFocus(body, target);
       } else if (
         body &&
         isTextEntryElement(document.activeElement) &&
@@ -1769,6 +1859,7 @@ function useDialogLifecycle({
         }
         lockMorphSections(body);
         d.dataset.dragging = 'true';
+        d.dispatchEvent(new Event(SHEET_DRAG));
       }
 
       if (dragState !== 'dragging') return;
@@ -1920,14 +2011,14 @@ function useDialogLifecycle({
       d?.removeEventListener('touchcancel', onTouchEnd);
       cancelSnap();
       cancelSnapRef.current = null;
-      closeMorphRef.current?.cancel();
-      closeMorphRef.current = null;
       if (closeTimerRef.current) {
         clearTimeout(closeTimerRef.current);
         closeTimerRef.current = null;
       }
       const wasClosing = closingRef.current;
       closingRef.current = false;
+      // Here, where every sheet leaves: alone, from over another, or for the next one.
+      ignoreDoubleTap();
       const active = document.activeElement;
       const shouldRestore = !active || active === document.body || Boolean(d?.contains(active));
       if (d) untrackSheet(d);
@@ -1952,13 +2043,22 @@ function useDialogLifecycle({
       stopOpenMorphRef.current = null;
       clearOpenMorphRef.current = null;
       unlockBodyScroll();
-      const prev = previousFocusRef.current;
+      let prev = previousFocusRef.current;
+      // Closed together with the sheet beneath, as Discard does: go back to what opened that one.
+      for (
+        let below = prev?.closest('dialog');
+        below && !below.open;
+        below = prev?.closest('dialog')
+      ) {
+        prev = sheetOpeners.get(below) ?? null;
+        sheetOpeners.delete(below);
+      }
       if (shouldRestore && prev instanceof HTMLElement && prev.isConnected) {
         if (isTextEntryElement(prev)) focusInPlace(prev);
         else prev.focus({ preventScroll: true });
       }
     };
-  }, [open, initialFocus, bodyRef, requestClose]);
+  }, [open, bodyRef, requestClose]);
 
   function dismiss() {
     if (dismissGuard.current?.() !== false) requestClose();
@@ -2019,6 +2119,8 @@ export function PillSheet({
   closeLabel = 'Close dialog',
   ariaLabel,
   hideTitle = false,
+  headAction,
+  footer,
   morphKey,
   pageKey = morphKey,
   sheetRef,
@@ -2037,6 +2139,10 @@ export function PillSheet({
   closeLabel?: string;
   ariaLabel?: string;
   hideTitle?: boolean;
+  /** One quiet control at the end of the title's line, for the content as a whole. */
+  headAction?: ReactNode;
+  /** Controls that stay put above the bar while the content scrolls. */
+  footer?: ReactNode;
   /** Change this value to morph the sheet height smoothly on the B2 open spring. */
   morphKey?: string | number;
   /** Keep this stable during in-page resizes to preserve scroll and focus. */
@@ -2103,6 +2209,7 @@ export function PillSheet({
     prevPageKeyRef.current = pageKey;
     prevMorphKeyRef.current = morphKey;
     if (!open || morphKey === undefined || prevKey === undefined || prevKey === morphKey) return;
+    if (pageChanged) ignoreDoubleTap();
     const d = ref.current;
     const body = bodyRef.current;
     if (!d || !d.open || d.dataset.closing) return;
@@ -2280,13 +2387,15 @@ export function PillSheet({
               {title}
             </h2>
           ) : (
-            <div className="pill-sheet-head">
+            <div className="pill-sheet-head" data-action={headAction ? '' : undefined}>
               <h2 id={titleId}>{title}</h2>
               {subtitle && <p className="pill-sheet-subtitle">{subtitle}</p>}
+              {headAction}
             </div>
           )}
           {children}
         </div>
+        {footer && <div className="pill-sheet-footer">{footer}</div>}
         <div className="pill-sheet-bar">
           <button
             type="button"

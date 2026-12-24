@@ -1,0 +1,81 @@
+/* The pages of the Phrase and Repeats sheets. They sit inside `.directions`, which draws the
+   controls, so a class is doubled where it has to win over that. */
+.pairs.pairs,
+.returns.returns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.returns.returns {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.pairs.pairs > button {
+  gap: 7px;
+}
+.unit,
+.sign {
+  flex: none;
+}
+.sign {
+  margin-right: 6px;
+}
+.pairs .sign {
+  margin: 0;
+}
+.words {
+  display: flex;
+  gap: 5px;
+}
+.words.words > input {
+  flex: 2;
+  font-size: 16px;
+  font-weight: 500;
+  text-align: left;
+  padding-inline: 14px;
+}
+.marks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.marks li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.marks li > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.marks li > small {
+  flex: 1;
+  white-space: nowrap;
+}
+.marks.marks li > button {
+  flex: none;
+  width: 44px;
+  background: none;
+  color: var(--muted);
+}
+.toggle {
+  min-height: 44px;
+}
+.toggle.toggle > button {
+  flex: none;
+  background: none;
+}
+.ending.ending {
+  flex-wrap: wrap;
+}
+.ending > strong {
+  flex: 0 0 5ch;
+}
+.ending.ending > label {
+  flex: 1 1 100px;
+}
+.passes {
+  display: flex;
+  flex: 2 1 150px;
+  gap: 4px;
+}

@@ -22,6 +22,7 @@ import {
   scoreName,
   openingBars,
   METRES,
+  signatures,
   scoreMeta,
   scoreMatches,
   newDrumSheet,
@@ -34,6 +35,7 @@ import {
 import { useScoreList, useScoreLabels } from './score-list';
 import { DrumScore } from './drum-stave';
 import { CoverWash } from './cover-wash';
+import { useDiscardGuard } from './discard-guard';
 import { usePreferences } from './preferences';
 import { moveToDeleted, restoreDeleted } from '@/lib/recently-deleted';
 import { ActionMenu } from './action-menu';
@@ -95,6 +97,11 @@ export function SheetMusicView() {
   const currentFolder = folder && !folders.includes(folder) ? null : folder;
   const moving = folderEdit && 'score' in folderEdit ? folderEdit.score : null;
   const renaming = folderEdit && 'name' in folderEdit ? folderEdit.name : null;
+  const discardFolder = useDiscardGuard({
+    dirty: !!folderEdit && destination.trim() !== (renaming ?? moving?.folder ?? ''),
+    sheet: dialog,
+    what: moving ? 'The score will stay where it is.' : 'The folder will keep its name.',
+  });
   const duplicate =
     !!renaming && destination.trim() !== renaming && folders.includes(destination.trim());
   const invalidName =
@@ -127,7 +134,7 @@ export function SheetMusicView() {
   const filtered = all.filter(
     (s) =>
       (currentFolder === null || (s.folder ?? '') === currentFolder) &&
-      (!meter || (s.meters ?? [s.meter]).some((m) => m === meter)) &&
+      (!meter || signatures(s).some((m) => m === meter)) &&
       (!length || (length === 'short' ? s.bars.length <= 4 : s.bars.length > 4)),
   );
   if (scoreSort === 'Name')
@@ -210,12 +217,13 @@ export function SheetMusicView() {
   }, [library.sheetMusic, creating, previewing]);
 
   function startNew() {
-    setCreating(newDrumSheet('4/4'));
+    // In its folder from the start, so that a copy left behind goes back there.
+    setCreating({ ...newDrumSheet('4/4'), folder: currentFolder || undefined });
   }
 
   function saveNew(sheet: DrumSheet) {
     revealSaved.current = true;
-    mutate((lib) => saveMusic(lib, { ...sheet, folder: currentFolder || undefined }));
+    mutate((lib) => saveMusic(lib, sheet));
     setLength('');
     setMeter('');
     setQuery('');
@@ -250,7 +258,7 @@ export function SheetMusicView() {
 
   /** Drop only the filters that would hide a score just saved. */
   function keepInView(sheet: DrumSheet) {
-    if (meter && !(sheet.meters ?? [sheet.meter]).some((m) => m === meter)) setMeter('');
+    if (meter && !signatures(sheet).some((m) => m === meter)) setMeter('');
     const newLength = sheet.bars.length <= 4 ? 'short' : 'long';
     if (length && length !== newLength) setLength('');
     if (!scoreMatches(sheet, query)) setQuery('');
@@ -409,7 +417,7 @@ export function SheetMusicView() {
         <>
           <div className={styles.tools}>
             <ActionMenu
-              label="Sort scores"
+              label={`Sort scores: ${scoreSort}`}
               trigger={
                 <>
                   {scoreSort}
@@ -671,6 +679,7 @@ export function SheetMusicView() {
           title={moving ? 'Move to folder' : 'Rename folder'}
           subtitle={moving ? scoreName(moving) : undefined}
           sheetRef={dialog}
+          onBeforeDismiss={discardFolder.onBeforeDismiss}
           onClose={() => setFolderEdit(null)}
           initialFocus="input"
           actions={
@@ -718,6 +727,7 @@ export function SheetMusicView() {
           </form>
         </PillSheet>
       )}
+      {discardFolder.prompt}
       {deletingFolder && (
         <PillSheet
           title="Delete folder?"
@@ -777,6 +787,7 @@ export function SheetMusicView() {
           onClose={() => setPreviewing(null)}
           onEdit={(sheet) => saveEdit(previewing, sheet)}
           libraryActions={scoreActions(previewing)}
+          usedIn={linkedTargets(previewing.id).places}
         />
       )}
       {linkedPrompt}

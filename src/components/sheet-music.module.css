@@ -56,6 +56,14 @@
   border-top: 1px solid var(--border-subtle);
   border-radius: 0;
 }
+.when {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 560;
+  font-variant-numeric: tabular-nums;
+}
 .collapsed,
 .action,
 .pick > span:first-child,
@@ -96,6 +104,28 @@
 .action:hover,
 .action:focus-visible {
   color: var(--text);
+}
+/* In the corner of the sheet, level with the title. */
+.fullScreen {
+  position: absolute;
+  top: -10px;
+  right: -8px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--muted);
+}
+.fullScreen:hover {
+  color: var(--text);
+}
+.fullScreen:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -4px;
 }
 .pick {
   padding: 8px 0;
@@ -154,6 +184,7 @@
   display: none;
 }
 @container (max-width: 225px) {
+  .when,
   .score > [role='img'] {
     display: none;
   }
@@ -420,22 +451,34 @@
   color: var(--text);
   font-size: 12px;
 }
-.item .linked,
-.conflict {
-  flex-basis: 100%;
-  margin-top: -6px;
+.about {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
 }
-.conflict {
-  margin-bottom: 6px;
-  color: var(--warning);
+.about > .action {
+  min-height: 44px;
+  padding: 0;
   font-size: 12px;
 }
-.item:has(.linked, .conflict) {
-  flex-wrap: wrap;
+@media (max-width: 420px) {
+  .linkedTo {
+    display: none;
+  }
+}
+.conflict {
+  margin: 0 0 6px;
+  color: var(--warning);
+  font-size: 12px;
 }
 .linkedMessage {
   margin: 0;
   overflow-wrap: anywhere;
+}
+.kept {
+  margin-top: 14px;
+  overflow: hidden;
 }
 .linkChoice {
   display: flex;

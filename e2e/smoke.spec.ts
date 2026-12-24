@@ -1,5 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectSheetView, moreAction, openMoreOptions, switchSheetView } from './pill-helpers';
+import {
+  expectSheetView,
+  moreAction,
+  openMoreOptions,
+  switchSheetView,
+  seeWhatIsThere,
+} from './pill-helpers';
 
 async function createBlank(page: Page) {
   await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
@@ -53,9 +59,8 @@ test('blank chart opens in the editor and the song hub switches arrangements', a
   await page.getByRole('button', { name: 'New arrangement' }).click();
   await page
     .getByRole('dialog', { name: 'New arrangement' })
-    .getByRole('button', { name: 'Save', exact: true })
+    .getByRole('button', { name: 'Create', exact: true })
     .click();
-  await page.getByRole('link', { name: /^Open Arrangement 2 chart/ }).click();
   await expect(page).not.toHaveURL(mainChartUrl);
   await moreAction(page, /^Browse arrangements/);
   await expect(
@@ -105,7 +110,7 @@ test('search opens a saved or catalog song and can create an empty chart or setl
   const matches = page.getByRole('region', { name: 'Search matches' });
   await expect(matches.getByText('Your songs')).toBeVisible();
   await expect(matches.getByRole('button', { name: /Original Provider Song/ })).toHaveCount(1);
-  await expect(matches.getByText('No catalog matches.')).toBeVisible();
+  await expect(matches.getByText('No catalogue matches.')).toBeVisible();
   await matches.getByRole('button', { name: /Original Provider Song/ }).click();
   await expect(page).toHaveURL(chartUrl);
   await page.goto('/');
@@ -153,6 +158,7 @@ test('in-place chart edits and cut page restructuring persist with highlights, b
   await addDialog.getByRole('button', { name: 'Cue', exact: true }).click();
   await page.getByRole('dialog').getByLabel('Cue').fill('Stop on one');
   await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
+  await seeWhatIsThere(page);
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page).toHaveURL(/\/edit$/);
 

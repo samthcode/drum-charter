@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Download, ShieldCheck, Trash2, Upload } from 'lucide-react';
+import { dateLabel } from '@/lib/dates';
 import { checkOffline, serviceWorkers } from '@/lib/offline';
 import { type Backup } from '@/lib/model';
 import { MAX_BACKUP_BYTES } from '@/lib/library-store';
@@ -10,11 +11,14 @@ import { downloadLibraryBackup } from '@/lib/backup';
 import { useRecoveryFiles } from './recovery-files';
 import { pluralize } from '@/lib/format';
 import { backupMusic } from '@/lib/drums';
+import { hasScoreDrafts } from '@/lib/kept';
+import { clearScoreDrafts } from '@/lib/score-drafts';
 import { MAX_PRESETS, mergePresets, parsePreferences } from '@/lib/preferences-core';
 import { AppLink } from './app-link';
 import { useWorkspace, useWorkspaceStatus } from './workspace';
 import { useBackupHealth, usePreferences } from './preferences';
 import { useToast } from './toast';
+import { useBackupCheck } from './use-backup-check';
 import { Button, Busy, ErrorMessage, Field, PillSheet } from './ui';
 import { PillHeroButton, PillIconCell } from './pill-dock';
 import { ChoiceSetting, PageLayout, SettingsGroup, SwitchSetting } from './settings-controls';
@@ -22,14 +26,7 @@ import checkbox from './checkbox.module.css';
 
 /** "12 Dec 2026", or null before the first backup on this device. */
 export function backupDateLabel(iso: string | null): string | null {
-  if (!iso) return null;
-  const parsed = Date.parse(iso);
-  if (!Number.isFinite(parsed)) return null;
-  try {
-    return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(parsed));
-  } catch {
-    return iso.slice(0, 10);
-  }
+  return (iso && dateLabel(iso)) || null;
 }
 
 function OfflineStatus() {
@@ -86,11 +83,12 @@ function OfflineStatus() {
 }
 
 export function BackupPage() {
-  const { library, mutate, retry } = useWorkspace();
-  const { status, error } = useWorkspaceStatus();
+  const { library, mutate, retry, forgetUnsaved } = useWorkspace();
+  const { status, error, leftBehind } = useWorkspaceStatus();
   const { prefs, setPref, replacePrefs } = usePreferences();
   const { backupHealth, markBackupDone, forgetLibraryEdits } = useBackupHealth();
   const { showToast } = useToast();
+  const { reportBackup, outcome } = useBackupCheck();
 
   const input = useRef<HTMLInputElement>(null);
   const [backup, setBackup] = useState<Backup | null>(null);
@@ -123,8 +121,11 @@ export function BackupPage() {
       recovery.offer(library, prefs.includePrefsInBackup ? prefs : undefined);
       return;
     }
-    markBackupDone();
-    showToast('Backup downloaded. Keep the file somewhere safe.');
+    void reportBackup(
+      downloaded,
+      'Backup downloaded. Keep the file somewhere safe.',
+      markBackupDone,
+    );
   }
 
   async function readFile(file?: File) {
@@ -459,6 +460,10 @@ export function BackupPage() {
             This clears all songs, arrangements, saved versions, sheet music and setlists in this
             browser, including Recently deleted. This is permanent. Close other tabs first.
           </p>
+          {(leftBehind.length > 0 || hasScoreDrafts()) && (
+            <p>The unsaved edits and scores kept from earlier are deleted too.</p>
+          )}
+          {outcome}
           <form
             id={deleteFormId}
             className="delete-chart-confirm"
@@ -475,6 +480,8 @@ export function BackupPage() {
                 delete lib.deleted;
                 delete lib.looks;
               });
+              forgetUnsaved();
+              clearScoreDrafts();
               forgetLibraryEdits();
               closeDelete();
               showToast('Local library cleared');

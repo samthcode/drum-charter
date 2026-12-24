@@ -237,7 +237,7 @@ export type SpecimenTarget = { page: SettingsPageId; row?: string };
 
 function targetOf(element: Element | null): SpecimenTarget {
   if (element?.closest('.settings-specimen-head .song-art'))
-    return { page: 'sheet', row: 'listen' };
+    return { page: 'listening', row: 'listen' };
   if (element?.closest('[data-specimen-music]')) return { page: 'sheet', row: 'sheet-music-size' };
   if (element?.closest('.timeline-cue-lyric, .timeline-lyric-cues'))
     return { page: 'sheet', row: 'cues' };

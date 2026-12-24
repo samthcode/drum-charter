@@ -2,21 +2,21 @@
 
 import { useEffect, useRef, type RefObject } from 'react';
 import {
-  beatsPerBar,
   countInBeats,
   countInBeatSounds,
   scheduleClick,
   type ClickSound,
   type CountInLength,
 } from '@/lib/count-in';
+import { barLength } from '@/lib/section-tempo';
+import { clicksPerBar } from '@/lib/tempo-unit';
 import { songClicks, type Click, type FollowTimeline, type Tempo } from '@/lib/play-follow';
+import { songOffset } from '@/lib/song-clock';
 import type { PlayStatus } from './use-play-follow';
 
 /** How far ahead clicks are handed to Web Audio, and how often the queue is topped up. */
 const LOOKAHEAD = 0.14;
 const PUMP_MS = 35;
-/** Re-align audio time to the song clock when they drift further apart than this. */
-const RESYNC = 0.02;
 /**
  * How late a run's first click may be found (the tap's render, a slow device) and still
  * sound, a moment late, rather than be skipped.
@@ -68,16 +68,20 @@ export function usePlayClick({
   useEffect(() => {
     if (!running || !timeline || !count) return;
     let audio = sound === 'silent' ? null : audioRef.current;
-    const beatSeconds = 60 / count.bpm;
-    const leadBeats = countInBeats(count.length, count.meter);
-    const barBeats = beatsPerBar(count.meter);
+    const leadBeats = countInBeats(count.length, count.meter, count.unit);
+    const barBeats = clicksPerBar(count.meter, count.unit);
+    const beatSeconds = barLength(count) / barBeats;
 
     // The count-in's beats run up to the downbeat at 0, skipping the rests of a called one.
     const countClicks = (from: number, to: number): Click[] => {
       const clicks: Click[] = [];
       for (let i = 0; i < leadBeats; i++) {
         const time = -(leadBeats - i) * beatSeconds;
-        if (time >= from && time < to && countInBeatSounds(count.length, i, count.meter))
+        if (
+          time >= from &&
+          time < to &&
+          countInBeatSounds(count.length, i, count.meter, count.unit)
+        )
           clicks.push({ time, accent: i % barBeats === 0 });
       }
       return clicks;
@@ -87,8 +91,6 @@ export function usePlayClick({
     const pending = new Set<() => void>();
     let current: object | null = null;
     let scheduledTo = 0;
-    // Audio time minus song time, fixed for a run so beats don't jitter with each read.
-    let offset: number | null = null;
 
     const pump = () => {
       const now = performance.now();
@@ -102,17 +104,13 @@ export function usePlayClick({
         const { base } = clock as { base: number };
         const first = t < 0 ? -leadBeats * beatSeconds : base;
         scheduledTo = t - first < LATE_START ? Math.min(t, first) : t;
-        offset = null;
       }
-      if (audio) {
-        const fresh = audio.currentTime - t;
-        if (offset === null || Math.abs(fresh - offset) > RESYNC) offset = fresh;
-      }
+      const offset = audio && songOffset(clock, audio, t);
       const to = t + LOOKAHEAD;
       if (to <= scheduledTo) return;
       const clicks = countClicks(scheduledTo, to);
       if (through) {
-        const fallback = timeline.startTempo ?? { bpm: count.bpm, meter: count.meter };
+        const fallback = timeline.startTempo ?? count;
         clicks.push(...songClicks(timeline, fallback, Math.max(0, scheduledTo), to));
       }
       scheduledTo = to;

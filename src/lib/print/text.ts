@@ -1,6 +1,8 @@
 import {
   gridTicks,
   barMeter,
+  meterLabel,
+  meterText,
   openingBars,
   barDirections,
   signAt,
@@ -14,7 +16,9 @@ import {
   type DrumHit,
   type DrumSheet,
 } from '../drums';
+import { shownGrouping } from '../score-marks';
 import type { RenderDocument, RenderSection } from '../render';
+import { chartPlaysText } from '../score-placement';
 import type { ChartLook, ScoreLook } from './look';
 
 /* ───────────── Drum tab ───────────── */
@@ -102,7 +106,7 @@ const inOrder = (hits: DrumHit[]) =>
         (a.mark ?? '').localeCompare(b.mark ?? ''),
     );
 const barKey = (sheet: DrumSheet, index: number) =>
-  barMeter(sheet, index) +
+  meterText(barMeter(sheet, index)) +
   JSON.stringify([
     sheet.bars[index].map((beat) => ({
       division: beat.division,
@@ -134,6 +138,14 @@ export function repeatedBars(sheet: DrumSheet, auto = true): Set<number> {
   return repeated;
 }
 
+/** Whether a bar has directions of its own to print, or follows a sign that ends the bar before. */
+const standsAlone = (sheet: DrumSheet, bar: number) =>
+  !!sheet.expressions?.some((e) => e.at.bar === bar) ||
+  !!sheet.passages?.some((p) => p.endings?.some((e) => e.bar === bar)) ||
+  !!sheet.jumps?.some(
+    (j) => j.bar === bar || (j.bar === bar - 1 && j.kind !== 'segno' && j.kind !== 'coda'),
+  );
+
 /**
  * Plain-text drum tab, two bars to a line so it stays readable on a phone. With `simile`, a
  * run of identical non-empty bars collapses to one bar marked ×N, as the printed repeat signs do.
@@ -143,13 +155,14 @@ export function drumTab(sheet: DrumSheet, simile = true): string {
   const groups: { index: number; times: number }[] = [];
   for (let i = 0; i < sheet.bars.length; i++) {
     const last = groups.at(-1);
-    if (last && repeats.has(i)) last.times++;
+    if (last && repeats.has(i) && !standsAlone(sheet, i)) last.times++;
     else groups.push({ index: i, times: 1 });
   }
   const lines: string[] = [];
   for (let g = 0; g < groups.length; g += 2) {
     for (const { index } of groups.slice(g, g + 2)) {
-      const label = barDirections(sheet, index);
+      const grouping = shownGrouping(sheet, index);
+      const label = (grouping ? `Grouped ${grouping}. ` : '') + barDirections(sheet, index);
       if (label) lines.push('Bar ' + (index + 1) + ' · ' + label.trim());
       for (const [b, beat] of sheet.bars[index].entries())
         for (const h of beat.hits)
@@ -199,20 +212,27 @@ export const escapeMarkdown = (s: string) =>
     .replace(/>/g, '&gt;')
     .replace(/([\\`*_{}\[\]()#+.!|>~-])/g, '\\$1');
 
+type Printed = { sheets: readonly DrumSheet[]; bars?: number | null; cue?: boolean };
 /** The line above a chart's score. Names are optional, but a cut-down score always says so. */
-export function sheetCaption(sheet: DrumSheet, look: ChartLook) {
+export function sheetCaption(
+  sheet: DrumSheet,
+  look: ChartLook,
+  /** Where it is printed, with everything beside it. A cue takes no time to play it in. */
+  { sheets, bars, cue }: Printed,
+) {
   const total = sheet.bars.length;
   const shown = look.notation === 'first' ? openingBars(sheet).bars.length : total;
   return [
     look.showScoreNames && sheet.name?.trim(),
+    !cue && chartPlaysText(sheet, sheets, bars),
     shown < total && `${shown > 1 ? `bars 1–${shown}` : 'bar 1'} of ${total}`,
   ]
     .filter(Boolean)
     .join(' · ');
 }
-function sheetText(sheet: DrumSheet, look: ChartLook, md: boolean) {
+function sheetText(sheet: DrumSheet, look: ChartLook, md: boolean, printed: Printed) {
   const shown = look.notation === 'first' ? openingBars(sheet) : sheet;
-  const caption = sheetCaption(sheet, look);
+  const caption = sheetCaption(sheet, look, printed);
   const tab = drumTab(shown, look.simile);
   if (md) return `${caption ? `*${escapeMarkdown(caption)}*\n\n` : ''}\`\`\`\n${tab}\n\`\`\``;
   return caption ? `${caption}\n${tab}` : tab;
@@ -242,9 +262,9 @@ function sectionText(s: RenderSection, doc: RenderDocument, md: boolean, tabs: {
         ? `> **${e(s.name)}**${detail.length ? ` — ${e(detail.join(' · '))}` : ''}`
         : `!! ${s.name.toUpperCase()}${detail.length ? ` — ${detail.join(' · ')}` : ''}`,
     );
-    return out;
-  }
-  if (!doc.lyricsOnly) {
+    // As on the chart, a cue row shows only its words and its own scores.
+    s = { ...s, lyrics: [], vocalEntry: '', changes: [] };
+  } else if (!doc.lyricsOnly) {
     const heading = [
       `${s.mark ? `${s.mark}. ` : ''}${s.name}`,
       `${s.count}${s.countWord ? ` ${s.countWord}` : ''}`,
@@ -262,7 +282,7 @@ function sectionText(s: RenderSection, doc: RenderDocument, md: boolean, tabs: {
     if (cue.text.trim()) out.push(`↳ ${e(cue.text)}`);
     if (doc.look.tabText)
       for (const sheet of cue.sheets) {
-        out.push(sheetText(sheet, look, md));
+        out.push(sheetText(sheet, look, md, cue));
         tabs.used = true;
       }
   }
@@ -274,7 +294,7 @@ function sectionText(s: RenderSection, doc: RenderDocument, md: boolean, tabs: {
     );
   if (doc.look.tabText)
     for (const sheet of s.sheets) {
-      out.push(sheetText(sheet, look, md));
+      out.push(sheetText(sheet, look, md, s));
       tabs.used = true;
     }
   return out;
@@ -346,7 +366,7 @@ export function setlistText(
 
 export function scoreText(sheet: DrumSheet, look: ScoreLook, md: boolean): string {
   const e = md ? escapeMarkdown : (t: string) => t;
-  const meta = `Drums · ${sheet.meters ? 'Mixed metre' : sheet.meter} · ${sheet.bars.length} bar${sheet.bars.length === 1 ? '' : 's'}`;
+  const meta = `Drums · ${meterLabel(sheet).replace('Mixed', 'Mixed metre')} · ${sheet.bars.length} bar${sheet.bars.length === 1 ? '' : 's'}`;
   const parts = [md ? `# ${e(scoreName(sheet))}` : scoreName(sheet)];
   if (look.showMeta) parts.push(md ? `*${e(meta)}*` : meta);
   const tabs = { used: look.tabText };

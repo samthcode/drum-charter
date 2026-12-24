@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { dragDown } from './pill-helpers';
 
 const button = (scope: Page | Locator, name: string) =>
   scope.getByRole('button', { name, exact: true });
@@ -161,7 +162,7 @@ test('steps on the pad select like beats do, to copy and paste', async ({ page }
   await drag(page, count(editor, 1, 'e'), count(editor, 1, 'a'), -40);
   await expect(selected(editor, 'Count')).toHaveCount(3);
   await expect(editor.getByText('Steps 2–4 selected')).toBeVisible();
-  await expect(editor.getByRole('button', { name: 'Bar 1 · beat 1' })).toBeVisible();
+  await expect(editor.getByText(/1 of 4 Hi-hat, 2 of 4 Snare, 4 of 4 Kick$/)).toBeAttached();
   await editor.getByRole('button', { name: /^Lock instrument/ }).click();
   await button(editor, 'Copy steps 2–4').click();
   await button(editor, 'Beat 2').click();
@@ -185,8 +186,10 @@ test('steps on the pad select like beats do, to copy and paste', async ({ page }
   await count(editor, 1, '&').press('Shift+ArrowLeft');
   await expect(button(editor, 'Copy steps 1–3')).toBeVisible();
 
-  // A new grid and Focus both drop the selection.
+  // A new grid covers the whole beat and keeps it selected. Escape and Focus put it down.
   await button(editor, '1/32').click();
+  await expect(selected(editor, 'Count')).toHaveCount(8);
+  await page.keyboard.press('Escape');
   await expect(selected(editor, 'Count')).toHaveCount(0);
   await expect(button(editor, 'Copy beat 1')).toBeVisible();
   await count(editor, 1, '1').press('Shift+ArrowRight');
@@ -197,10 +200,11 @@ test('steps on the pad select like beats do, to copy and paste', async ({ page }
 
   // One eighth of a split beat has steps of its own.
   await button(editor, 'Split beat').click();
-  await button(editor, 'Beat 1, second eighth').click();
+  await button(editor, 'Beat 1, second quaver').click();
   await drag(page, count(editor, 1, '&'), count(editor, 1, 'a'));
   await expect(selected(editor, 'Count')).toHaveCount(3);
-  await button(editor, 'Copy steps 1–3').click();
+  // Steps count through the bar, so the second eighth starts at the fifth.
+  await button(editor, 'Copy steps 5–7').click();
   await button(editor, 'Beat 4').click();
   await button(editor, 'Paste 3 steps').click();
   await count(editor, 4, 'e').click();
@@ -226,9 +230,14 @@ test('the Settings choice puts pasted beats in a new bar', async ({ page }) => {
 
 test('a bar number selects the whole bar', async ({ page }) => {
   const editor = await newScore(page);
-  // One bar has no tab.
-  await button(editor, 'Bar 1 of 1').click();
+  await button(editor, 'Bar 1').click();
+  await expect(selected(editor, 'Bars')).toHaveCount(1);
   await expect(button(editor, 'Copy bar 1')).toBeEnabled();
+  await expect(button(editor, 'Repeat bar 1')).toBeVisible();
+  // A second tap goes back to writing in the bar.
+  await button(editor, 'Bar 1').click();
+  await expect(selected(editor, 'Bars')).toHaveCount(0);
+  await expect(button(editor, 'Add bar')).toBeVisible();
 });
 
 test.describe('touch', () => {
@@ -255,6 +264,14 @@ test.describe('touch', () => {
     await expect.poll(left).toBeGreaterThan(40);
     await expect(selected(editor, 'Bars')).toHaveCount(0);
 
+    // A touch that lands on a moving row only stops it, so let the flick run out.
+    await expect
+      .poll(async () => {
+        const before = await left();
+        await page.waitForTimeout(100);
+        return (await left()) - before;
+      })
+      .toBe(0);
     await rail.evaluate((el) => el.scrollTo({ left: 0, behavior: 'instant' }));
     const start = await middle(button(editor, 'Bar 3'));
     await touch('touchStart', start.x, start.y);
@@ -278,6 +295,27 @@ test.describe('touch', () => {
     await button(editor, 'Beat 1').tap();
     await expect(button(editor, 'Copy beat 1')).toBeVisible();
   });
+
+  test(
+    'a menu stays inside the sheet, and closes as the sheet is swiped',
+    { tag: '@safari' },
+    async ({ page }) => {
+      const editor = await newScore(page);
+      await button(editor, 'More brushes').tap();
+      const menu = page.getByRole('menu');
+      await expect(menu).toBeVisible();
+      const inner = (await menu.boundingBox())!;
+      const outer = (await editor.boundingBox())!;
+      expect(inner.x).toBeGreaterThanOrEqual(outer.x);
+      expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
+
+      const title = editor.getByRole('heading').first();
+      await dragDown(title, [8, 16, 24, 16, 0]);
+      await expect(menu).toBeHidden();
+      // Only the menu has gone. The sheet went back under the finger, and stays.
+      await expect(editor).toBeVisible();
+    },
+  );
 
   test('a finger dragged along the counts selects steps', async ({ page }) => {
     const editor = await newScore(page);

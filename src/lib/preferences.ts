@@ -1,6 +1,9 @@
 import { z } from 'zod';
+import { CROSS_STICKS } from './drum-style';
+import { EXTRA_SONG_SORTS } from './collection-sort';
 import { DEFAULT_LISTEN_PROVIDER, LISTEN_PROVIDERS, parseListenProviders } from './listen';
 import { DEFAULT_SHEET_MUSIC_SCALE, SHEET_MUSIC_SCALE_MAX, SHEET_MUSIC_SCALE_MIN } from './drums';
+import { parsePlayback, parsePlayer } from './playback/settings';
 import { legacyRecentRows, parsePresets } from './preferences-core';
 
 export * from './preferences-core';
@@ -53,6 +56,7 @@ const PreferencesFields = z.object({
     .default(DEFAULT_SHEET_MUSIC_SCALE),
   chartDensity: ChartDensitySchema.default('standard'),
   drumPasteMode: DrumPasteModeSchema.default('overwrite'),
+  crossStick: z.enum(CROSS_STICKS).default('cross'),
   defaultHighlights: DefaultHighlightsSchema.default('chorus-bridge'),
   highlightPalette: HighlightPaletteSchema.default('orchid'),
   showPinnedCues: z.boolean().default(true),
@@ -70,7 +74,9 @@ const PreferencesFields = z.object({
   pinnedSetlistId: z.string().max(120).nullable().default(null),
   recentRows: RecentRowsSchema.default(2),
   homeSongTarget: HomeSongTargetSchema.default('latest'),
+  // Keep to these four: earlier versions refuse a whole backup over a value they don't know.
   songsSort: CollectionSortValueSchema.default('name-asc'),
+  songsExtraSort: z.enum(EXTRA_SONG_SORTS).nullable().catch(null),
   setlistsSort: CollectionSortValueSchema.default('edited-desc'),
   arrangementsSort: ArrangementSortValueSchema.default('original'),
   searchProvider: SearchProviderSchema.default('itunes'),
@@ -91,11 +97,14 @@ const PreferencesFields = z.object({
   listenDrumCams: z.boolean().default(true),
   timingInspector: z.boolean().default(false),
   visualBeatFlash: z.boolean().default(true),
+  playback: z.unknown().default(null).transform(parsePlayback),
+  player: z.unknown().default(null).transform(parsePlayer),
 
   // Gig & Stage
   keepAwake: KeepAwakeModeSchema.default('gig'),
   gigStartFocus: z.boolean().default(false),
   gigSwipeNav: z.boolean().default(true),
+  gigShowEstimates: z.boolean().default(true),
   gigUniformScale: z.boolean().default(false),
   gigShowUpNext: z.boolean().default(true),
   pedalNext: z.string().max(32).default('PageDown'),

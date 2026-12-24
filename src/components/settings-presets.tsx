@@ -26,6 +26,7 @@ import { groupSummary, settingsPageTitle } from '@/lib/settings-catalogue';
 import { uid } from '@/lib/uid';
 import { usePreferences } from './preferences';
 import { useToast } from './toast';
+import { useDiscardGuard } from './discard-guard';
 import { Field, PillSheet, type PillSheetHandle } from './ui';
 import { PillHeroButton, PillIconCell } from './pill-dock';
 import checkbox from './checkbox.module.css';
@@ -301,6 +302,12 @@ export function PresetSheet({
         : '';
   const ready = Boolean(trimmed) && groups.length > 0 && !problem;
 
+  const discard = useDiscardGuard({
+    dirty: !done && trimmed !== (preset?.name ?? ''),
+    sheet: sheetRef,
+    what: preset ? 'The new name will be lost.' : 'This preset has not been saved yet.',
+  });
+
   function toggle(group: SettingsGroup, on: boolean) {
     setGroups((current) =>
       SETTINGS_GROUPS.filter((item) => (item === group ? on : current.includes(item))),
@@ -351,73 +358,79 @@ export function PresetSheet({
   }
 
   return (
-    <PillSheet
-      title={preset ? 'Edit preset' : 'Save as preset'}
-      subtitle={
-        preset
-          ? 'Save replaces it with your current settings.'
-          : 'Keeps your settings as they are now.'
-      }
-      onClose={onClose}
-      sheetRef={sheetRef}
-      initialFocus="input[type='text']"
-      actions={
-        <>
-          {preset && (
-            <PillIconCell label={`Delete ${preset.name}`} divided onClick={remove}>
-              <Trash2 size={16} aria-hidden="true" />
-            </PillIconCell>
-          )}
-          <span className="pill-sheet-context">
-            {groups.length ? `${groups.length} of ${SETTINGS_GROUPS.length} pages` : 'Pick a page'}
-          </span>
-          <PillHeroButton type="submit" form={formId} disabled={!ready}>
-            Save
-          </PillHeroButton>
-        </>
-      }
-    >
-      <form
-        id={formId}
-        className="settings-preset-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          save();
-        }}
+    <>
+      <PillSheet
+        title={preset ? 'Edit preset' : 'Save as preset'}
+        subtitle={
+          preset
+            ? 'Save replaces it with your current settings.'
+            : 'Keeps your settings as they are now.'
+        }
+        onClose={onClose}
+        onBeforeDismiss={discard.onBeforeDismiss}
+        sheetRef={sheetRef}
+        initialFocus="input[type='text']"
+        actions={
+          <>
+            {preset && (
+              <PillIconCell label={`Delete ${preset.name}`} divided onClick={remove}>
+                <Trash2 size={16} aria-hidden="true" />
+              </PillIconCell>
+            )}
+            <span className="pill-sheet-context">
+              {groups.length
+                ? `${groups.length} of ${SETTINGS_GROUPS.length} pages`
+                : 'Pick a page'}
+            </span>
+            <PillHeroButton type="submit" form={formId} disabled={!ready}>
+              Save
+            </PillHeroButton>
+          </>
+        }
       >
-        <Field label="Name">
-          <input
-            type="text"
-            value={name}
-            maxLength={PRESET_NAME_MAX}
-            placeholder="Dark stage"
-            autoComplete="off"
-            aria-invalid={problem ? true : undefined}
-            aria-describedby={problem ? problemId : undefined}
-            onChange={(event) => setName(event.target.value)}
-          />
-        </Field>
-        {problem && (
-          <p className="settings-preset-problem" id={problemId} role="alert">
-            {problem}
-          </p>
-        )}
-        <fieldset className="settings-preset-groups">
-          <legend>Includes</legend>
-          {SETTINGS_GROUPS.map((group) => (
-            <label key={group} className="settings-preset-group">
-              <input
-                type="checkbox"
-                className={checkbox.checkbox}
-                checked={groups.includes(group)}
-                onChange={(event) => toggle(group, event.target.checked)}
-              />
-              <span>{settingsPageTitle(group)}</span>
-              <span className="settings-preset-summary">{groupSummary(group, prefs)}</span>
-            </label>
-          ))}
-        </fieldset>
-      </form>
-    </PillSheet>
+        <form
+          id={formId}
+          className="settings-preset-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            save();
+          }}
+        >
+          <Field label="Name">
+            <input
+              type="text"
+              value={name}
+              maxLength={PRESET_NAME_MAX}
+              placeholder="Dark stage"
+              autoComplete="off"
+              aria-invalid={problem ? true : undefined}
+              aria-describedby={problem ? problemId : undefined}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </Field>
+          {problem && (
+            <p className="settings-preset-problem" id={problemId} role="alert">
+              {problem}
+            </p>
+          )}
+          <fieldset className="settings-preset-groups">
+            <legend>Includes</legend>
+            {SETTINGS_GROUPS.map((group) => (
+              <label key={group} className="settings-preset-group">
+                <input
+                  type="checkbox"
+                  className={checkbox.checkbox}
+                  checked={groups.includes(group)}
+                  onChange={(event) => toggle(group, event.target.checked)}
+                />
+                <span>{settingsPageTitle(group)}</span>
+                <span className="settings-preset-summary">{groupSummary(group, prefs)}</span>
+              </label>
+            ))}
+          </fieldset>
+        </form>
+      </PillSheet>
+      {discard.prompt}
+    </>
   );
 }

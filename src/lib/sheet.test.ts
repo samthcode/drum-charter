@@ -29,6 +29,7 @@ import {
   noteText,
   preferredView,
   redetectWithEdits,
+  sectionTimingDraft,
   vocalEntryLabel,
   vocalEntryText,
   vocalOffset,
@@ -49,14 +50,15 @@ describe('timeline tempo changes', () => {
     const repeat = { ...scoped, id: 'repeat' };
     const back = newSection();
     const sections = [opening, carried, newSection(), scoped, repeat, back, newSection()];
+    const at = (bpm: number) => [{ bar: 1, tempo: { bpm, meter: '4/4' } }];
     expect([...timelineTempoChanges(sections, 120)]).toEqual([
-      [carried.id, [{ bar: 1, bpm: 110 }]],
-      [scoped.id, [{ bar: 1, bpm: 98 }]],
-      [back.id, [{ bar: 1, bpm: 110 }]],
+      [carried.id, at(110)],
+      [scoped.id, at(98)],
+      [back.id, at(110)],
     ]);
   });
 
-  it('uses the last played bar across cues, ignoring metre-only and out-of-range changes', () => {
+  it('uses the last played bar across cues, saying a metre again on the next row it reaches', () => {
     const verse = newSection();
     verse.bars = 8;
     verse.changes = [120, null, 132, 132, 140].map((bpm, i) => ({
@@ -67,16 +69,24 @@ describe('timeline tempo changes', () => {
       note: '',
     }));
     const cue = { ...newSection(), cue: true, bpm: 100 };
+    const next = newSection();
     const chorus = newSection();
-    expect([...timelineTempoChanges([verse, newSection(), cue, chorus], null)]).toEqual([
+    expect([...timelineTempoChanges([verse, next, cue, chorus], null)]).toEqual([
       [
         verse.id,
         [
-          { bar: 1, bpm: 120 },
-          { bar: 5, bpm: 132 },
+          { bar: 1, tempo: { bpm: 120, meter: '4/4' } },
+          { bar: 3, meter: '3/4' },
+          { bar: 5, tempo: { bpm: 132, meter: '3/4' } },
         ],
       ],
-      [chorus.id, [{ bar: 1, bpm: 100 }]],
+      [next.id, [{ bar: 1, meter: '3/4' }]],
+      [chorus.id, [{ bar: 1, tempo: { bpm: 100, meter: '3/4' } }]],
+    ]);
+    // Kept to its own section, only the way back needs saying.
+    verse.changeScope = 'section';
+    expect(timelineTempoChanges([verse, next], 110, '4/4').get(next.id)).toEqual([
+      { bar: 1, tempo: { bpm: 110, meter: '4/4' }, meter: '4/4' },
     ]);
   });
 });
@@ -231,7 +241,10 @@ describe('lyrics-only songs', () => {
     chart.content.sections = [section];
     const doc = buildRenderDocument(song, chart.content);
     expect(doc.sections[0].count).toBe('14+[2 stop reintro]');
-    expect(doc.sections[0].notes).toBe('');
+    expect(doc.sections[0].bars).toBe(16);
+    expect(doc.totalBars).toBe(16);
+    // The count says how long the section is; the notes say what to play in it.
+    expect(doc.sections[0].notes).toBe('kept in the backup');
     expect(doc.warnings.join(' ')).not.toContain('unknown bar');
     expect(section.notes).toBe('kept in the backup');
   });
@@ -246,7 +259,9 @@ describe('chart sheet columns', () => {
     applyNoteText(section, 'Open hats');
     expect(barText(section)).toBe('8 + 8');
     expect(noteText(section)).toBe('Open hats');
-    expect(section.bars).toBe(8);
+    expect(section.bars).toBe(16);
+    applyBarText(section, 'vamp');
+    expect(section.bars).toBeNull();
     const legacyRefrain = SectionSchema.parse({
       ...newSection('Refrain', 'chorus'),
       role: 'refrain',
@@ -539,7 +554,7 @@ describe('vocal entry', () => {
     chart.content.sections = chart.source.lines.map((line) => newSection('', 'verse', [line]));
     const target = chart.content.sections[1];
     const draft = {
-      timing: { bpm: null, ...withVocalOffset(4) },
+      timing: { ...sectionTimingDraft(target), ...withVocalOffset(4) },
       role: target.role,
       roleTouched: false,
       isCue: false,

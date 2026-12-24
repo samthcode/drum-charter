@@ -1,20 +1,21 @@
 'use client';
 
-import { COLLECTION_SORTS, type CollectionSort } from '@/lib/collection-sort';
-import { syncSortPreference } from '@/lib/preferences-core';
+import {
+  COLLECTION_SORTS,
+  EXTRA_SONG_SORTS,
+  type CollectionSort,
+  type SongSort,
+} from '@/lib/collection-sort';
+import { syncSortPreference, type Preferences } from '@/lib/preferences-core';
 import { usePreferences } from './preferences';
 
 export function useCollectionSort(
-  collection: 'songs' | 'setlists' | 'arrangements',
+  collection: 'setlists' | 'arrangements',
   fallback: CollectionSort,
 ) {
   const { prefs, setPref } = usePreferences();
   const prefOrder: CollectionSort =
-    collection === 'songs'
-      ? prefs.songsSort
-      : collection === 'setlists'
-        ? prefs.setlistsSort
-        : prefs.arrangementsSort;
+    collection === 'setlists' ? prefs.setlistsSort : prefs.arrangementsSort;
   const isValid =
     (prefOrder === 'original' && fallback === 'original') ||
     COLLECTION_SORTS.some((option) => option.value === prefOrder);
@@ -22,13 +23,24 @@ export function useCollectionSort(
 
   function choose(next: CollectionSort) {
     syncSortPreference(collection, next);
-    if (collection === 'songs' && next !== 'original') {
-      setPref('songsSort', next);
-    } else if (collection === 'setlists' && next !== 'original') {
+    if (collection === 'setlists' && next !== 'original') {
       setPref('setlistsSort', next);
     } else if (collection === 'arrangements') {
       setPref('arrangementsSort', next);
     }
   }
   return [order, choose] as const;
+}
+
+export function useSongSort() {
+  const { prefs, updatePrefs } = usePreferences();
+  function choose(next: SongSort) {
+    const extra = EXTRA_SONG_SORTS.find((order) => order === next) ?? null;
+    if (!extra) syncSortPreference('songs', next as CollectionSort);
+    updatePrefs({
+      songsExtraSort: extra,
+      ...(extra ? {} : { songsSort: next as Preferences['songsSort'] }),
+    });
+  }
+  return [prefs.songsExtraSort ?? prefs.songsSort, choose] as const;
 }

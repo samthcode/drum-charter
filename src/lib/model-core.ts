@@ -2,6 +2,7 @@ import { uid } from './uid';
 import type { ChartAppearance } from './appearance-core';
 import { preserveRemovedMusic, restoreLinkedMusic, type DrumSheet } from './drums';
 import type { Preferences } from './preferences-core';
+import type { TempoUnit } from './tempo-unit';
 import type { ChartEdits, ChartLook, ScoreEdits, ScoreLook, SectionException } from './print/look';
 
 export const DEFAULT_SEARCH_PROVIDER = 'itunes' as const;
@@ -57,6 +58,7 @@ export type SectionChange = {
   bar: number;
   bpm: number | null;
   meter: string;
+  tempoUnit?: TempoUnit;
   note: string;
 };
 
@@ -80,6 +82,12 @@ export type Section = {
   meter: string;
   /** Absent on older charts, which carry tempo changes forward. */
   bpmScope?: 'section' | 'following';
+  /** Absent on older charts, whose metre changes carry on. */
+  meterScope?: 'section';
+  /** Absent on older charts, whose changes inside a section carry on after it. */
+  changeScope?: 'section';
+  /** What this section's tempo counts from here on, when that differs from the one before it. */
+  tempoUnit?: TempoUnit;
   /** Early and late are mutually exclusive. Zero beats means no automatic correction. */
   pickupBeats?: number;
   vocalDelayBeats?: number;
@@ -191,7 +199,10 @@ export type ChartContent = {
   lyricCues?: LyricCue[];
   bpm: number | null;
   bpmAuto?: boolean;
+  /** Never shown or read: every chart has 'quarter' here, whatever its metre. See tempoUnit. */
   beatUnit: 'quarter' | 'dotted-quarter' | 'eighth' | 'half';
+  /** What the BPM counts. Absent on older charts, which count the metre's written beat. */
+  tempoUnit?: TempoUnit;
   meter: string;
   notes: string;
   sections: Section[];
@@ -244,6 +255,8 @@ export type SetlistEntryRecord = {
   pinnedView?: 'chart' | 'lyrics';
   // Optional v1 last-opened view for this entry in this setlist.
   lastView?: 'chart' | 'lyrics';
+  // Optional v1: gaps the pre-gig check was told are fine for this entry.
+  gigOkay?: ('copy' | 'empty' | 'tempo' | 'bars')[];
 };
 
 export type Setlist = {
@@ -259,7 +272,16 @@ export type Setlist = {
 export type DeletedItem = { id: string; deletedAt: string } & (
   | { kind: 'folder'; name: string; scores: { index: number; score: DrumSheet }[] }
   | { kind: 'score'; score: DrumSheet; index: number }
-  | { kind: 'song' | 'chart'; song: Song; charts: Chart[]; versions: ChartVersion[]; index: number }
+  | {
+      kind: 'song' | 'chart';
+      song: Song;
+      charts: Chart[];
+      versions: ChartVersion[];
+      /** Its place in `Library.charts`. */
+      index: number;
+      /** Optional v1: the song's arrangements as one was deleted, itself included, oldest first. */
+      siblings?: string[];
+    }
   | { kind: 'setlist'; setlist: Setlist; versions: ChartVersion[] }
 );
 export type Library = {
@@ -424,10 +446,13 @@ export function roleLabel(role: Role): string {
 export function resolveSectionTitles(sections: Section[]): Section[] {
   const totals = new Map<Role, number>();
   for (const section of sections) {
-    if (!section.candidate) totals.set(section.role, (totals.get(section.role) ?? 0) + 1);
+    // A cue row keeps the type it had as a section, but is not one of the song's sections.
+    if (!section.candidate && !section.cue)
+      totals.set(section.role, (totals.get(section.role) ?? 0) + 1);
   }
   const counts = new Map<Role, number>();
   return sections.map((section) => {
+    if (section.cue) return section;
     const count = section.candidate ? 0 : (counts.get(section.role) ?? 0) + 1;
     if (!section.candidate) counts.set(section.role, count);
     if (section.titleMode !== 'auto') return section;
@@ -575,6 +600,28 @@ export function duplicateChart(chart: Chart, name = `${chart.content.name} (copy
     updatedAt: now(),
     automaticName: 'custom',
     content: { ...copy.content, name },
+  };
+}
+
+/** Freeze a working arrangement as its next saved version, ready to add to `library.versions`. */
+export function newVersion(library: Library, chartId: string): ChartVersion | undefined {
+  const chart = library.charts.find((item) => item.id === chartId);
+  const song = chart && library.songs.find((item) => item.id === chart.songId);
+  if (!chart || !song) return undefined;
+  const numbers = library.versions
+    .filter((version) => version.chartId === chartId)
+    .map((version) => version.number);
+  return {
+    id: uid(),
+    chartId,
+    song: structuredClone(song),
+    number: Math.max(0, ...numbers) + 1,
+    createdAt: now(),
+    content: structuredClone(chart.content),
+    lyricsPermitted: chart.source.permitted,
+    attribution: chart.source.attribution,
+    sourceWarnings: structuredClone(chart.source.warnings),
+    source: structuredClone(chart.source),
   };
 }
 

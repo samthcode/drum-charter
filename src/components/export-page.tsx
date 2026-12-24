@@ -32,6 +32,7 @@ import { pluralize } from '@/lib/format';
 import { downloadFile } from '@/lib/library-store';
 import type { Library } from '@/lib/model-core';
 import { useAppSearchParams as useSearchParams } from '@/lib/navigation';
+import { onPageLeave } from '@/lib/page-leave';
 import type { Hit, Page } from '@/lib/print/display';
 import { unprintable } from '@/lib/print/fonts';
 import { layoutChart, layoutScore, layoutSet } from '@/lib/print/layout';
@@ -51,6 +52,7 @@ import {
   type SectionKey,
 } from '@/lib/print/look';
 import { chartText, scoreText, setlistText } from '@/lib/print/text';
+import { readExportSelection, selectionSetlist } from '@/lib/export-selection';
 import { resolveSetlistEntry, setlistExport } from '@/lib/setlists';
 import {
   CreatePresetSheet,
@@ -68,11 +70,13 @@ import { NotFoundPage } from './not-found';
 import { PillAnchorLink, PillDock, PillHeroButton, PillIconCell } from './pill-dock';
 import { PRINT_FONT_CSS, PrintPage, type HitHandlers } from './print-page';
 import { useToast } from './toast';
+import { useCrossStick } from './use-cross-stick';
 import { EmptyState } from './ui';
 import { useWorkspace } from './workspace';
 import styles from './export-page.module.css';
 
-export type ExportTarget = { kind: 'chart' | 'setlist' | 'score'; id: string };
+export type ExportTarget =
+  { kind: 'chart' | 'setlist' | 'score'; id: string } | { kind: 'songs'; id?: undefined };
 
 type Groups = readonly ControlGroup<AnyLook>[];
 type Sections = Record<string, SectionException>;
@@ -116,6 +120,7 @@ function useSubject(target: ExportTarget): Subject | null {
   const { library } = useWorkspace();
   // Opened from an arrangement on the song hub: Back returns there, keeping its Current.
   const hub = useSearchParams().get('hub');
+  const [chosen] = useState(() => (target.kind === 'songs' ? readExportSelection() : []));
   return useMemo((): Subject | null => {
     if (target.kind === 'chart') {
       const chart = library.charts.find((item) => item.id === target.id);
@@ -154,22 +159,31 @@ function useSubject(target: ExportTarget): Subject | null {
         },
       };
     }
-    if (target.kind === 'setlist') {
-      const setlist = library.setlists.find((item) => item.id === target.id);
-      if (!setlist) return null;
+    if (target.kind === 'setlist' || target.kind === 'songs') {
+      const selection = target.kind === 'songs';
+      const setlist = selection
+        ? selectionSetlist(library, chosen)
+        : library.setlists.find((item) => item.id === target.id);
+      if (!setlist || (selection && !setlist.entries.length)) return null;
       const build = (look: AnyLook) => setlistExport(library, setlist, look as ChartLook);
       const missing = setlist.entries.some((entry) => !resolveSetlistEntry(library, entry));
       const firstEntry = setlist.entries[0];
       const firstResolved = firstEntry ? resolveSetlistEntry(library, firstEntry) : undefined;
       return {
         kind: 'chart',
-        groups: SETLIST_CONTROLS as Groups,
+        // Chosen songs have no transitions between them to print.
+        groups: (selection
+          ? SETLIST_CONTROLS.map((group) => ({
+              ...group,
+              controls: group.controls.filter((control) => control.key !== 'transitions'),
+            }))
+          : SETLIST_CONTROLS) as Groups,
         title: setlist.name,
-        sub: `Setlist · ${pluralize(setlist.entries.length, 'song')}`,
-        backHref: `/setlists/${setlist.id}`,
-        backLabel: 'Back to setlist',
+        sub: `${selection ? 'Selection' : 'Setlist'} · ${pluralize(setlist.entries.length, 'song')}`,
+        backHref: selection ? '/songs' : `/setlists/${setlist.id}`,
+        backLabel: selection ? 'Back to Songs' : 'Back to setlist',
         fileName: exportFileName({ title: setlist.name }),
-        contentKey: `setlist:${setlist.id}:${setlist.updatedAt}:${firstResolved?.chart.updatedAt ?? ''}`,
+        contentKey: `setlist:${selection ? firstEntry.id : setlist.id}:${setlist.updatedAt}:${firstResolved?.chart.updatedAt ?? ''}`,
         stored: setlist.exportLook,
         sections: undefined,
         blocked: missing
@@ -180,7 +194,12 @@ function useSubject(target: ExportTarget): Subject | null {
         produce: (look) => {
           const { cover, entries } = build(look);
           return {
-            pages: () => layoutSet(cover, entries, look as ChartLook),
+            pages: () =>
+              layoutSet(
+                selection ? { ...cover, kind: 'Selection' } : cover,
+                entries,
+                look as ChartLook,
+              ),
             text: (md) => setlistText(setlist, entries, look as ChartLook, md),
           };
         },
@@ -222,7 +241,7 @@ function useSubject(target: ExportTarget): Subject | null {
         lib.looks.scoreLooks[sheet.id] = stored(choice);
       },
     };
-  }, [library, target.kind, target.id, hub]);
+  }, [library, target.kind, target.id, hub, chosen]);
 }
 
 // A landscape phone is too short for a bottom sheet, so it gets the side-by-side layout too.
@@ -290,7 +309,9 @@ export function ExportPage({ target }: { target: ExportTarget }) {
   if (!subject)
     return (
       <NotFoundPage title="Nothing to export here">
-        This {target.kind === 'score' ? 'score' : target.kind} isn’t saved on this device.
+        {target.kind === 'songs'
+          ? 'Choose some songs in Songs, then export them from there.'
+          : `This ${target.kind} isn’t saved on this device.`}
       </NotFoundPage>
     );
   return <ExportEditor key={`${target.kind}:${target.id}`} subject={subject} />;
@@ -371,9 +392,9 @@ function ExportEditor({ subject }: { subject: Subject }) {
   }, [choice, flush]);
   useEffect(() => {
     // Leaving the page (or the tab) saves at once.
-    window.addEventListener('pagehide', flush);
+    const stop = onPageLeave(flush, { first: true });
     return () => {
-      window.removeEventListener('pagehide', flush);
+      stop();
       flush();
     };
   }, [flush]);
@@ -381,9 +402,11 @@ function ExportEditor({ subject }: { subject: Subject }) {
   // Layout follows the controls a beat behind, so sliders and drags stay smooth on long charts.
   const deferredLook = useDeferredValue(look);
   const deferredSections = useDeferredValue(choice.sections);
+  const crossStick = useCrossStick();
   const output = useMemo(
     () => subject.produce(deferredLook, deferredSections),
-    [subject, deferredLook, deferredSections],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the engraving reads the cross-stick style
+    [subject, deferredLook, deferredSections, crossStick],
   );
   const pages = useMemo(() => (format === 'pdf' ? output.pages() : []), [output, format]);
   const text = useMemo(
@@ -397,7 +420,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
   const thumbs = useMemo(
     () =>
       options.map((option): Preset => {
-        const key = `${subject.contentKey}|${option.id}|${JSON.stringify(option.look)}`;
+        const key = `${crossStick}|${subject.contentKey}|${option.id}|${JSON.stringify(option.look)}`;
         return {
           id: option.id,
           name: option.name,
@@ -405,7 +428,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
           thumb: cachedThumb(key, () => subject.thumb(option.look, {})),
         };
       }),
-    [options, subject],
+    [options, subject, crossStick],
   );
   const currentPreset = thumbs.find((item) => item.id === preset.id) ?? thumbs[0];
 

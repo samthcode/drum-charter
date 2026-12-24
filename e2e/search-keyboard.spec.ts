@@ -220,31 +220,35 @@ test.describe('touch with the keyboard up', () => {
     await expect(page.getByRole('heading', { name: song.title, exact: true })).toBeVisible();
   });
 
-  test('bar presets, field switches and save work on the first tap', async ({ page }) => {
-    const fixture = await setup(page, { width: 360, height: 780 });
-    await page.goto(`/charts/${fixture.first.chart.id}/edit`);
-    await page.getByRole('button', { name: 'Edit Verse 1 type', exact: true }).tap();
-    const sheet = page.getByRole('dialog');
-    const bars = sheet.getByLabel('Bar count or expression');
-    await bars.tap();
-    await expect(bars).toBeFocused();
-    await showKeyboard(page, 360);
-    const preset = sheet.getByRole('button', { name: '16', exact: true });
-    await preset.tap();
-    await expect(bars).toHaveValue('16');
-    await expect(bars).toBeFocused();
-    await expect(preset).toHaveAttribute('aria-pressed', 'true');
-    await sheet.getByRole('button', { name: 'Unset' }).tap();
-    await expect(bars).toHaveValue('');
-    await bars.fill('12');
-    await sheet.getByLabel('Section notes').tap();
-    await expect(sheet.getByLabel('Section notes')).toBeFocused();
-    await sheet.getByRole('button', { name: 'Save', exact: true }).tap();
-    await showKeyboard(page, null);
-    await expect(sheet).toHaveCount(0);
-    await page.getByRole('button', { name: 'Edit Verse 1 type', exact: true }).tap();
-    await expect(bars).toHaveValue('12');
-  });
+  test(
+    'bar presets, field switches and save work on the first tap',
+    { tag: '@safari' },
+    async ({ page }) => {
+      const fixture = await setup(page, { width: 360, height: 780 });
+      await page.goto(`/charts/${fixture.first.chart.id}/edit`);
+      await page.getByRole('button', { name: 'Edit Verse 1 type', exact: true }).tap();
+      const sheet = page.getByRole('dialog');
+      const bars = sheet.getByLabel('Bar count or expression');
+      await bars.tap();
+      await expect(bars).toBeFocused();
+      await showKeyboard(page, 360);
+      const preset = sheet.getByRole('button', { name: '16', exact: true });
+      await preset.tap();
+      await expect(bars).toHaveValue('16');
+      await expect(bars).toBeFocused();
+      await expect(preset).toHaveAttribute('aria-pressed', 'true');
+      await sheet.getByRole('button', { name: 'Unset' }).tap();
+      await expect(bars).toHaveValue('');
+      await bars.fill('12');
+      await sheet.getByLabel('Section notes').tap();
+      await expect(sheet.getByLabel('Section notes')).toBeFocused();
+      await sheet.getByRole('button', { name: 'Save', exact: true }).tap();
+      await showKeyboard(page, null);
+      await expect(sheet).toHaveCount(0);
+      await page.getByRole('button', { name: 'Edit Verse 1 type', exact: true }).tap();
+      await expect(bars).toHaveValue('12');
+    },
+  );
 
   test('Bars stays editable through repeated keyboard dismissal and a rapid resize', async ({
     page,
@@ -268,6 +272,61 @@ test.describe('touch with the keyboard up', () => {
     await expect(bars).toHaveValue('16');
     await sheet.getByRole('button', { name: 'Save', exact: true }).tap();
     await expect(sheet).toHaveCount(0);
+  });
+
+  test('a tap presses the button it went down on, though the keyboard moves the sheet under it', async ({
+    page,
+  }) => {
+    const fixture = await setup(page, { width: 428, height: 780 });
+    await page.goto(`/charts/${fixture.first.chart.id}/edit`);
+    await page.getByRole('button', { name: 'Edit Verse 1 type', exact: true }).tap();
+    const sheet = page.getByRole('dialog');
+    const bars = sheet.getByLabel('Bar count or expression');
+    const session = await page.context().newCDPSession(page);
+    const touch = (
+      type: 'touchStart' | 'touchMove' | 'touchEnd',
+      touchPoints: { x: number; y: number }[],
+    ) => session.send('Input.dispatchTouchEvent', { type, touchPoints });
+    const middle = async (name: string) => {
+      const box = (await sheet.getByRole('button', { name, exact: true }).boundingBox())!;
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    };
+    const atRest = async (name: string) => {
+      await sheet.getByRole('button', { name, exact: true }).tap({ trial: true });
+      return middle(name);
+    };
+    const movedFrom = (name: string, y: number) =>
+      expect.poll(async () => Math.abs((await middle(name)).y - y)).toBeGreaterThan(40);
+
+    // The keyboard comes up between finger down and finger up.
+    await bars.tap();
+    const sixteen = await atRest('16');
+    await touch('touchStart', [sixteen]);
+    await showKeyboard(page, 430);
+    await movedFrom('16', sixteen.y);
+    await touch('touchEnd', []);
+    await expect(bars).toHaveValue('16');
+    await expect(bars).toBeFocused();
+
+    // The same as it goes down.
+    const eight = await atRest('8');
+    await touch('touchStart', [eight]);
+    await bars.blur();
+    await showKeyboard(page, null);
+    await movedFrom('8', eight.y);
+    await touch('touchEnd', []);
+    await expect(bars).toHaveValue('8');
+
+    // A finger that slides away was not a tap, wherever the button has gone.
+    await bars.tap();
+    const four = await atRest('4');
+    await touch('touchStart', [four]);
+    await showKeyboard(page, 430);
+    await movedFrom('4', four.y);
+    await touch('touchMove', [{ x: four.x, y: four.y + 30 }]);
+    await touch('touchEnd', []);
+    await atRest('4');
+    await expect(bars).toHaveValue('8');
   });
 
   test('starting the click uses the tempo just typed without needing Done', async ({ page }) => {

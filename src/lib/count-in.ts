@@ -1,4 +1,7 @@
 import type { Preferences } from './preferences';
+import { clicksPerBar, tempoBeats, type TempoUnit } from './tempo-unit';
+
+export { beatsPerBar } from './tempo-unit';
 
 export type ClickSound = Preferences['clickSound'];
 export type CountInLength = Preferences['countInLength'];
@@ -10,48 +13,51 @@ export type ClickOptions = {
   countIn: CountInLength;
   volume: number; // 10..100
   meter?: string;
+  /** What the BPM counts, when it is not the metre's written beat. */
+  unit?: TempoUnit;
 };
 
-/** Parse the beats per bar from a meter string like "4/4", "3/4", "6/8". Falls back to 4. */
-export function beatsPerBar(meter?: string): number {
-  if (!meter) return 4;
-  const match = meter.trim().match(/^(\d{1,2})\/(\d{1,2})$/);
-  if (!match) return 4;
-  const top = Number(match[1]);
-  if (!Number.isInteger(top) || top < 1 || top > 16) return 4;
-  return top;
-}
-
 /** Beats in a count-in: none, one bar, or two (a called count-in is two bars long). */
-export function countInBeats(length: CountInLength, meter?: string): number {
-  const bar = beatsPerBar(meter);
+export function countInBeats(length: CountInLength, meter?: string, unit?: TempoUnit): number {
+  const bar = clicksPerBar(meter, unit);
   if (length === 'none') return 0;
   return length === '1bar' ? bar : bar * 2;
 }
 
 /**
  * Beats of the first bar that click in a called count-in ("1 … 2 … 1 2 3 4"): beat one and the
- * middle of an even bar (beat 3 in 4/4, 4 in 6/8), or just beat one in an odd bar.
+ * middle of an even bar (beat 3 in 4/4, 4 in 6/8 counted in quavers), or just beat one in an odd
+ * bar or one of two beats.
  */
-export function callBeats(meter?: string): number[] {
-  const bar = beatsPerBar(meter);
+export function callBeats(meter?: string, unit?: TempoUnit): number[] {
+  const bar = clicksPerBar(meter, unit);
   return bar >= 4 && bar % 2 === 0 ? [0, bar / 2] : [0];
 }
 
 /** Whether count-in beat `index` (0-based from the first beat) sounds. */
-export function countInBeatSounds(length: CountInLength, index: number, meter?: string): boolean {
-  if (length !== 'call' || index >= beatsPerBar(meter)) return true;
-  return callBeats(meter).includes(index);
+export function countInBeatSounds(
+  length: CountInLength,
+  index: number,
+  meter?: string,
+  unit?: TempoUnit,
+): boolean {
+  if (length !== 'call' || index >= clicksPerBar(meter, unit)) return true;
+  return callBeats(meter, unit).includes(index);
 }
 
 /**
  * The number to show for count-in beat `index` (0-based): the call ("1", "2") during a called
  * count-in's first bar, then the beat in its bar. Silent beats keep the last call.
  */
-export function countInBeatLabel(length: CountInLength, index: number, meter?: string): number {
-  const bar = beatsPerBar(meter);
+export function countInBeatLabel(
+  length: CountInLength,
+  index: number,
+  meter?: string,
+  unit?: TempoUnit,
+): number {
+  const bar = clicksPerBar(meter, unit);
   if (length === 'call' && index < bar) {
-    return callBeats(meter).filter((beat) => beat <= index).length;
+    return callBeats(meter, unit).filter((beat) => beat <= index).length;
   }
   return (index % bar) + 1;
 }
@@ -63,8 +69,9 @@ export function countInBeatLabel(length: CountInLength, index: number, meter?: s
 export function scheduleClick(
   audio: AudioContext,
   time: number,
-  options: { sound: ClickSound; accent: boolean; volume: number },
+  options: { sound: ClickSound; accent: boolean; volume: number; output?: AudioNode },
 ): () => void {
+  const output = options.output ?? audio.destination;
   if (options.sound === 'silent') return () => {};
   const level = Math.max(0.02, Math.min(1, options.volume / 100));
   const peak = level * (options.accent ? 0.55 : 0.34);
@@ -84,7 +91,7 @@ export function scheduleClick(
     gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.05);
 
     osc.connect(gain);
-    gain.connect(audio.destination);
+    gain.connect(output);
     osc.start(time);
     osc.stop(time + 0.055);
     return () => gain.disconnect();
@@ -100,7 +107,7 @@ export function scheduleClick(
     gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.03);
 
     osc.connect(gain);
-    gain.connect(audio.destination);
+    gain.connect(output);
     osc.start(time);
     osc.stop(time + 0.035);
     return () => gain.disconnect();
@@ -113,7 +120,7 @@ export function scheduleClick(
   gain.gain.exponentialRampToValueAtTime(peak * 0.72, time + 0.002);
   gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.028);
   osc.connect(gain);
-  gain.connect(audio.destination);
+  gain.connect(output);
   osc.start(time);
   osc.stop(time + 0.04);
   return () => gain.disconnect();
@@ -136,8 +143,8 @@ export function startClickLoop({
   options: ClickOptions;
   onBeat?: (beatInBar: number, isDownbeat: boolean, label: number) => void;
 }): () => void {
-  const intervalSec = 60 / bpm;
-  const barBeats = beatsPerBar(options.meter);
+  const barBeats = clicksPerBar(options.meter, options.unit);
+  const intervalSec = (60 * tempoBeats(options.meter, options.unit)) / bpm / barBeats;
 
   let stopped = false;
   let beatCount = 0;
@@ -150,9 +157,9 @@ export function startClickLoop({
     return {
       beatInBar,
       isDownbeat: beatInBar === 0 && options.accentBeatOne,
-      label: countInBeatLabel(options.countIn, index, options.meter),
+      label: countInBeatLabel(options.countIn, index, options.meter, options.unit),
       // A called count-in rests between its calls; the rests still take their time.
-      sounds: countInBeatSounds(options.countIn, index, options.meter),
+      sounds: countInBeatSounds(options.countIn, index, options.meter, options.unit),
     };
   };
 

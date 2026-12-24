@@ -1,5 +1,6 @@
 import type { Role } from '../model-core';
-import { openingBars, scoreName, type DrumSheet } from '../drums';
+import { crossStick } from '../drum-style';
+import { meterLabel, openingBars, scoreName, type DrumSheet } from '../drums';
 import type { RenderDocument, RenderSection } from '../render';
 import { faceFor, type FaceId, type PrintFamily } from './faces';
 import { measure, segments } from './fonts';
@@ -289,7 +290,7 @@ const engraved = new WeakMap<DrumSheet, Map<string, EngravedSystem[]>>();
 function engraveCached(sheet: DrumSheet, options: EngraveOptions) {
   let cache = engraved.get(sheet);
   if (!cache) engraved.set(sheet, (cache = new Map()));
-  const key = JSON.stringify(options);
+  const key = crossStick() + JSON.stringify(options);
   let systems = cache.get(key);
   if (!systems) cache.set(key, (systems = engraveSheet(sheet, options)));
   return systems;
@@ -315,7 +316,7 @@ function sheetBlock(
   // Staff space: 4.65 pt at 11 pt type and 100%, scaled gently with base size and placement.
   const space =
     4.65 * (Math.min(c.em, 14) / 11) * (look.notationSize / 100) * ((sheet.scale ?? 100) / 100);
-  const caption = sheetCaption(sheet, look);
+  const caption = sheetCaption(sheet, look, section);
   let y = 0;
   if (caption)
     y += d.paragraph(
@@ -782,7 +783,14 @@ function cueRow(c: Ctx, s: RenderSection, width: number): Block {
   d.items.unshift({ kind: 'rect', x: 0, y: top, w: width, h: h + 2 * pad, fill: SOFT });
   d.rect(0, top, 3, h + 2 * pad, c.ink.accent);
   d.hit('cue', 0, top, width, h + 2 * pad, s);
-  return { height: top * 2 + h + 2 * pad, items: d.items, hits: d.hits };
+  const box: Block = { height: top * 2 + h + 2 * pad, items: d.items, hits: d.hits };
+  const sheets = sheetsOf(s).map((sheet, i) => ({
+    block: sheetBlock(c, sheet, width, s.look, s),
+    gap: i === 0 ? 0 : 0.38 * em,
+  }));
+  if (!sheets.length) return box;
+  const row = stack([{ block: box }, ...sheets]);
+  return { ...row, height: row.height + 0.55 * em };
 }
 
 function buildGridTile(c: Ctx, s: RenderSection, tileWidth: number): Block {
@@ -909,11 +917,11 @@ function chartHead(c: Ctx, doc: RenderDocument): Head {
   const meta: [string, string][] = [];
   if (c.look.showMeta && !doc.lyricsOnly)
     meta.push(
-      [doc.bpm ? String(doc.bpm) : '—', 'BPM'],
+      [doc.bpm ? String(doc.bpm) : '—', doc.bpmUnit.toUpperCase()],
       [doc.meter || '—', 'TIME'],
       [doc.totalBars === null ? '?' : String(doc.totalBars), 'BARS'],
     );
-  else if (c.look.showMeta && doc.bpm) meta.push([String(doc.bpm), 'BPM']);
+  else if (c.look.showMeta && doc.bpm) meta.push([String(doc.bpm), doc.bpmUnit.toUpperCase()]);
   return {
     title: doc.title,
     by: c.look.showBy ? [doc.artist, doc.arrangement].filter(Boolean).join(' · ') : '',
@@ -1072,11 +1080,12 @@ function formBlock(c: Ctx, doc: RenderDocument, width: number): Block | null {
     const bandTop = label.size * 1.35;
     const bandHeight = 0.48 * em;
     const numY = bandTop + bandHeight + 0.35 * em + num.size;
-    const endLabel = String(total);
-    const endLeft = width - measure(endLabel, num.face, num.size) - 0.35 * em;
+    const endLabel = doc.totalBars !== null && doc.totalBars > 1 ? String(doc.totalBars) : '';
+    const endLeft = width - (endLabel ? measure(endLabel, num.face, num.size) + 0.35 * em : 0);
     let lastNumRight = -Infinity;
     let x = 0;
-    let at = 1;
+    // Bar numbers are only true up to the first section whose length nobody knows.
+    let at: number | null = 1;
     for (const { s, bars } of items) {
       if (s.cue) {
         d.line(x + 0.1 * em, bandTop - 2, x + 0.1 * em, bandTop + bandHeight + 2, c.ink.accent, 2);
@@ -1112,17 +1121,17 @@ function formBlock(c: Ctx, doc: RenderDocument, width: number): Block | null {
         fill ?? INK,
         0.75,
       );
-      const numText = String(at);
+      const numText = at === null ? '' : String(at);
       const numX = x + 0.2 * em;
       const numW = measure(numText, num.face, num.size);
-      if (numX >= lastNumRight + 0.35 * em && numX + numW <= endLeft) {
+      if (numText && numX >= lastNumRight + 0.35 * em && numX + numW <= endLeft) {
         d.text(numX, numY, numText, num);
         lastNumRight = numX + numW;
       }
-      at += bars;
+      if (at !== null) at = s.bars === null ? null : at + bars;
       x += w;
     }
-    if (total > 1) d.textRight(width, numY, endLabel, num);
+    if (endLabel) d.textRight(width, numY, endLabel, num);
     height = bandTop + bandHeight + 0.35 * em + num.size * 1.3;
   } else if (look.form === 'lanes') {
     const allLanes: [string, Role[]][] = [
@@ -1565,6 +1574,8 @@ function layoutUnit(look: ChartLook, build: (c: Ctx, width: number) => Unit) {
 }
 
 export type SetlistCover = {
+  /** What the cover calls the collection, unless it is a setlist. */
+  kind?: string;
   name: string;
   notes: string;
   entries: { title: string; detail: string; tempo: string; bars: string; note: string }[];
@@ -1587,7 +1598,7 @@ function coverBlocks(c: Ctx, cover: SetlistCover, width: number): Block[] {
       head.paragraph(
         [
           {
-            text: `Setlist · ${cover.entries.length} song${cover.entries.length === 1 ? '' : 's'}`,
+            text: `${cover.kind ?? 'Setlist'} · ${cover.entries.length} song${cover.entries.length === 1 ? '' : 's'}`,
             style: c.style(0.9, { color: SUB }),
           },
         ],
@@ -1679,7 +1690,7 @@ export function layoutSet(
     const c = context(look, 1);
     const unit: Unit = {
       label: cover.name,
-      footer: 'Setlist',
+      footer: cover.kind ?? 'Setlist',
       blocks: coverBlocks(c, cover, frame.width - 2 * frame.margin),
       cols: 1,
       colGap: 0,
@@ -1716,10 +1727,10 @@ export function layoutScore(sheet: DrumSheet, look: ScoreLook): Page[] {
   const head: Head = {
     title,
     by: 'Drums',
-    // A score has no tempo of its own: time and bars only.
+    // A tempo is a mark in the music, and may change on the way: time and bars only.
     meta: look.showMeta
       ? [
-          [sheet.meters ? 'Mixed' : sheet.meter, 'TIME'],
+          [meterLabel(sheet), 'TIME'],
           [String(sheet.bars.length), 'BARS'],
         ]
       : [],

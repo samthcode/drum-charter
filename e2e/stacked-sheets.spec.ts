@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { createDemo } from '../src/lib/demo';
 import { buildLocalBackup } from '../src/lib/library-store';
 import { emptyLibrary } from '../src/lib/model-core';
+import { seeWhatIsThere } from './pill-helpers';
 import { linkedMusicCopy, newDrumSheet } from '../src/lib/drums';
 
 const button = (scope: Page | Locator, name: string) =>
@@ -38,6 +39,25 @@ async function openSection(page: Page) {
   return page.getByRole('dialog').filter({ has: page.getByLabel('Section notes') });
 }
 
+/** Wait for a sheet to stop moving, so that its place on the screen can be read. */
+async function atRest(dialog: Locator) {
+  await expect(dialog).toBeVisible();
+  let last = '';
+  await expect
+    .poll(async () => {
+      const before = last;
+      last = JSON.stringify(await dialog.boundingBox());
+      return last === before;
+    })
+    .toBe(true);
+}
+
+/** Press the same spot twice, as fast as a double tap. */
+async function twice(page: Page, target: Locator) {
+  const box = (await target.boundingBox())!;
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+}
+
 /** Count the times the hidden dock plays its return while a sheet is still open. */
 async function watchDock(page: Page) {
   await page.evaluate(() => {
@@ -58,49 +78,201 @@ for (const { name, width, height, reducedMotion } of [
   test.describe(name, () => {
     test.use({ viewport: { width, height }, contextOptions: { reducedMotion } });
 
-    test('sheets three deep each close onto the one beneath, then the dock', async ({ page }) => {
+    test('the page takes the next tap while a sheet is still closing', async ({ page }) => {
+      await openSection(page);
+      // Close, then straight away press another row: both in one task, so no animation has run.
+      const target = await page.evaluate(() => {
+        const row = document.querySelectorAll<HTMLElement>('.timeline-row')[1];
+        document.querySelector<HTMLElement>('dialog.pill-sheet[open] .pill-sheet-dismiss')!.click();
+        return new Promise<string>((resolve) =>
+          requestAnimationFrame(() => {
+            const cell = row.querySelector<HTMLElement>('[data-field="bars"]')!;
+            const { left, top, width, height } = cell.getBoundingClientRect();
+            const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+            resolve(cell.contains(hit) ? 'reachable' : (hit?.tagName ?? 'nothing'));
+          }),
+        );
+      });
+      expect(target).toBe('reachable');
+      await expect(openSheets(page)).toHaveCount(0);
+    });
+
+    test('a double tap never reaches the sheet beneath the one it closes', async ({ page }) => {
       const section = await openSection(page);
-      await watchDock(page);
-      await expect(section).not.toHaveAttribute('data-stacked');
+      const discard = sheet(page, 'Discard changes?');
+
+      // Keep editing goes back to the form, and × beneath it is not pressed again.
+      await section.getByLabel('Section notes').fill('Half-time feel');
+      await section.locator('.pill-sheet-dismiss').click();
+      await atRest(discard);
+      await twice(page, button(discard, 'Keep editing'));
+      await expect(discard).toBeHidden();
+      await expect(openSheets(page)).toHaveCount(1);
+      await expect(section.getByLabel('Section notes')).toHaveValue('Half-time feel');
+
+      // A sheet over the score editor closes alone.
       await button(section, 'Add sheet music').click();
       const editor = sheet(page, 'Write sheet music');
-      await expect(editor).toHaveAttribute('data-stacked');
-      await expect(section).toHaveAttribute('data-covered');
-      await button(editor, 'Hi-hat').click();
+      await button(editor, 'Other repeats').click();
+      const repeats = sheet(page, 'Repeats');
+      await atRest(repeats);
+      await twice(page, repeats.locator('.pill-sheet-dismiss'));
+      await expect(repeats).toBeHidden();
+      await expect(openSheets(page)).toHaveCount(2);
+      await expect(editor).toBeVisible();
+      await seeWhatIsThere(page);
+      await button(editor, 'Cancel sheet music').click();
+      await expect(openSheets(page)).toHaveCount(1);
 
-      for (const [opener, title] of [
-        ['Other repeats', 'Repeats'],
-        ['Phrase', 'Phrase'],
-      ]) {
-        await button(editor, opener).click();
-        await expect(sheet(page, title)).toHaveAttribute('data-stacked');
-        await expect(openSheets(page)).toHaveCount(3);
-        await expect(editor).toHaveAttribute('data-covered');
-        await page.keyboard.press('Escape');
-        await expect(openSheets(page)).toHaveCount(2);
-        await expect(editor).not.toHaveAttribute('data-covered');
-        await expect(button(editor, opener)).toBeFocused();
+      // Discard closes both, and stops there: nothing on the page is pressed.
+      const url = page.url();
+      await atRest(section);
+      await seeWhatIsThere(page);
+      await section.locator('.pill-sheet-dismiss').click();
+      await atRest(discard);
+      await twice(page, button(discard, 'Discard'));
+      await expect(openSheets(page)).toHaveCount(0);
+      expect(page.url()).toBe(url);
+      // The next tap is taken as meant.
+      await page.locator('.timeline-row').first().locator('[data-field="notes"]').click();
+      await expect(openSheets(page)).toHaveCount(1);
+    });
+
+    test('a double tap that turns a sheet to another page stops there', async ({ page }) => {
+      const section = await openSection(page);
+      const notes = section.getByLabel('Section notes');
+      const form = openSheets(page);
+      const inForm = async () => {
+        await seeWhatIsThere(page);
+        await expect(form).toHaveCount(1);
+        await expect(notes).toBeVisible();
+      };
+
+      // Save is where Done was, and × closes the form where it had closed the page.
+      for (const [opener, press] of [
+        [/^Timing/, () => form.locator('.pill-sheet-dismiss')],
+        [/^Arrange/, () => form.locator('.pill-sheet-dismiss')],
+        [/^Timing/, () => button(form, 'Done')],
+        [/^Arrange/, () => button(form, 'Done')],
+      ] as const) {
+        await form.getByRole('button', { name: opener }).click();
+        await expect(button(form, 'Done')).toBeVisible();
+        await seeWhatIsThere(page);
+        await atRest(form);
+        await twice(page, press());
+        await inForm();
       }
 
-      const discard = sheet(page, 'Discard changes?');
-      await button(editor, 'Cancel sheet music').click();
-      await expect(discard).toHaveAttribute('data-stacked');
-      await button(discard, 'Keep editing').click();
-      await expect(discard).toBeHidden();
-      await expect(button(editor, 'Hi-hat')).toHaveAttribute('aria-pressed', 'true');
-
-      await button(editor, 'Cancel sheet music').click();
-      await button(discard, 'Discard').click();
-      await expect(editor).toBeHidden();
-      await expect(section).toBeVisible();
-      await expect(section).not.toHaveAttribute('data-covered');
-      await expect(page.locator('.pill-dock-stage')).toHaveAttribute('data-early-returns', '0');
-
-      await button(section, 'Cancel').click();
-      await expect(openSheets(page)).toHaveCount(0);
-      await button(page, 'More chart actions').click();
-      await expect(sheet(page, 'More chart actions')).not.toHaveAttribute('data-stacked');
+      // Nor does choosing to repeat a bar answer the question that follows.
+      await button(section, 'Add sheet music').click();
+      const editor = sheet(page, 'Write sheet music');
+      await button(editor, 'Snare').click();
+      await button(editor, 'Duplicate bar').click();
+      await button(editor, 'Hi-hat').click();
+      await button(editor, 'Other repeats').click();
+      const repeats = sheet(page, 'Repeats');
+      await atRest(repeats);
+      await twice(page, repeats.getByRole('button', { name: /^Repeat previous bar/ }));
+      await expect(button(repeats, 'Replace and link')).toBeVisible();
+      await seeWhatIsThere(page);
+      await expect(button(repeats, 'Replace and link')).toBeVisible();
     });
+
+    test(
+      'a press that is not a tap counts where a tap has just turned the page',
+      { tag: '@safari' },
+      async ({ page }) => {
+        const section = await openSection(page);
+        const form = openSheets(page);
+        const row = page.locator('.timeline-row').first().locator('[data-field="notes"]');
+        /** What a press other than by pointer sends: Safari gives it the middle of the button. */
+        const press = (detail: number, key?: string) =>
+          button(form, 'Save').evaluate(
+            (save, { detail, key }) => {
+              const { left, top, width, height } = save.getBoundingClientRect();
+              if (key) save.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+              const [clientX, clientY] = [left + width / 2, top + height / 2];
+              save.dispatchEvent(
+                new MouseEvent('click', {
+                  bubbles: true,
+                  cancelable: true,
+                  detail,
+                  clientX,
+                  clientY,
+                }),
+              );
+            },
+            { detail, key },
+          );
+        for (const [detail, key, wait] of [
+          [0, 'Enter', false],
+          [1, 'Enter', false],
+          [0, undefined, false],
+          // As the app sends for a tap on a sheet that moved. It is one, so it waits its turn.
+          [1, undefined, true],
+        ] as const) {
+          await section.getByRole('button', { name: /^Timing/ }).click();
+          await atRest(form);
+          await button(form, 'Done').click();
+          await expect(section).toBeVisible();
+          if (wait) await seeWhatIsThere(page);
+          await press(detail, key);
+          await expect(form).toHaveCount(0);
+          await seeWhatIsThere(page);
+          await row.click();
+          await expect(section).toBeVisible();
+          await atRest(form);
+        }
+      },
+    );
+
+    test(
+      'sheets three deep each close onto the one beneath, then the dock',
+      { tag: '@safari' },
+      async ({ page }) => {
+        const section = await openSection(page);
+        await watchDock(page);
+        await expect(section).not.toHaveAttribute('data-stacked');
+        await button(section, 'Add sheet music').click();
+        const editor = sheet(page, 'Write sheet music');
+        await expect(editor).toHaveAttribute('data-stacked');
+        await expect(section).toHaveAttribute('data-covered');
+        await button(editor, 'Hi-hat').click();
+
+        for (const [opener, title] of [
+          ['Other repeats', 'Repeats'],
+          ['Phrase', 'Phrase'],
+        ]) {
+          await button(editor, opener).click();
+          await expect(sheet(page, title)).toHaveAttribute('data-stacked');
+          await expect(openSheets(page)).toHaveCount(3);
+          await expect(editor).toHaveAttribute('data-covered');
+          await page.keyboard.press('Escape');
+          await expect(openSheets(page)).toHaveCount(2);
+          await expect(editor).not.toHaveAttribute('data-covered');
+          await expect(button(editor, opener)).toBeFocused();
+        }
+
+        const discard = sheet(page, 'Discard changes?');
+        await button(editor, 'Cancel sheet music').click();
+        await expect(discard).toHaveAttribute('data-stacked');
+        await button(discard, 'Keep editing').click();
+        await expect(discard).toBeHidden();
+        await expect(button(editor, 'Hi-hat')).toHaveAttribute('aria-pressed', 'true');
+
+        await button(editor, 'Cancel sheet music').click();
+        await button(discard, 'Discard').click();
+        await expect(editor).toBeHidden();
+        await expect(section).toBeVisible();
+        await expect(section).not.toHaveAttribute('data-covered');
+        await expect(page.locator('.pill-dock-stage')).toHaveAttribute('data-early-returns', '0');
+
+        await button(section, 'Cancel').click();
+        await expect(openSheets(page)).toHaveCount(0);
+        await button(page, 'More chart actions').click();
+        await expect(sheet(page, 'More chart actions')).not.toHaveAttribute('data-stacked');
+      },
+    );
 
     test('a sheet replacing a stacked one stays stacked on the same sheet', async ({ page }) => {
       const section = await openSection(page);

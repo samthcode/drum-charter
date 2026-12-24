@@ -4,7 +4,7 @@ import { buildLocalBackup } from '../src/lib/library-store';
 import { emptyLibrary, type Chart } from '../src/lib/model-core';
 import { linkedMusicCopy, newDrumSheet, type DrumSheet } from '../src/lib/drums';
 import { keyboardFixture, showKeyboard } from './keyboard-fixture';
-import { moreAction, switchSheetView } from './pill-helpers';
+import { moreAction, seeWhatIsThere, switchSheetView } from './pill-helpers';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -45,6 +45,8 @@ async function openSong(page: Page, setup?: (chart: Chart) => void, sheetMusic?:
 async function nameScore(page: Page, name: string) {
   const editor = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
   await editor.getByLabel('Sheet name').fill(name);
+  // Save is where the button that opened the editor often was.
+  await seeWhatIsThere(page);
   return editor;
 }
 
@@ -115,7 +117,9 @@ test('a music-only cue follows its words and its score survives deleting the son
   const editor = await nameScore(page, 'Turnaround');
   await button(editor, 'Snare').tap();
   await button(editor, 'Insert + Save to Sheet Music').tap();
+  await seeWhatIsThere(page);
   await button(cue, 'Add cue').tap();
+  await seeWhatIsThere(page);
   await button(page, 'Done').tap();
   await moreAction(page, 'Edit lyrics');
   const lyrics = page.getByRole('dialog', { name: 'Edit lyrics', exact: true });
@@ -129,8 +133,11 @@ test('a music-only cue follows its words and its score survives deleting the son
   await expect(line.getByRole('button', { name: /^Preview Turnaround · 1 bar · / })).toBeVisible();
   await saved(page);
 
-  await moreAction(page, 'Delete chart');
-  await button(page.getByRole('dialog', { name: 'Delete chart?' }), 'Delete chart').tap();
+  await moreAction(page, 'Delete arrangement');
+  await button(
+    page.getByRole('dialog', { name: 'Delete arrangement?' }),
+    'Delete arrangement',
+  ).tap();
   await expect(page).toHaveURL(/\/$/);
   await saved(page);
   await button(page, 'Open menu').tap();
@@ -156,8 +163,10 @@ test('a reusable score and its edited chart copy are both kept in Sheet Music', 
   await editor.getByLabel('Time signature for this bar').selectOption('5/8');
   await button(editor, 'Beat 2').tap();
   await button(editor, 'Kick').tap();
-  // The second group still lasts three eighths in 6/8, but starts an eighth later.
+  // Every note of the only bar fits the new metre, so there is nothing to ask.
   await editor.getByLabel('Time signature for this bar').selectOption('6/8');
+  await expect(editor.getByLabel('Time signature for this bar')).toHaveValue('6/8');
+  await button(editor, 'Undo hit or change').tap();
   await expect(editor.getByLabel('Time signature for this bar')).toHaveValue('5/8');
   await button(editor, 'Duplicate bar').tap();
   await button(editor, 'Save').tap();
@@ -208,6 +217,7 @@ test('a saved fill survives an incompatible subdivision and cancelling the secti
   await button(editor, 'Insert + Save to Sheet Music').tap();
   await expect(button(page, 'Edit Loose triplet 4/4 · 1 bar')).toBeVisible();
   await button(page, 'Cancel').tap();
+  await button(page, 'Discard').tap();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await saved(page);
   await page.reload();
@@ -330,6 +340,7 @@ test('repeat crosses new and existing bars in a single undo step', async ({ page
   await expect(button(editor, 'Snare')).toHaveAttribute('aria-pressed', 'true');
   await button(editor, 'Save').tap();
   await expect(editor).toBeHidden();
+  await seeWhatIsThere(page);
   await button(page, 'New score').first().tap();
   const reopened = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
   await expect(button(reopened, 'Kit beside stave')).toHaveAttribute('aria-pressed', 'true');
@@ -344,24 +355,24 @@ test('a split beat holds a 16th triplet beside 16ths, and quintuplets fill a who
   const split = button(editor, 'Split beat');
   await split.tap();
   await expect(split).toHaveAttribute('aria-pressed', 'true');
-  await expect(button(editor, 'Beat 1, first eighth')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(editor, 'Beat 1, first quaver')).toHaveAttribute('aria-pressed', 'true');
   await expect(
-    editor.getByRole('status').filter({ hasText: 'Beat 1 · first eighth' }),
+    editor.getByRole('status').filter({ hasText: 'Beat 1 · first quaver' }),
   ).toBeVisible();
-  await button(editor, '16th triplets').tap();
+  await button(editor, '1/16 triplets').tap();
   for (const step of [1, 2, 3]) {
     await editor
-      .getByRole('button', { name: new RegExp(`^Beat 1, first eighth, step ${step} `) })
+      .getByRole('button', { name: new RegExp(`^Beat 1, first quaver, step ${step} `) })
       .tap();
     await button(editor, 'Snare').tap();
   }
-  await button(editor, 'Beat 1, second eighth').tap();
+  await button(editor, 'Beat 1, second quaver').tap();
   await button(editor, '1/16').tap();
-  await editor.getByRole('button', { name: 'Beat 1, second eighth, step 2 · a' }).tap();
+  await editor.getByRole('button', { name: 'Beat 1, second quaver, step 2 · a' }).tap();
   await button(editor, 'Snare').tap();
   // Different rhythms in each eighth cannot share one grid.
   await split.tap();
-  await expect(editor.getByText(/Eighths differ. Clear one to join/)).toBeVisible();
+  await expect(editor.getByText(/Quavers differ. Clear one to join/)).toBeVisible();
   await expect(split).toHaveAttribute('aria-pressed', 'true');
 
   await button(editor, 'Beat 2').tap();
@@ -382,13 +393,13 @@ test('a split beat holds a 16th triplet beside 16ths, and quintuplets fill a who
     .getByRole('list', { name: 'Scores' })
     .getByRole('button', { name: /^Triplet fill/ });
   await expect(score.getByRole('img')).toHaveAccessibleName(
-    /Beat 1, first eighth 1 of 3 Snare, 2 of 3 Snare, 3 of 3 Snare; second eighth 2 of 2 Snare\. Beat 2, 3 of 5 Floor tom/,
+    /Beat 1, first quaver 1 of 3 Snare, 2 of 3 Snare, 3 of 3 Snare; second quaver 2 of 2 Snare\. Beat 2, 3 of 5 Floor tom/,
   );
   await score.tap();
   await button(page.getByRole('dialog', { name: 'Triplet fill', exact: true }), 'Edit').tap();
   const reopened = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
-  await expect(button(reopened, 'Beat 1, second eighth')).toBeVisible();
-  await button(reopened, 'Beat 1, second eighth').tap();
+  await expect(button(reopened, 'Beat 1, second quaver')).toBeVisible();
+  await button(reopened, 'Beat 1, second quaver').tap();
   await expect(button(reopened, '1/16')).toHaveAttribute('aria-pressed', 'true');
 });
 
@@ -408,8 +419,11 @@ test('guards unfinished scores, undoes library edits and deletes only the librar
   await button(editor, 'Beat 4').tap();
   await button(editor, 'Snare').tap();
   await editor.getByLabel('Time signature for this bar').selectOption('3/4');
+  const metre = page.getByRole('dialog', { name: 'Change to 3/4' });
+  await expect(metre).toContainText('3 notes left out');
+  await button(metre, 'Cancel metre change').tap();
+  await expect(metre).toHaveCount(0);
   await expect(editor.getByLabel('Time signature for this bar')).toHaveValue('4/4');
-  await expect(editor.getByText(/would move or remove hits/)).toBeVisible();
   await page.keyboard.press('Escape');
   const confirm = page.getByRole('dialog', { name: 'Discard changes?' });
   await button(confirm, 'Keep editing').tap();
@@ -417,6 +431,7 @@ test('guards unfinished scores, undoes library edits and deletes only the librar
   await expect(button(editor, 'Snare')).toHaveAttribute('aria-pressed', 'true');
   await button(editor, 'Insert + Save to Sheet Music').tap();
   await expect(editor).toBeHidden();
+  await seeWhatIsThere(page);
   await button(page, 'Save').tap();
   const placed = page.getByRole('button', { name: /^Preview Backbeat · 1 bar · / });
   await expect(placed).toBeVisible();
@@ -430,6 +445,7 @@ test('guards unfinished scores, undoes library edits and deletes only the librar
   await button(preview, 'Edit').tap();
   await nameScore(page, 'Variation');
   await button(editor, 'Save').tap();
+  await seeWhatIsThere(page);
   await button(page.getByRole('dialog', { name: 'Update linked chart?' }), 'Update linked').tap();
   await expect(page.getByRole('button', { name: /^Variation/ })).toBeVisible();
   await button(page, 'Undo').tap();
@@ -503,8 +519,8 @@ test('editing a merged lyric gap preserves both imported scores', async ({ page 
   await button(page, 'Edit cues').tap();
   await page.getByRole('button', { name: /Edit cue after line 1: Rim · Kick/ }).tap();
   const dialog = page.getByRole('dialog', { name: 'Edit lyric cue' });
-  await expect(button(dialog, 'Edit Gap one 4/4 · 1 bar')).toBeVisible();
-  await expect(button(dialog, 'Edit Gap two 4/4 · 1 bar')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /^Gap one/ })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /^Gap two/ })).toBeVisible();
   await dialog.getByLabel('Cue note').fill('Together');
   await button(dialog, 'Save cue').tap();
   await button(page, 'Done').tap();
@@ -561,17 +577,17 @@ test('a tab saves its draft as a copy when another tab edits or deletes the scor
 
 test('a chart in an unsupported metre asks for a local time signature', async ({ page }) => {
   await openSong(page, (chart) => {
-    chart.content.meter = '11/8';
+    chart.content.meter = '13/8';
     chart.content.sections[0].meter = '';
   });
   await page.locator('.timeline-row').first().locator('[data-field="notes"]').tap();
   await button(page, 'Add sheet music').tap();
   const choose = page.getByRole('dialog', { name: 'Choose a time signature' });
-  await expect(choose).toContainText('11/8');
+  await expect(choose).toContainText('13/8');
   await button(choose, '7/8').tap();
   const editor = await nameScore(page, 'Short fill');
   await expect(editor.getByLabel('Time signature for this bar')).toHaveValue('7/8');
-  await expect(editor).toContainText('Chart in 11/8');
+  await expect(editor).toContainText('Chart in 13/8');
 });
 
 test('adding a score keeps newer section fields and a later remote edit clears local Undo', async ({
@@ -721,6 +737,13 @@ test('a full score opens at a tapped bar, prints and lends only a chosen range t
   const editor = page.getByRole('dialog', { name: 'Write sheet music' });
   await expect(button(editor, 'Bar 17')).toHaveAttribute('aria-pressed', 'true');
   await editor.getByLabel('Time signature for this bar').selectOption('3/4');
+  const metre = page.getByRole('dialog', { name: 'Change to 3/4' });
+  await expect(metre.getByRole('button', { name: /^This bar/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await button(metre, 'Change').tap();
+  await expect(metre).toHaveCount(0);
   await button(editor, 'Snare').tap();
   await button(editor, 'Duplicate bar').tap();
   await button(editor, 'Save').tap();
@@ -851,6 +874,9 @@ test('empty folders persist, and deleting a renamed folder includes scores hidde
   await expect(folderName).toBeFocused();
   await showKeyboard(page, 400);
   await folderName.fill('Practice');
+  await page.keyboard.press('Escape');
+  await button(page.getByRole('dialog', { name: 'Discard changes?' }), 'Keep editing').tap();
+  await expect(folderName).toHaveValue('Practice');
   await button(page, 'Rename').tap();
   await showKeyboard(page, null);
   await expect(button(page, 'Practice')).toHaveAttribute('aria-pressed', 'true');
@@ -1087,6 +1113,9 @@ test.describe('linked scores edited from an open form', () => {
   const notes = (page: Page) =>
     page.locator('.timeline-row').first().locator('[data-field="notes"]');
   const prompt = (page: Page) => page.getByRole('dialog', { name: 'Update linked score?' });
+  /** The rows of a section's form, which opens one score at a time once it has several. */
+  const rows = (page: Page, name: string) =>
+    page.locator('[aria-expanded]').filter({ hasText: name });
 
   /** The first section holds two placements of one score, and its form is open. */
   async function openLinkedSection(page: Page) {
@@ -1117,12 +1146,13 @@ test.describe('linked scores edited from an open form', () => {
       page,
     }) => {
       await openLinkedSection(page);
+      await rows(page, 'Pocket').first().tap();
       await page
         .getByRole('button', {
           name: change === 'copy' ? 'Make a copy · Pocket' : /^Remove Pocket\b/,
         })
-        .first()
         .tap();
+      await rows(page, 'Pocket').last().tap();
       await rename(page, 'Pocket', 'Louder');
       // The still-stored sibling would be updated right away until this form saves, so prompt.
       await expect(prompt(page)).toContainText('1 other place in this chart');
@@ -1140,6 +1170,7 @@ test.describe('linked scores edited from an open form', () => {
 
   test('going back to a linked edit to keep editing saves it the next time', async ({ page }) => {
     await openLinkedSection(page);
+    await rows(page, 'Pocket').last().tap();
     await rename(page, 'Pocket', 'Louder');
     await button(prompt(page), 'Keep editing').tap();
     await expect(prompt(page)).toBeHidden();
@@ -1149,21 +1180,27 @@ test.describe('linked scores edited from an open form', () => {
     await button(editor, 'Save').tap();
     await button(prompt(page), 'Update linked').tap();
     await expect(prompt(page)).toBeHidden();
-    await expect(page.getByRole('button', { name: /^Edit Loudest/ })).toHaveCount(2);
+    await expect(rows(page, 'Loudest')).toHaveCount(2);
   });
 
   test('cancelling the form after a linked update keeps every placement linked', async ({
     page,
   }) => {
     await openLinkedSection(page);
-    await page.getByRole('button', { name: 'Make a copy · Pocket' }).first().tap();
+    await rows(page, 'Pocket').first().tap();
+    await page.getByRole('button', { name: 'Make a copy · Pocket' }).tap();
+    await rows(page, 'Pocket').last().tap();
     await rename(page, 'Pocket', 'Louder');
     await button(prompt(page), 'Update linked').tap();
     await expect(prompt(page)).toBeHidden();
     await button(page, 'Cancel').tap();
+    await button(page, 'Discard').tap();
     await expect(previews(page, 'Louder')).toHaveCount(2);
     await notes(page).tap();
-    await expect(page.getByRole('button', { name: 'Make a copy · Louder' })).toHaveCount(2);
+    for (const row of await rows(page, 'Louder').all()) {
+      await row.tap();
+      await expect(page.getByRole('button', { name: 'Make a copy · Louder' })).toBeVisible();
+    }
   });
 
   test('a score changed in another tab is kept, and the edit becomes a copy', async ({
@@ -1177,10 +1214,12 @@ test.describe('linked scores edited from an open form', () => {
     await scores(other).getByText('Pocket', { exact: true }).click();
     await button(other.getByRole('dialog', { name: 'Pocket', exact: true }), 'Edit').click();
     await button(await nameScore(other, 'Second tab'), 'Save').click();
+    await seeWhatIsThere(other);
     await button(other.getByRole('dialog', { name: 'Update linked chart?' }), 'Update all').click();
     await expect(scores(other)).toContainText('Second tab');
     await saved(other);
 
+    await rows(page, 'Pocket').last().tap();
     await rename(page, 'Pocket', 'First tab');
     await button(prompt(page), 'Update linked').tap();
     await expect(page.getByText('Score changed elsewhere. Saved a copy.')).toBeVisible();
@@ -1225,7 +1264,56 @@ test.describe('linked scores edited from an open form', () => {
     await expect(form).toHaveCount(0);
     await details.nth(2).tap();
     await expect(form.getByRole('button', { name: /^Edit Pocket\b/ })).toBeVisible();
-    await expect(form.getByText('Linked to Sheet Music')).toHaveCount(0);
+    await expect(form.getByRole('button', { name: /^Make a copy/ })).toHaveCount(0);
+  });
+
+  test('a form asks about its own changes, not a linked score that is already stored', async ({
+    page,
+  }) => {
+    const score = pocket();
+    await openSong(
+      page,
+      (chart) => {
+        chart.content.sections[0].sheets = [linkedMusicCopy(score)];
+        chart.content.lyricCues = [
+          { line: 0, placement: 'end', text: 'Fill', sheets: [linkedMusicCopy(score)] },
+        ];
+      },
+      [score],
+    );
+    const form = page.getByRole('dialog');
+    const update = async (from: string, to: string) => {
+      await rename(page, from, to);
+      await button(prompt(page), 'Update linked').tap();
+      await expect(prompt(page)).toBeHidden();
+    };
+    await notes(page).tap();
+    await update('Pocket', 'Louder');
+    // Stepping away and back shows the score as it now is.
+    await button(form, 'Save and next section').tap();
+    await button(form, 'Save and previous section').tap();
+    await expect(form.getByRole('button', { name: /^Edit Louder\b/ })).toBeVisible();
+    await update('Louder', 'Loudest');
+    await button(form, 'Cancel').tap();
+    await expect(form).toHaveCount(0);
+    await expect(previews(page, 'Loudest').first()).toBeVisible();
+
+    // Anything else in the form is still asked about, and is all that Discard drops.
+    await notes(page).tap();
+    await update('Loudest', 'Pocket');
+    await page.getByLabel('Section notes').fill('Not this');
+    await button(form, 'Cancel').tap();
+    await button(page, 'Discard').tap();
+    await expect(form).toHaveCount(0);
+    await expect(previews(page, 'Pocket').first()).toBeVisible();
+    await expect(page.locator('.timeline-reading').first()).not.toContainText('Not this');
+
+    await switchSheetView(page, 'Lyrics');
+    await button(page, 'Edit cues').tap();
+    await page.getByRole('button', { name: /^Edit cue.*Fill/ }).tap();
+    await update('Pocket', 'Louder');
+    await button(form, 'Cancel').tap();
+    await expect(form).toHaveCount(0);
   });
 
   test('a lyric cue can still be deleted after a linked update', async ({ page }) => {

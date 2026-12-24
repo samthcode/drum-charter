@@ -5,6 +5,8 @@ import {
   hasGrace,
   headOf,
   isFoot,
+  isPhrase,
+  isSpan,
   KIT,
   scoreBeats,
   type BeatPlace,
@@ -24,6 +26,7 @@ import {
   type NoteEvent,
   type RegionBeat,
 } from './drum-notation';
+import { crossStick, type CrossStick } from './drum-style';
 
 /*
  * Engraving for the beats that polyrhythms cover. Every layer there shares one time scale, so
@@ -172,13 +175,13 @@ function stepsVoice(sheet: DrumSheet, rhythm: number, beats: BeatPlace[]): Voice
   };
 }
 
-const found = new WeakMap<DrumSheet, Region[]>();
+const found = new WeakMap<DrumSheet, { style: CrossStick; regions: Region[] }>();
 /** The regions of a score. A polyrhythm without a note leaves the page as it was. A score is
  * never changed once drawn, so each is only worked out once. */
 export function polyrhythmRegions(sheet: DrumSheet): Region[] {
   if (!sheet.polyrhythms?.some((p) => p.hits.length)) return [];
-  let regions = found.get(sheet);
-  if (regions) return regions;
+  const known = found.get(sheet);
+  if (known?.style === crossStick()) return known.regions;
   const all = scoreBeats(sheet);
   const spans = sheet.polyrhythms
     .map((p, rhythm) => ({ rhythm, hits: p.hits, beats: coveredBeats(sheet, p, all) }))
@@ -194,7 +197,7 @@ export function polyrhythmRegions(sheet: DrumSheet): Region[] {
       last.spans.push(span);
     } else runs.push({ from, to, spans: [span] });
   }
-  regions = runs.map(({ from, to, spans }) => {
+  const regions = runs.map(({ from, to, spans }) => {
     const beats = all.filter((b) => b.start >= from && b.start < to);
     const own = beatsVoice(sheet, beats);
     const voices = spans.map((s) => stepsVoice(sheet, s.rhythm, s.beats));
@@ -207,8 +210,8 @@ export function polyrhythmRegions(sheet: DrumSheet): Region[] {
     };
     const rolls = new Map<number, Drum>();
     const anchors = new Set<number>();
-    for (const e of sheet.expressions ?? [])
-      for (const p of e.kind === 'dynamic' ? [e.at] : [e.at, e.end]) {
+    for (const e of (sheet.expressions ?? []).filter(isPhrase))
+      for (const p of isSpan(e) ? [e.at, e.end] : [e.at]) {
         const at = time(p);
         if (at === undefined) continue;
         anchors.add(at);
@@ -223,7 +226,7 @@ export function polyrhythmRegions(sheet: DrumSheet): Region[] {
       anchors: [...anchors].sort((a, b) => a - b),
     };
   });
-  found.set(sheet, regions);
+  found.set(sheet, { style: crossStick(), regions });
   return regions;
 }
 

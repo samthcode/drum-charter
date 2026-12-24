@@ -1,10 +1,11 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useAppRouter as useRouter } from '@/lib/navigation';
 import { now, uid, type Setlist } from '@/lib/model-core';
 import { useWorkspace } from './workspace';
-import { Field, PillSheet } from './ui';
+import { useDiscardGuard } from './discard-guard';
+import { Field, PillSheet, type PillSheetHandle } from './ui';
 import { PillHeroButton } from './pill-dock';
 
 /** The one setlist creation flow: name it, save it, then open its running order. */
@@ -13,6 +14,12 @@ export function NewSetlistSheet({ onClose }: { onClose: () => void }) {
   const router = useRouter();
   const [name, setName] = useState('');
   const formId = useId();
+  const sheetRef = useRef<PillSheetHandle>(null);
+  const discard = useDiscardGuard({
+    dirty: Boolean(name.trim()),
+    sheet: sheetRef,
+    what: 'This setlist has not been created yet.',
+  });
 
   function create() {
     if (!name.trim()) return;
@@ -29,38 +36,43 @@ export function NewSetlistSheet({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <PillSheet
-      title="New setlist"
-      subtitle="Give your next gig or rehearsal a running order."
-      onClose={onClose}
-      closeLabel="Cancel"
-      initialFocus="input"
-      actions={
-        <>
-          <span className="pill-sheet-context">New setlist</span>
-          <PillHeroButton type="submit" form={formId} disabled={!name.trim()}>
-            Create setlist
-          </PillHeroButton>
-        </>
-      }
-    >
-      <form
-        id={formId}
-        onSubmit={(e) => {
-          e.preventDefault();
-          create();
-        }}
+    <>
+      <PillSheet
+        sheetRef={sheetRef}
+        title="New setlist"
+        subtitle="Give your next gig or rehearsal a running order."
+        onClose={onClose}
+        onBeforeDismiss={discard.onBeforeDismiss}
+        closeLabel="Cancel"
+        initialFocus="input"
+        actions={
+          <>
+            <span className="pill-sheet-context">New setlist</span>
+            <PillHeroButton type="submit" form={formId} disabled={!name.trim()}>
+              Create setlist
+            </PillHeroButton>
+          </>
+        }
       >
-        <Field label="Setlist name">
-          <input
-            required
-            maxLength={300}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Friday night"
-          />
-        </Field>
-      </form>
-    </PillSheet>
+        <form
+          id={formId}
+          onSubmit={(e) => {
+            e.preventDefault();
+            create();
+          }}
+        >
+          <Field label="Setlist name">
+            <input
+              required
+              maxLength={300}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Friday night"
+            />
+          </Field>
+        </form>
+      </PillSheet>
+      {discard.prompt}
+    </>
   );
 }

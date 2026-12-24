@@ -19,7 +19,7 @@ import { artistLabel, bpmLabel, pluralize } from '@/lib/format';
 import { gigHref, setlistCoverSongs } from '@/lib/setlists';
 import { useWorkspace } from './workspace';
 import { useBackupHealth, usePreferences } from './preferences';
-import { useToast } from './toast';
+import { useBackupCheck } from './use-backup-check';
 import { Busy, Button, EmptyState, SurfaceItem } from './ui';
 import { NewSetlistSheet } from './new-setlist-sheet';
 import { PillDock, PillHeroButton } from './pill-dock';
@@ -56,7 +56,7 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
   const recovery = useRecoveryFiles();
   const { prefs } = usePreferences();
   const { backupReminder, markBackupDone, dismissBackupNudge } = useBackupHealth();
-  const { showToast } = useToast();
+  const { reportBackup } = useBackupCheck();
   const { trySampleSong, demo, opening } = useOpenChart();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const search = usePillSearch({ prioritizeSetlists: true });
@@ -133,7 +133,9 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
                     <SongArt song={song} cover className="home-tile-art" />
                     <strong className="home-tile-title">{song.title}</strong>
                     <span className="home-tile-artist">{artistLabel(song.artist)}</span>
-                    {bpm ? <span className="home-chip home-tile-bpm">{bpmLabel(bpm)}</span> : null}
+                    {bpm ? (
+                      <span className="home-chip home-tile-bpm">{bpmLabel(target.content)}</span>
+                    ) : null}
                   </Link>
                 </li>
               );
@@ -213,8 +215,7 @@ export function HomeView({ hasMusicProviders = false }: { hasMusicProviders?: bo
                 recovery.offer(library, prefs.includePrefsInBackup ? prefs : undefined);
                 return;
               }
-              markBackupDone();
-              showToast('Library backup downloaded');
+              void reportBackup(downloaded, 'Library backup downloaded', markBackupDone);
             }}
           >
             Back up
@@ -329,7 +330,7 @@ function LatestHeader({ song, chart }: { song: Song; chart: Chart }) {
           <span className="home-latest-artist">{artistLabel(song.artist)}</span>
           {stats.bpm || detail ? (
             <span className="home-chips">
-              {stats.bpm ? <span className="home-chip">{bpmLabel(stats.bpm)}</span> : null}
+              {stats.bpm ? <span className="home-chip">{bpmLabel(chart.content)}</span> : null}
               {detail ? <span className="home-chip">{detail}</span> : null}
             </span>
           ) : null}

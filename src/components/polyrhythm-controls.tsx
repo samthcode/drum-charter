@@ -215,6 +215,7 @@ export function StaveLayers({
   menuFor,
   onPick,
   onNote,
+  onElsewhere,
   children,
 }: {
   view: Pick<BarLayout, 'viewBoxWidth' | 'above' | 'viewBoxHeight'>;
@@ -224,6 +225,8 @@ export function StaveLayers({
   menuFor: (layer: number) => LayerAction[];
   onPick: (layer: number) => void;
   onNote: (note: StaveNote, layer: number) => void;
+  /** A tap that is near neither, at this distance across the screen. */
+  onElsewhere?: (x: number) => void;
   children: ReactNode;
 }) {
   const stave = useRef<HTMLDivElement>(null);
@@ -299,9 +302,13 @@ export function StaveLayers({
         }}
         onClickCapture={(event) => {
           // A keyboard has no position, so its click goes to the focused label itself.
-          if (!event.detail) return;
+          if (!event.detail || !(event.target instanceof Node)) return;
+          if (!stave.current!.contains(event.target)) return;
           const { layer, note } = under(event);
-          if (layer === undefined && !note) return;
+          if (layer === undefined && !note) {
+            onElsewhere?.(event.clientX);
+            return;
+          }
           event.stopPropagation();
           if (layer !== undefined) tap(layer, press.current.wasOpen);
           else if (note)

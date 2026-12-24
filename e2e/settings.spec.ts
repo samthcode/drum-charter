@@ -20,7 +20,7 @@ test('Settings drills into pages, saves and switches presets, and searches to a 
   const sheet = page.getByRole('dialog', { name: 'Save as preset', exact: true });
   await sheet.getByRole('textbox', { name: 'Name', exact: true }).fill('Quiet room');
   await sheet.getByRole('checkbox', { name: /^Sheet/ }).uncheck();
-  await expect(sheet.getByText('3 of 6 pages', { exact: true })).toBeVisible();
+  await expect(sheet.getByText('3 of 7 pages', { exact: true })).toBeVisible();
   await sheet.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(sheet).toHaveCount(0);
   const editPreset = page.getByRole('button', { name: 'Edit preset Quiet room', exact: true });
@@ -36,7 +36,7 @@ test('Settings drills into pages, saves and switches presets, and searches to a 
   await trueBlack.click();
   // The edited state outlasts a visit to another Settings page.
   await page.getByRole('link', { name: /^Colours / }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Colours' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Colours & motion' })).toBeVisible();
   await page.getByRole('link', { name: 'Back to Settings', exact: true }).click();
   await page
     .getByRole('button', { name: 'Update preset Quiet room with these settings', exact: true })
@@ -108,6 +108,13 @@ test('tapping the sample opens the setting behind that part', async ({ page }) =
   await page.goto('/settings');
   await page.locator('.settings-specimen .timeline-section').first().click();
   await expect(page).toHaveURL(/\/settings\/colours$/);
+});
+
+test('an old link to a setting that moved opens it on its new page', async ({ page }) => {
+  await page.goto('/settings/sheet#listen');
+  await expect(page).toHaveURL(/\/settings\/listening$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Listening' })).toBeVisible();
+  await expect(page.locator('#setting-listen')).toBeInViewport();
 });
 
 test('a missing chart sends Import to the restore button', async ({ page }) => {

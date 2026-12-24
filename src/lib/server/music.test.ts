@@ -11,13 +11,19 @@ import {
 import { SUBMISSION_LIMIT } from './beat-recordings';
 
 const fetchMock = vi.fn<typeof fetch>();
+// Requests to one provider are spaced out. The clock here jumps over those waits, and
+// `music-cancellation.test.ts` checks them. Each test starts long after the last one.
+let time = Date.UTC(2030, 0, 1);
 beforeEach(() => {
+  vi.useFakeTimers({ now: (time += 60_000), toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  vi.setTimerTickMode('nextTimerAsync');
   vi.stubGlobal('fetch', fetchMock);
   fetchMock.mockReset();
   vi.stubEnv('DRUMCHARTER_CONTACT', 'https://drumcharter.example.test');
   vi.stubEnv('DEEZER_PREVIEWS_ENABLED', 'true');
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });

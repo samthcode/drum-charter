@@ -1,0 +1,192 @@
+/* Songs: sort and filter, and choosing several songs. */
+@media screen {
+  .groups {
+    display: grid;
+    gap: 18px;
+  }
+  .groups h3 {
+    margin: 0 0 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+    margin: -13px 0 -5px;
+  }
+  .heading h3 {
+    margin: 0;
+  }
+  .direction {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 44px;
+    padding: 0 0 0 14px;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+  }
+  .setlists {
+    margin-top: 18px;
+  }
+  .setlists h3 {
+    margin: 0 0 4px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .setlists :global(.surface-list) {
+    margin: 0 -10px;
+  }
+  .chips,
+  .active {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .chip,
+  .activeChip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    max-width: 100%;
+    padding: 6px 13px;
+    border: 1px solid var(--border-control);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    overflow-wrap: anywhere;
+    transition:
+      background-color var(--dur-instant) ease,
+      border-color var(--dur-instant) ease,
+      color var(--dur-instant) ease;
+  }
+  .chip small {
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+  }
+  .chip svg,
+  .activeChip svg {
+    flex: none;
+  }
+  .chip[aria-pressed='true'] {
+    border-color: transparent;
+    background: var(--selection-fill);
+    color: var(--selection-ink);
+  }
+  .chip[aria-pressed='true'] small {
+    color: inherit;
+  }
+  .chip:disabled {
+    opacity: 0.4;
+  }
+  .find {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    margin-bottom: 8px;
+    padding: 0 13px;
+    border: 1px solid var(--border-control);
+    border-radius: 999px;
+    color: var(--muted);
+  }
+  .find:focus-within {
+    border-color: var(--accent);
+  }
+  .find input[type='search'] {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text);
+    font: inherit;
+    font-size: 16px;
+    outline: none;
+  }
+  .clear {
+    min-height: 44px;
+    padding: 0 12px;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .active {
+    width: min(736px, 100%);
+    margin: 0 auto;
+    padding: 2px 0 10px;
+  }
+  .activeChip {
+    border-color: transparent;
+    background: var(--selection-fill);
+    color: var(--selection-ink);
+  }
+
+  /* A long library skips the work of rows that are off screen. */
+  .row {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 85px;
+  }
+  .choice {
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: pointer;
+  }
+  .choice:has(:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+    border-radius: 6px;
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    flex: none;
+    min-width: 44px;
+    padding-right: 4px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+  }
+  .selectCell {
+    padding: 0 10px;
+  }
+  .menu {
+    display: flex;
+    height: 100%;
+  }
+  .filtering {
+    position: relative;
+  }
+  .filtering::before {
+    content: '';
+    position: absolute;
+    top: 16px;
+    right: 6px;
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--role-chorus);
+  }
+  .status {
+    margin: 0;
+  }
+}

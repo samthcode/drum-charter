@@ -1,13 +1,15 @@
 'use client';
 
 import { AppLink as Link } from './app-link';
-import { replaceUrl } from '@/lib/navigation';
+import { replaceUrl, useAppRouter } from '@/lib/navigation';
+import { useWakeLock } from '@/lib/wake-lock';
 import { useCallback, useState } from 'react';
-import { resolveSetlistEntry, type SongView, type SetlistEntry } from '@/lib/setlists';
+import { gigHref, resolveSetlistEntry, type SongView, type SetlistEntry } from '@/lib/setlists';
 import type { Setlist } from '@/lib/model';
 import { useWorkspace } from './workspace';
 import { usePreferences } from './preferences';
 import { EditorView } from './chart-sheet';
+import { GigDockHost, GigPager } from './gig-pager';
 import { ChartNotFound, NotFoundPage } from './not-found';
 
 export type GigContext = {
@@ -23,7 +25,12 @@ export type GigContext = {
   onChartSize: (value: number) => void;
   lyricSize: number | null;
   onLyricSize: (value: number) => void;
-  transitionDirection?: -1 | 0 | 1;
+  /** Whether the screen is being kept awake for the gig. */
+  awake: boolean;
+  /** Open another song of the set. */
+  onJump?: (entryId: string) => void;
+  /** Mounted beside or behind the song on stage: it leaves the keys, dock, clock and scroll alone. */
+  standby?: boolean;
 };
 
 /** Shared reading-only stage state (URL-scoped focus and sizing, never mutating chart data). */
@@ -71,7 +78,10 @@ function useGigReadingState() {
     replaceUrl(`${url.pathname}${url.search}`, { scroll: false });
   }, []);
 
+  const awake = useWakeLock(prefs.keepAwake !== 'off');
+
   return {
+    awake,
     focused,
     onFocus: changeFocus,
     chartSize: chartSize ?? (prefs.gigUniformScale ? prefs.defaultChartScale : null),
@@ -91,6 +101,8 @@ export function GigView({
   view?: SongView;
 }) {
   const { library } = useWorkspace();
+  const { prefs } = usePreferences();
+  const router = useAppRouter();
   const stage = useGigReadingState();
 
   const setlist = library.setlists.find((item) => item.id === setlistId);
@@ -98,15 +110,9 @@ export function GigView({
   const entry = setlist?.entries[index];
   const resolved = entry && resolveSetlistEntry(library, entry);
 
-  const [navState, setNavState] = useState<{ index: number; direction: -1 | 0 | 1 }>({
-    index,
-    direction: 0,
-  });
-  if (navState.index !== index) {
-    const direction: -1 | 0 | 1 =
-      navState.index >= 0 && index >= 0 ? (index > navState.index ? 1 : -1) : 0;
-    setNavState({ index, direction });
-  }
+  // Set once a song has changed under the reader, so a first opening is not announced twice.
+  const [opened, setOpened] = useState({ entryId, changed: false });
+  if (opened.entryId !== entryId) setOpened({ entryId, changed: true });
 
   if (!setlist || !entry || !resolved)
     return (
@@ -121,22 +127,47 @@ export function GigView({
         The running order may have changed. Open the setlist to choose a song.
       </NotFoundPage>
     );
+
+  const onJump = (id: string) =>
+    router.replace(
+      gigHref(setlist.id, id, undefined, stage.focused, stage.lyricSize, stage.chartSize),
+      { scroll: false },
+    );
+
   return (
-    <EditorView
-      key={entry.id}
-      id={resolved.chart.id}
-      snapshot={resolved.archived ? resolved : undefined}
-      gig={{
-        setlist,
-        entry,
-        index,
-        exitHref: `/setlists/${setlist.id}`,
-        requestedView: view,
-        archived: resolved.archived,
-        ...stage,
-        transitionDirection: navState.direction,
-      }}
-    />
+    <GigDockHost>
+      <p className="sr-only" role="status">
+        {opened.changed && `${resolved.song.title}, song ${index + 1} of ${setlist.entries.length}`}
+      </p>
+      <GigPager
+        ids={setlist.entries.map((item) => item.id)}
+        current={entry.id}
+        swipe={prefs.gigSwipeNav}
+        onTurn={onJump}
+        renderPage={(id, standby) => {
+          const position = setlist.entries.findIndex((item) => item.id === id);
+          const page = resolveSetlistEntry(library, setlist.entries[position]);
+          if (!page) return null;
+          return (
+            <EditorView
+              id={page.chart.id}
+              snapshot={page.archived ? page : undefined}
+              gig={{
+                setlist,
+                entry: setlist.entries[position],
+                index: position,
+                exitHref: `/setlists/${setlist.id}`,
+                requestedView: standby ? undefined : view,
+                archived: page.archived,
+                ...stage,
+                onJump,
+                standby,
+              }}
+            />
+          );
+        }}
+      />
+    </GigDockHost>
   );
 }
 
@@ -150,15 +181,17 @@ export function StandaloneGigView({ chartId, view }: { chartId: string; view?: S
   if (!chart || !song) return <ChartNotFound />;
 
   return (
-    <EditorView
-      key={chart.id}
-      id={chart.id}
-      gig={{
-        exitHref: `/charts/${chart.id}/edit`,
-        requestedView: view,
-        archived: false,
-        ...stage,
-      }}
-    />
+    <GigDockHost>
+      <EditorView
+        key={chart.id}
+        id={chart.id}
+        gig={{
+          exitHref: `/charts/${chart.id}/edit`,
+          requestedView: view,
+          archived: false,
+          ...stage,
+        }}
+      />
+    </GigDockHost>
   );
 }

@@ -38,10 +38,12 @@ import {
   ensureCutRanges,
   extractPinnedLines,
   insertEmptyCutSection,
+  keepOwnWords,
   moveBoundary,
   pasteSectionMetadata,
   remapLyricsAndCues,
   removeSectionHeading,
+  sectionLineRange,
   syncChartRanges,
   type SectionMetadataClipboard,
 } from '@/lib/cut';
@@ -58,6 +60,9 @@ import {
   type Section,
   type Song,
 } from '@/lib/model-core';
+import { scorePlaces, silencedNote } from '@/lib/score-moves';
+import { linkReused } from '@/lib/score-reuse';
+import { sectionTimings } from '@/lib/section-tempo';
 import { attachLyricTiming, parseLyrics } from '@/lib/sectioning';
 import {
   applySectionEditDraft,
@@ -66,6 +71,7 @@ import {
   noteText,
   SHEET_ROLES,
   sheetDisplayRole,
+  sectionTimingDraft,
   sheetHighlight,
   sheetLabel,
   sheetLines,
@@ -77,11 +83,12 @@ import { PillAnchorButton, PillCell, PillDock, PillHeroButton, PillIconCell } fr
 import { usePreferences } from './preferences';
 import { SongArt } from './song-art';
 import { ChartMusic, useChartMusic, useMusicWarning } from './sheet-music';
-import { useToast } from './toast';
+import { useToast, type ToastOptions } from './toast';
 import { Button, ErrorMessage, PillSheet, type PillSheetHandle } from './ui';
 import { useChartHistory, useWorkspaceActions } from './workspace';
 import { ROLE_TONES, SectionEditSheet, type SectionEditField } from './section-edit-sheet';
 import { EditLyricsSheet } from './edit-lyrics-sheet';
+import { useArrange } from './use-arrange';
 import styles from './cut-page.module.css';
 
 /** Crisp backslash-in-circle icon for removing a section heading while keeping its lyrics. */
@@ -115,7 +122,7 @@ export function CutPage({
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { editChart, mutate } = useWorkspaceActions();
+  const { editChart, getLibrary, mutate } = useWorkspaceActions();
   const { prefs } = usePreferences();
   const { showToast, dismissToast } = useToast();
   const recalcToastIdRef = useRef<number | null>(null);
@@ -165,6 +172,11 @@ export function CutPage({
   // Build ordered spine segments: when untouched start, present lyrics cleanly unassigned for freeform cutting.
   const displayedRows = useMemo(() => (isUntouched ? [] : liveRows), [isUntouched, liveRows]);
   const displayedSections = useMemo(() => cutSections(displayedRows), [displayedRows]);
+  const { bpm, meter, tempoUnit } = chart.content;
+  const starts = useMemo(
+    () => sectionTimings(displayedRows, bpm, meter || '4/4', tempoUnit),
+    [displayedRows, bpm, meter, tempoUnit],
+  );
   const segments = useMemo(
     () => buildCutSegments(displayedRows, chart.source),
     [chart.source, displayedRows],
@@ -196,8 +208,10 @@ export function CutPage({
     (fn: (current: Chart) => void, remember = true) => {
       clearRecalcToast();
       let removed = 0;
+      let silenced = '';
       editChart(chart.id, (current) => {
         const snapshot = remember ? structuredClone(current) : null;
+        const places = scorePlaces(current.content.sections);
         if (snapshot) {
           setPast((history) => [...history.slice(-29), snapshot]);
           setFuture([]);
@@ -205,12 +219,16 @@ export function CutPage({
         fn(current);
         current.reviewed = true;
         if (snapshot) removed = lostSheetIds(snapshot.content, current.content).length;
+        silenced = silencedNote(places, current.content.sections);
       });
-      if (removed)
-        recalcToastIdRef.current = showToast(`${pluralize(removed, 'sheet')} removed from chart`, {
+      const said = [removed && `${pluralize(removed, 'sheet')} removed from chart`, silenced]
+        .filter(Boolean)
+        .join('. ');
+      if (said)
+        recalcToastIdRef.current = showToast(said, {
           action: { label: 'Undo', onClick: () => undoRef.current(false) },
         });
-      return removed;
+      return said;
     },
     [chart.id, clearRecalcToast, editChart, showToast, setFuture, setPast],
   );
@@ -238,6 +256,12 @@ export function CutPage({
     undoRef.current = undo;
   }, [undo]);
 
+  const arrange = useArrange({
+    change,
+    duration: song.duration,
+    onUndo: () => undoRef.current(false),
+    undoToastRef: recalcToastIdRef,
+  });
   const chartMusic = useChartMusic(
     chart.id,
     song.title,
@@ -296,47 +320,51 @@ export function CutPage({
       const placed = cutSections(current.content.sections).filter(
         (item) => item.id !== sectionId && !remainingSet.has(item.id),
       );
-      ensureCutRanges(current);
-      const max = current.source.lines.length;
+      keepOwnWords(current, () => {
+        ensureCutRanges(current);
+        const max = current.source.lines.length;
 
-      if (lineIndex === null) {
-        const lastPlaced = placed.at(-1);
-        const anchor = lastPlaced?.lyricRange?.end ?? 0;
-        target.lyricRange = { start: anchor, end: anchor };
-      } else {
-        const containing = placed.find(
-          (item) =>
-            item.lyricRange && item.lyricRange.start < lineIndex && lineIndex < item.lyricRange.end,
-        );
-        if (containing && containing.lyricRange) {
-          const oldEnd = containing.lyricRange.end;
-          containing.lyricRange.end = lineIndex;
-          target.lyricRange = { start: lineIndex, end: oldEnd };
+        if (lineIndex === null) {
+          const lastPlaced = placed.at(-1);
+          const anchor = lastPlaced?.lyricRange?.end ?? 0;
+          target.lyricRange = { start: anchor, end: anchor };
         } else {
-          const nextPlaced = placed.find(
-            (item) => item.lyricRange && item.lyricRange.start >= lineIndex,
+          const containing = placed.find(
+            (item) =>
+              item.lyricRange &&
+              item.lyricRange.start < lineIndex &&
+              lineIndex < item.lyricRange.end,
           );
-          const end = nextPlaced?.lyricRange?.start ?? max;
-          target.lyricRange = { start: lineIndex, end };
+          if (containing && containing.lyricRange) {
+            const oldEnd = containing.lyricRange.end;
+            containing.lyricRange.end = lineIndex;
+            target.lyricRange = { start: lineIndex, end: oldEnd };
+          } else {
+            const nextPlaced = placed.find(
+              (item) => item.lyricRange && item.lyricRange.start >= lineIndex,
+            );
+            const end = nextPlaced?.lyricRange?.start ?? max;
+            target.lyricRange = { start: lineIndex, end };
+          }
         }
-      }
 
-      const queued = current.content.sections.filter((item) => remainingSet.has(item.id));
-      const others = current.content.sections.filter(
-        (item) => item.id !== sectionId && !remainingSet.has(item.id),
-      );
-      const targetStart = target.lyricRange.start;
-      let insertPos = others.length;
-      for (let i = 0; i < others.length; i++) {
-        const r = others[i].lyricRange;
-        if (r && r.start > targetStart) {
-          insertPos = i;
-          break;
+        const queued = current.content.sections.filter((item) => remainingSet.has(item.id));
+        const others = current.content.sections.filter(
+          (item) => item.id !== sectionId && !remainingSet.has(item.id),
+        );
+        const targetStart = target.lyricRange.start;
+        let insertPos = others.length;
+        for (let i = 0; i < others.length; i++) {
+          const r = others[i].lyricRange;
+          if (r && r.start > targetStart) {
+            insertPos = i;
+            break;
+          }
         }
-      }
-      others.splice(insertPos, 0, target);
-      current.content.sections = [...others, ...queued];
-      syncChartRanges(current);
+        others.splice(insertPos, 0, target);
+        current.content.sections = [...others, ...queued];
+        syncChartRanges(current);
+      });
     });
     setStampQueueIds(remainingIds);
     const label = nextStampSection
@@ -364,13 +392,13 @@ export function CutPage({
   }
 
   function handleRemoveHeading(sectionId: string, label: string, isCue = false) {
-    const removed = change((current) => {
+    const said = change((current) => {
       removeSectionHeading(current, sectionId);
     });
     setAnnouncement(
       isCue ? `Removed cue.` : `Removed ${label}; lyrics merged into neighbouring section.`,
     );
-    if (!removed) showToast(`Removed ${label}`);
+    if (!said) showToast(`Removed ${label}`);
   }
 
   function handleMoveBoundary(sectionId: string, direction: 'up' | 'down', label: string) {
@@ -380,47 +408,60 @@ export function CutPage({
     setAnnouncement(direction === 'up' ? `Moved ${label} up.` : `Moved ${label} down.`);
   }
 
-  function handleCopy(section: Section, label: string) {
+  /** Copy a section as it is stored, once anything typed in its form has been saved. */
+  function handleCopy(sectionId: string, draft?: SectionEditDraft) {
+    const said = draft && handleSaveSectionMeta(sectionId, draft);
+    const stored = getLibrary().charts.find((item) => item.id === chart.id)?.content.sections ?? [];
+    const section = stored.find((item) => item.id === sectionId);
+    // Another tab removed it, which the save has said.
+    if (!section) return;
+    const rows = cutSections(stored).filter((item) => !activeStampSet.has(item.id));
+    const label = sheetLabel(section, rows, prefs.sectionNumbering) ?? 'Section';
     setClipboard(copySectionMetadata(section, label));
-    showToast(`Copied ${label} — tap Paste on any section`);
+    const copied = `${draft ? 'Saved and copied' : 'Copied'} ${label}`;
+    // One toast shows at a time, so this one also carries what the save had to say.
+    const toast = showToast(
+      said ? `${copied}. ${said.message}` : `${copied} — tap Paste on any section`,
+      said?.options,
+    );
+    if (said?.options.action) recalcToastIdRef.current = toast;
   }
 
   function handlePaste(sectionId: string, label: string) {
     if (!clipboard) return;
     const target = chart.content.sections.find((s) => s.id === sectionId);
     warn(target?.sheets?.length ?? 0, 'Paste details', () => {
-      const removed = change((current) => {
+      const said = change((current) => {
         const section = current.content.sections.find((item) => item.id === sectionId);
         if (!section) return;
-        const retime =
-          section.bpm !== clipboard.bpm ||
-          section.bpmScope !== clipboard.bpmScope ||
-          section.pickupBeats !== clipboard.pickupBeats ||
-          section.vocalDelayBeats !== clipboard.vocalDelayBeats;
+        const before = JSON.stringify(sectionTimingDraft(section));
         pasteSectionMetadata(section, clipboard);
-        if (retime) applyAutoTimingToChart(current, { duration: song.duration, spotGaps: false });
+        if (JSON.stringify(sectionTimingDraft(section)) !== before)
+          applyAutoTimingToChart(current, { duration: song.duration, spotGaps: false });
       });
-      if (!removed) showToast(`Pasted metadata into ${label}`);
+      if (!said) showToast(`Pasted metadata into ${label}`);
     });
   }
 
   function handleStartFresh() {
     warn(contentSheetIds(chart.content).length, 'Start fresh', () => {
       setStampQueueIds([]);
-      const removed = change((current) => {
+      const said = change((current) => {
         clearAllCuts(current);
       });
-      if (!removed) showToast('Cleared cuts — tap between lines to cut');
+      if (!said) showToast('Cleared cuts — tap between lines to cut');
     });
   }
 
+  /** Save a section's form. Returns the notice it showed, if there was one. */
   function handleSaveSectionMeta(sectionId: string, draft: SectionEditDraft) {
     let followed: string | null = null;
     let conflicts: string[] = [];
     let removed = 0;
+    const linked = linkReused(draft, chart.content.sections, sectionId, mutate);
     clearRecalcToast();
     editChart(chart.id, (current) => {
-      const result = applySectionEditDraft(current, sectionId, draft, {
+      const result = applySectionEditDraft(current, sectionId, linked, {
         original: chart.content.sections.find((s) => s.id === sectionId),
         duration: song.duration,
       });
@@ -433,24 +474,21 @@ export function CutPage({
       }
     });
     if (conflicts.length) {
-      showToast('Kept changes from another tab · ' + conflicts.join(', '), {
-        tone: 'notice',
-        duration: 6500,
-      });
-      return;
+      const message = 'Kept changes from another tab · ' + conflicts.join(', ');
+      const options: ToastOptions = { tone: 'notice', duration: 6500 };
+      showToast(message, options);
+      return { message, options };
     }
     if (followed || removed) {
-      const summary = followed ?? `${pluralize(removed, 'sheet')} removed from chart`;
-      setAnnouncement(`${summary}. Undo available.`);
-      recalcToastIdRef.current = showToast(summary, {
-        action: {
-          label: 'Undo',
-          onClick: () => undoRef.current(false),
-        },
-      });
-    } else {
-      setAnnouncement('Section updated.');
+      const message = followed ?? `${pluralize(removed, 'sheet')} removed from chart`;
+      const options: ToastOptions = {
+        action: { label: 'Undo', onClick: () => undoRef.current(false) },
+      };
+      setAnnouncement(`${message}. Undo available.`);
+      recalcToastIdRef.current = showToast(message, options);
+      return { message, options };
     }
+    setAnnouncement('Section updated.');
   }
 
   function handleSaveLyrics(raw: string) {
@@ -463,7 +501,7 @@ export function CutPage({
           : plain;
       parsed.timing ??= chart.source.timing ? structuredClone(chart.source.timing) : undefined;
       let droppedCues: LyricCue[] = [];
-      const removed = change((current) => {
+      const said = change((current) => {
         droppedCues = remapLyricsAndCues(current, parsed).droppedCues;
       });
       setError('');
@@ -474,7 +512,7 @@ export function CutPage({
             onClick: () => undoRef.current(false),
           },
         });
-      } else if (!removed) {
+      } else if (!said) {
         showToast('Lyrics updated · cuts, pins, and cues preserved');
       }
     } catch (reason) {
@@ -515,11 +553,14 @@ export function CutPage({
     ? (sheetLabel(editingSection, displayedRows, prefs.sectionNumbering) ??
       (editingSection.cue ? 'Cue' : 'Section'))
     : 'Section';
+  const editingRange = editingSection && sectionLineRange(editingSection, chart.source);
   const editingSubtitle = editingSection
     ? editingSection.cue
       ? 'Timeline cue'
-      : editingSection.lyricRange && editingSection.lyricRange.end > editingSection.lyricRange.start
-        ? `Lines ${editingSection.lyricRange.start + 1}–${editingSection.lyricRange.end}`
+      : editingRange && editingRange.end > editingRange.start
+        ? `${editingRange.end - editingRange.start === 1 ? 'Line' : 'Lines'} ${[
+            ...new Set([editingRange.start + 1, editingRange.end]),
+          ].join('–')}`
         : 'No lyrics'
     : undefined;
 
@@ -570,7 +611,12 @@ export function CutPage({
           {[
             clipboard.fromLabel,
             clipboard.expression || (clipboard.bars ? `${clipboard.bars} bars` : ''),
-            timingLabel({ ...clipboard, bpm: clipboard.bpm ?? null }),
+            timingLabel({
+              ...clipboard,
+              bpm: clipboard.bpm ?? null,
+              meter: clipboard.meter ?? '',
+              changes: clipboard.changes ?? [],
+            }),
             clipboard.notes.trim(),
           ]
             .filter(Boolean)
@@ -602,9 +648,8 @@ export function CutPage({
               <TempoLoading />{' '}
             </>
           )}
-          {[chart.content.bpm ? bpmLabel(chart.content.bpm) : '', chart.content.meter]
-            .filter(Boolean)
-            .join(' · ') || pluralize(displayedRows.length, 'section')}
+          {[bpmLabel(chart.content, ''), chart.content.meter].filter(Boolean).join(' · ') ||
+            pluralize(displayedRows.length, 'section')}
         </span>
         <span className="sr-only" role="status">
           {timing.loadingTempo ? 'Estimating tempo' : ''}
@@ -627,10 +672,10 @@ export function CutPage({
             timing={timing}
             onApply={(review) => {
               let applied = false;
-              change((current) => {
+              const said = change((current) => {
                 applied = applyTimingReview(current, review, song.duration);
               });
-              if (applied) showToast('Timing updated');
+              if (applied) showToast(['Timing updated', said].filter(Boolean).join('. '));
               else showToast('Chart changed. Review timing again.', { tone: 'notice' });
             }}
           />
@@ -779,6 +824,7 @@ export function CutPage({
                 sheetLabel(section, displayedSections, prefs.sectionNumbering) ?? 'Section';
               const bars = barText(section);
               const notes = noteText(section);
+              const timing = timingLabel(section, starts.get(section.id)?.runs[0]);
               const movable = canMoveBoundary(displayedRows, chart.source, section.id);
               const showMoveControls = index > 0 || movable.up || movable.down;
               const canRemoveHeading = index > 0 || displayedSections.length > 1 || start >= end;
@@ -793,25 +839,27 @@ export function CutPage({
                 >
                   <div className={styles.sectionHead} data-sticky-lock>
                     <div className={styles.sectionSummary}>
-                      <button
-                        type="button"
-                        className={styles.summaryNameBtn}
-                        aria-label={`Edit ${label} details`}
-                        onClick={() => setEditingTarget({ id: section.id, field: 'type' })}
-                      >
-                        <span className={styles.nodeSlot} aria-hidden="true">
-                          <span
-                            className={styles.node}
-                            data-kind={role === 'chorus' ? 'chorus' : 'section'}
-                          />
-                        </span>
-                        <span className={styles.sectionName}>
-                          <span>{label}</span>
-                          {!section.locked && section.role !== 'unknown' && (
-                            <span className={styles.autoTag}>auto</span>
-                          )}
-                        </span>
-                      </button>
+                      <span className={styles.summaryName}>
+                        <button
+                          type="button"
+                          className={styles.summaryNameBtn}
+                          aria-label={`Edit ${label} details`}
+                          onClick={() => setEditingTarget({ id: section.id, field: 'type' })}
+                        >
+                          <span className={styles.nodeSlot} aria-hidden="true">
+                            <span
+                              className={styles.node}
+                              data-kind={role === 'chorus' ? 'chorus' : 'section'}
+                            />
+                          </span>
+                          <span className={styles.sectionName}>
+                            <span>{label}</span>
+                          </span>
+                        </button>
+                        {!section.locked && section.role !== 'unknown' && (
+                          <span className={styles.autoTag}>auto</span>
+                        )}
+                      </span>
                       <button
                         type="button"
                         className={styles.barsBadge}
@@ -835,13 +883,13 @@ export function CutPage({
                       </button>
                       <button
                         type="button"
-                        className={`${styles.sectionNote} ${!notes ? styles.sectionNotePlaceholder : ''}`}
+                        className={`${styles.sectionNote} ${notes || timing ? '' : styles.sectionNotePlaceholder}`}
                         aria-label={
                           notes ? `Edit ${label} notes: ${notes}` : `Add note for ${label}`
                         }
                         onClick={() => setEditingTarget({ id: section.id, field: 'notes' })}
                       >
-                        {[timingLabel(section), notes].filter(Boolean).join(' · ') || 'Add note…'}
+                        {[timing, notes].filter(Boolean).join(' · ') || 'Add note…'}
                       </button>
                     </div>
 
@@ -940,7 +988,7 @@ export function CutPage({
             </PillIconCell>
             <PillCell
               kicker="Lyrics"
-              value={lineCount ? `${lineCount} lines` : 'Add lyrics'}
+              value={lineCount ? 'Edit' : '+ Add'}
               flex
               onClick={() => setLyricsSheetOpen(true)}
             />
@@ -961,23 +1009,30 @@ export function CutPage({
       {editingSection && editingTarget && (
         <ChartMusic value={chartMusic}>
           <SectionEditSheet
-            key={`${editingSection.id}:${editingTarget.field}`}
             section={editingSection}
             sections={displayedRows}
             songBpm={chart.content.bpm}
             duration={song.duration}
             source={chart.source}
             meter={chart.content.meter}
+            tempoUnit={chart.content.tempoUnit}
             initialField={editingTarget.field}
             subtitle={editingSubtitle}
             allowCue
+            walk={{
+              ids: displayedRows
+                .filter((row) => !row.cue || row.id === editingSection.id)
+                .map((row) => row.id),
+              onGo: (id) => setEditingTarget({ id, field: editingTarget.field }),
+            }}
+            arrange={arrange}
+            heading={{
+              ...canMoveBoundary(displayedRows, chart.source, editingSection.id),
+              onMove: (direction) =>
+                handleMoveBoundary(editingSection.id, direction, editingSectionLabel),
+            }}
             onCopy={
-              !editingSection.cue
-                ? () => {
-                    handleCopy(editingSection, editingSectionLabel);
-                    setEditingTarget(null);
-                  }
-                : undefined
+              !editingSection.cue ? (draft) => handleCopy(editingSection.id, draft) : undefined
             }
             onSave={(draft) => handleSaveSectionMeta(editingSection.id, draft)}
             onClose={() => setEditingTarget(null)}

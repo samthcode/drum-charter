@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeSystem } from '@/components/drum-stave';
-import { symbols } from '@/components/music-symbols';
+import { boxesMeet, inkOf, sharedInk, type Ink } from './engraved-ink';
+import { sortHits } from './drum-brush';
 import { DrumSheetSchema } from './drum-schema';
 import {
   barMeter,
@@ -8,7 +9,6 @@ import {
   gridTick,
   newDrumSheet,
   polyrhythmsFit,
-  toggleHit,
   validPolyrhythm,
   type Drum,
   type DrumHit,
@@ -17,7 +17,6 @@ import {
   type Polyrhythm,
 } from './drums';
 import { spellSteps } from './polyrhythm-notation';
-import type { Shape } from './print/display';
 import { printLines, systemShapes } from './print/notation';
 import { scoreLines } from './score-lines';
 
@@ -26,142 +25,6 @@ import { scoreLines } from './score-lines';
  * and looks for shared ink. It never checks where anything stands.
  */
 
-type Kind =
-  | 'head'
-  | 'dot'
-  | 'stem'
-  | 'beam'
-  | 'rest'
-  | 'flag'
-  | 'mark'
-  | 'digit'
-  | 'bracket'
-  | 'tie'
-  | 'metre';
-type Ink = { kind: Kind; name: string; cells: () => Set<number>; box: number[]; middle: number };
-type Point = [number, number];
-
-const NAMES = new Map(Object.entries(symbols).map(([name, d]) => [d as string, name]));
-const KINDS: [RegExp, Kind][] = [
-  [/^(black|cross|open|diamond|triangle|slashed)$/, 'head'],
-  [/^rest/, 'rest'],
-  [/^(up|down)\d/, 'flag'],
-  [/^t(\d|colon)$/, 'digit'],
-  [/^(accent|marcato|marcatoBelow|closed|half)$/, 'mark'],
-  [/^\d$/, 'metre'],
-];
-
-const outlines = new Map<string, Point[][]>();
-/** The corners of an outline, with its curves cut into short lines. */
-function outline(d: string) {
-  const known = outlines.get(d);
-  if (known) return known;
-  const shapes: Point[][] = [];
-  outlines.set(d, shapes);
-  let at: Point = [0, 0];
-  const curve = (points: Point[]) => {
-    const from = at;
-    for (let k = 1; k <= 6; k++) {
-      let level = [from, ...points];
-      while (level.length > 1)
-        level = level.slice(1).map(([x, y], i) => {
-          const [a, b] = level[i];
-          return [a + ((x - a) * k) / 6, b + ((y - b) * k) / 6];
-        });
-      shapes.at(-1)!.push((at = level[0]));
-    }
-  };
-  for (const [, command, rest] of d.matchAll(/([A-Za-z])([^A-Za-z]*)/g)) {
-    const n = (rest.match(/-?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?/g) ?? []).map(Number);
-    const pairs = Array.from({ length: n.length >> 1 }, (_, i): Point => [n[2 * i], n[2 * i + 1]]);
-    if (command === 'M') shapes.push([]);
-    if (command === 'M' || command === 'L') for (at of pairs) shapes.at(-1)!.push(at);
-    else if (command === 'H') shapes.at(-1)!.push((at = [n[0], at[1]]));
-    else if (command === 'V') shapes.at(-1)!.push((at = [at[0], n[0]]));
-    else if (command === 'v') shapes.at(-1)!.push((at = [at[0], at[1] + n[0]]));
-    else if (command === 'C' || command === 'Q') {
-      const size = command === 'C' ? 3 : 2;
-      for (let i = 0; i < pairs.length; i += size) curve(pairs.slice(i, i + size));
-    } else if (command !== 'Z') throw new Error(`Unknown path command ${command}`);
-  }
-  return shapes;
-}
-/** The half-unit squares inside some outlines. */
-function filled(shapes: Point[][]) {
-  const cells = new Set<number>();
-  const ys = shapes.flat().map((p) => p[1]);
-  for (let row = Math.floor(Math.min(...ys) * 2); row <= Math.max(...ys) * 2; row++) {
-    const y = (row + 0.5) / 2;
-    const edges: Point[] = [];
-    for (const shape of shapes)
-      shape.forEach(([ax, ay], i) => {
-        const [bx, by] = shape[(i + 1) % shape.length];
-        if (ay <= y !== by <= y)
-          edges.push([ax + ((y - ay) / (by - ay)) * (bx - ax), by > ay ? 1 : -1]);
-      });
-    edges.sort((a, b) => a[0] - b[0]);
-    edges.reduce((winding, [x, turn], i) => {
-      if (winding)
-        for (let c = Math.round(edges[i - 1][0] * 2); c < Math.round(x * 2); c++)
-          cells.add(c * 10000 + row);
-      return winding + turn;
-    }, 0);
-  }
-  return cells;
-}
-const thick = ([ax, ay]: Point, [bx, by]: Point, width: number): Point[] => {
-  const length = Math.hypot(bx - ax, by - ay) || 1;
-  const [x, y] = [((ay - by) / length) * (width / 2), ((bx - ax) / length) * (width / 2)];
-  return [
-    [ax + x, ay + y],
-    [bx + x, by + y],
-    [bx - x, by - y],
-    [ax - x, ay - y],
-  ];
-};
-/** What each shape of a drawn line is, leaving out the stave, its clef and its barlines. */
-function inkOf(shape: Shape): Ink[] {
-  const ink = (kind: Kind, name: string, shapes: Point[][]): Ink[] => {
-    const xs = shapes.flat().map((p) => p[0]);
-    const ys = shapes.flat().map((p) => p[1]);
-    const box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
-    // Filling in is slow, so it waits until the box of another sign touches this one.
-    let found: Set<number> | undefined;
-    const cells = () => (found ??= filled(shapes));
-    return [{ kind, name, cells, box, middle: (box[0] + box[2]) / 2 }];
-  };
-  if (shape.kind === 'line') {
-    if (shape.opacity) return [];
-    const { x1, y1, x2, y2, width } = shape;
-    const line = [thick([x1, y1], [x2, y2], width)];
-    if (Math.abs(x1 - x2) < 0.01)
-      return width > 1.05 && width <= 1.5 && y1 !== y2 ? ink('stem', 'stem', line) : [];
-    return width === 5 ? ink('beam', 'beam', line) : [];
-  }
-  if (shape.kind === 'circle') {
-    const { cx, cy, r } = shape;
-    const round = Array.from({ length: 12 }, (_, i): Point => {
-      const turn = (i * Math.PI) / 6;
-      return [cx + r * Math.cos(turn), cy + r * Math.sin(turn)];
-    });
-    return ink('dot', 'dot', [round]);
-  }
-  const name = NAMES.get(shape.d) ?? '';
-  const placed = outline(shape.d).map((points) =>
-    points.map(([x, y]): Point => [shape.tx + shape.s * x, shape.ty + shape.s * y]),
-  );
-  if (shape.stroke && shape.stroke !== 1.4)
-    return ink(
-      'bracket',
-      'bracket',
-      placed.flatMap((points) =>
-        points.slice(1).map((point, i) => thick(points[i], point, shape.stroke!)),
-      ),
-    );
-  // The only filled shape without a name is a swell's tie, as no score here has a flam.
-  const kind = name ? KINDS.find(([pattern]) => pattern.test(name))?.[1] : 'tie';
-  return kind ? ink(kind, name, placed) : [];
-}
 /** Whether two signs that share ink belong together, as a notehead does with its own stem. */
 function joined(a: Ink, b: Ink, shared: number) {
   const apart = Math.abs(a.middle - b.middle);
@@ -198,8 +61,8 @@ function engraved(sheet: DrumSheet) {
   });
 }
 /** How many silences of a rhythm, or of the beats inside one, have no rest to show them. */
-const lostRests = (sheet: DrumSheet) =>
-  engraved(sheet)
+const lostRests = (sheet: DrumSheet, lines = engraved(sheet)) =>
+  lines
     .flatMap(({ layout }) => layout.regions)
     .reduce((lost, { source, from, to, rests }) => {
       const silent = source.voices
@@ -208,8 +71,8 @@ const lostRests = (sheet: DrumSheet) =>
       return lost + silent.length - rests.flatMap((r) => r.voices).length;
     }, 0);
 /** Notes and rests that stand before something that sounds earlier. */
-const misplaced = (sheet: DrumSheet) =>
-  engraved(sheet)
+const misplaced = (sheet: DrumSheet, lines = engraved(sheet)) =>
+  lines
     .flatMap(({ layout }) => layout.regions)
     .flatMap(({ columns, rests }) => {
       const drawn = [...columns, ...rests].sort((a, b) => a.at - b.at || a.x - b.x);
@@ -217,20 +80,24 @@ const misplaced = (sheet: DrumSheet) =>
         drawn.slice(0, i).some((e) => e.at < d.at - 0.01 && e.x >= d.x),
       );
     });
-function overlaps(sheet: DrumSheet) {
-  return engraved(sheet).flatMap(({ stave, layout }) => {
+function overlaps(sheet: DrumSheet, lines = engraved(sheet)) {
+  return lines.flatMap(({ stave, layout }) => {
+    if (!layout.regions.length) return [];
     const near = (x: number) => layout.regions.some((r) => x > r.start - 25 && x < r.end - 6);
-    const all = systemShapes(sheet, stave, layout).flatMap(inkOf);
-    return all.flatMap((a, i) =>
-      all.slice(i + 1).flatMap((b) => {
-        if (a.box[0] > b.box[2] || b.box[0] > a.box[2]) return [];
-        if (a.box[1] > b.box[3] || b.box[1] > a.box[3]) return [];
-        if (!near((a.middle + b.middle) / 2)) return [];
-        const shared = [...a.cells()].filter((cell) => b.cells().has(cell)).length;
-        if (shared < 3 || joined(a, b, shared)) return [];
-        return [`${a.name} on ${b.name} near ${Math.round(a.middle)}`];
-      }),
-    );
+    const all = systemShapes(sheet, stave, layout)
+      .flatMap(inkOf)
+      .filter((i) => i.kind !== 'other');
+    const found: string[] = [];
+    all.forEach((a, i) => {
+      for (let j = i + 1; j < all.length; j++) {
+        const b = all[j];
+        if (!boxesMeet(a, b) || !near((a.middle + b.middle) / 2)) continue;
+        const shared = sharedInk(a, b);
+        if (shared < 3 || joined(a, b, shared)) continue;
+        found.push(`${a.name} on ${b.name} near ${Math.round(a.middle)}`);
+      }
+    });
+    return found;
   });
 }
 
@@ -333,7 +200,7 @@ describe('how polyrhythms are engraved', () => {
         );
         expect(overlaps(sheet), `${steps} over ${beats} from beat ${beat + 1}`).toEqual([]);
       }
-  });
+  }, 30_000);
 
   it('keeps two rhythms over the same beats clear of each other', () => {
     for (let a = 2; a <= 9; a++)
@@ -396,7 +263,7 @@ describe('how polyrhythms are engraved', () => {
       const sheet = score('4/4', 2, []);
       for (const beat of sheet.bars.flat()) {
         beat.division = 2;
-        for (const tick of [0, 24]) toggleHit(beat, { tick, drum: 'hat' });
+        beat.hits = [0, 24].map((tick) => ({ tick, drum: 'hat' }));
       }
       const hits: DrumHit[] = Array.from({ length: 5 }, (_, tick) => ({ tick, drum: 'snare' }));
       if (flam) hits[2].stroke = 'flam';
@@ -413,8 +280,9 @@ describe('how polyrhythms are engraved', () => {
           const hits = every(steps, 'hat').slice(0, -1);
           const sheet = score('4/4', 1, [{ bar: 0, beat: 0, beats, steps, hits }]);
           sheet.bars[0][beats].hits.push({ tick: 0, drum: 'snare', stroke });
-          expect(lostRests(sheet), `${steps} over ${beats}, ${stroke}`).toBe(0);
-          expect(overlaps(sheet), `${steps} over ${beats}, ${stroke}`).toEqual([]);
+          const lines = engraved(sheet);
+          expect(lostRests(sheet, lines), `${steps} over ${beats}, ${stroke}`).toBe(0);
+          expect(overlaps(sheet, lines), `${steps} over ${beats}, ${stroke}`).toEqual([]);
         }
   });
 
@@ -489,7 +357,8 @@ describe('how polyrhythms are engraved', () => {
       const mark = random() < 0.15 ? pick(['accent', 'ghost', 'marcato'] as const) : undefined;
       const drum = pick(drums);
       if (!target.hits.some((h) => h.tick === tick && h.drum === drum))
-        toggleHit(target, { tick, drum, ...(mark && { mark }) });
+        target.hits.push({ tick, drum, ...(mark && { mark }) });
+      sortHits(target.hits);
     };
     let checked = 0;
     for (let i = 0; i < 90; i++) {
@@ -518,11 +387,13 @@ describe('how polyrhythms are engraved', () => {
       }
       if (!DrumSheetSchema.safeParse(sheet).success) continue;
       checked++;
-      expect(overlaps(sheet), `score ${i}: ${JSON.stringify(sheet.polyrhythms)}`).toEqual([]);
-      expect(lostRests(sheet), `score ${i}: ${JSON.stringify(sheet.polyrhythms)}`).toBe(0);
-      expect(misplaced(sheet), `score ${i}: ${JSON.stringify(sheet.polyrhythms)}`).toEqual([]);
+      const lines = engraved(sheet);
+      const about = `score ${i}: ${JSON.stringify(sheet.polyrhythms)}`;
+      expect(overlaps(sheet, lines), about).toEqual([]);
+      expect(lostRests(sheet, lines), about).toBe(0);
+      expect(misplaced(sheet, lines), about).toEqual([]);
     }
     expect(checked).toBeGreaterThan(60);
     // About a hundred scores are drawn, which a busy machine can take a while over.
-  }, 20_000);
+  }, 30_000);
 });

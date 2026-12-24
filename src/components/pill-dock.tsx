@@ -10,6 +10,7 @@ import {
   useRef,
   type ButtonHTMLAttributes,
   type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type Ref,
   type RefObject,
@@ -494,16 +495,19 @@ export function PillAnchorLink({
   children,
   divided = true,
   className = '',
+  onClick,
 }: {
   href: string;
   label: string;
   children: ReactNode;
   divided?: boolean;
   className?: string;
+  onClick?: (event: ReactMouseEvent<HTMLAnchorElement>) => void;
 }) {
   return (
     <Link
       href={href}
+      onClick={onClick}
       className={`pill-anchor ${divided ? 'pill-vdiv' : ''} ${className}`}
       aria-label={label}
       title={label}

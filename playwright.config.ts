@@ -1,4 +1,4 @@
-import { defineConfig } from '@playwright/test';
+import { defineConfig, devices } from '@playwright/test';
 import { existsSync } from 'node:fs';
 
 const executable =
@@ -16,12 +16,21 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   use: {
     baseURL,
-    browserName: 'chromium',
-    viewport: { width: 1440, height: 1000 },
-    launchOptions: { executablePath: executable, args: ['--no-sandbox'] },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
+  projects: [
+    {
+      name: 'chromium',
+      use: {
+        browserName: 'chromium',
+        viewport: { width: 1440, height: 1000 },
+        launchOptions: { executablePath: executable, args: ['--no-sandbox'] },
+      },
+    },
+    // Safari's engine, on a phone, for the few tests of things it does its own way.
+    { name: 'safari', grep: /@safari/, use: devices['iPhone 15'] },
+  ],
   webServer: {
     command: `${production ? 'npm run start' : 'npm run dev'} -- --port ${port} --hostname 127.0.0.1`,
     url: baseURL,

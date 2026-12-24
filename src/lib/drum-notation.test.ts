@@ -14,8 +14,6 @@ import {
   METRES,
   newDrumSheet,
   saveMusic,
-  sectionMeter,
-  toggleHit,
   type DrumBeat,
 } from './drums';
 import {
@@ -28,32 +26,40 @@ import {
   stemLength,
   restSpans,
 } from './drum-notation';
+import { computeBarLayout } from '@/components/drum-stave';
 import { measureWidths, scoreLines, staveLead } from './score-lines';
 import { DrumSheetSchema } from './drum-schema';
-import { emptyLibrary, newSection } from './model-core';
+import { emptyLibrary } from './model-core';
 import { createDemo } from './demo';
 import { createBackup, mergeBackup, parseBackup } from './storage';
 
 describe('drum notation', () => {
-  // Walk the spelt events, checking each starts where the previous one ends.
-  function spelledLength(beat: DrumBeat, length: number) {
+  /** What is wrong with the spelling of a beat, if anything: each event has to start where the
+   * one before it ends, and together they fill the beat. Thousands of beats go through here, so
+   * it only compares, and leaves a single `expect` to each test. */
+  function misspelt(beat: DrumBeat, length: number) {
     const { events, tuplets } = spellBeat(beat, length, false);
+    const close = (a: number, b: number) => Math.abs(a - b) < 5e-7;
     let tick = 0;
     for (const event of events) {
-      expect(event.at).toBeCloseTo(tick, 6);
+      if (!close(event.at, tick)) return `starts at ${event.at}, not ${tick}`;
       const ratio = event.group === undefined ? 1 : tuplets[event.group].ratio;
       tick += (192 / event.value) * (event.dotted ? 1.5 : 1) * ratio;
     }
-    expect(events.flatMap((event) => event.hits)).toEqual(beat.hits);
-    for (const group of tuplets)
-      expect(
-        events
-          .slice(group.first, group.last + 1)
-          .every((e) => e.group === events[group.first].group),
-      ).toBe(true);
-    return tick;
+    const hits = events.flatMap((event) => event.hits);
+    if (hits.length !== beat.hits.length || hits.some((h, i) => h !== beat.hits[i]))
+      return 'loses or moves a hit';
+    for (const { first, last } of tuplets)
+      for (let i = first; i <= last; i++)
+        if (events[i].group !== events[first].group) return 'breaks a tuplet';
+    if (!close(tick, length)) return `lasts ${tick}, not ${length}`;
   }
+  const spelling = (beat: DrumBeat, length: number) => {
+    const fault = misspelt(beat, length);
+    return fault ? [`${JSON.stringify(beat)} over ${length} ${fault}`] : [];
+  };
   it('spells every possible single-beat rhythm exactly, including sparse tuplets', () => {
+    const faults: string[] = [];
     for (const length of [48, 72]) {
       for (const division of divisions(length)) {
         for (let mask = 0; mask < 2 ** division; mask++) {
@@ -61,12 +67,14 @@ describe('drum notation', () => {
           for (let i = 0; i < division; i++)
             if (mask & (1 << i))
               beat.hits.push({ drum: 'snare', tick: gridTick(i, length, division) });
-          expect(spelledLength(beat, length)).toBeCloseTo(length, 6);
+          faults.push(...spelling(beat, length));
         }
       }
     }
+    expect(faults).toEqual([]);
   });
   it('spells every rhythm of a beat split into eighths with different grids', () => {
+    const faults: string[] = [];
     for (const length of [48, 72]) {
       const parts = length / PART_LENGTH;
       const combos: number[][] = [[]];
@@ -95,12 +103,13 @@ describe('drum notation', () => {
                   tick: p * PART_LENGTH + gridTick(i, PART_LENGTH, n),
                 });
           });
-          expect(fitsBeat(beat, length)).toBe(true);
-          expect(spelledLength(beat, length)).toBeCloseTo(length, 6);
+          if (!fitsBeat(beat, length)) faults.push(`${JSON.stringify(beat)} does not fit`);
+          faults.push(...spelling(beat, length));
         }
       }
     }
-  });
+    expect(faults).toEqual([]);
+  }, 30_000);
   const snares = (...ticks: number[]) => ticks.map((tick) => ({ tick, drum: 'snare' as const }));
   it('writes a 16th triplet beside two 16ths under one beam, numbering only the triplet', () => {
     const beat: DrumBeat = {
@@ -192,6 +201,23 @@ describe('drum notation', () => {
       expect(mixed.place(24)).toBeLessThan(0.5);
     }
   });
+  it('leaves room beyond a beam only for an accent that is drawn there', () => {
+    const sheet = newDrumSheet('4/4');
+    const numberY = (...marked: ('hat' | 'snare')[]) => {
+      sheet.bars[0][0] = {
+        division: 3,
+        hits: (['hat', 'snare'] as const).map((drum) => ({
+          tick: 0,
+          drum,
+          ...(marked.includes(drum) ? { mark: 'accent' as const } : {}),
+        })),
+      };
+      sheet.bars[0][0].hits.push({ tick: 16, drum: 'hat' }, { tick: 32, drum: 'hat' });
+      return computeBarLayout(sheet.bars[0], '4/4').parts[0].layouts[0].geometry[0].numberY;
+    };
+    expect(numberY('snare')).toBe(numberY());
+    expect(numberY('hat', 'snare')).toBeLessThan(numberY());
+  });
   it('keeps a snare accent below the hat chord without stretching the preceding kick run', () => {
     const run: DrumBeat = {
       division: 8,
@@ -254,7 +280,7 @@ describe('drum notation', () => {
     wholeGrid.bars[0][0].split = [{ division: 5 }, { division: 4 }];
     expect(DrumSheetSchema.safeParse(wholeGrid).success).toBe(false);
     expect(describeBeat(sheet.bars[0][0], 48)).toBe(
-      'first eighth 2 of 3 Snare; second eighth 2 of 4 Snare',
+      'first quaver 2 of 3 Snare; second quaver 2 of 4 Snare',
     );
   });
   it('writes a chosen compound quadruplet with a 4, not as 32nds', () => {
@@ -290,14 +316,17 @@ describe('drum notation', () => {
     expect(events.map((e) => e.value)).toEqual([8, 8]);
     expect(beamRuns(events)).toHaveLength(1);
   });
-  it('separates hands and feet, toggles individual heads and replaces hat variants', () => {
-    const beat: DrumBeat = { division: 4, hits: [] };
-    for (const tick of [0, 12, 24, 36]) toggleHit(beat, { tick, drum: 'hat' });
-    toggleHit(beat, { tick: 0, drum: 'kick' });
-    toggleHit(beat, { tick: 0, drum: 'snare' });
-    toggleHit(beat, { tick: 0, drum: 'snare' });
-    toggleHit(beat, { tick: 36, drum: 'open' });
-    expect(beat.hits.map((h) => h.drum)).toEqual(['hat', 'kick', 'hat', 'hat', 'open']);
+  it('separates hands and feet', () => {
+    const beat: DrumBeat = {
+      division: 4,
+      hits: [
+        { tick: 0, drum: 'hat' },
+        { tick: 0, drum: 'kick' },
+        { tick: 12, drum: 'hat' },
+        { tick: 24, drum: 'hat' },
+        { tick: 36, drum: 'open' },
+      ],
+    };
     expect(spellBeat(beat, 48, true).events.map((e) => e.value)).toEqual([4]);
     const hands = spellBeat(beat, 48, false);
     expect(hands.events.map((e) => e.value)).toEqual([16, 16, 16, 16]);
@@ -312,14 +341,6 @@ describe('drum notation', () => {
       expect(beatLengths(meter).reduce((a, b) => a + b)).toBe((n * 192) / d);
       expect(DrumSheetSchema.parse(sheet)).toEqual(sheet);
     }
-    const [one, two] = [newSection(), newSection()];
-    one.changes = [{ id: 'change', bar: 3, bpm: null, meter: '6/8', note: '' }];
-    expect(sectionMeter('4/4', [one, two], one.id)).toBe('4/4');
-    expect(sectionMeter('4/4', [one, two], two.id)).toBe('6/8');
-    one.cue = true;
-    expect(sectionMeter('4/4', [one, two], two.id)).toBe('6/8');
-    one.bars = 2;
-    expect(sectionMeter('4/4', [one, two], two.id)).toBe('4/4');
     expect(beatLengths('7/8')).toEqual([48, 48, 72]);
   });
   it('rejects malformed or colliding hits, oversized bars and off-grid positions', () => {
@@ -535,18 +556,6 @@ it('reserves horizontal clearance for either ghost head in a mixed pair', () => 
       expect(left.right).toBeLessThan(right.left);
     }
   }
-});
-
-it('clears a marked hit with an ordinary tap while keeping the rest of the chord', () => {
-  const beat: DrumBeat = {
-    division: 2,
-    hits: [
-      { tick: 0, drum: 'snare', mark: 'accent' },
-      { tick: 0, drum: 'kick' },
-    ],
-  };
-  toggleHit(beat, { tick: 0, drum: 'snare' });
-  expect(beat.hits).toEqual([{ tick: 0, drum: 'kick' }]);
 });
 
 it('reserves more space at the beat boundary for an isolated flag than a beamed note', () => {

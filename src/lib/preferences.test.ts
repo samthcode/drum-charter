@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { EXTRA_SONG_SORTS, SONG_SORTS } from './collection-sort';
 import { createDemo } from './demo';
 import { BackupSchema, emptyLibrary, newChart, newSection, newSong } from './model';
 import {
@@ -450,6 +451,30 @@ describe('backup round-trip with and without preferences', () => {
     expect(restored.schemaVersion).toBe(1);
     expect(restored.preferences).toEqual(customPrefs);
     expect(restored.library.songs).toHaveLength(1);
+  });
+
+  it('keeps a sort earlier versions don’t know out of the field they check', () => {
+    // The only values v1 readers accept here: any other makes them refuse the whole backup.
+    const known = ['name-asc', 'name-desc', 'edited-desc', 'edited-asc'];
+    const accepts = (songsSort: string) =>
+      PreferencesSchema.safeParse({ ...DEFAULT_PREFERENCES, songsSort }).success;
+    expect(SONG_SORTS.filter(accepts).sort()).toEqual([...known].sort());
+
+    for (const songsExtraSort of EXTRA_SONG_SORTS) {
+      const raw = JSON.stringify(
+        createBackup(emptyLibrary(), undefined, undefined, {
+          ...DEFAULT_PREFERENCES,
+          songsExtraSort,
+        }),
+      );
+      expect(known).toContain(JSON.parse(raw).preferences.songsSort);
+      expect(parseBackup(raw).preferences?.songsExtraSort).toBe(songsExtraSort);
+      expect(parsePreferences({ songsExtraSort }).songsExtraSort).toBe(songsExtraSort);
+    }
+    // A sort from some later version is dropped rather than refused.
+    expect(
+      PreferencesSchema.parse({ ...DEFAULT_PREFERENCES, songsExtraSort: 'key-asc' }).songsExtraSort,
+    ).toBeNull();
   });
 
   it('parses legacy v1 backups without a preferences field', () => {

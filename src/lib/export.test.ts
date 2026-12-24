@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createDemo } from './demo';
-import { newDrumSheet } from './drums';
+import { newDrumSheet, type DrumSheet } from './drums';
 import { defaultProfile, emptyLibrary, newChart, newSection, newSong, now, uid } from './model';
 import { parseLyrics } from './sectioning';
+import { applyCue, applyNoteText } from './sheet';
 import { setlistDocument, setlistExport } from './setlists';
 import { moveToDeleted, restoreDeleted } from './recently-deleted';
 import { createBackup, mergeBackup, parseBackup } from './storage';
@@ -18,8 +19,8 @@ import {
   updateLookPreset,
 } from './export';
 import { CHART_PRESETS, SCORE_PRESETS, STAND, type ChartLook } from './print/look';
-import { layoutChart } from './print/layout';
-import { chartText } from './print/text';
+import { layoutChart, layoutSet } from './print/layout';
+import { chartText, setlistText } from './print/text';
 
 const compact = CHART_PRESETS.find((preset) => preset.id === 'compact')!.look;
 
@@ -97,6 +98,36 @@ describe('single-song export shares the setlist render path', () => {
     }
   });
 
+  it('prints scores in the order they play, saying which bars, named or not', () => {
+    const { song, chart } = createDemo();
+    const placed = (name: string, playsFrom?: DrumSheet['playsFrom']) => ({
+      ...newDrumSheet('4/4'),
+      name,
+      ...(playsFrom && { playsFrom }),
+    });
+    chart.content.sections[0].sheets = [
+      placed('Fill', { bar: 8 }),
+      placed('Groove', { bar: 1, loop: true }),
+    ];
+    chart.content.sections[1].sheets = [placed('Lone', { bar: 1, loop: true })];
+    const document = chartDocument(chart, song, { ...STAND, showScoreNames: true });
+    expect(document.sections[0].sheets.map((s) => s.name)).toEqual(['Groove', 'Fill']);
+    const page = layoutChart(document)
+      .flatMap((p) => p.items)
+      .flatMap((item) => (item.kind === 'text' ? [item.text] : []));
+    for (const output of [page.join('\n'), chartText(document, false)]) {
+      expect(output).toContain('Groove · From bar 1');
+      expect(output).toContain('Fill · Bar 8');
+      expect(output).toMatch(/Lone$/m);
+    }
+    expect(chartText(chartDocument(chart, song, STAND), false)).toMatch(/^Bar 8$/m);
+    // A cue takes no time to play them in, so there they are only listed.
+    applyCue(chart.content.sections[0]);
+    const cue = chartDocument(chart, song, STAND);
+    expect(cue.sections[0].sheets.map((s) => s.name)).toEqual(['Fill', 'Groove']);
+    expect(chartText(cue, false)).not.toMatch(/^(Bar 8|From bar 1)$/m);
+  });
+
   it('prints a lyrics-only arrangement as readable lyrics, whatever the lyric setting', () => {
     const song = newSong('Words only', 'Someone');
     const chart = newChart(song.id, parseLyrics('First line\nSecond line'));
@@ -106,6 +137,56 @@ describe('single-song export shares the setlist render path', () => {
     expect(document.sections[0].lyrics).toEqual(['First line', 'Second line']);
     // The same synthetic section every time, so its exceptions and taps stay attached.
     expect(chartDocument(chart, song).sections[0].id).toBe(document.sections[0].id);
+  });
+
+  it('prints a cue row’s words and its own scores in every output', () => {
+    const { song, chart } = createDemo();
+    const library = emptyLibrary();
+    library.songs.push(song);
+    library.charts.push(chart);
+    // A verse turned into a cue keeps its lyrics, but the chart no longer shows them.
+    const cue = chart.content.sections[0];
+    const lyric = cue.lines[0].text;
+    applyCue(cue);
+    applyNoteText(cue, 'Stop on beat 1');
+    cue.sheets = [{ ...newDrumSheet('4/4'), name: 'Stop figure' }];
+    const setlist = {
+      id: uid(),
+      name: 'Set',
+      notes: '',
+      updatedAt: now(),
+      entries: [{ id: uid(), chartId: chart.id, versionId: uid(), note: '' }],
+    };
+    const words = (pages: ReturnType<typeof layoutChart>) =>
+      pages
+        .flatMap((p) => p.items)
+        .flatMap((item) => (item.kind === 'text' ? [item.text] : []))
+        .join(' ');
+    const scores = (pages: ReturnType<typeof layoutChart>) =>
+      pages.flatMap((p) => p.items).filter((item) => item.kind === 'music').length;
+
+    for (const layout of ['rail', 'stacked', 'grid'] as const) {
+      const look = { ...STAND, layout, lyrics: 'none' as const, showScoreNames: true };
+      const document = chartDocument(chart, song, look);
+      const { cover, entries } = setlistExport(library, setlist, look);
+      for (const pages of [layoutChart(document), layoutSet(cover, entries, look)]) {
+        expect(words(pages)).toContain('Stop on beat 1');
+        expect(words(pages)).toContain('Stop figure');
+        expect(scores(pages)).toBeGreaterThan(0);
+      }
+      const without = chartDocument(chart, song, { ...look, notation: 'none' });
+      expect(scores(layoutChart(without))).toBe(0);
+    }
+
+    const look = { ...STAND, lyrics: 'all' as const, showScoreNames: true, tabText: true };
+    const document = chartDocument(chart, song, look);
+    const { cover, entries } = setlistExport(library, setlist, look);
+    for (const md of [true, false])
+      for (const output of [chartText(document, md), setlistText(cover, entries, look, md)]) {
+        expect(output.toLowerCase()).toContain('stop on beat 1');
+        expect(output).toContain('Stop figure');
+        expect(output).not.toContain(lyric);
+      }
   });
 
   it('falls back to the lyrics when hiding cues leaves no sections', () => {
