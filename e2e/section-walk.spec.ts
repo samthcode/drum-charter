@@ -86,6 +86,7 @@ test('Split in two brings its choice into view on a phone held sideways', async 
   await openChart(page, false, written);
   await page.getByRole('button', { name: 'Edit Verse 1 bars: 8' }).click();
   await button(page, /^Arrange/).click();
+  await seeWhatIsThere(page);
   await button(page, /^Split in two/).click();
   await expect(button(page, /^Split after bar/)).toBeInViewport({ ratio: 1 });
 });
