@@ -30,11 +30,18 @@ export type PastLine = Pick<LyricLine, 'id' | 'text'>;
 /** Three full editions, with no line the same. */
 export const MAX_PAST_LYRICS = 2400;
 
-function uniqueLines(lines: readonly PastLine[]): PastLine[] {
-  const seen = new Set<string>();
+function sectionCopyIds(content: Chart['content']): Set<string> {
+  return new Set(content.sections.flatMap((section) => section.lines.map((line) => line.id)));
+}
+
+function uniqueLines(lines: readonly PastLine[], heldIds?: ReadonlySet<string>): PastLine[] {
+  const seenIds = new Set<string>();
+  const seenText = new Set<string>();
   return lines.flatMap(({ id, text }) => {
-    if (seen.has(text)) return [];
-    seen.add(text);
+    if (seenIds.has(id)) return [];
+    if (seenText.has(text) && !heldIds?.has(id)) return [];
+    seenIds.add(id);
+    seenText.add(text);
     return { id, text };
   });
 }
@@ -66,7 +73,7 @@ export function pastLrclibLines(
           lines.push(line);
     }
   }
-  return uniqueLines(lines);
+  return uniqueLines(lines, sectionCopyIds(content));
 }
 
 /** The LRCLIB lines section copies may hold once `source` is replaced or edited. */
@@ -75,7 +82,7 @@ export function leavingLrclibLines(chart: Chart): PastLine[] {
   // Where the untouched record is known, only its lines are LRCLIB's: the rest were typed.
   const present =
     isLrclibSource(source) && !isSameRecord(originalSource, source) ? source.lines : [];
-  return uniqueLines([...pastLrclibLines(chart), ...present]);
+  return uniqueLines([...pastLrclibLines(chart), ...present], sectionCopyIds(chart.content));
 }
 
 /**
@@ -86,12 +93,14 @@ export function keptPastLines(
   { source, content }: Pick<Chart, 'source' | 'content'>,
   lines: readonly PastLine[],
 ): PastLine[] {
+  const heldIds = sectionCopyIds(content);
   const present = new Set(source.lines.map((line) => line.text));
-  const copied = uniqueLines(content.sections.flatMap((section) => section.lines)).filter(
-    (line) => !present.has(line.text),
-  );
+  const copied = uniqueLines(
+    content.sections.flatMap((section) => section.lines),
+    heldIds,
+  ).filter((line) => !present.has(line.text));
   if (!copied.length) return [];
-  const past = uniqueLines(lines).filter((line) => !present.has(line.text));
+  const past = uniqueLines(lines, heldIds).filter((line) => !present.has(line.text));
   if (past.length <= MAX_PAST_LYRICS) return past;
   // Past the limit, lines that can be seen in a copy matter most, then the latest.
   const isHeld = ({ id, text }: PastLine) =>

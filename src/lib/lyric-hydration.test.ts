@@ -23,6 +23,7 @@ import {
   dehydrateChartLyrics,
   LyricReferenceSchema,
   type DehydratedChart,
+  type LyricReference,
 } from './lyric-reference';
 import { readPiece, lettered } from './lyric-wording';
 import { matchSource, type LyricsMatch } from './lyrics';
@@ -1161,5 +1162,99 @@ describe('random charts', () => {
       expect(result.status).toBe('exact');
       expectSound(result.chart);
     }
+  });
+
+  it('withholds an edited second repeat of a short past line across edits and saved versions', () => {
+    const editionA = record(
+      ['Opening lantern line', 'Second bridge line', 'Closing harbour line'],
+      { id: 101 },
+    );
+    const editionB = record(
+      ['Hold me tight now', 'Verse line under glass', 'Hold me tight now', 'Outro line across bay'],
+      { id: 202 },
+    );
+
+    // Path 1: whole-song edit after an edition switch (editing the 2nd repeat in a section copy).
+    const chart = newChart(song.id, matchSource(editionA));
+    chart.originalSource = structuredClone(chart.source);
+    applyFoundLyrics(chart, matchSource(editionB), [
+      { ...newSection('Chorus 1'), lines: [structuredClone(matchSource(editionB).lines[0])] },
+      { ...newSection('Verse 1'), lines: [structuredClone(matchSource(editionB).lines[1])] },
+      { ...newSection('Chorus 2'), lines: [structuredClone(matchSource(editionB).lines[2])] },
+      { ...newSection('Outro'), lines: [structuredClone(matchSource(editionB).lines[3])] },
+    ]);
+    const chorus2 = chart.content.sections[2];
+    applySectionLyricsCopy(chart, chorus2.id, editLyricCopy(chorus2, 'Hold me right now'));
+    remapLyricsAndCues(
+      chart,
+      parseLyrics('Verse line under glass\nOutro line across bay', 'lrclib'),
+    );
+    const sentAfterEdit = dehydrateChartLyrics(chart);
+    expect(JSON.stringify(sentAfterEdit)).not.toContain('Hold me right now');
+    expect(sentAfterEdit.withheldLines).toBeGreaterThan(0);
+
+    // Path 2: single-edition chart saved to a ChartVersion (drops originalSource).
+    const single = newChart(song.id, matchSource(editionB));
+    single.originalSource = structuredClone(single.source);
+    single.content.sections = [];
+    cutAtLine(single, 0);
+    cutAtLine(single, 1);
+    cutAtLine(single, 2);
+    cutAtLine(single, 3);
+    const secondChorus = single.content.sections[2];
+    applySectionLyricsCopy(
+      single,
+      secondChorus.id,
+      editLyricCopy(secondChorus, 'Hold me right now'),
+    );
+    remapLyricsAndCues(
+      single,
+      parseLyrics('Verse line under glass\nOutro line across bay', 'lrclib'),
+    );
+    const library = emptyLibrary();
+    library.songs.push({ ...song, id: single.songId });
+    library.charts.push(single);
+    const version = VersionSchema.parse(newVersion(library, single.id));
+    library.versions.push(version);
+    library.charts = [];
+    const frozen = resolveSetlistEntry(library, {
+      id: 'e1',
+      versionId: version.id,
+      note: '',
+    })!.chart;
+    const sentFromVersion = dehydrateChartLyrics(frozen);
+    expect(JSON.stringify(sentFromVersion)).not.toContain('Hold me right now');
+    expect(sentFromVersion.withheldLines).toBeGreaterThan(0);
+  });
+
+  it('bounds rebuildCopy promptly on crafted alternating row ranges', async () => {
+    const originalLines = Array.from({ length: 650 }, (_, i) => `Song line number ${i}`);
+    const driftedLines = [
+      originalLines[0],
+      ...Array.from({ length: 140 }, (_, i) => `Inserted bridge line ${i}`),
+      ...originalLines.slice(1),
+    ];
+    const base = newChart(song.id, matchSource(record(originalLines, { id: 707 })));
+    base.originalSource = structuredClone(base.source);
+    base.content.sections = Array.from({ length: 30 }, (_, i) => newSection(`Part ${i + 1}`));
+    const sent = dehydrateChartLyrics(base);
+    const crafted: LyricReference = {
+      ...sent.lyrics!,
+      copies: Array.from({ length: 30 }, (_, section) => ({
+        section,
+        rows: Array.from({ length: 40 }, (_, k): [number, number] =>
+          k % 2 === 0 ? [0, 1] : [640, 641],
+        ),
+      })),
+    };
+    const started = performance.now();
+    const result = await hydrateChartLyrics(
+      { chart: ChartSchema.parse(sent.chart), lyrics: LyricReferenceSchema.parse(crafted) },
+      song,
+      { fetcher: lrclib(record(driftedLines, { id: 707 })) },
+    );
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(result.status).toBe('matched');
+    expectSound(result.chart);
   });
 });
