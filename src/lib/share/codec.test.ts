@@ -317,6 +317,22 @@ describe('share links', () => {
     expect(item.charts.map((c) => c.chart.content.sections[0].notes)).toEqual(['FIRST', 'SECOND']);
   });
 
+  it('carries a setlist of several full-length scores (>500 bars total)', async () => {
+    const entries = Array.from({ length: 6 }, (_, i) => {
+      const s = { ...newSong(`Track ${i}`, 'The Fixtures'), duration: 200 };
+      const c = newChart(s.id);
+      const sheet = newDrumSheet('4/4');
+      sheet.bars[0][0].hits.push({ tick: 0, drum: 'kick' });
+      sheet.bars = Array.from({ length: 110 }, () => structuredClone(sheet.bars[0]));
+      c.content.sections = [{ ...newSection('Main', 'verse'), bars: 110, sheets: [sheet] }];
+      return { song: s, chart: c, note: '' };
+    });
+    const item = await send({ kind: 'setlist', name: 'Full set', notes: '', entries });
+    if (item.kind !== 'setlist') throw new Error(item.kind);
+    expect(item.charts).toHaveLength(6);
+    expect(item.charts[5].chart.content.sections[0].sheets![0].bars).toHaveLength(110);
+  });
+
   it('keep the placements of one score together', async () => {
     const chart = newChart(song.id);
     chart.content.sections = ['verse', 'chorus', 'outro'].map((role, i) => ({
@@ -417,11 +433,24 @@ describe('a link that cannot be opened', () => {
     expect(await reason(`1.${await packText(JSON.stringify({ k: 'd', d: { b: hitBomb } }))}`)).toBe(
       'damaged',
     );
-    // Over-budget valid score bars (above MAX_BARS = 500).
-    const manyBars = `0a,,,${'|='.repeat(600)}`;
+    // Over-budget valid score bars (above MAX_BARS = 5,000).
+    const manyBars = `0a,,,${'|='.repeat(5_005)}`;
     expect(
       await reason(`1.${await packText(JSON.stringify({ k: 'd', d: { b: manyBars } }))}`),
     ).toBe('damaged');
+    // Multi-chart overlapping lyric-range bomb (exceeds link-wide MAX_COPIED_LINES before cloning).
+    const rangeChart = {
+      w: { l: Array(800).fill('a') },
+      s: Array(300).fill({ l: [0, 800] }),
+    };
+    const rangeBomb = {
+      k: 'l',
+      n: 'Bomb',
+      s: [{ t: 'x' }],
+      c: Array(4).fill(rangeChart),
+      e: [{ c: 0 }],
+    };
+    expect(await reason(`1.${await packText(JSON.stringify(rangeBomb))}`)).toBe('damaged');
     // Unbounded lyric lines/markers, sections and songs are refused before expansion.
     const lyricBomb = {
       k: 'c',

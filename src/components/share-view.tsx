@@ -292,7 +292,21 @@ function SharedStatus({
 
   const dropped = pending ? [] : answers.flatMap(({ changes }) => changes.droppedCues);
   const scores = dropped.flatMap(({ sheets }) => sheets ?? []).length;
-  const hasDetail = dropped.length > 0 || Boolean(saving?.error);
+  const droppedText =
+    dropped.length > 0
+      ? `${pluralize(dropped.length, 'cue')} had no lyric line to go on.${
+          scores > 0
+            ? ` ${pluralize(scores, 'drum score')} on ${dropped.length === 1 ? 'it' : 'them'} will go to Sheet Music when you save.`
+            : ''
+        }`
+      : '';
+  const errorText = saving?.error ?? '';
+  const hasDetail = Boolean(droppedText || errorText);
+  // Keep the last detail mounted while the fold closes so Try again animates smoothly.
+  const [keptDetail, setKeptDetail] = useState({ droppedText, errorText });
+  if (hasDetail && (keptDetail.droppedText !== droppedText || keptDetail.errorText !== errorText))
+    setKeptDetail({ droppedText, errorText });
+  const shown = hasDetail ? { droppedText, errorText } : keptDetail;
   return (
     <div className={styles.status}>
       <p role="status">
@@ -304,16 +318,14 @@ function SharedStatus({
           </button>
         )}
       </p>
-      <div className={styles.detailFold} data-away={!hasDetail || undefined}>
+      <div
+        className={styles.detailFold}
+        data-away={!hasDetail || undefined}
+        aria-hidden={!hasDetail || undefined}
+      >
         <div>
-          {dropped.length > 0 && (
-            <p className={styles.detail}>
-              {pluralize(dropped.length, 'cue')} had no lyric line to go on.
-              {scores > 0 &&
-                ` ${pluralize(scores, 'drum score')} on ${dropped.length === 1 ? 'it' : 'them'} will go to Sheet Music when you save.`}
-            </p>
-          )}
-          {saving?.error && <ErrorMessage>{saving.error}</ErrorMessage>}
+          {shown.droppedText && <p className={styles.detail}>{shown.droppedText}</p>}
+          {shown.errorText && <ErrorMessage>{shown.errorText}</ErrorMessage>}
         </div>
       </div>
     </div>
@@ -547,7 +559,7 @@ function SharedScore({ item }: { item: Extract<SharedItem, { kind: 'score' }> })
             else if (player.active) player.seek(bar);
             else player.start(bar);
           }}
-          barAction={picking ? 'Loop' : player.active ? 'Play from' : undefined}
+          barAction={picking ? 'Loop' : player.active ? 'Play from' : 'Start from'}
           selection={player.range ? [...player.range] : undefined}
         />
       </ScoreStage>

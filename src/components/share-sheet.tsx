@@ -159,7 +159,7 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
   const [withLyrics, setWithLyrics] = useState(hasLyrics);
   const [copied, setCopied] = useState<'yes' | 'failed' | null>(null);
   const resting = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const { reportBackup, outcome } = useBackupCheck();
+  const { reportBackup, outcome, message: backupMessage } = useBackupCheck();
 
   useEffect(() => {
     let gone = false;
@@ -191,10 +191,13 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
   const size = links === FAILED ? 'none' : (link?.size ?? 'qr');
   const url = link && link.size !== 'none' ? link.url : null;
   const code = useMemo(() => (url && size === 'qr' ? qrCode(url) : null), [url, size]);
-  // Keep the last QR code visible while the stage folds closed on a toggle.
+  // Keep the last QR code and URL mounted while their folds close smoothly.
   const [keptCode, setKeptCode] = useState<QrCode | null>(null);
   if (code && keptCode !== code) setKeptCode(code);
   const shownCode = code ?? keptCode;
+  const [keptUrl, setKeptUrl] = useState<string | null>(null);
+  if (url && keptUrl !== url) setKeptUrl(url);
+  const shownUrl = url ?? keptUrl;
   // Taking the lyrics out can bring a link back within reach.
   const choosable =
     hasLyrics && lyrics.omittable && links !== FAILED && made?.without.size !== 'none';
@@ -260,6 +263,10 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
   const note = lyricsNote(lyrics, withLyrics);
   const showQr = size === 'qr';
   const showWithheld = size !== 'none' && lyrics.withheldLines > 0 && (withLyrics || !hasLyrics);
+  const showAddress = copied === 'failed' && Boolean(url);
+  const showOutcome = size === 'none' && Boolean(backupMessage);
+  const showNote = size !== 'none' && Boolean(note);
+  const holdNoteSpace = choosable && Boolean(note);
   return (
     <>
       <PillSheet
@@ -269,7 +276,6 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
         subtitle={summary}
         onClose={onClose}
         initialFocus="[data-share-primary]"
-        morphKey={`${copied === 'failed'}|${Boolean(outcome)}|${showWithheld}`}
         pageKey="share"
         actions={
           size === 'none' ? (
@@ -294,7 +300,12 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
                   <Share size={16} aria-hidden="true" />
                 </PillHeroButton>
               )}
-              <PillHeroButton data-share-primary="" disabled={!url} onClick={copy}>
+              <PillHeroButton
+                className={styles.copyAction}
+                data-share-primary=""
+                disabled={!url}
+                onClick={copy}
+              >
                 {copied === 'yes' ? (
                   <Check size={15} aria-hidden="true" />
                 ) : (
@@ -322,7 +333,15 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
             </div>
           </div>
           <div className={styles.words}>
-            {showQr && <p className={styles.landscapeCaption}>Point a camera to open read-only</p>}
+            <div
+              className={styles.captionFold}
+              data-away={!showQr || undefined}
+              aria-hidden={!showQr || undefined}
+            >
+              <div>
+                <p className={styles.landscapeCaption}>Point a camera to open read-only</p>
+              </div>
+            </div>
             <div
               className={styles.bannerFold}
               data-away={!banner || undefined}
@@ -355,8 +374,9 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
             )}
             <div
               className={styles.noteFold}
-              data-away={size === 'none' || !note || undefined}
-              aria-hidden={size === 'none' || !note || undefined}
+              data-away={(!showNote && !holdNoteSpace) || undefined}
+              data-faded={(!showNote && holdNoteSpace) || undefined}
+              aria-hidden={!showNote || undefined}
             >
               <div>
                 {note && (
@@ -366,19 +386,46 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
                 )}
               </div>
             </div>
-            {showWithheld && (
-              <p className={styles.quiet}>
-                {pluralize(lyrics.withheldLines, 'lyric line')} can’t be sent, as the words may be
-                LRCLIB’s.
-              </p>
+            {lyrics.withheldLines > 0 && (
+              <div
+                className={styles.rowFold}
+                data-away={!showWithheld || undefined}
+                aria-hidden={!showWithheld || undefined}
+              >
+                <div>
+                  <p className={`${styles.quiet} ${styles.rowGap}`}>
+                    {pluralize(lyrics.withheldLines, 'lyric line')} can’t be sent, as the words may
+                    be LRCLIB’s.
+                  </p>
+                </div>
+              </div>
             )}
-            {copied === 'failed' && url && (
-              <label className={styles.address}>
-                Couldn’t copy it for you. Copy it from here:
-                <input readOnly value={url} onFocus={(event) => event.currentTarget.select()} />
-              </label>
-            )}
-            {size === 'none' && outcome}
+            <div
+              className={styles.rowFold}
+              data-away={!showAddress || undefined}
+              aria-hidden={!showAddress || undefined}
+            >
+              <div>
+                {shownUrl && (
+                  <label className={styles.address}>
+                    Couldn’t copy it for you. Copy it from here:
+                    <input
+                      readOnly
+                      tabIndex={showAddress ? undefined : -1}
+                      value={shownUrl}
+                      onFocus={(event) => event.currentTarget.select()}
+                    />
+                  </label>
+                )}
+              </div>
+            </div>
+            <div
+              className={styles.rowFold}
+              data-away={!showOutcome || undefined}
+              aria-hidden={!showOutcome || undefined}
+            >
+              <div className={styles.outcomeInner}>{outcome}</div>
+            </div>
             <p className="sr-only" role="status">
               {copied === 'yes' ? 'Link copied' : ''}
             </p>

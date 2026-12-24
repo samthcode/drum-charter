@@ -53,9 +53,18 @@ export function sharedLibrary(
     return structuredClone(readyChart(item, i, hydrated).chart);
   });
   if (item.kind !== 'setlist') return library;
+  const versionByPlace = new Map<number, NonNullable<ReturnType<typeof newVersion>>>();
+  const versionOf = (place: number) => {
+    let base = versionByPlace.get(place);
+    if (!base) {
+      base = newVersion(library, library.charts[place].id)!;
+      versionByPlace.set(place, base);
+    }
+    return base;
+  };
   const entries = item.entries.map(({ chart: place, note, pinnedView }, i) => {
     const chart = library.charts[place];
-    const version = { ...newVersion(library, chart.id)!, id: `${item.id}-version-${i}` };
+    const version = { ...versionOf(place), id: `${item.id}-version-${i}` };
     library.versions.push(version);
     return {
       id: `${item.id}-entry-${i}`,

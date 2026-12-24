@@ -135,6 +135,21 @@ describe('saving something shared', () => {
     expect(second.charts[1].content.notes).toBe('Hydrated');
   });
 
+  it('reuses one version snapshot per chart across repeated setlist entries', async () => {
+    const one = charted('Repeated');
+    const item = await send({
+      kind: 'setlist',
+      name: 'Marathon',
+      notes: '',
+      entries: Array.from({ length: 100 }, (_, i) => ({ ...one, note: `Pass ${i}` })),
+    });
+    if (item.kind !== 'setlist') throw new Error(item.kind);
+    const lib = sharedLibrary(item);
+    expect(lib.versions).toHaveLength(100);
+    expect(new Set(lib.versions.map((v) => v.id)).size).toBe(100);
+    expect(lib.versions[0].content).toBe(lib.versions[99].content);
+  });
+
   it('shows the same library each time', async () => {
     const item = await set();
     if (item.kind === 'score') throw new Error(item.kind);

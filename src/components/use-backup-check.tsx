@@ -39,5 +39,5 @@ export function useBackupCheck() {
 
   // The live region stays mounted so each outcome is announced.
   const outcome = <div role="status">{message && <p className="callout">{message}</p>}</div>;
-  return { reportBackup, outcome };
+  return { reportBackup, outcome, message };
 }

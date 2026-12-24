@@ -78,7 +78,7 @@ export class ShareLinkError extends Error {
 }
 
 /** Bars, hits and lyrics cost a link next to nothing when they repeat, so they are bounded here. */
-const MAX_BARS = 500;
+const MAX_BARS = 5_000;
 const MAX_HITS = 20_000;
 const MAX_EXPRESSIONS = 5_000;
 const MAX_POLYRHYTHMS = 1_000;
@@ -88,6 +88,7 @@ const MAX_MARKERS = 300;
 const MAX_SECTIONS = 300;
 const MAX_CHANGES = 100;
 const MAX_CUES = 2 * MAX_LINES + 1;
+const MAX_COPIED_LINES = 20_000;
 const MAX_COPIED_CHARACTERS = MAX_LYRIC_CHARACTERS * 4;
 
 /** IDs mean nothing in another library, so links leave them out and count instead. */
@@ -99,10 +100,21 @@ type Context = {
   bars: number;
   hits: number;
   expressions: number;
+  lines: number;
+  characters: number;
 };
 const context = (prefix: string): Context => {
   let next = 0;
-  return { id: () => `${prefix}-${next++}`, links: [], prefix, bars: 0, hits: 0, expressions: 0 };
+  return {
+    id: () => `${prefix}-${next++}`,
+    links: [],
+    prefix,
+    bars: 0,
+    hits: 0,
+    expressions: 0,
+    lines: 0,
+    characters: 0,
+  };
 };
 
 const point = ({ bar, beat, tick }: Point) => `${bar}.${beat}.${tick}`;
@@ -490,12 +502,26 @@ function writeWords(section: Section, source: LyricSource): Sent {
   };
 }
 
-function readWords(section: Section, sent: Sent, source: LyricSource, at: number) {
+function chargeLines(ctx: Context, count: number) {
+  ctx.lines += count;
+  if (ctx.lines > MAX_COPIED_LINES) throw new Error('Too many copied lyrics.');
+}
+
+function chargeCharacters(ctx: Context, lines: readonly LyricLine[]) {
+  for (const line of lines) ctx.characters += String(line.text).length;
+  if (ctx.characters > MAX_COPIED_CHARACTERS) throw new Error('Too many copied lyrics.');
+}
+
+function readWords(ctx: Context, section: Section, sent: Sent, source: LyricSource, at: number) {
   if (sent.w === undefined) {
-    section.lines = structuredClone(resolveSectionLines(section, source));
+    const resolved = resolveSectionLines(section, source);
+    chargeLines(ctx, resolved.length);
+    chargeCharacters(ctx, resolved);
+    section.lines = structuredClone(resolved);
     return;
   }
   const used = new Set<string>();
+  const remaining = Math.min(MAX_LINES, Math.max(0, MAX_COPIED_LINES - ctx.lines));
   section.lines = readList(
     sent.w,
     (item, i): LyricLine => {
@@ -510,8 +536,10 @@ function readWords(section: Section, sent: Sent, source: LyricSource, at: number
       const [text, stanza, time] = readList(item, (value) => value, 3);
       return { id: own, text, stanza, time } as LyricLine;
     },
-    MAX_LINES,
+    remaining,
   );
+  chargeLines(ctx, section.lines.length);
+  chargeCharacters(ctx, section.lines);
   section.cueIds =
     sent.wp === undefined
       ? []
@@ -570,11 +598,8 @@ function readChart(at: Context, sent: unknown, songs: readonly Song[]): SharedCh
   if (record.w !== undefined) {
     chart.source = readSource(record.w as Sent);
     const sections = readList(record.s ?? [], (section) => section as Sent, MAX_SECTIONS);
-    let characters = 0;
     content.sections.forEach((section, i) => {
-      readWords(section, sections[i], chart.source, i);
-      characters += section.lines.reduce((sum, line) => sum + String(line.text).length, 0);
-      if (characters > MAX_COPIED_CHARACTERS) throw new Error('Too many copied lyrics.');
+      readWords(at, section, sections[i], chart.source, i);
     });
     syncChartRanges(chart);
   }

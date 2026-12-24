@@ -338,6 +338,8 @@ test('a shared score plays on the page and is saved to Sheet Music', async ({ pa
   await other.goto(await clipboard(page));
   await expect(other.getByRole('heading', { name: 'Pocket' })).toBeVisible();
   await expect(other.getByRole('img', { name: /Snare/ })).toBeVisible();
+  await expect(other.getByRole('button', { name: 'Start from bar 1' })).toBeVisible();
+  await expect(other.getByRole('button', { name: /Edit bar/ })).toHaveCount(0);
   await other.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(other.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
 
@@ -530,12 +532,15 @@ test('the share sheet and the shared pages fit a phone, either way up', async ({
   for (const size of [
     { width: 360, height: 780 },
     { width: 667, height: 375 },
+    { width: 667, height: 331 },
   ]) {
     await page.setViewportSize(size);
     await openShare(page, lanterns.id, 'Lanterns');
+    const sheet = sheetOf(page, 'Lanterns');
     const plate = (await code(page, 'Lanterns').boundingBox())!;
+    const bar = (await sheet.locator('.pill-sheet-bar').boundingBox())!;
     expect(plate.y).toBeGreaterThanOrEqual(0);
-    expect(plate.y + plate.height).toBeLessThanOrEqual(size.height);
+    expect(plate.y + plate.height).toBeLessThanOrEqual(bar.y + 1);
     await page.goto('about:blank');
     await page.goto(link);
     const save = page.getByRole('button', { name: 'Save to library' });

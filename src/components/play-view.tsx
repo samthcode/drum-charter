@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronUp, Minus, Plus, X } from 'lucide-react';
+import { ChevronUp, Link2Off, Minus, Plus, X } from 'lucide-react';
 import { playOrder } from '@/lib/drum-form';
 import { scoreName, type DrumSheet } from '@/lib/drums';
 import { DUR_FAST, MOTION_EASE, MOTION_EXIT, prefersReducedMotion } from '@/lib/motion';
@@ -105,6 +105,7 @@ export function PlayView({ path }: { path: string }) {
                 : 'Score not found on this device'
             }
             kicker="Nothing to play"
+            code={isUnderShare() ? <Link2Off size={28} aria-hidden="true" /> : undefined}
             action={
               <button type="button" className="button button-secondary" onClick={leave}>
                 Go back
