@@ -83,14 +83,19 @@ export const list = <T extends object, V extends T[] | undefined>(
   key: string,
   usual: NoInfer<V>,
   fields: () => Fields<T>,
+  max: number,
 ): Field<V> => ({
   key,
   usual,
   write: (value) => value!.map((item) => write(fields(), item)),
-  read: (sent) => readList(sent, (item) => read(fields(), item)) as V,
+  read: (sent) => readList(sent, (item) => read(fields(), item), max) as V,
 });
 
-export function readList<T>(sent: unknown, item: (value: unknown, index: number) => T): T[] {
-  if (!Array.isArray(sent)) throw new Error('Damaged share link.');
+export function readList<T>(
+  sent: unknown,
+  item: (value: unknown, index: number) => T,
+  max: number,
+): T[] {
+  if (!Array.isArray(sent) || sent.length > max) throw new Error('Damaged share link.');
   return sent.map(item);
 }

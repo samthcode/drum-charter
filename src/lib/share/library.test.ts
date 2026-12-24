@@ -115,6 +115,26 @@ describe('saving something shared', () => {
     expect(library.sheetMusic).toHaveLength(2);
   });
 
+  it('keeps unchanged chart identities across hydration updates', async () => {
+    const item = await set();
+    if (item.kind !== 'setlist') throw new Error(item.kind);
+    const firstHydrated = new Map<
+      number,
+      { chart: (typeof item.charts)[0]['chart']; leftOver: [] }
+    >();
+    const first = sharedLibrary(item, firstHydrated);
+    const updatedChart = structuredClone(item.charts[1].chart);
+    updatedChart.content.notes = 'Hydrated';
+    const nextHydrated = new Map([[1, { chart: updatedChart, leftOver: [] }]]);
+    const second = sharedLibrary(item, nextHydrated, {
+      hydrated: firstHydrated,
+      charts: first.charts,
+    });
+    expect(second.charts[0]).toBe(first.charts[0]);
+    expect(second.charts[1]).not.toBe(first.charts[1]);
+    expect(second.charts[1].content.notes).toBe('Hydrated');
+  });
+
   it('shows the same library each time', async () => {
     const item = await set();
     if (item.kind === 'score') throw new Error(item.kind);

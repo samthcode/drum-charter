@@ -14,7 +14,7 @@ import { ChevronUp, Minus, Plus, X } from 'lucide-react';
 import { playOrder } from '@/lib/drum-form';
 import { scoreName, type DrumSheet } from '@/lib/drums';
 import { DUR_FAST, MOTION_EASE, MOTION_EXIT, prefersReducedMotion } from '@/lib/motion';
-import { leavePlay } from '@/lib/navigation';
+import { isUnderShare, leavePlay } from '@/lib/navigation';
 import {
   offeredToPlay,
   parsePlayPath,
@@ -99,7 +99,11 @@ export function PlayView({ path }: { path: string }) {
       ) : (
         <div className={styles.missing}>
           <NotFoundPage
-            title="Score not found on this device"
+            title={
+              isUnderShare()
+                ? 'This score came from a share link'
+                : 'Score not found on this device'
+            }
             kicker="Nothing to play"
             action={
               <button type="button" className="button button-secondary" onClick={leave}>
@@ -107,8 +111,9 @@ export function PlayView({ path }: { path: string }) {
               </button>
             }
           >
-            It may have been deleted, or never saved. Scores live in the browser where you wrote
-            them.
+            {isUnderShare()
+              ? 'Shared scores aren’t saved automatically. Go back to return to the shared score, or open the share link again.'
+              : 'It may have been deleted, or never saved. Scores live in the browser where you wrote them.'}
           </NotFoundPage>
         </div>
       )}

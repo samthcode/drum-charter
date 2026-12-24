@@ -143,6 +143,16 @@ describe('what a share sheet says', () => {
     expect(shareLyrics({ kind: 'chart', song, chart }).omittable).toBe(false);
   });
 
+  it('counts distinct archived versions that share a chartId', () => {
+    const first = charted(1);
+    const second = { song: first.song, chart: structuredClone(first.chart) };
+    second.chart.source = parseLyrics(words);
+    second.chart.content.sections[0].sheets = [newDrumSheet('4/4')];
+    const item = set(first, second);
+    expect(shareLyrics(item).kind).toBe('typed');
+    expect(shareSummary(item)).toBe('Setlist · 2 songs · 1 groove');
+  });
+
   it('sums up what is inside', () => {
     const { song, chart } = charted(1);
     chart.content.sections[2].sheets = [newDrumSheet('4/4')];

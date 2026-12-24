@@ -8,11 +8,13 @@ import styles from './not-found.module.css';
 export function NotFoundPage({
   title = 'That page isn’t in the set.',
   kicker = 'Nothing on this beat',
+  code = <b>404</b>,
   children = 'The address may have changed, or the page may never have existed.',
   action,
 }: {
   title?: string;
   kicker?: string;
+  code?: ReactNode;
   children?: ReactNode;
   action?: ReactNode;
 }) {
@@ -20,7 +22,7 @@ export function NotFoundPage({
     <div className="page">
       <section className={styles.notFound} aria-labelledby="not-found-title">
         <div className={styles.measure} aria-hidden="true">
-          <b>404</b>
+          {code}
         </div>
         <div className={styles.message}>
           <p className={styles.kicker}>{kicker}</p>

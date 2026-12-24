@@ -77,9 +77,17 @@ export class ShareLinkError extends Error {
   }
 }
 
-/** Bars and lyrics cost a link next to nothing when they repeat, so they are counted here. */
-const MAX_BARS = 5_000;
+/** Bars, hits and lyrics cost a link next to nothing when they repeat, so they are bounded here. */
+const MAX_BARS = 500;
+const MAX_HITS = 20_000;
 const MAX_EXPRESSIONS = 5_000;
+const MAX_POLYRHYTHMS = 1_000;
+const MAX_SHEETS_PER_OWNER = 100;
+const MAX_LINES = 800;
+const MAX_MARKERS = 300;
+const MAX_SECTIONS = 300;
+const MAX_CHANGES = 100;
+const MAX_CUES = 2 * MAX_LINES + 1;
 const MAX_COPIED_CHARACTERS = MAX_LYRIC_CHARACTERS * 4;
 
 /** IDs mean nothing in another library, so links leave them out and count instead. */
@@ -89,11 +97,12 @@ type Context = {
   links: string[];
   prefix: string;
   bars: number;
+  hits: number;
   expressions: number;
 };
 const context = (prefix: string): Context => {
   let next = 0;
-  return { id: () => `${prefix}-${next++}`, links: [], prefix, bars: 0, expressions: 0 };
+  return { id: () => `${prefix}-${next++}`, links: [], prefix, bars: 0, hits: 0, expressions: 0 };
 };
 
 const point = ({ bar, beat, tick }: Point) => `${bar}.${beat}.${tick}`;
@@ -114,9 +123,13 @@ function sheetFields(at: Context): Fields<DrumSheet> {
       usual: [],
       write: writeBars,
       read: (sent) => {
-        const bars = readBars(String(sent), MAX_BARS - at.bars);
-        at.bars += bars.length;
-        return bars;
+        const result = readBars(String(sent), {
+          bars: MAX_BARS - at.bars,
+          hits: MAX_HITS - at.hits,
+        });
+        at.bars += result.bars.length;
+        at.hits += result.hits;
+        return result.bars;
       },
     },
     signs: plain('s', undefined),
@@ -132,17 +145,20 @@ function sheetFields(at: Context): Fields<DrumSheet> {
           ...('end' in e && { end: point(e.end) }),
         })),
       read: (sent) => {
-        const expressions = readList(sent, (item) => {
-          const e = item as Record<string, unknown>;
-          return {
-            ...e,
-            at: readPoint(e.at),
-            ...('end' in e && { end: readPoint(e.end) }),
-          } as Expression;
-        });
+        const expressions = readList(
+          sent,
+          (item) => {
+            const e = item as Record<string, unknown>;
+            return {
+              ...e,
+              at: readPoint(e.at),
+              ...('end' in e && { end: readPoint(e.end) }),
+            } as Expression;
+          },
+          MAX_EXPRESSIONS - at.expressions,
+        );
         // Each is checked against the others.
         at.expressions += expressions.length;
-        if (at.expressions > MAX_EXPRESSIONS) throw new Error('Too many expressions.');
         return expressions;
       },
     },
@@ -151,10 +167,16 @@ function sheetFields(at: Context): Fields<DrumSheet> {
       usual: undefined,
       write: (polyrhythms) => polyrhythms!.map((p) => ({ ...p, hits: writeHits(p.hits) })),
       read: (sent) =>
-        readList(sent, (item) => {
-          const p = item as Sent;
-          return { ...p, hits: readHits(String(p.hits)) } as Polyrhythm;
-        }),
+        readList(
+          sent,
+          (item) => {
+            const p = item as Sent;
+            const hits = readHits(String(p.hits), Math.min(32 * 17, MAX_HITS - at.hits));
+            at.hits += hits.length;
+            return { ...p, hits } as Polyrhythm;
+          },
+          MAX_POLYRHYTHMS,
+        ),
     },
     // Where a placement is kept and how big it is drawn belong to one device.
     folder: unsent(() => undefined),
@@ -259,7 +281,7 @@ const sectionFields = (at: Context): Fields<Section> => ({
   vocalDelayBeats: plain('vd', undefined),
   pickup: plain('pu', ''),
   notes: plain('o', ''),
-  changes: list('g', [], () => changeFields(at)),
+  changes: list('g', [], () => changeFields(at), MAX_CHANGES),
   lyricMode: oneOf('lm', 'inherit', {
     inherit: 'i',
     all: 'a',
@@ -280,7 +302,7 @@ const sectionFields = (at: Context): Fields<Section> => ({
   expression: plain('e', undefined),
   highlight: oneOf('h', undefined, { crimson: 'c', amber: 'a', purple: 'p', none: 'n' }),
   cue: flag('c', undefined),
-  sheets: list('s', undefined, () => sheetFields(at)),
+  sheets: list('s', undefined, () => sheetFields(at), MAX_SHEETS_PER_OWNER),
   // Words travel on their own terms: see `writeWords`.
   lines: unsent(() => []),
   cueIds: unsent(() => []),
@@ -297,7 +319,7 @@ const cueFields = (at: Context): Fields<LyricCue> => ({
   line: plain('l', 0),
   placement: oneOf('p', 'after', { before: 'b', end: 'e', after: 'a' }),
   text: plain('t', MUSIC_CUE_TEXT),
-  sheets: list('s', undefined, () => sheetFields(at)),
+  sheets: list('s', undefined, () => sheetFields(at), MAX_SHEETS_PER_OWNER),
 });
 
 const contentFields = (at: Context): Fields<ChartContent> => ({
@@ -307,8 +329,8 @@ const contentFields = (at: Context): Fields<ChartContent> => ({
   tempoUnit: oneOf('u', undefined, TEMPO_UNITS),
   meter: plain('m', '4/4'),
   notes: plain('o', ''),
-  sections: list('s', [], () => sectionFields(at)),
-  lyricCues: list('c', undefined, () => cueFields(at)),
+  sections: list('s', [], () => sectionFields(at), MAX_SECTIONS),
+  lyricCues: list('c', undefined, () => cueFields(at), MAX_CUES),
   pinnedLines: plain('p', undefined),
   dismissedSpots: plain('ds', undefined),
   beatUnit: unsent(() => 'quarter' as const),
@@ -354,22 +376,32 @@ function writeTimes(times: readonly (number | null)[]) {
 }
 function readTimes(sent: unknown): (number | null)[] {
   let at = 0;
-  return readList(sent, (step) => {
-    if (step === null) return null;
-    at += Number(step);
-    return at / 1000;
-  });
+  return readList(
+    sent,
+    (step) => {
+      if (step === null) return null;
+      at += Number(step);
+      return at / 1000;
+    },
+    MAX_LINES,
+  );
 }
 
 const lyricFields: Fields<Omit<LyricSource, 'raw' | 'lines'>> = {
-  markers: plain('m', []),
+  markers: {
+    key: 'm',
+    usual: [],
+    write: (markers) => markers,
+    read: (sent) =>
+      readList(sent, (marker) => marker as LyricSource['markers'][number], MAX_MARKERS),
+  },
   attribution: plain('a', ''),
   timing: {
     key: 'g',
     usual: undefined,
     write: (timing) => [timing!.duration, writeTimes(timing!.emptyTimes)],
     read: (sent) => {
-      const [duration, empty] = readList(sent, (item) => item);
+      const [duration, empty] = readList(sent, (item) => item, 2);
       return {
         raw: '',
         duration: duration as number | null,
@@ -401,10 +433,16 @@ const clock = (time: number) =>
 
 /** Lyrics as somebody would type them, so that opening and saving them changes nothing. */
 function typed({ lines, markers }: Pick<LyricSource, 'lines' | 'markers'>): string {
+  const byLine = new Map<number, typeof markers>();
+  for (const marker of markers) {
+    const bucket = byLine.get(marker.at);
+    if (bucket) bucket.push(marker);
+    else byLine.set(marker.at, [marker]);
+  }
   const rows: string[] = [];
   let stanza = 0;
   for (let at = 0; at <= lines.length; at++) {
-    const headings = markers.filter((marker) => marker.at === at);
+    const headings = byLine.get(at) ?? [];
     const next = lines[at]?.stanza ?? stanza + headings.length;
     const blanks = Math.min(20, Math.max(0, next - stanza - headings.length));
     rows.push(...Array<string>(blanks).fill(''), ...headings.map(({ name }) => `[${name}]`));
@@ -415,8 +453,8 @@ function typed({ lines, markers }: Pick<LyricSource, 'lines' | 'markers'>): stri
 }
 
 function readSource(sent: Sent): LyricSource {
-  const texts = readList(sent.l, String);
-  const steps = sent.s === undefined ? [] : readList(sent.s, Number);
+  const texts = readList(sent.l, String, MAX_LINES);
+  const steps = sent.s === undefined ? [] : readList(sent.s, Number, MAX_LINES);
   const times = sent.t === undefined ? [] : readTimes(sent.t);
   let stanza = 0;
   const lines = texts.map((text, i) => ({
@@ -458,20 +496,26 @@ function readWords(section: Section, sent: Sent, source: LyricSource, at: number
     return;
   }
   const used = new Set<string>();
-  section.lines = readList(sent.w, (item, i): LyricLine => {
-    const own = `own-${at}-${i}`;
-    if (typeof item === 'number') {
-      const line = source.lines[item];
-      if (!line) throw new Error('A copied line is missing.');
-      const id = used.has(line.id) ? own : line.id;
-      used.add(id);
-      return { ...line, id };
-    }
-    const [text, stanza, time] = readList(item, (value) => value);
-    return { id: own, text, stanza, time } as LyricLine;
-  });
+  section.lines = readList(
+    sent.w,
+    (item, i): LyricLine => {
+      const own = `own-${at}-${i}`;
+      if (typeof item === 'number') {
+        const line = source.lines[item];
+        if (!line) throw new Error('A copied line is missing.');
+        const id = used.has(line.id) ? own : line.id;
+        used.add(id);
+        return { ...line, id };
+      }
+      const [text, stanza, time] = readList(item, (value) => value, 3);
+      return { id: own, text, stanza, time } as LyricLine;
+    },
+    MAX_LINES,
+  );
   section.cueIds =
-    sent.wp === undefined ? [] : readList(sent.wp, Number).map((i) => section.lines[i]?.id);
+    sent.wp === undefined
+      ? []
+      : readList(sent.wp, Number, MAX_LINES).map((i) => section.lines[i]?.id);
 }
 
 /** Older charts can ask for their lyrics to stay out of anything that leaves the app. */
@@ -525,7 +569,7 @@ function readChart(at: Context, sent: unknown, songs: readonly Song[]): SharedCh
   const { content } = chart;
   if (record.w !== undefined) {
     chart.source = readSource(record.w as Sent);
-    const sections = readList(record.s ?? [], (section) => section as Sent);
+    const sections = readList(record.s ?? [], (section) => section as Sent, MAX_SECTIONS);
     let characters = 0;
     content.sections.forEach((section, i) => {
       readWords(section, sections[i], chart.source, i);
@@ -578,19 +622,34 @@ const entryFields: Fields<SharedEntry> = {
   pinnedView: oneOf('v', undefined, { chart: 'c', lyrics: 'l' }),
 };
 
+/** Dedupe key that keeps distinct frozen versions of a deleted chart separate. */
+export function dedupeSharedCharts<T extends { song: Song; chart: Chart }>(
+  items: readonly T[],
+): { unique: T[]; places: number[] } {
+  const unique: T[] = [];
+  const seen = new Map<string, number>();
+  const places = items.map((item) => {
+    const key = `${item.chart.id}\0${JSON.stringify([item.song, item.chart])}`;
+    let place = seen.get(key);
+    if (place === undefined) {
+      place = unique.push(item) - 1;
+      seen.set(key, place);
+    }
+    return place;
+  });
+  return { unique, places };
+}
+
 /** Each song and chart once, however many entries play them. */
 function writeCharts(
   at: Context,
   items: readonly { song: Song; chart: Chart }[],
   { lyrics, artwork }: ShareOptions,
 ) {
+  const { unique, places } = dedupeSharedCharts(items);
   const songs: Sent[] = [];
-  const charts: Sent[] = [];
   const songPlaces = new Map<string, number>();
-  const chartPlaces = new Map<string, number>();
-  const places = items.map(({ song, chart }) => {
-    let place = chartPlaces.get(chart.id);
-    if (place !== undefined) return place;
+  const charts = unique.map(({ song, chart }) => {
     const key = JSON.stringify(song);
     let from = songPlaces.get(key);
     if (from === undefined) {
@@ -598,9 +657,7 @@ function writeCharts(
       from = songs.push(write(songFields(at), { ...song, artworkUrl })) - 1;
       songPlaces.set(key, from);
     }
-    place = charts.push({ ...(from && { f: from }), ...writeChart(at, chart, lyrics) }) - 1;
-    chartPlaces.set(chart.id, place);
-    return place;
+    return { ...(from && { f: from }), ...writeChart(at, chart, lyrics) };
   });
   return { songs, charts, places };
 }
@@ -658,16 +715,18 @@ export async function decodeShare(fragment: string): Promise<SharedItem> {
     const at = context(id);
     if (sent.k === 'd')
       return { id, kind: 'score', sheet: DrumSheetSchema.parse(read(sheetFields(at), sent.d)) };
-    const songs = readList(sent.s, (song) => SongSchema.parse(read(songFields(at), song)));
-    if (songs.length > MAX_SETLIST_SONGS || readList(sent.c, () => 0).length > MAX_SETLIST_SONGS)
-      throw new Error('Too many songs.');
-    const charts = readList(sent.c, (chart) => readChart(at, chart, songs));
+    const songs = readList(
+      sent.s,
+      (song) => SongSchema.parse(read(songFields(at), song)),
+      MAX_SETLIST_SONGS,
+    );
+    const charts = readList(sent.c, (chart) => readChart(at, chart, songs), MAX_SETLIST_SONGS);
     if (sent.k === 'c' && charts.length === 1) return { id, kind: 'chart', charts: [charts[0]] };
     if (sent.k !== 'l') throw new Error('Nothing this app shares.');
     const setlist = SetlistSchema.parse({
       name: sent.n,
       notes: sent.o ?? '',
-      entries: readList(sent.e, (entry) => read(entryFields, entry)),
+      entries: readList(sent.e, (entry) => read(entryFields, entry), MAX_SETLIST_SONGS),
     });
     if (setlist.entries.some((entry) => !charts[entry.chart]))
       throw new Error('A song is missing.');

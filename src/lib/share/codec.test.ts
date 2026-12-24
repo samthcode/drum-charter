@@ -297,6 +297,26 @@ describe('share links', () => {
     expect(item.charts[0].song.id).toBe(item.charts[1].song.id);
   });
 
+  it('keeps distinct archived versions of a deleted chart apart in a setlist', async () => {
+    const first = typedChart();
+    first.content.sections[0].notes = 'FIRST';
+    const second = structuredClone(first);
+    second.content.sections[0].notes = 'SECOND';
+    const item = await send({
+      kind: 'setlist',
+      name: 'Archived gig',
+      notes: '',
+      entries: [
+        { song, chart: first, note: 'Take 1' },
+        { song, chart: second, note: 'Take 2' },
+      ],
+    });
+    if (item.kind !== 'setlist') throw new Error(item.kind);
+    expect(item.charts).toHaveLength(2);
+    expect(item.entries.map((entry) => entry.chart)).toEqual([0, 1]);
+    expect(item.charts.map((c) => c.chart.content.sections[0].notes)).toEqual(['FIRST', 'SECOND']);
+  });
+
   it('keep the placements of one score together', async () => {
     const chart = newChart(song.id);
     chart.content.sections = ['verse', 'chorus', 'outro'].map((role, i) => ({
@@ -385,6 +405,41 @@ describe('a link that cannot be opened', () => {
     expect(await reason(`1.${await packText(JSON.stringify({ k: 'd', d: { b: bars } }))}`)).toBe(
       'damaged',
     );
+    // Comma-bar bomb: thousands of beats in one bar repeated with `=`.
+    const commaBomb = `${','.repeat(20_000)}${'|='.repeat(100)}`;
+    expect(
+      await reason(`1.${await packText(JSON.stringify({ k: 'd', d: { b: commaBomb } }))}`),
+    ).toBe('damaged');
+    // Hit-heavy bar bomb: valid 8-beat bar packed with hits repeated past the hit budget.
+    const denseBeat = Array.from({ length: 16 }, (_, t) => `${t * 3}abcdefghij`).join('');
+    const denseBar = Array(8).fill(denseBeat).join(',');
+    const hitBomb = `${denseBar}${'|='.repeat(100)}`;
+    expect(await reason(`1.${await packText(JSON.stringify({ k: 'd', d: { b: hitBomb } }))}`)).toBe(
+      'damaged',
+    );
+    // Over-budget valid score bars (above MAX_BARS = 500).
+    const manyBars = `0a,,,${'|='.repeat(600)}`;
+    expect(
+      await reason(`1.${await packText(JSON.stringify({ k: 'd', d: { b: manyBars } }))}`),
+    ).toBe('damaged');
+    // Unbounded lyric lines/markers, sections and songs are refused before expansion.
+    const lyricBomb = {
+      k: 'c',
+      s: [{ t: 'x' }],
+      c: [
+        {
+          w: {
+            l: Array(2_000).fill('a'),
+            m: Array(2_000).fill({ at: 0, name: 'V', role: 'verse' }),
+          },
+        },
+      ],
+    };
+    expect(await reason(`1.${await packText(JSON.stringify(lyricBomb))}`)).toBe('damaged');
+    const sectionBomb = { k: 'c', s: [{ t: 'x' }], c: [{ s: Array(2_000).fill({}) }] };
+    expect(await reason(`1.${await packText(JSON.stringify(sectionBomb))}`)).toBe('damaged');
+    const songBomb = { k: 'l', n: 'Gig', s: Array(2_000).fill({}), c: [{}], e: [] };
+    expect(await reason(`1.${await packText(JSON.stringify(songBomb))}`)).toBe('damaged');
     const copies = {
       k: 'c',
       s: [{ t: 'x' }],

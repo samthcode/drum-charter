@@ -180,6 +180,29 @@ export function GigDock({
                 <ListMusic size={17} aria-hidden="true" />
               </PillIconCell>
             )}
+            {save && focused && sizeControl && (
+              <div className="pill-focus-size pill-vdiv">{sizeControl}</div>
+            )}
+            {save && (
+              <PillIconCell
+                label={focused ? 'Exit focus view' : 'Focus view'}
+                data-focus-toggle
+                divided
+                tight
+                aria-pressed={focused}
+                onClick={() => {
+                  cancelTimer();
+                  setPanel('idle');
+                  onFocus();
+                }}
+              >
+                {focused ? (
+                  <Minimize2 size={17} aria-hidden="true" />
+                ) : (
+                  <Maximize2 size={17} aria-hidden="true" />
+                )}
+              </PillIconCell>
+            )}
             {(!save || canSwitch) && (
               <PillCell
                 kicker="View"
@@ -191,7 +214,7 @@ export function GigDock({
                 value={selectedView === 'chart' ? 'Chart' : 'Lyrics'}
                 icon={<ArrowLeftRight size={13} aria-hidden="true" />}
                 flex={!isSetlist && (!save || focused)}
-                divided
+                divided={!save}
                 className="pill-gig-view"
                 srHint={
                   canSwitch
@@ -208,27 +231,29 @@ export function GigDock({
                 }}
               />
             )}
-            {focused && sizeControl && (
+            {!save && focused && sizeControl && (
               <div className="pill-focus-size pill-vdiv">{sizeControl}</div>
             )}
-            <PillIconCell
-              label={focused ? 'Exit focus view' : 'Focus view'}
-              data-focus-toggle
-              divided={false}
-              tight
-              aria-pressed={focused}
-              onClick={() => {
-                cancelTimer();
-                setPanel('idle');
-                onFocus();
-              }}
-            >
-              {focused ? (
-                <Minimize2 size={17} aria-hidden="true" />
-              ) : (
-                <Maximize2 size={17} aria-hidden="true" />
-              )}
-            </PillIconCell>
+            {!save && (
+              <PillIconCell
+                label={focused ? 'Exit focus view' : 'Focus view'}
+                data-focus-toggle
+                divided={false}
+                tight
+                aria-pressed={focused}
+                onClick={() => {
+                  cancelTimer();
+                  setPanel('idle');
+                  onFocus();
+                }}
+              >
+                {focused ? (
+                  <Minimize2 size={17} aria-hidden="true" />
+                ) : (
+                  <Maximize2 size={17} aria-hidden="true" />
+                )}
+              </PillIconCell>
+            )}
             {save && !focused && (
               <>
                 <span className="pill-spacer" aria-hidden="true" />

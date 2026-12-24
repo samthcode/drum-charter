@@ -18,7 +18,7 @@ import {
   type ShareLink,
   type ShareLyrics,
 } from '@/lib/share/link';
-import { qrCode, qrPath, QR_QUIET } from '@/lib/share/qr';
+import { qrCode, qrPath, QR_QUIET, type QrCode } from '@/lib/share/qr';
 import { useLyricNotice } from './lyric-notice';
 import { PillChoiceStrip, PillHeroButton } from './pill-dock';
 import { PillSheet } from './ui';
@@ -106,6 +106,50 @@ export function ShareSheet({ target, onClose }: { target: ShareTarget; onClose: 
   return <Sheet subject={subject} onClose={onClose} />;
 }
 
+/**
+ * White plate that snaps the QR SVG to a whole number of device pixels per module, so dense
+ * codes render crisp edges without alternating 2px/3px bars.
+ */
+function QrPlate({ code, title }: { code: QrCode | null; title: string }) {
+  const plateRef = useRef<HTMLDivElement>(null);
+  const [plateWidth, setPlateWidth] = useState(0);
+
+  useEffect(() => {
+    const el = plateRef.current;
+    if (!el) return;
+    const measure = () => setPlateWidth(el.getBoundingClientRect().width);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const units = code ? code.size + QR_QUIET * 2 : 0;
+  let snapped: number | undefined;
+  if (code && plateWidth > 0) {
+    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    const modulePx = Math.floor((plateWidth * dpr) / units);
+    if (modulePx >= 1) snapped = (modulePx * units) / dpr;
+  }
+
+  return (
+    <div ref={plateRef} className={styles.plate} aria-busy={!code}>
+      {code && (
+        <svg
+          role="img"
+          aria-label={`QR code for ${title}`}
+          viewBox={`0 0 ${units} ${units}`}
+          shapeRendering="crispEdges"
+          style={snapped ? { width: `${snapped}px`, height: `${snapped}px` } : undefined}
+        >
+          <path d={qrPath(code)} />
+        </svg>
+      )}
+    </div>
+  );
+}
+
 function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) {
   const { item, summary } = subject;
   const title = shareTitle(item);
@@ -147,10 +191,36 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
   const size = links === FAILED ? 'none' : (link?.size ?? 'qr');
   const url = link && link.size !== 'none' ? link.url : null;
   const code = useMemo(() => (url && size === 'qr' ? qrCode(url) : null), [url, size]);
+  // Keep the last QR code visible while the stage folds closed on a toggle.
+  const [keptCode, setKeptCode] = useState<QrCode | null>(null);
+  if (code && keptCode !== code) setKeptCode(code);
+  const shownCode = code ?? keptCode;
   // Taking the lyrics out can bring a link back within reach.
   const choosable =
     hasLyrics && lyrics.omittable && links !== FAILED && made?.without.size !== 'none';
   const canShare = typeof navigator.share === 'function';
+
+  const banner =
+    size === 'link'
+      ? {
+          kind: 'quiet' as const,
+          text: 'Too large for a QR code, but ready to send as a link.',
+        }
+      : size === 'none'
+        ? {
+            kind: 'warning' as const,
+            text:
+              links === FAILED
+                ? 'This can’t be sent as a link. Download a backup file to send it instead.'
+                : choosable
+                  ? 'Too large for a share link with lyrics. Choose Chart only, or download a backup file to send it all.'
+                  : 'Too large for a share link. Download a backup file to send it instead.',
+          }
+        : null;
+  const [keptBanner, setKeptBanner] = useState(banner);
+  if (banner && (keptBanner?.text !== banner.text || keptBanner?.kind !== banner.kind))
+    setKeptBanner(banner);
+  const shownBanner = banner ?? keptBanner;
 
   function chooseLyrics(next: boolean) {
     setWithLyrics(next);
@@ -188,15 +258,18 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
     });
 
   const note = lyricsNote(lyrics, withLyrics);
+  const showQr = size === 'qr';
+  const showWithheld = size !== 'none' && lyrics.withheldLines > 0 && (withLyrics || !hasLyrics);
   return (
     <>
       <PillSheet
-        open={!notice.open}
+        open={links !== null && !notice.open}
+        className={styles.sheet}
         title={`Share ${title}`}
         subtitle={summary}
         onClose={onClose}
         initialFocus="[data-share-primary]"
-        morphKey={`${size}${choosable}${copied === 'failed'}`}
+        morphKey={`${copied === 'failed'}|${Boolean(outcome)}|${showWithheld}`}
         pageKey="share"
         actions={
           size === 'none' ? (
@@ -234,36 +307,35 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
         }
       >
         <div className={styles.body} data-size={size} data-alone={!hasLyrics || undefined}>
-          {size === 'qr' && (
-            <figure className={styles.stage}>
-              <div className={styles.plate} aria-busy={!code}>
-                {code && (
-                  <svg
-                    role="img"
-                    aria-label={`QR code for ${title}`}
-                    viewBox={`0 0 ${code.size + QR_QUIET * 2} ${code.size + QR_QUIET * 2}`}
-                    shapeRendering="crispEdges"
-                  >
-                    <path d={qrPath(code)} />
-                  </svg>
+          <div
+            className={styles.stageFold}
+            data-away={!showQr || undefined}
+            aria-hidden={!showQr || undefined}
+          >
+            <div className={styles.stageInner}>
+              <figure className={styles.stage}>
+                <QrPlate code={shownCode} title={title} />
+                <figcaption className={styles.portraitCaption}>
+                  Point a camera to open read-only
+                </figcaption>
+              </figure>
+            </div>
+          </div>
+          <div className={styles.words}>
+            {showQr && <p className={styles.landscapeCaption}>Point a camera to open read-only</p>}
+            <div
+              className={styles.bannerFold}
+              data-away={!banner || undefined}
+              aria-hidden={!banner || undefined}
+            >
+              <div className={styles.bannerInner}>
+                {shownBanner && (
+                  <p className={shownBanner.kind === 'warning' ? styles.warning : styles.quiet}>
+                    {shownBanner.text}
+                  </p>
                 )}
               </div>
-              <figcaption>Point a camera to open read-only</figcaption>
-            </figure>
-          )}
-          <div className={styles.words}>
-            {size === 'link' && (
-              <p className={styles.quiet}>Too large for a QR code, but ready to send as a link.</p>
-            )}
-            {size === 'none' && (
-              <p className={styles.warning}>
-                {links === FAILED
-                  ? 'This can’t be sent as a link. Download a backup file to send it instead.'
-                  : choosable
-                    ? 'Too large for a share link with lyrics. Choose Chart only, or download a backup file to send it all.'
-                    : 'Too large for a share link. Download a backup file to send it instead.'}
-              </p>
-            )}
+            </div>
             {choosable && (
               <div className="entry-view-strip">
                 <PillChoiceStrip
@@ -281,8 +353,20 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
                 />
               </div>
             )}
-            {size !== 'none' && note && <p className={styles.quiet}>{note}</p>}
-            {size !== 'none' && lyrics.withheldLines > 0 && (withLyrics || !hasLyrics) && (
+            <div
+              className={styles.noteFold}
+              data-away={size === 'none' || !note || undefined}
+              aria-hidden={size === 'none' || !note || undefined}
+            >
+              <div>
+                {note && (
+                  <p className={styles.quiet} data-steady={choosable || undefined}>
+                    {note}
+                  </p>
+                )}
+              </div>
+            </div>
+            {showWithheld && (
               <p className={styles.quiet}>
                 {pluralize(lyrics.withheldLines, 'lyric line')} can’t be sent, as the words may be
                 LRCLIB’s.

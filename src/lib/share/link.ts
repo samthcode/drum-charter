@@ -6,7 +6,13 @@ import { withoutLyrics } from '../lyric-hydration';
 import type { Chart, Library, Setlist, Song } from '../model-core';
 import { resolveSetlistEntry } from '../setlists';
 import { sheetLines } from '../sheet';
-import { decodeShare, encodeShare, sendsTypedLyrics, type Sharing } from './codec';
+import {
+  decodeShare,
+  dedupeSharedCharts,
+  encodeShare,
+  sendsTypedLyrics,
+  type Sharing,
+} from './codec';
 
 /** The whole link, address and all. A phone reads a code of this size across a music stand. */
 export const QR_LIMIT = 1_200;
@@ -58,7 +64,7 @@ const chartsOf = (item: Sharing): Chart[] =>
   item.kind === 'chart'
     ? [item.chart]
     : item.kind === 'setlist'
-      ? [...new Map(item.entries.map(({ chart }) => [chart.id, chart])).values()]
+      ? dedupeSharedCharts(item.entries).unique.map(({ chart }) => chart)
       : [];
 
 export function shareLyrics(item: Sharing): ShareLyrics {

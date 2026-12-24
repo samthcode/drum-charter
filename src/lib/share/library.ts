@@ -37,12 +37,21 @@ function readyChart({ charts }: SharedCharts, at: number, hydrated: HydratedChar
 
 /**
  * A library holding only what was shared, for the reading pages to show. IDs come from the link,
- * so it is the same library each time the link is opened.
+ * so it is the same library each time the link is opened. When `previous` is passed, charts whose
+ * hydration entry has not changed keep their object identity so active playback does not reset.
  */
-export function sharedLibrary(item: SharedCharts, hydrated: HydratedCharts = new Map()): Library {
+export function sharedLibrary(
+  item: SharedCharts,
+  hydrated: HydratedCharts = new Map(),
+  previous?: { hydrated: HydratedCharts; charts: readonly Chart[] },
+): Library {
   const library = emptyLibrary();
   library.songs = [...new Map(item.charts.map(({ song }) => [song.id, song])).values()];
-  library.charts = item.charts.map((_, i) => structuredClone(readyChart(item, i, hydrated).chart));
+  library.charts = item.charts.map((_, i) => {
+    if (previous && previous.hydrated.get(i) === hydrated.get(i) && previous.charts[i])
+      return previous.charts[i];
+    return structuredClone(readyChart(item, i, hydrated).chart);
+  });
   if (item.kind !== 'setlist') return library;
   const entries = item.entries.map(({ chart: place, note, pinnedView }, i) => {
     const chart = library.charts[place];

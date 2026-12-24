@@ -1916,10 +1916,12 @@ function ChartReader({
           </div>
         ) : gig ? (
           <div className="gig-crumb">
-            <Link href={gig.exitHref} title={gig.shared ? 'Home' : 'Exit gig mode'}>
-              <ChevronLeft size={15} aria-hidden="true" />
-              <span>{gig.shared ? 'Home' : 'Exit gig'}</span>
-            </Link>
+            {!gig.shared && (
+              <Link href={gig.exitHref} title="Exit gig mode">
+                <ChevronLeft size={15} aria-hidden="true" />
+                <span>Exit gig</span>
+              </Link>
+            )}
             <span>{gig.shared ? 'Shared chart' : 'Gig mode'}</span>
           </div>
         ) : (

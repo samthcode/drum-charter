@@ -1,7 +1,27 @@
 .body {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+}
+/* Folding the QR stage, link notice and note above/around the toggle lets the bottom-anchored
+   sheet grow and shrink smoothly while keeping the lyrics toggle stationary under the finger. */
+.stageFold {
+  display: grid;
+  grid-template-rows: 1fr;
+  margin-bottom: 14px;
+  transition:
+    grid-template-rows 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    margin-bottom 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+}
+.stageInner {
+  min-height: 0;
+  overflow: hidden;
+}
+.stageFold[data-away='true'] {
+  grid-template-rows: 0fr;
+  margin-bottom: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 .stage {
   display: flex;
@@ -13,15 +33,30 @@
   font-size: 13px;
   text-align: center;
 }
-/* The code draws its own quiet zone, so the plate has no padding to add to it. A long link makes
-   small squares: the plate takes what room there is. */
+.portraitCaption {
+  display: block;
+}
+.landscapeCaption {
+  display: none;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.35;
+}
+/* The code draws its own quiet zone, so the plate has no padding to add to it. On desktop and
+   tall screens it grows larger so dense codes stay easy to scan; SVG snaps to integer device px. */
 .plate {
-  width: min(100%, 272px, 100dvh - 300px);
+  display: grid;
+  place-items: center;
+  width: min(100%, 340px, calc(var(--viewport-height, 100dvh) - 310px));
   min-width: 168px;
   aspect-ratio: 1;
   overflow: hidden;
   border-radius: 14px;
   background: #fff;
+}
+.plate[aria-busy='true'] {
+  background: var(--surface-alt, #141418);
 }
 .plate svg {
   display: block;
@@ -32,8 +67,32 @@
 .words {
   display: flex;
   flex-direction: column;
-  gap: 10px;
   min-width: 0;
+}
+.bannerFold,
+.noteFold {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+}
+.bannerFold > div,
+.noteFold > div {
+  min-height: 0;
+  overflow: hidden;
+}
+.bannerFold[data-away='true'],
+.noteFold[data-away='true'] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+.bannerInner > p {
+  padding-bottom: 10px;
+}
+.noteFold > div > p {
+  padding-top: 10px;
 }
 .quiet {
   margin: 0;
@@ -42,6 +101,11 @@
   line-height: 1.45;
   text-align: center;
   text-wrap: balance;
+}
+/* Reserve a steady two-line slot when the lyrics toggle is shown so 1-line vs 2-line copy never
+   shifts the toggle beneath the finger. */
+.quiet[data-steady='true'] {
+  min-height: calc(2 * 1.45em + 10px);
 }
 .warning {
   margin: 0;
@@ -53,32 +117,79 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  margin-top: 10px;
   color: var(--muted);
   font-size: 12.5px;
 }
 
-/* On its side a phone has no height for a code above its choices. */
+/* On its side a phone has no height for a code above its choices, so keep the title on one line,
+   put the caption in the right column and size the plate from the height actually available. */
 @media (max-height: 480px) and (min-width: 520px) {
-  .body[data-size='qr'] {
+  .sheet :global(.pill-sheet-head) {
+    padding-top: 10px;
+    padding-bottom: 6px;
+  }
+  .sheet :global(.pill-sheet-head) h2 {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .body {
     flex-direction: row;
     align-items: center;
-    gap: 18px;
+  }
+  .stageFold {
+    flex: 0 0 auto;
+    grid-template-rows: auto;
+    grid-template-columns: 1fr;
+    margin-bottom: 0;
+    margin-right: 16px;
+    transition:
+      grid-template-columns 320ms cubic-bezier(0.22, 1, 0.36, 1),
+      margin-right 320ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 180ms ease;
+  }
+  .stageInner {
+    min-width: 0;
+  }
+  .stageFold[data-away='true'] {
+    grid-template-rows: auto;
+    grid-template-columns: 0fr;
+    margin-right: 0;
   }
   .stage {
-    flex: 0 0 auto;
     margin-top: 0;
   }
+  .portraitCaption {
+    display: none;
+  }
+  .landscapeCaption {
+    display: block;
+    margin-bottom: 8px;
+  }
   .plate {
-    width: min(210px, 100dvh - 210px);
-    min-width: 150px;
+    width: min(196px, calc(var(--viewport-height, 100dvh) - 156px));
+    min-width: 112px;
   }
   .words {
     flex: 1;
+  }
+  .words .quiet {
+    text-align: left;
+    text-wrap: pretty;
   }
   .body[data-alone] {
     justify-content: center;
   }
   .body[data-alone] .words {
     flex: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stageFold,
+  .bannerFold,
+  .noteFold {
+    transition: none;
   }
 }

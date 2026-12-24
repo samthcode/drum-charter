@@ -10,7 +10,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import { BookmarkPlus, House, LoaderCircle, Pin } from 'lucide-react';
+import { BookmarkPlus, House, Link2Off, LoaderCircle, Pin } from 'lucide-react';
 import { scoreMeta, scoreName } from '@/lib/drums';
 import {
   artistLabel,
@@ -20,7 +20,13 @@ import {
   totalDurationLabel,
 } from '@/lib/format';
 import { hydrateChartLyrics, type HydratedChart } from '@/lib/lyric-hydration';
-import { replaceUrl, useAppRouter, useAppSearchParams, usePlayingPath } from '@/lib/navigation';
+import {
+  replaceUrl,
+  underHash,
+  useAppRouter,
+  useAppSearchParams,
+  usePlayingPath,
+} from '@/lib/navigation';
 import { coverWashSongs, resolveSetlistEntry, setlistCoverSongs } from '@/lib/setlists';
 import { decodeShare, ShareLinkError, type SharedItem } from '@/lib/share/codec';
 import {
@@ -62,11 +68,12 @@ export function ShareView() {
     () => window.location.hash,
     () => '',
   );
-  // A score being played full screen has the address, so the page beneath goes by the last one.
+  // A score being played full screen has the address, so the page beneath goes by the last one
+  // (or the hash stored in history state if reloaded while full-screen was open).
   const playing = usePlayingPath();
-  const [kept, keep] = useState(hash);
+  const [kept, keep] = useState(() => hash || (playing ? underHash() : ''));
   if (!playing && kept !== hash) keep(hash);
-  const fragment = (playing ? kept : hash).slice(1);
+  const fragment = (playing ? kept || underHash() : hash).slice(1);
   return <SharedLink key={fragment} fragment={fragment} />;
 }
 
@@ -108,7 +115,11 @@ function SharedLink({ fragment }: { fragment: string }) {
   if (typeof opened === 'string') {
     const { title, detail } = UNREADABLE[opened];
     return (
-      <NotFoundPage title={title} kicker="Shared link">
+      <NotFoundPage
+        title={title}
+        kicker="Shared link"
+        code={<Link2Off size={28} aria-hidden="true" />}
+      >
         {detail}
       </NotFoundPage>
     );
@@ -225,7 +236,10 @@ function useSaving(item: SharedItem, lyrics?: Lyrics & { ready: HydratedCharts }
   const action = place ? (
     <PillHeroLink href={place}>Open in library</PillHeroLink>
   ) : (
-    <PillHeroButton onClick={() => (looking && !waiting ? setWaiting(true) : save())}>
+    <PillHeroButton
+      className={styles.saveAction}
+      onClick={() => (looking && !waiting ? setWaiting(true) : save())}
+    >
       {looking && waiting ? (
         'Save now'
       ) : (
@@ -278,6 +292,7 @@ function SharedStatus({
 
   const dropped = pending ? [] : answers.flatMap(({ changes }) => changes.droppedCues);
   const scores = dropped.flatMap(({ sheets }) => sheets ?? []).length;
+  const hasDetail = dropped.length > 0 || Boolean(saving?.error);
   return (
     <div className={styles.status}>
       <p role="status">
@@ -289,14 +304,18 @@ function SharedStatus({
           </button>
         )}
       </p>
-      {dropped.length > 0 && (
-        <p>
-          {pluralize(dropped.length, 'cue')} had no lyric line to go on.
-          {scores > 0 &&
-            ` ${pluralize(scores, 'drum score')} on ${dropped.length === 1 ? 'it' : 'them'} will go to Sheet Music when you save.`}
-        </p>
-      )}
-      {saving?.error && <ErrorMessage>{saving.error}</ErrorMessage>}
+      <div className={styles.detailFold} data-away={!hasDetail || undefined}>
+        <div>
+          {dropped.length > 0 && (
+            <p className={styles.detail}>
+              {pluralize(dropped.length, 'cue')} had no lyric line to go on.
+              {scores > 0 &&
+                ` ${pluralize(scores, 'drum score')} on ${dropped.length === 1 ? 'it' : 'them'} will go to Sheet Music when you save.`}
+            </p>
+          )}
+          {saving?.error && <ErrorMessage>{saving.error}</ErrorMessage>}
+        </div>
+      </div>
     </div>
   );
 }
@@ -317,7 +336,19 @@ function SharedReader({ item, fragment }: { item: SharedCharts; fragment: string
       ),
     [found],
   );
-  const library = useMemo(() => sharedLibrary(item, ready), [item, ready]);
+  const [libraryState, setLibraryState] = useState<{
+    item: SharedCharts;
+    ready: HydratedCharts;
+    library: ReturnType<typeof sharedLibrary>;
+  }>(() => ({ item, ready, library: sharedLibrary(item, ready) }));
+  if (libraryState.item !== item || libraryState.ready !== ready) {
+    const previous =
+      libraryState.item === item
+        ? { hydrated: libraryState.ready, charts: libraryState.library.charts }
+        : undefined;
+    setLibraryState({ item, ready, library: sharedLibrary(item, ready, previous) });
+  }
+  const { library } = libraryState;
   const saving = useSaving(item, { ...lyrics, ready });
 
   // Songs open at their top, and the running order comes back where it was left.
@@ -511,12 +542,12 @@ function SharedScore({ item }: { item: Extract<SharedItem, { kind: 'score' }> })
         <DrumScore
           sheet={sheet}
           large
-          onBar={
-            picking || player.active
-              ? (bar) => (picking ? player.setRange(pickBars(player.range, bar)) : player.seek(bar))
-              : undefined
-          }
-          barAction={picking ? 'Loop' : 'Play from'}
+          onBar={(bar) => {
+            if (picking) player.setRange(pickBars(player.range, bar));
+            else if (player.active) player.seek(bar);
+            else player.start(bar);
+          }}
+          barAction={picking ? 'Loop' : player.active ? 'Play from' : undefined}
           selection={player.range ? [...player.range] : undefined}
         />
       </ScoreStage>

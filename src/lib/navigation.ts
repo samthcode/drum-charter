@@ -211,15 +211,34 @@ export function replaceUrl(href: string, options?: { scroll?: boolean }): void {
   navigate(href, { replace: true, scroll: options?.scroll });
 }
 
+/** The hash of the page a full-screen score was opened over, if any (e.g. a share link). */
+export function underHash(): string {
+  const state = window.history.state as { __dcHash?: unknown } | null;
+  return typeof state?.__dcHash === 'string' && state.__dcHash.startsWith('#')
+    ? state.__dcHash
+    : '';
+}
+
+/** Whether the page beneath a full-screen score is the shared-link viewer. */
+export function isUnderShare(): boolean {
+  const under = readUnder(window.history.state);
+  return under === '/s' || Boolean(under?.startsWith('/s?'));
+}
+
 /** Open a score to play full screen, over the page as it stands. */
 export function openToPlay(route: PlayRoute, start: PlayStart): void {
   ensurePopstateListener();
   const path = playPath(route);
   setPlayStart(start);
   const { pathname, search } = readBrowserLocation();
+  const hash = window.location.hash;
   lastNavigationKind = 'push';
   historyIndex++;
-  window.history.pushState({ __dcIdx: historyIndex, __dcUnder: pathname + search }, '', path);
+  window.history.pushState(
+    { __dcIdx: historyIndex, __dcUnder: pathname + search, ...(hash && { __dcHash: hash }) },
+    '',
+    path,
+  );
   notify();
 }
 

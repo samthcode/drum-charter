@@ -74,11 +74,17 @@ export function writeHits(hits: readonly DrumHit[]): string {
 
 const damaged = () => new Error('Damaged score.');
 
-export function readHits(text: string): DrumHit[] {
+/** Matches DrumSheetSchema: 8 beats per bar, 18 steps × 17 drums per beat, 3 split parts. */
+export const MAX_BEATS_PER_BAR = 8;
+export const MAX_HITS_PER_BEAT = 18 * 17;
+const MAX_SPLIT_CELLS = 3;
+
+export function readHits(text: string, maxHits = MAX_HITS_PER_BEAT): DrumHit[] {
   const hits: DrumHit[] = [];
   const pattern = /(\d{0,2})([a-q])([A-Y]*)(?:Z([a-q]))?/y;
   let tick: number | null = null;
   while (pattern.lastIndex < text.length) {
+    if (hits.length >= maxHits) throw damaged();
     const match = pattern.exec(text);
     if (!match) throw damaged();
     if (match[1]) tick = Number(match[1]);
@@ -126,32 +132,47 @@ export function writeBars(bars: readonly (readonly DrumBeat[])[]): string {
     .join('|');
 }
 
-/** `most` bars at the outside: a run of `=` is a few bytes of link however long it is. */
-export function readBars(text: string, most: number): DrumBeat[][] {
-  const bars = text.split('|');
-  if (bars.length > most) throw damaged();
+/** `bars` and `hits` caps apply before cloning so repeated `=` bars cannot blow up memory. */
+export function readBars(
+  text: string,
+  limits: { bars: number; hits: number },
+): { bars: DrumBeat[][]; hits: number } {
+  const rawBars = text.split('|');
+  if (!rawBars.length || rawBars.length > limits.bars) throw damaged();
   let previous: DrumBeat[] | null = null;
-  return bars.map((bar) => {
+  let previousHits = 0;
+  let totalHits = 0;
+  const bars = rawBars.map((bar) => {
     if (bar === '=') {
       if (!previous) throw damaged();
+      totalHits += previousHits;
+      if (totalHits > limits.hits) throw damaged();
       return structuredClone(previous);
     }
     let division = FIRST_DIVISION;
-    previous = bar.split(',').map((beat) => {
+    const rawBeats = bar.split(',');
+    if (!rawBeats.length || rawBeats.length > MAX_BEATS_PER_BAR) throw damaged();
+    let barHits = 0;
+    previous = rawBeats.map((beat) => {
       const match = /^([^/]*)(?:\/(\d{1,2})((?:\+\d)*))?$/.exec(beat);
       if (!match) throw damaged();
       if (match[2]) division = Number(match[2]);
+      const splitParts = match[3] ? match[3].slice(1).split('+') : null;
+      if (splitParts && splitParts.length > MAX_SPLIT_CELLS) throw damaged();
+      const hits = readHits(match[1], Math.min(MAX_HITS_PER_BEAT, limits.hits - totalHits));
+      barHits += hits.length;
+      totalHits += hits.length;
+      if (totalHits > limits.hits) throw damaged();
       return {
         division,
-        hits: readHits(match[1]),
-        ...(match[3] && {
-          split: match[3]
-            .slice(1)
-            .split('+')
-            .map((cell) => ({ division: Number(cell) })),
+        hits,
+        ...(splitParts && {
+          split: splitParts.map((cell) => ({ division: Number(cell) })),
         }),
       };
     });
+    previousHits = barHits;
     return previous;
   });
+  return { bars, hits: totalHits };
 }
