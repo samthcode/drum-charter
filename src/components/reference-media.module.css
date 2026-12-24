@@ -14,6 +14,11 @@
 .stage[data-sliding] {
   overflow: clip;
 }
+/* The chart moves down as the stage opens or grows above it, on a scrolled page too. Browsers that
+   would hold it where it was each do so in their own way, and some leap to the top. */
+html:has(.stage:not([data-leaving])) {
+  overflow-anchor: none;
+}
 html[data-scroll-locked='true'] .stage {
   transform: translateY(var(--sticky-lock-y, 0px));
 }
@@ -452,6 +457,11 @@ html[data-scroll-locked='true'] .stage {
     top: 0;
   }
 }
+/* It leaves and returns from where it would stick. */
+:global(.sheet-page):has(> .stage[data-carrying]) > :global(.sheet-head) {
+  position: sticky;
+  top: var(--reference-stage, 0px);
+}
 /* On its side there is no room above the chart for a video, so it stands beside it. Everything on
    the page keeps to the inset, and so do the dock and the sheets that open out of it. The stage
    moves the inset as it comes and goes, so all of them move as one. */
@@ -525,9 +535,7 @@ html[data-scroll-locked='true'] .stage {
     > :is(:global(.sheet-scroll), :global(.sheet-error-banner)) {
     max-width: calc(760px - 2 * var(--page-gutter));
   }
-  /* The header is back where it belongs by the time the video has gone. */
-  :global(.sheet-page):has(> .stage[data-source='youtube'][data-leaving]) > :global(.sheet-head) {
-    position: sticky;
+  :global(.sheet-page):has(> .stage[data-source='youtube'][data-carrying]) > :global(.sheet-head) {
     top: 0;
   }
   .stage[data-source='youtube'] {

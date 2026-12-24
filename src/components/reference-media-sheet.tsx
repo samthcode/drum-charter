@@ -262,8 +262,10 @@ export function ReferenceMediaSheet({
   const [link, setLink] = useState('');
   const [linkError, setLinkError] = useState('');
   const [fileError, setFileError] = useState('');
+  // One on its way out is as good as hidden.
+  const shown = session?.leaving ? null : (session?.source ?? null);
   // Whether it opened beside a video, where it then stays under the finger.
-  const [beside] = useState(media.session?.source === 'youtube' && !media.session.leaving);
+  const [beside] = useState(shown === 'youtube');
   const sources = [
     ...(audio ? [{ source: 'audio' as MediaSource, label: 'Local audio' }] : []),
     ...(youtubeId ? [{ source: 'youtube' as MediaSource, label: 'YouTube' }] : []),
@@ -309,13 +311,13 @@ export function ReferenceMediaSheet({
                 <button
                   key={source}
                   type="button"
-                  aria-pressed={session?.source === source}
+                  aria-pressed={shown === source}
                   onClick={() => media.show(source)}
                 >
                   {label}
                 </button>
               ))}
-              <button type="button" aria-pressed={!session} onClick={media.hide}>
+              <button type="button" aria-pressed={!shown} onClick={media.hide}>
                 Hidden
               </button>
             </div>

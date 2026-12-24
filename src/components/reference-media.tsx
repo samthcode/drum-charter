@@ -466,7 +466,8 @@ const HEAD = 60;
 function mostHere(source: MediaSource, stage?: HTMLElement) {
   const head = document.querySelector('.sheet-head');
   const dock = document.querySelector('.pill-dock-stage')?.getBoundingClientRect();
-  const sticks = head && getComputedStyle(head).position === 'sticky';
+  // While it is on its way in or out it sticks for that long only.
+  const sticks = head && !stage?.dataset.carrying && getComputedStyle(head).position === 'sticky';
   const notch = stage ? parseFloat(getComputedStyle(stage).paddingTop) : 0;
   return tallest(
     source,
@@ -569,7 +570,7 @@ export function ReferenceStage({
   // It opens and closes in step with the chart below it. Beside the chart it slides in and out,
   // and the page, its header and the dock make way on the same clock.
   const { from, leaving } = session;
-  const cut = useRef<{ stage: Keyframe; inset: string }>(null);
+  const cut = useRef<{ stage: Keyframe; inset: string; head: string }>(null);
   const slide = useEffectEvent((closing: boolean) => {
     const element = stage.current!;
     // How the header sits is only known once the stage is above it, which is after `most` was.
@@ -585,10 +586,26 @@ export function ReferenceStage({
     const away = beside ? { opacity: 0 } : { opacity: 0, height: '0px' };
     const here = beside ? { opacity: 1 } : { opacity: 1, height: `${element.offsetHeight}px` };
     const inset = 'var(--video-inset)';
+    // A header that scrolls away under a recording, and has, leaves or returns with it.
+    const page = element.parentElement!;
+    const head = page.querySelector<HTMLElement>('.sheet-head')!;
+    const passed = Math.max(0, -page.getBoundingClientRect().top);
+    const carries =
+      passed > 0 &&
+      head.offsetHeight > 0 &&
+      getComputedStyle(head).position === 'relative' &&
+      (closing || !from || cut.current !== null);
+    const gone = `0px ${-Math.min(passed, head.offsetHeight)}px`;
+    // Behind an open sheet nothing sticks, so there it is held in place as the sheet does it.
+    const hold = (by: number) => {
+      const { dataset, style } = document.documentElement;
+      if (carries && dataset.scrollLocked) style.setProperty('--sheet-head-lock-y', `${by}px`);
+    };
     // Turned back part-way, it carries on from where it had got to.
     const start = cut.current ?? {
       stage: closing ? here : away,
       inset: closing === beside ? inset : '0px',
+      head: closing ? gone : '0px 0px',
     };
     cut.current = null;
     const timing = glides
@@ -607,13 +624,23 @@ export function ReferenceStage({
           timing,
         )
       : null;
+    if (carries) element.dataset.carrying = 'true';
+    hold(passed);
+    const carry = carries
+      ? head.animate({ translate: [start.head, closing ? '0px 0px' : gone] }, timing)
+      : null;
     const rest = () => {
       delete element.dataset.sliding;
       delete element.dataset.gliding;
+      delete element.dataset.carrying;
     };
     motion.onfinish = () => {
-      if (closing) media.hidden();
-      else rest();
+      if (closing) {
+        media.hidden();
+        return;
+      }
+      rest();
+      hold(0);
     };
     return () => {
       if (motion.playState === 'running') {
@@ -621,10 +648,12 @@ export function ReferenceStage({
         cut.current = {
           stage: beside ? { opacity } : { opacity, height },
           inset: getComputedStyle(shell).getPropertyValue('--beside-video'),
+          head: carry ? getComputedStyle(head).translate : start.head,
         };
       }
       motion.cancel();
       glide?.cancel();
+      carry?.cancel();
       rest();
     };
   });

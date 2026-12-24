@@ -437,9 +437,9 @@ export function usePlayFollow({
         const from = keyAt(position.index);
         const to = keyAt(position.index + 1);
         target = from + position.progress * (to - from);
-        // Sent back to its start, a recording takes the page to its top, as Stop does, unless
-        // the first section would be under the dock there.
-        if (placing && t <= 0 && anchor.bottom + offset <= bandTop + bandHeight) target = 0;
+        // Sent back to its start, or as near as a tap gets, a recording takes the page to its
+        // top, as Stop does, unless the first section would be under the dock there.
+        if (placing && t <= 0.5 && anchor.bottom + offset <= bandTop + bandHeight) target = 0;
         const duration = line.segments[position.index].duration;
         if (status === 'playing' && duration > 0)
           pace = ((to - from) / duration) * (media?.rate() ?? 1);

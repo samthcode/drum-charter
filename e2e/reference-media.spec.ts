@@ -299,7 +299,7 @@ test('a phone on its side keeps the chart in view beside either kind of recordin
 /** Where things stand across the page on every frame while something is done. */
 async function watch(page: Page, act: () => Promise<void>) {
   const watching = await page.evaluateHandle(() => {
-    const seen: (Record<'row' | 'title' | 'dockRight', number> &
+    const seen: (Record<'row' | 'title' | 'dockRight' | 'header', number> &
       Record<'video' | 'sheet', number | null>)[] = [];
     const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
     let on = true;
@@ -310,8 +310,15 @@ async function watch(page: Page, act: () => Promise<void>) {
         title: box('.sheet-title')!.x,
         dockRight: box('.pill-dock-stage')!.right,
         sheet: box('dialog.pill-sheet[open]')?.x ?? null,
+        // How much of the song's header shows below whatever is pinned above it.
+        header: Math.max(
+          0,
+          box('.sheet-head')!.bottom -
+            Math.max(0, box('[data-reference-stage]:has([data-reference-tape])')?.bottom ?? 0),
+        ),
       });
-      if (on) requestAnimationFrame(look);
+      // Once the frame has been laid out in full, as it is seen.
+      if (on) requestAnimationFrame(() => setTimeout(look));
     };
     look();
     return {
@@ -388,9 +395,45 @@ for (const width of [560, 667, 844])
     expect(new Set(cut.map(({ dockRight }) => Math.round(dockRight))).size).toBeLessThanOrEqual(2);
   });
 
+for (const [source, name] of [
+  ['YouTube', 'YouTube video'],
+  ['Local audio', 'reference audio'],
+])
+  test(`on a scrolled page the header comes and goes smoothly with ${source} @safari`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(LANDSCAPE);
+    await mockYouTube(page);
+    await openWithAudio(page, { extra: { youtubeId: VIDEO } });
+    await sheetOf(page).getByRole('button', { name: source, exact: true }).click();
+    await closeSheet(page);
+    await pillAtRest(page);
+    const hide = stageOf(page).getByRole('button', { name: `Hide ${name}` });
+    const show = page.getByRole('button', { name: `Show ${name}` });
+    const scroll = () => page.evaluate(() => window.scrollTo(0, 150));
+
+    await scroll();
+    const hiding = await watch(page, () => hide.click());
+    await scroll();
+    const showing = await watch(page, () => show.click());
+    // Out of sight, then all there, and back, by way of everything between.
+    const heights = [hiding, showing.toReversed()].map((seen) => seen.map(({ header }) => header));
+    for (const seen of heights) {
+      expect(seen[0]).toBeLessThan(1);
+      expect(seen.at(-1)).toBeGreaterThan(55);
+      expect(seen.filter((height) => height > 5 && height < 50).map(Math.round)).not.toEqual([]);
+    }
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await scroll();
+    const cut = await watch(page, () => hide.click());
+    expect(cut.every(({ header }) => header < 1 || header > 55)).toBe(true);
+  });
+
 test('a tall waveform opens to the height it keeps, and a jump while paused shows its section', async ({
   page,
 }) => {
+  test.slow();
   await page.setViewportSize(PHONE);
   await openWithAudio(page);
   await closeSheet(page);
@@ -442,6 +485,16 @@ test('a tall waveform opens to the height it keeps, and a jump while paused show
     await page.waitForTimeout(1000);
     expect(await rowInTheClear(page, 'Intro')).toBe(true);
   }
+
+  // With room for the header above it, a tap just inside the rail shows that whole too.
+  await page.setViewportSize(LANDSCAPE);
+  await handleOf(page).press('Home');
+  await expect.poll(() => heightOf(stageOf(page))).toBeLessThan(90);
+  await page.waitForTimeout(400);
+  await page.evaluate(() => window.scrollTo(0, 150));
+  const rail = (await railOf(page).boundingBox())!;
+  await page.mouse.click(rail.x + 3, rail.y + 8);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
 });
 
 test('the stage closes and opens again under the keyboard', async ({ page }) => {
@@ -1156,6 +1209,18 @@ test('a song with both can switch between them', async ({ page }) => {
   await expect(sheet.getByRole('status', { name: 'Bar 1 is at' })).toHaveText('0:00.0');
   await expect(page.locator('[data-reference-video]')).toHaveCount(0);
   await expect(page.locator('[data-reference-tape]')).toHaveCount(1);
+
+  // Hidden is chosen at once, not when the stage has finished closing.
+  const hidden = sheet.getByRole('button', { name: 'Hidden', exact: true });
+  const during = await hidden.evaluate(async (button: HTMLElement) => {
+    button.click();
+    await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+    return {
+      stage: document.querySelector('[data-reference-stage]') !== null,
+      chosen: [...button.parentElement!.children].map((item) => item.getAttribute('aria-pressed')),
+    };
+  });
+  expect(during).toEqual({ stage: true, chosen: ['false', 'false', 'true'] });
 
   // The one hidden last is the one the header brings back.
   await sheet.getByRole('button', { name: 'YouTube', exact: true }).click();
