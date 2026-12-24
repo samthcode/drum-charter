@@ -233,7 +233,7 @@ export function SectionEditSheet({
   );
   const { timing, role, isCue, useCustomTitle, customTitle, notes, music, reuse, updates } = draft;
   const { restoreEstimate, barsConfirmed, barsTouched, manualBars } = draft;
-  const reused = pendingReuse(sections, section.id, music.sheets, reuse);
+  const reused = pendingReuse(sections, section.id, music.sheets, reuse, draft.carried.scores);
   // A linked score edited here is stored already, and only `original` has kept up with it.
   const untouched = { ...sectionDraft(section), music: { ...music, sheets: music.original } };
   const dirty = entered(draft, reused) !== entered(untouched);
@@ -490,6 +490,7 @@ export function SectionEditSheet({
     sheets: music.sheets,
     originalSheets: music.original,
     reuse,
+    began: draft.carried.scores,
     highlight: draft.highlight,
     highlightTouched: draft.highlightTouched,
     updateIds: changes.filter((change) => updates.has(change.id)).map((change) => change.id),
@@ -1090,6 +1091,7 @@ export function SectionEditSheet({
                   sections: previewSections,
                   open: previewSection,
                   choices: reuse,
+                  began: draft.carried.scores,
                   onChange: (next) =>
                     setStored(
                       (current) =>

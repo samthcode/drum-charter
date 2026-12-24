@@ -73,6 +73,7 @@ import {
   usesScore,
   type ReuseChoices,
   type ReusePlace,
+  type ScoresBegan,
 } from '@/lib/score-reuse';
 import { pluralize } from '@/lib/format';
 import type { Library, LyricCue, Section } from '@/lib/model-core';
@@ -1251,6 +1252,7 @@ export function SheetAttachments({
     sections: readonly Section[];
     open: Section;
     choices: ReuseChoices;
+    began: ScoresBegan;
     onChange: Dispatch<SetStateAction<ReuseChoices>>;
   };
   /** The metre of each bar of the section, or null while its length is unknown. Left out for a
@@ -1273,8 +1275,8 @@ export function SheetAttachments({
       sheetLabel(section, reuse.sections, numbering),
     );
   const reused = useMemo(
-    () => reusePairs(reuse?.sections ?? [], reuse?.open.id ?? '', sheets),
-    [reuse?.sections, reuse?.open.id, sheets],
+    () => reusePairs(reuse?.sections ?? [], reuse?.open.id ?? '', sheets, reuse?.began),
+    [reuse?.sections, reuse?.open.id, sheets, reuse?.began],
   );
   const { askLinked, linkedPrompt } = useLinkedSave();
   const [editing, setEditing] = useState<DrumSheet | null>(null);
