@@ -1,4 +1,4 @@
-import type { DrawnTake, drawTakes } from './modelled';
+import type { DrawnTake, drawTakes } from './machine';
 import type { Source } from './kits';
 import { readSound } from './offline';
 
@@ -28,7 +28,7 @@ let worker: Worker | undefined;
 let requests = 0;
 const drawInWorker: Draw = (...args) =>
   new Promise((resolve, reject) => {
-    worker ??= new Worker(new URL('./modelled.worker.ts', import.meta.url));
+    worker ??= new Worker(new URL('./machine.worker.ts', import.meta.url));
     const id = ++requests;
     const from = worker;
     const done = () => {
@@ -85,8 +85,8 @@ export function createBank(
         loudness,
       }));
     }
-    const { kit, voice, sound } = source.model;
-    const drawn = await draw(kit, voice, sound, context.sampleRate);
+    const { voice, sound } = source.drawn;
+    const drawn = await draw(voice, sound, context.sampleRate);
     return drawn.map(({ samples, strength, loudness }) => {
       const buffer = context.createBuffer(1, samples.length, context.sampleRate);
       buffer.copyToChannel(samples, 0);

@@ -188,7 +188,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     page: 'sounds',
     label: 'Drum kit',
     keywords:
-      'playback play score sheet music audio samples studio heavy jazz vintage brushes modelled electronic machine 808',
+      'playback play score sheet music audio samples studio heavy jazz vintage brushes electronic machine 808',
   },
   {
     id: 'kit-parts',

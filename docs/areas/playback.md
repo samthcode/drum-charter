@@ -1,6 +1,6 @@
 # Score playback
 
-Plays drum scores with recorded and built-in kits: the player in the score preview and the editor, single hits as they are written, scores under Play & follow, and Settings → Drum sounds.
+Plays drum scores with recorded kits and a drum machine: the player in the score preview and the editor, single hits as they are written, scores under Play & follow, and Settings → Drum sounds.
 
 ## How a score becomes sound
 
@@ -13,7 +13,7 @@ Plays drum scores with recorded and built-in kits: the player in the score previ
 
 - `src/lib/playback/player.ts` — one player for the whole app: look-ahead scheduling, loops, count-in, changes while playing, pausing and the position on show.
 - `src/lib/playback/bank.ts`, `offline.ts` — loading, decoding and keeping sound files.
-- `src/lib/playback/modelled.ts`, `synth.ts`, `modelled.worker.ts` — the two kits drawn on the device, off the main thread.
+- `src/lib/playback/machine.ts`, `synth.ts`, `machine.worker.ts` — the drum machine, drawn on the device off the main thread.
 - `src/lib/playback/grooves.ts`, `chart-sound.ts`, `src/components/use-play-grooves.ts` — scores under Play & follow.
 - `src/lib/playback/settings.ts` — stored settings and names. It is in the first page load, so it must never import the kits.
 - `src/components/use-score-player.ts` — the React side: settings, tempo, loop, Space and auditioning.
@@ -37,7 +37,7 @@ Plays drum scores with recorded and built-in kits: the player in the score previ
 - **Leaving stops it:** each view plays under its own `owner`, and stops it when it unmounts. Starting one score, a song preview or Play stops the last.
 - **Grooves follow, never lead:** **Play scores with the chart** is off by default, reads the song clock through `songOffset` as the click does, and fits each bar between the click's own barlines. It must never change when Play starts, scrolls or ends. Compare metres and never the number of clicks, because the unit the tempo counts may differ. In a gig, the song in standby is silent.
 - **Sounds stay out of the app install:** the service worker does not list `public/sounds`, and installing must not wait for them. `readSound` keeps each file it fetches in the `drumcharter-sounds` cache under its version, and `saveKit` fetches the rest of a kit after it starts. The service worker's clean-up only touches `drumcharter-shell-*`.
-- **A kit that cannot be fetched is replaced, not silent:** the player falls back to the built-in acoustic kit and says so.
+- **A kit that cannot be fetched is replaced, not silent:** the player falls back to the drum machine and says so.
 - **Licences:** use only recordings whose licence allows them in the app (CC0, public domain or CC BY). Check it at the source, add it to `public/sounds/CREDITS.md`, `public/sounds/licences/` and `credits.ts`.
 
 ## Non-obvious gotchas

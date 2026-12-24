@@ -1,5 +1,5 @@
 import type { Sound, Stroke, Voice } from './performance';
-import { ACOUSTIC, ELECTRONIC, type ModelledKit } from './modelled';
+import { MACHINE } from './machine';
 import recorded from './recorded.json';
 import { type KitId, type Part } from './settings';
 
@@ -23,7 +23,7 @@ export type SoundKey = `${Voice}:${KitSound}`;
 
 export type KitInfo = {
   about: string;
-  /** A recorded kit is downloaded the first time it plays. The others are made on the device. */
+  /** A recorded kit is downloaded the first time it plays. The drum machine is made on the device. */
   recorded: boolean;
 };
 export const KITS: Record<KitId, KitInfo> = {
@@ -46,10 +46,6 @@ export const KITS: Record<KitId, KitInfo> = {
   brushes: {
     about: 'A quiet kit played with brushes.',
     recorded: true,
-  },
-  modelled: {
-    about: 'An acoustic kit made by the app. No download.',
-    recorded: false,
   },
   machine: {
     about: 'Early 1980s electronic drums. No download.',
@@ -83,7 +79,6 @@ const { files: FILES, ...RECORDED } = recorded as unknown as {
   /** Each file's fingerprint and its size in bytes. */
   files: Record<string, [version: string, bytes: number]>;
 } & Record<string, Recorded>;
-const MODELLED: Partial<Record<KitId, ModelledKit>> = { modelled: ACOUSTIC, machine: ELECTRONIC };
 
 /** Where one sound of a kit really comes from. */
 export type Source = {
@@ -91,10 +86,7 @@ export type Source = {
   id: string;
   /** Playing speed, for a sound borrowed from a larger or smaller instrument. */
   pitch: number;
-} & (
-  | { file: string; strokes: RecordedStroke[] }
-  | { model: { kit: 'modelled' | 'machine'; voice: Voice; sound: KitSound } }
-);
+} & ({ file: string; strokes: RecordedStroke[] } | { drawn: { voice: Voice; sound: KitSound } });
 
 /** The kit that lends a sound to recorded kits without one. */
 const LENDERS: Partial<Record<SoundKey, KitId>> = { 'snare:cross': 'jazz', 'china:hit': 'vintage' };
@@ -112,15 +104,8 @@ const STAND_INS: Partial<Record<SoundKey, [SoundKey, number?][]>> = {
 
 function own(kit: string, key: SoundKey): Source | undefined {
   const [voice, sound] = key.split(':') as [Voice, KitSound];
-  const model = MODELLED[kit as KitId];
-  if (model)
-    return model[voice]?.[sound]
-      ? {
-          id: `${kit}/${key}`,
-          pitch: 1,
-          model: { kit: kit as 'modelled' | 'machine', voice, sound },
-        }
-      : undefined;
+  if (kit === 'machine')
+    return MACHINE[voice]?.[sound] && { id: `${kit}/${key}`, pitch: 1, drawn: { voice, sound } };
   const found = RECORDED[kit]?.[key];
   return found && { id: `${kit}/${key}`, pitch: 1, ...found };
 }
@@ -187,7 +172,7 @@ export function loudnessFor(voice: Voice, sound: KitSound, velocity: number) {
 
 export type KitChoice = { kit: KitId; parts?: Partial<Record<Part, KitId>> };
 /** The kit that needs no download, for when another cannot be had. */
-export const BUILT_IN: KitChoice = { kit: 'modelled' };
+export const BUILT_IN: KitChoice = { kit: 'machine' };
 export const kitFor = ({ kit, parts }: KitChoice, voice: Voice): KitId =>
   parts?.[partOf(voice)] ?? kit;
 

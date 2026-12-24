@@ -1,5 +1,6 @@
 import type { Bank, Take } from './bank';
 import {
+  BUILT_IN,
   hasOwn,
   kitFor,
   loudnessFor,
@@ -49,7 +50,7 @@ const SENDS: Record<Part, number> = {
   cymbals: 0.65,
   cowbell: 0.9,
 };
-/** Where the built-in drums sit, from the drummer's seat. Recordings are already spread out. */
+/** Where the drum machine's drums sit, from the drummer's seat. Recordings are already spread out. */
 const PAN: Partial<Record<Voice, number>> = {
   hat: -0.4,
   high: -0.28,
@@ -178,7 +179,7 @@ export function createMixer(context: BaseAudioContext, bank: Bank) {
     }),
   ) as Record<Part, GainNode>;
 
-  let choice: KitChoice = { kit: 'modelled' };
+  let choice: KitChoice = BUILT_IN;
   let playing: Playing[] = [];
   /** Which strokes were last used for each sound, so the same recording never plays twice running. */
   const recent = new Map<string, number[]>();

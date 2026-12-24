@@ -1,15 +1,7 @@
 /** Names and stored settings for score playback. This is part of the first page load, so it must
  * not import the kits themselves. */
 
-export const KIT_IDS = [
-  'studio',
-  'heavy',
-  'jazz',
-  'vintage',
-  'brushes',
-  'modelled',
-  'machine',
-] as const;
+export const KIT_IDS = ['studio', 'heavy', 'jazz', 'vintage', 'brushes', 'machine'] as const;
 export type KitId = (typeof KIT_IDS)[number];
 export const KIT_NAMES: Record<KitId, string> = {
   studio: 'Studio',
@@ -17,7 +9,6 @@ export const KIT_NAMES: Record<KitId, string> = {
   jazz: 'Jazz',
   vintage: 'Vintage',
   brushes: 'Brushes',
-  modelled: 'Modelled',
   machine: 'Drum machine',
 };
 

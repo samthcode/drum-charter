@@ -210,7 +210,7 @@ export function SoundsPage() {
           />
           {player.fallback && (
             <p className={styles.note} role="status">
-              That kit couldn’t be downloaded, so the built-in one is playing.
+              That kit couldn’t be downloaded, so the drum machine is playing.
             </p>
           )}
         </div>
@@ -409,7 +409,7 @@ export function SoundsPage() {
         ))}
         <p>
           The recordings were mixed, trimmed and levelled for this app, and a few missing sounds
-          were made from the same drums. Modelled and Drum machine are the app’s own.
+          were made from the same drums. The drum machine is the app’s own.
         </p>
       </details>
 

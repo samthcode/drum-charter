@@ -53,7 +53,7 @@ export type PlayerState = {
   round: number;
   /** The speed playing now, which a climb raises. */
   speed: number;
-  /** Set when a kit could not be downloaded, and the built-in kit stepped in. */
+  /** Set when a kit could not be downloaded, and the drum machine stepped in. */
   fallback: boolean;
 };
 const STOPPED: PlayerState = {
@@ -439,7 +439,7 @@ export function createPlayer() {
         await load(strokes, choice);
       } catch {
         if (stale()) return;
-        // Offline without this kit, most likely. The built-in one always works.
+        // Offline without this kit, most likely. The drum machine always works.
         if (kit === JSON.stringify(kitNow())) state = { ...state, fallback: true };
       }
       // A phone's speaker can take a moment to wake.
@@ -659,7 +659,7 @@ export function createPlayer() {
     pump();
   }
   /** Bring in another kit, or more of this one, while playing. The old one plays on until it is
-   * ready. If it cannot be had, the built-in kit steps in. */
+   * ready. If it cannot be had, the drum machine steps in. */
   async function swapKit() {
     const mine = ++swaps;
     const strokes = runs.at(-1)?.music.strokes ?? held?.music.strokes ?? [];

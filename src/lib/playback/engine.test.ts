@@ -17,7 +17,7 @@ afterEach(() => {
 });
 
 const sound: SoundSettings = {
-  kit: 'modelled',
+  kit: 'machine',
   volume: 0.8,
   room: 0,
   humanise: 0,

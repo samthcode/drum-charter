@@ -1,7 +1,7 @@
 import { randomFrom } from './realise';
 
 /** Building blocks for drums made from scratch. Everything here is plain arithmetic on arrays of
- * samples, so a built-in kit needs no download and sounds the same in every browser. */
+ * samples, so the drum machine needs no download and sounds the same in every browser. */
 
 type Random = () => number;
 export type Patch = {
@@ -34,7 +34,6 @@ export function mode(
     settle = 0.03,
     attack = 0.0006,
     phase = random() * TAU,
-    at = 0,
   }: {
     hz: number;
     level: number;
@@ -43,7 +42,6 @@ export function mode(
     settle?: number;
     attack?: number;
     phase?: number;
-    at?: number;
   },
 ) {
   if (hz > rate * 0.45) return;
@@ -54,29 +52,12 @@ export function mode(
   let extra = bend;
   let angle = phase;
   const step = (TAU * hz) / rate;
-  const from = Math.round(at * rate);
-  for (let i = from; i < out.length && amp > 1e-5; i++) {
-    const gate = Math.min(1, (i - from + 1) * rise);
+  for (let i = 0; i < out.length && amp > 1e-5; i++) {
+    const gate = Math.min(1, (i + 1) * rise);
     out[i] += Math.sin(angle) * amp * gate;
     angle += step * (1 + extra);
     extra *= relax;
     amp *= down;
-  }
-}
-
-/** A steady partial computed without a sine per sample, for the hundreds inside a cymbal. */
-function partial(out: Float32Array, step: number, phase: number, level: number, down: number) {
-  // Rotating a point on a circle that shrinks each sample.
-  const c = Math.cos(step) * down;
-  const s = Math.sin(step) * down;
-  let x = Math.cos(phase) * level;
-  let y = Math.sin(phase) * level;
-  for (let i = 0; i < out.length; i++) {
-    out[i] += y;
-    const next = x * c - y * s;
-    y = x * s + y * c;
-    x = next;
-    if (!(i & 2047) && x * x + y * y < 1e-9) return;
   }
 }
 
@@ -111,94 +92,21 @@ export function filter(samples: Float32Array, rate: number, { low, high }: Band,
   return samples;
 }
 
-/** Filtered noise with a quick rise and a fall in one or two stages: wires, sticks and air. */
+/** Filtered noise with a quick rise and a steady fall. */
 export function noise(
   { out, rate, random }: Patch,
-  {
-    level,
-    decay,
-    tail,
-    tailLevel = 0,
-    attack = 0.0008,
-    at = 0,
-    q,
-    ...band
-  }: {
-    level: number;
-    decay: number;
-    /** A slower second fall, and how much of the sound follows it. */
-    tail?: number;
-    tailLevel?: number;
-    attack?: number;
-    at?: number;
-    q?: number;
-  } & Band,
+  { level, decay, at = 0, ...band }: { level: number; decay: number; at?: number } & Band,
 ) {
   const from = Math.round(at * rate);
-  const longest = Math.max(decay, tail ?? 0) * 11;
-  const burst = new Float32Array(Math.min(out.length - from, Math.ceil(longest * rate)));
+  const burst = new Float32Array(Math.min(out.length - from, Math.ceil(decay * 11 * rate)));
   for (let i = 0; i < burst.length; i++) burst[i] = random() * 2 - 1;
-  filter(burst, rate, band, q);
-  const quick = fall(decay, rate);
-  const slow = tail ? fall(tail, rate) : 0;
-  const rise = 1 / Math.max(1, attack * rate);
-  let a = level * (1 - tailLevel);
-  let b = level * tailLevel;
+  filter(burst, rate, band);
+  const down = fall(decay, rate);
+  const rise = 1 / Math.max(1, 0.0008 * rate);
+  let amp = level;
   for (let i = 0; i < burst.length; i++) {
-    out[from + i] += burst[i] * (a + b) * Math.min(1, (i + 1) * rise);
-    a *= quick;
-    b *= slow;
-  }
-}
-
-/** The dense, inharmonic ring of a bronze plate. Low partials last longest. The highest take a
- * moment to bloom after a hard stroke, which `bloom` sets in seconds. */
-export function metal(
-  { out, rate, random }: Patch,
-  {
-    from,
-    to,
-    count,
-    level,
-    decay,
-    damping = 0.7,
-    tilt = 0,
-    bloom = 0,
-  }: {
-    from: number;
-    to: number;
-    count: number;
-    level: number;
-    /** Seconds for the lowest partials to fall. */
-    decay: number;
-    /** How much faster high partials fall. */
-    damping?: number;
-    /** Above 0 brightens the sound, below 0 darkens it. */
-    tilt?: number;
-    bloom?: number;
-  },
-) {
-  const ring = new Float32Array(out.length);
-  const each = level / Math.sqrt(count);
-  for (let i = 0; i < count; i++) {
-    // Evenly spread in pitch, then shaken so no two beat together.
-    const place = (i + random()) / count;
-    const hz = from * (to / from) ** place;
-    if (hz > rate * 0.45) continue;
-    const life = decay * (from / hz) ** damping * (0.6 + random() * 0.8);
-    partial(
-      ring,
-      (TAU * hz) / rate,
-      random() * TAU,
-      each * (0.35 + random()) * (hz / from) ** tilt,
-      fall(Math.max(0.01, life), rate),
-    );
-  }
-  const rise = bloom ? fall(bloom, rate) : 0;
-  let open = 1;
-  for (let i = 0; i < out.length; i++) {
-    out[i] += ring[i] * (1 - 0.75 * open);
-    open *= rise;
+    out[from + i] += burst[i] * amp * Math.min(1, (i + 1) * rise);
+    amp *= down;
   }
 }
 

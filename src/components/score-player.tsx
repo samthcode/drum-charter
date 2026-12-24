@@ -201,7 +201,7 @@ export function ScorePlayerBar({
       </span>
       {player.fallback && (
         <p className={styles.note} role="status">
-          That kit couldn’t be downloaded, so the built-in one is playing.
+          That kit couldn’t be downloaded, so the drum machine is playing.
         </p>
       )}
     </div>

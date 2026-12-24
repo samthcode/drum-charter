@@ -27,7 +27,7 @@ export function createChartSound(context: AudioContext) {
         // Another chart or kit may have needed others.
         bank.keep(sounds);
       };
-      // With no signal the built-in kit steps in.
+      // With no signal the drum machine steps in.
       await change(kit).catch(() => change(BUILT_IN));
     },
     strike({ stroke, rate }: GrooveStroke, at: number, humanise: number) {

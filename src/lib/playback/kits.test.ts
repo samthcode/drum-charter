@@ -34,13 +34,13 @@ describe('kits', () => {
       expect(hasOwn({ kit }, voice, 'mallet'), `${voice} mallet`).toBe(true);
   });
 
-  it('downloads nothing for the kits made on the device', () => {
+  it('downloads nothing for the drum machine', () => {
     for (const kit of KIT_IDS) expect(filesOf({ kit }).length > 0).toBe(KITS[kit].recorded);
   });
 
   it('takes a part from another kit and leaves the rest', () => {
-    const mixed = sourcesOf({ kit: 'modelled', parts: { snare: 'machine' } });
-    for (const { id } of mixed) expect(id.startsWith('machine/')).toBe(id.includes('/snare:'));
+    const mixed = sourcesOf({ kit: 'machine', parts: { snare: 'studio' } });
+    for (const { id } of mixed) expect(id.startsWith('machine/')).toBe(!id.includes('/snare:'));
   });
 
   it('has every file it names, at the size and version it says', () => {

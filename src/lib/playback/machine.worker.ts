@@ -1,4 +1,4 @@
-import { drawTakes } from './modelled';
+import { drawTakes } from './machine';
 
 type Request = { id: number; args: Parameters<typeof drawTakes> };
 
