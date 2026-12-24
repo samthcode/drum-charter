@@ -118,6 +118,7 @@ function chartFromVersion(version: ChartVersion): Chart {
       attribution: version.attribution,
       warnings: version.sourceWarnings,
     },
+    ...(version.pastLyrics && { pastLyrics: structuredClone(version.pastLyrics) }),
     updatedAt: version.createdAt,
     content: structuredClone(version.content),
     reviewed: true,

@@ -32,6 +32,12 @@ describe.each([150, 250, 400])('search debounce at %i ms', (delay) => {
 });
 
 describe('shared music searches', () => {
+  it('looks a lyrics record up at once, and hands on null when it has been removed', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: null })));
+    vi.stubGlobal('fetch', fetcher);
+    expect(await createMusicApi()({ action: 'lyrics-by-id', id: '42' })).toBeNull();
+    expect(fetcher.mock.calls[0][0]).toBe('/api/music?action=lyrics-by-id&id=42');
+  });
   it('waits through word-length pauses in a long catalog title while keeping lyric searches responsive', async () => {
     vi.useFakeTimers();
     const fetcher = vi

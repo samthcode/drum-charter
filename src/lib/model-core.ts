@@ -1,6 +1,7 @@
 import { uid } from './uid';
 import type { ChartAppearance } from './appearance-core';
 import { preserveRemovedMusic, restoreLinkedMusic, type DrumSheet } from './drums';
+import { pastLrclibLines, type PastLine } from './lrclib-source';
 import type { Preferences } from './preferences-core';
 import type { TempoUnit } from './tempo-unit';
 import type { ChartEdits, ChartLook, ScoreEdits, ScoreLook, SectionException } from './print/look';
@@ -42,6 +43,8 @@ export type LyricSource = {
   lines: LyricLine[];
   markers: LyricMarker[];
   provider: 'manual' | 'demo' | 'lrclib';
+  /** Optional v1 LRCLIB record ID. Older charts only name it in `attribution`: see `lrclibIdOf`. */
+  lrclibId?: number;
   attribution: string;
   url: string;
   permitted: boolean;
@@ -217,6 +220,11 @@ export type Chart = {
   updatedAt: string;
   source: LyricSource;
   originalSource?: LyricSource;
+  /**
+   * Optional v1: LRCLIB lines from editions found since the original and left again, which section
+   * copies may still hold. They must not leave with a shared chart. See `pastLrclibLines`.
+   */
+  pastLyrics?: PastLine[];
   // One initial recording prediction, including after navigating away during lookup.
   initialTimingPending?: boolean;
   content: ChartContent;
@@ -244,6 +252,8 @@ export type ChartVersion = {
   attribution: string;
   sourceWarnings: string[];
   source?: LyricSource;
+  // Optional v1: as on Chart, and with the original's lines, which a version does not keep.
+  pastLyrics?: PastLine[];
 };
 
 export type SetlistEntryRecord = {
@@ -380,17 +390,18 @@ export function newSong(title = 'Untitled song', artist = ''): Song {
     previewMatch: null,
   };
 }
+export const emptyLyricSource = (): LyricSource => ({
+  raw: '',
+  lines: [],
+  markers: [],
+  provider: 'manual',
+  attribution: '',
+  url: '',
+  permitted: true,
+  warnings: [],
+});
 export function newChart(songId: string, source?: LyricSource, profile?: ExportProfile): Chart {
-  const lyricSource = source ?? {
-    raw: '',
-    lines: [],
-    markers: [],
-    provider: 'manual',
-    attribution: '',
-    url: '',
-    permitted: true,
-    warnings: [],
-  };
+  const lyricSource = source ?? emptyLyricSource();
   return {
     id: uid(),
     songId,
@@ -611,6 +622,9 @@ export function newVersion(library: Library, chartId: string): ChartVersion | un
   const numbers = library.versions
     .filter((version) => version.chartId === chartId)
     .map((version) => version.number);
+  const present = new Set(chart.source.lines.map((line) => line.text));
+  const copies = chart.content.sections.some((s) => !s.lyricRange && s.lines.length > 0);
+  const past = copies ? pastLrclibLines(chart).filter((line) => !present.has(line.text)) : [];
   return {
     id: uid(),
     chartId,
@@ -622,6 +636,7 @@ export function newVersion(library: Library, chartId: string): ChartVersion | un
     attribution: chart.source.attribution,
     sourceWarnings: structuredClone(chart.source.warnings),
     source: structuredClone(chart.source),
+    ...((past.length || (copies && chart.pastLyrics)) && { pastLyrics: past }),
   };
 }
 
