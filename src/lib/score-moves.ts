@@ -346,6 +346,46 @@ export function followCount(section: Section, was: number | null) {
   if (!section.sheets) delete section.sheets;
 }
 
+export const samePlace = (a: PlaysFrom | undefined, b: PlaysFrom | undefined) =>
+  a?.bar === b?.bar && !a?.loop === !b?.loop;
+
+/** What an open form's count has done to its scores: the last count it showed, and each score that
+ * an automatic one has moved, with the count and place it had before that. */
+export type Carried = {
+  bars: number | null;
+  moved: Readonly<Record<string, { bars: number; place: PlaysFrom; now: PlaysFrom }>>;
+};
+
+/**
+ * Bring an open form's scores up to the count it now shows, or null if they already are. An
+ * automatic count takes a fill at the end along, always from the place it had to begin with, so
+ * that changing the timing back puts it back. A typed count leaves scores alone, unless it is the
+ * one that a moved score came from.
+ */
+export function carryDraft(
+  sheets: readonly DrumSheet[],
+  carried: Carried,
+  bars: number | null,
+  automatic: boolean,
+): { sheets: DrumSheet[]; carried: Carried } | null {
+  if (bars === null || bars === carried.bars) return null;
+  const moved: Record<string, Carried['moved'][string]> = {};
+  const next = sheets.map((sheet) => {
+    const { playsFrom } = sheet;
+    const last = carried.moved[sheet.id];
+    // One the drummer has since placed by hand starts again from there.
+    const from = last && samePlace(last.now, playsFrom) ? last : null;
+    const was = from ?? (playsFrom && carried.bars && { bars: carried.bars, place: playsFrom });
+    if (!was) return sheet;
+    let now = playsFrom!;
+    if (automatic) now = carryPlace({ ...sheet, playsFrom: was.place }, was.bars, bars)!;
+    else if (bars === was.bars) now = was.place;
+    if (!samePlace(now, was.place)) moved[sheet.id] = { ...was, now };
+    return samePlace(now, playsFrom) ? sheet : { ...sheet, playsFrom: now };
+  });
+  return { sheets: next, carried: { bars, moved } };
+}
+
 type Places = ReadonlyMap<string, 'inside' | 'past'>;
 const placeIn = (sheet: DrumSheet, bars: number | null) =>
   sheet.playsFrom && (bars !== null && sheet.playsFrom.bar > bars ? 'past' : 'inside');

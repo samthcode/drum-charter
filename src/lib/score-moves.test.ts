@@ -6,7 +6,7 @@ import { newDrumSheet, type DrumSheet } from './drums';
 import { LibrarySchema, emptyLibrary, newChart, newSection, newSong, uid } from './model';
 import type { Chart, Section } from './model';
 import { scoresByBar } from './score-placement';
-import { scorePlaces, silencedNote, splitNote } from './score-moves';
+import { carryDraft, scorePlaces, silencedNote, splitNote, type Carried } from './score-moves';
 import { reuseSheets } from './score-reuse';
 import { barMeters } from './section-tempo';
 import { setSongBpm } from './song-tempo';
@@ -248,6 +248,61 @@ describe('scores and automatic counts', () => {
     expect(silencedNote(before, sections, { except: open.id, given: added })).toBe(
       '1 score now starts past the end of its section, so it won’t play',
     );
+  });
+});
+
+describe('scores in an open form', () => {
+  /** What a form shows as its count changes: `auto` as its timing does, `typed` by hand. */
+  function form(bars: number, ...sheets: DrumSheet[]) {
+    let carried: Carried = { bars, moved: {} };
+    const show = (count: number | null, automatic: boolean) => {
+      const next = carryDraft(sheets, carried, count, automatic);
+      if (next) ({ sheets, carried } = next);
+      return places({ sheets } as Section);
+    };
+    return {
+      auto: (count: number) => show(count, true),
+      typed: (count: number | null) => show(count, false),
+      put: (index: number, bar: number) => {
+        sheets = sheets.map((s, i) => (i === index ? at(s, bar) : s));
+      },
+      sheets: () => sheets,
+    };
+  }
+  const [groove, fill, long, other] = [
+    score('Groove'),
+    score('Fill'),
+    score('Long', 4),
+    score('Other'),
+  ];
+
+  it('follow an automatic count, and go back with it even from a limit', () => {
+    const start = [at(groove, 1, true), at(other, 12), at(long, 17), at(fill, 20)];
+    const { auto, sheets } = form(20, ...start);
+    expect(auto(17)).toEqual(['Groove@~1', 'Other@12', 'Long@14', 'Fill@17']);
+    expect(auto(27)).toEqual(['Groove@~1', 'Other@12', 'Long@24', 'Fill@27']);
+    // Too short for the long one, which then fits nowhere but the start.
+    expect(auto(2)).toEqual(['Groove@~1', 'Other@12', 'Long@1', 'Fill@2']);
+    auto(20);
+    expect(JSON.stringify(sheets())).toBe(JSON.stringify(start));
+  });
+
+  it('stay put for a typed count, unless it is the one they came from', () => {
+    const { auto, typed } = form(20, at(fill, 20));
+    expect(typed(16)).toEqual(['Fill@20']);
+    expect(typed(20)).toEqual(['Fill@20']);
+    expect(auto(17)).toEqual(['Fill@17']);
+    expect(typed(null)).toEqual(['Fill@17']);
+    expect(typed(2)).toEqual(['Fill@17']);
+    expect(typed(20)).toEqual(['Fill@20']);
+  });
+
+  it('are left where the drummer has since put them', () => {
+    const { auto, put } = form(20, at(fill, 20), at(other, 4));
+    auto(17);
+    put(0, 9);
+    put(1, 17);
+    expect(auto(20)).toEqual(['Fill@9', 'Other@20']);
   });
 });
 

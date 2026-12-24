@@ -195,6 +195,31 @@ describe('using a score in other sections', () => {
     expect(pendingReuse(sections, verse.id, rows, choose(true, ...rows))).toEqual([]);
   });
 
+  it('counts the scores it gave to other sections, or took from them', () => {
+    const { chart, verse, second, third, placed, save } = setup();
+    const fill = linkedMusicCopy({ ...newDrumSheet('4/4'), name: 'Fill' });
+    fill.bars[0][0].hits = [{ tick: 0, drum: 'snare' }];
+    const said = (choices: Record<string, Record<string, boolean>>) =>
+      followedEditSummary(chart, verse.id, save([placed, fill], choices));
+    const to = (on: boolean, ...sections: Section[]) =>
+      Object.fromEntries(sections.map((s) => [s.id, on]));
+    expect(said({ [placed.id]: to(true, second), [fill.id]: to(true, second) })).toBe(
+      '2 scores added to Verse 2',
+    );
+    expect(said({ [placed.id]: { ...to(false, second), ...to(true, third) }, [fill.id]: {} })).toBe(
+      'Score added to Verse 3 · removed from Verse 2',
+    );
+    expect(
+      said({
+        [placed.id]: { ...to(false, third), ...to(true, second) },
+        [fill.id]: { ...to(false, second), ...to(true, third) },
+      }),
+    ).toBe('2 scores added to Verse 2, Verse 3 · 2 removed from Verse 2, Verse 3');
+    expect(said({ [placed.id]: to(false, second), [fill.id]: to(false, third) })).toBe(
+      '2 scores removed from Verse 2, Verse 3',
+    );
+  });
+
   it('puts a chosen score where the form said, whatever count is saved with it', () => {
     const { chart, verse, second, score } = setup();
     second.bars = 8;
