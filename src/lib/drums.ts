@@ -1020,6 +1020,11 @@ export function describeScore(sheet: DrumSheet) {
 }
 export const scoreMeta = (sheet: DrumSheet) =>
   `${meterLabel(sheet)} · ${pluralize(sheet.bars.length, 'bar')}`;
+/** What a score is called on saving if it was given no name. */
+export const standInName = (sheet: DrumSheet) =>
+  `${sheet.bars.length}-bar ${meterLabel(sheet).replace('Mixed', 'mixed-metre')} groove`;
+/** The name of a score not saved yet, or the one it would be given. */
+export const scoreTitle = (sheet: DrumSheet) => sheet.name?.trim() || standInName(sheet);
 /** The score's one time signature, or `Mixed`. */
 export const meterLabel = (sheet: DrumSheet) =>
   signatures(sheet).length > 1 ? 'Mixed' : signatureOf(sheet.meter);

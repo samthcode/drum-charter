@@ -107,7 +107,7 @@ export function RepeatTools({
       sheetRef={modal}
       closeLabel="Close repeats"
       onClose={close}
-      morphKey={page}
+      morphKey={replace ? 'replace' : page}
       actions={
         !replace && (
           <PillChoiceStrip

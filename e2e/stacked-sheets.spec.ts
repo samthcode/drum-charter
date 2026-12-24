@@ -52,6 +52,12 @@ async function atRest(dialog: Locator) {
     .toBe(true);
 }
 
+/** Press the same spot twice, as fast as a double tap. */
+async function twice(page: Page, target: Locator) {
+  const box = (await target.boundingBox())!;
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+}
+
 /** Count the times the hidden dock plays its return while a sheet is still open. */
 async function watchDock(page: Page) {
   await page.evaluate(() => {
@@ -94,16 +100,12 @@ for (const { name, width, height, reducedMotion } of [
     test('a double tap never reaches the sheet beneath the one it closes', async ({ page }) => {
       const section = await openSection(page);
       const discard = sheet(page, 'Discard changes?');
-      const twice = async (target: Locator) => {
-        const box = (await target.boundingBox())!;
-        await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
-      };
 
       // Keep editing goes back to the form, and × beneath it is not pressed again.
       await section.getByLabel('Section notes').fill('Half-time feel');
       await section.locator('.pill-sheet-dismiss').click();
       await atRest(discard);
-      await twice(button(discard, 'Keep editing'));
+      await twice(page, button(discard, 'Keep editing'));
       await expect(discard).toBeHidden();
       await expect(openSheets(page)).toHaveCount(1);
       await expect(section.getByLabel('Section notes')).toHaveValue('Half-time feel');
@@ -114,7 +116,7 @@ for (const { name, width, height, reducedMotion } of [
       await button(editor, 'Other repeats').click();
       const repeats = sheet(page, 'Repeats');
       await atRest(repeats);
-      await twice(repeats.locator('.pill-sheet-dismiss'));
+      await twice(page, repeats.locator('.pill-sheet-dismiss'));
       await expect(repeats).toBeHidden();
       await expect(openSheets(page)).toHaveCount(2);
       await expect(editor).toBeVisible();
@@ -128,12 +130,52 @@ for (const { name, width, height, reducedMotion } of [
       await seeWhatIsThere(page);
       await section.locator('.pill-sheet-dismiss').click();
       await atRest(discard);
-      await twice(button(discard, 'Discard'));
+      await twice(page, button(discard, 'Discard'));
       await expect(openSheets(page)).toHaveCount(0);
       expect(page.url()).toBe(url);
       // The next tap is taken as meant.
       await page.locator('.timeline-row').first().locator('[data-field="notes"]').click();
       await expect(openSheets(page)).toHaveCount(1);
+    });
+
+    test('a double tap that turns a sheet to another page stops there', async ({ page }) => {
+      const section = await openSection(page);
+      const notes = section.getByLabel('Section notes');
+      const form = openSheets(page);
+      const inForm = async () => {
+        await seeWhatIsThere(page);
+        await expect(form).toHaveCount(1);
+        await expect(notes).toBeVisible();
+      };
+
+      // Save is where Done was, and × closes the form where it had closed the page.
+      for (const [opener, press] of [
+        [/^Timing/, () => form.locator('.pill-sheet-dismiss')],
+        [/^Arrange/, () => form.locator('.pill-sheet-dismiss')],
+        [/^Timing/, () => button(form, 'Done')],
+        [/^Arrange/, () => button(form, 'Done')],
+      ] as const) {
+        await form.getByRole('button', { name: opener }).click();
+        await expect(button(form, 'Done')).toBeVisible();
+        await seeWhatIsThere(page);
+        await atRest(form);
+        await twice(page, press());
+        await inForm();
+      }
+
+      // Nor does choosing to repeat a bar answer the question that follows.
+      await button(section, 'Add sheet music').click();
+      const editor = sheet(page, 'Write sheet music');
+      await button(editor, 'Snare').click();
+      await button(editor, 'Duplicate bar').click();
+      await button(editor, 'Hi-hat').click();
+      await button(editor, 'Other repeats').click();
+      const repeats = sheet(page, 'Repeats');
+      await atRest(repeats);
+      await twice(page, repeats.getByRole('button', { name: /^Repeat previous bar/ }));
+      await expect(button(repeats, 'Replace and link')).toBeVisible();
+      await seeWhatIsThere(page);
+      await expect(button(repeats, 'Replace and link')).toBeVisible();
     });
 
     test('sheets three deep each close onto the one beneath, then the dock', async ({ page }) => {

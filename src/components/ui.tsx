@@ -828,7 +828,8 @@ const DOUBLE_TAP = { ms: 300, px: 16 };
  * What is beneath a sheet takes taps as soon as it starts closing. A double tap on Save or ×
  * must not reach whatever the dock, or the sheet it was over, shows there, so a repeat on the
  * same spot is dropped. A tap anywhere else ends that: the next one is meant, even where the
- * first was (Add in the next sheet).
+ * first was (Add in the next sheet). A sheet that turns to another page of its own is the same:
+ * Save can be where Done was.
  */
 function ignoreDoubleTap() {
   if (lastInputWasKeyboard || !lastPointer) return;
@@ -2178,6 +2179,7 @@ export function PillSheet({
     prevPageKeyRef.current = pageKey;
     prevMorphKeyRef.current = morphKey;
     if (!open || morphKey === undefined || prevKey === undefined || prevKey === morphKey) return;
+    if (pageChanged) ignoreDoubleTap();
     const d = ref.current;
     const body = bodyRef.current;
     if (!d || !d.open || d.dataset.closing) return;

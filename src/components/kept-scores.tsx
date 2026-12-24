@@ -7,19 +7,19 @@ import {
   musicCopy,
   newDrumSheet,
   placeMusic,
-  sameScore,
   saveMusic,
   scoreMeta,
-  scoreName,
+  scoreTitle,
   scoreRange,
   type DrumSheet,
 } from '@/lib/drums';
 import {
   dropScoreDraft,
-  findScoreDrafts,
+  findChanges,
+  holdScoreDraft,
   isDraftOf,
-  isDraftOutdated,
   listScoreDrafts,
+  type KeptChanges,
   type ScoreDraft,
 } from '@/lib/score-drafts';
 import { DrumScore } from './drum-stave';
@@ -61,6 +61,12 @@ export function useSaveToSheetMusic() {
   };
 }
 
+/** Why a draft that was offered here is no longer this tab's to take or discard. */
+export const whyTaken = (id: string) =>
+  listScoreDrafts().some((draft) => draft.id === id)
+    ? 'This score is open in another tab'
+    : 'Already saved or discarded in another tab';
+
 /**
  * Before a score opens, offer the changes to it that were being written when the app last went.
  * A score changed since keeps what it has: the draft then opens as a new one (`outdated`).
@@ -75,43 +81,77 @@ export function KeptScoreFirst({
   when: boolean;
   children: (restored: RestoredScore | null, outdated: boolean) => ReactNode;
 }) {
-  const [drafts, setDrafts] = useState<ScoreDraft[] | null>(() =>
-    when && listScoreDrafts().some((draft) => isDraftOf(draft, sheet)) ? null : [],
+  const [kept, setKept] = useState<KeptChanges | null | undefined>(() =>
+    when && listScoreDrafts().some((draft) => isDraftOf(draft, sheet)) ? undefined : null,
   );
   const [restored, setRestored] = useState<RestoredScore | null>(null);
   const [outdated, setOutdated] = useState(false);
-  const looking = !drafts;
+  const [taken, setTaken] = useState<string>();
+  const looking = kept === undefined;
   useEffect(() => {
     if (!looking) return;
     let cancelled = false;
-    findScoreDrafts((draft) => isDraftOf(draft, sheet)).then(
-      (found) => !cancelled && setDrafts(found.filter((draft) => !sameScore(draft.sheet, sheet))),
-      () => !cancelled && setDrafts([]),
+    findChanges(sheet).then(
+      (found) => !cancelled && setKept(found),
+      () => !cancelled && setKept(null),
     );
     return () => {
       cancelled = true;
     };
   }, [looking, sheet]);
-  if (!drafts) return null;
+  // Held from here, as the editor can take a moment to load.
+  const draftId = restored?.draftId;
+  useEffect(() => (draftId ? holdScoreDraft(draftId) : undefined), [draftId]);
+  if (looking) return null;
   if (restored) return children(restored, outdated);
-  const [draft] = drafts;
-  if (!draft) return children(null, false);
+  if (!kept) return children(null, false);
+  const goOn = () => setKept(null);
+  if (taken) return <TakenScoreSheet reason={taken} onClose={goOn} />;
+  const { id } = kept.draft;
+  /** Another tab offered the same draft may have opened it, or be done with it. */
+  async function answer(act: (now: KeptChanges) => void) {
+    const now = await findChanges(sheet);
+    if (now?.draft.id === id) return act(now);
+    setTaken(whyTaken(id));
+  }
   return (
     <KeptScoreSheet
-      key={draft.id}
-      draft={draft}
-      outdated={isDraftOutdated(draft, sheet)}
-      onRestore={() => {
-        const changed = isDraftOutdated(draft, sheet);
-        setOutdated(changed);
-        setRestored(changed ? asNewScore(draft) : overScore(draft, sheet));
-      }}
-      onDiscard={() => {
-        dropScoreDraft(draft.id);
-        setDrafts(drafts.slice(1));
-      }}
-      onSkip={() => setDrafts([])}
+      key={id}
+      draft={kept.draft}
+      outdated={kept.outdated(sheet)}
+      onRestore={() =>
+        answer(({ draft, outdated }) => {
+          const changed = outdated(sheet);
+          setOutdated(changed);
+          setRestored(changed ? asNewScore(draft) : overScore(draft, sheet));
+        })
+      }
+      onDiscard={() =>
+        answer(() => {
+          dropScoreDraft(id);
+          goOn();
+        })
+      }
+      onSkip={goOn}
     />
+  );
+}
+
+/** What became of the changes, on the way to the score as it is saved. */
+function TakenScoreSheet({ reason, onClose }: { reason: string; onClose: () => void }) {
+  return (
+    <PillSheet
+      title="Nothing was changed"
+      closeLabel="Close"
+      onBeforeDismiss={() => {
+        onClose();
+        return false;
+      }}
+      onClose={onClose}
+      actions={<PillHeroButton onClick={onClose}>Open saved score</PillHeroButton>}
+    >
+      <p className={styles.linkedMessage}>{reason}.</p>
+    </PillSheet>
   );
 }
 
@@ -163,7 +203,7 @@ function KeptScoreSheet({
     <PillSheet
       key="offer"
       title="Restore unsaved changes?"
-      subtitle={`${scoreName(draft.sheet)} · ${scoreMeta(draft.sheet)}`}
+      subtitle={`${scoreTitle(draft.sheet)} · ${scoreMeta(draft.sheet)}`}
       initialFocus=".pill-sheet-dismiss"
       closeLabel="Not now"
       onBeforeDismiss={() => {

@@ -1,4 +1,4 @@
-import { clearCopies, dropCopy, keepCopy, listCopies } from './kept';
+import { clearCopies, dropCopy, keepCopyOver, listCopies, SCORE_DRAFTS } from './kept';
 import type { Library } from './model-core';
 
 /** One page's edit: `page` names a page load, `edit` counts up through its changes. */
@@ -11,13 +11,13 @@ const PREFIX = 'drumcharter:unsaved:v1:';
 
 /**
  * A page that is closed or reloaded takes its unfinished IndexedDB transaction with it, so
- * edits not yet saved as it goes are left here too. A library too big for it is not kept, and
- * an earlier copy from this page then stays.
+ * edits not yet saved as it goes are left here too. Scores being written make way for them if
+ * they must. A library too big even so is not kept, and an earlier copy from this page then stays.
  */
 export function keepUnsaved(library: Library, from: PageEdit & { revision: number }) {
   const { page, edit, revision } = from;
   const kept: Unsaved = { page, edit, revision, at: new Date().toISOString(), library };
-  keepCopy(PREFIX + page, kept);
+  keepCopyOver(SCORE_DRAFTS, PREFIX + page, kept);
 }
 
 export const dropUnsaved = (page: string) => dropCopy(PREFIX + page);

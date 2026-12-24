@@ -50,19 +50,44 @@ async function openElsewhere(): Promise<Set<string | undefined>> {
   return new Set(held?.held?.map((lock) => lock.name));
 }
 
-/** The kept drafts that `fits` picks, newest first, less any still open in some tab or damaged. */
+/**
+ * The kept drafts that `fits` picks, newest first, less any still open in some tab or damaged.
+ * Only the newest draft of a score is ever offered, so any older ones it was picked with go.
+ */
 export async function findScoreDrafts(fits: (draft: ScoreDraft) => boolean) {
-  const drafts = listScoreDrafts();
-  if (!drafts.length) return [];
+  if (!listScoreDrafts().length) return [];
   const [open, { DrumSheetSchema }] = await Promise.all([openElsewhere(), import('./drum-schema')]);
-  const sound = (sheet?: DrumSheet) => DrumSheetSchema.safeParse(sheet).success;
-  return drafts.filter(
-    (draft) =>
-      !open.has(PREFIX + draft.id) &&
-      sound(draft.sheet) &&
-      (!draft.original || sound(draft.original)) &&
-      fits(draft),
+  const found: ScoreDraft[] = [];
+  // Read now, not before the wait: another tab may have written or dropped one since.
+  for (const draft of listScoreDrafts()) {
+    const sheet = DrumSheetSchema.safeParse(draft.sheet);
+    const original = DrumSheetSchema.optional().safeParse(draft.original);
+    if (open.has(PREFIX + draft.id) || !sheet.success || !original.success) continue;
+    const sound = { ...draft, sheet: sheet.data, original: original.data };
+    if (!fits(sound)) continue;
+    if (found.some((newer) => newer.original && isDraftOf(sound, newer.original)))
+      dropScoreDraft(draft.id);
+    else found.push(sound);
+  }
+  return found;
+}
+
+/** Changes left unsaved in a score. `outdated` tells whether it was changed after they were
+ * begun, so that they no longer belong over it. */
+export type KeptChanges = { draft: ScoreDraft; outdated: (sheet: DrumSheet) => boolean };
+
+export async function findChanges(sheet: DrumSheet): Promise<KeptChanges | null> {
+  const { DrumSheetSchema } = await import('./drum-schema');
+  // Checking a library puts the fields of its notes in the schema's order, and scores are
+  // compared as text, so a score as it is now goes through the schema as the draft's do.
+  const same = (kept: DrumSheet, now: DrumSheet) => {
+    const checked = DrumSheetSchema.safeParse(now);
+    return sameScore(kept, checked.success ? checked.data : now);
+  };
+  const [draft] = await findScoreDrafts(
+    (draft) => isDraftOf(draft, sheet) && !same(draft.sheet, sheet),
   );
+  return draft ? { draft, outdated: (now) => !same(draft.original!, now) } : null;
 }
 
 /** Tell `show` which kept drafts `fits` picks, and again whenever a tab holding one lets go. A page
@@ -99,7 +124,3 @@ export const isDraftAlone = (draft: ScoreDraft, library: Library) =>
     ...(library.sheetMusic ?? []),
     ...library.charts.flatMap((chart) => allSheets(chart.content)),
   ].some((sheet) => isDraftOf(draft, sheet));
-
-/** Whether the score was changed after the draft was begun, so the draft no longer belongs over it. */
-export const isDraftOutdated = ({ original }: ScoreDraft, sheet: DrumSheet) =>
-  !original || !sameScore(original, sheet);

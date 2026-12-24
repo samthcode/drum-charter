@@ -217,12 +217,13 @@ export function SheetMusicView() {
   }, [library.sheetMusic, creating, previewing]);
 
   function startNew() {
-    setCreating(newDrumSheet('4/4'));
+    // In its folder from the start, so that a copy left behind goes back there.
+    setCreating({ ...newDrumSheet('4/4'), folder: currentFolder || undefined });
   }
 
   function saveNew(sheet: DrumSheet) {
     revealSaved.current = true;
-    mutate((lib) => saveMusic(lib, { ...sheet, folder: currentFolder || undefined }));
+    mutate((lib) => saveMusic(lib, sheet));
     setLength('');
     setMeter('');
     setQuery('');

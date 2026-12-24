@@ -1,15 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDemo } from './demo';
+import { DrumSheetSchema } from './drum-schema';
 import { linkedMusicCopy, newDrumSheet, saveMusic, type DrumSheet } from './drums';
 import { emptyLibrary, type Library } from './model-core';
 import {
   clearScoreDrafts,
   dropScoreDraft,
+  findChanges,
   findScoreDrafts,
   holdScoreDraft,
   isDraftAlone,
   isDraftOf,
-  isDraftOutdated,
   keepScoreDraft,
   listScoreDrafts,
   onScoreDraftDropped,
@@ -88,10 +89,50 @@ describe('scores left while being written', () => {
     expect(isDraftAlone(draftOf(score), library)).toBe(false);
   });
 
-  it('are outdated only by a change to the music, not by how it is shown', () => {
+  it('are outdated only by a change to the music, not by how it is shown or stored', async () => {
     const score = groove('Pocket');
-    expect(isDraftOutdated(draftOf(score), { ...score, hidden: true, scale: 80 })).toBe(false);
-    expect(isDraftOutdated(draftOf(score), { ...score, name: 'Renamed' })).toBe(true);
+    score.bars[0][0].hits = [{ tick: 0, drum: 'snare', hand: 'L', mark: 'accent' }];
+    keepScoreDraft({
+      id: 'a',
+      sheet: { ...score, name: 'Being written' },
+      bar: 0,
+      original: score,
+    });
+    const { outdated } = (await findChanges(score))!;
+    expect(outdated({ ...score, hidden: true, scale: 80 })).toBe(false);
+    expect(outdated({ ...score, name: 'Renamed' })).toBe(true);
+    // A library checked as it opens has the fields of each note in the schema's order.
+    const checked = DrumSheetSchema.parse(score);
+    expect(JSON.stringify(checked.bars)).not.toBe(JSON.stringify(score.bars));
+    expect(outdated(checked)).toBe(false);
+    // Nor is a draft that says what the score already does worth offering.
+    keepScoreDraft({ id: 'a', sheet: score, bar: 0, original: groove('Older') });
+    expect(await findChanges(checked)).toBeNull();
+  });
+
+  it('are kept once for each score, the newest, unless another is still open', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const score = groove('Pocket');
+    const keep = (id: string, original?: DrumSheet) => {
+      vi.setSystemTime(Date.now() + 1000);
+      keepScoreDraft({ id, sheet: groove(id), bar: 0, original });
+    };
+    keep('open', score);
+    keep('put off', score);
+    keep('newest', linkedMusicCopy(score));
+    keep('another', groove('Shuffle'));
+    keep('new');
+    keep('also new');
+    vi.useRealTimers();
+    const release = holdScoreDraft('open');
+    const kept = () => listScoreDrafts().map(({ id }) => id);
+    expect((await findChanges(score))?.draft.id).toBe('newest');
+    expect(kept()).toEqual(['also new', 'new', 'another', 'newest', 'open']);
+    release();
+    await vi.waitFor(async () => {
+      await findChanges(score);
+      expect(kept()).toEqual(['also new', 'new', 'another', 'newest']);
+    });
   });
 
   it('are found once each, past any that are damaged, until they are let go', async () => {

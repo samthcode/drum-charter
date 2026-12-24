@@ -10,6 +10,7 @@ test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 const button = (scope: Page | Locator, name: string) =>
   scope.getByRole('button', { name, exact: true });
 const sheet = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true });
+const openSheets = (page: Page) => page.locator('dialog.pill-sheet[open]');
 const editorOf = (page: Page) => sheet(page, 'Write sheet music');
 const offerOf = (page: Page) => sheet(page, 'Restore unsaved changes?');
 const noticeOf = (page: Page) =>
@@ -27,8 +28,9 @@ function groove(name: string): DrumSheet {
 }
 
 /** A chart whose first section plays a score that is also in Sheet Music. */
-async function importLibrary(page: Page) {
+async function importLibrary(page: Page, folder?: string) {
   const score = groove('Pocket');
+  if (folder) score.folder = folder;
   const { song, chart } = createDemo();
   chart.view = 'chart';
   chart.content.sections[0].sheets = [linkedMusicCopy(score)];
@@ -270,6 +272,81 @@ test('a new score waits on the next page, out of the way of anyone playing', asy
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Songs', exact: true })).toBeVisible();
   await expect(notice).toHaveCount(0);
+});
+
+test('a new score comes back to its folder, named only if it was', async ({ page }) => {
+  await importLibrary(page, 'Warm-ups');
+  await page.goto('/sheet-music');
+  const folder = button(page.getByRole('group', { name: 'Score folders' }), 'Warm-ups');
+  await folder.click();
+  await button(page, 'New score').first().click();
+  await button(editorOf(page), 'Snare').click();
+  await page.goto('/songs');
+  await expect(noticeOf(page)).toContainText('1-bar 4/4 groove');
+  await button(noticeOf(page), 'Continue writing').click();
+  // The name it would get now is not one that was typed: it still follows the music.
+  await expect(editorOf(page).getByLabel('Sheet name')).toHaveValue('');
+  await button(editorOf(page), 'Duplicate bar').click();
+  await button(editorOf(page), 'Save').click();
+  await expect
+    .poll(async () => (await scoresOnDisk(page))[0])
+    .toEqual({ name: '2-bar 4/4 groove', hits: 2 });
+  await page.goto('/sheet-music');
+  await folder.click();
+  await expect(page.getByRole('button', { name: /^2-bar 4\/4 groove \d/ }).first()).toBeVisible();
+});
+
+test('one tab at a time carries on with a score, or discards it', async ({ page, context }) => {
+  await importLibrary(page);
+  await page.goto('/sheet-music');
+  await button(page, 'New score').first().click();
+  await editorOf(page).getByLabel('Sheet name').fill('Shuffle');
+  await button(editorOf(page), 'Snare').click();
+  await page.goto('/songs');
+  const other = await context.newPage();
+  await other.goto('/songs');
+  await expect(noticeOf(other)).toContainText('Shuffle');
+  await expect(noticeOf(page)).toContainText('Shuffle');
+
+  await button(noticeOf(page), 'Continue writing').click();
+  await expect(editorOf(page)).toBeVisible();
+  const kept = () => other.evaluate(() => Object.keys(localStorage).join().includes('score-draft'));
+  for (const answer of ['Discard', 'Continue writing']) {
+    await button(noticeOf(other), answer).click();
+    await expect(other.getByText('This score is open in another tab')).toBeVisible();
+    await expect(noticeOf(other)).toHaveCount(0);
+    await expect(openSheets(other)).toHaveCount(0);
+    expect(await kept()).toBe(true);
+    if (answer === 'Discard') {
+      // A page opened afresh does not offer it either, until the other tab lets it go.
+      await page.goto('/songs');
+      await expect(noticeOf(other)).toBeVisible();
+      await button(noticeOf(page), 'Continue writing').click();
+      await expect(editorOf(page)).toBeVisible();
+    }
+  }
+  await button(editorOf(page), 'Save').click();
+  await expect
+    .poll(async () => (await scoresOnDisk(page)).map(({ name }) => name))
+    .toEqual(['Shuffle', 'Pocket']);
+  await expect(noticeOf(other)).toHaveCount(0);
+
+  // The same goes for changes to a score that both tabs offer as it opens.
+  await changePocket(page);
+  for (const tab of [page, other]) {
+    await tab.goto('/sheet-music');
+    await openScore(tab, 'Pocket');
+    await expect(offerOf(tab)).toBeVisible();
+    await seeWhatIsThere(tab);
+  }
+  await button(offerOf(page), 'Restore').click();
+  await expect(editorOf(page)).toBeVisible();
+  await button(offerOf(other), 'Restore').click();
+  const taken = sheet(other, 'Nothing was changed');
+  await expect(taken).toContainText('This score is open in another tab');
+  await button(taken, 'Open saved score').click();
+  await expect(sheet(other, 'Pocket')).toBeVisible();
+  expect(await kept()).toBe(true);
 });
 
 test('deleting the library deletes what was kept with it, and says so', async ({ page }) => {
