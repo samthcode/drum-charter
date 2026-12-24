@@ -476,8 +476,8 @@ export type SectionEditResult = {
   recountedIds?: string[];
   /** The edited section's vocal entry changed. */
   vocalChanged?: boolean;
-  /** Other sections given one of the section's scores, or relieved of one. */
-  reused?: { added: string[]; removed: string[] };
+  /** Other sections given some of the section's scores, or relieved of some. */
+  reused?: ReturnType<typeof reuseSheets>;
   snapshots: Chart[];
   conflicts?: string[];
 };
@@ -504,23 +504,23 @@ function followed(chart: Chart, sectionId: string, result: SectionEditResult): s
   const listed = (ids: string[]) =>
     ids.length > 3
       ? pluralize(ids.length, 'section')
-      : ids
-          .map(
-            (id) =>
-              sheetLabel(
-                sections.find((s) => s.id === id)!,
-                sections,
-              ) ?? 'Section',
-          )
+      : sections
+          .filter((s) => ids.includes(s.id))
+          .map((s) => sheetLabel(s, sections) ?? 'Section')
           .join(', ');
-  const { added = [], removed = [] } = result.reused ?? {};
-  if (added.length || removed.length)
+  if (result.reused) {
+    const { added, removed, scores } = result.reused;
+    const both = added.length > 0 && removed.length > 0;
+    const counted = scores.added > 1 || scores.removed > 1;
+    const some = (count: number) => (count > 1 ? `${count} scores` : 'Score');
+    const taken = !both ? `${some(scores.removed)} ` : counted ? `${scores.removed} ` : '';
     return [
-      added.length && `Score added to ${listed(added)}`,
-      removed.length && `${added.length ? 'removed' : 'Score removed'} from ${listed(removed)}`,
+      added.length && `${some(scores.added)} added to ${listed(added)}`,
+      removed.length && `${taken}removed from ${listed(removed)}`,
     ]
       .filter(Boolean)
       .join(' · ');
+  }
   const section = sections.find((s) => s.id === sectionId);
   if (!result.vocalChanged || !section) return null;
   const label = sheetLabel(section, sections) ?? 'Section';
@@ -675,7 +675,7 @@ export function applySectionEditDraft(
         section.bars = snap.bars;
         section.barsAuto = true;
         section.barsConfident = snap.confident;
-        // The edited section's own scores are saved as its form shows them.
+        // The edited section's form has already moved its own (`carryDraft`).
         if (section !== target) followCount(section, was);
         return true;
       };

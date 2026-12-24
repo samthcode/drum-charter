@@ -43,7 +43,8 @@ import {
 } from '@/lib/sheet';
 import { canAutoUpdateBars, computeSectionBarSuggestions, timingWindow } from '@/lib/bar-detection';
 import { barMeters, sectionStart } from '@/lib/section-tempo';
-import { parseBarCount } from '@/lib/bar-count';
+import { parseBarCount, sectionBars } from '@/lib/bar-count';
+import { carryDraft, type Carried } from '@/lib/score-moves';
 import { nextTempo, tempoText, type TempoUnit } from '@/lib/tempo-unit';
 import { SectionTiming, type TimingLabel, type TimingPreview } from './section-timing';
 import timingStyles from './tempo-controls.module.css';
@@ -97,6 +98,7 @@ function sectionDraft(section: Section) {
     // keeps it rather than letting it follow.
     barsTouched: false,
     music: sheetsDraft(section.sheets),
+    carried: { bars: sectionBars(section), moved: {} } as Carried,
     /** Other sections to give this section's scores to, or take them from. */
     reuse: {} as ReuseChoices,
     notes: noteText(section),
@@ -301,6 +303,13 @@ export function SectionEditSheet({
     });
   }
   const count = parseBarCount(barsText);
+  const automaticCount = automatic || following;
+  // A cue drops its timing, and with it whatever that did to the scores.
+  const moved = isCue
+    ? carryDraft(music.sheets, draft.carried, sectionBars(section), false)
+    : carryDraft(music.sheets, draft.carried, count, automaticCount);
+  if (moved)
+    setStored({ ...draft, music: { ...music, sheets: moved.sheets }, carried: moved.carried });
   const [typesExpanded, setTypesExpanded] = useState(initialField === 'type' && !walk.checking);
 
   const initialBars = barText(section);
@@ -342,10 +351,10 @@ export function SectionEditSheet({
       applyDraftBars(target, {
         barsText,
         barsConfirmed: keepsCount,
-        restoreEstimate: automatic || following,
+        restoreEstimate: automaticCount,
       });
     },
-    [timing, role, isCue, barsText, keepsCount, automatic, following],
+    [timing, role, isCue, barsText, keepsCount, automaticCount],
   );
   const preview = useCallback(
     (nextTiming: SectionTimingDraft): TimingPreview | null => {
@@ -391,9 +400,11 @@ export function SectionEditSheet({
   const meters = useMemo(() => {
     const draft = structuredClone(section);
     applyDraft(draft);
+    // An estimate is worked out on saving, so the draft has only its place until then.
+    if (automaticCount) draft.bars = count;
     const rows = sections.map((row) => (row.id === section.id ? draft : row));
     return barMeters(rows, section.id, { bpm: songBpm, meter, unit: tempoUnit });
-  }, [section, sections, applyDraft, songBpm, meter, tempoUnit]);
+  }, [section, sections, applyDraft, automaticCount, count, songBpm, meter, tempoUnit]);
 
   const changesFor = useCallback(
     (nextTiming = timing) =>
@@ -474,7 +485,7 @@ export function SectionEditSheet({
     barsText,
     barsConfirmed: keepsCount || confirmed,
     confirmed,
-    restoreEstimate: (automatic || following) && !confirmed,
+    restoreEstimate: automaticCount && !confirmed,
     notes,
     sheets: music.sheets,
     originalSheets: music.original,

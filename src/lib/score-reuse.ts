@@ -1,14 +1,7 @@
 import { sectionBars } from './bar-count';
-import {
-  musicCopy,
-  sameScore,
-  saveMusic,
-  type DrumSheet,
-  type LinkedPlace,
-  type PlaysFrom,
-} from './drums';
+import { musicCopy, sameScore, saveMusic, type DrumSheet, type LinkedPlace } from './drums';
 import type { Library, Section } from './model-core';
-import { carryPlace } from './score-moves';
+import { carryPlace, samePlace } from './score-moves';
 
 /** Where an open form wants its scores as well, by placement and then by section.
  * Anything not chosen stays as the chart has it. */
@@ -17,8 +10,6 @@ export type ReuseChoices = Readonly<Record<string, Readonly<Record<string, boole
 /** Whether a placement holds this score: a link to it, or the same music in a copy. */
 const isScore = (sheet: DrumSheet, placed: DrumSheet) =>
   (!!sheet.sourceId && placed.sourceId === sheet.sourceId) || sameScore(placed, sheet);
-const samePlace = (a: PlaysFrom | undefined, b: PlaysFrom | undefined) =>
-  a?.bar === b?.bar && !a?.loop === !b?.loop;
 
 /**
  * Which placement in another section stands for each score of the open one. A section can hold one
@@ -150,6 +141,7 @@ export function reuseSheets(
   const open = sections.find((s) => s.id === openId);
   const added = new Set<string>();
   const removed = new Set<string>();
+  const scores = { added: new Set<string>(), removed: new Set<string>() };
   for (const { sheet, section, placed } of changedReuse(
     sections,
     openId,
@@ -166,14 +158,21 @@ export function reuseSheets(
         { ...musicCopy(sheet), sourceId, ...(playsFrom && { playsFrom }) },
       ];
       added.add(section.id);
+      scores.added.add(sheet.id);
     } else {
       const kept = section.sheets!.filter((s) => s !== placed);
       if (kept.length) section.sheets = kept;
       else delete section.sheets;
       removed.add(section.id);
+      scores.removed.add(sheet.id);
     }
   }
-  return { added: [...added], removed: [...removed] };
+  return {
+    added: [...added],
+    removed: [...removed],
+    /** How many of the form's scores that was. */
+    scores: { added: scores.added.size, removed: scores.removed.size },
+  };
 }
 
 export type SongUse = { chartId: string; song: string; labels: string[]; sameChart: boolean };

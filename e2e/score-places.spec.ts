@@ -211,3 +211,67 @@ test('half the tempo keeps a fill at the end, and says what no longer plays', as
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(onChart(page).nth(1)).toHaveAccessibleName(/^Preview Fill .*plays bar 8/);
 });
+
+test('a fill at the end follows its own section’s timing in the form, and back', async ({
+  page,
+}) => {
+  await openChart(page, false, (chart) => {
+    chart.content.bpmAuto = false;
+    chart.content.sections.forEach((section) =>
+      Object.assign(section, { bars: 8, barsAuto: true }),
+    );
+    chart.content.sections[1].sheets = [
+      score('Groove', { bar: 1, loop: true }),
+      score('Fill', { bar: 8 }),
+    ];
+  });
+  const count = page.getByLabel('Bar count or expression');
+  /** Change the timing, and expect the fill on whatever bar the count now ends at. */
+  const time = async (change: () => Promise<unknown>) => {
+    await button(page, /^Timing/).click();
+    await change();
+    await button(page, 'Done').click();
+    const bars = await count.inputValue();
+    await expect(row(page, 'Fill')).toContainText(`Bar ${bars} ·`);
+    await row(page, 'Fill').click();
+    await expect(bar(page, 'Fill', Number(bars))).toBeChecked();
+    return Number(bars);
+  };
+  const tempo = (bpm: string) => time(() => page.getByLabel('Section BPM').fill(bpm));
+
+  await openVerse(page);
+  expect(await tempo('60')).toBeLessThan(8);
+  expect(await tempo('200')).toBeGreaterThan(8);
+  expect(await tempo('100')).toBe(8);
+  const inThree = await time(() => button(page, '3/4').click());
+  expect(inThree).toBeGreaterThan(8);
+
+  // Nothing is kept until it is saved.
+  await button(page, 'Cancel').click();
+  await button(page, 'Discard').click();
+  await expect(dialog(page)).toHaveCount(0);
+  const fill = onChart(page).nth(1);
+  await expect(fill).toHaveAccessibleName(/plays bar 8/);
+
+  await openVerse(page);
+  const slow = await tempo('60');
+  await button(page, 'Save').click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(fill).toHaveAccessibleName(new RegExp(`plays bar ${slow} `));
+  await expect(page.getByRole('button', { name: `Edit Verse 1 bars: ${slow}` })).toBeVisible();
+  await page.keyboard.press('Control+z');
+  await expect(fill).toHaveAccessibleName(/plays bar 8/);
+  await expect(page.getByRole('button', { name: 'Edit Verse 1 bars: 8' })).toBeVisible();
+});
+
+test('using the estimate keeps the bar map and a fill at the end', async ({ page }) => {
+  await openChart(page, false, (chart, song) => {
+    withScores(score('Fill', { bar: 4 }))!(chart, song);
+    chart.content.sections[1].bars = 4;
+  });
+  await openVerse(page);
+  await button(page, /^Use estimate/).click();
+  await expect(bar(page, 'Fill', 8)).toBeChecked();
+  await button(page, 'Automatic').click();
+  await expect(bar(page, 'Fill', 4)).toBeChecked();
+});
