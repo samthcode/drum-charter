@@ -10,7 +10,13 @@ import {
   usesBySong,
   usesScore,
 } from './score-reuse';
-import { applySectionEditDraft, followedEditSummary, sheetLabel } from './sheet';
+import { carryDraft, type Carried } from './score-moves';
+import {
+  applySectionEditDraft,
+  followedEditSummary,
+  sheetLabel,
+  type SectionEditDraft,
+} from './sheet';
 
 function setup() {
   const chart = newChart(newSong('Reuse', 'Test').id);
@@ -26,7 +32,11 @@ function setup() {
   const score = { ...newDrumSheet('4/4'), name: 'Groove' };
   const placed = linkedMusicCopy(score);
   verse.sheets = [placed];
-  const save = (sheets: DrumSheet[], reuse: Record<string, Record<string, boolean>>) =>
+  const save = (
+    sheets: DrumSheet[],
+    reuse: Record<string, Record<string, boolean>>,
+    form: Partial<SectionEditDraft> = {},
+  ) =>
     applySectionEditDraft(chart, verse.id, {
       role: 'verse',
       roleTouched: false,
@@ -39,6 +49,7 @@ function setup() {
       highlightTouched: false,
       sheets,
       reuse,
+      ...form,
     });
   const { sections } = chart.content;
   /** Whether the form shows a section as having a score, with nothing chosen. */
@@ -233,9 +244,45 @@ describe('using a score in other sections', () => {
       verse.id,
       rows,
       { [rows[0].id]: { [second.id]: true } },
+      undefined,
       before,
     );
     expect(second.sheets).toHaveLength(2);
+  });
+
+  it('keeps a choice for the score it was made for as the form moves them', () => {
+    // The fills are in the section already, or new to the form.
+    for (const own of [true, false])
+      for (const [index, on, saved] of [
+        [1, false, []],
+        [0, true, [16, 10]],
+      ] as const) {
+        const { sections, verse, second, score, save } = setup();
+        Object.assign(verse, { bars: 20 });
+        Object.assign(second, { bars: 16 });
+        second.sheets = [{ ...linkedMusicCopy(score), playsFrom: { bar: 16 } }];
+        const rows = [10, 20].map((bar) => ({ ...linkedMusicCopy(score), playsFrom: { bar } }));
+        verse.sheets = own ? rows : [];
+        const choices = { [rows[index].id]: { [second.id]: on } };
+        const opened: Carried = { bars: 20, automatic: false, scores: {} };
+        const { sheets, carried } = carryDraft(rows, opened, 17, true)!;
+        expect(sheets.map((s) => s.playsFrom?.bar)).toEqual([10, 17]);
+        const chosen = [`${rows[index].id}:${second.id}:${on}`];
+        expect(pendingReuse(sections, verse.id, rows, choices)).toEqual(chosen);
+        expect(pendingReuse(sections, verse.id, sheets, choices, carried.scores)).toEqual(chosen);
+        save(sheets, choices, { barsText: '17', began: carried.scores });
+        expect((second.sheets ?? []).map((s) => s.playsFrom?.bar)).toEqual(saved);
+      }
+  });
+
+  it('keeps a choice for a score that the drummer then moves', () => {
+    const { verse, second, score, save } = setup();
+    verse.bars = second.bars = 8;
+    second.sheets = [{ ...linkedMusicCopy(score), playsFrom: { bar: 8 } }];
+    verse.sheets = [4, 8].map((bar) => ({ ...linkedMusicCopy(score), playsFrom: { bar } }));
+    const [first, last] = verse.sheets;
+    save([first, { ...last, playsFrom: { bar: 2 } }], { [last.id]: { [second.id]: false } });
+    expect(second.sheets).toBeUndefined();
   });
 
   it('leaves two copies alone when a section is turned off and on again', () => {

@@ -28,7 +28,7 @@ import {
 } from './model-core';
 import type { Preferences } from './preferences-core';
 import { followCount, scorePlaces, silencedNote } from './score-moves';
-import { reuseSheets, type ReuseChoices } from './score-reuse';
+import { reuseSheets, type ReuseChoices, type ScoresBegan } from './score-reuse';
 import { recalculateSectionRoles } from './sectioning';
 import { hasAnalysisBaseline, isUntouchedLyricStart } from './slicing-state';
 
@@ -464,6 +464,7 @@ export type SectionEditDraft = {
   originalSheets?: DrumSheet[];
   /** Other sections to give these scores to, or take them from. */
   reuse?: ReuseChoices;
+  began?: ScoresBegan;
   /** Other sections whose out-of-date estimates the drummer chose to update. */
   updateIds?: string[];
 };
@@ -722,6 +723,7 @@ export function applySectionEditDraft(
     sectionId,
     draft.sheets ?? [],
     draft.reuse ?? {},
+    draft.began,
     beforeUserEdit.content.sections.find((s) => s.id === sectionId),
   );
 

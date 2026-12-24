@@ -253,18 +253,26 @@ describe('scores and automatic counts', () => {
 
 describe('scores in an open form', () => {
   /** What a form shows as its count changes: `auto` as its timing does, `typed` by hand. */
-  function form(bars: number, ...sheets: DrumSheet[]) {
-    let carried: Carried = { bars, moved: {} };
+  function form(bars: number | null, ...sheets: DrumSheet[]) {
+    let carried: Carried = { bars, automatic: false, scores: {} };
     const show = (count: number | null, automatic: boolean) => {
       const next = carryDraft(sheets, carried, count, automatic);
       if (next) ({ sheets, carried } = next);
+      // The form asks again as it draws the result.
+      expect(carryDraft(sheets, carried, count, automatic)).toBeNull();
       return places({ sheets } as Section);
     };
+    show(bars, false);
     return {
       auto: (count: number) => show(count, true),
       typed: (count: number | null) => show(count, false),
       put: (index: number, bar: number) => {
         sheets = sheets.map((s, i) => (i === index ? at(s, bar) : s));
+        show(carried.bars, carried.automatic);
+      },
+      add: (sheet: DrumSheet) => {
+        sheets = [...sheets, sheet];
+        show(carried.bars, carried.automatic);
       },
       sheets: () => sheets,
     };
@@ -303,6 +311,42 @@ describe('scores in an open form', () => {
     put(0, 9);
     put(1, 17);
     expect(auto(20)).toEqual(['Fill@9', 'Other@20']);
+  });
+
+  it('begin at the count the form opened with, whatever has been typed since', () => {
+    for (const count of [8, 12, 15, 1]) {
+      const { auto, typed } = form(16, at(other, 1), at(groove, 8), at(fill, 16));
+      const start = ['Other@1', 'Groove@8', 'Fill@16'];
+      expect(typed(count)).toEqual(start);
+      expect(auto(20), `after ${count}`).toEqual(['Other@1', 'Groove@8', 'Fill@20']);
+      expect(typed(16)).toEqual(start);
+    }
+    // The same number typed and then worked out.
+    const { auto, typed } = form(16, at(fill, 16));
+    expect(typed(20)).toEqual(['Fill@16']);
+    expect(auto(20)).toEqual(['Fill@20']);
+    // Nothing is known to be at the end of a section with no count.
+    const unknown = form(null, at(fill, 17));
+    unknown.typed(17);
+    expect(unknown.auto(20)).toEqual(['Fill@17']);
+  });
+
+  it('begin again at a typed count only when placed while it shows', () => {
+    const { auto, typed, put, add } = form(16, at(fill, 16), at(other, 4));
+    typed(8);
+    put(1, 8);
+    add(at(groove, 8));
+    expect(auto(20)).toEqual(['Fill@20', 'Other@20', 'Groove@20']);
+    expect(typed(8)).toEqual(['Fill@20', 'Other@8', 'Groove@8']);
+    // Moved away and back to where it was counts as placing it.
+    put(0, 7);
+    put(0, 8);
+    expect(auto(12)).toEqual(['Fill@12', 'Other@12', 'Groove@12']);
+    // With no count showing there is no end to place it at.
+    typed(null);
+    put(0, 5);
+    typed(5);
+    expect(auto(12)[0]).toBe('Fill@5');
   });
 });
 

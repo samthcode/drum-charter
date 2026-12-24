@@ -1,11 +1,14 @@
 import { sectionBars } from './bar-count';
 import { musicCopy, sameScore, saveMusic, type DrumSheet, type LinkedPlace } from './drums';
 import type { Library, Section } from './model-core';
-import { carryPlace, samePlace } from './score-moves';
+import { carryPlace, samePlace, type Began } from './score-moves';
 
 /** Where an open form wants its scores as well, by placement and then by section.
  * Anything not chosen stays as the chart has it. */
 export type ReuseChoices = Readonly<Record<string, Readonly<Record<string, boolean>>>>;
+
+/** Where each score of an open form was before the form's count moved it. */
+export type ScoresBegan = Readonly<Record<string, Began>>;
 
 /** Whether a placement holds this score: a link to it, or the same music in a copy. */
 const isScore = (sheet: DrumSheet, placed: DrumSheet) =>
@@ -14,31 +17,44 @@ const isScore = (sheet: DrumSheet, placed: DrumSheet) =>
 /**
  * Which placement in another section stands for each score of the open one. A section can hold one
  * score in several places, so they pair off one to one: first those that play in the same place,
- * then the rest in order.
+ * then the rest in order. An open form can move its scores, so they pair by the places the section
+ * has them in, or that new ones `began` in: a choice made for one score never passes to another.
  */
 export function reusePairs(
   sections: readonly Section[],
   openId: string,
   sheets: readonly DrumSheet[],
+  began: ScoresBegan = {},
   open = sections.find((s) => s.id === openId),
 ) {
-  const from = open ? sectionBars(open) : null;
+  const bars = open ? sectionBars(open) : null;
+  const starts = sheets.map((s) => {
+    const own = open?.sheets?.find((o) => o.id === s.id);
+    const from = own ? { bars, place: own.playsFrom } : began[s.id];
+    return from ? { s: { ...s, playsFrom: from.place }, from: from.bars } : { s, from: bars };
+  });
   const known = new Map<string, Map<string, DrumSheet>>();
   return (section: Section, sheet: DrumSheet) => {
     let pairs = known.get(section.id);
     if (!pairs) {
       known.set(section.id, (pairs = new Map()));
       const placed = section.sheets ?? [];
-      const alike = sheets.map((s) => ({ s, held: placed.filter((p) => isScore(s, p)) }));
+      const alike = starts.map((start) => ({
+        ...start,
+        held: placed.filter((p) => isScore(start.s, p)),
+      }));
       const to = sectionBars(section);
       const left = new Set(placed);
       for (const fits of [
-        (s: DrumSheet, p: DrumSheet) => samePlace(carryPlace(s, from, to), p.playsFrom),
+        (s: DrumSheet, p: DrumSheet, from: number | null) =>
+          samePlace(carryPlace(s, from, to), p.playsFrom),
         (s: DrumSheet, p: DrumSheet) => samePlace(s.playsFrom, p.playsFrom),
         () => true,
       ])
-        for (const { s, held } of alike) {
-          const pair = pairs.has(s.id) ? undefined : held.find((p) => left.has(p) && fits(s, p));
+        for (const { s, from, held } of alike) {
+          const pair = pairs.has(s.id)
+            ? undefined
+            : held.find((p) => left.has(p) && fits(s, p, from));
           if (!pair) continue;
           pairs.set(s.id, pair);
           left.delete(pair);
@@ -63,9 +79,10 @@ function changedReuse(
   openId: string,
   sheets: readonly DrumSheet[],
   choices: ReuseChoices,
+  began?: ScoresBegan,
   open?: Section,
 ) {
-  const pairs = reusePairs(sections, openId, sheets, open);
+  const pairs = reusePairs(sections, openId, sheets, began, open);
   return sheets.flatMap((sheet) =>
     sections.flatMap((section) => {
       const on = choices[sheet.id]?.[section.id];
@@ -78,7 +95,9 @@ function changedReuse(
 
 /** Sections share one score from Sheet Music, so a copy that goes to others links to it there as
  * the form is saved: to the same music if that is there already, or else to a score of its own. */
-export function linkReused<T extends { sheets?: DrumSheet[]; reuse?: ReuseChoices }>(
+export function linkReused<
+  T extends { sheets?: DrumSheet[]; reuse?: ReuseChoices; began?: ScoresBegan },
+>(
   draft: T,
   sections: readonly Section[],
   openId: string,
@@ -86,7 +105,7 @@ export function linkReused<T extends { sheets?: DrumSheet[]; reuse?: ReuseChoice
 ): T {
   let { sheets } = draft;
   const added = new Set(
-    changedReuse(sections, openId, sheets ?? [], draft.reuse ?? {})
+    changedReuse(sections, openId, sheets ?? [], draft.reuse ?? {}, draft.began)
       .filter(({ placed }) => !placed)
       .map(({ sheet }) => sheet.id),
   );
@@ -136,6 +155,7 @@ export function reuseSheets(
   openId: string,
   sheets: readonly DrumSheet[],
   choices: ReuseChoices,
+  began?: ScoresBegan,
   before?: Section,
 ) {
   const open = sections.find((s) => s.id === openId);
@@ -147,6 +167,7 @@ export function reuseSheets(
     openId,
     sheets,
     choices,
+    began,
     before,
   )) {
     const { sourceId } = sheet;

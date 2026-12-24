@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { newDrumSheet, type DrumSheet } from '../src/lib/drums';
+import { linkedMusicCopy, newDrumSheet, type DrumSheet } from '../src/lib/drums';
 import { openChart } from './chart-fixture';
 
 test.use({ viewport: { width: 360, height: 780 } });
@@ -274,4 +274,55 @@ test('using the estimate keeps the bar map and a fill at the end', async ({ page
   await expect(bar(page, 'Fill', 8)).toBeChecked();
   await button(page, 'Automatic').click();
   await expect(bar(page, 'Fill', 4)).toBeChecked();
+});
+
+test('a count tried on the way to the estimate leaves the other fills where they were', async ({
+  page,
+}) => {
+  await openChart(page, false, (chart, song) => {
+    withScores(score('Middle', { bar: 4 }), score('Fill', { bar: 6 }))!(chart, song);
+    chart.content.sections[1].bars = 6;
+  });
+  await openVerse(page);
+  const count = page.getByLabel('Bar count or expression');
+  await count.fill('4');
+  await button(page, 'Use estimate · 8').click();
+  await expect(row(page, 'Fill')).toContainText('Bar 8 ·');
+  await expect(row(page, 'Middle')).toContainText('Bar 4 ·');
+  await count.fill('6');
+  await expect(row(page, 'Fill')).toContainText('Bar 6 ·');
+  await expect(row(page, 'Middle')).toContainText('Bar 4 ·');
+});
+
+test('a choice of other sections holds when the timing then moves the fill', async ({ page }) => {
+  const fill = score('Fill');
+  const placed = (at: number) => ({ ...linkedMusicCopy(fill), playsFrom: { bar: at } });
+  await openChart(page, false, (chart) => {
+    chart.content.bpmAuto = false;
+    chart.content.sections.forEach((section) =>
+      Object.assign(section, { bars: 8, barsAuto: true }),
+    );
+    chart.content.sections[1].sheets = [placed(3), placed(8)];
+    chart.content.sections[2].sheets = [placed(8)];
+  });
+  await expect(onChart(page)).toHaveCount(3);
+  await openVerse(page);
+  const last = dialog(page)
+    .getByRole('button', { name: /^Fill / })
+    .nth(1);
+  const other = dialog(page)
+    .getByRole('group', { name: 'Also use Fill in' })
+    .getByRole('button', { name: 'Verse 2', exact: true });
+  await last.click();
+  await expect(other).toHaveAttribute('aria-pressed', 'true');
+  await other.click();
+  await button(page, /^Timing/).click();
+  await page.getByLabel('Section BPM').fill('60');
+  await button(page, 'Done').click();
+  await expect(last).not.toContainText('Bar 8 ·');
+  await last.click();
+  await expect(other).toHaveAttribute('aria-pressed', 'false');
+  await button(page, 'Save').click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(onChart(page)).toHaveCount(2);
 });
