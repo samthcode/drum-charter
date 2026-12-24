@@ -2,12 +2,13 @@
 
 import { Suspense, useEffect, useState } from 'react';
 import { agoLabel } from '@/lib/dates';
-import { scoreName } from '@/lib/drums';
+import { scoreTitle } from '@/lib/drums';
 import { lazyView } from '@/lib/lazy-view';
 import {
   dropScoreDraft,
+  findScoreDrafts,
+  holdScoreDraft,
   isDraftAlone,
-  listScoreDrafts,
   onScoreDraftDropped,
   watchScoreDrafts,
   type ScoreDraft,
@@ -16,8 +17,10 @@ import {
   asNewScore,
   DiscardScoreSheet,
   useSaveToSheetMusic,
+  whyTaken,
   type RestoredScore,
 } from './kept-scores';
+import { useToast } from './toast';
 import { Button } from './ui';
 import { useWorkspaceActions } from './workspace';
 
@@ -33,6 +36,8 @@ export function KeptScoreNotice({ onLater }: { onLater: () => void }) {
   const [drafts, setDrafts] = useState<ScoreDraft[]>([]);
   const [writing, setWriting] = useState<RestoredScore | null>(null);
   const [asking, setAsking] = useState(false);
+  const [looks, setLooks] = useState(0);
+  const { showToast } = useToast();
   useEffect(() => {
     const leaving = new AbortController();
     void watchScoreDrafts((draft) => isDraftAlone(draft, getLibrary()), setDrafts, leaving.signal);
@@ -43,12 +48,17 @@ export function KeptScoreNotice({ onLater }: { onLater: () => void }) {
       leaving.abort();
       stop();
     };
-  }, [getLibrary]);
+  }, [getLibrary, looks]);
   const [draft] = drafts;
-  function carryOn() {
-    // Another tab may have dealt with it since this one opened.
-    if (listScoreDrafts().some(({ id }) => id === draft.id)) setWriting(asNewScore(draft));
-    else setDrafts(drafts.slice(1));
+  // Held from here, as the editor can take a moment to load.
+  const writingId = writing?.draftId;
+  useEffect(() => (writingId ? holdScoreDraft(writingId) : undefined), [writingId]);
+  /** Another tab showing the same notice may have opened the score, or be done with it. */
+  async function answer(act: (now: ScoreDraft) => void) {
+    const [now] = await findScoreDrafts(({ id }) => id === draft.id);
+    if (now) return act(now);
+    showToast(whyTaken(draft.id), { tone: 'notice' });
+    setLooks((n) => n + 1);
   }
   return (
     <>
@@ -57,20 +67,22 @@ export function KeptScoreNotice({ onLater }: { onLater: () => void }) {
           <div>
             <strong>A score you were writing was not saved.</strong>
             <p>
-              “{scoreName(draft.sheet)}” was still open when DrumCharter closed {agoLabel(draft.at)}
-              .
+              “{scoreTitle(draft.sheet)}” was still open when DrumCharter closed{' '}
+              {agoLabel(draft.at)}.
             </p>
           </div>
           <div className="button-row">
-            <Button onClick={carryOn}>Continue writing</Button>
-            <Button onClick={() => setAsking(true)}>Discard</Button>
+            <Button onClick={() => answer((now) => setWriting(asNewScore(now)))}>
+              Continue writing
+            </Button>
+            <Button onClick={() => answer(() => setAsking(true))}>Discard</Button>
             <Button onClick={onLater}>Later</Button>
           </div>
         </div>
       )}
       {asking && draft && (
         <DiscardScoreSheet
-          onDiscard={() => dropScoreDraft(draft.id)}
+          onDiscard={() => answer(() => dropScoreDraft(draft.id))}
           onClose={() => setAsking(false)}
         />
       )}
