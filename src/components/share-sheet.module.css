@@ -48,6 +48,7 @@
 }
 .captionFold {
   display: none;
+  order: 0;
 }
 .landscapeCaption {
   margin: 0;
@@ -82,6 +83,29 @@
   flex-direction: column;
   min-width: 0;
 }
+.bannerFold {
+  order: 1;
+}
+/* In portrait, keep withheld-lines notice above the toggle so toggling never shifts the button
+   under the finger on a bottom-anchored sheet. */
+.withheldFold {
+  order: 2;
+}
+.withheldText {
+  padding-bottom: 10px;
+}
+.choiceRow {
+  order: 3;
+}
+.noteFold {
+  order: 4;
+}
+.addressRow {
+  order: 6;
+}
+.outcomeRow {
+  order: 7;
+}
 .bannerFold,
 .noteFold,
 .rowFold {
@@ -104,22 +128,38 @@
   opacity: 0;
   pointer-events: none;
 }
-.noteFold[data-faded='true'] {
+/* Overlay the lyrics note and backup confirmation in the same reserved slot when the lyrics toggle
+   is present, so backup confirmation fits without shifting the toggle or overflowing short screens. */
+.noteSlot {
+  display: grid;
+  align-items: start;
+}
+.noteSlot > * {
+  grid-area: 1 / 1;
+}
+.noteSlot > p {
+  padding-top: 10px;
+  transition: opacity 180ms ease;
+}
+.noteSlot > p[data-faded='true'] {
   opacity: 0;
   pointer-events: none;
+}
+.slotOutcome {
+  padding-top: 10px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease;
+}
+.slotOutcome[data-visible='true'] {
+  opacity: 1;
+  pointer-events: auto;
 }
 .bannerInner > p {
   padding-bottom: 10px;
 }
-.noteFold > div > p,
-.rowGap {
+.outcomeGap {
   padding-top: 10px;
-}
-.outcomeInner {
-  padding-top: 10px;
-}
-.rowFold[data-away='true'] .outcomeInner {
-  padding-top: 0;
 }
 .quiet {
   margin: 0;
@@ -139,6 +179,7 @@
   color: var(--text);
   font-size: 13.5px;
   line-height: 1.45;
+  text-wrap: pretty;
 }
 .address {
   display: flex;
@@ -216,9 +257,17 @@
     text-align: left;
     text-wrap: pretty;
   }
+  /* In landscape, keep withheld-lines notice below the note so the top-aligned toggle stays put. */
+  .withheldFold {
+    order: 5;
+  }
+  .withheldText {
+    padding-top: 10px;
+    padding-bottom: 0;
+  }
   .body[data-alone] {
     align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
   }
   .body[data-alone] .words {
     flex: 0 1 auto;
@@ -230,7 +279,9 @@
   .captionFold,
   .bannerFold,
   .noteFold,
-  .rowFold {
+  .rowFold,
+  .noteSlot > p,
+  .slotOutcome {
     transition: none;
   }
 }

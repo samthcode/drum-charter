@@ -79,7 +79,7 @@ export class ShareLinkError extends Error {
 
 /** Bars, hits and lyrics cost a link next to nothing when they repeat, so they are bounded here. */
 const MAX_BARS = 5_000;
-const MAX_HITS = 20_000;
+const MAX_HITS = 100_000;
 const MAX_EXPRESSIONS = 5_000;
 const MAX_POLYRHYTHMS = 1_000;
 const MAX_SHEETS_PER_OWNER = 100;

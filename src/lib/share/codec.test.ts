@@ -317,20 +317,27 @@ describe('share links', () => {
     expect(item.charts.map((c) => c.chart.content.sections[0].notes)).toEqual(['FIRST', 'SECOND']);
   });
 
-  it('carries a setlist of several full-length scores (>500 bars total)', async () => {
-    const entries = Array.from({ length: 6 }, (_, i) => {
+  it('carries a setlist of several full-length scores (>500 bars and >20,000 hits total)', async () => {
+    const entries = Array.from({ length: 15 }, (_, i) => {
       const s = { ...newSong(`Track ${i}`, 'The Fixtures'), duration: 200 };
       const c = newChart(s.id);
       const sheet = newDrumSheet('4/4');
-      sheet.bars[0][0].hits.push({ tick: 0, drum: 'kick' });
+      for (const beat of sheet.bars[0]) {
+        beat.hits.push(
+          { tick: 0, drum: 'hat' },
+          { tick: 0, drum: 'kick' },
+          { tick: 24, drum: 'hat' },
+          { tick: 24, drum: 'snare' },
+        );
+      }
       sheet.bars = Array.from({ length: 110 }, () => structuredClone(sheet.bars[0]));
       c.content.sections = [{ ...newSection('Main', 'verse'), bars: 110, sheets: [sheet] }];
       return { song: s, chart: c, note: '' };
     });
     const item = await send({ kind: 'setlist', name: 'Full set', notes: '', entries });
     if (item.kind !== 'setlist') throw new Error(item.kind);
-    expect(item.charts).toHaveLength(6);
-    expect(item.charts[5].chart.content.sections[0].sheets![0].bars).toHaveLength(110);
+    expect(item.charts).toHaveLength(15);
+    expect(item.charts[14].chart.content.sections[0].sheets![0].bars).toHaveLength(110);
   });
 
   it('keep the placements of one score together', async () => {
@@ -426,7 +433,7 @@ describe('a link that cannot be opened', () => {
     expect(
       await reason(`1.${await packText(JSON.stringify({ k: 'd', d: { b: commaBomb } }))}`),
     ).toBe('damaged');
-    // Hit-heavy bar bomb: valid 8-beat bar packed with hits repeated past the hit budget.
+    // Hit-heavy bar bomb: valid 8-beat bar packed with hits repeated past the 100k hit budget.
     const denseBeat = Array.from({ length: 16 }, (_, t) => `${t * 3}abcdefghij`).join('');
     const denseBar = Array(8).fill(denseBeat).join(',');
     const hitBomb = `${denseBar}${'|='.repeat(100)}`;

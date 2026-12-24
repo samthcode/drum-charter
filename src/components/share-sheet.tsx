@@ -7,6 +7,7 @@ import { scoreName, type DrumSheet } from '@/lib/drums';
 import { pluralize } from '@/lib/format';
 import { fileSlug } from '@/lib/library-store';
 import { emptyLibrary, type Library } from '@/lib/model-core';
+import { prefersReducedMotion } from '@/lib/motion';
 import type { Sharing } from '@/lib/share/codec';
 import {
   makeShareLink,
@@ -159,7 +160,13 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
   const [withLyrics, setWithLyrics] = useState(hasLyrics);
   const [copied, setCopied] = useState<'yes' | 'failed' | null>(null);
   const resting = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const { reportBackup, outcome, message: backupMessage } = useBackupCheck();
+  const addressRef = useRef<HTMLLabelElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const { reportBackup, message: backupMessage } = useBackupCheck();
+  // Keep the last backup confirmation visible so pressing Download backup again never collapses
+  // the sheet; the screen-reader live region still clears and re-announces each press.
+  const [keptBackup, setKeptBackup] = useState('');
+  if (backupMessage && keptBackup !== backupMessage) setKeptBackup(backupMessage);
 
   useEffect(() => {
     let gone = false;
@@ -264,9 +271,29 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
   const showQr = size === 'qr';
   const showWithheld = size !== 'none' && lyrics.withheldLines > 0 && (withLyrics || !hasLyrics);
   const showAddress = copied === 'failed' && Boolean(url);
-  const showOutcome = size === 'none' && Boolean(backupMessage);
+  const showOutcome = size === 'none' && Boolean(keptBackup);
   const showNote = size !== 'none' && Boolean(note);
   const holdNoteSpace = choosable && Boolean(note);
+  const outcomeInNoteSlot = holdNoteSpace;
+
+  useEffect(() => {
+    if (!showAddress) return;
+    const behavior = prefersReducedMotion() ? 'instant' : 'smooth';
+    const reveal = () => {
+      addressRef.current?.scrollIntoView({ block: 'nearest', behavior });
+    };
+    const frame = requestAnimationFrame(() => {
+      inputRef.current?.focus({ preventScroll: true });
+      inputRef.current?.select();
+      reveal();
+    });
+    const settled = setTimeout(reveal, prefersReducedMotion() ? 0 : 340);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(settled);
+    };
+  }, [showAddress]);
+
   return (
     <>
       <PillSheet
@@ -355,8 +382,22 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
                 )}
               </div>
             </div>
+            {lyrics.withheldLines > 0 && (
+              <div
+                className={`${styles.rowFold} ${styles.withheldFold}`}
+                data-away={!showWithheld || undefined}
+                aria-hidden={!showWithheld || undefined}
+              >
+                <div>
+                  <p className={`${styles.quiet} ${styles.withheldText}`}>
+                    {pluralize(lyrics.withheldLines, 'lyric line')} can’t be sent, as the words may
+                    be LRCLIB’s.
+                  </p>
+                </div>
+              </div>
+            )}
             {choosable && (
-              <div className="entry-view-strip">
+              <div className={`entry-view-strip ${styles.choiceRow}`}>
                 <PillChoiceStrip
                   ariaLabel="Lyrics"
                   value={withLyrics ? 'with' : 'without'}
@@ -375,41 +416,41 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
             <div
               className={styles.noteFold}
               data-away={(!showNote && !holdNoteSpace) || undefined}
-              data-faded={(!showNote && holdNoteSpace) || undefined}
-              aria-hidden={!showNote || undefined}
+              aria-hidden={(!showNote && !(outcomeInNoteSlot && showOutcome)) || undefined}
             >
-              <div>
+              <div className={styles.noteSlot}>
                 {note && (
-                  <p className={styles.quiet} data-steady={choosable || undefined}>
+                  <p
+                    className={styles.quiet}
+                    data-steady={choosable || undefined}
+                    data-faded={!showNote || undefined}
+                    aria-hidden={!showNote || undefined}
+                  >
                     {note}
                   </p>
                 )}
+                {outcomeInNoteSlot && (
+                  <div
+                    className={styles.slotOutcome}
+                    data-visible={showOutcome || undefined}
+                    aria-hidden="true"
+                  >
+                    {keptBackup && <p className="callout">{keptBackup}</p>}
+                  </div>
+                )}
               </div>
             </div>
-            {lyrics.withheldLines > 0 && (
-              <div
-                className={styles.rowFold}
-                data-away={!showWithheld || undefined}
-                aria-hidden={!showWithheld || undefined}
-              >
-                <div>
-                  <p className={`${styles.quiet} ${styles.rowGap}`}>
-                    {pluralize(lyrics.withheldLines, 'lyric line')} can’t be sent, as the words may
-                    be LRCLIB’s.
-                  </p>
-                </div>
-              </div>
-            )}
             <div
-              className={styles.rowFold}
+              className={`${styles.rowFold} ${styles.addressRow}`}
               data-away={!showAddress || undefined}
               aria-hidden={!showAddress || undefined}
             >
               <div>
                 {shownUrl && (
-                  <label className={styles.address}>
+                  <label ref={addressRef} className={styles.address}>
                     Couldn’t copy it for you. Copy it from here:
                     <input
+                      ref={inputRef}
                       readOnly
                       tabIndex={showAddress ? undefined : -1}
                       value={shownUrl}
@@ -419,12 +460,21 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
                 )}
               </div>
             </div>
-            <div
-              className={styles.rowFold}
-              data-away={!showOutcome || undefined}
-              aria-hidden={!showOutcome || undefined}
-            >
-              <div className={styles.outcomeInner}>{outcome}</div>
+            {!outcomeInNoteSlot && (
+              <div
+                className={`${styles.rowFold} ${styles.outcomeRow}`}
+                data-away={!showOutcome || undefined}
+                aria-hidden="true"
+              >
+                <div>
+                  <div className={styles.outcomeGap}>
+                    {keptBackup && <p className="callout">{keptBackup}</p>}
+                  </div>
+                </div>
+              </div>
+            )}
+            <div className="sr-only" role="status">
+              {size === 'none' ? backupMessage : ''}
             </div>
             <p className="sr-only" role="status">
               {copied === 'yes' ? 'Link copied' : ''}
