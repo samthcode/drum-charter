@@ -16,9 +16,11 @@ import {
 import {
   dropScoreDraft,
   findChanges,
+  holdOffer,
   holdScoreDraft,
   isDraftOf,
   listScoreDrafts,
+  putOffScoreDraft,
   type KeptChanges,
   type ScoreDraft,
 } from '@/lib/score-drafts';
@@ -102,16 +104,23 @@ export function KeptScoreFirst({
   // Held from here, as the editor can take a moment to load.
   const draftId = restored?.draftId;
   useEffect(() => (draftId ? holdScoreDraft(draftId) : undefined), [draftId]);
+  const offered = restored ? undefined : kept?.draft.id;
+  useEffect(() => (offered ? holdOffer(offered) : undefined), [offered]);
   if (looking) return null;
   if (restored) return children(restored, outdated);
   if (!kept) return children(null, false);
-  const goOn = () => setKept(null);
+  /** Offer any other changes left in the score, or else open it. */
+  async function goOn() {
+    const next = await findChanges(sheet);
+    setTaken(undefined);
+    setKept(next);
+  }
   if (taken) return <TakenScoreSheet reason={taken} onClose={goOn} />;
   const { id } = kept.draft;
   /** Another tab offered the same draft may have opened it, or be done with it. */
-  async function answer(act: (now: KeptChanges) => void) {
-    const now = await findChanges(sheet);
-    if (now?.draft.id === id) return act(now);
+  async function answer(act: (now: KeptChanges) => unknown) {
+    const now = await findChanges(sheet, id);
+    if (now) return act(now);
     setTaken(whyTaken(id));
   }
   return (
@@ -129,10 +138,13 @@ export function KeptScoreFirst({
       onDiscard={() =>
         answer(() => {
           dropScoreDraft(id);
-          goOn();
+          return goOn();
         })
       }
-      onSkip={goOn}
+      onSkip={() => {
+        putOffScoreDraft(kept.draft);
+        setKept(null);
+      }}
     />
   );
 }
@@ -237,11 +249,13 @@ function KeptScoreSheet({
   );
 }
 
-/** Confirm letting go of a draft from the notice, which has nothing beneath to go on to. */
+/** Confirm letting go of a new score from the notice, which has nothing beneath to go on to. */
 export function DiscardScoreSheet({
+  draft,
   onDiscard,
   onClose,
 }: {
+  draft: ScoreDraft;
   onDiscard: () => void;
   onClose: () => void;
 }) {
@@ -250,7 +264,7 @@ export function DiscardScoreSheet({
     <PillSheet
       sheetRef={sheet}
       title="Discard this score?"
-      subtitle="It was never saved, and this cannot be undone."
+      subtitle={`“${scoreTitle(draft.sheet)}” was never saved, and this cannot be undone.`}
       initialFocus=".pill-sheet-dismiss"
       closeLabel="Cancel"
       onClose={onClose}

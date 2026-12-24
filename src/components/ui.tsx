@@ -829,16 +829,25 @@ const DOUBLE_TAP = { ms: 300, px: 16 };
  * must not reach whatever the dock, or the sheet it was over, shows there, so a repeat on the
  * same spot is dropped. A tap anywhere else ends that: the next one is meant, even where the
  * first was (Add in the next sheet). A sheet that turns to another page of its own is the same:
- * Save can be where Done was.
+ * Save can be where Done was. Only a tap is ever a repeat: a key, a screen reader or the app
+ * pressing something here means it, and Safari puts a key's click in the middle of the button.
  */
 function ignoreDoubleTap() {
   if (lastInputWasKeyboard || !lastPointer) return;
   // Timed from the tap itself: a sheet that flashes before it closes, or a busy page, must not
   // stretch this over a tap that was meant.
   const { x, y, time } = lastPointer;
+  const from = performance.now();
   const drop = (event: PointerEvent) => {
     const apart = Math.hypot(event.clientX - x, event.clientY - y);
-    if (apart > DOUBLE_TAP.px || lastPointer!.time - time > DOUBLE_TAP.ms) {
+    // With no press of its own since, it is the first tap's own click, if it comes at once.
+    const since = lastPointer!.time > time ? lastPointer!.time - time : event.timeStamp - from;
+    if (
+      lastInputWasKeyboard ||
+      event.detail === 0 ||
+      apart > DOUBLE_TAP.px ||
+      since > DOUBLE_TAP.ms
+    ) {
       document.removeEventListener('click', drop, true);
       return;
     }

@@ -9,12 +9,24 @@ export type ScoreDraft = {
   sheet: DrumSheet;
   bar: number;
   original?: DrumSheet;
+  /** Older drafts of the score, as they were when they were put off to begin this one. */
+  over?: PutOff[];
 };
+type PutOff = Pick<ScoreDraft, 'id' | 'at'>;
 
 const dropped = new Set<(id?: string) => void>();
 
-export const keepScoreDraft = (draft: Omit<ScoreDraft, 'at'>) =>
-  keepCopy(PREFIX + draft.id, { ...draft, at: new Date().toISOString() });
+/** Offers answered with "Not now" since this page opened. */
+const putOff: ScoreDraft[] = [];
+export const putOffScoreDraft = (draft: ScoreDraft) => void putOff.push(draft);
+
+export function keepScoreDraft(draft: Omit<ScoreDraft, 'at' | 'over'>) {
+  const over = putOff
+    .filter((old) => old.id !== draft.id && draft.original && isDraftOf(old, draft.original))
+    .map(({ id, at }) => ({ id, at }));
+  const kept: ScoreDraft = { ...draft, at: new Date().toISOString(), over };
+  return keepCopy(PREFIX + draft.id, kept);
+}
 export const listScoreDrafts = () => listCopies<ScoreDraft>(PREFIX);
 
 export function dropScoreDraft(id: string) {
@@ -32,41 +44,52 @@ export function onScoreDraftDropped(tell: (id?: string) => void) {
 }
 
 /** Mark a draft as open in this tab, so that no other tab offers it. A closed tab lets go. */
-export function holdScoreDraft(id: string): () => void {
+export const holdScoreDraft = (id: string) => hold(PREFIX + id);
+/** Mark a draft as offered in this tab. Others can still offer it, but none lets go of it for a
+ * newer one while the person has yet to answer here. */
+export const holdOffer = (id: string) => hold(OFFER + id);
+const OFFER = 'offer:' + PREFIX;
+
+function hold(name: string): () => void {
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
   void locks()
-    ?.request(PREFIX + id, { mode: 'shared' }, () => held)
+    ?.request(name, { mode: 'shared' }, () => held)
     .catch(() => {});
   return () => release();
 }
 /** Missing where the page is not served securely. A draft is then offered wherever it is found. */
 const locks = () => navigator.locks as LockManager | undefined;
 
-async function openElsewhere(): Promise<Set<string | undefined>> {
-  const held = await locks()
+/** The names held in every tab, or nothing where the browser cannot tell. */
+async function heldNames() {
+  const all = await locks()
     ?.query()
     .catch(() => undefined);
-  return new Set(held?.held?.map((lock) => lock.name));
+  return all && new Set(all.held?.map((lock) => lock.name));
 }
 
 /**
  * The kept drafts that `fits` picks, newest first, less any still open in some tab or damaged.
- * Only the newest draft of a score is ever offered, so any older ones it was picked with go.
+ * One that was put off, to write a newer one found with it, goes. Any other was never answered
+ * for, so it stays.
  */
 export async function findScoreDrafts(fits: (draft: ScoreDraft) => boolean) {
   if (!listScoreDrafts().length) return [];
-  const [open, { DrumSheetSchema }] = await Promise.all([openElsewhere(), import('./drum-schema')]);
+  const [held, { DrumSheetSchema }] = await Promise.all([heldNames(), import('./drum-schema')]);
   const found: ScoreDraft[] = [];
   // Read now, not before the wait: another tab may have written or dropped one since.
   for (const draft of listScoreDrafts()) {
     const sheet = DrumSheetSchema.safeParse(draft.sheet);
     const original = DrumSheetSchema.optional().safeParse(draft.original);
-    if (open.has(PREFIX + draft.id) || !sheet.success || !original.success) continue;
+    if (held?.has(PREFIX + draft.id) || !sheet.success || !original.success) continue;
     const sound = { ...draft, sheet: sheet.data, original: original.data };
     if (!fits(sound)) continue;
-    if (found.some((newer) => newer.original && isDraftOf(sound, newer.original)))
-      dropScoreDraft(draft.id);
+    // Carried on with since it was put off, it is dated anew.
+    const passed = found.some((newer) =>
+      newer.over?.some(({ id, at }) => id === draft.id && at === draft.at),
+    );
+    if (passed && held && !held.has(OFFER + draft.id)) dropScoreDraft(draft.id);
     else found.push(sound);
   }
   return found;
@@ -76,7 +99,8 @@ export async function findScoreDrafts(fits: (draft: ScoreDraft) => boolean) {
  * begun, so that they no longer belong over it. */
 export type KeptChanges = { draft: ScoreDraft; outdated: (sheet: DrumSheet) => boolean };
 
-export async function findChanges(sheet: DrumSheet): Promise<KeptChanges | null> {
+/** The newest changes to a score, or the draft of them already on offer, as it is now. */
+export async function findChanges(sheet: DrumSheet, offered?: string): Promise<KeptChanges | null> {
   const { DrumSheetSchema } = await import('./drum-schema');
   // Checking a library puts the fields of its notes in the schema's order, and scores are
   // compared as text, so a score as it is now goes through the schema as the draft's do.
@@ -85,7 +109,8 @@ export async function findChanges(sheet: DrumSheet): Promise<KeptChanges | null>
     return sameScore(kept, checked.success ? checked.data : now);
   };
   const [draft] = await findScoreDrafts(
-    (draft) => isDraftOf(draft, sheet) && !same(draft.sheet, sheet),
+    (draft) =>
+      isDraftOf(draft, sheet) && (offered ? draft.id === offered : !same(draft.sheet, sheet)),
   );
   return draft ? { draft, outdated: (now) => !same(draft.original!, now) } : null;
 }
@@ -102,9 +127,9 @@ export async function watchScoreDrafts(
     if (!signal.aborted) show(found);
   };
   await look();
-  const open = await openElsewhere();
+  const held = await heldNames();
   for (const { id } of listScoreDrafts())
-    if (open.has(PREFIX + id))
+    if (held?.has(PREFIX + id))
       void locks()
         ?.request(PREFIX + id, { signal }, () => {})
         // Only once this has let go too, or the draft would still count as open.
