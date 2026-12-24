@@ -672,13 +672,15 @@ function runPillCloseMorph(
   // The content fades on the surface's own clock, so a slow frame never leaves the sheet
   // standing tall and empty. The body starts from wherever a pull-down drag had faded it.
   const actions = el.querySelector<HTMLElement>('.pill-sheet-actions');
+  const footer = el.querySelector<HTMLElement>(':scope > .pill-sheet-footer');
   const bodyOpacity = body ? parseFloat(getComputedStyle(body).opacity) : 1;
   let faded = 0;
   const fadeContent = (dt: number) => {
     if (faded === 1) return;
     faded = Math.min(1, faded + (dt * 1000) / SHEET_LANDING.contentOut);
     const eased = faded * faded * (3 - 2 * faded);
-    if (body) body.style.opacity = `${(bodyOpacity * (1 - eased)).toFixed(3)}`;
+    for (const part of [body, footer])
+      if (part) part.style.opacity = `${(bodyOpacity * (1 - eased)).toFixed(3)}`;
     if (!actions) return;
     actions.style.opacity = `${(1 - eased).toFixed(3)}`;
     actions.style.transform = `translateX(${(SHEET_LANDING.contentShift * eased).toFixed(2)}px)`;
@@ -1168,6 +1170,7 @@ function swapSheetContent(
   const inDuration = reduced ? DUR_INSTANT + 40 : SHEET_SWAP.in;
   const ghostRect = copy.ghost.getBoundingClientRect();
   const oldBody = copy.ghostBody;
+  const oldFooter = copy.ghost.querySelector<HTMLElement>(':scope > .pill-sheet-footer');
   const oldBar = copy.ghost.querySelector<HTMLElement>('.pill-sheet-bar');
   const held = (['h2', '.pill-sheet-subtitle'] as const).filter((selector) => {
     const before = oldBody ? headText(oldBody, selector) : null;
@@ -1178,7 +1181,7 @@ function swapSheetContent(
   // The body rides the top edge and is clipped at the new bar's hairline; the actions
   // keep their width, anchored right, so they never reflow as the sheet narrows.
   const barHeight = dialog.querySelector<HTMLElement>('.pill-sheet-bar')?.offsetHeight ?? 54;
-  const layer = (part: HTMLElement, edge: 'top' | 'bottom') => {
+  const layer = (part: HTMLElement, edge: 'top' | 'footer' | 'bottom') => {
     const rect = part.getBoundingClientRect();
     const scrollTop = part.scrollTop;
     const wrap = document.createElement('div');
@@ -1196,8 +1199,11 @@ function swapSheetContent(
       part.style.marginInline = `calc(50% - ${rect.width / 2}px)`;
     } else {
       // Clipped at the × divider, so outgoing actions never slide over the ×.
-      wrap.style.left = `${dialog.querySelector<HTMLElement>('.pill-sheet-dismiss')?.offsetWidth ?? 54}px`;
-      wrap.style.bottom = '0';
+      wrap.style.left =
+        edge === 'footer'
+          ? '0'
+          : `${dialog.querySelector<HTMLElement>('.pill-sheet-dismiss')?.offsetWidth ?? 54}px`;
+      wrap.style.bottom = edge === 'footer' ? `${barHeight}px` : '0';
       wrap.style.height = `${rect.height}px`;
       part.style.position = 'absolute';
       part.style.right = '0';
@@ -1219,6 +1225,7 @@ function swapSheetContent(
     }
     layers.push(layer(oldBody, 'top'));
   }
+  if (!closing && oldFooter) layers.push(layer(oldFooter, 'footer'));
   if (!closing && oldBar) {
     oldBar
       .querySelector<HTMLElement>('.pill-sheet-dismiss')
@@ -1249,8 +1256,11 @@ function swapSheetContent(
       }
     }
   }
-  const actions = dialog.querySelector('.pill-sheet-actions');
-  if (actions) incoming.push(actions);
+  incoming.push(
+    ...dialog.querySelectorAll(
+      ':scope > .pill-sheet-footer, :scope > .pill-sheet-bar > .pill-sheet-actions',
+    ),
+  );
   for (const element of incoming) {
     fades.push(
       element.animate([{ opacity: 0 }, { opacity: 1 }], {
@@ -1421,7 +1431,7 @@ function useDialogLifecycle({
           : (d?.querySelector<HTMLElement>(initialFocus) ?? null);
       if (target && isTextEntryElement(target)) {
         focusInPlace(target);
-      } else if (target && body?.contains(target)) {
+      } else if (target?.closest('.pill-sheet-body, .pill-sheet-footer')) {
         landingFocus = target;
         d?.focus({ preventScroll: true });
       } else if (target) {
@@ -1504,7 +1514,7 @@ function useDialogLifecycle({
           target.addEventListener('keydown', unmark, { once: true });
         }
         target.focus({ preventScroll: true });
-        if (body) revealLandedFocus(body, target);
+        if (body?.contains(target)) revealLandedFocus(body, target);
       } else if (
         body &&
         isTextEntryElement(document.activeElement) &&
@@ -2110,6 +2120,7 @@ export function PillSheet({
   ariaLabel,
   hideTitle = false,
   headAction,
+  footer,
   morphKey,
   pageKey = morphKey,
   sheetRef,
@@ -2130,6 +2141,8 @@ export function PillSheet({
   hideTitle?: boolean;
   /** One quiet control at the end of the title's line, for the content as a whole. */
   headAction?: ReactNode;
+  /** Controls that stay put above the bar while the content scrolls. */
+  footer?: ReactNode;
   /** Change this value to morph the sheet height smoothly on the B2 open spring. */
   morphKey?: string | number;
   /** Keep this stable during in-page resizes to preserve scroll and focus. */
@@ -2382,6 +2395,7 @@ export function PillSheet({
           )}
           {children}
         </div>
+        {footer && <div className="pill-sheet-footer">{footer}</div>}
         <div className="pill-sheet-bar">
           <button
             type="button"

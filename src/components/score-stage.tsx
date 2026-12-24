@@ -242,8 +242,7 @@ export function ScoreStage({
       const view = scroller.getBoundingClientRect();
       const top = root.getBoundingClientRect().top + box.top - view.top;
       const bottomOf = (n: number) => boxes[n].top + lines[n].height * boxes[n].scale;
-      const dock = root.parentElement?.querySelector<HTMLElement>('[data-score-player]');
-      const room = view.height - (dock?.offsetHeight ?? 0);
+      const room = view.height;
       // Eyes read ahead of the playhead, so keep the next line in view too where both fit.
       const pair = boxes[i + 1] ? bottomOf(i + 1) - box.top : Infinity;
       const height = pair + 16 <= room ? pair : bottomOf(i) - box.top;

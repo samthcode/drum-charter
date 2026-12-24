@@ -412,6 +412,7 @@ function ScorePreview({
         />
       }
       initialFocus="[data-play]"
+      footer={<ScorePlayerBar player={player} sheet={sheet} panel={panel} onPanel={setPanel} />}
       morphKey={`${panel}${picking}`}
       pageKey="score"
       onClose={() => {
@@ -524,7 +525,6 @@ function ScorePreview({
       </ScoreStage>
       <WhereUsed places={usedIn} title={libraryActions ? 'Used in' : 'Also used in'} />
       <DrumKey />
-      <ScorePlayerBar player={player} sheet={sheet} panel={panel} onPanel={setPanel} />
     </PillSheet>
   );
 }
@@ -1457,16 +1457,16 @@ export function SheetAttachments({
           >
             <DrumScore sheet={sheet} musicScale={0.75} id={labels.description(index)} />
           </button>
+          {sheet.sourceId && saved.some((s) => s.id === sheet.sourceId) && (
+            <LinkedNote
+              sheet={sheet}
+              onUnlink={() => {
+                reveal.current = sheet.id;
+                replace(unlinkedMusic(sheet));
+              }}
+            />
+          )}
           <div className={styles.about}>
-            {sheet.sourceId && saved.some((s) => s.id === sheet.sourceId) && (
-              <LinkedNote
-                sheet={sheet}
-                onUnlink={() => {
-                  reveal.current = sheet.id;
-                  replace(unlinkedMusic(sheet));
-                }}
-              />
-            )}
             <button
               type="button"
               className={styles.action}
@@ -1474,6 +1474,7 @@ export function SheetAttachments({
               onClick={() => replace({ ...sheet, hidden: !sheet.hidden })}
             >
               {sheet.hidden ? <Eye size={16} /> : <EyeOff size={16} />}
+              {sheet.hidden ? 'Show inline' : 'Hide this sheet'}
             </button>
             <button
               type="button"
@@ -1483,6 +1484,7 @@ export function SheetAttachments({
               onClick={() => change((list) => list.filter((s) => s.id !== sheet.id))}
             >
               <Trash2 size={15} />
+              Remove
             </button>
           </div>
           {conflict === sheet.id && (

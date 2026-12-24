@@ -48,15 +48,9 @@
   opacity: 0;
 }
 
-/* One row above the sheet's own actions. It stays put while the music scrolls behind it. */
+/* One row above the sheet's own actions, in its footer. */
 .player {
-  position: sticky;
-  /* Over the sheet's own padding, or the music would show through below. */
-  bottom: calc(-1 * var(--pill-sheet-pad-end));
-  z-index: 5;
-  margin: 6px calc(-1 * var(--pill-sheet-pad-inline)) calc(-1 * var(--pill-sheet-pad-end));
   padding: 0 12px;
-  background: var(--drawer-surface);
   border-top: 1px solid var(--border-subtle);
 }
 .bar {

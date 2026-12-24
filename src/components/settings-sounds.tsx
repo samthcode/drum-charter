@@ -378,8 +378,8 @@ export function SoundsPage() {
         />
         <SwitchSetting
           id="play-grooves"
-          label="Play scores with the chart"
-          detail="In Play, scores placed in a section sound at their own bars. The rest stay silent"
+          label="Hear scores when playing charts"
+          detail="Scores set to Once or Loop play as drums at their bars"
           checked={playback.grooves}
           onChange={(grooves) => set({ grooves })}
         />

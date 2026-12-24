@@ -971,6 +971,7 @@ export function SectionEditSheet({
                       <input
                         id={`${formId}-bars-input`}
                         className={styles.barsCustomInput}
+                        style={{ '--characters': barsText.length } as CSSProperties}
                         aria-label="Bar count or expression"
                         placeholder="—"
                         value={barsText}

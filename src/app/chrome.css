@@ -6481,6 +6481,9 @@ html[data-scroll-locked='true'] .sheet-head {
     overflow-anchor: none;
     animation: pill-sheet-body-in 160ms var(--ease-out) 50ms both;
   }
+  .modal.pill-sheet[data-morphing='true'] .pill-sheet-footer {
+    animation: pill-sheet-body-in 160ms var(--ease-out) 50ms both;
+  }
   .modal.pill-sheet[data-morphing='true'] .pill-sheet-bar {
     animation: pill-sheet-bar-in 150ms var(--ease-out) 50ms both;
   }
@@ -6583,6 +6586,7 @@ html[data-scroll-locked='true'] .sheet-head {
      content and actions cross-fade from ui.tsx instead of playing their entrances. */
   .modal.pill-sheet[open][data-swap='true']:not([data-closing])::backdrop,
   .modal.pill-sheet[data-swap='true'][data-morphing='true'] .pill-sheet-body,
+  .modal.pill-sheet[data-swap='true'][data-morphing='true'] .pill-sheet-footer,
   .modal.pill-sheet[data-swap='true'][data-morphing='true'] .pill-sheet-bar,
   .modal.pill-sheet[open][data-swap='true'] .pill-sheet-actions > :not(.pill-hero),
   .modal.pill-sheet[open][data-swap='true'] .pill-sheet-bar .pill-hero,
@@ -6630,16 +6634,24 @@ html[data-scroll-locked='true'] .sheet-head {
   }
   .pill-sheet-body {
     --pill-sheet-pad-end: 14px;
-    --pill-sheet-pad-inline: 18px;
-    flex: 1;
+    /* Where there is a footer, this gives way to it. */
+    flex: 1 9999 0%;
     min-height: 0;
     /* Left to itself, this would scroll sideways too. */
     overflow: hidden auto;
-    padding: 18px var(--pill-sheet-pad-inline) var(--pill-sheet-pad-end);
+    padding: 18px 18px var(--pill-sheet-pad-end);
     display: flex;
     flex-direction: column;
     gap: 10px;
     transform-origin: bottom center;
+  }
+  /* Stays put between the scrolling body and the bar. It only shrinks once a closing sheet has
+     no body left, and fades with the body as the sheet is pulled down. */
+  .pill-sheet-footer {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow: hidden;
+    opacity: calc(0.25 + 0.75 * var(--sheet-backdrop, 1));
   }
   .pill-sheet-head h2 {
     margin: 0;

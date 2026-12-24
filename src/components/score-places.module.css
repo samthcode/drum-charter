@@ -220,6 +220,7 @@
   justify-content: space-between;
   gap: 12px;
   min-height: 56px;
+  padding-block: 8px;
   border-top: 1px solid var(--border-subtle);
   font-size: 13px;
   font-weight: 560;

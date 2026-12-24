@@ -355,11 +355,11 @@ export function PlayScoresSwitch() {
   return (
     <div className={styles.setting}>
       <span id="play-scores-here">
-        Play scores with the chart
+        Hear scores when playing charts
         <small>
           {playback.grooves
-            ? 'Placed scores sound in Play, in every chart'
-            : 'Off, so placed scores stay silent'}
+            ? 'Scores play at their bars in every chart'
+            : 'Off for every chart, so none are heard'}
         </small>
       </span>
       <Switch

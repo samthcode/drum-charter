@@ -214,7 +214,7 @@
   font-size: 12px;
 }
 .preview :global(.pill-sheet-body) {
-  --pill-sheet-pad-inline: 14px;
+  padding-inline: 14px;
 }
 .preview .action {
   white-space: nowrap;
@@ -454,16 +454,13 @@
 .about {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 4px;
 }
-.about .linked {
-  flex: 1;
-  min-width: 0;
-}
 .about > .action {
-  min-width: 44px;
   min-height: 44px;
+  padding: 0;
+  font-size: 12px;
 }
 @media (max-width: 420px) {
   .linkedTo {

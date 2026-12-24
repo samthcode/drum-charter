@@ -231,8 +231,8 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   {
     id: 'play-grooves',
     page: 'sounds',
-    label: 'Play scores with the chart',
-    keywords: 'grooves play and follow sections backing attached sheet music',
+    label: 'Hear scores when playing charts',
+    keywords: 'grooves with the chart follow sections backing attached sheet music',
   },
   {
     id: 'through-silent',

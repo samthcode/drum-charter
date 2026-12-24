@@ -86,7 +86,7 @@ export function ScorePlayerBar({
   useSpaceToPlay(player.toggle, root);
   useEscape(!!panel, () => onPanel(null), root);
   return (
-    <div ref={root} className={styles.player} data-score-player="">
+    <div ref={root} className={styles.player}>
       {panel && (
         <div className={styles.panel} id="score-player-panel">
           {panel === 'tempo' && <TempoPanel player={player} sheet={sheet} />}

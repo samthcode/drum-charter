@@ -442,7 +442,7 @@
   appearance: none;
   display: grid;
   place-items: center;
-  width: 44px;
+  width: 36px;
   min-height: 42px;
   padding: 0;
   border: 0;
@@ -482,7 +482,8 @@
 }
 
 .barsCustomInput {
-  width: 64px !important;
+  /* Room for a count, then for as much of a longer sum as fits. */
+  width: clamp(36px, calc(var(--characters) * 1ch + 10px), 108px) !important;
   min-height: 42px !important;
   padding: 0 4px !important;
   border: 0 !important;
