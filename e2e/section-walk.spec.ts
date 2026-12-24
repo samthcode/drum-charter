@@ -122,6 +122,7 @@ test('pressing Enter twice on an Undo toast undoes one edit', async ({ page }) =
   for (const remaining of [['Verse 1', 'Verse 2'], ['Verse 2']]) {
     await page.locator('.timeline-reading .timeline-section').first().click();
     await button(page, /^Arrange/).click();
+    await seeWhatIsThere(page);
     await button(page, /^Delete section/).click();
     await expect(names(page)).toHaveCount(remaining.length);
   }
@@ -346,6 +347,7 @@ test('a score chosen for other sections is saved with its own section and never 
   await reuse.getByRole('button', { name: /^(Other|Choose) sections$/ }).click();
   await use('Intro').click();
   await button(page, /^Arrange/).click();
+  await seeWhatIsThere(page);
   await button(page, /^Delete section/).click();
   await expect(names(page)).toHaveText(['Intro', 'Verse 1']);
   await expect(scores).toHaveCount(2);
