@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createDemo } from './demo';
-import { buildRenderDocument } from './render';
+import { buildRenderDocument, lyricUse, withoutLyrics } from './render';
 import { newSection, uid } from './model';
 import { parseLyrics } from './sectioning';
 import { applyCue, applyNoteText, resolvedSheetLines, sheetLabel } from './sheet';
@@ -214,4 +214,77 @@ it('prints the first-bar tempo, restores scoped BPM and one vocal entry line', (
   // Four beats is not a bar of 3/4.
   expect(doc.sections[1].vocalEntry).toBe('4-beat delay');
   expect(chartText(doc, false)).toContain('Vocal entry: 4-beat delay');
+});
+
+describe('lyrics leaving the app', () => {
+  const lyricsOnly = () => {
+    const { song, chart } = createDemo();
+    const source = parseLyrics('First line\nSecond line');
+    return buildRenderDocument(song, { ...chart.content, sections: [] }, { source });
+  };
+
+  it('are reported from what prints, not from the lyric setting', () => {
+    const { song, chart } = createDemo();
+    const none = { look: look({ lyrics: 'none' }) };
+    expect(lyricUse([buildRenderDocument(song, chart.content)])).toEqual({
+      included: true,
+      omittable: true,
+    });
+    expect(lyricUse([buildRenderDocument(song, chart.content, none)]).included).toBe(false);
+    expect(
+      lyricUse([buildRenderDocument(song, chart.content, { permitted: false })]).included,
+    ).toBe(false);
+    const exceptions = { [chart.content.sections[0].id]: { lyrics: 'all' as const } };
+    expect(
+      lyricUse([buildRenderDocument(song, chart.content, { ...none, exceptions })]).included,
+    ).toBe(true);
+
+    const instrumental = chart.content.sections.map((section) => ({ ...section, lines: [] }));
+    expect(
+      lyricUse([buildRenderDocument(song, { ...chart.content, sections: instrumental })]).included,
+    ).toBe(false);
+  });
+
+  it('are ignored on a cue row, which prints only its own words', () => {
+    const { song, chart } = createDemo();
+    const [cue] = chart.content.sections;
+    applyCue(cue);
+    applyNoteText(cue, 'Watch the stop');
+    const doc = buildRenderDocument(
+      song,
+      { ...chart.content, sections: [cue] },
+      { look: look({ lyrics: 'all' }) },
+    );
+    expect(doc.sections[0].cue).toBe(true);
+    expect(chartText(doc, false)).not.toContain(cue.lines[0].text);
+    expect(lyricUse([doc]).included).toBe(false);
+  });
+
+  it('can be left out unless every song is lyrics only', () => {
+    const { song, chart } = createDemo();
+    const doc = buildRenderDocument(song, chart.content);
+    expect(lyricUse([lyricsOnly()])).toEqual({ included: true, omittable: false });
+    expect(lyricUse([lyricsOnly(), lyricsOnly()]).omittable).toBe(false);
+    expect(lyricUse([lyricsOnly(), doc]).omittable).toBe(true);
+  });
+
+  it('are stripped with their credit, even where a section or song insists on them', () => {
+    const { song, chart } = createDemo();
+    const [first, second] = chart.content.sections;
+    second.lyricMode = 'all';
+    const doc = buildRenderDocument(song, chart.content, {
+      look: look({ lyrics: 'none' }),
+      exceptions: { [first.id]: { lyrics: 'all' } },
+      attribution: 'Lyrics: Someone',
+    });
+    for (const printed of [doc, lyricsOnly()]) {
+      const lines = printed.sections.flatMap((section) => section.lyrics);
+      expect(lines.length).toBeGreaterThan(0);
+      const bare = withoutLyrics(printed);
+      expect(lyricUse([bare]).included).toBe(false);
+      const text = chartText(bare, false);
+      for (const line of [...lines, 'Lyrics: Someone']) expect(text).not.toContain(line);
+      expect(text).toContain(song.title);
+    }
+  });
 });

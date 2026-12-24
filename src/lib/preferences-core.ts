@@ -113,6 +113,8 @@ export type Preferences = {
   scoreSort: 'Latest first' | 'Name' | 'Most bars';
   backupReminder: 'edits10' | 'monthly' | 'quarterly' | 'never';
   includePrefsInBackup: boolean;
+  /** Set once the note about lyric rights has been accepted; it never shows again after that. */
+  lyricsNoticeSeen?: boolean;
 
   /** Named setups the user saved from Settings, newest last. */
   presets: SettingsPreset[];
@@ -149,6 +151,7 @@ type PresetKey = Exclude<
   | 'scoreSort'
   | 'backupReminder'
   | 'includePrefsInBackup'
+  | 'lyricsNoticeSeen'
 >;
 
 export const SETTINGS_GROUP_KEYS: Record<SettingsGroup, readonly PresetKey[]> = {
@@ -272,6 +275,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   scoreSort: 'Latest first',
   backupReminder: 'quarterly',
   includePrefsInBackup: true,
+  lyricsNoticeSeen: false,
 
   presets: [],
 };
@@ -408,6 +412,7 @@ export function parsePreferences(input: unknown): Preferences {
       'quarterly',
     ),
     includePrefsInBackup: boolVal(raw.includePrefsInBackup, true),
+    lyricsNoticeSeen: boolVal(raw.lyricsNoticeSeen, false),
 
     presets: parsePresets(raw.presets),
   };
