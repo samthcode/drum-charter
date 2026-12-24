@@ -6,7 +6,7 @@ import {
   sameRecording,
 } from './beat-recordings';
 import { z } from 'zod';
-import { LRCLIB_ID } from '../lyrics';
+import { LRCLIB_ID } from '../lrclib-source';
 import type { PreviewMatch, Song } from '../model';
 import {
   previewSearchQueries,

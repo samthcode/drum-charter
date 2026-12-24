@@ -5,6 +5,7 @@ import {
   suggestBarsForSection,
 } from './bar-detection';
 import type { DrumSheet } from './drums';
+import { leavingLrclibLines } from './lrclib-source';
 import { toggleLyricCue } from './lyric-links';
 import {
   MUSIC_CUE_TEXT,
@@ -1245,6 +1246,7 @@ export function applyFoundLyrics(
   sections: Section[] | null,
 ): { droppedCues: LyricCue[] } {
   const original = chart.originalSource;
+  const leaving = leavingLrclibLines(chart);
   const replace = sections !== null && chart.content.sections.length > 0;
   let droppedCues: LyricCue[];
   let lines: LyricLine[];
@@ -1282,6 +1284,11 @@ export function applyFoundLyrics(
     if (chart.view !== 'lyrics') chart.view = 'chart';
   }
   chart.originalSource = original ?? structuredClone(chart.source);
+  const present = new Set(lines.map((line) => line.text));
+  const copies = chart.content.sections.some((s) => !s.lyricRange && s.lines.length > 0);
+  chart.pastLyrics = !sections && copies ? leaving.filter((line) => !present.has(line.text)) : [];
+  // A chart's first lyrics have no past.
+  if (!original && !chart.pastLyrics.length) delete chart.pastLyrics;
   return { droppedCues };
 }
 

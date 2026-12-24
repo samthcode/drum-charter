@@ -11,6 +11,7 @@ import { newDrumSheet } from './drums';
 import { decodeHashes, lineHash } from './lyric-fingerprint';
 import { editLyricCopy, lyricCopyText } from './lyric-links';
 import {
+  attachLyrics,
   hydrateChartLyrics,
   matchRecord,
   withoutLyrics,
@@ -23,16 +24,19 @@ import {
   type DehydratedChart,
 } from './lyric-reference';
 import { matchSource, type LyricsMatch } from './lyrics';
-import { ChartSchema } from './model';
+import { ChartSchema, VersionSchema } from './model';
 import {
+  emptyLibrary,
   newChart,
   newSection,
   newSong,
+  newVersion,
   sourceAnalysisKey,
   type Chart,
   type Section,
 } from './model-core';
 import { parseLyrics } from './sectioning';
+import { resolveSetlistEntry } from './setlists';
 import { dice } from './test-dice';
 
 const CHORUS = ['Lanterns over water', 'Carry every whisper home', 'Lanterns over water, slow'];
@@ -132,6 +136,7 @@ function expectSound(chart: Chart) {
     expect(new Set(section.lines.map((line) => line.id)).size).toBe(section.lines.length);
     const own = new Set(section.lines.map((line) => line.id));
     expect(section.cueIds.every((id) => own.has(id))).toBe(true);
+    expect(new Set(section.cueIds).size).toBe(section.cueIds.length);
     if (!section.lyricRange) continue;
     const { start, end } = section.lyricRange;
     expect(end).toBeLessThanOrEqual(lines.length);
@@ -140,6 +145,9 @@ function expectSound(chart: Chart) {
     covered = end;
     expect(section.lines).toEqual(lines.slice(start, end));
   }
+  for (const cue of chart.content.lyricCues ?? [])
+    if (cue.placement === 'before') expect(cue.line).toBe(0);
+  expect(chart.content.cueLines).toBeUndefined();
   const pins = chart.content.pinnedLines ?? [];
   expect(pins).toEqual([...new Set(pins)].sort((a, b) => a - b));
   for (const line of [...pins, ...(chart.content.lyricCues ?? []).map((cue) => cue.line)]) {
@@ -208,6 +216,141 @@ describe('dehydrating', () => {
     expect(JSON.stringify(sent)).toContain('Shout it');
     for (const word of ['rattles', 'kettles', 'doorbell'])
       expect(JSON.stringify(sent)).not.toContain(word);
+  });
+
+  it('refers to words that were only repunctuated, recased, split or joined', async () => {
+    const record1 = WORDS.with(0, 'Morning rattles gently past,').with(6, "Don't re-enter, winter");
+    const edited = [
+      'Morning, rattles gently past!',
+      'Copper kettles',
+      'hum politely',
+      'NOBODY ANSWERS THE DOORBELL',
+      'Lanterns Over Water',
+      'carry every, whisper home Lanterns over water, SLOW',
+      'dont reenter - Winter',
+      ...WORDS.slice(7),
+    ];
+    const whole = sectionedChart(record(record1));
+    remapLyricsAndCues(whole, parseLyrics(edited.join('\n'), 'lrclib'));
+    const copied = sectionedChart(record(record1));
+    const [verse, chorus] = copied.content.sections;
+    for (const [section, text] of [
+      [verse, edited.slice(0, 4)],
+      [chorus, edited.slice(4, 6)],
+    ] as const)
+      applySectionLyricsCopy(copied, section.id, editLyricCopy(section, text.join('\n')));
+    for (const chart of [whole, copied]) {
+      const sent = send(chart);
+      const rows = [sent.lyrics!.edits, ...(sent.lyrics!.copies ?? [])].flatMap(
+        (l) => l?.rows ?? [],
+      );
+      const typed = rows.flatMap((row) =>
+        Array.isArray(row) || typeof row.wording === 'number'
+          ? []
+          : row.wording.filter((piece) => typeof piece === 'string'),
+      );
+      expect(typed.join('')).not.toMatch(/[\p{L}\p{N}]/u);
+      const { status, chart: back } = await hydrate(chart, record(record1));
+      expect(status).toBe('exact');
+      expect(texts(back.source.lines)).toEqual(texts(chart.source.lines));
+      expect(back.content.sections.map((section) => texts(section.lines))).toEqual(
+        chart.content.sections.map((section) => texts(section.lines)),
+      );
+    }
+  });
+
+  describe('after more than one edition', () => {
+    const B = WORDS.map((line, i) => (i % 2 ? line : `Version two number ${i}, velvet`));
+    const C = WORDS.map((line, i) => (i % 3 ? line : `Third edition number ${i}, marble`));
+    const none = record([], { id: 5, instrumental: true });
+    /** Every section holding a copy of its words, as when each has been edited. */
+    const copyAll = (chart: Chart) => {
+      for (const section of chart.content.sections) delete section.lyricRange;
+    };
+    const expectNoWords = (sent: DehydratedChart) => {
+      const payload = JSON.stringify(sent).toLowerCase();
+      for (const word of ['velvet', 'marble', 'kettles', 'whisper', 'ladder'])
+        expect(payload).not.toContain(word);
+    };
+
+    it('knows a middle edition’s words from typed ones once an instrumental has replaced it', async () => {
+      const chart = sectionedChart();
+      applyFoundLyrics(chart, matchSource(record(B, { id: 2 })), null);
+      const { lines } = chart.source;
+      const verse = chart.content.sections[0];
+      verse.lines = structuredClone(lines.slice(0, 3));
+      const text = ['Version two number 0,', 'Velvet', 'and more', lines[1].text, 'Shout it'];
+      applySectionLyricsCopy(chart, verse.id, editLyricCopy(verse, text.join('\n')));
+      applyFoundLyrics(chart, matchSource(none), null);
+      expect(chart.originalSource?.lrclibId).toBe(4321);
+      expect(ChartSchema.parse(chart).pastLyrics?.length).toBeGreaterThan(0);
+      const sent = send(chart);
+      expectNoWords(sent);
+      expect(sent.kind).toBe('lrclib');
+      expect(sent.withheldLines).toBeGreaterThan(0);
+      expect(sent.chart.pastLyrics).toBeUndefined();
+      expectSound((await hydrate(chart, record())).chart);
+    });
+
+    it('does not call LRCLIB words manual when the first lyrics were', () => {
+      const chart = newChart(song.id, parseLyrics('My own first line\nMy own second line'));
+      chart.originalSource = structuredClone(chart.source);
+      applyFoundLyrics(chart, matchSource(record(B, { id: 2 })), null);
+      chart.content.sections = [newSection('All', 'verse', structuredClone(chart.source.lines))];
+      applyFoundLyrics(chart, matchSource(none), null);
+      const sent = send(chart);
+      expectNoWords(sent);
+      expect(sent).toMatchObject({ kind: 'lrclib', lyrics: null, withheldLines: B.length });
+    });
+
+    it('leaves out copies kept through two changes, in the chart and in a saved version', () => {
+      const chart = sectionedChart();
+      applyFoundLyrics(chart, matchSource(record(B, { id: 2 })), null);
+      copyAll(chart);
+      chart.content.sections[0].lines.push({ id: 'mine', text: 'Shout it', stanza: 0, time: null });
+      applyFoundLyrics(chart, matchSource(record(C, { id: 3 })), null);
+      const library = {
+        ...emptyLibrary(),
+        songs: [{ ...song, id: chart.songId }],
+        charts: [chart],
+      };
+      const version = VersionSchema.parse(newVersion(library, chart.id));
+      library.versions.push(version);
+      library.charts = [];
+      const entry = { id: 'entry', versionId: version.id, note: '' };
+      const saved = resolveSetlistEntry(library, entry)!.chart;
+      for (const sent of [send(chart), send(saved)]) {
+        expectNoWords(sent);
+        expect(sent.lyrics?.lrclibId).toBe(3);
+        expect(JSON.stringify(sent)).toContain('Shout it');
+      }
+    });
+
+    it('assumes the worst of charts that changed edition before that was kept', () => {
+      const chart = sectionedChart();
+      applyFoundLyrics(chart, matchSource(record(B, { id: 2, timedLyrics: '' })), null);
+      copyAll(chart);
+      const manual = structuredClone(chart);
+      for (const next of [record(C, { id: 3 }), none]) {
+        const moved = structuredClone(chart);
+        applyFoundLyrics(moved, matchSource(next), null);
+        delete moved.pastLyrics;
+        expectNoWords(send(moved));
+      }
+      manual.originalSource = parseLyrics('My own');
+      applyFoundLyrics(manual, matchSource(none), null);
+      delete manual.pastLyrics;
+      expectNoWords(send(manual));
+      expect(send(manual)).toMatchObject({ kind: 'lrclib', lyrics: null });
+    });
+
+    it('leaves a person’s own words to them on an instrumental that was never anything else', () => {
+      const chart = newChart(song.id, matchSource(none));
+      chart.originalSource = structuredClone(chart.source);
+      const line = { id: 'mine', text: 'Shout it', stanza: 0, time: null };
+      chart.content.sections = [newSection('Stop', 'custom', [line])];
+      expect(send(chart)).toMatchObject({ kind: 'manual', lyrics: null, withheldLines: 0 });
+    });
   });
 
   it('tells LRCLIB lyrics from a person’s own, the demo and none at all', () => {
@@ -438,6 +581,35 @@ describe('best-guess hydration', () => {
       await hydrate(chart, record(WORDS.toSpliced(1, 0, 'New line'))),
     );
     expect(back.content.sections[0].lines).toEqual(back.source.lines.slice(0, 4));
+  });
+
+  it('gives each repeat of a passage its own copy of a line it gained', async () => {
+    const chart = newChart(song.id, matchSource(record()));
+    chart.originalSource = structuredClone(chart.source);
+    const passage = chart.source.lines.slice(0, 3);
+    const again = passage.map((line) => ({ ...line, id: `again-${line.id}` }));
+    chart.content.sections = [newSection('Verse', 'verse', [...passage, ...again])];
+    const sent = send(chart);
+    sent.lyrics!.copies = [{ section: 0, rows: [[0, 3], [0, 3]], pins: [0, 0, 3] }]; // prettier-ignore
+    const result = await hydrateChartLyrics(sent, song, {
+      fetcher: lrclib(record(WORDS.toSpliced(1, 0, 'New line'))),
+    });
+    const [section] = result.chart.content.sections;
+    const gained = [WORDS[0], 'New line', WORDS[1], WORDS[2]];
+    expect(texts(section.lines)).toEqual([...gained, ...gained]);
+    expect(section.cueIds).toEqual([section.lines[0].id, section.lines[4].id]);
+    expectSound(result.chart);
+  });
+
+  it('carries pins from before they had one list, and counts each lost one once', () => {
+    const { chart, lyrics } = send(sectionedChart());
+    chart.content.pinnedLines = [3, 13, 13];
+    chart.content.cueLines = [13, 0, 3];
+    const found = matchRecord(lyrics!, [record(WORDS.filter((_, i) => i !== 13))])!;
+    const { chart: back, changes } = attachLyrics(chart, lyrics!, found);
+    expect(back.content.pinnedLines).toEqual([0, 3]);
+    expect(changes.droppedPins).toBe(1);
+    expectSound(back);
   });
 
   it('picks the right edition from a search when the record has gone', async () => {
@@ -675,6 +847,44 @@ describe('random charts', () => {
         cues: content.lyricCues,
       });
       expect(shown(back), `seed ${seed}`).toEqual(shown(chart));
+    }
+  });
+
+  it('never send a word of the record, however its lines are retyped', async () => {
+    for (let seed = 1; seed <= 400; seed++) {
+      const { pick, upTo, chance } = dice(seed + 4);
+      const lines = randomLines(seed);
+      const retyped = lines.flatMap((line, at) => {
+        const words = line.split(' ');
+        const cut = 1 + upTo(words.length - 2);
+        return pick([
+          () => [line],
+          () => [line.toUpperCase()],
+          () => [words.map((word) => word[0].toUpperCase() + word.slice(1)).join(' ')],
+          () => [`“${words.join(', ')}!”`],
+          () => [words.slice(0, cut).join(' '), words.slice(cut).join('  ')],
+          () => [`${line}; ${lines[at + 1] ?? line}`],
+          () => [`${words.slice(0, cut).join(' ')} xyz ${words.slice(cut).join('-')}`],
+          () => (chance(0.5) ? [] : ['xyz']),
+        ])();
+      });
+      if (!retyped.length) continue;
+      const chart = newChart(song.id, matchSource(record(lines)));
+      chart.originalSource = structuredClone(chart.source);
+      chart.content.sections = [newSection('All', 'verse', structuredClone(chart.source.lines))];
+      if (chance(0.5)) {
+        const [section] = chart.content.sections;
+        applySectionLyricsCopy(chart, section.id, editLyricCopy(section, retyped.join('\n')));
+      } else remapLyricsAndCues(chart, parseLyrics(retyped.join('\n'), 'lrclib'));
+      const payload = JSON.stringify(send(chart)).toLowerCase();
+      expect(
+        [...NOUNS, ...VERBS].filter((word) => payload.includes(word)),
+        `seed ${seed}`,
+      ).toEqual([]);
+      const { status, chart: back } = await hydrate(chart, record(lines));
+      expect(status).toBe('exact');
+      expect(texts(back.source.lines)).toEqual(texts(chart.source.lines));
+      expect(texts(back.content.sections[0].lines)).toEqual(texts(chart.content.sections[0].lines));
     }
   });
 

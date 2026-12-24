@@ -6,17 +6,16 @@ import {
   matchStrength,
   type LineAlignment,
 } from './lyric-fingerprint';
+import { LRCLIB_ID } from './lrclib-source';
 import {
   LyricReferenceSchema,
   MAX_LINE_CHARACTERS,
   withoutText,
-  wordsOf,
   type DehydratedChart,
   type LyricReference,
   type LyricRows,
-  type Word,
-  type Wording,
 } from './lyric-reference';
+import { lettered, readPiece, type LetteredLine, type Wording } from './lyric-wording';
 import { matchSource, rankLyrics, type LyricsMatch } from './lyrics';
 import {
   emptyLyricSource,
@@ -89,6 +88,7 @@ export function withoutLyrics(original: Chart): { chart: Chart; changes: LyricCh
   chart.source = emptyLyricSource();
   chart.workspace = null;
   delete chart.originalSource;
+  delete chart.pastLyrics;
   delete chart.analysisBaseline;
   delete content.pinnedLines;
   delete content.cueLines;
@@ -113,7 +113,10 @@ export type MatchedRecord = {
 
 /** Records cross the network, and one in the wrong shape is no candidate. */
 const isRecord = (match: LyricsMatch) =>
-  [match?.title, match?.lyrics, match?.timedLyrics].every((text) => typeof text === 'string');
+  [match?.title, match?.lyrics, match?.timedLyrics].every((text) => typeof text === 'string') &&
+  typeof match.id === 'number' &&
+  LRCLIB_ID.test(String(match.id)) &&
+  Number.isFinite(match.duration);
 
 /** A record's lines as the app reads them, or null when it has none or cannot be read. */
 function readRecord(match: LyricsMatch): LyricSource | null {
@@ -165,7 +168,7 @@ export function matchRecord(
 
 /** Reads wordings back. A line that needs words the record no longer has comes back as null. */
 function wordingReader(record: readonly LyricLine[], { to, same }: LineAlignment) {
-  const words = new Map<number, Word[]>();
+  const lines = new Map<number, LetteredLine>();
   return (wording: Wording): string | null => {
     if (typeof wording === 'number') {
       const at = to[wording] ?? null;
@@ -175,15 +178,13 @@ function wordingReader(record: readonly LyricLine[], { to, same }: LineAlignment
     for (const piece of wording) {
       if (typeof piece === 'string') text += piece;
       else {
-        const [line, from, end] = piece;
-        // Word positions hold only for a line with the same words as before.
-        const at = same[line] ? to[line]! : null;
+        // Positions hold only for a line with the same words as before.
+        const at = same[piece[0]] ? to[piece[0]]! : null;
         if (at === null) return null;
-        if (!words.has(at)) words.set(at, wordsOf(record[at].text));
-        const first = words.get(at)![from];
-        const last = words.get(at)![end - 1];
-        if (!first || !last || end <= from) return null;
-        text += record[at].text.slice(first.start, last.end);
+        if (!lines.has(at)) lines.set(at, lettered(record[at].text));
+        const read = readPiece(lines.get(at)!, piece);
+        if (read === null) return null;
+        text += read;
       }
       if (text.length > MAX_LINE_CHARACTERS) return null;
     }
@@ -255,7 +256,8 @@ function rebuildSong(
     const own = wording === undefined ? null : read(wording);
     if (wording !== undefined && own === null) droppedEdits++;
     const text = own ?? original?.text;
-    if (text === undefined) {
+    // Nothing at all is a line that could not be sent.
+    if (!text) {
       to.push(null);
       continue;
     }
@@ -319,7 +321,12 @@ function rebuildCopy(
     // Lines the record gained in the middle of a passage belong to every copy of the passage.
     if (place !== null && previous !== null && wording === undefined && !exact)
       for (let gained = previous + 1; gained < place; gained++)
-        if (!song.to.includes(gained)) add({ ...originals[gained] });
+        if (!song.to.includes(gained)) {
+          const line = originals[gained];
+          // A passage can be in a copy more than once.
+          const id = used.has(line.id) ? `own-${copy.section}-${at}-${gained}` : line.id;
+          add({ ...line, id });
+        }
     if (wording === undefined) previous = place;
     else previous = null;
     const id = original && !used.has(original.id) ? original.id : `own-${copy.section}-${at}`;
@@ -335,7 +342,7 @@ function rebuildCopy(
   lines.length = Math.min(lines.length, MAX_LYRIC_LINES);
   const held = new Set(lines.map((line) => line.id));
   const cueIds = (copy.pins ?? []).flatMap((pin) => ids.get(pin) ?? []);
-  return { lines, cueIds: cueIds.filter((id) => held.has(id)), droppedEdits };
+  return { lines, cueIds: [...new Set(cueIds)].filter((id) => held.has(id)), droppedEdits };
 }
 
 /** Put a matched record's words back into a dehydrated chart. */
@@ -365,10 +372,12 @@ export function attachLyrics(
   };
   chart.workspace = null;
 
-  if (content.pinnedLines) {
-    const pins = content.pinnedLines.map((line) => to[line] ?? null);
+  if (content.pinnedLines || content.cueLines) {
+    const pinned = new Set([...(content.pinnedLines ?? []), ...(content.cueLines ?? [])]);
+    const pins = [...pinned].map((line) => to[line] ?? null);
     changes.droppedPins = pins.filter((line) => line === null).length;
-    content.pinnedLines = [...new Set(pins.filter((line) => line !== null))].sort((a, b) => a - b);
+    content.pinnedLines = pins.filter((line) => line !== null).sort((a, b) => a - b);
+    delete content.cueLines;
   }
   if (content.lyricCues) {
     const kept: LyricCue[] = [];
@@ -381,7 +390,7 @@ export function attachLyrics(
       }
     }
     // A cue before the first line sits after the line now ahead of it, where the app looks for it.
-    const settled = matched.exact ? kept : normalizeLyricCues(kept, source.lines.length);
+    const settled = normalizeLyricCues(kept, source.lines.length);
     if (settled.length) content.lyricCues = settled;
     else delete content.lyricCues;
   }

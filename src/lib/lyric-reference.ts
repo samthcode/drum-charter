@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { matchLyricLineIndices, migrateChartPinnedLines, sectionLineRange } from './cut';
 import { encodeHashes, lineHash, lineHashes } from './lyric-fingerprint';
-import { isLrclibSource, lrclibIdOf } from './lyrics';
+import { isLrclibSource, isSameRecord, lrclibIdOf, pastLrclibLines } from './lrclib-source';
+import { wordingWriter, type Wording } from './lyric-wording';
 import { LrclibIdSchema, MarkerSchema } from './model';
 import {
   emptyLyricSource,
@@ -29,15 +30,19 @@ const index = z
   .max(MAX_LYRIC_LINES - 1);
 const count = z.number().int().min(0).max(MAX_LYRIC_CHARACTERS);
 
-/**
- * A line's wording: a whole record line by its index, or the pieces it is made of. A piece is
- * either typed text or `[line, from, to]`, words `from` up to `to` of a record line.
- */
-const WordingSchema = z.union([
+/** See `lyric-wording.ts`. */
+const WordingSchema: z.ZodType<Wording> = z.union([
   index,
-  z.array(z.union([z.string().max(MAX_LINE_CHARACTERS), z.tuple([index, count, count])])).max(5000),
+  z
+    .array(
+      z.union([
+        z.string().max(MAX_LINE_CHARACTERS),
+        z.tuple([index, count, count]),
+        z.tuple([index, count, count, z.enum(['upper', 'lower'])]),
+      ]),
+    )
+    .max(MAX_LINE_CHARACTERS * 2),
 ]);
-export type Wording = z.infer<typeof WordingSchema>;
 
 /**
  * Lines described against their originals: the record for the song, the song for a section's copy.
@@ -96,8 +101,10 @@ export type LyricReference = z.infer<typeof LyricReferenceSchema>;
 
 export type DehydratedChart = {
   /**
-   * Where the words came from. Only `lrclib` has a reference. `manual` words are the person's own
-   * and `demo` ones are DrumCharter's: carry them from the original chart, if at all. `none` is an
+   * Where the words came from. Only `lrclib` can have a reference, and has none when LRCLIB's words
+   * are left in section copies with no record to fetch them from. `manual` words are all the
+   * person's own and `demo` ones DrumCharter's: to send them, take `source.lines` and the section
+   * lines from the original chart, never its `originalSource` or `pastLyrics`. `none` is an
    * instrumental or a chart with no words.
    */
   kind: 'lrclib' | 'manual' | 'demo' | 'none';
@@ -107,98 +114,16 @@ export type DehydratedChart = {
    */
   chart: Chart;
   lyrics: LyricReference | null;
+  /** Lines of an `lrclib` chart left out because their words, or some of them, may be LRCLIB's. */
+  withheldLines: number;
 };
-
-export type Word = { text: string; start: number; end: number };
-
-/**
- * Words as the fingerprint counts them, each with the punctuation touching it, so a line that has
- * only been repunctuated since still has its words in the same places.
- */
-export function wordsOf(text: string): Word[] {
-  return Array.from(text.matchAll(/\S+/g), (match) => ({
-    text: match[0],
-    start: match.index,
-    end: match.index + match[0].length,
-  })).filter((word) => /[\p{L}\p{M}\p{N}]/u.test(word.text.normalize('NFKC')));
-}
-
-/** Shorter runs of words than this are common to unrelated lines, and may as well be typed. */
-const SHARED_RUN = 3;
-const MAX_RUNS_TRIED = 50;
-
-/** Writes lines down as references to the record, spelling out only what the record does not say. */
-function wordingWriter(record: readonly LyricLine[]) {
-  const whole = new Map<string, number>();
-  const words = record.map((line) => wordsOf(line.text));
-  const runs = new Map<string, [line: number, word: number][]>();
-  const runKey = (list: readonly Word[], at: number) =>
-    list
-      .slice(at, at + SHARED_RUN)
-      .map((word) => word.text)
-      .join(' ');
-  record.forEach((line, i) => {
-    if (!whole.has(line.text)) whole.set(line.text, i);
-    for (let at = 0; at + SHARED_RUN <= words[i].length; at++) {
-      const key = runKey(words[i], at);
-      const found = runs.get(key);
-      if (!found) runs.set(key, [[i, at]]);
-      else if (found.length < MAX_RUNS_TRIED) found.push([i, at]);
-    }
-  });
-
-  return (text: string, original?: number): Wording => {
-    if (original !== undefined && record[original].text === text) return original;
-    const same = whole.get(text);
-    if (same !== undefined) return same;
-
-    const mine = wordsOf(text);
-    /** How many words from `at` read exactly as the record's do, spaces between them included. */
-    const shared = (at: number, line: number, from: number) => {
-      const theirs = words[line];
-      let length = 0;
-      while (
-        at + length < mine.length &&
-        from + length < theirs.length &&
-        mine[at + length].text === theirs[from + length].text &&
-        (!length ||
-          text.slice(mine[at + length - 1].end, mine[at + length].start) ===
-            record[line].text.slice(theirs[from + length - 1].end, theirs[from + length].start))
-      )
-        length++;
-      return length;
-    };
-    const pieces: Exclude<Wording, number> = [];
-    let typed = 0;
-    for (let at = 0; at < mine.length;) {
-      let best = { line: 0, from: 0, length: 0 };
-      const consider = (line: number, from: number, least: number) => {
-        const length = shared(at, line, from);
-        if (length >= least && length > best.length) best = { line, from, length };
-      };
-      if (original !== undefined)
-        for (let from = 0; from < words[original].length; from++) consider(original, from, 1);
-      for (const [line, from] of runs.get(runKey(mine, at)) ?? []) consider(line, from, SHARED_RUN);
-      if (!best.length) {
-        at++;
-        continue;
-      }
-      if (mine[at].start > typed) pieces.push(text.slice(typed, mine[at].start));
-      pieces.push([best.line, best.from, best.from + best.length]);
-      at += best.length;
-      typed = mine[at - 1].end;
-    }
-    if (typed < text.length) pieces.push(text.slice(typed));
-    return pieces;
-  };
-}
 
 /** Describes lines against their originals. `as[i]` is the original that line `i` stands for. */
 function describeLines(
   lines: readonly LyricLine[],
   originals: readonly LyricLine[],
   as: readonly (number | undefined)[],
-  wording: (line: LyricLine, as?: number) => Wording,
+  wording: (line: LyricLine, at: number) => Wording,
 ): LyricRows {
   const rows: LyricRows['rows'] = [];
   lines.forEach((line, i) => {
@@ -206,7 +131,7 @@ function describeLines(
     if (original === undefined || originals[original].text !== line.text) {
       rows.push({
         ...(original !== undefined && { as: original }),
-        wording: wording(line, original),
+        wording: wording(line, i),
       });
       return;
     }
@@ -233,17 +158,18 @@ function describeLines(
 /** The LRCLIB edition the chart's words were last taken from, before any edits to them. */
 function recordOf(chart: Chart): LyricSource | null {
   const { source, originalSource: original } = chart;
-  const pristine = original && isLrclibSource(original) && original.lines.length > 0;
-  if (!source.lines.length) {
-    // Finding an instrumental edition leaves the sections holding words from the one before it.
-    return pristine && chart.content.sections.some((section) => section.lines.length)
-      ? original
-      : null;
+  if (source.lines.length) {
+    if (!isLrclibSource(source)) return null;
+    // Without an ID in common the original could be another edition, whose words nobody typed.
+    return original?.lines.length && isSameRecord(original, source) ? original : source;
   }
-  if (!isLrclibSource(source)) return null;
-  // Without an ID in common the original could be another edition, whose words nobody typed.
-  const id = lrclibIdOf(source);
-  return pristine && id !== undefined && lrclibIdOf(original) === id ? original : source;
+  // Finding an instrumental edition leaves the sections holding words from the one before it,
+  // which is the original only if most of them are there.
+  if (!original?.lines.length || !isLrclibSource(original)) return null;
+  const known = new Set(original.lines.map((line) => lineHash(line.text)));
+  const copied = chart.content.sections.flatMap((section) => section.lines);
+  const found = copied.filter((line) => known.has(lineHash(line.text))).length;
+  return found && found * 2 >= copied.length ? original : null;
 }
 
 export const withoutText = (section: Section): Section => ({ ...section, lines: [], cueIds: [] });
@@ -253,28 +179,41 @@ export function dehydrateChartLyrics(original: Chart): DehydratedChart {
   const chart = structuredClone(original);
   migrateChartPinnedLines(chart);
   const { source, content } = chart;
+  const copied = content.sections.flatMap((section) => section.lines);
   const record = recordOf(chart);
-  const words =
-    source.lines.length > 0 || content.sections.some((section) => section.lines.length > 0);
-  const lyrics = record && describeChart(chart, record);
+  let kind: DehydratedChart['kind'] = 'lrclib';
+  let described: ReturnType<typeof describeChart> = { lyrics: null, withheldLines: 0 };
+  if (record) described = describeChart(chart, record);
+  else if (!source.lines.length && !copied.length) kind = 'none';
+  else {
+    const write = wordingWriter([], pastLrclibLines(chart));
+    if (copied.some((line) => write(line, [], 0) === null))
+      described.withheldLines = source.lines.length + copied.length;
+    else kind = source.provider === 'demo' ? 'demo' : 'manual';
+  }
 
   // Every other place a chart keeps lyric text.
   delete chart.originalSource;
+  delete chart.pastLyrics;
   delete chart.analysisBaseline;
   chart.workspace = null;
   chart.source = emptyLyricSource();
   content.sections = content.sections.map(withoutText);
-  return {
-    kind: record ? 'lrclib' : !words ? 'none' : source.provider === 'demo' ? 'demo' : 'manual',
-    chart,
-    lyrics,
-  };
+  return { kind, chart, ...described };
 }
 
 /** The reference for a chart, whose sections keep a range only where it says all there is to say. */
-function describeChart(chart: Chart, record: LyricSource): LyricReference {
-  const { source, content, originalSource, analysisBaseline } = chart;
-  const write = wordingWriter(record.lines);
+function describeChart(
+  chart: Chart,
+  record: LyricSource,
+): Pick<DehydratedChart, 'lyrics' | 'withheldLines'> {
+  const { source, content, analysisBaseline } = chart;
+  const known = new Set(record.lines.map((line) => line.text));
+  const write = wordingWriter(
+    record.lines,
+    pastLrclibLines(chart).filter((line) => !known.has(line.text)),
+  );
+  let withheldLines = 0;
   const id = lrclibIdOf(record);
   const duration = record.timing?.duration ?? undefined;
   const reference: LyricReference = {
@@ -291,9 +230,12 @@ function describeChart(chart: Chart, record: LyricSource): LyricReference {
     matchLyricLineIndices(record.lines, source.lines).forEach((to, from) => {
       if (to !== null) standsFor[to] = from;
     });
-  const song = describeLines(source.lines, record.lines, standsFor, (line, as) =>
-    write(line.text, as),
-  );
+  const song = describeLines(source.lines, record.lines, standsFor, (line, i) => {
+    const wording = write(line, standsFor, i);
+    if (wording === null) withheldLines++;
+    // The record's own line stands in for a withheld one. With none, no pieces mean no line.
+    return wording ?? standsFor[i] ?? [];
+  });
   const markers = source.markers;
   const warnings = source.warnings;
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -314,21 +256,23 @@ function describeChart(chart: Chart, record: LyricSource): LyricReference {
       ...(untimed && { untimed: true as const }),
     };
 
-  // A copy may still hold words from an edition the song has since left. Nobody typed those, and
-  // this record does not have them, so say which line they stood for, if any, and not the words.
-  const known = new Set(record.lines.map((line) => lineHash(line.text)));
-  const left = new Set(
-    originalSource && isLrclibSource(originalSource)
-      ? originalSource.lines.map((line) => lineHash(line.text)).filter((hash) => !known.has(hash))
-      : [],
-  );
-  const places = new Map<string, number>();
-  source.lines.forEach((line, i) => {
-    if (!places.has(line.id)) places.set(line.id, i);
-  });
+  const firstPlaces = (lines: readonly LyricLine[]) =>
+    new Map(lines.map((line, i) => [line.id, i] as const).reverse());
+  const places = firstPlaces(source.lines);
+  // A copy can outlast its line in the song, and still have the ID the record gave it.
+  const recordPlaces = firstPlaces(record.lines);
   const copies: NonNullable<LyricReference['copies']> = [];
+  const recordLines = content.sections.map((section) =>
+    section.lines.map((line) => {
+      const place = places.get(line.id);
+      return place === undefined ? recordPlaces.get(line.id) : standsFor[place];
+    }),
+  );
+  // Sections run on from each other, so a copy with no line of the song's is still placed by them.
+  const around = recordLines.flat();
   let covered = 0;
   content.sections.forEach((section, at) => {
+    const first = recordLines.slice(0, at).reduce((sum, lines) => sum + lines.length, 0);
     const range = section.lyricRange && sectionLineRange(section, source)!;
     if (range) section.lyricRange = range;
     if (range && !section.cue && !section.candidate) {
@@ -345,22 +289,29 @@ function describeChart(chart: Chart, record: LyricSource): LyricReference {
       same(section.lines, source.lines.slice(range.start, range.end))
     )
       return;
-    const recordLine = (line: LyricLine) => standsFor[places.get(line.id) ?? -1];
-    const lines = section.lines.filter(
-      (line) => !left.has(lineHash(line.text)) || recordLine(line) !== undefined,
-    );
-    if (!lines.length) return;
-    const as = lines.map((line) => places.get(line.id));
+    const kept = section.lines.flatMap((line, i) => {
+      const as = places.get(line.id);
+      if (as !== undefined && source.lines[as].text === line.text) return { line, as, wording: 0 };
+      const wording = write(line, around, first + i);
+      if (wording === null) withheldLines++;
+      const written = wording ?? recordLines[at][i];
+      return written === undefined ? [] : { line, as, wording: written };
+    });
+    if (!kept.length) return;
+    const lines = kept.map(({ line }) => line);
     const position = new Map(lines.map((line, i) => [line.id, i]));
     const pins = section.cueIds.flatMap((cue) => position.get(cue) ?? []);
     copies.push({
       section: at,
-      ...describeLines(lines, source.lines, as, (line) =>
-        left.has(lineHash(line.text)) ? recordLine(line)! : write(line.text, recordLine(line)),
+      ...describeLines(
+        lines,
+        source.lines,
+        kept.map(({ as }) => as),
+        (_, i) => kept[i].wording,
       ),
       ...(pins.length && { pins }),
     });
   });
   if (copies.length) reference.copies = copies;
-  return reference;
+  return { lyrics: reference, withheldLines };
 }

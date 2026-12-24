@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   bestLyrics,
   hasTimedLyrics,
-  lrclibIdOf,
   matchSource,
   plainLyrics,
   rankLyrics,
   type LyricsMatch,
 } from './lyrics';
 import { remapLyricsAndCues } from './cut';
-import { ChartSchema, newChart } from './model';
+import { LRCLIB_ID, lrclibIdOf, MAX_LRCLIB_ID } from './lrclib-source';
+import { ChartSchema, LrclibIdSchema, newChart } from './model';
 import { parseLyrics } from './sectioning';
 
 const match: LyricsMatch = {
@@ -85,6 +85,11 @@ describe('lyric creation pipeline', () => {
     expect(lrclibIdOf({ ...old, attribution: 'Lyrics supplied by LRCLIB' })).toBeUndefined();
     expect(lrclibIdOf({ ...old, attribution: 'Lyrics: LRCLIB · Road (0)' })).toBeUndefined();
     expect(lrclibIdOf(parseLyrics('My own words (12)'))).toBeUndefined();
+  });
+  it('stores the same IDs that a lookup takes', () => {
+    for (const id of [1, MAX_LRCLIB_ID, MAX_LRCLIB_ID + 1, 0, -1, 1.5])
+      expect(LrclibIdSchema.safeParse(id).success, String(id)).toBe(LRCLIB_ID.test(String(id)));
+    expect(LRCLIB_ID.test(String(MAX_LRCLIB_ID + 1))).toBe(false);
   });
   it('makes a valid source from the longest title and a recording of no length', () => {
     const source = matchSource({

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { recordingId } from '@/lib/bpm-metadata';
-import { LRCLIB_ID } from '@/lib/lyrics';
+import { LRCLIB_ID } from '@/lib/lrclib-source';
 import { DEFAULT_SEARCH_PROVIDER } from '@/lib/model';
 import {
   getLyrics,
