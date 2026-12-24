@@ -349,18 +349,22 @@ export function followCount(section: Section, was: number | null) {
 export const samePlace = (a: PlaysFrom | undefined, b: PlaysFrom | undefined) =>
   a?.bar === b?.bar && !a?.loop === !b?.loop;
 
-/** What an open form's count has done to its scores: the last count it showed, and each score that
- * an automatic one has moved, with the count and place it had before that. */
+/** Where a score was last put, by the drummer or by what the form opened with, and the count its
+ * section showed then. */
+export type Began = { bars: number | null; place: PlaysFrom | undefined };
+/** What an open form's count has done to its scores: the count it last showed, and for each score
+ * where it began and where that count has it now. */
 export type Carried = {
   bars: number | null;
-  moved: Readonly<Record<string, { bars: number; place: PlaysFrom; now: PlaysFrom }>>;
+  automatic: boolean;
+  scores: Readonly<Record<string, Began & { now: PlaysFrom | undefined }>>;
 };
 
 /**
  * Bring an open form's scores up to the count it now shows, or null if they already are. An
- * automatic count takes a fill at the end along, always from the place it had to begin with, so
- * that changing the timing back puts it back. A typed count leaves scores alone, unless it is the
- * one that a moved score came from.
+ * automatic count takes a fill at the end along, always from where it began, so that changing the
+ * timing back puts it back. A typed count leaves scores alone, unless it is the one they began at,
+ * and only a score placed while it shows begins at it.
  */
 export function carryDraft(
   sheets: readonly DrumSheet[],
@@ -368,22 +372,23 @@ export function carryDraft(
   bars: number | null,
   automatic: boolean,
 ): { sheets: DrumSheet[]; carried: Carried } | null {
-  if (bars === null || bars === carried.bars) return null;
-  const moved: Record<string, Carried['moved'][string]> = {};
+  const follows = (sheet: DrumSheet) => {
+    const last = carried.scores[sheet.id];
+    return last && samePlace(last.now, sheet.playsFrom) ? last : null;
+  };
+  if (bars === carried.bars && automatic === carried.automatic && sheets.every(follows))
+    return null;
+  const scores = { ...carried.scores };
   const next = sheets.map((sheet) => {
-    const { playsFrom } = sheet;
-    const last = carried.moved[sheet.id];
-    // One the drummer has since placed by hand starts again from there.
-    const from = last && samePlace(last.now, playsFrom) ? last : null;
-    const was = from ?? (playsFrom && carried.bars && { bars: carried.bars, place: playsFrom });
-    if (!was) return sheet;
-    let now = playsFrom!;
-    if (automatic) now = carryPlace({ ...sheet, playsFrom: was.place }, was.bars, bars)!;
-    else if (bars === was.bars) now = was.place;
-    if (!samePlace(now, was.place)) moved[sheet.id] = { ...was, now };
-    return samePlace(now, playsFrom) ? sheet : { ...sheet, playsFrom: now };
+    // One new to the form, or placed by hand since, begins at the count that was showing.
+    const { bars: from, place } = follows(sheet) ?? { bars: carried.bars, place: sheet.playsFrom };
+    let now = sheet.playsFrom;
+    if (bars && bars === from) now = place;
+    else if (bars && automatic) now = carryPlace({ ...sheet, playsFrom: place }, from, bars);
+    scores[sheet.id] = { bars: from, place, now };
+    return samePlace(now, sheet.playsFrom) ? sheet : { ...sheet, playsFrom: now };
   });
-  return { sheets: next, carried: { bars, moved } };
+  return { sheets: next, carried: { bars, automatic, scores } };
 }
 
 type Places = ReadonlyMap<string, 'inside' | 'past'>;

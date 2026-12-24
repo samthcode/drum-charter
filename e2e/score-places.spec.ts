@@ -275,3 +275,21 @@ test('using the estimate keeps the bar map and a fill at the end', async ({ page
   await button(page, 'Automatic').click();
   await expect(bar(page, 'Fill', 4)).toBeChecked();
 });
+
+test('a count tried on the way to the estimate leaves the other fills where they were', async ({
+  page,
+}) => {
+  await openChart(page, false, (chart, song) => {
+    withScores(score('Middle', { bar: 4 }), score('Fill', { bar: 6 }))!(chart, song);
+    chart.content.sections[1].bars = 6;
+  });
+  await openVerse(page);
+  const count = page.getByLabel('Bar count or expression');
+  await count.fill('4');
+  await button(page, 'Use estimate · 8').click();
+  await expect(row(page, 'Fill')).toContainText('Bar 8 ·');
+  await expect(row(page, 'Middle')).toContainText('Bar 4 ·');
+  await count.fill('6');
+  await expect(row(page, 'Fill')).toContainText('Bar 6 ·');
+  await expect(row(page, 'Middle')).toContainText('Bar 4 ·');
+});

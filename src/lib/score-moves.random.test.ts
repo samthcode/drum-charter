@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mergeWithNext, splitMusic, splitSection } from './arrange';
 import { sectionBars } from './bar-count';
 import { playOrder } from './drum-form';
-import { newDrumSheet, validPolyrhythm, type Drum, type DrumSheet } from './drums';
+import { newDrumSheet, validPolyrhythm, type Drum, type DrumSheet, type PlaysFrom } from './drums';
 import {
   emptyLibrary,
   LibrarySchema,
@@ -12,6 +12,7 @@ import {
   uid,
   type Chart,
 } from './model';
+import { carryDraft, samePlace, type Carried } from './score-moves';
 import { scoresByBar } from './score-placement';
 import { barMeters } from './section-tempo';
 import { dice } from './test-dice';
@@ -161,5 +162,77 @@ describe('scores through random splits and merges', () => {
       expect(heard(chart, third.id), `seed ${seed}`).toEqual(beside);
       expectValid(chart, seed);
     }
+  });
+});
+
+describe('scores in an open form, whatever is done to its count', () => {
+  it('only takes along those last placed at the end, and puts every one back', () => {
+    let [followed, stayed, returned] = [0, 0, 0];
+    for (let seed = 1; seed <= 400; seed++) {
+      const { chance, pick, upTo } = dice(seed);
+      const place = (count: number, length: number): PlaysFrom => {
+        const loop = chance(0.15);
+        const bar = chance(0.5) ? Math.max(1, count - length + 1) : 1 + upTo(count + 1);
+        return { bar, ...(loop && { loop }) };
+      };
+      const opened = 1 + upTo(23);
+      const counts = [opened, ...Array.from({ length: 4 }, () => 1 + upTo(23))];
+      let shown = opened;
+      let sheets: DrumSheet[] = [1, 1, 2, 4].map((length, i) => {
+        const sheet = { ...newDrumSheet('4/4'), id: `${i}` };
+        sheet.bars = Array.from({ length }, () => structuredClone(sheet.bars[0]));
+        return chance(0.1) ? sheet : { ...sheet, playsFrom: place(opened, length) };
+      });
+      /** Where each was last placed, and the count that showed. */
+      const put = sheets.map(({ playsFrom }) => ({ playsFrom, count: opened }));
+      let carried: Carried = { bars: opened, automatic: false, scores: {} };
+      const show = (count: number, automatic: boolean) => {
+        shown = count;
+        const next = carryDraft(sheets, carried, count, automatic);
+        if (next) ({ sheets, carried } = next);
+      };
+      const check = (automatic: boolean, before: readonly DrumSheet[], what: string) =>
+        sheets.forEach(({ playsFrom, bars: { length } }, i) => {
+          const { playsFrom: from, count } = put[i];
+          const ended =
+            !!from &&
+            !from.loop &&
+            from.bar + length - 1 === count &&
+            !(from.bar === 1 && length > 1);
+          const said = `seed ${seed}, ${what}, score ${i}`;
+          if (!ended || shown === count) expect(playsFrom, said).toEqual(from);
+          else if (automatic)
+            expect(playsFrom, said).toEqual({ bar: Math.max(1, shown - length + 1) });
+          else expect(playsFrom, said).toEqual(before[i].playsFrom);
+          if (!ended) stayed++;
+          else if (automatic && shown !== count) followed++;
+        });
+
+      show(opened, false);
+      for (let step = 0; step < 12; step++) {
+        const before = sheets;
+        if (chance(0.3)) {
+          const i = upTo(3);
+          const playsFrom = place(shown, sheets[i].bars.length);
+          // The form tells a placing by the place having changed.
+          if (samePlace(playsFrom, sheets[i].playsFrom)) continue;
+          sheets = sheets.map((s, n) => (n === i ? { ...s, playsFrom } : s));
+          put[i] = { playsFrom, count: shown };
+          show(shown, carried.automatic);
+          check(carried.automatic, before, `step ${step} placed`);
+        } else {
+          const automatic = chance(0.5);
+          show(pick(counts), automatic);
+          check(automatic, before, `step ${step} ${automatic ? 'auto' : 'typed'} ${shown}`);
+        }
+      }
+      // Each goes back to where it was placed, typed or worked out.
+      for (const [i, { playsFrom, count }] of put.entries()) {
+        show(count, chance(0.5));
+        expect(sheets[i].playsFrom, `seed ${seed}, back to ${count}`).toEqual(playsFrom);
+        returned++;
+      }
+    }
+    expect(Math.min(followed, stayed, returned)).toBeGreaterThan(1000);
   });
 });

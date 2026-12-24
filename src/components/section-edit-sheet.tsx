@@ -98,7 +98,7 @@ function sectionDraft(section: Section) {
     // keeps it rather than letting it follow.
     barsTouched: false,
     music: sheetsDraft(section.sheets),
-    carried: { bars: sectionBars(section), moved: {} } as Carried,
+    carried: { bars: sectionBars(section), automatic: false, scores: {} } as Carried,
     /** Other sections to give this section's scores to, or take them from. */
     reuse: {} as ReuseChoices,
     notes: noteText(section),
