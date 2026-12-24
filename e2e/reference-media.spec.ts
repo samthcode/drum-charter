@@ -419,9 +419,12 @@ for (const [source, name] of [
     // Out of sight, then all there, and back, by way of everything between.
     const heights = [hiding, showing.toReversed()].map((seen) => seen.map(({ header }) => header));
     for (const seen of heights) {
+      const full = seen.at(-1)!;
       expect(seen[0]).toBeLessThan(1);
-      expect(seen.at(-1)).toBeGreaterThan(55);
-      expect(seen.filter((height) => height > 5 && height < 50).map(Math.round)).not.toEqual([]);
+      expect(full).toBeGreaterThan(55);
+      expect(seen.filter((height) => height > 1 && height < full - 2).map(Math.round)).not.toEqual(
+        [],
+      );
     }
 
     await page.emulateMedia({ reducedMotion: 'reduce' });

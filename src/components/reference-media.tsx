@@ -635,6 +635,12 @@ export function ReferenceStage({
       delete element.dataset.carrying;
     };
     motion.onfinish = () => {
+      // Commit the resting inset before `data-gliding` leaves, or a late frame can launch a CSS
+      // width transition on the dock after its position has already landed.
+      if (glides) {
+        glide?.cancel();
+        void shell.getBoundingClientRect();
+      }
       if (closing) {
         media.hidden();
         return;
