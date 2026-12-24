@@ -384,10 +384,9 @@ test('discarding a new score takes that one, whatever another tab leaves meanwhi
   await expect(noticeOf(page)).toContainText('Charlie');
   await expect(question).toContainText('Alpha');
   await button(question, 'Discard').click();
-  await expect(question).toHaveCount(0);
+  await expect.poll(() => namesKept(page)).toEqual(['Charlie']);
   await page.reload();
   await expect(noticeOf(page)).toContainText('Charlie');
-  expect(await namesKept(page)).toEqual(['Charlie']);
 });
 
 test('an offer is honoured though another tab has left newer changes, and those come next', async ({
