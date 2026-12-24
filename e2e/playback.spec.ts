@@ -9,6 +9,7 @@ import {
   uid,
   type SetlistEntryRecord as Entry,
 } from '../src/lib/model';
+import { dragDown, sideways } from './pill-helpers';
 
 const button = (scope: Page | Locator, name: string | RegExp) =>
   scope.getByRole('button', { name, exact: true });
@@ -166,11 +167,6 @@ async function open(page: Page, name: string) {
     .click();
   return page.getByRole('dialog', { name, exact: true });
 }
-/** How far each open sheet could be scrolled sideways. */
-const sideways = (page: Page) =>
-  page
-    .locator('dialog[open] .pill-sheet-body')
-    .evaluateAll((bodies) => bodies.map((body) => body.scrollWidth - body.clientWidth));
 const AT_ONCE = { player: { tempo: 160, countIn: 'none' } };
 
 // Downloads must be seen and blocked here, and a service worker can come between them and the test.
@@ -180,28 +176,57 @@ test.beforeEach(({ page }) => listen(page));
 test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test('a score plays from its preview, follows its bars and stops when it is closed', async ({
-    page,
-  }) => {
-    await library(page, AT_ONCE);
-    const sheet = await preview(page);
-    expect(await sideways(page)).toEqual([0]);
-    await button(sheet, 'Play').tap();
-    await expect(sheet.getByText('Bar 2', { exact: true })).toBeVisible({ timeout: 10_000 });
-    expect(await sideways(page)).toEqual([0]);
-    expect(await sounding(page)).toBe(true);
+  test(
+    'a score plays from its preview, follows its bars and stops when it is closed',
+    { tag: '@safari' },
+    async ({ page }) => {
+      await library(page, AT_ONCE);
+      const sheet = await preview(page);
+      expect(await sideways(page)).toEqual([0]);
+      await button(sheet, 'Play').tap();
+      await expect(sheet.getByText('Bar 2', { exact: true })).toBeVisible({ timeout: 10_000 });
+      expect(await sideways(page)).toEqual([0]);
+      expect(await sounding(page)).toBe(true);
 
-    await button(sheet, 'Pause').tap();
-    const at = await drums(page);
-    await page.waitForTimeout(600);
-    expect(await drums(page)).toBe(at);
+      await button(sheet, 'Pause').tap();
+      const at = await drums(page);
+      await page.waitForTimeout(600);
+      expect(await drums(page)).toBe(at);
 
-    await button(sheet, 'Play').tap();
-    await expect(button(sheet, 'Pause')).toBeVisible();
-    await sheet.getByRole('button', { name: /^Close/ }).tap();
-    await expect(sheet).toBeHidden();
-    expect(await sounding(page)).toBe(false);
-  });
+      await button(sheet, 'Play').tap();
+      await expect(button(sheet, 'Pause')).toBeVisible();
+      await sheet.getByRole('button', { name: /^Close/ }).tap();
+      await expect(sheet).toBeHidden();
+      expect(await sounding(page)).toBe(false);
+    },
+  );
+
+  test(
+    'the player keeps its place below the music, however far that scrolls',
+    { tag: '@safari' },
+    async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 460 });
+      await library(page, AT_ONCE);
+      const sheet = await preview(page);
+      const player = sheet.getByRole('group', { name: 'Playback' });
+      const music = sheet.locator('.pill-sheet-body');
+      const ends = () =>
+        music.evaluate((el) => ({ end: el.getBoundingClientRect().bottom, at: el.scrollTop }));
+      await expect(sheet.getByRole('button', { name: 'Play', exact: true })).toBeFocused();
+      const { end, at } = await ends();
+      expect(at).toBe(0);
+      const { y } = (await player.boundingBox())!;
+      // Within the scrolling part it would bounce with the music at the end, on a phone.
+      expect(y).toBeGreaterThanOrEqual(end);
+      await music.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
+      expect((await ends()).at).toBeGreaterThan(0);
+      expect((await player.boundingBox())!.y).toBe(y);
+
+      // It is part of the sheet, so pulling it down closes that.
+      await dragDown(player, [60, 120, 180, 240]);
+      await expect(sheet).toBeHidden();
+    },
+  );
 
   test('a range of bars goes round until it is stopped', async ({ page }) => {
     await library(page, AT_ONCE);
@@ -215,32 +240,38 @@ test.describe('phone', () => {
       await expect(sheet.getByText(bar, { exact: true })).toBeVisible({ timeout: 15_000 });
   });
 
-  test('the score being written plays, with changes heard as they are made', async ({ page }) => {
-    await page.goto('/sheet-music');
-    await button(page, 'New score').first().tap();
-    const editor = editorOf(page);
-    await expect(button(editor, 'Play')).toBeDisabled();
-    await button(editor, 'Snare').tap();
-    await button(editor, 'Add bar').tap();
-    await button(editor, 'Kick').tap();
-    await button(editor, 'Bar 1').tap();
+  test(
+    'the score being written plays, with changes heard as they are made',
+    { tag: '@safari' },
+    async ({ page }) => {
+      await page.goto('/sheet-music');
+      await button(page, 'New score').first().tap();
+      const editor = editorOf(page);
+      await expect(button(editor, 'Play')).toBeDisabled();
+      await button(editor, 'Snare').tap();
+      await button(editor, 'Add bar').tap();
+      await button(editor, 'Kick').tap();
+      await button(editor, 'Bar 1').tap();
 
-    await button(editor, 'Play').tap();
-    const second = button(editor, 'Bar 2');
-    await expect(second).toHaveAttribute('data-playing', '', { timeout: 10_000 });
-    // The music shows the bar it has reached, until something is written.
-    await expect(second).toHaveAttribute('aria-pressed', 'true');
-    await expect(button(editor, 'Bar 1')).toHaveAttribute('data-playing', '', { timeout: 10_000 });
-    await button(editor, 'Hi-hat').tap();
-    await expect(button(editor, 'Pause')).toBeVisible();
-    expect(await sideways(page)).toEqual([0]);
+      await button(editor, 'Play').tap();
+      const second = button(editor, 'Bar 2');
+      await expect(second).toHaveAttribute('data-playing', '', { timeout: 10_000 });
+      // The music shows the bar it has reached, until something is written.
+      await expect(second).toHaveAttribute('aria-pressed', 'true');
+      await expect(button(editor, 'Bar 1')).toHaveAttribute('data-playing', '', {
+        timeout: 10_000,
+      });
+      await button(editor, 'Hi-hat').tap();
+      await expect(button(editor, 'Pause')).toBeVisible();
+      expect(await sideways(page)).toEqual([0]);
 
-    await button(editor, 'Loop, whole score').tap();
-    await expect(button(editor, 'Loop, this bar')).toBeVisible();
-    await button(editor, 'Stop').tap();
-    await expect(button(editor, 'Play')).toBeVisible();
-    expect(await sounding(page)).toBe(false);
-  });
+      await button(editor, 'Loop, whole score').tap();
+      await expect(button(editor, 'Loop, this bar')).toBeVisible();
+      await button(editor, 'Stop').tap();
+      await expect(button(editor, 'Play')).toBeVisible();
+      expect(await sounding(page)).toBe(false);
+    },
+  );
 
   test('a hit sounds as it is written, unless Settings turns that off', async ({ page }) => {
     await page.goto('/sheet-music');

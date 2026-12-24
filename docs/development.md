@@ -44,7 +44,8 @@ On a device, install from HTTPS, open online, then quit and relaunch in aeroplan
 `.github/workflows/ci.yml` runs on pull requests and on pushes to `main`, as parallel jobs:
 
 - **Static:** `format:check`, `next typegen` then `typecheck` (so `tsc` also checks page and route exports against Next's generated route types), `lint` and `npm test`.
-- **Browser tests:** six shards (`playwright test --shard=n/6`), each making its own production build and running a sixth of the suite. They restore Turbopack's build cache (`.next/cache`), skip Next's own type-check (`NEXT_SKIP_TYPECHECK=1`, since the static job runs `tsc`) and use the runner image's Google Chrome instead of downloading a browser.
+- **Browser tests:** six shards (`playwright test --project=chromium --shard=n/6`), each making its own production build and running a sixth of the suite. They restore Turbopack's build cache (`.next/cache`), skip Next's own type-check (`NEXT_SKIP_TYPECHECK=1`, since the static job runs `tsc`) and use the runner image's Google Chrome instead of downloading a browser.
+- **Safari tests:** one job runs the few tests tagged `@safari` in Playwright's WebKit.
 - **`check`:** passes only when every job above passes. The `main` ruleset requires this check by name, so keep it when changing the jobs.
 
 Feature-branch pushes without a pull request are not validated, and a new commit cancels the previous run for the same branch. Failed shards upload their traces and screenshots as `browser-test-diagnostics-<n>`.
@@ -52,7 +53,7 @@ Feature-branch pushes without a pull request are not validated, and a new commit
 ## Browser tests
 
 ```sh
-npx playwright install chromium  # not needed if /usr/bin/google-chrome exists
+npx playwright install webkit chromium  # chromium not needed if /usr/bin/google-chrome exists
 npm run test:e2e
 ```
 
@@ -62,6 +63,8 @@ Test the production build (POSIX shell):
 npm run build
 PLAYWRIGHT_PORT=3101 PLAYWRIGHT_PRODUCTION=1 npm run test:e2e
 ```
+
+Tests tagged `@safari` also run in WebKit, as an iPhone (`--project=safari`). Tag a test only when it covers something Safari does its own way: sheet scrolling and swipes, form control sizes, focus and keys, audio, IndexedDB or downloads. Don't repeat the whole suite there. It is not Safari itself: the bounce at the end of a scroll, the real keyboard and the toolbars need a phone.
 
 | Variable                         | Effect                                                        |
 | -------------------------------- | ------------------------------------------------------------- |

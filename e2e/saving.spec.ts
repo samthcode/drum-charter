@@ -77,22 +77,26 @@ test('an edit is saved as the app goes to the background, with no timer left to 
   await expect.poll(async () => (await chartOnDisk(page, first.chart.id)).view).toBe('chart');
 });
 
-test('an edit made in the moment before a reload is still there after it', async ({ page }) => {
-  const { first } = await importLibrary(page);
-  await page.goto(`/charts/${first.chart.id}/edit`);
-  const toggle = page.getByRole('button', { name: 'Show lyrics', exact: true });
-  await expect(toggle).toBeVisible();
-  page.on('dialog', (dialog) => dialog.accept());
-  await Promise.all([
-    page.waitForEvent('load'),
-    toggle.evaluate((button: HTMLElement) => {
-      button.click();
-      setTimeout(() => window.location.reload(), 0);
-    }),
-  ]);
-  await expect(page.getByRole('button', { name: 'Show chart', exact: true })).toBeVisible();
-  await expect.poll(async () => (await chartOnDisk(page, first.chart.id)).view).toBe('lyrics');
-});
+test(
+  'an edit made in the moment before a reload is still there after it',
+  { tag: '@safari' },
+  async ({ page }) => {
+    const { first } = await importLibrary(page);
+    await page.goto(`/charts/${first.chart.id}/edit`);
+    const toggle = page.getByRole('button', { name: 'Show lyrics', exact: true });
+    await expect(toggle).toBeVisible();
+    page.on('dialog', (dialog) => dialog.accept());
+    await Promise.all([
+      page.waitForEvent('load'),
+      toggle.evaluate((button: HTMLElement) => {
+        button.click();
+        setTimeout(() => window.location.reload(), 0);
+      }),
+    ]);
+    await expect(page.getByRole('button', { name: 'Show chart', exact: true })).toBeVisible();
+    await expect.poll(async () => (await chartOnDisk(page, first.chart.id)).view).toBe('lyrics');
+  },
+);
 
 test('an export setting still settling is saved with it', async ({ page }) => {
   const { first } = await importLibrary(page);

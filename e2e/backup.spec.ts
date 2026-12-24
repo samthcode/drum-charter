@@ -51,14 +51,18 @@ function damage({ library, first }: ReturnType<typeof setlistFixture>) {
   section.changes = [{ id: 'far-bar', bar: 10_007, bpm: 100, meter: '', note: '' }];
 }
 
-test('a backup is only called safe once its own file has been opened again', async ({ page }) => {
-  const fixture = setlistFixture();
-  await open(page, fixture.library);
-  const file = await download(page, backUp(page));
-  await expect(toast(page, SAFE)).toBeVisible();
-  await expect(page.getByText(/^Backed up /)).toBeVisible();
-  expect(file.library.songs).toHaveLength(fixture.library.songs.length);
-});
+test(
+  'a backup is only called safe once its own file has been opened again',
+  { tag: '@safari' },
+  async ({ page }) => {
+    const fixture = setlistFixture();
+    await open(page, fixture.library);
+    const file = await download(page, backUp(page));
+    await expect(toast(page, SAFE)).toBeVisible();
+    await expect(page.getByText(/^Backed up /)).toBeVisible();
+    expect(file.library.songs).toHaveLength(fixture.library.songs.length);
+  },
+);
 
 test('a backup with something damaged in it is still given, but never as a success', async ({
   page,

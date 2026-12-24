@@ -220,31 +220,35 @@ test.describe('touch with the keyboard up', () => {
     await expect(page.getByRole('heading', { name: song.title, exact: true })).toBeVisible();
   });
 
-  test('bar presets, field switches and save work on the first tap', async ({ page }) => {
-    const fixture = await setup(page, { width: 360, height: 780 });
-    await page.goto(`/charts/${fixture.first.chart.id}/edit`);
-    await page.getByRole('button', { name: 'Edit Verse 1 type', exact: true }).tap();
-    const sheet = page.getByRole('dialog');
-    const bars = sheet.getByLabel('Bar count or expression');
-    await bars.tap();
-    await expect(bars).toBeFocused();
-    await showKeyboard(page, 360);
-    const preset = sheet.getByRole('button', { name: '16', exact: true });
-    await preset.tap();
-    await expect(bars).toHaveValue('16');
-    await expect(bars).toBeFocused();
-    await expect(preset).toHaveAttribute('aria-pressed', 'true');
-    await sheet.getByRole('button', { name: 'Unset' }).tap();
-    await expect(bars).toHaveValue('');
-    await bars.fill('12');
-    await sheet.getByLabel('Section notes').tap();
-    await expect(sheet.getByLabel('Section notes')).toBeFocused();
-    await sheet.getByRole('button', { name: 'Save', exact: true }).tap();
-    await showKeyboard(page, null);
-    await expect(sheet).toHaveCount(0);
-    await page.getByRole('button', { name: 'Edit Verse 1 type', exact: true }).tap();
-    await expect(bars).toHaveValue('12');
-  });
+  test(
+    'bar presets, field switches and save work on the first tap',
+    { tag: '@safari' },
+    async ({ page }) => {
+      const fixture = await setup(page, { width: 360, height: 780 });
+      await page.goto(`/charts/${fixture.first.chart.id}/edit`);
+      await page.getByRole('button', { name: 'Edit Verse 1 type', exact: true }).tap();
+      const sheet = page.getByRole('dialog');
+      const bars = sheet.getByLabel('Bar count or expression');
+      await bars.tap();
+      await expect(bars).toBeFocused();
+      await showKeyboard(page, 360);
+      const preset = sheet.getByRole('button', { name: '16', exact: true });
+      await preset.tap();
+      await expect(bars).toHaveValue('16');
+      await expect(bars).toBeFocused();
+      await expect(preset).toHaveAttribute('aria-pressed', 'true');
+      await sheet.getByRole('button', { name: 'Unset' }).tap();
+      await expect(bars).toHaveValue('');
+      await bars.fill('12');
+      await sheet.getByLabel('Section notes').tap();
+      await expect(sheet.getByLabel('Section notes')).toBeFocused();
+      await sheet.getByRole('button', { name: 'Save', exact: true }).tap();
+      await showKeyboard(page, null);
+      await expect(sheet).toHaveCount(0);
+      await page.getByRole('button', { name: 'Edit Verse 1 type', exact: true }).tap();
+      await expect(bars).toHaveValue('12');
+    },
+  );
 
   test('Bars stays editable through repeated keyboard dismissal and a rapid resize', async ({
     page,

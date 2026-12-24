@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { linkedMusicCopy, newDrumSheet, type DrumSheet } from '../src/lib/drums';
 import { openChart } from './chart-fixture';
+import { sideways } from './pill-helpers';
 
 test.use({ viewport: { width: 360, height: 780 } });
 
@@ -43,7 +44,7 @@ test('one tap plays a groove through the whole section', async ({ page }) => {
   await expect(row(page, 'Groove')).toContainText('From bar 1');
   await expect(bar(page, 'Groove', 1)).toBeChecked();
   // Settings had left scores out of Play, so that is offered where it matters.
-  const playing = dialog(page).getByRole('switch', { name: /^Play scores with the chart/ });
+  const playing = dialog(page).getByRole('switch', { name: /^Hear scores when playing charts/ });
   await expect(playing).not.toBeChecked();
   await playing.click();
   await expect(playing).toBeChecked();
@@ -56,38 +57,58 @@ test('one tap plays a groove through the whole section', async ({ page }) => {
   await expect(row(page, 'Groove')).toContainText('Silent');
 });
 
-test('a fill goes to the end, and a tap, a drag or the keys move it', async ({ page }) => {
-  await openChart(page, false, withScores(score('Fill'), score('Groove', { bar: 1, loop: true })));
-  await openVerse(page);
-  await row(page, 'Fill').click();
-  await plays(page, 'Once').click();
-  await expect(bar(page, 'Fill', 8)).toBeChecked();
-  await expect(bar(page, 'Fill', 7)).toHaveAccessibleName('Bar 7, plays Groove');
+test(
+  'a fill goes to the end, and a tap, a drag or the keys move it',
+  { tag: '@safari' },
+  async ({ page }) => {
+    await openChart(
+      page,
+      false,
+      withScores(score('Fill'), score('Groove', { bar: 1, loop: true })),
+    );
+    await openVerse(page);
+    await row(page, 'Fill').click();
+    await plays(page, 'Once').click();
+    await expect(bar(page, 'Fill', 8)).toBeChecked();
+    await expect(bar(page, 'Fill', 7)).toHaveAccessibleName('Bar 7, plays Groove');
+    expect(await sideways(page)).toEqual([0]);
+    // A finger can land anywhere in a bar's cell. Safari sizes a radio button its own way.
+    const unpressable = await map(page, 'Fill')
+      .locator('label')
+      .evaluateAll((cells) =>
+        cells.filter((cell) => {
+          const radio = cell.querySelector('input')!.getBoundingClientRect();
+          const box = cell.getBoundingClientRect();
+          return radio.height < box.height - 4 || radio.width < box.width - 4;
+        }),
+      );
+    expect(unpressable).toHaveLength(0);
 
-  await bar(page, 'Fill', 4).click();
-  await expect(row(page, 'Fill')).toContainText('Bar 4');
-  const from = (await bar(page, 'Fill', 4).boundingBox())!;
-  const to = (await bar(page, 'Fill', 6).boundingBox())!;
-  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 6 });
-  await page.mouse.up();
-  await expect(bar(page, 'Fill', 6)).toBeChecked();
-  await bar(page, 'Fill', 6).focus();
-  await page.keyboard.press('ArrowRight');
-  await expect(bar(page, 'Fill', 7)).toBeChecked();
-  await page.keyboard.press('Home');
-  await expect(bar(page, 'Fill', 1)).toBeFocused();
-  await page.keyboard.press('End');
-  await expect(bar(page, 'Fill', 8)).toBeChecked();
+    await bar(page, 'Fill', 4).click();
+    await expect(row(page, 'Fill')).toContainText('Bar 4');
+    const from = (await bar(page, 'Fill', 4).boundingBox())!;
+    const to = (await bar(page, 'Fill', 6).boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 6 });
+    await page.mouse.up();
+    await expect(bar(page, 'Fill', 6)).toBeChecked();
+    await bar(page, 'Fill', 6).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(bar(page, 'Fill', 7)).toBeChecked();
+    await page.keyboard.press('Home');
+    await expect(bar(page, 'Fill', 1)).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(bar(page, 'Fill', 8)).toBeChecked();
 
-  // On the chart they stand in the order they play, whichever was added first.
-  await button(page, 'Save').click();
-  await expect(onChart(page)).toHaveCount(2);
-  await expect(onChart(page).first()).toHaveAccessibleName(/^Preview Groove .*plays from bar 1/);
-  await expect(onChart(page).last()).toHaveAccessibleName(/^Preview Fill .*plays bar 8/);
-  await expect(onChart(page).last()).toContainText('Bar 8');
-});
+    // On the chart they stand in the order they play, whichever was added first.
+    await button(page, 'Save').click();
+    await expect(onChart(page)).toHaveCount(2);
+    await expect(onChart(page).first()).toHaveAccessibleName(/^Preview Groove .*plays from bar 1/);
+    await expect(onChart(page).last()).toHaveAccessibleName(/^Preview Fill .*plays bar 8/);
+    await expect(onChart(page).last()).toContainText('Bar 8');
+  },
+);
 
 test('a start past the end of a shortened section is kept and explained', async ({ page }) => {
   await openChart(page, false, withScores(score('Fill', { bar: 8 })));

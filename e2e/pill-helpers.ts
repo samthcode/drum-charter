@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /**
  * Open Chart Sheet's two-page More PillSheet and click an action button inside it,
@@ -139,4 +139,37 @@ export async function openPillSearch(page: Page) {
  */
 export async function seeWhatIsThere(page: Page) {
   await page.waitForTimeout(350);
+}
+
+/** How far each open sheet could be scrolled sideways, which should be nowhere. */
+export const sideways = (page: Page) =>
+  page
+    .locator('dialog[open] .pill-sheet-body')
+    .evaluateAll((bodies) => bodies.map((body) => body.scrollWidth - body.clientWidth));
+
+/** Drag a finger down over an element by each of `steps` pixels in turn. Made by hand, as only
+ * Chromium can be sent real touches. */
+export async function dragDown(target: Locator, steps: number[]) {
+  await target.evaluate(async (el, steps) => {
+    const box = el.getBoundingClientRect();
+    const clientX = box.left + box.width / 2;
+    const top = box.top + box.height / 2;
+    const send = (type: string, clientY: number) => {
+      const touch = { identifier: 1, target: el, clientX, clientY };
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.assign(event, {
+        touches: type === 'touchend' ? [] : [touch],
+        changedTouches: [touch],
+      });
+      el.dispatchEvent(event);
+    };
+    send('touchstart', top);
+    for (const step of steps) {
+      await new Promise(requestAnimationFrame);
+      send('touchmove', top + step);
+    }
+    // Held still for a moment, so that lifting is not a flick.
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    send('touchend', top + steps.at(-1)!);
+  }, steps);
 }

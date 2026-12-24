@@ -178,95 +178,101 @@ for (const { name, width, height, reducedMotion } of [
       await expect(button(repeats, 'Replace and link')).toBeVisible();
     });
 
-    test('a press that is not a tap counts where a tap has just turned the page', async ({
-      page,
-    }) => {
-      const section = await openSection(page);
-      const form = openSheets(page);
-      const row = page.locator('.timeline-row').first().locator('[data-field="notes"]');
-      /** What a press other than by pointer sends: Safari gives it the middle of the button. */
-      const press = (detail: number, key?: string) =>
-        button(form, 'Save').evaluate(
-          (save, { detail, key }) => {
-            const { left, top, width, height } = save.getBoundingClientRect();
-            if (key) save.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
-            const [clientX, clientY] = [left + width / 2, top + height / 2];
-            save.dispatchEvent(
-              new MouseEvent('click', {
-                bubbles: true,
-                cancelable: true,
-                detail,
-                clientX,
-                clientY,
-              }),
-            );
-          },
-          { detail, key },
-        );
-      for (const [detail, key, wait] of [
-        [0, 'Enter', false],
-        [1, 'Enter', false],
-        [0, undefined, false],
-        // As the app sends for a tap on a sheet that moved. It is one, so it waits its turn.
-        [1, undefined, true],
-      ] as const) {
-        await section.getByRole('button', { name: /^Timing/ }).click();
-        await atRest(form);
-        await button(form, 'Done').click();
+    test(
+      'a press that is not a tap counts where a tap has just turned the page',
+      { tag: '@safari' },
+      async ({ page }) => {
+        const section = await openSection(page);
+        const form = openSheets(page);
+        const row = page.locator('.timeline-row').first().locator('[data-field="notes"]');
+        /** What a press other than by pointer sends: Safari gives it the middle of the button. */
+        const press = (detail: number, key?: string) =>
+          button(form, 'Save').evaluate(
+            (save, { detail, key }) => {
+              const { left, top, width, height } = save.getBoundingClientRect();
+              if (key) save.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+              const [clientX, clientY] = [left + width / 2, top + height / 2];
+              save.dispatchEvent(
+                new MouseEvent('click', {
+                  bubbles: true,
+                  cancelable: true,
+                  detail,
+                  clientX,
+                  clientY,
+                }),
+              );
+            },
+            { detail, key },
+          );
+        for (const [detail, key, wait] of [
+          [0, 'Enter', false],
+          [1, 'Enter', false],
+          [0, undefined, false],
+          // As the app sends for a tap on a sheet that moved. It is one, so it waits its turn.
+          [1, undefined, true],
+        ] as const) {
+          await section.getByRole('button', { name: /^Timing/ }).click();
+          await atRest(form);
+          await button(form, 'Done').click();
+          await expect(section).toBeVisible();
+          if (wait) await seeWhatIsThere(page);
+          await press(detail, key);
+          await expect(form).toHaveCount(0);
+          await seeWhatIsThere(page);
+          await row.click();
+          await expect(section).toBeVisible();
+          await atRest(form);
+        }
+      },
+    );
+
+    test(
+      'sheets three deep each close onto the one beneath, then the dock',
+      { tag: '@safari' },
+      async ({ page }) => {
+        const section = await openSection(page);
+        await watchDock(page);
+        await expect(section).not.toHaveAttribute('data-stacked');
+        await button(section, 'Add sheet music').click();
+        const editor = sheet(page, 'Write sheet music');
+        await expect(editor).toHaveAttribute('data-stacked');
+        await expect(section).toHaveAttribute('data-covered');
+        await button(editor, 'Hi-hat').click();
+
+        for (const [opener, title] of [
+          ['Other repeats', 'Repeats'],
+          ['Phrase', 'Phrase'],
+        ]) {
+          await button(editor, opener).click();
+          await expect(sheet(page, title)).toHaveAttribute('data-stacked');
+          await expect(openSheets(page)).toHaveCount(3);
+          await expect(editor).toHaveAttribute('data-covered');
+          await page.keyboard.press('Escape');
+          await expect(openSheets(page)).toHaveCount(2);
+          await expect(editor).not.toHaveAttribute('data-covered');
+          await expect(button(editor, opener)).toBeFocused();
+        }
+
+        const discard = sheet(page, 'Discard changes?');
+        await button(editor, 'Cancel sheet music').click();
+        await expect(discard).toHaveAttribute('data-stacked');
+        await button(discard, 'Keep editing').click();
+        await expect(discard).toBeHidden();
+        await expect(button(editor, 'Hi-hat')).toHaveAttribute('aria-pressed', 'true');
+
+        await button(editor, 'Cancel sheet music').click();
+        await button(discard, 'Discard').click();
+        await expect(editor).toBeHidden();
         await expect(section).toBeVisible();
-        if (wait) await seeWhatIsThere(page);
-        await press(detail, key);
-        await expect(form).toHaveCount(0);
-        await seeWhatIsThere(page);
-        await row.click();
-        await expect(section).toBeVisible();
-        await atRest(form);
-      }
-    });
+        await expect(section).not.toHaveAttribute('data-covered');
+        await expect(page.locator('.pill-dock-stage')).toHaveAttribute('data-early-returns', '0');
 
-    test('sheets three deep each close onto the one beneath, then the dock', async ({ page }) => {
-      const section = await openSection(page);
-      await watchDock(page);
-      await expect(section).not.toHaveAttribute('data-stacked');
-      await button(section, 'Add sheet music').click();
-      const editor = sheet(page, 'Write sheet music');
-      await expect(editor).toHaveAttribute('data-stacked');
-      await expect(section).toHaveAttribute('data-covered');
-      await button(editor, 'Hi-hat').click();
-
-      for (const [opener, title] of [
-        ['Other repeats', 'Repeats'],
-        ['Phrase', 'Phrase'],
-      ]) {
-        await button(editor, opener).click();
-        await expect(sheet(page, title)).toHaveAttribute('data-stacked');
-        await expect(openSheets(page)).toHaveCount(3);
-        await expect(editor).toHaveAttribute('data-covered');
-        await page.keyboard.press('Escape');
-        await expect(openSheets(page)).toHaveCount(2);
-        await expect(editor).not.toHaveAttribute('data-covered');
-        await expect(button(editor, opener)).toBeFocused();
-      }
-
-      const discard = sheet(page, 'Discard changes?');
-      await button(editor, 'Cancel sheet music').click();
-      await expect(discard).toHaveAttribute('data-stacked');
-      await button(discard, 'Keep editing').click();
-      await expect(discard).toBeHidden();
-      await expect(button(editor, 'Hi-hat')).toHaveAttribute('aria-pressed', 'true');
-
-      await button(editor, 'Cancel sheet music').click();
-      await button(discard, 'Discard').click();
-      await expect(editor).toBeHidden();
-      await expect(section).toBeVisible();
-      await expect(section).not.toHaveAttribute('data-covered');
-      await expect(page.locator('.pill-dock-stage')).toHaveAttribute('data-early-returns', '0');
-
-      await button(section, 'Cancel').click();
-      await expect(openSheets(page)).toHaveCount(0);
-      await button(page, 'More chart actions').click();
-      await expect(sheet(page, 'More chart actions')).not.toHaveAttribute('data-stacked');
-    });
+        await button(section, 'Cancel').click();
+        await expect(openSheets(page)).toHaveCount(0);
+        await button(page, 'More chart actions').click();
+        await expect(sheet(page, 'More chart actions')).not.toHaveAttribute('data-stacked');
+      },
+    );
 
     test('a sheet replacing a stacked one stays stacked on the same sheet', async ({ page }) => {
       const section = await openSection(page);
