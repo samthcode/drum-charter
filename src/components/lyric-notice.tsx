@@ -60,10 +60,10 @@ export function useLyricNotice({
         </>
       }
     >
-      <p className="muted">
+      <p>
         DrumCharter doesn’t license song lyrics — they stay on your device for personal use. Only
-        print, export or share lyrics where you have permission. You can always {mode} a chart
-        without lyrics.
+        print, export or share lyrics where you have permission.
+        {lyrics.omittable ? ` You can always ${mode} a chart without lyrics.` : ''}
       </p>
     </PillSheet>
   );

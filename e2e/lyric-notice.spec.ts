@@ -182,6 +182,7 @@ test('a setlist goes without any lyrics; a lyrics-only chart cannot', async ({ p
   await savePdf(page).click();
   await expect(notice(page).getByRole('button', { name: 'Continue' })).toBeVisible();
   await expect(notice(page).getByRole('button', { name: 'Without lyrics' })).toHaveCount(0);
+  await expect(notice(page)).not.toContainText('without lyrics');
 
   await page.goto(`/setlists/${fixture.setlist.id}/export`);
   await page.getByRole('button', { name: 'Text, Plain text', exact: true }).click();
@@ -230,7 +231,7 @@ test.describe('on a phone', () => {
       await page.waitForTimeout(2000);
       await savePdf(page).click();
       await expect(notice(page)).toBeVisible();
-      await page.waitForTimeout(2000);
+      if (choice === 'Without lyrics') await page.waitForTimeout(2000);
       await press(page, choice);
       await expect
         .poll(() => page.evaluate(() => (window as unknown as { shared: unknown }).shared))

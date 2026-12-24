@@ -297,7 +297,7 @@ function useDocumentTitle(title: string) {
   }, [title]);
 }
 
-type PdfJob = { pages: Page[]; bytes?: Uint8Array; promise: Promise<Uint8Array> };
+type PdfJob = { pages: Page[]; bytes?: Uint8Array; failed?: boolean; promise: Promise<Uint8Array> };
 
 function makePdf(pages: Page[], title: string): PdfJob {
   const job: PdfJob = {
@@ -308,7 +308,9 @@ function makePdf(pages: Page[], title: string): PdfJob {
     (bytes) => {
       job.bytes = bytes;
     },
-    () => {},
+    () => {
+      job.failed = true;
+    },
   );
   return job;
 }
@@ -470,30 +472,40 @@ function ExportEditor({ subject }: { subject: Subject }) {
   }, [pages, format, subject.blocked, subject.fileName]);
 
   const deliver = useCallback(
-    (bytes: Uint8Array) => {
+    (bytes: Uint8Array, undoChoice?: Choice) => {
       const name = `${subject.fileName}.pdf`;
       const file = new File([bytes as BlobPart], name, { type: 'application/pdf' });
+      const undo = undoChoice
+        ? { action: { label: 'Undo', onClick: () => setChoice(undoChoice) } }
+        : undefined;
       const download = () => {
         downloadFile(name, file, 'application/pdf');
-        showToast('PDF downloaded');
+        showToast(undoChoice ? 'PDF downloaded without lyrics' : 'PDF downloaded', undo);
       };
       if (!shareable(file)) return download();
-      navigator.share({ files: [file] }).catch((error: unknown) => {
-        // Closing the share sheet is a choice, not a failure.
-        if ((error as { name?: string })?.name !== 'AbortError') download();
-      });
+      navigator.share({ files: [file] }).then(
+        () => {
+          if (undoChoice) showToast('Exported without lyrics', undo);
+        },
+        (error: unknown) => {
+          // Closing the share sheet is a choice, not a failure.
+          if ((error as { name?: string })?.name !== 'AbortError') download();
+          else if (undoChoice) showToast('Lyrics turned off', undo);
+        },
+      );
     },
     [subject.fileName, showToast],
   );
 
-  async function savePdf(printed: Page[]) {
+  async function savePdf(printed: Page[], undoChoice?: Choice) {
     if (subject.blocked || !printed.length) return;
     let job = pdf.current;
-    if (job?.pages !== printed) job = pdf.current = makePdf(printed, subject.fileName);
-    if (job.bytes) return deliver(job.bytes);
+    if (!job || job.failed || job.pages !== printed)
+      job = pdf.current = makePdf(printed, subject.fileName);
+    if (job.bytes) return deliver(job.bytes, undoChoice);
     setSaving(true);
     try {
-      deliver(await job.promise);
+      deliver(await job.promise, undoChoice);
     } catch {
       pdf.current = null;
       showToast('Couldn’t make the PDF. Check your connection and try again.', { tone: 'notice' });
@@ -503,17 +515,28 @@ function ExportEditor({ subject }: { subject: Subject }) {
   }
 
   const markdown = format === 'markdown';
-  function downloadText(text: string) {
+  function downloadText(text: string, undoChoice?: Choice) {
     downloadFile(
       `${subject.fileName}.${markdown ? 'md' : 'txt'}`,
       text,
       markdown ? 'text/markdown;charset=utf-8' : undefined,
     );
-    showToast(markdown ? 'Markdown downloaded' : 'Plain text downloaded');
+    const label = markdown ? 'Markdown downloaded' : 'Plain text downloaded';
+    showToast(
+      undoChoice ? `${label} without lyrics` : label,
+      undoChoice ? { action: { label: 'Undo', onClick: () => setChoice(undoChoice) } } : undefined,
+    );
   }
-  function copyText(text: string) {
+  function copyText(text: string, undoChoice?: Choice) {
+    const label = markdown ? 'Markdown copied' : 'Plain text copied';
     void navigator.clipboard?.writeText(text).then(
-      () => showToast(markdown ? 'Markdown copied' : 'Plain text copied'),
+      () =>
+        showToast(
+          undoChoice ? `${label} without lyrics` : label,
+          undoChoice
+            ? { action: { label: 'Undo', onClick: () => setChoice(undoChoice) } }
+            : undefined,
+        ),
       () => showToast('Couldn’t copy. Use Download instead.', { tone: 'notice' }),
     );
   }
@@ -554,17 +577,21 @@ function ExportEditor({ subject }: { subject: Subject }) {
   const exportPdf = () =>
     notice.gate((omitLyrics) => {
       if (!omitLyrics) return void savePdf(pages);
+      const before = choice;
       const free = lyricFreeExport();
       setChoice(free.choice);
-      if (lyricFreePdf.current) pdf.current = lyricFreePdf.current;
-      void savePdf(lyricFreePdf.current?.pages ?? free.output.pages());
+      const ready =
+        lyricFreePdf.current && !lyricFreePdf.current.failed ? lyricFreePdf.current : null;
+      if (ready) pdf.current = ready;
+      void savePdf(ready?.pages ?? free.output.pages(), before);
     });
-  const exportText = (handOver: (text: string) => void) =>
+  const exportText = (handOver: (text: string, undoChoice?: Choice) => void) =>
     notice.gate((omitLyrics) => {
       if (!omitLyrics) return handOver(text);
+      const before = choice;
       const free = lyricFreeExport();
       setChoice(free.choice);
-      handOver(free.output.text(markdown));
+      handOver(free.output.text(markdown), before);
     });
 
   /* ── Changing the look ── */
@@ -581,7 +608,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
         return {
           ...previous,
           edits: lookEdits(nextLook, preset.look),
-          lyricFree: key !== 'lyrics' && previous.lyricFree,
+          lyricFree: (key !== 'lyrics' || value === 'none') && previous.lyricFree,
         };
       });
     },
@@ -600,7 +627,11 @@ function ExportEditor({ subject }: { subject: Subject }) {
       const sections = { ...previous.sections };
       if (Object.keys(next).length) sections[id] = next;
       else delete sections[id];
-      return { ...previous, sections, lyricFree: key !== 'lyrics' && previous.lyricFree };
+      return {
+        ...previous,
+        sections,
+        lyricFree: (key !== 'lyrics' || value === 'none') && previous.lyricFree,
+      };
     });
   }
   function removeException(id: string, key: SectionKey) {
@@ -628,7 +659,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
     if (id === choice.preset && !dirty) return;
     const before = choice;
     const targetName = options.find((item) => item.id === id)?.name ?? 'preset';
-    setChoice((previous) => ({ ...previous, preset: id, edits: {} }));
+    setChoice((previous) => ({ ...previous, preset: id, edits: {}, lyricFree: false }));
     if (hasEdits(before.edits)) {
       showToast(`Switched to “${targetName}”`, {
         action: { label: 'Undo', onClick: () => setChoice(before) },
@@ -639,7 +670,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
   }
   function revert() {
     const before = choice;
-    setChoice((previous) => ({ ...previous, edits: {} }));
+    setChoice((previous) => ({ ...previous, edits: {}, lyricFree: false }));
     showToast(`Back to ${preset.name}`, {
       action: { label: 'Undo', onClick: () => setChoice(before) },
     });
@@ -651,7 +682,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
       if (!saved) return;
       updateLookPreset(saved, subject.kind, look as never);
     });
-    setChoice((previous) => ({ ...previous, edits: {} }));
+    setChoice((previous) => ({ ...previous, edits: {}, lyricFree: false }));
     showToast(`Saved “${preset.name}”`);
   }
   const atPresetLimit = (library.looks?.presets.length ?? 0) >= MAX_PRESETS;
@@ -668,7 +699,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
       if (lib.looks.presets.length >= MAX_PRESETS) return;
       lib.looks.presets.push(created);
     });
-    setChoice((previous) => ({ ...previous, preset: created.id, edits: {} }));
+    setChoice((previous) => ({ ...previous, preset: created.id, edits: {}, lyricFree: false }));
     showToast(`Saved preset “${trimmed}”`);
   }
   function rename(name: string) {
@@ -709,7 +740,7 @@ function ExportEditor({ subject }: { subject: Subject }) {
     });
     if (wasActive) {
       const fallback = wasDefault ? options[0].id : defaultPresetId(subject.kind, library);
-      setChoice((previous) => ({ ...previous, preset: fallback, edits: {} }));
+      setChoice((previous) => ({ ...previous, preset: fallback, edits: {}, lyricFree: false }));
     }
     showToast(`Deleted “${removed.name}”`, {
       action: {
