@@ -1551,6 +1551,33 @@ export function matchLyricLineIndices(
 }
 
 /**
+ * Carry sections' ranges, in order and never overlapping, onto new lines through a mapping of the
+ * old ones. A range runs from its first surviving line to its last; one with none left is empty.
+ * An empty one stays in front of the line that followed it, or at the end of the song.
+ */
+export function remapRanges(
+  ranges: readonly LyricRange[],
+  oldToNew: readonly (number | null)[],
+  newCount: number,
+): LyricRange[] {
+  let cursor = 0;
+  return ranges.map(({ start, end }) => {
+    const kept = oldToNew.slice(start, end).filter((index) => index !== null);
+    if (kept.length) {
+      const from = clamp(kept[0], cursor, newCount);
+      cursor = clamp(kept.at(-1)! + 1, from, newCount);
+      return { start: from, end: cursor };
+    }
+    if (start === end) {
+      const following =
+        start < oldToNew.length ? oldToNew.slice(start).find((index) => index !== null) : newCount;
+      cursor = clamp(following ?? cursor, cursor, newCount);
+    }
+    return { start: cursor, end: cursor };
+  });
+}
+
+/**
  * Update chart.source with edited lyrics while remapping pinned lines, written lyric cues,
  * and every range-backed section's lyricRange. Any other section keeps its own copy of the
  * words: editing the whole song never refreshes it. A pin or cue is dropped only when its
@@ -1633,61 +1660,10 @@ export function remapLyricsAndCues(chart: Chart, parsed: LyricSource): { dropped
   }
 
   if (hasRanges) {
-    // Remap every range-backed section's lyricRange monotonically.
-    const visible = ranged;
-    const maxNew = remappedLines.length;
-    let cursor = 0;
-
-    for (let sIdx = 0; sIdx < visible.length; sIdx++) {
-      const section = visible[sIdx];
-      const oldRange = sectionLineRange(section, oldSource)!;
-      if (oldRange.start === oldRange.end) {
-        // Anchor empty section near its previous old index.
-        let mappedPos = cursor;
-        for (let k = oldRange.start; k < oldLines.length; k++) {
-          if (oldToNew[k] !== null) {
-            mappedPos = Math.max(cursor, oldToNew[k]!);
-            break;
-          }
-        }
-        section.lyricRange = {
-          start: clamp(mappedPos, cursor, maxNew),
-          end: clamp(mappedPos, cursor, maxNew),
-        };
-        continue;
-      }
-
-      let firstMapped: number | null = null;
-      let lastMapped: number | null = null;
-      for (let k = oldRange.start; k < oldRange.end; k++) {
-        const m = oldToNew[k];
-        if (m !== null && m !== undefined) {
-          if (firstMapped === null) firstMapped = m;
-          lastMapped = m;
-        }
-      }
-
-      if (firstMapped !== null && lastMapped !== null) {
-        const start = clamp(Math.max(cursor, firstMapped), 0, maxNew);
-        // Extend to include lines inserted right before the next section's first surviving line.
-        let nextStart = maxNew;
-        for (let nIdx = sIdx + 1; nIdx < visible.length; nIdx++) {
-          const nr = visible[nIdx].lyricRange!;
-          for (let k = nr.start; k < nr.end; k++) {
-            if (oldToNew[k] !== null && oldToNew[k] !== undefined) {
-              nextStart = oldToNew[k]!;
-              break;
-            }
-          }
-          if (nextStart < maxNew) break;
-        }
-        const end = clamp(Math.max(start, lastMapped + 1), start, nextStart);
-        section.lyricRange = { start, end };
-        cursor = end;
-      } else {
-        section.lyricRange = { start: cursor, end: cursor };
-      }
-    }
+    const oldRanges = ranged.map((section) => sectionLineRange(section, oldSource)!);
+    remapRanges(oldRanges, oldToNew, remappedLines.length).forEach((range, index) => {
+      ranged[index].lyricRange = range;
+    });
   }
 
   chart.originalSource ??= structuredClone(oldSource);
@@ -1695,6 +1671,8 @@ export function remapLyricsAndCues(chart: Chart, parsed: LyricSource): { dropped
     ...parsed,
     lines: remappedLines,
     permitted: oldSource.permitted || parsed.permitted,
+    // Edited words are still that record's words: the ID stays with the attribution.
+    ...(oldSource.lrclibId !== undefined && { lrclibId: oldSource.lrclibId }),
     attribution: oldSource.attribution || parsed.attribution,
     url: oldSource.url || parsed.url,
   };

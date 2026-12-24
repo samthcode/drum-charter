@@ -1,3 +1,4 @@
+import type { LyricSource } from './model-core';
 import { attachLyricTiming, parseLyrics } from './sectioning';
 
 export type LyricsMatch = {
@@ -10,6 +11,25 @@ export type LyricsMatch = {
   lyrics: string;
   timedLyrics: string;
 };
+
+/** LRCLIB record IDs as they appear in a query. */
+export const LRCLIB_ID = /^[1-9]\d{0,11}$/;
+
+/** The words came from LRCLIB. Older saved versions know that only by their attribution. */
+export function isLrclibSource(source: Pick<LyricSource, 'provider' | 'attribution'>): boolean {
+  return (
+    source.provider === 'lrclib' || /^Lyrics(?::| supplied by) LRCLIB\b/.test(source.attribution)
+  );
+}
+
+/** The LRCLIB record a source came from, read from the attribution on charts older than the field. */
+export function lrclibIdOf(
+  source: Pick<LyricSource, 'provider' | 'attribution' | 'lrclibId'>,
+): number | undefined {
+  if (!isLrclibSource(source)) return undefined;
+  const id = source.lrclibId ?? /^Lyrics: LRCLIB · .*\((\d+)\)$/s.exec(source.attribution)?.[1];
+  return LRCLIB_ID.test(String(id)) ? Number(id) : undefined;
+}
 
 export function plainLyrics(raw: string) {
   return raw
@@ -32,12 +52,14 @@ export function matchSource(
     const timed = parseLyrics(match.timedLyrics, 'lrclib');
     source.timing = {
       raw: match.timedLyrics,
-      duration: match.duration,
+      duration: match.duration > 0 && match.duration <= 86400 ? match.duration : null,
       emptyTimes: timed.timing?.emptyTimes ?? [],
     };
   }
   source.permitted = true;
-  source.attribution = `Lyrics: LRCLIB · ${match.title} (${match.id})`;
+  if (LRCLIB_ID.test(String(match.id))) source.lrclibId = match.id;
+  // Attributions are capped at 300 characters, and the ID has to survive the longest title.
+  source.attribution = `Lyrics: LRCLIB · ${match.title.slice(0, 260)} (${match.id})`;
   return source;
 }
 

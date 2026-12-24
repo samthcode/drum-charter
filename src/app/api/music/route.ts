@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { recordingId } from '@/lib/bpm-metadata';
+import { LRCLIB_ID } from '@/lib/lyrics';
 import { DEFAULT_SEARCH_PROVIDER } from '@/lib/model';
 import {
+  getLyrics,
   getPreview,
   lookupBpm,
   lookupBeats,
@@ -33,6 +35,7 @@ const QuerySchema = z.discriminatedUnion('action', [
     title: short,
     artist: z.string().trim().max(160).default(''),
   }),
+  z.object({ action: z.literal('lyrics-by-id'), id: z.string().regex(LRCLIB_ID) }),
   z.object({
     action: z.literal('preview-search'),
     title: z.string().trim().min(1).max(300),
@@ -95,33 +98,35 @@ export async function GET(request: NextRequest) {
         ? await searchSongs(q.q, q.provider, request.signal)
         : q.action === 'lyrics'
           ? await searchLyrics(q.title, q.artist, request.signal)
-          : q.action === 'preview-search'
-            ? await searchPreviews(
-                q.title,
-                q.artist,
-                {
-                  album: q.album,
-                  duration: q.duration,
-                  version: q.version,
-                },
-                request.signal,
-              )
-            : q.action === 'beats'
-              ? await lookupBeats(q, request.signal)
-              : q.action === 'bpm'
-                ? await lookupBpm(
-                    q.title,
-                    q.artist,
-                    {
-                      deezerId: q.deezerId,
-                      mbid: q.mbid,
-                      album: q.album,
-                      duration: q.duration,
-                      version: q.version,
-                    },
-                    request.signal,
-                  )
-                : await getPreview(q.id);
+          : q.action === 'lyrics-by-id'
+            ? await getLyrics(q.id, request.signal)
+            : q.action === 'preview-search'
+              ? await searchPreviews(
+                  q.title,
+                  q.artist,
+                  {
+                    album: q.album,
+                    duration: q.duration,
+                    version: q.version,
+                  },
+                  request.signal,
+                )
+              : q.action === 'beats'
+                ? await lookupBeats(q, request.signal)
+                : q.action === 'bpm'
+                  ? await lookupBpm(
+                      q.title,
+                      q.artist,
+                      {
+                        deezerId: q.deezerId,
+                        mbid: q.mbid,
+                        album: q.album,
+                        duration: q.duration,
+                        version: q.version,
+                      },
+                      request.signal,
+                    )
+                  : await getPreview(q.id);
     return NextResponse.json(
       { data },
       { headers: { 'Cache-Control': 'no-store', ...rateHeaders } },

@@ -1,17 +1,33 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { lookupBpm, lookupBeats, searchPreviews, searchSongs } from '@/lib/server/music';
+import {
+  getLyrics,
+  lookupBpm,
+  lookupBeats,
+  ProviderError,
+  searchPreviews,
+  searchSongs,
+} from '@/lib/server/music';
 import { DEFAULT_RATE_LIMIT_CONFIG, resetMusicApiRateLimit } from '@/lib/server/rate-limit';
 import { GET } from './route';
 
 vi.mock('@/lib/server/music', () => ({
   searchSongs: vi.fn(),
   searchLyrics: vi.fn(),
+  getLyrics: vi.fn(),
   searchPreviews: vi.fn(),
   getPreview: vi.fn(),
   lookupBpm: vi.fn(),
   lookupBeats: vi.fn(),
-  ProviderError: class extends Error {},
+  ProviderError: class extends Error {
+    constructor(
+      message: string,
+      public status = 502,
+      public retryAfter = 0,
+    ) {
+      super(message);
+    }
+  },
 }));
 
 beforeEach(() => {
@@ -52,6 +68,48 @@ describe('preview matching metadata', () => {
     );
     expect(response.status).toBe(400);
     expect(searchPreviews).not.toHaveBeenCalled();
+  });
+});
+
+describe('lyrics by LRCLIB ID', () => {
+  const lookup = (id: string) =>
+    GET(
+      new NextRequest(
+        `http://localhost/api/music?${new URLSearchParams({ action: 'lyrics-by-id', id })}`,
+      ),
+    );
+  it('answers with the record, or null once LRCLIB has removed it', async () => {
+    const lyrics = {
+      id: 42,
+      title: 'Original song',
+      artist: 'Original artist',
+      album: '',
+      duration: 200,
+      instrumental: false,
+      lyrics: 'Original test lyrics',
+      timedLyrics: '',
+    };
+    vi.mocked(getLyrics).mockResolvedValueOnce(lyrics).mockResolvedValueOnce(null);
+    const found = await lookup('42');
+    expect(found.status).toBe(200);
+    expect(found.headers.get('Cache-Control')).toBe('no-store');
+    expect(await found.json()).toEqual({ data: lyrics });
+    expect(getLyrics).toHaveBeenCalledWith('42', expect.any(AbortSignal));
+    const removed = await lookup('43');
+    expect(removed.status).toBe(200);
+    expect(await removed.json()).toEqual({ data: null });
+  });
+  it('rejects anything but a positive whole number without contacting LRCLIB', async () => {
+    for (const id of ['', '0', '-1', '1.5', '1e3', ' 42', '42/../search', '1234567890123'])
+      expect((await lookup(id)).status, id).toBe(400);
+    expect(getLyrics).not.toHaveBeenCalled();
+  });
+  it('passes on an upstream failure with its status and retry time', async () => {
+    vi.mocked(getLyrics).mockRejectedValue(new ProviderError('Slow down.', 429, 7));
+    const response = await lookup('42');
+    expect(response.status).toBe(429);
+    expect(response.headers.get('Retry-After')).toBe('7');
+    expect(await response.json()).toEqual({ error: 'Slow down.' });
   });
 });
 

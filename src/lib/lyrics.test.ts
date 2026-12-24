@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
   bestLyrics,
   hasTimedLyrics,
+  lrclibIdOf,
   matchSource,
   plainLyrics,
   rankLyrics,
   type LyricsMatch,
 } from './lyrics';
+import { remapLyricsAndCues } from './cut';
 import { ChartSchema, newChart } from './model';
+import { parseLyrics } from './sectioning';
 
 const match: LyricsMatch = {
   id: 1,
@@ -66,5 +69,32 @@ describe('lyric creation pipeline', () => {
 
     // Empty editions are ignored.
     expect(bestLyrics([{ ...match, lyrics: '', timedLyrics: '' }], null)).toBeUndefined();
+  });
+  it('names the LRCLIB record on the source, through edits and a v1 roundtrip', () => {
+    const chart = newChart('test-song', matchSource({ ...match, id: 3396226 }));
+    remapLyricsAndCues(chart, parseLyrics('Evening on the road\nCarry the light home', 'lrclib'));
+    const saved = ChartSchema.parse(JSON.parse(JSON.stringify(chart)));
+    expect(saved.source.lrclibId).toBe(3396226);
+    expect(lrclibIdOf(saved.source)).toBe(3396226);
+  });
+  it('reads the record from the attribution of older charts', () => {
+    const { lrclibId, ...old } = matchSource({ ...match, id: 57, title: 'Road (Live) (2)' });
+    expect(lrclibId).toBe(57);
+    expect(lrclibIdOf(old)).toBe(57);
+    expect(ChartSchema.parse(newChart('test-song', old)).source).not.toHaveProperty('lrclibId');
+    expect(lrclibIdOf({ ...old, attribution: 'Lyrics supplied by LRCLIB' })).toBeUndefined();
+    expect(lrclibIdOf({ ...old, attribution: 'Lyrics: LRCLIB · Road (0)' })).toBeUndefined();
+    expect(lrclibIdOf(parseLyrics('My own words (12)'))).toBeUndefined();
+  });
+  it('makes a valid source from the longest title and a recording of no length', () => {
+    const source = matchSource({
+      ...match,
+      id: 999_999_999_999,
+      title: 'Long '.repeat(60),
+      duration: 0,
+      timedLyrics: '[00:12.00]Other words',
+    });
+    ChartSchema.parse(newChart('test-song', source));
+    expect(lrclibIdOf({ ...source, lrclibId: undefined })).toBe(999_999_999_999);
   });
 });

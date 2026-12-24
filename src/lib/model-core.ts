@@ -42,6 +42,8 @@ export type LyricSource = {
   lines: LyricLine[];
   markers: LyricMarker[];
   provider: 'manual' | 'demo' | 'lrclib';
+  /** Optional v1 LRCLIB record ID. Older charts only name it in `attribution`: see `lrclibIdOf`. */
+  lrclibId?: number;
   attribution: string;
   url: string;
   permitted: boolean;
@@ -380,17 +382,18 @@ export function newSong(title = 'Untitled song', artist = ''): Song {
     previewMatch: null,
   };
 }
+export const emptyLyricSource = (): LyricSource => ({
+  raw: '',
+  lines: [],
+  markers: [],
+  provider: 'manual',
+  attribution: '',
+  url: '',
+  permitted: true,
+  warnings: [],
+});
 export function newChart(songId: string, source?: LyricSource, profile?: ExportProfile): Chart {
-  const lyricSource = source ?? {
-    raw: '',
-    lines: [],
-    markers: [],
-    provider: 'manual',
-    attribution: '',
-    url: '',
-    permitted: true,
-    warnings: [],
-  };
+  const lyricSource = source ?? emptyLyricSource();
   return {
     id: uid(),
     songId,

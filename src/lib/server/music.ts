@@ -6,6 +6,7 @@ import {
   sameRecording,
 } from './beat-recordings';
 import { z } from 'zod';
+import { LRCLIB_ID } from '../lyrics';
 import type { PreviewMatch, Song } from '../model';
 import {
   previewSearchQueries,
@@ -330,6 +331,29 @@ const LyricResultSchema = z.object({
   plainLyrics: z.string().nullable(),
   syncedLyrics: z.string().nullable().optional(),
 });
+const lyricEdition = (r: z.infer<typeof LyricResultSchema>) => ({
+  id: r.id,
+  title: clean(r.trackName),
+  artist: clean(r.artistName),
+  album: clean(r.albumName),
+  duration: r.duration,
+  instrumental: r.instrumental,
+  lyrics: (r.plainLyrics ?? r.syncedLyrics ?? '').slice(0, 60_000),
+  timedLyrics: (r.syncedLyrics ?? '').slice(0, 60_000),
+});
+const unexpectedLyrics = () =>
+  new ProviderError(
+    'LRCLIB returned unexpected data. You can still paste lyrics or start with sections only.',
+  );
+/** One LRCLIB record, or null when it has been removed. Lyrics are passed on, never cached. */
+export async function getLyrics(id: string, signal?: AbortSignal) {
+  if (!LRCLIB_ID.test(id)) throw new ProviderError('Invalid LRCLIB lyrics ID.', 400);
+  const found = await upstream('lrclib', new URL(`https://lrclib.net/api/get/${id}`), signal);
+  if (found === null) return null;
+  const result = LyricResultSchema.safeParse(found);
+  if (!result.success) throw unexpectedLyrics();
+  return lyricEdition(result.data);
+}
 export async function searchLyrics(title: string, artist: string, signal?: AbortSignal) {
   const url = new URL('https://lrclib.net/api/search');
   url.search = new URLSearchParams({
@@ -337,20 +361,8 @@ export async function searchLyrics(title: string, artist: string, signal?: Abort
     ...(artist ? { artist_name: artist } : {}),
   }).toString();
   const result = z.array(LyricResultSchema).safeParse(await upstream('lrclib', url, signal));
-  if (!result.success)
-    throw new ProviderError(
-      'LRCLIB returned unexpected data. You can still paste lyrics or start with sections only.',
-    );
-  return result.data.slice(0, 12).map((r) => ({
-    id: r.id,
-    title: clean(r.trackName),
-    artist: clean(r.artistName),
-    album: clean(r.albumName),
-    duration: r.duration,
-    instrumental: r.instrumental,
-    lyrics: (r.plainLyrics ?? r.syncedLyrics ?? '').slice(0, 60_000),
-    timedLyrics: (r.syncedLyrics ?? '').slice(0, 60_000),
-  }));
+  if (!result.success) throw unexpectedLyrics();
+  return result.data.slice(0, 12).map(lyricEdition);
 }
 function deezerEnabled(): boolean {
   return !(

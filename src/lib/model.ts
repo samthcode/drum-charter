@@ -32,6 +32,7 @@ const optionalNumber = z.number().positive().max(999).nullable();
 // Optional v1 drum notation on a section or written cue. Not capped per owner: merging two
 // owners must never truncate music. Each sheet bounds itself, and backups stay under 20 MB.
 const sheets = z.array(DrumSheetSchema).optional();
+export const LrclibIdSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 export const LineSchema = z.object({
   id,
   text: z.string().max(5000),
@@ -48,6 +49,8 @@ export const SourceSchema = z.object({
   lines: z.array(LineSchema).max(800),
   markers: z.array(MarkerSchema).max(300),
   provider: z.enum(['manual', 'demo', 'lrclib']),
+  // Optional v1 LRCLIB record ID, so shared lyrics can be fetched again rather than sent.
+  lrclibId: LrclibIdSchema.optional(),
   attribution: short,
   url: z.string().max(1000),
   // Legacy v1 export-inclusion flag; this is not evidence of a copyright licence.

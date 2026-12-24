@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  getLyrics,
   getPreview,
   lookupBpm,
   lookupBeats,
@@ -147,6 +148,65 @@ describe('bounded provider adapters', () => {
       status: 502,
       message: expect.stringContaining('LRCLIB is unavailable'),
     });
+  });
+  it('fetches one LRCLIB record by ID through the identified adapter', async () => {
+    const record = {
+      id: 9,
+      name: 'Original song',
+      trackName: 'Original song',
+      artistName: 'Original artist',
+      albumName: 'Album',
+      duration: 200,
+      instrumental: false,
+      plainLyrics: 'Original test lyrics',
+      syncedLyrics: '[00:02]Original test lyrics',
+    };
+    // A new response each time: lyrics are never cached on the server.
+    fetchMock.mockImplementation(async () => json(record));
+    const expected = {
+      id: 9,
+      title: 'Original song',
+      artist: 'Original artist',
+      album: 'Album',
+      duration: 200,
+      instrumental: false,
+      lyrics: 'Original test lyrics',
+      timedLyrics: '[00:02]Original test lyrics',
+    };
+    expect(await getLyrics('9')).toEqual(expected);
+    expect(await getLyrics('9')).toEqual(expected);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [url, options] = fetchMock.mock.calls[0];
+    expect(String(url)).toBe('https://lrclib.net/api/get/9');
+    expect(new Headers(options?.headers).get('User-Agent')).toContain('DrumCharter/');
+  });
+  it('treats a removed LRCLIB record as null, and a failure or a surprise as an error', async () => {
+    fetchMock.mockResolvedValueOnce(json({ name: 'TrackNotFound', statusCode: 404 }, 404));
+    expect(await getLyrics('9')).toBeNull();
+    fetchMock.mockResolvedValueOnce(json({}, 500));
+    await expect(getLyrics('9')).rejects.toMatchObject({ status: 502 });
+    fetchMock.mockResolvedValueOnce(json({ id: 9, plainLyrics: 4 }));
+    await expect(getLyrics('9')).rejects.toMatchObject({
+      status: 502,
+      message: expect.stringContaining('unexpected data'),
+    });
+    fetchMock.mockRejectedValueOnce(new TypeError('network'));
+    await expect(getLyrics('9')).rejects.toMatchObject({ status: 502 });
+    fetchMock.mockClear();
+    await expect(getLyrics('9/../../search')).rejects.toMatchObject({ status: 400 });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it('stops a lyrics request when its caller leaves', async () => {
+    fetchMock.mockImplementation(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+        }),
+    );
+    const controller = new AbortController();
+    const work = getLyrics('9', controller.signal);
+    controller.abort();
+    await expect(work).rejects.toMatchObject({ name: 'AbortError' });
   });
   it('passes Retry-After through a typed, actionable provider error', async () => {
     fetchMock.mockResolvedValue(json({}, 429, { 'Retry-After': '3' }));
