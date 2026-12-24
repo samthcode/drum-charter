@@ -8,6 +8,7 @@ import {
   upsertLyricCue,
 } from './cut';
 import { newDrumSheet } from './drums';
+import { MAX_PAST_LYRICS } from './lrclib-source';
 import { decodeHashes, lineHash } from './lyric-fingerprint';
 import { editLyricCopy, lyricCopyText } from './lyric-links';
 import {
@@ -22,7 +23,9 @@ import {
   dehydrateChartLyrics,
   LyricReferenceSchema,
   type DehydratedChart,
+  type LyricReference,
 } from './lyric-reference';
+import { readPiece, lettered } from './lyric-wording';
 import { matchSource, type LyricsMatch } from './lyrics';
 import { ChartSchema, VersionSchema } from './model';
 import {
@@ -116,6 +119,21 @@ const music = ({ lines, cueIds, lyricRange, ...rest }: Section) => {
   return rest;
 };
 const texts = (lines: readonly { text: string }[]) => lines.map((line) => line.text);
+/** Every piece of text a reference spells out. */
+const typedPieces = ({ lyrics }: DehydratedChart) =>
+  [lyrics?.edits, ...(lyrics?.copies ?? [])]
+    .flatMap((lines) => lines?.rows ?? [])
+    .flatMap((row) => (Array.isArray(row) || typeof row.wording === 'number' ? [] : row.wording))
+    .filter((piece) => typeof piece === 'string');
+/** A chart on `lines` whose one section holds a copy retyped as `text`. */
+function retypedCopy(lines: readonly string[], text: readonly string[]): Chart {
+  const chart = newChart(song.id, matchSource(record(lines)));
+  chart.originalSource = structuredClone(chart.source);
+  chart.content.sections = [newSection('All', 'verse', structuredClone(chart.source.lines))];
+  const [section] = chart.content.sections;
+  applySectionLyricsCopy(chart, section.id, editLyricCopy(section, text.join('\n')));
+  return chart;
+}
 const pinnedTexts = ({ source, content }: Chart) =>
   content.pinnedLines?.map((line) => source.lines[line].text);
 const cueTexts = ({ source, content }: Chart) =>
@@ -241,15 +259,7 @@ describe('dehydrating', () => {
       applySectionLyricsCopy(copied, section.id, editLyricCopy(section, text.join('\n')));
     for (const chart of [whole, copied]) {
       const sent = send(chart);
-      const rows = [sent.lyrics!.edits, ...(sent.lyrics!.copies ?? [])].flatMap(
-        (l) => l?.rows ?? [],
-      );
-      const typed = rows.flatMap((row) =>
-        Array.isArray(row) || typeof row.wording === 'number'
-          ? []
-          : row.wording.filter((piece) => typeof piece === 'string'),
-      );
-      expect(typed.join('')).not.toMatch(/[\p{L}\p{N}]/u);
+      expect(typedPieces(sent).join('')).not.toMatch(/[\p{L}\p{N}]/u);
       const { status, chart: back } = await hydrate(chart, record(record1));
       expect(status).toBe('exact');
       expect(texts(back.source.lines)).toEqual(texts(chart.source.lines));
@@ -257,6 +267,79 @@ describe('dehydrating', () => {
         chart.content.sections.map((section) => texts(section.lines)),
       );
     }
+  });
+
+  it('refers to words in scripts written without spaces', async () => {
+    const lines = [
+      '青い傘が駅で眠っている',
+      '古い時計は笑わない',
+      'แมวสีเทานั่งริมหน้าต่าง',
+      '紙の船',
+    ];
+    const edited = [
+      ...['青い傘が', '駅で眠っている'], // Split,
+      '古い時計も笑わない', // one letter changed,
+      'แมวสีเทา นั่งริมหน้าต่าง紙の船', // respaced and joined.
+    ];
+    const chart = retypedCopy(lines, edited);
+    expect(typedPieces(send(chart)).join('')).toMatch(/^も\s?$/);
+    const { status, chart: back } = await hydrate(chart, record(lines));
+    expect(status).toBe('exact');
+    expect(texts(back.content.sections[0].lines)).toEqual(edited);
+
+    // Far from its own line, any four letters running are still the record's.
+    const moved = retypedCopy(lines, [...lines, 'xyz', '傘が駅で眠っ']);
+    expect(typedPieces(send(moved)).join('')).toBe('xyz');
+  });
+
+  it('counts accented letters alike however they are encoded', async () => {
+    const lines = [
+      'İstanbul café, tomorrow',
+      'Ragged señor ﬁreworks',
+      'ガラスの橋',
+      'ΔΡΟΜΟΣ βροχή',
+    ];
+    const forms = [
+      lines,
+      lines.map((line) => line.normalize('NFD')),
+      lines.map((line) => line.normalize('NFKC')),
+      lines.map((line) => line.toLowerCase()),
+    ];
+    for (const line of forms) expect(line.map(lineHash)).toEqual(lines.map(lineHash));
+    for (const [at, line] of lines.entries()) {
+      const counts = forms.map((form) => lettered(form[at]).letters.length);
+      expect(new Set(counts).size, line).toBe(1);
+    }
+    expect(lettered('i\u0307stanbul').letters).toHaveLength(8);
+    expect(readPiece(lettered('cafe\u0301 noir'), [0, 4, 8])).toBe('noir');
+
+    // “ς” is typed: it is no plain lower case of “Σ”.
+    for (const written of forms)
+      for (const typed of forms)
+        for (const fetched of forms) {
+          const chart = retypedCopy(written, [
+            `${typed[0]}!`,
+            `${typed[1].split(' ').slice(1).join(' ')} xyz`,
+            `${typed[2]}?`,
+            `- ${typed[3]}`,
+          ]);
+          expect(
+            typedPieces(send(chart))
+              .join('')
+              .replace(/\P{L}|ς/gu, ''),
+          ).toBe('xyz');
+          const { chart: back } = await hydrate(chart, record(fetched));
+          const plain = (text: string) => text.normalize('NFKC').toLowerCase();
+          expect(texts(back.content.sections[0].lines).map(plain)).toEqual(
+            texts(chart.content.sections[0].lines).map(plain),
+          );
+        }
+  });
+
+  it('sends a line of a person’s own exactly as they typed it', async () => {
+    const own = 'Wait… ½ ﬁn ① น้ำ don´t';
+    const chart = retypedCopy(WORDS, [...WORDS, own]);
+    expect(typedPieces(send(chart))).toEqual([own]);
   });
 
   describe('after more than one edition', () => {
@@ -324,6 +407,85 @@ describe('dehydrating', () => {
         expect(sent.lyrics?.lrclibId).toBe(3);
         expect(JSON.stringify(sent)).toContain('Shout it');
       }
+    });
+
+    it('remembers a later edition’s lines when they are edited out of the song', () => {
+      for (const first of [matchSource(record()), parseLyrics('My own first line')]) {
+        for (const edit of [
+          '',
+          B.map((line) => line.replace(/velvet|whisper/, 'xyz')).join('\n'),
+          B.slice(4).join('\n'),
+        ]) {
+          const chart = newChart(song.id, first);
+          chart.originalSource = structuredClone(first);
+          chart.content.sections = [newSection('Old', 'verse', structuredClone(first.lines))];
+          const next = matchSource(record(B, { id: 2 }));
+          // Detected sections hold copies and no ranges.
+          const all = newSection('All', 'verse', structuredClone(next.lines));
+          applyFoundLyrics(chart, next, [all]);
+          expect(chart.pastLyrics).toEqual([]);
+          const [section] = chart.content.sections;
+          section.lines.push({ id: 'mine', text: 'Shout it', stanza: 0, time: null });
+          remapLyricsAndCues(chart, parseLyrics(edit, 'lrclib'));
+          // A second edit must not lose what the first one kept.
+          if (edit) remapLyricsAndCues(chart, parseLyrics(`${edit}\nMore`, 'lrclib'));
+          const sent = send(ChartSchema.parse(chart));
+          expect(sent.kind).toBe('lrclib');
+          expect(sent.withheldLines).toBeGreaterThan(0);
+          expectNoWords(sent);
+          if (edit) expect(JSON.stringify(sent)).toContain('Shout it');
+        }
+      }
+    });
+
+    it('knows short past lines that were added to, joined or edited a letter at a time', () => {
+      const lines = ['Velvet sky', 'Marble', '青い傘の駅', '紙の船'];
+      const chart = newChart(song.id, matchSource(record(WORDS)));
+      chart.originalSource = structuredClone(chart.source);
+      chart.pastLyrics = lines.map((text, i) => ({ id: `past-${i}`, text }));
+      const row = (text: string, id = 'new') => ({ id, text, stanza: 0, time: null });
+      const sentWith = (line: ReturnType<typeof row>) => {
+        chart.content.sections = [newSection('All', 'verse', [line])];
+        return send(chart);
+      };
+      for (const line of [
+        ...['Velvet sky (x2)', 'Marble softly', 'Oh, marble velvet sky', 'velvet'].map((text) =>
+          row(text),
+        ),
+        ...[row('青い傘の駅へ'), row('青い傘の'), row('青い窓の駅', 'past-2')],
+      ])
+        expect(sentWith(line), line.text).toMatchObject({ withheldLines: 1 });
+      // A word inside another, or a particle, is nobody's.
+      for (const text of ['Marbled halls', '私の犬', 'Shout it'])
+        expect(typedPieces(sentWith(row(text)))).toEqual([text]);
+    });
+
+    it('bounds what it remembers, keeping the lines that copies hold', () => {
+      const chart = newChart(song.id, matchSource(record()));
+      chart.originalSource = structuredClone(chart.source);
+      chart.content.sections = [newSection('All', 'verse')];
+      const [section] = chart.content.sections;
+      for (let id = 2; id < 7; id++) {
+        const lines = Array.from({ length: 799 }, (_, i) => `Edition ${id} number ${i}`);
+        applyFoundLyrics(chart, matchSource(record([...lines, 'Same every time'], { id })), null);
+        section.lines.push({ ...chart.source.lines[id], id: `held-${id}` });
+        ChartSchema.parse(chart);
+      }
+      applyFoundLyrics(chart, matchSource(record(C, { id: 9 })), null);
+      const past = texts(chart.pastLyrics!);
+      expect(past).toHaveLength(MAX_PAST_LYRICS);
+      expect(new Set(past).size).toBe(past.length);
+      for (const line of section.lines) expect(past).toContain(line.text);
+      const library = {
+        ...emptyLibrary(),
+        songs: [{ ...song, id: chart.songId }],
+        charts: [chart],
+      };
+      VersionSchema.parse(newVersion(library, chart.id));
+      expect(
+        ChartSchema.safeParse({ ...chart, pastLyrics: [...chart.pastLyrics!, section.lines[0]] })
+          .success,
+      ).toBe(false);
     });
 
     it('assumes the worst of charts that changed edition before that was kept', () => {
@@ -491,6 +653,16 @@ describe('exact hydration', () => {
     expect(back.source.lines).toEqual([]);
     expect(back.content.sections.map((section) => texts(section.lines))).toEqual(words);
   });
+});
+
+it('reads nothing from places a line does not have', () => {
+  const line = lettered('Paper boats');
+  for (const [from, to] of [
+    [-1, 2],
+    [3, 3],
+    [2, 99],
+  ])
+    expect(readPiece(line, [0, from, to])).toBeNull();
 });
 
 describe('best-guess hydration', () => {
@@ -888,6 +1060,35 @@ describe('random charts', () => {
     }
   });
 
+  it('never send four letters running of a record written without spaces', async () => {
+    const parts =
+      '川 蝋燭 機関車 窓 果樹園 が は を に 歌う 忘れる 運んだ カーペット ソファー'.split(' ');
+    for (let seed = 1; seed <= 300; seed++) {
+      const { pick, upTo } = dice(seed + 5);
+      const line = () => Array.from({ length: 3 + upTo(5) }, () => pick(parts)).join('');
+      const lines = Array.from({ length: 2 + upTo(8) }, line);
+      const retyped = lines.flatMap((line, at) => {
+        const cut = 1 + upTo(line.length - 2);
+        const [start, end] = [line.slice(0, cut), line.slice(cut)];
+        return pick([
+          () => [line],
+          () => [start, end],
+          () => [`${start}x${end}`],
+          () => [`${start}x${end.slice(1)}`],
+          () => [`${line}${lines[at + 1] ?? ''}`],
+          () => ['xyz', pick(lines).slice(2), 'xyz'],
+        ])();
+      });
+      const text = retyped.filter(Boolean);
+      const chart = retypedCopy(lines, text);
+      for (const piece of typedPieces(send(chart)))
+        for (let at = 0; at + 4 <= piece.length; at++)
+          expect(lines.join('\n'), `seed ${seed}`).not.toContain(piece.slice(at, at + 4));
+      const { chart: back } = await hydrate(chart, record(lines));
+      expect(texts(back.content.sections[0].lines), `seed ${seed}`).toEqual(text);
+    }
+  });
+
   it('stay sound when the record has drifted, and never put a cue on other words', async () => {
     const statuses = { exact: 0, matched: 0, 'fallback-no-lyrics': 0 };
     for (let seed = 1; seed <= 400; seed++) {
@@ -961,5 +1162,227 @@ describe('random charts', () => {
       expect(result.status).toBe('exact');
       expectSound(result.chart);
     }
+  });
+
+  it('withholds an edited second repeat of a short past line across edits and saved versions', () => {
+    const editionA = record(
+      ['Opening lantern line', 'Second bridge line', 'Closing harbour line'],
+      { id: 101 },
+    );
+    const editionB = record(
+      ['Hold me tight now', 'Verse line under glass', 'Hold me tight now', 'Outro line across bay'],
+      { id: 202 },
+    );
+
+    // Path 1: whole-song edit after an edition switch (editing the 2nd repeat in a section copy).
+    const chart = newChart(song.id, matchSource(editionA));
+    chart.originalSource = structuredClone(chart.source);
+    applyFoundLyrics(chart, matchSource(editionB), [
+      { ...newSection('Chorus 1'), lines: [structuredClone(matchSource(editionB).lines[0])] },
+      { ...newSection('Verse 1'), lines: [structuredClone(matchSource(editionB).lines[1])] },
+      { ...newSection('Chorus 2'), lines: [structuredClone(matchSource(editionB).lines[2])] },
+      { ...newSection('Outro'), lines: [structuredClone(matchSource(editionB).lines[3])] },
+    ]);
+    const chorus2 = chart.content.sections[2];
+    applySectionLyricsCopy(chart, chorus2.id, editLyricCopy(chorus2, 'Hold me right now'));
+    remapLyricsAndCues(
+      chart,
+      parseLyrics('Verse line under glass\nOutro line across bay', 'lrclib'),
+    );
+    const sentAfterEdit = dehydrateChartLyrics(chart);
+    expect(JSON.stringify(sentAfterEdit)).not.toContain('Hold me right now');
+    expect(sentAfterEdit.withheldLines).toBeGreaterThan(0);
+
+    // Path 2: single-edition chart saved to a ChartVersion (drops originalSource).
+    const single = newChart(song.id, matchSource(editionB));
+    single.originalSource = structuredClone(single.source);
+    single.content.sections = [];
+    cutAtLine(single, 0);
+    cutAtLine(single, 1);
+    cutAtLine(single, 2);
+    cutAtLine(single, 3);
+    const secondChorus = single.content.sections[2];
+    applySectionLyricsCopy(
+      single,
+      secondChorus.id,
+      editLyricCopy(secondChorus, 'Hold me right now'),
+    );
+    remapLyricsAndCues(
+      single,
+      parseLyrics('Verse line under glass\nOutro line across bay', 'lrclib'),
+    );
+    const library = emptyLibrary();
+    library.songs.push({ ...song, id: single.songId });
+    library.charts.push(single);
+    const version = VersionSchema.parse(newVersion(library, single.id));
+    library.versions.push(version);
+    library.charts = [];
+    const frozen = resolveSetlistEntry(library, {
+      id: 'e1',
+      versionId: version.id,
+      note: '',
+    })!.chart;
+    const sentFromVersion = dehydrateChartLyrics(frozen);
+    expect(JSON.stringify(sentFromVersion)).not.toContain('Hold me right now');
+    expect(sentFromVersion.withheldLines).toBeGreaterThan(0);
+  });
+
+  it('bounds rebuildCopy promptly on crafted alternating row ranges', async () => {
+    const originalLines = Array.from({ length: 650 }, (_, i) => `Song line number ${i}`);
+    const driftedLines = [
+      originalLines[0],
+      ...Array.from({ length: 140 }, (_, i) => `Inserted bridge line ${i}`),
+      ...originalLines.slice(1),
+    ];
+    const base = newChart(song.id, matchSource(record(originalLines, { id: 707 })));
+    base.originalSource = structuredClone(base.source);
+    base.content.sections = Array.from({ length: 30 }, (_, i) => newSection(`Part ${i + 1}`));
+    const sent = dehydrateChartLyrics(base);
+    const crafted: LyricReference = {
+      ...sent.lyrics!,
+      copies: Array.from({ length: 30 }, (_, section) => ({
+        section,
+        rows: Array.from({ length: 40 }, (_, k): [number, number] =>
+          k % 2 === 0 ? [0, 1] : [640, 641],
+        ),
+      })),
+    };
+    const started = performance.now();
+    const result = await hydrateChartLyrics(
+      { chart: ChartSchema.parse(sent.chart), lyrics: LyricReferenceSchema.parse(crafted) },
+      song,
+      { fetcher: lrclib(record(driftedLines, { id: 707 })) },
+    );
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(result.status).toBe('matched');
+    expectSound(result.chart);
+  });
+
+  it('withholds colliding line-N IDs across old editions and references edited repeats still in the song', () => {
+    // F14 & F15: old charts where edition A (originalSource) and edition B (source) share line-N IDs.
+    const editionA = matchSource(
+      record(['Old lantern line one', 'Old lantern line two', 'Old lantern line three'], {
+        id: 111,
+      }),
+    );
+    const editionB = matchSource(
+      record(['Paper boats drifting down', 'Nobody answers my doorbell', 'Silver harbour bells'], {
+        id: 222,
+      }),
+    );
+    const colliding = newChart(song.id, structuredClone(editionB));
+    colliding.originalSource = structuredClone(editionA);
+    colliding.content.sections = [
+      { ...newSection('Verse 1'), lines: structuredClone(editionB.lines.slice(0, 2)) },
+      { ...newSection('Outro'), lines: [structuredClone(editionB.lines[2])] },
+    ];
+
+    // Legacy chart without pastLyrics switched to instrumental: must never classify as manual or leak.
+    const legacyInstrumental = structuredClone(colliding);
+    legacyInstrumental.source = parseLyrics('', 'lrclib');
+    legacyInstrumental.source.attribution = 'Lyrics: LRCLIB · Instrumental (333)';
+    const sentLegacy = dehydrateChartLyrics(legacyInstrumental);
+    expect(sentLegacy.kind).toBe('lrclib');
+    expect(sentLegacy.withheldLines).toBe(3);
+    expect(JSON.stringify(sentLegacy)).not.toContain('Paper boats');
+
+    // Editing through remapLyricsAndCues on colliding IDs must still withhold edition B lines.
+    const editedColliding = structuredClone(colliding);
+    applySectionLyricsCopy(
+      editedColliding,
+      editedColliding.content.sections[0].id,
+      editLyricCopy(
+        editedColliding.content.sections[0],
+        'Paper boats drifting down\nNobody answers my doorbell\nmy own cue',
+      ),
+    );
+    remapLyricsAndCues(editedColliding, parseLyrics('Silver harbour bells', 'lrclib'));
+    const sentEdited = dehydrateChartLyrics(editedColliding);
+    expect(JSON.stringify(sentEdited)).not.toContain('Paper boats');
+    expect(JSON.stringify(sentEdited)).not.toContain('doorbell');
+    expect(sentEdited.withheldLines).toBe(3);
+
+    // F16: edited repeat of short-word line while another occurrence stays in the song.
+    const repeated = record(
+      ['We can go on now', 'Verse line under glass', 'We can go on now', 'Outro line across bay'],
+      { id: 444 },
+    );
+    const repeatChart = newChart(song.id, matchSource(repeated));
+    repeatChart.originalSource = structuredClone(repeatChart.source);
+    repeatChart.content.sections = [];
+    cutAtLine(repeatChart, 0);
+    cutAtLine(repeatChart, 1);
+    cutAtLine(repeatChart, 2);
+    cutAtLine(repeatChart, 3);
+    const second = repeatChart.content.sections[2];
+    applySectionLyricsCopy(repeatChart, second.id, editLyricCopy(second, 'We can go in now'));
+    remapLyricsAndCues(
+      repeatChart,
+      parseLyrics('We can go on now\nVerse line under glass\nOutro line across bay', 'lrclib'),
+    );
+    const lib = emptyLibrary();
+    lib.songs.push({ ...song, id: repeatChart.songId });
+    lib.charts.push(repeatChart);
+    const ver = VersionSchema.parse(newVersion(lib, repeatChart.id));
+    lib.versions.push(ver);
+    lib.charts = [];
+    const frozenRepeat = resolveSetlistEntry(lib, {
+      id: 'e-rep',
+      versionId: ver.id,
+      note: '',
+    })!.chart;
+    const sentRepeat = dehydrateChartLyrics(frozenRepeat);
+    expect(JSON.stringify(sentRepeat)).not.toContain('We can go in now');
+    expect(sentRepeat.withheldLines).toBe(0);
+
+    // F17: song edit (or edition change) removes the 2nd repeat BEFORE the copy is edited.
+    const songEditFirst = newChart(song.id, structuredClone(editionA));
+    songEditFirst.originalSource = structuredClone(songEditFirst.source);
+    applyFoundLyrics(songEditFirst, matchSource(repeated), [
+      { ...newSection('Chorus 1'), lines: [structuredClone(matchSource(repeated).lines[0])] },
+      { ...newSection('Verse 1'), lines: [structuredClone(matchSource(repeated).lines[1])] },
+      { ...newSection('Chorus 2'), lines: [structuredClone(matchSource(repeated).lines[2])] },
+      { ...newSection('Outro'), lines: [structuredClone(matchSource(repeated).lines[3])] },
+    ]);
+    remapLyricsAndCues(
+      songEditFirst,
+      parseLyrics('We can go on now\nVerse line under glass\nOutro line across bay', 'lrclib'),
+    );
+    applySectionLyricsCopy(
+      songEditFirst,
+      songEditFirst.content.sections[2].id,
+      editLyricCopy(songEditFirst.content.sections[2], 'We can go in now'),
+    );
+    const sentReverse = dehydrateChartLyrics(songEditFirst);
+    expect(JSON.stringify(sentReverse)).not.toContain('We can go in now');
+    expect(sentReverse.withheldLines).toBe(0);
+
+    // F18: colliding line-N IDs across pastLyrics must all be checked by pastIds in wordingWriter.
+    const legacyA = matchSource(
+      record(['We can go on now', 'Old bridge across bay', 'Old closing lantern'], { id: 501 }),
+    );
+    const legacyB = matchSource(
+      record(['Other opening line', 'Other verse line', 'Other closing line'], { id: 502 }),
+    );
+    const legacyC = matchSource(
+      record(['Fresh song line one', 'Fresh song line two', 'Fresh song line three'], { id: 503 }),
+    );
+    const multiCollide = newChart(song.id, structuredClone(legacyB));
+    multiCollide.originalSource = structuredClone(legacyA);
+    multiCollide.content.sections = [
+      { ...newSection('Verse 1'), lines: structuredClone(legacyA.lines) },
+    ];
+    applyFoundLyrics(multiCollide, structuredClone(legacyC), null);
+    applySectionLyricsCopy(
+      multiCollide,
+      multiCollide.content.sections[0].id,
+      editLyricCopy(
+        multiCollide.content.sections[0],
+        'We can go in now\nOld bridge across bay\nOld closing lantern',
+      ),
+    );
+    const sentMulti = dehydrateChartLyrics(multiCollide);
+    expect(JSON.stringify(sentMulti)).not.toContain('We can go in now');
+    expect(sentMulti.withheldLines).toBe(3);
   });
 });

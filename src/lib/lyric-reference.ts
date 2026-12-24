@@ -261,6 +261,12 @@ function describeChart(
   const places = firstPlaces(source.lines);
   // A copy can outlast its line in the song, and still have the ID the record gave it.
   const recordPlaces = firstPlaces(record.lines);
+  const recordByText = new Map(record.lines.map((line, i) => [line.text, i] as const).reverse());
+  for (const line of chart.pastLyrics ?? []) {
+    if (recordPlaces.has(line.id)) continue;
+    const place = recordByText.get(line.text);
+    if (place !== undefined) recordPlaces.set(line.id, place);
+  }
   const copies: NonNullable<LyricReference['copies']> = [];
   const recordLines = content.sections.map((section) =>
     section.lines.map((line) => {

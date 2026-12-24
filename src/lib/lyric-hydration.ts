@@ -223,7 +223,12 @@ function typedLyrics(lines: readonly LyricLine[], markers: readonly LyricMarker[
   return typed.join('\n').slice(0, MAX_LYRIC_CHARACTERS);
 }
 
-type RebuiltSong = { source: LyricSource; to: (number | null)[]; droppedEdits: number };
+type RebuiltSong = {
+  source: LyricSource;
+  to: (number | null)[];
+  mapped: ReadonlySet<number>;
+  droppedEdits: number;
+};
 
 /** The song: the record with the chart's own edits made again, and where each of its lines went. */
 function rebuildSong(
@@ -231,7 +236,14 @@ function rebuildSong(
   { record, alignment, exact }: MatchedRecord,
 ): RebuiltSong {
   const { edits } = reference;
-  if (!edits) return { source: record, to: alignment.to, droppedEdits: 0 };
+  if (!edits) {
+    return {
+      source: record,
+      to: alignment.to,
+      mapped: new Set(alignment.to.filter((line): line is number => line !== null)),
+      droppedEdits: 0,
+    };
+  }
 
   const read = wordingReader(record.lines, alignment);
   const rows = expandRows(edits.rows, alignment.to.length);
@@ -291,7 +303,12 @@ function rebuildSong(
     ...(edits.warnings && { warnings: edits.warnings }),
   };
   if (edits.untimed) delete source.timing;
-  return { source, to: placed, droppedEdits };
+  return {
+    source,
+    to: placed,
+    mapped: new Set(placed.filter((line): line is number => line !== null)),
+    droppedEdits,
+  };
 }
 
 /** A section's own copy of its words, with its pins. */
@@ -312,6 +329,7 @@ function rebuildCopy(
     lines.push(line);
   };
   for (const { at, as, wording } of expandRows(copy.rows, song.to.length)) {
+    if (lines.length >= MAX_LYRIC_LINES) break;
     const place = as === undefined ? null : (song.to[as] ?? null);
     const own = wording === undefined ? null : read(wording);
     if (wording !== undefined && own === null) droppedEdits++;
@@ -320,13 +338,16 @@ function rebuildCopy(
     if (text === undefined) continue;
     // Lines the record gained in the middle of a passage belong to every copy of the passage.
     if (place !== null && previous !== null && wording === undefined && !exact)
-      for (let gained = previous + 1; gained < place; gained++)
-        if (!song.to.includes(gained)) {
+      for (let gained = previous + 1; gained < place; gained++) {
+        if (lines.length >= MAX_LYRIC_LINES) break;
+        if (!song.mapped.has(gained)) {
           const line = originals[gained];
           // A passage can be in a copy more than once.
           const id = used.has(line.id) ? `own-${copy.section}-${at}-${gained}` : line.id;
           add({ ...line, id });
         }
+      }
+    if (lines.length >= MAX_LYRIC_LINES) break;
     if (wording === undefined) previous = place;
     else previous = null;
     const id = original && !used.has(original.id) ? original.id : `own-${copy.section}-${at}`;

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { AppearanceSchema } from './appearance';
 import { DrumSheetSchema, ScoreFolderSchema } from './drum-schema';
 import { PreferencesSchema } from './preferences';
-import { MAX_LRCLIB_ID } from './lrclib-source';
+import { MAX_LRCLIB_ID, MAX_PAST_LYRICS } from './lrclib-source';
 import { ROLES, adoptPickupText } from './model-core';
 import {
   ChartEditsSchema,
@@ -40,7 +40,10 @@ export const LineSchema = z.object({
   stanza: z.number().int().min(0),
   time: z.number().min(0).nullable(),
 });
-const PastLyricsSchema = z.array(LineSchema.pick({ id: true, text: true })).optional();
+const PastLyricsSchema = z
+  .array(LineSchema.pick({ id: true, text: true }))
+  .max(MAX_PAST_LYRICS)
+  .optional();
 export const MarkerSchema = z.object({
   at: z.number().int().min(0),
   name: short,

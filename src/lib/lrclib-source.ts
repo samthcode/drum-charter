@@ -27,6 +27,27 @@ export function isSameRecord(original: LyricSource | undefined, source: LyricSou
 }
 
 export type PastLine = Pick<LyricLine, 'id' | 'text'>;
+/** Three full editions, with no line the same. */
+export const MAX_PAST_LYRICS = 2400;
+
+function sectionCopyIds(content: Chart['content']): Set<string> {
+  return new Set(content.sections.flatMap((section) => section.lines.map((line) => line.id)));
+}
+
+const pairKey = ({ id, text }: PastLine) => JSON.stringify([id, text]);
+
+function uniqueLines(lines: readonly PastLine[], heldIds?: ReadonlySet<string>): PastLine[] {
+  const seenPairs = new Set<string>();
+  const seenText = new Set<string>();
+  return lines.flatMap(({ id, text }) => {
+    const pair = pairKey({ id, text });
+    if (seenPairs.has(pair)) return [];
+    if (seenText.has(text) && !heldIds?.has(id)) return [];
+    seenPairs.add(pair);
+    seenText.add(text);
+    return { id, text };
+  });
+}
 
 /**
  * LRCLIB lines a chart's section copies may still hold from before its present lyrics. Finding new
@@ -45,29 +66,57 @@ export function pastLrclibLines(
   if (!pastLyrics && isLrclibSource(source)) {
     const changed = original ? !isSameRecord(original, source) : !source.lines.length;
     const old = source.lrclibId === undefined;
-    const ids = new Set([...source.lines, ...first].map((line) => line.id));
+    const known = [...source.lines, ...first];
+    const ids = new Set(known.map((line) => line.id));
+    const pairs = new Set(known.map(pairKey));
     for (const section of content.sections) {
       // An old chart may have changed edition too, but most have not. Typed lines have no time,
       // and join a passage that is otherwise the song's.
       const typed = section.lines.some((line) => ids.has(line.id));
-      for (const line of section.lines)
-        if (!ids.has(line.id) && (changed || (old && (line.time !== null || !typed))))
-          lines.push(line);
+      for (const line of section.lines) {
+        const fromChanged = changed && !pairs.has(pairKey(line));
+        const fromOld = old && !ids.has(line.id) && (line.time !== null || !typed);
+        if (fromChanged || fromOld) lines.push(line);
+      }
     }
   }
-  const seen = new Set<string>();
-  return lines.flatMap(({ id, text }) => {
-    if (seen.has(text)) return [];
-    seen.add(text);
-    return { id, text };
-  });
+  return uniqueLines(lines, sectionCopyIds(content));
 }
 
-/** What `pastLyrics` becomes when the chart leaves `source` for another edition. */
+/** The LRCLIB lines section copies may hold once `source` is replaced or edited. */
 export function leavingLrclibLines(chart: Chart): PastLine[] {
   const { source, originalSource } = chart;
   // Where the untouched record is known, only its lines are LRCLIB's: the rest were typed.
   const present =
     isLrclibSource(source) && !isSameRecord(originalSource, source) ? source.lines : [];
-  return [...pastLrclibLines(chart), ...present.map(({ id, text }) => ({ id, text }))];
+  return uniqueLines([...pastLrclibLines(chart), ...present], sectionCopyIds(chart.content));
+}
+
+/**
+ * What to keep of `lines` as `pastLyrics`: those the song no longer has (or whose ID a section
+ * copy still holds), while any section still holds words that the song does not.
+ */
+export function keptPastLines(
+  { source, content }: Pick<Chart, 'source' | 'content'>,
+  lines: readonly PastLine[],
+): PastLine[] {
+  const heldIds = sectionCopyIds(content);
+  const present = new Set(source.lines.map((line) => line.text));
+  const sourceIds = new Set(source.lines.map((line) => line.id));
+  const copied = uniqueLines(
+    content.sections.flatMap((section) => section.lines),
+    heldIds,
+  ).filter((line) => !present.has(line.text));
+  const past = uniqueLines(lines, heldIds).filter((line) =>
+    copied.length
+      ? !present.has(line.text) || heldIds.has(line.id)
+      : heldIds.has(line.id) && !sourceIds.has(line.id),
+  );
+  if (!past.length || past.length <= MAX_PAST_LYRICS) return past;
+  // Past the limit, lines that can be seen in a copy matter most, then the latest.
+  const isHeld = ({ id, text }: PastLine) =>
+    copied.some((copy) => copy.id === id || copy.text.includes(text) || text.includes(copy.text));
+  const held = new Set(past.filter(isHeld));
+  const rest = past.filter((line) => !held.has(line)).reverse();
+  return [...held, ...rest].slice(0, MAX_PAST_LYRICS);
 }
