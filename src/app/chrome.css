@@ -6501,12 +6501,14 @@ html[data-scroll-locked='true'] .sheet-head {
     /* Compositor-clock safety guard so close completes even if JS timers are paused. */
     animation: pill-close-clock 600ms linear forwards;
   }
+  /* It moves something with no effect here. In Safari a custom property that isn't registered would
+     hold back everything else that moves on the sheet. */
   @keyframes pill-close-clock {
     from {
-      --pill-close-tick: 0;
+      order: 0;
     }
     to {
-      --pill-close-tick: 1;
+      order: 1;
     }
   }
   .modal.pill-sheet[data-morphing='reduced'] {

@@ -296,6 +296,98 @@ test('a phone on its side keeps the chart in view beside either kind of recordin
   await expect(handleOf(page)).toHaveAttribute('aria-valuenow', '220');
 });
 
+/** Where things stand across the page on every frame while something is done. */
+async function watch(page: Page, act: () => Promise<void>) {
+  const watching = await page.evaluateHandle(() => {
+    const seen: (Record<'row' | 'title' | 'dockRight', number> &
+      Record<'video' | 'sheet', number | null>)[] = [];
+    const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
+    let on = true;
+    const look = () => {
+      seen.push({
+        video: box('[data-reference-video]')?.right ?? null,
+        row: box('[data-section-id]')!.x,
+        title: box('.sheet-title')!.x,
+        dockRight: box('.pill-dock-stage')!.right,
+        sheet: box('dialog.pill-sheet[open]')?.x ?? null,
+      });
+      if (on) requestAnimationFrame(look);
+    };
+    look();
+    return {
+      stop: () => {
+        on = false;
+        return seen;
+      },
+    };
+  });
+  await act();
+  await page.waitForTimeout(600);
+  return watching.evaluate((watcher) => watcher.stop());
+}
+
+for (const width of [560, 667, 844])
+  test(`beside a ${width}px chart, a video comes and goes as one with the page @safari`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: width === 560 ? 320 : 375 });
+    await mockYouTube(page);
+    await openWithAudio(page, { extra: { youtubeId: VIDEO } });
+    const sheet = sheetOf(page);
+    const choose = (name: string) => sheet.getByRole('button', { name, exact: true }).click();
+
+    // The sheet stays under the finger, whichever is chosen and wherever it opened.
+    const still = async (names: string[]) => {
+      await pillAtRest(page);
+      const seen = await watch(page, async () => {
+        for (const name of names) await choose(name);
+      });
+      const places = seen.map(({ sheet }) => sheet!);
+      expect(Math.max(...places) - Math.min(...places)).toBeLessThan(1);
+    };
+    await still(['YouTube', 'Local audio', 'Hidden', 'YouTube']);
+    await closeSheet(page);
+    await stageOf(page).getByRole('button', { name: 'Reference settings' }).click();
+    await still(['Local audio', 'YouTube', 'Hidden', 'YouTube']);
+    await closeSheet(page);
+    await pillAtRest(page);
+
+    const right = width - 20;
+    const hiding = await watch(page, () =>
+      stageOf(page).getByRole('button', { name: 'Hide YouTube video' }).click(),
+    );
+    const showing = await watch(page, () =>
+      page.getByRole('button', { name: 'Show YouTube video' }).click(),
+    );
+    for (const seen of [hiding, showing]) {
+      expect(Math.max(...seen.map(({ dockRight }) => dockRight))).toBeLessThan(right + 1);
+      const from = seen[0].row;
+      const to = seen.at(-1)!.row;
+      expect(Math.abs(to - from)).toBeGreaterThan(150);
+      // The chart and its header are always as far along as each other, give or take that a
+      // wider screen centres the one under the other.
+      for (const { row, title } of seen) {
+        const part = (row - from) / (to - from);
+        const headerPart = (title - seen[0].title) / (seen.at(-1)!.title - seen[0].title);
+        expect(Math.abs(part - headerPart)).toBeLessThan(width < 760 ? 0.02 : 0.15);
+      }
+      // Nor is the video ever over the chart.
+      for (const { video, row } of seen) expect(video ?? 0).toBeLessThan(row + 1);
+      expect(seen.some(({ row }) => Math.abs(row - from) > 5 && Math.abs(row - to) > 5)).toBe(true);
+    }
+    // The chart has all its room back by the time the video has gone.
+    const home = hiding.at(-1)!.row;
+    for (const { video, row } of hiding) if (video === null) expect(row - home).toBeLessThan(2);
+
+    // With less motion it is all there at once.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const cut = await watch(page, () =>
+      stageOf(page).getByRole('button', { name: 'Hide YouTube video' }).click(),
+    );
+    expect(new Set(cut.map(({ row }) => Math.round(row))).size).toBe(2);
+    expect(new Set(cut.map(({ dockRight }) => Math.round(dockRight))).size).toBeLessThanOrEqual(2);
+  });
+
 test('a tall waveform opens to the height it keeps, and a jump while paused shows its section', async ({
   page,
 }) => {
@@ -341,7 +433,14 @@ test('a tall waveform opens to the height it keeps, and a jump while paused show
     // It is still there once the page has stopped.
     await page.waitForTimeout(1000);
     expect(await rowInTheClear(page, 'Chorus', 20)).toBe(true);
-    await railOf(page).press('Home');
+    // Sent back to the start, still paused, it brings the first section back with it.
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    if (viewport === LANDSCAPE) await railOf(page).press('Home');
+    else await page.mouse.click(rail.x + 1, rail.y + 8);
+    await expect(stageOf(page)).toContainText('Intro');
+    await expect.poll(() => rowInTheClear(page, 'Intro')).toBe(true);
+    await page.waitForTimeout(1000);
+    expect(await rowInTheClear(page, 'Intro')).toBe(true);
   }
 });
 

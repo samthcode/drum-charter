@@ -20,6 +20,8 @@ html[data-scroll-locked='true'] .stage {
 /* The song's header sticks under the stage, which has already made room for the notch. */
 :global(.sheet-page):has(> .stage) > :global(.sheet-head) {
   top: var(--reference-stage, 0px);
+}
+:global(.sheet-page):has(> .stage:not([data-leaving])) > :global(.sheet-head) {
   min-height: 60px;
   height: 60px;
   max-height: 60px;
@@ -451,31 +453,82 @@ html[data-scroll-locked='true'] .stage {
   }
 }
 /* On its side there is no room above the chart for a video, so it stands beside it. Everything on
-   the page keeps to the inset, and so do the dock and the sheets that open out of it. */
+   the page keeps to the inset, and so do the dock and the sheets that open out of it. The stage
+   moves the inset as it comes and goes, so all of them move as one. */
+@property --beside-video {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
 @media (max-height: 560px) and (min-width: 560px) {
-  :global(.app-shell):has(.stage[data-source='youtube']) {
+  :global(.app-shell):has(.stage, .sheet) {
     /* YouTube's 200 pixels at least, and otherwise what leaves the dock enough. */
     --video-column: max(
       calc(208px + env(safe-area-inset-left, 0px)),
       min(42vw, calc(100vw - 390px))
     );
-    --page-inset-left: calc(var(--video-column) + 14px);
+    --page-start: max(var(--page-gutter), env(safe-area-inset-left, 0px));
+    --video-inset: calc(var(--video-column) + 14px - var(--page-start));
+    --page-inset-left: calc(var(--page-start) + var(--beside-video));
   }
-  :global(.app-shell):has(.stage[data-source='youtube']) :global(.pill-dock-stage) {
+  :global(.app-shell):has(.stage[data-source='youtube']:not([data-leaving])) {
+    --beside-video: var(--video-inset);
+  }
+  :global(.app-shell):has(.stage:is([data-source='youtube'], [data-gliding]))
+    :global(.pill-dock-stage) {
     left: calc(50% + (var(--page-inset-left) - var(--page-inset-right)) / 2);
   }
   /* The dock's own shade, as wide as the page unless told otherwise, must not reach the video. */
-  :global(.app-shell):has(.stage[data-source='youtube']) :global(.pill-backdrop) {
+  :global(.app-shell):has(.stage:is([data-source='youtube'], [data-gliding]))
+    :global(.pill-backdrop) {
     width: calc(100vw - var(--page-inset-left) - var(--page-inset-right) + 28px);
   }
   :global(.app-shell):has(.stage[data-source='youtube']) :global(.modal.pill-sheet) {
     left: var(--page-inset-left);
     right: var(--page-inset-right);
   }
+  /* What would ease after the inset by itself goes with it instead. */
+  :global(.app-shell):has(.stage[data-gliding]) :global(.pill-dock-stage) {
+    transition-property: bottom;
+  }
+  :global(.app-shell):has(.stage[data-gliding]) :global(.sheet-head) {
+    transition-property: height, min-height, max-height, translate;
+  }
+  /* The sheet a recording is chosen in stays where it opened, whichever is chosen. Closing, it
+     goes to wherever the dock is by then. */
+  :global(.app-shell) :global(.modal.pill-sheet):is(.placed, .placedBeside) {
+    --pill-width: min(
+      var(--pill-max-width),
+      calc(100% - var(--page-inset-left) - var(--page-inset-right))
+    );
+  }
+  :global(.app-shell) :global(.modal.pill-sheet).placed:not([data-closing='true']) {
+    --page-inset-left: var(--page-start);
+    left: 0;
+    right: 0;
+  }
+  :global(.app-shell) :global(.modal.pill-sheet).placedBeside:not([data-closing='true']) {
+    --page-inset-left: calc(var(--page-start) + var(--video-inset));
+    left: var(--page-inset-left);
+    right: var(--page-inset-right);
+  }
+  :global(.app-shell) :global(.modal.pill-sheet):is(.placed, .placedBeside)[data-closing='true'] {
+    max-width: none;
+    transition:
+      left 340ms var(--pill-ease),
+      right 340ms var(--pill-ease);
+  }
   /* As wide as ever where there is room: the usual limit would take the video off twice. */
-  :global(.sheet-page:not([data-paired='true'])):has(> .stage[data-source='youtube'])
+  :global(.sheet-page:not([data-paired='true'])):has(
+      > .stage:is([data-source='youtube'], [data-gliding])
+    )
     > :is(:global(.sheet-scroll), :global(.sheet-error-banner)) {
     max-width: calc(760px - 2 * var(--page-gutter));
+  }
+  /* The header is back where it belongs by the time the video has gone. */
+  :global(.sheet-page):has(> .stage[data-source='youtube'][data-leaving]) > :global(.sheet-head) {
+    position: sticky;
+    top: 0;
   }
   .stage[data-source='youtube'] {
     position: fixed;
@@ -489,6 +542,10 @@ html[data-scroll-locked='true'] .stage {
     border-right: 1px solid var(--border-subtle);
     border-bottom: 0;
     overflow: hidden auto;
+  }
+  /* It moves as far as the page does, so it is never over the chart. */
+  .stage[data-source='youtube'][data-gliding] {
+    transform: translateX(calc(var(--beside-video) - var(--video-inset)));
   }
   .stage[data-source='youtube'] .pane {
     display: flex;
@@ -521,13 +578,28 @@ html[data-scroll-locked='true'] .stage {
 }
 /* The dock is as narrow there as on a phone, so it takes a phone's sizes: its words outrank its icons. */
 @media (max-height: 560px) and (min-width: 560px) and (max-width: 700px) {
-  :global(.app-shell):has(.stage[data-source='youtube']) :global(.pill-chart-dock) {
-    :global(.pill-cell) {
-      padding: 0 9px;
+  :global(.app-shell):has(.stage) :global(.pill-chart-dock) {
+    :global(.pill-cell),
+    :global(.pill-anchor),
+    :global(.pill-icon-cell) {
+      transition:
+        width 340ms var(--pill-ease),
+        flex-basis 340ms var(--pill-ease),
+        padding 340ms var(--pill-ease),
+        background-color var(--dur-instant) ease,
+        color var(--dur-instant) ease;
     }
+  }
+  :global(.app-shell):has(.stage[data-source='youtube']) :global(.pill-chart-dock) {
     :global(.pill-cell strong svg:not(.spin)),
     :global(.pill-view-toggle-icon) {
       display: none;
+    }
+  }
+  :global(.app-shell):has(.stage[data-source='youtube']:not([data-leaving]))
+    :global(.pill-chart-dock) {
+    :global(.pill-cell) {
+      padding: 0 9px;
     }
     :global(.pill-anchor) {
       width: 42px;

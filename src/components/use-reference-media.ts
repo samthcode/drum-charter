@@ -41,8 +41,8 @@ export type ReferenceSession = {
   player: ReferencePlayer;
   /** The YouTube video, or the file. */
   id: string;
-  /** The stage opens for it, rather than being there already. */
-  entering: boolean;
+  /** The recording whose place on the stage it took, or null when the stage opens for it. */
+  from: MediaSource | null;
   /** On its way off the stage, already stopped. */
   leaving: boolean;
 };
@@ -201,7 +201,8 @@ export function useReferenceMedia({
       if (!before.clock.atStart()) next.clock.seekSong(before.clock.songTime(performance.now()));
     }
     lastOut.set(songId, source);
-    setCurrent({ songId, source, player: next, id, entering: !before, leaving: false });
+    const from = before && !latest.current!.leaving ? before.source : null;
+    setCurrent({ songId, source, player: next, id, from, leaving: false });
   }
   function show(source: MediaSource) {
     if (session?.source === source) {

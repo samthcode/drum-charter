@@ -566,46 +566,78 @@ export function ReferenceStage({
     };
   }, [source]);
 
-  // It opens and closes in step with the chart below it, or beside it slides in and out.
-  const { entering, leaving } = session;
+  // It opens and closes in step with the chart below it. Beside the chart it slides in and out,
+  // and the page, its header and the dock make way on the same clock.
+  const { from, leaving } = session;
+  const cut = useRef<{ stage: Keyframe; inset: string }>(null);
   const slide = useEffectEvent((closing: boolean) => {
     const element = stage.current!;
     // How the header sits is only known once the stage is above it, which is after `most` was.
     if (!closing) draw(Math.min(look[source], mostHere(source, element)));
-    const beside = getComputedStyle(element).position === 'fixed';
-    const away = beside
-      ? { opacity: 0, transform: 'translateX(-24px)' }
-      : { opacity: 0, height: '0px' };
-    const here = beside
-      ? { opacity: 1, transform: 'none' }
-      : { opacity: 1, height: `${element.offsetHeight}px` };
+    const shell = element.closest('.app-shell')!;
+    // The stylesheet gives this only where a video stands beside the chart.
+    const hasSide = getComputedStyle(shell).getPropertyValue('--video-inset') !== '';
+    const beside = hasSide && !isTape;
+    const glides = hasSide && (beside || (!closing && from === 'youtube'));
+    // Taking another recording's place, it only has something to move there.
+    if (!closing && !cut.current && from && (from === source || !glides)) return;
+    // Beside the chart it is the inset that slides it, with everything else.
+    const away = beside ? { opacity: 0 } : { opacity: 0, height: '0px' };
+    const here = beside ? { opacity: 1 } : { opacity: 1, height: `${element.offsetHeight}px` };
+    const inset = 'var(--video-inset)';
+    // Turned back part-way, it carries on from where it had got to.
+    const start = cut.current ?? {
+      stage: closing ? here : away,
+      inset: closing === beside ? inset : '0px',
+    };
+    cut.current = null;
+    const timing = glides
+      ? { duration: 340, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' }
+      : { duration: DUR_MED, easing: MOTION_EASE };
     element.dataset.sliding = '';
-    const motion = element.animate(closing ? [here, away] : [away, here], {
-      duration: DUR_MED,
-      easing: MOTION_EASE,
+    const motion = element.animate([start.stage, closing ? away : here], {
+      ...timing,
       // Closed, it stays so until it is taken off the page.
       fill: closing ? 'forwards' : 'none',
     });
+    if (glides) element.dataset.gliding = '';
+    const glide = glides
+      ? shell.animate(
+          { '--beside-video': [start.inset, beside && !closing ? inset : '0px'] },
+          timing,
+        )
+      : null;
+    const rest = () => {
+      delete element.dataset.sliding;
+      delete element.dataset.gliding;
+    };
     motion.onfinish = () => {
       if (closing) media.hidden();
-      else delete element.dataset.sliding;
+      else rest();
     };
     return () => {
+      if (motion.playState === 'running') {
+        const { opacity, height } = getComputedStyle(element);
+        cut.current = {
+          stage: beside ? { opacity } : { opacity, height },
+          inset: getComputedStyle(shell).getPropertyValue('--beside-video'),
+        };
+      }
       motion.cancel();
-      delete element.dataset.sliding;
+      glide?.cancel();
+      rest();
     };
   });
   const closed = useEffectEvent(() => media.hidden());
   useLayoutEffect(() => {
-    if (!leaving && !entering) return;
     if (!prefersReducedMotion()) return slide(leaving);
     if (leaving) closed();
-  }, [entering, leaving]);
+  }, [from, leaving]);
   // Brought back from the keyboard, it takes the keyboard on.
   const { takeFocus } = media;
   useLayoutEffect(() => {
-    if (takeFocus('stage')) playButton.current?.focus({ preventScroll: true });
-  }, [takeFocus]);
+    if (!leaving && takeFocus('stage')) playButton.current?.focus({ preventScroll: true });
+  }, [leaving, takeFocus]);
 
   // The song's header sticks under the stage, whatever height that is just now.
   useLayoutEffect(() => {
@@ -792,6 +824,7 @@ export function ReferenceStage({
       data-reference-stage
       data-sticky-lock
       data-source={source}
+      data-leaving={leaving || undefined}
       data-settling={settling || undefined}
       onTransitionEnd={() => setSettling(false)}
     >

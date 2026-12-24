@@ -345,7 +345,8 @@ export function usePlayFollow({
               : 'playing';
 
       // A recording sent somewhere else while it is paused takes the page there once.
-      const placing = media !== null && status === 'paused' && reposition.current;
+      const placing =
+        media !== null && (status === 'paused' || status === 'idle') && reposition.current;
       const active = status === 'playing' || status === 'countin' || status === 'ended' || placing;
 
       // Read everything first, then write, so a frame forces at most one layout.
@@ -436,6 +437,9 @@ export function usePlayFollow({
         const from = keyAt(position.index);
         const to = keyAt(position.index + 1);
         target = from + position.progress * (to - from);
+        // Sent back to its start, a recording takes the page to its top, as Stop does, unless
+        // the first section would be under the dock there.
+        if (placing && t <= 0 && anchor.bottom + offset <= bandTop + bandHeight) target = 0;
         const duration = line.segments[position.index].duration;
         if (status === 'playing' && duration > 0)
           pace = ((to - from) / duration) * (media?.rate() ?? 1);

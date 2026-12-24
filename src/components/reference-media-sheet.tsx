@@ -262,6 +262,8 @@ export function ReferenceMediaSheet({
   const [link, setLink] = useState('');
   const [linkError, setLinkError] = useState('');
   const [fileError, setFileError] = useState('');
+  // Whether it opened beside a video, where it then stays under the finger.
+  const [beside] = useState(media.session?.source === 'youtube' && !media.session.leaving);
   const sources = [
     ...(audio ? [{ source: 'audio' as MediaSource, label: 'Local audio' }] : []),
     ...(youtubeId ? [{ source: 'youtube' as MediaSource, label: 'YouTube' }] : []),
@@ -284,6 +286,7 @@ export function ReferenceMediaSheet({
       subtitle="Play a recording with the chart, and follow along"
       ariaLabel="Reference audio & video"
       size="tall"
+      className={beside ? styles.placedBeside : styles.placed}
       onClose={media.closeSheet}
       footer={
         media.notice && (
