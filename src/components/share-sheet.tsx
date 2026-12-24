@@ -159,6 +159,7 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
   const [links, setLinks] = useState<Links | typeof FAILED | null>(null);
   const [withLyrics, setWithLyrics] = useState(hasLyrics);
   const [copied, setCopied] = useState<'yes' | 'failed' | null>(null);
+  const [copyAttempt, setCopyAttempt] = useState(0);
   const resting = useRef<ReturnType<typeof setTimeout>>(undefined);
   const addressRef = useRef<HTMLLabelElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -251,6 +252,7 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
       clearTimeout(resting.current);
       const say = (result: 'yes' | 'failed') => {
         setCopied(result);
+        if (result === 'failed') setCopyAttempt((n) => n + 1);
         if (result === 'yes') resting.current = setTimeout(() => setCopied(null), 2400);
       };
       if (!navigator.clipboard) return say('failed');
@@ -263,7 +265,10 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
     hand((address) => {
       navigator.share({ title, url: address }).catch((error: unknown) => {
         // Closing the phone's own sheet is a choice, not a failure.
-        if ((error as { name?: string })?.name !== 'AbortError') setCopied('failed');
+        if ((error as { name?: string })?.name !== 'AbortError') {
+          setCopied('failed');
+          setCopyAttempt((n) => n + 1);
+        }
       });
     });
 
@@ -292,7 +297,7 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
       cancelAnimationFrame(frame);
       clearTimeout(settled);
     };
-  }, [showAddress]);
+  }, [showAddress, copyAttempt]);
 
   return (
     <>
@@ -435,7 +440,11 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
                     data-visible={showOutcome || undefined}
                     aria-hidden="true"
                   >
-                    {keptBackup && <p className="callout">{keptBackup}</p>}
+                    <div>
+                      <div className={styles.outcomeGap}>
+                        {keptBackup && <p className="callout">{keptBackup}</p>}
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>

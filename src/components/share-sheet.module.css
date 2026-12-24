@@ -146,12 +146,20 @@
   pointer-events: none;
 }
 .slotOutcome {
-  padding-top: 10px;
+  display: grid;
+  grid-template-rows: 0fr;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 180ms ease;
+  transition:
+    grid-template-rows 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+}
+.slotOutcome > div {
+  min-height: 0;
+  overflow: hidden;
 }
 .slotOutcome[data-visible='true'] {
+  grid-template-rows: 1fr;
   opacity: 1;
   pointer-events: auto;
 }
@@ -160,6 +168,9 @@
 }
 .outcomeGap {
   padding-top: 10px;
+}
+.outcomeGap > p {
+  margin-bottom: 0;
 }
 .quiet {
   margin: 0;
@@ -181,11 +192,17 @@
   line-height: 1.45;
   text-wrap: pretty;
 }
+.addressRow > div {
+  /* Room for the input focus ring, which overflow: hidden would otherwise clip. */
+  padding: 0 4px 4px;
+  margin: 0 -4px -4px;
+}
 .address {
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding-top: 10px;
+  scroll-margin-bottom: 14px;
   color: var(--muted);
   font-size: 12.5px;
 }
@@ -252,18 +269,19 @@
   }
   .words {
     flex: 1;
+    align-self: stretch;
   }
   .words .quiet {
     text-align: left;
     text-wrap: pretty;
   }
-  /* In landscape, keep withheld-lines notice below the note so the top-aligned toggle stays put. */
-  .withheldFold {
-    order: 5;
+  /* Anchor the toggle to the bottom of the right column in landscape too, with withheld lines
+     above it, so size-class switches hold the toggle steady under the finger. */
+  .choiceRow {
+    margin-top: auto;
   }
   .withheldText {
-    padding-top: 10px;
-    padding-bottom: 0;
+    padding-bottom: 6px;
   }
   .body[data-alone] {
     align-items: center;
@@ -271,6 +289,7 @@
   }
   .body[data-alone] .words {
     flex: 0 1 auto;
+    align-self: center;
   }
 }
 
