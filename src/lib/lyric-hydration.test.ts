@@ -1257,4 +1257,82 @@ describe('random charts', () => {
     expect(result.status).toBe('matched');
     expectSound(result.chart);
   });
+
+  it('withholds colliding line-N IDs across old editions and references edited repeats still in the song', () => {
+    // F14 & F15: old charts where edition A (originalSource) and edition B (source) share line-N IDs.
+    const editionA = matchSource(
+      record(['Old lantern line one', 'Old lantern line two', 'Old lantern line three'], {
+        id: 111,
+      }),
+    );
+    const editionB = matchSource(
+      record(['Paper boats drifting down', 'Nobody answers my doorbell', 'Silver harbour bells'], {
+        id: 222,
+      }),
+    );
+    const colliding = newChart(song.id, structuredClone(editionB));
+    colliding.originalSource = structuredClone(editionA);
+    colliding.content.sections = [
+      { ...newSection('Verse 1'), lines: structuredClone(editionB.lines.slice(0, 2)) },
+      { ...newSection('Outro'), lines: [structuredClone(editionB.lines[2])] },
+    ];
+
+    // Legacy chart without pastLyrics switched to instrumental: must never classify as manual or leak.
+    const legacyInstrumental = structuredClone(colliding);
+    legacyInstrumental.source = parseLyrics('', 'lrclib');
+    legacyInstrumental.source.attribution = 'Lyrics: LRCLIB · Instrumental (333)';
+    const sentLegacy = dehydrateChartLyrics(legacyInstrumental);
+    expect(sentLegacy.kind).toBe('lrclib');
+    expect(sentLegacy.withheldLines).toBe(3);
+    expect(JSON.stringify(sentLegacy)).not.toContain('Paper boats');
+
+    // Editing through remapLyricsAndCues on colliding IDs must still withhold edition B lines.
+    const editedColliding = structuredClone(colliding);
+    applySectionLyricsCopy(
+      editedColliding,
+      editedColliding.content.sections[0].id,
+      editLyricCopy(
+        editedColliding.content.sections[0],
+        'Paper boats drifting down\nNobody answers my doorbell\nmy own cue',
+      ),
+    );
+    remapLyricsAndCues(editedColliding, parseLyrics('Silver harbour bells', 'lrclib'));
+    const sentEdited = dehydrateChartLyrics(editedColliding);
+    expect(JSON.stringify(sentEdited)).not.toContain('Paper boats');
+    expect(JSON.stringify(sentEdited)).not.toContain('doorbell');
+    expect(sentEdited.withheldLines).toBe(3);
+
+    // F16: edited repeat of short-word line while another occurrence stays in the song.
+    const repeated = record(
+      ['We can go on now', 'Verse line under glass', 'We can go on now', 'Outro line across bay'],
+      { id: 444 },
+    );
+    const repeatChart = newChart(song.id, matchSource(repeated));
+    repeatChart.originalSource = structuredClone(repeatChart.source);
+    repeatChart.content.sections = [];
+    cutAtLine(repeatChart, 0);
+    cutAtLine(repeatChart, 1);
+    cutAtLine(repeatChart, 2);
+    cutAtLine(repeatChart, 3);
+    const second = repeatChart.content.sections[2];
+    applySectionLyricsCopy(repeatChart, second.id, editLyricCopy(second, 'We can go in now'));
+    remapLyricsAndCues(
+      repeatChart,
+      parseLyrics('We can go on now\nVerse line under glass\nOutro line across bay', 'lrclib'),
+    );
+    const lib = emptyLibrary();
+    lib.songs.push({ ...song, id: repeatChart.songId });
+    lib.charts.push(repeatChart);
+    const ver = VersionSchema.parse(newVersion(lib, repeatChart.id));
+    lib.versions.push(ver);
+    lib.charts = [];
+    const frozenRepeat = resolveSetlistEntry(lib, {
+      id: 'e-rep',
+      versionId: ver.id,
+      note: '',
+    })!.chart;
+    const sentRepeat = dehydrateChartLyrics(frozenRepeat);
+    expect(JSON.stringify(sentRepeat)).not.toContain('We can go in now');
+    expect(sentRepeat.withheldLines).toBe(0);
+  });
 });
