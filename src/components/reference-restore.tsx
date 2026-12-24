@@ -14,7 +14,7 @@ export function ReferenceRestore({ media }: { media: ReferenceMedia }) {
     if (takeFocus('restore')) button.current?.focus({ preventScroll: true });
   }, [takeFocus]);
   const isAudio = saved === 'audio';
-  const label = `Show reference ${isAudio ? 'audio' : 'video'}`;
+  const label = isAudio ? 'Show reference audio' : 'Show YouTube video';
   const Icon = isAudio ? AudioWaveform : SquarePlay;
   return (
     <button

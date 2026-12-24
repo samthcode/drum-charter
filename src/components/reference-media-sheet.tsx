@@ -281,7 +281,7 @@ export function ReferenceMediaSheet({
   return (
     <PillSheet
       title="Reference audio & video"
-      subtitle="Play a recording above the chart, and follow along"
+      subtitle="Play a recording with the chart, and follow along"
       ariaLabel="Reference audio & video"
       size="tall"
       onClose={media.closeSheet}
@@ -300,7 +300,7 @@ export function ReferenceMediaSheet({
     >
       <div className={styles.sheet}>
         {sources.length > 0 && (
-          <Group title="Above the chart">
+          <Group title="With the chart">
             <div className={styles.choice}>
               {sources.map(({ source, label }) => (
                 <button

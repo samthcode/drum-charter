@@ -459,6 +459,8 @@ function useHere(frames: Frames, sections: MediaSection[]) {
 const FURNITURE = { audio: 31, youtube: 87 };
 /** Chart always left in view between the stage and the dock. */
 const CHART_ROOM = 96;
+/** The song's header under a stage, where it sticks there. It takes a moment to shrink to this. */
+const HEAD = 60;
 
 /** The tallest the waveform or the video can be on this screen, with some chart left below it. */
 function mostHere(source: MediaSource, stage?: HTMLElement) {
@@ -469,7 +471,7 @@ function mostHere(source: MediaSource, stage?: HTMLElement) {
   return tallest(
     source,
     (dock?.height ? dock.top : window.innerHeight) -
-      (sticks ? head.getBoundingClientRect().height : 0) -
+      (sticks ? Math.min(HEAD, head.getBoundingClientRect().height) : 0) -
       notch -
       FURNITURE[source] -
       CHART_ROOM,
@@ -568,6 +570,8 @@ export function ReferenceStage({
   const { entering, leaving } = session;
   const slide = useEffectEvent((closing: boolean) => {
     const element = stage.current!;
+    // How the header sits is only known once the stage is above it, which is after `most` was.
+    if (!closing) draw(Math.min(look[source], mostHere(source, element)));
     const beside = getComputedStyle(element).position === 'fixed';
     const away = beside
       ? { opacity: 0, transform: 'translateX(-24px)' }
@@ -690,7 +694,7 @@ export function ReferenceStage({
     <button
       type="button"
       className={styles.close}
-      aria-label={isTape ? 'Hide reference audio' : 'Hide reference video'}
+      aria-label={isTape ? 'Hide reference audio' : 'Hide YouTube video'}
       onClick={() => {
         if (stage.current!.contains(document.activeElement)) media.sendFocus('restore');
         media.hide();
@@ -891,6 +895,7 @@ export function ReferenceStage({
           const by = { ArrowUp: -16, ArrowDown: 16, Home: -Infinity, End: Infinity }[event.key];
           if (by !== undefined) {
             const to = Math.min(most, settle(source, clamp(height + by, min, most), by));
+            setSettling(true);
             if (to !== height) keep({ [source]: to });
           } else if (event.key === 'Enter' || event.key === ' ') toggleHeight();
           else return;

@@ -48,6 +48,9 @@ export type ReferenceSession = {
 };
 type YouTubeLink = Pick<Song, 'youtubeId' | 'youtubeOffset'>;
 
+/** Which of a song's recordings was out last, until the page goes. */
+const lastOut = new Map<string, MediaSource>();
+
 const noChanges = () => () => {};
 const message = (reason: unknown, fallback: string) =>
   reason instanceof Error && reason.message ? reason.message : fallback;
@@ -197,6 +200,7 @@ export function useReferenceMedia({
       next.setLoop(loop);
       if (!before.clock.atStart()) next.clock.seekSong(before.clock.songTime(performance.now()));
     }
+    lastOut.set(songId, source);
     setCurrent({ songId, source, player: next, id, entering: !before, leaving: false });
   }
   function show(source: MediaSource) {
@@ -239,7 +243,6 @@ export function useReferenceMedia({
   async function addFile(chosen: File): Promise<string> {
     const refusal = refuseAudio(chosen);
     if (refusal) return refusal;
-    setNotice(null);
     setAdding(true);
     try {
       const duration = await readDuration(chosen);
@@ -254,6 +257,7 @@ export function useReferenceMedia({
         () => [null, null],
       );
       await keepAudio(songId, { details, file: chosen });
+      setNotice(null);
       setAnalysisProblem('');
       changeAudio(() => details);
       put('audio', details);
@@ -359,6 +363,10 @@ export function useReferenceMedia({
     placeBar1(source, id, tidyOffset(seconds), jump ? player.get().offset : undefined);
   }
 
+  const last = lastOut.get(songId);
+  const saved: MediaSource | null =
+    audio && !(last === 'youtube' && youtubeId) ? 'audio' : youtubeId ? 'youtube' : null;
+
   return {
     session,
     /** What the chart follows while the recording is out. */
@@ -366,7 +374,7 @@ export function useReferenceMedia({
     audio,
     youtubeId,
     /** The one to bring out first. */
-    saved: (audio ? 'audio' : youtubeId ? 'youtube' : null) as MediaSource | null,
+    saved,
     temporary: audio !== null && isTemporary(songId),
     adding,
     analysing,

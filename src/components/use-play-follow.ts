@@ -230,8 +230,13 @@ export function usePlayFollow({
   /** The visible reading band between what is pinned to the top of the page and the dock. */
   const band = useCallback(() => {
     const page = rootRef.current?.closest('.sheet-page');
-    const head = page?.querySelector('.sheet-head')?.getBoundingClientRect();
+    const header = page?.querySelector('.sheet-head');
     const stage = page?.querySelector('[data-reference-stage]')?.getBoundingClientRect();
+    // Beside a recording on a small screen the header scrolls away with the page.
+    const head =
+      header && (!stage || getComputedStyle(header).position === 'sticky')
+        ? header.getBoundingClientRect()
+        : undefined;
     const dock = document.querySelector('.pill-dock-stage')?.getBoundingClientRect();
     // On a phone on its side a video stands beside the chart, not above it.
     const left = rootRef.current?.getBoundingClientRect().left ?? 0;

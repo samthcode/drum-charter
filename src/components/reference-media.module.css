@@ -472,6 +472,11 @@ html[data-scroll-locked='true'] .stage {
     left: var(--page-inset-left);
     right: var(--page-inset-right);
   }
+  /* As wide as ever where there is room: the usual limit would take the video off twice. */
+  :global(.sheet-page:not([data-paired='true'])):has(> .stage[data-source='youtube'])
+    > :is(:global(.sheet-scroll), :global(.sheet-error-banner)) {
+    max-width: calc(760px - 2 * var(--page-gutter));
+  }
   .stage[data-source='youtube'] {
     position: fixed;
     inset: 0 auto 0 0;
@@ -512,6 +517,27 @@ html[data-scroll-locked='true'] .stage {
   }
   .stage[data-source='youtube'] .handle {
     display: none;
+  }
+}
+/* The dock is as narrow there as on a phone, so it takes a phone's sizes: its words outrank its icons. */
+@media (max-height: 560px) and (min-width: 560px) and (max-width: 700px) {
+  :global(.app-shell):has(.stage[data-source='youtube']) :global(.pill-chart-dock) {
+    :global(.pill-cell) {
+      padding: 0 9px;
+    }
+    :global(.pill-cell strong svg:not(.spin)),
+    :global(.pill-view-toggle-icon) {
+      display: none;
+    }
+    :global(.pill-anchor) {
+      width: 42px;
+      flex-basis: 42px;
+    }
+    :global(.pill-icon-cell.pill-tight),
+    :global(.pill-panel-idle > .pill-icon-cell:last-child) {
+      width: 36px;
+      flex-basis: 36px;
+    }
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -653,7 +679,8 @@ html[data-scroll-locked='true'] .stage {
 }
 .choice button {
   flex: 1 1 0;
-  min-width: 0;
+  min-width: max-content;
+  padding-inline: 8px;
 }
 .choice button[aria-pressed='true'] {
   border-color: var(--selection-ink);

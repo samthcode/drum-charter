@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto';
+import { openDB } from 'idb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyLibrary, newChart, newSong } from '../model';
 import { forgetDeleted, moveToDeleted } from '../recently-deleted';
@@ -31,6 +32,25 @@ describe('audio files beside the library', () => {
     await dropAudio('a');
     expect(await readAudio('a')).toBeNull();
     expect(await readAudioFile('a')).toBeNull();
+  });
+
+  it('starts afresh over files an earlier build kept another way', async () => {
+    const old = 'drumcharter-media';
+    vi.resetModules();
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    const db = await openDB(old, 1, {
+      upgrade(db) {
+        db.createObjectStore('details').put(details, 'a');
+        db.createObjectStore('files').put(file(), 'a');
+      },
+    });
+    db.close();
+    const store = await import('./media-store');
+    expect(await store.readAudio('a')).toBeNull();
+    expect(await store.readAudioFile('a')).toBeNull();
+    expect(await store.keepAudio('a', { details, file: file() })).toBe(true);
+    expect((await store.readAudioFile('a'))?.size).toBe(4);
+    vi.unstubAllGlobals();
   });
 
   it('never brings back details of a file that has gone', async () => {

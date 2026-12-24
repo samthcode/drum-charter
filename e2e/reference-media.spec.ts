@@ -121,13 +121,13 @@ async function drag(page: Page, from: Locator, by: { x?: number; y?: number }, a
   await page.mouse.up();
 }
 
-/** Whether a chart row, by its section's name, is all in the clear above the dock. */
-async function rowInTheClear(page: Page, name: string) {
+/** Whether a chart row, by its section's name, is all in the clear, `fade` pixels above the dock. */
+async function rowInTheClear(page: Page, name: string, fade = 0) {
   const row = (await page.locator('.timeline-row').filter({ hasText: name }).boundingBox())!;
   const stage = (await stageOf(page).boundingBox())!;
   const dock = (await page.locator('.pill-dock-stage').boundingBox())!;
   const covered = stage.x + stage.width > row.x ? stage.y + stage.height : 0;
-  return row.y >= covered - 1 && row.y + row.height <= dock.y + 1;
+  return row.y >= covered - 1 && row.y + row.height <= dock.y - fade + 1;
 }
 /** Every control on the stage is on the screen, whole, and none is under the dock. */
 async function expectControlsInTheClear(page: Page) {
@@ -267,11 +267,82 @@ test('a phone on its side keeps the chart in view beside either kind of recordin
     await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
   ).toBeLessThanOrEqual(0);
 
+  // The dock's words fit beside it, and the chart uses the room it has.
+  const show = page.locator('.pill-view-toggle-label');
+  for (const viewport of [
+    { width: 560, height: 320 },
+    { width: 568, height: 320 },
+    { width: 640, height: 360 },
+    LANDSCAPE,
+    { width: 932, height: 430 },
+    { width: 1280, height: 550 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await pillAtRest(page);
+    for (const label of await show.all())
+      if (await label.isVisible())
+        expect(await label.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(
+          0,
+        );
+    const left = (await stageOf(page).boundingBox())!.width;
+    const { width } = (await page.locator('.sheet-scroll').boundingBox())!;
+    expect(width).toBeGreaterThanOrEqual(Math.min(700, viewport.width - left - 60));
+  }
+
   // Upright again, the waveform is as tall as it was left.
   await page.setViewportSize(PHONE);
   await stageOf(page).getByRole('button', { name: 'Reference settings' }).click();
   await sheetOf(page).getByRole('button', { name: 'Local audio', exact: true }).click();
   await expect(handleOf(page)).toHaveAttribute('aria-valuenow', '220');
+});
+
+test('a tall waveform opens to the height it keeps, and a jump while paused shows its section', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await openWithAudio(page);
+  await closeSheet(page);
+  await handleOf(page).press('End');
+  for (const viewport of [
+    LANDSCAPE,
+    { width: 568, height: 320 },
+    { width: 844, height: 390 },
+    { width: 375, height: 667 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await stageOf(page).getByRole('button', { name: 'Hide reference audio' }).click();
+    await expect(stageOf(page)).toHaveCount(0);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    /** The height it is on its way to as it opens. */
+    const aim = page.evaluate(
+      () =>
+        new Promise<number>((done) => {
+          const look = () => {
+            const stage = document.querySelector('[data-reference-stage]');
+            const slide = stage?.getAnimations()[0]?.effect as KeyframeEffect | undefined;
+            if (slide) done(parseFloat(String(slide.getKeyframes().at(-1)!.height)));
+            else requestAnimationFrame(look);
+          };
+          look();
+        }),
+    );
+    await page.getByRole('button', { name: 'Show reference audio' }).click();
+    const aimed = await aim;
+    await pillAtRest(page);
+    expect(Math.abs((await heightOf(stageOf(page))) - aimed)).toBeLessThan(2);
+
+    // Paused at the top, with the header still in view.
+    await railOf(page).press('Home');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const rail = (await railOf(page).boundingBox())!;
+    await page.mouse.click(rail.x + rail.width * (30 / 72.4), rail.y + 8);
+    await expect(transportOf(page)).toContainText('Chorus');
+    await expect.poll(() => rowInTheClear(page, 'Chorus', 20)).toBe(true);
+    // It is still there once the page has stopped.
+    await page.waitForTimeout(1000);
+    expect(await rowInTheClear(page, 'Chorus', 20)).toBe(true);
+    await railOf(page).press('Home');
+  }
 });
 
 test('the stage closes and opens again under the keyboard', async ({ page }) => {
@@ -892,7 +963,7 @@ test('a YouTube video is only fetched when shown, stays at least 200 pixels tall
   await expect(stageOf(page).getByRole('button', { name: 'Speed 1×' })).toBeVisible();
 
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Show reference video' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Show YouTube video' })).toBeVisible();
   // Coming back to the chart asks YouTube for nothing.
   expect(requests).toHaveLength(1);
   await moreAction(page, /^Reference audio/);
@@ -908,7 +979,7 @@ test('a video that can’t be embedded says so and links to YouTube', async ({ p
   const { library, chart } = chartLibrary({ youtubeId: VIDEO });
   await importLibrary(page, library);
   await page.goto(`/charts/${chart.id}/edit`);
-  await page.getByRole('button', { name: 'Show reference video' }).click();
+  await page.getByRole('button', { name: 'Show YouTube video' }).click();
   const stage = stageOf(page);
   await expect(stage.getByRole('alert')).toContainText(
     'doesn’t let this video play on other sites',
@@ -931,7 +1002,7 @@ test('without a connection to YouTube it says so, and trying again works', async
   const { library, chart } = chartLibrary({ youtubeId: VIDEO });
   await importLibrary(page, library);
   await page.goto(`/charts/${chart.id}/edit`);
-  await page.getByRole('button', { name: 'Show reference video' }).click();
+  await page.getByRole('button', { name: 'Show YouTube video' }).click();
   await expect(stageOf(page).getByRole('alert')).toContainText('YouTube couldn’t be reached');
   await mockYouTube(page);
   await stageOf(page).getByRole('button', { name: 'Try again' }).click();
@@ -962,7 +1033,7 @@ test('trying again works when only half of YouTube’s player had loaded', async
   const { library, chart } = chartLibrary({ youtubeId: VIDEO });
   await importLibrary(page, library);
   await page.goto(`/charts/${chart.id}/edit`);
-  await page.getByRole('button', { name: 'Show reference video' }).click();
+  await page.getByRole('button', { name: 'Show YouTube video' }).click();
   const retry = stageOf(page).getByRole('button', { name: 'Try again' });
   await expect(retry).toBeVisible();
   const second = page.waitForRequest(/www-widgetapi\.js\?2$/);
@@ -986,6 +1057,19 @@ test('a song with both can switch between them', async ({ page }) => {
   await expect(sheet.getByRole('status', { name: 'Bar 1 is at' })).toHaveText('0:00.0');
   await expect(page.locator('[data-reference-video]')).toHaveCount(0);
   await expect(page.locator('[data-reference-tape]')).toHaveCount(1);
+
+  // The one hidden last is the one the header brings back.
+  await sheet.getByRole('button', { name: 'YouTube', exact: true }).click();
+  await closeSheet(page);
+  await stageOf(page).getByRole('button', { name: 'Hide YouTube video' }).click();
+  await page.getByRole('button', { name: 'Show YouTube video' }).click();
+  await expect(page.locator('[data-reference-video] iframe')).toBeVisible();
+  await moreAction(page, /^Reference audio/);
+  await sheet.getByRole('button', { name: 'Local audio', exact: true }).click();
+  await closeSheet(page);
+  await stageOf(page).getByRole('button', { name: 'Hide reference audio' }).click();
+  await expect(page.getByRole('button', { name: 'Show reference audio' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Show YouTube video' })).toHaveCount(0);
 });
 
 test('with reduced motion the tape turns like a page under a moving needle', async ({ page }) => {

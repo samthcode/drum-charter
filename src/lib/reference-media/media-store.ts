@@ -44,8 +44,10 @@ export function refuseAudio(file: Pick<File, 'name' | 'type' | 'size'>): string 
 
 let opened: Promise<IDBPDatabase<MediaDatabase>> | undefined;
 function database() {
-  opened ??= openDB<MediaDatabase>('drumcharter-media', 1, {
+  opened ??= openDB<MediaDatabase>('drumcharter-media', 2, {
     upgrade(db) {
+      // The first version kept files another way. It never left development, so they just go.
+      for (const name of db.objectStoreNames) db.deleteObjectStore(name);
       db.createObjectStore('details');
       db.createObjectStore('files');
     },
