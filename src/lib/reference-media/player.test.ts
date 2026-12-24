@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { createReferencePlayer, type EngineEvents, type PlayerEvent } from './player';
 
 /** A recording that plays by the test's own clock and does as it is told at once. */
-function setUp({ offset = 0, duration = 100 } = {}) {
+function setUp({ offset = 0, duration = 100, lag = 0 } = {}) {
   let now = 0;
+  /** What it says of itself stays `lag` milliseconds behind a seek. */
+  let stale: { time: number; until: number } | null = null;
   const calls: string[] = [];
   const heard: PlayerEvent[] = [];
   const media = { time: 0, playing: false, rate: 1 };
@@ -22,10 +24,11 @@ function setUp({ offset = 0, duration = 100 } = {}) {
     },
     seek(time) {
       calls.push(`seek ${time.toFixed(2)}`);
+      if (lag) stale = { time: media.time, until: now + lag };
       media.time = time;
     },
     setRate: (rate) => (media.rate = rate),
-    time: () => media.time,
+    time: () => (stale && now < stale.until ? stale.time : media.time),
     destroy: () => calls.push('destroy'),
   });
   player.subscribe((event) => heard.push(event));
@@ -99,6 +102,32 @@ describe('a recording beside a chart', () => {
     expect(heard).not.toContain('seek');
   });
 
+  it('is not fooled by an engine slow to say it has moved', () => {
+    const { player, ready, run, at, media } = setUp({ lag: 250 });
+    ready();
+    player.play();
+    run(5);
+    player.scrubStart();
+    player.scrubTo(60);
+    player.scrubEnd();
+    expect(at()).toBeCloseTo(60, 1);
+    run(0.1);
+    expect(at()).toBeCloseTo(60.1, 1);
+    run(1);
+    expect(at()).toBeCloseTo(media.time, 1);
+
+    // Round a loop, too, it goes back once and carries on from there.
+    player.setLoop({ id: 'a', label: 'Verse', start: 10, end: 14 });
+    player.seek(13.5);
+    const places: number[] = [];
+    for (let i = 0; i < 100; i++) {
+      run(0.01);
+      places.push(at());
+    }
+    expect(places.filter((place, i) => i && place < places[i - 1])).toHaveLength(1);
+    expect(at()).toBeCloseTo(10.5, 1);
+  });
+
   it('leaves the loop when sent outside it', () => {
     const { player, ready } = setUp();
     ready();
@@ -129,6 +158,61 @@ describe('a recording beside a chart', () => {
     expect(heard).not.toContain('start');
   });
 
+  it('holds the beat after a drag until the sound is really back', () => {
+    const { player, ready, media, events } = setUp();
+    ready();
+    player.play();
+    const quiet = { ...media };
+    player.attach({
+      play() {},
+      pause() {},
+      seek: (time) => (quiet.time = time),
+      setRate() {},
+      time: () => quiet.time,
+      destroy() {},
+    });
+    player.scrubStart();
+    player.scrubTo(30);
+    player.scrubEnd();
+    expect(player.get().status).toBe('waiting');
+    expect(player.clock.rate()).toBe(0);
+    events.playing();
+    expect(player.clock.rate()).toBe(1);
+  });
+
+  it('stays paused when paused in the middle of a drag', () => {
+    const { player, ready, run, media } = setUp();
+    ready();
+    player.play();
+    run(1);
+    player.scrubStart();
+    player.pause();
+    player.scrubTo(50);
+    player.scrubEnd();
+    expect(media).toMatchObject({ playing: false, time: 50 });
+    expect(player.running()).toBe(false);
+    // And the other way about.
+    player.scrubStart();
+    player.play();
+    expect(media.playing).toBe(false);
+    player.scrubEnd();
+    expect(media.playing).toBe(true);
+  });
+
+  it('begins a new run when the media turns out to be somewhere else', () => {
+    const { player, ready, run, media, at } = setUp();
+    ready();
+    player.play();
+    run(20);
+    const before = player.clock.run();
+    run(1);
+    expect(player.clock.run()).toBe(before);
+    media.time = 5;
+    run(0.02);
+    expect(at()).toBeCloseTo(5, 1);
+    expect(player.clock.run()).not.toBe(before);
+  });
+
   it('puts a cancelled drag back, and never leaves the recording', () => {
     const { player, ready, media, at } = setUp();
     ready();
@@ -150,6 +234,19 @@ describe('a recording beside a chart', () => {
     events.paused();
     expect(heard).toEqual(['start', 'stop']);
     expect(player.get().status).toBe('paused');
+  });
+
+  it('goes at a speed chosen in YouTube’s own menu', () => {
+    const { player, ready, events, media, run, at } = setUp();
+    ready();
+    player.play();
+    run(1);
+    media.rate = 1.5;
+    events.rate(1.5);
+    expect(player.get().rate).toBe(1.5);
+    expect(player.clock.rate()).toBe(1.5);
+    run(4);
+    expect(at()).toBeCloseTo(7, 1);
   });
 
   it('plays from the start again after the end', () => {

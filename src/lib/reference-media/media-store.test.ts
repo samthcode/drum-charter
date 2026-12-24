@@ -15,7 +15,7 @@ import {
   updateAudio,
 } from './media-store';
 
-const details = { name: 'take.wav', size: 4, offset: 0 };
+const details = { id: 'file 1', name: 'take.wav', size: 4, offset: 0 };
 const file = () => new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'audio/wav' });
 
 beforeEach(clearAudio);
@@ -24,7 +24,7 @@ afterEach(() => vi.restoreAllMocks());
 describe('audio files beside the library', () => {
   it('keeps a file and what is learnt of it, by song', async () => {
     expect(await keepAudio('a', { details, file: file() })).toBe(true);
-    await updateAudio('a', { offset: 2.4 });
+    await updateAudio('a', 'file 1', { offset: 2.4 });
     expect(await readAudio('a')).toEqual({ ...details, offset: 2.4 });
     expect((await readAudioFile('a'))?.size).toBe(4);
     expect(await readAudio('b')).toBeNull();
@@ -34,8 +34,16 @@ describe('audio files beside the library', () => {
   });
 
   it('never brings back details of a file that has gone', async () => {
-    await updateAudio('gone', { offset: 1 });
+    await updateAudio('gone', 'file 1', { offset: 1 });
     expect(await readAudio('gone')).toBeNull();
+  });
+
+  it('drops what was learnt of a file the song has since replaced', async () => {
+    await keepAudio('a', { details, file: file() });
+    const newer = { ...details, id: 'file 2', name: 'second take.wav' };
+    await keepAudio('a', { details: newer, file: file() });
+    await updateAudio('a', 'file 1', { offset: 9 });
+    expect(await readAudio('a')).toEqual(newer);
   });
 
   it('holds a file there is no room for until the page goes', async () => {
@@ -44,7 +52,8 @@ describe('audio files beside the library', () => {
     });
     expect(await keepAudio('a', { details, file: file() })).toBe(false);
     expect(isTemporary('a')).toBe(true);
-    await updateAudio('a', { offset: 3 });
+    await updateAudio('a', 'file 1', { offset: 3 });
+    await updateAudio('a', 'file 0', { offset: 7 });
     expect((await readAudio('a'))?.offset).toBe(3);
     expect((await readAudioFile('a'))?.size).toBe(4);
     vi.restoreAllMocks();

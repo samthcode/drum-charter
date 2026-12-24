@@ -6,7 +6,8 @@ import { positionAt, songClicks, type FollowTimeline, type Tempo } from '../play
  */
 
 export const RATES = [0.5, 0.75, 1] as const;
-export type Rate = (typeof RATES)[number];
+/** The next speed down, then full speed again, from any speed YouTube may be at. */
+export const nextRate = (rate: number) => RATES.findLast((slower) => slower < rate) ?? 1;
 
 /** The furthest bar 1 may be put from the start of a recording, either way. */
 export const MAX_OFFSET = 3600;

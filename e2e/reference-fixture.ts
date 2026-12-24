@@ -66,8 +66,13 @@ export async function mockYouTube(page: Page, { error }: { error?: number } = {}
             calls.push('seek ' + time.toFixed(1)); this.at = time;
             if (this.since !== null) this.since = performance.now();
           }
-          cueVideoById({ startSeconds }) { calls.push('cue ' + startSeconds.toFixed(1)); this.at = startSeconds; }
-          setPlaybackRate(rate) { calls.push('rate ' + rate); this.rate = rate; }
+          // Cueing puts the speed back, as YouTube does.
+          cueVideoById({ startSeconds }) { calls.push('cue ' + startSeconds.toFixed(1)); this.at = startSeconds; this.rate = 1; }
+          setPlaybackRate(rate) {
+            calls.push('rate ' + rate); this.at = this.getCurrentTime(); this.rate = rate;
+            if (this.since !== null) this.since = performance.now();
+            setTimeout(() => this.on.onPlaybackRateChange({ data: rate, target: this }), 10);
+          }
           destroy() { calls.push('destroy'); this.since = null; }
         }
         window.YT = { Player };

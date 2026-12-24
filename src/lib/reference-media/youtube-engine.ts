@@ -15,8 +15,9 @@ type YTPlayer = {
 type YTEvent = { data: number; target: YTPlayer };
 type YTApi = {
   Player: new (
-    host: HTMLElement,
+    slot: HTMLElement,
     options: {
+      host: string;
       videoId: string;
       width: string;
       height: string;
@@ -28,6 +29,10 @@ type YTApi = {
 type YTWindow = Window & { YT?: Partial<YTApi>; onYouTubeIframeAPIReady?: () => void };
 
 const API = 'https://www.youtube.com/iframe_api';
+/** The second script, which the first one adds to the page. */
+const API_REST = 'www-widgetapi-script';
+/** Where the video itself comes from: YouTube's own address for players that set fewer cookies. */
+const FRAME_HOST = 'https://www.youtube-nocookie.com';
 const LOAD_LIMIT = 12_000;
 /** How long a press of Play may go unanswered before the video needs one of its own. */
 const START_LIMIT = 4000;
@@ -42,15 +47,19 @@ function loadApi(): Promise<YTApi> {
   if (page.YT?.Player) return Promise.resolve(page.YT as YTApi);
   api ??= new Promise<YTApi>((resolve, reject) => {
     const script = document.createElement('script');
+    const before = page.onYouTubeIframeAPIReady;
     const fail = () => {
       clearTimeout(timer);
       script.remove();
-      // The next try starts afresh.
+      // The next try starts afresh. Half loaded, the first script would think the second was on its
+      // way and never add it again. YouTube declares `YT` with `var`, which can't be deleted.
+      document.getElementById(API_REST)?.remove();
+      if (!page.YT?.Player) page.YT = undefined;
+      page.onYouTubeIframeAPIReady = before;
       api = undefined;
       reject(new Error('YouTube did not load.'));
     };
     const timer = setTimeout(fail, LOAD_LIMIT);
-    const before = page.onYouTubeIframeAPIReady;
     page.onYouTubeIframeAPIReady = () => {
       before?.();
       clearTimeout(timer);
@@ -59,6 +68,7 @@ function loadApi(): Promise<YTApi> {
     script.src = API;
     script.async = true;
     script.onerror = fail;
+    script.onload = () => document.getElementById(API_REST)?.addEventListener('error', fail);
     document.head.append(script);
   });
   return api;
@@ -76,12 +86,15 @@ export function createYouTubeEngine(
   title: string,
   events: EngineEvents,
 ): MediaEngine {
+  let made: YTPlayer | null = null;
+  /** The same, once it is ready. It has none of its controls before then. */
   let player: YTPlayer | null = null;
   let gone = false;
   /** Until it has been played, moving it would start it, so it is cued again instead. */
   let begun = false;
   let cued = 0;
   let asked = false;
+  let rate = 1;
   let starting: ReturnType<typeof setTimeout> | undefined;
   const awaitStart = () => {
     clearTimeout(starting);
@@ -96,7 +109,8 @@ export function createYouTubeEngine(
   loadApi().then(
     ({ Player }) => {
       if (gone) return;
-      player = new Player(slot, {
+      made = new Player(slot, {
+        host: FRAME_HOST,
         videoId,
         width: '100%',
         height: '100%',
@@ -104,6 +118,7 @@ export function createYouTubeEngine(
         events: {
           onReady({ target }) {
             if (gone) return;
+            player = target;
             const frame = host.querySelector('iframe');
             if (frame) frame.title = title;
             events.ready(target.getDuration());
@@ -111,6 +126,8 @@ export function createYouTubeEngine(
           onStateChange({ data, target }) {
             if (gone) return;
             if (data === STATE.playing) {
+              // Cueing it put its speed back.
+              if (!begun && rate !== 1) target.setPlaybackRate(rate);
               begun = true;
               clearTimeout(starting);
               // Its length is often not known before now.
@@ -124,6 +141,11 @@ export function createYouTubeEngine(
               if (asked && !begun) awaitStart();
             } else if (data === STATE.paused) events.paused();
             else if (data === STATE.ended) events.ended();
+          },
+          onPlaybackRateChange({ data }) {
+            if (gone || !begun) return;
+            rate = data;
+            events.rate(data);
           },
           onError({ data }) {
             if (!gone) events.failed({ message: youTubeFailure(data), retry: data === 5 });
@@ -154,13 +176,16 @@ export function createYouTubeEngine(
         player?.cueVideoById({ videoId, startSeconds: time });
       }
     },
-    setRate: (rate) => player?.setPlaybackRate(rate),
+    setRate(next) {
+      rate = next;
+      player?.setPlaybackRate(next);
+    },
     time: () => (begun ? (player?.getCurrentTime() ?? 0) : cued),
     destroy() {
       gone = true;
       clearInterval(beat);
       clearTimeout(starting);
-      player?.destroy();
+      made?.destroy();
       host.replaceChildren();
     },
   };

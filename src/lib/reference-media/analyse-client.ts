@@ -5,6 +5,8 @@ import { openSound, UNREADABLE } from './audio-engine';
 const SAMPLE_RATE = 22_050;
 /** Decoded sound is many times the size of the file, so a longer one is only played. */
 const LONGEST = 20 * 60;
+/** About 20 minutes of an MP3, for a file that doesn't say how long it is. */
+const LARGEST_UNKNOWN = 20 * 1024 * 1024;
 
 type Analysed = ReturnType<typeof analyseSamples>;
 
@@ -74,6 +76,10 @@ export async function analyseFile(
 ): Promise<Analysed> {
   if (duration > LONGEST)
     throw new Error('It plays, but is too long to analyse. Up to 20 minutes shows a waveform.');
+  if (!duration && file.size > LARGEST_UNKNOWN)
+    throw new Error(
+      'It plays, but doesn’t say how long it is, and is too big to analyse without knowing.',
+    );
   const buffer = await decode(file).catch(() => {
     throw new Error('It plays, but this browser couldn’t read its waveform.');
   });

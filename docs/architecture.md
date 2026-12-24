@@ -43,7 +43,7 @@ Types and Zod schemas live in `src/lib/model-core.ts` and `src/lib/model.ts`. Sc
 
 | Record         | Holds                                                                                                                                                                       |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Song`         | Recording metadata, provider reference, artwork, preview match, optional `bpm`/`bpmSource`, `mainChartId` and `hideSheetMusic`.                                             |
+| `Song`         | Recording metadata, provider reference, artwork, preview match, optional `bpm`/`bpmSource`, `mainChartId`, `hideSheetMusic`, `youtubeId` and `youtubeOffset`.               |
 | `Chart`        | Song ID, lyric source, `originalSource` and `pastLyrics`, content (sections, BPM, metre, sizes, pins, written cues, dismissed spots), analysis baseline and optional views. |
 | `ChartVersion` | Immutable snapshot used by setlists: song, content, permission, attribution, warnings and optional lyric source.                                                            |
 | `Setlist`      | Name, notes and ordered entries (`id`, immutable `versionId`, optional live `chartId`, transition note, `pinnedView`, `lastView`).                                          |

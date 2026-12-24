@@ -46,28 +46,34 @@ export function createSmoothClock() {
       advance(now);
       return running && now < at ? position + ((now - at) / 1000) * rate : position;
     },
-    /** What the media says of itself. The same answer twice is a step not yet taken: not news. */
-    observe(time: number, now: number) {
-      if (!running) return;
+    /**
+     * What the media says of itself. The same answer twice is a step not yet taken: not news.
+     * Returns whether it turned out to be somewhere else, and the clock jumped there.
+     */
+    observe(time: number, now: number): boolean {
+      if (!running) return false;
       if (sought) {
-        if (now < sought.until && Math.abs(time - sought.to) > SNAP + 0.5 * rate) return;
+        if (now < sought.until && Math.abs(time - sought.to) > SNAP + 0.5 * rate) return false;
         sought = null;
       }
-      if (time === reported) return;
+      if (time === reported) return false;
       reported = time;
       advance(now);
       const out = time - position;
-      if (Math.abs(out) > SNAP) {
-        position = time;
-        error = 0;
-      } else error = out;
+      const jumped = Math.abs(out) > SNAP;
+      if (jumped) position = time;
+      error = jumped ? 0 : out;
+      return jumped;
     },
     start(time: number, now: number) {
       advance(now);
+      // Just sent somewhere, the media may still be saying where it was.
+      const lagging = sought && now < sought.until && Math.abs(time - sought.to) > SNAP;
+      const from = lagging ? sought!.to : time;
       // Started from about where it stands, it carries on without a jump.
-      const near = Math.abs(time - position) <= SNAP;
-      error = near ? time - position : 0;
-      if (!near) position = time;
+      const near = Math.abs(from - position) <= SNAP;
+      error = near ? from - position : 0;
+      if (!near) position = from;
       at = now;
       reported = null;
       running = true;

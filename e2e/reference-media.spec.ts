@@ -1,11 +1,13 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { newDrumSheet } from '../src/lib/drums';
 import { emptyLibrary, newChart, newSection, newSong, type Library } from '../src/lib/model';
 import { silentPreview } from './audio-fixture';
 import { moreAction, pillAtRest } from './pill-helpers';
 import { drumWav, mockYouTube, youTubeCalls } from './reference-fixture';
 
 const PHONE = { width: 360, height: 780 };
+const LANDSCAPE = { width: 667, height: 375 };
 const DESKTOP = { width: 1280, height: 900 };
 const VIDEO = 'aB3_dE-9xyZ';
 
@@ -119,6 +121,28 @@ async function drag(page: Page, from: Locator, by: { x?: number; y?: number }, a
   await page.mouse.up();
 }
 
+/** Whether a chart row, by its section's name, is all in the clear above the dock. */
+async function rowInTheClear(page: Page, name: string) {
+  const row = (await page.locator('.timeline-row').filter({ hasText: name }).boundingBox())!;
+  const stage = (await stageOf(page).boundingBox())!;
+  const dock = (await page.locator('.pill-dock-stage').boundingBox())!;
+  const covered = stage.x + stage.width > row.x ? stage.y + stage.height : 0;
+  return row.y >= covered - 1 && row.y + row.height <= dock.y + 1;
+}
+/** Every control on the stage is on the screen, whole, and none is under the dock. */
+async function expectControlsInTheClear(page: Page) {
+  const dock = (await page.locator('.pill-dock-stage').boundingBox())!;
+  const { width, height } = page.viewportSize()!;
+  for (const control of await stageOf(page).getByRole('button').all()) {
+    const box = (await control.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    expect(box.y + box.height).toBeLessThanOrEqual(height);
+    expect(box.x + box.width <= dock.x || box.y + box.height <= dock.y).toBe(true);
+  }
+}
+
 /** How the tape looks just now, as one number. */
 const tapeLook = (page: Page) =>
   page.locator('[data-reference-tape] canvas').evaluate((element) => {
@@ -191,6 +215,108 @@ for (const [name, viewport] of [
     await expect(stageOf(page)).toBeVisible();
   });
 }
+
+test('a phone on its side keeps the chart in view beside either kind of recording', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await mockYouTube(page);
+  await openWithAudio(page, { extra: { youtubeId: VIDEO } });
+  await closeSheet(page);
+  await handleOf(page).press('End');
+  await expect(handleOf(page)).toHaveAttribute('aria-valuenow', '220');
+
+  // Turned on its side, the waveform gives the chart room.
+  await page.setViewportSize(LANDSCAPE);
+  const spare = async () => {
+    const stage = (await stageOf(page).boundingBox())!;
+    return (await page.locator('.pill-dock-stage').boundingBox())!.y - stage.y - stage.height;
+  };
+  await expect.poll(spare).toBeGreaterThanOrEqual(95);
+  const most = await handleOf(page).getAttribute('aria-valuemax');
+  await expect(handleOf(page)).toHaveAttribute('aria-valuenow', most!);
+  await handleOf(page).press('ArrowDown');
+  await drag(page, handleOf(page), { y: 150 });
+  await expect(handleOf(page)).toHaveAttribute('aria-valuenow', most!);
+  expect(await spare()).toBeGreaterThanOrEqual(95);
+  await expectControlsInTheClear(page);
+  await stageOf(page).getByRole('button', { name: 'Play the recording' }).click();
+  await railOf(page).press('PageUp');
+  await railOf(page).press('PageUp');
+  await expect(transportOf(page)).toContainText('Chorus');
+  await expect.poll(() => rowInTheClear(page, 'Chorus')).toBe(true);
+  await stageOf(page).getByRole('button', { name: 'Pause the recording' }).click();
+
+  // The video stands beside the chart, and the dock keeps to the chart's side.
+  await stageOf(page).getByRole('button', { name: 'Reference settings' }).click();
+  await sheetOf(page).getByRole('button', { name: 'YouTube', exact: true }).click();
+  await closeSheet(page);
+  const video = page.locator('[data-reference-video] iframe');
+  await expect(video).toBeVisible();
+  const box = (await video.boundingBox())!;
+  expect(box.width).toBeGreaterThanOrEqual(200);
+  expect(box.height).toBeGreaterThanOrEqual(200);
+  const chart = (await page.locator('.sheet-scroll').boundingBox())!;
+  expect(chart.x).toBeGreaterThanOrEqual(box.x + box.width);
+  await expectControlsInTheClear(page);
+  await stageOf(page).getByRole('button', { name: 'Play the recording' }).click();
+  await railOf(page).press('PageUp');
+  await expect(transportOf(page)).toContainText('Bridge');
+  await expect.poll(() => rowInTheClear(page, 'Bridge')).toBe(true);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(0);
+
+  // Upright again, the waveform is as tall as it was left.
+  await page.setViewportSize(PHONE);
+  await stageOf(page).getByRole('button', { name: 'Reference settings' }).click();
+  await sheetOf(page).getByRole('button', { name: 'Local audio', exact: true }).click();
+  await expect(handleOf(page)).toHaveAttribute('aria-valuenow', '220');
+});
+
+test('the stage closes and opens again under the keyboard', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await openWithAudio(page);
+  await closeSheet(page);
+  const hide = stageOf(page).getByRole('button', { name: 'Hide reference audio' });
+  const show = page.getByRole('button', { name: 'Show reference audio' });
+  const play = stageOf(page).getByRole('button', { name: 'Play the recording' });
+  /** The heights the stage passes through until it stops. */
+  const heights = () =>
+    page.evaluate(
+      () =>
+        new Promise<number[]>((done) => {
+          const seen: number[] = [];
+          let still = 0;
+          const look = () => {
+            const stage = document.querySelector('[data-reference-stage]');
+            const height = stage?.getBoundingClientRect().height ?? 0;
+            still = height === seen.at(-1) ? still + 1 : 0;
+            seen.push(height);
+            if (still > 30) done(seen);
+            else requestAnimationFrame(look);
+          };
+          look();
+        }),
+    );
+  const between = (seen: number[]) => seen.filter((height) => height > 3 && height < 78).length;
+  await hide.focus();
+  const closing = heights();
+  await hide.press('Enter');
+  expect(between(await closing)).toBeGreaterThan(0);
+  await expect(show).toBeFocused();
+  const opening = heights();
+  await show.press('Enter');
+  expect(between(await opening)).toBeGreaterThan(0);
+  await expect(play).toBeFocused();
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await hide.focus();
+  const atOnce = heights();
+  await hide.press('Enter');
+  expect(between(await atOnce)).toBe(0);
+  await expect(show).toBeFocused();
+});
 
 test('the tape and rail move every frame, at the speed of the music', async ({ page }) => {
   await page.setViewportSize(DESKTOP);
@@ -311,14 +437,16 @@ test('the overview rail works by drag and by keyboard', async ({ page }) => {
   await expect(transportOf(page).getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
 });
 
-test('the stage resizes by drag, tap and keyboard, and keeps its height', async ({ page }) => {
+test('the stage resizes by drag, tap and keyboard, and keeps its height @safari', async ({
+  page,
+}) => {
   await page.setViewportSize(PHONE);
   await openWithAudio(page);
   await closeSheet(page);
   const handle = handleOf(page);
   const height = () => handle.getAttribute('aria-valuenow').then(Number);
   const loop = stageOf(page).getByRole('button', { name: /^Loop/ });
-  await expect(loop).not.toBeInViewport();
+  await expect(loop).not.toBeVisible();
   const compact = await heightOf(stageOf(page));
 
   await handle.click();
@@ -333,17 +461,31 @@ test('the stage resizes by drag, tap and keyboard, and keeps its height', async 
     })
     .toBeLessThan(2);
 
-  await drag(page, handle, { y: 600 });
+  await drag(page, handle, { y: 500 });
   expect(await height()).toBe(220);
   await drag(page, handle, { y: -60 });
   await expect.poll(height).toBeGreaterThan(150);
   await expect.poll(height).toBeLessThan(170);
-  await drag(page, handle, { y: -600 });
+  await drag(page, handle, { y: -170 });
   expect(await height()).toBe(48);
 
   await handle.focus();
   await handle.press('ArrowDown');
   expect(await height()).toBe(64);
+  // It never rests with its controls cut in half, and a key press always gets past that.
+  await handle.press('ArrowDown');
+  await handle.press('ArrowDown');
+  expect(await height()).toBe(128);
+  await expect(loop).toBeInViewport({ ratio: 1 });
+  await drag(page, handle, { y: -12 });
+  expect(await height()).toBe(128);
+  await drag(page, handle, { y: -30 });
+  expect(await height()).toBe(88);
+  await expect(loop).not.toBeVisible();
+  await handle.press('ArrowDown');
+  expect(await height()).toBe(128);
+  await handle.press('ArrowUp');
+  expect(await height()).toBe(88);
   await handle.press('Enter');
   await expect(handle).toHaveAttribute('aria-valuenow', '156');
 
@@ -360,7 +502,17 @@ test('a section loops, slowed down at its own pitch', async ({ page }) => {
   const stage = stageOf(page);
   const rail = railOf(page);
   await rail.focus();
+  // The section playing changes what the button loops, not where anything is.
+  const places = () =>
+    stage
+      .getByRole('button')
+      .evaluateAll((all) => all.map((button) => button.getBoundingClientRect().x));
+  await expect(stage.getByRole('button', { name: 'Loop Intro' })).toBeVisible();
+  await pillAtRest(page);
+  const before = await places();
   await rail.press('PageUp');
+  await expect(stage.getByRole('button', { name: 'Loop Verse' })).toBeVisible();
+  expect(await places()).toEqual(before);
   await stage.getByRole('button', { name: 'Loop Verse' }).click();
   await stage.getByRole('button', { name: '0.5×' }).click();
   await expect(stage.getByRole('button', { name: '0.5×' })).toHaveAttribute('aria-pressed', 'true');
@@ -434,6 +586,8 @@ test('what the analysis finds is only offered, and can be undone', async ({ page
   await expect(tempo).toHaveText('120 BPM · 4/4');
   await sheet.getByRole('button', { name: 'Use 100 BPM' }).click();
   await expect(tempo).toHaveText('100 BPM · 4/4');
+  await expect(sheet.getByText('Matches your chart')).toBeVisible();
+  await expect(sheet.getByRole('button', { name: /^(Half|Double) time · \d+ BPM$/ })).toBeVisible();
   await sheet.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(tempo).toHaveText('120 BPM · 4/4');
 
@@ -571,6 +725,89 @@ test('the recording and the song preview never play together', async ({ page }) 
   await expect(page.locator('dialog[open]')).toHaveCount(1);
 });
 
+test('playing a score written on the chart pauses the recording', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  const made = chartLibrary();
+  const score = { ...newDrumSheet('4/4'), name: 'Pocket' };
+  score.bars[0][0].hits = [{ tick: 0, drum: 'kick' }];
+  made.chart.content.sections[0].sheets = [score];
+  await openWithAudio(page, { made });
+  await closeSheet(page);
+  await stageOf(page).getByRole('button', { name: 'Play the recording' }).click();
+  await expect.poll(async () => (await audioState(page)).playing).toBe(1);
+  await page
+    .locator('.sheet-scroll')
+    .getByRole('button', { name: /Pocket/ })
+    .first()
+    .click();
+  const preview = page.getByRole('dialog', { name: 'Pocket', exact: true });
+  // Only looking at it leaves the recording be.
+  await expect(preview).toBeVisible();
+  expect((await audioState(page)).playing).toBe(1);
+  await preview.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(preview.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await expect.poll(async () => (await audioState(page)).playing).toBe(0);
+});
+
+test('replacing or removing a recording can be undone, but never over a newer one @safari', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await mockYouTube(page);
+  await openWithAudio(page);
+  const sheet = sheetOf(page);
+  const start = sheet.getByRole('status', { name: 'Bar 1 is at' });
+  const undo = sheet.getByRole('button', { name: 'Undo', exact: true });
+  await sheet.getByRole('button', { name: 'Set start to 0:02.4' }).click();
+  await expect(start).toHaveText('0:02.4');
+  const second = drumWav({ bpm: 100, seconds: 20 }, 'second take.wav');
+  await sheet.getByLabel('Audio file').setInputFiles(second);
+  await expect(sheet.getByText('second take.wav')).toBeVisible();
+  await expect(start).toHaveText('0:00.0');
+  await undo.click();
+  await expect(sheet.getByText('rehearsal take.wav')).toBeVisible();
+  await expect(start).toHaveText('0:02.4');
+
+  // Undo follows a removal out of the sheet. Another tab has chosen a new file by then, so it does
+  // nothing.
+  await sheet.getByRole('button', { name: 'Remove', exact: true }).click();
+  await closeSheet(page);
+  const toast = page.locator('.pill-shelf-toast-action');
+  await toast.focus();
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await moreAction(other, /^Reference audio/);
+  await sheetOf(other).getByLabel('Audio file').setInputFiles(second);
+  await expect(sheetOf(other).getByText('second take.wav')).toBeVisible();
+  await other.close();
+  await toast.press('Enter');
+  await expect(toast).toHaveCount(0);
+  await page.reload();
+  await moreAction(page, /^Reference audio/);
+  await expect(sheet.getByText('second take.wav')).toBeVisible();
+
+  // The same video again keeps the place set by hand. A different one starts afresh.
+  const link = async (url: string) => {
+    await sheet.getByLabel('YouTube link').fill(url);
+    await sheet.getByRole('button', { name: 'Add', exact: true }).click();
+  };
+  await link(`https://youtu.be/${VIDEO}`);
+  await sheet.getByRole('button', { name: 'Bar 1 a tenth of a second later' }).click();
+  await expect(start).toHaveText('0:00.1');
+  await link(`https://www.youtube.com/watch?v=${VIDEO}`);
+  await expect(start).toHaveText('0:00.1');
+  await link(`https://youtu.be/${VIDEO}?t=7`);
+  await expect(start).toHaveText('0:07.0');
+  await undo.click();
+  await expect(start).toHaveText('0:00.1');
+  await link('https://youtu.be/zzzzzzzzzzz');
+  await expect(start).toHaveText('0:00.0');
+  await expect(sheet.getByText('youtu.be/zzzzzzzzzzz')).toBeVisible();
+  await undo.click();
+  await expect(sheet.getByText(`youtu.be/${VIDEO}`)).toBeVisible();
+  await expect(start).toHaveText('0:00.1');
+});
+
 test('leaving the chart stops the recording, and gig mode never shows it', async ({ page }) => {
   await page.setViewportSize(PHONE);
   await openWithAudio(page);
@@ -645,6 +882,14 @@ test('a YouTube video is only fetched when shown, stays at least 200 pixels tall
   await stageOf(page).getByRole('button', { name: 'Speed 1×' }).click();
   await expect(stageOf(page).getByRole('button', { name: 'Speed 0.75×' })).toBeVisible();
   expect(await youTubeCalls(page)).toContain('rate 0.75');
+  // A speed from the video's own menu shows here too.
+  await page.evaluate(() =>
+    (
+      window as unknown as { youTube: { player: { setPlaybackRate: (rate: number) => void } } }
+    ).youTube.player.setPlaybackRate(1.5),
+  );
+  await stageOf(page).getByRole('button', { name: 'Speed 1.5×' }).click();
+  await expect(stageOf(page).getByRole('button', { name: 'Speed 1×' })).toBeVisible();
 
   await page.reload();
   await expect(page.getByRole('button', { name: 'Show reference video' })).toBeVisible();
@@ -692,6 +937,41 @@ test('without a connection to YouTube it says so, and trying again works', async
   await stageOf(page).getByRole('button', { name: 'Try again' }).click();
   await expect(page.locator('[data-reference-video] iframe')).toBeVisible();
   await expect(stageOf(page).getByRole('alert')).toHaveCount(0);
+});
+
+test('trying again works when only half of YouTube’s player had loaded', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  let tries = 0;
+  await page.route(/youtube\.com/, (route) => {
+    if (!route.request().url().endsWith('/iframe_api')) return route.abort();
+    tries++;
+    // As YouTube's own does it: once it has begun, it won't add the second script again.
+    return route.fulfill({
+      contentType: 'text/javascript',
+      body: `
+        var YT; if (!window['YT']) YT = { loading: 0, loaded: 0 };
+        if (!YT.loading) {
+          YT.loading = 1;
+          const script = document.createElement('script');
+          script.id = 'www-widgetapi-script';
+          script.src = 'https://www.youtube.com/s/player/x/www-widgetapi.js?' + ${tries};
+          document.head.append(script);
+        }`,
+    });
+  });
+  const { library, chart } = chartLibrary({ youtubeId: VIDEO });
+  await importLibrary(page, library);
+  await page.goto(`/charts/${chart.id}/edit`);
+  await page.getByRole('button', { name: 'Show reference video' }).click();
+  const retry = stageOf(page).getByRole('button', { name: 'Try again' });
+  await expect(retry).toBeVisible();
+  const second = page.waitForRequest(/www-widgetapi\.js\?2$/);
+  await retry.click();
+  await second;
+  await expect(retry).toBeVisible();
+  await mockYouTube(page);
+  await retry.click();
+  await expect(page.locator('[data-reference-video] iframe')).toBeVisible();
 });
 
 test('a song with both can switch between them', async ({ page }) => {

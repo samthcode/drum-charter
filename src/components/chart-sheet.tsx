@@ -40,7 +40,6 @@ import {
   ScanText,
   Scissors,
   Search,
-  SquarePlay,
   Sun,
   TextCursorInput,
   Type,
@@ -133,7 +132,7 @@ import { TempoLoading, TimingPrompt, type TimingController } from './timing-prom
 import { useSheetAudio } from './sheet-audio';
 import { useAudioActions } from './audio';
 import { useReferenceMedia } from './use-reference-media';
-import referenceStyles from './reference-media.module.css';
+import { ReferenceRestore } from './reference-restore';
 import { analyzeChartTempoSuggestion, applyAutoTimingToChart } from '@/lib/bar-detection';
 import { sectionStart } from '@/lib/section-tempo';
 import {
@@ -2018,21 +2017,7 @@ function ChartReader({
             </span>
           )
         )}
-        {reference.saved && !referenceSession && (
-          <button
-            type="button"
-            className={referenceStyles.restore}
-            aria-label={`Show reference ${reference.saved === 'audio' ? 'audio' : 'video'}`}
-            title={`Show reference ${reference.saved === 'audio' ? 'audio' : 'video'}`}
-            onClick={() => reference.show(reference.saved!)}
-          >
-            {reference.saved === 'audio' ? (
-              <AudioWaveform size={18} aria-hidden="true" />
-            ) : (
-              <SquarePlay size={18} aria-hidden="true" />
-            )}
-          </button>
-        )}
+        {reference.saved && !referenceSession && <ReferenceRestore media={reference} />}
         <span className="sr-only" role="status">
           {timing.loadingTempo ? 'Estimating tempo' : ''}
         </span>
@@ -2521,10 +2506,7 @@ function ChartReader({
                 applyAutoTimingToChart(current, { duration: song.duration, spotGaps: false });
             });
           }}
-          onPreviewStart={() => {
-            stopClick();
-            pauseReference?.();
-          }}
+          onPreviewStart={stopClick}
           onOpenReference={reference.openSheet}
           onToggleClick={toggleClick}
           onStopClick={stopClick}

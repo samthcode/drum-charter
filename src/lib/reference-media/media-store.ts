@@ -9,6 +9,8 @@ import type { Peaks } from './peaks';
  */
 
 export type LocalAudio = {
+  /** Tells this file from another one the song has had. */
+  id: string;
   name: string;
   size: number;
   /** Where bar 1 falls in this file, in seconds. */
@@ -18,11 +20,12 @@ export type LocalAudio = {
   analysis?: Analysis;
   peaks?: Peaks;
 };
-type Kept = { details: LocalAudio; file: Blob };
+export type Kept = { details: LocalAudio; file: Blob };
 
 interface MediaDatabase extends DBSchema {
   details: { key: string; value: LocalAudio };
-  files: { key: string; value: Blob };
+  /** Bytes, not a Blob: private windows in Safari refuse one, and never let the store go again. */
+  files: { key: string; value: { bytes: ArrayBuffer; type: string } };
 }
 
 export const MAX_AUDIO_BYTES = 100 * 1024 * 1024;
@@ -74,16 +77,18 @@ export async function readAudio(songId: string): Promise<LocalAudio | null> {
 export async function readAudioFile(songId: string): Promise<Blob | null> {
   const held = unsaved.get(songId);
   if (held) return held.file;
-  return (await (await database()).get('files', songId)) ?? null;
+  const stored = await (await database()).get('files', songId);
+  return stored ? new Blob([stored.bytes], { type: stored.type }) : null;
 }
 
 /** Keep a song's file. False when there was no room, and it lasts only as long as the page. */
 export async function keepAudio(songId: string, kept: Kept): Promise<boolean> {
   try {
+    const bytes = await kept.file.arrayBuffer();
     const tx = (await database()).transaction(['details', 'files'], 'readwrite');
     await Promise.all([
       tx.objectStore('details').put(kept.details, songId),
-      tx.objectStore('files').put(kept.file, songId),
+      tx.objectStore('files').put({ bytes, type: kept.file.type }, songId),
       tx.done,
     ]);
     unsaved.delete(songId);
@@ -94,16 +99,20 @@ export async function keepAudio(songId: string, kept: Kept): Promise<boolean> {
   }
 }
 
-/** Change what is known of a file, if the song still has one. */
-export async function updateAudio(songId: string, patch: Partial<LocalAudio>): Promise<void> {
+/** Change what is known of a file, if it is still the one the song has. */
+export async function updateAudio(
+  songId: string,
+  id: string,
+  patch: Partial<Omit<LocalAudio, 'id'>>,
+): Promise<void> {
   const held = unsaved.get(songId);
   if (held) {
-    held.details = { ...held.details, ...patch };
+    if (held.details.id === id) held.details = { ...held.details, ...patch };
     return;
   }
   const tx = (await database()).transaction('details', 'readwrite');
   const details = await tx.store.get(songId);
-  if (details) await tx.store.put({ ...details, ...patch }, songId);
+  if (details?.id === id) await tx.store.put({ ...details, ...patch }, songId);
   await tx.done;
 }
 

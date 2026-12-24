@@ -14,13 +14,6 @@ export type SilenceResult = {
   gaps: { start: number; end: number }[];
 };
 
-export type LoudnessResult = {
-  /** Average level of the parts that sound, in decibels below full scale. */
-  average: number;
-  /** From its quiet parts to its loud ones, in decibels. */
-  range: number;
-};
-
 export type EnergyChange = {
   time: number;
   /** Decibels louder (or, below zero, quieter) than the stretch before. */
@@ -40,7 +33,6 @@ export type TempoResult = {
 export type Analysis = {
   duration: number;
   silence: SilenceResult;
-  loudness: LoudnessResult | null;
   changes: EnergyChange[];
   tempo: TempoResult | null;
 };
@@ -83,20 +75,6 @@ export function findSilence(samples: Float32Array, sampleRate: number): SilenceR
   }
   if (first < 0) return { start: 0, end: duration, gaps: [] };
   return { start: first * seconds, end: Math.min(duration, (last + 1) * seconds), gaps };
-}
-
-const percentile = (sorted: readonly number[], at: number) =>
-  sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * at))];
-
-export function measureLoudness(samples: Float32Array, sampleRate: number): LoudnessResult | null {
-  const { power } = powerContour(samples, sampleRate, 0.4);
-  const sounding = [...power].filter((value) => decibels(value) > SILENCE_FLOOR);
-  if (!sounding.length) return null;
-  const levels = sounding.map(decibels).sort((a, b) => a - b);
-  return {
-    average: decibels(sounding.reduce((sum, value) => sum + value, 0) / sounding.length),
-    range: percentile(levels, 0.95) - percentile(levels, 0.1),
-  };
 }
 
 const CHANGE_STEP = 0.5;
@@ -357,7 +335,6 @@ export function analyseSamples(
     analysis: {
       duration: samples.length / sampleRate,
       silence,
-      loudness: measureLoudness(samples, sampleRate),
       // The recording itself starting and stopping is not news.
       changes: findEnergyChanges(samples, sampleRate).filter(
         ({ time }) => time > silence.start + 2 && time < silence.end - 2,

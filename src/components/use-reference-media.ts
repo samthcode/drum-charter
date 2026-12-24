@@ -1,6 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { Song } from '@/lib/model-core';
 import { analyseFile, readDuration } from '@/lib/reference-media/analyse-client';
 import { createAudioEngine } from '@/lib/reference-media/audio-engine';
@@ -12,6 +19,7 @@ import {
   readAudioFile,
   refuseAudio,
   updateAudio,
+  type Kept,
   type LocalAudio,
 } from '@/lib/reference-media/media-store';
 import {
@@ -19,8 +27,10 @@ import {
   type MediaSource,
   type ReferencePlayer,
 } from '@/lib/reference-media/player';
-import { preciseTime, tidyOffset } from '@/lib/reference-media/sync';
+import { preciseTime, RATES, tidyOffset } from '@/lib/reference-media/sync';
 import type { YouTubeReference } from '@/lib/reference-media/youtube';
+import { uid } from '@/lib/uid';
+import { useAudioActions } from './audio';
 import { useToast } from './toast';
 import { useWorkspaceActions } from './workspace';
 
@@ -29,9 +39,14 @@ export type ReferenceSession = {
   songId: string;
   source: MediaSource;
   player: ReferencePlayer;
-  /** The video, for YouTube. */
-  videoId: string | null;
+  /** The YouTube video, or the file. */
+  id: string;
+  /** The stage opens for it, rather than being there already. */
+  entering: boolean;
+  /** On its way off the stage, already stopped. */
+  leaving: boolean;
 };
+type YouTubeLink = Pick<Song, 'youtubeId' | 'youtubeOffset'>;
 
 const noChanges = () => () => {};
 const message = (reason: unknown, fallback: string) =>
@@ -53,6 +68,7 @@ export function useReferenceMedia({
   onStart: () => void;
 }) {
   const { mutate } = useWorkspaceActions();
+  const { registerReference } = useAudioActions();
   const { showToast } = useToast();
   const songId = song?.id ?? '';
   const [held, setHeld] = useState<{ songId: string; audio: LocalAudio | null } | null>(null);
@@ -63,8 +79,8 @@ export function useReferenceMedia({
   const [notice, setNotice] = useState<{ text: string; undo?: () => void } | null>(null);
   /** Why there is no waveform or findings, for one file. */
   const [analysisProblem, setAnalysisProblem] = useState('');
-  /** Counts files, so work on one that has been replaced is dropped. */
-  const [file, setFile] = useState(0);
+  /** Where the keyboard goes once the stage, or the button that brings it back, is there. */
+  const focusNext = useRef<'stage' | 'restore' | null>(null);
   // Leaving the chart, or its song, puts the recording away.
   if (current && (!enabled || current.songId !== songId)) setCurrent(null);
 
@@ -72,6 +88,11 @@ export function useReferenceMedia({
   const youtubeId = song?.youtubeId ?? null;
   const youtubeOffset = song?.youtubeOffset ?? 0;
   const session = enabled ? current : null;
+  // An Undo may be pressed long after the render it was made in.
+  const latest = useRef(session);
+  useLayoutEffect(() => {
+    latest.current = session;
+  });
 
   useEffect(() => {
     if (!enabled || !songId) return;
@@ -93,11 +114,16 @@ export function useReferenceMedia({
   });
   useEffect(() => {
     if (!player) return;
+    // Anything else that plays stops it, as it stops them.
+    const unregister = registerReference(player.pause);
     player.subscribe((event) => {
       if (event === 'start') onStartRef.current();
     });
-    return () => player.destroy();
-  }, [player]);
+    return () => {
+      unregister();
+      player.destroy();
+    };
+  }, [player, registerReference]);
 
   // One that can't be played leaves the chart its own timer.
   const failed = useSyncExternalStore(
@@ -130,8 +156,9 @@ export function useReferenceMedia({
     !analysisProblem &&
     (session?.source === 'audio' || sheetOpen);
   const audioLength = audio?.duration ?? 0;
+  const fileId = audio?.id;
   useEffect(() => {
-    if (!analysing) return;
+    if (!analysing || !fileId) return;
     const abort = new AbortController();
     void (async () => {
       try {
@@ -140,10 +167,10 @@ export function useReferenceMedia({
         const { analysis, peaks } = await analyseFile(blob, audioLength, abort.signal);
         if (abort.signal.aborted) return;
         // Kept so it is only worked out once. Without room for it, it is worked out again.
-        await updateAudio(songId, { analysis, peaks }).catch(() => {});
+        await updateAudio(songId, fileId, { analysis, peaks }).catch(() => {});
         if (abort.signal.aborted) return;
         setHeld((now) =>
-          now?.songId === songId && now.audio
+          now?.songId === songId && now.audio?.id === fileId
             ? { songId, audio: { ...now.audio, analysis, peaks } }
             : now,
         );
@@ -153,25 +180,38 @@ export function useReferenceMedia({
       }
     })();
     return () => abort.abort();
-  }, [analysing, audioLength, file, songId]);
+  }, [analysing, audioLength, fileId, songId]);
 
-  function put(source: MediaSource, details: { offset: number; duration?: number; id?: string }) {
-    const next = createReferencePlayer({ source, offset: details.offset });
-    if (details.duration) next.setDuration(details.duration);
-    if (session) {
+  function put(
+    source: MediaSource,
+    { id, offset, duration }: { id: string; offset: number; duration?: number },
+  ) {
+    const next = createReferencePlayer({ source, offset });
+    if (duration) next.setDuration(duration);
+    const before = latest.current?.songId === songId ? latest.current.player : null;
+    if (before) {
       // The other recording of the same song carries on from the same place in it.
-      const { rate, loop } = session.player.get();
-      next.setRate(rate);
+      const { rate, loop } = before.get();
+      // YouTube has speeds of its own, which a file has no button for.
+      next.setRate(source === 'youtube' ? rate : (RATES.find((value) => value === rate) ?? 1));
       next.setLoop(loop);
-      if (!session.player.clock.atStart())
-        next.clock.seekSong(session.player.clock.songTime(performance.now()));
+      if (!before.clock.atStart()) next.clock.seekSong(before.clock.songTime(performance.now()));
     }
-    setCurrent({ songId, source, player: next, videoId: details.id ?? null });
+    setCurrent({ songId, source, player: next, id, entering: !before, leaving: false });
   }
   function show(source: MediaSource) {
-    if (session?.source === source) return;
+    if (session?.source === source) {
+      if (session.leaving) setCurrent({ ...session, leaving: false });
+      return;
+    }
     if (source === 'audio' && audio) put('audio', audio);
     if (source === 'youtube' && youtubeId) put('youtube', { offset: youtubeOffset, id: youtubeId });
+  }
+  /** Stop it and let the stage close, which then calls `hidden`. */
+  function hide() {
+    if (!session) return;
+    session.player.pause();
+    setCurrent({ ...session, leaving: true });
   }
 
   function changeSong(change: (song: Song) => void) {
@@ -180,20 +220,48 @@ export function useReferenceMedia({
       if (stored) change(stored);
     });
   }
+  function changeAudio(change: (audio: LocalAudio | null) => LocalAudio | null) {
+    setHeld((now) => (now?.songId === songId ? { songId, audio: change(now.audio) } : now));
+  }
+
+  /** Put a file back in place of the one with the ID `replaced`, unless there is another by now. */
+  async function putBack(before: Kept, replaced: string | null) {
+    const now = await readAudio(songId).catch(() => null);
+    if ((now?.id ?? null) !== replaced) return;
+    await keepAudio(songId, before);
+    setAnalysisProblem('');
+    changeAudio(() => before.details);
+    if (replaced && latest.current?.songId === songId && latest.current.id === replaced)
+      put('audio', before.details);
+  }
 
   /** Keep a chosen file with the song and bring it out. Resolves with what went wrong, or ''. */
   async function addFile(chosen: File): Promise<string> {
     const refusal = refuseAudio(chosen);
     if (refusal) return refusal;
+    setNotice(null);
     setAdding(true);
     try {
       const duration = await readDuration(chosen);
-      const details: LocalAudio = { name: chosen.name, size: chosen.size, offset: 0, duration };
+      const details: LocalAudio = {
+        id: uid(),
+        name: chosen.name,
+        size: chosen.size,
+        offset: 0,
+        duration,
+      };
+      const [before, file] = await Promise.all([readAudio(songId), readAudioFile(songId)]).catch(
+        () => [null, null],
+      );
       await keepAudio(songId, { details, file: chosen });
-      setFile((count) => count + 1);
       setAnalysisProblem('');
-      setHeld({ songId, audio: details });
+      changeAudio(() => details);
       put('audio', details);
+      if (before && file)
+        setNotice({
+          text: 'Audio file replaced',
+          undo: () => void putBack({ details: before, file }, details.id),
+        });
       return '';
     } catch (reason) {
       return message(reason, 'That file couldn’t be opened.');
@@ -204,78 +272,97 @@ export function useReferenceMedia({
 
   async function removeFile() {
     if (!audio) return;
-    const blob = await readAudioFile(songId).catch(() => null);
+    const file = await readAudioFile(songId).catch(() => null);
     if (session?.source === 'audio') setCurrent(null);
-    setHeld({ songId, audio: null });
+    changeAudio(() => null);
     setAnalysisProblem('');
     try {
       await dropAudio(songId);
     } catch {
-      setHeld({ songId, audio });
+      changeAudio(() => audio);
       setNotice({ text: 'Couldn’t remove the file' });
       return;
     }
     setNotice({
       text: 'Audio file removed',
-      undo:
-        blob === null
-          ? undefined
-          : () =>
-              void keepAudio(songId, { details: audio, file: blob }).then(() =>
-                setHeld({ songId, audio }),
-              ),
+      undo: file ? () => void putBack({ details: audio, file }, null) : undefined,
+    });
+  }
+
+  /** Link a video, or with no `youtubeId` none, if `replaced` is still the one linked. */
+  function link({ youtubeId: id, youtubeOffset: offset }: YouTubeLink, replaced?: string) {
+    changeSong((stored) => {
+      if (stored.youtubeId !== replaced) return;
+      delete stored.youtubeId;
+      delete stored.youtubeOffset;
+      if (id) stored.youtubeId = id;
+      if (id && offset) stored.youtubeOffset = offset;
     });
   }
 
   function addYouTube({ id, start }: YouTubeReference) {
-    changeSong((stored) => {
-      stored.youtubeId = id;
-      if (start) stored.youtubeOffset = tidyOffset(start);
-      else delete stored.youtubeOffset;
-    });
-    put('youtube', { offset: tidyOffset(start ?? 0), id });
+    setNotice(null);
+    if (id === youtubeId) {
+      // The same video again. Where bar 1 was put stays, unless this link says otherwise.
+      const offset = start === undefined ? youtubeOffset : tidyOffset(start);
+      if (session?.source === 'youtube') show('youtube');
+      else put('youtube', { offset, id });
+      if (offset !== youtubeOffset) placeBar1('youtube', id, offset, youtubeOffset);
+      return;
+    }
+    const before = { youtubeId: youtubeId ?? undefined, youtubeOffset: song?.youtubeOffset };
+    const offset = tidyOffset(start ?? 0);
+    link({ youtubeId: id, youtubeOffset: offset }, before.youtubeId);
+    put('youtube', { offset, id });
+    if (youtubeId)
+      setNotice({
+        text: 'YouTube video replaced',
+        undo: () => {
+          link(before, id);
+          if (latest.current?.songId === songId && latest.current.id === id)
+            put('youtube', { offset: before.youtubeOffset ?? 0, id: youtubeId });
+        },
+      });
   }
 
   function unlinkYouTube() {
     if (!youtubeId) return;
     const before = { youtubeId, youtubeOffset: song?.youtubeOffset };
     if (session?.source === 'youtube') setCurrent(null);
-    changeSong((stored) => {
-      delete stored.youtubeId;
-      delete stored.youtubeOffset;
-    });
-    setNotice({
-      text: 'YouTube video unlinked',
-      undo: () =>
-        changeSong((stored) => {
-          // Another linked since stays.
-          if (!stored.youtubeId) Object.assign(stored, before);
-        }),
-    });
+    link({}, youtubeId);
+    // Another linked since stays.
+    setNotice({ text: 'YouTube video unlinked', undo: () => link(before) });
   }
 
+  /** Say where bar 1 falls in one file or video, if the song still has it. */
+  function placeBar1(source: MediaSource, id: string, offset: number, before?: number) {
+    if (latest.current?.songId === songId && latest.current.id === id)
+      latest.current.player.setOffset(offset);
+    if (source === 'youtube')
+      changeSong((stored) => {
+        if (stored.youtubeId === id) stored.youtubeOffset = offset;
+      });
+    else {
+      changeAudio((now) => (now?.id === id ? { ...now, offset } : now));
+      updateAudio(songId, id, { offset }).catch(() => {});
+    }
+    if (before !== undefined && before !== offset)
+      setNotice({
+        text: `Bar 1 set to ${preciseTime(offset)}`,
+        undo: () => placeBar1(source, id, before),
+      });
+  }
   /** Say where bar 1 falls in the recording on the stage. A jump, unlike a nudge, offers Undo. */
   function setOffset(seconds: number, jump = false) {
     if (!session) return;
-    const before = session.player.get().offset;
-    const offset = tidyOffset(seconds);
-    session.player.setOffset(offset);
-    if (session.source === 'youtube')
-      changeSong((stored) => {
-        stored.youtubeOffset = offset;
-      });
-    else {
-      setHeld((now) => (now?.audio ? { songId, audio: { ...now.audio, offset } } : now));
-      updateAudio(songId, { offset }).catch(() => {});
-    }
-    if (jump && offset !== before)
-      setNotice({ text: `Bar 1 set to ${preciseTime(offset)}`, undo: () => setOffset(before) });
+    const { source, id, player } = session;
+    placeBar1(source, id, tidyOffset(seconds), jump ? player.get().offset : undefined);
   }
 
   return {
     session,
     /** What the chart follows while the recording is out. */
-    clock: player && !failed ? player.clock : null,
+    clock: player && !failed && !session?.leaving ? player.clock : null,
     audio,
     youtubeId,
     /** The one to bring out first. */
@@ -285,7 +372,18 @@ export function useReferenceMedia({
     analysing,
     analysisProblem,
     show,
-    hide: useCallback(() => setCurrent(null), []),
+    hide,
+    hidden: () => setCurrent((now) => (now?.leaving ? null : now)),
+    /** Ask for the keyboard to land on the stage's Play, or on the button that brings it back. */
+    sendFocus: useCallback((to: 'stage' | 'restore') => {
+      focusNext.current = to;
+    }, []),
+    /** Whether whatever has just appeared should take the keyboard. */
+    takeFocus: useCallback((at: 'stage' | 'restore') => {
+      if (focusNext.current !== at) return false;
+      focusNext.current = null;
+      return true;
+    }, []),
     sheetOpen,
     openSheet: useCallback(() => setSheetOpen(true), []),
     closeSheet: () => {

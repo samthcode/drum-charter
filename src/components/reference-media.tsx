@@ -3,11 +3,14 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent,
+  type MouseEvent,
   type PointerEvent,
 } from 'react';
 import {
@@ -19,18 +22,19 @@ import {
   RotateCcw,
   SlidersHorizontal,
   X,
-  ZoomIn,
 } from 'lucide-react';
 import { durationLabel } from '@/lib/format';
 import type { Role } from '@/lib/model-core';
-import { prefersReducedMotion } from '@/lib/motion';
+import { DUR_MED, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
 import { formatElapsed, type FollowTimeline, type Tempo } from '@/lib/play-follow';
 import { peakPyramid } from '@/lib/reference-media/peaks';
-import type { ReferencePlayer } from '@/lib/reference-media/player';
+import type { MediaSource, ReferencePlayer } from '@/lib/reference-media/player';
 import {
   HEIGHTS,
   nextHeight,
   readStage,
+  settle,
+  tallest,
   writeStage,
   type StageLook,
 } from '@/lib/reference-media/stage';
@@ -38,6 +42,7 @@ import {
   beatGrid,
   clamp,
   mediaSections,
+  nextRate,
   placeText,
   RATES,
   sectionAt,
@@ -102,6 +107,15 @@ type Frames = ReturnType<typeof useFrames>;
 /** A press that moves less than this is a tap. */
 const TAP = 4;
 
+/**
+ * Keep a drag from selecting words on the page, which in Safari the next drag would carry off
+ * instead. What is pressed still takes the keyboard.
+ */
+function selectNothing(event: MouseEvent<HTMLElement>) {
+  event.preventDefault();
+  event.currentTarget.focus({ preventScroll: true });
+}
+
 /** Drag to move through the recording, or tap a place to go there. */
 function useScrub(
   player: ReferencePlayer,
@@ -126,6 +140,7 @@ function useScrub(
     [player],
   );
   return {
+    onMouseDown: selectNothing,
     onPointerDown(event: PointerEvent<HTMLElement>) {
       if (event.button !== 0 || press.current) return;
       press.current = {
@@ -387,16 +402,16 @@ function Video({
   title: string;
   resizing: boolean;
 }) {
-  const { player, videoId } = session;
+  const { player, id } = session;
   const host = useRef<HTMLDivElement>(null);
   const [attempt, setAttempt] = useState(0);
   const { failure } = usePlayerState(player);
   const first = useRef(title);
   useEffect(() => {
     const events = player.events();
-    player.attach(createYouTubeEngine(host.current!, videoId!, first.current, events));
+    player.attach(createYouTubeEngine(host.current!, id, first.current, events));
     return () => player.detach();
-  }, [attempt, player, videoId]);
+  }, [attempt, id, player]);
   return (
     <div className={styles.video} data-reference-video data-resizing={resizing || undefined}>
       <div ref={host} className={styles.host} hidden={failure !== null} />
@@ -414,12 +429,7 @@ function Video({
                 Try again
               </button>
             )}
-            <a
-              className={styles.chip}
-              href={youTubeWatchUrl(videoId!)}
-              target="_blank"
-              rel="noreferrer"
-            >
+            <a className={styles.chip} href={youTubeWatchUrl(id)} target="_blank" rel="noreferrer">
               Open on YouTube
               <ExternalLink size={13} aria-hidden="true" />
             </a>
@@ -443,6 +453,36 @@ function useHere(frames: Frames, sections: MediaSection[]) {
     });
   }, [frames, sections]);
   return sections.find((section) => section.id === here) ?? null;
+}
+
+/** What the stage has besides the waveform or the video: its rail, its controls and its handle. */
+const FURNITURE = { audio: 31, youtube: 87 };
+/** Chart always left in view between the stage and the dock. */
+const CHART_ROOM = 96;
+
+/** The tallest the waveform or the video can be on this screen, with some chart left below it. */
+function mostHere(source: MediaSource, stage?: HTMLElement) {
+  const head = document.querySelector('.sheet-head');
+  const dock = document.querySelector('.pill-dock-stage')?.getBoundingClientRect();
+  const sticks = head && getComputedStyle(head).position === 'sticky';
+  const notch = stage ? parseFloat(getComputedStyle(stage).paddingTop) : 0;
+  return tallest(
+    source,
+    (dock?.height ? dock.top : window.innerHeight) -
+      (sticks ? head.getBoundingClientRect().height : 0) -
+      notch -
+      FURNITURE[source] -
+      CHART_ROOM,
+  );
+}
+
+/** How tall it is, and how much of the controls below the waveform that uncovers, from 0 to 1. */
+function paneStyle(height: number) {
+  const { bare, chips } = HEIGHTS.audio;
+  return {
+    '--pane': `${height}px`,
+    '--reveal': String(clamp((height - bare) / (chips - bare), 0, 1)),
+  };
 }
 
 /**
@@ -486,10 +526,14 @@ export function ReferenceStage({
   const [look, setLook] = useState<StageLook>(readStage);
   const [resizing, setResizing] = useState(false);
   const [settling, setSettling] = useState(false);
-  const height = look[source];
-  const limits = HEIGHTS[source];
+  const [most, setMost] = useState(() => mostHere(source));
+  // What was chosen is kept for a screen with room for it, such as this one turned upright.
+  const height = Math.min(look[source], most);
+  const { min } = HEIGHTS[source];
   const stage = useRef<HTMLElement>(null);
   const pane = useRef<HTMLDivElement>(null);
+  const handle = useRef<HTMLDivElement>(null);
+  const playButton = useRef<HTMLButtonElement>(null);
   const clock = useRef<HTMLSpanElement>(null);
 
   function keep(patch: Partial<StageLook>) {
@@ -506,6 +550,58 @@ export function ReferenceStage({
       clock.current.textContent = formatElapsed(second);
     });
   }, [frames]);
+
+  useLayoutEffect(() => {
+    const measure = () => setMost(mostHere(source, stage.current!));
+    measure();
+    const observer = new ResizeObserver(measure);
+    for (const element of document.querySelectorAll('.sheet-head, .pill-dock-stage'))
+      observer.observe(element);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [source]);
+
+  // It opens and closes in step with the chart below it, or beside it slides in and out.
+  const { entering, leaving } = session;
+  const slide = useEffectEvent((closing: boolean) => {
+    const element = stage.current!;
+    const beside = getComputedStyle(element).position === 'fixed';
+    const away = beside
+      ? { opacity: 0, transform: 'translateX(-24px)' }
+      : { opacity: 0, height: '0px' };
+    const here = beside
+      ? { opacity: 1, transform: 'none' }
+      : { opacity: 1, height: `${element.offsetHeight}px` };
+    element.dataset.sliding = '';
+    const motion = element.animate(closing ? [here, away] : [away, here], {
+      duration: DUR_MED,
+      easing: MOTION_EASE,
+      // Closed, it stays so until it is taken off the page.
+      fill: closing ? 'forwards' : 'none',
+    });
+    motion.onfinish = () => {
+      if (closing) media.hidden();
+      else delete element.dataset.sliding;
+    };
+    return () => {
+      motion.cancel();
+      delete element.dataset.sliding;
+    };
+  });
+  const closed = useEffectEvent(() => media.hidden());
+  useLayoutEffect(() => {
+    if (!leaving && !entering) return;
+    if (!prefersReducedMotion()) return slide(leaving);
+    if (leaving) closed();
+  }, [entering, leaving]);
+  // Brought back from the keyboard, it takes the keyboard on.
+  const { takeFocus } = media;
+  useLayoutEffect(() => {
+    if (takeFocus('stage')) playButton.current?.focus({ preventScroll: true });
+  }, [takeFocus]);
 
   // The song's header sticks under the stage, whatever height that is just now.
   useLayoutEffect(() => {
@@ -544,9 +640,15 @@ export function ReferenceStage({
   }, [loopId, player, timeline]);
 
   const grab = useRef<{ id: number; y: number; from: number; to: number; moved: boolean }>(null);
+  /** Straight onto the page, for a drag. */
+  function draw(to: number) {
+    for (const [name, value] of Object.entries(paneStyle(to)))
+      pane.current!.style.setProperty(name, value);
+    handle.current!.setAttribute('aria-valuenow', String(Math.round(to)));
+  }
   function toggleHeight() {
     setSettling(true);
-    keep({ [source]: nextHeight(source, height) });
+    keep({ [source]: nextHeight(source, height, most) });
   }
   function letGo(event: PointerEvent<HTMLElement>, keepIt: boolean) {
     const held = grab.current;
@@ -555,13 +657,21 @@ export function ReferenceStage({
     setResizing(false);
     if (!held.moved) {
       if (keepIt) toggleHeight();
-    } else keep({ [source]: held.to });
+      return;
+    }
+    const to = settle(source, held.to);
+    if (to !== held.to) setSettling(true);
+    draw(to);
+    if (to !== height) keep({ [source]: to });
   }
 
   const running = status === 'playing' || status === 'waiting' || player.running();
-  const looped = loop ?? (here && { id: here.id, label: here.label });
+  const looped = loop ?? here;
+  // The section's name is on the stage already, and here would push the other controls about.
+  const loopLabel = looped ? `Loop ${looped.label}` : 'Loop';
   const play = (
     <button
+      ref={playButton}
       type="button"
       className={styles.play}
       aria-label={running ? 'Pause the recording' : 'Play the recording'}
@@ -581,7 +691,10 @@ export function ReferenceStage({
       type="button"
       className={styles.close}
       aria-label={isTape ? 'Hide reference audio' : 'Hide reference video'}
-      onClick={media.hide}
+      onClick={() => {
+        if (stage.current!.contains(document.activeElement)) media.sendFocus('restore');
+        media.hide();
+      }}
     >
       <X size={16} aria-hidden="true" />
     </button>
@@ -599,6 +712,8 @@ export function ReferenceStage({
       <button
         type="button"
         className={styles.chip}
+        aria-label={loopLabel}
+        title={loopLabel}
         aria-pressed={loop !== null}
         disabled={!looped}
         onClick={() =>
@@ -615,7 +730,7 @@ export function ReferenceStage({
         }
       >
         <Repeat size={13} aria-hidden="true" />
-        <span className={styles.chipText}>Loop{looped ? ` ${looped.label}` : ''}</span>
+        Loop
       </button>
       {isTape ? (
         <span className={styles.speeds} role="group" aria-label="Speed">
@@ -635,12 +750,10 @@ export function ReferenceStage({
         // These share one line with everything else, so there is one button for all three.
         <button
           type="button"
-          className={styles.chip}
+          className={`${styles.chip} ${styles.speed}`}
           aria-label={`Speed ${rate}×`}
           aria-pressed={rate !== 1}
-          onClick={() =>
-            player.setRate(RATES[(RATES.indexOf(rate) + RATES.length - 1) % RATES.length])
-          }
+          onClick={() => player.setRate(nextRate(rate))}
         >
           <Gauge size={13} aria-hidden="true" />
           {rate}×
@@ -650,11 +763,9 @@ export function ReferenceStage({
         <button
           type="button"
           className={styles.chip}
-          aria-label={`Zoom ${look.zoom}×`}
           onClick={() => keep({ zoom: ZOOMS[(ZOOMS.indexOf(look.zoom) + 1) % ZOOMS.length] })}
         >
-          <ZoomIn size={13} aria-hidden="true" />
-          {look.zoom}×
+          Zoom {look.zoom}×
         </button>
       )}
       <button
@@ -689,11 +800,7 @@ export function ReferenceStage({
         loopId={loopId}
         tape={isTape}
       />
-      <div
-        ref={pane}
-        className={styles.pane}
-        style={{ '--pane': `${height}px` } as React.CSSProperties}
-      >
+      <div ref={pane} className={styles.pane} style={paneStyle(height) as CSSProperties}>
         {isTape ? (
           <>
             <div className={styles.window}>
@@ -714,6 +821,10 @@ export function ReferenceStage({
                 <p className={styles.note} role="alert">
                   {failure.message}
                 </p>
+              ) : blocked ? (
+                <p className={styles.note} role="status">
+                  Your browser stopped it. Press Play again.
+                </p>
               ) : media.analysing ? (
                 <p className={styles.note} role="status">
                   Drawing the waveform…
@@ -721,7 +832,7 @@ export function ReferenceStage({
               ) : null}
             </div>
             <div className={styles.chips} inert={height < HEIGHTS.audio.chips}>
-              {chips}
+              <div className={styles.chipRow}>{chips}</div>
             </div>
           </>
         ) : (
@@ -742,14 +853,16 @@ export function ReferenceStage({
         )}
       </div>
       <div
+        ref={handle}
         className={styles.handle}
         role="separator"
         tabIndex={0}
         aria-orientation="horizontal"
         aria-label={isTape ? 'Waveform height' : 'Video height'}
-        aria-valuemin={limits.min}
-        aria-valuemax={limits.max}
+        aria-valuemin={min}
+        aria-valuemax={most}
         aria-valuenow={Math.round(height)}
+        onMouseDown={selectNothing}
         onPointerDown={(event) => {
           if (event.button !== 0 || grab.current) return;
           event.currentTarget.setPointerCapture(event.pointerId);
@@ -769,21 +882,17 @@ export function ReferenceStage({
           if (!held.moved && Math.abs(by) < TAP) return;
           if (!held.moved) setResizing(true);
           held.moved = true;
-          held.to = clamp(held.from + by, limits.min, limits.max);
-          pane.current!.style.setProperty('--pane', `${held.to}px`);
-          event.currentTarget.setAttribute('aria-valuenow', String(Math.round(held.to)));
+          held.to = clamp(held.from + by, min, most);
+          draw(held.to);
         }}
         onPointerUp={(event) => letGo(event, true)}
         onPointerCancel={(event) => letGo(event, false)}
         onKeyDown={(event) => {
-          const to = {
-            ArrowUp: height - 16,
-            ArrowDown: height + 16,
-            Home: limits.min,
-            End: limits.max,
-          }[event.key];
-          if (to !== undefined) keep({ [source]: clamp(to, limits.min, limits.max) });
-          else if (event.key === 'Enter' || event.key === ' ') toggleHeight();
+          const by = { ArrowUp: -16, ArrowDown: 16, Home: -Infinity, End: Infinity }[event.key];
+          if (by !== undefined) {
+            const to = Math.min(most, settle(source, clamp(height + by, min, most), by));
+            if (to !== height) keep({ [source]: to });
+          } else if (event.key === 'Enter' || event.key === ' ') toggleHeight();
           else return;
           event.preventDefault();
         }}

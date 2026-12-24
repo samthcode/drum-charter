@@ -6,6 +6,7 @@ import {
   firstFrom,
   loopIsOver,
   mediaSections,
+  nextRate,
   placeText,
   preciseTime,
   sectionAt,
@@ -84,4 +85,9 @@ it('says where it is', () => {
   expect(preciseTime(-1.25)).toBe('−0:01.3');
   expect(placeText('0:10', timeline, 10)).toBe(`0:10, ${timeline.segments[1].label}`);
   expect(placeText('0:01', timeline, -1)).toBe('0:01');
+});
+
+it('steps down through the speeds and back to full, from any of YouTube’s', () => {
+  expect([1, 0.75, 0.5].map(nextRate)).toEqual([0.75, 0.5, 1]);
+  expect([0.25, 1.5, 2].map(nextRate)).toEqual([1, 1, 1]);
 });

@@ -1,5 +1,5 @@
 import { createSmoothClock } from './clock';
-import { clamp, loopIsOver, startPoint, toMedia, type Range, type Rate } from './sync';
+import { clamp, loopIsOver, startPoint, toMedia, type Range } from './sync';
 
 export type MediaSource = 'audio' | 'youtube';
 
@@ -26,6 +26,8 @@ export type EngineEvents = {
   /** The browser would not start it without a press on the video itself. */
   blocked: () => void;
   failed: (failure: MediaFailure) => void;
+  /** Its speed was changed from its own controls. */
+  rate: (rate: number) => void;
   /** A nudge while playing, for when a hidden page draws no frames. */
   beat: () => void;
 };
@@ -35,7 +37,7 @@ export type PlayerStatus = 'loading' | 'paused' | 'waiting' | 'playing' | 'ended
 export type PlayerState = {
   status: PlayerStatus;
   duration: number;
-  rate: Rate;
+  rate: number;
   loop: LoopRange | null;
   offset: number;
   blocked: boolean;
@@ -117,10 +119,17 @@ export function createReferencePlayer({
   }
   const newRun = () => (run = { base: clock.read(now()) - state.offset });
   const length = () => state.duration || Infinity;
+  function changeRate(rate: number) {
+    clock.setRate(rate, now());
+    newRun();
+    set({ rate });
+  }
 
   function halt(status: PlayerStatus, patch: Partial<PlayerState> = {}) {
     const moving = wanted;
     wanted = false;
+    // Stopped in the middle of a drag, it stays stopped when that is let go.
+    if (scrub) scrub.resume = false;
     clock.stop(now());
     newRun();
     set({ ...patch, status }, moving ? 'stop' : 'change');
@@ -185,6 +194,9 @@ export function createReferencePlayer({
     failed(failure) {
       halt('error', { failure });
     },
+    rate(rate) {
+      if (rate !== state.rate) changeRate(rate);
+    },
     beat: () => tick(now()),
   };
 
@@ -201,7 +213,7 @@ export function createReferencePlayer({
   /** Once a frame: hear where the media is, and send it back when the loop is over. */
   function tick(at: number) {
     if (!engine || scrub || state.status !== 'playing') return;
-    clock.observe(engine.time(), at);
+    if (clock.observe(engine.time(), at)) newRun();
     const reached = clock.read(at);
     const loop = mediaLoop();
     if (loop && loopIsOver(loop, lastTick, reached)) go(loop.start, 'move');
@@ -214,6 +226,12 @@ export function createReferencePlayer({
     if (wanted) return;
     wanted = true;
     lastTick = clock.read(now());
+    if (scrub) {
+      // It starts when the drag is let go.
+      scrub.resume = true;
+      emit('start');
+      return;
+    }
     set({ blocked: false, status: state.status === 'loading' ? 'loading' : 'waiting' }, 'start');
     if (state.status !== 'loading') engine?.play();
   }
@@ -268,11 +286,9 @@ export function createReferencePlayer({
     setDuration(duration: number) {
       if (!state.duration && duration > 0) set({ duration });
     },
-    setRate(rate: Rate) {
-      clock.setRate(rate, now());
+    setRate(rate: number) {
       engine?.setRate(rate);
-      newRun();
-      set({ rate });
+      changeRate(rate);
     },
     setLoop: (loop: LoopRange | null) => set({ loop }),
     setOffset(next: number) {
@@ -299,8 +315,10 @@ export function createReferencePlayer({
       const { time: to, resume } = scrub;
       scrub = null;
       if (keep) seek(to);
-      if (resume) engine?.play();
-      emit('change');
+      if (!resume || state.status === 'loading') return emit('change');
+      // Not playing again until the engine says so, or a click could sound before its beat.
+      set({ status: 'waiting' });
+      engine?.play();
     },
     destroy() {
       if (destroyed) return;

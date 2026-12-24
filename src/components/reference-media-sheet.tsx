@@ -125,7 +125,7 @@ function Findings({
         </p>
       </Group>
     ) : null;
-  const { tempo, silence, loudness, changes, duration } = analysis;
+  const { tempo, silence, changes, duration } = analysis;
   const { content } = chart;
   const offset = media.audio!.offset;
   const say = (bpm: number) =>
@@ -134,8 +134,17 @@ function Findings({
     ? [tempo.bpm, tempo.alternative]
         .filter((bpm) => bpm !== null)
         .map((bpm) => lookedUpBpm(content, bpm))
-        .filter((bpm, index, all) => bpm !== content.bpm && all.indexOf(bpm) === index)
     : [];
+  const matches = content.bpm !== null && readings.includes(content.bpm);
+  // The other reading is named by how it stands to this one.
+  const main = matches ? content.bpm! : readings[0];
+  const offers = readings
+    .filter((bpm, index) => bpm !== content.bpm && readings.indexOf(bpm) === index)
+    .map((bpm) => ({
+      bpm,
+      label:
+        bpm === main ? `Use ${say(bpm)}` : `${bpm < main ? 'Half' : 'Double'} time · ${say(bpm)}`,
+    }));
   // The beat to call bar 1: the first one, unless the sound starts well before any beat does.
   const starts = [
     ...(tempo ? [{ label: 'first beat', time: tempo.firstBeat }] : []),
@@ -148,40 +157,53 @@ function Findings({
   const sections = mediaSections(timeline, offset, duration);
   return (
     <Group title="In this recording">
-      <div className={styles.finding}>
+      <div className={styles.finding} data-wide={offers.length > 1 || undefined}>
         <span>
           Tempo
           <small>
             {!tempo
               ? 'No steady beat found'
-              : tempo.confidence < SURE
-                ? `Perhaps ${say(lookedUpBpm(content, tempo.bpm))}, but the beat isn’t clear`
-                : `Sounds like ${say(lookedUpBpm(content, tempo.bpm))}`}
+              : matches
+                ? 'Matches your chart'
+                : tempo.confidence < SURE
+                  ? `Perhaps ${say(main)}, but the beat isn’t clear`
+                  : `Sounds like ${say(main)}`}
           </small>
         </span>
-        {readings.map((bpm) => (
-          <button key={bpm} type="button" className={styles.action} onClick={() => onUseBpm(bpm)}>
-            Use {say(bpm)}
-          </button>
-        ))}
+        {offers.length > 0 && (
+          <div className={offers.length > 1 ? styles.pair : undefined}>
+            {offers.map(({ bpm, label }) => (
+              <button
+                key={bpm}
+                type="button"
+                className={styles.action}
+                onClick={() => onUseBpm(bpm)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       {player && starts.length > 0 && (
-        <div className={styles.finding}>
+        <div className={styles.finding} data-wide={starts.length > 1 || undefined}>
           <span>
             Start
             <small>Where bar 1 may be</small>
           </span>
-          {starts.map(({ label, time }) => (
-            <button
-              key={label}
-              type="button"
-              className={styles.action}
-              title={`The ${label}`}
-              onClick={() => media.setOffset(time, true)}
-            >
-              Set start to {preciseTime(time)}
-            </button>
-          ))}
+          <div className={starts.length > 1 ? styles.pair : undefined}>
+            {starts.map(({ label, time }) => (
+              <button
+                key={label}
+                type="button"
+                className={styles.action}
+                title={`The ${label}`}
+                onClick={() => media.setOffset(time, true)}
+              >
+                Set start to {preciseTime(time)}
+              </button>
+            ))}
+          </div>
         </div>
       )}
       {player && changes.length > 0 && (
@@ -207,19 +229,15 @@ function Findings({
           </div>
         </div>
       )}
-      <p className={styles.hint}>
-        {[
-          loudness &&
-            `Averages −${Math.abs(Math.round(loudness.average))} dB, ${Math.round(loudness.range)} dB from quiet to loud`,
-          silence.gaps.length > 0 &&
-            `silent at ${silence.gaps
-              .slice(0, 3)
-              .map((gap) => durationLabel(gap.start))
-              .join(', ')}`,
-        ]
-          .filter(Boolean)
-          .join(' · ')}
-      </p>
+      {silence.gaps.length > 0 && (
+        <p className={styles.hint}>
+          Silent at{' '}
+          {silence.gaps
+            .slice(0, 3)
+            .map((gap) => durationLabel(gap.start))
+            .join(', ')}
+        </p>
+      )}
     </Group>
   );
 }

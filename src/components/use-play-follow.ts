@@ -233,7 +233,10 @@ export function usePlayFollow({
     const head = page?.querySelector('.sheet-head')?.getBoundingClientRect();
     const stage = page?.querySelector('[data-reference-stage]')?.getBoundingClientRect();
     const dock = document.querySelector('.pill-dock-stage')?.getBoundingClientRect();
-    const top = Math.max(0, head?.bottom ?? 0, stage?.bottom ?? 0);
+    // On a phone on its side a video stands beside the chart, not above it.
+    const left = rootRef.current?.getBoundingClientRect().left ?? 0;
+    const above = stage && stage.right > left ? stage.bottom : 0;
+    const top = Math.max(0, head?.bottom ?? 0, above);
     const bottom = Math.min(window.innerHeight, dock && dock.top > top ? dock.top : Infinity);
     return { top, height: Math.max(80, bottom - top) };
   }, [rootRef]);

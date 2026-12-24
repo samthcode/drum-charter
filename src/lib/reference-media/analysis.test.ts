@@ -4,7 +4,6 @@ import {
   estimateTempo,
   findEnergyChanges,
   findSilence,
-  measureLoudness,
   onsetStrength,
 } from './analysis';
 import { drumTrack, levels, RATE } from './test-audio';
@@ -67,15 +66,6 @@ describe('silence', () => {
 });
 
 describe('energy', () => {
-  it('measures how loud it is and how far it moves', () => {
-    const steady = measureLoudness(levels([0.3, 10]), RATE)!;
-    expect(steady.range).toBeLessThan(1);
-    const moving = measureLoudness(levels([0.03, 10], [0.3, 10]), RATE)!;
-    expect(moving.range).toBeGreaterThan(18);
-    expect(moving.range).toBeLessThan(22);
-    expect(measureLoudness(new Float32Array(RATE * 2), RATE)).toBeNull();
-  });
-
   it('marks where a verse lifts into a chorus and drops back', () => {
     const changes = findEnergyChanges(levels([0.1, 20], [0.4, 20], [0.1, 20]), RATE);
     expect(changes).toHaveLength(2);

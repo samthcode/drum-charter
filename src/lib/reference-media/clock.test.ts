@@ -74,6 +74,29 @@ describe('the smooth clock', () => {
     expect(clock.read(9000)).toBe(2);
   });
 
+  it('starts where it was sent, though the media still says where it was', () => {
+    const clock = createSmoothClock();
+    clock.start(40, 0);
+    clock.stop(1000);
+    clock.seek(8, 2000);
+    clock.start(41, 2010);
+    expect(clock.read(2010)).toBe(8);
+    clock.observe(41, 2100);
+    expect(clock.read(2110)).toBeCloseTo(8.1, 3);
+    // Long after, it is believed.
+    clock.stop(3000);
+    clock.start(41, 9000);
+    expect(clock.read(9000)).toBe(41);
+  });
+
+  it('says when it jumped, and not when it only leant', () => {
+    const clock = createSmoothClock();
+    clock.start(10, 0);
+    expect(clock.observe(10.2, 100)).toBe(false);
+    expect(clock.observe(2, 200)).toBe(true);
+    expect(clock.read(200)).toBe(2);
+  });
+
   it('can look back to an earlier moment than it has reached', () => {
     const clock = createSmoothClock();
     clock.start(0, 0);

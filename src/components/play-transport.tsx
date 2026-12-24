@@ -29,7 +29,7 @@ export function PlayTransport({
   tempo: string;
   /** Gig mode shows the tempo on the idle button, which replaces the count-in chip. */
   showBpm: boolean;
-  /** Play works a recording, which needs no tempo. */
+  /** Play works a recording, which needs no tempo and shows its own time above the chart. */
   recording?: boolean;
   onPlay: () => void;
   onPause: () => void;
@@ -171,11 +171,8 @@ export function PlayTransport({
             )}
           </span>
           {meter && <strong className="play-transport-meter">{meter}</strong>}
-          <span className="play-transport-time">{time}</span>
+          {!recording && <span className="play-transport-time">{time}</span>}
         </>
-      )}
-      {!segment && (status === 'playing' || status === 'paused') && (
-        <span className="play-transport-time">{time}</span>
       )}
       {held && (
         <>
@@ -222,7 +219,7 @@ export function PlayTransport({
         <>
           <span className="play-transport-readout">
             <strong>End</strong>
-            <span className="play-transport-time"> · {time}</span>
+            {!recording && <span className="play-transport-time"> · {time}</span>}
           </span>
           <button
             type="button"

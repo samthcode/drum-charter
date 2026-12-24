@@ -47,7 +47,7 @@ The route allows up to 60 seconds (`maxDuration`) so a slow beat lookup can fini
 
 Song/lyrics/preview queries send relevant recording metadata to providers. Host/provider logs may contain lookup queries. Apple artwork and Deezer media requests go directly to their respective CDNs. `lyrics-by-id` takes an LRCLIB record ID (`id`, up to 12 digits) and answers `{data: null}` when LRCLIB no longer has it. Lyric responses pass through the server without being cached or stored. Personal chart notes and complete chart projects are not uploaded. Do not add content-bearing telemetry or log chart content, lyric response bodies, or secrets.
 
-A linked YouTube video is the one thing the page fetches without `/api/music`: showing it loads YouTube's own IFrame player (no key or quota), which can see the visit and set its cookies. It is never loaded before then. The Content Security Policy in `next.config.ts` allows that script and frame and nothing else of YouTube's.
+A linked YouTube video is the one thing the page fetches without `/api/music`: showing it loads YouTube's own IFrame player (no key or quota). It is never loaded before then. The player's script comes from two paths on `www.youtube.com` (`/iframe_api`, then `/s/player/`) and the video from `www.youtube-nocookie.com`, YouTube's address for embeds that set fewer cookies, though YouTube still sees the visit. The Content Security Policy in `next.config.ts` allows those and nothing else of YouTube's.
 
 The [offline app](areas/storage-and-pwa.md#offline-pwa) caches local tools only. Discovery, remote artwork and audio previews still need network access. Provider outages must leave manual chart creation and editing available.
 
