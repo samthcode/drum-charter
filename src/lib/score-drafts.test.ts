@@ -8,12 +8,14 @@ import {
   dropScoreDraft,
   findChanges,
   findScoreDrafts,
+  holdOffer,
   holdScoreDraft,
   isDraftAlone,
   isDraftOf,
   keepScoreDraft,
   listScoreDrafts,
   onScoreDraftDropped,
+  putOffScoreDraft,
   watchScoreDrafts,
   type ScoreDraft,
 } from './score-drafts';
@@ -110,28 +112,56 @@ describe('scores left while being written', () => {
     expect(await findChanges(checked)).toBeNull();
   });
 
-  it('are kept once for each score, the newest, unless another is still open', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
+  describe('begun after another of the same score', () => {
     const score = groove('Pocket');
+    const kept = () => listScoreDrafts().map(({ id }) => id);
+    /** Leave a draft at its own moment, and give it back as it was kept. */
     const keep = (id: string, original?: DrumSheet) => {
       vi.setSystemTime(Date.now() + 1000);
       keepScoreDraft({ id, sheet: groove(id), bar: 0, original });
+      return listScoreDrafts()[0];
     };
-    keep('open', score);
-    keep('put off', score);
-    keep('newest', linkedMusicCopy(score));
-    keep('another', groove('Shuffle'));
-    keep('new');
-    keep('also new');
-    vi.useRealTimers();
-    const release = holdScoreDraft('open');
-    const kept = () => listScoreDrafts().map(({ id }) => id);
-    expect((await findChanges(score))?.draft.id).toBe('newest');
-    expect(kept()).toEqual(['also new', 'new', 'another', 'newest', 'open']);
-    release();
-    await vi.waitFor(async () => {
+    beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'] }));
+    afterEach(() => void vi.useRealTimers());
+
+    it('take the place of one put off for them, and of nothing else', async () => {
+      keep('never offered', score);
+      putOffScoreDraft(keep('another', groove('Shuffle')));
+      putOffScoreDraft(keep('put off', score));
+      keep('new');
+      keep('newest', linkedMusicCopy(score));
+      expect((await findChanges(score))?.draft.id).toBe('newest');
+      expect(kept()).toEqual(['newest', 'new', 'another', 'never offered']);
+    });
+
+    it('leave one that was carried on with after it was put off', async () => {
+      putOffScoreDraft(keep('older', score));
+      keep('newer', score);
+      keep('older', score);
       await findChanges(score);
-      expect(kept()).toEqual(['also new', 'new', 'another', 'newest']);
+      expect(kept()).toEqual(['older', 'newer']);
+    });
+
+    it('leave one still on offer in some tab, which can be answered for by itself', async () => {
+      putOffScoreDraft(keep('older', score));
+      const answered = holdOffer('older');
+      keep('newer', score);
+      expect((await findChanges(score))?.draft.id).toBe('newer');
+      expect((await findChanges(score, 'older'))?.draft.id).toBe('older');
+      expect(kept()).toEqual(['newer', 'older']);
+      answered();
+      await vi.waitFor(async () => {
+        await findChanges(score);
+        expect(kept()).toEqual(['newer']);
+      });
+    });
+
+    it('leave every other where the browser cannot tell what is on offer', async () => {
+      vi.stubGlobal('navigator', {});
+      putOffScoreDraft(keep('older', score));
+      keep('newer', score);
+      await findChanges(score);
+      expect(kept()).toEqual(['newer', 'older']);
     });
   });
 

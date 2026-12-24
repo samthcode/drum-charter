@@ -7,6 +7,7 @@ import { lazyView } from '@/lib/lazy-view';
 import {
   dropScoreDraft,
   findScoreDrafts,
+  holdOffer,
   holdScoreDraft,
   isDraftAlone,
   onScoreDraftDropped,
@@ -35,7 +36,7 @@ export function KeptScoreNotice({ onLater }: { onLater: () => void }) {
   const save = useSaveToSheetMusic();
   const [drafts, setDrafts] = useState<ScoreDraft[]>([]);
   const [writing, setWriting] = useState<RestoredScore | null>(null);
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<ScoreDraft | null>(null);
   const [looks, setLooks] = useState(0);
   const { showToast } = useToast();
   useEffect(() => {
@@ -53,11 +54,13 @@ export function KeptScoreNotice({ onLater }: { onLater: () => void }) {
   // Held from here, as the editor can take a moment to load.
   const writingId = writing?.draftId;
   useEffect(() => (writingId ? holdScoreDraft(writingId) : undefined), [writingId]);
+  const offered = (asking ?? draft)?.id;
+  useEffect(() => (offered ? holdOffer(offered) : undefined), [offered]);
   /** Another tab showing the same notice may have opened the score, or be done with it. */
-  async function answer(act: (now: ScoreDraft) => void) {
-    const [now] = await findScoreDrafts(({ id }) => id === draft.id);
+  async function answer(id: string, act: (now: ScoreDraft) => void) {
+    const [now] = await findScoreDrafts((found) => found.id === id);
     if (now) return act(now);
-    showToast(whyTaken(draft.id), { tone: 'notice' });
+    showToast(whyTaken(id), { tone: 'notice' });
     setLooks((n) => n + 1);
   }
   return (
@@ -72,18 +75,20 @@ export function KeptScoreNotice({ onLater }: { onLater: () => void }) {
             </p>
           </div>
           <div className="button-row">
-            <Button onClick={() => answer((now) => setWriting(asNewScore(now)))}>
+            <Button onClick={() => answer(draft.id, (now) => setWriting(asNewScore(now)))}>
               Continue writing
             </Button>
-            <Button onClick={() => answer(() => setAsking(true))}>Discard</Button>
+            <Button onClick={() => answer(draft.id, setAsking)}>Discard</Button>
             <Button onClick={onLater}>Later</Button>
           </div>
         </div>
       )}
-      {asking && draft && (
+      {asking && (
+        // The notice can move on to another score while this waits for an answer.
         <DiscardScoreSheet
-          onDiscard={() => answer(() => dropScoreDraft(draft.id))}
-          onClose={() => setAsking(false)}
+          draft={asking}
+          onDiscard={() => answer(asking.id, () => dropScoreDraft(asking.id))}
+          onClose={() => setAsking(null)}
         />
       )}
       {writing && (

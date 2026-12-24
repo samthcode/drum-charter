@@ -73,6 +73,20 @@ const scoresOnDisk = (page: Page) =>
       }),
   );
 
+/** Put a page's app in the background, where it keeps what is being written. */
+const toBackground = (page: Page) =>
+  page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+  });
+
+const namesKept = (page: Page) =>
+  page.evaluate(() =>
+    Object.entries(localStorage)
+      .filter(([key]) => key.includes('score-draft'))
+      .map(([, text]) => (JSON.parse(text) as { sheet: { name?: string } }).sheet.name),
+  );
+
 const openScore = (page: Page, name: string) =>
   page
     .getByRole('button', { name: new RegExp(`^${name} \\d`) })
@@ -136,10 +150,7 @@ test('changes are let go when discarded, in the editor or later', async ({ page 
   await importLibrary(page);
   await changePocket(page);
   // The app goes to the background and comes back, then the changes are discarded.
-  await page.evaluate(() => {
-    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
-    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
-  });
+  await toBackground(page);
   const kept = () => page.evaluate(() => Object.keys(localStorage).join().includes('score-draft'));
   expect(await kept()).toBe(true);
   await button(editorOf(page), 'Cancel sheet music').click();
@@ -347,6 +358,73 @@ test('one tab at a time carries on with a score, or discards it', async ({ page,
   await button(taken, 'Open saved score').click();
   await expect(sheet(other, 'Pocket')).toBeVisible();
   expect(await kept()).toBe(true);
+});
+
+test('discarding a new score takes that one, whatever another tab leaves meanwhile', async ({
+  page,
+  context,
+}) => {
+  await importLibrary(page);
+  const begin = async (tab: Page, name: string) => {
+    await tab.goto('/sheet-music');
+    await button(tab, 'New score').first().click();
+    await editorOf(tab).getByLabel('Sheet name').fill(name);
+    await button(editorOf(tab), 'Snare').click();
+  };
+  await begin(page, 'Alpha');
+  const other = await context.newPage();
+  other.on('dialog', (dialog) => dialog.accept());
+  await begin(other, 'Charlie');
+  await toBackground(other);
+  await page.goto('/songs');
+  await button(noticeOf(page), 'Discard').click();
+  const question = sheet(page, 'Discard this score?');
+  await expect(question).toContainText('Alpha');
+  await other.goto('/manifest.webmanifest');
+  await expect(noticeOf(page)).toContainText('Charlie');
+  await expect(question).toContainText('Alpha');
+  await button(question, 'Discard').click();
+  await expect(question).toHaveCount(0);
+  await page.reload();
+  await expect(noticeOf(page)).toContainText('Charlie');
+  expect(await namesKept(page)).toEqual(['Charlie']);
+});
+
+test('an offer is honoured though another tab has left newer changes, and those come next', async ({
+  page,
+  context,
+}) => {
+  await importLibrary(page);
+  await page.goto('/sheet-music');
+  await openScore(page, 'Pocket');
+  await button(sheet(page, 'Pocket'), 'Edit').click();
+  await editorOf(page).getByLabel('Sheet name').fill('First');
+  await page.goto('/sheet-music');
+  await openScore(page, 'Pocket');
+  await expect(offerOf(page)).toContainText('First');
+
+  const other = await context.newPage();
+  other.on('dialog', (dialog) => dialog.accept());
+  await other.goto('/sheet-music');
+  await openScore(other, 'Pocket');
+  await button(offerOf(other), 'Not now').click();
+  await button(sheet(other, 'Pocket'), 'Edit').click();
+  await editorOf(other).getByLabel('Sheet name').fill('Second');
+  await other.goto('/sheet-music');
+  await openScore(other, 'Pocket');
+  await expect(offerOf(other)).toContainText('Second');
+  await seeWhatIsThere(other);
+  await button(offerOf(other), 'Not now').click();
+
+  await button(offerOf(page), 'Restore').click();
+  await expect(editorOf(page).getByLabel('Sheet name')).toHaveValue('First');
+  await seeWhatIsThere(page);
+  await button(editorOf(page), 'Cancel sheet music').click();
+  await button(sheet(page, 'Discard changes?'), 'Discard').click();
+  await expect(editorOf(page)).toHaveCount(0);
+  expect(await namesKept(page)).toEqual(['Second']);
+  await openScore(page, 'Pocket');
+  await expect(offerOf(page)).toContainText('Second');
 });
 
 test('deleting the library deletes what was kept with it, and says so', async ({ page }) => {
