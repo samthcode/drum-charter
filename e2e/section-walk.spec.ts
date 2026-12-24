@@ -387,6 +387,28 @@ test('a score chosen for other sections is saved with its own section and never 
   await expect(scores).toHaveCount(2);
 });
 
+test('the other sections a score can go to open and close again', async ({ page }) => {
+  await openChart(page, false, (chart, song) => {
+    written(chart, song);
+    chart.content.sections[1].sheets = [{ ...newDrumSheet('4/4'), name: 'Groove' }];
+  });
+  await page.getByRole('button', { name: 'Edit Verse 1 bars: 8' }).click();
+  const reuse = dialog(page).getByRole('group', { name: 'Also use Groove in' });
+  const use = (name: string) => reuse.getByRole('button', { name, exact: true });
+  await expect(use('Intro')).toHaveCount(0);
+  await use('Other sections').click();
+  await expect(use('Intro')).toBeVisible();
+  await use('Compact').click();
+  await expect(use('Intro')).toHaveCount(0);
+  await expect(use('Verse 2')).toBeVisible();
+
+  // One that has been chosen is never put out of sight.
+  await use('Other sections').click();
+  await use('Intro').click();
+  await use('Compact').click();
+  await expect(use('Intro')).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('confirming a section saves the score chosen for another', async ({ page }) => {
   await openChart(page, false, (chart, song) => {
     detected(chart, song);

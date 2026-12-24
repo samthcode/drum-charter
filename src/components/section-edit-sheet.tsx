@@ -11,17 +11,7 @@ import {
   type CSSProperties,
 } from 'react';
 import { flushSync } from 'react-dom';
-import {
-  Check,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-  Copy,
-  FileText,
-  Minus,
-  Plus,
-} from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Copy, FileText, Minus, Plus } from 'lucide-react';
 import type { LyricSource, Role, Section } from '@/lib/model';
 import {
   SHEET_ROLES,
@@ -62,6 +52,7 @@ import { usePreferences } from './preferences';
 import { PillHeroButton } from './pill-dock';
 import { focusInPlace } from './use-visual-viewport';
 import { PillSheet, Switch, type PillSheetHandle } from './ui';
+import { ExpandToggle } from './expand-toggle';
 import styles from './section-edit-sheet.module.css';
 
 const BAR_PRESETS = ['1', '2', '4', '6', '8', '12', '16', '24', '32'] as const;
@@ -827,19 +818,11 @@ export function SectionEditSheet({
                   <p className={styles.fieldLabel} id={`${formId}-role`}>
                     Section type
                   </p>
-                  <button
-                    type="button"
-                    className={styles.headerToggle}
-                    aria-expanded={typesExpanded}
-                    onClick={() => setTypesExpanded((open) => !open)}
-                  >
-                    <span>{typesExpanded ? 'Compact' : 'All types'}</span>
-                    {typesExpanded ? (
-                      <ChevronUp size={13} aria-hidden="true" />
-                    ) : (
-                      <ChevronDown size={13} aria-hidden="true" />
-                    )}
-                  </button>
+                  <ExpandToggle
+                    label="All types"
+                    open={typesExpanded}
+                    onToggle={() => setTypesExpanded((open) => !open)}
+                  />
                 </div>
                 <div
                   ref={railRef}
