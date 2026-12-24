@@ -41,6 +41,10 @@ const versionMeaning = (version: ChartVersion) =>
       : value,
   );
 
+/** Versions already found to say the same as the one on disk, by ID, so each is worked out once
+ * per opening rather than with every save. */
+const sameAsStored = new Map<string, { stored: string; version: string }>();
+
 /**
  * The versions to write: one already on disk stays exactly as it was stored. Validation can
  * reorder a version's keys, and `normalise` also allows for the defaults it fills in, so
@@ -56,10 +60,16 @@ function withStoredVersions(
   for (const version of versions) {
     const existing = storedById.get(version.id);
     if (existing && versionFingerprint(existing) !== versionFingerprint(version)) {
-      if (versionMeaning(existing) !== versionMeaning(version)) {
-        const before = normalise?.(existing);
-        const after = normalise?.(version);
-        if (!before || !after || versionMeaning(before) !== versionMeaning(after)) return undefined;
+      const pair = { stored: versionFingerprint(existing), version: versionFingerprint(version) };
+      const known = sameAsStored.get(version.id);
+      if (known?.stored !== pair.stored || known.version !== pair.version) {
+        if (versionMeaning(existing) !== versionMeaning(version)) {
+          const before = normalise?.(existing);
+          const after = normalise?.(version);
+          if (!before || !after || versionMeaning(before) !== versionMeaning(after))
+            return undefined;
+        }
+        sameAsStored.set(version.id, pair);
       }
     }
     result.push(existing ?? version);

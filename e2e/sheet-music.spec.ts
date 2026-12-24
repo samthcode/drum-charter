@@ -4,7 +4,7 @@ import { buildLocalBackup } from '../src/lib/library-store';
 import { emptyLibrary, type Chart } from '../src/lib/model-core';
 import { linkedMusicCopy, newDrumSheet, type DrumSheet } from '../src/lib/drums';
 import { keyboardFixture, showKeyboard } from './keyboard-fixture';
-import { moreAction, switchSheetView } from './pill-helpers';
+import { moreAction, seeWhatIsThere, switchSheetView } from './pill-helpers';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -45,6 +45,8 @@ async function openSong(page: Page, setup?: (chart: Chart) => void, sheetMusic?:
 async function nameScore(page: Page, name: string) {
   const editor = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
   await editor.getByLabel('Sheet name').fill(name);
+  // Save is where the button that opened the editor often was.
+  await seeWhatIsThere(page);
   return editor;
 }
 
@@ -115,7 +117,9 @@ test('a music-only cue follows its words and its score survives deleting the son
   const editor = await nameScore(page, 'Turnaround');
   await button(editor, 'Snare').tap();
   await button(editor, 'Insert + Save to Sheet Music').tap();
+  await seeWhatIsThere(page);
   await button(cue, 'Add cue').tap();
+  await seeWhatIsThere(page);
   await button(page, 'Done').tap();
   await moreAction(page, 'Edit lyrics');
   const lyrics = page.getByRole('dialog', { name: 'Edit lyrics', exact: true });
@@ -336,6 +340,7 @@ test('repeat crosses new and existing bars in a single undo step', async ({ page
   await expect(button(editor, 'Snare')).toHaveAttribute('aria-pressed', 'true');
   await button(editor, 'Save').tap();
   await expect(editor).toBeHidden();
+  await seeWhatIsThere(page);
   await button(page, 'New score').first().tap();
   const reopened = page.getByRole('dialog', { name: 'Write sheet music', exact: true });
   await expect(button(reopened, 'Kit beside stave')).toHaveAttribute('aria-pressed', 'true');
@@ -426,6 +431,7 @@ test('guards unfinished scores, undoes library edits and deletes only the librar
   await expect(button(editor, 'Snare')).toHaveAttribute('aria-pressed', 'true');
   await button(editor, 'Insert + Save to Sheet Music').tap();
   await expect(editor).toBeHidden();
+  await seeWhatIsThere(page);
   await button(page, 'Save').tap();
   const placed = page.getByRole('button', { name: /^Preview Backbeat · 1 bar · / });
   await expect(placed).toBeVisible();
@@ -439,6 +445,7 @@ test('guards unfinished scores, undoes library edits and deletes only the librar
   await button(preview, 'Edit').tap();
   await nameScore(page, 'Variation');
   await button(editor, 'Save').tap();
+  await seeWhatIsThere(page);
   await button(page.getByRole('dialog', { name: 'Update linked chart?' }), 'Update linked').tap();
   await expect(page.getByRole('button', { name: /^Variation/ })).toBeVisible();
   await button(page, 'Undo').tap();
@@ -1207,6 +1214,7 @@ test.describe('linked scores edited from an open form', () => {
     await scores(other).getByText('Pocket', { exact: true }).click();
     await button(other.getByRole('dialog', { name: 'Pocket', exact: true }), 'Edit').click();
     await button(await nameScore(other, 'Second tab'), 'Save').click();
+    await seeWhatIsThere(other);
     await button(other.getByRole('dialog', { name: 'Update linked chart?' }), 'Update all').click();
     await expect(scores(other)).toContainText('Second tab');
     await saved(other);

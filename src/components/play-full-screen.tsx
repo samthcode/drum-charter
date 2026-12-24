@@ -29,7 +29,10 @@ export function PlayFullScreen({
   children?: ReactNode;
 }) {
   const { id } = sheet;
-  useEffect(() => offerToPlay({ id, chartId }, { sheet, tempo }), [id, chartId, sheet, tempo]);
+  useEffect(
+    () => offerToPlay({ id, chartId }, { sheet, tempo, player }),
+    [id, chartId, sheet, tempo, player],
+  );
   useEffect(() => preloadRoute(playPath({ id, chartId })), [id, chartId]);
   return (
     <button
@@ -39,12 +42,8 @@ export function PlayFullScreen({
       title="Play full screen"
       disabled={disabled}
       onClick={() => {
-        const start = {
-          bar: player.position()?.bar ?? bar,
-          playing: player.running,
-          session: player.session,
-          giveBack: player.adopt,
-        };
+        const at = player.position();
+        const start = { bar: at?.bar ?? bar, index: at?.index, playing: player.running };
         player.stop();
         openToPlay({ id, chartId }, start);
       }}

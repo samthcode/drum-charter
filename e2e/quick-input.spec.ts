@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { keyboardFixture, showKeyboard } from './keyboard-fixture';
 import { openChart } from './chart-fixture';
-import { openMoreOptions } from './pill-helpers';
+import { openMoreOptions, seeWhatIsThere } from './pill-helpers';
 
 test('quick input starts a chart, hands off scripted sections to the cut page, and edits metadata in the unified PillSheet', async ({
   page,
@@ -33,6 +33,7 @@ test('quick input starts a chart, hands off scripted sections to the cut page, a
   await page.getByLabel('Section notes').fill('Open hats');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
 
+  await seeWhatIsThere(page);
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page).toHaveURL(/\/edit$/);
   await expect(page.locator('.timeline-row')).toHaveCount(4);

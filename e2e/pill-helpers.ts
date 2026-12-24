@@ -5,6 +5,8 @@ import { expect, type Page } from '@playwright/test';
  * following "More options" when the action lives on the second page.
  */
 export async function moreAction(page: Page, name: string | RegExp) {
+  // Save, in the sheet that often comes before this, is in the same place.
+  await seeWhatIsThere(page);
   await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'More chart actions', exact: true });
   const action = dialog.getByRole(
@@ -13,7 +15,10 @@ export async function moreAction(page: Page, name: string | RegExp) {
   );
   const moreOptions = dialog.getByRole('button', { name: 'More options', exact: true });
   await expect(action.or(moreOptions).first()).toBeVisible();
-  if (!(await action.isVisible())) await moreOptions.click();
+  if (!(await action.isVisible())) {
+    await moreOptions.click();
+    await seeWhatIsThere(page);
+  }
   await action.click();
 }
 
@@ -49,6 +54,7 @@ export async function pillAtRest(page: Page) {
 
 /** Open the More sheet straight to its second page ("More options"). */
 export async function openMoreOptions(page: Page) {
+  await seeWhatIsThere(page);
   await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'More chart actions', exact: true });
   await dialog.getByRole('button', { name: 'More options', exact: true }).click();
@@ -124,4 +130,13 @@ export async function openPillSearch(page: Page) {
   }
   await expect(searchbox).toBeVisible();
   return searchbox;
+}
+
+/**
+ * For a moment after a sheet closes, the app drops a repeat tap on the same spot, so that a double
+ * tap never presses what appears there. Wait that out before pressing something in the place of
+ * the button that closed the sheet, as a person does who has to see it first.
+ */
+export async function seeWhatIsThere(page: Page) {
+  await page.waitForTimeout(350);
 }

@@ -10,7 +10,7 @@ const START: Readout = { bar: 0, pass: 1 };
 /** The bar, and the number being counted in. It only re-renders when one of them changes. */
 export function usePlayReadout(player: ScorePlayer): Readout {
   const [readout, setReadout] = useState(START);
-  const { active, running, position } = player;
+  const { active, running, position, moved } = player;
   const read = useRef(position);
   useEffect(() => {
     read.current = position;
@@ -30,14 +30,14 @@ export function usePlayReadout(player: ScorePlayer): Readout {
     };
     tick();
     return () => cancelAnimationFrame(frame);
-  }, [active, running]);
+  }, [active, running, moved]);
   return active ? readout : START;
 }
 
 /** A hairline that fills as the score plays. */
 export function PlayProgress({ player }: { player: ScorePlayer }) {
   const line = useRef<HTMLSpanElement>(null);
-  const { active, running, position } = player;
+  const { active, running, position, moved } = player;
   const read = useRef(position);
   useEffect(() => {
     read.current = position;
@@ -53,6 +53,6 @@ export function PlayProgress({ player }: { player: ScorePlayer }) {
     };
     tick();
     return () => cancelAnimationFrame(frame);
-  }, [active, running]);
+  }, [active, running, moved]);
   return <span ref={line} className={styles.progress} aria-hidden="true" />;
 }

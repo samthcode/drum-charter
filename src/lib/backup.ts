@@ -132,14 +132,17 @@ export function downloadProjectBackup(
 
 /**
  * Download edits a page left behind. They may be what the library refused, so a copy that fails
- * the usual checks is still handed over as it is.
+ * the usual checks is still handed over as it is. Returns what was saved, for `canRestore`.
  */
-export function downloadLeftBehind(library: Library) {
+export function downloadLeftBehind(library: Library): string {
   const prefix = 'drumcharter-unsaved-edits';
   try {
-    if (downloadLibraryBackup(structuredClone(library), prefix)) return;
+    const json = downloadLibraryBackup(structuredClone(library), prefix);
+    if (json) return json;
   } catch {
     /* Hand it over unchecked. */
   }
-  downloadFile(`${prefix}-${dateStamp()}.json`, JSON.stringify({ library }), 'application/json');
+  const json = JSON.stringify({ library });
+  downloadFile(`${prefix}-${dateStamp()}.json`, json, 'application/json');
+  return json;
 }

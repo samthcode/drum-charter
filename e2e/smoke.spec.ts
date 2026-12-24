@@ -1,5 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectSheetView, moreAction, openMoreOptions, switchSheetView } from './pill-helpers';
+import {
+  expectSheetView,
+  moreAction,
+  openMoreOptions,
+  switchSheetView,
+  seeWhatIsThere,
+} from './pill-helpers';
 
 async function createBlank(page: Page) {
   await page.getByRole('button', { name: 'New chart', exact: true }).first().click();
@@ -152,6 +158,7 @@ test('in-place chart edits and cut page restructuring persist with highlights, b
   await addDialog.getByRole('button', { name: 'Cue', exact: true }).click();
   await page.getByRole('dialog').getByLabel('Cue').fill('Stop on one');
   await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
+  await seeWhatIsThere(page);
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page).toHaveURL(/\/edit$/);
 

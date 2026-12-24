@@ -202,6 +202,8 @@ export type PlaySession = {
   feel?: Feel;
   climb: Climb | null;
   balance: Balance;
+  /** Whether it goes round, where that is not the player's own setting. */
+  loop?: boolean;
 };
 export type ScorePlayer = ReturnType<typeof useScorePlayer>;
 
@@ -244,7 +246,12 @@ export function useScorePlayer({
     [usual, balance, tryKit],
   );
   const shared = useSyncExternalStore(subscribe, read, () => idle);
-  const memory = trying ? TRYING : prefs.player;
+  const [ownLoop, setOwnLoop] = useState(session?.loop);
+  const kept = trying ? TRYING : prefs.player;
+  const memory = useMemo(
+    () => (ownLoop === undefined ? kept : { ...kept, loop: ownLoop }),
+    [kept, ownLoop],
+  );
   const [chosen, setChosen] = useState(session?.tempo ?? null);
   const [speed, setSpeed] = useState(session?.speed ?? 1);
   const [ownRange, setRange] = useState(session?.range ?? null);
@@ -282,7 +289,7 @@ export function useScorePlayer({
   const status = mine ? shared.status : 'stopped';
   const running = status === 'playing' || status === 'counting';
   // Hands are on sticks, so nobody can touch the screen to keep it on.
-  useWakeLock(running);
+  useWakeLock(running && prefs.keepAwake !== 'off');
 
   // Have the engine ready, so the first tap can start sound at once as iPhones require.
   useEffect(() => void loadPlayer().catch(() => undefined), []);
@@ -316,6 +323,8 @@ export function useScorePlayer({
     active: status !== 'stopped',
     running,
     round: mine ? shared.round : 0,
+    /** A new value each time the music is moved or changed, even while it is paused. */
+    moved: mine ? shared : idle,
     /** The speed heard now, which speeding up raises. */
     speedNow: mine && status !== 'stopped' ? shared.speed : speed,
     fallback: mine && shared.fallback,
@@ -342,7 +351,7 @@ export function useScorePlayer({
       setChosen(value === natural ? null : value);
       if (chartTempo === undefined && ownTempo(sheet) === undefined) {
         setChosen(null);
-        setPref('player', { ...memory, tempo: value });
+        setPref('player', { ...kept, tempo: value });
       }
     },
     speed,
@@ -354,13 +363,24 @@ export function useScorePlayer({
     climb,
     setClimb,
     memory,
-    remember: (patch: Partial<PlayerMemory>) => setPref('player', { ...memory, ...patch }),
+    remember(patch: Partial<PlayerMemory>) {
+      if (ownLoop !== undefined && patch.loop !== undefined) setOwnLoop(patch.loop);
+      setPref('player', { ...kept, ...patch });
+    },
     /** The parts that can be heard, and which are muted or soloed while this score is open. */
     parts,
     balance,
     setBalance,
     /** Everything chosen here, for another view of the same score to take on. */
-    session: { tempo: chosen, speed, range: ownRange, feel, climb, balance } as PlaySession,
+    session: {
+      tempo: chosen,
+      speed,
+      range: ownRange,
+      feel,
+      climb,
+      balance,
+      loop: ownLoop,
+    } as PlaySession,
     adopt(next: PlaySession) {
       setChosen(next.tempo);
       setSpeed(next.speed);

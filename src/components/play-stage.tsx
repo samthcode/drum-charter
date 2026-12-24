@@ -50,6 +50,7 @@ export function PlayStage({
   barAction,
   onBar,
   onEmpty,
+  covered,
 }: {
   sheet: DrumSheet;
   layout: PlayLayout;
@@ -68,12 +69,15 @@ export function PlayStage({
   onBar: (spot: PlaySpot) => void;
   /** A tap beside the music. */
   onEmpty: () => void;
+  /** Whether controls lie over the music, so even a score that keeps still can be moved. */
+  covered: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLSpanElement>(null);
   const lights = useRef<HTMLSpanElement>(null);
   const count = layout.items.length;
+  const fixed = layout.still && !covered;
   const [span, setSpan] = useState<Span & { of: PlayLayout }>(() => ({
     of: layout,
     from: 0,
@@ -89,6 +93,8 @@ export function PlayStage({
   const view = useRef({
     of: null as PlayLayout | null,
     offset: 0,
+    /** How many times round the music has been, each of which lies further along. */
+    round: 0,
     /** Moved by hand, so not following. */
     free: false,
     hand: -Infinity,
@@ -110,11 +116,11 @@ export function PlayStage({
     const slides = mode === 'slide';
     const along = slides ? 'clientWidth' : 'clientHeight';
     const reduced = prefersReducedMotion();
-    const rounds = loops && moving && !still;
+    const circles = loops && !still;
+    const rounds = circles && moving;
     const see = view.current;
     let frame = 0;
     let then = 0;
-    let round = 0;
     let before: Position | null = null;
     let lit = '';
     /** What is left of a glide to where the music is. */
@@ -124,6 +130,7 @@ export function PlayStage({
     let slide: { of: Performance; at: ReturnType<typeof slideTrack> } | null = null;
     let was: Span | null = null;
     const same = see.of === layout;
+    if (!same) see.round = 0;
     see.of = layout;
     see.free = false;
 
@@ -155,7 +162,9 @@ export function PlayStage({
       const first = see.offset - pad;
       const last = see.offset + extent + pad;
       const virtual = (x: number) => {
-        const r = rounds ? Math.max(0, Math.floor(x / total)) : 0;
+        // Pausing leaves the times round on either side where they are.
+        const most = circles && shown ? Infinity : see.round;
+        const r = Math.max(shown ? 0 : see.round, Math.min(most, Math.floor(x / total)));
         return r * count + itemAt(x - r * total);
       };
       let from = virtual(first);
@@ -191,9 +200,10 @@ export function PlayStage({
           at.index === 0 &&
           before.index === order.length - 1
         )
-          round++;
+          see.round++;
       }
       before = at;
+      const { round } = see;
       const extent = root[along];
       const steady = at?.count === undefined;
       let x = path.left + alongPath(path, place, reduced);
@@ -212,7 +222,7 @@ export function PlayStage({
       const moved = goal - target;
       target = goal;
       if (see.free) {
-        if (moving && time - see.hand > HANDS_OFF && !drag.current) {
+        if (moving && time - see.hand > HANDS_OFF && !drag.current && !still) {
           see.free = false;
           bias = see.offset - goal;
           speed = 0;
@@ -230,8 +240,9 @@ export function PlayStage({
         if (bias) ({ value: bias, velocity: speed } = stepSpring(bias, 0, speed, GLIDE, dt, 0.3));
         see.offset = goal + bias;
       } else {
-        const end = rounds ? Infinity : total - items[count - 1].size;
-        see.offset = Math.max(-anchor, Math.min(end - anchor, see.offset));
+        const end = rounds ? Infinity : (round + 1) * total - items[count - 1].size;
+        const top = shown ? 0 : round * total;
+        see.offset = Math.max(top - anchor, Math.min(end - anchor, see.offset));
       }
       show(round * count + path.item);
 
@@ -282,7 +293,7 @@ export function PlayStage({
     const observer = new ResizeObserver(wake);
     observer.observe(root);
     const wheel = (event: WheelEvent) => {
-      if (still || event.ctrlKey) return;
+      if (fixed || event.ctrlKey) return;
       event.preventDefault();
       see.free = true;
       see.push = 0;
@@ -297,7 +308,7 @@ export function PlayStage({
       root.removeEventListener('wheel', wheel);
       redraw.current = null;
     };
-  }, [layout, moving, shown, loops, count]);
+  }, [layout, moving, shown, loops, count, fixed]);
 
   // Going to another bar by hand brings it into view, wherever the music had been moved to.
   useEffect(() => {
@@ -318,7 +329,7 @@ export function PlayStage({
       aria-label="Score bars"
       onPointerDown={(event) => {
         slid.current = false;
-        if (layout.still || (event.pointerType === 'mouse' && event.button)) return;
+        if (fixed || (event.pointerType === 'mouse' && event.button)) return;
         view.current.push = 0;
         drag.current = {
           id: event.pointerId,

@@ -23,6 +23,7 @@ import {
   type PlaySource,
 } from '@/lib/play-route';
 import { scoreInChart } from '@/lib/playback/chart-tempo';
+import type { Position } from '@/lib/playback/player';
 import { SIZE_LIMITS } from '@/lib/playback/settings';
 import { useWakeLock } from '@/lib/wake-lock';
 import { NotFoundPage } from './not-found';
@@ -117,7 +118,7 @@ export function PlayView({ path }: { path: string }) {
 }
 
 function Player({
-  source: { sheet, tempo },
+  source: { sheet, tempo, player: lender },
   chartId,
   dialog,
   onLeave,
@@ -132,7 +133,7 @@ function Player({
     owner: `full:${chartId ?? ''}:${sheet.id}`,
     sheet,
     tempo,
-    session: start?.session,
+    session: lender?.session,
   });
   const { memory, range, climb, active, running } = player;
   const { panel, setPanel } = usePlayerPanel();
@@ -177,12 +178,15 @@ function Player({
   const layout = useMemo(() => lay(size), [lay, size]);
 
   /** Where to start, among the bars as they are played. */
-  const [chosen, setCursor] = useState(() =>
-    Math.max(
+  const [chosen, setCursor] = useState(() => {
+    if (!start) return 0;
+    const { bar, index = -1 } = start;
+    if (played[index]?.bar === bar) return index;
+    return Math.max(
       0,
-      played.findIndex((o) => o.bar === start?.bar),
-    ),
-  );
+      played.findIndex((o) => o.bar === bar),
+    );
+  });
   const cursor = Math.min(chosen, played.length - 1);
   const cursorBar = played[cursor].bar;
   const onPage = !layout
@@ -216,7 +220,7 @@ function Player({
     if (playStart()?.playing) view.toggle();
     setPlayStart(null);
   });
-  const end = useEffectEvent(() => start?.giveBack(player.session));
+  const end = useEffectEvent(() => lender?.adopt(player.session));
   useEffect(() => {
     begin();
     return () => end();
@@ -243,6 +247,12 @@ function Player({
     player.remember({ size: Math.round(scale * 100) });
   }
 
+  /** Seconds since the bar being played began. */
+  function sinceBar({ index, time }: Position) {
+    const music = player.music();
+    const bar = music?.bars[index];
+    return bar ? ((time - bar.time) * music.tempo) / (player.tempo * player.speedNow) : 0;
+  }
   function move(by: number, line: boolean) {
     if (!layout) return;
     const at = player.position();
@@ -258,8 +268,8 @@ function Player({
       else if (layout.still) to = played.findIndex((o) => o.bar === layout.order[next.first].bar);
       else to = next.first;
     }
-    // Part of the way into a bar, back means its start.
-    else if (by < 0 && at && running && at.from > layout.tickOf(at.bar)) to = here;
+    // Well into a bar, back means its start.
+    else if (by < 0 && at && running && sinceBar(at) > 1) to = here;
     if (loops) to = (to + played.length) % played.length;
     goTo(Math.max(0, Math.min(played.length - 1, to)));
   }
@@ -303,6 +313,7 @@ function Player({
             barAction={picking ? 'Loop' : active ? 'Play from' : 'Start from'}
             onBar={onBar}
             onEmpty={() => ask(!shown)}
+            covered={shown}
           />
         )}
       </div>
@@ -316,7 +327,10 @@ function Player({
       >
         {(note || (layout && !layout.ahead)) && (
           <p className={styles.note} role="status">
-            {note || 'The next bar doesn’t fit on this screen. Try turning it on its side.'}
+            {note ||
+              `The next bar doesn’t fit on this screen.${
+                space && space.height > space.width ? ' Try turning it on its side.' : ''
+              }`}
           </p>
         )}
         <div className={styles.surface}>
@@ -408,13 +422,19 @@ function useQuietControls(
     setAsked({ on: true, wait: running ? LINGER.start : LINGER.asked });
   }
   const quiet = running && !held;
+  /** Whether the keyboard is being used to go through the controls. */
+  const tabbed = useRef(false);
+  useEffect(() => {
+    // Whoever started the music with a key is about to play, not to press more of them.
+    if (running) tabbed.current = false;
+  }, [running]);
   useEffect(() => {
     if (!quiet || !asked.on) return;
     const hide = () => {
       const controls = dialog.current?.querySelector('[data-play-controls]');
-      // Someone going through them by keyboard is still there. A pointer resting over them is not:
-      // it is left there by pressing Play, and a finger leaves one behind too.
-      if (controls?.matches(':has(:focus-visible)')) {
+      // Someone going through them by keyboard is still there. The focus alone does not say so, as
+      // it starts on Play, and nor does a pointer, which is left over whatever it last pressed.
+      if (tabbed.current && controls?.contains(document.activeElement)) {
         timer = window.setTimeout(hide, 1000);
         return;
       }
@@ -427,14 +447,21 @@ function useQuietControls(
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;
+    const tab = (event: KeyboardEvent) => {
+      if (event.key === 'Tab') tabbed.current = true;
+    };
     const keep = (event: PointerEvent) => {
+      if (event.type === 'pointerdown') tabbed.current = false;
       const inside = (event.target as Element).closest?.('[data-play-controls]');
       if (event.type === 'pointerdown' ? inside : event.pointerType === 'mouse')
         setAsked({ on: true, wait: LINGER.asked });
     };
+    // The button that brings them back lets go of the focus, so the key may go to the page.
+    window.addEventListener('keydown', tab);
     element.addEventListener('pointermove', keep);
     element.addEventListener('pointerdown', keep);
     return () => {
+      window.removeEventListener('keydown', tab);
       element.removeEventListener('pointermove', keep);
       element.removeEventListener('pointerdown', keep);
     };
