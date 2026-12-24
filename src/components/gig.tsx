@@ -3,7 +3,7 @@
 import { AppLink as Link } from './app-link';
 import { replaceUrl, useAppRouter } from '@/lib/navigation';
 import { useWakeLock } from '@/lib/wake-lock';
-import { useCallback, useState } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { gigHref, resolveSetlistEntry, type SongView, type SetlistEntry } from '@/lib/setlists';
 import type { Setlist } from '@/lib/model';
 import { useWorkspace } from './workspace';
@@ -11,6 +11,18 @@ import { usePreferences } from './preferences';
 import { EditorView } from './chart-sheet';
 import { GigDockHost, GigPager } from './gig-pager';
 import { ChartNotFound, NotFoundPage } from './not-found';
+
+/** Reading something shared, which is not in the library and has only the link for an address. */
+export type SharedReading = {
+  /** Home, or the shared running order. */
+  exitHref: string;
+  /** How the lyrics of the chart, or of one song of the set, are coming along. */
+  status: (entryId?: string) => ReactNode;
+  /** The dock's main action, for a chart on its own. */
+  save?: ReactNode;
+  /** Open another song of the shared set. */
+  onJump?: (entryId: string) => void;
+};
 
 export type GigContext = {
   setlist?: Setlist;
@@ -31,10 +43,12 @@ export type GigContext = {
   onJump?: (entryId: string) => void;
   /** Mounted beside or behind the song on stage: it leaves the keys, dock, clock and scroll alone. */
   standby?: boolean;
+  /** Something shared: what the page says of it, and does about it. */
+  shared?: { status: ReactNode; save?: ReactNode };
 };
 
 /** Shared reading-only stage state (URL-scoped focus and sizing, never mutating chart data). */
-function useGigReadingState() {
+function useGigReadingState(shared: boolean) {
   const { prefs } = usePreferences();
   const [lyricSize, setLyricSize] = useState<number | null>(() => {
     const value =
@@ -47,7 +61,7 @@ function useGigReadingState() {
     setLyricSize(value);
     const url = new URL(window.location.href);
     url.searchParams.set('lyricSize', String(value));
-    replaceUrl(`${url.pathname}${url.search}`, { scroll: false });
+    replaceUrl(`${url.pathname}${url.search}${url.hash}`, { scroll: false });
   }, []);
   const [chartSize, setChartSize] = useState<number | null>(() => {
     const value =
@@ -60,7 +74,7 @@ function useGigReadingState() {
     setChartSize(value);
     const url = new URL(window.location.href);
     url.searchParams.set('chartSize', String(value));
-    replaceUrl(`${url.pathname}${url.search}`, { scroll: false });
+    replaceUrl(`${url.pathname}${url.search}${url.hash}`, { scroll: false });
   }, []);
   const [explicitFocus, setExplicitFocus] = useState<boolean | null>(() => {
     if (typeof window === 'undefined') return null;
@@ -69,13 +83,13 @@ function useGigReadingState() {
     if (param === '0') return false;
     return null;
   });
-  const focused = explicitFocus ?? prefs.gigStartFocus;
+  const focused = explicitFocus ?? (!shared && prefs.gigStartFocus);
   const changeFocus = useCallback((value: boolean) => {
     setExplicitFocus(value);
     const url = new URL(window.location.href);
     if (value) url.searchParams.set('focus', '1');
     else url.searchParams.delete('focus');
-    replaceUrl(`${url.pathname}${url.search}`, { scroll: false });
+    replaceUrl(`${url.pathname}${url.search}${url.hash}`, { scroll: false });
   }, []);
 
   const awake = useWakeLock(prefs.keepAwake !== 'off');
@@ -95,15 +109,17 @@ export function GigView({
   setlistId,
   entryId,
   view,
+  shared,
 }: {
   setlistId: string;
   entryId: string;
   view?: SongView;
+  shared?: SharedReading;
 }) {
   const { library } = useWorkspace();
   const { prefs } = usePreferences();
   const router = useAppRouter();
-  const stage = useGigReadingState();
+  const stage = useGigReadingState(!!shared);
 
   const setlist = library.setlists.find((item) => item.id === setlistId);
   const index = setlist?.entries.findIndex((entry) => entry.id === entryId) ?? -1;
@@ -128,11 +144,13 @@ export function GigView({
       </NotFoundPage>
     );
 
-  const onJump = (id: string) =>
-    router.replace(
-      gigHref(setlist.id, id, undefined, stage.focused, stage.lyricSize, stage.chartSize),
-      { scroll: false },
-    );
+  const onJump =
+    shared?.onJump ??
+    ((id: string) =>
+      router.replace(
+        gigHref(setlist.id, id, undefined, stage.focused, stage.lyricSize, stage.chartSize),
+        { scroll: false },
+      ));
 
   return (
     <GigDockHost>
@@ -156,12 +174,13 @@ export function GigView({
                 setlist,
                 entry: setlist.entries[position],
                 index: position,
-                exitHref: `/setlists/${setlist.id}`,
+                exitHref: shared?.exitHref ?? `/setlists/${setlist.id}`,
                 requestedView: standby ? undefined : view,
                 archived: page.archived,
                 ...stage,
                 onJump,
                 standby,
+                shared: shared && { status: shared.status(id) },
               }}
             />
           );
@@ -172,9 +191,17 @@ export function GigView({
 }
 
 /** Read-only gig mode for a standalone song, reusing the exact same gig stage and dock. */
-export function StandaloneGigView({ chartId, view }: { chartId: string; view?: SongView }) {
+export function StandaloneGigView({
+  chartId,
+  view,
+  shared,
+}: {
+  chartId: string;
+  view?: SongView;
+  shared?: SharedReading;
+}) {
   const { library } = useWorkspace();
-  const stage = useGigReadingState();
+  const stage = useGigReadingState(!!shared);
   const chart = library.charts.find((item) => item.id === chartId);
   const song = library.songs.find((item) => item.id === chart?.songId);
 
@@ -186,10 +213,11 @@ export function StandaloneGigView({ chartId, view }: { chartId: string; view?: S
         key={chart.id}
         id={chart.id}
         gig={{
-          exitHref: `/charts/${chart.id}/edit`,
+          exitHref: shared?.exitHref ?? `/charts/${chart.id}/edit`,
           requestedView: view,
           archived: false,
           ...stage,
+          shared: shared && { status: shared.status(), save: shared.save },
         }}
       />
     </GigDockHost>

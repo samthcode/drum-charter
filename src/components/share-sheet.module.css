@@ -1,0 +1,84 @@
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+/* The code draws its own quiet zone, so the plate has no padding to add to it. A long link makes
+   small squares: the plate takes what room there is. */
+.plate {
+  width: min(100%, 272px, 100dvh - 300px);
+  min-width: 168px;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #fff;
+}
+.plate svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: #000;
+}
+.words {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.quiet {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-align: center;
+  text-wrap: balance;
+}
+.warning {
+  margin: 0;
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.address {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+/* On its side a phone has no height for a code above its choices. */
+@media (max-height: 480px) and (min-width: 520px) {
+  .body[data-size='qr'] {
+    flex-direction: row;
+    align-items: center;
+    gap: 18px;
+  }
+  .stage {
+    flex: 0 0 auto;
+    margin-top: 0;
+  }
+  .plate {
+    width: min(210px, 100dvh - 210px);
+    min-width: 150px;
+  }
+  .words {
+    flex: 1;
+  }
+  .body[data-alone] {
+    justify-content: center;
+  }
+  .body[data-alone] .words {
+    flex: none;
+  }
+}

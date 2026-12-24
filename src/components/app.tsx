@@ -40,6 +40,7 @@ export const StandaloneGigViewLazy = lazyView(() =>
   import('./gig').then((m) => m.StandaloneGigView),
 );
 export const ExportPageLazy = lazyView(() => import('./export-page').then((m) => m.ExportPage));
+const ShareViewLazy = lazyView(() => import('./share-view').then((m) => m.ShareView));
 const PlayViewLazy = lazyView(() => import('./play-view').then((m) => m.PlayView));
 export const NotFoundPageLazy = lazyView(() => import('./not-found').then((m) => m.NotFoundPage));
 
@@ -58,6 +59,12 @@ function preloadRouteForHref(href: string) {
   }
   if (pathname === '/songs' || pathname === '/library') {
     void SongsViewLazy.preload();
+    return;
+  }
+  if (pathname === '/s') {
+    void ShareViewLazy.preload();
+    void EditorViewLazy.preload();
+    void GigDockLazy.preload();
     return;
   }
   if (pathname === '/recently-deleted') {
@@ -166,6 +173,7 @@ const IDLE_PRELOAD_QUEUE: readonly {
   { check: () => HomeViewLazy.isLoaded(), load: () => HomeViewLazy.preload() },
   { check: () => SheetMusicViewLazy.isLoaded(), load: () => SheetMusicViewLazy.preload() },
   { check: () => SettingsViewLazy.isLoaded(), load: () => SettingsViewLazy.preload() },
+  { check: () => ShareViewLazy.isLoaded(), load: () => ShareViewLazy.preload() },
 ];
 
 function useIdleRouteWarmup(ready: boolean) {
@@ -335,6 +343,7 @@ function ActiveRoute({ path, hasMusicProviders }: { path: string; hasMusicProvid
   if (settingsPage && isSettingsPageId(settingsPage[1]))
     return <SettingsViewLazy page={settingsPage[1]} />;
   if (path === '/setlists') return <SetlistsViewLazy />;
+  if (path === '/s') return <ShareViewLazy />;
   if (path === '/recently-deleted') return <RecentlyDeletedLazy />;
   const scoreExport = path.match(/^\/sheet-music\/([\w-]+)\/export$/);
   if (scoreExport)

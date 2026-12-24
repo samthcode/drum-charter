@@ -178,6 +178,7 @@ import {
   GigDockLazy as GigDock,
   QuickInputLazy as QuickInput,
 } from './chart-subviews';
+const ShareSheet = lazyView(() => import('./share-sheet').then((m) => m.ShareSheet));
 const ChartActionsSheet = lazyView(() =>
   import('./chart-actions').then((m) => m.ChartActionsSheet),
 );
@@ -210,7 +211,13 @@ import { focusInPlace } from './use-visual-viewport';
 /** Warm the More sheet and the sheets it morphs into, so its first open isn't a chunk fetch. */
 function preloadMoreSheets() {
   // A failed warm-up is harmless: lazyView retries on the real open.
-  for (const view of [ChartActionsSheet, DeleteItemDialog, EditLyricsSheet, SourceImport]) {
+  for (const view of [
+    ChartActionsSheet,
+    DeleteItemDialog,
+    EditLyricsSheet,
+    ShareSheet,
+    SourceImport,
+  ]) {
     view.preload().catch(() => {});
   }
 }
@@ -279,6 +286,7 @@ function ChartReader({
   const [dockMode, setDockMode] = useState<'idle' | 'search' | 'audio' | 'view'>('idle');
   const [audioDetails, setAudioDetails] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [moreMounted, setMoreMounted] = useState(false);
   // Fetch the More sheet once the chart is idle; hover/touch on its button covers Save-Data.
   const warmMore = !gig;
@@ -1204,6 +1212,7 @@ function ChartReader({
     // In Gig View, never mutate chart data; setlist entries record their own lastView.
     if (gig) {
       setGigLocalView(next);
+      if (gig.shared) return;
       if (setlistGig && setlistGig.entry.lastView !== next) {
         mutate((lib) => {
           setSetlistEntryLastView(lib, setlistGig.setlist.id, setlistGig.entry.id, next);
@@ -1907,11 +1916,11 @@ function ChartReader({
           </div>
         ) : gig ? (
           <div className="gig-crumb">
-            <Link href={gig.exitHref} title="Exit gig mode">
+            <Link href={gig.exitHref} title={gig.shared ? 'Home' : 'Exit gig mode'}>
               <ChevronLeft size={15} aria-hidden="true" />
-              <span>Exit gig</span>
+              <span>{gig.shared ? 'Home' : 'Exit gig'}</span>
             </Link>
-            <span>Gig mode</span>
+            <span>{gig.shared ? 'Shared chart' : 'Gig mode'}</span>
           </div>
         ) : (
           (timing.loadingTempo || chart.content.bpm || chart.content.meter) && (
@@ -1930,6 +1939,7 @@ function ChartReader({
         </span>
       </header>
       {focused && <h1 className="sr-only">{song.title}</h1>}
+      {!focused && gig?.shared?.status}
       {gig?.archived && (
         <p className="gig-archive" role="status">
           Saved copy · original arrangement unavailable
@@ -2276,29 +2286,34 @@ function ChartReader({
                 // From one section's lyrics to the whole song, which starts at its top.
                 if (next === view) window.scrollTo({ top: 0, behavior: 'instant' });
               }}
+              save={gig.shared?.save}
               onPinView={
-                setlistGig
-                  ? (nextPin) => {
-                      mutate((lib) => {
-                        setSetlistEntryPinnedView(
-                          lib,
-                          setlistGig.setlist.id,
-                          setlistGig.entry.id,
-                          nextPin,
-                        );
-                      });
-                      showToast(
-                        nextPin ? `Pinned ${nextPin} for this setlist` : 'View pin cleared',
-                      );
-                    }
-                  : !snapshot
+                gig.shared
+                  ? undefined
+                  : setlistGig
                     ? (nextPin) => {
                         mutate((lib) => {
-                          setChartGigPinnedView(lib, chart.id, nextPin);
+                          setSetlistEntryPinnedView(
+                            lib,
+                            setlistGig.setlist.id,
+                            setlistGig.entry.id,
+                            nextPin,
+                          );
                         });
-                        showToast(nextPin ? `Pinned ${nextPin} for gig mode` : 'View pin cleared');
+                        showToast(
+                          nextPin ? `Pinned ${nextPin} for this setlist` : 'View pin cleared',
+                        );
                       }
-                    : undefined
+                    : !snapshot
+                      ? (nextPin) => {
+                          mutate((lib) => {
+                            setChartGigPinnedView(lib, chart.id, nextPin);
+                          });
+                          showToast(
+                            nextPin ? `Pinned ${nextPin} for gig mode` : 'View pin cleared',
+                          );
+                        }
+                      : undefined
               }
               onPrevious={() => navigateGig(-1)}
               onNext={() => navigateGig(1)}
@@ -2454,6 +2469,7 @@ function ChartReader({
                 }
               })
             }
+            onShare={() => setSharing(true)}
             onDownload={() => {
               void reportBackup(
                 downloadProjectBackup(library, song.title, { chartIds: [id] }),
@@ -2463,6 +2479,11 @@ function ChartReader({
             onDelete={() => setDeleting(true)}
             groups={menuGroups}
           />
+        </Suspense>
+      )}
+      {sharing && (
+        <Suspense fallback={null}>
+          <ShareSheet target={{ kind: 'chart', id }} onClose={() => setSharing(false)} />
         </Suspense>
       )}
       {inspectorOpen && prefs.timingInspector && !gig && !snapshot && (

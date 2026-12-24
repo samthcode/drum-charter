@@ -395,6 +395,38 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   );
 }
 
+const nothing = () => {};
+/**
+ * The pages inside read this library in place of the one on the device, which is neither read nor
+ * written: what they change goes nowhere.
+ */
+export function ReadOnlyWorkspace({
+  library,
+  children,
+}: {
+  library: Library;
+  children: ReactNode;
+}) {
+  const actions = useMemo<WorkspaceActions>(
+    () => ({
+      mutate: nothing,
+      editChart: nothing,
+      saveVersion: () => undefined,
+      reload: async () => {},
+      retry: nothing,
+      getLibrary: () => library,
+      forgetUnsaved: nothing,
+    }),
+    [library],
+  );
+  const value = useMemo(() => ({ library, ready: true, ...actions }), [library, actions]);
+  return (
+    <WorkspaceActionsContext value={actions}>
+      <WorkspaceContext value={value}>{children}</WorkspaceContext>
+    </WorkspaceActionsContext>
+  );
+}
+
 export function useWorkspace() {
   const value = useContext(WorkspaceContext);
   if (!value) throw new Error('Workspace provider missing');

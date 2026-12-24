@@ -30,6 +30,7 @@ High-level structure of DrumCharter: application boundary, routes, core records 
 | `/setlists`, `/setlists/:id`                 | Setlist library and running order.                                                                     |
 | `/setlists/:id/play/:entryId/:view?`         | Setlist gig mode for one entry.                                                                        |
 | `/charts/:id/export`, `/setlists/:id/export` | Shared PDF/Markdown/text export page (`?hub=` returns Back to the song hub).                           |
+| `/s#…`                                       | Something shared, read from the fragment alone; `?song=` opens one song of a set.                      |
 | `/recently-deleted`                          | Search, select, restore or permanently remove deleted items.                                           |
 | `/settings`, `/settings/:page`               | Settings root and pages (`sheet`, `colours`, `click`, `sounds`, `gig`, `new-songs`, `home`, `backup`). |
 | `/charts/:id/look`, `/settings/look`         | Legacy bookmarks redirecting to the chart or Settings.                                                 |
@@ -88,6 +89,7 @@ Types and Zod schemas live in `src/lib/model-core.ts` and `src/lib/model.ts`. Sc
 | `src/components/settings*.tsx`, `use-claim-touch.ts`, `src/lib/settings-catalogue.ts`, `preferences.ts`, `src/app/settings.css`                                | Settings drill-down, live specimen, presets and preferences.                 |
 | `src/components/workspace.tsx`, `src/lib/storage.ts`, `backup.ts`, `recently-deleted.ts`, `model.ts`, `model-core.ts`                                          | State, schemas, IndexedDB autosave, backups and Recently deleted.            |
 | `src/components/export-page.tsx`, `export-inspector.tsx`, `print-page.tsx`, `src/lib/export.ts`, `render.ts`, `src/lib/print/`                                 | Shared export page, looks, layout engine, PDF, Markdown and plain text.      |
+| `src/components/share-sheet.tsx`, `share-view.tsx`, `src/lib/share/`                                                                                           | Share links, QR codes, the shared page and saving from it.                   |
 | `src/app/api/music/route.ts`, `src/lib/server/music.ts`, `src/lib/server/rate-limit.ts`, `src/lib/music-api.ts`                                                | Provider API route, adapters, rate limiting and browser client.              |
 | `src/app/chrome.css`, `globals.css`                                                                                                                            | Screen chrome and base styles.                                               |
 | `src/**/*.test.ts`, `e2e/`                                                                                                                                     | Vitest behaviour tests and Playwright browser tests.                         |

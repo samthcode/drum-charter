@@ -13,6 +13,7 @@ import {
   Metronome,
   Pencil,
   Printer,
+  Share,
   Trash2,
   Type,
 } from 'lucide-react';
@@ -76,6 +77,7 @@ export function ChartActionsSheet({
   onClose,
   chart,
   songTitle,
+  onShare,
   onDownload,
   onDelete,
   onMeterChange,
@@ -87,6 +89,7 @@ export function ChartActionsSheet({
   onClose: () => void;
   chart: Chart;
   songTitle: string;
+  onShare: () => void;
   onDownload: () => void;
   onDelete: () => void;
   onMeterChange: (value: string) => void;
@@ -192,6 +195,11 @@ export function ChartActionsSheet({
           },
         ]
       : []),
+    {
+      label: 'Share',
+      icon: <Share size={15} aria-hidden="true" />,
+      onClick: wrapClose(onShare),
+    },
     {
       label: 'Browse arrangements',
       icon: <Layers size={15} aria-hidden="true" />,

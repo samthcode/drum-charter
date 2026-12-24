@@ -22,6 +22,7 @@ import {
   Play,
   Plus,
   Printer,
+  Share,
   Search,
   Trash2,
 } from 'lucide-react';
@@ -77,6 +78,7 @@ const DeleteItemDialog = lazyView(() => import('./delete-item').then((m) => m.De
 const SetlistSongPicker = lazyView(() =>
   import('./setlist-song-picker').then((m) => m.SetlistSongPicker),
 );
+const ShareSheet = lazyView(() => import('./share-sheet').then((m) => m.ShareSheet));
 const PreGigSheet = lazyView(() => import('./pre-gig-sheet').then((m) => m.PreGigSheet));
 const SelectField = lazyView(() => import('./select').then((m) => m.SelectField));
 
@@ -92,13 +94,15 @@ export function SetlistView({ id }: { id: string }) {
   const [adding, setAdding] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [dockPanel, setDockPanel] = useState<'idle' | 'search'>('idle');
+  const [sharing, setSharing] = useState(false);
   const [options, setOptions] = useState(false);
   const [checking, setChecking] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [notesDraft, setNotesDraft] = useState('');
   const [deletingSetlist, setDeletingSetlist] = useState(false);
   function openOptions() {
-    // Delete setlist morphs out of this sheet, so it must be ready to take over.
+    // Share and Delete setlist morph out of this sheet, so they must be ready to take over.
+    void ShareSheet.preload();
     void DeleteItemDialog.preload();
     setMoreOpen(true);
   }
@@ -566,6 +570,19 @@ export function SetlistView({ id }: { id: string }) {
                 <span>Reorder running order</span>
               </button>
             )}
+            {actual.entries.length > 0 && (
+              <button
+                type="button"
+                className="pill-sheet-item"
+                onClick={() => {
+                  setMoreOpen(false);
+                  setSharing(true);
+                }}
+              >
+                <Share size={16} aria-hidden="true" />
+                <span>Share</span>
+              </button>
+            )}
             <button
               type="button"
               className="pill-sheet-item"
@@ -627,6 +644,11 @@ export function SetlistView({ id }: { id: string }) {
             </button>
           </div>
         </PillSheet>
+      )}
+      {sharing && (
+        <Suspense fallback={null}>
+          <ShareSheet target={{ kind: 'setlist', id }} onClose={() => setSharing(false)} />
+        </Suspense>
       )}
       {adding && (
         <Suspense fallback={null}>
