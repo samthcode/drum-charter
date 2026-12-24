@@ -202,7 +202,15 @@ export function ScoreStage({
     const marker = head.current;
     const score = root?.firstElementChild;
     if (!shown || !root || !marker || !(score instanceof HTMLElement)) return;
-    const scroller = root.closest<HTMLElement>('.pill-sheet-body');
+    const body = root.closest<HTMLElement>('.pill-sheet-body');
+    const scroller = body ?? document.documentElement;
+    /** What shows of the music: a sheet's body, or the page between its bar and its dock. */
+    const showing = () => {
+      if (body) return body.getBoundingClientRect();
+      const top = document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0;
+      const dock = document.querySelector('.pill-dock-stage')?.getBoundingClientRect().top;
+      return { top, height: (dock ?? window.innerHeight) - top };
+    };
     const still = prefersReducedMotion();
     let lines: Line[] = [];
     let boxes: { left: number; top: number; width: number; scale: number }[] = [];
@@ -238,8 +246,8 @@ export function ScoreStage({
     };
     const reveal = (i: number) => {
       const box = boxes[i];
-      if (!scroller || !box || performance.now() - touched < HANDS_OFF) return;
-      const view = scroller.getBoundingClientRect();
+      if (!box || performance.now() - touched < HANDS_OFF) return;
+      const view = showing();
       const top = root.getBoundingClientRect().top + box.top - view.top;
       const bottomOf = (n: number) => boxes[n].top + lines[n].height * boxes[n].scale;
       const room = view.height;
@@ -294,14 +302,14 @@ export function ScoreStage({
     const byHand = () => {
       touched = performance.now();
     };
-    scroller?.addEventListener('wheel', byHand, { passive: true });
-    scroller?.addEventListener('touchmove', byHand, { passive: true });
+    scroller.addEventListener('wheel', byHand, { passive: true });
+    scroller.addEventListener('touchmove', byHand, { passive: true });
     return () => {
       cancelAnimationFrame(frame);
       redraw.current = null;
       observer.disconnect();
-      scroller?.removeEventListener('wheel', byHand);
-      scroller?.removeEventListener('touchmove', byHand);
+      scroller.removeEventListener('wheel', byHand);
+      scroller.removeEventListener('touchmove', byHand);
       marker.style.opacity = '0';
     };
   }, [sheet, moving, shown]);

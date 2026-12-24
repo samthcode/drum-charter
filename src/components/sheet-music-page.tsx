@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   Music,
   Minus,
@@ -10,10 +10,12 @@ import {
   SlidersHorizontal,
   FolderInput,
   Copy,
+  Share,
   Trash2,
   ChevronDown,
 } from 'lucide-react';
 import { pluralize } from '@/lib/format';
+import { lazyView } from '@/lib/lazy-view';
 import { DrumEditor } from './drum-editor';
 import { DrumPreview, useLinkedSave, useLinkedTargets } from './sheet-music';
 import {
@@ -47,6 +49,8 @@ import { focusInPlace } from './use-visual-viewport';
 import { useWorkspace } from './workspace';
 import styles from './sheet-music-page.module.css';
 
+const ShareSheet = lazyView(() => import('./share-sheet').then((m) => m.ShareSheet));
+
 const SEARCH_LABEL = 'Search sheet music';
 
 // Only fade unfinished systems while there is more music below the visible sample.
@@ -75,8 +79,11 @@ export function SheetMusicView() {
   const [creating, setCreating] = useState<DrumSheet | null>(null);
   const [deleting, setDeleting] = useState<DrumSheet | null>(null);
   const confirmation = useRef<PillSheetHandle>(null);
+  const [sharing, setSharing] = useState<DrumSheet | null>(null);
   const [previewing, setPreviewing] = useState<DrumSheet | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  // A score's sheet morphs into it, so it must be ready to take over.
+  useEffect(() => void ShareSheet.preload(), []);
   const all = library.sheetMusic ?? [];
   const trimmed = query.trim();
   const {
@@ -281,6 +288,12 @@ export function SheetMusicView() {
     }
 
     return [
+      {
+        label: 'Share',
+        icon: <Share size={17} aria-hidden="true" />,
+        opensSheet: true,
+        onClick: () => setSharing(sheet),
+      },
       {
         label: 'Move to folder',
         icon: <FolderInput size={17} aria-hidden="true" />,
@@ -780,6 +793,11 @@ export function SheetMusicView() {
             Restore it from Menu → Recently deleted at any time on this device.
           </p>
         </PillSheet>
+      )}
+      {sharing && (
+        <Suspense fallback={null}>
+          <ShareSheet target={{ kind: 'score', sheet: sharing }} onClose={() => setSharing(null)} />
+        </Suspense>
       )}
       {previewing && (
         <DrumPreview

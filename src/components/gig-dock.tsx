@@ -5,6 +5,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  House,
   ListMusic,
   Maximize2,
   Minimize2,
@@ -40,6 +41,7 @@ export function GigDock({
   showUpNext = true,
   onView,
   onPinView,
+  save,
   onPrevious,
   onNext,
   onJump,
@@ -61,6 +63,8 @@ export function GigDock({
   showUpNext?: boolean;
   onView: (view: SongView) => void;
   onPinView?: (view: SongView | undefined) => void;
+  /** Keeping a shared chart, which is what its dock is mostly for. */
+  save?: ReactNode;
   onPrevious?: () => void;
   onNext?: () => void;
   onJump?: (entryId: string) => void;
@@ -132,8 +136,12 @@ export function GigDock({
               <ChevronLeft size={20} aria-hidden="true" />
             </PillAnchorButton>
           ) : (
-            <PillAnchorLink href={exitHref} label="Exit gig mode">
-              <ChevronLeft size={20} aria-hidden="true" />
+            <PillAnchorLink href={exitHref} label={save ? 'Home' : 'Exit gig mode'}>
+              {save ? (
+                <House size={18} aria-hidden="true" />
+              ) : (
+                <ChevronLeft size={20} aria-hidden="true" />
+              )}
             </PillAnchorLink>
           )
         }
@@ -172,32 +180,34 @@ export function GigDock({
                 <ListMusic size={17} aria-hidden="true" />
               </PillIconCell>
             )}
-            <PillCell
-              kicker="View"
-              kickerBadge={
-                pinnedView ? (
-                  <Pin size={10} className="pill-pin-mark" aria-hidden="true" />
-                ) : undefined
-              }
-              value={selectedView === 'chart' ? 'Chart' : 'Lyrics'}
-              icon={<ArrowLeftRight size={13} aria-hidden="true" />}
-              flex={!isSetlist}
-              divided
-              className="pill-gig-view"
-              srHint={
-                canSwitch
-                  ? pinnedView
-                    ? `— ${pinnedView === 'lyrics' ? 'Lyrics' : 'Chart'} pinned — Change view`
-                    : '— Change view'
-                  : `— ${available.chart ? 'Lyrics' : 'Chart'} unavailable for this song`
-              }
-              aria-expanded={panel === 'view'}
-              disabled={!canSwitch}
-              onClick={() => {
-                cancelTimer();
-                setPanel('view');
-              }}
-            />
+            {(!save || canSwitch) && (
+              <PillCell
+                kicker="View"
+                kickerBadge={
+                  pinnedView ? (
+                    <Pin size={10} className="pill-pin-mark" aria-hidden="true" />
+                  ) : undefined
+                }
+                value={selectedView === 'chart' ? 'Chart' : 'Lyrics'}
+                icon={<ArrowLeftRight size={13} aria-hidden="true" />}
+                flex={!isSetlist && (!save || focused)}
+                divided
+                className="pill-gig-view"
+                srHint={
+                  canSwitch
+                    ? pinnedView
+                      ? `— ${pinnedView === 'lyrics' ? 'Lyrics' : 'Chart'} pinned — Change view`
+                      : '— Change view'
+                    : `— ${available.chart ? 'Lyrics' : 'Chart'} unavailable for this song`
+                }
+                aria-expanded={panel === 'view'}
+                disabled={!canSwitch}
+                onClick={() => {
+                  cancelTimer();
+                  setPanel('view');
+                }}
+              />
+            )}
             {focused && sizeControl && (
               <div className="pill-focus-size pill-vdiv">{sizeControl}</div>
             )}
@@ -219,6 +229,12 @@ export function GigDock({
                 <Maximize2 size={17} aria-hidden="true" />
               )}
             </PillIconCell>
+            {save && !focused && (
+              <>
+                <span className="pill-spacer" aria-hidden="true" />
+                {save}
+              </>
+            )}
           </>
         }
         panels={[
