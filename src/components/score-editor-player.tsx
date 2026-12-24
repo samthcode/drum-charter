@@ -124,9 +124,9 @@ export function EditorTransport({
         <strong>
           <BeatNote dotted={beat.dotted} /> {tempo}
         </strong>
+        {/* Too narrow on a phone for both. The bar tabs show the bar too. */}
         <small>
-          Bar {player.bar + 1}
-          {mix && <span className={styles.mixed}> · {mix.short}</span>}
+          {mix ? <span className={styles.mixed}>{mix.short}</span> : `Bar ${player.bar + 1}`}
         </small>
       </button>
     </>

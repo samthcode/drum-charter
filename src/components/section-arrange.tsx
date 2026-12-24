@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowDownToLine,
@@ -16,6 +16,7 @@ import {
 import { canMerge, canMoveSection, linesBefore, mergeTarget } from '@/lib/arrange';
 import { sectionBars } from '@/lib/bar-count';
 import type { Chart, Section } from '@/lib/model-core';
+import { prefersReducedMotion } from '@/lib/motion';
 import { sectionLyricLines } from '@/lib/bar-detection';
 import { noteText, sheetLabel, sheetLines } from '@/lib/sheet';
 import type { ArrangeAction } from './use-arrange';
@@ -58,6 +59,15 @@ export function SectionArrange({
   const bars = section.cue ? null : sectionBars(section);
   const [first, setFirst] = useState<number | null>(null);
   const [splitting, setSplitting] = useState(false);
+  // On a short sheet the choice opens below the fold.
+  const splitter = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!splitting) return;
+    splitter.current?.scrollIntoView({
+      block: 'nearest',
+      behavior: prefersReducedMotion() ? 'instant' : 'smooth',
+    });
+  }, [splitting]);
   const half = Math.min(Math.max(1, first ?? Math.round((bars ?? 2) / 2)), (bars ?? 2) - 1);
   const words = chart && sectionLyricLines(section, chart.source).filter((l) => l.text.trim());
   const from =
@@ -170,7 +180,7 @@ export function SectionArrange({
               </span>
             </button>
             {splitting && !!bars && bars > 1 && (
-              <div className={styles.split}>
+              <div ref={splitter} className={styles.split}>
                 <div className={styles.place}>
                   <p aria-live="polite">
                     <strong>

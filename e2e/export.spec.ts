@@ -156,6 +156,19 @@ test('on a phone the pages go by one at a time and the settings fold away', asyn
   await expect(page.getByRole('button', { name: 'All settings' })).toBeVisible();
 });
 
+test('held sideways, the settings stay on screen for every format', async ({ page }) => {
+  await page.setViewportSize({ width: 667, height: 375 });
+  const fixture = setlistFixture();
+  await importLibrary(page, fixture.library);
+  await page.goto(`/charts/${fixture.first.chart.id}/export`);
+  for (const format of [/^Text/, /^MD/, /^PDF/]) {
+    await page.getByRole('button', { name: format }).click();
+    await expect(page.getByRole('button', { name: 'Compact', exact: true })).toBeInViewport({
+      ratio: 1,
+    });
+  }
+});
+
 test('tapping a section on the page edits it, for every section or only that one', async ({
   page,
 }) => {

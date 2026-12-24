@@ -81,6 +81,15 @@ test('Check sections walks through the guesses, and a skipped one stays to check
   await expect(page.getByRole('button', { name: /^Check \d/ })).toHaveCount(0);
 });
 
+test('Split in two brings its choice into view on a phone held sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 667, height: 375 });
+  await openChart(page, false, written);
+  await page.getByRole('button', { name: 'Edit Verse 1 bars: 8' }).click();
+  await button(page, /^Arrange/).click();
+  await button(page, /^Split in two/).click();
+  await expect(button(page, /^Split after bar/)).toBeInViewport({ ratio: 1 });
+});
+
 test('Arrange splits, moves, duplicates and deletes, with one Undo across Chart and Cut', async ({
   page,
 }) => {
