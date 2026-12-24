@@ -335,7 +335,7 @@ test.describe('desktop', () => {
     await button(preview, 'Play full screen').click();
     const view = fullScreen(page);
     // Read whether or not the controls have gone again.
-    await expect(view.locator('[data-score-player]')).toContainText('2×');
+    await expect(view.getByRole('group', { name: 'Playback', exact: true })).toContainText('2×');
     await page.goBack();
     await expect(view).toBeHidden();
     await page.goForward();
