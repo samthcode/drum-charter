@@ -57,6 +57,26 @@ test('Next and Previous save each section without closing the sheet', async ({ p
   await expect(page.locator('.timeline-reading')).toContainText(['9', 'Cross-stick', '8']);
 });
 
+test('an estimate is accepted by tapping it, where it shows', async ({ page }) => {
+  await openChart(page, false, detected);
+  await page.getByRole('button', { name: 'Check 2 sections' }).click();
+  await button(page, 'Confirm 8 bars').click();
+  await title(page, 'Verse 2');
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Edit Intro bars: 8' })).toBeVisible();
+
+  // Away from the checks there may be more to change, so it waits for Save.
+  await page.getByRole('button', { name: /^Edit Verse 2 bars: 10/ }).click();
+  await button(page, 'Confirm 10 bars').click();
+  await expect(button(page, 'Confirm 10 bars')).toHaveCount(0);
+  await button(page, 'Save').click();
+  await expect(
+    page.getByRole('button', { name: 'Edit Verse 2 bars: 10', exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Check \d/ })).toHaveCount(0);
+});
+
 test('Check sections walks through the guesses, and a skipped one stays to check', async ({
   page,
 }) => {

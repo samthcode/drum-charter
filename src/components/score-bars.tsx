@@ -23,12 +23,14 @@ export function drumFamily(drum: Drum): 'cymbal' | 'snare' | 'shell' | 'foot' {
   if (isFoot(drum)) return 'foot';
   return KIT[drum].head === 'black' ? 'shell' : 'cymbal';
 }
-/** Three lanes, as on the kit: cymbals over drums over feet. */
-const LANE = { cymbal: 0, snare: 1, shell: 1, foot: 2 };
 const WIDTH = 48;
 const HEIGHT = 21;
+/** From the highest cymbal over the stave to the pedal under it, in stave spaces as in `KIT`. */
+const [TOP, BOTTOM] = [-1.5, 4.5];
+const SPACE = (HEIGHT - 3) / (BOTTOM - TOP);
+const staveY = (space: number) => 1.5 + (space - TOP) * SPACE;
 
-/** A bar at a glance: where its cymbals, drums and feet fall, not how they are written. */
+/** A bar at a glance: each hit in its place on the stave, without its rhythm. */
 export const BarThumb = memo(
   function BarThumb({ sheet, bar }: { sheet: DrumSheet; bar: number }) {
     const lengths = beatLengths(barMeter(sheet, bar));
@@ -62,23 +64,17 @@ export const BarThumb = memo(
       }
     }
     const x = (time: number) => 2 + (time / total) * (WIDTH - 4);
-    // Two drums of a lane at one moment sit side by side in height, so neither hides the other.
-    const y = ({ drum }: DrumHit) => {
-      const lane = LANE[drumFamily(drum)];
-      const lift = drum === 'pedal' || drum === 'snare' ? 1 : drum === 'kick' ? 0 : -0.6;
-      return 3 + lane * 6.5 + lift;
-    };
+    const loud = ({ mark }: DrumHit) => mark === 'accent' || mark === 'marcato';
     return (
       <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} aria-hidden="true">
-        {at.map((time) => (
+        {[0, 1, 2, 3, 4].map((line) => (
           <rect
-            key={time}
-            x={x(time)}
-            y={0}
-            width={0.6}
-            height={HEIGHT}
+            key={line}
+            y={staveY(line) - 0.5}
+            width={WIDTH}
+            height={0.5}
             fill="currentColor"
-            opacity={0.24}
+            opacity={0.4}
           />
         ))}
         {marks.map(({ hit, time }) => (
@@ -86,9 +82,9 @@ export const BarThumb = memo(
             key={`${hit.drum}${time}`}
             data-fam={drumFamily(hit.drum)}
             x={x(time)}
-            y={y(hit)}
-            width={2.2}
-            height={hit.mark === 'accent' || hit.mark === 'marcato' ? 4.6 : 3.4}
+            y={staveY(KIT[hit.drum].y) - (loud(hit) ? 1.7 : 1.2)}
+            width={2.4}
+            height={loud(hit) ? 3.4 : 2.4}
             rx={0.8}
             opacity={hit.mark === 'ghost' ? 0.42 : 1}
           />

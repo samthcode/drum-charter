@@ -3508,7 +3508,7 @@ export function DrumEditor({
               )}
             </div>
 
-            <div ref={preview} className={styles.preview} data-covering={!!over || undefined}>
+            <div ref={preview} className={styles.preview}>
               <span className="sr-only" aria-live="polite">
                 Bar {barIndex + 1},{' '}
                 {rhythm

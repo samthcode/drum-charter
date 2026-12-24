@@ -20,7 +20,6 @@ import {
   type HeardBar,
 } from '@/lib/score-placement';
 import { usePreferences } from './preferences';
-import { BarThumb } from './score-bars';
 import { Segmented } from './settings-controls';
 import { Switch } from './ui';
 import styles from './score-places.module.css';
@@ -85,7 +84,6 @@ export function ScoreRow({
             {!trouble && meta}
           </small>
         </span>
-        <BarThumb sheet={sheet} bar={0} />
         <ChevronDown size={15} aria-hidden="true" />
       </button>
       {open && <div className={styles.body}>{children}</div>}
@@ -153,7 +151,10 @@ export function PlaysWith({
             <BarStepper bar={playsFrom.bar} name={scoreName(sheet)} onMove={move} />
           )}
           <p className={styles.note} data-trouble={note?.trouble || undefined} role="status">
-            {note?.text ?? (mapped ? 'Tap or drag to the bar it starts on.' : '')}
+            {note?.text ??
+              (mapped
+                ? `${playsFrom.loop ? 'Loops' : 'Plays in'} ${playsText(sheet, meters.length)!.toLowerCase()}. Tap or drag to move the start.`
+                : '')}
           </p>
         </>
       )}
@@ -232,6 +233,7 @@ function BarMap({
     <div
       ref={map}
       className={styles.map}
+      data-shared={heard.some((other) => other && other.sheet !== sheet) || undefined}
       role="radiogroup"
       aria-label={`Bar where ${name} starts`}
       onPointerDown={(event) => {

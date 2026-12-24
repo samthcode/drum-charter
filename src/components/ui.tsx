@@ -34,7 +34,7 @@ import {
   stepSpring,
 } from '@/lib/motion';
 import { focusInPlace, isTextEntryElement, useVisualViewport } from './use-visual-viewport';
-import { setModalOpen } from '@/lib/modal-open';
+import { setModalOpen, SHEET_DRAG } from '@/lib/modal-open';
 
 export { durationLabel };
 
@@ -1496,6 +1496,13 @@ function useDialogLifecycle({
       landingFocus = null;
       if (!d?.open || d.dataset.closing) return;
       if (target && document.activeElement === d) {
+        // Safari rings what a tap led to as if a key had. The ring would look like a warning.
+        if (!lastInputWasKeyboard) {
+          const unmark = () => delete target.dataset.pointerFocus;
+          target.dataset.pointerFocus = 'true';
+          target.addEventListener('blur', unmark, { once: true });
+          target.addEventListener('keydown', unmark, { once: true });
+        }
         target.focus({ preventScroll: true });
         if (body) revealLandedFocus(body, target);
       } else if (
@@ -1842,6 +1849,7 @@ function useDialogLifecycle({
         }
         lockMorphSections(body);
         d.dataset.dragging = 'true';
+        d.dispatchEvent(new Event(SHEET_DRAG));
       }
 
       if (dragState !== 'dragging') return;

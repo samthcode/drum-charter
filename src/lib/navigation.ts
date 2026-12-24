@@ -187,7 +187,7 @@ export function navigate(href: string, options: NavigateOptions = {}): void {
     } else {
       lastNavigationKind = 'push';
       historyIndex++;
-      window.history.pushState({ __dcIdx: historyIndex }, '', nextUrl);
+      window.history.pushState({ __dcIdx: historyIndex, __dcFrom: currentUrl }, '', nextUrl);
     }
     notify();
   }
@@ -195,6 +195,12 @@ export function navigate(href: string, options: NavigateOptions = {}): void {
   if (options.scroll !== false && pathnameChanged && !target.hash) {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   }
+}
+
+/** The page this one was opened from, which `back` returns to as it was left. */
+export function openedFrom(): string | null {
+  const state = window.history.state as { __dcFrom?: unknown } | null;
+  return typeof state?.__dcFrom === 'string' ? state.__dcFrom : null;
 }
 
 export function pushUrl(href: string, options?: { scroll?: boolean }): void {

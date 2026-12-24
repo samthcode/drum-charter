@@ -6630,10 +6630,12 @@ html[data-scroll-locked='true'] .sheet-head {
   }
   .pill-sheet-body {
     --pill-sheet-pad-end: 14px;
+    --pill-sheet-pad-inline: 18px;
     flex: 1;
     min-height: 0;
-    overflow-y: auto;
-    padding: 18px 18px var(--pill-sheet-pad-end);
+    /* Left to itself, this would scroll sideways too. */
+    overflow: hidden auto;
+    padding: 18px var(--pill-sheet-pad-inline) var(--pill-sheet-pad-end);
     display: flex;
     flex-direction: column;
     gap: 10px;

@@ -214,7 +214,7 @@
   font-size: 12px;
 }
 .preview :global(.pill-sheet-body) {
-  padding-inline: 14px;
+  --pill-sheet-pad-inline: 14px;
 }
 .preview .action {
   white-space: nowrap;

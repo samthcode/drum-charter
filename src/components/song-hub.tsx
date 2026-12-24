@@ -2,7 +2,11 @@
 
 import { AppLink as Link } from './app-link';
 import { settingsHref } from '@/lib/settings-catalogue';
-import { useAppRouter as useRouter, useAppSearchParams as useSearchParams } from '@/lib/navigation';
+import {
+  openedFrom,
+  useAppRouter as useRouter,
+  useAppSearchParams as useSearchParams,
+} from '@/lib/navigation';
 import { Suspense, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
@@ -68,6 +72,11 @@ export function SongHub({ id }: { id: string }) {
       : (primaryChart(library.charts, id)?.id ?? null);
   });
   const current = charts.find((chart) => chart.id === currentId);
+  /** Songs or the setlist this was opened from, to go back to where the drummer was in it. */
+  const [list] = useState(() => {
+    const from = openedFrom();
+    return from && /^\/(songs|setlists\/[^/]+)(\?|$)/.test(from) ? from : null;
+  });
   const labels = chartDisplayNames(library.charts);
   const [order, setOrder] = useCollectionSort('arrangements', 'original');
   const sortedCharts = sortCollection(charts, order, (chart) => ({
@@ -225,8 +234,19 @@ export function SongHub({ id }: { id: string }) {
       <PillDock
         anchor={
           <PillAnchorLink
-            href={current ? `/charts/${current.id}/edit` : '/songs'}
-            label={current ? `Back to ${labels.get(current.id)}` : 'Back to Songs'}
+            href={list ?? (current ? `/charts/${current.id}/edit` : '/songs')}
+            label={
+              list?.startsWith('/setlists')
+                ? 'Back to setlist'
+                : current && !list
+                  ? `Back to ${labels.get(current.id)}`
+                  : 'Back to Songs'
+            }
+            onClick={(event) => {
+              if (!list || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              router.back();
+            }}
           >
             <ChevronLeft size={20} aria-hidden="true" />
           </PillAnchorLink>

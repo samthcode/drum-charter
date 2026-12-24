@@ -27,3 +27,6 @@ export function useModalOpen(): boolean {
     () => false,
   );
 }
+
+/** Sent by a sheet as a swipe starts to move it. */
+export const SHEET_DRAG = 'sheet-drag';

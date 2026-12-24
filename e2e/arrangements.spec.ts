@@ -258,6 +258,24 @@ test('deleting the current arrangement preserves its setlist snapshot and never 
   await expect(page.getByRole('heading', { name: 'Night Drive', exact: true })).toBeVisible();
 });
 
+test('Back from a song’s arrangements returns to where it was opened', async ({ page }) => {
+  const fixture = arrangementFixture();
+  await importLibrary(page, fixture.library);
+  const back = page.locator('a.pill-anchor');
+  await page.goto('/songs');
+  await page.locator('.song-hub-shortcut').first().click();
+  await expect(page).toHaveURL(/\/songs\/[^/?]+/);
+  await expect(back).toHaveAccessibleName('Back to Songs');
+  await back.click();
+  await expect(page).toHaveURL(/\/songs$/);
+
+  await page.goto(`/charts/${fixture.first.chart.id}/edit`);
+  await moreAction(page, /arrangements/i);
+  await expect(page).toHaveURL(/\/songs\//);
+  await back.click();
+  await expect(page).toHaveURL(new RegExp(`/charts/${fixture.first.chart.id}/edit`));
+});
+
 test('lyrics-only and empty songs have honest previews and explicit creation', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   const fixture = arrangementFixture();

@@ -295,6 +295,33 @@ test.describe('touch', () => {
     await expect(button(editor, 'Copy beat 1')).toBeVisible();
   });
 
+  test('a menu stays inside the sheet, and closes as the sheet is swiped', async ({ page }) => {
+    const editor = await newScore(page);
+    await button(editor, 'More brushes').tap();
+    const menu = page.getByRole('menu');
+    await expect(menu).toBeVisible();
+    const inner = (await menu.boundingBox())!;
+    const outer = (await editor.boundingBox())!;
+    expect(inner.x).toBeGreaterThanOrEqual(outer.x);
+    expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
+
+    const cdp = await page.context().newCDPSession(page);
+    const from = await middle(editor.getByRole('heading').first());
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: y === undefined ? [] : [{ x: from.x, y }],
+      });
+    await touch('touchStart', from.y);
+    for (let i = 1; i <= 5; i++) await touch('touchMove', from.y + i * 6);
+    await expect(menu).toBeHidden();
+    // Only the menu has gone: the sheet is still under the finger, and goes back.
+    await touch('touchMove', from.y);
+    await page.waitForTimeout(80);
+    await touch('touchEnd');
+    await expect(editor).toBeVisible();
+  });
+
   test('a finger dragged along the counts selects steps', async ({ page }) => {
     const editor = await newScore(page);
     await button(editor, '1/16').tap();

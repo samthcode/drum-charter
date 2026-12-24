@@ -54,7 +54,7 @@
   /* Over the sheet's own padding, or the music would show through below. */
   bottom: calc(-1 * var(--pill-sheet-pad-end));
   z-index: 5;
-  margin: 6px -18px calc(-1 * var(--pill-sheet-pad-end));
+  margin: 6px calc(-1 * var(--pill-sheet-pad-inline)) calc(-1 * var(--pill-sheet-pad-end));
   padding: 0 12px;
   background: var(--drawer-surface);
   border-top: 1px solid var(--border-subtle);

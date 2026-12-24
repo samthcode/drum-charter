@@ -4,7 +4,7 @@
 .head {
   appearance: none;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 52px 15px;
+  grid-template-columns: minmax(0, 1fr) 15px;
   align-items: center;
   gap: 12px;
   width: 100%;
@@ -23,9 +23,6 @@
 }
 .row[data-open] .head > svg:last-child {
   transform: rotate(180deg);
-}
-.head [data-fam] {
-  fill: currentColor;
 }
 .head:focus-visible {
   outline: 2px solid var(--text);
@@ -103,40 +100,38 @@
 .bar {
   z-index: 1;
   position: relative;
-  display: block;
-  margin: 0;
+  display: grid;
+  place-items: center;
+  margin: 1px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.035);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-/* Beats the app's own look for text fields, here and below. */
+/* The names of other scores go beneath the numbers. */
+.map[data-shared] .bar {
+  place-items: start;
+  padding: 4px 6px;
+}
+/* The label draws the bar. Safari keeps a radio button its own size, whatever its insets say. */
 .map .bar input[type='radio'] {
-  appearance: none;
   position: absolute;
-  inset: 1px;
-  width: auto;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 7px;
-  background: rgba(255, 255, 255, 0.035);
+  inset: 0;
+  opacity: 0;
   cursor: inherit;
 }
-.map .bar input[type='radio']:checked {
+.map .bar:has(input:checked) {
   background: var(--text);
 }
-.map .bar input[type='radio']:focus-visible {
+.map .bar:has(input:focus-visible) {
   outline: 2px solid var(--text);
   outline-offset: -2px;
 }
-.map .bar input[type='radio']:checked:focus-visible {
+.map .bar:has(input:checked:focus-visible) {
   outline-color: var(--drawer-surface);
   outline-offset: -4px;
 }
 .bar span {
-  position: absolute;
-  top: 5px;
-  left: 7px;
   color: var(--muted);
   font-size: 11px;
   font-weight: 560;
@@ -180,7 +175,7 @@
   border-radius: 7px;
 }
 @media (hover: hover) {
-  .map .bar:hover input[type='radio']:not(:checked) {
+  .map .bar:hover:not(:has(input:checked)) {
     background: rgba(255, 255, 255, 0.1);
   }
 }

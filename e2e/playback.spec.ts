@@ -166,8 +166,15 @@ async function open(page: Page, name: string) {
     .click();
   return page.getByRole('dialog', { name, exact: true });
 }
+/** How far each open sheet could be scrolled sideways. */
+const sideways = (page: Page) =>
+  page
+    .locator('dialog[open] .pill-sheet-body')
+    .evaluateAll((bodies) => bodies.map((body) => body.scrollWidth - body.clientWidth));
 const AT_ONCE = { player: { tempo: 160, countIn: 'none' } };
 
+// Downloads must be seen and blocked here, and a service worker can come between them and the test.
+test.use({ serviceWorkers: 'block' });
 test.beforeEach(({ page }) => listen(page));
 
 test.describe('phone', () => {
@@ -178,8 +185,10 @@ test.describe('phone', () => {
   }) => {
     await library(page, AT_ONCE);
     const sheet = await preview(page);
+    expect(await sideways(page)).toEqual([0]);
     await button(sheet, 'Play').tap();
     await expect(sheet.getByText('Bar 2', { exact: true })).toBeVisible({ timeout: 10_000 });
+    expect(await sideways(page)).toEqual([0]);
     expect(await sounding(page)).toBe(true);
 
     await button(sheet, 'Pause').tap();
@@ -224,6 +233,7 @@ test.describe('phone', () => {
     await expect(button(editor, 'Bar 1')).toHaveAttribute('data-playing', '', { timeout: 10_000 });
     await button(editor, 'Hi-hat').tap();
     await expect(button(editor, 'Pause')).toBeVisible();
+    expect(await sideways(page)).toEqual([0]);
 
     await button(editor, 'Loop, whole score').tap();
     await expect(button(editor, 'Loop, this bar')).toBeVisible();
@@ -313,12 +323,12 @@ test('Space plays and pauses, and still presses a control the keyboard is on', a
   await expect(button(sheet, 'Play')).toBeVisible();
 });
 
-test('a kit that cannot be downloaded gives way to the built-in one', async ({ page }) => {
+test('a kit that cannot be downloaded gives way to the drum machine', async ({ page }) => {
   await library(page, AT_ONCE);
   await page.route('**/sounds/**', (route) => route.abort());
   const sheet = await preview(page);
   await button(sheet, 'Play').click();
-  await expect(sheet.getByText(/couldn’t be downloaded, so the built-in one/)).toBeVisible({
+  await expect(sheet.getByText(/couldn’t be downloaded, so the drum machine/)).toBeVisible({
     timeout: 20_000,
   });
   expect(await sounding(page)).toBe(true);
@@ -345,20 +355,20 @@ test('a kit that has been played plays again with no connection', async ({ page 
 
 test('Settings tries kits, keeps the chosen one and mixes in parts of others', async ({ page }) => {
   await page.goto('/settings/sounds');
-  await button(page, 'Hear Modelled').click();
+  await button(page, 'Hear Drum machine').click();
   await expect(page.getByText('Trying this kit')).toBeVisible();
   await expect.poll(() => sounding(page), { timeout: 20_000 }).toBe(true);
   // Trying a kit does not choose it.
   await expect(button(page, /^Studio /)).toHaveAttribute('aria-pressed', 'true');
-  await button(page, 'Stop Modelled').click();
+  await button(page, 'Stop Drum machine').click();
 
   await button(page, /^Drum machine /).click();
   await button(page, 'Snare from Drum machine. Change').click();
-  await page.getByRole('dialog').getByText('Modelled', { exact: true }).click();
-  await expect(button(page, 'Snare from Modelled. Change')).toBeVisible();
+  await page.getByRole('dialog').getByText('Studio', { exact: true }).click();
+  await expect(button(page, 'Snare from Studio. Change')).toBeVisible();
   await page.reload();
   await expect(button(page, /^Drum machine /)).toHaveAttribute('aria-pressed', 'true');
-  await expect(button(page, 'Snare from Modelled. Change')).toBeVisible();
+  await expect(button(page, 'Snare from Studio. Change')).toBeVisible();
 });
 
 test('a section’s score sounds under Play only when it is asked to', async ({ page }) => {

@@ -41,6 +41,7 @@ import {
   type SectionTimingDraft,
   type SectionEditDraft,
 } from '@/lib/sheet';
+import { pluralize } from '@/lib/format';
 import { canAutoUpdateBars, computeSectionBarSuggestions, timingWindow } from '@/lib/bar-detection';
 import { barMeters, sectionStart } from '@/lib/section-tempo';
 import { parseBarCount, sectionBars } from '@/lib/bar-count';
@@ -315,6 +316,7 @@ export function SectionEditSheet({
   const initialBars = barText(section);
   const showConfirmChip =
     !isCue && isUncertainBars(section) && !barsConfirmed && barsText.trim() === initialBars;
+  const confirmCount = pluralize(Number(initialBars), 'bar');
 
   // Build live preview section state so header updates immediately as fields change.
   const previewSection: Section = {
@@ -762,23 +764,32 @@ export function SectionEditSheet({
                   <span className={styles.liveNode} data-kind={nodeKind} />
                 </span>
                 <div className={styles.liveCopy}>
-                  <div className={styles.liveTitleRow}>
-                    <span className={styles.liveTitle}>{liveLabel}</span>
-                    {!isCue && (
-                      <span
-                        className={styles.liveBars}
-                        data-uncertain={showConfirmChip ? 'true' : undefined}
-                        data-empty={!trimmedBars ? 'true' : undefined}
+                  <span className={styles.liveTitle}>{liveLabel}</span>
+                  <div className={styles.liveSubtitle}>
+                    {showConfirmChip ? (
+                      <button
+                        type="button"
+                        className={styles.confirmBars}
+                        aria-label={`Confirm ${confirmCount}`}
+                        onClick={() => {
+                          // Checking sections, that is all there was to do here.
+                          if (walk.checking) return submitDraft();
+                          patch({ barsConfirmed: true });
+                          setAnnouncement(`${confirmCount} confirmed.`);
+                        }}
                       >
-                        {trimmedBars ? (showConfirmChip ? `${trimmedBars}?` : trimmedBars) : '—'}
-                      </span>
+                        <Check size={12} aria-hidden="true" />
+                        Confirm {initialBars}
+                      </button>
+                    ) : (
+                      !isCue && (
+                        <b data-empty={!trimmedBars || undefined}>
+                          {count ? pluralize(count, 'bar') : trimmedBars || 'No count'}
+                        </b>
+                      )
                     )}
+                    <span>{[position, subtitle].filter(Boolean).join(' · ')}</span>
                   </div>
-                  {(subtitle || position) && (
-                    <p className={styles.liveSubtitle}>
-                      {[position, subtitle].filter(Boolean).join(' · ')}
-                    </p>
-                  )}
                 </div>
               </div>
 
@@ -940,16 +951,6 @@ export function SectionEditSheet({
                       >
                         {automatic && <Check size={12} aria-hidden="true" />}
                         {automatic ? 'Automatic' : `Use estimate · ${estimate}`}
-                      </button>
-                    )}
-                    {showConfirmChip && !walk.checking && (
-                      <button
-                        type="button"
-                        className={styles.confirmBarsChip}
-                        onClick={() => patch({ barsConfirmed: true })}
-                      >
-                        <Check size={12} aria-hidden="true" />
-                        <span>Confirm {initialBars}</span>
                       </button>
                     )}
                   </div>
