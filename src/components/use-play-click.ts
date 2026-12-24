@@ -32,7 +32,8 @@ export type PlayCount = Tempo & { length: CountInLength };
  * Play's click, timed from the follow clock: the count-in before the song, then (with
  * `through`) every beat under the song at the chart's tempo, meter and changes. It stops with
  * a pause, Stop or the end; Resume and From here pick the beat up where the clock is. With
- * the Silent sound (or no Web Audio) only `onBeat` fires, for the screen-edge flash.
+ * the Silent sound (or no Web Audio) only `onBeat` fires, for the screen-edge flash. `rate` is
+ * given when a recording keeps the clock, which may run slow and be sent anywhere.
  */
 export function usePlayClick({
   status,
@@ -46,6 +47,7 @@ export function usePlayClick({
   accentBeatOne,
   volume,
   onBeat,
+  rate,
 }: {
   status: PlayStatus;
   run: () => object;
@@ -58,6 +60,7 @@ export function usePlayClick({
   accentBeatOne: boolean;
   volume: number;
   onBeat: (isDownbeat: boolean) => void;
+  rate?: () => number;
 }) {
   const onBeatRef = useRef(onBeat);
   useEffect(() => {
@@ -91,6 +94,13 @@ export function usePlayClick({
     const pending = new Set<() => void>();
     let current: object | null = null;
     let scheduledTo = 0;
+    /** Drop everything queued just ahead. */
+    const hush = () => {
+      for (const id of timers) window.clearTimeout(id);
+      timers.clear();
+      for (const cancel of pending) cancel();
+      pending.clear();
+    };
 
     const pump = () => {
       const now = performance.now();
@@ -100,12 +110,16 @@ export function usePlayClick({
         // A run that has just begun (Play, Resume, From here) clicks from its first beat (the
         // count-in's first, or where its clock starts), so that beat is heard even a moment
         // late. Picked up part-way (the chart changed while playing), it carries on from now.
+        if (rate && current) hush();
         current = clock;
         const { base } = clock as { base: number };
         const first = t < 0 ? -leadBeats * beatSeconds : base;
         scheduledTo = t - first < LATE_START ? Math.min(t, first) : t;
       }
-      const offset = audio && songOffset(clock, audio, t);
+      const speed = rate?.() ?? 1;
+      // Still loading, or held: a click now would come before its beat.
+      if (!speed) return;
+      const offset = audio && !rate ? songOffset(clock, audio, t) : null;
       const to = t + LOOKAHEAD;
       if (to <= scheduledTo) return;
       const clicks = countClicks(scheduledTo, to);
@@ -117,7 +131,12 @@ export function usePlayClick({
       for (const click of clicks) {
         const accent = click.accent && accentBeatOne;
         let cancel: (() => void) | null = null;
-        const at = offset === null ? null : click.time + offset;
+        const at =
+          audio && rate
+            ? audio.currentTime + (click.time - t) / speed
+            : offset === null
+              ? null
+              : click.time + offset;
         // A click due now or just past starts a moment from now: scheduled in the past, its
         // short envelope would already have ended and it would make no sound. One long past
         // (the page was throttled) stays silent rather than join a burst.
@@ -135,7 +154,7 @@ export function usePlayClick({
             if (cancel) pending.delete(cancel);
             onBeatRef.current(accent);
           },
-          Math.max(0, (click.time - t) * 1000),
+          Math.max(0, ((click.time - t) / speed) * 1000),
         );
         timers.add(id);
       }
@@ -159,11 +178,20 @@ export function usePlayClick({
     return () => {
       cancelled = true;
       window.clearInterval(interval);
-      for (const id of timers) window.clearTimeout(id);
-      timers.clear();
       // A click queued just ahead of a pause or Stop stays silent.
-      for (const cancel of pending) cancel();
-      pending.clear();
+      hush();
     };
-  }, [accentBeatOne, audioRef, count, elapsed, run, running, sound, through, timeline, volume]);
+  }, [
+    accentBeatOne,
+    audioRef,
+    count,
+    elapsed,
+    rate,
+    run,
+    running,
+    sound,
+    through,
+    timeline,
+    volume,
+  ]);
 }

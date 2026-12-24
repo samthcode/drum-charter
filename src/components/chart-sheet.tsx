@@ -19,6 +19,7 @@ import { flushSync } from 'react-dom';
 import {
   Activity,
   ArrowLeftRight,
+  AudioWaveform,
   Check,
   ChevronLeft,
   FileText,
@@ -39,6 +40,7 @@ import {
   ScanText,
   Scissors,
   Search,
+  SquarePlay,
   Sun,
   TextCursorInput,
   Type,
@@ -130,6 +132,8 @@ import { useTimingReview } from './use-timing-review';
 import { TempoLoading, TimingPrompt, type TimingController } from './timing-prompt';
 import { useSheetAudio } from './sheet-audio';
 import { useAudioActions } from './audio';
+import { useReferenceMedia } from './use-reference-media';
+import referenceStyles from './reference-media.module.css';
 import { analyzeChartTempoSuggestion, applyAutoTimingToChart } from '@/lib/bar-detection';
 import { sectionStart } from '@/lib/section-tempo';
 import {
@@ -179,6 +183,10 @@ import {
   QuickInputLazy as QuickInput,
 } from './chart-subviews';
 const ShareSheet = lazyView(() => import('./share-sheet').then((m) => m.ShareSheet));
+const ReferenceStage = lazyView(() => import('./reference-media').then((m) => m.ReferenceStage));
+const ReferenceMediaSheet = lazyView(() =>
+  import('./reference-media-sheet').then((m) => m.ReferenceMediaSheet),
+);
 const ChartActionsSheet = lazyView(() =>
   import('./chart-actions').then((m) => m.ChartActionsSheet),
 );
@@ -215,6 +223,7 @@ function preloadMoreSheets() {
     ChartActionsSheet,
     DeleteItemDialog,
     EditLyricsSheet,
+    ReferenceMediaSheet,
     ShareSheet,
     SourceImport,
   ]) {
@@ -569,8 +578,34 @@ function ChartReader({
   // Play is offered for any chart with sections (pointing to Tempo when there is no BPM) and
   // for lyrics-only songs whose lyrics carry timestamps.
   const playAvailable = lines.some(isFollowSection) || followTimeline !== null;
+  const reference = useReferenceMedia({
+    song,
+    enabled: !gig && !snapshot && !quick && !cut && Boolean(chart),
+    onStart: () => {
+      playWaitingRef.current = false;
+      stopClick();
+      audioActions.stop(song?.id);
+      if (prefs.playClick && chartBpm) wakeClickAudio();
+    },
+  });
+  const { session: referenceSession, clock: referenceClock } = reference;
+  const pauseReference = referenceSession?.player.pause;
+  // A recording has its own way in, so the click under it needs no count.
+  const referenceTempo = useMemo(
+    () => songTempo({ bpm: chartBpm, meter: chartMeter ?? '', tempoUnit: chartUnit }),
+    [chartBpm, chartMeter, chartUnit],
+  );
+  const referenceCount = useMemo<PlayCount>(
+    () => ({ ...referenceTempo, length: 'none' }),
+    [referenceTempo],
+  );
+  const sectionRoles = useMemo(
+    () => new Map(lines.map((section) => [section.id, section.role])),
+    [lines],
+  );
   const playheadRef = useRef<HTMLSpanElement>(null);
   const follow = usePlayFollow({
+    media: referenceClock,
     timeline: followTimeline,
     rootRef: scrollRef,
     playheadRef,
@@ -584,17 +619,19 @@ function ChartReader({
     elapsed: follow.elapsed,
     timeline: followTimeline,
     // Without a BPM (a lyric-timed song whose tempo was cleared) there is no beat to click.
-    count: chartBpm ? playCount : null,
+    count: chartBpm ? (referenceClock ? referenceCount : playCount) : null,
     through: prefs.playClick,
     audioRef,
     sound: prefs.clickSound,
     accentBeatOne: prefs.accentBeatOne,
     volume: prefs.clickVolume,
     onBeat: triggerBeatPulse,
+    rate: referenceClock?.rate,
   });
   const grooves = usePlayGrooves({
-    // Two songs are here while a gig turns the page. Only the one on stage sounds.
-    status: standby ? 'idle' : follow.status,
+    // Two songs are here while a gig turns the page. Only the one on stage sounds. A recording
+    // has a drummer of its own.
+    status: standby || referenceClock ? 'idle' : follow.status,
     run: follow.run,
     elapsed: follow.elapsed,
     timeline: followTimeline,
@@ -1421,12 +1458,28 @@ function ChartReader({
       return;
     }
     audioActions.stop(song!.id);
+    pauseReference?.();
     // Woken here, inside the tap, never in a state update React may run later (iOS).
     wakeClickAudio();
     setClicking(true);
   }
+  function changeBpm(value: number | null, remember = true) {
+    change((current) => {
+      const first = current.content.bpm === null;
+      setSongBpm(current.content, value);
+      current.content.bpmAuto = false;
+      if (value) {
+        applyAutoTimingToChart(current, {
+          duration: song!.duration,
+          allowTempoAdjustment: false,
+          // Only a first tempo can find sections: ½× and 2× promise counts, not new rows.
+          spotGaps: first,
+        });
+      }
+    }, remember);
+  }
   function pressCountInPedal() {
-    if (!chart!.content.bpm) return;
+    if (!chart!.content.bpm && !referenceClock) return;
     // While Play is on, the count-in pedal works the transport instead of clicking over the
     // song: it pauses (or cancels the count-in), resumes, or follows again when scrolled away.
     if (follow.status !== 'idle' && follow.status !== 'ended') {
@@ -1435,10 +1488,17 @@ function ChartReader({
       else pausePlay();
       return;
     }
-    toggleClick();
+    // With a recording out, the pedal is its Play and Pause.
+    if (referenceClock) startPlay();
+    else toggleClick();
   }
   function startPlay() {
     dismissTempoToast();
+    if (referenceClock) {
+      if (readingSection) setActiveSection('song');
+      follow.play();
+      return;
+    }
     if (!followTimeline) {
       if (chart!.content.bpm) return;
       showToast('No BPM', {
@@ -1506,13 +1566,14 @@ function ChartReader({
     follow.pause();
   }
   const transportActive = follow.status !== 'idle';
-  const transport = playAvailable && (
+  const transport = (playAvailable || referenceClock) && (
     <PlayTransport
       key="play"
       follow={follow}
       timeline={followTimeline}
       tempo={bpmLabel(chart.content, '')}
       showBpm={Boolean(gig)}
+      recording={referenceClock !== null}
       onPlay={startPlay}
       onPause={pausePlay}
       onStop={follow.stop}
@@ -1523,7 +1584,7 @@ function ChartReader({
       }}
     />
   );
-  hasBpmRef.current = Boolean(chart.content.bpm);
+  hasBpmRef.current = Boolean(chart.content.bpm) || referenceClock !== null;
   toggleCountRef.current = pressCountInPedal;
   toggleGigViewRef.current = () => {
     if (!gig) return;
@@ -1694,6 +1755,13 @@ function ChartReader({
         ...(gig || snapshot
           ? []
           : [
+              {
+                label: 'Reference audio & video',
+                icon: <AudioWaveform size={15} aria-hidden="true" />,
+                value: reference.saved ? undefined : 'Add',
+                placement: 'primary' as const,
+                onClick: reference.openSheet,
+              },
               {
                 label: 'Chart notes',
                 icon: <NotebookPen size={15} aria-hidden="true" />,
@@ -1873,6 +1941,20 @@ function ChartReader({
       {(prefs.visualBeatFlash || prefs.clickSound === 'silent') && (
         <div className="beat-flash-edge" data-beat={beatPulse ?? undefined} aria-hidden="true" />
       )}
+      {referenceSession && (
+        <Suspense fallback={null}>
+          <ReferenceStage
+            key={referenceSession.source}
+            session={referenceSession}
+            media={reference}
+            title={`${song.title} on YouTube`}
+            songLength={songDuration}
+            timeline={followTimeline}
+            roles={sectionRoles}
+            tempo={referenceTempo}
+          />
+        </Suspense>
+      )}
       <header className="sheet-head" inert={focused} aria-hidden={focused}>
         <div className="sheet-identity">
           {gig ? (
@@ -1935,6 +2017,21 @@ function ChartReader({
               {[bpmLabel(chart.content, ''), chart.content.meter].filter(Boolean).join(' · ')}
             </span>
           )
+        )}
+        {reference.saved && !referenceSession && (
+          <button
+            type="button"
+            className={referenceStyles.restore}
+            aria-label={`Show reference ${reference.saved === 'audio' ? 'audio' : 'video'}`}
+            title={`Show reference ${reference.saved === 'audio' ? 'audio' : 'video'}`}
+            onClick={() => reference.show(reference.saved!)}
+          >
+            {reference.saved === 'audio' ? (
+              <AudioWaveform size={18} aria-hidden="true" />
+            ) : (
+              <SquarePlay size={18} aria-hidden="true" />
+            )}
+          </button>
         )}
         <span className="sr-only" role="status">
           {timing.loadingTempo ? 'Estimating tempo' : ''}
@@ -2412,19 +2509,7 @@ function ChartReader({
           onApplyReview={acceptTiming}
           onBpm={(value, remember = true) => {
             holdPlaces();
-            change((current) => {
-              const first = current.content.bpm === null;
-              setSongBpm(current.content, value);
-              current.content.bpmAuto = false;
-              if (value) {
-                applyAutoTimingToChart(current, {
-                  duration: song.duration,
-                  allowTempoAdjustment: false,
-                  // Only a first tempo can find sections: ½× and 2× promise counts, not new rows.
-                  spotGaps: first,
-                });
-              }
-            }, remember);
+            changeBpm(value, remember);
             if (!value) stopClick();
           }}
           onReading={(reading) => {
@@ -2436,7 +2521,11 @@ function ChartReader({
                 applyAutoTimingToChart(current, { duration: song.duration, spotGaps: false });
             });
           }}
-          onPreviewStart={stopClick}
+          onPreviewStart={() => {
+            stopClick();
+            pauseReference?.();
+          }}
+          onOpenReference={reference.openSheet}
           onToggleClick={toggleClick}
           onStopClick={stopClick}
           view={readerView}
@@ -2480,6 +2569,23 @@ function ChartReader({
             }}
             onDelete={() => setDeleting(true)}
             groups={menuGroups}
+          />
+        </Suspense>
+      )}
+      {reference.sheetOpen && !gig && !snapshot && (
+        <Suspense fallback={null}>
+          <ReferenceMediaSheet
+            media={reference}
+            song={song}
+            chart={chart}
+            timeline={followTimeline}
+            onUseBpm={(bpm) => {
+              changeBpm(bpm);
+              reference.tell(
+                withSilenced(`Tempo set to ${bpmLabel({ ...chart.content, bpm }, '')}`),
+                () => undoRef.current(false),
+              );
+            }}
           />
         </Suspense>
       )}
@@ -2753,6 +2859,7 @@ function SheetDock({
   onReading,
   onApplyReview,
   onPreviewStart,
+  onOpenReference,
   onToggleClick,
   onStopClick,
   scalingBar,
@@ -2789,6 +2896,7 @@ function SheetDock({
   onReading: (reading: TempoReading) => void;
   onApplyReview: (review: TimingReview) => void;
   onPreviewStart: () => void;
+  onOpenReference: () => void;
   onToggleClick: () => void;
   onStopClick: () => void;
   scalingBar?: ReactNode;
@@ -2819,6 +2927,7 @@ function SheetDock({
     onBpm,
     onReading,
     onPreviewStart,
+    onOpenReference,
     onToggleClick,
     onStopClick,
   });

@@ -16,6 +16,7 @@ export function PlayTransport({
   timeline,
   tempo,
   showBpm,
+  recording = false,
   onPlay,
   onPause,
   onStop,
@@ -28,6 +29,8 @@ export function PlayTransport({
   tempo: string;
   /** Gig mode shows the tempo on the idle button, which replaces the count-in chip. */
   showBpm: boolean;
+  /** Play works a recording, which needs no tempo. */
+  recording?: boolean;
   onPlay: () => void;
   onPause: () => void;
   onStop: () => void;
@@ -65,7 +68,7 @@ export function PlayTransport({
   switch (phase) {
     case 'idle':
       primary = {
-        label: `Play${showBpm && tempo ? ` ${tempo}` : ''}${timeline ? '' : ' (needs a tempo)'}`,
+        label: `Play${showBpm && tempo ? ` ${tempo}` : ''}${timeline || recording ? '' : ' (needs a tempo)'}`,
         icon: 'play',
         word: '',
       };
@@ -116,7 +119,7 @@ export function PlayTransport({
         type="button"
         className="play-transport-primary"
         aria-label={primary.label}
-        data-unavailable={status === 'idle' && !timeline ? true : undefined}
+        data-unavailable={status === 'idle' && !timeline && !recording ? true : undefined}
         onClick={onPrimary}
       >
         <Icon size={12} aria-hidden="true" />
@@ -171,6 +174,9 @@ export function PlayTransport({
           <span className="play-transport-time">{time}</span>
         </>
       )}
+      {!segment && (status === 'playing' || status === 'paused') && (
+        <span className="play-transport-time">{time}</span>
+      )}
       {held && (
         <>
           <button
@@ -194,11 +200,13 @@ export function PlayTransport({
           </button>
         </>
       )}
-      {status === 'paused' && segment && (
+      {status === 'paused' && (
         <>
-          <span className="play-transport-readout play-transport-quiet">
-            <strong className="play-transport-name">{segment.label}</strong>
-          </span>
+          {segment && (
+            <span className="play-transport-readout play-transport-quiet">
+              <strong className="play-transport-name">{segment.label}</strong>
+            </span>
+          )}
           <button
             type="button"
             className="play-transport-secondary"

@@ -175,6 +175,9 @@ export type Song = {
   bpmSource?: 'freqblog' | 'deezer' | 'manual';
   // Optional v1 reading preference across every arrangement; never part of song identity.
   hideSheetMusic?: boolean;
+  // Optional v1 video to play beside the chart, and where bar 1 falls in it, in seconds.
+  youtubeId?: string;
+  youtubeOffset?: number;
 };
 
 export type WorkspaceState = {

@@ -1,0 +1,754 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { emptyLibrary, newChart, newSection, newSong, type Library } from '../src/lib/model';
+import { silentPreview } from './audio-fixture';
+import { moreAction, pillAtRest } from './pill-helpers';
+import { drumWav, mockYouTube, youTubeCalls } from './reference-fixture';
+
+const PHONE = { width: 360, height: 780 };
+const DESKTOP = { width: 1280, height: 900 };
+const VIDEO = 'aB3_dE-9xyZ';
+
+/** 120 BPM in 4/4: Intro 0–8s, Verse 8–24s, Chorus 24–40s, Bridge 40–56s, Outro 56–64s. */
+function chartLibrary(extra: Partial<ReturnType<typeof newSong>> = {}) {
+  const library = emptyLibrary();
+  const song = { ...newSong('Northern Lines', 'The Tempos'), ...extra };
+  const chart = newChart(song.id);
+  chart.content.bpm = 120;
+  chart.content.meter = '4/4';
+  chart.content.sections = (
+    [
+      ['Intro', 'intro', 4],
+      ['Verse', 'verse', 8],
+      ['Chorus', 'chorus', 8],
+      ['Bridge', 'bridge', 8],
+      ['Outro', 'outro', 4],
+    ] as const
+  ).map(([name, role, bars]) => ({ ...newSection(name, role), bars, notes: 'Keep it steady' }));
+  chart.reviewed = true;
+  library.songs.push(song);
+  library.charts.push(chart);
+  return { library, song, chart };
+}
+
+async function importLibrary(page: Page, library: Library) {
+  await page.goto('/settings/backup');
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'reference-v1.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        format: 'drumcharter-project',
+        schemaVersion: 1,
+        exportedAt: new Date().toISOString(),
+        library,
+      }),
+    ),
+  });
+  await page.getByRole('button', { name: 'Import safely', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible();
+}
+
+/** Keep hold of the page's audio elements, which are never in the document. */
+async function watchAudio(page: Page) {
+  await page.addInitScript(() => {
+    const made: HTMLAudioElement[] = [];
+    Object.assign(window, { madeAudio: made });
+    window.Audio = class extends Audio {
+      constructor(src?: string) {
+        super(src);
+        made.push(this);
+      }
+    };
+  });
+}
+/** Whether any audio the page made is sounding, where it is, and how fast it goes. */
+const audioState = (page: Page) =>
+  page.evaluate(() => {
+    const made = (window as unknown as { madeAudio: HTMLAudioElement[] }).madeAudio;
+    const last = made.at(-1);
+    return {
+      playing: made.filter((audio) => !audio.paused).length,
+      time: last?.currentTime ?? 0,
+      rate: last?.playbackRate ?? 1,
+      keepsPitch: last?.preservesPitch ?? true,
+    };
+  });
+
+/** Open a chart and give its song a made-up drum track at 100 BPM that starts at 2.4s. */
+async function openWithAudio(
+  page: Page,
+  options: {
+    extra?: Parameters<typeof chartLibrary>[0];
+    made?: ReturnType<typeof chartLibrary>;
+  } = {},
+) {
+  const made = options.made ?? chartLibrary(options.extra);
+  await watchAudio(page);
+  await importLibrary(page, made.library);
+  await page.goto(`/charts/${made.chart.id}/edit`);
+  await moreAction(page, /^Reference audio/);
+  await sheetOf(page)
+    .getByLabel('Audio file')
+    .setInputFiles(drumWav({ bpm: 100, seconds: 70, lead: 2.4 }));
+  await expect(sheetOf(page).getByText('rehearsal take.wav')).toBeVisible();
+  await expect(sheetOf(page).getByRole('button', { name: 'Use 100 BPM' })).toBeVisible();
+  return made;
+}
+async function closeSheet(page: Page) {
+  await sheetOf(page).getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await expect(sheetOf(page)).toHaveCount(0);
+  await pillAtRest(page);
+}
+
+const sheetOf = (page: Page) => page.getByRole('dialog', { name: 'Reference audio & video' });
+const stageOf = (page: Page) => page.locator('[data-reference-stage]');
+const railOf = (page: Page) => page.getByRole('slider', { name: 'Place in the recording' });
+const handleOf = (page: Page) => page.getByRole('separator');
+const transportOf = (page: Page) => page.locator('.play-transport');
+const placeOf = async (page: Page) => Number(await railOf(page).getAttribute('aria-valuenow'));
+const heightOf = async (locator: Locator) => (await locator.boundingBox())!.height;
+
+async function drag(page: Page, from: Locator, by: { x?: number; y?: number }, at = 0.5) {
+  const box = (await from.boundingBox())!;
+  const [x, y] = [box.x + box.width * at, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let step = 1; step <= 8; step++)
+    await page.mouse.move(x + ((by.x ?? 0) * step) / 8, y + ((by.y ?? 0) * step) / 8);
+  await page.mouse.up();
+}
+
+/** How the tape looks just now, as one number. */
+const tapeLook = (page: Page) =>
+  page.locator('[data-reference-tape] canvas').evaluate((element) => {
+    const canvas = element as HTMLCanvasElement;
+    const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+    let hash = 0;
+    let drawn = 0;
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i]) drawn++;
+      hash = (hash * 31 + data[i] + data[i - 1]) | 0;
+    }
+    return { hash, share: drawn / (data.length / 4) };
+  });
+
+for (const [name, viewport] of [
+  ['phone', PHONE],
+  ['desktop', DESKTOP],
+] as const) {
+  test(`a local file plays above the chart and the chart follows it (${name})${name === 'phone' ? ' @safari' : ''}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await openWithAudio(page);
+    await closeSheet(page);
+    await expect(stageOf(page)).toBeVisible();
+    // Both sound off the same stage: nothing plays before it is asked to.
+    expect((await audioState(page)).playing).toBe(0);
+    expect((await tapeLook(page)).share).toBeGreaterThan(0.02);
+
+    await stageOf(page).getByRole('button', { name: 'Play the recording' }).click();
+    await expect(
+      transportOf(page).getByRole('button', { name: 'Pause', exact: true }),
+    ).toBeVisible();
+    await expect.poll(async () => (await audioState(page)).playing).toBe(1);
+    const before = await tapeLook(page);
+    await expect.poll(async () => (await tapeLook(page)).hash).not.toBe(before.hash);
+
+    // A press on the rail moves the recording and the chart together.
+    const rail = (await railOf(page).boundingBox())!;
+    await page.mouse.click(rail.x + rail.width * (30 / 72.4), rail.y + 8);
+    await expect(transportOf(page)).toContainText('Chorus');
+    expect(Math.abs((await audioState(page)).time - 30)).toBeLessThan(3);
+    await expect(railOf(page)).toHaveAttribute('aria-valuetext', /Chorus/);
+
+    // The chart's own Pause and Resume work the recording.
+    await transportOf(page).getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect(stageOf(page).getByRole('button', { name: 'Play the recording' })).toBeVisible();
+    await expect.poll(async () => (await audioState(page)).playing).toBe(0);
+    await transportOf(page).getByRole('button', { name: 'Resume', exact: true }).click();
+    await expect.poll(async () => (await audioState(page)).playing).toBe(1);
+    expect((await audioState(page)).time).toBeGreaterThan(29);
+
+    // The stage covers none of the chart's own header or rows.
+    const stage = (await stageOf(page).boundingBox())!;
+    const head = (await page.locator('.sheet-head').boundingBox())!;
+    expect(stage.width).toBeGreaterThanOrEqual(viewport.width - 1);
+    expect(head.y).toBeGreaterThanOrEqual(stage.y + stage.height - 1);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    ).toBeLessThanOrEqual(0);
+
+    // Putting it away stops the sound and leaves the chart as it always was.
+    await stageOf(page).getByRole('button', { name: 'Hide reference audio' }).click();
+    await expect(stageOf(page)).toHaveCount(0);
+    expect((await audioState(page)).playing).toBe(0);
+    await expect(
+      transportOf(page).getByRole('button', { name: 'Play', exact: true }),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Show reference audio' }).click();
+    await expect(stageOf(page)).toBeVisible();
+  });
+}
+
+test('the tape and rail move every frame, at the speed of the music', async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  await openWithAudio(page);
+  await closeSheet(page);
+  await stageOf(page).getByRole('button', { name: 'Play the recording' }).click();
+  await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(1);
+  const { steps, seconds } = await page.evaluate(async () => {
+    const rail = document.querySelector('[role="slider"][aria-label="Place in the recording"]')!;
+    const needle = rail.lastElementChild as HTMLElement;
+    const perSecond = rail.clientWidth / Number(rail.getAttribute('aria-valuemax'));
+    const at = () => new DOMMatrix(getComputedStyle(needle).transform).e / perSecond;
+    const seen: { now: number; at: number }[] = [];
+    await new Promise<void>((done) => {
+      const look = (now: number) => {
+        seen.push({ now, at: at() });
+        if (seen.length < 120) requestAnimationFrame(look);
+        else done();
+      };
+      requestAnimationFrame(look);
+    });
+    return {
+      seconds: (seen.at(-1)!.now - seen[0].now) / 1000,
+      steps: seen.slice(1).map((frame, i) => frame.at - seen[i].at),
+    };
+  });
+  // Audio itself reports in uneven steps. The tape neither stalls, jumps nor goes back.
+  expect(Math.min(...steps)).toBeGreaterThanOrEqual(0);
+  const travelled = steps.reduce((sum, step) => sum + step, 0);
+  expect(travelled / seconds).toBeGreaterThan(0.85);
+  expect(travelled / seconds).toBeLessThan(1.15);
+  expect(steps.filter((step) => step === 0).length).toBeLessThan(steps.length * 0.1);
+});
+
+test('dragging the tape scrubs, and a tap goes there', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await openWithAudio(page);
+  await closeSheet(page);
+  const tape = page.locator('[data-reference-tape]');
+  // Pulling the tape left brings later music under the needle.
+  await drag(page, tape, { x: -144 });
+  await expect.poll(() => placeOf(page)).toBeGreaterThanOrEqual(3);
+  const reached = await placeOf(page);
+  expect(reached).toBeLessThanOrEqual(5);
+  await drag(page, tape, { x: 72 });
+  await expect.poll(() => placeOf(page)).toBeLessThan(reached);
+  const box = (await tape.boundingBox())!;
+  const before = await placeOf(page);
+  await page.mouse.click(box.x + box.width * 0.8, box.y + box.height * 0.8);
+  await expect.poll(() => placeOf(page)).toBeGreaterThan(before);
+  // It was never playing, and moving it by hand doesn't start it.
+  expect((await audioState(page)).playing).toBe(0);
+});
+
+test('the page follows the recording, in the room the stage leaves', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  const made = chartLibrary();
+  // Two bars, so four seconds, each.
+  made.chart.content.sections = Array.from({ length: 18 }, (_, i) => ({
+    ...newSection(`Part ${i + 1}`, 'custom'),
+    bars: 2,
+  }));
+  const rowOf = (index: number) =>
+    page.locator(`[data-section-id="${made.chart.content.sections[index].id}"]`).first();
+  await openWithAudio(page, { made });
+  await closeSheet(page);
+  const inTheClear = async (index: number) => {
+    const row = (await rowOf(index).boundingBox())!;
+    const head = (await page.locator('.sheet-head').boundingBox())!;
+    const dock = (await page.locator('.pill-dock-stage').boundingBox())!;
+    return row.y >= head.y + head.height - 1 && row.y + row.height <= dock.y + 1;
+  };
+  expect(await inTheClear(14)).toBe(false);
+  const rail = (await railOf(page).boundingBox())!;
+  // A jump takes the page along, paused or playing.
+  await page.mouse.click(rail.x + rail.width * (58 / 72.4), rail.y + 8);
+  await expect.poll(() => inTheClear(14)).toBe(true);
+  await stageOf(page).getByRole('button', { name: 'Play the recording' }).click();
+  await page.mouse.click(rail.x + rail.width * (13 / 72.4), rail.y + 8);
+  await expect.poll(() => inTheClear(3)).toBe(true);
+  // A scroll by hand still wins.
+  await page.mouse.move(180, 400);
+  await expect(async () => {
+    // A wheel turns more than once.
+    await page.mouse.wheel(0, 120);
+    await expect(
+      transportOf(page).getByRole('button', { name: 'Follow the song', exact: true }),
+    ).toBeVisible({ timeout: 300 });
+  }).toPass();
+  expect((await audioState(page)).playing).toBe(1);
+  // From here sends the recording there.
+  const from = transportOf(page).getByRole('button', { name: /^Play from/ });
+  const before = await placeOf(page);
+  await from.click();
+  await expect.poll(() => placeOf(page)).not.toBe(before);
+  await expect(transportOf(page).getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+});
+
+test('the overview rail works by drag and by keyboard', async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  await openWithAudio(page);
+  await closeSheet(page);
+  const rail = railOf(page);
+  await drag(page, rail, { x: 400 }, 0.1);
+  await expect.poll(() => placeOf(page)).toBeGreaterThan(25);
+  await rail.focus();
+  await rail.press('Home');
+  await expect(rail).toHaveAttribute('aria-valuenow', '0');
+  await rail.press('ArrowRight');
+  await expect(rail).toHaveAttribute('aria-valuenow', '5');
+  await rail.press('PageUp');
+  await expect(rail).toHaveAttribute('aria-valuetext', /^0:08, Verse/);
+  await rail.press('PageUp');
+  await expect(rail).toHaveAttribute('aria-valuetext', /^0:24, Chorus/);
+  await rail.press('PageDown');
+  await expect(rail).toHaveAttribute('aria-valuetext', /^0:08, Verse/);
+  await rail.press('Space');
+  await expect(transportOf(page).getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+});
+
+test('the stage resizes by drag, tap and keyboard, and keeps its height', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await openWithAudio(page);
+  await closeSheet(page);
+  const handle = handleOf(page);
+  const height = () => handle.getAttribute('aria-valuenow').then(Number);
+  const loop = stageOf(page).getByRole('button', { name: /^Loop/ });
+  await expect(loop).not.toBeInViewport();
+  const compact = await heightOf(stageOf(page));
+
+  await handle.click();
+  await expect(handle).toHaveAttribute('aria-valuenow', '156');
+  await expect(loop).toBeInViewport();
+  await expect.poll(() => heightOf(stageOf(page))).toBeGreaterThan(compact + 90);
+  await expect
+    .poll(async () => {
+      const stage = (await stageOf(page).boundingBox())!;
+      const head = (await page.locator('.sheet-head').boundingBox())!;
+      return Math.abs(head.y - stage.y - stage.height);
+    })
+    .toBeLessThan(2);
+
+  await drag(page, handle, { y: 600 });
+  expect(await height()).toBe(220);
+  await drag(page, handle, { y: -60 });
+  await expect.poll(height).toBeGreaterThan(150);
+  await expect.poll(height).toBeLessThan(170);
+  await drag(page, handle, { y: -600 });
+  expect(await height()).toBe(48);
+
+  await handle.focus();
+  await handle.press('ArrowDown');
+  expect(await height()).toBe(64);
+  await handle.press('Enter');
+  await expect(handle).toHaveAttribute('aria-valuenow', '156');
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Show reference audio' }).click();
+  await expect(handleOf(page)).toHaveAttribute('aria-valuenow', '156');
+});
+
+test('a section loops, slowed down at its own pitch', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await openWithAudio(page);
+  await closeSheet(page);
+  await handleOf(page).click();
+  const stage = stageOf(page);
+  const rail = railOf(page);
+  await rail.focus();
+  await rail.press('PageUp');
+  await stage.getByRole('button', { name: 'Loop Verse' }).click();
+  await stage.getByRole('button', { name: '0.5×' }).click();
+  await expect(stage.getByRole('button', { name: '0.5×' })).toHaveAttribute('aria-pressed', 'true');
+  expect(await audioState(page)).toMatchObject({ rate: 0.5, keepsPitch: true });
+  await stage.getByRole('button', { name: '1×', exact: true }).first().click();
+  // From just before its end, it goes back to its start. The verse is 8 to 24 seconds.
+  const box = (await rail.boundingBox())!;
+  await page.mouse.click(box.x + box.width * (22.5 / 72.4), box.y + 8);
+  await expect(stage.getByRole('button', { name: 'Loop Verse' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await stage.getByRole('button', { name: 'Play the recording' }).click();
+  await expect.poll(() => placeOf(page)).toBeLessThan(12);
+  expect(await placeOf(page)).toBeGreaterThanOrEqual(8);
+  // Somewhere outside it lets go.
+  await rail.press('Home');
+  await expect(stage.getByRole('button', { name: /^Loop/ })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+});
+
+test('the click under the song keeps to the recording, and stops with it', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await openWithAudio(page);
+  await page.evaluate(() => {
+    const key = 'drumcharter:prefs:v1';
+    const prefs = JSON.parse(localStorage.getItem(key) ?? '{}');
+    localStorage.setItem(
+      key,
+      JSON.stringify({ ...prefs, playClick: true, clickSound: 'silent', countInLength: '2' }),
+    );
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Show reference audio' }).click();
+  await handleOf(page).click();
+  await stageOf(page).getByRole('button', { name: '0.5×' }).click();
+  /** Where the recording was at each flash of the silent click. */
+  const flashes = page.evaluate(
+    () =>
+      new Promise<number[]>((done) => {
+        const edge = document.querySelector('.beat-flash-edge')!;
+        const seen: number[] = [];
+        new MutationObserver(() => {
+          if (!edge.hasAttribute('data-beat')) return;
+          seen.push(
+            (window as unknown as { madeAudio: HTMLAudioElement[] }).madeAudio.at(-1)!.currentTime,
+          );
+          if (seen.length === 5) done(seen);
+        }).observe(edge, { attributes: true, attributeFilter: ['data-beat'] });
+      }),
+  );
+  await transportOf(page).getByRole('button', { name: 'Play', exact: true }).click();
+  // No count-in: the recording has its own. At half speed a beat of 120 BPM is still half a
+  // second of the recording.
+  const heard = await flashes;
+  for (const time of heard) expect(Math.abs(time - Math.round(time * 2) / 2)).toBeLessThan(0.2);
+  expect(heard[4] - heard[0]).toBeGreaterThan(1.7);
+  expect(heard[4] - heard[0]).toBeLessThan(2.3);
+  await transportOf(page).getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(page.locator('.beat-flash-edge[data-beat]')).toHaveCount(0);
+});
+
+test('what the analysis finds is only offered, and can be undone', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await openWithAudio(page);
+  const sheet = sheetOf(page);
+  const tempo = page.locator('.sheet-status-meta');
+  // Listening to the file has changed nothing.
+  await expect(tempo).toHaveText('120 BPM · 4/4');
+  await sheet.getByRole('button', { name: 'Use 100 BPM' }).click();
+  await expect(tempo).toHaveText('100 BPM · 4/4');
+  await sheet.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(tempo).toHaveText('120 BPM · 4/4');
+
+  await sheet.getByRole('button', { name: 'Set start to 0:02.4' }).click();
+  const start = sheet.getByRole('status', { name: 'Bar 1 is at' });
+  await expect(start).toHaveText('0:02.4');
+  await sheet.getByRole('button', { name: 'Bar 1 a tenth of a second later' }).click();
+  await expect(start).toHaveText('0:02.5');
+  await sheet.getByRole('button', { name: 'Bar 1 a tenth of a second earlier' }).click();
+  await expect(start).toHaveText('0:02.4');
+  await pillAtRest(page);
+  expect((await new AxeBuilder({ page }).include('dialog[open]').analyze()).violations).toEqual([]);
+  await closeSheet(page);
+  await expect(railOf(page)).toHaveAttribute('aria-valuetext', '0:00');
+  await railOf(page).press('PageUp');
+  await expect(railOf(page)).toHaveAttribute('aria-valuetext', '0:02, Intro');
+  expect(
+    (await new AxeBuilder({ page }).include('[data-reference-stage]').analyze()).violations,
+  ).toEqual([]);
+});
+
+test('the file stays with its song on this device, outside the library', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await openWithAudio(page);
+  await sheetOf(page).getByRole('button', { name: 'Set start to 0:02.4' }).click();
+  await closeSheet(page);
+  await page.reload();
+  // It is folded away on a new visit, one press from being back.
+  await expect(page.getByRole('button', { name: 'Show reference audio' })).toBeVisible();
+  await expect(stageOf(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Show reference audio' }).click();
+  await expect(railOf(page)).toHaveAttribute('aria-valuemax', '72');
+  const library = await page.evaluate(async () => {
+    const names = (await indexedDB.databases()).map(({ name }) => name!);
+    let text = '';
+    for (const name of names.filter((item) => item !== 'drumcharter-media')) {
+      const db = await new Promise<IDBDatabase>((done, fail) => {
+        const open = indexedDB.open(name);
+        open.onsuccess = () => done(open.result);
+        open.onerror = () => fail(open.error);
+      });
+      for (const store of db.objectStoreNames)
+        text += await new Promise<string>((done) => {
+          const all = db.transaction(store).objectStore(store).getAll();
+          all.onsuccess = () => done(JSON.stringify(all.result));
+        });
+      db.close();
+    }
+    return { names, text };
+  });
+  expect(library.names).toContain('drumcharter-media');
+  expect(library.text).toContain('Northern Lines');
+  expect(library.text).not.toContain('rehearsal take');
+  expect(library.text).not.toContain('peaks');
+
+  await moreAction(page, /^Reference audio/);
+  await sheetOf(page).getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(stageOf(page)).toHaveCount(0);
+  await sheetOf(page).getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(sheetOf(page).getByText('rehearsal take.wav')).toBeVisible();
+  await sheetOf(page).getByRole('button', { name: 'Remove', exact: true }).click();
+  await closeSheet(page);
+  await page.reload();
+  await expect(page.locator('.sheet-title')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Show reference audio' })).toHaveCount(0);
+});
+
+test('a file that isn’t audio is refused in words', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  const { library, chart } = chartLibrary();
+  await importLibrary(page, library);
+  await page.goto(`/charts/${chart.id}/edit`);
+  await moreAction(page, /^Reference audio/);
+  const picker = sheetOf(page).getByLabel('Audio file');
+  await picker.setInputFiles({
+    name: 'notes.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('Hello'),
+  });
+  await expect(sheetOf(page).getByRole('alert')).toHaveText('That isn’t an audio file.');
+  await picker.setInputFiles({
+    name: 'broken.mp3',
+    mimeType: 'audio/mpeg',
+    buffer: Buffer.from('This is not music'),
+  });
+  await expect(sheetOf(page).getByRole('alert')).toContainText('can’t play that file');
+  await closeSheet(page);
+  await expect(stageOf(page)).toHaveCount(0);
+});
+
+test('the recording and the song preview never play together', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await page.route('https://test.dzcdn.net/preview.wav', (route) =>
+    route.fulfill({ contentType: 'audio/wav', body: silentPreview() }),
+  );
+  const match = {
+    id: 42,
+    title: 'Northern Lines',
+    artist: 'The Tempos',
+    album: 'Studio',
+    duration: 64,
+    version: '',
+    link: 'https://www.deezer.com/track/42',
+  };
+  await page.route('**/api/music?**', (route) =>
+    route.fulfill({
+      json: { data: { url: 'https://test.dzcdn.net/preview.wav', ...match } },
+    }),
+  );
+  await openWithAudio(page, { extra: { previewMatch: match } });
+  await closeSheet(page);
+  await stageOf(page).getByRole('button', { name: 'Play the recording' }).click();
+  await expect.poll(async () => (await audioState(page)).playing).toBe(1);
+
+  await page.getByRole('button', { name: /Show preview and tap tempo/ }).click();
+  const ribbon = page.locator('.audio-ribbon');
+  await ribbon.getByRole('button', { name: /^Play 30-second preview/ }).click();
+  await expect(ribbon.getByRole('button', { name: 'Pause song preview' })).toBeVisible();
+  await expect.poll(async () => (await audioState(page)).playing).toBe(0);
+  await expect(stageOf(page).getByRole('button', { name: 'Play the recording' })).toBeVisible();
+
+  await stageOf(page).getByRole('button', { name: 'Play the recording' }).click();
+  await expect.poll(async () => (await audioState(page)).playing).toBe(1);
+  expect(
+    await page
+      .locator('body audio')
+      .evaluateAll((all) => all.filter((audio) => !(audio as HTMLAudioElement).paused)),
+  ).toHaveLength(0);
+
+  // Its sheet has a way in too, which takes its place.
+  await page.getByRole('button', { name: /Show preview and tap tempo/ }).click();
+  await ribbon.getByRole('button', { name: /^Preview and tempo details/ }).click();
+  await page.getByRole('button', { name: /^Reference audio & video/ }).click();
+  await expect(sheetOf(page)).toBeVisible();
+  await expect(page.locator('dialog[open]')).toHaveCount(1);
+});
+
+test('leaving the chart stops the recording, and gig mode never shows it', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await openWithAudio(page);
+  await closeSheet(page);
+  await stageOf(page).getByRole('button', { name: 'Play the recording' }).click();
+  await expect.poll(async () => (await audioState(page)).playing).toBe(1);
+  await page
+    .getByRole('link', { name: 'Gig mode', exact: true })
+    .or(page.getByRole('link', { name: 'Northern Lines', exact: true }))
+    .first()
+    .click();
+  await expect(stageOf(page)).toHaveCount(0);
+  await expect.poll(async () => (await audioState(page)).playing).toBe(0);
+});
+
+test('a YouTube video is only fetched when shown, stays at least 200 pixels tall, and leads the chart', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  const requests = await mockYouTube(page);
+  const { library, chart } = chartLibrary();
+  await importLibrary(page, library);
+  await page.goto(`/charts/${chart.id}/edit`);
+  await moreAction(page, /^Reference audio/);
+  const sheet = sheetOf(page);
+  await expect(sheet.getByRole('link', { name: 'Drum cams' })).toHaveAttribute(
+    'href',
+    /youtube\.com\/results/,
+  );
+  await sheet.getByLabel('YouTube link').fill('https://example.com/watch');
+  await sheet.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(sheet.getByRole('alert')).toContainText('Paste a link to a YouTube video');
+  expect(requests).toEqual([]);
+  await sheet.getByLabel('YouTube link').fill(`https://youtu.be/${VIDEO}?t=5`);
+  await sheet.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(sheet.getByRole('status', { name: 'Bar 1 is at' })).toHaveText('0:05.0');
+  await closeSheet(page);
+  expect(requests).toEqual(['https://www.youtube.com/iframe_api']);
+
+  const video = page.locator('[data-reference-video] iframe');
+  await expect(video).toBeVisible();
+  expect(await heightOf(video)).toBeGreaterThanOrEqual(200);
+  expect((await video.boundingBox())!.width).toBeGreaterThanOrEqual(200);
+  await drag(page, handleOf(page), { y: -500 });
+  expect(await heightOf(video)).toBeGreaterThanOrEqual(200);
+  await handleOf(page).press('Home');
+  await handleOf(page).press('ArrowUp');
+  expect(await heightOf(video)).toBeGreaterThanOrEqual(200);
+  await handleOf(page).press('Enter');
+  await expect.poll(() => heightOf(video)).toBeGreaterThanOrEqual(319);
+
+  // Play begins a little before bar 1, and the chart waits for it.
+  await transportOf(page).getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(stageOf(page).getByRole('button', { name: 'Pause the recording' })).toBeVisible();
+  expect(await youTubeCalls(page)).toEqual(
+    expect.arrayContaining([`video ${VIDEO}`, 'cue 3.0', 'play']),
+  );
+  await expect.poll(() => placeOf(page)).toBeGreaterThanOrEqual(5);
+  await railOf(page).press('PageUp');
+  await expect(transportOf(page)).toContainText('Verse');
+  expect(await youTubeCalls(page)).toContain('seek 13.0');
+
+  // The video's own button pauses the chart as well.
+  await page.evaluate(() =>
+    (
+      window as unknown as { youTube: { player: { pauseVideo: () => void } } }
+    ).youTube.player.pauseVideo(),
+  );
+  await expect(
+    transportOf(page).getByRole('button', { name: 'Resume', exact: true }),
+  ).toBeVisible();
+  await stageOf(page).getByRole('button', { name: 'Speed 1×' }).click();
+  await expect(stageOf(page).getByRole('button', { name: 'Speed 0.75×' })).toBeVisible();
+  expect(await youTubeCalls(page)).toContain('rate 0.75');
+
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Show reference video' })).toBeVisible();
+  // Coming back to the chart asks YouTube for nothing.
+  expect(requests).toHaveLength(1);
+  await moreAction(page, /^Reference audio/);
+  await sheetOf(page).getByRole('button', { name: 'Unlink' }).click();
+  await expect(sheetOf(page).getByText('Linked video')).toHaveCount(0);
+  await sheetOf(page).getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(sheetOf(page).getByText('Linked video')).toBeVisible();
+});
+
+test('a video that can’t be embedded says so and links to YouTube', async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  await mockYouTube(page, { error: 150 });
+  const { library, chart } = chartLibrary({ youtubeId: VIDEO });
+  await importLibrary(page, library);
+  await page.goto(`/charts/${chart.id}/edit`);
+  await page.getByRole('button', { name: 'Show reference video' }).click();
+  const stage = stageOf(page);
+  await expect(stage.getByRole('alert')).toContainText(
+    'doesn’t let this video play on other sites',
+  );
+  await expect(stage.getByRole('link', { name: 'Open on YouTube' })).toHaveAttribute(
+    'href',
+    `https://www.youtube.com/watch?v=${VIDEO}`,
+  );
+  expect(await heightOf(page.locator('[data-reference-video]'))).toBeGreaterThanOrEqual(200);
+  // The chart still has its own silent timer.
+  await transportOf(page).getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(
+    transportOf(page).getByRole('button', { name: /Pause|Cancel count-in/ }),
+  ).toBeVisible();
+});
+
+test('without a connection to YouTube it says so, and trying again works', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await page.route(/youtube\.com/, (route) => route.abort());
+  const { library, chart } = chartLibrary({ youtubeId: VIDEO });
+  await importLibrary(page, library);
+  await page.goto(`/charts/${chart.id}/edit`);
+  await page.getByRole('button', { name: 'Show reference video' }).click();
+  await expect(stageOf(page).getByRole('alert')).toContainText('YouTube couldn’t be reached');
+  await mockYouTube(page);
+  await stageOf(page).getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('[data-reference-video] iframe')).toBeVisible();
+  await expect(stageOf(page).getByRole('alert')).toHaveCount(0);
+});
+
+test('a song with both can switch between them', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await mockYouTube(page);
+  await openWithAudio(page, { extra: { youtubeId: VIDEO, youtubeOffset: 3 } });
+  const sheet = sheetOf(page);
+  await sheet.getByRole('button', { name: 'YouTube', exact: true }).click();
+  await expect(sheet.getByRole('status', { name: 'Bar 1 is at' })).toHaveText('0:03.0');
+  await expect(page.locator('[data-reference-video] iframe')).toHaveCount(1);
+  await sheet.getByRole('button', { name: 'Local audio', exact: true }).click();
+  await expect(sheet.getByRole('status', { name: 'Bar 1 is at' })).toHaveText('0:00.0');
+  await expect(page.locator('[data-reference-video]')).toHaveCount(0);
+  await expect(page.locator('[data-reference-tape]')).toHaveCount(1);
+});
+
+test('with reduced motion the tape turns like a page under a moving needle', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openWithAudio(page);
+  await closeSheet(page);
+  await handleOf(page).click();
+  // Straight to its new height.
+  expect(
+    await stageOf(page).evaluate((stage) => stage.getAnimations({ subtree: true }).length),
+  ).toBe(0);
+  await stageOf(page).getByRole('button', { name: 'Play the recording' }).click();
+  await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(0.3);
+  /** The columns that differ between two moments a little apart. */
+  const changed = await page.locator('[data-reference-tape] canvas').evaluate(async (element) => {
+    const canvas = element as HTMLCanvasElement;
+    const read = () =>
+      canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data.slice();
+    const first = read();
+    await new Promise((done) => setTimeout(done, 400));
+    const second = read();
+    const columns = new Set<number>();
+    for (let i = 0; i < first.length; i++)
+      if (first[i] !== second[i]) columns.add(((i / 4) | 0) % canvas.width);
+    return columns.size / canvas.width;
+  });
+  expect(changed).toBeGreaterThan(0);
+  expect(changed).toBeLessThan(0.1);
+  await drag(page, page.locator('[data-reference-tape]'), { x: 100 }, 0.3);
+  await expect(transportOf(page).getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+});
+
+test('without a recording the chart has no stage, and Play is the silent timer', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  const { library, chart } = chartLibrary();
+  await importLibrary(page, library);
+  await page.goto(`/charts/${chart.id}/edit`);
+  await expect(page.locator('.sheet-title')).toBeVisible();
+  await expect(stageOf(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Show reference/ })).toHaveCount(0);
+  await transportOf(page).getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(transportOf(page)).toContainText(/Count-in|Intro/);
+});

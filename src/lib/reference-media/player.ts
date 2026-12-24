@@ -1,0 +1,332 @@
+import { createSmoothClock } from './clock';
+import { clamp, loopIsOver, startPoint, toMedia, type Range, type Rate } from './sync';
+
+export type MediaSource = 'audio' | 'youtube';
+
+/** What went wrong, in words, and whether trying again could help. */
+export type MediaFailure = { message: string; retry: boolean };
+
+/** Whatever makes the sound: an audio element or YouTube's player. Times are its own seconds. */
+export type MediaEngine = {
+  play: () => void;
+  pause: () => void;
+  seek: (time: number) => void;
+  setRate: (rate: number) => void;
+  time: () => number;
+  destroy: () => void;
+};
+
+export type EngineEvents = {
+  ready: (duration: number) => void;
+  playing: () => void;
+  /** Meant to be playing, and held up by loading. */
+  waiting: () => void;
+  paused: () => void;
+  ended: () => void;
+  /** The browser would not start it without a press on the video itself. */
+  blocked: () => void;
+  failed: (failure: MediaFailure) => void;
+  /** A nudge while playing, for when a hidden page draws no frames. */
+  beat: () => void;
+};
+
+export type PlayerStatus = 'loading' | 'paused' | 'waiting' | 'playing' | 'ended' | 'error';
+
+export type PlayerState = {
+  status: PlayerStatus;
+  duration: number;
+  rate: Rate;
+  loop: LoopRange | null;
+  offset: number;
+  blocked: boolean;
+  failure: MediaFailure | null;
+};
+
+/** The looped section, in song time, so it moves with the offset. */
+export type LoopRange = Range & { id: string; label: string };
+
+/**
+ * `start` and `stop` are the recording starting and stopping, whoever asked; `seek` is it being
+ * sent somewhere else; `move` is it shifting under a drag, a loop or a new offset; `change` is
+ * anything else a control shows.
+ */
+export type PlayerEvent = 'start' | 'stop' | 'seek' | 'move' | 'change';
+
+/** What the chart follows in place of its own timer: a clock in song time, and its controls. */
+export type MediaClock = {
+  subscribe: (listener: (event: PlayerEvent) => void) => () => void;
+  songTime: (now: number) => number;
+  /** Whether it is, or is about to be, moving. */
+  running: () => boolean;
+  scrubbing: () => boolean;
+  atStart: () => boolean;
+  /** Played to its own end, wherever the chart is by then. */
+  ended: () => boolean;
+  /** A new object each time the clock starts, stops or jumps. */
+  run: () => object;
+  /** Song seconds to each real one just now: 0 while loading, held or paused. */
+  rate: () => number;
+  play: () => void;
+  pause: () => void;
+  restart: () => void;
+  seekSong: (seconds: number) => void;
+};
+
+export type ReferencePlayer = ReturnType<typeof createReferencePlayer>;
+
+/**
+ * One recording beside a chart. It keeps the smooth clock, the loop, the speed and the offset, and
+ * drives an engine that `attach` hands over once there is one. Nothing here touches the chart.
+ */
+export function createReferencePlayer({
+  source,
+  offset,
+  now = () => performance.now(),
+}: {
+  source: MediaSource;
+  offset: number;
+  now?: () => number;
+}) {
+  const clock = createSmoothClock();
+  const listeners = new Set<(event: PlayerEvent) => void>();
+  let engine: MediaEngine | null = null;
+  /** Counts engines, so one that has been replaced is never listened to. */
+  let generation = 0;
+  let state: PlayerState = {
+    status: 'loading',
+    duration: 0,
+    rate: 1,
+    loop: null,
+    offset,
+    blocked: false,
+    failure: null,
+  };
+  /** Asked to play. It stays true while loading holds the sound up. */
+  let wanted = false;
+  let scrub: { time: number; resume: boolean } | null = null;
+  let lastTick = 0;
+  let run: object = {};
+  let destroyed = false;
+
+  clock.seek(startPoint(offset), now());
+
+  const emit = (event: PlayerEvent) => [...listeners].forEach((listener) => listener(event));
+  function set(patch: Partial<PlayerState>, event: PlayerEvent = 'change') {
+    state = { ...state, ...patch };
+    emit(event);
+  }
+  const newRun = () => (run = { base: clock.read(now()) - state.offset });
+  const length = () => state.duration || Infinity;
+
+  function halt(status: PlayerStatus, patch: Partial<PlayerState> = {}) {
+    const moving = wanted;
+    wanted = false;
+    clock.stop(now());
+    newRun();
+    set({ ...patch, status }, moving ? 'stop' : 'change');
+  }
+
+  function go(target: number, event: PlayerEvent = 'seek') {
+    const to = clamp(target, 0, length());
+    clock.seek(to, now());
+    lastTick = to;
+    engine?.seek(to);
+    newRun();
+    set(state.status === 'ended' ? { status: 'paused' } : {}, event);
+  }
+
+  const events: EngineEvents = {
+    ready(duration) {
+      const known = Number.isFinite(duration) && duration > 0 ? duration : state.duration;
+      const first = state.status === 'loading';
+      set({
+        duration: known,
+        ...(first && { status: wanted ? 'waiting' : 'paused', failure: null }),
+      });
+      if (!first) return;
+      engine?.setRate(state.rate);
+      const at = clamp(clock.read(now()), 0, length());
+      if (at > 0) engine?.seek(at);
+      if (wanted) engine?.play();
+    },
+    playing() {
+      // YouTube's own controls can start it, with nothing asked of this player.
+      const fresh = !wanted;
+      wanted = true;
+      clock.start(engine!.time(), now());
+      lastTick = clock.read(now());
+      newRun();
+      set({ status: 'playing', blocked: false }, fresh ? 'start' : 'change');
+    },
+    waiting() {
+      if (!wanted) return;
+      clock.stop(now());
+      newRun();
+      set({ status: 'waiting' });
+    },
+    paused() {
+      // A drag holds it quiet for a moment. That is not a pause.
+      if (scrub || state.status === 'ended' || state.status === 'error') return;
+      halt('paused');
+    },
+    ended() {
+      const loop = mediaLoop();
+      if (loop && wanted) {
+        go(loop.start, 'move');
+        engine?.play();
+        return;
+      }
+      if (state.duration) clock.seek(state.duration, now());
+      halt('ended');
+    },
+    blocked() {
+      halt('paused', { blocked: true });
+    },
+    failed(failure) {
+      halt('error', { failure });
+    },
+    beat: () => tick(now()),
+  };
+
+  function subscribe(listener: (event: PlayerEvent) => void) {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  }
+  /** Where the recording is, to draw. */
+  const time = (at: number) => scrub?.time ?? clamp(clock.read(at), 0, length());
+  const mediaLoop = () => state.loop && toMedia(state.loop, state.offset, state.duration);
+
+  /** Once a frame: hear where the media is, and send it back when the loop is over. */
+  function tick(at: number) {
+    if (!engine || scrub || state.status !== 'playing') return;
+    clock.observe(engine.time(), at);
+    const reached = clock.read(at);
+    const loop = mediaLoop();
+    if (loop && loopIsOver(loop, lastTick, reached)) go(loop.start, 'move');
+    else lastTick = reached;
+  }
+
+  function play() {
+    if (destroyed || state.status === 'error') return;
+    if (state.status === 'ended') go(mediaLoop()?.start ?? startPoint(state.offset));
+    if (wanted) return;
+    wanted = true;
+    lastTick = clock.read(now());
+    set({ blocked: false, status: state.status === 'loading' ? 'loading' : 'waiting' }, 'start');
+    if (state.status !== 'loading') engine?.play();
+  }
+  function pause() {
+    if (!wanted) return;
+    engine?.pause();
+    halt(state.status === 'loading' ? 'loading' : 'paused');
+  }
+  function seek(to: number) {
+    // Going outside the loop leaves it.
+    const loop = mediaLoop();
+    if (loop && (to < loop.start - 0.05 || to >= loop.end)) state = { ...state, loop: null };
+    go(to);
+  }
+
+  const player = {
+    source,
+    events: () => {
+      const mine = ++generation;
+      return Object.fromEntries(
+        Object.entries(events).map(([name, handle]) => [
+          name,
+          (...args: unknown[]) => {
+            if (mine === generation && !destroyed)
+              (handle as (...args: unknown[]) => void)(...args);
+          },
+        ]),
+      ) as EngineEvents;
+    },
+    /** Hand over what makes the sound. An earlier engine is let go of. */
+    attach(next: MediaEngine) {
+      engine?.destroy();
+      engine = next;
+    },
+    detach() {
+      generation++;
+      engine?.destroy();
+      engine = null;
+      const at = clock.read(now());
+      halt('loading', { failure: null });
+      clock.seek(at, now());
+    },
+    get: () => state,
+    subscribe,
+    tick,
+    time,
+    running: () => wanted,
+    play,
+    pause,
+    toggle: () => (wanted ? pause() : play()),
+    seek,
+    setDuration(duration: number) {
+      if (!state.duration && duration > 0) set({ duration });
+    },
+    setRate(rate: Rate) {
+      clock.setRate(rate, now());
+      engine?.setRate(rate);
+      newRun();
+      set({ rate });
+    },
+    setLoop: (loop: LoopRange | null) => set({ loop }),
+    setOffset(next: number) {
+      if (next === state.offset) return;
+      state = { ...state, offset: next };
+      newRun();
+      emit('move');
+    },
+    /** Hold the recording and move by hand; `scrubEnd` leaves it there and plays on if it was. */
+    scrubStart() {
+      if (scrub) return;
+      scrub = { time: time(now()), resume: wanted };
+      if (wanted) engine?.pause();
+      clock.stop(now());
+      newRun();
+    },
+    scrubTo(to: number) {
+      if (!scrub) return;
+      scrub.time = clamp(to, 0, length());
+      emit('move');
+    },
+    scrubEnd(keep = true) {
+      if (!scrub) return;
+      const { time: to, resume } = scrub;
+      scrub = null;
+      if (keep) seek(to);
+      if (resume) engine?.play();
+      emit('change');
+    },
+    destroy() {
+      if (destroyed) return;
+      if (wanted) pause();
+      destroyed = true;
+      engine?.destroy();
+      engine = null;
+      listeners.clear();
+    },
+    clock: {
+      subscribe,
+      songTime: (at) => time(at) - state.offset,
+      running: () => wanted,
+      scrubbing: () => scrub !== null,
+      atStart: () => time(now()) <= startPoint(state.offset) + 0.05,
+      ended: () => state.status === 'ended',
+      run: () => run,
+      rate: () => (state.status === 'playing' && !scrub ? state.rate : 0),
+      play,
+      pause,
+      restart() {
+        pause();
+        go(startPoint(state.offset));
+      },
+      seekSong: (seconds) => seek(seconds + state.offset),
+    } satisfies MediaClock as MediaClock,
+  };
+  return player;
+}

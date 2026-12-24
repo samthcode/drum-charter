@@ -1,0 +1,646 @@
+/* The recording pinned above a chart, and the sheet it is chosen in. */
+.stage {
+  position: sticky;
+  top: 0;
+  z-index: 25;
+  flex: none;
+  margin: 0 calc(-1 * var(--page-inset-right)) 0 calc(-1 * var(--page-inset-left));
+  padding-top: env(safe-area-inset-top, 0px);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--canvas);
+  color: var(--text);
+}
+html[data-scroll-locked='true'] .stage {
+  transform: translateY(var(--sticky-lock-y, 0px));
+}
+/* The song's header sticks under the stage, which has already made room for the notch. */
+:global(.sheet-page):has(> .stage) > :global(.sheet-head) {
+  top: var(--reference-stage, 0px);
+  min-height: 60px;
+  height: 60px;
+  max-height: 60px;
+  padding-block: 8px;
+}
+:global(.sheet-page[data-focused='true']):has(> .stage) > :global(.sheet-head) {
+  min-height: 0;
+  height: 0;
+  max-height: 0;
+  padding-block: 0;
+}
+:global(.sheet-page[data-focused='true']):has(> .stage) :global(.sheet-scroll) {
+  padding-top: 12px;
+}
+
+/* The song from end to end. */
+.rail,
+.track,
+.needle {
+  position: relative;
+}
+.rail {
+  --tone: var(--muted);
+  z-index: 2;
+  display: block;
+  height: 16px;
+  touch-action: none;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* Room to press beyond what is drawn: over the tape, or, beside a video, in a band of its own. */
+.rail::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 -12px;
+}
+.stage[data-source='youtube'] .rail {
+  height: 28px;
+  padding-block: 6px;
+}
+.stage[data-source='youtube'] .rail::after {
+  inset: 0;
+}
+.track {
+  display: block;
+  height: 16px;
+  overflow: hidden;
+  background: #0c0c11;
+}
+.rail:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+.block {
+  position: absolute;
+  inset-block: 0;
+  border-right: 1px solid var(--canvas);
+  background-color: var(--role);
+  opacity: 0.62;
+}
+.block[data-dim] {
+  opacity: 0.2;
+}
+.block {
+  --role: #8d8d96;
+}
+.block[data-role='intro'],
+.block[data-role='re-intro'] {
+  --role: var(--role-intro);
+}
+.block[data-role='outro'] {
+  --role: var(--role-outro);
+}
+.block[data-role='verse'] {
+  --role: var(--role-verse);
+}
+.block[data-role='pre-chorus'] {
+  --role: var(--role-pre-chorus);
+}
+.block[data-role='chorus'] {
+  --role: var(--role-chorus);
+}
+.block[data-role='post-chorus'] {
+  --role: var(--role-post-chorus);
+}
+.block[data-role='bridge'] {
+  --role: var(--role-bridge);
+}
+.block[data-role='breakdown'] {
+  --role: var(--role-breakdown);
+}
+.block[data-role='instrumental'] {
+  --role: var(--role-instrumental);
+}
+.block[data-role='solo'] {
+  --role: var(--role-solo);
+}
+.played {
+  position: absolute;
+  inset: 0;
+  background: var(--selection-fill);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+.needle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -1px;
+  width: 2px;
+  background: var(--text);
+  pointer-events: none;
+  will-change: transform;
+}
+.stage[data-source='youtube'] .needle {
+  top: 4px;
+  bottom: 4px;
+}
+
+/* The tape and its controls. */
+.window {
+  --controls: clamp(0px, var(--pane) - 88px, 40px);
+  position: relative;
+  height: calc(var(--pane) - var(--controls));
+  overflow: hidden;
+}
+.stage[data-settling] .window,
+.stage[data-settling] .chips,
+.stage[data-settling] .video {
+  transition: height var(--dur-med) var(--ease-out);
+}
+.tape {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: pan-y;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.tape:active {
+  cursor: grabbing;
+}
+.canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.play,
+.close {
+  appearance: none;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+}
+.close {
+  color: var(--muted);
+}
+.play:disabled {
+  opacity: 0.4;
+}
+.play:focus-visible,
+.close:focus-visible,
+.handle:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -4px;
+  border-radius: 8px;
+}
+.window > .play,
+.window > .close {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  translate: 0 -50%;
+}
+.window > .play {
+  left: max(2px, env(safe-area-inset-left, 0px));
+}
+.window > .close {
+  right: max(2px, env(safe-area-inset-right, 0px));
+}
+.play[aria-busy='true'] svg {
+  animation: waiting 1.2s ease-in-out infinite;
+}
+@keyframes waiting {
+  50% {
+    opacity: 0.3;
+  }
+}
+.time,
+.here {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.here {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+.window > .time,
+.window > .here,
+.note {
+  position: absolute;
+  top: 4px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--canvas) 72%, transparent);
+  pointer-events: none;
+}
+.window > .time {
+  left: calc(max(2px, env(safe-area-inset-left, 0px)) + 44px);
+}
+.window > .here {
+  right: calc(max(2px, env(safe-area-inset-right, 0px)) + 44px);
+  max-width: 34%;
+}
+.window > .here:empty {
+  display: none;
+}
+.note {
+  top: auto;
+  bottom: 4px;
+  left: 50%;
+  max-width: calc(100% - 104px);
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: center;
+  translate: -50% 0;
+}
+.chips {
+  display: flex;
+  align-items: center;
+  height: clamp(0px, var(--pane) - 88px, 40px);
+  overflow: hidden;
+}
+.chips,
+.controls {
+  gap: 6px;
+  padding-inline: max(8px, env(safe-area-inset-left, 0px)) max(8px, env(safe-area-inset-right, 0px));
+}
+.chips {
+  justify-content: center;
+}
+.chip {
+  appearance: none;
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border-control);
+  border-radius: 999px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  white-space: nowrap;
+}
+/* A finger's worth of room, without a taller row. */
+.chip::after {
+  content: '';
+  position: absolute;
+  inset: -7px -3px;
+}
+.chip:first-child {
+  flex: 0 1 auto;
+}
+.chip svg {
+  flex: none;
+}
+.chipText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chip[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--selection-fill);
+}
+.chip:disabled {
+  opacity: 0.45;
+}
+.speeds {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+/* YouTube asks for a player no smaller than 200 by 200, with nothing drawn over it. */
+.video {
+  position: relative;
+  width: 100%;
+  min-width: 200px;
+  height: var(--pane);
+  min-height: 200px;
+  margin-inline: auto;
+  background: #000;
+}
+.host,
+.video iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.host[hidden] {
+  display: none;
+}
+.video[data-resizing] {
+  pointer-events: none;
+}
+.failure {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 12px;
+  height: 100%;
+  padding: 16px;
+  font-size: 14px;
+  text-align: center;
+}
+.failure p {
+  max-width: 34ch;
+  margin: 0;
+}
+.failure > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: 44px;
+}
+.stage[data-source='youtube'] .controls {
+  padding-inline: 2px;
+}
+.place {
+  display: grid;
+  flex: 1 1 0;
+  min-width: 36px;
+}
+.controls > .chip:first-of-type {
+  max-width: 34%;
+}
+.blocked {
+  flex: 1 0 100%;
+  margin: 0;
+  padding: 0 12px 6px;
+  color: var(--warning);
+  font-size: 12px;
+}
+@media (min-width: 761px) {
+  .stage[data-source='youtube'] .video {
+    width: min(100%, calc(var(--pane) * 16 / 9));
+  }
+  .stage[data-source='youtube'] .controls {
+    width: min(100%, 620px);
+    margin-inline: auto;
+  }
+}
+
+.handle {
+  position: relative;
+  height: 14px;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.handle::before {
+  content: '';
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-control);
+  translate: -50% 0;
+}
+.handle::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 -10px;
+}
+.handle:hover::before,
+.handle:active::before {
+  background: var(--muted);
+}
+
+/* A video leaves a phone little room, and a phone on its side has little to start with. */
+@media (max-width: 760px) {
+  :global(.sheet-page):has(> .stage[data-source='youtube']) > :global(.sheet-head) {
+    position: relative;
+    top: 0;
+  }
+}
+@media (max-height: 600px) {
+  :global(.sheet-page):has(> .stage) > :global(.sheet-head) {
+    position: relative;
+    top: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage .window,
+  .stage .chips,
+  .stage .video {
+    transition: none;
+  }
+  .play[aria-busy='true'] svg {
+    animation: none;
+  }
+}
+
+/* What was just done from the sheet, and the way back from it. */
+.notice {
+  padding: 4px 10px 4px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  font-size: 13px;
+}
+.notice button {
+  appearance: none;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--role-chorus);
+  font: inherit;
+  font-weight: 650;
+}
+
+/* The way back to a recording that has been hidden. */
+.restore {
+  appearance: none;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+}
+.restore:hover {
+  background: var(--selection-fill);
+  color: var(--text);
+}
+
+/* The sheet. */
+.sheet {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.group {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.group h3 {
+  margin: 0;
+  color: var(--micro-label);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.row input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  font-size: 16px;
+}
+.label {
+  flex: 1;
+  color: var(--muted);
+  font-size: 14px;
+}
+.label output,
+.now {
+  color: var(--text);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.now {
+  flex: 1;
+  font-size: 22px;
+}
+.round,
+.action,
+.wide,
+.choice button {
+  appearance: none;
+  flex: none;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border-control);
+  border-radius: 999px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.round {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  padding: 0;
+}
+.round:disabled,
+.action:disabled,
+.wide:disabled {
+  opacity: 0.45;
+}
+.wide {
+  width: 100%;
+}
+.choice {
+  display: flex;
+  gap: 6px;
+}
+.choice button {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.choice button[aria-pressed='true'] {
+  border-color: var(--selection-ink);
+  background: var(--selection-fill);
+  color: var(--selection-ink);
+}
+.finding {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.finding > span,
+.finding > .name {
+  display: grid;
+  flex: 1 1 120px;
+  gap: 2px;
+  min-width: 0;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.finding[data-wide] > span {
+  flex-basis: 100%;
+}
+.finding small,
+.hint {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.name > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.moments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.hint {
+  margin: 0;
+  line-height: 1.45;
+}
+.hint:empty {
+  display: none;
+}
+.searches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.searches a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  color: var(--role-chorus);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}

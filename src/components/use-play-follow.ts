@@ -19,6 +19,7 @@ import {
   type FollowSegment,
   type FollowTimeline,
 } from '@/lib/play-follow';
+import type { MediaClock } from '@/lib/reference-media/player';
 
 export type PlayStatus = 'idle' | 'countin' | 'playing' | 'paused' | 'ended';
 
@@ -90,6 +91,13 @@ export type CountIn = {
 /** Allowance for the click's audio start after a tap. */
 const COUNT_IN_LATENCY = 0.05;
 
+/** Where a recording has the song. It keeps no count-in, and plays on past the end of the chart. */
+function mediaStatus(media: MediaClock, time: number, total: number): PlayStatus {
+  if (media.running()) return 'playing';
+  if (media.ended() || time >= total) return 'ended';
+  return media.atStart() ? 'idle' : 'paused';
+}
+
 /** Keys that scroll the page by hand. Space only counts away from controls. */
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', 'Space']);
 
@@ -97,13 +105,15 @@ const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home
  * Play and follow. Runs a silent song timer over `timeline`, and while it runs, slowly scrolls
  * the window so the estimated section (found in `rootRef` by `data-section-id`, or by its lyric
  * lines in the lyrics view) and its neighbours stay in view. `playheadRef` is the chart spine's
- * playhead layer; it is moved with transforms only.
+ * playhead layer; it is moved with transforms only. With `media` a recording's clock stands in
+ * for the silent timer, and Play, Pause and From here work the recording.
  */
 export function usePlayFollow({
   timeline,
   rootRef,
   playheadRef,
   lineAnchors = true,
+  media = null,
 }: {
   timeline: FollowTimeline | null;
   rootRef: RefObject<HTMLElement | null>;
@@ -113,6 +123,7 @@ export function usePlayFollow({
    * view shows assembled section copies, whose indices don't match the timeline.
    */
   lineAnchors?: boolean;
+  media?: MediaClock | null;
 }) {
   const [state, setState] = useState<PlayFollowState>(IDLE);
   const [readout] = useState(createReadoutStore);
@@ -122,8 +133,10 @@ export function usePlayFollow({
   const published = useRef(IDLE);
   const countIn = useRef<CountIn | null>(null);
   const timelineRef = useRef(timeline);
+  const mediaRef = useRef(media);
   useLayoutEffect(() => {
     timelineRef.current = timeline;
+    mediaRef.current = media;
   });
   // Elapsed seconds banked at the last pause, plus the clock it has been running from since.
   const clock = useRef<{ base: number; startedAt: number | null }>({ base: 0, startedAt: null });
@@ -156,6 +169,7 @@ export function usePlayFollow({
   });
 
   const elapsed = useCallback((now: number) => {
+    if (mediaRef.current) return mediaRef.current.songTime(now);
     const { base, startedAt } = clock.current;
     return startedAt === null ? base : base + (now - startedAt) / 1000;
   }, []);
@@ -213,12 +227,13 @@ export function usePlayFollow({
     [ownRect],
   );
 
-  /** The visible reading band between the sticky song header and the dock. */
+  /** The visible reading band between what is pinned to the top of the page and the dock. */
   const band = useCallback(() => {
     const page = rootRef.current?.closest('.sheet-page');
     const head = page?.querySelector('.sheet-head')?.getBoundingClientRect();
+    const stage = page?.querySelector('[data-reference-stage]')?.getBoundingClientRect();
     const dock = document.querySelector('.pill-dock-stage')?.getBoundingClientRect();
-    const top = Math.max(0, head?.bottom ?? 0);
+    const top = Math.max(0, head?.bottom ?? 0, stage?.bottom ?? 0);
     const bottom = Math.min(window.innerHeight, dock && dock.top > top ? dock.top : Infinity);
     return { top, height: Math.max(80, bottom - top) };
   }, [rootRef]);
@@ -273,6 +288,22 @@ export function usePlayFollow({
   const step = useCallback(
     (now: number, dt: number): boolean => {
       const line = timelineRef.current;
+      const media = mediaRef.current;
+      const publish = (status: PlayStatus, following: boolean) => {
+        // Re-render the sheet only when the transport's state changes, never per frame.
+        if (published.current.status === status && published.current.following === following)
+          return;
+        published.current = { status, following };
+        setState(published.current);
+      };
+      if (!line && media) {
+        // Nothing says where its sections are, so the recording plays and the page stays put.
+        const t = media.songTime(now);
+        markLines(undefined, false, now);
+        readout.set({ ...START, seconds: Math.floor(Math.max(0, t)) });
+        publish(mediaStatus(media, t, Infinity), true);
+        return media.running();
+      }
       if (!line) {
         // The timeline went away (the last section deleted, the BPM cleared): stop.
         clock.current = { base: 0, startedAt: null };
@@ -287,14 +318,15 @@ export function usePlayFollow({
       }
 
       let t = elapsed(now);
-      const running = clock.current.startedAt !== null;
-      if (running && t >= line.total) {
+      const running = media ? media.running() : clock.current.startedAt !== null;
+      if (!media && running && t >= line.total) {
         clock.current = { base: line.total, startedAt: null };
         t = line.total;
       }
       const position = positionAt(line, Math.max(0, t));
-      const status: PlayStatus =
-        t >= line.total
+      const status: PlayStatus = media
+        ? mediaStatus(media, t, line.total)
+        : t >= line.total
           ? 'ended'
           : clock.current.startedAt === null
             ? clock.current.base > 0
@@ -304,7 +336,9 @@ export function usePlayFollow({
               ? 'countin'
               : 'playing';
 
-      const active = status === 'playing' || status === 'countin' || status === 'ended';
+      // A recording sent somewhere else while it is paused takes the page there once.
+      const placing = media !== null && status === 'paused' && reposition.current;
+      const active = status === 'playing' || status === 'countin' || status === 'ended' || placing;
 
       // Read everything first, then write, so a frame forces at most one layout.
       const anchor = anchorAt(line.segments, position.index);
@@ -353,7 +387,7 @@ export function usePlayFollow({
       let pace = 0;
       let anchorPoint: number | null = null;
       const s = scroll.current;
-      if (anchor && following && active) {
+      if (anchor && following && active && !media?.scrubbing()) {
         // Rows inside the sheet sit `shift` higher on screen than in the document.
         const offset = scrollY + s.shift;
         const n = line.segments.length;
@@ -395,7 +429,8 @@ export function usePlayFollow({
         const to = keyAt(position.index + 1);
         target = from + position.progress * (to - from);
         const duration = line.segments[position.index].duration;
-        if (status === 'playing' && duration > 0) pace = (to - from) / duration;
+        if (status === 'playing' && duration > 0)
+          pace = ((to - from) / duration) * (media?.rate() ?? 1);
         anchorPoint = anchor.top + offset + position.progress * (anchor.bottom - anchor.top);
       }
 
@@ -437,6 +472,7 @@ export function usePlayFollow({
       } else if (target === null) {
         s.velocity = 0;
         setShift(0);
+        if (placing) reposition.current = false;
       }
 
       if (layer) {
@@ -461,7 +497,8 @@ export function usePlayFollow({
       const count = countIn.current;
       readout.set({
         index: position.index,
-        bar: position.bar,
+        // A recording may take a while to reach bar 1.
+        bar: media && t < 0 ? null : position.bar,
         seconds: Math.floor(Math.max(0, t)),
         hereIndex,
         countBeat:
@@ -469,13 +506,10 @@ export function usePlayFollow({
             ? count.labelOf(countInBeat(t, count.beats, count.beatSeconds) - 1)
             : null,
       });
-      // Re-render the sheet only when the transport's state changes, never per frame.
-      if (published.current.status !== status || published.current.following !== following) {
-        published.current = { status, following };
-        setState(published.current);
-      }
+      publish(status, following);
 
       // Keep going while the clock runs; a pause or the end paints one last frame.
+      if (media) return running || (placing && reposition.current);
       return clock.current.startedAt !== null;
     },
     [anchorAt, band, elapsed, markLines, ownRect, playheadRef, readout, rowOf, setShift],
@@ -502,6 +536,26 @@ export function usePlayFollow({
   useEffect(() => {
     schedule();
   }, [schedule, timeline]);
+  // A recording takes over from the timer, which starts afresh once it is put away.
+  useEffect(() => {
+    if (!media) return;
+    clock.current = { base: 0, startedAt: null };
+    const unsubscribe = media.subscribe((event) => {
+      if (event === 'start' || event === 'seek') {
+        followingRef.current = true;
+        reposition.current = true;
+        epoch.current++;
+        scroll.current.pos = window.scrollY + scroll.current.shift;
+      }
+      schedule();
+    });
+    schedule();
+    return () => {
+      unsubscribe();
+      followingRef.current = true;
+      schedule();
+    };
+  }, [media, schedule]);
   useEffect(
     () => () => {
       cancelAnimationFrame(frame.current);
@@ -529,6 +583,13 @@ export function usePlayFollow({
   const play = useCallback(
     (count?: CountIn) => {
       const line = timelineRef.current;
+      const media = mediaRef.current;
+      if (media) {
+        // Stopped after the chart's last bar, it has some of its own ending left to play.
+        if (published.current.status === 'ended' && !media.ended()) media.restart();
+        media.play();
+        return;
+      }
       if (!line) return;
       // Paused is a stopped clock part-way through; at the end it plays again from the top.
       const { base, startedAt } = clock.current;
@@ -541,6 +602,10 @@ export function usePlayFollow({
   );
 
   const pause = useCallback(() => {
+    if (mediaRef.current) {
+      mediaRef.current.pause();
+      return;
+    }
     const t = elapsed(performance.now());
     // Pausing during the count-in goes back to the start.
     clock.current = { base: Math.max(0, t), startedAt: null };
@@ -548,8 +613,10 @@ export function usePlayFollow({
   }, [elapsed, schedule]);
 
   const stop = useCallback(() => {
+    mediaRef.current?.restart();
     clock.current = { base: 0, startedAt: null };
     followingRef.current = true;
+    reposition.current = false;
     schedule();
     window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'instant' : 'smooth' });
   }, [schedule]);
@@ -565,7 +632,12 @@ export function usePlayFollow({
   const fromHere = useCallback(() => {
     const line = timelineRef.current;
     if (!line) return;
-    start(segmentStart(line, readout.get().hereIndex));
+    const from = segmentStart(line, readout.get().hereIndex);
+    const media = mediaRef.current;
+    if (media) {
+      media.seekSong(from);
+      media.play();
+    } else start(from);
   }, [readout, start]);
 
   // Scrolling by hand wins: the timer runs on, the page stops following until Resume.
@@ -573,7 +645,10 @@ export function usePlayFollow({
   useEffect(() => {
     if (!running) return;
     const outsideControls = (target: EventTarget | null) =>
-      !(target instanceof Element && target.closest('.pill-dock-stage, dialog'));
+      !(
+        target instanceof Element &&
+        target.closest('.pill-dock-stage, [data-reference-stage], dialog')
+      );
     const release = () => {
       if (!followingRef.current) return;
       followingRef.current = false;
@@ -625,7 +700,11 @@ export function usePlayFollow({
       if (event.defaultPrevented) return;
       if (!SCROLL_KEYS.has(event.code) || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('input, textarea, select, [contenteditable], dialog, [role="slider"]'))
+      if (
+        target?.closest(
+          'input, textarea, select, [contenteditable], dialog, [role="slider"], [role="separator"]',
+        )
+      )
         return;
       if (event.code === 'Space' && target?.closest('button, a')) return;
       release();
@@ -660,7 +739,7 @@ export function usePlayFollow({
   }, [rootRef, schedule, visible]);
 
   /** The current run of the clock: a new object whenever it starts, pauses or stops. */
-  const run = useCallback(() => clock.current, []);
+  const run = useCallback(() => mediaRef.current?.run() ?? clock.current, []);
 
   return { ...state, readout, play, pause, stop, resume, fromHere, run, elapsed };
 }
