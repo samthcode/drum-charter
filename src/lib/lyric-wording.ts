@@ -134,7 +134,12 @@ export function wordingWriter(record: readonly { text: string }[], past: readonl
     }
   });
   const pastText = lines.slice(record.length).map(({ letters }) => foldedText(letters));
-  const pastIds = new Map(past.map((line, i) => [line.id, record.length + i]));
+  const pastIds = new Map<string, number[]>();
+  past.forEach((line, i) => {
+    const entries = pastIds.get(line.id);
+    if (entries) entries.push(record.length + i);
+    else pastIds.set(line.id, [record.length + i]);
+  });
 
   const nearby = (standsFor: readonly (number | undefined)[], at: number) => {
     const own = standsFor[at];
@@ -165,7 +170,8 @@ export function wordingWriter(record: readonly { text: string }[], past: readonl
     const near = [
       ...new Set([
         ...nearby(standsFor, at),
-        ...[folded.get(whole), pastIds.get(line.id)].filter((i) => i !== undefined),
+        ...(folded.get(whole) !== undefined ? [folded.get(whole)!] : []),
+        ...(pastIds.get(line.id) ?? []),
         // Part of a past line, however short, is taken for what is left of it after a split, and a
         // line with all of one in it for that line joined or added to.
         ...pastText.flatMap((past, i) =>

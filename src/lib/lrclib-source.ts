@@ -102,15 +102,17 @@ export function keptPastLines(
 ): PastLine[] {
   const heldIds = sectionCopyIds(content);
   const present = new Set(source.lines.map((line) => line.text));
+  const sourceIds = new Set(source.lines.map((line) => line.id));
   const copied = uniqueLines(
     content.sections.flatMap((section) => section.lines),
     heldIds,
   ).filter((line) => !present.has(line.text));
-  if (!copied.length) return [];
-  const past = uniqueLines(lines, heldIds).filter(
-    (line) => !present.has(line.text) || heldIds.has(line.id),
+  const past = uniqueLines(lines, heldIds).filter((line) =>
+    copied.length
+      ? !present.has(line.text) || heldIds.has(line.id)
+      : heldIds.has(line.id) && !sourceIds.has(line.id),
   );
-  if (past.length <= MAX_PAST_LYRICS) return past;
+  if (!past.length || past.length <= MAX_PAST_LYRICS) return past;
   // Past the limit, lines that can be seen in a copy matter most, then the latest.
   const isHeld = ({ id, text }: PastLine) =>
     copied.some((copy) => copy.id === id || copy.text.includes(text) || text.includes(copy.text));

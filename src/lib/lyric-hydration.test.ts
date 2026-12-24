@@ -1334,5 +1334,55 @@ describe('random charts', () => {
     const sentRepeat = dehydrateChartLyrics(frozenRepeat);
     expect(JSON.stringify(sentRepeat)).not.toContain('We can go in now');
     expect(sentRepeat.withheldLines).toBe(0);
+
+    // F17: song edit (or edition change) removes the 2nd repeat BEFORE the copy is edited.
+    const songEditFirst = newChart(song.id, structuredClone(editionA));
+    songEditFirst.originalSource = structuredClone(songEditFirst.source);
+    applyFoundLyrics(songEditFirst, matchSource(repeated), [
+      { ...newSection('Chorus 1'), lines: [structuredClone(matchSource(repeated).lines[0])] },
+      { ...newSection('Verse 1'), lines: [structuredClone(matchSource(repeated).lines[1])] },
+      { ...newSection('Chorus 2'), lines: [structuredClone(matchSource(repeated).lines[2])] },
+      { ...newSection('Outro'), lines: [structuredClone(matchSource(repeated).lines[3])] },
+    ]);
+    remapLyricsAndCues(
+      songEditFirst,
+      parseLyrics('We can go on now\nVerse line under glass\nOutro line across bay', 'lrclib'),
+    );
+    applySectionLyricsCopy(
+      songEditFirst,
+      songEditFirst.content.sections[2].id,
+      editLyricCopy(songEditFirst.content.sections[2], 'We can go in now'),
+    );
+    const sentReverse = dehydrateChartLyrics(songEditFirst);
+    expect(JSON.stringify(sentReverse)).not.toContain('We can go in now');
+    expect(sentReverse.withheldLines).toBe(0);
+
+    // F18: colliding line-N IDs across pastLyrics must all be checked by pastIds in wordingWriter.
+    const legacyA = matchSource(
+      record(['We can go on now', 'Old bridge across bay', 'Old closing lantern'], { id: 501 }),
+    );
+    const legacyB = matchSource(
+      record(['Other opening line', 'Other verse line', 'Other closing line'], { id: 502 }),
+    );
+    const legacyC = matchSource(
+      record(['Fresh song line one', 'Fresh song line two', 'Fresh song line three'], { id: 503 }),
+    );
+    const multiCollide = newChart(song.id, structuredClone(legacyB));
+    multiCollide.originalSource = structuredClone(legacyA);
+    multiCollide.content.sections = [
+      { ...newSection('Verse 1'), lines: structuredClone(legacyA.lines) },
+    ];
+    applyFoundLyrics(multiCollide, structuredClone(legacyC), null);
+    applySectionLyricsCopy(
+      multiCollide,
+      multiCollide.content.sections[0].id,
+      editLyricCopy(
+        multiCollide.content.sections[0],
+        'We can go in now\nOld bridge across bay\nOld closing lantern',
+      ),
+    );
+    const sentMulti = dehydrateChartLyrics(multiCollide);
+    expect(JSON.stringify(sentMulti)).not.toContain('We can go in now');
+    expect(sentMulti.withheldLines).toBe(3);
   });
 });
