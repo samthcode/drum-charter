@@ -147,6 +147,7 @@ test('a section can change time signature, and again part-way through', async ({
   await inside.fill('7/8');
   await expect(button(page, /^Bar 2/)).toContainText('7/8');
   await button(page, 'Done').click();
+  await seeWhatIsThere(page);
   await button(page, 'Save').click();
   await expect(dialog(page)).toHaveCount(0);
 
@@ -204,6 +205,7 @@ test('a change inside a section ends with it, unless it is told to carry on', as
   };
   const save = async () => {
     await button(page, 'Done').click();
+    await seeWhatIsThere(page);
     await button(page, 'Save').click();
     await expect(dialog(page)).toHaveCount(0);
   };

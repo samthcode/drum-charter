@@ -62,6 +62,7 @@ test('Chart and Cut share a cancellable timing draft, including scoped BPM and a
   await button('From here').click();
   await bpm.fill('118');
   await button('Done').click();
+  await seeWhatIsThere(page);
   await button('Save').click();
   await expect(page.getByText(/118 BPM · 1-beat pickup/)).toBeVisible();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
@@ -131,6 +132,7 @@ test('tap, inherit and explicit zero work without recording beats', async ({ pag
   await button('Move the vocal one beat earlier').click();
   await expect(page.getByRole('dialog')).toContainText('Set by you');
   await button('Done').click();
+  await seeWhatIsThere(page);
   await button('Save').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: 'Edit Intro type' }).click();
@@ -261,6 +263,7 @@ test('looking at Timing changes nothing, even where an automatic count is out of
   await bars.click();
   await button(/^Timing/).click();
   await button('Done').click();
+  await seeWhatIsThere(page);
   await button('Save').click();
   await expect(dialog).toHaveCount(0);
   await expect(bars).toBeVisible();
