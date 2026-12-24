@@ -5,7 +5,7 @@ import {
   suggestBarsForSection,
 } from './bar-detection';
 import type { DrumSheet } from './drums';
-import { leavingLrclibLines } from './lrclib-source';
+import { isLrclibSource, isSameRecord, keptPastLines, leavingLrclibLines } from './lrclib-source';
 import { toggleLyricCue } from './lyric-links';
 import {
   MUSIC_CUE_TEXT,
@@ -1284,9 +1284,7 @@ export function applyFoundLyrics(
     if (chart.view !== 'lyrics') chart.view = 'chart';
   }
   chart.originalSource = original ?? structuredClone(chart.source);
-  const present = new Set(lines.map((line) => line.text));
-  const copies = chart.content.sections.some((s) => !s.lyricRange && s.lines.length > 0);
-  chart.pastLyrics = !sections && copies ? leaving.filter((line) => !present.has(line.text)) : [];
+  chart.pastLyrics = keptPastLines(chart, leaving);
   // A chart's first lyrics have no past.
   if (!original && !chart.pastLyrics.length) delete chart.pastLyrics;
   return { droppedCues };
@@ -1673,6 +1671,14 @@ export function remapLyricsAndCues(chart: Chart, parsed: LyricSource): { dropped
     });
   }
 
+  // Past the first edition, the untouched record is nowhere else: once a line is edited out of the
+  // song, only this tells a copy's words from typed ones.
+  const leaving =
+    chart.originalSource &&
+    isLrclibSource(oldSource) &&
+    !isSameRecord(chart.originalSource, oldSource)
+      ? leavingLrclibLines(chart)
+      : null;
   chart.originalSource ??= structuredClone(oldSource);
   chart.source = {
     ...parsed,
@@ -1684,6 +1690,7 @@ export function remapLyricsAndCues(chart: Chart, parsed: LyricSource): { dropped
     url: oldSource.url || parsed.url,
   };
   if (hasRanges) syncChartRanges(chart);
+  if (leaving) chart.pastLyrics = keptPastLines(chart, leaving);
   return { droppedCues };
 }
 

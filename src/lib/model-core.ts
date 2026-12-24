@@ -1,7 +1,7 @@
 import { uid } from './uid';
 import type { ChartAppearance } from './appearance-core';
 import { preserveRemovedMusic, restoreLinkedMusic, type DrumSheet } from './drums';
-import { pastLrclibLines, type PastLine } from './lrclib-source';
+import { keptPastLines, pastLrclibLines, type PastLine } from './lrclib-source';
 import type { Preferences } from './preferences-core';
 import type { TempoUnit } from './tempo-unit';
 import type { ChartEdits, ChartLook, ScoreEdits, ScoreLook, SectionException } from './print/look';
@@ -622,9 +622,7 @@ export function newVersion(library: Library, chartId: string): ChartVersion | un
   const numbers = library.versions
     .filter((version) => version.chartId === chartId)
     .map((version) => version.number);
-  const present = new Set(chart.source.lines.map((line) => line.text));
-  const copies = chart.content.sections.some((s) => !s.lyricRange && s.lines.length > 0);
-  const past = copies ? pastLrclibLines(chart).filter((line) => !present.has(line.text)) : [];
+  const past = keptPastLines(chart, pastLrclibLines(chart));
   return {
     id: uid(),
     chartId,
@@ -636,7 +634,7 @@ export function newVersion(library: Library, chartId: string): ChartVersion | un
     attribution: chart.source.attribution,
     sourceWarnings: structuredClone(chart.source.warnings),
     source: structuredClone(chart.source),
-    ...((past.length || (copies && chart.pastLyrics)) && { pastLyrics: past }),
+    ...((past.length || chart.pastLyrics) && { pastLyrics: past }),
   };
 }
 
