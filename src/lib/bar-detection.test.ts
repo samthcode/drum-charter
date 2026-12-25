@@ -931,3 +931,102 @@ describe('counted bars carry into the next section', () => {
     ).toBeNull();
   });
 });
+
+describe('bar-grid alignment and calibrated gap spotting', () => {
+  it('aligns late vocal entries and multi-section chains to the inferred 4-bar grid', () => {
+    // 120 BPM => 1 bar = 2s. True sections are 8, 8, 8, 8 bars (boundaries at 0, 16, 32, 48, 64s),
+    // but Chorus 1 enters 1.3 bars late (18.6s) and Chorus 2 enters 0.4 bars early (47.2s).
+    const plain = [
+      '[Verse 1]',
+      'Line one of the opening verse',
+      'Line two of the opening verse',
+      '[Chorus 1]',
+      'Line one of the first chorus',
+      'Line two of the first chorus',
+      '[Verse 2]',
+      'Line one of the second verse',
+      'Line two of the second verse',
+      '[Chorus 2]',
+      'Line one of the second chorus',
+      'Line two of the second chorus',
+    ].join('\n');
+    const lrc = [
+      '[00:00.00]Line one of the opening verse',
+      '[00:08.00]Line two of the opening verse',
+      '[00:18.60]Line one of the first chorus',
+      '[00:24.00]Line two of the first chorus',
+      '[00:32.00]Line one of the second verse',
+      '[00:40.00]Line two of the second verse',
+      '[00:47.20]Line one of the second chorus',
+      '[00:56.00]Line two of the second chorus',
+    ].join('\n');
+    const { chart } = buildTimedChart(plain, lrc, 64, 120);
+    applyAutoTimingToChart(chart, { duration: 64, spotGaps: false });
+    expect(chart.content.sections.map((s) => s.bars)).toEqual([8, 8, 8, 8]);
+  });
+
+  it('avoids spurious 1-2 bar outros and fast-tempo sub-7.5s false instrumentals', () => {
+    // 180 BPM => 1 bar = 1.333s. A 5.5s gap between Verse and Chorus is 4.1 bars (minus 1.5s line = 4.0s = 3 bars),
+    // and a 3.0s fadeout at the end is 2.25 bars (< 2.4 bars / < 4.5s) -> neither should spawn a spotted gap.
+    const plain = [
+      '[Verse]',
+      'Fast line one',
+      'Fast line two',
+      'Fast line three',
+      'Fast line four',
+      '[Chorus]',
+      'Hook line one',
+      'Hook line two',
+      'Hook line three',
+      'Hook line four',
+    ].join('\n');
+    const lrc = [
+      '[00:00.00]Fast line one',
+      '[00:01.50]Fast line two',
+      '[00:03.00]Fast line three',
+      '[00:04.50]Fast line four',
+      '[00:10.67]Hook line one',
+      '[00:12.17]Hook line two',
+      '[00:13.67]Hook line three',
+      '[00:15.17]Hook line four',
+    ].join('\n');
+    const { chart } = buildTimedChart(plain, lrc, 19.5, 180);
+    applyAutoTimingToChart(chart, { duration: 19.5 });
+    expect(chart.content.sections.map((s) => s.role)).toEqual(['verse', 'chorus']);
+  });
+
+  it('jointly aligns spotted instrumental boundaries to regular 4-bar phrases', () => {
+    // 120 BPM => 1 bar = 2s. Verse spans 0..16s (8 bars), Instrumental spans 16..32s (8 bars),
+    // Chorus spans 32..48s (8 bars). Because line spacing is 2s, last line at 12s estimates inst start at 14s (9 bars),
+    // which joint refinement snaps cleanly to 8 + 8 instead of 7 + 9.
+    const plain = [
+      '[Verse]',
+      'First line',
+      'Second line',
+      'Third line',
+      'Fourth line',
+      '[Chorus]',
+      'Chorus one',
+      'Chorus two',
+      'Chorus three',
+      'Chorus four',
+    ].join('\n');
+    const lrc = [
+      '[00:00.00]First line',
+      '[00:02.00]Second line',
+      '[00:04.00]Third line',
+      '[00:12.00]Fourth line',
+      '[00:32.00]Chorus one',
+      '[00:36.00]Chorus two',
+      '[00:40.00]Chorus three',
+      '[00:44.00]Chorus four',
+    ].join('\n');
+    const { chart } = buildTimedChart(plain, lrc, 48, 120);
+    applyAutoTimingToChart(chart, { duration: 48 });
+    expect(chart.content.sections.map((s) => [s.role, s.bars])).toEqual([
+      ['verse', 8],
+      ['instrumental', 8],
+      ['chorus', 8],
+    ]);
+  });
+});

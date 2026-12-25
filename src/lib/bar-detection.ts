@@ -80,9 +80,15 @@ const MAX_BPM = 220;
 /** The same range felt in dotted crotchets. */
 const MIN_DOTTED_BPM = 33;
 const MAX_DOTTED_BPM = 150;
-const MIN_INTRO_OUTRO_RAW_BARS = 0.85;
+const MIN_INTRO_RAW_BARS = 0.85;
+const MIN_OUTRO_RAW_BARS = 2.4;
+const MIN_OUTRO_SECONDS = 4.5;
 const MIN_INSTRUMENTAL_RAW_BARS = 3.5;
+const MIN_INSTRUMENTAL_SECONDS = 7.5;
+const MIN_SPLIT_INSTRUMENTAL_RAW_BARS = 5.5;
+const MIN_SPLIT_INSTRUMENTAL_SECONDS = 12;
 const INSTRUMENTAL_GAP_FACTOR = 2.5;
+const SPLIT_INSTRUMENTAL_GAP_FACTOR = 3.5;
 const INT_CONFIDENT_ERROR = 0.25;
 const TEMPO_SWITCH_MARGIN = 0.28;
 
@@ -409,6 +415,71 @@ function computeSongMedianGap(lines: readonly LyricLine[]): { positive: number[]
 }
 
 /**
+ * Choose a clean bar count for a spotted instrumental or outro gap that stays close to
+ * `estimatedStart` while preferring boundaries where both the preceding vocal section
+ * and the spotted gap land on regular 4-bar phrases.
+ */
+function refineGapBoundary(
+  ownerStart: number,
+  lastLineTime: number,
+  estimatedStart: number,
+  gapEnd: number,
+  ownerRuns: SectionTiming['runs'],
+  gapRuns: SectionTiming['runs'],
+  baseSnap: BarSnapResult,
+  minBars: number,
+): { start: number; snap: BarSnapResult } {
+  const baseStart = Math.max(lastLineTime, gapEnd - secondsInBars(gapRuns, baseSnap.bars));
+  if (ownerStart >= lastLineTime || !ownerRuns[0].bpm || !gapRuns[0].bpm) {
+    return { start: baseStart, snap: baseSnap };
+  }
+  const ownerBarSec = barLength(ownerRuns.at(-1)!);
+  const gapBarSec = barLength(gapRuns[0]);
+  const baseOwnerRaw = barsInSeconds(ownerRuns, baseStart - ownerStart);
+  const baseOwnerSnap = snapBarCount(baseOwnerRaw);
+  // If both sides are already confident multiples of 4, keep the base placement.
+  if (
+    baseSnap.snappedToMultipleOf4 &&
+    baseSnap.confident &&
+    baseOwnerSnap?.snappedToMultipleOf4 &&
+    baseOwnerSnap.confident
+  ) {
+    return { start: baseStart, snap: baseSnap };
+  }
+  let bestStart = baseStart;
+  let bestSnap = baseSnap;
+  let bestCost = Infinity;
+  const lo = Math.max(minBars, baseSnap.bars - 2);
+  const hi = baseSnap.bars + 2;
+  for (let candBars = lo; candBars <= hi; candBars++) {
+    // Only adjust away from baseSnap when the candidate lands BOTH sides on multiples of 4.
+    if (candBars % 4 !== 0) continue;
+    const candStart = gapEnd - secondsInBars(gapRuns, candBars);
+    if (candStart < lastLineTime + 0.15 * ownerBarSec) continue;
+    if (candStart > estimatedStart + 1.5 * gapBarSec) continue;
+    if (candStart <= ownerStart + ownerBarSec) continue;
+    const ownerRaw = barsInSeconds(ownerRuns, candStart - ownerStart);
+    const ownerSnap = snapBarCount(ownerRaw);
+    if (!ownerSnap || ownerSnap.bars % 4 !== 0 || ownerSnap.errorBars > 0.35) continue;
+    const estDrift = Math.abs(candStart - estimatedStart) / gapBarSec;
+    if (estDrift > 1.25) continue;
+    const cost = estDrift * 0.75 + ownerSnap.errorBars * 1.4;
+    if (cost < bestCost) {
+      bestCost = cost;
+      bestStart = candStart;
+      bestSnap = {
+        bars: candBars,
+        rawBars: baseSnap.rawBars,
+        confident: ownerSnap.confident && estDrift <= 0.85,
+        snappedToMultipleOf4: true,
+        errorBars: Math.abs(candBars - baseSnap.rawBars),
+      };
+    }
+  }
+  return { start: bestStart, snap: bestSnap };
+}
+
+/**
  * Spot Intro, Instrumental, and Outro sections from LRCLIB timestamps + BPM.
  * Respects `dismissedSpots` so deleted spotted sections stay deleted on recalculation.
  * Mutates `sections` in place and returns trimmed boundary times for bar-count math.
@@ -453,7 +524,7 @@ export function spotTimingGapsInSections(
   if (startsWithIntro) {
     ctx.spottedSpans.set(existingIntro.id, { start: 0, end: firstTime });
   } else if (
-    introRaw >= MIN_INTRO_OUTRO_RAW_BARS &&
+    introRaw >= MIN_INTRO_RAW_BARS &&
     !dismissed.has('intro') &&
     existingIntro?.role !== 'intro' &&
     sections.length < 300
@@ -484,7 +555,7 @@ export function spotTimingGapsInSections(
   if (positive.length >= 2 && songMedian > 0) {
     for (let i = 0; i < lines.length - 1; i++) {
       const gap = lines[i + 1].time! - lines[i].time!;
-      if (gap < songMedian * INSTRUMENTAL_GAP_FACTOR) continue;
+      if (gap < songMedian * 2.1) continue;
 
       const at = i + 1;
       const spotKey = `instrumental:${at}`;
@@ -506,8 +577,9 @@ export function spotTimingGapsInSections(
       const owner = visible[ownerIdx];
       // Check if an existing lyric-free section (previously spotted or manual) already occupies this gap.
       const nextVisible = visible[ownerIdx + 1];
+      const atBoundary = at === ownerRange.end;
       const alreadyOccupied =
-        at === ownerRange.end &&
+        atBoundary &&
         nextVisible &&
         nextVisible.lines.length === 0 &&
         (nextVisible.spotKey === spotKey ||
@@ -515,7 +587,7 @@ export function spotTimingGapsInSections(
 
       // Splitting would reassign authored timing to just the first half.
       if (
-        at !== ownerRange.end &&
+        !atBoundary &&
         (!canAutoUpdateBars(owner) || owner.changes.length || owner.bpmScope === 'section')
       )
         continue;
@@ -532,11 +604,48 @@ export function spotTimingGapsInSections(
       );
       const estimatedInstStart = lines[i].time! + lineAllowance;
       const instEnd = vocalStart(at);
-      const instRaw = barsInSeconds(runs, instEnd - estimatedInstStart);
-      if (!alreadyOccupied && instRaw < MIN_INSTRUMENTAL_RAW_BARS) continue;
-      const snap = snapBarCount(instRaw);
-      if (!snap) continue;
-      const instStart = Math.max(lines[i].time!, instEnd - secondsInBars(runs, snap.bars));
+      const instSeconds = instEnd - estimatedInstStart;
+      const instRaw = barsInSeconds(runs, instSeconds);
+      if (!alreadyOccupied) {
+        if (atBoundary) {
+          const standardGap =
+            gap >= songMedian * INSTRUMENTAL_GAP_FACTOR &&
+            instRaw >= MIN_INSTRUMENTAL_RAW_BARS &&
+            instSeconds >= MIN_INSTRUMENTAL_SECONDS;
+          // Slow ballads can have long line spacing (e.g. 5-6s) where a true 4-bar solo
+          // is 12+ seconds long even if slightly below 2.5x the line cadence.
+          const slowSongSolo =
+            gap >= songMedian * 2.1 && instRaw >= MIN_INSTRUMENTAL_RAW_BARS && instSeconds >= 12;
+          if (!standardGap && !slowSongSolo) continue;
+        } else {
+          if (
+            gap < songMedian * SPLIT_INSTRUMENTAL_GAP_FACTOR ||
+            instRaw < MIN_SPLIT_INSTRUMENTAL_RAW_BARS ||
+            instSeconds < MIN_SPLIT_INSTRUMENTAL_SECONDS
+          )
+            continue;
+        }
+      }
+      const baseSnap = snapBarCount(instRaw);
+      if (!baseSnap) continue;
+      const ownerStart = vocalStart(ownerRange.start);
+      const refined = alreadyOccupied
+        ? {
+            start: Math.max(lines[i].time!, instEnd - secondsInBars(runs, baseSnap.bars)),
+            snap: baseSnap,
+          }
+        : refineGapBoundary(
+            ownerStart,
+            lines[i].time!,
+            estimatedInstStart,
+            instEnd,
+            timing.runs,
+            runs,
+            baseSnap,
+            4,
+          );
+      const instStart = refined.start;
+      const snap = refined.snap;
 
       if (alreadyOccupied) {
         ctx.trimmedEndTimes.set(owner.id, instStart);
@@ -647,10 +756,29 @@ export function spotTimingGapsInSections(
       const estimatedOutroStart = lastLineTime + lineAllowance;
       const outroSeconds = duration - estimatedOutroStart;
       const outroRaw = barsInSeconds(runs, outroSeconds);
-      const outroSnap = outroRaw >= MIN_INTRO_OUTRO_RAW_BARS ? snapBarCount(outroRaw) : null;
-      const outroStart = outroSnap
-        ? Math.max(lastLineTime, duration - secondsInBars(runs, outroSnap.bars))
-        : estimatedOutroStart;
+      const baseOutroSnap =
+        outroRaw >= MIN_OUTRO_RAW_BARS && outroSeconds >= MIN_OUTRO_SECONDS
+          ? snapBarCount(outroRaw)
+          : null;
+      const refinedOutro =
+        baseOutroSnap && !endsWithEmptyOutro
+          ? refineGapBoundary(
+              vocalStart(lastVocalRange.start),
+              lastLineTime,
+              estimatedOutroStart,
+              duration,
+              timing.runs,
+              runs,
+              baseOutroSnap,
+              3,
+            )
+          : null;
+      const outroSnap = refinedOutro?.snap ?? baseOutroSnap;
+      const outroStart = refinedOutro
+        ? refinedOutro.start
+        : outroSnap
+          ? Math.max(lastLineTime, duration - secondsInBars(runs, outroSnap.bars))
+          : estimatedOutroStart;
       if (endsWithEmptyOutro && outroSeconds > 0) {
         ctx.trimmedEndTimes.set(lastVocal.id, outroStart);
         ctx.spottedSpans.set(lastSection.id, { start: outroStart, end: duration });
@@ -697,6 +825,7 @@ export function computeSectionSpans(
     duration?: number | null;
     trimmedEndTimes?: ReadonlyMap<string, number>;
     spottedSpans?: ReadonlyMap<string, { start: number; end: number }>;
+    alignGrid?: boolean;
   } = {},
 ): Map<string, SectionSpan> {
   const spans = new Map<string, SectionSpan>();
@@ -781,38 +910,8 @@ export function computeSectionSpans(
     }
   }
 
-  // A short phrase followed by an equally long excess can indicate an early vocal.
-  // Move their shared boundary only when both sides support the same downbeat.
-  for (let i = 1; i < visible.length; i++) {
-    const prev = visible[i - 1],
-      current = visible[i];
-    const left = spans.get(prev.id),
-      right = spans.get(current.id);
-    if (
-      !left ||
-      !right ||
-      left.end !== right.start ||
-      current.pickupBeats !== undefined ||
-      current.vocalDelayBeats !== undefined ||
-      !current.lines.length ||
-      !prev.lines.length
-    )
-      continue;
-    const before = timings.get(prev.id)!.runs,
-      after = timings.get(current.id)!.runs;
-    if (!before[0].bpm || !after[0].bpm) continue;
-    const raw = barsInSeconds(before, left.end - left.start);
-    const counted = sectionBars(prev);
-    const target = counted && !prev.barsAuto ? counted : Math.ceil(raw / 4) * 4;
-    if (target - raw < 0.12 || target - raw > 0.75) continue;
-    const boundary = left.start + secondsInBars(before, target);
-    const remaining = barsInSeconds(after, right.end - boundary);
-    const written = sectionBars(current);
-    const expected = written && !current.barsAuto ? written : Math.round(remaining / 4) * 4;
-    if (expected > 0 && Math.abs(remaining - expected) < 0.09) {
-      spans.set(prev.id, { start: left.start, end: boundary });
-      spans.set(current.id, { start: boundary, end: right.end });
-    }
+  if (options.alignGrid !== false) {
+    alignBoundariesToBarGrid(visible, source, timings, spans);
   }
   followCountedBars(
     visible,
@@ -822,6 +921,189 @@ export function computeSectionSpans(
       sectionLyricLines(section, source).find((line) => line.time !== null)?.time ?? undefined,
   );
   return spans;
+}
+
+/**
+ * Globally align vocal section boundaries to the song's inferred bar-grid phase so
+ * early vocal pickups and late vocal delays across multi-section chains land cleanly
+ * on regular 4-bar downbeats without altering drummer-entered vocal offsets or counts.
+ */
+function alignBoundariesToBarGrid(
+  visible: readonly Section[],
+  source: LyricSource,
+  timings: ReadonlyMap<string, SectionTiming>,
+  spans: Map<string, SectionSpan>,
+): void {
+  // Split into contiguous constant-tempo runs with known spans.
+  let runStart = 0;
+  while (runStart < visible.length) {
+    const first = visible[runStart];
+    const firstSpan = spans.get(first.id);
+    const firstTiming = timings.get(first.id);
+    if (!firstSpan || !firstTiming?.runs[0].bpm || firstTiming.runs.length > 1) {
+      runStart++;
+      continue;
+    }
+    const baseTempo = firstTiming.runs[0];
+    const barSec = barLength(baseTempo);
+    let runEnd = runStart + 1;
+    while (runEnd < visible.length) {
+      const prev = visible[runEnd - 1];
+      const curr = visible[runEnd];
+      const prevSpan = spans.get(prev.id);
+      const currSpan = spans.get(curr.id);
+      const currTiming = timings.get(curr.id);
+      if (
+        !prevSpan ||
+        !currSpan ||
+        prevSpan.end !== currSpan.start ||
+        !currTiming?.runs[0].bpm ||
+        currTiming.runs.length > 1 ||
+        Math.abs(barLength(currTiming.runs[0]) - barSec) > 1e-4
+      ) {
+        break;
+      }
+      runEnd++;
+    }
+
+    const M = runEnd - runStart;
+    if (M >= 2) {
+      const runSecs = visible.slice(runStart, runEnd);
+      const T = [spans.get(runSecs[0].id)!.start, ...runSecs.map((s) => spans.get(s.id)!.end)];
+      const rawBars = runSecs.map((_, k) => (T[k + 1] - T[k]) / barSec);
+
+      // Preserve genuinely odd-phrased songs where almost every section already lands
+      // right on an exact integer bar count (e.g. 5, 10, 5, 7 bars).
+      const exactIntCount = rawBars.filter((r) => Math.abs(r - Math.round(r)) < 0.08).length;
+      const mult4Count = rawBars.filter((r) => {
+        const snap = snapBarCount(r);
+        return snap?.snappedToMultipleOf4 && snap.confident;
+      }).length;
+      const genuinelyOddPhrased = exactIntCount === M && mult4Count * 2 < M;
+
+      if (!genuinelyOddPhrased) {
+        // Estimate the song's consensus bar-grid phase phi in [0, barSec) via circular mean
+        // of internal boundary timestamps modulo one bar.
+        let sinSum = 0;
+        let cosSum = 0;
+        for (let i = 1; i < M; i++) {
+          const angle = (2 * Math.PI * (T[i] % barSec)) / barSec;
+          cosSum += Math.cos(angle);
+          sinSum += Math.sin(angle);
+        }
+        const phi =
+          ((((Math.atan2(sinSum, cosSum) / (2 * Math.PI)) * barSec) % barSec) + barSec) % barSec;
+
+        const lastLines = runSecs.map((s) =>
+          s.lines.length ? (sectionLyricLines(s, source).at(-1)?.time ?? null) : null,
+        );
+
+        const cands: number[][] = [[T[0]]];
+        for (let i = 1; i < M; i++) {
+          const prev = runSecs[i - 1];
+          const curr = runSecs[i];
+          const opts = [T[i]];
+          const prevManual = Boolean(sectionBars(prev) && !prev.barsAuto);
+          const currManual = Boolean(sectionBars(curr) && !curr.barsAuto);
+          const lockedBoundary =
+            !curr.lines.length ||
+            curr.pickupBeats !== undefined ||
+            curr.vocalDelayBeats !== undefined ||
+            prevManual ||
+            currManual;
+
+          if (!lockedBoundary) {
+            const leftSnap = snapBarCount(rawBars[i - 1]);
+            const rightSnap = snapBarCount(rawBars[i]);
+            const bothCleanMult4 =
+              leftSnap?.snappedToMultipleOf4 &&
+              leftSnap.confident &&
+              rightSnap?.snappedToMultipleOf4 &&
+              rightSnap.confident;
+            // Never shrink or warp an already-clean 4-bar spotted Intro.
+            const cleanIntro =
+              i === 1 &&
+              prev.role === 'intro' &&
+              prev.lines.length === 0 &&
+              leftSnap?.snappedToMultipleOf4 &&
+              leftSnap.confident;
+            const bothShortExact =
+              Math.abs(rawBars[i - 1] - Math.round(rawBars[i - 1])) < 0.08 &&
+              Math.abs(rawBars[i] - Math.round(rawBars[i])) < 0.08 &&
+              (rawBars[i - 1] < 7.5 || rawBars[i] < 6.5);
+
+            if (!bothCleanMult4 && !cleanIntro && !bothShortExact) {
+              // Add both consensus bar-grid phase points and direct 4-bar downbeat points
+              // relative to T[i-1] (covers songs with only 2-3 sections where phase is noisy).
+              const rawOpts: number[] = [];
+              const kCenter = Math.round((T[i] - phi) / barSec);
+              for (let dk = -2; dk <= 1; dk++) rawOpts.push(phi + (kCenter + dk) * barSec);
+              const ceil4 = Math.ceil(rawBars[i - 1] / 4) * 4;
+              const floor4 = Math.floor(rawBars[i - 1] / 4) * 4;
+              if (ceil4 > 0) rawOpts.push(T[i - 1] + ceil4 * barSec);
+              if (floor4 >= 4) rawOpts.push(T[i - 1] + floor4 * barSec);
+
+              for (const t of rawOpts) {
+                const shiftBars = (t - T[i]) / barSec;
+                if (shiftBars < -1.85 || shiftBars > 0.85) continue;
+                if (lastLines[i - 1] !== null && t < lastLines[i - 1]! - 0.15 * barSec) continue;
+                if (t <= T[i - 1] + 0.8 * barSec || t >= T[i + 1] - 0.8 * barSec) continue;
+                if (!opts.some((o) => Math.abs(o - t) < 0.05 * barSec)) opts.push(t);
+              }
+            }
+          }
+          cands.push(opts);
+        }
+        cands.push([T[M]]);
+
+        const dp: number[][] = cands.map((c) => new Array<number>(c.length).fill(Infinity));
+        const back: number[][] = cands.map((c) => new Array<number>(c.length).fill(0));
+        dp[0][0] = 0;
+
+        const segCost = (t0: number, t1: number, bookend: boolean) => {
+          const raw = (t1 - t0) / barSec;
+          if (raw < 0.8) return 100;
+          const snap = snapBarCount(raw);
+          if (!snap) return 100;
+          const intErr = Math.abs(raw - Math.round(raw));
+          let pen = snap.errorBars * 2.2;
+          if (snap.bars % 4 === 0) pen += 0;
+          else if (snap.bars % 2 === 0) pen += bookend ? 0.35 : 0.75;
+          else pen += bookend ? 0.7 : 1.45;
+          if (intErr > 0.25) pen += 0.6;
+          return pen;
+        };
+
+        for (let i = 1; i <= M; i++) {
+          for (let c = 0; c < cands[i].length; c++) {
+            const t1 = cands[i][c];
+            const shiftBars = Math.abs(t1 - T[i]) / barSec;
+            const shiftCost = c === 0 ? 0 : 0.22 + (t1 > T[i] ? 0.55 : 0.32) * shiftBars;
+            for (let p = 0; p < cands[i - 1].length; p++) {
+              const t0 = cands[i - 1][p];
+              if (t1 <= t0 + 0.5 * barSec) continue;
+              const cost = dp[i - 1][p] + segCost(t0, t1, i === 1 || i === M) + shiftCost;
+              if (cost < dp[i][c]) {
+                dp[i][c] = cost;
+                back[i][c] = p;
+              }
+            }
+          }
+        }
+
+        const solved = new Array<number>(M + 1);
+        let cur = 0;
+        for (let i = M; i >= 0; i--) {
+          solved[i] = cands[i][cur];
+          cur = back[i][cur];
+        }
+        for (let k = 0; k < M; k++) {
+          spans.set(runSecs[k].id, { start: solved[k], end: solved[k + 1] });
+        }
+      }
+    }
+    runStart = runEnd;
+  }
 }
 
 /** How far a counted section may move the boundary after it. A bigger gap
@@ -973,11 +1255,10 @@ function chartTempoFit(chart: Chart, duration?: number | null) {
     )
   )
     return null;
-  const spans = computeSectionSpans(
-    chart.content.sections,
-    chart.source,
-    timingOptions(chart.content, duration),
-  );
+  const spans = computeSectionSpans(chart.content.sections, chart.source, {
+    ...timingOptions(chart.content, duration),
+    alignGrid: false,
+  });
   const durations = [...spans.values()].map((span) => span.end - span.start);
   if (durations.length < 2) return null;
   const { meter, tempoUnit } = chart.content;
