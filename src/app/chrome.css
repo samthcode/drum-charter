@@ -4274,7 +4274,13 @@ html[data-scroll-locked='true'] .sheet-head {
   .gig-crumb a svg {
     flex: none;
   }
-  .gig-crumb span {
+  .gig-crumb a span {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .gig-crumb > span {
     flex-shrink: 0;
     font-variant-numeric: tabular-nums;
   }

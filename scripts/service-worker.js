@@ -148,7 +148,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(asset(event, url.pathname));
   } else if (
     request.mode === 'navigate' &&
-    /^\/(?:$|(?:search|songs|library|new|charts|setlists|sheet-music|recently-deleted|settings)(?:\/|$))/.test(
+    /^\/(?:$|(?:search|songs|library|new|charts|setlists|sheet-music|recently-deleted|settings|s)(?:\/|$))/.test(
       url.pathname,
     )
   ) {

@@ -19,6 +19,7 @@ import {
   readPreferences,
   resetPreferences,
   restorePreset,
+  SETTINGS_GROUPS,
   SETTINGS_GROUP_KEYS,
   undoReset,
   MAX_PRESETS,
@@ -120,6 +121,22 @@ describe('PreferencesSchema', () => {
         recentRows: 4,
       }).success,
     ).toBe(true);
+  });
+});
+
+describe('the lyric notice', () => {
+  it('counts as unseen until accepted, and stays accepted through storage and backups', () => {
+    for (const parse of [parsePreferences, (input: unknown) => PreferencesSchema.parse(input)]) {
+      expect(parse({}).lyricsNoticeSeen).toBe(false);
+      const accepted = { ...DEFAULT_PREFERENCES, lyricsNoticeSeen: true };
+      expect(parse(JSON.parse(JSON.stringify(accepted))).lyricsNoticeSeen).toBe(true);
+    }
+    expect(parsePreferences({ lyricsNoticeSeen: 'yes' }).lyricsNoticeSeen).toBe(false);
+  });
+
+  it('never belongs to a settings preset', () => {
+    const accepted = { ...DEFAULT_PREFERENCES, lyricsNoticeSeen: true };
+    expect(presetValues(accepted, SETTINGS_GROUPS)).not.toHaveProperty('lyricsNoticeSeen');
   });
 });
 

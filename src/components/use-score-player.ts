@@ -166,7 +166,7 @@ export function useSpaceToPlay(toggle: () => void, within: RefObject<HTMLElement
     const top = [...document.querySelectorAll('dialog[open]')].at(-1);
     const target = event.target instanceof Element ? event.target : null;
     if (
-      !top?.contains(within.current) ||
+      (top && !top.contains(within.current)) ||
       target?.closest('input:not([type="range"]), textarea, select, [contenteditable]') ||
       (tabbed.current && target?.closest('button, a, summary'))
     )

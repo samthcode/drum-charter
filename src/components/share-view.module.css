@@ -1,0 +1,95 @@
+.status {
+  width: 100%;
+  max-width: calc(760px - var(--page-inset-left) - var(--page-inset-right));
+  align-self: center;
+  margin: 0 0 12px;
+  color: #b3b3b3;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.status p {
+  margin: 0;
+}
+.status p:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+}
+.detailFold {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+}
+.detailFold > div {
+  min-height: 0;
+  overflow: hidden;
+}
+.detailFold[data-away='true'] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.detail {
+  padding-top: 4px;
+}
+.saveAction {
+  min-width: 138px;
+  justify-content: center;
+}
+@media (prefers-reduced-motion: reduce) {
+  .detailFold {
+    transition: none;
+  }
+}
+.again {
+  min-height: 44px;
+  margin: -12px -6px;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.position {
+  flex: none;
+  width: 40px;
+}
+.score {
+  max-width: 860px;
+  padding-bottom: calc(170px + var(--dock-bottom));
+}
+.head {
+  margin: 20px 0;
+}
+.head h1 {
+  margin: 0 0 5px;
+  font-size: 29px;
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+}
+.head p {
+  margin: 0;
+}
+/* Music scrolls away under the player as well as the dock. */
+:global(.app-shell):has(.score) {
+  --fade-solid: calc(var(--pill-height, 54px) + 62px + var(--dock-bottom));
+}
+/* The player sits on the dock as it does on a sheet's own actions. */
+.player {
+  width: 100%;
+  margin-bottom: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--canvas);
+  pointer-events: auto;
+}
+.player > div {
+  border-top: 0;
+}

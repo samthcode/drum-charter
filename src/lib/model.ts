@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { AppearanceSchema } from './appearance';
 import { DrumSheetSchema, ScoreFolderSchema } from './drum-schema';
 import { PreferencesSchema } from './preferences';
+import { MAX_LRCLIB_ID, MAX_PAST_LYRICS } from './lrclib-source';
 import { ROLES, adoptPickupText } from './model-core';
 import {
   ChartEditsSchema,
@@ -32,12 +33,17 @@ const optionalNumber = z.number().positive().max(999).nullable();
 // Optional v1 drum notation on a section or written cue. Not capped per owner: merging two
 // owners must never truncate music. Each sheet bounds itself, and backups stay under 20 MB.
 const sheets = z.array(DrumSheetSchema).optional();
+export const LrclibIdSchema = z.number().int().positive().max(MAX_LRCLIB_ID);
 export const LineSchema = z.object({
   id,
   text: z.string().max(5000),
   stanza: z.number().int().min(0),
   time: z.number().min(0).nullable(),
 });
+const PastLyricsSchema = z
+  .array(LineSchema.pick({ id: true, text: true }))
+  .max(MAX_PAST_LYRICS)
+  .optional();
 export const MarkerSchema = z.object({
   at: z.number().int().min(0),
   name: short,
@@ -48,6 +54,8 @@ export const SourceSchema = z.object({
   lines: z.array(LineSchema).max(800),
   markers: z.array(MarkerSchema).max(300),
   provider: z.enum(['manual', 'demo', 'lrclib']),
+  // Optional v1 LRCLIB record ID, so shared lyrics can be fetched again rather than sent.
+  lrclibId: LrclibIdSchema.optional(),
   attribution: short,
   url: z.string().max(1000),
   // Legacy v1 export-inclusion flag; this is not evidence of a copyright licence.
@@ -229,6 +237,8 @@ export const ChartSchema = z.object({
   updatedAt: z.string().datetime(),
   source: SourceSchema,
   originalSource: SourceSchema.optional(),
+  // Optional v1: LRCLIB lines from earlier editions that section copies may still hold.
+  pastLyrics: PastLyricsSchema,
   initialTimingPending: z.boolean().optional(),
   content: ChartContentSchema,
   workspace: WorkspaceSchema.nullable(),
@@ -264,6 +274,7 @@ export const VersionSchema = z.object({
   sourceWarnings: z.array(z.string().max(1000)).max(100).default([]),
   // New snapshots retain lyrics-only songs; older v1 snapshots derive lyrics from sections.
   source: SourceSchema.optional(),
+  pastLyrics: PastLyricsSchema,
 });
 export const SetlistEntryViewSchema = z.enum(['chart', 'lyrics']);
 export const SetlistSchema = z.object({
