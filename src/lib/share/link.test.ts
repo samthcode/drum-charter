@@ -11,7 +11,9 @@ import {
   QR_LIMIT,
   shareChart,
   shareLyrics,
+  shareMediaNote,
   shareSize,
+  shareSongs,
   shareSummary,
 } from './link';
 
@@ -165,5 +167,58 @@ describe('what a share sheet says', () => {
       { at: { bar: 0, beat: 0, tick: 0 }, kind: 'tempo', bpm: 93, unit: 'quarter' },
     ];
     expect(shareSummary({ kind: 'score', sheet })).toBe('Drums · 1 bar · 12/8 · 93 BPM');
+  });
+
+  it('lists unique songs in a shared item', () => {
+    expect(shareSongs({ kind: 'score', sheet: newDrumSheet('4/4') })).toEqual([]);
+    const first = charted(1);
+    const second = charted(2);
+    expect(shareSongs({ kind: 'chart', ...first })).toEqual([first.song]);
+    expect(
+      shareSongs(set(first, second, { ...first, chart: structuredClone(first.chart) })),
+    ).toEqual([first.song, second.song]);
+  });
+
+  it('notes local audio and YouTube links that stay behind', () => {
+    expect(shareMediaNote({ kind: 'score', audio: 1, youtube: 1 }, 'qr')).toBe('');
+    expect(shareMediaNote({ kind: 'chart', audio: 0, youtube: 0 }, 'qr')).toBe('');
+    expect(shareMediaNote({ kind: 'chart', audio: 1, youtube: 0 }, 'qr')).toBe(
+      'The audio file stays on this device.',
+    );
+    expect(shareMediaNote({ kind: 'chart', audio: 0, youtube: 1 }, 'link')).toBe(
+      'The YouTube link stays on this device.',
+    );
+    expect(shareMediaNote({ kind: 'chart', audio: 1, youtube: 1 }, 'qr')).toBe(
+      'The audio file and YouTube link stay on this device.',
+    );
+    // Backups still keep YouTube links, so only local audio is noted when too large for a link.
+    expect(shareMediaNote({ kind: 'chart', audio: 0, youtube: 1 }, 'none')).toBe('');
+    expect(shareMediaNote({ kind: 'chart', audio: 1, youtube: 1 }, 'none')).toBe(
+      'The audio file isn’t included in backups.',
+    );
+
+    expect(shareMediaNote({ kind: 'setlist', audio: 0, youtube: 0 }, 'qr')).toBe('');
+    expect(shareMediaNote({ kind: 'setlist', audio: 1, youtube: 0 }, 'qr')).toBe(
+      '1 audio file stays on this device.',
+    );
+    expect(shareMediaNote({ kind: 'setlist', audio: 2, youtube: 0 }, 'link')).toBe(
+      '2 audio files stay on this device.',
+    );
+    expect(shareMediaNote({ kind: 'setlist', audio: 0, youtube: 1 }, 'qr')).toBe(
+      '1 YouTube link stays on this device.',
+    );
+    expect(shareMediaNote({ kind: 'setlist', audio: 0, youtube: 3 }, 'qr')).toBe(
+      '3 YouTube links stay on this device.',
+    );
+    expect(shareMediaNote({ kind: 'setlist', audio: 1, youtube: 2 }, 'qr')).toBe(
+      '1 audio file and 2 YouTube links stay on this device.',
+    );
+    expect(shareMediaNote({ kind: 'setlist', audio: 0, youtube: 2 }, 'none')).toBe('');
+    expect(shareMediaNote({ kind: 'setlist', audio: 1, youtube: 2 }, 'none')).toBe(
+      '1 audio file isn’t included in backups.',
+    );
+    expect(shareMediaNote({ kind: 'setlist', audio: 2, youtube: 0 }, 'none')).toBe(
+      '2 audio files aren’t included in backups.',
+    );
   });
 });

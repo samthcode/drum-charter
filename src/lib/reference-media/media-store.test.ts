@@ -5,6 +5,7 @@ import { emptyLibrary, newChart, newSong } from '../model';
 import { forgetDeleted, moveToDeleted } from '../recently-deleted';
 import {
   clearAudio,
+  countAudio,
   dropAudio,
   dropAudioOf,
   isTemporary,
@@ -32,6 +33,23 @@ describe('audio files beside the library', () => {
     await dropAudio('a');
     expect(await readAudio('a')).toBeNull();
     expect(await readAudioFile('a')).toBeNull();
+  });
+
+  it('counts unique songs with kept or temporary audio files', async () => {
+    expect(await countAudio([])).toBe(0);
+    await keepAudio('a', { details, file: file() });
+    expect(await countAudio(['a', 'a', 'missing'])).toBe(1);
+
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => {
+      throw new DOMException('Full', 'QuotaExceededError');
+    });
+    expect(await keepAudio('b', { details, file: file() })).toBe(false);
+    vi.restoreAllMocks();
+
+    expect(await countAudio(['a', 'b', 'b', 'missing'])).toBe(2);
+    expect(await countAudio(['b'])).toBe(1);
+    await dropAudio('b');
+    expect(await countAudio(['a', 'b'])).toBe(1);
   });
 
   it('starts afresh over files an earlier build kept another way', async () => {

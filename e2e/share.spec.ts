@@ -6,6 +6,7 @@ import { matchSource, type LyricsMatch } from '../src/lib/lyrics';
 import { emptyLibrary, newChart, newSection, newSong, uid, type Library } from '../src/lib/model';
 import { parseLyrics } from '../src/lib/sectioning';
 import { moreAction, pillAtRest, seeWhatIsThere } from './pill-helpers';
+import { drumWav } from './reference-fixture';
 
 const WORDS = [
   ...['Morning rattles gently past', 'Copper kettles hum politely', 'Nobody answers the doorbell'],
@@ -548,4 +549,55 @@ test('the share sheet and the shared pages fit a phone, either way up', async ({
     await pillAtRest(page);
     expect(await fits()).toBe(true);
   }
+});
+
+test('the share sheet notes local audio and YouTube links that stay on this device', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const { library, lanterns, setlist } = fixture();
+  library.songs[0].youtubeId = 'aB3_dE-9xyZ';
+  await importLibrary(page, library);
+
+  // YouTube link alone on a chart.
+  await openShare(page, lanterns.id, 'Lanterns');
+  await expect(sheetOf(page, 'Lanterns')).toContainText('The YouTube link stays on this device.');
+  await sheetOf(page, 'Lanterns')
+    .getByRole('button', { name: 'Close dialog', exact: true })
+    .click();
+  await pillAtRest(page);
+
+  // Add a local audio file to the same song and check both chart and setlist share sheets.
+  await moreAction(page, /^Reference audio/);
+  const mediaSheet = page.getByRole('dialog', { name: 'Reference audio & video' });
+  await mediaSheet.getByLabel('Audio file').setInputFiles(drumWav({ bpm: 120, seconds: 4 }));
+  await expect(mediaSheet.getByText('rehearsal take.wav')).toBeVisible();
+  await mediaSheet.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await pillAtRest(page);
+
+  for (const size of [
+    { width: 360, height: 780 },
+    { width: 667, height: 375 },
+    { width: 667, height: 331 },
+    { width: 1280, height: 800 },
+  ]) {
+    await page.setViewportSize(size);
+    await openShare(page, lanterns.id, 'Lanterns');
+    const sheet = sheetOf(page, 'Lanterns');
+    await expect(sheet).toContainText('The audio file and YouTube link stay on this device.');
+    const plate = (await code(page, 'Lanterns').boundingBox())!;
+    const bar = (await sheet.locator('.pill-sheet-bar').boundingBox())!;
+    expect(plate.y).toBeGreaterThanOrEqual(0);
+    expect(plate.y + plate.height).toBeLessThanOrEqual(bar.y + 1);
+  }
+
+  // Setlist counts unique songs with local audio and YouTube links.
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto(`/setlists/${setlist.id}`);
+  await page.getByRole('button', { name: 'Setlist options', exact: true }).click();
+  await page.getByRole('button', { name: 'Share', exact: true }).click();
+  await expect(code(page, 'Friday Night')).toBeVisible();
+  await expect(sheetOf(page, 'Friday Night')).toContainText(
+    '1 audio file and 1 YouTube link stay on this device.',
+  );
 });

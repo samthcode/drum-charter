@@ -8,12 +8,15 @@ import { pluralize } from '@/lib/format';
 import { fileSlug } from '@/lib/library-store';
 import { emptyLibrary, type Library } from '@/lib/model-core';
 import { prefersReducedMotion } from '@/lib/motion';
+import { countAudio } from '@/lib/reference-media/media-store';
 import type { Sharing } from '@/lib/share/codec';
 import {
   makeShareLink,
   shareChart,
   shareLyrics,
+  shareMediaNote,
   shareSetlist,
+  shareSongs,
   shareSummary,
   shareTitle,
   type ShareLink,
@@ -155,8 +158,14 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
   const { item, summary } = subject;
   const title = shareTitle(item);
   const lyrics = useMemo(() => shareLyrics(item), [item]);
+  const songs = useMemo(() => shareSongs(item), [item]);
+  const youtubeCount = useMemo(
+    () => songs.filter((song) => Boolean(song.youtubeId)).length,
+    [songs],
+  );
   const hasLyrics = lyrics.kind !== 'none';
   const [links, setLinks] = useState<Links | typeof FAILED | null>(null);
+  const [audioCount, setAudioCount] = useState(0);
   const [withLyrics, setWithLyrics] = useState(hasLyrics);
   const [copied, setCopied] = useState<'yes' | 'failed' | null>(null);
   const [copyAttempt, setCopyAttempt] = useState(0);
@@ -172,21 +181,33 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
   useEffect(() => {
     let gone = false;
     const { origin } = window.location;
+    const audioPromise = countAudio(songs.map((song) => song.id)).catch(() => 0);
     const make = async () => {
-      const without = await makeShareLink(item, { origin, lyrics: false });
-      return {
-        with: hasLyrics ? await makeShareLink(item, { origin, lyrics: true }) : without,
-        without,
-      };
+      const [without, withResult, audio] = await Promise.all([
+        makeShareLink(item, { origin, lyrics: false }),
+        hasLyrics ? makeShareLink(item, { origin, lyrics: true }) : Promise.resolve(null),
+        audioPromise,
+      ]);
+      return { links: { with: withResult ?? without, without }, audio };
     };
     make().then(
-      (made) => !gone && setLinks(made),
-      () => !gone && setLinks(FAILED),
+      (made) => {
+        if (gone) return;
+        setAudioCount(made.audio);
+        setLinks(made.links);
+      },
+      () => {
+        void audioPromise.then((audio) => {
+          if (gone) return;
+          setAudioCount(audio);
+          setLinks(FAILED);
+        });
+      },
     );
     return () => {
       gone = true;
     };
-  }, [item, hasLyrics]);
+  }, [item, hasLyrics, songs]);
   useEffect(() => () => clearTimeout(resting.current), []);
 
   const notice = useLyricNotice({
@@ -273,6 +294,14 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
     });
 
   const note = lyricsNote(lyrics, withLyrics);
+  const mediaNote = shareMediaNote(
+    { kind: item.kind, audio: audioCount, youtube: youtubeCount },
+    size,
+  );
+  const [keptMediaNote, setKeptMediaNote] = useState(mediaNote);
+  if (mediaNote && keptMediaNote !== mediaNote) setKeptMediaNote(mediaNote);
+  const shownMediaNote = mediaNote || keptMediaNote;
+  const hasMedia = audioCount > 0 || youtubeCount > 0;
   const showQr = size === 'qr';
   const showWithheld = size !== 'none' && lyrics.withheldLines > 0 && (withLyrics || !hasLyrics);
   const showAddress = copied === 'failed' && Boolean(url);
@@ -397,6 +426,22 @@ function Sheet({ subject, onClose }: { subject: Subject; onClose: () => void }) 
                   <p className={`${styles.quiet} ${styles.withheldText}`}>
                     {pluralize(lyrics.withheldLines, 'lyric line')} can’t be sent, as the words may
                     be LRCLIB’s.
+                  </p>
+                </div>
+              </div>
+            )}
+            {hasMedia && (
+              <div
+                className={`${styles.rowFold} ${styles.mediaFold}`}
+                data-away={!mediaNote || undefined}
+                aria-hidden={!mediaNote || undefined}
+              >
+                <div>
+                  <p
+                    className={`${styles.quiet} ${styles.mediaText}`}
+                    data-before-choice={choosable || undefined}
+                  >
+                    {shownMediaNote}
                   </p>
                 </div>
               </div>

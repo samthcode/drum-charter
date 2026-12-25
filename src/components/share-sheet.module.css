@@ -86,19 +86,25 @@
 .bannerFold {
   order: 1;
 }
-/* In portrait, keep withheld-lines notice above the toggle so toggling never shifts the button
-   under the finger on a bottom-anchored sheet. */
+/* In portrait, keep withheld-lines and media notices above the toggle so toggling never shifts
+   the button under the finger on a bottom-anchored sheet. */
 .withheldFold {
   order: 2;
 }
 .withheldText {
   padding-bottom: 10px;
 }
-.choiceRow {
+.mediaFold {
   order: 3;
 }
-.noteFold {
+.mediaText[data-before-choice='true'] {
+  padding-bottom: 10px;
+}
+.choiceRow {
   order: 4;
+}
+.noteFold {
+  order: 5;
 }
 .addressRow {
   order: 6;
@@ -280,7 +286,8 @@
   .choiceRow {
     margin-top: auto;
   }
-  .withheldText {
+  .withheldText,
+  .mediaText[data-before-choice='true'] {
     padding-bottom: 5px;
   }
   .body[data-alone] {

@@ -67,6 +67,56 @@ const chartsOf = (item: Sharing): Chart[] =>
       ? dedupeSharedCharts(item.entries).unique.map(({ chart }) => chart)
       : [];
 
+/** Unique songs inside an item being shared, in the order they appear. */
+export function shareSongs(item: Sharing): Song[] {
+  if (item.kind === 'score') return [];
+  if (item.kind === 'chart') return [item.song];
+  const seen = new Set<string>();
+  const songs: Song[] = [];
+  for (const { song } of item.entries) {
+    if (seen.has(song.id)) continue;
+    seen.add(song.id);
+    songs.push(song);
+  }
+  return songs;
+}
+
+export type ShareMedia = {
+  kind: Sharing['kind'];
+  /** Unique songs with a local audio file kept on this device. */
+  audio: number;
+  /** Unique songs with a linked YouTube video. */
+  youtube: number;
+};
+
+/**
+ * Plain-language note for reference media that stays behind on this device.
+ * Backups (`size === 'none'`) still carry YouTube links, so only local audio is noted there.
+ */
+export function shareMediaNote({ kind, audio, youtube }: ShareMedia, size: ShareSize): string {
+  if (kind === 'score') return '';
+  if (size === 'none') {
+    if (!audio) return '';
+    return kind === 'chart'
+      ? 'The audio file isn’t included in backups.'
+      : `${pluralize(audio, 'audio file')} ${audio === 1 ? 'isn’t' : 'aren’t'} included in backups.`;
+  }
+  if (!audio && !youtube) return '';
+  if (kind === 'chart') {
+    if (audio && youtube) return 'The audio file and YouTube link stay on this device.';
+    return audio
+      ? 'The audio file stays on this device.'
+      : 'The YouTube link stays on this device.';
+  }
+  if (audio && youtube) {
+    return `${pluralize(audio, 'audio file')} and ${pluralize(youtube, 'YouTube link')} stay on this device.`;
+  }
+  if (audio) {
+    return `${pluralize(audio, 'audio file')} ${audio === 1 ? 'stays' : 'stay'} on this device.`;
+  }
+  return `${pluralize(youtube, 'YouTube link')} ${youtube === 1 ? 'stays' : 'stay'} on this device.`;
+}
+
 export function shareLyrics(item: Sharing): ShareLyrics {
   const kinds = new Set<'matched' | 'typed'>();
   const result: ShareLyrics = { kind: 'none', withheldLines: 0, omittable: false, cues: [] };

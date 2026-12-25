@@ -76,6 +76,23 @@ export async function readAudio(songId: string): Promise<LocalAudio | null> {
   return (await (await database()).get('details', songId)) ?? null;
 }
 
+/** How many of these songs have a kept audio file on this device. */
+export async function countAudio(songIds: readonly string[]): Promise<number> {
+  const unique = [...new Set(songIds)];
+  if (!unique.length) return 0;
+  let kept = 0;
+  const remaining: string[] = [];
+  for (const id of unique) {
+    if (unsaved.has(id)) kept++;
+    else remaining.push(id);
+  }
+  if (!remaining.length) return kept;
+  const tx = (await database()).transaction('details', 'readonly');
+  const keys = await Promise.all(remaining.map((id) => tx.store.getKey(id)));
+  await tx.done;
+  return kept + keys.filter((key) => key !== undefined).length;
+}
+
 export async function readAudioFile(songId: string): Promise<Blob | null> {
   const held = unsaved.get(songId);
   if (held) return held.file;
