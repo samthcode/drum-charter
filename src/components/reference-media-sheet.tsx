@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { ExternalLink, Pause, Play } from 'lucide-react';
+import { ExternalLink, Pause, Play, Scissors } from 'lucide-react';
 import { durationLabel } from '@/lib/format';
 import type { Chart, Song } from '@/lib/model-core';
 import type { FollowTimeline } from '@/lib/play-follow';
+import type { DrumCue } from '@/lib/reference-media/analysis';
 import type { MediaSource, ReferencePlayer } from '@/lib/reference-media/player';
 import { mediaSections, preciseTime, sectionAt } from '@/lib/reference-media/sync';
 import { parseYouTube, youTubeSearches, youTubeWatchUrl } from '@/lib/reference-media/youtube';
@@ -18,6 +19,7 @@ const AUDIO_TYPES = 'audio/*,.mp3,.m4a,.aac,.wav,.flac,.ogg,.opus,.aif,.aiff';
 const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 /** Less sure than this, a tempo is offered with a word of warning. */
 const SURE = 0.35;
+const METER_SURE = 0.45;
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
@@ -106,6 +108,13 @@ function Sync({
   );
 }
 
+function cueGlyph(kind: DrumCue['kind']) {
+  if (kind === 'lift') return '↑';
+  if (kind === 'drop') return '↓';
+  if (kind === 'stop') return 'Stop';
+  return 'Fill';
+}
+
 /** What the file says about itself. Each is an offer: nothing reaches the chart until pressed. */
 function Findings({
   media,
@@ -113,15 +122,17 @@ function Findings({
   chart,
   timeline,
   onUseBpm,
+  onUseMeter,
 }: {
   media: ReferenceMedia;
   player: ReferencePlayer | null;
   chart: Chart;
   timeline: FollowTimeline | null;
   onUseBpm?: (bpm: number) => void;
+  onUseMeter?: (meter: string) => void;
 }) {
   const analysis = media.audio?.analysis;
-  if (media.analysing)
+  if (media.analysing && !analysis)
     return (
       <Group title="In this recording">
         <p className={styles.hint} role="status">
@@ -137,11 +148,22 @@ function Findings({
         </p>
       </Group>
     ) : null;
+
   const { tempo, silence, changes, duration } = analysis;
+  const cues: DrumCue[] =
+    analysis.cues && analysis.cues.length > 0
+      ? analysis.cues
+      : changes.map(({ time, change }) => ({
+          time,
+          kind: change >= 0 ? 'lift' : 'drop',
+          strength: Math.abs(change),
+          label: change >= 0 ? 'Energy lift' : 'Energy drop',
+        }));
+
   const { content } = chart;
   const offset = media.audio!.offset;
-  const say = (bpm: number) =>
-    tempoText({ bpm, meter: content.meter || '4/4', unit: content.tempoUnit });
+  const chartMeter = content.meter || '4/4';
+  const say = (bpm: number) => tempoText({ bpm, meter: chartMeter, unit: content.tempoUnit });
   const readings = tempo
     ? [tempo.bpm, tempo.alternative]
         .filter((bpm) => bpm !== null)
@@ -157,16 +179,43 @@ function Findings({
       label:
         bpm === main ? `Use ${say(bpm)}` : `${bpm < main ? 'Half' : 'Double'} time · ${say(bpm)}`,
     }));
+
+  const stabilityNote =
+    tempo?.stability === 'variable'
+      ? ' · tempo changes'
+      : tempo?.stability === 'drifting'
+        ? ' · drifts slightly'
+        : '';
+
+  const detectedMeter = tempo?.meter && tempo.meter.confidence >= METER_SURE ? tempo.meter : null;
+  const meterMatches = detectedMeter !== null && detectedMeter.meter === chartMeter;
+
   // The beat to call bar 1: the first one, unless the sound starts well before any beat does.
   const starts = [
-    ...(tempo ? [{ label: 'first beat', time: tempo.firstBeat }] : []),
-    { label: 'first sound', time: silence.start },
+    ...(tempo ? [{ kind: 'bar1' as const, label: 'first beat', time: tempo.firstBeat }] : []),
+    { kind: 'sound' as const, label: 'first sound', time: silence.start },
   ].filter(
     ({ time }, index, all) =>
       Math.abs(time - offset) > 0.05 &&
       all.findIndex((other) => Math.abs(other.time - time) < 0.1) === index,
   );
+  const bar1AlreadySet = Boolean(tempo && Math.abs(offset - tempo.firstBeat) <= 0.05);
+  const pickupHint = tempo?.pickup
+    ? bar1AlreadySet
+      ? `Bar 1 is set after the ${tempo.pickup.beats}\u2011beat ${tempo.pickup.kind === 'count-in' ? 'count-in' : 'pick-up'}`
+      : tempo.pickup.kind === 'count-in'
+        ? `${tempo.pickup.beats}\u2011beat count-in before bar 1`
+        : `${tempo.pickup.beats}\u2011beat pick-up before bar 1`
+    : 'Where bar 1 may be';
+  const startButtonLabel = (item: (typeof starts)[number]) => {
+    if (starts.length === 1 && !bar1AlreadySet) return `Set start to ${preciseTime(item.time)}`;
+    return item.kind === 'bar1'
+      ? `Bar 1 · ${preciseTime(item.time)}`
+      : `First sound · ${preciseTime(item.time)}`;
+  };
+
   const sections = mediaSections(timeline, offset, duration);
+
   return (
     <Group title="In this recording">
       <div className={styles.finding} data-wide={(onUseBpm && offers.length > 1) || undefined}>
@@ -176,10 +225,10 @@ function Findings({
             {!tempo
               ? 'No steady beat found'
               : matches
-                ? 'Matches your chart'
+                ? `Matches your chart${stabilityNote}`
                 : tempo.confidence < SURE
                   ? `Perhaps ${say(main)}, but the beat isn’t clear`
-                  : `Sounds like ${say(main)}`}
+                  : `Sounds like ${say(main)}${stabilityNote}`}
           </small>
         </span>
         {onUseBpm && offers.length > 0 && (
@@ -197,57 +246,114 @@ function Findings({
           </div>
         )}
       </div>
+
+      {player && tempo?.changes && tempo.changes.length > 0 && (
+        <div className={styles.finding} data-wide>
+          <span>
+            Tempo shifts
+            <small>Press one to hear where the speed changes.</small>
+          </span>
+          <div className={styles.moments}>
+            {tempo.changes.map((shift) => (
+              <button
+                key={shift.time}
+                type="button"
+                className={styles.action}
+                aria-label={`Tempo shifts to around ${shift.bpm} BPM at ${durationLabel(shift.time)}`}
+                onClick={() => player.seek(shift.time)}
+              >
+                {durationLabel(shift.time)} <span className={styles.cueTag}>~{shift.bpm} BPM</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {detectedMeter && onUseMeter && (!meterMatches || detectedMeter.meter !== '4/4') && (
+        <div className={styles.finding}>
+          <span>
+            Metre
+            <small>
+              {meterMatches ? `Matches ${chartMeter}` : `Sounds like ${detectedMeter.meter}`}
+            </small>
+          </span>
+          {!meterMatches && (
+            <button
+              type="button"
+              className={styles.action}
+              onClick={() => onUseMeter(detectedMeter.meter)}
+            >
+              Use {detectedMeter.meter}
+            </button>
+          )}
+        </div>
+      )}
+
       {player && starts.length > 0 && (
         <div className={styles.finding} data-wide={starts.length > 1 || undefined}>
           <span>
             Start
-            <small>Where bar 1 may be</small>
+            <small>{pickupHint}</small>
           </span>
           <div className={starts.length > 1 ? styles.pair : undefined}>
-            {starts.map(({ label, time }) => (
+            {starts.map((item) => (
               <button
-                key={label}
+                key={item.label}
                 type="button"
                 className={styles.action}
-                title={`The ${label}`}
-                onClick={() => media.setOffset(time, true)}
+                title={`The ${item.label}`}
+                onClick={() => media.setOffset(item.time, true)}
               >
-                Set start to {preciseTime(time)}
+                {startButtonLabel(item)}
               </button>
             ))}
           </div>
         </div>
       )}
-      {player && changes.length > 0 && (
+
+      <div className={styles.finding}>
+        <span>
+          Split by ear
+          <small>Play along and press Split here at each change.</small>
+        </span>
+        <button type="button" className={styles.action} onClick={media.openSplitMode}>
+          <Scissors size={13} aria-hidden="true" />
+          Tap to split
+        </button>
+      </div>
+
+      {player && cues.length > 0 && (
         <div className={styles.finding} data-wide>
           <span>
-            Changes in energy
-            <small>Often where a section starts. Press one to hear it.</small>
+            Drummer cues
+            <small>Energy shifts, stops and fills. Press one to hear it.</small>
           </span>
           <div className={styles.moments}>
-            {changes.map(({ time, change }) => (
+            {cues.map((cue) => (
               <button
-                key={time}
+                key={`${cue.kind}-${cue.time}`}
                 type="button"
                 className={styles.action}
-                aria-label={`${change > 0 ? 'Louder' : 'Quieter'} at ${durationLabel(time)}${
-                  sections.length ? `, in ${sectionAt(sections, time)?.label ?? 'no section'}` : ''
+                aria-label={`${cue.label} at ${durationLabel(cue.time)}${
+                  sections.length
+                    ? `, in ${sectionAt(sections, cue.time)?.label ?? 'no section'}`
+                    : ''
                 }`}
-                onClick={() => player.seek(time)}
+                onClick={() => player.seek(cue.time)}
               >
-                {durationLabel(time)} <span aria-hidden="true">{change > 0 ? '↑' : '↓'}</span>
+                {durationLabel(cue.time)}{' '}
+                <span className={styles.cueTag} aria-hidden="true">
+                  {cueGlyph(cue.kind)}
+                </span>
               </button>
             ))}
           </div>
         </div>
       )}
-      {silence.gaps.length > 0 && (
-        <p className={styles.hint}>
-          Silent at{' '}
-          {silence.gaps
-            .slice(0, 3)
-            .map((gap) => durationLabel(gap.start))
-            .join(', ')}
+
+      {media.analysingDeep && (
+        <p className={styles.hint} role="status">
+          Finding metre, beats and drummer cues…
         </p>
       )}
     </Group>
@@ -261,6 +367,7 @@ export function ReferenceMediaSheet({
   timeline,
   readOnly,
   onUseBpm,
+  onUseMeter,
 }: {
   media: ReferenceMedia;
   song: Song;
@@ -269,6 +376,7 @@ export function ReferenceMediaSheet({
   /** Gig mode: choose and control playback without mutating song, audio or chart data. */
   readOnly?: boolean;
   onUseBpm?: (bpm: number) => void;
+  onUseMeter?: (meter: string) => void;
 }) {
   const { session, audio, youtubeId, adding } = media;
   const picker = useRef<HTMLInputElement>(null);
@@ -348,6 +456,7 @@ export function ReferenceMediaSheet({
             chart={chart}
             timeline={timeline}
             onUseBpm={onUseBpm}
+            onUseMeter={onUseMeter}
           />
         )}
         {!readOnly && (

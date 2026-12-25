@@ -1,12 +1,28 @@
+import type { DrumCue } from './analysis';
 import { displayGain, levelBetween, levelFor, type Peaks } from './peaks';
 import { firstFrom, type BeatGrid, type MediaSection, type Range } from './sync';
+import type { WaveformSeam } from './tap-split';
 
 export type TapeColours = {
   ink: string;
   muted: string;
   ground: string;
+  accent?: string;
   /** By section ID. */
   sections: ReadonlyMap<string, string>;
+};
+
+export type DragSeamPreview = {
+  leftId: string;
+  originalTime: number;
+  previewTime: number;
+  label: string;
+};
+
+export type CutFlash = {
+  time: number;
+  /** 0 (just cut) to 1 (faded out). */
+  progress: number;
 };
 
 export type TapeView = {
@@ -23,6 +39,24 @@ export type TapeView = {
   pyramid: readonly Peaks[] | null;
   sections: readonly MediaSection[];
   grid: BeatGrid | null;
+  /** Optional audio-detected beat grid shown subtly when the chart has no BPM yet. */
+  audioGrid?: BeatGrid | null;
+  /** Optional drummer cues (lifts, drops, stops, fills) drawn as subtle top-edge ticks. */
+  cues?: readonly DrumCue[];
+  /** Adjustable seams for Split mode. */
+  seams?: readonly WaveformSeam[];
+  /** Currently targeted seam for −1 / +1 / Merge controls in Split mode. */
+  activeSeamLeftId?: string | null;
+  /** Whether live Tap-to-Split mode is active on the stage. */
+  splitMode?: boolean;
+  /** Snapped bar boundary where tapping Split here will cut right now. */
+  splitTargetTime?: number | null;
+  /** Live seam drag preview in Split mode. */
+  dragSeam?: DragSeamPreview | null;
+  /** Brief cut confirmation pulse (omitted under reduced motion). */
+  cutFlash?: CutFlash | null;
+  /** Horizontal CSS-pixel band covered by the inline Set-start pill (avoid drawing section labels under it). */
+  promptBand?: { left: number; right: number } | null;
   loop: Range | null;
   colours: TapeColours;
   /** Room to name the sections to come. */
@@ -36,7 +70,7 @@ const BAR = 2;
 const CLOSEST_BEATS = 7;
 
 export const PIXELS_PER_SECOND = 36;
-export const ZOOMS = [1, 2, 4] as const;
+export const ZOOMS = [0.25, 0.5, 1, 2, 4] as const;
 
 const gains = new WeakMap<Peaks, number>();
 function gainOf(peaks: Peaks) {
@@ -81,7 +115,9 @@ export function drawTape(ctx: CanvasRenderingContext2D, view: TapeView) {
     ctx.fillRect(left, 0, right - left, height);
   }
 
-  drawBeats(ctx, view, x, from, to);
+  if (view.grid) drawBeats(ctx, view, view.grid, view.offset, 1, x, from, to);
+  else if (view.audioGrid) drawBeats(ctx, view, view.audioGrid, 0, 0.55, x, from, to);
+
   if (view.pyramid) drawWave(ctx, view, x, from, to, shown, colourOf);
   else {
     ctx.globalAlpha = 0.3;
@@ -89,14 +125,20 @@ export function drawTape(ctx: CanvasRenderingContext2D, view: TapeView) {
     ctx.fillRect(x(from), height / 2 - 0.5, x(to) - x(from), 1);
   }
 
+  if (view.cues?.length && (view.roomy || view.splitMode)) {
+    drawCues(ctx, view.cues, x, from, to, colours);
+  }
+
   ctx.font = '600 10px Inter, ui-sans-serif, system-ui, sans-serif';
   ctx.textBaseline = 'top';
   for (const section of shown) {
     if (section.start <= from) continue;
     const at = x(section.start);
-    ctx.globalAlpha = 0.75;
+    const draggingThis =
+      view.dragSeam && Math.abs(view.dragSeam.originalTime - section.start) < 0.05;
+    ctx.globalAlpha = draggingThis ? 0.28 : view.splitMode ? 0.9 : 0.75;
     ctx.strokeStyle = colourOf(section.id);
-    ctx.lineWidth = 1;
+    ctx.lineWidth = view.splitMode ? 1.5 : 1;
     ctx.setLineDash([3, 3]);
     ctx.beginPath();
     ctx.moveTo(at, 0);
@@ -104,10 +146,102 @@ export function drawTape(ctx: CanvasRenderingContext2D, view: TapeView) {
     ctx.stroke();
     ctx.setLineDash([]);
     if (view.roomy && section.start > view.time) {
-      ctx.globalAlpha = 0.9;
-      ctx.fillStyle = colourOf(section.id);
-      ctx.fillText(section.label, at + 6, 24);
+      const labelLeft = at + 6;
+      const labelRight = labelLeft + ctx.measureText(section.label).width;
+      const blockedByPrompt =
+        view.promptBand != null &&
+        labelRight > view.promptBand.left &&
+        labelLeft < view.promptBand.right;
+      if (!blockedByPrompt && labelRight <= x(section.end) - 4) {
+        ctx.globalAlpha = 0.9;
+        ctx.fillStyle = colourOf(section.id);
+        ctx.fillText(section.label, labelLeft, 24);
+      }
     }
+  }
+
+  // Draggable seam handles in Split mode (anchored near the bottom edge so they never collide with
+  // the top `.time` / `.here` overlays, and using neutral ink so they never clash with Chorus purple).
+  if (view.splitMode && view.roomy && view.seams?.length) {
+    for (const seam of view.seams) {
+      if (seam.time < from || seam.time > to) continue;
+      const dragging = view.dragSeam?.leftId === seam.leftId;
+      const active = view.dragSeam ? dragging : view.activeSeamLeftId === seam.leftId;
+      const at = x(dragging ? view.dragSeam!.previewTime : seam.time);
+      if (active) {
+        ctx.globalAlpha = dragging ? 0.95 : 0.72;
+        ctx.strokeStyle = colours.ink;
+        ctx.lineWidth = dragging ? 2 : 1.75;
+        ctx.beginPath();
+        ctx.moveTo(at, 0);
+        ctx.lineTo(at, height - 14);
+        ctx.stroke();
+      }
+      // Compact vertical grip handle along the bottom edge, clear of top labels.
+      ctx.globalAlpha = dragging ? 1 : active ? 0.95 : 0.45;
+      ctx.fillStyle = active ? colours.ink : colours.muted;
+      ctx.beginPath();
+      ctx.roundRect(at - 3, height - 14, 6, 12, 3);
+      ctx.fill();
+      if (dragging) {
+        // Live bar-count badge beside the dragged seam, keeping Play (left) and Hide × (right)
+        // buttons plus the centre needle completely clear.
+        const label = view.dragSeam!.label;
+        const pad = 5;
+        const tw = ctx.measureText(label).width;
+        const boxW = tw + pad * 2;
+        const edgeGuard = Math.min(56, width * 0.25);
+        const minX = edgeGuard;
+        const maxX = Math.max(minX, width - edgeGuard - boxW);
+        const rightX = at + 8;
+        const leftX = at - 8 - boxW;
+        const crossesRight = rightX < centre + 2 && rightX + boxW > centre - 2;
+        const fitsRight = rightX <= maxX && rightX >= minX;
+        const fitsLeft = leftX >= minX && leftX <= maxX;
+        const bx =
+          fitsRight && !crossesRight
+            ? rightX
+            : fitsLeft
+              ? leftX
+              : Math.min(maxX, Math.max(minX, rightX));
+        const by = Math.max(20, Math.round(height / 2 - 8));
+        ctx.globalAlpha = 0.92;
+        ctx.fillStyle = colours.ground;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, boxW, 16, 4);
+        ctx.fill();
+        ctx.fillStyle = colours.ink;
+        ctx.fillText(label, bx + pad, by + 3);
+      }
+    }
+  }
+
+  // Snapped cut-target preview tick in Split mode.
+  if (
+    view.splitMode &&
+    view.splitTargetTime != null &&
+    view.splitTargetTime >= from &&
+    view.splitTargetTime <= to
+  ) {
+    const at = x(view.splitTargetTime);
+    ctx.globalAlpha = 0.8;
+    ctx.fillStyle = colours.accent ?? colours.ink;
+    ctx.fillRect(at - 1, height - 12, 2, 12);
+    ctx.beginPath();
+    ctx.moveTo(at - 4, height);
+    ctx.lineTo(at + 4, height);
+    ctx.lineTo(at, height - 5);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Brief cut confirmation pulse in neutral ink (60fps, zero timers, never clashes with Chorus purple).
+  if (view.cutFlash && view.cutFlash.time >= from && view.cutFlash.time <= to) {
+    const fade = Math.max(0, 1 - view.cutFlash.progress);
+    const at = x(view.cutFlash.time);
+    ctx.globalAlpha = fade * 0.85;
+    ctx.fillStyle = colours.ink;
+    ctx.fillRect(at - 1, 0, 2, height);
   }
 
   if (view.loop) {
@@ -144,14 +278,41 @@ export function drawTape(ctx: CanvasRenderingContext2D, view: TapeView) {
 
 type Place = (time: number) => number;
 
+function drawCues(
+  ctx: CanvasRenderingContext2D,
+  cues: readonly DrumCue[],
+  x: Place,
+  from: number,
+  to: number,
+  colours: TapeColours,
+) {
+  for (const cue of cues) {
+    if (cue.time < from || cue.time > to) continue;
+    const at = x(cue.time);
+    ctx.fillStyle = cue.kind === 'stop' ? colours.ink : colours.muted;
+    ctx.globalAlpha = cue.kind === 'stop' ? 0.6 : 0.48;
+    if (cue.kind === 'stop') {
+      ctx.fillRect(at - 1.5, 0, 3, 5);
+    } else if (cue.kind === 'fill') {
+      ctx.beginPath();
+      ctx.arc(at, 3, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillRect(at - 0.5, 0, 1, 5);
+    }
+  }
+}
+
 function drawBeats(
   ctx: CanvasRenderingContext2D,
-  { grid, offset, height, pixelsPerSecond, colours, roomy }: TapeView,
+  { height, pixelsPerSecond, colours, roomy }: TapeView,
+  grid: BeatGrid,
+  offset: number,
+  opacityScale: number,
   x: Place,
   from: number,
   to: number,
 ) {
-  if (!grid) return;
   const { times, accents } = grid;
   const first = firstFrom(times, from - offset);
   const last = firstFrom(times, to - offset);
@@ -165,10 +326,10 @@ function drawBeats(
     if (!accent && !showBeats) continue;
     const at = x(times[i] + offset) - 0.5;
     if (accent && roomy) {
-      ctx.globalAlpha = 0.1;
+      ctx.globalAlpha = 0.1 * opacityScale;
       ctx.fillRect(at, 0, 1, height);
     }
-    ctx.globalAlpha = accent ? 0.6 : 0.3;
+    ctx.globalAlpha = (accent ? 0.6 : 0.3) * opacityScale;
     const tall = accent ? 7 : 4;
     ctx.fillRect(at, height - tall, 1, tall);
   }
@@ -183,16 +344,17 @@ function drawWave(
   sections: readonly MediaSection[],
   colourOf: (id: string) => string,
 ) {
-  const step = PITCH / pixelsPerSecond;
-  const peaks = levelFor(pyramid!, step);
+  const octave = Math.log2(Math.max(1e-3, pixelsPerSecond / PIXELS_PER_SECOND));
+  const lo = Math.floor(octave);
+  const t = octave - lo;
   const gain = gainOf(pyramid![0]);
   const middle = height / 2;
   const reach = Math.max(4, middle - 8);
   let index = 0;
   let batch = { colour: '', peaks: new Path2D(), bodies: new Path2D() };
   const batches: (typeof batch)[] = [];
-  for (let bar = Math.floor(from / step); bar * step < to; bar++) {
-    const start = bar * step;
+
+  const selectBatch = (start: number) => {
     while (index < sections.length && sections[index].end <= start) index++;
     const section = sections[index];
     const colour = section && section.start <= start ? colourOf(section.id) : colours.ink;
@@ -200,13 +362,69 @@ function drawWave(
       batch = { colour, peaks: new Path2D(), bodies: new Path2D() };
       batches.push(batch);
     }
-    const level = levelBetween(peaks, start, start + step);
-    const at = x(start);
-    const peak = Math.max(0.5, level.peak * gain * reach);
-    const body = Math.min(peak, Math.max(0.5, level.rms * gain * reach * 1.25));
-    batch.peaks.rect(at, middle - peak, BAR, peak * 2);
-    batch.bodies.rect(at, middle - body, BAR, body * 2);
+  };
+
+  if (t < 0.002 || t > 0.998) {
+    // At rest (0.25×..4×): single octave-locked time grid, exact BAR=2 / PITCH=3.
+    const step = PITCH / (PIXELS_PER_SECOND * 2 ** Math.round(octave));
+    const peaks = levelFor(pyramid!, step);
+    for (let bar = Math.floor(from / step); bar * step < to; bar++) {
+      const start = bar * step;
+      selectBatch(start);
+      const level = levelBetween(peaks, start, start + step);
+      const at = x(start);
+      const peak = Math.max(0.5, level.peak * gain * reach);
+      const body = Math.min(peak, Math.max(0.5, level.rms * gain * reach * 1.25));
+      batch.peaks.rect(at, middle - peak, BAR, peak * 2);
+      batch.bodies.rect(at, middle - body, BAR, body * 2);
+    }
+  } else {
+    // Mid-zoom: keep every bar locked to the fixed dyadic `lo` / `lo + 1` time grids so bars never
+    // slide across the underlying audio peaks ("boil"). Each coarse parent bar smoothly divides
+    // into its two child bars as `t` moves 0 → 1 (and merges back as 1 → 0).
+    const stepLo = PITCH / (PIXELS_PER_SECOND * 2 ** lo);
+    const stepHi = stepLo / 2;
+    const peaksLo = levelFor(pyramid!, stepLo);
+    const peaksHi = levelFor(pyramid!, stepHi);
+    const barW = (BAR / 2) * (1 + t);
+    const twinShift = barW + t * (PITCH - BAR);
+    for (let parent = Math.floor(from / stepLo); parent * stepLo < to; parent++) {
+      const pStart = parent * stepLo;
+      const pEnd = pStart + stepLo;
+      const pMid = pStart + stepHi;
+      const pLevel = levelBetween(peaksLo, pStart, pEnd);
+      const leftLevel = levelBetween(peaksHi, pStart, pMid);
+      const rightLevel = levelBetween(peaksHi, pMid, pEnd);
+      const px = x(pStart);
+
+      selectBatch(pStart);
+      const lPeak = Math.max(
+        0.5,
+        (pLevel.peak + (leftLevel.peak - pLevel.peak) * t) * gain * reach,
+      );
+      const lBody = Math.min(
+        lPeak,
+        Math.max(0.5, (pLevel.rms + (leftLevel.rms - pLevel.rms) * t) * gain * reach * 1.25),
+      );
+      batch.peaks.rect(px, middle - lPeak, barW, lPeak * 2);
+      batch.bodies.rect(px, middle - lBody, barW, lBody * 2);
+
+      if (pMid < to) {
+        selectBatch(pMid);
+        const rPeak = Math.max(
+          0.5,
+          (pLevel.peak + (rightLevel.peak - pLevel.peak) * t) * gain * reach,
+        );
+        const rBody = Math.min(
+          rPeak,
+          Math.max(0.5, (pLevel.rms + (rightLevel.rms - pLevel.rms) * t) * gain * reach * 1.25),
+        );
+        batch.peaks.rect(px + twinShift, middle - rPeak, barW, rPeak * 2);
+        batch.bodies.rect(px + twinShift, middle - rBody, barW, rBody * 2);
+      }
+    }
   }
+
   for (const { colour, peaks, bodies } of batches) {
     ctx.fillStyle = colour;
     ctx.globalAlpha = 0.42;

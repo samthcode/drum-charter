@@ -185,7 +185,7 @@ html:has(.stage:not([data-leaving])) {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  touch-action: pan-y;
+  touch-action: none;
   cursor: grab;
   user-select: none;
   -webkit-user-select: none;
@@ -193,6 +193,9 @@ html:has(.stage:not([data-leaving])) {
 }
 .tape:active {
   cursor: grabbing;
+}
+.tape[data-seam-hover] {
+  cursor: ew-resize;
 }
 .canvas {
   display: block;
@@ -291,6 +294,43 @@ html:has(.stage:not([data-leaving])) {
   text-align: center;
   translate: -50% 0;
 }
+.startPrompt {
+  appearance: none;
+  position: absolute;
+  z-index: 2;
+  top: 22px;
+  left: var(--needle-x, 50%);
+  translate: -50% 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--border-control);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--canvas) 92%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.startPrompt::after {
+  content: '';
+  position: absolute;
+  inset: -11px -4px -3px;
+}
+.startPrompt:hover {
+  border-color: var(--text);
+}
+.startPrompt:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
 .chips {
   position: relative;
   z-index: 1;
@@ -348,6 +388,36 @@ html:has(.stage:not([data-leaving])) {
   border-color: var(--selection-ink);
   background: var(--selection-fill);
   color: var(--selection-ink);
+}
+.chipPrimary {
+  border-color: var(--role-chorus);
+  background: color-mix(in srgb, var(--role-chorus) 18%, transparent);
+  color: var(--text);
+}
+.chipPrimary:hover {
+  background: color-mix(in srgb, var(--role-chorus) 26%, transparent);
+}
+@media (max-width: 425px) {
+  .chipRow {
+    gap: 3px;
+    padding-inline: max(6px, env(safe-area-inset-left, 0px))
+      max(6px, env(safe-area-inset-right, 0px));
+  }
+  .chipRow .chip {
+    padding: 0 5.5px;
+    font-size: 11px;
+  }
+  .chipRow .iconOnly {
+    width: 28px;
+    padding: 0;
+  }
+  /* Words outrank decorative icons on narrow phones so every control sits well inside 360px. */
+  .chipRow .chip:not(.iconOnly) svg {
+    display: none;
+  }
+  .chipRow .speeds {
+    gap: 2px;
+  }
 }
 /* Wide enough for any of its speeds. */
 .speed {
@@ -521,14 +591,9 @@ html:has(.stage:not([data-leaving])) {
   }
 }
 
-/* A video leaves a phone little room, and a phone on its side has little to start with. */
-@media (max-width: 760px) {
-  :global(.sheet-page):has(> .stage[data-source='youtube']) > :global(.sheet-head) {
-    position: relative;
-    top: 0;
-  }
-}
-@media (max-height: 600px) {
+/* On phones and landscape screens the song header scrolls away with the chart so the player
+   and chart share the full screen, consistently across audio and video. */
+@media (max-width: 760px), (max-height: 600px) {
   :global(.sheet-page):has(> .stage) > :global(.sheet-head) {
     position: relative;
     top: 0;
@@ -901,6 +966,10 @@ html:has(.stage:not([data-leaving])) {
 .wide,
 .choice button {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   flex: none;
   min-height: 44px;
   padding: 0 14px;
@@ -914,9 +983,6 @@ html:has(.stage:not([data-leaving])) {
   font-variant-numeric: tabular-nums;
 }
 .round {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   width: 44px;
   padding: 0;
 }
@@ -989,6 +1055,11 @@ html:has(.stage:not([data-leaving])) {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+.cueTag {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
 }
 .hint {
   margin: 0;

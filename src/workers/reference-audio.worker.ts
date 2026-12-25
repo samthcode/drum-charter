@@ -1,7 +1,65 @@
-import { analyseSamples } from '../lib/reference-media/analysis';
+import { analyseSamples, type Analysis } from '../lib/reference-media/analysis';
+import type { Peaks } from '../lib/reference-media/peaks';
+import { tryDecodePcmWav } from '../lib/reference-media/wav';
 
-self.onmessage = ({ data }: MessageEvent<{ samples: Float32Array; sampleRate: number }>) => {
-  const result = analyseSamples(data.samples, data.sampleRate);
-  const { min, max, rms } = result.peaks;
-  self.postMessage(result, { transfer: [min.buffer, max.buffer, rms.buffer] });
+export type WorkerInput =
+  | {
+      samples: Float32Array;
+      sampleRate: number;
+    }
+  | {
+      wavBytes: ArrayBuffer;
+      targetRate: number;
+    };
+
+export type WorkerMessage =
+  | { stage: 'ready' }
+  | { stage: 'started' }
+  | { stage: 'peaks'; peaks: Peaks }
+  | { stage: 'fast'; analysis: Analysis }
+  | { stage: 'complete'; analysis: Analysis }
+  | { stage: 'error'; message: string };
+
+self.onmessage = ({ data }: MessageEvent<WorkerInput>) => {
+  // Acknowledge message receipt immediately so the client's startup watchdog only guards worker
+  // boot/handoff and never kills an actively decoding long studio WAV on slower devices.
+  self.postMessage({ stage: 'started' } satisfies WorkerMessage);
+  try {
+    let samples: Float32Array;
+    let sampleRate: number;
+    if ('wavBytes' in data) {
+      const decoded = tryDecodePcmWav(data.wavBytes, data.targetRate);
+      if (!decoded) throw new Error('Couldn’t decode WAV samples.');
+      samples = decoded.samples;
+      sampleRate = decoded.sampleRate;
+    } else {
+      samples = data.samples;
+      sampleRate = data.sampleRate;
+    }
+    const { analysis } = analyseSamples(samples, sampleRate, {
+      callbacks: {
+        onPeaks(peaks) {
+          const msg: WorkerMessage = { stage: 'peaks', peaks };
+          self.postMessage(msg, {
+            transfer: [peaks.min.buffer, peaks.max.buffer, peaks.rms.buffer],
+          });
+        },
+        onFast(fast) {
+          const msg: WorkerMessage = { stage: 'fast', analysis: fast };
+          self.postMessage(msg);
+        },
+      },
+    });
+    const done: WorkerMessage = { stage: 'complete', analysis };
+    self.postMessage(done);
+  } catch (error) {
+    const failed: WorkerMessage = {
+      stage: 'error',
+      message: error instanceof Error ? error.message : 'Analysis failed.',
+    };
+    self.postMessage(failed);
+  }
 };
+
+// Signal after `importScripts` and `onmessage` registration so WebKit never drops transferred buffers.
+self.postMessage({ stage: 'ready' } satisfies WorkerMessage);

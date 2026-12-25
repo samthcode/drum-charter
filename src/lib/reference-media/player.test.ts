@@ -2,14 +2,24 @@ import { describe, expect, it } from 'vitest';
 import { createReferencePlayer, type EngineEvents, type PlayerEvent } from './player';
 
 /** A recording that plays by the test's own clock and does as it is told at once. */
-function setUp({ offset = 0, duration = 100, lag = 0 } = {}) {
+function setUp({
+  source = 'audio',
+  offset = 0,
+  duration = 100,
+  lag = 0,
+}: {
+  source?: 'audio' | 'youtube';
+  offset?: number;
+  duration?: number;
+  lag?: number;
+} = {}) {
   let now = 0;
   /** What it says of itself stays `lag` milliseconds behind a seek. */
   let stale: { time: number; until: number } | null = null;
   const calls: string[] = [];
   const heard: PlayerEvent[] = [];
   const media = { time: 0, playing: false, rate: 1 };
-  const player = createReferencePlayer({ source: 'audio', offset, now: () => now });
+  const player = createReferencePlayer({ source, offset, now: () => now });
   const events: EngineEvents = player.events();
   player.attach({
     play() {
@@ -285,5 +295,47 @@ describe('a recording beside a chart', () => {
     expect(calls.at(-1)).toBe('destroy');
     player.play();
     expect(calls.at(-1)).toBe('destroy');
+  });
+
+  it('re-aligns local audio on Play after pause overrun, but never re-seeks after seek/ready or on YouTube', () => {
+    // Local audio: pause overrun past where the needle stopped re-seeks back before Play.
+    const audio = setUp({ source: 'audio' });
+    audio.ready();
+    audio.player.play();
+    audio.run(5);
+    audio.player.pause();
+    audio.media.time = 5.12; // 120 ms hardware buffer overrun during pause
+    audio.calls.length = 0;
+    audio.player.play();
+    expect(audio.calls).toEqual(['seek 5.00', 'play']);
+
+    // Local audio: explicit seek clears pausedSinceSeek so a lagging engine is never re-sought.
+    const sought = setUp({ source: 'audio', lag: 500 });
+    sought.ready();
+    sought.player.play();
+    sought.run(5);
+    sought.player.pause();
+    sought.player.seek(20);
+    sought.calls.length = 0;
+    sought.player.play();
+    expect(sought.calls).toEqual(['play']);
+
+    // Local audio: initial ready() with offset > 2 does not re-seek on first Play.
+    const withOffset = setUp({ source: 'audio', offset: 30, lag: 500 });
+    withOffset.ready();
+    withOffset.calls.length = 0;
+    withOffset.player.play();
+    expect(withOffset.calls).toEqual(['play']);
+
+    // YouTube: never seeks on Play after pause or external iframe scrub.
+    const yt = setUp({ source: 'youtube' });
+    yt.ready();
+    yt.player.play();
+    yt.run(5);
+    yt.player.pause();
+    yt.media.time = 42; // scrubbed inside YouTube iframe while paused
+    yt.calls.length = 0;
+    yt.player.play();
+    expect(yt.calls).toEqual(['play']);
   });
 });
