@@ -568,9 +568,6 @@ function ChartReader({
   });
 
   const chartBpm = chart?.content.bpm ?? null;
-  const playClick = song?.playClick ?? prefs.playClick;
-  // Few recordings hold one tempo, so the click stays out of them unless this song asks for it.
-  const referenceClick = song?.referenceClick ?? false;
   const chartMeter = chart?.content.meter;
   const chartUnit = chart?.content.tempoUnit;
   const chartSource = chart?.source;
@@ -621,7 +618,7 @@ function ChartReader({
       playWaitingRef.current = false;
       stopClick();
       audioActions.stop(song?.id);
-      if (referenceClick && chartBpm) wakeClickAudio();
+      if (prefs.playClick && chartBpm) wakeClickAudio();
     },
   });
   const { session: referenceSession, clock: referenceClock } = reference;
@@ -763,7 +760,7 @@ function ChartReader({
     timeline: followTimeline,
     // Without a BPM (a lyric-timed song whose tempo was cleared) there is no beat to click.
     count: chartBpm ? (referenceClock ? referenceCount : playCount) : null,
-    through: referenceClock ? referenceClick : playClick,
+    through: prefs.playClick,
     audioRef,
     sound: prefs.clickSound,
     accentBeatOne: prefs.accentBeatOne,
@@ -1623,18 +1620,6 @@ function ChartReader({
     wakeClickAudio();
     setClicking(true);
   }
-  /** This song's own choice of click. Without a value it goes back to what it follows. */
-  function chooseClick(key: 'playClick' | 'referenceClick', on?: boolean) {
-    // Turned on mid-song it is heard from the next beat, so it is woken inside the tap.
-    const heard = on ?? (key === 'playClick' && prefs.playClick);
-    if (heard && chartBpm && follow.status !== 'idle') wakeClickAudio();
-    mutate((lib) => {
-      const stored = lib.songs.find((item) => item.id === song!.id);
-      if (!stored) return;
-      if (on === undefined) delete stored[key];
-      else stored[key] = on;
-    });
-  }
   function changeBpm(value: number | null, remember = true) {
     change((current) => {
       const first = current.content.bpm === null;
@@ -1708,7 +1693,7 @@ function ChartReader({
       );
     };
     // Silent still counts in: the shelf counts and the screen edges flash.
-    if (bpm && (length !== 'none' || playClick || grooves)) {
+    if (bpm && (length !== 'none' || prefs.playClick || grooves)) {
       audioActions.stop(song!.id);
       const waking = wakeClickAudio(grooves || undefined);
       if (waking) {
@@ -2688,7 +2673,6 @@ function ChartReader({
           onOpenReference={reference.openSheet}
           onToggleClick={toggleClick}
           onStopClick={stopClick}
-          onPlayClick={(on) => chooseClick('playClick', on)}
           view={readerView}
           showBoth={wide && hasLinkedLyrics}
           onView={(next) => {
@@ -2741,7 +2725,6 @@ function ChartReader({
             chart={chart}
             timeline={followTimeline}
             readOnly={Boolean(gig)}
-            onChooseClick={(on) => chooseClick('referenceClick', on)}
             onUseBpm={
               gig
                 ? undefined
@@ -3047,7 +3030,6 @@ function SheetDock({
   onOpenReference,
   onToggleClick,
   onStopClick,
-  onPlayClick,
   scalingBar,
 }: {
   chart: Chart;
@@ -3085,7 +3067,6 @@ function SheetDock({
   onOpenReference: () => void;
   onToggleClick: () => void;
   onStopClick: () => void;
-  onPlayClick: (on?: boolean) => void;
   scalingBar?: ReactNode;
 }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -3117,7 +3098,6 @@ function SheetDock({
     onOpenReference,
     onToggleClick,
     onStopClick,
-    onPlayClick,
   });
 
   useEffect(

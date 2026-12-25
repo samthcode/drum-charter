@@ -234,8 +234,6 @@ const songFields = (at: Context): Fields<Song> => ({
   previewMatch: unsent(() => null),
   mainChartId: unsent(() => undefined),
   hideSheetMusic: unsent(() => undefined),
-  playClick: unsent(() => undefined),
-  referenceClick: unsent(() => undefined),
   youtubeId: unsent(() => undefined),
   youtubeOffset: unsent(() => undefined),
   youtubeAnchor: unsent(() => undefined),

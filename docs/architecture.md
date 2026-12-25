@@ -41,13 +41,13 @@ Unknown paths render the not-found page.
 
 Types and Zod schemas live in `src/lib/model-core.ts` and `src/lib/model.ts`. Schema version stays `1`; every new field is optional.
 
-| Record         | Holds                                                                                                                                                                                                         |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Song`         | Recording metadata, provider reference, artwork, preview match, optional `bpm`/`bpmSource`, `mainChartId`, `hideSheetMusic`, `playClick`, `referenceClick`, `youtubeId`, `youtubeOffset` and `youtubeAnchor`. |
-| `Chart`        | Song ID, lyric source, `originalSource` and `pastLyrics`, content (sections, BPM, metre, sizes, pins, written cues, dismissed spots), analysis baseline, `heardBeats` and optional views.                     |
-| `ChartVersion` | Immutable snapshot used by setlists: song, content, permission, attribution, warnings and optional lyric source.                                                                                              |
-| `Setlist`      | Name, notes and ordered entries (`id`, immutable `versionId`, optional live `chartId`, transition note, `pinnedView`, `lastView`).                                                                            |
-| `Library`      | `schemaVersion: 1`, revision, songs, charts, versions, setlists, optional `sheetMusic`, `scoreFolders`, `deleted` and appearance presets.                                                                     |
+| Record         | Holds                                                                                                                                                                                     |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Song`         | Recording metadata, provider reference, artwork, preview match, optional `bpm`/`bpmSource`, `mainChartId`, `hideSheetMusic`, `youtubeId`, `youtubeOffset` and `youtubeAnchor`.            |
+| `Chart`        | Song ID, lyric source, `originalSource` and `pastLyrics`, content (sections, BPM, metre, sizes, pins, written cues, dismissed spots), analysis baseline, `heardBeats` and optional views. |
+| `ChartVersion` | Immutable snapshot used by setlists: song, content, permission, attribution, warnings and optional lyric source.                                                                          |
+| `Setlist`      | Name, notes and ordered entries (`id`, immutable `versionId`, optional live `chartId`, transition note, `pinnedView`, `lastView`).                                                        |
+| `Library`      | `schemaVersion: 1`, revision, songs, charts, versions, setlists, optional `sheetMusic`, `scoreFolders`, `deleted` and appearance presets.                                                 |
 
 ## Subsystem guides
 

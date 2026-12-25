@@ -39,42 +39,6 @@
 .line {
   color: var(--muted);
 }
-/* A name and what it does now, with its switch at the end. */
-.setting {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 52px;
-  font-size: 13px;
-  font-weight: 600;
-}
-.setting > span {
-  display: grid;
-  flex: 1;
-  gap: 2px;
-  min-width: 0;
-}
-.setting small {
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 400;
-}
-.setting > button:not([role='switch']) {
-  flex: none;
-  min-height: 44px;
-  margin-inline: -8px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 999px;
-  background: none;
-  color: var(--role-chorus);
-  font-size: 13px;
-  font-weight: 500;
-}
-.setting > button:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 2px;
-}
 .stepper {
   justify-content: center;
   gap: clamp(6px, 3vw, 22px);

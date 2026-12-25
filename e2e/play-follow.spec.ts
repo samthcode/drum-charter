@@ -328,49 +328,6 @@ test('Click during Play keeps the beat under the song until it pauses', async ({
   await expect(flash).toHaveCount(0);
 });
 
-test('a song keeps its own Click during Play, or follows Settings', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 780 });
-  const { library, chart } = timedLibrary();
-  await importLibrary(page, library);
-  await setPrefs(page, { clickSound: 'silent', countInLength: 'none', playClick: true });
-  await page.goto(`/charts/${chart.id}/edit`);
-  const sheet = page.getByRole('dialog', { name: 'Preview & tempo' });
-  const own = sheet.getByRole('switch', { name: 'Click during Play' });
-  const reset = sheet.getByRole('button', { name: 'Use Settings for Click during Play' });
-  const open = async () => {
-    await page.getByRole('button', { name: 'More chart actions', exact: true }).click();
-    await page.getByRole('button', { name: /^Tempo & preview/ }).click();
-  };
-  await open();
-  await expect(own).toHaveAttribute('aria-checked', 'true');
-  await expect(sheet.getByText('Follows Settings')).toBeVisible();
-  await expect(reset).toHaveCount(0);
-  await own.click();
-  await expect(own).toHaveAttribute('aria-checked', 'false');
-  await expect(sheet.getByText('This song only')).toBeVisible();
-
-  // Gig mode takes the song's choice too.
-  await page.goto(`/charts/${chart.id}/play`);
-  const shelf = page.locator('.pill-shelf');
-  await shelf.getByRole('button', { name: /^Play 120 BPM$/ }).click();
-  await expect(shelf).toContainText('bar 2');
-  await expect(page.locator('.beat-flash-edge[data-beat]')).toHaveCount(0);
-
-  // Back with Settings, it changes when they do.
-  await page.goto(`/charts/${chart.id}/edit`);
-  await open();
-  await expect(own).toHaveAttribute('aria-checked', 'false');
-  await reset.click();
-  await expect(own).toHaveAttribute('aria-checked', 'true');
-  await expect(own).toBeFocused();
-  await expect(reset).toHaveCount(0);
-  await setPrefs(page, { playClick: false });
-  await page.reload();
-  await open();
-  await expect(own).toHaveAttribute('aria-checked', 'false');
-  await expect(sheet.getByText('Follows Settings')).toBeVisible();
-});
-
 test('Click in the Audio pill runs until stopped, even after Play has ended', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.clock.install();

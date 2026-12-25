@@ -143,8 +143,6 @@ export function mergeBackupWithIds(
     const record = { ...song };
     delete record.mainChartId;
     delete record.hideSheetMusic;
-    delete record.playClick;
-    delete record.referenceClick;
     delete record.youtubeId;
     delete record.youtubeOffset;
     delete record.youtubeAnchor;

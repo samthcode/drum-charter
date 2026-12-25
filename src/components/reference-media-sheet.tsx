@@ -14,7 +14,7 @@ import { parseYouTube, youTubeSearches, youTubeWatchUrl } from '@/lib/reference-
 import { lookedUpBpm } from '@/lib/song-tempo';
 import { tempoText } from '@/lib/tempo-unit';
 import { usePlayerState, type ReferenceMedia } from './use-reference-media';
-import { ErrorMessage, PillSheet, Switch } from './ui';
+import { ErrorMessage, PillSheet } from './ui';
 import styles from './reference-media.module.css';
 
 const AUDIO_TYPES = 'audio/*,.mp3,.m4a,.aac,.wav,.flac,.ogg,.opus,.aif,.aiff';
@@ -458,7 +458,6 @@ export function ReferenceMediaSheet({
   chart,
   timeline,
   readOnly,
-  onChooseClick,
   onUseBpm,
   onUseMeter,
 }: {
@@ -468,8 +467,6 @@ export function ReferenceMediaSheet({
   timeline: FollowTimeline | null;
   /** Gig mode: choose and control playback without mutating song, audio or chart data. */
   readOnly?: boolean;
-  /** Whether the click sounds under this song's recordings. */
-  onChooseClick: (on: boolean) => void;
   onUseBpm?: (bpm: number) => void;
   onUseMeter?: (meter: string) => void;
 }) {
@@ -477,7 +474,6 @@ export function ReferenceMediaSheet({
   const picker = useRef<HTMLInputElement>(null);
   const linkId = useId();
   const errorId = useId();
-  const clickId = useId();
   const [link, setLink] = useState('');
   const [linkError, setLinkError] = useState('');
   const [fileError, setFileError] = useState('');
@@ -540,24 +536,6 @@ export function ReferenceMediaSheet({
                 Hidden
               </button>
             </div>
-            {!readOnly && (
-              <div className={styles.finding}>
-                <span>
-                  <span id={clickId}>Click with the recording</span>
-                  <small id={`${clickId}-about`}>
-                    {chart.content.bpm
-                      ? 'Keeps to the chart’s tempo, so it can drift from the recording'
-                      : 'Needs a tempo on the chart'}
-                  </small>
-                </span>
-                <Switch
-                  checked={song.referenceClick ?? false}
-                  aria-labelledby={clickId}
-                  aria-describedby={`${clickId}-about`}
-                  onChange={onChooseClick}
-                />
-              </div>
-            )}
           </Group>
         )}
         {session && (
