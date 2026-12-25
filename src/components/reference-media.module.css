@@ -591,14 +591,9 @@ html:has(.stage:not([data-leaving])) {
   }
 }
 
-/* A video leaves a phone little room, and a phone on its side has little to start with. */
-@media (max-width: 760px) {
-  :global(.sheet-page):has(> .stage[data-source='youtube']) > :global(.sheet-head) {
-    position: relative;
-    top: 0;
-  }
-}
-@media (max-height: 600px) {
+/* On phones and landscape screens the song header scrolls away with the chart so the player
+   and chart share the full screen, consistently across audio and video. */
+@media (max-width: 760px), (max-height: 600px) {
   :global(.sheet-page):has(> .stage) > :global(.sheet-head) {
     position: relative;
     top: 0;

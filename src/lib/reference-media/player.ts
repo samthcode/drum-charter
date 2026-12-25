@@ -107,6 +107,7 @@ export function createReferencePlayer({
   let wanted = false;
   let scrub: { time: number; resume: boolean } | null = null;
   let lastTick = 0;
+  let pausedSinceSeek = false;
   let run: object = {};
   let destroyed = false;
 
@@ -139,6 +140,7 @@ export function createReferencePlayer({
     const to = clamp(target, 0, length());
     clock.seek(to, now());
     lastTick = to;
+    pausedSinceSeek = false;
     engine?.seek(to);
     newRun();
     set(state.status === 'ended' ? { status: 'paused' } : {}, event);
@@ -155,6 +157,7 @@ export function createReferencePlayer({
       if (!first) return;
       engine?.setRate(state.rate);
       const at = clamp(clock.read(now()), 0, length());
+      pausedSinceSeek = false;
       if (at > 0) engine?.seek(at);
       if (wanted) engine?.play();
     },
@@ -176,6 +179,7 @@ export function createReferencePlayer({
     paused() {
       // A drag holds it quiet for a moment. That is not a pause.
       if (scrub || state.status === 'ended' || state.status === 'error') return;
+      pausedSinceSeek = true;
       halt('paused');
     },
     ended() {
@@ -233,10 +237,18 @@ export function createReferencePlayer({
       return;
     }
     set({ blocked: false, status: state.status === 'loading' ? 'loading' : 'waiting' }, 'start');
-    if (state.status !== 'loading') engine?.play();
+    if (state.status !== 'loading' && engine) {
+      // If pausing local audio overran the hardware buffer past where the needle stopped, re-align
+      // before Play. Never touch YouTube (whose external controls can scrub while paused).
+      if (source === 'audio' && pausedSinceSeek && Math.abs(engine.time() - lastTick) > 0.04)
+        engine.seek(lastTick);
+      pausedSinceSeek = false;
+      engine.play();
+    }
   }
   function pause() {
     if (!wanted) return;
+    pausedSinceSeek = true;
     engine?.pause();
     halt(state.status === 'loading' ? 'loading' : 'paused');
   }
@@ -268,6 +280,7 @@ export function createReferencePlayer({
     },
     detach() {
       generation++;
+      pausedSinceSeek = false;
       engine?.destroy();
       engine = null;
       const at = clock.read(now());
