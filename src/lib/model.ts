@@ -170,6 +170,11 @@ export const PreviewMatchSchema = z.object({
   version: short,
   link: z.string().max(1000),
 });
+const ChartBeatSchema = z.object({
+  section: id,
+  bar: z.number().int().min(1).max(9999),
+  beat: z.number().int().min(1).max(99),
+});
 export const SongSchema = z.object({
   id,
   // Optional v1 preference. Recents still follows chart edit times.
@@ -194,15 +199,10 @@ export const SongSchema = z.object({
     .regex(/^[\w-]{11}$/)
     .optional(),
   youtubeOffset: z.number().min(-3600).max(3600).optional(),
-  youtubeAnchor: z
-    .object({
-      section: id,
-      bar: z.number().int().min(1).max(9999),
-      beat: z.number().int().min(1).max(99),
-      time: z.number().min(-3600).max(3600),
-      chart: id.optional(),
-    })
-    .optional(),
+  youtubeAnchor: ChartBeatSchema.extend({
+    id,
+    time: z.number().min(-3600).max(3600),
+  }).optional(),
   // Optional v1 song-wide reading and playing preferences. A backup merge keeps the local choice.
   hideSheetMusic: z.boolean().optional(),
   playClick: z.boolean().optional(),
@@ -278,6 +278,10 @@ export const ChartSchema = z.object({
       .refine((sections) => Object.keys(sections).length <= 300)
       .optional(),
   }).optional(),
+  // Optional v1 names this chart has for beats its recordings are lined up by.
+  heardBeats: z
+    .record(id, z.object({ into: z.number(), beat: ChartBeatSchema.optional() }))
+    .optional(),
 });
 export const VersionSchema = z.object({
   id,

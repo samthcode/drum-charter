@@ -376,6 +376,7 @@ const chartFields = (at: Context, songId: () => string): Fields<Omit<Chart, 'con
   view: unsent(() => undefined),
   gigPinnedView: unsent(() => undefined),
   exportLook: unsent(() => undefined),
+  heardBeats: unsent(() => undefined),
 });
 
 /* Lyrics somebody typed or pasted in themselves, sent only when they choose to. */

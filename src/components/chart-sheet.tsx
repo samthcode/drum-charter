@@ -138,7 +138,8 @@ import {
   canApplyTapSplit,
   planTapSplit,
 } from '@/lib/reference-media/tap-split';
-import { useReferenceMedia, type HeldSyncs } from './use-reference-media';
+import { keepBeats } from '@/lib/reference-media/anchor';
+import { useReferenceMedia, type MovedStart } from './use-reference-media';
 import type { StageSplitControls } from './reference-media';
 import { ReferenceRestore } from './reference-restore';
 import { analyzeChartTempoSuggestion, applyAutoTimingToChart } from '@/lib/bar-detection';
@@ -284,8 +285,8 @@ function ChartReader({
   const { showToast, dismissToast } = useToast();
   const { reportBackup } = useBackupCheck();
   const recalcToastIdRef = useRef<number | null>(null);
-  /** What Undo goes back to from the last change made. */
-  const capturedRef = useRef<Chart | null>(null);
+  /** The edit being made on a recording's waveform, and the snapshot that undoes it. */
+  const tapeRef = useRef<{ snapshot?: Chart } | null>(null);
   /** Where scores played before the open tempo sheet's first edit, which it says as it closes. */
   const placesRef = useRef<ReturnType<typeof scorePlaces> | null>(null);
   /** What the last change kept from playing, for the one toast that follows it. */
@@ -595,6 +596,7 @@ function ChartReader({
       meter: content.meter,
       unit: content.tempoUnit,
     });
+  const asPlayed = (from: Chart) => ({ timeline: playsAs(from), beats: from.heardBeats });
   const followTimeline = useMemo(
     () =>
       chartSource
@@ -611,8 +613,8 @@ function ChartReader({
   const playAvailable = lines.some(isFollowSection) || followTimeline !== null;
   const reference = useReferenceMedia({
     song,
-    chartId: id,
     timeline: followTimeline,
+    heardBeats: chart?.heardBeats,
     enabled: !gig?.shared && !snapshot && !quick && !cut && Boolean(chart),
     standby,
     onStart: () => {
@@ -637,19 +639,18 @@ function ChartReader({
     () => new Map(lines.map((section) => [section.id, section.role])),
     [lines],
   );
-  const syncHistoryRef = useRef(new WeakMap<Chart, HeldSyncs>());
+  const tapeHistoryRef = useRef(new WeakMap<Chart, Partial<MovedStart>>());
   /**
    * Make an edit on the recording's own waveform. The recording stays where it is under the rest
    * of the chart, and goes back with the edit's Undo. An edit may put bar 1 in it itself.
    */
   function editOnTape(edit: () => number | null | void) {
-    capturedRef.current = null;
-    const bar1 = edit() ?? null;
-    const captured = capturedRef.current;
-    const edited = getLibrary().charts.find((item) => item.id === id);
-    if (!captured || !edited) return;
-    const held = reference.holdSyncs(playsAs(edited), bar1);
-    if (held) syncHistoryRef.current.set(captured, held);
+    const tape: { snapshot?: Chart } = {};
+    tapeRef.current = tape;
+    const start = edit() ?? null;
+    tapeRef.current = null;
+    if (tape.snapshot)
+      tapeHistoryRef.current.set(tape.snapshot, start === null ? {} : reference.putStart(start));
   }
   const stageSplit: StageSplitControls | undefined =
     chart && !gig && !snapshot && !quick && !cut
@@ -1139,13 +1140,16 @@ function ChartReader({
       const previous = remember ? structuredClone(current) : null;
       const before = contentHash(current.content.sections);
       const places = scorePlaces(current.content.sections);
+      const played = reference.linedUp.length ? asPlayed(current) : null;
       fn(current);
+      if (played)
+        keepBeats(current, reference.linedUp, played, playsAs(current), Boolean(tapeRef.current));
       silencedRef.current = silencedNote(places, current.content.sections);
       if (before !== contentHash(current.content.sections)) current.reviewed = true;
       else if (options?.onlySectionChanges) return;
       if (previous) {
         captured = previous;
-        capturedRef.current = previous;
+        if (tapeRef.current) tapeRef.current.snapshot = previous;
         setPast((history) => [...history.slice(-29), previous]);
       }
       setFuture([]);
@@ -1339,12 +1343,11 @@ function ChartReader({
     if (!previous) return;
     clearRecalcToast();
     const pushed = structuredClone(chart!);
-    const held = syncHistoryRef.current.get(previous);
-    if (held) {
-      syncHistoryRef.current.set(pushed, held);
-      const after = playsAs(previous);
-      if (redo) reference.moveSyncs(held.before, held.after, after);
-      else reference.moveSyncs(held.after, held.before, after);
+    const onTape = tapeHistoryRef.current.get(previous);
+    if (onTape) {
+      const { from, to } = onTape;
+      tapeHistoryRef.current.set(pushed, onTape);
+      if (from && to) reference.moveStart(redo ? { from, to } : { from: to, to: from });
     }
     if (redo) {
       setFuture((history) => history.slice(0, -1));
@@ -1353,7 +1356,13 @@ function ChartReader({
       setPast((history) => history.slice(0, -1));
       setFuture((history) => [...history, pushed]);
     }
-    mutate((lib) => restoreChartSnapshot(lib, previous));
+    mutate((lib) => {
+      restoreChartSnapshot(lib, previous);
+      const restored = lib.charts.find((item) => item.id === id);
+      // Undoing an edit made on the recording moves nothing under it either.
+      if (restored && onTape && !onTape.to)
+        keepBeats(restored, reference.linedUp, asPlayed(pushed), playsAs(restored), true);
+    });
   }
   undoRef.current = undo;
 

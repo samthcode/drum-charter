@@ -9,18 +9,20 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import type { Song } from '@/lib/model-core';
+import type { HeardBeats, Song } from '@/lib/model-core';
 import type { FollowTimeline } from '@/lib/play-follow';
 import { analyseFile, readDuration } from '@/lib/reference-media/analyse-client';
 import { ANALYSIS_VERSION } from '@/lib/reference-media/analysis';
 import {
-  anchorIn,
   beatName,
+  beatTime,
   countedBeat,
-  heldSync,
+  knownBeat,
+  nudged,
   offsetOf,
   syncAt,
   type Beat,
+  type Played,
   type Sync,
 } from '@/lib/reference-media/anchor';
 import { createAudioEngine } from '@/lib/reference-media/audio-engine';
@@ -62,12 +64,14 @@ export type ReferenceSession = {
 type YouTubeLink = Pick<Song, 'youtubeId' | 'youtubeOffset' | 'youtubeAnchor'>;
 /** How each of a song's recordings is lined up, by the file or video it was set for. */
 type Syncs = Record<MediaSource, { id: string; sync: Sync } | null>;
-/** An edit's effect on them, to go back and forth with it. */
-export type HeldSyncs = { before: Syncs; after: Syncs };
+/** Where an edit put bar 1 in the file, to go back and forth with it. */
+export type MovedStart = { from: Syncs['audio']; to: Syncs['audio'] };
 
-const SOURCES = ['audio', 'youtube'] as const;
 const sameSync = (a: Syncs[MediaSource], b: Syncs[MediaSource]) =>
   a?.id === b?.id && JSON.stringify(a?.sync) === JSON.stringify(b?.sync);
+
+/** What the sheet has just done. One about how a recording is lined up is only said beside it. */
+type Notice = { text: string; undo?: () => void; source?: MediaSource };
 
 /** Which of a song's recordings was out last, until the page goes. */
 const lastOut = new Map<string, MediaSource>();
@@ -82,18 +86,19 @@ const message = (reason: unknown, fallback: string) =>
  */
 export function useReferenceMedia({
   song,
-  chartId,
   enabled,
   timeline,
+  heardBeats,
   standby = false,
   onStart,
 }: {
   song: Song | undefined;
-  chartId: string;
   /** Only where there is a stage to show it on. */
   enabled: boolean;
   /** The chart as it plays, which a recording lined up by a later beat is counted back through. */
   timeline: FollowTimeline | null;
+  /** The chart's own names for those beats. */
+  heardBeats: HeardBeats | undefined;
   /** An outgoing or peeking setlist page: silence it without unmounting an open stage mid-turn. */
   standby?: boolean;
   /** The recording has started, whoever pressed Play. Called inside the press when there is one. */
@@ -109,7 +114,7 @@ export function useReferenceMedia({
   const [splitMode, setSplitMode] = useState(false);
   const [adding, setAdding] = useState(false);
   /** What was just done from the sheet, which covers any toast. */
-  const [notice, setNotice] = useState<{ text: string; undo?: () => void } | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   /** Why there is no waveform or findings, for one file. */
   const [analysisProblem, setAnalysisProblem] = useState('');
   /** Where the keyboard goes once the stage, or the button that brings it back, is there. */
@@ -149,8 +154,9 @@ export function useReferenceMedia({
         }
       : null,
   };
-  const audioOffset = syncs.audio ? offsetOf(syncs.audio.sync, timeline, chartId) : 0;
-  const youtubeOffset = syncs.youtube ? offsetOf(syncs.youtube.sync, timeline, chartId) : 0;
+  const played: Played = { timeline, beats: heardBeats };
+  const audioOffset = syncs.audio ? offsetOf(syncs.audio.sync, played) : 0;
+  const youtubeOffset = syncs.youtube ? offsetOf(syncs.youtube.sync, played) : 0;
   const audio = useMemo(
     () => (stored ? { ...stored, offset: audioOffset } : null),
     [stored, audioOffset],
@@ -159,11 +165,11 @@ export function useReferenceMedia({
   // An Undo may be pressed long after the render it was made in.
   const latest = useRef(session);
   const sheetOpenRef = useRef(sheetOpen);
-  const latestTimeline = useRef(timeline);
+  const latestPlayed = useRef(played);
   useLayoutEffect(() => {
     latest.current = session;
     sheetOpenRef.current = sheetOpen;
-    latestTimeline.current = timeline;
+    latestPlayed.current = played;
   });
 
   // An outgoing gig page pauses at once while keeping its stage intact until the turn finishes.
@@ -361,7 +367,7 @@ export function useReferenceMedia({
     if (replaced && latest.current?.songId === songId && latest.current.id === replaced)
       put('audio', {
         ...before.details,
-        offset: offsetOf(before.details, latestTimeline.current, chartId),
+        offset: offsetOf(before.details, latestPlayed.current),
       });
   }
 
@@ -465,8 +471,7 @@ export function useReferenceMedia({
             put('youtube', {
               offset: offsetOf(
                 { offset: before.youtubeOffset ?? 0, anchor: before.youtubeAnchor },
-                latestTimeline.current,
-                chartId,
+                latestPlayed.current,
               ),
               id: youtubeId,
             });
@@ -506,75 +511,39 @@ export function useReferenceMedia({
       const name = beatName(timeline, anchor ?? null);
       const text = `${name[0].toUpperCase()}${name.slice(1)} set`;
       const undo = () => place(source, id, before);
-      if (sheetOpenRef.current) setNotice({ text, undo });
+      if (sheetOpenRef.current) setNotice({ text, undo, source });
       else showToast(text, { action: { label: 'Undo', onClick: undo } });
     }
   }
   const sync = (session && syncs[session.source]?.sync) ?? null;
-  /** The beat the recording on the stage is lined up by, if this chart has it. */
-  const anchor = sync && anchorIn(sync, timeline, chartId);
+  const known = sync && knownBeat(sync, played);
+  /** The beat the recording on the stage is lined up by, unless that is where the chart starts. */
+  const anchor =
+    known && beatTime(timeline, known)
+      ? { ...countedBeat(timeline, known), time: sync.anchor!.time }
+      : null;
   /** Say where a beat, or without one bar 1, is heard in the recording on the stage. */
   function setBeat(beat: Beat | null, seconds: number) {
     if (session && sync) place(session.source, session.id, syncAt(timeline, beat, seconds), sync);
   }
   /** Move the known beat, and the whole chart with it, a little along the recording. */
   function nudge(seconds: number) {
-    if (!session || !sync) return;
-    const at = anchor?.time ?? session.player.get().offset;
-    place(session.source, session.id, syncAt(timeline, anchor, at + seconds));
+    if (session && sync) place(session.source, session.id, nudged(sync, seconds));
   }
 
-  // What `offset` stands in for is where bar 1 is now, not where it was when the beat was set: the
-  // next edit may delete the section it is in. Only an edit counts, not opening another chart.
-  const edited = useRef({ chartId, timeline });
-  useEffect(() => {
-    const last = edited.current;
-    edited.current = { chartId, timeline };
-    if (last.chartId !== chartId || last.timeline === timeline) return;
-    for (const source of SOURCES) {
-      const now = syncs[source];
-      if (!now || !anchorIn(now.sync, timeline, chartId)) continue;
-      const offset = tidyOffset(offsetOf(now.sync, timeline, chartId));
-      if (offset !== now.sync.offset) place(source, now.id, { ...now.sync, offset });
-    }
-  });
+  /** Put bar 1 where an edit made on the waveform has heard it. Returns what changed, for Undo. */
+  function putStart(seconds: number): MovedStart {
+    const to = syncs.audio && { id: syncs.audio.id, sync: { offset: tidyOffset(seconds) } };
+    if (to) place('audio', to.id, to.sync);
+    return { from: syncs.audio, to };
+  }
+  /** Go along with that edit's Undo or Redo. A file lined up again since stays where it was put. */
+  function moveStart({ from, to }: MovedStart) {
+    if (to && sameSync(syncs.audio, from)) place('audio', to.id, to.sync);
+  }
 
-  function putSyncs(now: Syncs, next: Syncs) {
-    for (const source of SOURCES) {
-      const to = next[source];
-      if (to && !sameSync(now[source], to)) place(source, to.id, to.sync);
-    }
-  }
-  /**
-   * Keep every recording where it is through an edit made against one, which has left the chart
-   * playing as `after`. `bar1` is where the edit itself put bar 1 in the file, if it did.
-   * Returns what changed, for Undo.
-   */
-  function holdSyncs(after: FollowTimeline | null, bar1: number | null): HeldSyncs | null {
-    const next = { ...syncs };
-    for (const source of SOURCES) {
-      const now = syncs[source];
-      if (now) next[source] = { ...now, sync: heldSync(now.sync, timeline, after, chartId) };
-    }
-    if (bar1 !== null && syncs.audio)
-      next.audio = { ...syncs.audio, sync: { offset: tidyOffset(bar1) } };
-    if (SOURCES.every((source) => sameSync(syncs[source], next[source]))) return null;
-    putSyncs(syncs, next);
-    return { before: syncs, after: next };
-  }
-  /**
-   * Go along with that edit's Undo or Redo, which leaves the chart playing as `after`. A recording
-   * lined up again since stays where it was put.
-   */
-  function moveSyncs(from: Syncs, to: Syncs, after: FollowTimeline | null) {
-    const next = { ...to };
-    for (const source of SOURCES) {
-      const now = syncs[source];
-      if (!sameSync(now, from[source]))
-        next[source] = now && { ...now, sync: heldSync(now.sync, timeline, after, chartId) };
-    }
-    putSyncs(syncs, next);
-  }
+  const out = session && !session.leaving ? session.source : null;
+  const shownNotice = notice?.source && notice.source !== out ? null : notice;
 
   const last = lastOut.get(songId);
   const saved: MediaSource | null =
@@ -638,9 +607,10 @@ export function useReferenceMedia({
       setSheetOpen(false);
       setNotice(null);
       // The way back from the last thing done comes out of the sheet with whoever did it.
-      if (notice?.undo) showToast(notice.text, { action: { label: 'Undo', onClick: notice.undo } });
+      if (shownNotice?.undo)
+        showToast(shownNotice.text, { action: { label: 'Undo', onClick: shownNotice.undo } });
     },
-    notice,
+    notice: shownNotice,
     tell: (text: string, undo: () => void) => setNotice({ text, undo }),
     undoNotice: () => {
       notice?.undo?.();
@@ -650,11 +620,13 @@ export function useReferenceMedia({
     removeFile,
     addYouTube,
     unlinkYouTube,
-    anchor: anchor && { ...countedBeat(timeline, anchor), time: anchor.time },
+    anchor,
     setBeat,
     nudge,
-    holdSyncs,
-    moveSyncs,
+    /** How the recordings that go by a known beat are lined up, for `keepBeats`. */
+    linedUp: [syncs.audio, syncs.youtube].flatMap((now) => (now?.sync.anchor ? [now.sync] : [])),
+    putStart,
+    moveStart,
   };
 }
 export type ReferenceMedia = ReturnType<typeof useReferenceMedia>;

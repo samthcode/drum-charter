@@ -89,6 +89,7 @@ function Sync({
     : null;
   const known = beatName(timeline, anchor);
   const Known = known[0].toUpperCase() + known.slice(1);
+  const place = anchor ? Known.slice(Known.lastIndexOf(' bar ')) : Known;
   const running = status === 'playing' || status === 'waiting';
   return (
     <Group title={readOnly ? 'Playback' : 'Sync'}>
@@ -167,10 +168,14 @@ function Sync({
         <>
           <p className={styles.known}>
             <span>
-              {Known} is at{' '}
-              <output aria-label={`${Known} is at`}>
-                {preciseTime(anchor?.time ?? offset, 2)}
-              </output>
+              {/* A long name gives way, never the bar and beat or the time. */}
+              <span>{Known.slice(0, Known.length - place.length)}</span>
+              <span>
+                {place} is at{' '}
+                <output aria-label={`${Known} is at`}>
+                  {preciseTime(anchor?.time ?? offset, 2)}
+                </output>
+              </span>
             </span>
             <small>
               {anchor ? `so bar 1 is at ${preciseTime(offset, 2)}` : 'where the chart starts'}

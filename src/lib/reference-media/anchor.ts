@@ -1,16 +1,24 @@
-import type { SyncAnchor } from '../model-core';
+import type { Chart, ChartBeat, HeardBeats, SyncAnchor } from '../model-core';
 import type { FollowSegment, FollowTimeline } from '../play-follow';
+import { uid } from '../uid';
 import { tidyOffset } from './sync';
 
 /*
  * A recording is lined up with the chart by one beat whose place in it is known. Everything else is
  * counted from there, by the chart's bars, metres and tempos, so when those change before the beat
  * it is the start of the song that moves. Without such a beat, `offset` says where bar 1 is.
+ *
+ * The recording holds when the beat is heard. Which beat that is belongs to the chart: an edit
+ * made against the recording can give it another name in one arrangement and not the next.
  */
 
-export type { SyncAnchor };
-export type Beat = Omit<SyncAnchor, 'time'>;
+export type Beat = ChartBeat;
 export type Sync = { offset: number; anchor?: SyncAnchor };
+/** A chart as a recording is lined up with it: how it plays, and its own names for known beats. */
+export type Played = { timeline: FollowTimeline | null; beats?: HeardBeats };
+
+/** Beats a chart keeps names for, so that a recording put back by Undo finds its own. */
+const MOST_BEATS = 20;
 
 /** How far apart, in seconds, two places can be and still be the same beat. */
 const SAME = 0.005;
@@ -55,46 +63,70 @@ export function beatAt(timeline: FollowTimeline | null, time: number): Beat | nu
   return null;
 }
 
+function nameIn({ id, section, bar, beat }: SyncAnchor, beats?: HeardBeats): Beat | undefined {
+  return beats?.[id] ? beats[id].beat : { section, bar, beat };
+}
+
 /** The beat a recording is lined up by in this chart, or null where only its offset counts. */
-export function anchorIn({ anchor }: Sync, timeline: FollowTimeline | null, chartId: string) {
-  if (!anchor || (anchor.chart && anchor.chart !== chartId)) return null;
-  return beatTime(timeline, anchor) === null ? null : anchor;
+export function knownBeat({ anchor }: Sync, { timeline, beats }: Played): Beat | null {
+  const beat = anchor && nameIn(anchor, beats);
+  return beat && beatTime(timeline, beat) !== null ? beat : null;
 }
 
 /** Where bar 1 falls in the recording, which may be before it starts. */
-export function offsetOf(sync: Sync, timeline: FollowTimeline | null, chartId: string) {
-  const anchor = anchorIn(sync, timeline, chartId);
-  return anchor ? anchor.time - beatTime(timeline, anchor)! : sync.offset;
+export function offsetOf(sync: Sync, played: Played) {
+  const { offset, anchor } = sync;
+  if (!anchor) return offset;
+  const beat = knownBeat(sync, played);
+  const into = beat ? beatTime(played.timeline, beat)! : played.beats?.[anchor.id]?.into;
+  return into === undefined ? offset : anchor.time - into;
 }
 
-/** A recording lined up by a beat. The song's first beat is bar 1, which needs no anchor. */
+/** A recording lined up by a beat, or without one by bar 1, wherever that comes to be. */
 export function syncAt(timeline: FollowTimeline | null, beat: Beat | null, seconds: number): Sync {
   const time = tidyOffset(seconds);
   const into = beat && beatTime(timeline, beat);
-  if (!beat || !into) return { offset: time };
-  return { offset: tidyOffset(time - into), anchor: { ...beat, time } };
+  if (!beat || into === null) return { offset: time };
+  return { offset: tidyOffset(time - into), anchor: { ...beat, id: uid(), time } };
 }
 
+/** The same beat, heard a little later or earlier. */
+export const nudged = ({ offset, anchor }: Sync, seconds: number): Sync => ({
+  offset: tidyOffset(offset + seconds),
+  ...(anchor && { anchor: { ...anchor, time: tidyOffset(anchor.time + seconds) } }),
+});
+
 /**
- * The same alignment after an edit made against the recording itself, such as moving a boundary to
- * where it is heard: nothing else may move, so the known beat takes its new name in this chart.
+ * After an edit has left `chart` playing as `after`, keep what it needs to find its recordings'
+ * known beats again. `before` is how it played. An ordinary edit moves the beat along with its
+ * section. One made against the recording itself, such as moving a boundary to where it is heard,
+ * moves nothing else, so the beat takes its new name.
  */
-export function heldSync(
-  sync: Sync,
-  before: FollowTimeline | null,
+export function keepBeats(
+  chart: Pick<Chart, 'heardBeats'>,
+  syncs: readonly Sync[],
+  before: Played,
   after: FollowTimeline | null,
-  chartId: string,
-): Sync {
-  const anchor = anchorIn(sync, before, chartId);
-  if (!anchor) return sync;
-  const exact = offsetOf(sync, before, chartId);
-  const offset = tidyOffset(exact);
-  const beat = beatAt(after, anchor.time - exact);
-  if (!beat) return { offset };
-  const same = beat.section === anchor.section && beat.bar === anchor.bar;
-  if (same && beat.beat === anchor.beat) return { offset, anchor };
-  return { offset, anchor: { ...beat, time: anchor.time, chart: chartId } };
+  onRecording: boolean,
+) {
+  for (const sync of syncs) {
+    const { anchor } = sync;
+    if (!anchor) continue;
+    const was = anchor.time - offsetOf(sync, before);
+    const name = nameIn(anchor, chart.heardBeats);
+    const at = name ? beatTime(after, name) : null;
+    const stayed = at !== null && Math.abs(at - was) < SAME;
+    const next = onRecording
+      ? { into: was, beat: beatAt(after, was) ?? (stayed ? name : undefined) }
+      : { into: at ?? was, beat: name };
+    const into = chart.heardBeats?.[anchor.id]?.into ?? anchor.time - sync.offset;
+    if (sameBeat(next.beat, name) && Math.abs(next.into - into) <= SAME) continue;
+    const others = Object.entries(chart.heardBeats ?? {}).filter(([id]) => id !== anchor.id);
+    chart.heardBeats = Object.fromEntries([...others.slice(1 - MOST_BEATS), [anchor.id, next]]);
+  }
 }
+const sameBeat = (a?: Beat, b?: Beat) =>
+  a?.section === b?.section && a?.bar === b?.bar && a?.beat === b?.beat;
 
 /** The beat as it is counted now: beat 4 of a bar cut to 3/4 is the next bar's first. */
 export function countedBeat(timeline: FollowTimeline | null, beat: Beat): Beat {

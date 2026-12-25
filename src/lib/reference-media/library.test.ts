@@ -13,7 +13,7 @@ function libraryWith(link?: Pick<Song, 'youtubeId' | 'youtubeOffset' | 'youtubeA
 const link = {
   youtubeId: 'aB3_dE-9xyZ',
   youtubeOffset: 12.4,
-  youtubeAnchor: { section: 'chorus', bar: 1, beat: 1, time: 36.4 },
+  youtubeAnchor: { id: 'known', section: 'chorus', bar: 1, beat: 1, time: 36.4 },
 };
 
 describe('a song’s own choices of click', () => {

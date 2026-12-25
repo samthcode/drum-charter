@@ -1037,10 +1037,27 @@ html:has(.stage:not([data-leaving])) {
 }
 .known {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   margin: 0;
   color: var(--muted);
   font-size: 14px;
+}
+/* One row whatever the section is called, so the buttons below never move from under a finger. */
+.known > span {
+  display: flex;
+  min-width: 0;
+}
+.known > span > span {
+  white-space: pre;
+}
+.known > span > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.known > span > span:last-child {
+  flex: none;
 }
 .known output {
   color: var(--text);
