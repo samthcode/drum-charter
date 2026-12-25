@@ -96,6 +96,7 @@ export function createYouTubeEngine(
   let asked = false;
   let rate = 1;
   let starting: ReturnType<typeof setTimeout> | undefined;
+  let mountFrame = 0;
   const awaitStart = () => {
     clearTimeout(starting);
     starting = setTimeout(() => !gone && !begun && events.blocked(), START_LIMIT);
@@ -109,49 +110,55 @@ export function createYouTubeEngine(
   loadApi().then(
     ({ Player }) => {
       if (gone) return;
-      made = new Player(slot, {
-        host: FRAME_HOST,
-        videoId,
-        width: '100%',
-        height: '100%',
-        playerVars: { playsinline: 1, rel: 0, origin: window.location.origin },
-        events: {
-          onReady({ target }) {
-            if (gone) return;
-            player = target;
-            const frame = host.querySelector('iframe');
-            if (frame) frame.title = title;
-            events.ready(target.getDuration());
-          },
-          onStateChange({ data, target }) {
-            if (gone) return;
-            if (data === STATE.playing) {
-              // Cueing it put its speed back.
-              if (!begun && rate !== 1) target.setPlaybackRate(rate);
-              begun = true;
-              clearTimeout(starting);
-              // Its length is often not known before now.
+      const mount = () => {
+        mountFrame = 0;
+        if (gone) return;
+        made = new Player(slot, {
+          host: FRAME_HOST,
+          videoId,
+          width: '100%',
+          height: '100%',
+          playerVars: { playsinline: 1, rel: 0, origin: window.location.origin },
+          events: {
+            onReady({ target }) {
+              if (gone) return;
+              player = target;
+              const frame = host.querySelector('iframe');
+              if (frame) frame.title = title;
               events.ready(target.getDuration());
-              events.playing();
-            } else if (data === STATE.buffering) {
-              clearTimeout(starting);
-              events.waiting();
-            } else if (data === STATE.unstarted) {
-              // A phone that refuses to start it goes back here without a word.
-              if (asked && !begun) awaitStart();
-            } else if (data === STATE.paused) events.paused();
-            else if (data === STATE.ended) events.ended();
+            },
+            onStateChange({ data, target }) {
+              if (gone) return;
+              if (data === STATE.playing) {
+                // Cueing it put its speed back.
+                if (!begun && rate !== 1) target.setPlaybackRate(rate);
+                begun = true;
+                clearTimeout(starting);
+                // Its length is often not known before now.
+                events.ready(target.getDuration());
+                events.playing();
+              } else if (data === STATE.buffering) {
+                clearTimeout(starting);
+                events.waiting();
+              } else if (data === STATE.unstarted) {
+                // A phone that refuses to start it goes back here without a word.
+                if (asked && !begun) awaitStart();
+              } else if (data === STATE.paused) events.paused();
+              else if (data === STATE.ended) events.ended();
+            },
+            onPlaybackRateChange({ data }) {
+              if (gone || !begun) return;
+              rate = data;
+              events.rate(data);
+            },
+            onError({ data }) {
+              if (!gone) events.failed({ message: youTubeFailure(data), retry: data === 5 });
+            },
           },
-          onPlaybackRateChange({ data }) {
-            if (gone || !begun) return;
-            rate = data;
-            events.rate(data);
-          },
-          onError({ data }) {
-            if (!gone) events.failed({ message: youTubeFailure(data), retry: data === 5 });
-          },
-        },
-      });
+        });
+      };
+      // Let the opening drawer paint its first frame before inserting the iframe.
+      mountFrame = requestAnimationFrame(mount);
     },
     () => {
       if (!gone) events.failed({ message: unreachable(), retry: true });
@@ -183,6 +190,7 @@ export function createYouTubeEngine(
     time: () => (begun ? (player?.getCurrentTime() ?? 0) : cued),
     destroy() {
       gone = true;
+      cancelAnimationFrame(mountFrame);
       clearInterval(beat);
       clearTimeout(starting);
       made?.destroy();

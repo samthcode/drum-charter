@@ -496,7 +496,7 @@ test('a tall waveform opens to the height it keeps, and a jump while paused show
   await page.waitForTimeout(400);
   await page.evaluate(() => window.scrollTo(0, 150));
   const rail = (await railOf(page).boundingBox())!;
-  await page.mouse.click(rail.x + 3, rail.y + 8);
+  await page.mouse.click(rail.x + 10, rail.y + 8);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
 });
 
@@ -1034,19 +1034,99 @@ test('replacing or removing a recording can be undone, but never over a newer on
   await expect(start).toHaveText('0:00.1');
 });
 
-test('leaving the chart stops the recording, and gig mode never shows it', async ({ page }) => {
+test('leaving the chart stops the recording, and gig mode can open it cleanly on demand', async ({
+  page,
+}) => {
   await page.setViewportSize(PHONE);
-  await openWithAudio(page);
+  await mockYouTube(page);
+  const { chart } = await openWithAudio(page, { extra: { youtubeId: VIDEO } });
   await closeSheet(page);
   await stageOf(page).getByRole('button', { name: 'Play the recording' }).click();
   await expect.poll(async () => (await audioState(page)).playing).toBe(1);
-  await page
-    .getByRole('link', { name: 'Gig mode', exact: true })
-    .or(page.getByRole('link', { name: 'Northern Lines', exact: true }))
-    .first()
-    .click();
+  await page.getByRole('link', { name: 'Northern Lines', exact: true }).click();
   await expect(stageOf(page)).toHaveCount(0);
   await expect.poll(async () => (await audioState(page)).playing).toBe(0);
+
+  // Entering gig mode does not auto-open the stage, aligns the gig crumb cleanly, and the restore
+  // button opens and plays the recording on demand.
+  await page.goto(`/charts/${chart.id}/play`);
+  await expect(page.locator('.gig-crumb')).toBeVisible();
+  await expect(stageOf(page)).toHaveCount(0);
+  const align = await page.evaluate(() => {
+    const heading = document.querySelector('.sheet-heading')!.getBoundingClientRect();
+    const crumb = document.querySelector('.gig-crumb')!.getBoundingClientRect();
+    return Math.abs(heading.top + heading.height / 2 - (crumb.top + crumb.height / 2));
+  });
+  expect(align).toBeLessThan(6);
+
+  await page.getByRole('button', { name: 'Show reference audio' }).click();
+  await expect(stageOf(page)).toBeVisible();
+  await stageOf(page).getByRole('button', { name: 'Play the recording' }).click();
+  await expect.poll(async () => (await audioState(page)).playing).toBe(1);
+  await stageOf(page).getByRole('button', { name: 'Hide reference audio' }).click();
+  await expect(stageOf(page)).toHaveCount(0);
+});
+
+test('the scrolling header glides with the chart and stays pinned behind an open sheet @safari', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await mockYouTube(page);
+  const { library, chart } = chartLibrary({ youtubeId: VIDEO });
+  for (let i = 0; i < 6; i++)
+    chart.content.sections.push({
+      ...newSection(`Extra ${i + 1}`, 'verse'),
+      bars: 8,
+      notes: 'Keep it steady',
+    });
+  await importLibrary(page, library);
+  await page.goto(`/charts/${chart.id}/edit`);
+
+  // Opening a recording from the sheet while scrolled still pins the stage at the top.
+  await page.evaluate(() => window.scrollTo(0, 180));
+  await moreAction(page, /^Reference audio/);
+  await sheetOf(page).getByRole('button', { name: 'YouTube', exact: true }).click();
+  await expect(stageOf(page)).toBeVisible();
+  const pinnedTop = await page.evaluate(
+    () => document.querySelector('[data-reference-stage]')!.getBoundingClientRect().top,
+  );
+  expect(Math.abs(pinnedTop)).toBeLessThan(2);
+  await closeSheet(page);
+  await pillAtRest(page);
+
+  // While Play-Follow scrolls the page slowly under the video, the non-sticky header carries the
+  // same sub-pixel transform as the chart below it.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await railOf(page).press('PageUp');
+  await railOf(page).press('PageUp');
+  await stageOf(page).getByRole('button', { name: 'Play the recording' }).click();
+  const matched = await page.evaluate(
+    () =>
+      new Promise<{ ok: boolean; body: string; head: string; scrollY: number }>((resolve) => {
+        const deadline = performance.now() + 5000;
+        let last = { body: '', head: '', scrollY: 0 };
+        const tick = () => {
+          const head = document.querySelector<HTMLElement>('.sheet-head')!;
+          const body = document.querySelector<HTMLElement>('.sheet-scroll')!;
+          last = {
+            body: body.style.transform,
+            head: head.style.transform,
+            scrollY: window.scrollY,
+          };
+          if (body.style.transform && head.style.transform === body.style.transform) {
+            resolve({ ok: true, ...last });
+            return;
+          }
+          if (performance.now() > deadline) {
+            resolve({ ok: false, ...last });
+            return;
+          }
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
+  expect(matched.ok, JSON.stringify(matched)).toBe(true);
 });
 
 test('a YouTube video is only fetched when shown, stays at least 200 pixels tall, and leads the chart', async ({
@@ -1077,6 +1157,23 @@ test('a YouTube video is only fetched when shown, stays at least 200 pixels tall
   await expect(video).toBeVisible();
   expect(await heightOf(video)).toBeGreaterThanOrEqual(200);
   expect((await video.boundingBox())!.width).toBeGreaterThanOrEqual(200);
+  // The resize handle shares the single bottom controls row with a generous thumb target.
+  const bar = await page.evaluate(() => {
+    const controls = document.querySelector('[data-reference-stage] [class*="controls"]')!;
+    const handle = document.querySelector('[data-reference-stage] [role="separator"]')!;
+    const c = controls.getBoundingClientRect();
+    const h = handle.getBoundingClientRect();
+    return {
+      controlsHeight: c.height,
+      handleWidth: h.width,
+      handleHeight: h.height,
+      inside: h.top >= c.top - 1 && h.bottom <= c.bottom + 1,
+    };
+  });
+  expect(bar.inside).toBe(true);
+  expect(bar.controlsHeight).toBeLessThanOrEqual(48);
+  expect(bar.handleWidth).toBeGreaterThanOrEqual(48);
+  expect(bar.handleHeight).toBeGreaterThanOrEqual(40);
   await drag(page, handleOf(page), { y: -500 });
   expect(await heightOf(video)).toBeGreaterThanOrEqual(200);
   await handleOf(page).press('Home');

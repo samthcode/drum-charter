@@ -106,7 +106,7 @@ function Findings({
   player: ReferencePlayer | null;
   chart: Chart;
   timeline: FollowTimeline | null;
-  onUseBpm: (bpm: number) => void;
+  onUseBpm?: (bpm: number) => void;
 }) {
   const analysis = media.audio?.analysis;
   if (media.analysing)
@@ -170,7 +170,7 @@ function Findings({
                   : `Sounds like ${say(main)}`}
           </small>
         </span>
-        {offers.length > 0 && (
+        {onUseBpm && offers.length > 0 && (
           <div className={offers.length > 1 ? styles.pair : undefined}>
             {offers.map(({ bpm, label }) => (
               <button
@@ -253,7 +253,7 @@ export function ReferenceMediaSheet({
   song: Song;
   chart: Chart;
   timeline: FollowTimeline | null;
-  onUseBpm: (bpm: number) => void;
+  onUseBpm?: (bpm: number) => void;
 }) {
   const { session, audio, youtubeId, adding } = media;
   const picker = useRef<HTMLInputElement>(null);

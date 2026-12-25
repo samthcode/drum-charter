@@ -579,7 +579,7 @@ function ChartReader({
   const playAvailable = lines.some(isFollowSection) || followTimeline !== null;
   const reference = useReferenceMedia({
     song,
-    enabled: !gig && !snapshot && !quick && !cut && Boolean(chart),
+    enabled: !gig?.standby && !gig?.shared && !snapshot && !quick && !cut && Boolean(chart),
     onStart: () => {
       playWaitingRef.current = false;
       stopClick();
@@ -2556,20 +2556,24 @@ function ChartReader({
           />
         </Suspense>
       )}
-      {reference.sheetOpen && !gig && !snapshot && (
+      {reference.sheetOpen && !gig?.standby && !gig?.shared && !snapshot && (
         <Suspense fallback={null}>
           <ReferenceMediaSheet
             media={reference}
             song={song}
             chart={chart}
             timeline={followTimeline}
-            onUseBpm={(bpm) => {
-              changeBpm(bpm);
-              reference.tell(
-                withSilenced(`Tempo set to ${bpmLabel({ ...chart.content, bpm }, '')}`),
-                () => undoRef.current(false),
-              );
-            }}
+            onUseBpm={
+              gig
+                ? undefined
+                : (bpm) => {
+                    changeBpm(bpm);
+                    reference.tell(
+                      withSilenced(`Tempo set to ${bpmLabel({ ...chart.content, bpm }, '')}`),
+                      () => undoRef.current(false),
+                    );
+                  }
+            }
           />
         </Suspense>
       )}

@@ -230,20 +230,25 @@ export function usePlayFollow({
   /** The visible reading band between what is pinned to the top of the page and the dock. */
   const band = useCallback(() => {
     const page = rootRef.current?.closest('.sheet-page');
-    const header = page?.querySelector('.sheet-head');
+    const header = page?.querySelector<HTMLElement>(':scope > .sheet-head') ?? null;
     const stage = page?.querySelector('[data-reference-stage]')?.getBoundingClientRect();
+    const headSticks = Boolean(
+      header && (!stage || getComputedStyle(header).position === 'sticky'),
+    );
     // Beside a recording on a small screen the header scrolls away with the page.
-    const head =
-      header && (!stage || getComputedStyle(header).position === 'sticky')
-        ? header.getBoundingClientRect()
-        : undefined;
+    const head = header && headSticks ? header.getBoundingClientRect() : undefined;
     const dock = document.querySelector('.pill-dock-stage')?.getBoundingClientRect();
     // On a phone on its side a video stands beside the chart, not above it.
     const left = rootRef.current?.getBoundingClientRect().left ?? 0;
     const above = stage && stage.right > left ? stage.bottom : 0;
     const top = Math.max(0, head?.bottom ?? 0, above);
     const bottom = Math.min(window.innerHeight, dock && dock.top > top ? dock.top : Infinity);
-    return { top, height: Math.max(80, bottom - top) };
+    return {
+      top,
+      height: Math.max(80, bottom - top),
+      scrollingHeader:
+        header && !headSticks && !document.documentElement.dataset.scrollLocked ? header : null,
+    };
   }, [rootRef]);
 
   /**
@@ -251,12 +256,24 @@ export function usePlayFollow({
    * pixels (Safari) or device pixels, so a slow glide by scrolling alone steps a pixel at a
    * time; a composited transform carries the rest smoothly. 0 hands the sheet back.
    */
+  const shiftedHeader = useRef<HTMLElement | null>(null);
   const setShift = useCallback(
-    (shift: number) => {
+    (shift: number, header: HTMLElement | null = null) => {
       const s = scroll.current;
       const root = rootRef.current;
       const value = shift ? `translate3d(0, ${(-shift).toFixed(3)}px, 0)` : '';
       if (root && root.style.transform !== value) root.style.transform = value;
+      // When the song header scrolls away with the page below a pinned recording, carry its
+      // sub-pixel shift too so it glides as smoothly as the chart underneath.
+      const prevHeader = shiftedHeader.current;
+      if (prevHeader && prevHeader !== header) prevHeader.style.transform = '';
+      if (header && value) {
+        if (header.style.transform !== value) header.style.transform = value;
+        shiftedHeader.current = header;
+      } else {
+        if (header && header.style.transform) header.style.transform = '';
+        shiftedHeader.current = null;
+      }
       s.shift = root ? shift : 0;
     },
     [rootRef],
@@ -351,7 +368,7 @@ export function usePlayFollow({
 
       // Read everything first, then write, so a frame forces at most one layout.
       const anchor = anchorAt(line.segments, position.index);
-      const { top: bandTop, height: bandHeight } = band();
+      const { top: bandTop, height: bandHeight, scrollingHeader } = band();
       const scrollY = window.scrollY;
 
       // The spine playhead travels down the current section's row, passing its marker midway.
@@ -479,7 +496,7 @@ export function usePlayFollow({
             placed = window.scrollY;
             s.own += placed - scrollY;
           }
-          setShift(Math.max(0, Math.min(1, s.pos - placed)));
+          setShift(Math.max(0, Math.min(1, s.pos - placed)), scrollingHeader);
         }
       } else if (target === null) {
         s.velocity = 0;

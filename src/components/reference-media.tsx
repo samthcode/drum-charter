@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import { durationLabel } from '@/lib/format';
 import type { Role } from '@/lib/model-core';
-import { DUR_MED, MOTION_EASE, prefersReducedMotion } from '@/lib/motion';
+import { prefersReducedMotion } from '@/lib/motion';
 import { formatElapsed, type FollowTimeline, type Tempo } from '@/lib/play-follow';
 import { peakPyramid } from '@/lib/reference-media/peaks';
 import type { MediaSource, ReferencePlayer } from '@/lib/reference-media/player';
@@ -220,7 +220,12 @@ function Rail({
     });
   }, [frames, length, offset, timeline]);
   const timeAt = (x: number, box: DOMRect) => clamp(x / box.width, 0, 1) * length;
-  const scrub = useScrub(player, ({ x, box }) => timeAt(x - box.left, box), timeAt);
+  const scrub = useScrub(
+    player,
+    ({ x, box }) => timeAt(x - box.left, box),
+    // A tap near the start edge snaps to 0:00 so a thumb doesn't have to hit a sliver.
+    (x, box) => (x <= 12 ? 0 : timeAt(x, box)),
+  );
 
   function onKeyDown(event: KeyboardEvent) {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -456,7 +461,7 @@ function useHere(frames: Frames, sections: MediaSection[]) {
 }
 
 /** What the stage has besides the waveform or the video: its rail, its controls and its handle. */
-const FURNITURE = { audio: 31, youtube: 87 };
+const FURNITURE = { audio: 33, youtube: 69 };
 /** Chart always left in view between the stage and the dock. */
 const CHART_ROOM = 96;
 /** The song's header under a stage, where it sticks there. It takes a moment to shrink to this. */
@@ -583,8 +588,13 @@ export function ReferenceStage({
     // Taking another recording's place, it only has something to move there.
     if (!closing && !cut.current && from && (from === source || !glides)) return;
     // Beside the chart it is the inset that slides it, with everything else.
-    const away = beside ? { opacity: 0 } : { opacity: 0, height: '0px' };
-    const here = beside ? { opacity: 1 } : { opacity: 1, height: `${element.offsetHeight}px` };
+    const notch = getComputedStyle(element).paddingTop;
+    const away = beside
+      ? { opacity: 0 }
+      : { height: '0px', paddingTop: '0px', borderBottomWidth: '0px' };
+    const here = beside
+      ? { opacity: 1 }
+      : { height: `${element.offsetHeight}px`, paddingTop: notch, borderBottomWidth: '1px' };
     const inset = 'var(--video-inset)';
     // A header that scrolls away under a recording, and has, leaves or returns with it.
     const page = element.parentElement!;
@@ -608,9 +618,7 @@ export function ReferenceStage({
       head: closing ? gone : '0px 0px',
     };
     cut.current = null;
-    const timing = glides
-      ? { duration: 340, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' }
-      : { duration: DUR_MED, easing: MOTION_EASE };
+    const timing = { duration: 340, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' };
     element.dataset.sliding = '';
     const motion = element.animate([start.stage, closing ? away : here], {
       ...timing,
@@ -650,9 +658,9 @@ export function ReferenceStage({
     };
     return () => {
       if (motion.playState === 'running') {
-        const { opacity, height } = getComputedStyle(element);
+        const { opacity, height, paddingTop, borderBottomWidth } = getComputedStyle(element);
         cut.current = {
-          stage: beside ? { opacity } : { opacity, height },
+          stage: beside ? { opacity } : { height, paddingTop, borderBottomWidth },
           inset: getComputedStyle(shell).getPropertyValue('--beside-video'),
           head: carry ? getComputedStyle(head).translate : start.head,
         };
@@ -851,6 +859,55 @@ export function ReferenceStage({
     </>
   );
 
+  const handleNode = (
+    <div
+      ref={handle}
+      className={styles.handle}
+      role="separator"
+      tabIndex={0}
+      aria-orientation="horizontal"
+      aria-label={isTape ? 'Waveform height' : 'Video height'}
+      aria-valuemin={min}
+      aria-valuemax={most}
+      aria-valuenow={Math.round(height)}
+      onMouseDown={selectNothing}
+      onPointerDown={(event) => {
+        if (event.button !== 0 || grab.current) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        grab.current = {
+          id: event.pointerId,
+          y: event.clientY,
+          from: height,
+          to: height,
+          moved: false,
+        };
+        setSettling(false);
+      }}
+      onPointerMove={(event) => {
+        const held = grab.current;
+        if (!held || held.id !== event.pointerId) return;
+        const by = event.clientY - held.y;
+        if (!held.moved && Math.abs(by) < TAP) return;
+        if (!held.moved) setResizing(true);
+        held.moved = true;
+        held.to = clamp(held.from + by, min, most);
+        draw(held.to);
+      }}
+      onPointerUp={(event) => letGo(event, true)}
+      onPointerCancel={(event) => letGo(event, false)}
+      onKeyDown={(event) => {
+        const by = { ArrowUp: -16, ArrowDown: 16, Home: -Infinity, End: Infinity }[event.key];
+        if (by !== undefined) {
+          const to = Math.min(most, settle(source, clamp(height + by, min, most), by));
+          setSettling(true);
+          if (to !== height) keep({ [source]: to });
+        } else if (event.key === 'Enter' || event.key === ' ') toggleHeight();
+        else return;
+        event.preventDefault();
+      }}
+    />
+  );
+
   return (
     <section
       ref={stage}
@@ -863,113 +920,71 @@ export function ReferenceStage({
       data-settling={settling || undefined}
       onTransitionEnd={() => setSettling(false)}
     >
-      <Rail
-        player={player}
-        frames={frames}
-        length={length}
-        sections={sections}
-        timeline={timeline}
-        loopId={loopId}
-        tape={isTape}
-      />
-      <div ref={pane} className={styles.pane} style={paneStyle(height) as CSSProperties}>
-        {isTape ? (
-          <>
-            <div className={styles.window}>
-              <Tape
-                player={player}
-                frames={frames}
-                media={media}
-                length={length}
-                sections={sections}
-                timeline={timeline}
-                tempo={tempo}
-                zoom={look.zoom}
-              />
-              {play}
-              {readouts}
-              {close}
-              {failure ? (
-                <p className={styles.note} role="alert">
-                  {failure.message}
-                </p>
-              ) : blocked ? (
-                <p className={styles.note} role="status">
-                  Your browser stopped it. Press Play again.
-                </p>
-              ) : media.analysing ? (
-                <p className={styles.note} role="status">
-                  Drawing the waveform…
-                </p>
-              ) : null}
-            </div>
-            <div className={styles.chips} inert={height < HEIGHTS.audio.chips}>
-              <div className={styles.chipRow}>{chips}</div>
-            </div>
-          </>
-        ) : (
-          <>
-            <Video session={session} title={title} resizing={resizing} />
-            <div className={styles.controls}>
-              {play}
-              <span className={styles.place}>{readouts}</span>
-              {chips}
-              {close}
+      <div className={styles.inner}>
+        <Rail
+          player={player}
+          frames={frames}
+          length={length}
+          sections={sections}
+          timeline={timeline}
+          loopId={loopId}
+          tape={isTape}
+        />
+        <div ref={pane} className={styles.pane} style={paneStyle(height) as CSSProperties}>
+          {isTape ? (
+            <>
+              <div className={styles.window}>
+                <Tape
+                  player={player}
+                  frames={frames}
+                  media={media}
+                  length={length}
+                  sections={sections}
+                  timeline={timeline}
+                  tempo={tempo}
+                  zoom={look.zoom}
+                />
+                {play}
+                {readouts}
+                {close}
+                {failure ? (
+                  <p className={styles.note} role="alert">
+                    {failure.message}
+                  </p>
+                ) : blocked ? (
+                  <p className={styles.note} role="status">
+                    Your browser stopped it. Press Play again.
+                  </p>
+                ) : media.analysing ? (
+                  <p className={styles.note} role="status">
+                    Drawing the waveform…
+                  </p>
+                ) : null}
+              </div>
+              <div className={styles.chips} inert={height < HEIGHTS.audio.chips}>
+                <div className={styles.chipRow}>{chips}</div>
+              </div>
+            </>
+          ) : (
+            <>
+              <Video session={session} title={title} resizing={resizing} />
+              <div className={styles.controls}>
+                {play}
+                <span className={styles.place}>{readouts}</span>
+                {handleNode}
+                {chips}
+                {close}
+              </div>
               {blocked && (
                 <p className={styles.blocked} role="status">
                   Press play on the video to start it.
                 </p>
               )}
-            </div>
-          </>
-        )}
+            </>
+          )}
+        </div>
+        {isTape && handleNode}
       </div>
-      <div
-        ref={handle}
-        className={styles.handle}
-        role="separator"
-        tabIndex={0}
-        aria-orientation="horizontal"
-        aria-label={isTape ? 'Waveform height' : 'Video height'}
-        aria-valuemin={min}
-        aria-valuemax={most}
-        aria-valuenow={Math.round(height)}
-        onMouseDown={selectNothing}
-        onPointerDown={(event) => {
-          if (event.button !== 0 || grab.current) return;
-          event.currentTarget.setPointerCapture(event.pointerId);
-          grab.current = {
-            id: event.pointerId,
-            y: event.clientY,
-            from: height,
-            to: height,
-            moved: false,
-          };
-          setSettling(false);
-        }}
-        onPointerMove={(event) => {
-          const held = grab.current;
-          if (!held || held.id !== event.pointerId) return;
-          const by = event.clientY - held.y;
-          if (!held.moved && Math.abs(by) < TAP) return;
-          if (!held.moved) setResizing(true);
-          held.moved = true;
-          held.to = clamp(held.from + by, min, most);
-          draw(held.to);
-        }}
-        onPointerUp={(event) => letGo(event, true)}
-        onPointerCancel={(event) => letGo(event, false)}
-        onKeyDown={(event) => {
-          const by = { ArrowUp: -16, ArrowDown: 16, Home: -Infinity, End: Infinity }[event.key];
-          if (by !== undefined) {
-            const to = Math.min(most, settle(source, clamp(height + by, min, most), by));
-            setSettling(true);
-            if (to !== height) keep({ [source]: to });
-          } else if (event.key === 'Enter' || event.key === ' ') toggleHeight();
-          else return;
-          event.preventDefault();
-        }}
-      />
     </section>
   );
 }

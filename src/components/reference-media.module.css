@@ -10,21 +10,38 @@
   background: var(--canvas);
   color: var(--text);
 }
-/* Opening or closing: cut to the height it has reached. */
+/* Opening or closing: keep the full inner content bottom-anchored so it glides out of the top
+   edge like a drawer without reflowing the video iframe or clipping away the bottom controls. */
+.inner {
+  width: 100%;
+}
 .stage[data-sliding] {
   overflow: clip;
+}
+.stage[data-sliding]:not([data-gliding]) {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  will-change: height;
+}
+.stage[data-sliding]:not([data-gliding]) > .inner {
+  flex: none;
 }
 /* The chart moves down as the stage opens or grows above it, on a scrolled page too. Browsers that
    would hold it where it was each do so in their own way, and some leap to the top. */
 html:has(.stage:not([data-leaving])) {
   overflow-anchor: none;
 }
-html[data-scroll-locked='true'] .stage {
-  transform: translateY(var(--sticky-lock-y, 0px));
+:global(html[data-scroll-locked='true']) .stage {
+  transform: translateY(var(--sticky-lock-y, var(--scroll-lock-y, 0px)));
 }
 /* The song's header sticks under the stage, which has already made room for the notch. */
 :global(.sheet-page):has(> .stage) > :global(.sheet-head) {
   top: var(--reference-stage, 0px);
+}
+:global(.sheet-page):has(> .stage[data-sliding]:not([data-gliding])) > :global(.sheet-head) {
+  transition-duration: 340ms;
+  transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
 }
 :global(.sheet-page):has(> .stage:not([data-leaving])) > :global(.sheet-head) {
   min-height: 60px;
@@ -272,6 +289,8 @@ html[data-scroll-locked='true'] .stage {
   translate: -50% 0;
 }
 .chips {
+  position: relative;
+  z-index: 1;
   height: clamp(0px, var(--pane) - 88px, 40px);
   overflow: hidden;
 }
@@ -386,20 +405,37 @@ html[data-scroll-locked='true'] .stage {
 }
 .controls {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  min-height: 44px;
+  min-height: 40px;
 }
 .stage[data-source='youtube'] .controls {
-  padding-inline: 2px;
+  gap: 4px;
+  padding-inline: max(2px, env(safe-area-inset-left, 0px)) max(2px, env(safe-area-inset-right, 0px));
+}
+.stage[data-source='youtube'] .play,
+.stage[data-source='youtube'] .close {
+  width: 38px;
+  height: 40px;
+}
+.stage[data-source='youtube'] .chip {
+  height: 28px;
+  padding: 0 7px;
+}
+.stage[data-source='youtube'] .speed {
+  width: 56px;
+  padding: 0 4px;
 }
 .place {
   display: grid;
   flex: 1 1 0;
   min-width: 36px;
 }
+.stage[data-source='youtube'] .place {
+  flex: 0 1 auto;
+  max-width: 110px;
+}
 .blocked {
-  flex: 1 0 100%;
   margin: 0;
   padding: 0 12px 6px;
   color: var(--warning);
@@ -413,11 +449,17 @@ html[data-scroll-locked='true'] .stage {
     width: min(100%, 620px);
     margin-inline: auto;
   }
+  .stage[data-source='youtube'] .place {
+    max-width: 150px;
+  }
+  .stage[data-source='youtube'] .handle {
+    flex: 1 0 64px;
+  }
 }
 
 .handle {
   position: relative;
-  height: 14px;
+  height: 16px;
   cursor: ns-resize;
   touch-action: none;
   user-select: none;
@@ -426,7 +468,7 @@ html[data-scroll-locked='true'] .stage {
 .handle::before {
   content: '';
   position: absolute;
-  top: 5px;
+  top: 6px;
   left: 50%;
   width: 36px;
   height: 4px;
@@ -437,7 +479,24 @@ html[data-scroll-locked='true'] .stage {
 .handle::after {
   content: '';
   position: absolute;
-  inset: 0 0 -10px;
+  inset: -8px 0 -12px;
+}
+/* Beside the video controls on the same row: saves the extra line while giving a thumb a tall,
+   clear bay to grab. */
+.stage[data-source='youtube'] .handle {
+  flex: 1 0 52px;
+  align-self: stretch;
+  height: auto;
+  min-height: 40px;
+  margin-inline: 2px;
+}
+.stage[data-source='youtube'] .handle::before {
+  top: 50%;
+  width: 34px;
+  translate: -50% -50%;
+}
+.stage[data-source='youtube'] .handle::after {
+  inset: -2px -2px -10px;
 }
 .handle:hover::before,
 .handle:active::before {
@@ -552,8 +611,17 @@ html[data-scroll-locked='true'] .stage {
     overflow: hidden auto;
   }
   /* It moves as far as the page does, so it is never over the chart. */
+  :global(html[data-scroll-locked='true']) .stage[data-source='youtube']:not([data-gliding]) {
+    transform: none;
+  }
   .stage[data-source='youtube'][data-gliding] {
     transform: translateX(calc(var(--beside-video) - var(--video-inset)));
+  }
+  .stage[data-source='youtube'] .inner {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
   }
   .stage[data-source='youtube'] .pane {
     display: flex;
@@ -567,18 +635,17 @@ html[data-scroll-locked='true'] .stage {
     max-height: max(200px, calc(var(--video-column) * 9 / 16));
   }
   .stage[data-source='youtube'] .controls {
+    flex-wrap: wrap;
     width: 100%;
     justify-content: center;
   }
   /* Two rows: what is playing, then what can be done with it. */
   .stage[data-source='youtube'] .place {
-    flex-basis: calc(100% - 100px);
+    flex: 1 1 calc(100% - 100px);
+    max-width: none;
   }
   .stage[data-source='youtube'] .controls > .chip {
     order: 1;
-  }
-  .stage[data-source='youtube'] .blocked {
-    order: 2;
   }
   .stage[data-source='youtube'] .handle {
     display: none;

@@ -365,8 +365,13 @@ export function useReferenceMedia({
   }
 
   const last = lastOut.get(songId);
-  const saved: MediaSource | null =
-    audio && !(last === 'youtube' && youtubeId) ? 'audio' : youtubeId ? 'youtube' : null;
+  const saved: MediaSource | null = !enabled
+    ? null
+    : audio && !(last === 'youtube' && youtubeId)
+      ? 'audio'
+      : youtubeId
+        ? 'youtube'
+        : null;
 
   return {
     session,
