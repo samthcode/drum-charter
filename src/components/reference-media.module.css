@@ -1,0 +1,1014 @@
+/* The recording pinned above a chart, and the sheet it is chosen in. */
+.stage {
+  position: sticky;
+  top: 0;
+  z-index: 25;
+  flex: none;
+  margin: 0 calc(-1 * var(--page-inset-right)) 0 calc(-1 * var(--page-inset-left));
+  padding-top: env(safe-area-inset-top, 0px);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--canvas);
+  color: var(--text);
+}
+/* Opening or closing: the stage and the content below it move together on the compositor via
+   `translate`, so the document and YouTube iframe never reflow mid-slide. On notched phones a
+   safe-area cap keeps the sliding controls cleanly behind the status bar. */
+.inner {
+  width: 100%;
+}
+.stage[data-sliding]:not([data-source='youtube'][data-gliding]) {
+  will-change: translate;
+}
+:global(.sheet-page):has(
+    > .stage[data-sliding]:not([data-source='youtube'][data-gliding])
+  )::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 26;
+  height: env(safe-area-inset-top, 0px);
+  background: var(--canvas);
+  pointer-events: none;
+}
+/* The chart moves down as the stage opens or grows above it, on a scrolled page too. Browsers that
+   would hold it where it was each do so in their own way, and some leap to the top. */
+html:has(.stage:not([data-leaving])) {
+  overflow-anchor: none;
+}
+:global(html[data-scroll-locked='true']) .stage {
+  transform: translateY(var(--sticky-lock-y, var(--scroll-lock-y, 0px)));
+}
+/* The song's header sticks under the stage, which has already made room for the notch. */
+:global(.sheet-page):has(> .stage) > :global(.sheet-head) {
+  top: var(--reference-stage, 0px);
+  min-height: 60px;
+  height: 60px;
+  max-height: 60px;
+  padding-block: 8px;
+}
+:global(.sheet-page):has(> .stage[data-sliding]:not([data-source='youtube'][data-gliding]))
+  > :global(.sheet-head) {
+  transition-property: opacity;
+}
+:global(.sheet-page[data-focused='true']):has(> .stage) > :global(.sheet-head) {
+  min-height: 0;
+  height: 0;
+  max-height: 0;
+  padding-block: 0;
+}
+:global(.sheet-page[data-focused='true']):has(> .stage) :global(.sheet-scroll) {
+  padding-top: 12px;
+}
+
+/* The song from end to end. */
+.rail,
+.track,
+.needle {
+  position: relative;
+}
+.rail {
+  --tone: var(--muted);
+  z-index: 2;
+  display: block;
+  height: 16px;
+  touch-action: none;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* Room to press beyond what is drawn: over the tape, or, beside a video, in a band of its own. */
+.rail::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 -12px;
+}
+.stage[data-source='youtube'] .rail {
+  height: 28px;
+  padding-block: 6px;
+}
+.stage[data-source='youtube'] .rail::after {
+  inset: 0;
+}
+.track {
+  display: block;
+  height: 16px;
+  overflow: hidden;
+  background: #0c0c11;
+}
+.rail:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+.block {
+  position: absolute;
+  inset-block: 0;
+  border-right: 1px solid var(--canvas);
+  background-color: var(--role);
+  opacity: 0.62;
+}
+.block[data-dim] {
+  opacity: 0.2;
+}
+.block {
+  --role: #8d8d96;
+}
+.block[data-role='intro'],
+.block[data-role='re-intro'] {
+  --role: var(--role-intro);
+}
+.block[data-role='outro'] {
+  --role: var(--role-outro);
+}
+.block[data-role='verse'] {
+  --role: var(--role-verse);
+}
+.block[data-role='pre-chorus'] {
+  --role: var(--role-pre-chorus);
+}
+.block[data-role='chorus'] {
+  --role: var(--role-chorus);
+}
+.block[data-role='post-chorus'] {
+  --role: var(--role-post-chorus);
+}
+.block[data-role='bridge'] {
+  --role: var(--role-bridge);
+}
+.block[data-role='breakdown'] {
+  --role: var(--role-breakdown);
+}
+.block[data-role='instrumental'] {
+  --role: var(--role-instrumental);
+}
+.block[data-role='solo'] {
+  --role: var(--role-solo);
+}
+.played {
+  position: absolute;
+  inset: 0;
+  background: var(--selection-fill);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+.needle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -1px;
+  width: 2px;
+  background: var(--text);
+  pointer-events: none;
+  will-change: transform;
+}
+.stage[data-source='youtube'] .needle {
+  top: 4px;
+  bottom: 4px;
+}
+
+/* The tape and its controls. */
+.window {
+  --controls: clamp(0px, var(--pane) - 88px, 40px);
+  position: relative;
+  height: calc(var(--pane) - var(--controls));
+  overflow: hidden;
+}
+.stage[data-settling] .window,
+.stage[data-settling] .chips,
+.stage[data-settling] .chipRow,
+.stage[data-settling] .video {
+  transition: var(--dur-med) var(--ease-out);
+  transition-property: height, opacity, transform;
+}
+.tape {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: pan-y;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.tape:active {
+  cursor: grabbing;
+}
+.canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.play,
+.close {
+  appearance: none;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+}
+.close {
+  color: var(--muted);
+}
+.play:disabled {
+  opacity: 0.4;
+}
+.play:focus-visible,
+.close:focus-visible,
+.handle:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -4px;
+  border-radius: 8px;
+}
+.window > .play,
+.window > .close {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  translate: 0 -50%;
+}
+.window > .play {
+  left: max(2px, env(safe-area-inset-left, 0px));
+}
+.window > .close {
+  right: max(2px, env(safe-area-inset-right, 0px));
+}
+.play[aria-busy='true'] svg {
+  animation: waiting 1.2s ease-in-out infinite;
+}
+@keyframes waiting {
+  50% {
+    opacity: 0.3;
+  }
+}
+.time,
+.here {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.here {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+.window > .time,
+.window > .here,
+.note {
+  position: absolute;
+  top: 4px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--canvas) 72%, transparent);
+  pointer-events: none;
+}
+.window > .time {
+  left: calc(max(2px, env(safe-area-inset-left, 0px)) + 44px);
+}
+.window > .here {
+  right: calc(max(2px, env(safe-area-inset-right, 0px)) + 44px);
+  max-width: 34%;
+}
+.window > .here:empty {
+  display: none;
+}
+.note {
+  top: auto;
+  bottom: 4px;
+  left: 50%;
+  max-width: calc(100% - 104px);
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: center;
+  translate: -50% 0;
+}
+.chips {
+  position: relative;
+  z-index: 1;
+  height: clamp(0px, var(--pane) - 88px, 40px);
+  overflow: hidden;
+}
+/* Its size keeps to the room uncovered, so a button is small and faint before it is whole, and
+   never cut through. */
+.chipRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  opacity: var(--reveal);
+  transform: scale(var(--reveal));
+  transform-origin: top;
+}
+.chipRow,
+.controls {
+  gap: 6px;
+  padding-inline: max(8px, env(safe-area-inset-left, 0px)) max(8px, env(safe-area-inset-right, 0px));
+}
+.chip {
+  appearance: none;
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border-control);
+  border-radius: 999px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  white-space: nowrap;
+}
+/* A finger's worth of room, without a taller row. */
+.chip::after {
+  content: '';
+  position: absolute;
+  inset: -7px -3px;
+}
+.chip svg {
+  flex: none;
+}
+.chip[aria-pressed='true'] {
+  border-color: var(--selection-ink);
+  background: var(--selection-fill);
+  color: var(--selection-ink);
+}
+/* Wide enough for any of its speeds. */
+.speed {
+  width: 64px;
+  padding: 0 4px;
+}
+.chip:disabled {
+  opacity: 0.45;
+}
+.speeds {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+/* YouTube asks for a player no smaller than 200 by 200, with nothing drawn over it. */
+.video {
+  position: relative;
+  width: 100%;
+  min-width: 200px;
+  height: var(--pane);
+  min-height: 200px;
+  margin-inline: auto;
+  background: #000;
+}
+.host,
+.video iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.host[hidden] {
+  display: none;
+}
+.video[data-resizing] {
+  pointer-events: none;
+}
+.failure {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 12px;
+  height: 100%;
+  padding: 16px;
+  font-size: 14px;
+  text-align: center;
+}
+.failure p {
+  max-width: 34ch;
+  margin: 0;
+}
+.failure > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.controls {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  min-height: 40px;
+}
+.stage[data-source='youtube'] .controls {
+  gap: 4px;
+  padding-inline: max(2px, env(safe-area-inset-left, 0px)) max(2px, env(safe-area-inset-right, 0px));
+}
+.stage[data-source='youtube'] .play,
+.stage[data-source='youtube'] .close {
+  width: 38px;
+  height: 40px;
+}
+.stage[data-source='youtube'] .chip {
+  height: 28px;
+  padding: 0 7px;
+}
+.stage[data-source='youtube'] .speed {
+  width: 64px;
+  padding: 0 4px;
+}
+.place {
+  display: grid;
+  flex: 1 1 0;
+  min-width: 36px;
+}
+.stage[data-source='youtube'] .place {
+  flex: 0 1 82px;
+  width: 82px;
+  min-width: 44px;
+}
+.blocked {
+  margin: 0;
+  padding: 0 12px 6px;
+  color: var(--warning);
+  font-size: 12px;
+}
+
+.handle {
+  position: relative;
+  height: 16px;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.handle::before {
+  content: '';
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--muted);
+  translate: -50% 0;
+}
+.handle::after {
+  content: '';
+  position: absolute;
+  inset: -8px 0 -12px;
+}
+/* Beside the video controls on the same row: saves the extra line while giving a thumb a tall,
+   clear bay to grab. */
+.stage[data-source='youtube'] .handle {
+  flex: 1 1 50px;
+  min-width: 32px;
+  align-self: stretch;
+  height: auto;
+  min-height: 40px;
+  margin-inline: 0;
+}
+.stage[data-source='youtube'] .handle::before {
+  top: 50%;
+  width: 34px;
+  translate: -50% -50%;
+}
+.stage[data-source='youtube'] .handle::after {
+  inset: -2px -2px -10px;
+}
+.handle:hover::before,
+.handle:active::before {
+  background: var(--text);
+}
+/* On narrow phones the Loop button keeps its icon and accessible label, freeing room so section
+   names and the grab handle stay uncramped. */
+@media (max-width: 410px) {
+  .stage[data-source='youtube'] .loopLabel {
+    display: none;
+  }
+  .stage[data-source='youtube'] .chip:has(.loopLabel) {
+    width: 30px;
+    padding: 0;
+  }
+}
+@media (min-width: 761px) {
+  .stage[data-source='youtube'] .video {
+    width: min(100%, calc(var(--pane) * 16 / 9));
+  }
+  .stage[data-source='youtube'] .controls,
+  .stage[data-source='youtube'] .blocked {
+    width: min(100%, 620px);
+    margin-inline: auto;
+  }
+  .stage[data-source='youtube'] .place {
+    flex: 0 0 150px;
+    width: 150px;
+  }
+  .stage[data-source='youtube'] .handle {
+    flex: 1 0 64px;
+  }
+}
+
+/* A video leaves a phone little room, and a phone on its side has little to start with. */
+@media (max-width: 760px) {
+  :global(.sheet-page):has(> .stage[data-source='youtube']) > :global(.sheet-head) {
+    position: relative;
+    top: 0;
+  }
+}
+@media (max-height: 600px) {
+  :global(.sheet-page):has(> .stage) > :global(.sheet-head) {
+    position: relative;
+    top: 0;
+  }
+}
+/* It leaves and returns from where it would stick. */
+:global(.sheet-page):has(> .stage[data-carrying]) > :global(.sheet-head) {
+  position: sticky;
+  top: var(--reference-stage, 0px);
+}
+/* On its side there is no room above the chart for a video, so it stands beside it. Everything on
+   the page keeps to the inset, and so do the dock and the sheets that open out of it. The stage
+   moves the inset as it comes and goes, so all of them move as one. */
+@property --beside-video {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+@media (max-height: 560px) and (min-width: 560px) {
+  :global(.app-shell):has(.stage, .sheet) {
+    /* YouTube's 200 pixels at least, and otherwise what leaves the dock enough. */
+    --video-column: max(
+      calc(208px + env(safe-area-inset-left, 0px)),
+      min(42vw, calc(100vw - 390px))
+    );
+    --page-start: max(var(--page-gutter), env(safe-area-inset-left, 0px));
+    --video-inset: calc(var(--video-column) + 14px - var(--page-start));
+    --page-inset-left: calc(var(--page-start) + var(--beside-video));
+  }
+  :global(.app-shell):has(.stage[data-source='youtube']:not([data-leaving], [data-standby])) {
+    --beside-video: var(--video-inset);
+  }
+  /* An outgoing setlist page keeps its own video inset while it slides off screen, and a peeking
+     page without a video stays at the normal inset, so neither song snaps sideways on turn. */
+  :global(.gig-page[data-standby]):has(.stage[data-source='youtube']:not([data-leaving])) {
+    --beside-video: var(--video-inset);
+    --page-inset-left: calc(var(--page-start) + var(--beside-video));
+  }
+  :global(.gig-page[data-standby]):not(:has(.stage[data-source='youtube']:not([data-leaving]))) {
+    --beside-video: 0px;
+    --page-inset-left: var(--page-start);
+  }
+  :global(.app-shell):has(.stage:is([data-source='youtube'], [data-gliding]):not([data-standby]))
+    :global(.pill-dock-stage) {
+    left: calc(50% + (var(--page-inset-left) - var(--page-inset-right)) / 2);
+  }
+  /* The dock's own shade, as wide as the page unless told otherwise, must not reach the video. */
+  :global(.app-shell):has(.stage:is([data-source='youtube'], [data-gliding]):not([data-standby]))
+    :global(.pill-backdrop) {
+    width: calc(100vw - var(--page-inset-left) - var(--page-inset-right) + 28px);
+  }
+  :global(.app-shell):has(.stage[data-source='youtube']:not([data-standby]))
+    :global(.modal.pill-sheet) {
+    left: var(--page-inset-left);
+    right: var(--page-inset-right);
+  }
+  /* On a setlist page turn the shared gig dock re-centres smoothly instead of snapping left. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.app-shell) :global(.pill-dock-stage.gig-pill-dock) {
+      transition:
+        width 340ms var(--pill-ease),
+        bottom 340ms var(--pill-ease),
+        left 340ms var(--pill-ease);
+    }
+  }
+  /* What would ease after the inset by itself goes with it instead. */
+  :global(.app-shell):has(.stage[data-gliding]) :global(.pill-dock-stage) {
+    transition-property: bottom;
+  }
+  :global(.app-shell):has(.stage[data-gliding]) :global(.sheet-head) {
+    transition-property: height, min-height, max-height, translate;
+  }
+  /* The sheet a recording is chosen in stays where it opened, whichever is chosen. Closing, it
+     goes to wherever the dock is by then. */
+  :global(.app-shell) :global(.modal.pill-sheet):is(.placed, .placedBeside) {
+    --pill-width: min(
+      var(--pill-max-width),
+      calc(100% - var(--page-inset-left) - var(--page-inset-right))
+    );
+  }
+  :global(.app-shell) :global(.modal.pill-sheet).placed:not([data-closing='true']) {
+    --page-inset-left: var(--page-start);
+    left: 0;
+    right: 0;
+  }
+  :global(.app-shell) :global(.modal.pill-sheet).placedBeside:not([data-closing='true']) {
+    --page-inset-left: calc(var(--page-start) + var(--video-inset));
+    left: var(--page-inset-left);
+    right: var(--page-inset-right);
+  }
+  :global(.app-shell) :global(.modal.pill-sheet):is(.placed, .placedBeside)[data-closing='true'] {
+    max-width: none;
+    transition:
+      left 340ms var(--pill-ease),
+      right 340ms var(--pill-ease);
+  }
+  /* As wide as ever where there is room: the usual limit would take the video off twice. */
+  :global(.sheet-page:not([data-paired='true'])):has(
+      > .stage:is([data-source='youtube'], [data-gliding])
+    )
+    > :is(:global(.sheet-scroll), :global(.sheet-error-banner)) {
+    max-width: calc(760px - 2 * var(--page-gutter));
+  }
+  :global(.sheet-page):has(> .stage[data-source='youtube'][data-carrying]) > :global(.sheet-head) {
+    top: 0;
+  }
+  .stage[data-source='youtube'] {
+    position: fixed;
+    inset: 0 auto 0 0;
+    display: flex;
+    flex-direction: column;
+    width: var(--video-column);
+    margin: 0;
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    border-right: 1px solid var(--border-subtle);
+    border-bottom: 0;
+    overflow: hidden auto;
+  }
+  /* While a setlist page is translated sideways, it becomes the fixed stage's containing block;
+     anchor the stage to the scroll offset so it stays pinned to the top of the screen. */
+  :global(.gig-page[data-turning]) .stage[data-source='youtube'] {
+    top: var(--gig-scroll-y, 0px);
+    bottom: auto;
+    height: 100dvh;
+  }
+  /* It moves as far as the page does, so it is never over the chart. */
+  :global(html[data-scroll-locked='true']) .stage[data-source='youtube']:not([data-gliding]) {
+    transform: none;
+  }
+  .stage[data-source='youtube'][data-gliding] {
+    transform: translateX(calc(var(--beside-video) - var(--video-inset)));
+  }
+  .stage[data-source='youtube'] .inner {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .stage[data-source='youtube'] .pane {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+  }
+  .stage[data-source='youtube'] .video {
+    flex: 1 0 200px;
+    width: 100%;
+    height: auto;
+    max-height: max(200px, calc(var(--video-column) * 9 / 16));
+  }
+  .stage[data-source='youtube'] .controls {
+    flex-wrap: wrap;
+    width: 100%;
+    justify-content: center;
+  }
+  /* Two rows: what is playing, then what can be done with it. */
+  .stage[data-source='youtube'] .place {
+    flex: 1 1 calc(100% - 100px);
+    width: auto;
+    max-width: none;
+  }
+  .stage[data-source='youtube'] .controls > .chip {
+    order: 1;
+  }
+  .stage[data-source='youtube'] .handle {
+    display: none;
+  }
+}
+/* The dock is as narrow there as on a phone, so it takes a phone's sizes: its words outrank its icons. */
+@media (max-height: 560px) and (min-width: 560px) and (max-width: 700px) {
+  :global(.app-shell):has(.stage) :global(.pill-chart-dock) {
+    :global(.pill-cell),
+    :global(.pill-anchor),
+    :global(.pill-icon-cell) {
+      transition:
+        width 340ms var(--pill-ease),
+        flex-basis 340ms var(--pill-ease),
+        padding 340ms var(--pill-ease),
+        background-color var(--dur-instant) ease,
+        color var(--dur-instant) ease;
+    }
+  }
+  :global(.app-shell):has(.stage[data-source='youtube']) :global(.pill-chart-dock) {
+    :global(.pill-cell strong svg:not(.spin)),
+    :global(.pill-view-toggle-icon) {
+      display: none;
+    }
+  }
+  :global(.app-shell):has(.stage[data-source='youtube']:not([data-leaving]))
+    :global(.pill-chart-dock) {
+    :global(.pill-cell) {
+      padding: 0 9px;
+    }
+    :global(.pill-anchor) {
+      width: 42px;
+      flex-basis: 42px;
+    }
+    :global(.pill-icon-cell.pill-tight),
+    :global(.pill-panel-idle > .pill-icon-cell:last-child) {
+      width: 36px;
+      flex-basis: 36px;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage .window,
+  .stage .chips,
+  .stage .chipRow,
+  .stage .video {
+    transition: none;
+  }
+  .play[aria-busy='true'] svg {
+    animation: none;
+  }
+}
+
+/* What was just done from the sheet, and the way back from it. */
+.notice {
+  padding: 4px 10px 4px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  font-size: 13px;
+}
+.notice button {
+  appearance: none;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--role-chorus);
+  font: inherit;
+  font-weight: 650;
+}
+
+/* The way into Reference audio & video, or back to a recording that has been hidden.
+   Pending, empty and linked states share one 36px slot so the header never jumps on load or swap. */
+.restoreSlot {
+  display: inline-flex;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  visibility: hidden;
+  pointer-events: none;
+}
+.restore {
+  appearance: none;
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  margin-right: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-instant) ease,
+    border-color var(--dur-instant) ease,
+    color var(--dur-instant) ease;
+}
+.restore::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 999px;
+}
+.restore:hover {
+  background: var(--selection-fill);
+  color: var(--text);
+}
+/* Gig mode never shows the empty button, so line the bare icon up with the chart edge. */
+:global(.sheet-page[data-gig='true']) .restore {
+  margin-right: -9px;
+}
+.restore[data-empty] {
+  border: 1px solid var(--border-control);
+  color: var(--text);
+}
+.restore[data-empty] > svg path {
+  fill: currentColor;
+}
+/* Bordered box has a 34px padding box, so -5px reaches the full 44px touch target. */
+.restore[data-empty]::after {
+  inset: -5px;
+}
+.restore[data-empty]:hover {
+  border-color: var(--text);
+  background: var(--selection-fill);
+}
+.restore[data-empty]:hover .badge {
+  box-shadow: 0 0 0 1px var(--selection-fill);
+}
+.badge {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--role-chorus);
+  box-shadow: 0 0 0 1px var(--sheet-chrome, var(--canvas));
+  color: var(--canvas);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .restore {
+    transition: none;
+  }
+}
+
+/* The sheet. */
+.sheet {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.group {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.group h3 {
+  margin: 0;
+  color: var(--micro-label);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.row input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  font-size: 16px;
+}
+.label {
+  flex: 1;
+  color: var(--muted);
+  font-size: 14px;
+}
+.label output,
+.now {
+  color: var(--text);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.now {
+  flex: 1;
+  font-size: 22px;
+}
+.round,
+.action,
+.wide,
+.choice button {
+  appearance: none;
+  flex: none;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border-control);
+  border-radius: 999px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.round {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  padding: 0;
+}
+.round:disabled,
+.action:disabled,
+.wide:disabled {
+  opacity: 0.45;
+}
+.wide {
+  width: 100%;
+}
+.choice {
+  display: flex;
+  gap: 6px;
+}
+.choice button {
+  flex: 1 1 0;
+  min-width: max-content;
+  padding-inline: 8px;
+}
+.choice button[aria-pressed='true'] {
+  border-color: var(--selection-ink);
+  background: var(--selection-fill);
+  color: var(--selection-ink);
+}
+.finding {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.finding > span,
+.finding > .name {
+  display: grid;
+  flex: 1 1 120px;
+  gap: 2px;
+  min-width: 0;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.finding[data-wide] > span {
+  flex-basis: 100%;
+}
+.finding small,
+.hint {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.name > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A pair of offers shares a line, or takes a whole one each. */
+.pair {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pair .action {
+  flex: 1 0 auto;
+  padding-inline: 12px;
+}
+.moments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.hint {
+  margin: 0;
+  line-height: 1.45;
+}
+.hint:empty {
+  display: none;
+}
+.searches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.searches a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  color: var(--role-chorus);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}

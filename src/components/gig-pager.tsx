@@ -65,7 +65,12 @@ type Drag = {
 
 /** Something under the finger that needs sideways movement itself. */
 function movesSideways(target: Element, stage: Element) {
-  if (target.closest('input, textarea, select, [contenteditable], [role="slider"]')) return true;
+  if (
+    target.closest(
+      'input, textarea, select, [contenteditable], [role="slider"], [data-reference-stage]',
+    )
+  )
+    return true;
   for (let node: Element | null = target; node && node !== stage; node = node.parentElement) {
     if (node.scrollWidth <= node.clientWidth) continue;
     if (/auto|scroll/.test(getComputedStyle(node).overflowX)) return true;
@@ -127,6 +132,17 @@ export function GigPager({
     running.current = [];
   }
 
+  const pinTurning = (page: HTMLElement | undefined, y: number) => {
+    if (!page) return;
+    page.dataset.turning = '';
+    page.style.setProperty('--gig-scroll-y', `${y}px`);
+  };
+  const unpinTurning = (page: HTMLElement | undefined) => {
+    if (!page) return;
+    delete page.dataset.turning;
+    page.style.removeProperty('--gig-scroll-y');
+  };
+
   /** Play both pages to rest, then let go of the one that is no longer needed. */
   function settle(moves: [HTMLElement | undefined, Keyframe[], number][]) {
     stopAnimations();
@@ -139,6 +155,7 @@ export function GigPager({
       running.current = [];
       // The song on stage is at rest. The other keeps its last frame until it is unmounted.
       animations[0]?.cancel();
+      for (const [page] of moves) unpinTurning(page);
       setStandby(null);
     });
   }
@@ -159,12 +176,14 @@ export function GigPager({
     drag.current = null;
     const direction = ids.indexOf(current) > ids.indexOf(from) ? 1 : -1;
     if (incoming) {
+      pinTurning(incoming, 0);
       incoming.style.top = '';
       incoming.style.transform = '';
       incoming.style.visibility = '';
     }
     if (leaving) {
       // It leaves from where it was being read, while the new song starts at its top.
+      pinTurning(leaving, top);
       leaving.style.top = `${-top}px`;
       leaving.style.transform = '';
       leaving.style.visibility = 'visible';
@@ -224,10 +243,14 @@ export function GigPager({
   /** Put both pages where the finger has them. */
   function place(at: Drag) {
     const page = pages.current.get(current);
-    if (page) page.style.transform = `translate3d(${at.offset}px, 0, 0)`;
+    if (page) {
+      pinTurning(page, scrolled.current);
+      page.style.transform = `translate3d(${at.offset}px, 0, 0)`;
+    }
     const peek = standby && pages.current.get(standby);
     if (!peek) return;
     const side = ids.indexOf(standby) > index ? 1 : -1;
+    pinTurning(peek, 0);
     peek.style.top = `${scrolled.current}px`;
     peek.style.visibility = 'visible';
     peek.style.transform = `translate3d(${at.offset + side * width()}px, 0, 0)`;
@@ -243,6 +266,8 @@ export function GigPager({
     const peek = standby ? pages.current.get(standby) : undefined;
     const side = standby && ids.indexOf(standby) > index ? 1 : -1;
     const x = (value: number) => ({ transform: `translateX(${value}px)` });
+    pinTurning(page, scrolled.current);
+    pinTurning(peek, 0);
     for (const node of [page, peek]) if (node) node.style.transform = '';
     settle([
       [page, [x(at.offset), x(0)], DUR_MED],

@@ -12,6 +12,7 @@ import { useRecoveryFiles } from './recovery-files';
 import { pluralize } from '@/lib/format';
 import { backupMusic } from '@/lib/drums';
 import { hasScoreDrafts } from '@/lib/kept';
+import { clearAudio } from '@/lib/reference-media/media-store';
 import { clearScoreDrafts } from '@/lib/score-drafts';
 import { MAX_PRESETS, mergePresets, parsePreferences } from '@/lib/preferences-core';
 import { AppLink } from './app-link';
@@ -457,8 +458,9 @@ export function BackupPage() {
           }
         >
           <p>
-            This clears all songs, arrangements, saved versions, sheet music and setlists in this
-            browser, including Recently deleted. This is permanent. Close other tabs first.
+            This clears all songs, arrangements, saved versions, sheet music, setlists and audio
+            files in this browser, including Recently deleted. This is permanent. Close other tabs
+            first.
           </p>
           {(leftBehind.length > 0 || hasScoreDrafts()) && (
             <p>The unsaved edits and scores kept from earlier are deleted too.</p>
@@ -480,6 +482,7 @@ export function BackupPage() {
                 delete lib.deleted;
                 delete lib.looks;
               });
+              clearAudio().catch(() => {});
               forgetUnsaved();
               clearScoreDrafts();
               forgetLibraryEdits();

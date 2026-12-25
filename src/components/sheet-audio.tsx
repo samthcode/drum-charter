@@ -132,6 +132,7 @@ export function useSheetAudio({
   onBpm,
   onReading,
   onPreviewStart,
+  onOpenReference,
   onToggleClick,
   onStopClick,
 }: {
@@ -152,6 +153,8 @@ export function useSheetAudio({
   /** Count the tempo in another beat, or read its number as another speed. */
   onReading: (reading: TempoReading) => void;
   onPreviewStart: () => void;
+  /** Swap this sheet for the song's own audio file or video. */
+  onOpenReference: () => void;
   onToggleClick: () => void;
   onStopClick: () => void;
 }) {
@@ -475,6 +478,20 @@ export function useSheetAudio({
                 </Button>
               </div>
             )}
+          <button
+            type="button"
+            className={timingStyles.link}
+            onClick={() => {
+              onCloseDetails();
+              onOpenReference();
+            }}
+          >
+            Reference audio & video
+            <span>
+              {song.youtubeId ? 'YouTube linked' : 'Play along above the chart'}{' '}
+              <ChevronRight size={15} aria-hidden="true" />
+            </span>
+          </button>
           <div className="audio-drawer-foot">
             <output aria-live="polite">
               {tap.measurement.bpm

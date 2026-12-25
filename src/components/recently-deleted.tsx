@@ -7,6 +7,7 @@ import { scoreMeta, scoreName } from '@/lib/drums';
 import { pluralize } from '@/lib/format';
 import { type DeletedItem } from '@/lib/model-core';
 import { forgetDeleted, restoreDeleted } from '@/lib/recently-deleted';
+import { dropAudioOf } from '@/lib/reference-media/media-store';
 import { useWorkspace } from './workspace';
 import { useToast } from './toast';
 import { EmptyState, PillSheet, type PillSheetHandle } from './ui';
@@ -29,7 +30,7 @@ function description(item: DeletedItem) {
   }
 }
 export function RecentlyDeleted() {
-  const { library, mutate } = useWorkspace();
+  const { library, mutate, getLibrary } = useWorkspace();
   const { showToast } = useToast();
   const [query, setQuery] = useState('');
   const [chosen, choose] = useState<string[]>([]);
@@ -48,6 +49,12 @@ export function RecentlyDeleted() {
         else restoreDeleted(lib, item.id);
       }
     });
+    // A song's audio file is kept until nothing of the song is left to restore.
+    if (permanent)
+      dropAudioOf(
+        selected.flatMap((item) => ('song' in item ? [item.song.id] : [])),
+        getLibrary(),
+      ).catch(() => {});
     choose([]);
     showToast(pluralize(count, 'item') + (permanent ? ' permanently deleted' : ' restored'));
   }

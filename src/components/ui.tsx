@@ -126,6 +126,7 @@ function lockBodyScroll() {
       width: '100%',
     });
     html.dataset.scrollLocked = 'true';
+    html.style.setProperty('--scroll-lock-y', `${savedScroll.y}px`);
     if (stickyHeader && stickyTopBefore !== null) {
       const delta = Math.round(stickyTopBefore - stickyHeader.getBoundingClientRect().top);
       html.style.setProperty('--sheet-head-lock-y', `${Math.max(0, delta)}px`);
@@ -146,6 +147,7 @@ function unlockBodyScroll() {
   if (bodyLockCount === 0 && savedBodyStyle) {
     const html = document.documentElement;
     html.style.overflow = savedHtmlOverflow;
+    html.style.removeProperty('--scroll-lock-y');
     html.style.removeProperty('--sheet-head-lock-y');
     for (const node of savedStickyLocks) {
       node.style.removeProperty('--sticky-lock-y');

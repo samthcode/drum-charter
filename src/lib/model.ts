@@ -188,6 +188,12 @@ export const SongSchema = z.object({
   // Optional v1 cached song tempo and provenance (auto-detected or manual).
   bpm: optionalNumber.optional(),
   bpmSource: z.enum(['freqblog', 'deezer', 'manual']).optional(),
+  // Optional v1 video beside the chart. Audio files of a song are never in the library.
+  youtubeId: z
+    .string()
+    .regex(/^[\w-]{11}$/)
+    .optional(),
+  youtubeOffset: z.number().min(-3600).max(3600).optional(),
   // Optional v1 song-wide reading preference. A backup merge keeps the local choice.
   hideSheetMusic: z.boolean().optional(),
 });

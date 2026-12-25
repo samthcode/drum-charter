@@ -44,7 +44,7 @@ Open <http://localhost:3000> and choose **Try the demo**, search for a song, or 
 ## Offline use & backups
 
 - **Installable PWA:** Install DrumCharter from HTTPS (**Settings → Backup & storage → Install DrumCharter**). Once cached, your library, editing, section detection, export and gig mode work offline; search, lyrics, BPM lookups and remote artwork need a connection. Before a gig, reopen your setlist in aeroplane mode to confirm it is cached.
-- **Local storage only:** Songs, charts, sheet music and setlists live in IndexedDB in this browser profile, and settings live in local storage. Nothing syncs between devices or uploads your chart notes.
+- **Local storage only:** Songs, charts, sheet music and setlists live in IndexedDB in this browser profile, and settings live in local storage. Nothing syncs between devices or uploads your chart notes. Audio files you add stay in this browser too and are not part of backups. YouTube is only contacted when you show a video.
 - **Back up regularly:** Export full library, single-project or setlist JSON backups from **Settings → Backup & storage** (or **More** / **Setlist options**) and restore/merge them on any device. Backups are unencrypted JSON capped at 20 MB per file (large Sheet Music collections can be exported in split parts).
 
 ## Documentation

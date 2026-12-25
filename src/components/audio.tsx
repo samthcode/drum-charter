@@ -49,10 +49,13 @@ const AudioContext = createContext<{
   seek: (owner: string, id: number, time: number) => void;
   stop: (owner?: string) => void;
 } | null>(null);
-const AudioActionsContext = createContext<Omit<
-  NonNullable<ReturnType<typeof useAudioPlayer>>,
-  'playback'
-> | null>(null);
+const AudioActionsContext = createContext<
+  | (Omit<NonNullable<ReturnType<typeof useAudioPlayer>>, 'playback'> & {
+      /** The recording above a chart, which stops for anything else. Returns the way out. */
+      registerReference: (pause: () => void) => () => void;
+    })
+  | null
+>(null);
 const PreviewDiscoveryContext = createContext<ReturnType<typeof createPreviewDiscovery> | null>(
   null,
 );
@@ -73,13 +76,22 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     mediaUrl = useRef('');
   const [playback, setPlayback] = useState<Playback>(emptyPlayback);
   const current = useRef<Playback>(emptyPlayback());
+  const pauseReference = useRef<(() => void) | null>(null);
+  const registerReference = useCallback((pause: () => void) => {
+    pauseReference.current = pause;
+    return () => {
+      if (pauseReference.current === pause) pauseReference.current = null;
+    };
+  }, []);
   const pathname = useAppPathname();
   const update = useCallback((patch: Partial<Playback>) => {
     current.current = { ...current.current, ...patch };
     setPlayback(current.current);
   }, []);
+  /** Stop this owner's preview, or with none named, whatever plays: a score is about to. */
   const stop = useCallback(
     (owner?: string) => {
+      if (!owner) pauseReference.current?.();
       if (owner && current.current.owner !== owner) return;
       request.current++;
       controller.current?.abort();
@@ -96,6 +108,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     async (owner: string, match: PreviewMatch) => {
       const element = audio.current;
       if (!element) return;
+      pauseReference.current?.();
       const previous = current.current;
       const canResume =
         previous.owner === owner &&
@@ -178,7 +191,10 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     () => ({ playback, play, pause, seek, stop }),
     [playback, play, pause, seek, stop],
   );
-  const actions = useMemo(() => ({ play, pause, seek, stop }), [play, pause, seek, stop]);
+  const actions = useMemo(
+    () => ({ play, pause, seek, stop, registerReference }),
+    [play, pause, seek, stop, registerReference],
+  );
   return (
     <BpmDiscoveryContext value={bpmDiscovery}>
       <PreviewDiscoveryContext value={discovery}>

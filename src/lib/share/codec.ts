@@ -234,6 +234,8 @@ const songFields = (at: Context): Fields<Song> => ({
   previewMatch: unsent(() => null),
   mainChartId: unsent(() => undefined),
   hideSheetMusic: unsent(() => undefined),
+  youtubeId: unsent(() => undefined),
+  youtubeOffset: unsent(() => undefined),
 });
 const ARTWORK = 'https://is1-ssl.mzstatic.com/image/thumb/';
 

@@ -143,6 +143,8 @@ export function mergeBackupWithIds(
     const record = { ...song };
     delete record.mainChartId;
     delete record.hideSheetMusic;
+    delete record.youtubeId;
+    delete record.youtubeOffset;
     return JSON.stringify(record);
   };
   for (const song of incoming.songs) {
@@ -177,6 +179,10 @@ export function mergeBackupWithIds(
       merged.charts.some((chart) => chart.id === preferredId && chart.songId === stored.id)
     )
       stored.mainChartId = preferredId;
+    if (!stored.youtubeId && song.youtubeId) {
+      stored.youtubeId = song.youtubeId;
+      stored.youtubeOffset = song.youtubeOffset;
+    }
   }
   // A deleted song may be absent from the live part of a full backup.
   // Reserve one new identity for its arrangements and all frozen references
