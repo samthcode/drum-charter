@@ -176,7 +176,7 @@ export function GigPager({
     drag.current = null;
     const direction = ids.indexOf(current) > ids.indexOf(from) ? 1 : -1;
     if (incoming) {
-      unpinTurning(incoming);
+      pinTurning(incoming, 0);
       incoming.style.top = '';
       incoming.style.transform = '';
       incoming.style.visibility = '';

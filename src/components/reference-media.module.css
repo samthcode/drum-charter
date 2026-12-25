@@ -559,11 +559,15 @@ html:has(.stage:not([data-leaving])) {
   :global(.app-shell):has(.stage[data-source='youtube']:not([data-leaving], [data-standby])) {
     --beside-video: var(--video-inset);
   }
-  /* An outgoing setlist page keeps its own video inset while it slides off screen so neither
-     the outgoing chart nor the incoming song snaps sideways. */
+  /* An outgoing setlist page keeps its own video inset while it slides off screen, and a peeking
+     page without a video stays at the normal inset, so neither song snaps sideways on turn. */
   :global(.gig-page[data-standby]):has(.stage[data-source='youtube']:not([data-leaving])) {
     --beside-video: var(--video-inset);
     --page-inset-left: calc(var(--page-start) + var(--beside-video));
+  }
+  :global(.gig-page[data-standby]):not(:has(.stage[data-source='youtube']:not([data-leaving]))) {
+    --beside-video: 0px;
+    --page-inset-left: var(--page-start);
   }
   :global(.app-shell):has(.stage:is([data-source='youtube'], [data-gliding]):not([data-standby]))
     :global(.pill-dock-stage) {
@@ -579,8 +583,9 @@ html:has(.stage:not([data-leaving])) {
     left: var(--page-inset-left);
     right: var(--page-inset-right);
   }
+  /* On a setlist page turn the shared gig dock re-centres smoothly instead of snapping left. */
   @media (prefers-reduced-motion: no-preference) {
-    :global(.app-shell):has(.gig-page[data-turning]) :global(.pill-dock-stage) {
+    :global(.app-shell) :global(.pill-dock-stage.gig-pill-dock) {
       transition:
         width 340ms var(--pill-ease),
         bottom 340ms var(--pill-ease),
